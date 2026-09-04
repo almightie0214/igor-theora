@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -197,6 +198,40 @@ func TestParseSourcesPreservesSuccessAndTypedFailure(t *testing.T) {
 	good := results[1]
 	if good.Source.Path != "good.go" || good.File == nil || good.Failure != nil {
 		t.Fatalf("good result = %#v", good)
+	}
+}
+
+func TestParseSourcesUsesPhysicalPositionForLineDirectiveErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		directive string
+	}{
+		{name: "line", directive: `//line C:\outside.go:900`},
+		{name: "line and column", directive: `//line C:\outside.go:900:40`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTestFile(t, root, "bad.go", "package sample\n"+test.directive+"\nfunc broken( {\n")
+			writeTestFile(t, root, "good.go", "package sample\nfunc good() {}\n")
+			sources, err := Discover(root)
+			if err != nil {
+				t.Fatalf("Discover() error = %v", err)
+			}
+
+			results := ParseSources(sources)
+			if len(results) != 2 || results[0].Failure == nil || results[1].File == nil {
+				t.Fatalf("ParseSources() results = %#v, want failure followed by success", results)
+			}
+			failure := results[0].Failure
+			wantPosition := Position{Line: 3, Column: 14}
+			if failure.Path != "bad.go" || failure.Position != wantPosition {
+				t.Fatalf("parse failure = %#v, want bad.go at %#v", failure, wantPosition)
+			}
+			if strings.Contains(failure.Message, `C:\outside.go`) || !strings.Contains(failure.Message, "bad.go:3:14") {
+				t.Fatalf("parse failure message = %q, want physical root-relative position", failure.Message)
+			}
+		})
 	}
 }
 

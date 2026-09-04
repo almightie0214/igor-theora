@@ -57,6 +57,26 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 	assertReport(t, invalid.stdout, false, "", 0)
 }
 
+func TestBuiltBinaryReportsPhysicalPositionForLineDirectiveError(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "bad.go", "package sample\n//line C:\\outside.go:900\nfunc broken( {\n")
+	writeFixture(t, root, "good.go", "package sample\nfunc good() {}\n")
+	binary := buildChecker(t)
+
+	first := runChecker(t, binary, "-root", root)
+	second := runChecker(t, binary, "-root", root)
+	if first.exit != 1 || second.exit != 1 {
+		t.Fatalf("line directive exits = %d, %d, want 1; stderr = %q\n%s", first.exit, second.exit, first.stderr, first.stdout)
+	}
+	if first.stdout != second.stdout {
+		t.Fatalf("line directive stdout is not deterministic:\n%s\n%s", first.stdout, second.stdout)
+	}
+	if strings.Contains(first.stdout, `C:\\outside.go`) || strings.Contains(first.stdout, "900") {
+		t.Fatalf("line directive leaked virtual position into stdout: %s", first.stdout)
+	}
+	assertParseFindingAt(t, first.stdout, "bad.go", 3, 14)
+}
+
 func TestBuiltBinaryRejectsComplexValueSpecTypeLiteral(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "literal.go", valueSpecTypeLiteralFixture(15))
@@ -396,6 +416,11 @@ func assertLiteralComplexityFinding(t *testing.T, output, identity string, obser
 
 func assertParseFinding(t *testing.T, output string) {
 	t.Helper()
+	assertParseFindingAt(t, output, "bad.go", 2, 0)
+}
+
+func assertParseFindingAt(t *testing.T, output, path string, line, column int) {
+	t.Helper()
 	var report struct {
 		Findings []struct {
 			Path     string `json:"path"`
@@ -410,7 +435,10 @@ func assertParseFinding(t *testing.T, output string) {
 	if err := json.Unmarshal([]byte(output), &report); err != nil {
 		t.Fatalf("json.Unmarshal() error = %v\n%s", err, output)
 	}
-	if len(report.Findings) != 1 || report.Findings[0].Path != "bad.go" || report.Findings[0].Position.Line != 2 || report.Findings[0].Position.Column == 0 || report.Findings[0].Metric != "parse" || report.Findings[0].Severity != "hard" {
+	if len(report.Findings) != 1 || report.Findings[0].Path != path || report.Findings[0].Position.Line != line || report.Findings[0].Position.Column == 0 || report.Findings[0].Metric != "parse" || report.Findings[0].Severity != "hard" {
 		t.Fatalf("parse findings = %#v", report.Findings)
+	}
+	if column != 0 && report.Findings[0].Position.Column != column {
+		t.Fatalf("parse finding column = %d, want %d", report.Findings[0].Position.Column, column)
 	}
 }

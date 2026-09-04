@@ -1,10 +1,12 @@
 package structurecheck
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"strings"
 )
 
 // FailureKind describes a source-policy failure found while analysis can
@@ -56,7 +58,7 @@ func ParseSources(sources []Source) []ParsedSource {
 			results = append(results, ParsedSource{
 				Source:  source,
 				FileSet: fileSet,
-				Failure: parseFailure(source.Path, err),
+				Failure: parseFailure(source.Path, fileSet, err),
 			})
 			continue
 		}
@@ -69,16 +71,42 @@ func ParseSources(sources []Source) []ParsedSource {
 	return results
 }
 
-func parseFailure(path string, err error) *SourceFailure {
+func parseFailure(path string, fileSet *token.FileSet, err error) *SourceFailure {
 	position := Position{}
+	message := err.Error()
 	if errors, ok := err.(scanner.ErrorList); ok && len(errors) > 0 {
-		position.Line = errors[0].Pos.Line
-		position.Column = errors[0].Pos.Column
+		positions := make([]Position, len(errors))
+		messages := make([]string, len(errors))
+		for index, parseError := range errors {
+			positions[index] = physicalPositionAtOffset(fileSet, parseError.Pos.Offset)
+			messages[index] = formatParseDiagnostic(path, positions[index], parseError.Msg)
+		}
+		position = positions[0]
+		message = strings.Join(messages, "\n")
 	}
 	return &SourceFailure{
 		Kind:     FailureParse,
 		Path:     path,
 		Position: position,
-		Message:  err.Error(),
+		Message:  message,
 	}
+}
+
+func physicalPositionAtOffset(fileSet *token.FileSet, offset int) Position {
+	position := Position{}
+	fileSet.Iterate(func(file *token.File) bool {
+		if offset < 0 || offset > file.Size() {
+			return true
+		}
+		position = physicalPosition(fileSet, file.Pos(offset))
+		return false
+	})
+	return position
+}
+
+func formatParseDiagnostic(path string, position Position, message string) string {
+	if position.Line == 0 {
+		return message
+	}
+	return fmt.Sprintf("%s:%d:%d: %s", path, position.Line, position.Column, message)
 }
