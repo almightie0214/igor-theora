@@ -22,6 +22,8 @@ Auto Relay가 Igor Theora를 구현
 - 모든 기능을 범용화하기 전에 하나의 실제 vertical loop를 먼저 완성한다.
 - 초기 실행은 직렬이어도 되지만 schema와 owner가 전역 단일 실행을 영구 강제하지 않는다.
 - 자동 merge 뒤 다음 Task가 시작되어야 한다.
+- 모든 구현 Agent는 루트 [`AGENTS.md`](../AGENTS.md)와 [`code-structure-policy.md`](code-structure-policy.md)를 따른다.
+- 첫 production source 전에 [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)의 structural checker와 gate seam을 만든다.
 
 ## 첫 self-hosting 완료 조건
 
@@ -34,7 +36,7 @@ Auto Relay가 Igor Theora를 구현
 4. Studio가 직접 provider/model을 호출해 worktree를 수정한다.
 5. 독립 Reviewer가 exact candidate를 검토한다.
 6. finding이 있으면 원 Implementer 또는 독립 Fixer가 수정한다.
-7. Reviewer pass 뒤 exact reviewed tree를 non-force integration한다.
+7. Reviewer pass와 structural gate 뒤 exact reviewed tree를 non-force integration한다.
 8. remote/current integration head에서 merge를 확인한다.
 9. Task A가 완료되고 Task B가 자동으로 시작된다.
 10. Task B가 Igor Theora 자체 source를 변경하는 작업이다.
@@ -56,10 +58,13 @@ affected validation
 사용자 merge 승인
 ```
 
+구조 복잡도 gate는 위 목록과 별개로 bootstrap부터 mandatory다. 이는 포괄적 correctness 검증이 아니라 새 코어가 거대한 절차형 파일과 다중 owner 객체로 굳는 것을 막는 저장소 계약이다.
+
 초기 automatic integration gate:
 
 ```text
 독립 Reviewer pass
+structural complexity gate pass
 reviewed exact tree identity
 expected base/head 확인
 non-force merge/push
@@ -70,13 +75,16 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 
 ## Critical path
 
-### B0 — Repository authority
+### B0 — Repository authority와 structural complexity gate
 
-상태: 문서 baseline 작성 중
+추적: [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)
 
-- README
+정책 baseline:
+
+- 루트 `AGENTS.md`
 - glossary와 ownership
 - architecture
+- code structure and complexity policy
 - Graph execution
 - Agent/Studio runtime
 - Context와 compaction
@@ -84,6 +92,21 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 - self-improvement
 - Plugin boundary
 - implementation Issues
+
+구현 범위:
+
+- Go parser/AST 기반 structural checker
+- production Go 파일 soft 400 / hard 600 logical lines
+- test Go 파일 soft 600 / hard 900 logical lines
+- 함수 soft 60 / hard 100 logical lines
+- cyclomatic complexity hard 15
+- nesting depth hard 4
+- generated/vendor/fixture/static-data의 명시적 예외
+- deterministic report와 hard violation nonzero exit
+- Reviewer 입력용 soft warning
+- bootstrap integration 전 gate command seam
+
+B0가 끝나기 전 첫 Task에서는 문서 기준을 Implementer와 Reviewer가 직접 적용한다. B1 이후 production source는 기계적 gate를 통과해야 한다.
 
 ### B1 — Process skeleton
 
@@ -193,6 +216,7 @@ Implement
 - reviewed tree freeze
 - expected base/head
 - commit creation
+- structural gate result binding
 - non-force fast-forward 또는 initial 3-way integration
 - remote/current ref confirmation
 - crash 중 `merging` recovery
@@ -205,7 +229,7 @@ B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
 
 - Auto Relay queue 대신 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
 - Igor Theora가 자기 repository worktree 수정
-- 독립 review/fix/integration
+- 독립 review/fix/structural gate/integration
 - 다음 자기 Task 자동 시작
 - 기존 Auto Relay는 fallback 외부 harness로 유지
 
@@ -320,11 +344,14 @@ Auto Relay 또는 Igor Theora가 구현할 Task는 다음 원칙을 따른다.
 - compatibility, migration와 production hardening은 bootstrap behavior와 섞지 않는다.
 - 문서가 보장하는 일반론을 Task마다 재서술하지 않고 관련 section을 참조한다.
 - 초기 critical path의 Task는 순차적으로 merge한다.
+- production 파일·함수의 hard ceiling을 후속 cleanup으로 미루지 않는다.
+- 수치를 맞추기 위한 분할이 아니라 owner, decision/effect와 변경 이유를 기준으로 나눈다.
 
 ## Auto Relay 사용 방식
 
 - Auto Relay는 외부 developer orchestration host다.
 - Igor Theora repository의 Task를 구현·리뷰·수정·integration한다.
+- Auto Relay worker는 이 저장소의 `AGENTS.md`와 역할에 맞는 설계 문서를 먼저 따른다.
 - 새 source의 lifecycle 정본은 Auto Relay가 아니라 Igor Theora 문서와 Git history다.
 - Auto Relay 내부 역사적 strict/legacy compatibility를 새 source에 포팅하지 않는다.
 - 필요한 행동 의미만 참고한다.
