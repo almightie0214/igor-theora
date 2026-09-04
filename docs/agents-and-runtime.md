@@ -430,6 +430,11 @@ Context View와 source ranges
 input Artifact
 output Artifact
 Continuation Handle 사용 여부
+execution tendency와 resolved budget source
+step cap의 명시값 또는 unset
+Agent Step / Model Invocation / ToolCall 수
+Progress Lease와 checkpoint references
+budget exhaustion과 resumability
 usage와 cache lineage
 ```
 
@@ -447,3 +452,21 @@ Tool A result returns with original call identity
 ```
 
 pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 Node/Edge와 독립적인 내부 최적화다.
+
+## Agent Run과 행동 예산
+
+Agent Run은 특정 Agent가 하나의 NodeRun 책임을 완료하기 위해 이어가는 전체 작업 loop다. 하나의 Agent Run은 여러 Model Invocation과 Agent Step을 포함할 수 있다.
+
+```text
+NodeRun
+└─ Agent Run
+   ├─ Model Invocation
+   ├─ ToolCall / ToolResult
+   └─ 다음 Model Invocation
+```
+
+관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 미지정 step ceiling은 count-unbounded를 의미하며, Studio나 Provider Adapter가 임의로 `20`, `50` 같은 값으로 바꾸지 않는다.
+
+Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 계속할 수 있다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 Flow에 반환한다.
+
+자세한 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.
