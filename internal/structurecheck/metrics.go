@@ -14,20 +14,24 @@ import (
 const PolicyRevision = "b0-structure-v1"
 
 const (
-	productionFileSoftLimit = 400
-	productionFileHardLimit = 600
-	testFileSoftLimit       = 600
-	testFileHardLimit       = 900
-	functionSoftLimit       = 60
-	functionHardLimit       = 100
+	productionFileSoftLimit       = 400
+	productionFileHardLimit       = 600
+	testFileSoftLimit             = 600
+	testFileHardLimit             = 900
+	functionSoftLimit             = 60
+	functionHardLimit             = 100
+	cyclomaticComplexityHardLimit = 15
+	nestingDepthHardLimit         = 4
 )
 
 // MetricKey identifies one versioned structural measurement.
 type MetricKey string
 
 const (
-	MetricFileLogicalLines     MetricKey = "file.logical_lines"
-	MetricFunctionLogicalLines MetricKey = "function.logical_lines"
+	MetricFileLogicalLines             MetricKey = "file.logical_lines"
+	MetricFunctionLogicalLines         MetricKey = "function.logical_lines"
+	MetricFunctionCyclomaticComplexity MetricKey = "function.cyclomatic_complexity"
+	MetricFunctionNestingDepth         MetricKey = "function.nesting_depth"
 )
 
 // Severity determines whether a metric finding blocks integration.
@@ -38,16 +42,18 @@ const (
 	SeverityHard Severity = "hard"
 )
 
-// FunctionMetric is the logical-line measurement for one named function,
+// FunctionMetric contains structural measurements for one named function,
 // method, or function literal.
 type FunctionMetric struct {
-	Identity     string
-	Position     Position
-	LogicalLines int
-	Literal      bool
+	Identity             string
+	Position             Position
+	LogicalLines         int
+	CyclomaticComplexity int
+	NestingDepth         int
+	Literal              bool
 }
 
-// FileMetric contains the logical-line measurements for one parsed source.
+// FileMetric contains file and function measurements for one parsed source.
 type FileMetric struct {
 	Path         string
 	Position     Position
@@ -69,28 +75,29 @@ type MetricFinding struct {
 	PolicyRevision string
 }
 
-// MetricResult is the typed output of logical-line analysis. Parse failures
-// remain on ParsedSource and do not prevent analysis of other parsed files.
+// MetricResult is the typed output of structural metric analysis. Parse
+// failures remain on ParsedSource and do not prevent analysis of other files.
 type MetricResult struct {
 	Files    []FileMetric
 	Findings []MetricFinding
 }
 
-// AnalyzeLogicalLines measures every successfully parsed source in input order.
-func AnalyzeLogicalLines(sources []ParsedSource) MetricResult {
+// AnalyzeMetrics measures structural metrics for every successfully parsed
+// source in input order.
+func AnalyzeMetrics(sources []ParsedSource) MetricResult {
 	var result MetricResult
 	for _, source := range sources {
 		if source.File == nil || source.Failure != nil {
 			continue
 		}
-		file := analyzeFileLogicalLines(source)
+		file := analyzeFileMetrics(source)
 		result.Files = append(result.Files, file)
-		result.Findings = append(result.Findings, logicalLineFindings(file)...)
+		result.Findings = append(result.Findings, metricFindings(file)...)
 	}
 	return result
 }
 
-func analyzeFileLogicalLines(source ParsedSource) FileMetric {
+func analyzeFileMetrics(source ParsedSource) FileMetric {
 	lines := sourceLogicalLines(source.Source.Bytes)
 	file := FileMetric{
 		Path:         source.Source.Path,
@@ -169,12 +176,12 @@ func (visitor functionVisitor) Visit(node ast.Node) ast.Visitor {
 	case *ast.FuncDecl:
 		position := physicalPosition(visitor.collector.fileSet, current.Pos())
 		identity := functionIdentity(current, position)
-		visitor.collector.add(identity, current.Pos(), current.End(), false)
+		visitor.collector.add(identity, current.Pos(), current.End(), current.Body, false)
 		return functionVisitor{collector: visitor.collector, enclosing: identity}
 	case *ast.FuncLit:
 		position := physicalPosition(visitor.collector.fileSet, current.Pos())
 		identity := literalIdentity(visitor.enclosing, visitor.collector.path, position)
-		visitor.collector.add(identity, current.Pos(), current.End(), true)
+		visitor.collector.add(identity, current.Pos(), current.End(), current.Body, true)
 		return functionVisitor{collector: visitor.collector, enclosing: identity}
 	case *ast.ValueSpec:
 		if visitor.enclosing != "" {
@@ -192,14 +199,17 @@ func (visitor functionVisitor) Visit(node ast.Node) ast.Visitor {
 	}
 }
 
-func (collector *functionCollector) add(identity string, start, end token.Pos, literal bool) {
+func (collector *functionCollector) add(identity string, start, end token.Pos, body *ast.BlockStmt, literal bool) {
 	startPosition := physicalPosition(collector.fileSet, start)
 	endPosition := physicalPosition(collector.fileSet, end)
+	complexity, nesting := functionComplexity(body)
 	collector.functions = append(collector.functions, FunctionMetric{
-		Identity:     identity,
-		Position:     startPosition,
-		LogicalLines: linesWithin(collector.lines, startPosition.Line, endPosition.Line),
-		Literal:      literal,
+		Identity:             identity,
+		Position:             startPosition,
+		LogicalLines:         linesWithin(collector.lines, startPosition.Line, endPosition.Line),
+		CyclomaticComplexity: complexity,
+		NestingDepth:         nesting,
+		Literal:              literal,
 	})
 }
 
@@ -256,7 +266,7 @@ func physicalPosition(fileSet *token.FileSet, position token.Pos) Position {
 	return Position{Line: resolved.Line, Column: resolved.Column}
 }
 
-func logicalLineFindings(file FileMetric) []MetricFinding {
+func metricFindings(file FileMetric) []MetricFinding {
 	softLimit, hardLimit := productionFileSoftLimit, productionFileHardLimit
 	if file.Test {
 		softLimit, hardLimit = testFileSoftLimit, testFileHardLimit
@@ -266,7 +276,7 @@ func logicalLineFindings(file FileMetric) []MetricFinding {
 		findings = append(findings, *finding)
 	}
 	for _, function := range file.Functions {
-		finding := thresholdFinding(
+		if finding := thresholdFinding(
 			file.Path,
 			function.Position,
 			function.Identity,
@@ -274,12 +284,47 @@ func logicalLineFindings(file FileMetric) []MetricFinding {
 			function.LogicalLines,
 			functionSoftLimit,
 			functionHardLimit,
-		)
-		if finding != nil {
+		); finding != nil {
+			findings = append(findings, *finding)
+		}
+		if finding := hardLimitFinding(
+			file.Path,
+			function.Position,
+			function.Identity,
+			MetricFunctionCyclomaticComplexity,
+			function.CyclomaticComplexity,
+			cyclomaticComplexityHardLimit,
+		); finding != nil {
+			findings = append(findings, *finding)
+		}
+		if finding := hardLimitFinding(
+			file.Path,
+			function.Position,
+			function.Identity,
+			MetricFunctionNestingDepth,
+			function.NestingDepth,
+			nestingDepthHardLimit,
+		); finding != nil {
 			findings = append(findings, *finding)
 		}
 	}
 	return findings
+}
+
+func hardLimitFinding(path string, position Position, function string, metric MetricKey, observed, hardLimit int) *MetricFinding {
+	if observed <= hardLimit {
+		return nil
+	}
+	return &MetricFinding{
+		Path:           path,
+		Position:       position,
+		Function:       function,
+		Metric:         metric,
+		Observed:       observed,
+		HardLimit:      hardLimit,
+		Severity:       SeverityHard,
+		PolicyRevision: PolicyRevision,
+	}
 }
 
 func thresholdFinding(path string, position Position, function string, metric MetricKey, observed, softLimit, hardLimit int) *MetricFinding {

@@ -26,7 +26,7 @@ func TestLogicalLineFileThresholdBoundaries(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			parsed := parseMetricFixture(t, test.path, fileWithLogicalLines(test.lines))
-			result := AnalyzeLogicalLines([]ParsedSource{parsed})
+			result := AnalyzeMetrics([]ParsedSource{parsed})
 			if len(result.Files) != 1 || result.Files[0].LogicalLines != test.lines {
 				t.Fatalf("file metrics = %#v, want %d logical lines", result.Files, test.lines)
 			}
@@ -71,7 +71,7 @@ func TestLogicalLineFunctionThresholdBoundaries(t *testing.T) {
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("%d lines", test.lines), func(t *testing.T) {
 			parsed := parseMetricFixture(t, "source.go", functionWithLogicalLines(test.lines))
-			result := AnalyzeLogicalLines([]ParsedSource{parsed})
+			result := AnalyzeMetrics([]ParsedSource{parsed})
 			if len(result.Files) != 1 || len(result.Files[0].Functions) != 1 {
 				t.Fatalf("file metrics = %#v, want one function", result.Files)
 			}
@@ -112,7 +112,7 @@ func TestLogicalLinesIgnoreWhitespaceAndCommentsButCountCodeAndRawStrings(t *tes
 		"last`\n" +
 		"func packed() { first := 1; _ = first } // several statements\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	if len(result.Files) != 1 {
 		t.Fatalf("files = %#v, want one", result.Files)
 	}
@@ -135,7 +135,7 @@ func TestLogicalLinesCountMultilineStringInsideFunction(t *testing.T) {
 		"\t_ = value; _ = 2\n" +
 		"}\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	function := result.Files[0].Functions[0]
 	if function.LogicalLines != 7 {
 		t.Fatalf("target logical lines = %d, want 7", function.LogicalLines)
@@ -150,7 +150,7 @@ func TestLogicalLineFunctionRecordsIncludeMethodsAndLiterals(t *testing.T) {
 		"\t_ = callback\n" +
 		"}\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	functions := result.Files[0].Functions
 	if len(functions) != 2 {
 		t.Fatalf("functions = %#v, want method and literal", functions)
@@ -168,7 +168,7 @@ func TestLogicalLineIdentityDistinguishesMultipleInitFunctions(t *testing.T) {
 		"func init() {}\n" +
 		"func init() {}\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	functions := result.Files[0].Functions
 	if len(functions) != 2 {
 		t.Fatalf("functions = %#v, want two init functions", functions)
@@ -183,7 +183,7 @@ func TestLogicalLineMethodIdentityNormalizesGenericReceiverParameters(t *testing
 		"type pair[A, B any] struct{}\n" +
 		"func (p *pair[Left, Right]) run() {}\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	function := result.Files[0].Functions[0]
 	if function.Identity != "(*pair).run" {
 		t.Fatalf("method identity = %q, want (*pair).run", function.Identity)
@@ -199,7 +199,7 @@ func TestLogicalLineLiteralIdentityUsesNearestEnclosingFunction(t *testing.T) {
 		"\t}\n" +
 		"}\n"
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
 	functions := result.Files[0].Functions
 	if len(functions) != 5 {
 		t.Fatalf("functions = %#v, want package literals, outer, and two nested literals", functions)
@@ -226,7 +226,7 @@ func TestLogicalLineLiteralReceivesFunctionThresholdFinding(t *testing.T) {
 	}
 	contents.WriteString("}\n")
 
-	result := AnalyzeLogicalLines([]ParsedSource{parseMetricFixture(t, "source.go", contents.String())})
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents.String())})
 	finding := findingForMetric(result.Findings, MetricFunctionLogicalLines)
 	if finding == nil || finding.Severity != SeverityHard || finding.Function != "handler$func@2:15" || finding.Observed != 101 {
 		t.Fatalf("literal finding = %#v, want hard finding at 101 lines", finding)
@@ -238,7 +238,7 @@ func TestLogicalLineAnalysisSkipsParseFailures(t *testing.T) {
 		{Path: "bad.go", Bytes: []byte("package sample\nfunc broken( {\n")},
 		{Path: "good.go", Bytes: []byte("package sample\n")},
 	})
-	result := AnalyzeLogicalLines(parsed)
+	result := AnalyzeMetrics(parsed)
 	if len(result.Files) != 1 || result.Files[0].Path != "good.go" {
 		t.Fatalf("files = %#v, want only good.go", result.Files)
 	}
