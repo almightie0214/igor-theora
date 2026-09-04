@@ -1,0 +1,108 @@
+# Igor Theora
+
+> **이거 써라.**
+
+Igor Theora는 사용자와 여러 전문 Agent가 함께 목표를 설계하고, 그 결과를 내구성 있는 Graph로 실행하며, 실패 지점에서 이어서 진행하고, 반복되는 경험을 다음 개선 과제로 돌려보내는 **self-improving graph-loop harness**다.
+
+이 저장소는 기존 Auto Relay, Igor-sir, Igor-Thrago를 직접 확장하는 저장소가 아니다. 세 프로젝트에서 검증된 실행·모델·도구·기억·복구 개념을 참고하되, 복잡해진 기존 lifecycle과 호환성을 이어받지 않고 새 구조로 시작한다.
+
+현재 상태는 **architecture/bootstrap**이다.
+
+## 제품 구조
+
+```text
+OS service manager
+└─ Maestro
+   └─ Bridge
+      ├─ Flow
+      ├─ Crew
+      ├─ Studio
+      └─ Plugin Manager
+```
+
+| 구성 | 책임 |
+| --- | --- |
+| **Maestro** | Bridge process 기동·감시·재시작, stuck/exhausted incident 대응, 예외적인 Graph 재설계 |
+| **Bridge** | Chat, Room, brainstorming, grilling, Goal·Task draft, 사용자 승인, UI/API |
+| **Flow** | Goal·Task Graph, 실행 Graph, Node·Edge·NodeRun, scheduling, retry/resume, integration과 merge 정책 |
+| **Crew** | Agent, Role, 역할별 `agent.md`, Skill, Agent별 Tool authority |
+| **Studio** | Room과 Agent Lane, context 구성, provider/model/account, 직접 HTTP model invocation, Tool·workspace·Git 실행 |
+| **Plugin Manager** | marketplace·store·외부 Git repository에서 설치되는 외부 Plugin의 설치·권한·실행 관리 |
+
+초기 구현에서는 Flow, Crew, Studio와 Plugin Manager를 Bridge process 안의 in-process module로 둔다. 책임과 저장소 writer는 분리하되, 처음부터 RPC와 분산 transaction 비용을 만들지는 않는다. Maestro만 Bridge와 운명을 공유하지 않는 별도 process다.
+
+## 핵심 흐름
+
+```text
+Bridge Design Room
+→ Brainstorm / Grill / Synthesize
+→ Goal + Task Graph publish
+→ Flow가 ready Node 선택
+→ Crew가 Role에 맞는 Agent resolve
+→ Studio가 Room context, Skill, Tool, model을 조립해 실행
+→ Artifact 생성
+→ 독립 Review
+→ 필요하면 Fix와 re-review
+→ Flow가 reviewed tree를 integration
+→ merge 완료 후 다음 ready Node 자동 시작
+```
+
+정상 retry 범위를 소진하거나 Graph 자체가 잘못된 경우에는 Maestro가 incident를 연다.
+
+```text
+A 반복 실패
+→ A를 A′로 supersede
+
+A → B 진행 중 누락된 선행 작업 발견
+→ A → C → B인 새 Graph revision 적용
+```
+
+## 설계 원칙
+
+1. **Graph가 실행의 정본이다.** 어디까지 진행했고 어디서 실패했는지는 Node, Edge와 NodeRun으로 확인한다.
+2. **실패는 가장 작은 경계에 귀속한다.** Model 호출 실패는 먼저 NodeRun 실패이며, Goal이나 Task 전체를 즉시 폐기하지 않는다.
+3. **원본은 남기고 projection만 바꾼다.** Room 대화, 실행 event와 Artifact provenance는 append-only 방향으로 보존한다.
+4. **Agent는 직원이다.** Role, 역할 계약, Skill과 Tool authority는 Agent에 속한다. Session이나 Node가 권한을 새로 만들지 않는다.
+5. **Room은 provider-native session이 아니다.** 한 Room에 사용자와 복수 Agent가 참여하며, 각 Agent는 독립된 Lane을 가진다.
+6. **Studio는 provider native harness를 사용하지 않는다.** 필요한 provider/model은 직접 HTTP adapter와 capability catalog로 지원한다.
+7. **컴팩션은 기계적 Context Paging이다.** high-water에서 오래된 완결 segment를 page-out하고, 원본 위치와 provenance를 남긴다.
+8. **Context retrieval은 기계적 hybrid search가 기본이다.** exact reference, Graph/Artifact lineage, FTS/BM25와 local embedding을 결합한다.
+9. **자가개선 담당은 제작자가 아니다.** 반복되는 유용한 패턴과 실패·낭비를 관찰하고 Improvement Proposal, Goal·Task draft 또는 GitHub Issue로 올린다.
+10. **Plugin은 외부 확장만 뜻한다.** 내부 provider adapter, Git service, SQLite store와 scheduler를 Plugin이라고 부르지 않는다.
+
+## 초기 self-hosting 목표
+
+첫 번째 실행 template은 의도적으로 작다.
+
+```text
+Implement
+→ Review
+├─ pass → Integrate → 다음 Task
+└─ changes_requested → Fix → Review(next round)
+```
+
+Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요구하지 않는다. 독립 Reviewer의 pass, reviewed tree identity, non-force integration과 remote confirmation만으로 자동 merge하고 다음 Task를 시작한다. Validation이 필요해지면 나중에 Graph Node로 추가하며 Flow kernel에 하드코딩하지 않는다.
+
+새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
+
+## 문서
+
+- [문서 안내](docs/README.md)
+- [용어와 소유권](docs/glossary-and-ownership.md)
+- [전체 아키텍처](docs/architecture.md)
+- [Graph 실행 모델](docs/graph-execution.md)
+- [Agent와 Studio Runtime](docs/agents-and-runtime.md)
+- [Context, 컴팩션과 검색](docs/context-and-compaction.md)
+- [Maestro](docs/maestro.md)
+- [자가개선](docs/self-improvement.md)
+- [외부 Plugin](docs/plugins.md)
+- [Bootstrap 로드맵](docs/bootstrap-roadmap.md)
+
+## 참고 계보
+
+- [Auto Relay](https://github.com/almightie0214/Auto-Relay): queue, wave/member, worktree, review/fix, rotation, salvage와 integration의 행동 참고
+- [Igor-sir](https://github.com/almightie0214/igor-sir): 직접 provider protocol, durable conversation ledger, compaction, Tool authority와 RPC 경계 참고
+- [Igor-Thrago](https://github.com/almightie0214/igor-thrago): Role routing, 공용 Tool model, UI, Task Graph, worktree와 provenance 참고
+- [zvec-grep](https://github.com/zvec-ai/zvec-grep): local-first FTS/BM25/vector hybrid retrieval과 embedding model 배포 방식 참고
+
+이들은 새 제품의 runtime dependency나 호환성 정본이 아니다. Igor Theora의 현재 문서와 구현이 유일한 authority가 된다.
