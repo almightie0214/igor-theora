@@ -19,6 +19,27 @@
 11. [외부 Plugin](plugins.md)
 12. [Bootstrap 로드맵](bootstrap-roadmap.md)
 
+## Structural complexity gate
+
+Repository source의 구조 정책은 [`code-structure-policy.md`](code-structure-policy.md)가 정본이며, `cmd/structurecheck`가 이를 기계적으로 검사한다. Repository root에서 task의 임시 출력 경로에 checker를 build한 뒤 이번 build의 binary를 직접 실행한다.
+
+```text
+go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
+<task-tmp>/structurecheck[.exe] -root .
+```
+
+`[.exe]`는 Windows에서만 붙는다. Build 실패는 gate 준비 실패이므로 실행을 중단하고, 이전 binary로 fallback하지 않는다. `go run`은 child exit status를 그대로 전달하지 않으므로 자동화와 review evidence에는 사용하지 않는다.
+
+Checker는 stdout에 BOM 없는 UTF-8, LF-terminated canonical JSON document 하나를 출력하고 diagnostic은 stderr에 쓴다. Report의 `schema_version`은 `1`, `policy_revision`은 `b0-structure-v1`이며 `files`, `findings`, `exceptions`, `errors`는 빈 경우에도 array로 남는다. `summary.complete`는 operational failure 없이 판정을 완료했는지를 나타낸다. Exit status의 의미는 다음과 같다.
+
+| Exit | 의미 |
+| ---: | --- |
+| `0` | 판정을 완료했고 exception되지 않은 hard violation이 없다. Soft warning이나 valid exception이 적용된 finding은 report에 남을 수 있다. |
+| `1` | Parse failure, exception되지 않은 hard metric finding 또는 무효·stale exception 등 source/policy violation이 있다. |
+| `2` | Invocation, discovery, manifest read/decode/schema 또는 internal failure로 판정을 완료하지 못했다. Report 출력이 가능한 경우 이미 수집한 finding을 보존한다. |
+
+B1 이후의 production Go source도 이 command의 discovery 대상이며 checker가 repository 자기 source를 포함해 exit `0`이어야 한다. B1은 기존 Go module, `cmd/structurecheck`, `internal/structurecheck/report.go`와 `internal/structurecheck/metrics.go`의 versioned report/metric 계약, 선택적 `structure-exceptions.json` 계약과 exit status를 그대로 소비한다. Product lifecycle을 checker에 추가하거나 product package가 checker의 내부 구현에 의존하게 하지 않는다. 전체 명세와 fixture acceptance는 [M1 / B0 설계](design/M1-B0-REPOSITORY-STRUCTURE-GATE.md)에 있다.
+
 ## 구현 추적
 
 - [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)

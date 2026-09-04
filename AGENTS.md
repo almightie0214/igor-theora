@@ -69,7 +69,16 @@ independent Reviewer pass
 = bootstrap merge admission
 ```
 
-기계적 checker를 만드는 T05 이전 큐 구간인 M1-T01–T04 및 보완 M1-T07에서는 Implementer와 독립 Reviewer가 이 문서와 상세 정책의 동일한 수치 상한·소유권·분리 기준을 직접 검사하고 근거를 남긴다. 이 구간은 검사 방법만 수동이며 구조 기준의 예외가 아니다. CLI가 완성되는 M1-T05 자체의 integration부터 build한 checker binary의 직접 실행 결과도 필수다. M1-T06의 문서 공개까지 기계적 검사를 미루지 않는다.
+기계적 checker를 만드는 T05 이전 큐 구간인 M1-T01–T04 및 보완 M1-T07에서는 Implementer와 독립 Reviewer가 이 문서와 상세 정책의 동일한 수치 상한·소유권·분리 기준을 직접 검사하고 근거를 남긴다. 이 구간은 검사 방법만 수동이며 구조 기준의 예외가 아니다.
+
+현재 구조 gate의 stable command는 repository root에서 다음과 같다.
+
+```text
+go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
+<task-tmp>/structurecheck[.exe] -root .
+```
+
+`[.exe]`는 Windows에서만 붙인다. Build가 성공한 경우에만 그 binary를 직접 실행하며 이전 binary로 fallback하지 않는다. Exit `0`은 exception되지 않은 hard violation 없음, `1`은 source/policy violation, `2`는 판정을 완료하지 못한 invocation·operational failure를 뜻한다. Canonical JSON stdout과 diagnostic stderr를 모두 보존한다. 자세한 report와 exception 계약은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md) 및 [문서 안내의 structural gate 절](docs/README.md#structural-complexity-gate)을 따른다.
 
 ## 금지하는 구조
 
