@@ -9,10 +9,17 @@
 3. [Graph 실행 모델](graph-execution.md)
 4. [Agent와 Studio Runtime](agents-and-runtime.md)
 5. [Context, 컴팩션과 검색](context-and-compaction.md)
-6. [Maestro](maestro.md)
-7. [자가개선](self-improvement.md)
-8. [외부 Plugin](plugins.md)
-9. [Bootstrap 로드맵](bootstrap-roadmap.md)
+6. [Bridge와 Goal 작성](bridge-and-goal-authoring.md)
+7. [Maestro](maestro.md)
+8. [자가개선](self-improvement.md)
+9. [외부 Plugin](plugins.md)
+10. [Bootstrap 로드맵](bootstrap-roadmap.md)
+
+## 구현 추적
+
+- [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)
+- Bootstrap critical path: Issues #2–#8
+- Self-hosting 이후 확장: Issues #9–#14
 
 ## 문서 규칙
 
