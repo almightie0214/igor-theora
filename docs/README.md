@@ -11,12 +11,13 @@
 3. [Code structure and complexity policy](code-structure-policy.md)
 4. [Graph 실행 모델](graph-execution.md)
 5. [Agent와 Studio Runtime](agents-and-runtime.md)
-6. [Context, 컴팩션과 검색](context-and-compaction.md)
-7. [Bridge와 Goal 작성](bridge-and-goal-authoring.md)
-8. [Maestro](maestro.md)
-9. [자가개선](self-improvement.md)
-10. [외부 Plugin](plugins.md)
-11. [Bootstrap 로드맵](bootstrap-roadmap.md)
+6. [Agent Run 진행과 예산](agent-run-budget.md)
+7. [Context, 컴팩션과 검색](context-and-compaction.md)
+8. [Bridge와 Goal 작성](bridge-and-goal-authoring.md)
+9. [Maestro](maestro.md)
+10. [자가개선](self-improvement.md)
+11. [외부 Plugin](plugins.md)
+12. [Bootstrap 로드맵](bootstrap-roadmap.md)
 
 ## 구현 추적
 
@@ -32,6 +33,7 @@
 - 새로운 subsystem owner를 추가하기 전에 기존 Flow, Crew, Studio, Maestro, Bridge 또는 Plugin Manager에 귀속할 수 없는지 먼저 확인한다.
 - 동일한 lifecycle을 여러 subsystem이 동시에 소유하지 않는다.
 - source 구조는 [`code-structure-policy.md`](code-structure-policy.md)의 파일·함수·복잡도 budget과 owner 규칙을 bootstrap부터 따른다.
+- managed Agent Run의 미지정 step budget은 count-unbounded다. 작은 숨은 `max_steps` 기본값을 도입하지 않는다.
 - legacy 이름인 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession과 Attempt는 역사적 비교나 migration 설명에서만 사용한다.
 - 내부 source는 Plugin이라고 부르지 않는다. Plugin은 외부에서 설치되는 확장만 의미한다.
 
