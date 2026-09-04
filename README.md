@@ -85,6 +85,8 @@ Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요
 
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
 
+구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다.
+
 ## 문서
 
 - [문서 안내](docs/README.md)
@@ -93,6 +95,7 @@ Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요
 - [Graph 실행 모델](docs/graph-execution.md)
 - [Agent와 Studio Runtime](docs/agents-and-runtime.md)
 - [Context, 컴팩션과 검색](docs/context-and-compaction.md)
+- [Bridge와 Goal 작성](docs/bridge-and-goal-authoring.md)
 - [Maestro](docs/maestro.md)
 - [자가개선](docs/self-improvement.md)
 - [외부 Plugin](docs/plugins.md)
