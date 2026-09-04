@@ -70,6 +70,7 @@ A → B 진행 중 누락된 선행 작업 발견
 9. **자가개선 담당은 제작자가 아니다.** 반복되는 유용한 패턴과 실패·낭비를 관찰하고 Improvement Proposal, Goal·Task draft 또는 GitHub Issue로 올린다.
 10. **Plugin은 외부 확장만 뜻한다.** 내부 provider adapter, Git service, SQLite store와 scheduler를 Plugin이라고 부르지 않는다.
 11. **복잡도는 bootstrap부터 제한한다.** lifecycle writer를 중복시키지 않고, 파일·함수·분기 상한과 책임 단위 분리를 구조 gate로 강제한다.
+12. **긴 Agent 작업을 작은 step cap으로 자르지 않는다.** 미지정 step budget은 count-unbounded이며, Progress Lease와 기계적인 진전 관찰로 장기 실행과 무한 반복을 구분한다.
 
 ## 초기 self-hosting 목표
 
@@ -84,6 +85,8 @@ Implement
 
 Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요구하지 않는다. 다만 저장소 구조 정책은 첫 source부터 적용한다. 독립 Reviewer의 pass, structural complexity gate, reviewed tree identity, non-force integration과 remote confirmation을 통과하면 자동 merge하고 다음 Task를 시작한다. Validation이 필요해지면 나중에 Graph Node로 추가하며 Flow kernel에 하드코딩하지 않는다.
 
+관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 행동 횟수는 telemetry로 기록하고, 진전하는 작업은 durable checkpoint와 Progress Lease 자동 갱신으로 이어간다. 명시적인 예산 소진은 의미적 실패와 구분해 resumable evidence로 남긴다.
+
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
 
 구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. 첫 구현 작업은 [Issue #15 — Repository 구조 계약과 complexity gate](https://github.com/almightie0214/igor-theora/issues/15)다.
@@ -96,6 +99,7 @@ Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요
 - [Code structure and complexity policy](docs/code-structure-policy.md)
 - [Graph 실행 모델](docs/graph-execution.md)
 - [Agent와 Studio Runtime](docs/agents-and-runtime.md)
+- [Agent Run 진행과 예산](docs/agent-run-budget.md)
 - [Context, 컴팩션과 검색](docs/context-and-compaction.md)
 - [Bridge와 Goal 작성](docs/bridge-and-goal-authoring.md)
 - [Maestro](docs/maestro.md)
