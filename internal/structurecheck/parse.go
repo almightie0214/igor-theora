@@ -12,7 +12,8 @@ import (
 type FailureKind string
 
 const (
-	FailureParse FailureKind = "parse"
+	FailureParse     FailureKind = "parse"
+	FailureException FailureKind = "exception"
 )
 
 // Position is a stable, root-relative source location.
@@ -33,10 +34,11 @@ type SourceFailure struct {
 // ParsedSource keeps either a parsed file or a typed failure for one source.
 // Results retain discovery order so later analysis stages remain deterministic.
 type ParsedSource struct {
-	Source  Source
-	FileSet *token.FileSet
-	File    *ast.File
-	Failure *SourceFailure
+	Source             Source
+	FileSet            *token.FileSet
+	File               *ast.File
+	Failure            *SourceFailure
+	AutomaticException *ExceptionRecord
 }
 
 // ParseSources parses every discovered source and preserves failures without
@@ -44,6 +46,10 @@ type ParsedSource struct {
 func ParseSources(sources []Source) []ParsedSource {
 	results := make([]ParsedSource, 0, len(sources))
 	for _, source := range sources {
+		if exception := automaticException(source); exception != nil {
+			results = append(results, ParsedSource{Source: source, AutomaticException: exception})
+			continue
+		}
 		fileSet := token.NewFileSet()
 		file, err := parser.ParseFile(fileSet, source.Path, source.Bytes, parser.SkipObjectResolution)
 		if err != nil {

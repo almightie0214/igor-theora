@@ -64,15 +64,17 @@ type FileMetric struct {
 
 // MetricFinding records a threshold crossing without hiding the measurement.
 type MetricFinding struct {
-	Path           string
-	Position       Position
-	Function       string
-	Metric         MetricKey
-	Observed       int
-	SoftLimit      int
-	HardLimit      int
-	Severity       Severity
-	PolicyRevision string
+	Path               string
+	Position           Position
+	Function           string
+	Metric             MetricKey
+	Observed           int
+	SoftLimit          int
+	HardLimit          int
+	Severity           Severity
+	PolicyRevision     string
+	Excepted           bool
+	ExceptionReference string
 }
 
 // MetricResult is the typed output of structural metric analysis. Parse
