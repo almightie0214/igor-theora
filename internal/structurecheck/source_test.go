@@ -1,0 +1,251 @@
+package structurecheck
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+func TestDiscoverReturnsSortedGoSources(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "z.go", "package sample\n")
+	writeTestFile(t, root, "nested/a_test.go", "package nested\n")
+	writeTestFile(t, root, "nested/ignore.txt", "not Go\n")
+	writeTestFile(t, root, ".git/ignored.go", "package ignored\n")
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+
+	got := make([]string, 0, len(sources))
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{"nested/a_test.go", "z.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+	if !sources[0].Test {
+		t.Fatal("nested/a_test.go was not classified as test source")
+	}
+	if sources[1].Test {
+		t.Fatal("z.go was classified as test source")
+	}
+}
+
+func TestDiscoverIncludesAllSourceNamesWithoutBroadIgnores(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".hidden/hidden.go", "package hidden\n")
+	writeTestFile(t, root, ".github/tool.go", "package github\n")
+	writeTestFile(t, root, "build/tagged_windows.go", "//go:build windows\n\npackage tagged\n")
+	writeTestFile(t, root, "testdata/fixture.go", "package fixture\n")
+	writeTestFile(t, root, "tmp/temporary.go", "package temporary\n")
+	writeTestFile(t, root, "vendor/dependency.go", "package dependency\n")
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	got := make([]string, 0, len(sources))
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{
+		".github/tool.go",
+		".hidden/hidden.go",
+		"build/tagged_windows.go",
+		"testdata/fixture.go",
+		"tmp/temporary.go",
+		"vendor/dependency.go",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+}
+
+func TestDiscoverReturnsTypedRootError(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing")
+
+	_, err := Discover(root)
+	var discoveryErr *DiscoveryError
+	if !errors.As(err, &discoveryErr) {
+		t.Fatalf("Discover() error = %T %v, want *DiscoveryError", err, err)
+	}
+	if discoveryErr.Op != "resolve root" {
+		t.Fatalf("DiscoveryError.Op = %q, want resolve root", discoveryErr.Op)
+	}
+}
+
+func TestDiscoverDoesNotFollowDirectorySymlink(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	outside := t.TempDir()
+	writeTestFile(t, outside, "outside.go", "package outside\n")
+	if err := os.Symlink(outside, filepath.Join(root, "linked.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	if len(sources) != 0 {
+		t.Fatalf("Discover() sources = %v, want none", sources)
+	}
+}
+
+func TestDiscoverRejectsFileSymlinkOutsideRoot(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := writeTestFile(t, outside, "outside.go", "package outside\n")
+	if err := os.Symlink(target, filepath.Join(root, "linked.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	_, err := Discover(root)
+	if err == nil {
+		t.Fatal("Discover() error = nil, want outside-root symlink error")
+	}
+}
+
+func TestReadRegularSourceDetectsSymlinkWhenDirEntryTypeIsUnknown(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := writeTestFile(t, outside, "outside.go", "package outside\n")
+	path := filepath.Join(root, "linked.go")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	_, _, err := readRegularSource(root, path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
+	if err == nil {
+		t.Fatal("readRegularSource() error = nil, want outside-root symlink error")
+	}
+}
+
+func TestDiscoverPreservesSourcesCollectedBeforeFailure(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	outside := t.TempDir()
+	writeTestFile(t, root, "a.go", "package sample\n")
+	target := writeTestFile(t, outside, "outside.go", "package outside\n")
+	if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	sources, err := Discover(root)
+	if err == nil {
+		t.Fatal("Discover() error = nil, want outside-root symlink error")
+	}
+	if len(sources) != 1 || sources[0].Path != "a.go" {
+		t.Fatalf("Discover() sources = %v, want collected a.go", sources)
+	}
+}
+
+func TestDiscoverAcceptsFileSymlinkWithinRoot(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	target := writeTestFile(t, root, "source.go", "package sample\n")
+	if err := os.Symlink(target, filepath.Join(root, "alias.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	got := make([]string, 0, len(sources))
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{"alias.go", "source.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+}
+
+func TestParseSourcesPreservesSuccessAndTypedFailure(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "bad.go", "package sample\nfunc broken( {\n")
+	writeTestFile(t, root, "good.go", "package sample\nfunc good() {}\n")
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+
+	results := ParseSources(sources)
+	if len(results) != 2 {
+		t.Fatalf("ParseSources() result count = %d, want 2", len(results))
+	}
+	bad := results[0]
+	if bad.Source.Path != "bad.go" || bad.File != nil || bad.Failure == nil {
+		t.Fatalf("bad result = %#v", bad)
+	}
+	if bad.Failure.Kind != FailureParse || bad.Failure.Path != "bad.go" {
+		t.Fatalf("bad failure = %#v", bad.Failure)
+	}
+	if bad.Failure.Position.Line != 2 || bad.Failure.Position.Column == 0 {
+		t.Fatalf("bad failure position = %#v, want line 2 with a column", bad.Failure.Position)
+	}
+	good := results[1]
+	if good.Source.Path != "good.go" || good.File == nil || good.Failure != nil {
+		t.Fatalf("good result = %#v", good)
+	}
+}
+
+func TestParseSourcesRejectsInvalidUTF8(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "invalid.go")
+	if err := os.WriteFile(path, []byte{'p', 'a', 'c', 'k', 'a', 'g', 'e', ' ', 0xff}, 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	results := ParseSources(sources)
+	if len(results) != 1 || results[0].Failure == nil || results[0].Failure.Kind != FailureParse {
+		t.Fatalf("ParseSources() results = %#v, want one parse failure", results)
+	}
+}
+
+type unknownTypeDirEntry struct {
+	name string
+}
+
+func (entry unknownTypeDirEntry) Name() string         { return entry.name }
+func (unknownTypeDirEntry) IsDir() bool                { return false }
+func (unknownTypeDirEntry) Type() fs.FileMode          { return 0 }
+func (unknownTypeDirEntry) Info() (fs.FileInfo, error) { return nil, errors.New("not implemented") }
+
+func writeTestFile(t *testing.T, root, relative, contents string) string {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	return path
+}
+
+func requireSymlink(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		probeRoot := t.TempDir()
+		probeTarget := writeTestFile(t, probeRoot, "target", "probe")
+		probeLink := filepath.Join(probeRoot, "link")
+		if err := os.Symlink(probeTarget, probeLink); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+}
