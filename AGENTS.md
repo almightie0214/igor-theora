@@ -2,7 +2,7 @@
 
 이 파일은 Igor Theora를 수정하는 모든 managed Agent와 direct development session이 먼저 따라야 하는 저장소 공통 계약이다. 역할별 `agent.md`와 Skill은 이 계약을 구체화할 수 있지만 약화하거나 우회할 수 없다.
 
-상세하고 수치적인 정본은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md)다.
+상세하고 수치적인 구조 정본은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md)이며, 장기 Agent 실행의 예산 정본은 [`docs/agent-run-budget.md`](docs/agent-run-budget.md)다.
 
 ## 저장소 방향
 
@@ -45,6 +45,17 @@
 - Implementer와 Fixer는 변경 뒤 구조 budget을 확인하고 위반을 숨기기 위해 파일만 쪼개지 않는다.
 - Reviewer는 하드 상한, lifecycle owner 중복, god object, cross-subsystem direct write와 무의미한 분할을 blocking finding으로 다룬다.
 
+## Agent Run 진행과 예산
+
+- 관리형 Agent Run에 작은 전역 기본 `max_steps`를 두지 않는다.
+- `max_steps` 또는 동등한 count ceiling이 미지정이면 **count-unbounded**를 의미한다. `20`, `50` 같은 숨은 default나 Provider Adapter 내부 clamp로 바꾸지 않는다.
+- Agent Step 수는 기본적으로 telemetry와 무진전 탐지에 사용하며, 횟수가 많다는 이유만으로 진행 중인 작업을 실패시키지 않는다.
+- 무한 반복은 작은 step cap이 아니라 기계적인 Progress Lease, checkpoint, token·비용·시간 budget과 no-progress detection으로 제어한다.
+- Progress Lease는 실제 진전이 관찰되면 Studio가 자동 갱신한다. 매 구간마다 Agent, 사용자, Flow 또는 Maestro의 허가를 받지 않는다.
+- 명시적인 hard step cap은 bounded probe나 사용자가 요구한 작업에만 허용하며, 값·출처·이유를 Run Manifest에 기록한다.
+- budget exhaustion은 곧바로 의미적 작업 실패가 아니다. 현재 checkpoint와 remaining work를 가진 resumable 상태로 Flow에 반환할 수 있어야 한다.
+- step budget 소진 시 Tool을 제거하고 미완성 상태에서 best-effort final answer만 강제하는 방식을 기본 동작으로 사용하지 않는다.
+
 ## Bootstrap merge 정책
 
 Bootstrap 동안 전체 test suite, CI와 별도 acceptance engine은 mandatory가 아니다. 그러나 구조 정책은 새 코어가 다시 거대한 절차형 코드로 굳는 것을 막는 저장소 계약이므로 예외가 아니다.
@@ -68,5 +79,6 @@ independent Reviewer pass
 - 모든 대화, Tool call과 로그를 Graph Node로 만드는 구조
 - 역할별 계약과 Skill을 무시하고 거대한 공통 prompt를 모든 Agent에게 주입하는 구조
 - 내부 service와 adapter를 Plugin이라고 부르는 구조
+- 관리형 Agent Run에 작은 숨은 step cap을 넣어 긴 작업을 조기 종료하는 구조
 
 작은 파일 자체가 목표는 아니다. **한 책임이 이해 가능한 크기로 유지되고, 실패와 변경의 영향 범위가 좁게 남는 것**이 목표다.
