@@ -1,0 +1,265 @@
+# 전체 아키텍처
+
+> 상태: 초기 architecture authority
+
+Igor Theora는 graph-native 실행, 역할별 Agent 협업, 직접 provider model 호출, 자동 integration과 예외 복구를 하나의 제품으로 제공한다. 물리적으로는 작게 시작하되 책임과 writer 경계는 처음부터 분명히 둔다.
+
+## Process topology
+
+```text
+OS service manager
+└─ Maestro process
+   └─ Bridge process
+      ├─ Bridge UI/API
+      ├─ Flow module
+      ├─ Crew module
+      ├─ Studio module
+      └─ Plugin Manager module
+```
+
+### Maestro process
+
+Bridge와 운명을 공유하지 않는 최소 process다.
+
+- Bridge 시작·정상 종료·강제 종료·재시작
+- heartbeat와 progress 감시
+- restart loop 제한
+- binary 교체와 handoff
+- stuck/exhausted incident 개설
+- 필요 시 Conductor Agent를 통한 Graph 재설계 지시
+
+Maestro 자신을 살리는 일은 systemd, Windows Service 같은 OS service manager에 맡긴다.
+
+### Bridge process
+
+사용자-facing application shell이자 초기 composition root다.
+
+- Chat과 Room UI/API
+- brainstorming, grilling, synthesis와 publish
+- Goal·Task draft와 사용자 승인
+- Graph, Room, Agent, usage와 incident projection
+- Flow, Crew, Studio와 Plugin Manager 조립
+
+Bridge는 Goal·Graph·Agent·Room의 정본 writer가 아니다.
+
+## Logical modules
+
+### Flow
+
+Flow는 실행 lifecycle의 유일한 owner다.
+
+```text
+Goal / Task Graph
+Execution Graph
+Node / Edge / NodeRun
+Ready Frontier
+Retry / Resume
+Resource scheduling
+Artifact progression
+Integration policy
+Graph Revision
+```
+
+Flow는 provider request, prompt, Skill body, Room transcript 또는 Tool wire를 직접 다루지 않는다.
+
+### Crew
+
+Crew는 직원과 역량의 owner다.
+
+```text
+Agent
+Role
+Role Contract / agent.md
+Agent Profile
+Skill
+Tool Authority
+```
+
+Crew는 실제 provider/model/account를 선택하거나 Model Invocation을 실행하지 않는다. Agent Profile에는 필요한 model capability와 선호 정책을 둘 수 있지만 실제 route는 Studio가 resolve한다.
+
+### Studio
+
+Studio는 Agent가 실제로 일하는 runtime이다.
+
+```text
+Room / Agent Lane / Room Journal
+Context Pager / Resolver / Composer
+Provider Adapter / Model Catalog / Account
+Model Invocation / Continuation Handle
+Tool-call loop
+Workspace / process / Git execution
+Usage / cache lineage
+```
+
+Studio의 provider integration은 provider native harness가 아니라 직접 HTTP protocol adapter다.
+
+### Plugin Manager
+
+Plugin Manager는 외부 확장 lifecycle을 관리한다.
+
+```text
+discover / install / update / remove
+version pin
+trust and permission
+Project activation
+Plugin Host execution
+```
+
+내부 service와 provider adapter는 Plugin Manager를 통하지 않는다.
+
+## 정상 실행 경로
+
+```text
+Bridge
+→ Goal·Task Graph publish command
+
+Flow
+→ ready Node 계산
+→ Role과 input Artifact를 가진 execution request 생성
+
+Crew
+→ Role에 맞는 Agent, Role Contract, Skill과 Tool Authority resolve
+
+Studio
+→ Room 또는 Agent Lane 선택
+→ context와 effective Tool set 조립
+→ provider/model 직접 호출
+→ Tool/workspace 실행
+→ structured result, Artifact와 receipt 반환
+
+Flow
+→ NodeRun 결과 기록
+→ outcome Edge 활성화
+→ review/fix/integration 진행
+→ merge 완료 뒤 다음 ready Node 실행
+```
+
+Crew와 Studio는 Node의 성공, 실패 또는 다음 경로를 결정하지 않는다. Studio가 반환한 실행 결과를 Flow가 현재 Node policy와 Graph 상태에 따라 해석한다.
+
+## 예외 실행 경로
+
+```text
+NodeRun 실패
+→ Flow의 bounded retry/resume
+→ 소진 또는 progress 불가
+→ Incident
+→ Maestro
+```
+
+Maestro는 다음을 선택할 수 있다.
+
+- 같은 Node를 다른 Agent/model 정책으로 다시 시도
+- Task A를 재설계한 A′로 supersede
+- A와 B 사이에 누락된 Task C 삽입
+- subgraph park 또는 cancel
+- 사용자 판단을 위한 Incident Room 개설
+- Bridge process restart 또는 binary 교체
+
+의미적 판단은 Maestro Conductor와 필요한 Agent가 수행할 수 있고, 구조적 Graph revision 검증과 실제 write는 Flow가 수행한다.
+
+## 저장 구조
+
+초기에는 하나의 SQLite database를 사용할 수 있다. 하지만 table과 writer ownership은 논리적으로 분리한다.
+
+```text
+Flow-owned
+- Goal / Task / Graph revision
+- Node / Edge / NodeRun
+- Artifact reference / resource lease / integration
+
+Crew-owned
+- Agent / Role / Role Contract revision
+- Skill revision / Tool Authority
+
+Studio-owned
+- Room / Agent Lane / Room Journal
+- Context View / Archive Segment / retrieval record
+- Model Invocation / provider lineage / Tool invocation
+
+Plugin Manager-owned
+- installed Plugin / permission / activation / host state
+```
+
+Maestro는 Bridge database가 잠기거나 손상되어도 restart 결정을 내릴 수 있도록 작은 독립 incident/runtime store를 갖는 편이 좋다.
+
+한 database를 공유해도 다른 module의 table을 직접 update하지 않는다.
+
+## Interface boundary
+
+초기에는 in-process interface를 사용한다.
+
+```text
+Flow → Crew      Agent resolve
+Flow → Studio    Agent execution / resume / cancel
+Studio → Flow    read-only Graph context / typed domain command
+Bridge → owners  query / command
+Maestro → Bridge process control
+Maestro → Flow   exceptional recovery command
+```
+
+처음부터 HTTP/RPC를 사용하지 않는 이유:
+
+- serialization과 protocol migration 비용 회피
+- distributed transaction과 partial failure 방지
+- local debugging 단순화
+- self-hosting bootstrap 속도 확보
+
+그러나 호출은 stable domain contract와 opaque identity를 통해 수행한다. 나중에 Studio 또는 Plugin Host를 별도 process로 분리해야 한다면 동일 contract 뒤에 transport adapter를 추가한다.
+
+## 외부 API namespace
+
+외부 이름은 내부 module 이름과 분리한다.
+
+```text
+goals.*
+tasks.*
+graphs.*
+nodes.*
+runs.*
+rooms.*
+agents.*
+skills.*
+tools.*
+maestro.*
+plugins.*
+```
+
+내부에서 Crew, Studio 또는 persistence 이름이 바뀌더라도 public domain verb는 유지할 수 있어야 한다.
+
+## 실행과 협업의 직교성
+
+Graph와 Room은 서로 다른 축이다.
+
+```text
+Graph
+= 무엇이 어떤 조건으로 진행되는가
+
+Room
+= 사용자와 Agent가 어떤 공동 문맥에서 협업하는가
+```
+
+- 하나의 Room이 여러 Node를 걸쳐 유지될 수 있다.
+- 하나의 Node에 여러 Agent가 같은 Room에서 참여할 수 있다.
+- 독립 retry, 권한, output 또는 approval이 필요하면 별도 Node로 승격한다.
+- 모든 Agent turn을 Node로 만들지 않는다.
+- 독립 Reviewer는 기존 실행 Room의 raw private context를 공유하지 않는 forked/isolated Room을 기본으로 한다.
+
+## 내부 비동기 층
+
+비동기는 세 층으로 분리한다.
+
+| 층 | owner | 예시 |
+| --- | --- | --- |
+| Graph async | Flow | 독립 Node와 Task의 병렬 실행 |
+| Agent-turn async | Studio | 한 Model Invocation 안의 비동기 ToolCall과 pending result |
+| System async | Maestro | process crash, restart, 장기 stuck와 incident |
+
+Provider-native async나 multi-agent 기능은 Studio 내부 최적화일 뿐 Flow Graph의 정본을 대체하지 않는다.
+
+## 초기 배포 원칙
+
+- 새 repository에서 시작한다.
+- 기존 database와 API compatibility를 구현하지 않는다.
+- Auto Relay는 새 코어를 만드는 외부 개발 harness로 사용할 수 있다.
+- 첫 self-hosting loop가 돌아가기 전에는 범용 workflow DSL, marketplace, 고급 memory와 완전한 병렬 통합을 만들지 않는다.
+- visible behavior를 작은 순차 Task로 구현하고 자동 review/merge/next loop를 먼저 완성한다.
