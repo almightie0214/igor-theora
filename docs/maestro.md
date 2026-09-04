@@ -1,0 +1,309 @@
+# Maestro
+
+> 상태: 초기 architecture authority
+
+Maestro는 Igor Theora의 정상 scheduler가 아니다. Bridge process의 생존을 지키고, Flow의 정상 retry/resume 범위로 해결할 수 없는 incident에서 구조적 복구를 지휘한다.
+
+```text
+Flow
+= 건강한 실행의 진행
+
+Maestro
+= 실행이 건강하지 않을 때의 생존과 구조 복구
+```
+
+## Process 위치
+
+```text
+OS service manager
+└─ Maestro process
+   └─ Bridge process
+      ├─ Flow
+      ├─ Crew
+      ├─ Studio
+      └─ Plugin Manager
+```
+
+Maestro는 Bridge가 crash, deadlock 또는 binary 교체로 종료되어도 살아 있어야 한다. Maestro 자체의 생존은 OS service manager가 담당한다.
+
+## 두 부분
+
+### Watchdog
+
+모델을 사용하지 않는 최소 runtime이다.
+
+```text
+Bridge start / graceful stop / force stop
+heartbeat and progress observation
+hang and crash detection
+restart backoff and restart limit
+binary replacement and handoff
+last known process identity
+incident recording
+```
+
+Watchdog는 의미적 Task 판단을 하지 않는다. process가 살아 있는지, progress가 있는지, restart policy를 적용해야 하는지만 결정한다.
+
+### Conductor
+
+Incident의 의미를 분석하고 복구 방향을 정하는 Maestro 전용 Agent 역할이다.
+
+```text
+왜 Task A가 반복해서 실패했는가?
+같은 Node를 다시 실행할 문제인가?
+A의 설계를 바꾼 A′가 필요한가?
+A에서 B로 가기 전에 C가 필요한가?
+어떤 Artifact와 Agent Lane을 재사용할 수 있는가?
+사용자 판단이 필요한가?
+```
+
+Conductor는 Crew에 등록된 Agent이고 Studio를 통해 실행된다. Studio가 정상화되지 않았다면 Watchdog가 먼저 Bridge를 재기동한 뒤 Conductor를 실행한다.
+
+## 정상 실행과의 경계
+
+다음은 Flow가 처리한다.
+
+```text
+provider overload
+일회성 provider crash
+usage route failover
+같은 Node의 bounded resume/fresh retry
+일반 review/fix loop
+resource wait
+integration queue wait
+```
+
+다음은 Maestro incident 후보다.
+
+```text
+Node retry/resume exhaustion
+동일 Task의 반복된 의미적 실패
+Ready Frontier가 비었지만 Goal이 terminal이 아님
+resource나 lease가 장시간 전진하지 않음
+Graph가 잘못되어 downstream input을 만들 수 없음
+Bridge process crash/hang
+recovery 후 동일 crash 반복
+외부 effect 상태가 불명확해 자동 진행 불가
+사용자 attention이 장시간 필요한 상태
+```
+
+Flow는 incident evidence를 immutable하게 기록하고 Maestro에 알린다. Maestro가 정상 NodeRun마다 승인하거나 개입해서는 안 된다.
+
+## Incident
+
+Incident는 최소한 다음을 가진다.
+
+```text
+incident identity and class
+source Goal / Task / Node / NodeRun
+failure and retry history
+latest Graph revision
+input/output Artifact lineage
+Agent, Skill, Tool and model history
+workspace and effect state
+available safe actions
+process/runtime observations
+```
+
+Incident의 상태는 process 상태와 의미적 해결 상태를 구분한다.
+
+```text
+open
+investigating
+waiting_for_user
+repair_planned
+applying
+resolved
+parked
+```
+
+## Incident Room
+
+복잡한 incident는 다중 Agent Room에서 분석할 수 있다.
+
+```text
+Incident Room
+├─ Maestro Conductor
+├─ Failure Analyst
+├─ Planner
+├─ 관련 Implementer
+├─ optional Domain Specialist
+└─ optional 사용자
+```
+
+참여 Agent는 각자의 Role Contract, Skill과 Tool Authority를 유지한다. Incident Room이라는 이유로 권한이 합쳐지지 않는다.
+
+Shared Board에는 다음이 올라간다.
+
+```text
+failure evidence
+current Graph
+known safe Artifact
+unresolved effects
+candidate explanations
+repair options
+user decisions
+```
+
+## 복구 행동
+
+### 같은 Node 재실행
+
+다른 Agent, model, Skill set 또는 workspace rebuild로 같은 Node를 다시 시도한다.
+
+```text
+Node N
+├─ Run 1..3 exhausted
+└─ Run 4 / Maestro-authorized repair profile
+```
+
+Node 의미와 input/output contract가 같다면 새 Task를 만들지 않는다.
+
+### Task supersede
+
+기존 Task 설계 자체가 잘못된 경우 A′를 만든다.
+
+```text
+revision 1:
+A → B
+
+revision 2:
+A  = exhausted historical Task
+A′ = supersedes A
+A′ → B
+```
+
+A의 history와 Artifact를 수정하거나 삭제하지 않는다. A′가 downstream을 그대로 이어받으려면 output contract가 호환되어야 한다.
+
+### prerequisite 삽입
+
+누락된 Task C가 필요한 경우 새 revision에서 삽입한다.
+
+```text
+revision 1:
+A → B
+
+revision 2:
+A → C → B
+```
+
+C는 B가 요구하는 input Artifact를 명시적으로 만들어야 한다.
+
+### subgraph park/cancel
+
+안전하게 자동 진행할 수 없거나 사용자의 결정이 필요한 경우 관련 subgraph만 park한다. 독립 Task는 정책상 계속 진행할 수 있다.
+
+### process restart
+
+Watchdog가 Bridge를 정상 종료하고 재시작한다. 정상 종료가 불가능하면 bounded drain 뒤 강제 종료한다. 이름 기반 global process kill은 사용하지 않고 정확한 child process identity를 사용한다.
+
+### binary replacement
+
+새 binary 준비, 기존 Bridge drain, process 교체, health confirmation과 rollback을 관리한다. source merge와 running binary 교체는 별개의 사실이다.
+
+## Graph revision authority
+
+Maestro는 exceptional Graph repair를 지시할 authority를 가진다. 그러나 Graph storage를 직접 수정하지 않는다.
+
+```text
+Maestro
+→ typed Graph revision command
+
+Flow
+→ current revision 확인
+→ cycle/input/output/history/resource 검증
+→ 새 Graph Revision append
+→ Ready Frontier 재계산
+```
+
+이 경계는 Maestro를 단순 advisory Agent로 만들기 위한 것이 아니라, 의미적 authority와 구조 write owner를 분리하기 위한 것이다. policy가 허용하면 Maestro command는 사람 승인 없이 적용될 수 있다.
+
+## 사용자 승인 정책
+
+Incident 행동은 위험도에 따라 project policy로 정한다.
+
+### 자동 허용 가능
+
+```text
+같은 Node의 Agent/model 교체
+read-only 조사 Node 추가
+기존 output contract를 유지하는 prerequisite 추가
+park와 bounded restart
+```
+
+### 명시 승인 권장
+
+```text
+Goal 의미 변경
+Tool Authority 확대
+external Plugin 설치
+secret/network permission 추가
+integration policy 변경
+force operation
+```
+
+Bootstrap 단계에서는 source가 Git으로 보호되더라도 force-push, destructive delete와 credential 변경은 자동화하지 않는다.
+
+## Restart 후 복구
+
+Bridge가 재시작되면:
+
+```text
+1. Studio가 Room Journal, Agent Lane와 Model Invocation 상태를 연다.
+2. Flow가 running lease가 만료된 NodeRun을 interrupted로 표시한다.
+3. 이미 terminal인 Node와 Artifact는 유지한다.
+4. Flow가 normal continuation policy를 먼저 적용한다.
+5. 전진할 수 없는 실행만 Incident로 Maestro에 전달한다.
+```
+
+restart 자체가 모든 Task와 Goal을 실패시키지 않는다.
+
+## Progress와 stuck 판정
+
+단순 wall-clock timeout만으로 stuck를 판정하지 않는다. progress evidence를 본다.
+
+```text
+NodeRun event sequence advance
+Model Invocation activity
+Tool progress/receipt
+Artifact production
+Room user wait
+resource lease state
+```
+
+정상적인 장기 model/tool 실행과 deadlock을 구분하기 위해 Node/Tool별 activity policy를 둔다.
+
+## Maestro가 하지 않는 일
+
+- 정상 Ready Frontier scheduling
+- 모든 NodeRun의 retry 승인
+- provider HTTP request 조립
+- Agent Role, Skill과 Tool Authority 수정
+- Room context 컴팩션
+- Git merge의 실제 process 실행
+- 실행 evidence rewrite
+- 자기 자신의 Tool 권한 확대
+
+## 초기 구현 범위
+
+첫 Maestro는 다음만 제공해도 된다.
+
+```text
+Bridge child process start/stop/restart
+heartbeat와 exact child identity
+bounded restart loop
+Bridge 종료 뒤 재기동
+incident record
+manual restart command
+```
+
+그 뒤 self-hosting loop가 돌아가면 다음을 추가한다.
+
+```text
+progress-based stuck detection
+Incident Room
+Conductor Agent
+Task supersede
+prerequisite insertion
+binary replacement and rollback
+```
