@@ -108,7 +108,7 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 - Reviewer 입력용 soft warning
 - bootstrap integration 전 gate command seam
 
-B0의 M1-T01–T04에서는 동일한 문서 기준을 Implementer와 독립 Reviewer가 직접 검사하고 근거를 남긴다. CLI가 완성되는 M1-T05 자체의 integration부터 build한 checker binary를 직접 실행해 같은 상한을 기계적 gate로도 강제한다. M1-T06의 계약 공개까지 적용을 미루지 않는다.
+B0의 T05 이전 큐 구간인 M1-T01–T04 및 보완 M1-T07에서는 동일한 문서 기준을 Implementer와 독립 Reviewer가 직접 검사하고 근거를 남긴다. M1-T07은 선행 테스트의 확인된 구조 위반을 해소하는 보완 Task이며 T04와 T05 사이에 실행한다. CLI가 완성되는 M1-T05 자체의 integration부터 build한 checker binary를 직접 실행해 같은 상한을 기계적 gate로도 강제한다. M1-T06의 계약 공개까지 적용을 미루지 않는다.
 
 ### B1 — Process skeleton
 

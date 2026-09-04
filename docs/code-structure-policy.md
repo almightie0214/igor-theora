@@ -269,7 +269,7 @@ independent Reviewer pass
 
 전체 test suite, CI, lint와 별도 acceptance engine은 여전히 mandatory가 아니다. 구조 gate는 품질 평가 전반을 대신하지 않으며, 새 실행 코어의 복잡도가 초기에 굳는 것을 막는 좁은 하드 제약이다.
 
-M1-T01–T04에서는 [`AGENTS.md`](../AGENTS.md)의 동일한 수치 상한·소유권·분리 기준을 Implementer와 독립 Reviewer가 직접 검사하고 근거를 남긴다. 구조 기준은 완화하지 않으며, 아직 구현하지 않은 metric을 자동 검증했다고 주장하지 않는다. M1-T05 자체의 integration부터 이번 tree로 build한 checker binary를 직접 실행해 hard violation 없음도 확인한다. M1-T06은 이 seam을 공개하는 Task이며 기계적 gate 적용을 그때까지 미루는 근거가 아니다.
+T05 이전 큐 구간인 M1-T01–T04 및 보완 M1-T07에서는 [`AGENTS.md`](../AGENTS.md)의 동일한 수치 상한·소유권·분리 기준을 Implementer와 독립 Reviewer가 직접 검사하고 근거를 남긴다. 구조 기준은 완화하지 않으며, 아직 구현하지 않은 metric을 자동 검증했다고 주장하지 않는다. 이미 구현된 metric은 보조 검증에도 사용하며, 알려진 hard violation을 후속 gate 공개 Task로 미루지 않는다. M1-T05 자체의 integration부터 이번 tree로 build한 checker binary를 직접 실행해 hard violation 없음도 확인한다. M1-T06은 이 seam을 공개하는 Task이며 기계적 gate 적용을 그때까지 미루는 근거가 아니다.
 
 ## 11. 정책 변경
 

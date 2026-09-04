@@ -301,12 +301,13 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 
 §11은 milestone 전체 완료 조건이다. 개별 Task는 아래 완료 경계와 해당 기능의 fixture만 충족하면 된다. 후속 Task의 기능이 아직 없다는 이유로 현재 Task의 범위를 확대하거나 완료를 거절하지 않는다. 각 Task는 자기 변경과 기존 test가 통과하는 build 가능한 tree를 남긴다.
 
-구조 gate의 전환 경계는 다음과 같다. T01–T04는 Implementer와 독립 Reviewer가 동일한 수치 상한·소유권·의미 있는 책임 분리 기준을 직접 검사하고 근거를 남긴다. 아직 없는 checker 기능은 요구하지 않지만 구조 기준 자체를 면제하지 않는다. T05 자체의 integration부터 해당 candidate tree로 checker를 build하고 binary를 직접 실행한 gate 결과도 필수다. T06의 계약 공개까지 기계적 gate 적용을 미루지 않는다. 모든 구간에서 독립 Reviewer pass, reviewed tree identity, non-force integration과 target ref 확인은 유지한다.
+구조 gate의 전환 경계는 다음과 같다. T05 이전 큐 구간인 T01–T04 및 보완 T07은 Implementer와 독립 Reviewer가 동일한 수치 상한·소유권·의미 있는 책임 분리 기준을 직접 검사하고 근거를 남긴다. 아직 없는 checker 기능은 요구하지 않지만 구조 기준 자체를 면제하지 않는다. T05 자체의 integration부터 해당 candidate tree로 checker를 build하고 binary를 직접 실행한 gate 결과도 필수다. T06의 계약 공개까지 기계적 gate 적용을 미루지 않는다. 모든 구간에서 독립 Reviewer pass, reviewed tree identity, non-force integration과 target ref 확인은 유지한다. 실행 순서는 ID 숫자가 아니라 아래 목록과 TASKS.md의 큐 순서이며, 보완 T07은 T04 뒤·T05 앞에 둔다.
 
 - `M1-T01` — Go module, deterministic `.go` discovery와 fail-closed parse result를 만든다. §2, §3, §4, §9 `{solo}`
 - `M1-T02` — production/test/file/function logical-line metric과 soft/hard boundary를 구현한다. §5.1, §6, §11.2–3 `{solo}`
 - `M1-T03` — function/method/literal cyclomatic complexity와 nesting depth를 구현한다. §5.2–3, §6, §11.4–5 `{solo}`
 - `M1-T04` — 자동 분류와 exact-path manual exception manifest 검증·감사 inventory를 구현한다. §4.2, §7, §10, §11.7 `{solo}`
+- `M1-T07` — 선행 테스트 callback의 확인된 구조 위반 C-002를 기존 검증 의미를 보존하며 해소한다. §16 `{solo}`
 - `M1-T05` — canonical JSON renderer, policy/schema revision과 direct binary exit mapping을 완성한다. §3, §8, §10, §11.6·8–9 `{solo}`
 - `M1-T06` — build/direct-run gate seam을 repository 계약에 publish하고 checker self-dogfood와 B1 handoff를 검증한다. §9, §11.10–12, §12 `{solo}`
 
@@ -318,6 +319,7 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 | M1-T02 | Parsed source의 file/function logical lines와 threshold finding. §11.2–3을 typed result로 검증한다. | OS exit와 JSON byte comparison은 T05다. |
 | M1-T03 | Function/method/literal complexity·nesting record와 §11.4–5 fixture. | Exception 적용과 report formatting은 T04–05다. |
 | M1-T04 | Parse 전 자동 분류, parse 후 수동 exception 검증, metric을 숨기지 않는 inventory와 §11.7 fixture. | Canonical stdout과 OS exit는 T05다. |
+| M1-T07 | §16의 구조 위반을 해소하고 기존 boundary·finding identity 검증을 보존한다. 실제 metric pipeline과 독립 수동 집계로 확인한다. | CLI 완성은 T05, 전체 acceptance 공개는 T06이다. |
 | M1-T05 | 전체 pipeline을 연결한 CLI, canonical report와 direct binary exit `0/1/2`. §11.6·8–9와 build 실패 시 실행 금지를 확인한다. | 계약 공개와 repository 전체 self-dogfood는 T06이다. |
 | M1-T06 | §11 전체를 확인하고 direct build/run seam을 AGENTS.md·문서 안내에 공개한다. B1이 사용할 산출물 위치와 명령을 명시한다. | Product runtime은 B1이다. |
 
@@ -339,3 +341,24 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 - **Exception이 우회로가 되는 위험:** exact file/metric만 허용하고 stale·invalid entry를 blocking으로 만든다.
 - **Checker 자체가 첫 monolith가 되는 위험:** CLI, typed decision, filesystem discovery, metrics와 renderer의 변경 이유를 분리하고 self-dogfood한다.
 - **B0/B1 scope 중복:** B0는 checker module만 만들고 product binary와 runtime ownership은 B1에 남긴다.
+
+## 16. M1-T07 — 선행 테스트 구조 위반 보완
+
+조율 finding C-002는 commit `21eb4e56e84938ca1a94e18673ec7d33643917cb`의 실제 metric pipeline과 별도 AST 분기 집계로 재현됐다.
+
+| 대상 | Cyclomatic complexity / hard limit | 독립 집계 |
+| --- | --- | --- |
+| `internal/structurecheck/metrics_test.go`, `TestLogicalLineFileThresholdBoundaries`의 literal (27:20) | 16 / 15 | base 1 + if 8 + `||` 7 |
+| 같은 파일, `TestLogicalLineFunctionThresholdBoundaries`의 literal (72:46) | 17 / 15 | base 1 + if 7 + `||` 9 |
+| `internal/structurecheck/complexity_test.go`, `TestComplexityAndNestingHardBoundaries`의 literal (151:20) | 16 / 15 | base 1 + if 9 + `||` 6 |
+
+위치는 재현 commit 기준이며 구현자는 현재 source에서 identity를 확인한다. 문자열 fixture의 복잡도가 아니라 실행되는 test assertion callback의 위반이므로 fixture 예외 대상이 아니다. Test 함수에도 production과 동일한 complexity 상한이 적용된다. 알려진 위반은 T06까지 미루지 않는다.
+
+범위와 완료 조건:
+
+- 세 callback의 검증 책임을 의미 있게 정리하여 각각 complexity ≤15를 만족시킨다. 예를 들어 기대하는 metric/finding contract를 명시적으로 구성해 비교하거나 독립된 검증 책임을 분리할 수 있다.
+- 기존 production/test/function boundary, soft/hard 비중복, identity·position·path·limit·revision 검증과 fixture를 유지한다. 판정 의미나 수치 상한을 변경하지 않는다.
+- 예외 추가, ignore 확대, statement packing, 의미 없는 forwarding wrapper로 위반을 숨기지 않는다. 새 production abstraction은 필요하지 않다.
+- `go test ./...`를 통과하고, 현재 source에 대한 `Discover → ParseSources → AnalyzeMetrics`와 영향받은 함수/literal의 독립 수동 집계로 결과를 확인한다. T04의 자동 exception 분류 경계를 적용한다.
+- 모든 기존 구조 budget을 유지하고 새 hard violation을 만들지 않는다. CLI 이전의 진단 utility·overlay 등은 저장소 밖 task temp에 두고 진단 방법과 실제 측정값을 리뷰 evidence로 남긴다.
+- 기존 완료 Task의 기록을 수정하지 않는다. T07은 T04를 소비하고 T05보다 먼저 통합한다. T05 direct binary gate와 T06 acceptance·handoff는 그대로 유지한다.
