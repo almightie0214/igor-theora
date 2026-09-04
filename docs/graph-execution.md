@@ -102,6 +102,8 @@ Implement.candidate: git-tree/v1
 → Review.candidate: git-tree/v1
 ```
 
+B2의 첫 구현은 [M3 상세 명세](design/M3-B2-FLOW-GRAPH-KERNEL.md)에 따라 incoming edge를 AND로 평가한다. 미선택 outcome 경로는 skipped로 전파하고, branch별 completion leaf로 Task 완료를 판정한다. `orders_after`는 source terminal 이후 순서를 보장하며 성공이나 Artifact 전달을 요구하지 않는다. OR join과 실행 중 Graph 변경은 아직 지원하지 않으며 후속 milestone에서 명시적으로 확장한다.
+
 ## NodeRun
 
 Node는 논리적 작업이고 NodeRun은 실제 한 번의 수행이다.
@@ -167,6 +169,8 @@ resource와 concurrency slot 사용 가능
 ```
 
 Ready 상태를 여러 subsystem이 각각 authoritative하게 저장하지 않는다. current Graph와 resource truth에서 계산하고, 실제 claim decision만 durable하게 기록한다.
+
+Claim은 NodeRun identity, runtime epoch와 token에 묶이며 result 정산에서도 검증한다. Lease 만료는 외부 effect 종료를 증명하지 않는다. Replay safety가 불명확하면 자동 재실행하지 않고 park하며, 늦게 도착한 과거 Run 결과가 현재 Node와 Artifact를 변경하지 못하게 한다. B2의 정적 Graph state와 완료·복구 규칙은 [M3 §6–11](design/M3-B2-FLOW-GRAPH-KERNEL.md)에 정의한다.
 
 ## Retry와 resume
 

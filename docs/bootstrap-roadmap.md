@@ -79,6 +79,8 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 
 추적: [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)
 
+상세 명세: [M1 / B0 milestone](design/M1-B0-REPOSITORY-STRUCTURE-GATE.md)
+
 정책 baseline:
 
 - 루트 `AGENTS.md`
@@ -106,9 +108,11 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 - Reviewer 입력용 soft warning
 - bootstrap integration 전 gate command seam
 
-B0가 끝나기 전 첫 Task에서는 문서 기준을 Implementer와 Reviewer가 직접 적용한다. B1 이후 production source는 기계적 gate를 통과해야 한다.
+B0의 M1-T01–T04에서는 동일한 문서 기준을 Implementer와 독립 Reviewer가 직접 검사하고 근거를 남긴다. CLI가 완성되는 M1-T05 자체의 integration부터 build한 checker binary를 직접 실행해 같은 상한을 기계적 gate로도 강제한다. M1-T06의 계약 공개까지 적용을 미루지 않는다.
 
 ### B1 — Process skeleton
+
+상세 명세: [M2 / B1 milestone](design/M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)
 
 목표:
 
@@ -138,6 +142,8 @@ maestro process
 
 ### B2 — Flow Graph kernel
 
+상세 명세: [M3 / B2 milestone](design/M3-B2-FLOW-GRAPH-KERNEL.md)
+
 목표:
 
 ```text
@@ -156,7 +162,7 @@ Node → NodeRun → Artifact
 - NodeRun terminal과 retry policy seam
 - restart 뒤 interrupted Run 판정
 
-초기 executor는 fake/in-memory adapter여도 된다.
+M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG의 AND edge·outcome branch·skip/completion, idempotent command, epoch/token에 묶인 claim, late result 거부와 unknown-effect park를 고정한다. 실행 중 revision 변경과 review round expansion은 B5 이후로 남긴다. Production Bridge에 fake success fallback이나 실제 model dispatch를 넣지 않는다.
 
 ### B3 — Crew registry와 역할 계약
 

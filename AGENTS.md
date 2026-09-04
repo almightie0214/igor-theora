@@ -69,7 +69,7 @@ independent Reviewer pass
 = bootstrap merge admission
 ```
 
-기계적 checker가 아직 구현되지 않은 최초 Task에서는 Implementer와 Reviewer가 이 문서와 상세 정책을 직접 적용한다.
+기계적 checker를 만드는 M1-T01–T04에서는 Implementer와 독립 Reviewer가 이 문서와 상세 정책의 동일한 수치 상한·소유권·분리 기준을 직접 검사하고 근거를 남긴다. 이 구간은 검사 방법만 수동이며 구조 기준의 예외가 아니다. CLI가 완성되는 M1-T05 자체의 integration부터 build한 checker binary의 직접 실행 결과도 필수다. M1-T06의 문서 공개까지 기계적 검사를 미루지 않는다.
 
 ## 금지하는 구조
 

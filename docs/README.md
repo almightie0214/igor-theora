@@ -26,6 +26,14 @@
 - Bootstrap critical path: Issue #15 뒤 Issues #2–#8
 - Self-hosting 이후 확장: Issues #9–#14
 
+## Milestone 명세
+
+- [M1 / B0 — Repository authority와 structural complexity gate](design/M1-B0-REPOSITORY-STRUCTURE-GATE.md)
+- [M2 / B1 — Maestro가 Bridge process를 기동하는 최소 Go skeleton](design/M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)
+- [M3 / B2 — Flow Graph kernel](design/M3-B2-FLOW-GRAPH-KERNEL.md)
+
+구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다.
+
 ## 문서 규칙
 
 - 설계 문서는 현재 의도를 설명한다. 구현이 달라졌다면 문서를 먼저 또는 같은 변경에서 갱신한다.
