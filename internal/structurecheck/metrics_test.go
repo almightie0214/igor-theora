@@ -2,6 +2,7 @@ package structurecheck
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -27,32 +28,7 @@ func TestLogicalLineFileThresholdBoundaries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			parsed := parseMetricFixture(t, test.path, fileWithLogicalLines(test.lines))
 			result := AnalyzeMetrics([]ParsedSource{parsed})
-			if len(result.Files) != 1 || result.Files[0].LogicalLines != test.lines {
-				t.Fatalf("file metrics = %#v, want %d logical lines", result.Files, test.lines)
-			}
-			finding := findingForMetric(result.Findings, MetricFileLogicalLines)
-			if test.severity == "" {
-				if len(result.Findings) != 0 {
-					t.Fatalf("findings = %#v, want none", result.Findings)
-				}
-				return
-			}
-			if len(result.Findings) != 1 {
-				t.Fatalf("findings = %#v, want exactly one", result.Findings)
-			}
-			if finding == nil || finding.Severity != test.severity || finding.Observed != test.lines {
-				t.Fatalf("finding = %#v, want %s finding with observed %d", finding, test.severity, test.lines)
-			}
-			softLimit, hardLimit := productionFileSoftLimit, productionFileHardLimit
-			if parsed.Source.Test {
-				softLimit, hardLimit = testFileSoftLimit, testFileHardLimit
-			}
-			if finding.Path != test.path || finding.Position != (Position{Line: 1, Column: 1}) || finding.Function != "" {
-				t.Fatalf("file finding identity = %#v", finding)
-			}
-			if finding.SoftLimit != softLimit || finding.HardLimit != hardLimit || finding.PolicyRevision != PolicyRevision {
-				t.Fatalf("finding contract = %#v, want limits %d/%d and revision %q", finding, softLimit, hardLimit, PolicyRevision)
-			}
+			assertFileLogicalLineBoundary(t, result, parsed.Source, test.lines, test.severity)
 		})
 	}
 }
@@ -72,30 +48,58 @@ func TestLogicalLineFunctionThresholdBoundaries(t *testing.T) {
 		t.Run(fmt.Sprintf("%d lines", test.lines), func(t *testing.T) {
 			parsed := parseMetricFixture(t, "source.go", functionWithLogicalLines(test.lines))
 			result := AnalyzeMetrics([]ParsedSource{parsed})
-			if len(result.Files) != 1 || len(result.Files[0].Functions) != 1 {
-				t.Fatalf("file metrics = %#v, want one function", result.Files)
-			}
-			function := result.Files[0].Functions[0]
-			if function.Identity != "target" || function.LogicalLines != test.lines {
-				t.Fatalf("function metrics = %#v, want target with %d logical lines", function, test.lines)
-			}
-			finding := findingForMetric(result.Findings, MetricFunctionLogicalLines)
-			if test.severity == "" {
-				if len(result.Findings) != 0 {
-					t.Fatalf("findings = %#v, want none", result.Findings)
-				}
-				return
-			}
-			if len(result.Findings) != 1 {
-				t.Fatalf("findings = %#v, want exactly one", result.Findings)
-			}
-			if finding == nil || finding.Severity != test.severity || finding.Function != "target" || finding.Observed != test.lines {
-				t.Fatalf("finding = %#v, want %s target finding with observed %d", finding, test.severity, test.lines)
-			}
-			if finding.Path != "source.go" || finding.Position != (Position{Line: 2, Column: 1}) || finding.SoftLimit != functionSoftLimit || finding.HardLimit != functionHardLimit || finding.PolicyRevision != PolicyRevision {
-				t.Fatalf("function finding contract = %#v", finding)
-			}
+			assertFunctionLogicalLineBoundary(t, result, test.lines, test.severity)
 		})
+	}
+}
+
+func assertFileLogicalLineBoundary(t *testing.T, result MetricResult, source Source, lines int, severity Severity) {
+	t.Helper()
+	wantFile := FileMetric{
+		Path: source.Path, Position: Position{Line: 1, Column: 1}, LogicalLines: lines, Test: source.Test,
+	}
+	if !reflect.DeepEqual(result.Files, []FileMetric{wantFile}) {
+		t.Fatalf("file metrics = %#v, want %#v", result.Files, []FileMetric{wantFile})
+	}
+
+	softLimit, hardLimit := productionFileSoftLimit, productionFileHardLimit
+	if source.Test {
+		softLimit, hardLimit = testFileSoftLimit, testFileHardLimit
+	}
+	var wantFindings []MetricFinding
+	if severity != "" {
+		wantFindings = []MetricFinding{{
+			Path: source.Path, Position: Position{Line: 1, Column: 1}, Metric: MetricFileLogicalLines,
+			Observed: lines, SoftLimit: softLimit, HardLimit: hardLimit, Severity: severity, PolicyRevision: PolicyRevision,
+		}}
+	}
+	assertMetricFindings(t, result.Findings, wantFindings)
+}
+
+func assertFunctionLogicalLineBoundary(t *testing.T, result MetricResult, lines int, severity Severity) {
+	t.Helper()
+	if len(result.Files) != 1 || len(result.Files[0].Functions) != 1 {
+		t.Fatalf("file metrics = %#v, want one function", result.Files)
+	}
+	function := result.Files[0].Functions[0]
+	if function.Identity != "target" || function.LogicalLines != lines {
+		t.Fatalf("function metrics = %#v, want target with %d logical lines", function, lines)
+	}
+
+	var wantFindings []MetricFinding
+	if severity != "" {
+		wantFindings = []MetricFinding{{
+			Path: "source.go", Position: Position{Line: 2, Column: 1}, Function: "target", Metric: MetricFunctionLogicalLines,
+			Observed: lines, SoftLimit: functionSoftLimit, HardLimit: functionHardLimit, Severity: severity, PolicyRevision: PolicyRevision,
+		}}
+	}
+	assertMetricFindings(t, result.Findings, wantFindings)
+}
+
+func assertMetricFindings(t *testing.T, got, want []MetricFinding) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findings = %#v, want %#v", got, want)
 	}
 }
 

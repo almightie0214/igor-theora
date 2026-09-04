@@ -150,39 +150,30 @@ func TestComplexityAndNestingHardBoundaries(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", test.contents)})
-			function := functionForIdentity(t, result, "target")
-			got := function.CyclomaticComplexity
-			if test.metric == MetricFunctionNestingDepth {
-				got = function.NestingDepth
-			}
-			if got != test.observed {
-				t.Fatalf("%s = %d, want %d", test.metric, got, test.observed)
-			}
-			finding := findingForMetric(result.Findings, test.metric)
-			if !test.wantFinding {
-				if finding != nil {
-					t.Fatalf("finding = %#v, want none", finding)
-				}
-				return
-			}
-			if len(result.Findings) != 1 {
-				t.Fatalf("findings = %#v, want exactly one", result.Findings)
-			}
-			if finding == nil || finding.Severity != SeverityHard || finding.Observed != test.observed {
-				t.Fatalf("finding = %#v, want hard finding at %d", finding, test.observed)
-			}
-			if finding.Path != "source.go" || finding.Position != (Position{Line: 2, Column: 1}) || finding.Function != "target" || finding.SoftLimit != 0 || finding.PolicyRevision != PolicyRevision {
-				t.Fatalf("finding contract = %#v", finding)
-			}
-			wantLimit := cyclomaticComplexityHardLimit
-			if test.metric == MetricFunctionNestingDepth {
-				wantLimit = nestingDepthHardLimit
-			}
-			if finding.HardLimit != wantLimit {
-				t.Fatalf("finding hard limit = %d, want %d", finding.HardLimit, wantLimit)
-			}
+			assertFunctionHardBoundary(t, result, test.metric, test.observed, test.wantFinding)
 		})
 	}
+}
+
+func assertFunctionHardBoundary(t *testing.T, result MetricResult, metric MetricKey, observed int, wantFinding bool) {
+	t.Helper()
+	function := functionForIdentity(t, result, "target")
+	got, hardLimit := function.CyclomaticComplexity, cyclomaticComplexityHardLimit
+	if metric == MetricFunctionNestingDepth {
+		got, hardLimit = function.NestingDepth, nestingDepthHardLimit
+	}
+	if got != observed {
+		t.Fatalf("%s = %d, want %d", metric, got, observed)
+	}
+
+	var wantFindings []MetricFinding
+	if wantFinding {
+		wantFindings = []MetricFinding{{
+			Path: "source.go", Position: Position{Line: 2, Column: 1}, Function: "target", Metric: metric,
+			Observed: observed, HardLimit: hardLimit, Severity: SeverityHard, PolicyRevision: PolicyRevision,
+		}}
+	}
+	assertMetricFindings(t, result.Findings, wantFindings)
 }
 
 func TestMethodAndLiteralReceiveComplexityFindings(t *testing.T) {
