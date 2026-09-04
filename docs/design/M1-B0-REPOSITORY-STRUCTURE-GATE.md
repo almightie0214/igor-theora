@@ -310,6 +310,8 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 - `M1-T07` — 선행 테스트 callback의 확인된 구조 위반 C-002를 기존 검증 의미를 보존하며 해소한다. §16 `{solo}`
 - `M1-T05` — canonical JSON renderer, policy/schema revision과 direct binary exit mapping을 완성한다. §3, §8, §10, §11.6·8–9 `{solo}`
 - `M1-T06` — build/direct-run gate seam을 repository 계약에 publish하고 checker self-dogfood와 B1 handoff를 검증한다. §9, §11.10–12, §12 `{solo}`
+- `M1-T08` — top-level ValueSpec의 Type 안에 있는 function literal 누락 C-003을 고치고 direct binary로 검증한다. §17 `{solo}`
+- `M1-T09` — `//line` directive가 parse diagnostic의 실제 위치와 canonical path를 바꾸는 C-004를 고치고 direct binary로 검증한다. §17 `{solo}`
 
 ### Task별 완료 경계
 
@@ -322,6 +324,8 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 | M1-T07 | §16의 구조 위반을 해소하고 기존 boundary·finding identity 검증을 보존한다. 실제 metric pipeline과 독립 수동 집계로 확인한다. | CLI 완성은 T05, 전체 acceptance 공개는 T06이다. |
 | M1-T05 | 전체 pipeline을 연결한 CLI, canonical report와 direct binary exit `0/1/2`. §11.6·8–9와 build 실패 시 실행 금지를 확인한다. | 계약 공개와 repository 전체 self-dogfood는 T06이다. |
 | M1-T06 | §11 전체를 확인하고 direct build/run seam을 AGENTS.md·문서 안내에 공개한다. B1이 사용할 산출물 위치와 명령을 명시한다. | Product runtime은 B1이다. |
+| M1-T08 | §17 C-003의 유효 Go fixture를 누락·중복 없이 분석하고 literal hard finding 및 exit 1을 확인한다. | C-004는 T09, B1은 M1 전체 재검토 뒤다. |
+| M1-T09 | §17 C-004의 parse 위치를 physical source 기준으로 복원하고 canonical 진단·exit 1을 확인한다. | M1 누적 재검토와 B1 진입 판단은 조율 경계에서 수행한다. |
 
 ## 14. Non-goals
 
@@ -362,3 +366,23 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 - `go test ./...`를 통과하고, 현재 source에 대한 `Discover → ParseSources → AnalyzeMetrics`와 영향받은 함수/literal의 독립 수동 집계로 결과를 확인한다. T04의 자동 exception 분류 경계를 적용한다.
 - 모든 기존 구조 budget을 유지하고 새 hard violation을 만들지 않는다. CLI 이전의 진단 utility·overlay 등은 저장소 밖 task temp에 두고 진단 방법과 실제 측정값을 리뷰 evidence로 남긴다.
 - 기존 완료 Task의 기록을 수정하지 않는다. T07은 T04를 소비하고 T05보다 먼저 통합한다. T05 direct binary gate와 T06 acceptance·handoff는 그대로 유지한다.
+
+## 17. M1 전체 검토 보완 — T08, T09
+
+기준 commit `0d99ae68ed7b1dfdd9d3675175bb54bd8330de84`, tree `50e6112b4ceea53b580f10a67832696a958cadf2`의 M1 누적 source 검토에서 두 계약 위반을 독립 재현했다. 기존 완료 Task의 기록은 유지하고 T08 → T09를 M2보다 먼저 실행한다. 두 Task 모두 현재 CLI를 해당 tree에서 새로 build한 뒤 direct structural gate를 통과해야 한다. 기존 metric revision의 명시된 의미를 구현에 맞추는 bug fix이며 상한·예외·ignore·정책 revision으로 우회하지 않는다.
+
+### C-003 / M1-T08 — ValueSpec Type 내부 literal 누락
+
+- 위치: `internal/structurecheck/metrics.go`의 `functionVisitor.Visit`, top-level `*ast.ValueSpec` 처리(검토 tree의 188행 부근).
+- 근거: `Values`만 직접 walk하고 `nil`을 반환하여 `Type` subtree를 건너뛴다. `var hidden [len([1]func(){func(){ /* 순차 if 15개 */ }})]int`는 실제 Go compile을 통과하지만 checker가 function 0, finding 0, exit 0으로 통과시킨다.
+- 영향: 모든 function literal을 별도 record로 분석해야 하는 §5.1–2 위반이며 complexity hard limit를 우회한다.
+- 수정 범위: Type과 initializer subtree의 literal을 누락·중복 없이 발견하고 enclosing declaration 및 실제 위치에 기반한 안정된 identity를 부여한다. 기존 initializer·nested literal·method identity를 유지한다. 새 범용 AST framework는 필요하지 않다.
+- 완료 조건: 유효 Go fixture의 literal record가 한 번 존재하고, CC 16 hard finding과 direct binary exit 1을 확인한다. 복수 이름을 공유하는 선언 및 Type과 initializer를 함께 가진 경우에도 중복·누락이 없고 반복 report가 결정적이어야 한다. 관련 metric/identity fixture와 `go test ./...`, repository self-check를 통과한다.
+
+### C-004 / M1-T09 — line directive의 parse 위치·진단 오염
+
+- 위치: `internal/structurecheck/parse.go`의 `parseFailure`(검토 tree의 75행 부근).
+- 근거: 3줄짜리 `bad.go`에 `package sample`, `//line C:\outside.go:900`, `func broken( {`를 순서대로 넣으면 `path: bad.go`에 line 900/column 0을 결합하고 message에는 directive의 absolute path를 출력한다. 실제 오류는 line 3/column 14다.
+- 영향: source-position finding이 존재하지 않는 위치를 가리키며 canonical report의 root-relative diagnostic 계약을 위반한다.
+- 수정 범위: parser error의 source offset과 실제 file의 위치 정보를 사용해 unadjusted physical line/column을 복원한다. Canonical diagnostic은 실제 root-relative source 위치와 오류 내용을 사용하고 directive가 지정한 가상 absolute filename·line을 섞지 않는다. 오류 내용을 없애거나 parse failure를 clean으로 바꾸지 않는다.
+- 완료 조건: 위 fixture에서 `bad.go`의 line 3/column 14와 exit 1을 검증하고 stdout에 `C:\outside.go:900`이 나오지 않음을 확인한다. line/column을 함께 지정한 directive, 일반 parse error, 다른 정상 source와 함께 분석하는 경우도 기존 동작을 유지하며 결과가 결정적이어야 한다. 관련 parse/report fixture, `go test ./...`, repository direct self-check를 통과한다.
