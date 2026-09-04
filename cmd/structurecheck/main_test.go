@@ -57,6 +57,23 @@ func TestBuiltBinaryExitContractAndDeterministicReport(t *testing.T) {
 	assertReport(t, invalid.stdout, false, "", 0)
 }
 
+func TestBuiltBinaryRejectsComplexValueSpecTypeLiteral(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "literal.go", valueSpecTypeLiteralFixture(15))
+	assertGoFileCompiles(t, root, "literal.go")
+	binary := buildChecker(t)
+
+	first := runChecker(t, binary, "-root", root)
+	second := runChecker(t, binary, "-root", root)
+	if first.exit != 1 || second.exit != 1 {
+		t.Fatalf("complex type literal exits = %d, %d, want 1; stderr = %q\n%s", first.exit, second.exit, first.stderr, first.stdout)
+	}
+	if first.stdout != second.stdout {
+		t.Fatalf("complex type literal stdout is not deterministic:\n%s\n%s", first.stdout, second.stdout)
+	}
+	assertLiteralComplexityFinding(t, first.stdout, "hidden$func@2:27", 16)
+}
+
 func TestBuiltBinarySanitizesInvalidManifestPaths(t *testing.T) {
 	binary := buildChecker(t)
 	invalidPaths := []string{"../outside.go", `C:\outside.go`, `internal\file.go`, ""}
@@ -131,6 +148,15 @@ func repositoryRoot(t *testing.T) string {
 		t.Fatal("runtime.Caller() failed")
 	}
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+func assertGoFileCompiles(t *testing.T, root, path string) {
+	t.Helper()
+	command := exec.Command("go", "test", path)
+	command.Dir = root
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("C-003 fixture does not compile: %v\n%s", err, output)
+	}
 }
 
 func runChecker(t *testing.T, binary string, arguments ...string) commandResult {
@@ -208,6 +234,12 @@ func nestedIfFixture(depth int) string {
 	return source.String()
 }
 
+func valueSpecTypeLiteralFixture(branches int) string {
+	return "package sample\nvar hidden [len([1]func(){func() {\n" +
+		strings.Repeat("\tif true {}\n", branches) +
+		"}})]int\n"
+}
+
 func assertReport(t *testing.T, output string, complete bool, path string, blocking int) {
 	t.Helper()
 	var report struct {
@@ -278,6 +310,87 @@ func assertCanonicalManifestPaths(t *testing.T, output string) {
 		if exception.Path != "structure-exceptions.json" {
 			t.Fatalf("exception path = %q, want manifest path", exception.Path)
 		}
+	}
+}
+
+type literalPosition struct {
+	Line   int `json:"line"`
+	Column int `json:"column"`
+}
+
+type literalReportFunction struct {
+	Identity             string          `json:"identity"`
+	Position             literalPosition `json:"position"`
+	CyclomaticComplexity int             `json:"cyclomatic_complexity"`
+	Literal              bool            `json:"literal"`
+}
+
+type literalReportFinding struct {
+	Position       literalPosition `json:"position"`
+	Function       string          `json:"function"`
+	Metric         string          `json:"metric"`
+	Observed       int             `json:"observed"`
+	HardLimit      int             `json:"hard_limit"`
+	Severity       string          `json:"severity"`
+	PolicyRevision string          `json:"policy_revision"`
+}
+
+func assertLiteralComplexityFinding(t *testing.T, output, identity string, observed int) {
+	t.Helper()
+	var report struct {
+		PolicyRevision string `json:"policy_revision"`
+		Summary        struct {
+			Functions        int  `json:"functions"`
+			BlockingFindings int  `json:"blocking_findings"`
+			Complete         bool `json:"complete"`
+		} `json:"summary"`
+		Files []struct {
+			Functions []literalReportFunction `json:"functions"`
+		} `json:"files"`
+		Findings []literalReportFinding `json:"findings"`
+		Errors   []json.RawMessage      `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(output), &report); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v\n%s", err, output)
+	}
+	if report.PolicyRevision != "b0-structure-v1" {
+		t.Fatalf("policy revision = %q", report.PolicyRevision)
+	}
+	if report.Summary.Functions != 1 {
+		t.Fatalf("function count = %d, want 1", report.Summary.Functions)
+	}
+	if report.Summary.BlockingFindings != 1 {
+		t.Fatalf("blocking finding count = %d, want 1", report.Summary.BlockingFindings)
+	}
+	if !report.Summary.Complete {
+		t.Fatalf("literal report is incomplete: %#v", report)
+	}
+	if len(report.Errors) != 0 {
+		t.Fatalf("literal report errors = %#v, want none", report.Errors)
+	}
+	if len(report.Files) != 1 {
+		t.Fatalf("files = %#v, want one", report.Files)
+	}
+	if len(report.Files[0].Functions) != 1 {
+		t.Fatalf("functions = %#v, want one", report.Files[0].Functions)
+	}
+	wantPosition := literalPosition{Line: 2, Column: 27}
+	wantFunction := literalReportFunction{
+		Identity: identity, Position: wantPosition,
+		CyclomaticComplexity: observed, Literal: true,
+	}
+	if report.Files[0].Functions[0] != wantFunction {
+		t.Fatalf("literal function = %#v, want %#v", report.Files[0].Functions[0], wantFunction)
+	}
+	if len(report.Findings) != 1 {
+		t.Fatalf("findings = %#v, want one", report.Findings)
+	}
+	wantFinding := literalReportFinding{
+		Position: wantPosition, Function: identity, Metric: "function.cyclomatic_complexity",
+		Observed: observed, HardLimit: 15, Severity: "hard", PolicyRevision: report.PolicyRevision,
+	}
+	if report.Findings[0] != wantFinding {
+		t.Fatalf("literal finding = %#v, want %#v", report.Findings[0], wantFinding)
 	}
 }
 

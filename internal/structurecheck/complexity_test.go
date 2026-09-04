@@ -192,6 +192,15 @@ func TestMethodAndLiteralReceiveComplexityFindings(t *testing.T) {
 	assertHardMetricFinding(t, literalResult, MetricFunctionNestingDepth, "handler$func@2:15", Position{Line: 2, Column: 15}, 5)
 }
 
+func TestValueSpecTypeLiteralReceivesComplexityFinding(t *testing.T) {
+	contents := "package sample\nvar hidden [len([1]func(){func() {\n" +
+		strings.Repeat("\tif true {}\n", 15) +
+		"}})]int\n"
+
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	assertHardMetricFinding(t, result, MetricFunctionCyclomaticComplexity, "hidden$func@2:27", Position{Line: 2, Column: 27}, 16)
+}
+
 func assertHardMetricFinding(t *testing.T, result MetricResult, metric MetricKey, identity string, position Position, observed int) {
 	t.Helper()
 	if len(result.Findings) != 1 {

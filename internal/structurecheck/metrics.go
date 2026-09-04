@@ -189,6 +189,12 @@ func (visitor functionVisitor) Visit(node ast.Node) ast.Visitor {
 		if visitor.enclosing != "" {
 			return visitor
 		}
+		if current.Type != nil {
+			ast.Walk(functionVisitor{
+				collector: visitor.collector,
+				enclosing: valueSpecIdentity(current, 0),
+			}, current.Type)
+		}
 		for index, value := range current.Values {
 			ast.Walk(functionVisitor{
 				collector: visitor.collector,

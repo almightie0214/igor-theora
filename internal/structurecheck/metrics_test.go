@@ -237,6 +237,34 @@ func TestLogicalLineLiteralReceivesFunctionThresholdFinding(t *testing.T) {
 	}
 }
 
+func TestValueSpecTypeAndInitializersCollectLiteralsOnce(t *testing.T) {
+	contents := `package sample
+var first, second [len([1]func(){
+	func() {},
+})]int = [1]int{len([1]func(){
+	func() {},
+})}, [1]int{len([1]func(){
+	func() {},
+})}
+`
+
+	result := AnalyzeMetrics([]ParsedSource{parseMetricFixture(t, "source.go", contents)})
+	functions := result.Files[0].Functions
+	if len(functions) != 3 {
+		t.Fatalf("functions = %#v, want one type literal and two initializer literals", functions)
+	}
+	want := []string{
+		"first$func@3:2",
+		"first$func@5:2",
+		"second$func@7:2",
+	}
+	for index, identity := range want {
+		if functions[index].Identity != identity {
+			t.Fatalf("functions[%d].Identity = %q, want %q", index, functions[index].Identity, identity)
+		}
+	}
+}
+
 func TestLogicalLineAnalysisSkipsParseFailures(t *testing.T) {
 	parsed := ParseSources([]Source{
 		{Path: "bad.go", Bytes: []byte("package sample\nfunc broken( {\n")},
