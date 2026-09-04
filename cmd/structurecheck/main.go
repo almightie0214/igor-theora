@@ -1,0 +1,58 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/almightie0214/igor-theora/internal/structurecheck"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(arguments []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("structurecheck", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("root", ".", "repository root")
+	if err := flags.Parse(arguments); err != nil {
+		return writeInvocationFailure(stdout, stderr, "parse arguments")
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "structurecheck: positional arguments are not supported")
+		return writeInvocationFailure(stdout, stderr, "validate arguments")
+	}
+
+	result := structurecheck.Check(*root)
+	output, err := structurecheck.RenderJSON(result)
+	if err != nil {
+		fmt.Fprintln(stderr, "structurecheck: render report failed")
+		return 2
+	}
+	if _, err := stdout.Write(output); err != nil {
+		fmt.Fprintln(stderr, "structurecheck: write report failed")
+		return 2
+	}
+	for _, failure := range result.OperationalFailures {
+		fmt.Fprintf(stderr, "structurecheck: %s %s failed\n", failure.Kind, failure.Operation)
+	}
+	return structurecheck.ExitCode(result)
+}
+
+func writeInvocationFailure(stdout, stderr io.Writer, operation string) int {
+	result := structurecheck.Result{OperationalFailures: []structurecheck.OperationalFailure{{
+		Kind: structurecheck.OperationalInvocation, Operation: operation,
+		Message: "command invocation is invalid",
+	}}}
+	output, err := structurecheck.RenderJSON(result)
+	if err != nil {
+		fmt.Fprintln(stderr, "structurecheck: render invocation error failed")
+		return 2
+	}
+	if _, err := stdout.Write(output); err != nil {
+		fmt.Fprintln(stderr, "structurecheck: write invocation error failed")
+	}
+	return 2
+}

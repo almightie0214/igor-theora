@@ -270,6 +270,8 @@ func validateEntryMetadata(entry ExceptionEntry, reference string) []SourceFailu
 func validManifestPath(entryPath string) bool {
 	firstSegment, _, _ := strings.Cut(entryPath, "/")
 	return entryPath != "" &&
+		entryPath != ".." &&
+		!strings.HasPrefix(entryPath, "../") &&
 		!strings.Contains(firstSegment, ":") &&
 		!strings.ContainsAny(entryPath, "\\*?[") &&
 		!strings.Contains(entryPath, "//") &&
