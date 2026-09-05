@@ -195,6 +195,8 @@ M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG
 
 ### B3 — Crew registry와 역할 계약
 
+상세 명세: [M4 / B3 Task 분해](design/M4-B3-CREW-REGISTRY.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
+
 목표:
 
 - Agent, Role, Role Contract와 Agent Profile
@@ -210,6 +212,8 @@ Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장
 역할별 provider/model 선호와 pool/고정 계정 제약은 설정 snapshot으로 전달한다. 실제 계정 가용성, route와 credential 처리는 B4 Studio의 책임이며 설정 화면은 B6-UI에서 연결한다.
 
 ### B4 — Studio model runtime
+
+상세 명세: [M5 / B4 Task 분해](design/M5-B4-STUDIO-RUNTIME.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
 목표:
 
@@ -234,6 +238,8 @@ B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step ca
 B5의 복수 NodeRun을 실행할 수 있도록 Run별 context·workspace·receipt·cancel·budget 경계를 유지한다. B4가 별도 Task scheduler를 만들거나 하나의 전역 Agent loop로 모든 Run을 직렬화하지 않는다. 실제 병렬 claim/dispatch 연결은 B5 acceptance에서 확인한다.
 
 ### B5 — Parallel developer execution loop와 candidate 준비
+
+상세 명세: [M6 / B5 Task 분해](design/M6-B5-PARALLEL-DEVELOPER-LOOP.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
 목표 Graph:
 
@@ -271,6 +277,8 @@ B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, c
 
 ### B6 — Automatic integration과 next
 
+상세 명세: [M7 / B6 Task 분해](design/M7-B6-INTEGRATION-AND-REPAIR.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
+
 범위:
 
 - 검증된 integration candidate와 expected old head binding
@@ -291,6 +299,8 @@ B6 acceptance는 준비 순서에 따른 개별 통합, conflict 중 독립 Task
 B6 완료 뒤 B6-UI를 연결하고 첫 self-hosting dogfood를 실행한다.
 
 ### B6-UI — 최소 운영 화면과 실행 범위
+
+상세 명세: [M8 / B6-UI Task 분해](design/M8-B6-UI-OPERATIONS.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
 정본: [UI 설계](ui-design.md), [실행 범위](execution-scopes.md), [Provider 설정](provider-accounts-and-rotation.md). 승인된 [v2 목업](mockups/README.md)은 reference이며 backend 구현이 아니다.
 
@@ -313,6 +323,8 @@ B6-UI는 UI 자체 scheduler, direct DB seed, 상태 직접 성공 처리와 unk
 Acceptance는 UI 설계의 fixture와 실제 owner API 연결을 확인한다. `D까지/D만`, 실행 중 선행 중복 금지, F 이후 G claim 차단, 복수 Goal 공통 capacity와 scope restart를 검증한다. 목록/Graph·click·scroll/fullscreen·계정 설정을 mock이 아닌 backend projection으로 확인한다. C3 전체 Design Room, 일반 Room Request 실행, mid-turn steering과 sub-agent는 비목표다.
 
 ### B7 — Self-hosting cutover
+
+상세 명세: [M9 / B7 Task 분해](design/M9-B7-SELF-HOSTING-CUTOVER.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
 - Auto Relay queue 대신 운영 UI에서 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
 - 역할별 model·전역 account/rotation 설정과 실행 범위 승인

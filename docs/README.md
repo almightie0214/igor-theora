@@ -86,9 +86,16 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [M2 / B1 — Maestro가 Bridge process를 기동하는 최소 Go skeleton](design/M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)
 - [B1 → B2 구현 인계와 보존할 검증](handoff/M2-B1-TO-B2.md)
 - [M3 / B2 — Flow Graph kernel](design/M3-B2-FLOW-GRAPH-KERNEL.md)
+- [B3–B7 Task 분해·공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md)
+- [M4 / B3 — Crew registry와 immutable 역할 설정](design/M4-B3-CREW-REGISTRY.md)
+- [M5 / B4 — Studio 직접 HTTP runtime과 실행 안전 경계](design/M5-B4-STUDIO-RUNTIME.md)
+- [M6 / B5 — 병렬 개발 실행과 검토할 integration candidate](design/M6-B5-PARALLEL-DEVELOPER-LOOP.md)
+- [M7 / B6 — 검증된 후보 게시와 Maestro conflict 복구](design/M7-B6-INTEGRATION-AND-REPAIR.md)
+- [M8 / B6-UI — 최소 운영 UI와 Flow 실행 범위](design/M8-B6-UI-OPERATIONS.md)
+- [M9 / B7 — 운영 UI를 사용한 self-hosting cutover](design/M9-B7-SELF-HOSTING-CUTOVER.md)
 - B6-UI 상세화 기준: [UI](ui-design.md), [Flow 실행 범위](execution-scopes.md), [계정·rotation](provider-accounts-and-rotation.md)
 
-구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3 이후 상세 명세를 작성할 때에는 위 정본과 로드맵의 선행 계약을 반영한다.
+구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3–B7은 M4–M9의 83개 Task로 분해했으며 B6-UI를 M8로 포함한다. 분해는 구현 완료나 실행 범위 확대 승인을 뜻하지 않는다.
 
 ## 문서 규칙
 
