@@ -31,6 +31,7 @@ type PublishCommand struct {
 	Registry         Registry
 	Contracts        []RoleContract        `json:",omitempty"`
 	Routes           []RoleRoutePreference `json:",omitempty"`
+	Materials        []ProfileMaterial     `json:",omitempty"`
 }
 
 // ConfigRevision is a detached value: modifying it never updates persisted state.
@@ -42,6 +43,7 @@ type ConfigRevision struct {
 	Registry      Registry
 	Contracts     []RoleContract
 	Routes        []RoleRoutePreference
+	Materials     []ProfileMaterial
 }
 
 func canonicalRegistry(r Registry) Registry {
@@ -91,6 +93,10 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 		return nil, Digest{}, Digest{}, err
 	}
 	c.Routes = canonicalRoutes(c.Routes)
+	if err := validateMaterials(c.Materials, c.Registry); err != nil {
+		return nil, Digest{}, Digest{}, err
+	}
+	c.Materials = canonicalMaterials(c.Materials)
 	c.Registry = canonicalRegistry(c.Registry)
 	// Version and Project bind content identity; command/revision are not content.
 	content, err := json.Marshal(struct {
@@ -99,7 +105,8 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 		Registry      Registry
 		Contracts     []RoleContract        `json:",omitempty"`
 		Routes        []RoleRoutePreference `json:",omitempty"`
-	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes})
+		Materials     []ProfileMaterial     `json:",omitempty"`
+	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes, c.Materials})
 	if err != nil {
 		return nil, Digest{}, Digest{}, err
 	}
