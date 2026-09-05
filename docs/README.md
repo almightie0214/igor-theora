@@ -34,6 +34,7 @@
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
 | B7 이후 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임 — 후속 확장](agent-staffing-and-delegation.md) |
+| B7 이후 C3-Gate: Goal 자체의 방향성·복잡도·계약 검토와 보완·완료 판정 | [Goal Completion Gate — 후속 계획](goal-completion-gate.md) |
 | Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
 | B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
@@ -49,6 +50,8 @@ M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 
 Bootstrap은 B4/B5의 전역 multi-account·rotation·호출 예약, B5/B6의 실제 병렬 구현·개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. B6 뒤 B6-UI에서 최소 운영 UI·Flow 실행 범위를 연결하고 B7은 이를 사용한 self-hosting으로 확인한다. Full Design Room은 C3, 고급 화면 확장은 C8이며 UI 전체를 self-hosting 이후로 미루지 않는다.
 
 독립 Reviewer는 정식 Review Node로 유지하며 sub-agent 증원에 의존하지 않는다. 증원·재위임·추가 예산 배분·보고선과 위임 결과 조합은 B7 이후 별도 확장으로 편성한다. 해당 후속 설계를 이유로 B3–B7에 staffing 전용 schema, placeholder API나 acceptance를 추가하지 않는다.
+
+Goal Completion Gate는 B7 이후 C3 다음의 C3-Gate에서 추가한다. Goal 사이의 별도 승인이 아니라 Goal 자체의 완료 조건을 확장하며, 현재 B2/B7 완료 규칙과 기존 Goal 이력은 변경하지 않는다. 새 template 적용·독립 검토·승인된 보완과 UI 구분은 [후속 계획](goal-completion-gate.md)을 따른다.
 
 C4는 일반 incident 재설계, C5는 병렬 실행 정책의 고도화로 이어진다. 작업 큐의 현재 M2/M3 순서와 완료 표시는 이 설계 변경만으로 전진시키지 않는다.
 
@@ -94,6 +97,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [M8 / B6-UI — 최소 운영 UI와 Flow 실행 범위](design/M8-B6-UI-OPERATIONS.md)
 - [M9 / B7 — 운영 UI를 사용한 self-hosting cutover](design/M9-B7-SELF-HOSTING-CUTOVER.md)
 - B6-UI 상세화 기준: [UI](ui-design.md), [Flow 실행 범위](execution-scopes.md), [계정·rotation](provider-accounts-and-rotation.md)
+- C3-Gate 후속 계획: [Goal 완료 검토와 보완 루프](goal-completion-gate.md). B7 이후 적용하며 현재 Task의 완료 조건이 아니다.
 
 구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3–B7은 M4–M9의 88개 Task로 분해했으며 B6-UI를 M8로 포함한다. 분해는 구현 완료나 실행 범위 확대 승인을 뜻하지 않는다.
 
@@ -107,7 +111,8 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - managed Agent Run의 미지정 step budget은 count-unbounded다. 작은 숨은 `max_steps` 기본값을 도입하지 않는다.
 - legacy 이름인 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession과 Attempt는 역사적 비교나 migration 설명에서만 사용한다.
 - 내부 source는 Plugin이라고 부르지 않는다. Plugin은 외부에서 설치되는 확장만 의미한다.
-- 계약 변경은 용어 정의, owner 문서와 로드맵의 관련 참조를 같은 변경에서 맞춘다. 이슈 요약만으로 정본의 안전 경계를 약화하지 않는다.
+- 계약 변경은 용어 정의, owner 문서와 로드맵의 관련 참조를 같은 변경에서 맞춘다.
+- 이슈 요약만으로 정본의 안전 경계를 약화하지 않는다.
 - 문서 정리만으로 relay-owned Task 완료 표시나 `CURRENT_STATE.md`를 전진시키지 않는다.
 - 목업은 시각·상호작용 reference다. Demo model·계정·quota·상태 조작과 local simulator를 실제 실행 정본이나 검증 evidence로 취급하지 않는다.
 
