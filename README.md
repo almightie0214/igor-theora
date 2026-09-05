@@ -90,7 +90,7 @@ Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요
 
 B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. B6는 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 다른 Task의 구현 완료를 일괄 기다리지 않으며, conflict 복구 중에도 effect가 정산된 자원은 해제해 독립 작업을 진행한다. 상세 계약은 [Graph integration](docs/graph-execution.md#integration)과 [Maestro conflict 복구](docs/maestro.md#bootstrap-integration-conflict-복구)를 따른다.
 
-Agent가 증원을 요청하면 Bridge의 회사 승인 경로에서 역할·업무 범위와 예산을 다시 판단한다. 승인된 후임은 별도 Flow NodeRun으로 일하고 선임에게 보고하며, 필요하면 회사에 직접 보고한다. 최초 선임을 포함해 depth는 최대 3이고, 각 단계의 인원은 고정 수가 아니라 승인 예산으로 정한다. 재위임도 같은 승인 경로를 따르며 [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)에 계약을 둔다.
+독립 Reviewer는 bootstrap의 정식 Review Node로 실행하며 Implementer의 sub-agent가 아니다. Agent가 실행 중 증원·재위임을 요청하고 회사가 예산을 다시 배분하는 기능은 **B7 이후 확장**으로 분리한다. 최초 선임 포함 depth 3, 승인 예산에 따른 인원과 직접 보고 등의 설계는 [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)에 보존하되 첫 self-hosting 완료 조건에는 포함하지 않는다.
 
 관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 행동 횟수는 telemetry로 기록하고, 진전하는 작업은 durable checkpoint와 Progress Lease 자동 갱신으로 이어간다. 명시적인 예산 소진은 의미적 실패와 구분해 resumable evidence로 남긴다.
 
@@ -106,7 +106,7 @@ Agent가 증원을 요청하면 Bridge의 회사 승인 경로에서 역할·업
 - [Code structure and complexity policy](docs/code-structure-policy.md)
 - [Graph 실행 모델](docs/graph-execution.md)
 - [Agent와 Studio Runtime](docs/agents-and-runtime.md)
-- [Agent 증원과 업무 위임](docs/agent-staffing-and-delegation.md)
+- [Agent 증원과 업무 위임 — B7 이후 확장](docs/agent-staffing-and-delegation.md)
 - [Agent Run 진행과 예산](docs/agent-run-budget.md)
 - [Context, 컴팩션과 검색](docs/context-and-compaction.md)
 - [Bridge와 Goal 작성](docs/bridge-and-goal-authoring.md)

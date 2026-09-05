@@ -92,16 +92,6 @@ Room 요청에도 Crew authority, Project policy, request scope, budget, context
 
 실행 출처의 정본은 [Agent와 Studio Runtime](agents-and-runtime.md#agent-run과-실행-출처), 예산은 [Agent Run 진행과 예산](agent-run-budget.md)을 따른다. B4는 공통 실행 계약과 NodeRun 기반 loop를 먼저 만들고, 사용자-facing Room request dispatch와 publish 연결은 C3 범위다.
 
-## 회사의 증원 승인과 직접 보고
-
-Bridge는 이미 publish된 업무에서 선임/후임이 제출한 증원 요청을 회사의 승인 경로로 연결한다. Project decision policy 안에서 필요성, 역할·scope와 재산정 예산을 판단하며 허용 범위를 넘으면 사용자에게 올린다. Flow가 request/approval/budget/업무 Graph의 정본을 기록하고 Crew와 Studio가 승인된 Agent를 resolve·실행한다.
-
-선임이 요청했다고 곧바로 spawn하지 않는다. 후임의 재위임도 승인과 예산 재산정이 필요하다. 최초 선임 포함 depth 3을 상한으로 하며 depth별 고정 인원 수를 두지 않는다. 후임은 선임에게 기본 보고하면서 예산·scope 변경, 선임 응답 불가 또는 지시 충돌을 회사에 직접 보고할 수 있다.
-
-승인 모델이 필요하면 기존 Crew Coordinator와 Studio runtime을 사용한다. Bridge는 별도 Agent loop나 Flow 예산 table writer를 만들지 않으며 승인 provenance를 typed command로 전달한다. 같은 보고/event/result를 선임과 회사 projection이 참조한다.
-
-B5에는 최소 증원 command·판정·projection을 포함한다. 전체 C3 Design Room을 먼저 구현하지 않는다. 정본과 depth·budget·실행 수명·Graph 계약은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)을 따른다.
-
 ## Brainstorm과 Grill의 차이
 
 ### Brainstorm / Explore

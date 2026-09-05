@@ -57,9 +57,6 @@ Agent Run의 출처는 NodeRun 또는 승인된 Room 요청 중 하나다. 위 �
 | **Role** | Agent의 직종과 책임. Implementer, Reviewer, Challenger 등이 있다. |
 | **Role Contract** | 해당 Role이 지켜야 하는 자연어·기계 정책. 본문 파일 이름은 `agent.md`다. |
 | **Agent** | 하나의 Role, Skill, Tool authority와 model 요구 정책을 가진 실제 직원 |
-| **Staffing Request** | 현재 업무를 나눌 인력·역할·scope와 예산 재산정을 회사에 요청하는 Flow record. 요청 자체는 실행 허가가 아니다. |
-| **Delegation** | 회사 승인으로 연결한 선임 work와 후임 work의 배정·기본 보고 관계. Flow가 root/depth/승인/budget reference를 보존하고 실행 상태는 Node/NodeRun에서 관리한다. |
-| **선임 / 후임** | 특정 위임 업무의 요청자·수행자 관계. Agent의 영구 계급이나 상대 Agent Run의 소유권을 뜻하지 않는다. |
 | **Agent Profile** | 특정 Agent의 영속 설정 |
 | **Skill** | 모델이 특정 일을 수행하는 방법·지식·절차·참고 자료 묶음 |
 | **Tool** | 모델이 호출할 수 있는 구조화된 기능 |
@@ -129,7 +126,6 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | Execution Graph, Node, Edge와 NodeRun | Flow |
 | ready frontier, Node execution budget, retry/resume와 integration policy | Flow |
 | 병렬 Task claim, target ref별 통합 예약과 candidate/review/gate/publish binding | Flow |
-| Staffing Request/Delegation, 승인 receipt와 Goal/Task budget revision·배분 | Flow |
 | NodeRun output의 Artifact 수락과 command/result receipt | Flow |
 | Agent, Role, Role Contract와 Agent Profile | Crew |
 | Skill, Agent Tool Authority와 기본 실행 성향 | Crew |
@@ -142,7 +138,6 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | Task별 workspace, 3-way candidate 준비와 검증된 commit의 실제 Git publish | Studio |
 | 외부 Plugin 설치, version, permission과 host | Plugin Manager |
 | Chat·draft UI, 사용자 승인 전달과 read projection | Bridge |
-| Project policy 안의 증원·예산 변경 판단과 승인 command 전달 | Bridge |
 | process lifecycle과 정상 정책 소진 뒤 exceptional incident authority | Maestro |
 | 기계적 merge로 해결되지 않은 integration conflict의 복구 지휘 | Maestro |
 
@@ -163,5 +158,3 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 용어가 후속 milestone의 구현 범위를 앞당기지는 않는다. M3/B2는 정적 Graph와 NodeRun output Artifact 계약을 유지하고, B4는 NodeRun 기반 Agent loop부터 구현하며, Room Request dispatch와 draft publish 연결은 C3에서 추가한다.
 
 B5/B6는 실제 병렬 Task, 3-way 후보 준비·최종 리뷰·게시와 최소 Maestro conflict 복구를 구현한다. Maestro의 복구 지휘가 Flow의 lifecycle write 또는 Studio의 Git 실행을 대신하지 않는다.
-
-Sub-agent는 회사가 배정한 후임 Agent다. 최초 선임을 depth 1로 하여 최대 3단계까지 위임하고, 고정 폭 대신 승인 예산으로 인원을 정한다. 선임과 회사에 대한 보고, 독립 실행 수명과 재위임은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)이 정본이다.

@@ -71,7 +71,6 @@ usage route failover
 일반 review/fix loop
 resource wait
 integration queue wait
-Bridge 증원 승인 대기와 유효한 후임 업무의 결과 대기
 ```
 
 다음은 Maestro incident 후보다.
@@ -90,8 +89,6 @@ recovery 후 동일 crash 반복
 ```
 
 Flow는 incident evidence를 immutable하게 기록하고 Maestro에 알린다. Maestro가 정상 NodeRun마다 승인하거나 개입해서는 안 된다.
-
-일상적인 증원·재위임과 예산 재산정은 Bridge의 회사 승인 경로다. 선임 Run이 중단됐다는 이유만으로 유효한 후임 업무를 취소하지 않으며 Flow가 각각 정산한다. 정상적인 승인/결과 대기를 stuck로 오인하지 않는다. 해당 정책으로 전진할 수 없는 상태가 되면 Maestro가 기존 incident 경계에서 복구를 지휘한다. 자세한 정본은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)이다.
 
 Clean integration과 단순 head 전진은 Flow의 정상 경로다. Integration conflict는 동일 입력의 기계적 retry로 해결되지 않으므로 불필요한 provider/NodeRun retry를 소진하지 않고 conflict incident로 전달할 수 있다.
 

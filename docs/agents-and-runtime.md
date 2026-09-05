@@ -70,7 +70,7 @@ Skill Author
 
 모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 B6의 integration conflict를 다루는 최소 Maestro Conductor가 필요하다. 사용자 Design Room의 Facilitator와 일반 incident 역할 확장은 각각 C3/C4에서 연결한다.
 
-B5의 회사 증원 판단에 모델이 필요하면 Crew의 Coordinator 계약을 사용한다. 선임/후임은 영구 Role이나 Agent의 소유 관계가 아니라 승인된 업무의 위임·보고 관계다. Agent의 소속과 권한 정본은 Crew에 유지한다.
+독립 Reviewer는 Flow가 정식 Review Node에 배정하는 Agent이며 Implementer의 sub-agent가 아니다. 회사의 증원 승인·Coordinator 판단·재위임은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)으로 분리한다. 해당 기능 없이도 bootstrap의 독립 review와 병렬 Task 실행은 제공한다.
 
 ## 역할별 `agent.md`
 
@@ -162,8 +162,6 @@ Agent Tool Authority
 ```
 
 Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요청 실행에서는 승인된 Room request scope다. Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
-
-Agent는 후임을 직접 spawn하는 권한 대신 회사의 증원 승인 경로에 요청할 수 있다. 승인된 후임은 자기 Crew authority와 별도 Node scope로 실행한다. 선임이 사용할 수 없는 전문 Tool을 후임이 승인받았더라도 선임 자신의 권한이 늘어나지는 않는다. 상세 정본은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)이다.
 
 ### 예시
 
@@ -354,6 +352,14 @@ Flow나 Crew는 provider 이름보다 capability requirement를 표현한다. �
 
 Provider-specific failure는 stable outcome class로 normalize해 Flow에 반환한다.
 
+### 실제 route와 호출 admission
+
+B4부터 Studio는 매 Model Invocation의 실제 route를 resolve한 뒤 해당 provider/account의 opaque resource key로 Flow의 호출 예약을 확보한다. HTTP dispatch 직전에 origin/Run·invocation identity·resource key·epoch/token binding을 확인하며, 예약이 없거나 실제 route와 다르면 요청을 보내지 않는다. Initial route 선택, failover, resume와 account/model 변경 모두 같은 경계를 따른다.
+
+계정 A의 자리가 없으면 허용된 route여도 `capacity_wait`로 대기한다. 기존 계정 예약을 새 계정 호출에 재사용하지 않으며 이전 호출의 종료/effect가 불명확하면 예약을 반환하거나 같은 작업을 blind replay하지 않는다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
+
+예약·해제·중복 dispatch·unknown-effect quarantine의 정본과 B4/B5 fixture는 [호출 route와 자원 예약](graph-execution.md#호출-route와-자원-예약)을 따른다. Studio가 별도 authoritative capacity counter나 숨은 retry scheduler를 만들지 않는다. Route 권한·예산 검증과 capacity 검증은 모두 필요하다.
+
 ## Collaboration protocol
 
 Studio는 Room 안에서 누가 언제 말하는지 Session Protocol을 실행할 수 있다.
@@ -448,7 +454,6 @@ Agent 실행 admission 전에 고정하며 이후 덮어쓰지 않는다.
 
 ```text
 Agent Run identity와 execution origin
-해당 시 staffing/delegation approval, root work, depth와 기본 보고 대상
 Agent와 Agent Profile revision
 Role Contract digest
 허용 Skill catalog/revision과 초기 선택
@@ -458,7 +463,6 @@ Room / Agent Lane
 초기 provider route와 허용 routing policy
 초기 Context View와 input references
 execution tendency와 resolved budget source
-승인된 budget revision과 work별 배분 reference
 step cap의 명시값 또는 unset
 ```
 
@@ -468,6 +472,7 @@ step cap의 명시값 또는 unset
 
 ```text
 Model Invocation별 provider / model / opaque account reference
+invocation/dispatch identity와 실제 resource key·예약/정산 receipt
 실제로 로드한 Skill revision
 Context View와 주입 source ranges
 Continuation Handle 사용 여부와 lineage
@@ -477,7 +482,7 @@ Progress Lease와 checkpoint references
 usage와 cache lineage
 ```
 
-허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
+허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. Route 변경 기록은 새 계정의 호출 예약을 대신하지 않으며 위 호출 admission을 다시 거친다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
 
 ### Terminal summary
 
@@ -497,14 +502,6 @@ Tool A result returns with original call identity
 ```
 
 pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 Node/Edge와 독립적인 내부 최적화다.
-
-## 회사 승인에 따른 업무 위임
-
-Sub-agent는 선임 Agent Run이 소유하는 자식 실행이 아니다. Flow가 회사 승인으로 만든 별도 Node/NodeRun을 같은 Studio runtime에서 수행하는 Crew Agent다. 업무의 기본 보고선은 선임이지만 필요한 경우 Bridge를 통해 회사에 직접 보고할 수 있다.
-
-최초 선임을 depth 1로 하여 최대 depth 3까지 허용한다. Depth별 고정 인원 제한은 두지 않고 승인된 예산으로 배정 규모를 정한다. 재위임도 새 승인과 예산 재산정이 필요하며 실행 가능 시점은 기존 capacity/resource admission을 따른다.
-
-선임의 종료·교체는 후임의 자동 종료 조건이 아니다. 각 Run의 lifetime, budget, result와 effect는 Flow/Studio 계약으로 관리한다. 보고선과 업무 dependency를 구분하고, 결과가 필요한 continuation은 명시된 Graph 입력으로 연결한다. Context/workspace·결과 수락·승인·복구 계약은 [위임 정본](agent-staffing-and-delegation.md)을 따른다.
 
 ## Agent Run과 실행 출처
 
@@ -526,7 +523,7 @@ B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run iden
 
 관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 미지정 step ceiling은 count-unbounded를 의미하며, Studio나 Provider Adapter가 임의로 `20`, `50` 같은 값으로 바꾸지 않는다.
 
-Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 계속할 수 있다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
+Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 이어간다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
 
 Count-unbounded는 context window가 무한하다는 뜻이 아니다. B4부터 요청 크기와 큰 Tool payload를 제한하고, 안전한 context를 구성하지 못하면 같은 oversized 요청을 반복하지 않는다. 최소 admission/resume 계약은 [Context, 컴팩션과 검색](context-and-compaction.md)의 B4 절을 따른다.
 

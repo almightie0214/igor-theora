@@ -32,8 +32,6 @@ Room Journal
 
 NodeRun 출처에서는 Goal·Task·Node를 작업 문맥으로 사용하고, Room 요청 출처에서는 승인된 request와 shared decision을 사용한다. Context를 구성하려고 존재하지 않는 Goal이나 Node를 만들지 않는다.
 
-회사 승인으로 배정된 후임은 자기 NodeRun과 별도 Lane/Context View를 사용한다. 전체 선임 대화 대신 승인된 work packet의 목표·output·scope·정확한 snapshot과 필요한 source reference를 구성한다. 같은 회사나 보고선이라는 이유로 private Lane을 자동 공유하지 않는다. 추가 문맥과 결과 보고에도 visibility·원본 reference·context admission을 적용하며 [위임 계약](agent-staffing-and-delegation.md)을 따른다.
-
 ## B4 최소 context admission과 resume
 
 B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 일반적인 high-water/low-water Paging과 C2의 hybrid retrieval 전체를 B4로 당기지는 않는다.

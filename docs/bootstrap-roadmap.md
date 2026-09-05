@@ -87,7 +87,6 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 | B4 | Durable dispatch intent, 실행 중복 방지, descendant 정리, effect reconciliation와 자원 해제. DB claim을 external exactly-once로 간주하지 않음. | [M3 B3/B4 handoff](design/M3-B2-FLOW-GRAPH-KERNEL.md#14-b3b4-handoff) |
 | B4 | Context admission, 큰 payload의 원본 reference 보존, 안전한 resume 또는 명시적 park. 전체 Paging·hybrid search는 제외. | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B4 → C3 | 하나의 Studio Agent loop. B4는 NodeRun 출처부터 구현하되 Room 요청을 배제하는 identity 계약은 만들지 않음. C3에서 Room dispatch/publish 연결. | [실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
-| B3/B4 → B5 | 회사의 증원·재위임 승인, 예산 재산정과 독립 후임 NodeRun. 최초 선임 포함 depth 3, 예산에 따른 인원, 기본/직접 보고와 결과 수락. | [Agent 증원과 업무 위임](agent-staffing-and-delegation.md) |
 | B5 | 실제 병렬 Task claim/dispatch, 별도 worktree와 resource/budget 경계, sibling failure 격리. | [Task 병렬성](graph-execution.md#task-graph-병렬성) |
 | B5 | 최신 head와 3-way candidate 준비, 동일 결과의 gate·독립 review, 결과·round expansion·completion·receipt의 atomic commit. | [후보 준비](graph-execution.md#b5-후보-준비와-최종-리뷰), [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
 | B6 | Target별 통합 순서, prepared/gated/reviewed/published tree 동일성, expected head 조건부 non-force publish와 durable intent/ref reconciliation. | [게시와 복구](graph-execution.md#b6-게시와-복구) |
@@ -198,7 +197,6 @@ M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG
 - Agent Tool Authority
 - effective Tool intersection
 - Run Manifest admission을 위한 immutable Crew 설정 snapshot
-- 위임 가능한 역할·권한 정책과 회사 판단용 Coordinator 계약 snapshot
 
 Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장한다. Process 실행을 통한 권한 우회와 호스트 격리 검증은 B4 실행 프로필의 책임이며 Tool 비노출만으로 검증 완료했다고 주장하지 않는다. Studio의 실제 invocation/usage evidence 기록을 Crew에 구현하지 않는다.
 
@@ -223,8 +221,6 @@ provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop
 B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다.
 
 B5의 복수 NodeRun을 실행할 수 있도록 Run별 context·workspace·receipt·cancel·budget 경계를 유지한다. B4가 별도 Task scheduler를 만들거나 하나의 전역 Agent loop로 모든 Run을 직렬화하지 않는다. 실제 병렬 claim/dispatch 연결은 B5 acceptance에서 확인한다.
-
-증원 판단에는 비용·자원 견적과 실제 usage evidence를 제공하고, 승인된 후임에게 정확한 work packet과 별도 Lane/workspace를 구성한다. 후임을 선임 Run의 내부 child loop로 만들지 않는다. 승인과 budget/Graph write는 B5의 Bridge/Flow 경계에서 연결한다.
 
 ### B5 — Parallel developer execution loop와 candidate 준비
 
@@ -254,16 +250,10 @@ Implement
 - expansion idempotency와 crash/revision conflict fixture
 - no-op candidate의 동일한 검토 계약
 - failure classification
-- 최소 Bridge 증원 판단·승인·직접 보고 command/projection
-- Flow의 staffing request/approval, Goal/Task budget revision·배분과 위임 관계
-- 최초 선임 depth 1부터 최대 3단계 위임·재위임, 예산에 따른 후임 인원
-- 후임의 별도 NodeRun, 선임 중단과 독립된 수명, checkpoint/continuation과 필요한 결과의 AND 수락
 
 Review 실행 성공과 Task 완료는 다르다. B5는 검토된 candidate를 publish 전 대기로 보존하고 B6가 실제 ref 확인과 Task completion을 연결한다. `changes_requested`나 conflict만 먼저 commit해 다음 Task가 시작되는 경로를 허용하지 않는다. B2의 정적 DAG·AND 의미를 암묵적으로 바꾸지 않는다.
 
 B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, concurrent claim의 capacity·공유 effect fencing, sibling failure/park 격리, clean 3-way·conflict evidence, gate/finding 뒤 재준비와 atomic expansion을 확인한다. 동시 expansion의 revision 충돌 때문에 정상 sibling result를 버리거나 Agent를 재실행하지 않아야 한다. 같은 repository 파일의 변경 예정 overlap은 isolated worktree의 물리 write 충돌과 구분한다.
-
-증원 acceptance는 승인 전 실행 거부, 동일 요청/승인 재전송, 단독 예산에서 증원 예산으로의 재산정, 기사용·미정산 비용 보존과 동시 승인 경쟁을 포함한다. Depth 1/2/3의 실제 업무와 depth 4 거부, 재배정·재시작의 depth 유지, 회사 직접 보고, 선임 중단 뒤 후임 진행 및 대기 slot deadlock 방지도 확인한다. 전체 C3 Design Room은 선행 조건이 아니다.
 
 ### B6 — Automatic integration과 next
 
@@ -279,7 +269,6 @@ B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, c
 - Maestro의 conflict incident·Conductor 분석·typed repair command 연결
 - 복구·park 시 예약 해제 또는 unknown-effect quarantine
 - publish 확인 뒤 dependent next Task 자동 claim
-- 필수 위임 결과·effect 정산과 늦은 staffing approval을 고려한 candidate/publish admission
 
 B6는 B5가 만든 3-way candidate를 그대로 게시한다. 최소 Maestro conflict 복구를 bootstrap에 포함하며, Conductor 진단과 Fixer 수정은 B4 Studio loop 및 Flow NodeRun을 사용한다. 기존 scope/권한 안의 policy-authorized 복구에 매번 사용자 승인을 요구하지 않는다. 해결 결과는 독립 리뷰·gate를 다시 거치고, 일반 Task supersede/prerequisite 재설계는 C4에 남긴다.
 
@@ -295,7 +284,6 @@ B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
 - 독립 review/fix/structural gate/integration
 - 준비된 Task부터 최신 head와 합친 후보를 검토하고 개별 게시
 - 다음 자기 Task 자동 시작
-- 회사 승인에 따른 증원·예산 재산정, depth 3 이내 재위임과 결과 수락 evidence
 - 기존 Auto Relay는 fallback 외부 harness로 유지
 
 B7은 bootstrap critical path의 종료다.
@@ -332,7 +320,6 @@ B4의 exact reference 열람과 C2의 자동 hybrid search는 별도 범위다.
 - user Chat
 - Studio 공통 Agent loop에 Room request dispatch 연결
 - Room request identity, 권한·예산·suspend projection
-- B5 증원 승인·직접 보고 경로의 Design Room UI/projection 확장
 - Facilitator, Challenger, Goal Architect
 - Brainstorm/Explore
 - Grill/Challenge
@@ -394,6 +381,7 @@ B5/B6에서 실제 병렬 실행·resource fencing·개별 3-way 통합·conflic
 ## 이후 확장 후보
 
 ```text
+Child/delegated Agent
 advanced Graph templates
 model routing optimization
 async Tool runtime

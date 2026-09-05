@@ -1,10 +1,18 @@
 # Agent 증원과 업무 위임
 
-> 상태: bootstrap부터 적용하는 staffing/delegation authority
+> 상태: B7 이후 확장을 위한 staffing/delegation 설계
 
 Sub-agent는 회사가 승인한 위임 업무를 수행하는 Crew Agent다. 소속·권한·예산과 실행 수명은 공통 Project/Goal의 운영 경계에 두고, 특정 업무의 지휘·기본 보고선은 선임에게 둔다. 선임/후임은 해당 업무의 관계이며 Agent의 영구 계급이 아니다.
 
 이 문서의 “회사”는 Bridge의 승인 경로, Flow의 업무·예산 정본, Crew의 Agent·권한과 Studio의 실행을 함께 가리킨다. 모든 lifecycle을 소유하는 새 root Agent나 manager를 추가하지 않는다.
+
+## 0. 적용 시점과 독립 Reviewer
+
+이 문서는 **B7 self-hosting cutover 이후** 별도로 구현할 확장의 계약이다. 증원 승인, Coordinator의 증원 판단, 재위임, staffing budget revision, 보고선과 위임 결과 조합은 B3–B7의 구현·완료 조건이 아니다. 기존 C1–C8과의 상대 순서는 후속 계획에서 정하며 이 문서만으로 현재 Task queue를 바꾸지 않는다.
+
+Bootstrap의 Implementer, 독립 Reviewer, Fixer와 최소 conflict Conductor는 Flow template이 배정하는 정식 Node/NodeRun이다. Reviewer는 Implementer의 후임이 아니며 검토를 시작하기 위해 Staffing Request를 만들지 않는다. 독립 Review와 실제 병렬 Task 실행은 sub-agent 기능 없이 B5/B6부터 제공한다.
+
+B4의 공통 실행·usage·checkpoint, B5의 병렬 실행과 atomic expansion, B6의 review/gate/publish 경계를 후속 구현에서 재사용한다. 이를 이유로 bootstrap에 staffing 전용 table, 빈 API, depth 필드나 위임 acceptance를 미리 추가하지 않는다. 아래 규칙은 증원 기능을 도입할 때 함께 구현·검증할 계약이며, 현재 기능이 구현되었다는 뜻이 아니다.
 
 ## 1. 소유권과 실행 단위
 
@@ -22,7 +30,7 @@ Flow의 위임 관계 record는 root work, 요청한 work, 수행할 work, depth
 
 이 문서의 work reference는 기존 Node와 그 continuation의 업무 lineage를 가리킨다. 최초 Node reference와 승인된 위임 identity를 계승하며 별도의 Work lifecycle owner를 추가하지 않는다. 하나의 업무가 여러 NodeRun/continuation으로 이어져도 같은 위임 depth를 유지한다.
 
-B5의 첫 적용 대상은 이미 publish된 같은 Project/Goal/Task의 업무다. Room 대화만 있는 C3 경로에서 durable 증원이 필요하면 먼저 명시적인 Flow 업무로 publish한다. 모든 Chat turn이나 ToolCall을 Node로 바꾸지는 않는다. 일반 Room Request Agent Run 계약도 유지한다.
+후속 증원 milestone의 첫 적용 대상은 이미 publish된 같은 Project/Goal/Task의 업무다. Room 대화만 있는 경로에서 durable 증원이 필요하면 먼저 명시적인 Flow 업무로 publish한다. 모든 Chat turn이나 ToolCall을 Node로 바꾸지는 않는다. 일반 Room Request Agent Run 계약도 유지한다.
 
 ## 2. 증원 요청과 승인
 
@@ -107,7 +115,7 @@ Depth 3은 이 저장소에서 사용자가 선택한 명시적 delegation polic
 
 ## 5. Graph와 결과 대기
 
-증원은 실제 업무의 분해이므로 B5의 versioned template expansion으로 연결한다. 회사 승인, budget revision, work/위임 관계, 새 Graph revision/completion과 event/receipt를 Flow의 같은 transaction에서 반영한다. 견적·모델·Tool 실행은 transaction 밖에서 수행하고, 반영 시 요청 digest와 current Graph/budget revision·scope를 다시 검증한다.
+증원은 실제 업무의 분해이므로 기존 개발 template의 versioned expansion을 확장한다. 회사 승인, budget revision, work/위임 관계, 새 Graph revision/completion과 event/receipt를 Flow의 같은 transaction에서 반영한다. 견적·모델·Tool 실행은 transaction 밖에서 수행하고, 반영 시 요청 digest와 current Graph/budget revision·scope를 다시 검증한다.
 
 이미 실행 중인 선임 Node의 fixed input에 아직 존재하지 않는 후임 Artifact를 끼워 넣지 않는다. 필요한 경우 선임의 안전한 checkpoint를 NodeRun output으로 정산하고, 남은 작업과 결과 수락을 새 continuation Node로 나눈다. 같은 Agent Lane과 작업 lineage는 유지할 수 있다.
 
@@ -124,7 +132,7 @@ L1 + J1 + J2
 
 필요한 입력에는 명시적 AND/Artifact dependency를 사용한다. 위 그림은 source/checkpoint/approval에 맞춰 생성하는 업무 예시이며 모든 요청에 빈 L1이나 불필요한 Node를 강제하지 않는다. 회사의 승인 검토에 실제 Agent 업무가 필요할 때에는 별도의 Decision Node로 실행할 수 있다.
 
-보고를 위해 실행 중인 선임과 후임 사이에 양방향 dependency나 Graph cycle을 만들지 않는다. 진행 보고와 메시지는 Studio journal/projection으로 전달한다. 선임이 승인 판단이나 결과를 기다릴 때에는 필요하면 안전한 checkpoint로 suspend하고 effect 정산 뒤 execution/provider slot을 반환한다. 모든 slot을 대기 중인 선임이 차지하여 Coordinator나 후임이 시작하지 못하는 deadlock을 만들지 않는다. Flow의 업무 claim과 Studio의 실제 호출 capacity를 구분한다.
+보고를 위해 실행 중인 선임과 후임 사이에 양방향 dependency나 Graph cycle을 만들지 않는다. 진행 보고와 메시지는 Studio journal/projection으로 전달한다. 선임이 승인 판단이나 결과를 기다릴 때에는 필요하면 안전한 checkpoint로 suspend하고 effect 정산 뒤 execution/provider slot을 반환한다. 모든 slot을 대기 중인 선임이 차지하여 Coordinator나 후임이 시작하지 못하는 deadlock을 만들지 않는다. Flow의 업무 claim과 Studio의 실제 호출 capacity를 구분한다. 실제 호출 route의 예약·failover·해제는 기존 [호출 자원 계약](graph-execution.md#호출-route와-자원-예약)을 그대로 따른다.
 
 재위임은 같은 원칙으로 해당 work의 continuation과 결과 수락 경로를 확장한다. 다른 sibling의 유효한 실행 revision·결과는 보존한다. 필수 output, 실패 시 허용할 대안과 최종 completion leaf를 승인/expansion에 명시하며, 필요하지 않게 된 업무의 생략·취소도 Flow의 명시적인 command와 effect 정산을 따른다.
 
@@ -166,20 +174,21 @@ Task/Goal의 취소·권한 회수 또는 실제 input 무효화는 관련 업�
 
 Restart 때 request/approval/budget/위임·Graph receipt를 복구하고 각 NodeRun의 epoch/token과 effect safety를 검증한다. 이미 수락한 결과는 재사용하고 미확인 실행을 blind replay하지 않는다. 선임의 새 Run에 과거 Run의 late result를 덮어쓰지 않고 원본 result reference를 명시적으로 연결한다.
 
-## 9. Bootstrap 적용과 검증
+## 9. B7 이후 구현과 검증
 
-| 적용 시점 | 범위 |
+별도 증원 milestone에서 다음 단위를 기존 owner에 연결한다. 번호는 해당 확장 안의 구현 순서이며 기존 B/C milestone의 번호나 완료 조건을 바꾸지 않는다.
+
+| 단위 | 범위 |
 | --- | --- |
-| B3 | 기존 Agent/Role registry에 위임 가능한 역할·권한 정책과 Coordinator 계약을 연결할 수 있는 설정 snapshot |
-| B4 | 독립 Run/Lane, 정확한 work packet, 비용 견적·usage evidence와 안전한 pause/resume 실행 경계 |
-| B5 | 최소 Bridge 증원 승인 경로, Flow의 depth/인원·budget revision·업무 expansion, 별도 NodeRun, 결과 수락/조합과 직접 보고 |
-| B6 | 미완료 위임·늦은 승인을 고려한 candidate/publish admission과 필요한 Maestro 복구 연결 |
-| B7 | 승인된 증원·재위임과 결과 조합을 포함한 실제 병렬 self-hosting evidence |
-| C3 이후 | Design Room에서의 업무 publish와 증원 UI/projection 확장 |
+| 1. 역할과 실행 준비 | Crew의 위임 가능한 역할·권한 정책과 Coordinator 계약, Studio의 정확한 work packet·비용 견적·usage evidence |
+| 2. 승인과 배정 | Bridge 증원 승인·직접 보고 경로, Flow의 request/approval·budget revision·depth·위임 관계와 atomic 업무 expansion |
+| 3. 결과와 복구 | 독립 NodeRun/Lane/workspace, 선임 중단 뒤 후임 진행, checkpoint/continuation과 AND 결과 수락, 미완료 위임·늦은 승인에 대한 publish 차단 |
+| 4. 실제 실행 검증 | 승인된 증원·예산 재산정·depth 3 이내 재위임·결과 조합 및 최종 독립 review/gate/publish의 end-to-end evidence |
+| 5. UI 연결 | Design Room이 제공되면 증원·직접 보고 UI/projection을 연결하며 별도 model/Tool loop를 만들지 않음 |
 
-B5의 최소 Bridge command/projection과 Coordinator 판단은 전체 C3 Design Room을 선행 구현하는 요구가 아니다. M2/B1·M3/B2는 현재 상세 명세와 완료 조건을 유지한다.
+B7은 실제 병렬 Task, 독립 Review/Fix, 개별 통합과 다음 자기 Task 시작으로 검증한다. 위 증원 evidence를 B7 완료에 요구하지 않는다. 최소 command/projection부터 구현할 수 있으므로 전체 Design Room UI가 이 확장의 선행 조건인 것도 아니다.
 
-최소 fixture:
+후속 milestone의 최소 fixture:
 
 1. 최초 선임 depth 1, 여러 depth 2 후임과 depth 3 재위임을 승인·실행하고 depth 4를 부수효과 없이 거부한다.
 2. 보고 대상 변경·선임 교체·retry/resume·회사 직접 보고로 depth가 낮아지지 않는다.

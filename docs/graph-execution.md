@@ -83,14 +83,6 @@ Agent의 일반 대화 turn
 
 이들은 실행 출처에 따라 NodeRun 또는 Room 요청 내부의 event와 receipt다. NodeRun 없는 Room 대화를 위해 placeholder Node를 만들지 않는다.
 
-### 회사가 승인한 위임 업무
-
-B5에서 증원 승인으로 배정한 후임 업무는 독립 budget·권한·결과·retry/resume를 가지므로 별도 Node/NodeRun으로 실행한다. 같은 Crew의 Agent이며 선임 Agent Run의 내부 child lifecycle로 만들지 않는다. 진행 보고나 회사 직접 보고는 journal/projection이며 그 자체를 Node로 추가하지 않는다.
-
-Flow는 Staffing Request와 승인 receipt, 위임 root/depth·보고 대상, budget revision·배분과 Graph expansion을 관리한다. 최초 선임 depth 1부터 최대 3단계이고 고정 폭 대신 승인 예산으로 인원을 정한다. Bridge는 승인 판단을 전달하며 Flow table을 직접 쓰지 않는다.
-
-보고선은 dependency Edge가 아니다. 결과가 필요한 지점에는 checkpoint와 continuation을 사용한 명시적 AND/Artifact 경로를 만들고, 실행 중 Node의 fixed input을 rewrite하거나 양방향 Edge를 만들지 않는다. 선임 종료가 유효한 후임 실행을 자동 취소하지 않도록 별도로 정산한다. 세부 계약은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)을 따른다.
-
 ## Edge
 
 Edge는 제한된 typed relation만 사용한다.
@@ -282,7 +274,6 @@ current revision / accepted result / expansion identity 검증
 - Structural hard violation은 수정이 필요한 업무 outcome이며 통과한 gate로 취급하지 않는다. Gate 실행 자체의 operational failure와 구분한다. Merge conflict는 valid integration candidate를 만들지 않고 checkpoint/evidence를 가진 park로 반환한다.
 - 새 round가 기존 미완료 branch를 대체할 때에는 해당 실행의 effect가 settled인지 확인한 뒤 template-owned pending/parked Node를 `skipped(template_replaced)`로 정산한다. Running 또는 unknown-effect branch는 정리·reconciliation 전까지 대체하지 않는다. 과거 NodeRun과 accepted result는 보존하고 새 revision의 completion leaf를 명시한다.
 - 실제 개발 Task의 completion leaf는 B6의 exact ref 확인을 마친 Publish Integration이다. B5의 candidate 준비·gate·review 성공이나 conflict 진단/수정만으로 Task를 완료하지 않는다. B5 acceptance는 publish 전 대기를 검증하며 fake integration success로 대체하지 않는다.
-- 증원·재위임 승인과 필요한 결과 수락 경로도 같은 atomic expansion 계약을 따른다. 필수 위임 결과와 미정산 effect가 남아 있으면 최종 candidate/publish를 admit하지 않는다. 이미 시작된 publish에 늦은 staffing approval을 끼워 넣지 않는다.
 - Branch별 completion leaf와 AND semantics는 유지한다. 공통 OR join이 필요하면 별도 typed semantics와 fixture를 추가하며 기존 AND를 조용히 바꾸지 않는다.
 
 B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, 동시 sibling expansion의 revision CAS 충돌과 in-flight result 수락, round exhaustion, 대체 branch의 effect 확인과 다음 Task 조기 claim 방지를 포함한다. B6는 conflict repair command와 publish/head-change 결과에도 같은 원자성·중복 방지 계약을 적용한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
@@ -311,6 +302,8 @@ Structural hard violation도 Fix 뒤 새 Prepare/Gate/Review로 연결한다. Pu
 - Bootstrap mode에서 structural gate는 필수이며 전체 test/CI를 위한 별도 mandatory validation engine은 두지 않는다.
 - Publish 결과가 remote/current integration ref에서 확인된 뒤에만 해당 Task를 완료하고 그 완료에 의존하는 다음 Task를 admit한다.
 - no-op candidate도 Reviewer pass와 동일한 gate/head/ref 확인 조건을 충족해야 한다.
+
+독립 Review는 Flow template의 정식 업무이며 Implementer의 증원 요청에 의존하지 않는다. 실행 중 sub-agent를 증원·재위임하는 기능은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)에서 기존 expansion과 자원 계약을 재사용한다. 해당 확장 전에는 staffing 전용 경로나 placeholder Node를 만들지 않는다.
 
 ## Integration
 
@@ -432,13 +425,42 @@ Ready Frontier
 
 Flow는 deterministic order, configured capacity와 resource lease를 기준으로 maximal non-conflicting set을 claim한다. 한 Task의 provider 오류는 다른 Task의 NodeRun을 닫지 않는다.
 
-B5부터 실제 독립 Task의 Implement/Fix NodeRun을 동시에 실행한다. Flow는 명시된 실행 capacity, provider/account 자원과 실제 write/effect scope를 claim에서 검증하고 Studio에 여러 실행 요청을 전달한다. Studio나 Agent가 별도의 Task scheduler를 만들지 않는다.
+B5부터 실제 독립 Task의 Implement/Fix NodeRun을 동시에 실행한다. Flow는 NodeRun claim에서 명시된 실행 capacity와 실제 write/effect scope를 검증하고 Studio에 여러 실행 요청을 전달한다. 실제 provider/account의 호출 capacity는 Studio가 route를 resolve한 뒤 아래 호출 자원 계약으로 별도 예약한다. NodeRun claim만으로 임의 계정 호출권을 얻지 않는다. Studio나 Agent가 별도의 Task scheduler를 만들지 않는다.
 
 Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace, 외부 effect 대상 또는 capacity가 제한된 자원은 같은 resource lease로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
 
 B6는 준비된 Task의 통합 순서를 durable하게 선택하고 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 구현 concurrency와 통합 capacity를 하나의 전역 active Task 상태로 합치지 않는다. Conflict로 parked된 Task는 독립 Task를 실패시키지 않는다. C5는 이 bootstrap 동작 위에서 고급 fairness·throughput 정책을 확장한다.
 
-회사 승인으로 추가한 후임 Node도 같은 capacity/resource admission을 사용한다. 대기 중인 선임이 실행 slot을 모두 점유하지 않도록 checkpoint/suspend와 effect 정산 뒤 자원 반환을 지원한다. 별도의 무제한 sub-agent pool이나 숨은 depth별 인원 cap을 만들지 않는다.
+### 호출 route와 자원 예약
+
+**실제 호출할 provider/account와 유효한 호출 예약은 반드시 일치해야 한다.** Studio는 route를 선택하고 호출·effect evidence를 제공한다. Flow는 opaque resource identity를 사용하는 단일 capacity/lease 정본을 관리하며 provider HTTP protocol이나 credential을 알 필요가 없다. 허용된 route라는 사실이나 manifest에 route를 기록했다는 사실은 capacity 획득의 대체물이 아니다.
+
+```text
+NodeRun claim과 실행 slot 확보
+→ Studio가 허용된 provider/model/account route resolve
+→ Flow에 실제 route의 resource key와 invocation/dispatch identity로 예약 요청
+→ 필요한 capacity 예약을 atomic commit
+→ Studio가 binding과 실행권을 확인하고 durable dispatch 뒤 HTTP 호출
+→ 호출 종료/effect evidence 정산
+→ Flow가 해당 호출 예약만 해제
+```
+
+- NodeRun execution slot은 하나의 업무 실행 구간을 제어한다. Claim 때 확보하고 terminal/suspend와 관련 effect 정산에 따라 반환하거나 quarantine한다. Provider/account 호출 slot은 개별 Model Invocation의 실제 원격 실행 구간을 제어하며 매 호출 전에 확보한다. 두 slot이나 누적 비용 budget을 하나의 숫자로 합치지 않는다.
+- Resource key는 실제 제한을 공유하는 provider/account와 필요한 model/quota group에 대응한다. 여러 alias 또는 Project가 같은 제한을 공유하면 같은 key를 사용한다. 필요한 capacity 차원을 한 transaction에서 함께 검증·예약하고 일부만 잡은 채 나머지를 기다리지 않는다.
+- 예약은 execution origin, Agent Run, invocation/dispatch identity, route/resource key와 epoch/token에 결합한다. 동일 예약·해제 command의 재전송은 기존 receipt를 반환한다. 같은 예약으로 두 번째 dispatch를 시작하거나 과거 token으로 새 호출의 slot을 해제하지 않는다. 예약은 external exactly-once를 보장하지 않으며 Studio의 dispatch deduplication과 effect reconciliation도 필요하다.
+- Route 변경·failover·resume 뒤의 새 호출도 실제 새 resource key에 대한 예약을 먼저 확보한다. 기존 계정 예약을 이름만 바꿔 사용하거나 허용된 route 목록만 보고 호출하지 않는다. 자리가 없으면 `capacity_wait`로 대기하고 아직 provider 요청을 보내지 않는다. Adapter의 숨은 retry가 이 경계를 우회해서는 안 된다.
+- 완료/거절/취소 등 trusted evidence로 기존 원격 호출의 종료가 확인된 뒤 그 호출 slot을 반환한다. HTTP 응답 유실, stream 단절, timeout, lease 만료나 NodeRun suspend만으로 종료를 추정하지 않는다. Unknown effect의 예약은 quarantine하며 같은 작업의 replacement도 replay safety 확인 전에는 시작하지 않는다.
+- 원격 호출이 종료되고 로컬 Tool 실행이나 사용자 입력을 기다리는 동안에는 provider/account 호출 slot을 붙잡지 않는다. NodeRun slot과 workspace/effect resource의 반환 여부는 각각의 수명·정산 정책을 따른다. Slot 대기를 Node 실패나 예산 충전의 근거로 삼지 않는다.
+- C3에서 Room Request를 연결할 때에도 같은 계정의 capacity 정본을 사용한다. Room 전용 무제한 pool이나 capacity를 얻기 위한 placeholder Node를 만들지 않는다.
+
+B4는 최초 HTTP 호출부터 이 계약과 reserve/dispatch/settle 경계를 구현한다. B5는 실제 병렬 Run에 연결해 최소한 다음 fixture를 확인한다.
+
+1. A 계정의 마지막 slot이 사용 중이면 B에서 A로 failover하는 다른 Run은 대기한다. A가 정산·해제된 뒤에만 새 호출을 시작한다.
+2. 두 caller가 마지막 slot을 동시에 요청해도 하나만 성공하며 다른 alias/Project로 같은 계정 한도를 우회하지 않는다.
+3. 예약과 해제의 중복 command, route/resource mismatch와 stale token을 거부하거나 idempotently 처리하며 추가 dispatch나 잘못된 slot 해제가 없다.
+4. 호출 종료 뒤 Tool 실행 동안 provider slot을 반환하고, unknown-effect 호출은 restart 후에도 quarantine한다. Late result가 새로운 호출의 자원을 해제하지 않는다.
+
+이는 B7 이후 sub-agent 확장과 독립적인 bootstrap 자원 안전 계약이다. M3/B2의 fake executor와 execution lease 의미를 바꾸거나 provider 구현을 앞당기는 요구가 아니다.
 
 ## Graph와 Room의 연결
 

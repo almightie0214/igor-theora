@@ -27,9 +27,10 @@
 | --- | --- |
 | 용어, writer, Room draft와 Flow Artifact의 구분 | [용어와 소유권](glossary-and-ownership.md) |
 | Tool 권한과 실제 process 실행 프로필 | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
+| 실제 provider/account route와 호출 자원 예약, failover와 해제 | [호출 자원 계약](graph-execution.md#호출-route와-자원-예약), [Studio 호출 경계](agents-and-runtime.md#실제-route와-호출-admission) |
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
-| 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임](agent-staffing-and-delegation.md) |
+| B7 이후 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임 — 후속 확장](agent-staffing-and-delegation.md) |
 | Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
 | B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
@@ -40,7 +41,9 @@
 
 M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 경계를 C1/C2 전체 구현과 혼동하지 않으며, B5의 동적 expansion이나 C3의 Room request dispatch를 M3에 앞당기지 않는다. 설계에 계약이 추가됐다는 사실은 그 기능의 구현 완료를 뜻하지 않는다.
 
-Bootstrap은 B5/B6의 실제 병렬 구현, 준비된 Task의 개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. C4는 일반 incident 재설계, C5는 병렬 실행 정책의 고도화로 이어진다. 작업 큐의 현재 M2/M3 순서와 완료 표시는 이 설계 변경만으로 전진시키지 않는다.
+Bootstrap은 B5/B6의 실제 병렬 구현, 준비된 Task의 개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. 독립 Reviewer는 정식 Review Node로 유지하며 sub-agent 증원에 의존하지 않는다. 증원·재위임·추가 예산 배분·보고선과 위임 결과 조합은 B7 이후 별도 확장으로 편성한다. 해당 후속 설계를 이유로 B3–B7에 staffing 전용 schema, placeholder API나 acceptance를 추가하지 않는다.
+
+C4는 일반 incident 재설계, C5는 병렬 실행 정책의 고도화로 이어진다. 작업 큐의 현재 M2/M3 순서와 완료 표시는 이 설계 변경만으로 전진시키지 않는다.
 
 ## Structural complexity gate
 
