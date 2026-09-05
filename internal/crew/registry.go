@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type RoleID string
@@ -156,7 +157,8 @@ func validateContract(output OutputContract, tendency ExecutionTendency, capabil
 }
 
 func addIdentity[K ~string, V any](seen map[K]V, id K, value V, kind string) error {
-	if id == "" || strings.IndexFunc(string(id), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+	// JSON replaces invalid UTF-8; reject it before identity or receipt hashing.
+	if !utf8.ValidString(string(id)) || id == "" || strings.IndexFunc(string(id), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return fmt.Errorf("invalid %s identity %q", kind, id)
 	}
 	if _, exists := seen[id]; exists {
