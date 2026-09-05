@@ -181,6 +181,7 @@ B1 command는 하나뿐이다.
 - Spawn의 첫 event가 `seq: 0`이고 이후 event는 엄격히 증가한다. 정상 initialization에서는 `ready`가 첫 event지만 pre-ready shutdown에서는 `stopping`이 첫 event일 수 있다.
 - Spawn마다 새 stdout/stdin pipe와 spawn identity를 사용한다. PID가 재사용되어도 이전 child와 혼동하지 않는다.
 - Unknown protocol version/type, required field 누락, spawn mismatch, sequence regression, malformed JSON과 frame overflow는 health failure다.
+- Caller cancellation과 control 처리가 경합해도 이미 판정한 malformed/mismatched command 오류를 정상 shutdown으로 낮추지 않는다. 정상 종료를 위해 로컬에서 input을 닫아 발생한 reader 종료는 외부 protocol failure와 구분한다. 정상 terminal event는 `stopping` → cleanup → `stopped` 순서이며 `stopped`만 단독 발행하지 않는다.
 - V1의 unknown optional field는 무시할 수 있지만 의미를 추측하지 않는다.
 - 한 frame은 newline 포함 64 KiB 이하로 제한한다. Protocol/log pipe를 동시에 drain해 child가 backpressure로 멈추지 않게 한다.
 - Bridge stdout에는 protocol 외 text를 쓰지 않는다. 사용자-facing log는 stderr로 보낸다.
@@ -232,6 +233,17 @@ starting/healthy/backoff/exhausted → stopping → stopped
 - Maestro가 stopping으로 전이한 뒤 관찰된 child exit는 restart를 만들지 않는다.
 - Exit code `0`도 Maestro가 shutdown을 요청하지 않았다면 unexpected exit다.
 - Startup timeout, heartbeat timeout, invalid protocol과 unexpected pipe EOF는 child health failure로 분류하고 exact child를 정산한 뒤 restart policy에 전달한다.
+
+#### T06의 사건 판정과 전달 순서
+
+한 generation의 최초 판정은 Maestro의 단일 동기화 경계에서 확정한다. Error 값은 원인 payload이며 출처를 비교하는 수단이 아니다. Channel readiness와 로그 timestamp도 사건 순서의 정본이 아니다.
+
+- 아직 판정이 없으면 먼저 parent cancellation의 현재 관찰 가능 여부를 확인한다. 이미 취소됐다면 callback 실행이 늦어도 operator 출처를 확정한다. 그렇지 않으면 해당 producer의 health/protocol/log/Wait 판정을 확정한다. 확정 후 다른 사건이 이를 소급해서 바꾸지 않는다.
+- Protocol decoder의 오류·unexpected EOF와 실제 `Wait` 반환은 producer가 결과 channel에 보내기 전에 기록한다. Stderr의 실제 I/O 오류도 같은 경계를 사용한다. 독립 reader들의 OS 수준 사건 발생 시점을 추정하지 않으며, 이 경계에서 판정한 순서를 사용한다.
+- Ready/heartbeat와 terminal/EOF/Wait producer는 기존 monotonic health deadline을 확인한다. Deadline과 같거나 늦은 health update는 healthy timestamp를 갱신하지 않고 timeout을 확정한다. Watcher가 늦어도 EOF/Wait가 이 deadline 위반을 덮지 않는다. Timeout의 restart timestamp는 만료된 deadline이며, 늦은 관찰·전달·cleanup 시간은 연속 healthy 기간에 더하지 않는다.
+- 정상 terminal protocol은 process exit를 확정하지 않는다. 실제 `Wait`가 아직 판정되지 않은 동안 operator stop을 계속 수락한다. 정상 stderr EOF 역시 종료 판정이 아니다. 실제 Wait가 먼저 판정되면 나중 cancellation이 자연 종료를 graceful 성공으로 바꾸지 않는다.
+- 관찰 루프의 모든 반환 경로는 최초 판정을 소비한다. 뒤에 들어온 protocol/log 오류와 Wait payload는 별도 정산 evidence로 보존한다. 따라서 operator가 먼저 판정된 경우 graceful 경로를 사용하면서도 독립 protocol 오류를 최종 오류로 반환할 수 있다. 이미 받은 Wait receipt가 있으면 shutdown write를 시작하지 않는다.
+- Timeout watcher 종료와 generation close는 통지·goroutine 정리다. 이미 확정한 timeout 종류와 timestamp를 지우지 않는다. Stop/kill 요청과 protocol 판정의 기존 `afterStop`/`afterKill` provenance 및 실제 Wait 종료 원인 검증도 그대로 유지한다.
 
 ### 7.3 Default bounded policy
 
@@ -450,6 +462,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 - `M2-T03` — bounded protocol v1 codec와 Bridge ready/heartbeat/shutdown loop를 direct Bridge fixture로 구현·검증한다. §5–6, §10 `{solo}`
 - `M2-T04` — Maestro가 shell 없이 exact Bridge를 spawn하고 identity·protocol·stderr를 동시 관찰하며 취소·오류 시 exact child 종료, 단일 Wait와 pipe reader 정리를 보장한다. §4, §6, §7.1–2, §10, §12.2–3·8 `{solo}`
 - `M2-T05` — T04의 settlement 위에 idempotent graceful stop, timeout force stop과 stop/exit race 처리를 완성한다. §7.2, §11, §12.4·12 `{solo}`
+- `M2-T08` — §19 C-005에 따라 terminal protocol과 실제 process 종료를 구분하고 terminal-first 상태에서도 operator stop의 bounded settlement를 보장한다. T05 뒤·T06 앞에 실행한다. `{solo}`
 - `M2-T06` — monotonic timeout, bounded backoff/restart window, stable reset과 exhausted-alive state를 구현한다. §7.2–4, §12.5–6 `{solo}`
 - `M2-T07` — real binary end-to-end smoke, import boundary와 structural gate를 검증하고 B2 handoff를 publish한다. §12–13 `{solo}`
 
@@ -462,6 +475,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 | M2-T03 | Codec, Bridge 단일 serializer와 ready/heartbeat/shutdown을 direct Bridge fixture로 검증한다. Pre-ready cancel·stdin EOF와 DB/lock 해제를 포함한다. | §12.3의 Maestro health 판정과 §12.8의 child log pass-through는 T04다. |
 | M2-T04 | Exact spawn, identity/frame 검증, stdout/stderr 동시 drain과 log sink. 정상 종료·오류·취소 fixture 모두 child handle 종료, 정확히 한 번의 Wait, pipe reader join을 보장한다. | Graceful command/deadline/race 정책은 T05, automatic replacement와 health deadline은 T06이다. 이 단계의 failure는 재시작 없이 정산해 반환할 수 있다. |
 | M2-T05 | Shutdown command, graceful deadline, timeout kill, pre-ready/healthy stop과 중복 stop/exit race를 검증한다. 종료 deadline은 command 전송을 포함하며 막힌 write 때문에 force-stop 경로를 못 타서는 안 된다. | Restart/window/exhausted 동작은 T06이다. |
+| M2-T08 | §19 C-005의 terminal-first·Wait-pending·operator cancel 경합을 실제 owned child fixture로 검증하고 bounded settlement와 기존 종료/오류 evidence를 함께 보존한다. 현재 source의 구조 gate 및 soft 유지 근거도 다시 확인한다. | T06 health timeout/restart나 새 process-control API는 추가하지 않는다. |
 | M2-T06 | Monotonic startup/heartbeat timeout과 restart policy를 settlement에 연결한다. Fake clock으로 §12.5–6과 start failure budget을 검증한다. | 전체 real binary smoke와 문서 handoff는 T07이다. |
 | M2-T07 | §12 전체의 real smoke·import boundary·구조 gate를 확인하고 B2 handoff를 공개한다. | Flow-owned schema와 실행 kernel은 B2다. |
 
@@ -488,3 +502,41 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 - **SQLite가 ownerless shared store가 되는 위험:** B1은 connection lifetime만 만들고 domain table/repository는 후속 owner task에 남긴다.
 - **Test orphan:** 모든 fixture는 returned process handle과 Wait receipt를 소유하며 global kill을 사용하지 않는다.
 - **미래 descendant orphan:** B1의 exact-handle guarantee는 direct Bridge child까지만 적용된다. Studio가 Tool subprocess를 만들기 전 process group, Windows Job Object 또는 Studio-owned descendant registry/settlement 중 하나를 설계하며, Bridge force kill이 미래 실행 tree 전체를 자동 정리한다고 가정하지 않는다.
+
+## 17. T04 복구 시 남은 정산 지적
+
+AR의 T04 review round 2에서 다음 기존 계약 위반이 남았다. T04가 아직 미완료이므로 같은 Task에서 수정하며, T05 graceful deadline이나 T06 restart를 앞당기지 않는다. 위치는 보존된 `M2-T04-71f2d9f35641-repair-1` source 기준이다.
+
+- **Protocol/log drain과 local close:** `internal/maestro/run.go:42`는 protocol result가 아직 channel에 게시되지 않았으면 parent reader를 먼저 닫는다. Child가 malformed frame을 쓰고 종료했지만 observer가 늦게 실행되는 경우, 아직 pipe 안에 남은 frame이 `os.ErrClosed`로 대체되어 invalid protocol evidence를 잃는다. Stderr의 이미 기록한 valid log도 같은 정리 순서의 영향을 받는다. Child 정산과 reader drain을 구분해 이미 쓴 bytes를 처리하고, 로컬 강제 close와 child EOF를 혼동하지 않는다. 완료 조건은 `Wait`가 먼저 관찰되고 reader가 지연되는 결정적 fixture에서 malformed evidence 및 valid log가 보존되고 정확히 한 번의 Wait와 reader join이 끝나는 것이다. Descendant process 관리 자체는 §16의 후속 범위로 유지한다.
+- **Kill 요청과 실제 exit 원인:** 같은 파일 `:52`의 `waitSettlementError`는 Kill 반환이 nil이면 모든 Wait 오류를 버린다. Signal 전달 성공은 자연 종료와 경합한 process의 exit 원인을 증명하지 못한다. 특히 Unix의 아직 회수하지 않은 process를 대상으로 한 성공한 signal 요청과 자연 nonzero Wait 결과를 동일시할 수 없다. 완료 조건은 실제 Wait evidence를 보존하고, 예상한 kill에 의한 종료라고 확인할 수 있는 경우에만 해당 오류를 예상 정산으로 분류하는 것이다. 자연 nonzero exit와 kill 요청 경합을 검증하고 platform에서 실행하지 못한 경우 compile 또는 policy fixture를 실제 process 검증처럼 보고하지 않는다.
+
+기존 §6·§10·§11의 evidence 보존·byte-identical log·단일 Wait 계약을 구체화한 것이며 새로운 기능이나 정책 상한을 추가하지 않는다.
+
+## 18. T05 복구 시 남은 command 결과 판정 지적
+
+T05의 `M2-T05-ed0399649cc7-repair-1`은 graceful command, deadline, force stop 및 여러 stop/exit race를 구현했지만 review round 2의 다음 지적이 남아 미완료다. 복구에서는 AR이 보존한 최신 carry를 검토·적용해 기존 산출물을 유지하고, 완료된 앞단계를 처음부터 다시 설계하지 않는다. 최종 검증은 수정 후 실제 tree에서 수행한다.
+
+- **원인과 위치:** `internal/maestro/stop.go:77`의 `commandInterrupted`는 `commandDone`을 즉시 수신할 수 있는지로 계산된다. Write가 deadline 전에 독립적인 `EPIPE`, `os.ErrClosed` 또는 Windows broken-pipe 오류를 판정했어도 결과의 channel 게시만 늦으면 interrupted로 분류된다. 이후 clean terminal 또는 확인된 force kill 경로에서 실제 command 오류를 local-close 오류로 오인하여 지운다.
+- **영향과 수정 범위:** §11의 shutdown 오류 보존 계약 위반이다. Write 결과의 판정과 stop 경계 결정을 같은 동기화 경계에서 순서화하고, 결과 전달 지연이 그 판정을 바꾸지 않도록 한다. Channel readiness만을 완료 여부의 대리값으로 사용하지 않는다. 정상 child 종료·force stop 때문에 발생한 알려진 pipe-close 오류만 기존 benign race 조건에 따라 처리하고, 독립적으로 판정된 command 오류는 로그와 최종 outcome에 보존한다.
+- **완료 조건:** deadline 전에 독립적인 `EPIPE` 계열 오류의 판정을 끝낸 뒤 publication만 stop 경계 뒤로 지연하는 결정적 fixture가 force kill 뒤에도 해당 오류를 보존한다. Suppression 대상이 아닌 `io.ErrShortWrite`만으로 이 조건을 검증하지 않는다. 기존 healthy/pre-ready graceful stop, clean terminal/status-0 exit와 늦은 writer의 benign race, blocked write deadline, exact child Wait 및 reader/writer join도 유지한다. T06 restart policy는 추가하지 않는다.
+
+## 19. C-005 — terminal-first 상태의 operator stop 보완
+
+T05는 AR이 `9d474fb1ac5adc64582293d394143f0a1332ccf7`에 통합했다. 조율 세션의 검증과 독립 리뷰에서 아래 기존 T05 계약 미충족을 확인했고, 통합된 source에서도 재현했다. 완료 기록은 유지하고 새 `M2-T08`을 T06보다 먼저 실행한다.
+
+- **위치·원인:** 위 commit의 `internal/maestro/run.go:199`, `awaitFirstOutcomeWithObservedHooks`가 terminal protocol을 직접 관찰하면 `ctxDone = nil`로 설정한다. 실제 `Wait`가 아직 없는데도 이후 operator cancellation을 받지 않는다.
+- **재현과 영향:** `{terminal:true}`를 실제로 수신한 뒤 cancel하고 Wait 결과를 보류하면 observation이 반환되지 않아 `stopChild`의 graceful timer·force kill에 도달하지 못한다. 종료용 Wait 결과를 주어야 비로소 반환한다. Child가 `stopping`/`stopped`와 stdout EOF를 보낸 뒤 계속 살아 있는 경우도 동일하게 Maestro 중지와 child 정산이 막힌다. §5가 명시하듯 terminal frame/EOF는 process 종료의 최종 증거가 아니다.
+- **근거:** 조율 세션과 독립 Reviewer가 별도 source snapshot의 단위 재현에서 같은 실패를 확인했다. 통합된 main에서도 동일 실패를 확인했으며 `run.go` blob은 `e1d8e739338336250892e1fa66f03158e06614d0`이다. 이 단계의 evidence는 단위 fixture이며 실제 child 재현을 수행했다고 주장하지 않는다.
+- **수정 범위:** 이미 관찰한 자연 종료·protocol evidence를 보존하면서 operator stop과 bounded cleanup을 계속 수락한다. Terminal protocol과 실제 Wait의 역할을 분리하며, 자연 종료를 소급해서 operator 성공으로 바꾸지 않는다는 이유로 cancellation을 영구 비활성화하지 않는다. T06의 startup/heartbeat timeout을 앞당기는 작업이 아니다.
+- **완료 조건:** valid terminal frame/EOF를 보낸 뒤 살아 있는 owned child를 만들고, operator cancel 뒤 정해진 graceful deadline 안에 필요한 exact-handle force stop·단일 Wait·reader/writer join이 완료됨을 확인한다. 이미 관찰된 실제 Wait의 자연 status-0·nonzero evidence, terminal-first 뒤 정상적으로 도착한 Wait evidence와 post-exit write 방지, §18의 독립 command 오류 보존, 기존 graceful/blocked-write 경합 검증을 함께 유지한다. Global kill이나 임의 process 이름 검색은 사용하지 않는다.
+- **구조 검증:** 최종 source에 대해 M1 정식 build/direct-run gate를 수행한다. 현재 관찰 루프 70 logical lines, `run_test.go` 716 lines 및 terminal-first test 71 lines의 soft warning은 이전 645-line 파일에 대한 유지 승인으로 대체하지 않는다. 변경 책임에 맞게 구조를 정리하거나 실제 최종 finding별 독립 Reviewer 유지 근거를 남긴다. 상한·metric·예외 규칙을 완화하거나 줄 수만 맞추는 분할을 하지 않는다.
+
+## 20. T06 복구와 C-006 — cancellation 출처 보존
+
+T06은 아직 미완료다. AR이 보존한 최신 generation 2 carry에는 restart/health 구현과 검증 기록이 있지만, 공식 code review 진입 전에 checkpoint 용량 소진으로 정지했다. 복구에서는 기존 산출물과 고정 patch를 대조·보존하고 아래 결함을 수정한 뒤 최종 tree의 검증 및 AR 정식 review 경로로 진행한다. T06 전체를 처음부터 다시 설계하지 않는다.
+
+- **위치·원인:** `M2-T06-e91db3b5eafc-repair-1`의 `internal/maestro/run.go:208`은 `errors.Is(observation.outcome, operatorCause)`로 operator cancellation의 출처를 판단한다. Slice 필드를 가진 값 타입 error는 `WithCancelCause`에 유효하지만 비교 가능한 error가 아니므로, parent cause가 그대로 전파되어도 이 판정이 false가 된다.
+- **재현과 영향:** 조율 세션과 독립 Reviewer의 별도 단위 fixture에서 parent→health context의 cancellation 전파를 확인했으나 `operatorStop=false`, `gracefulRoute=false`였다. 이 observation은 graceful `stopChild` 대신 실패 정산 경로로 가므로 operator stop을 오분류한다. 검토 대상 `run.go` blob은 `ed107acf89cb6e22423d2f08aa1fe080ae6e49d9`다. 실제 child 재현을 수행했다는 주장은 아니다.
+- **수정 범위:** cancellation을 발생·관찰하는 경계에서 출처를 보존하고, 원인 error는 별도 payload로 전달한다. Error 값의 비교 가능성, 문자열, wrapping/`Is` 관계를 출처의 대리값으로 사용하지 않는다. 내부 health timeout이 먼저 결정된 뒤 parent가 취소되는 경우도 소급해서 operator stop으로 바꾸지 않는다.
+- **완료 조건:** non-comparable custom operator cause에서도 graceful stop과 matching command 경로가 유지된다. 원인 값이 같거나 wrapping 관계여도 먼저 결정된 internal health timeout의 출처가 유지되는 회귀를 함께 검증한다. 기존 timeout·restart/window·stable reset·exhausted-alive, C-005 terminal/Wait 및 독립 command 오류 검증을 보존한다. 같은 변경에서 `docs/inbox/separate-health-timeout-from-operator-cancellation.md`의 잘못된 cause 비교 권고도 실제 출처 계약과 맞춘다.
+- **검증 경계:** 수정 후 실제 tree에서 targeted test, 전체 Go test/build와 정식 direct 구조 gate를 확인한다. 기존 체크 결과를 새 source의 검증으로 재사용하지 않으며, checkpoint 소진을 피하려고 모델·상한·완료 기록을 바꾸거나 검토를 생략하지 않는다. T07 전체 smoke/handoff와 후속 domain 기능은 이번 수정으로 앞당기지 않는다.
