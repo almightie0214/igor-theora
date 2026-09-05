@@ -397,6 +397,8 @@ B4가 실제 effect를 도입하기 전에 dispatch intent, execution deduplicat
 | M3-T07 | §10의 failure/retry/park/resume를 pure policy와 transaction에 연결한다. Fake clock으로 count/delay/exhaustion, budget checkpoint와 resume 조건을 검증한다. | 이전 epoch와 lease expiry recovery는 T08이다. |
 | M3-T08 | §11의 interrupted recovery, token 회수, replay-safe retry와 unknown quarantine을 구현한다. File DB reopen·반복 recovery·late result·expiry race fixture를 통과한다. | 실제 process kill matrix와 Bridge wiring은 T09다. |
 | M3-T09 | §12–14의 Bridge initialize/shutdown과 owned crash helper를 연결한다. §13 전체, crash matrix, A → B end-to-end, B1 smoke와 구조 gate를 확인하고 B3/B4 handoff를 공개한다. | 실제 Agent/provider/Git 실행, 실행 중 Graph 변경은 후속 milestone이다. |
+| M3-T10 | §17.1에 따라 resumed Run의 replacement가 immutable checkpoint·remaining work·승인 budget binding을 보존하도록 보완한다. Reopen·동일 epoch expiry·retryable result 세 경로와 retry/safety 불변을 검증한다. | Runtime read query는 T11이다. |
+| M3-T11 | §17.2에 따라 persisted ready/runtime 상태의 project·Goal-scoped read-only query를 제공하고 snapshot consistency·무변경·scope를 검증한다. T10과 함께 §13 및 B3/B4 handoff를 재확인한다. | 사용자 HTTP/CLI/UI, Artifact payload 전달과 실제 effect 실행은 후속 milestone이다. |
 
 ## 16. Non-goals와 위험 경계
 
@@ -407,3 +409,40 @@ B4가 실제 effect를 도입하기 전에 dispatch intent, execution deduplicat
 - Pending/parked/no-ready를 무조건 failed 또는 Maestro restart로 변환하지 않는다.
 - B2에서 모든 후속 Node kind의 placeholder executor, workflow DSL, UI, public protocol, generic migration framework와 multi-project scheduler를 만들지 않는다.
 - Node/Task/Goal projection, journal과 receipt가 별도 writer를 갖게 하지 않는다. Command별 transaction invariant는 첫 persistence 구현부터 적용한다.
+
+## 17. 누적 마감 리뷰 보완
+
+M3-T01–T09의 고정 범위 `1744bbf5e99b84bf09d6bbdaeeee41fcde7b061b` → `43c6d14fabe1900a3267609d2a702c1c40d8f821`를 독립 검토한 결과, 아래 두 항목은 기존 B2 계약의 미충족이다. 새 후속 기능을 추가하는 범위가 아니다. T09의 완료 기록은 보존하며 T10 → T11을 M4 앞에서 실행한다. 두 보완 뒤 새 material delta의 독립 검토와 구조 gate, reviewed tree identity 및 target ref 확인을 마쳐야 M3를 승인한다.
+
+### 17.1 M3-T10 — replacement의 continuation 보존
+
+근거는 §4.1, §10, §11과 §13.7이다. 독립 리뷰 F01 및 조율 C-M3-002를 재현했다.
+
+```text
+R1 budget_exhausted(checkpoint C, remaining W, spent budget B0)
+→ ResumeParked(R1, 새 승인 B1)
+→ R2 claim(C, W, B1)
+→ R2의 result 전 reopen/lease expiry 또는 settled retryable_failure
+→ 허용된 R3 claim에서도 C, W, B1 보존
+```
+
+현재 `loadContinuation`은 최신 Run의 `result`만 읽어 NULL 또는 일반 retryable result에서 빈 continuation을 반환한다. R2의 전체 request는 immutable claim receipt/event에 이미 저장돼 있다. 기존 evidence가 삭제된다는 결함이 아니라 replacement request가 그 admitted binding을 이어받지 못하는 결함이다.
+
+- 각 허용된 replacement는 이전에 고정한 checkpoint·remaining work·승인 budget reference와 provenance를 이어받는다. 새로운 유효 checkpoint가 있는 경우 그 명시적 evidence를 따르며 임의의 오래된 history를 선택하지 않는다.
+- 기존 immutable claim request/receipt 재사용을 우선 검토한다. 필요한 persistence 표현은 구현자가 정하되 불필요한 schema 변경, generic continuation framework나 다른 subsystem writer를 추가하지 않는다.
+- Terminal history, accepted result, 원 claim/Resume receipt를 바꾸지 않는다. Command replay가 새 admission이나 budget 승인을 만들지 않는다. Retry 소비량을 초기화하거나 budget을 자동 충전하지 않는다.
+- File-backed DB에서 reopen, 같은 epoch lease expiry, 정상 `retryable_failure` 각각을 검증한다. C/W/B1의 동일성, 새 ordinal/token, 한 번의 retry 증가, 반복 recovery와 receipt 재전송의 불변을 확인한다.
+- Unknown effect/replay-unsafe 및 retry-exhausted 경로는 기존 park/quarantine을 유지하고 자동 replacement나 generic resume를 허용하지 않는다. 현재 B2에 실제 외부 자원 소비가 있다고 주장하지 않는다.
+- Focused regression, 전체 Go test/command build와 fresh build/direct 구조 gate를 수행하고 stdout/stderr/exit 및 source identity를 task tmp에 남긴다. 실제 변경에서 책임 분리를 유지하며 worker가 queue/handoff 완료 표식을 쓰지 않는다.
+
+### 17.2 M3-T11 — Flow 소유의 persisted ready/runtime query
+
+근거는 §6.3, §10의 query 가능한 parked 상태, §13.3·12와 §14다. 독립 리뷰 F02 및 조율 C-M3-001은 public in-process read boundary의 누락을 확인했다. `QueryBundle`은 immutable 정의만 반환하고, `DecideFrontier`는 caller가 만든 snapshot을 요구하며 durable snapshot loader는 private다.
+
+- Project와 Goal을 명시하는 exported Flow query가 실제 저장된 current Graph·Node/Run·Artifact binding과 capacity/retry 관측을 하나의 일관된 read snapshot으로 읽고 기존 pure evaluator를 호출한다.
+- Ready candidate ID·결정 순서·reason, 현재 Node/Task/Goal 상태 및 park/retry/active Run/quarantine을 구분하는 데 필요한 evidence를 owned value로 반환한다. Mutable store/DB handle을 외부로 내보내지 않는다.
+- Read는 실행권을 주지 않고 NodeRun·slot·event·receipt·lifecycle projection을 생성/갱신하지 않는다. Clock/retry 관측이 필요하면 기존 monotonic 정책을 따르며 query 때문에 retry 기간이나 사용량이 리셋되지 않는다.
+- Project isolation, current revision filtering, read-only 성질과 settlement 동시성에서의 Graph/Run/Artifact consistency를 검증한다. Claim의 reason을 무조건 `parked`로 바꾸는 것으로 이 read API를 대신하지 않는다.
+- 최초 claim 전, active capacity 점유, retry 대기, 일반 park, unknown-effect quarantine, 완료 및 reopen 뒤를 fixture로 확인한다. Query만 반복해도 durable event/receipt/Run/slot 수와 lifecycle은 변하지 않아야 한다.
+- SQL은 Flow 안에 두며 기존 판정과 transaction 경계를 책임 기준으로 재사용한다. 공개 HTTP/CLI/UI, provider dispatch, Artifact payload 전달 API, B4 reconciliation을 선행 구현하지 않는다.
+- `docs/flow-kernel-boundary.md`에 실제 소비 API와 한계를 반영하고 T10의 세 경로를 포함한 전체 Go test/command build, B1 smoke와 fresh build/direct 구조 gate evidence를 task tmp에 보존한다. Native Windows 실행과 Unix compile-only를 구분한다. 최종 milestone 승인은 조율의 독립 review/gate/ref 확인 뒤에 한다.
