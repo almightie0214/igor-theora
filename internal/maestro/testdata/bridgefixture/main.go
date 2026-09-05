@@ -1,0 +1,164 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type event struct {
+	Version int    `json:"v"`
+	Type    string `json:"type"`
+	SpawnID string `json:"spawn_id"`
+	Seq     uint64 `json:"seq"`
+}
+
+func main() {
+	dataDir, spawnID, ok := parseArguments(os.Args[1:])
+	if !ok {
+		os.Exit(2)
+	}
+	mode := filepath.Base(dataDir)
+	if err := writePID(dataDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	writeLog(spawnID, "fixture_started")
+	switch mode {
+	case "hold":
+		writeEvent("ready", spawnID, 0)
+		readStdin()
+	case "hold-peer":
+		writeEvent("ready", spawnID, 0)
+		holdPeer(dataDir)
+	case "stdin-probe":
+		probeStdin(dataDir)
+	case "mismatch":
+		writeEvent("ready", strings.Repeat("f", 32), 0)
+		hold()
+	case "regression":
+		writeEvent("ready", spawnID, 0)
+		writeEvent("heartbeat", spawnID, 1)
+		writeEvent("heartbeat", spawnID, 1)
+		hold()
+	case "malformed":
+		fmt.Fprintln(os.Stdout, "{")
+		hold()
+	case "malformed-exit":
+		fmt.Fprintln(os.Stdout, "{")
+		os.Exit(7)
+	case "natural-nonzero":
+		_ = os.WriteFile(filepath.Join(dataDir, "natural-exit.ready"), []byte("ready"), 0o600)
+		os.Exit(7)
+	case "unknown-version":
+		fmt.Fprintf(os.Stdout, `{"v":2,"type":"ready","spawn_id":%s,"seq":0}`+"\n", strconv.Quote(spawnID))
+		hold()
+	case "missing-field":
+		fmt.Fprintln(os.Stdout, `{"v":1,"type":"ready","seq":0}`)
+		hold()
+	case "early-eof":
+		_ = os.Stdout.Close()
+		hold()
+	case "oversized":
+		fmt.Fprintln(os.Stdout, strings.Repeat("x", 64*1024))
+		hold()
+	case "flood":
+		writeEvent("ready", spawnID, 0)
+		for sequence := uint64(1); sequence <= 2000; sequence++ {
+			writeEvent("heartbeat", spawnID, sequence)
+			writeLog(spawnID, "fixture_flood")
+		}
+	case "invalidlog":
+		fmt.Fprintln(os.Stderr, "not-json")
+		writeEvent("ready", spawnID, 0)
+	case "oversizedlog":
+		fmt.Fprintln(os.Stderr, strings.Repeat("z", 64*1024))
+		writeEvent("ready", spawnID, 0)
+	case "sparse":
+		writeEvent("ready", spawnID, 0)
+		writeEvent("heartbeat", spawnID, 3)
+	case "terminal":
+		writeEvent("stopping", spawnID, 0)
+		writeEvent("stopped", spawnID, 1)
+		time.Sleep(10 * time.Millisecond)
+	default:
+		writeEvent("ready", spawnID, 0)
+		writeEvent("heartbeat", spawnID, 1)
+	}
+}
+
+func parseArguments(arguments []string) (string, string, bool) {
+	if len(arguments) != 4 || arguments[0] != "--data-dir" || arguments[2] != "--spawn-id" {
+		return "", "", false
+	}
+	if !validSpawnID(arguments[3]) || !filepath.IsAbs(arguments[1]) {
+		return "", "", false
+	}
+	return filepath.Clean(arguments[1]), arguments[3], true
+}
+
+func validSpawnID(value string) bool {
+	if len(value) != 32 {
+		return false
+	}
+	for _, character := range value {
+		if !strings.ContainsRune("0123456789abcdef", character) {
+			return false
+		}
+	}
+	return true
+}
+
+func writeEvent(eventType, spawnID string, sequence uint64) {
+	_ = json.NewEncoder(os.Stdout).Encode(event{Version: 1, Type: eventType, SpawnID: spawnID, Seq: sequence})
+}
+
+func writeLog(spawnID, name string) {
+	fmt.Fprintf(os.Stderr, `{"time":"2026-01-01T00:00:00Z","level":"INFO","component":"bridge","event":%s,"pid":%d,"spawn_id":%s}`+"\n", strconv.Quote(name), os.Getpid(), strconv.Quote(spawnID))
+}
+
+func hold() {
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
+func readStdin() {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	hold()
+}
+
+func probeStdin(dataDir string) {
+	buffer := make([]byte, 1)
+	if _, err := os.Stdin.Read(buffer); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "stdin.read"), buffer, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	writeEvent("ready", os.Args[4], 0)
+	hold()
+}
+
+func holdPeer(dataDir string) {
+	counter := 0
+	for {
+		counter++
+		_ = os.WriteFile(filepath.Join(dataDir, "peer.alive"), []byte(strconv.Itoa(counter)), 0o600)
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func writePID(dataDir string) error {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dataDir, "fixture.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+}

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/internal/maestro"
 )
@@ -15,10 +18,9 @@ func main() {
 }
 
 func run(arguments []string, stderr io.Writer) int {
-	logger := slog.New(slog.NewJSONHandler(stderr, nil)).With(
-		"component", "maestro",
-		"pid", os.Getpid(),
-	)
+	stderrSink := maestro.NewStderrSink(stderr)
+	baseLogger := slog.New(slog.NewJSONHandler(stderrSink, nil)).With("component", "maestro")
+	logger := baseLogger.With("pid", os.Getpid())
 	flags := flag.NewFlagSet("maestro", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	bridgeBin := flags.String("bridge-bin", "", "exact Bridge binary path")
@@ -44,7 +46,9 @@ func run(arguments []string, stderr io.Writer) int {
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2
 	}
-	if err := maestro.Run(config, logger); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := maestro.Run(ctx, config, baseLogger, stderrSink); err != nil {
 		logFailure(logger, "maestro_failed", "run supervisor", "internal_failure", err)
 		return 1
 	}

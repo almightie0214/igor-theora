@@ -36,15 +36,15 @@ func TestRunRejectsExplicitEmptyDataDirectory(t *testing.T) {
 	assertLogRecord(t, stderr.Bytes(), "maestro", "maestro_invocation_failed")
 }
 
-func TestRunAcceptsExplicitConfiguration(t *testing.T) {
+func TestRunAcceptsConfigurationBeforeSpawnFailure(t *testing.T) {
 	bridgePath := filepath.Join(t.TempDir(), "bridge")
 	if err := os.WriteFile(bridgePath, []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
 	exit := run([]string{"--bridge-bin", bridgePath, "--data-dir", t.TempDir()}, &stderr)
-	if exit != 0 {
-		t.Fatalf("run() exit = %d, want 0; stderr = %s", exit, stderr.String())
+	if exit != 1 {
+		t.Fatalf("run() exit = %d, want 1 for executable load failure; stderr = %s", exit, stderr.String())
 	}
 	assertLogRecord(t, firstLine(stderr.Bytes()), "maestro", "maestro_starting")
 }
