@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/internal/flow"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -67,6 +69,13 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 		return nil, err
 	}
 	runtime.root = New()
+	runtime.root.flow, err = flow.Open(ctx, runtime.database)
+	if err != nil {
+		return nil, fmt.Errorf("open Flow: %w", err)
+	}
+	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: 30 * time.Second}); err != nil {
+		return nil, fmt.Errorf("initialize Flow: %w", err)
+	}
 	return runtime, nil
 }
 
@@ -106,6 +115,7 @@ func openDatabase(ctx context.Context, databasePath string) (*sql.DB, error) {
 // Close releases initialized resources in reverse order. It is idempotent.
 func (runtime *bridgeRuntime) Close() error {
 	runtime.closeOnce.Do(func() {
+		runtime.root.flow.Shutdown()
 		if runtime.database != nil {
 			runtime.closeErr = errors.Join(runtime.closeErr, runtime.database.Close())
 		}

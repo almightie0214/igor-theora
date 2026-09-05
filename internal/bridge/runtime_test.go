@@ -83,8 +83,8 @@ func assertInitializedDatabase(t *testing.T, bridgeRuntime *bridgeRuntime, dataD
 	if err := bridgeRuntime.database.QueryRowContext(context.Background(), "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").Scan(&tables); err != nil {
 		t.Fatalf("query schema: %v", err)
 	}
-	if tables != 0 {
-		t.Fatalf("domain table count = %d, want 0", tables)
+	if tables == 0 {
+		t.Fatal("Flow initialization did not create its schema")
 	}
 }
 

@@ -24,6 +24,7 @@ type store struct {
 	writer    sync.Mutex
 	admission sync.Mutex
 	runtime   runtimeState
+	closed    bool // guarded by writer; shutdown rejects even receipt replays
 }
 
 func newStore(ctx context.Context, db *sql.DB) (*store, error) {
@@ -64,6 +65,9 @@ func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error
 	// Serialize local writers before their read snapshots to avoid SQLite upgrades.
 	s.writer.Lock()
 	defer s.writer.Unlock()
+	if s.closed {
+		return ErrRuntimeUnavailable
+	}
 	conn, err := s.connection(ctx)
 	if err != nil {
 		return err
