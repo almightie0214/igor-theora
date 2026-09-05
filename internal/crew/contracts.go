@@ -56,7 +56,7 @@ func LoadRoleContracts(repository string, roles []RoleID) ([]RoleContract, error
 			return nil, fmt.Errorf("duplicate contract role %q", role)
 		}
 		seen[role] = struct{}{}
-		body, err := readRoleContract(root, path)
+		body, err := readBoundedText(root, path, MaxRoleContractBytes)
 		if err != nil {
 			return nil, fmt.Errorf("contract %q: %w", role, err)
 		}
@@ -65,7 +65,7 @@ func LoadRoleContracts(repository string, roles []RoleID) ([]RoleContract, error
 	return contracts, nil
 }
 
-func readRoleContract(root *os.Root, path string) ([]byte, error) {
+func readBoundedText(root *os.Root, path string, limit int) ([]byte, error) {
 	info, err := root.Stat(path)
 	if err != nil {
 		return nil, err
@@ -85,12 +85,12 @@ func readRoleContract(root *os.Root, path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	body, err := io.ReadAll(io.LimitReader(f, MaxRoleContractBytes+1))
+	body, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > MaxRoleContractBytes {
-		return nil, fmt.Errorf("exceeds %d bytes", MaxRoleContractBytes)
+	if len(body) > limit {
+		return nil, fmt.Errorf("exceeds %d bytes", limit)
 	}
 	if !utf8.Valid(body) {
 		return nil, fmt.Errorf("invalid UTF-8")

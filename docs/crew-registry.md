@@ -98,4 +98,32 @@ Publish/Query는 등록된 Role reference, 중복, provenance 형식, UTF-8·크
 - Regression: 선택 Role만 로드, exact UTF-8/CRLF·digest·provenance, 누락·경계 이탈·oversize·invalid UTF-8·중복·잘못된 snapshot 거부, file DB reopen과 receipt replay, 변경 계약의 새 revision.
 - Windows symlink escape test는 symlink 생성 권한 부족으로 skip했다. 다른 플랫폼 native 검증은 미수행이다.
 - 구조 gate exit 0: `go build -o <paths.tmp>/structurecheck.exe ./cmd/structurecheck`, `<paths.tmp>/structurecheck.exe -root .`. stdout: `C:/work/igor-theora/.relay/worker-sessions/M4-T03-6c3f79c7b3dd/tmp/structure-report.json`; diagnostic: 같은 directory의 `structure-stderr.txt`.
-- Provider 실행과 Bridge wiring은 비활성이다. 다음 경계는 Skill reference/body resolve이며 이 loader는 Skill script를 실행하지 않는다.
+- Provider 실행과 Bridge wiring은 비활성이다. Skill reference/body resolve는 아래 경계가 제공하며 이 loader는 Skill script를 실행하지 않는다.
+
+## Skill metadata와 선택 본문 resolve
+
+[`ResolveSkills(repository, catalog, refs, selected)`](../internal/crew/skills.go)는 `SkillResolution{Catalog, Bodies}`를 반환한다. 신뢰한 caller가 해당 Role/Agent/Project에 적용 가능한 `SkillReferences`를 제공한다. 이 함수는 Project identity admission이나 Tool 판정을 대신하지 않는다.
+
+- `SkillReference{ID, Revision}`은 opaque exact revision이다. catalog metadata는 `Description`, `Triggers`, `RequiredCapabilities`, repository-relative `Path`, exact body SHA-256 `BodyDigest`를 가진다. 이름은 `ID`다. mutable latest lookup이나 frontmatter 추론은 하지 않는다.
+- 적용 순서는 **Common → Role → Agent → Project**, 각 목록 내부는 입력 순서다. 같은 exact reference는 최초 위치에 병합한다. 같은 ID의 다른 revision은 override하지 않고 거부한다. catalog의 exact reference 중복은 내용이 같아도 거부하며 모든 reference는 catalog에 존재해야 한다. 실패는 입력 순서대로 결정하며 부분 결과를 반환하지 않는다.
+- metadata는 detached copy다. 선택 reference는 적용 catalog의 부분집합이어야 한다. 중복 선택은 병합하고 본문 출력 순서는 catalog 순서를 따른다. 선택이 없으면 repository를 열지 않는다. 전체 catalog metadata는 검증하지만 선택되지 않은 본문은 존재 여부도 검사하지 않는다.
+- 선택 본문만 기존 Role 계약과 공유하는 `os.Root` bounded reader로 읽는다. portable relative path, regular file, UTF-8, `MaxSkillBodyBytes=64 KiB`와 digest 일치를 요구한다. `SkillBody`는 exact content/digest, reference, absolute repository와 relative path를 보존한다. 같은 revision의 파일 내용이 바뀌면 오류다.
+- script/resource와 자연어 지시는 실행·해석하지 않는다. capability는 요구사항이지 Tool grant가 아니다. Tool Authority를 입력받거나 확대하는 출력은 없다.
+
+```go
+resolved, err := crew.ResolveSkills(repository, catalog, crew.SkillReferences{
+    Common: commonRefs, Role: roleRefs, Agent: agentRefs, Project: projectRefs,
+}, selectedRefs)
+// err 확인 후 resolved.Catalog는 초기 context catalog,
+// resolved.Bodies는 명시적으로 선택한 exact 본문으로 소비한다.
+```
+
+Skill resolve 결과는 현재 caller-owned 값이며 Store schema를 바꾸지 않는다. 통합 revision/admission snapshot 저장·재현은 `M4-T07` 경계다. 지연 로드 caller는 metadata의 exact revision/digest를 유지하며 원본 변경을 조용히 수용하지 않는다. Provider/Bridge 실행은 비활성이고 다음 Task는 Effective Tool Set 순수 판정이다.
+
+### Skill 검증 evidence
+
+- Task `M4-T04`, base `4fcca10d55f1d7e4005e051c1b1000dd10e3d966`; 최종 tree identity와 integration은 relay 소유다.
+- 변경: `internal/crew/{skills.go,skills_test.go,contracts.go}`, 이 문서.
+- Windows native RED: `go test ./internal/crew` — 새 symbol 미정의 exit 1. GREEN: `go test ./internal/crew -run TestSkill -v`, `go test ./...`, `go vet ./...`, `gofmt -l internal/crew`(출력 없음), `git diff --check`.
+- Regression: 네 scope 순서, reference 병합/충돌/missing, catalog 중복, 선택 범위 이탈, metadata-only 무 I/O, exact CRLF/UTF-8/digest/provenance, detached 값, 파일 변경 거부, 누락·절대경로·상위경로·oversize·invalid UTF-8 거부. Windows symlink escape는 생성 권한 부족으로 skip; 다른 플랫폼은 미수행이다.
+- 구조 gate: build와 `structurecheck.exe -root .` exit 0. report: `C:/work/igor-theora/.relay/worker-sessions/M4-T04-4fcca10d55f1/tmp/structure-report.json`, diagnostic: 같은 directory의 `structure-stderr.txt`. 기존 Flow soft warning 5건 외 새 finding은 없다.
