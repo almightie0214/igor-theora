@@ -29,6 +29,7 @@
 | Tool 권한과 실제 process 실행 프로필 | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
 | Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
+| 회사 증원 승인, 선임 포함 depth 3·예산에 따른 폭, 보고선과 독립 업무 | [Agent 증원과 업무 위임](agent-staffing-and-delegation.md) |
 | Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
 | B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |

@@ -37,6 +37,7 @@ Maestro 자신을 살리는 일은 systemd, Windows Service 같은 OS service ma
 - Chat과 Room UI/API
 - brainstorming, grilling, synthesis와 publish
 - Goal·Task draft와 사용자 승인
+- Project policy 범위에서 증원·예산 변경 승인 판단과 회사 직접 보고 경로
 - Graph, Room, Agent, usage와 incident projection
 - Flow, Crew, Studio와 Plugin Manager 조립
 
@@ -172,6 +173,7 @@ Flow-owned
 - Goal / Task / Graph revision
 - Node / Edge / NodeRun
 - Artifact reference / resource lease / integration
+- staffing request/approval / delegation relation / budget revision와 배분
 
 Crew-owned
 - Agent / Role / Role Contract revision
@@ -233,6 +235,8 @@ plugins.*
 내부에서 Crew, Studio 또는 persistence 이름이 바뀌더라도 public domain verb는 유지할 수 있어야 한다.
 
 ## 실행과 협업의 직교성
+
+회사 승인에 따른 선임/후임 관계도 실행 dependency와 별도로 유지한다. Bridge가 증원 필요성과 새 예산을 판단하고, Flow가 후임 업무를 독립 NodeRun으로 배정하며, Crew와 Studio가 같은 Agent/실행 계약을 적용한다. 최초 선임을 포함한 depth 3, 예산에 따른 폭, 회사 직접 보고와 독립 수명은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)을 따른다.
 
 Graph와 Room은 서로 다른 축이다.
 

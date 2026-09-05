@@ -178,6 +178,14 @@ no-progress policy
 
 Context window의 수용 한도는 누적 token·비용 budget과 다른 제약이다. 진전 중이어도 요청이 창에 들어가지 않으면 전송하지 않는다. B4부터 [Context admission/resume 계약](context-and-compaction.md#b4-최소-context-admission과-resume)을 적용하며, checkpoint 저장만으로 동일한 oversized 요청이 재개 가능해졌다고 판단하지 않는다. 이 처리를 위해 C1/C2의 전체 Paging·검색을 선행 구현하지 않는다.
 
+### 증원 승인과 budget revision
+
+선임이 후임을 요청하면 Bridge의 회사 승인 경로에서 작업 분담과 전체 예산을 다시 산정한다. 단독 수행 기준의 고정 예산에 모든 후임 비용을 억지로 포함시키지 않는다. 증원·재위임 승인과 새 budget revision/배분은 Flow가 업무 expansion과 함께 검증·반영한다.
+
+기사용 비용, 미정산 예약, 남은 선임·후임 업무와 전달·결과 검토·통합 비용을 반영하며 이전 소비를 초기화하지 않는다. 동시에 승인된 요청의 이중 배분을 막고 새로운 실행 예산은 승인된 admission 경계에서 적용한다. 같은 요청의 재전송이나 Run 교체로 인원·예산이 자동 증가하지 않는다.
+
+최초 선임을 포함한 최대 depth 3은 명시적인 업무 위임 정책이다. Depth별 고정 인원 수는 없으며 회사가 승인 가능한 예산으로 배정 인원을 정한다. Agent Step count-unbounded와 provider/account/resource capacity는 각각 별도 계약으로 유지한다. 자세한 정본은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)이다.
+
 ## 8. 예산 소진의 의미
 
 Step, token, 비용 또는 시간 예산이 소진됐다는 사실은 곧바로 의미적 작업 실패가 아니다.
@@ -221,6 +229,14 @@ Crew의 Agent Profile은 숫자 cap보다 작업 성향을 정의한다.
 
 ## 10. 소유권
 
+### Bridge
+
+```text
+증원 필요성과 Project policy 범위 내 예산 변경 승인 판단
+필요 시 사용자 승인 연결
+검증 가능한 승인 provenance를 Flow command로 전달
+```
+
 ### Crew
 
 ```text
@@ -233,6 +249,7 @@ Agent가 허용받을 수 있는 최대 자원 정책
 
 ```text
 현재 Node와 NodeRun의 전체 실행 budget
+승인된 Goal/Task 총예산, staffing budget revision과 Node별 배분/예약
 NodeRun의 retry/resume와 Agent 교체 정책
 NodeRun budget exhaustion 뒤의 workflow 결정
 ```
@@ -244,6 +261,7 @@ Agent Step, Model Invocation, ToolCall, token, 비용과 시간 측정
 Progress Lease 발급·기계적 갱신
 checkpoint 요청과 no-progress detection
 명시된 budget의 집행
+증원 비용·자원 견적과 각 Agent의 source-linked usage evidence
 Room 요청의 Project/Crew policy 범위 내 budget resolve와 suspend 기록
 ```
 
@@ -266,6 +284,7 @@ Integration conflict는 의미적 판단이 필요한 별도 incident class이�
 ```text
 Agent와 Role
 execution origin과 scope
+해당 시 staffing approval, root work/depth와 budget revision
 execution tendency
 resolved budget 값과 출처
 step cap이 unset인지 여부

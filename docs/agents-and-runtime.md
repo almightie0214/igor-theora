@@ -70,6 +70,8 @@ Skill Author
 
 모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 B6의 integration conflict를 다루는 최소 Maestro Conductor가 필요하다. 사용자 Design Room의 Facilitator와 일반 incident 역할 확장은 각각 C3/C4에서 연결한다.
 
+B5의 회사 증원 판단에 모델이 필요하면 Crew의 Coordinator 계약을 사용한다. 선임/후임은 영구 Role이나 Agent의 소유 관계가 아니라 승인된 업무의 위임·보고 관계다. Agent의 소속과 권한 정본은 Crew에 유지한다.
+
 ## 역할별 `agent.md`
 
 거대한 프로젝트 공통 계약을 모든 Agent에게 주입하지 않는다. 각 Role은 자기 작업에 필요한 계약만 가진다.
@@ -160,6 +162,8 @@ Agent Tool Authority
 ```
 
 Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요청 실행에서는 승인된 Room request scope다. Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
+
+Agent는 후임을 직접 spawn하는 권한 대신 회사의 증원 승인 경로에 요청할 수 있다. 승인된 후임은 자기 Crew authority와 별도 Node scope로 실행한다. 선임이 사용할 수 없는 전문 Tool을 후임이 승인받았더라도 선임 자신의 권한이 늘어나지는 않는다. 상세 정본은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)이다.
 
 ### 예시
 
@@ -444,6 +448,7 @@ Agent 실행 admission 전에 고정하며 이후 덮어쓰지 않는다.
 
 ```text
 Agent Run identity와 execution origin
+해당 시 staffing/delegation approval, root work, depth와 기본 보고 대상
 Agent와 Agent Profile revision
 Role Contract digest
 허용 Skill catalog/revision과 초기 선택
@@ -453,6 +458,7 @@ Room / Agent Lane
 초기 provider route와 허용 routing policy
 초기 Context View와 input references
 execution tendency와 resolved budget source
+승인된 budget revision과 work별 배분 reference
 step cap의 명시값 또는 unset
 ```
 
@@ -491,6 +497,14 @@ Tool A result returns with original call identity
 ```
 
 pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 Node/Edge와 독립적인 내부 최적화다.
+
+## 회사 승인에 따른 업무 위임
+
+Sub-agent는 선임 Agent Run이 소유하는 자식 실행이 아니다. Flow가 회사 승인으로 만든 별도 Node/NodeRun을 같은 Studio runtime에서 수행하는 Crew Agent다. 업무의 기본 보고선은 선임이지만 필요한 경우 Bridge를 통해 회사에 직접 보고할 수 있다.
+
+최초 선임을 depth 1로 하여 최대 depth 3까지 허용한다. Depth별 고정 인원 제한은 두지 않고 승인된 예산으로 배정 규모를 정한다. 재위임도 새 승인과 예산 재산정이 필요하며 실행 가능 시점은 기존 capacity/resource admission을 따른다.
+
+선임의 종료·교체는 후임의 자동 종료 조건이 아니다. 각 Run의 lifetime, budget, result와 effect는 Flow/Studio 계약으로 관리한다. 보고선과 업무 dependency를 구분하고, 결과가 필요한 continuation은 명시된 Graph 입력으로 연결한다. Context/workspace·결과 수락·승인·복구 계약은 [위임 정본](agent-staffing-and-delegation.md)을 따른다.
 
 ## Agent Run과 실행 출처
 

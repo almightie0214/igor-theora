@@ -83,6 +83,14 @@ Agent의 일반 대화 turn
 
 이들은 실행 출처에 따라 NodeRun 또는 Room 요청 내부의 event와 receipt다. NodeRun 없는 Room 대화를 위해 placeholder Node를 만들지 않는다.
 
+### 회사가 승인한 위임 업무
+
+B5에서 증원 승인으로 배정한 후임 업무는 독립 budget·권한·결과·retry/resume를 가지므로 별도 Node/NodeRun으로 실행한다. 같은 Crew의 Agent이며 선임 Agent Run의 내부 child lifecycle로 만들지 않는다. 진행 보고나 회사 직접 보고는 journal/projection이며 그 자체를 Node로 추가하지 않는다.
+
+Flow는 Staffing Request와 승인 receipt, 위임 root/depth·보고 대상, budget revision·배분과 Graph expansion을 관리한다. 최초 선임 depth 1부터 최대 3단계이고 고정 폭 대신 승인 예산으로 인원을 정한다. Bridge는 승인 판단을 전달하며 Flow table을 직접 쓰지 않는다.
+
+보고선은 dependency Edge가 아니다. 결과가 필요한 지점에는 checkpoint와 continuation을 사용한 명시적 AND/Artifact 경로를 만들고, 실행 중 Node의 fixed input을 rewrite하거나 양방향 Edge를 만들지 않는다. 선임 종료가 유효한 후임 실행을 자동 취소하지 않도록 별도로 정산한다. 세부 계약은 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)을 따른다.
+
 ## Edge
 
 Edge는 제한된 typed relation만 사용한다.
@@ -274,6 +282,7 @@ current revision / accepted result / expansion identity 검증
 - Structural hard violation은 수정이 필요한 업무 outcome이며 통과한 gate로 취급하지 않는다. Gate 실행 자체의 operational failure와 구분한다. Merge conflict는 valid integration candidate를 만들지 않고 checkpoint/evidence를 가진 park로 반환한다.
 - 새 round가 기존 미완료 branch를 대체할 때에는 해당 실행의 effect가 settled인지 확인한 뒤 template-owned pending/parked Node를 `skipped(template_replaced)`로 정산한다. Running 또는 unknown-effect branch는 정리·reconciliation 전까지 대체하지 않는다. 과거 NodeRun과 accepted result는 보존하고 새 revision의 completion leaf를 명시한다.
 - 실제 개발 Task의 completion leaf는 B6의 exact ref 확인을 마친 Publish Integration이다. B5의 candidate 준비·gate·review 성공이나 conflict 진단/수정만으로 Task를 완료하지 않는다. B5 acceptance는 publish 전 대기를 검증하며 fake integration success로 대체하지 않는다.
+- 증원·재위임 승인과 필요한 결과 수락 경로도 같은 atomic expansion 계약을 따른다. 필수 위임 결과와 미정산 effect가 남아 있으면 최종 candidate/publish를 admit하지 않는다. 이미 시작된 publish에 늦은 staffing approval을 끼워 넣지 않는다.
 - Branch별 completion leaf와 AND semantics는 유지한다. 공통 OR join이 필요하면 별도 typed semantics와 fixture를 추가하며 기존 AND를 조용히 바꾸지 않는다.
 
 B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, 동시 sibling expansion의 revision CAS 충돌과 in-flight result 수락, round exhaustion, 대체 branch의 effect 확인과 다음 Task 조기 claim 방지를 포함한다. B6는 conflict repair command와 publish/head-change 결과에도 같은 원자성·중복 방지 계약을 적용한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
@@ -428,6 +437,8 @@ B5부터 실제 독립 Task의 Implement/Fix NodeRun을 동시에 실행한다. 
 Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace, 외부 effect 대상 또는 capacity가 제한된 자원은 같은 resource lease로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
 
 B6는 준비된 Task의 통합 순서를 durable하게 선택하고 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 구현 concurrency와 통합 capacity를 하나의 전역 active Task 상태로 합치지 않는다. Conflict로 parked된 Task는 독립 Task를 실패시키지 않는다. C5는 이 bootstrap 동작 위에서 고급 fairness·throughput 정책을 확장한다.
+
+회사 승인으로 추가한 후임 Node도 같은 capacity/resource admission을 사용한다. 대기 중인 선임이 실행 slot을 모두 점유하지 않도록 checkpoint/suspend와 effect 정산 뒤 자원 반환을 지원한다. 별도의 무제한 sub-agent pool이나 숨은 depth별 인원 cap을 만들지 않는다.
 
 ## Graph와 Room의 연결
 
