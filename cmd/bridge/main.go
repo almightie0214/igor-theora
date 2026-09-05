@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io"
@@ -34,7 +35,7 @@ func run(arguments []string, stderr io.Writer) int {
 		return 2
 	}
 	logger = newLogger(stderr, config.SpawnID)
-	if err := bridge.Run(config, logger); err != nil {
+	if err := bridge.Run(context.Background(), config, logger); err != nil {
 		logger.Error("operation failed",
 			"event", "bridge_failed",
 			"error", err.Error(),

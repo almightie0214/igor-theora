@@ -1,0 +1,117 @@
+package bridge
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const databaseProbeTimeout = 5 * time.Second
+
+var errDataDirectoryInUse = errors.New("bridge data directory is already in use")
+
+// bridgeRuntime owns resources that live for one Bridge process invocation.
+type bridgeRuntime struct {
+	root     Root
+	database *sql.DB
+	lease    *runtimeLease
+
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// openRuntime prepares the data directory, takes its exclusive runtime lease,
+// probes SQLite, and then constructs the typed subsystem roots.
+func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(config.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data directory %q: %w", config.DataDir, err)
+	}
+	canonicalDataDir, err := filepath.EvalSymlinks(config.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve canonical data directory %q: %w", config.DataDir, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	lease, err := acquireRuntimeLease(canonicalDataDir, config.SpawnID)
+	if err != nil {
+		return nil, err
+	}
+	runtime := &bridgeRuntime{lease: lease}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, runtime.Close())
+		}
+	}()
+
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	runtime.database, err = openDatabase(ctx, filepath.Join(canonicalDataDir, "bridge.sqlite3"))
+	if err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	runtime.root = New()
+	return runtime, nil
+}
+
+func sqliteDSN(databasePath string) string {
+	path := filepath.ToSlash(databasePath)
+	volume := filepath.VolumeName(databasePath)
+	if len(volume) == 2 && volume[1] == ':' {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+func openDatabase(ctx context.Context, databasePath string) (*sql.DB, error) {
+	database, err := sql.Open("sqlite", sqliteDSN(databasePath))
+	if err != nil {
+		return nil, fmt.Errorf("open SQLite database %q: %w", databasePath, err)
+	}
+	database.SetMaxOpenConns(1)
+	probeContext, cancel := context.WithTimeout(ctx, databaseProbeTimeout)
+	defer cancel()
+	if err := database.PingContext(probeContext); err != nil {
+		return nil, errors.Join(
+			fmt.Errorf("ping SQLite database %q: %w", databasePath, err),
+			database.Close(),
+		)
+	}
+	var userVersion int
+	if err := database.QueryRowContext(probeContext, "PRAGMA user_version").Scan(&userVersion); err != nil {
+		return nil, errors.Join(
+			fmt.Errorf("probe SQLite database %q: %w", databasePath, err),
+			database.Close(),
+		)
+	}
+	return database, nil
+}
+
+// Close releases initialized resources in reverse order. It is idempotent.
+func (runtime *bridgeRuntime) Close() error {
+	runtime.closeOnce.Do(func() {
+		if runtime.database != nil {
+			runtime.closeErr = errors.Join(runtime.closeErr, runtime.database.Close())
+		}
+		if runtime.lease != nil {
+			runtime.closeErr = errors.Join(runtime.closeErr, runtime.lease.Close())
+		}
+	})
+	return runtime.closeErr
+}

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -33,6 +35,25 @@ func TestRunDoesNotLogUnvalidatedSpawnIdentity(t *testing.T) {
 	}
 	if bytes.Contains(stderr.Bytes(), []byte(invalidSpawnID)) {
 		t.Fatalf("stderr includes unvalidated spawn identity: %s", stderr.String())
+	}
+}
+
+func TestRunReportsResourceInitializationFailure(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dataDir, "bridge.sqlite3"), 0o700); err != nil {
+		t.Fatalf("create invalid database path: %v", err)
+	}
+	var stderr bytes.Buffer
+	exit := run([]string{"--data-dir", dataDir, "--spawn-id", "0123456789abcdef0123456789abcdef"}, &stderr)
+	if exit != 1 {
+		t.Fatalf("run() exit = %d, want 1; stderr = %s", exit, stderr.String())
+	}
+	var record map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(stderr.Bytes()), &record); err != nil {
+		t.Fatalf("stderr is not JSON: %v: %s", err, stderr.String())
+	}
+	if record["event"] != "bridge_failed" || record["reason"] != "runtime_failure" {
+		t.Fatalf("record = %#v", record)
 	}
 }
 

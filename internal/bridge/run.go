@@ -1,11 +1,20 @@
 package bridge
 
-import "log/slog"
+import (
+	"context"
+	"log/slog"
+)
 
-// Run constructs the in-process module boundaries for one Bridge invocation.
-// Process protocol and resource lifetimes are added by their owning milestones.
-func Run(_ Config, logger *slog.Logger) error {
-	_ = New()
+// Run initializes and settles resources for one Bridge invocation.
+// The control protocol will hold this lifetime open in its owning milestone.
+func Run(ctx context.Context, config Config, logger *slog.Logger) error {
+	runtime, err := openRuntime(ctx, config)
+	if err != nil {
+		return err
+	}
+	if err := runtime.Close(); err != nil {
+		return err
+	}
 	logger.Info("Bridge stopped", "event", "bridge_stopped")
 	return nil
 }
