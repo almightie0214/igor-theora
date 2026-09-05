@@ -489,3 +489,12 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 - **SQLite가 ownerless shared store가 되는 위험:** B1은 connection lifetime만 만들고 domain table/repository는 후속 owner task에 남긴다.
 - **Test orphan:** 모든 fixture는 returned process handle과 Wait receipt를 소유하며 global kill을 사용하지 않는다.
 - **미래 descendant orphan:** B1의 exact-handle guarantee는 direct Bridge child까지만 적용된다. Studio가 Tool subprocess를 만들기 전 process group, Windows Job Object 또는 Studio-owned descendant registry/settlement 중 하나를 설계하며, Bridge force kill이 미래 실행 tree 전체를 자동 정리한다고 가정하지 않는다.
+
+## 17. T04 복구 시 남은 정산 지적
+
+AR의 T04 review round 2에서 다음 기존 계약 위반이 남았다. T04가 아직 미완료이므로 같은 Task에서 수정하며, T05 graceful deadline이나 T06 restart를 앞당기지 않는다. 위치는 보존된 `M2-T04-71f2d9f35641-repair-1` source 기준이다.
+
+- **Protocol/log drain과 local close:** `internal/maestro/run.go:42`는 protocol result가 아직 channel에 게시되지 않았으면 parent reader를 먼저 닫는다. Child가 malformed frame을 쓰고 종료했지만 observer가 늦게 실행되는 경우, 아직 pipe 안에 남은 frame이 `os.ErrClosed`로 대체되어 invalid protocol evidence를 잃는다. Stderr의 이미 기록한 valid log도 같은 정리 순서의 영향을 받는다. Child 정산과 reader drain을 구분해 이미 쓴 bytes를 처리하고, 로컬 강제 close와 child EOF를 혼동하지 않는다. 완료 조건은 `Wait`가 먼저 관찰되고 reader가 지연되는 결정적 fixture에서 malformed evidence 및 valid log가 보존되고 정확히 한 번의 Wait와 reader join이 끝나는 것이다. Descendant process 관리 자체는 §16의 후속 범위로 유지한다.
+- **Kill 요청과 실제 exit 원인:** 같은 파일 `:52`의 `waitSettlementError`는 Kill 반환이 nil이면 모든 Wait 오류를 버린다. Signal 전달 성공은 자연 종료와 경합한 process의 exit 원인을 증명하지 못한다. 특히 Unix의 아직 회수하지 않은 process를 대상으로 한 성공한 signal 요청과 자연 nonzero Wait 결과를 동일시할 수 없다. 완료 조건은 실제 Wait evidence를 보존하고, 예상한 kill에 의한 종료라고 확인할 수 있는 경우에만 해당 오류를 예상 정산으로 분류하는 것이다. 자연 nonzero exit와 kill 요청 경합을 검증하고 platform에서 실행하지 못한 경우 compile 또는 policy fixture를 실제 process 검증처럼 보고하지 않는다.
+
+기존 §6·§10·§11의 evidence 보존·byte-identical log·단일 Wait 계약을 구체화한 것이며 새로운 기능이나 정책 상한을 추가하지 않는다.
