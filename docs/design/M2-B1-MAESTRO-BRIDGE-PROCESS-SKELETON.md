@@ -215,6 +215,8 @@ last valid heartbeat monotonic time
 
 Stop, kill과 wait는 이 record의 process handle에만 적용한다. `taskkill /IM`, `pkill`, process enumeration과 이름 기반 global kill은 금지한다.
 
+Windows의 Maestro-owned Bridge는 `CREATE_NO_WINDOW`로 console을 상속하지 않는다. Operator console signal은 Maestro가 수락하고 private stdin의 matching shutdown command로 Bridge를 종료한다. 두 process가 같은 신호를 받아 Bridge의 input close와 Maestro의 command write가 경합하는 것을 막으며, command 오류 보존 규칙은 그대로 유지한다. Direct Bridge invocation의 OS interrupt 경로는 유지한다. 이는 descendant containment나 sandbox가 아니다.
+
 ### 7.2 Lifecycle state
 
 Supervisor state는 다음 최소 전이를 가진다.
@@ -465,6 +467,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 - `M2-T08` — §19 C-005에 따라 terminal protocol과 실제 process 종료를 구분하고 terminal-first 상태에서도 operator stop의 bounded settlement를 보장한다. T05 뒤·T06 앞에 실행한다. `{solo}`
 - `M2-T06` — monotonic timeout, bounded backoff/restart window, stable reset과 exhausted-alive state를 구현한다. §7.2–4, §12.5–6 `{solo}`
 - `M2-T07` — real binary end-to-end smoke, import boundary와 structural gate를 검증하고 B2 handoff를 publish한다. §12–13 `{solo}`
+- `M2-T09` — §21 C-007의 Windows console stop 경합을 보완한다. T07 최종 smoke·handoff 앞에서 수행하며 기존 command 오류 보존·direct Bridge interrupt·parent EOF를 유지한다. `{solo}`
 
 ### Task별 완료 경계
 
@@ -478,6 +481,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 | M2-T08 | §19 C-005의 terminal-first·Wait-pending·operator cancel 경합을 실제 owned child fixture로 검증하고 bounded settlement와 기존 종료/오류 evidence를 함께 보존한다. 현재 source의 구조 gate 및 soft 유지 근거도 다시 확인한다. | T06 health timeout/restart나 새 process-control API는 추가하지 않는다. |
 | M2-T06 | Monotonic startup/heartbeat timeout과 restart policy를 settlement에 연결한다. Fake clock으로 §12.5–6과 start failure budget을 검증한다. | 전체 real binary smoke와 문서 handoff는 T07이다. |
 | M2-T07 | §12 전체의 real smoke·import boundary·구조 gate를 확인하고 B2 handoff를 공개한다. | Flow-owned schema와 실행 kernel은 B2다. |
+| M2-T09 | Windows Maestro-owned Bridge의 console 상속을 분리하고 실제 두 binary console stop, direct Bridge interrupt와 parent EOF cleanup을 검증한다. | Descendant containment·service installer·Unix signal policy 변경은 포함하지 않는다. |
 
 ## 15. Non-goals
 
@@ -540,3 +544,13 @@ T06은 아직 미완료다. AR이 보존한 최신 generation 2 carry에는 rest
 - **수정 범위:** cancellation을 발생·관찰하는 경계에서 출처를 보존하고, 원인 error는 별도 payload로 전달한다. Error 값의 비교 가능성, 문자열, wrapping/`Is` 관계를 출처의 대리값으로 사용하지 않는다. 내부 health timeout이 먼저 결정된 뒤 parent가 취소되는 경우도 소급해서 operator stop으로 바꾸지 않는다.
 - **완료 조건:** non-comparable custom operator cause에서도 graceful stop과 matching command 경로가 유지된다. 원인 값이 같거나 wrapping 관계여도 먼저 결정된 internal health timeout의 출처가 유지되는 회귀를 함께 검증한다. 기존 timeout·restart/window·stable reset·exhausted-alive, C-005 terminal/Wait 및 독립 command 오류 검증을 보존한다. 같은 변경에서 `docs/inbox/separate-health-timeout-from-operator-cancellation.md`의 잘못된 cause 비교 권고도 실제 출처 계약과 맞춘다.
 - **검증 경계:** 수정 후 실제 tree에서 targeted test, 전체 Go test/build와 정식 direct 구조 gate를 확인한다. 기존 체크 결과를 새 source의 검증으로 재사용하지 않으며, checkpoint 소진을 피하려고 모델·상한·완료 기록을 바꾸거나 검토를 생략하지 않는다. T07 전체 smoke/handoff와 후속 domain 기능은 이번 수정으로 앞당기지 않는다.
+
+## 21. C-007 — Windows console stop의 중복 신호 경합
+
+T07 real binary smoke에서 기존 정상 operator stop 계약의 공백을 확인했다. 완료된 T06 기록은 유지하며 보완 `M2-T09`를 T07 앞에 둔다.
+
+- **위치·원인:** 기준 `7f9ae2c105d2e31e8c7beb7cfcec0a2897a11dad`의 `internal/maestro/process.go:startChild`는 Bridge가 Maestro console을 상속하게 한다. 두 CLI는 `signal.NotifyContext`를 등록하므로 같은 console stop을 동시에 받아 Bridge가 stdin을 먼저 닫을 수 있다.
+- **반례·영향:** explicit `-o`로 만든 실제 Maestro/Bridge를 숨겨진 전용 console에서 기동한 뒤 그 console에만 `CTRL_BREAK_EVENT`를 보냈다. Bridge는 `reason=context_canceled`로 정상 정산했으나 Maestro의 shutdown write가 `The pipe is being closed`로 판정되어 `control_write_failure`, `maestro_failed`, exit `1`이 남았다. §7.5·§11의 정상 operator stop 경계를 어긴다. Process는 모두 소유 handle로 정산했다.
+- **범위:** Windows Maestro-owned Bridge만 `CREATE_NO_WINDOW`로 spawn하여 console 신호를 받지 않고 private pipe command/EOF로 종료하게 한다. `stop.go`의 독립 command 오류 보존을 완화하지 않으며 direct Bridge interrupt를 제거하지 않는다. Unix process 동작, 후속 descendant containment와 service 설치는 변경하지 않는다.
+- **Platform 근거:** Microsoft의 [process creation flags](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags)는 `CREATE_NO_WINDOW`에서 console handle이 설정되지 않음을 명시한다. [GenerateConsoleCtrlEvent](https://learn.microsoft.com/en-us/windows/console/generateconsolectrlevent)는 호출자와 console을 공유하는 process에만 신호를 전달한다. 실제 pipe 동작은 별도 실행으로 검증한다.
+- **완료 조건:** 실제 두 binary의 Windows console stop에서 Maestro exit `0`, Bridge의 matching `maestro_stop`, 단일 generation·Wait 및 reader join을 확인한다. Direct Bridge OS interrupt, 실제 Maestro 소실 뒤 Bridge handle 종료·동일 data directory 재획득, 기존 pre-ready/force-stop/독립 command 오류 회귀와 fresh direct 구조 gate를 통과해야 한다. Windows 실행을 Unix 실제 검증으로 주장하지 않는다.
