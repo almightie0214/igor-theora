@@ -1,0 +1,111 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity int) (DecisionSnapshot, DecisionObservation, error) {
+	s := DecisionSnapshot{Nodes: make(map[NodeID]NodeSnapshot)}
+	o := DecisionObservation{Capacity: capacity}
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT g.definition FROM flow_goals o JOIN flow_graphs g ON g.project=o.project AND g.id=o.graph_id AND g.revision=o.graph_revision WHERE o.project=? AND o.id=?`, c.Project, c.Goal).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, o, ErrNotFound
+	}
+	if err != nil {
+		return s, o, err
+	}
+	if err = json.Unmarshal(data, &s.Bundle); err != nil {
+		return s, o, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.state,COALESCE(n.accepted_run_id,''),n.retry_delay_ns,
+ COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id AND r.state='running'),''),
+ EXISTS(SELECT 1 FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id)
+ FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.goal_id=?`, c.Project, c.Goal)
+	if err != nil {
+		return s, o, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id NodeID
+		var n NodeSnapshot
+		if err := rows.Scan(&id, &n.State, &n.AcceptedRun, &n.RetryNotBefore, &n.ActiveRun, &n.HasHistory); err != nil {
+			return s, o, err
+		}
+		// Accepted outcomes/artifacts and retry deadlines are loaded by their
+		// settlement owners. Until that boundary exists, never invent success input.
+		s.Nodes[id] = n
+	}
+	if err := rows.Err(); err != nil {
+		return s, o, err
+	}
+	if err := rows.Close(); err != nil {
+		return s, o, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(state='active'),0),COALESCE(sum(state='quarantined'),0) FROM flow_slots`).Scan(&o.ActiveSlots, &o.QuarantinedSlots)
+	return s, o, err
+}
+
+func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
+	g := r.ExecutionGraph
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(ordinal),0)+1 FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision=? AND node_id=?`, r.Project, g.ID, g.Revision, r.Node).Scan(&r.Ordinal)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class) VALUES(?,?,?,?,?,?,?,?,?,?,'running',?,?,?)`, r.Project, r.RunID, g.ID, g.Revision, r.Node, r.TaskGraph.ID, r.TaskGraph.Revision, r.Ordinal, r.Epoch, r.ClaimToken, canonicalJSON(r.Inputs), canonicalJSON(r.Policy), r.ReplayClass)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state='running',reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state='pending'`, canonicalJSON([]DecisionReason{{Code: "claimed"}}), r.Project, g.ID, g.Revision, r.Node)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrStaleRun
+	}
+	slot, err := availableSlot(ctx, tx, p.Capacity)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_slots VALUES(?,?,?, ?,?,'active',?,?)`, slot, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE flow_tasks SET state='active' WHERE project=? AND id=?", r.Project, r.Task); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state='active' WHERE project=? AND id=?", r.Project, r.Goal)
+	return err
+}
+func availableSlot(ctx context.Context, tx *sql.Tx, capacity int) (int, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT slot FROM flow_slots ORDER BY slot")
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	slot := 1
+	for rows.Next() {
+		var used int
+		if err := rows.Scan(&used); err != nil {
+			return 0, err
+		}
+		if used == slot {
+			slot++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if slot > capacity {
+		return 0, &IntegrityError{Detail: "capacity changed during claim"}
+	}
+	return slot, nil
+}

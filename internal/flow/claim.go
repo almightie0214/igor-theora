@@ -1,0 +1,180 @@
+package flow
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"time"
+	"unicode/utf8"
+)
+
+type ReplayClass string
+
+const (
+	ReplayUnknown        ReplayClass = "unknown"
+	ReplaySideEffectFree ReplayClass = "side_effect_free"
+)
+
+// ReplayClass is trusted adapter evidence, never a graph author's assertion.
+type ClaimCommand struct {
+	Project     ProjectKey
+	Goal        GoalID
+	CommandID   string
+	ReplayClass ReplayClass
+}
+type ExecutionRequest struct {
+	Project        ProjectKey
+	Goal           GoalID
+	Task           TaskID
+	Node           NodeID
+	RunID          string
+	Ordinal        int64
+	Epoch          int64
+	ClaimToken     string
+	TaskGraph      GraphRevision
+	ExecutionGraph GraphRevision
+	ExecutorKey    string
+	Inputs         map[string]ArtifactBinding
+	Policy         RetryPolicy
+	ReplayClass    ReplayClass
+}
+
+// Replayed receipts convey no new dispatch authority. Neither a fresh claim nor
+// this flag promises exactly-once external effects.
+type ClaimReceipt struct {
+	Request  *ExecutionRequest
+	Reason   string
+	Replayed bool
+}
+
+func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
+	var receipt ClaimReceipt
+	if r.store == nil {
+		return receipt, ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+		return receipt, err
+	}
+	if blank(c.Goal) || !utf8.ValidString(string(c.Goal)) {
+		return receipt, invalid(InvalidScope, "goal", "required UTF-8 identity")
+	}
+	if c.ReplayClass == "" {
+		c.ReplayClass = ReplayUnknown
+	}
+	if c.ReplayClass != ReplayUnknown && c.ReplayClass != ReplaySideEffectFree {
+		return receipt, invalid(InvalidPolicy, "replay_class", "unknown class")
+	}
+	digest := commandDigest("claim", c)
+	var deadline time.Time
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
+		if err != nil {
+			return err
+		}
+		if found {
+			receipt.Replayed = true
+			return nil
+		}
+		rt := &r.store.runtime
+		if rt.epoch == 0 {
+			return ErrRuntimeUnavailable
+		}
+		s, o, err := loadClaimSnapshot(ctx, tx, c, rt.policy.Capacity)
+		if err != nil {
+			return err
+		}
+		d, err := DecideFrontier(c.Project, c.Goal, s, o)
+		if err != nil {
+			return err
+		}
+		if len(d.Ready) == 0 {
+			receipt.Reason = "waiting_dependency"
+			if o.ActiveSlots+o.QuarantinedSlots >= o.Capacity {
+				receipt.Reason = "capacity_wait"
+			}
+			return persistCommand(ctx, tx, c.Project, c.CommandID, string(c.Goal), "", digest, receipt)
+		}
+		request, err := newExecutionRequest(s.Bundle, d.Ready[0], rt.epoch, c.ReplayClass)
+		if err != nil {
+			return err
+		}
+		now := rt.policy.Now()
+		if err := persistClaim(ctx, tx, &request, rt.policy, now); err != nil {
+			return err
+		}
+		receipt.Request = &request
+		deadline = now.Add(rt.policy.LeaseDuration)
+		return persistCommand(ctx, tx, c.Project, c.CommandID, request.RunID, request.RunID, digest, receipt)
+	})
+	if err != nil {
+		return ClaimReceipt{}, err
+	}
+	if !deadline.IsZero() {
+		r.store.writer.Lock()
+		r.store.runtime.deadlines[receipt.Request.RunID] = deadline
+		r.store.writer.Unlock()
+	}
+	return receipt, nil
+}
+func validateCommandIdentity(p ProjectKey, id string) error {
+	if blank(p) || blank(id) || !utf8.ValidString(string(p)) || !utf8.ValidString(id) {
+		return invalid(InvalidScope, "command", "project and command require UTF-8 identity")
+	}
+	return nil
+}
+func commandDigest(kind string, payload any) [32]byte {
+	return sha256.Sum256(canonicalJSON(struct {
+		Version int
+		Kind    string
+		Payload any
+	}{1, kind, payload}))
+}
+func loadCommandReceipt(ctx context.Context, tx *sql.Tx, p ProjectKey, id string, digest [32]byte, out any) (bool, error) {
+	var stored, data []byte
+	err := tx.QueryRowContext(ctx, "SELECT payload_digest,result_identity FROM flow_receipts WHERE project=? AND command_id=?", p, id).Scan(&stored, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !equalDigest(stored, digest) {
+		return false, ErrIdempotencyConflict
+	}
+	return true, json.Unmarshal(data, out)
+}
+func persistCommand(ctx context.Context, tx *sql.Tx, p ProjectKey, id, entity, run string, digest [32]byte, receipt any) error {
+	data := canonicalJSON(receipt)
+	var runRef any
+	if run != "" {
+		runRef = run
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,command_id,run_id,evidence) VALUES(?,1,?,?,?,?)", p, entity, id, runRef, data); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", p, id, digest[:], data)
+	return err
+}
+func newExecutionRequest(b GoalBundle, d NodeDecision, epoch int64, replay ReplayClass) (ExecutionRequest, error) {
+	var entropy [32]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return ExecutionRequest{}, err
+	}
+	for _, t := range b.Tasks {
+		if t.ID != d.Task {
+			continue
+		}
+		for _, n := range t.Graph.Nodes {
+			if n.ID == d.Node {
+				return ExecutionRequest{Project: b.Project, Goal: b.ID, Task: t.ID, Node: n.ID, RunID: hex.EncodeToString(entropy[:16]), ClaimToken: hex.EncodeToString(entropy[16:]), Epoch: epoch, TaskGraph: b.Graph, ExecutionGraph: t.Graph.Revision, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy, ReplayClass: replay}, nil
+			}
+		}
+	}
+	return ExecutionRequest{}, &IntegrityError{d.Node, "ready definition missing"}
+}

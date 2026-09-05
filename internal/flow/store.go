@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sync"
 )
 
 //go:embed schema.sql
@@ -18,7 +19,12 @@ var errUnsupportedSchema = errors.New("unsupported Flow schema")
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a
 // configured connection, including reads. Configuring db.Exec once is unsafe:
 // database/sql may select a different physical connection for the next call.
-type store struct{ db *sql.DB }
+type store struct {
+	db        *sql.DB
+	writer    sync.Mutex
+	admission sync.Mutex
+	runtime   runtimeState
+}
 
 func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 	if db == nil {
@@ -54,6 +60,10 @@ func (s *store) connection(ctx context.Context) (*sql.Conn, error) {
 // A commit error is infrastructure failure, not semantic failure or a receipt;
 // callers resolve ambiguous commits by retrying the same command identity.
 func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error) {
+	// One live runtime owns this DB under Bridge's exclusive directory lock.
+	// Serialize local writers before their read snapshots to avoid SQLite upgrades.
+	s.writer.Lock()
+	defer s.writer.Unlock()
 	conn, err := s.connection(ctx)
 	if err != nil {
 		return err
