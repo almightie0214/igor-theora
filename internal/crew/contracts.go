@@ -2,6 +2,7 @@ package crew
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -65,26 +66,34 @@ func LoadRoleContracts(repository string, roles []RoleID) ([]RoleContract, error
 	return contracts, nil
 }
 
-func readBoundedText(root *os.Root, path string, limit int) ([]byte, error) {
-	info, err := root.Stat(path)
+// ErrNotRegularFile rejects non-regular Contract and Skill sources.
+var ErrNotRegularFile = errors.New("not a regular file")
+
+// openTextFile checks the descriptor, not a pathname that can change before open.
+// Unix nonblocking open prevents a replacement FIFO from waiting for a writer.
+func openTextFile(root *os.Root, path string) (*os.File, error) {
+	f, err := root.OpenFile(path, os.O_RDONLY|textOpenFlags, 0)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
 	}
-	f, err := root.Open(path)
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, ErrNotRegularFile
+	}
+	return f, nil
+}
+
+func readBoundedText(root *os.Root, path string, limit int) ([]byte, error) {
+	f, err := openTextFile(root, path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	info, err = f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
-	}
 	body, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, err

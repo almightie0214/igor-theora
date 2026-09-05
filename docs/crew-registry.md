@@ -90,6 +90,25 @@ revision, err := store.Publish(ctx, crew.PublishCommand{
 
 Publish/Query는 등록된 Role reference, 중복, provenance 형식, UTF-8·크기·digest를 검증한다. Contracts는 Role 순으로 canonical 정렬하며 내용과 provenance 모두 revision/receipt digest에 포함한다. 선택되지 않은 Role 계약은 요구하지 않는다. 빈 Contracts는 JSON에서 생략하여 기존 schema 1 content와 receipt digest를 유지한다. 원본 변경 후 새로 로드한 값은 새 command/revision으로 publish한다. 재시도 중 재로드하면 같은 command/다른 payload로 거부될 수 있다.
 
+## 공유 text reader의 descriptor 경계
+
+Role 계약과 선택 Skill은 [`readBoundedText` → `openTextFile`](../internal/crew/contracts.go)을 공유한다. pathname `Stat`을 신뢰하는 사전 검사는 없다. `os.Root.OpenFile`로 root confinement을 유지하고, 열린 descriptor의 `Stat`으로 regular file만 수락한다. 비정규 파일은 `errors.Is(err, crew.ErrNotRegularFile)`로 판별하며 caller의 contract/Skill 문맥도 보존한다. 검사 실패 시 descriptor를 닫고, 성공한 descriptor는 bounded read 종료 시 닫는다.
+
+- [Unix flags](../internal/crew/text_open_unix.go)는 `O_RDONLY | O_NONBLOCK`이다. writer 없는 FIFO로 entry가 교체되어도 open이 peer를 기다리지 않으며 descriptor 검사에서 거부한다. regular file의 읽기 의미는 유지한다. 이는 FIFO peer 대기 방지이지 모든 filesystem I/O의 wall-time 상한이나 원자적 content snapshot 보장이 아니다.
+- [Windows 및 non-Unix flags](../internal/crew/text_open_other.go)는 기존 `os.Root.Open`과 같은 `O_RDONLY`다. Windows 동작에 Unix flag를 전달하지 않는다.
+- selected-only loading, UTF-8, 정확한 64 KiB 경계, 초과 거부와 exact digest/provenance·snapshot/receipt 계약은 변하지 않는다. Tool/route authority와 Store schema는 수정하지 않는다.
+
+### FIFO 보완 검증 evidence
+
+Task `M4-T09`, base `537777c4dc81c6e491baf1c7677a5754c5c31902`. 최종 tree identity와 독립 fix-verification은 relay 소유다.
+
+- [`TestTextFIFO`](../internal/crew/contracts_fifo_test.go)는 test-only schedule에서 regular pathname을 확인한 직후 writer 없는 FIFO로 교체하고 `openTextFile`의 typed rejection을 확인한다. Role·선택 Skill의 정적 FIFO 거부, 부분 결과 없음과 선택되지 않은 FIFO 무 I/O도 검사한다. production synchronization hook은 없다. 부모 소유 temporary directory와 deadline이 있는 child process를 사용하며 timeout 시 해당 child를 kill하고 Wait로 회수한다.
+- RED는 Linux test cross-compile의 새 symbol 미정의(exit 1)다. Unix native RED/GREEN은 수행하지 않았다. 이 Windows 호스트의 WSL은 설치되지 않았으며 설치·외부 실행을 시도하지 않았다.
+- Windows native GREEN: `go test ./internal/crew -run "Test(Text|RoleContract|Skill)" -v`, `go test ./...`, `go build ./cmd/...`, `go vet ./...`, `gofmt -l internal/crew`(출력 없음), `git diff --check`. 기존 symlink escape fixture는 권한에 따라 skip되므로 native confinement 전체 검증으로 확대하지 않는다.
+- Linux/Darwin/FreeBSD amd64에서 `CGO_ENABLED=0 GOOS=<os> GOARCH=amd64 go test -c -o <paths.tmp>/crew-<os>.test ./internal/crew` 성공. 이는 compile-only이며 Unix FIFO native 성공 증거가 아니다. 다른 Unix 대상은 미검증이다.
+- fresh checker: `go build -o <paths.tmp>/structurecheck.exe ./cmd/structurecheck` 성공 후 해당 binary의 `-root .` 직접 실행 exit 0. 이전 binary fallback은 없다.
+- evidence root: `C:/work/igor-theora/.relay/worker-sessions/M4-T09-537777c4dc81/tmp`. `red.txt`, `focused.txt`, `go-test.*`, `go-build.*`, `go-vet.*`, `checker-build.*`, `structure.*`, `compile-<os>.*`에 결과를 보존했다. `*.stdout`/`*.stderr`/`*.exit`는 각 gate의 출력·진단·exit이며 `structure.stdout`은 JSON이다. `source-hashes.txt`는 Crew와 checker source의 SHA-256이다. Unix native 실행은 가능한 후속 검증 환경에서 확인해야 한다.
+
 ## 계약 loading 검증 evidence
 
 - Task `M4-T03`, base `6c3f79c7b3dd9e71f296012580b3683222fac3a3`; 최종 tree identity는 relay 소유다.
