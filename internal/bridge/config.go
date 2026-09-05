@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/internal/bridgewire"
 )
 
 // Config contains the required Maestro-to-Bridge boot arguments.
@@ -21,7 +23,7 @@ func ResolveConfig(dataDir, spawnID string) (Config, error) {
 	if strings.IndexByte(dataDir, 0) >= 0 {
 		return Config{}, errors.New("data directory contains a null byte")
 	}
-	if !validSpawnID(spawnID) {
+	if !bridgewire.ValidSpawnID(spawnID) {
 		return Config{}, errors.New("spawn identity must be 32 lowercase hexadecimal characters")
 	}
 	absoluteDataDir, err := filepath.Abs(dataDir)
@@ -29,16 +31,4 @@ func ResolveConfig(dataDir, spawnID string) (Config, error) {
 		return Config{}, fmt.Errorf("resolve data directory: %w", err)
 	}
 	return Config{DataDir: filepath.Clean(absoluteDataDir), SpawnID: spawnID}, nil
-}
-
-func validSpawnID(spawnID string) bool {
-	if len(spawnID) != 32 {
-		return false
-	}
-	for _, character := range spawnID {
-		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-			return false
-		}
-	}
-	return true
 }

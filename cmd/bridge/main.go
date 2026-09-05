@@ -7,15 +7,17 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/internal/bridge"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(arguments []string, stderr io.Writer) int {
+func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bridge", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dataDir := flags.String("data-dir", "", "Bridge data directory")
@@ -35,7 +37,9 @@ func run(arguments []string, stderr io.Writer) int {
 		return 2
 	}
 	logger = newLogger(stderr, config.SpawnID)
-	if err := bridge.Run(context.Background(), config, logger); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := bridge.Run(ctx, config, logger, stdin, stdout); err != nil {
 		logger.Error("operation failed",
 			"event", "bridge_failed",
 			"error", err.Error(),
