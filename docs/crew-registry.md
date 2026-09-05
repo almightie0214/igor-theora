@@ -118,9 +118,35 @@ resolved, err := crew.ResolveSkills(repository, catalog, crew.SkillReferences{
 // resolved.Bodies는 명시적으로 선택한 exact 본문으로 소비한다.
 ```
 
-Skill resolve 결과는 현재 caller-owned 값이며 Store schema를 바꾸지 않는다. 통합 revision/admission snapshot 저장·재현은 `M4-T07` 경계다. 지연 로드 caller는 metadata의 exact revision/digest를 유지하며 원본 변경을 조용히 수용하지 않는다. Provider/Bridge 실행은 비활성이고 다음 Task는 Effective Tool Set 순수 판정이다.
+Skill resolve 결과는 현재 caller-owned 값이며 Store schema를 바꾸지 않는다. 통합 revision/admission snapshot 저장·재현은 `M4-T07` 경계다. 지연 로드 caller는 metadata의 exact revision/digest를 유지하며 원본 변경을 조용히 수용하지 않는다. Provider/Bridge 실행은 비활성이고 Effective Tool Set 순수 판정은 아래 경계가 제공한다.
 
-### Skill 검증 evidence
+## Effective Tool Set 순수 판정
+
+[`ResolveEffectiveTools`](../internal/crew/tools.go)는 신뢰한 caller가 선택한 Role, 등록 Tool catalog, `ToolAuthority`와 `ToolScopes`를 받아 `EffectiveToolSet`을 반환한다. `Common ∪ Role ∪ Agent` grant에서 authority/scope `Deny`를 제외하고 `Project ∩ RoomVisibility ∩ Origin ∩ ActiveCapabilities`로 좁힌다. `Origin`은 Node execution scope 또는 승인된 Room request scope다. `ActiveCapabilities`는 model capability 문자열이 아니라 활성 Tool ID 목록이다.
+
+- 모든 scope는 명시적 allowlist다. nil/empty는 권한 없음이며 wildcard나 암묵적 unrestricted를 제공하지 않는다. 중복 grant는 병합하고 미등록 Tool reference는 제외한다. 잘못된 identity와 catalog 중복은 부분 결과 없이 거부한다.
+- Reviewer는 설정이 더 넓어도 `workspace.read`, `workspace.diff`, `review.submit`만 후보가 된다. 이 세 Tool도 모든 grant/scope/deny 검사를 통과해야 한다. write와 `process.run`은 노출하지 않는다.
+- 결과는 lexical 순이며 내부 slice는 비공개다. `Tools()`는 detached copy, `Allows(ToolID)`는 broker 판정용 조회다. 입력이나 반환 목록을 수정해도 기존 결과는 변하지 않고 zero value는 deny-all이다.
+- caller는 Role/Agent/Project와 exact revision의 binding 및 catalog의 신뢰성을 보장한다. catalog에는 Agent-facing 등록 Tool만 넣고 Flow internal integration executor를 넣지 않는다. 이 함수는 인증, revision 저장, broker dispatch, OS 격리를 수행하지 않는다. Tool 비노출은 shell/child process의 효과 차단을 증명하지 않는다. [실행 권한 경계](agents-and-runtime.md#실행-권한-경계)는 별도 Studio 책임이다.
+
+```go
+allowed, err := crew.ResolveEffectiveTools(crew.RoleReviewer, registeredTools,
+    crew.ToolAuthority{Common: commonTools, Role: reviewerTools, Agent: agentTools, Deny: agentDeny},
+    crew.ToolScopes{Project: projectTools, RoomVisibility: visibleTools,
+        Origin: nodeTools, ActiveCapabilities: enabledTools, Deny: scopeDeny})
+// err 확인 후 allowed.Tools()를 노출 목록으로 소비하고,
+// broker는 직접 호출에서도 allowed.Allows(toolID)를 확인한다.
+```
+
+### Tool 판정 검증 evidence
+
+- Task `M4-T05`, base/head at implementation `d8863afa7c5da6d7aa0e33bc0a11dbc518e6d842`. 최종 tree identity와 integration은 relay 소유다.
+- 변경: `internal/crew/{tools.go,tools_test.go}`, 이 문서. Store schema/revision은 변경하지 않았다. 통합 snapshot 고정은 `M4-T07`, 실제 broker 집행은 M5가 소비한다.
+- Windows native RED: `go test ./internal/crew -run TestEffectiveTools` — 새 public symbol 미정의 exit 1. GREEN: 같은 focused test(`-v`), `go test ./...`, `go vet ./...`, `gofmt -l internal/crew`(출력 없음), `git diff --check`.
+- Table fixture는 Reviewer write/process 제외, 세 grant union, authority/scope deny 우선, 네 scope 각각의 축소, 누락 scope deny-all, scope의 권한 확대 방지, 미등록 제외를 검증한다. 별도 fixture는 불변성·zero value·invalid input을 검증한다. 다른 플랫폼 native/compile-only 검증은 미수행이다.
+- 구조 gate build 및 `structurecheck.exe -root .` exit 0. stdout: `C:/work/igor-theora/.relay/worker-sessions/M4-T05-d8863afa7c5d/tmp/structure-report.json`; diagnostic: 같은 directory의 `structure-stderr.txt`. 외부 effect와 runtime dispatch는 활성화하지 않았다.
+
+## Skill 검증 evidence
 
 - Task `M4-T04`, base `4fcca10d55f1d7e4005e051c1b1000dd10e3d966`; 최종 tree identity와 integration은 relay 소유다.
 - 변경: `internal/crew/{skills.go,skills_test.go,contracts.go}`, 이 문서.
