@@ -32,6 +32,7 @@ Igor Theora는 많은 기록을 남기되, 하나의 연속 실행에 여러 lif
 | **Edge** | dependency, outcome routing, Artifact 전달 또는 terminal ordering 관계 |
 | **NodeRun** | 하나의 Node를 실제로 한 번 수행한 실행 기록 |
 | **Artifact** | Flow 실행에서는 NodeRun output을 정산한 immutable 결과. Git tree, review findings와 Graph patch 등이 될 수 있다. Publish 전 Room draft는 별도 Studio 협업 기록이며 자동으로 Flow Artifact가 되지 않는다. |
+| **Integration Candidate** | Task의 immutable 구현 결과와 fixed target head를 합친 commit/tree 및 preparation provenance. 최종 gate·review·publish가 같은 candidate를 참조한다. Flow가 수락하며 Studio가 Git 결과를 준비한다. |
 | **Ready Frontier** | incoming Edge, input Artifact와 resource 조건을 만족해 실행 가능한 Node 집합 |
 | **Incident** | 정상적인 NodeRun retry/resume만으로 전진할 수 없어 Maestro 개입이 필요한 상태 |
 | **Milestone** | 선택적인 진행 checkpoint. Goal의 필수 상위 계층이 아니라 여러 Task 또는 terminal Node를 참조한다. |
@@ -124,6 +125,7 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | Goal, Task Graph와 Graph Revision | Flow |
 | Execution Graph, Node, Edge와 NodeRun | Flow |
 | ready frontier, Node execution budget, retry/resume와 integration policy | Flow |
+| 병렬 Task claim, target ref별 통합 예약과 candidate/review/gate/publish binding | Flow |
 | NodeRun output의 Artifact 수락과 command/result receipt | Flow |
 | Agent, Role, Role Contract와 Agent Profile | Crew |
 | Skill, Agent Tool Authority와 기본 실행 성향 | Crew |
@@ -133,9 +135,11 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | Room Request의 Project/Crew policy 범위 내 budget resolve | Studio |
 | Context Paging, retrieval, composition과 prefix cache | Studio |
 | Tool 호출 loop와 실제 internal capability 실행 | Studio |
+| Task별 workspace, 3-way candidate 준비와 검증된 commit의 실제 Git publish | Studio |
 | 외부 Plugin 설치, version, permission과 host | Plugin Manager |
 | Chat·draft UI, 사용자 승인 전달과 read projection | Bridge |
 | process lifecycle과 정상 정책 소진 뒤 exceptional incident authority | Maestro |
+| 기계적 merge로 해결되지 않은 integration conflict의 복구 지휘 | Maestro |
 
 ## 하드 소유권 규칙
 
@@ -152,3 +156,5 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 11. 작은 전역 step cap을 숨은 기본값으로 두지 않으며, 명시적인 cap의 값과 출처는 Run Manifest에 남긴다.
 
 용어가 후속 milestone의 구현 범위를 앞당기지는 않는다. M3/B2는 정적 Graph와 NodeRun output Artifact 계약을 유지하고, B4는 NodeRun 기반 Agent loop부터 구현하며, Room Request dispatch와 draft publish 연결은 C3에서 추가한다.
+
+B5/B6는 실제 병렬 Task, 3-way 후보 준비·최종 리뷰·게시와 최소 Maestro conflict 복구를 구현한다. Maestro의 복구 지휘가 Flow의 lifecycle write 또는 Studio의 Git 실행을 대신하지 않는다.

@@ -130,11 +130,15 @@ Studio
 Flow
 → NodeRun 결과 기록
 → outcome Edge 활성화
-→ review/fix/integration 진행
-→ merge 완료 뒤 다음 ready Node 실행
+→ 독립 Task의 worktree별 병렬 실행과 통합 순서 선택
+→ 최신 head와 candidate 준비 / structural gate / review / fix 진행
+→ 검증된 exact commit 게시와 target ref 확인
+→ completion 조건을 만족한 다음 ready Node 실행
 ```
 
 Crew와 Studio는 Node의 성공, 실패 또는 다음 경로를 결정하지 않는다. Studio가 반환한 실행 결과를 Flow가 현재 Node policy와 Graph 상태에 따라 해석한다.
+
+B5/B6부터 병렬 구현과 3-way 통합을 제공한다. Flow는 실행 capacity·resource lease와 target ref별 통합 예약을 소유한다. Studio는 Task별 workspace와 model/Tool 실행을 분리하고 후보 준비와 게시를 수행한다. 최종 review/gate는 게시할 exact candidate에 묶이며 head가 바뀌면 새 후보를 준비·검토한다.
 
 ## 예외 실행 경로
 
@@ -156,6 +160,8 @@ Maestro는 다음을 선택할 수 있다.
 - Bridge process restart 또는 binary 교체
 
 의미적 판단은 Maestro Conductor와 필요한 Agent가 수행할 수 있고, 구조적 Graph revision 검증과 실제 write는 Flow가 수행한다.
+
+Bootstrap integration conflict는 Maestro가 처리하는 좁은 예외 경로다. Flow의 durable conflict notification을 받아 Maestro가 복구를 지휘하고, Flow NodeRun으로 Studio가 Conductor 분석·Fixer 수정을 실행한다. 해결 후보의 review/gate/publish는 정상 통합 계약을 따른다. 일반적인 Task supersede와 prerequisite 재설계는 C4에서 추가한다.
 
 ## 저장 구조
 
@@ -261,5 +267,5 @@ Provider-native async나 multi-agent 기능은 Studio 내부 최적화일 뿐 Fl
 - 새 repository에서 시작한다.
 - 기존 database와 API compatibility를 구현하지 않는다.
 - Auto Relay는 새 코어를 만드는 외부 개발 harness로 사용할 수 있다.
-- 첫 self-hosting loop가 돌아가기 전에는 범용 workflow DSL, marketplace, 고급 memory와 완전한 병렬 통합을 만들지 않는다.
-- visible behavior를 작은 순차 Task로 구현하고 자동 review/merge/next loop를 먼저 완성한다.
+- 첫 self-hosting에는 실제 병렬 Task와 순차 3-way 통합·Maestro conflict 복구를 포함한다. 범용 workflow DSL, marketplace, 고급 memory와 speculative 병렬 integration 정책은 후속 범위다.
+- 외부 harness의 bootstrap 구현 Task는 작은 순차 변경으로 완성하고, 새 제품의 병렬 실행·review/merge/next 동작을 검증한다.

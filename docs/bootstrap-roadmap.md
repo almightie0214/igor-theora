@@ -20,7 +20,7 @@ Auto Relay가 Igor Theora를 구현
 - Flow, Crew와 Studio는 초기에는 Bridge process 안의 in-process module이다.
 - Maestro만 별도 process로 시작한다.
 - 모든 기능을 범용화하기 전에 하나의 실제 vertical loop를 먼저 완성한다.
-- 초기 실행은 직렬이어도 되지만 schema와 owner가 전역 단일 실행을 영구 강제하지 않는다.
+- B5부터 같은 Project/Goal의 독립 Task를 별도 worktree에서 실제 병렬 실행한다. Target ref별 통합 후보 준비·최종 리뷰·게시 순서는 Flow가 직렬화한다.
 - 자동 merge 뒤 다음 Task가 시작되어야 한다.
 - 모든 구현 Agent는 루트 [`AGENTS.md`](../AGENTS.md)와 [`code-structure-policy.md`](code-structure-policy.md)를 따른다.
 - 첫 production source 전에 [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)의 structural checker와 gate seam을 만든다.
@@ -30,19 +30,20 @@ Auto Relay가 Igor Theora를 구현
 다음 visible behavior가 실제 repository에서 한 번 연속으로 일어나야 한다.
 
 ```text
-1. Task A가 Flow publish command를 통해 durable Graph에 등록된다.
-2. Flow가 Implement Node를 ready/claim한다.
-3. Crew가 Implementer Agent를 resolve한다.
-4. Studio가 직접 provider/model을 호출해 worktree를 수정한다.
-5. 독립 Reviewer가 exact candidate를 검토한다.
-6. finding이 있으면 원 Implementer 또는 독립 Fixer가 수정한다.
-7. Reviewer pass와 structural gate 뒤 exact reviewed tree를 non-force fast-forward integration한다.
-8. remote/current integration head에서 exact commit을 확인한다.
-9. Task A가 완료되고 Task B가 자동으로 시작된다.
-10. Task B가 Igor Theora 자체 source를 변경하는 작업이다.
+1. 독립 Task A/B/C와 후속 Task D가 Flow publish command로 등록된다.
+2. Flow가 capacity와 resource 조건을 확인해 복수 Implement NodeRun을 동시에 claim한다.
+3. Crew가 각 Run의 Implementer Agent와 권한을 resolve한다.
+4. Studio가 직접 provider/model을 호출해 Task별 worktree를 병렬로 수정한다.
+5. 먼저 준비된 Task부터 최신 integration head와 3-way candidate를 만든다.
+6. 그 exact candidate의 structural gate와 독립 Review를 수행한다.
+7. finding은 Fix 뒤 재준비·재검토하고, conflict는 Maestro 복구 경로로 해결한다.
+8. 통과한 exact commit을 non-force로 게시하고 target ref에서 확인한다.
+9. 나머지 독립 Task의 구현이 끝나지 않아도 준비된 Task를 개별 통합할 수 있다.
+10. D의 선언된 dependency가 통합 완료되면 D가 자동으로 시작한다.
+11. Task D는 Igor Theora 자체 source를 변경하는 작업이다.
 ```
 
-Task B가 시작되면 첫 self-hosting cutover가 성립한다.
+실제 NodeRun 실행 구간이 겹치는 병렬 동작과 개별 통합이 확인되고 Task D가 시작되면 첫 self-hosting cutover가 성립한다. 모든 Task를 모아 한 번에 merge하는 batch를 기본 완료 조건으로 두지 않는다. Conflict 경로의 최소 검증은 B6 acceptance에서 별도로 확인한다.
 
 ## Bootstrap quality policy
 
@@ -65,13 +66,13 @@ affected validation
 ```text
 독립 Reviewer pass
 structural complexity gate pass
-reviewed exact tree identity
-expected base/head 확인
-non-force fast-forward integration/push
+prepared / gated / reviewed / published tree identity
+expected old head 조건부 갱신
+non-force publish
 remote/current ref confirmation
 ```
 
-B6 bootstrap은 FF-only다. Base가 전진했으면 자동 3-way/rebase로 기존 review를 재사용하지 않고 park한다. 후속 3-way가 tree를 바꾸면 그 결과를 새 candidate로 review/gate한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)이다.
+B5부터 clean 3-way candidate를 준비하고 그 결과에 structural gate와 독립 review를 적용한다. B6는 승인된 exact commit을 non-force로 게시한다. Head가 전진하면 새 candidate를 준비·재검토하고, conflict는 Maestro가 복구를 지휘한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)과 [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구)다.
 
 compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만 Flow kernel의 영구 mandatory validation으로 하드코딩하지 않는다. 이후 검증이 필요해지면 versioned Validation Node로 Graph template에 추가한다.
 
@@ -86,8 +87,10 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 | B4 | Durable dispatch intent, 실행 중복 방지, descendant 정리, effect reconciliation와 자원 해제. DB claim을 external exactly-once로 간주하지 않음. | [M3 B3/B4 handoff](design/M3-B2-FLOW-GRAPH-KERNEL.md#14-b3b4-handoff) |
 | B4 | Context admission, 큰 payload의 원본 reference 보존, 안전한 resume 또는 명시적 park. 전체 Paging·hybrid search는 제외. | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B4 → C3 | 하나의 Studio Agent loop. B4는 NodeRun 출처부터 구현하되 Room 요청을 배제하는 identity 계약은 만들지 않음. C3에서 Room dispatch/publish 연결. | [실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
-| B5 | Review 결과·round expansion·completion·receipt의 atomic commit. Crash/재전송/round exhaustion 중 다음 Task 조기 admission 방지. | [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
-| B6 | FF-only, reviewed/gated/published tree 동일성, expected head와 durable intent/ref reconciliation. | [B6 integration](graph-execution.md#b6-bootstrap은-ff-only) |
+| B5 | 실제 병렬 Task claim/dispatch, 별도 worktree와 resource/budget 경계, sibling failure 격리. | [Task 병렬성](graph-execution.md#task-graph-병렬성) |
+| B5 | 최신 head와 3-way candidate 준비, 동일 결과의 gate·독립 review, 결과·round expansion·completion·receipt의 atomic commit. | [후보 준비](graph-execution.md#b5-후보-준비와-최종-리뷰), [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
+| B6 | Target별 통합 순서, prepared/gated/reviewed/published tree 동일성, expected head 조건부 non-force publish와 durable intent/ref reconciliation. | [게시와 복구](graph-execution.md#b6-게시와-복구) |
+| B6 | Conflict notification, 최소 Conductor와 typed repair command, 해결 결과 재검토. 일반 Graph 재설계는 제외. | [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구) |
 | 모든 입력 경로 | 초기 생성부터 Flow publish command 사용. Direct DB seed 예외 없음. B2는 test harness만 제공. | [Task 입력](bridge-and-goal-authoring.md#기존-task-직접-입력) |
 
 B4의 실행 프로필은 강제 격리 또는 명시 승인된 trusted-local 중 실제 지원할 범위를 상세 설계에 적는다. Trusted-local을 sandbox로 주장하지 않는다. 전체 OS sandbox 구현을 M2/M3에 요구하거나 아직 정하지 않은 platform mechanism을 임의 default로 채우지 않는다.
@@ -217,47 +220,59 @@ provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop
 
 B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다.
 
-### B5 — Developer execution loop
+B5의 복수 NodeRun을 실행할 수 있도록 Run별 context·workspace·receipt·cancel·budget 경계를 유지한다. B4가 별도 Task scheduler를 만들거나 하나의 전역 Agent loop로 모든 Run을 직렬화하지 않는다. 실제 병렬 claim/dispatch 연결은 B5 acceptance에서 확인한다.
+
+### B5 — Parallel developer execution loop와 candidate 준비
 
 목표 Graph:
 
 ```text
 Implement
-→ Review
-├─ pass → Integrate
-└─ changes_requested → Fix → Review(next)
+→ Prepare Integration
+├─ clean → Structural Gate → Review
+│  ├─ pass → Publish 대기
+│  └─ changes_requested → Fix → Prepare / Gate / Review(next)
+└─ conflict → park + durable conflict evidence
 ```
 
 범위:
 
-- Task별 branch/worktree
-- Implementer Agent 실행
-- immutable candidate tree
+- Task별 branch/worktree와 실행 lineage
+- 같은 Project/Goal 내 독립 Implement/Fix NodeRun의 실제 병렬 실행
+- 명시적 concurrency·provider/account capacity·resource lease와 deterministic ready 선택
+- 최신 target head와 implementation commit의 실제 3-way preparation
+- immutable integration commit/tree와 merge provenance
+- 준비한 tree의 structural gate와 Reviewer report 입력
 - independent Reviewer Room/Lane
 - structured verdict/findings
 - bounded Fix/re-review
-- Review 결과·round expansion·completion contract의 atomic settlement
+- Prepare/Gate/Review 결과·round expansion·completion contract의 atomic settlement
 - expansion idempotency와 crash/revision conflict fixture
-- no-op completion
+- no-op candidate의 동일한 검토 계약
 - failure classification
 
-Review 실행 성공과 Task 완료는 다르다. `changes_requested` 결과만 먼저 commit해 다음 Task가 시작되거나, 다음 라운드를 추가하기 전에 Task가 terminal로 굳는 경로를 허용하지 않는다. B2의 정적 DAG·AND 의미를 암묵적으로 바꾸지 않는다.
+Review 실행 성공과 Task 완료는 다르다. B5는 검토된 candidate를 publish 전 대기로 보존하고 B6가 실제 ref 확인과 Task completion을 연결한다. `changes_requested`나 conflict만 먼저 commit해 다음 Task가 시작되는 경로를 허용하지 않는다. B2의 정적 DAG·AND 의미를 암묵적으로 바꾸지 않는다.
+
+B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, concurrent claim의 capacity·공유 effect fencing, sibling failure/park 격리, clean 3-way·conflict evidence, gate/finding 뒤 재준비와 atomic expansion을 확인한다. 동시 expansion의 revision 충돌 때문에 정상 sibling result를 버리거나 Agent를 재실행하지 않아야 한다. 같은 repository 파일의 변경 예정 overlap은 isolated worktree의 물리 write 충돌과 구분한다.
 
 ### B6 — Automatic integration과 next
 
 범위:
 
-- reviewed tree freeze
-- expected base/head
-- commit creation
-- structural gate result binding
-- non-force fast-forward integration만 실행
+- 검증된 integration candidate와 expected old head binding
+- 준비된 Task의 durable integration queue와 target ref별 통합 예약
+- 후보 준비·최종 리뷰·publish 직렬화와 구현 병렬성의 공존
+- exact candidate의 조건부 non-force publish
 - durable integration intent와 remote/current exact ref confirmation
 - crash 중 `merging` recovery
-- merge 뒤 next ready Task 자동 claim
-- base-advanced 또는 integration conflict park
+- head 변경 시 새 Prepare/Gate/Review round
+- Maestro의 conflict incident·Conductor 분석·typed repair command 연결
+- 복구·park 시 예약 해제 또는 unknown-effect quarantine
+- publish 확인 뒤 dependent next Task 자동 claim
 
-B6에서는 실제 3-way integration을 실행하지 않는다. 후속 지원 시 새 merge tree의 독립 review/gate와 head 재검증을 추가하며, 미사용 executor를 bootstrap에 미리 구현하지 않는다.
+B6는 B5가 만든 3-way candidate를 그대로 게시한다. 최소 Maestro conflict 복구를 bootstrap에 포함하며, Conductor 진단과 Fixer 수정은 B4 Studio loop 및 Flow NodeRun을 사용한다. 기존 scope/권한 안의 policy-authorized 복구에 매번 사용자 승인을 요구하지 않는다. 해결 결과는 독립 리뷰·gate를 다시 거치고, 일반 Task supersede/prerequisite 재설계는 C4에 남긴다.
+
+B6 acceptance는 준비 순서에 따른 개별 통합, conflict 중 독립 Task 전진, repair 재전송·crash, review 중 head 변경, 미검토 tree 게시 거부, push 응답 유실·result 정산 전 crash, no-op와 next admission을 포함한다. Actual merge conflict를 단순한 head 전진 또는 provider 재시도와 혼동하지 않는다.
 
 B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
 
@@ -265,7 +280,9 @@ B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
 
 - Auto Relay queue 대신 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
 - Igor Theora가 자기 repository worktree 수정
+- 복수 독립 Task가 서로 다른 worktree에서 실제 병렬로 실행됨
 - 독립 review/fix/structural gate/integration
+- 준비된 Task부터 최신 head와 합친 후보를 검토하고 개별 게시
 - 다음 자기 Task 자동 시작
 - 기존 Auto Relay는 fallback 외부 harness로 유지
 
@@ -314,26 +331,26 @@ Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용
 
 ### C4 — Maestro incident semantics
 
+B6의 integration conflict 전용 복구를 일반 incident로 확장한다.
+
 - progress-based stuck detection
 - incident evidence
-- Conductor Agent
+- 일반 Conductor 계약
 - Incident Room
 - same Node repair profile
 - Task A → A′ supersede
 - A → C → B prerequisite insertion
 - bounded restart and binary replacement
 
-### C5 — Parallel execution
+### C5 — Parallel execution 정책 확장
 
-- configurable concurrency
-- provider/account slots
-- write/resource lease
-- multiple ready Node claim
-- independent sibling failure
-- capacity-1 integration head
-- deterministic integration queue
-- conflict repair Graph
-- 실제 3-way 지원 시 새 결과 tree review/gate와 expected head 재검증
+B5/B6에서 실제 병렬 실행·resource fencing·개별 3-way 통합·conflict 복구를 먼저 제공한다. 이 단계는 첫 병렬 동작의 선행 조건이 아니다.
+
+- provider/account capacity 조정과 scheduling fairness 개선
+- 여러 ready Task의 처리량·대기 원인 관측과 queue 정책 개선
+- 필요 시 speculative candidate preparation/review와 head 변경 시 재검증
+- 기존 capacity-1 target ref mutation과 sibling failure 격리 유지
+- 반복 conflict와 외부 writer 경쟁에 대한 정책 개선
 
 ### C6 — Improvement Analyst
 

@@ -68,7 +68,7 @@ Improvement Analyst
 Skill Author
 ```
 
-모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 최소 Facilitator만 필요하다.
+모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 B6의 integration conflict를 다루는 최소 Maestro Conductor가 필요하다. 사용자 Design Room의 Facilitator와 일반 incident 역할 확장은 각각 C3/C4에서 연결한다.
 
 ## 역할별 `agent.md`
 
@@ -172,7 +172,7 @@ Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요
 | Improvement Analyst | execution evidence read, proposal/issue submit |
 | Maestro Conductor | incident read, Graph revision command, task supersede/prerequisite request |
 
-Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Integration Node를 결정하고 Studio의 internal Git executor를 호출한다.
+Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration Node를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
 
 ### 실행 권한 경계
 
@@ -404,6 +404,10 @@ Implementer private Lane
 ```
 
 Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane을 열람시키지 않는다.
+
+B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head 대비 candidate diff, exact tree와 그 structural report를 포함한다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
+
+병렬 Task마다 별도 implementation workspace와 실행 lineage를 유지한다. Flow가 선택한 하나의 integration candidate에 대해 Prepare/Gate/Review/Publish를 진행하는 동안 다른 Task의 model/Tool 실행은 설정된 capacity 안에서 계속할 수 있다.
 
 ## Fix 경로
 

@@ -252,9 +252,12 @@ Room 요청의 Project/Crew policy 범위 내 budget resolve와 suspend 기록
 ```text
 Flow의 정상 budget/retry 정책이 소진된 incident
 반복적인 무진전 또는 구조적 Task 결함의 재설계
+기계적 merge로 해결되지 않은 integration conflict의 복구 지휘
 ```
 
 Studio는 Node를 실패시키지 않고 normalized execution evidence를 Flow에 반환한다. Maestro는 일반 Agent Run의 step마다 개입하지 않는다. Room 요청 실행이 Flow의 budget·lifecycle을 별도로 복제하거나 우회하는 경로가 되어서는 안 된다.
+
+Integration conflict는 의미적 판단이 필요한 별도 incident class이며 같은 입력의 retry를 먼저 소진할 필요가 없다. Review round, head-change 재준비와 conflict repair 횟수·자원 정책은 Flow의 명시적 template budget이다. Conductor/Fixer의 Agent Step에는 동일한 count-unbounded·Progress Lease 계약을 적용한다. 병렬 sibling Run의 budget을 한 Run의 오류나 소진 때문에 임의로 종료하거나 충전하지 않는다.
 
 ## 11. Run Manifest와 관측 기록
 

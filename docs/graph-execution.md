@@ -39,9 +39,11 @@ Task가 실제로 어떻게 수행됐는지 표현한다.
 
 ```text
 Implement
+→ Prepare Integration
+→ Structural Gate
 → Review
-├─ pass → Integrate
-└─ changes_requested → Fix → Review #2
+├─ pass → Publish Integration
+└─ changes_requested → Fix → Prepare / Gate / Review #2
 ```
 
 Task Graph의 하나의 Task는 실행 시 execution subgraph로 확장된다. 구현·리뷰·수정·통합을 Workflow code에 하드코딩하기보다 versioned template에서 생성할 수 있게 한다.
@@ -98,7 +100,7 @@ Edge는 제한된 typed relation만 사용한다.
 Artifact Edge는 source output type과 target input type이 맞아야 한다.
 
 ```text
-Implement.candidate: git-tree/v1
+PrepareIntegration.candidate: git-tree/v1
 → Review.candidate: git-tree/v1
 ```
 
@@ -223,8 +225,9 @@ B4에서 안전한 context를 구성하지 못한 경우에는 `parked(reason=co
 Implement = succeeded
 Review #1 = changes_requested
 Fix #1 / Run 1 = interrupted
+Prepare / Gate #2 = pending
 Review #2 = pending
-Integrate = pending
+Publish Integration = pending
 
 restart 후 replay safety 확인
 → Fix #1 / Run 2부터 진행, 불명확하면 park
@@ -237,8 +240,10 @@ Execution Graph에는 실제 cycle을 만들지 않는다. 반복은 매 라운�
 ```text
 Review #1
 → Fix #1
+→ Prepare / Gate #2
 → Review #2
 → Fix #2
+→ Prepare / Gate #3
 → Review #3
 ```
 
@@ -246,14 +251,14 @@ Review #1
 
 ### B5 expansion과 완료 판정
 
-B2의 정적 DAG에서는 Review가 `changes_requested`를 정상 반환한 것도 Node 실행 성공이다. B5에서는 그 결과에 따른 다음 라운드가 아직 없다는 이유로 Task를 성공 또는 실패로 조기 정산하면 안 된다.
+B2의 정적 DAG에서는 Review가 `changes_requested`를 정상 반환한 것도 Node 실행 성공이다. B5에서는 Review finding, structural violation, merge conflict와 B6 publish의 `head_changed`에 따른 후속 경로가 아직 없다는 이유로 Task를 성공 또는 실패로 조기 정산하면 안 된다.
 
 B5의 versioned 개발 template은 다음을 **하나의 Flow transaction**으로 commit한다.
 
 ```text
 current revision / accepted result / expansion identity 검증
-→ Review 결과와 findings 정산
-→ 필요한 Fix / Review / branch completion Node·Edge 추가
+→ source 결과와 findings / conflict / head-change evidence 정산
+→ 필요한 Prepare / Gate / Review / Fix / branch completion Node·Edge 추가
 → 새 immutable Graph revision과 completion contract 게시
 → skip / Task·Goal completion / Ready Frontier 판정 반영
 → event / command·result·expansion receipt commit
@@ -262,77 +267,111 @@ current revision / accepted result / expansion identity 검증
 - Expansion 계획은 순수하게 계산하고 transaction 안에서 expected revision과 입력을 재검증한다. 외부 model/Tool/Git 실행을 transaction 안에 넣지 않는다.
 - Reader와 scheduler는 변경 전 snapshot 또는 확장·정산이 모두 끝난 snapshot만 본다. Review 결과만 먼저 성공으로 공개하고 나중에 확장하는 두 단계 처리는 B5의 기본 계약이 아니다.
 - 새 revision에서도 과거 NodeRun의 실행 revision, accepted result와 terminal history는 덮어쓰지 않는다. 현재 topology/completion projection만 새 revision을 따른다.
+- 병렬 sibling Task의 expansion만으로 이미 실행 중인 다른 NodeRun을 stale로 만들지 않는다. Flow는 그 Run의 claim revision, fixed input/policy와 Node binding이 현재 revision lineage에서도 유효한지 검증하고 결과를 수락한다. 실행 중인 Node의 정의·input·권한을 바꾸는 patch는 정당한 revoke/effect 정산 없이 적용하지 않는다. Revision CAS 충돌은 최신 snapshot에서 expansion 계획을 재계산할 사유이며 Agent/Tool 실행을 반복할 근거가 아니다.
 - 동일 result 재전송은 기존 expansion receipt를 반환한다. 다음 round, findings와 event가 중복 생성되지 않는다.
 - 유효하지 않은 expansion은 전체 transaction을 rollback하며 Task 완료나 downstream admission을 남기지 않는다.
 - Review round가 소진됐다고 unresolved findings를 Task 성공으로 바꾸지 않는다. Template의 명시적인 park 또는 Human Input 경로로 이어야 한다.
+- Structural hard violation은 수정이 필요한 업무 outcome이며 통과한 gate로 취급하지 않는다. Gate 실행 자체의 operational failure와 구분한다. Merge conflict는 valid integration candidate를 만들지 않고 checkpoint/evidence를 가진 park로 반환한다.
+- 새 round가 기존 미완료 branch를 대체할 때에는 해당 실행의 effect가 settled인지 확인한 뒤 template-owned pending/parked Node를 `skipped(template_replaced)`로 정산한다. Running 또는 unknown-effect branch는 정리·reconciliation 전까지 대체하지 않는다. 과거 NodeRun과 accepted result는 보존하고 새 revision의 completion leaf를 명시한다.
+- 실제 개발 Task의 completion leaf는 B6의 exact ref 확인을 마친 Publish Integration이다. B5의 candidate 준비·gate·review 성공이나 conflict 진단/수정만으로 Task를 완료하지 않는다. B5 acceptance는 publish 전 대기를 검증하며 fake integration success로 대체하지 않는다.
 - Branch별 completion leaf와 AND semantics는 유지한다. 공통 OR join이 필요하면 별도 typed semantics와 fixture를 추가하며 기존 AND를 조용히 바꾸지 않는다.
 
-B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, revision CAS 충돌, round exhaustion과 다음 Task 조기 claim 방지를 포함한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
+B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, 동시 sibling expansion의 revision CAS 충돌과 in-flight result 수락, round exhaustion, 대체 branch의 effect 확인과 다음 Task 조기 claim 방지를 포함한다. B6는 conflict repair command와 publish/head-change 결과에도 같은 원자성·중복 방지 계약을 적용한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
 
 ## 초기 개발 template
 
 ```text
 Implement
-→ Review #1
-├─ pass → Integrate
-├─ changes_requested → Fix #1 → Review #2
-└─ parked → Human Input
+→ Prepare Integration #1
+├─ clean → Structural Gate #1 → Review #1
+│  ├─ pass → Publish Integration → exact ref 확인 → 다음 Task
+│  └─ changes_requested → Fix #1 → Prepare / Gate / Review #2
+└─ conflict → park → Maestro conflict incident
+   → 승인된 Conflict Repair → Prepare / Gate / Review(next round)
 ```
+
+Structural hard violation도 Fix 뒤 새 Prepare/Gate/Review로 연결한다. Publish의 `head_changed`는 최신 head를 사용한 새 Prepare/Gate/Review로 연결한다. 위 반복 표기는 설명용이며 실제 Graph에는 새 round Node를 추가한다.
 
 정책:
 
 - Reviewer는 독립 Room 또는 격리된 Agent Lane을 사용한다.
 - 작은 finding은 원 Implementer Lane을 resume할 수 있다.
 - 구조적 결함, 반복 실패 또는 context 오염은 독립 Fixer Agent를 사용할 수 있다.
-- review round는 bounded다.
-- Review pass 뒤 reviewed exact tree를 integration한다.
-- Bootstrap mode에서는 mandatory validation Node를 두지 않는다.
-- merge가 remote/current integration head에 확인된 뒤에만 다음 Task를 진행한다.
-- no-op candidate도 Reviewer pass와 해당 integration/ref 확인 조건을 충족하면 정상 완료할 수 있다.
+- review round와 반복 head-change/conflict repair는 명시적 template policy와 budget으로 제어한다. Agent Step의 숨은 전역 상한으로 바꾸지 않는다.
+- 최종 Reviewer는 최신 integration head와 합친 exact candidate 및 그 structural report를 검토한다.
+- Bootstrap mode에서 structural gate는 필수이며 전체 test/CI를 위한 별도 mandatory validation engine은 두지 않는다.
+- Publish 결과가 remote/current integration ref에서 확인된 뒤에만 해당 Task를 완료하고 그 완료에 의존하는 다음 Task를 admit한다.
+- no-op candidate도 Reviewer pass와 동일한 gate/head/ref 확인 조건을 충족해야 한다.
 
 ## Integration
 
-Flow는 integration의 정책과 순서를 소유하고 Studio는 실제 Git operation을 수행한다.
+Flow는 integration의 정책·Graph·순서를 소유하고 Studio는 실제 Git operation을 수행한다. Maestro는 conflict incident의 복구를 지휘한다. 후보를 준비하는 실행과 target ref를 게시하는 실행을 구분한다.
 
 ```text
 Flow
 - integration queue 순서
 - expected base/head
 - merge strategy
-- conflict outcome
+- candidate / review / gate / publish binding
+- conflict park와 승인된 repair command 적용
 - 다음 Task admission
 
 Studio
-- tree capture
-- commit creation
-- 정책이 허용한 Git integration 실행
+- Task별 workspace와 candidate tree capture
+- 정책이 허용한 3-way merge와 commit preparation
 - push
 - remote ref 확인
 ```
 
-### B6 bootstrap은 FF-only
+### B5 후보 준비와 최종 리뷰
 
-B6에서 실제 자동 integration은 **non-force fast-forward만** 허용한다. 3-way integration은 후속 확장 범위이며 이를 위해 미사용 executor나 범용 merge framework를 미리 만들지 않는다.
+B5부터 실제 clean 3-way merge를 지원한다. Task별 구현 worktree와 integration 대상 W를 분리하며, 후보 준비나 conflict 수정이 W의 published ref를 먼저 바꾸지 않는다.
 
 ```text
-Reviewer가 검토한 candidate tree
-= structural gate가 검사한 tree
-= publish할 integration commit의 tree
+H = 이번 준비에서 고정한 target ref의 current commit
+C = Task가 제출한 immutable implementation commit
+M = H와 C를 Git merge semantics로 합친 immutable integration commit
+
+structural gate가 검사한 M의 tree
+= 독립 Reviewer가 검토한 M의 tree
+= target ref에 게시하는 M의 tree
 ```
 
-Expected base/head가 전진했거나 다른 값이면 기존 candidate를 자동 rebase/3-way merge하거나 force하지 않고 park한다. 새 mutation 전 expected head를 확인하고, push 성공 응답만 믿지 않고 target ref의 exact commit을 확인한 뒤에만 Task 완료와 next admission을 허용한다. No-op도 review/gate와 expected head/ref 확인을 생략하지 않는다.
+- Candidate evidence는 Project/Task, target ref, H, C, merge-base lineage, merge strategy/configuration revision, M의 commit/tree와 preparation receipt를 묶는다. 필요한 Git object는 restart와 GC 뒤에도 유효하도록 보존한다.
+- Git의 merge-base·rename·conflict semantics를 사용하며 임의 파일 덮어쓰기로 merge를 흉내 내지 않는다. Conflict나 operational failure를 clean merge로 간주하지 않는다.
+- Diverged history의 M은 H와 C를 부모로 갖는다. FF 또는 이미 통합된 no-op이면 불필요한 merge commit을 만들지 않고 해당 exact commit과 ancestry/no-op evidence를 보존할 수 있다.
+- Reviewer에게 Task 명세, 원래 C의 변경과 provenance, H 대비 M의 diff, 필요한 source와 M의 structural report를 제공한다. Implementer 또는 conflict resolver의 private Lane과 자기 승인을 review evidence로 사용하지 않는다.
+- Finding을 수정하면 새 immutable 후보를 만들고 다시 Prepare/Gate/Review한다. Clean merge, Maestro의 repair 승인 또는 이전 C의 review pass가 새 M의 검토를 대신하지 않는다.
 
-실행 전 durable integration intent에 target ref, expected old head, candidate commit/tree와 review/gate reference를 남긴다. Push 뒤 응답 또는 result commit을 잃었으면 intent와 실제 ref를 대조해 이미 수행된 integration을 정산한다. 이미 수행한 효과의 재관찰과 base가 달라진 상태에서 새 mutation을 시도하는 것은 구분한다. 확인되지 않은 push를 blind replay하지 않으며 불명확하면 park한다.
+### B6 게시와 복구
 
-### 후속 3-way integration
+M을 만들 때 3-way merge를 사용해도 target ref의 H → M 갱신은 ancestry를 보존하는 **non-force fast-forward**다. B6는 gate와 독립 review를 통과한 exact M만 게시하며 publish 단계에서 다른 merge 결과를 다시 계산하지 않는다.
 
-병렬 integration 등을 위해 실제 3-way를 도입할 때 merge 결과 tree가 기존 candidate와 달라지면 새 immutable candidate로 고정한다. 그 exact tree에 대한 독립 review와 structural gate를 다시 통과한 뒤 publish한다. Clean merge는 기존 review를 재사용할 근거가 아니다. Publish 직전 expected head를 재검증하며 다시 바뀌면 최신 결과에 맞는 새 경로를 선택한다.
+- 새 mutation 전 durable integration intent에 candidate identity, target ref, expected old head H, M의 commit/tree와 review/gate reference를 저장한다.
+- Expected old head 조건을 실제 ref 갱신 경계에서 검증한다. 별도의 head read 뒤 무조건 push하는 구현이나 internal queue lock만으로 외부 writer와의 경쟁을 막았다고 판단하지 않는다.
+- 아직 게시하지 않은 candidate의 H가 달라졌으면 `head_changed`로 반환하고 새 H를 기준으로 새 Prepare/Gate/Review round를 만든다. 미정산 dispatch가 있으면 head 변경을 새 mutation의 허가로 삼지 않고 effect reconciliation을 먼저 수행한다. Bootstrap에서는 결과 tree가 우연히 같아도 새 preparation의 review/gate binding을 다시 확인한다. 반복 변경이 policy를 소진하면 park한다.
+- Push 성공 응답만 믿지 않고 target ref가 exact M인지 확인한 뒤 Task 완료와 dependent next admission을 허용한다. No-op도 review/gate와 expected head/ref 확인을 생략하지 않는다.
+- Push 뒤 응답 또는 result commit을 잃으면 intent와 실제 ref를 대조해 이미 수행된 integration을 정산한다. Old Run의 늦은 success를 현재 Run에 적용하지 않고, Flow의 후속 reconciliation command/receipt로 같은 intent의 효과를 한 번만 수락한다. 확인되지 않은 push는 blind replay하지 않으며 effect가 불명확하면 park한다.
 
-병렬 실행이 추가되면 구현과 리뷰는 병렬로 진행할 수 있지만 integration-head mutation은 capacity 1 resource로 직렬화한다.
+### 통합 순서와 worktree
+
+독립 Task는 각자의 worktree에서 구현한다. 준비된 Task 중 dependency·priority·durable queue order를 만족하는 항목부터 최신 W와 합친 후보를 만든다. 준비 순서는 Flow가 수락한 event/queue sequence로 보존하고 동률은 stable identity로 결정한다. Process 재시작이나 wall clock 차이로 순서를 다시 추정하지 않는다. 모든 Task의 구현이 끝날 때까지 기다리는 batch가 기본은 아니다.
+
+초기 통합은 target ref별로 Prepare/Gate/Review/Publish 한 경로씩 진행한다. 이 예약은 Flow가 소유하며 DB transaction이나 process mutex를 model 실행 동안 붙잡지 않는다. Conflict, 명시적 park 또는 budget exhaustion 시 descendant/effect를 정산한 뒤 예약을 해제해 독립 Task가 진행할 수 있게 한다. 재진입 시 최신 head로 다시 준비한다. Unknown effect가 남은 자원은 reconciliation 전까지 quarantine한다.
+
+예를 들어 A, C, B 순서로 준비되면 W0+A의 후보를 검토·게시해 W1을 만들고, W1+C → W2, W2+B → W3를 같은 조건으로 처리한다. A/B/C가 함께 있어야 유효한 기능이라면 하나의 Task 안의 병렬 Node와 명시적인 AND 입력으로 결합하고, 하나의 후보·최종 리뷰·publish completion을 사용한다. 서로 독립적인 Task의 완료를 암묵적으로 bundle 완료로 바꾸지 않는다.
+
+### Conflict와 Maestro
+
+B5의 준비 단계에서 충돌한 결과는 `parked(reason=integration_conflict)`와 source-linked conflict evidence로 반환한다. B6는 [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구)를 연결한다. Flow가 durable notification을 남기고 Maestro가 같은 conflict를 중복 incident/repair로 만들지 않도록 source identity를 보존한다.
+
+Maestro는 기존 목표와 권한 안에서 복구 방향·Fixer 실행을 지휘할 수 있다. Flow가 검증된 command로 Conflict Repair와 후속 Prepare/Gate/Review를 연결하고, Studio가 분리된 workspace에서 수정·Git 실행을 수행한다. 해결 결과의 독립 review·structural gate·expected head·exact ref 조건은 그대로 적용한다. Maestro가 conflict를 확인했다는 사실만으로 publish하거나 Task를 완료하지 않는다.
+
+B5/B6 acceptance에는 clean 3-way, 실제 conflict, Maestro repair 뒤 재검토, review 중 head 변경, 미검토 merge tree 게시 거부, crash/중복 repair와 integration result, no-op, 통합 예약 해제/quarantine 및 다음 Task 조기 admission 방지를 포함한다.
 
 ## Dynamic Graph Revision
 
-Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다. 아래 exceptional repair는 C4 범위이며 B5의 정상 template expansion과 권한·목적을 구분한다.
+Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다. B6의 conflict 복구는 현재 Task의 versioned repair 경로에 한정한다. 아래 일반적인 Task supersede와 prerequisite 재설계는 C4 범위이며 B5의 정상 template expansion과 구분한다.
 
 ### Task supersede
 
@@ -384,7 +423,11 @@ Ready Frontier
 
 Flow는 deterministic order, configured capacity와 resource lease를 기준으로 maximal non-conflicting set을 claim한다. 한 Task의 provider 오류는 다른 Task의 NodeRun을 닫지 않는다.
 
-실제 병렬화는 self-hosting loop 이후에 추가하지만, schema나 owner가 전역 단일 active Task를 강제해서는 안 된다.
+B5부터 실제 독립 Task의 Implement/Fix NodeRun을 동시에 실행한다. Flow는 명시된 실행 capacity, provider/account 자원과 실제 write/effect scope를 claim에서 검증하고 Studio에 여러 실행 요청을 전달한다. Studio나 Agent가 별도의 Task scheduler를 만들지 않는다.
+
+Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace, 외부 effect 대상 또는 capacity가 제한된 자원은 같은 resource lease로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
+
+B6는 준비된 Task의 통합 순서를 durable하게 선택하고 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 구현 concurrency와 통합 capacity를 하나의 전역 active Task 상태로 합치지 않는다. Conflict로 parked된 Task는 독립 Task를 실패시키지 않는다. C5는 이 bootstrap 동작 위에서 고급 fairness·throughput 정책을 확장한다.
 
 ## Graph와 Room의 연결
 

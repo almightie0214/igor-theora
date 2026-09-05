@@ -248,9 +248,10 @@ Task: Context Paging 구현
 
 Execution Subgraph:
 Implement
-→ Review
-→ Fix
-→ Integrate
+→ Prepare Integration
+→ Structural Gate / Review
+→ 필요 시 Fix와 새 Prepare / Gate / Review
+→ Publish Integration
 ```
 
 ## Publish 경계

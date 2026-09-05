@@ -84,10 +84,13 @@ Graph가 잘못되어 downstream input을 만들 수 없음
 Bridge process crash/hang
 recovery 후 동일 crash 반복
 외부 effect 상태가 불명확해 자동 진행 불가
+기계적인 3-way merge로 해결되지 않은 integration conflict
 사용자 attention이 장시간 필요한 상태
 ```
 
 Flow는 incident evidence를 immutable하게 기록하고 Maestro에 알린다. Maestro가 정상 NodeRun마다 승인하거나 개입해서는 안 된다.
+
+Clean integration과 단순 head 전진은 Flow의 정상 경로다. Integration conflict는 동일 입력의 기계적 retry로 해결되지 않으므로 불필요한 provider/NodeRun retry를 소진하지 않고 conflict incident로 전달할 수 있다.
 
 ## Incident
 
@@ -146,6 +149,32 @@ user decisions
 ```
 
 ## 복구 행동
+
+### Bootstrap integration conflict 복구
+
+B6부터 최소한의 conflict Conductor 경로를 제공한다. 일반적인 Graph 재설계·Incident Room UI 전체는 C4에서 확장한다.
+
+```text
+Studio가 conflict evidence 반환
+→ Flow가 해당 통합 경로 park + durable notification 기록
+→ Maestro가 conflict incident를 식별하고 분석 실행 요청
+→ Flow NodeRun으로 Studio가 Conductor 분석 실행
+→ Maestro가 허용된 repair command로 복구 지휘
+→ Flow가 Conflict Repair와 후속 Prepare/Gate/Review 경로 연결
+→ Studio의 Fixer가 별도 workspace에서 새 후보 생성
+→ 독립 review와 structural gate
+→ Flow의 publish admission → Studio non-force publish / exact ref 확인
+```
+
+- Evidence에는 Project/Task/NodeRun, candidate/preparation identity, expected target head, implementation commit, merge-base lineage, strategy revision, conflict 종류·경로·원본 reference와 effect 상태를 포함한다. Maestro는 Flow의 현재 revision과 head도 확인한다.
+- Conflict notification은 Flow에 durable하게 남기고 재전송할 수 있다. Maestro의 incident identity와 Flow의 repair command identity를 source conflict에 연결해 crash·중복 전달로 진단/수정 실행을 중복 생성하지 않는다. 각 owner는 자기 record만 쓴다.
+- Conductor는 Crew가 관리하는 역할이며 B4의 Studio Agent loop를 사용한다. Bootstrap에서는 Flow가 claim한 NodeRun으로 분석·수정을 실행하므로 C3 Room Request dispatch나 별도 model/Tool loop를 선행 구현하지 않는다.
+- Maestro는 수정 방향, 원 Implementer 또는 독립 Fixer 선택, 안전한 재준비, park 또는 사용자 판단 필요성을 결정한다. Flow는 source conflict·expected revision·scope·budget·command receipt를 검증한 뒤 명시된 template repair branch를 적용한다.
+- Project policy가 허용하는 기존 목표·scope·권한 안의 conflict repair는 매번 사용자 승인을 받지 않고 진행할 수 있다. Goal 의미·권한·integration policy를 바꾸는 행동은 기존 승인 정책을 따른다. 지원하지 않는 일반 Graph 재설계가 필요하면 해당 경로를 park한다.
+- Maestro의 repair 승인은 Reviewer pass가 아니다. Conductor와 Fixer가 만든 결과는 독립 Reviewer가 검토하고 동일 tree의 structural gate를 통과해야 한다. Git 실행과 target ref mutation은 Studio internal executor, Node/Task 완료와 다음 admission은 Flow가 소유한다.
+- Conflict를 조사하는 동안 통합 예약은 effect 정산 뒤 해제하여 다른 독립 Task가 진행할 수 있게 한다. 수정 후보가 재진입할 때에는 최신 head로 다시 준비·검토한다. Unknown effect와 descendant가 남은 자원은 먼저 reconciliation한다.
+
+검증에는 conflict 뒤 자동 진단·수정·재검토·게시, 잘못된 scope/revision의 repair 거부, notification/command 재전송, 복구 중 crash와 head 변경, 미검토 해결 결과의 게시 거부 및 독립 Task 진행을 포함한다.
 
 ### 같은 Node 재실행
 
@@ -229,6 +258,7 @@ Incident 행동은 위험도에 따라 project policy로 정한다.
 read-only 조사 Node 추가
 기존 output contract를 유지하는 prerequisite 추가
 park와 bounded restart
+기존 목표·권한을 유지하는 integration conflict 분석·수정 경로 요청
 ```
 
 ### 명시 승인 권장
@@ -250,9 +280,9 @@ Bridge가 재시작되면:
 
 ```text
 1. Studio가 Room Journal, Agent Lane와 Model Invocation 상태를 연다.
-2. Flow가 running lease가 만료된 NodeRun을 interrupted로 표시한다.
+2. Flow가 old epoch 또는 만료된 claim의 NodeRun을 interrupted로 정산하고 token을 회수한다.
 3. 이미 terminal인 Node와 Artifact는 유지한다.
-4. Flow가 normal continuation policy를 먼저 적용한다.
+4. Flow가 effect/replay safety를 확인하고 normal continuation policy를 적용한다.
 5. 전진할 수 없는 실행만 Incident로 Maestro에 전달한다.
 ```
 
@@ -286,7 +316,7 @@ resource lease state
 
 ## 초기 구현 범위
 
-첫 Maestro는 다음만 제공해도 된다.
+B1/M2의 첫 Maestro는 다음 process skeleton 범위로 유지한다.
 
 ```text
 Bridge child process start/stop/restart
@@ -297,12 +327,14 @@ incident record
 manual restart command
 ```
 
-그 뒤 self-hosting loop가 돌아가면 다음을 추가한다.
+B6에서는 위 bootstrap conflict 복구에 필요한 durable incident, 최소 Conductor 계약과 Flow repair command 연결을 추가한다. 기존 M2/M3 Task의 완료 조건으로 앞당기지 않는다.
+
+그 뒤 self-hosting loop가 돌아가면 C4에서 다음을 확장한다.
 
 ```text
 progress-based stuck detection
 Incident Room
-Conductor Agent
+일반 incident를 다루는 Conductor 계약
 Task supersede
 prerequisite insertion
 binary replacement and rollback

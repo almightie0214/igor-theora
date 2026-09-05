@@ -32,11 +32,14 @@
 | Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
 | B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
-| B6 FF-only와 후속 3-way의 tree 재검증 | [Integration](graph-execution.md#integration) |
+| B5/B6 병렬 Task, 3-way 후보·최종 리뷰·non-force 게시 | [Integration](graph-execution.md#integration), [Task 병렬성](graph-execution.md#task-graph-병렬성) |
+| Bootstrap conflict의 Maestro 지휘와 검토된 해결 후보 게시 | [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구) |
 | 승인된 draft publish와 direct DB seed 금지 | [Bridge 입력 경계](bridge-and-goal-authoring.md#기존-task-직접-입력) |
 | 어떤 milestone에서 구현·검증할 것인가 | [Milestone별 선행 계약](bootstrap-roadmap.md#milestone별-선행-계약) |
 
 M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 경계를 C1/C2 전체 구현과 혼동하지 않으며, B5의 동적 expansion이나 C3의 Room request dispatch를 M3에 앞당기지 않는다. 설계에 계약이 추가됐다는 사실은 그 기능의 구현 완료를 뜻하지 않는다.
+
+Bootstrap은 B5/B6의 실제 병렬 구현, 준비된 Task의 개별 3-way 통합과 최소 Maestro conflict 복구를 포함한다. C4는 일반 incident 재설계, C5는 병렬 실행 정책의 고도화로 이어진다. 작업 큐의 현재 M2/M3 순서와 완료 표시는 이 설계 변경만으로 전진시키지 않는다.
 
 ## Structural complexity gate
 

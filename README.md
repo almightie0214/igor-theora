@@ -40,14 +40,15 @@ Bridge Design Room
 → Flow가 ready Node 선택
 → Crew가 Role에 맞는 Agent resolve
 → Studio가 Room context, Skill, Tool, model을 조립해 실행
-→ Artifact 생성
-→ 독립 Review
-→ 필요하면 Fix와 re-review
-→ Flow가 reviewed tree를 integration
-→ merge 완료 후 다음 ready Node 자동 시작
+→ Task별 worktree에서 병렬 구현하고 immutable 결과 생성
+→ 준비된 Task부터 최신 integration head와 3-way candidate 준비
+→ candidate의 structural gate와 독립 Review
+→ 필요하면 Fix 또는 Maestro conflict 복구 뒤 재준비·재검토
+→ Flow가 검증된 exact commit을 non-force로 게시
+→ target ref 확인 후 다음 ready Node 자동 시작
 ```
 
-정상 retry 범위를 소진하거나 Graph 자체가 잘못된 경우에는 Maestro가 incident를 연다.
+정상 retry 범위를 소진하거나 Graph 자체가 잘못된 경우에는 Maestro가 incident를 연다. 기계적인 merge로 해결되지 않은 conflict도 Maestro가 복구를 지휘하며, 해결 후보는 독립 review와 structural gate를 거쳐 Flow가 통합한다.
 
 ```text
 A 반복 실패
@@ -74,16 +75,20 @@ A → B 진행 중 누락된 선행 작업 발견
 
 ## 초기 self-hosting 목표
 
-첫 번째 실행 template은 의도적으로 작다.
+첫 번째 실행 template은 Task별 병렬 구현과 준비된 후보의 순차 통합을 제공한다.
 
 ```text
 Implement
-→ Review
-├─ pass → Integrate → 다음 Task
-└─ changes_requested → Fix → Review(next round)
+→ Prepare Integration
+├─ clean → Structural Gate → Review
+│  ├─ pass → Publish → exact ref 확인 → 다음 Task
+│  └─ changes_requested → Fix → Prepare / Gate / Review(next round)
+└─ conflict → Maestro 복구 → Prepare / Gate / Review(next round)
 ```
 
 Bootstrap 단계에서는 별도의 mandatory test/CI/acceptance pipeline을 요구하지 않는다. 다만 저장소 구조 정책은 첫 source부터 적용한다. 독립 Reviewer의 pass, structural complexity gate, reviewed tree identity, non-force integration과 remote confirmation을 통과하면 자동 merge하고 다음 Task를 시작한다. Validation이 필요해지면 나중에 Graph Node로 추가하며 Flow kernel에 하드코딩하지 않는다.
+
+B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. B6는 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 다른 Task의 구현 완료를 일괄 기다리지 않으며, conflict 복구 중에도 effect가 정산된 자원은 해제해 독립 작업을 진행한다. 상세 계약은 [Graph integration](docs/graph-execution.md#integration)과 [Maestro conflict 복구](docs/maestro.md#bootstrap-integration-conflict-복구)를 따른다.
 
 관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 행동 횟수는 telemetry로 기록하고, 진전하는 작업은 durable checkpoint와 Progress Lease 자동 갱신으로 이어간다. 명시적인 예산 소진은 의미적 실패와 구분해 resumable evidence로 남긴다.
 
