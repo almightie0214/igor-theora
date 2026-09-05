@@ -122,6 +122,7 @@ func TestCleanTerminalExitSuppressesOnlyLocallyClosedCommandWrite(t *testing.T) 
 		stdout:  stdout,
 		stderr:  stderr,
 	}
+	protocolState := newProtocolSettlement()
 	protocolDone := make(chan protocolResult, 1)
 	logDone := make(chan error, 1)
 	waitDone := make(chan error, 1)
@@ -132,7 +133,7 @@ func TestCleanTerminalExitSuppressesOnlyLocallyClosedCommandWrite(t *testing.T) 
 			child,
 			logger,
 			logger,
-			newProtocolSettlement(),
+			protocolState,
 			protocolDone,
 			logDone,
 			waitDone,
@@ -141,7 +142,7 @@ func TestCleanTerminalExitSuppressesOnlyLocallyClosedCommandWrite(t *testing.T) 
 		)
 	}()
 	<-blockedInput.started
-	protocolDone <- protocolResult{terminal: true}
+	protocolDone <- protocolState.complete(protocolResult{terminal: true})
 	logDone <- nil
 	waitDone <- nil
 	if err := awaitRunResult(t, result); err != nil {

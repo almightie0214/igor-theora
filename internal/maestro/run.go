@@ -189,18 +189,7 @@ func awaitFirstOutcomeWithObservedHooks(
 	waitObserved func(),
 ) childObservation {
 	observation := childObservation{}
-	ctxDone := ctx.Done()
-	terminalLinearized := false
-	linearizeTerminal := func() {
-		if terminalLinearized || !observation.protocolRead || !observation.protocol.terminal || observation.protocol.err != nil {
-			return
-		}
-		terminalLinearized = true
-		ctxDone = nil
-		if terminalObserved != nil {
-			terminalObserved()
-		}
-	}
+	hooks := observationHooks{terminal: terminalObserved, wait: waitObserved}
 	for {
 		select {
 		case result := <-protocolDone:
@@ -209,10 +198,15 @@ func awaitFirstOutcomeWithObservedHooks(
 				observation.outcome = result.err
 				return observation
 			}
-			linearizeTerminal()
-		case <-ctxDone:
+			hooks.observeTerminal(&observation)
+		case <-ctx.Done():
 			if err := collectReadyProtocolFailure(&observation, protocolDone); err != nil {
 				observation.outcome = err
+				return observation
+			}
+			hooks.observeTerminal(&observation)
+			if collectReadyObservedWait(&observation, waitDone, hooks.wait) {
+				representUnexpectedWait(&observation)
 				return observation
 			}
 			observation.outcome = ctx.Err()
@@ -224,7 +218,7 @@ func awaitFirstOutcomeWithObservedHooks(
 				observation.outcome = protocolErr
 				return observation
 			}
-			linearizeTerminal()
+			hooks.observeTerminal(&observation)
 			if err != nil {
 				observation.outcome = err
 				observation.failureOperation = "observe bridge stderr"
@@ -232,22 +226,61 @@ func awaitFirstOutcomeWithObservedHooks(
 				return observation
 			}
 		case err := <-waitDone:
-			observation.waitErr = err
-			observation.waited = true
-			if waitObserved != nil {
-				waitObserved()
-			}
+			recordObservedWait(&observation, err, hooks.wait)
 			if protocolErr := collectReadyProtocolFailure(&observation, protocolDone); protocolErr != nil {
 				observation.outcome = protocolErr
 				return observation
 			}
-			linearizeTerminal()
-			observation.waitRepresented = true
-			observation.outcome = unexpectedExit(err)
-			observation.failureOperation = "wait for bridge child"
-			observation.failureReason = "unexpected_exit"
+			hooks.observeTerminal(&observation)
+			representUnexpectedWait(&observation)
 			return observation
 		}
+	}
+}
+
+type observationHooks struct {
+	terminal         func()
+	wait             func()
+	terminalObserved bool
+}
+
+func (hooks *observationHooks) observeTerminal(observation *childObservation) {
+	if hooks.terminalObserved || !observation.protocolRead ||
+		!observation.protocol.terminal || observation.protocol.err != nil {
+		return
+	}
+	hooks.terminalObserved = true
+	if hooks.terminal != nil {
+		hooks.terminal()
+	}
+}
+
+func recordObservedWait(observation *childObservation, err error, observed func()) {
+	observation.waitErr = err
+	observation.waited = true
+	if observed != nil {
+		observed()
+	}
+}
+
+func representUnexpectedWait(observation *childObservation) {
+	observation.waitRepresented = true
+	observation.outcome = unexpectedExit(observation.waitErr)
+	observation.failureOperation = "wait for bridge child"
+	observation.failureReason = "unexpected_exit"
+}
+
+func collectReadyObservedWait(
+	observation *childObservation,
+	waitDone <-chan error,
+	observed func(),
+) bool {
+	select {
+	case err := <-waitDone:
+		recordObservedWait(observation, err, observed)
+		return true
+	default:
+		return false
 	}
 }
 

@@ -21,24 +21,46 @@ var (
 type protocolResult struct {
 	terminal  bool
 	err       error
+	afterStop bool
 	afterKill bool
 }
 
 type protocolSettlement struct {
 	mu              sync.Mutex
+	terminal        bool
+	stopStarted     bool
+	stopStartedDone chan struct{}
 	killStarted     bool
 	killStartedDone chan struct{}
 }
 
 func newProtocolSettlement() *protocolSettlement {
-	return &protocolSettlement{killStartedDone: make(chan struct{})}
+	return &protocolSettlement{
+		stopStartedDone: make(chan struct{}),
+		killStartedDone: make(chan struct{}),
+	}
 }
 
 func (settlement *protocolSettlement) complete(result protocolResult) protocolResult {
 	settlement.mu.Lock()
+	if result.terminal {
+		settlement.terminal = true
+		result.afterStop = settlement.stopStarted
+	}
 	result.afterKill = settlement.killStarted
 	settlement.mu.Unlock()
 	return result
+}
+
+func (settlement *protocolSettlement) startStop() bool {
+	settlement.mu.Lock()
+	if !settlement.stopStarted {
+		settlement.stopStarted = true
+		close(settlement.stopStartedDone)
+	}
+	terminalBeforeStop := settlement.terminal
+	settlement.mu.Unlock()
+	return terminalBeforeStop
 }
 
 func (settlement *protocolSettlement) startKill() {

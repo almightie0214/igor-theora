@@ -22,10 +22,16 @@ func stopChild(
 	gracefulTimeout time.Duration,
 ) error {
 	attempt := newCommandAttempt()
-	go func() {
-		attempt.complete(writeShutdownCommand(child))
+	terminalBeforeStop := protocolState.startStop()
+	if terminalBeforeStop {
+		attempt.complete(nil)
 		attempt.publish()
-	}()
+	} else {
+		go func() {
+			attempt.complete(writeShutdownCommand(child))
+			attempt.publish()
+		}()
+	}
 	return stopChildWithCommandAttempt(
 		child,
 		logger,
@@ -58,7 +64,8 @@ func stopChildWithCommandAttempt(
 	closeChildPipes(child)
 
 	expectedKill := receipt.killResult == killDelivered && waitConfirmsForceKill(child)
-	waitErr := stoppedWaitError(receipt.observation.waitErr, receipt.observation.protocol.terminal, expectedKill)
+	terminalAfterStop := receipt.observation.protocol.terminal && receipt.observation.protocol.afterStop
+	waitErr := stoppedWaitError(receipt.observation.waitErr, terminalAfterStop, expectedKill)
 	protocolErr := protocolSettlementError(receipt.observation.protocol, expectedKill && receipt.observation.protocol.afterKill)
 	if protocolErr != nil {
 		logChildFailure(logger, protocolErr, "observe bridge protocol", "invalid_protocol")

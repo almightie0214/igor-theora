@@ -94,6 +94,16 @@ func main() {
 		writeEvent("stopping", spawnID, 0)
 		writeEvent("stopped", spawnID, 1)
 		time.Sleep(10 * time.Millisecond)
+	case "terminal-hold":
+		writeEvent("stopping", spawnID, 0)
+		writeEvent("stopped", spawnID, 1)
+		_ = os.Stdout.Close()
+		hold()
+	case "terminal-release":
+		writeEvent("stopping", spawnID, 0)
+		writeEvent("stopped", spawnID, 1)
+		_ = os.Stdout.Close()
+		waitForRelease(dataDir)
 	default:
 		writeEvent("ready", spawnID, 0)
 		writeEvent("heartbeat", spawnID, 1)
@@ -181,6 +191,15 @@ func holdPeer(dataDir string) {
 		counter++
 		_ = os.WriteFile(filepath.Join(dataDir, "peer.alive"), []byte(strconv.Itoa(counter)), 0o600)
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForRelease(dataDir string) {
+	for {
+		if _, err := os.Stat(filepath.Join(dataDir, "release")); err == nil {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
