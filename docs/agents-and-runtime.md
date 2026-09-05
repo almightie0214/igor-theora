@@ -180,7 +180,7 @@ Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Pre
 
 Tool 노출, workspace 분리와 OS 권한 격리는 서로 다른 보장이다. `process.run`으로 실행한 shell, interpreter, Git, Skill script와 자식 프로세스도 같은 권한 검토 대상이다. Tool 목록에서 `git.merge`를 제외하거나 Task별 worktree를 만들었다는 이유만으로 integration ref와 runtime DB가 보호됐다고 판단하지 않는다.
 
-B4 상세 설계는 실제 프로세스 실행을 도입하기 전에 지원 platform별 실행 프로필, 강제 수단, 잔여 위험과 검증 fixture를 명시해야 한다.
+실제 프로세스 실행의 지원 platform별 프로필, revision, Project 승인 receipt, 강제 수단, 잔여 위험과 검증 fixture는 [Process 실행 프로필 ADR](decisions/process-execution-profiles.md)이 정한다. 후속 executor는 이 지원표만 구현하며 native 검증 전에는 활성화하지 않는다.
 
 - **격리 실행:** Agent 코드의 쓰기 범위는 할당된 workspace와 scratch로 제한한다. Flow/Crew/Studio DB, 권한 설정, 다른 실행의 workspace, integration ref와 credential은 그 범위 밖에 둔다. 직접 Tool 호출뿐 아니라 자식 프로세스와 우회 경로에서도 제한이 유지되어야 한다. Git metadata, ref와 설정의 공유 범위도 검사한다.
 - **Trusted-local 실행:** 강제 격리를 제공하지 않는 bootstrap 프로필은 Project 운영자의 명시적 승인을 요구한다. 실행 코드가 호스트 사용자 권한에 접근할 수 있다는 잔여 위험과 profile revision을 admission manifest에 남긴다. 이를 sandbox나 적대적 코드에 대한 write 차단으로 표시하지 않는다. 미선택 또는 지원하지 않는 프로필로 조용히 fallback하지 않는다.
