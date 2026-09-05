@@ -3,7 +3,7 @@
 package flow
 
 // Root is the typed Flow bootstrap boundary.
-type Root struct{}
+type Root struct{ store *store }
 
 // New constructs the Flow bootstrap root.
 func New() Root {
