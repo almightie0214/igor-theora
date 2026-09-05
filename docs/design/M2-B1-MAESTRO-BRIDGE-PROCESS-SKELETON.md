@@ -217,6 +217,8 @@ Stop, kill과 wait는 이 record의 process handle에만 적용한다. `taskkill
 
 Windows의 Maestro-owned Bridge는 `CREATE_NO_WINDOW`로 console을 상속하지 않는다. Operator console signal은 Maestro가 수락하고 private stdin의 matching shutdown command로 Bridge를 종료한다. 두 process가 같은 신호를 받아 Bridge의 input close와 Maestro의 command write가 경합하는 것을 막으며, command 오류 보존 규칙은 그대로 유지한다. Direct Bridge invocation의 OS interrupt 경로는 유지한다. 이는 descendant containment나 sandbox가 아니다.
 
+기존 Unix runtime-lock 지원 build tag(`darwin`, `dragonfly`, `freebsd`, `linux`, `netbsd`, `openbsd`, `solaris`)에서는 `Setpgid: true`로 owned Bridge에 자기 PID의 process group을 부여한다. Maestro의 foreground group interrupt는 Bridge에 중복 전달되지 않고 기존 private pipe가 shutdown을 전달한다. `setsid`, foreground terminal 전환, group kill을 추가하지 않는다. Runtime lock 미지원 platform은 기존 fail-closed 경계를 유지하며 이 spawn 설정으로 새 platform 지원을 선언하지 않는다.
+
 ### 7.2 Lifecycle state
 
 Supervisor state는 다음 최소 전이를 가진다.
@@ -468,6 +470,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 - `M2-T06` — monotonic timeout, bounded backoff/restart window, stable reset과 exhausted-alive state를 구현한다. §7.2–4, §12.5–6 `{solo}`
 - `M2-T07` — real binary end-to-end smoke, import boundary와 structural gate를 검증하고 B2 handoff를 publish한다. §12–13 `{solo}`
 - `M2-T09` — §21 C-007의 Windows console stop 경합을 보완한다. T07 최종 smoke·handoff 앞에서 수행하며 기존 command 오류 보존·direct Bridge interrupt·parent EOF를 유지한다. `{solo}`
+- `M2-T10` — §22 C-008의 Unix foreground group 신호 경합을 보완한다. T09 뒤·T07 최종 검증 앞에서 수행하며 Unix용 group interrupt·direct interrupt/EOF 회귀와 실행 platform 한계를 명시한다. `{solo}`
 
 ### Task별 완료 경계
 
@@ -482,6 +485,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 | M2-T06 | Monotonic startup/heartbeat timeout과 restart policy를 settlement에 연결한다. Fake clock으로 §12.5–6과 start failure budget을 검증한다. | 전체 real binary smoke와 문서 handoff는 T07이다. |
 | M2-T07 | §12 전체의 real smoke·import boundary·구조 gate를 확인하고 B2 handoff를 공개한다. | Flow-owned schema와 실행 kernel은 B2다. |
 | M2-T09 | Windows Maestro-owned Bridge의 console 상속을 분리하고 실제 두 binary console stop, direct Bridge interrupt와 parent EOF cleanup을 검증한다. | Descendant containment·service installer·Unix signal policy 변경은 포함하지 않는다. |
+| M2-T10 | 기존 Unix 지원 범위에서 Bridge process group을 분리한다. Unix signal범위·direct interrupt/EOF·독립 EPIPE 보존 회귀와 fresh 구조 gate를 확인하고 native/compile-only 근거를 구분한다. | Group kill·session 분리·process-tree manager·새 OS 지원은 포함하지 않는다. |
 
 ## 15. Non-goals
 
@@ -554,3 +558,13 @@ T07 real binary smoke에서 기존 정상 operator stop 계약의 공백을 확�
 - **범위:** Windows Maestro-owned Bridge만 `CREATE_NO_WINDOW`로 spawn하여 console 신호를 받지 않고 private pipe command/EOF로 종료하게 한다. `stop.go`의 독립 command 오류 보존을 완화하지 않으며 direct Bridge interrupt를 제거하지 않는다. Unix process 동작, 후속 descendant containment와 service 설치는 변경하지 않는다.
 - **Platform 근거:** Microsoft의 [process creation flags](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags)는 `CREATE_NO_WINDOW`에서 console handle이 설정되지 않음을 명시한다. [GenerateConsoleCtrlEvent](https://learn.microsoft.com/en-us/windows/console/generateconsolectrlevent)는 호출자와 console을 공유하는 process에만 신호를 전달한다. 실제 pipe 동작은 별도 실행으로 검증한다.
 - **완료 조건:** 실제 두 binary의 Windows console stop에서 Maestro exit `0`, Bridge의 matching `maestro_stop`, 단일 generation·Wait 및 reader join을 확인한다. Direct Bridge OS interrupt, 실제 Maestro 소실 뒤 Bridge handle 종료·동일 data directory 재획득, 기존 pre-ready/force-stop/독립 command 오류 회귀와 fresh direct 구조 gate를 통과해야 한다. Windows 실행을 Unix 실제 검증으로 주장하지 않는다.
+
+## 22. C-008 — Unix foreground group interrupt 중복 전달
+
+별도 M2 누적 마감 Reviewer의 R1(P2)을 조율 세션이 채택하여 보완 `M2-T10`을 T09 뒤·T07 앞에 둔다. 기존 후보와 T09/T07 증거는 보존한다.
+
+- **위치·원인:** 후보 `58d943bf28d36b4840b1e65c487af4a161ca9192`의 `internal/maestro/process_other.go`는 모든 non-Windows에서 nil spawn attribute를 제공했다. Bridge가 Maestro의 process group을 상속하므로 terminal Ctrl+C가 두 CLI의 `signal.NotifyContext`에 전달된다.
+- **반례·영향:** Maestro operator context 취소 → Bridge가 자기 취소 경로에서 stdin close → terminal 판정 전 Maestro shutdown write가 독립 EPIPE로 완료 → 정상 Bridge terminal/Wait 뒤에도 오류가 보존되어 Maestro exit `1`이 가능하다. §7.5·§11·§12.4의 정상 stop 계약 공백이며 Unix source와 OS 계약으로 입증한 interleaving이다. Unix native 재현을 수행했다는 주장이 아니다.
+- **수정 범위:** 기존 Unix runtime-lock 지원 build tag에만 `Setpgid: true`를 제공한다. [Linux man-pages의 process group 계약](https://man7.org/linux/man-pages/man2/setpgid.2.html)과 Go `syscall.SysProcAttr`의 zero `Pgid` 계약에 따라 exec 전에 child 자신의 PID로 group을 분리한다. Windows `CREATE_NO_WINDOW`, direct Bridge interrupt, private stdin command/EOF 및 exact handle Kill/Wait는 유지한다. 독립 EPIPE를 숨기거나 process-tree manager·group kill·session 정책을 추가하지 않는다.
+- **검증 경계:** Unix fixture는 자신이 만든 Maestro 전용 group과 Bridge group의 차이를 검사하고 해당 Maestro group에 SIGINT/SIGTERM을 전달한 뒤 matching `maestro_stop`, 단일 generation, Wait/reader join과 Maestro exit `0`을 확인한다. Direct Bridge interrupt/EOF·terminal ordering·lease 재획득 및 기존 독립 EPIPE 보존 fixture를 유지한다. Group signal은 사용자 foreground group이 아닌 test-owned unreaped Maestro group에만 보내며 cleanup은 exact process handle만 사용한다.
+- **증거 한계:** native Unix 환경이 있으면 위 fixture를 실행한다. 없으면 사용 가능한 환경 확인, 지원 target의 source 선택·compile 결과와 native 미실행을 명확히 분리해 새 후보를 독립 재검토한다. Compile을 실제 signal 동작의 PASS로 기재하지 않는다. Windows 회귀와 fresh build/direct 구조 gate를 확인하되 이미 검토된 전체 suite를 새 변경 근거 없이 반복하지 않는다.
