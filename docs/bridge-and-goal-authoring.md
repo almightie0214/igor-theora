@@ -14,6 +14,8 @@ Flow / Crew / Studio / Plugin Manager
 
 Bridge는 owner의 정본을 직접 만들거나 추정하지 않는다. Chat과 draft를 제공하고 typed command를 각 owner에 전달한다.
 
+B6-UI의 최소 운영 화면은 [UI 설계](ui-design.md)와 [승인된 v2 목업](mockups/README.md)을 따른다. 실행 범위·선행 closure·복수 Goal admission은 [Flow 실행 범위](execution-scopes.md), 역할별 모델·전역 계정과 rotation은 [Provider 계정 설계](provider-accounts-and-rotation.md)가 정본이다. 전체 Design Room은 C3에서 추가하며 운영 UI 전체를 self-hosting 뒤로 미루지 않는다.
+
 ## Bridge가 제공하는 Surface
 
 ### Design Surface
@@ -31,13 +33,17 @@ Publish
 ### Execution Surface
 
 ```text
-Goal / Task Graph
+Goal / Task 목록과 Task Graph
+현재 Project 전체 / 선택 Goal / 선택 Task까지의 실행 범위 preview와 승인
+선행·후속·병렬 관계와 실행/호출/통합 대기 원인
 Execution Graph
 ready / running / blocked / terminal Node
-NodeRun과 Artifact
+현재·과거 NodeRun과 Artifact
 연결된 Room과 Agent Lane
 review/fix/integration 상태
 ```
+
+Task 클릭은 종료점 선택과 상세 열기를 함께 수행하며 실행 자체를 시작하지 않는다. 선행 작업이 모두 유효하게 완료되어 대상이 하나일 때만 `D만 실행`으로 표시한다. Scope의 실제 계산·승인·claim 제한은 Flow가 수행한다. UI 필터와 상세 패널은 업무 lifecycle을 바꾸지 않는다.
 
 ### Operations Surface
 
@@ -47,7 +53,11 @@ Bridge restart
 stuck/exhausted 상태
 provider/model/account usage
 resource와 integration queue
+Project 역할별 model / pool 또는 고정 account 설정
+전역 provider account / 공유 quota group / rotation 설정
 ```
+
+설정은 Crew/Studio/Flow의 command와 revision receipt로 확정한다. 진행 중인 Run 설정을 화면에서 덮어쓰지 않고 credential을 조회 응답이나 browser storage에 노출하지 않는다. Account 비활성화와 실제 실행 취소·effect 정산은 서로 다른 조작이다.
 
 ### Improvement Surface
 
@@ -91,6 +101,8 @@ Design Room은 Goal/Task를 publish하기 전에도 Agent를 호출할 수 있�
 Room 요청에도 Crew authority, Project policy, request scope, budget, context admission과 effect reconciliation을 적용한다. Bridge는 별도 model/Tool loop를 만들지 않으며 Chat을 위해 placeholder Flow Node를 생성하지 않는다. 실행 결과·대기·suspend는 Studio의 Room projection으로 표시한다.
 
 실행 출처의 정본은 [Agent와 Studio Runtime](agents-and-runtime.md#agent-run과-실행-출처), 예산은 [Agent Run 진행과 예산](agent-run-budget.md)을 따른다. B4는 공통 실행 계약과 NodeRun 기반 loop를 먼저 만들고, 사용자-facing Room request dispatch와 publish 연결은 C3 범위다.
+
+B6-UI의 기존 NodeRun/Lane에 대한 메시지 접수·안전한 경계의 전달은 독립 Room Request 실행과 다르다. 접수/대기/전달된 invocation을 구분하고, fixed input·목표·권한을 변경해야 하는 지시는 Flow의 별도 admission 경계로 전달한다. 실행 중 메시지 수신을 막거나 즉시 반영된 것처럼 표시하지 않는다.
 
 ## Brainstorm과 Grill의 차이
 
@@ -291,7 +303,7 @@ Bootstrap 입력기, 사용자 CLI/API와 test fixture도 Flow의 canonical Goal
 - 외부 producer는 state, NodeRun, Artifact 수락과 merge 결과를 직접 수정하지 않는다.
 - Seed helper가 필요하면 Flow command를 호출하는 얇은 입력 adapter로 만든다.
 
-M3/B2에서는 test harness가 이 경계를 검증한다. 이 문구가 B2에 사용자 CLI/API, Room publish나 direct DB seed를 추가하라는 요구는 아니다.
+M3/B2에서는 test harness가 이 경계를 검증한다. 이 문구가 B2에 사용자 CLI/API, Room publish나 direct DB seed를 추가하라는 요구는 아니다. B6-UI에서는 이미 정리한 Goal/Task 명세를 입력·가져와 같은 command로 등록하고, 실행 범위의 별도 승인 뒤에 실행한다.
 
 ## Room과 Execution Graph 연결
 
@@ -353,14 +365,27 @@ Agent context
 
 ## 초기 구현 범위
 
-Self-hosting critical path 뒤 다음 순서로 구현한다.
+B6-UI는 B6 이후 B7 전에 최소 운영 화면을 제공한다.
 
 ```text
-1. Room message UI/API
-2. Facilitator 단일 Agent Chat과 Room request dispatch
+1. 정리된 Goal/Task 입력과 Flow publish command
+2. 전체 Project / 선택 Goal / Task까지 실행 범위 preview와 승인
+3. 목록·Task Graph와 병렬/대기 관계
+4. Task 상세, 현재·과거 NodeRun, 로그·Agent Lane·review/integration evidence
+5. Project 역할 모델과 전역 provider multi-account/rotation 설정
+6. 안전한 pause/resume·사용자 판단 전달과 기존 Lane 메시지 접수/전달 상태
+```
+
+Self-hosting 이후 C3에서는 다음 Design Room 기능을 연결한다.
+
+```text
+1. 독립 Room message UI/API와 Room Request dispatch
+2. Facilitator 단일 Agent Chat
 3. Challenger 호출과 Challenge mode
 4. Goal Draft / Task Graph Draft
 5. 사용자 publish
-6. Flow Graph projection
-7. 다중 Agent Lane tab과 Shared Board
+6. 기존 Flow Graph 화면과 source Design Room 연결
+7. 다중 Agent Lane 협업과 Shared Board 확장
 ```
+
+B6-UI의 목업은 제품 실행 코드가 아니다. UI가 자체 scheduler나 계정 reservation 정본을 만들지 않으며 상태 직접 성공 처리·unknown effect의 임의 해제를 제공하지 않는다. M2/M3와 relay-owned 작업 순서는 그대로 유지한다.

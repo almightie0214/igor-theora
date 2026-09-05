@@ -1,0 +1,107 @@
+# 실행 범위와 병렬 실행 admission
+
+> 상태: 승인된 운영 UI의 Flow 계약. B6-UI에서 구현·검증하며 M2/B1·M3/B2의 완료 조건은 바꾸지 않는다.
+
+이 문서는 사용자가 무엇을 어디까지 실행하도록 승인했는지를 정의한다. [Graph 실행 모델](graph-execution.md)의 dependency, claim, retry, integration과 effect safety를 대체하지 않고 그 위에 실행 대상 admission을 추가한다. 화면과 조작은 [UI 설계](ui-design.md)가 정본이다.
+
+## 1. 소유권
+
+Flow가 실행 범위의 정본, preview 계산, 승인 receipt, scope revision과 claim 검증을 소유한다. Bridge는 선택 초안과 owner projection을 표시하고 command를 전달한다. 새로운 scheduler, GoalRun/TaskRun lifecycle 또는 UI 전용 active Task 정본을 추가하지 않는다.
+
+초기에는 Project별 활성 실행 범위를 하나의 versioned record로 표시한다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 범위 안의 여러 Goal/Task/NodeRun을 기존 Flow capacity와 자원 예약에 따라 병렬 실행한다. 범위 밖에서 이미 실행 중인 Run과 미정산 effect도 숨기지 않는다.
+
+## 2. 세 가지 선택 방식
+
+| 선택 | 최초 승인 시 계산할 대상 |
+| --- | --- |
+| 현재 Project 전체 | 현재 Project의 등록·승인된 Goal에 속한 미완료 Task |
+| 선택한 Goal | 선택한 하나 이상의 Goal에 속한 미완료 Task |
+| 선택한 Task까지 | 하나 이상의 종료점과, 그 완료에 필요한 미완료 선행 Task의 합집합 |
+
+전체는 모든 Project나 이후 생길 작업을 뜻하지 않는다. Draft, canceled/superseded 작업과 승인 후 새로 등록된 Goal/Task를 자동 추가하지 않는다. Park, pause, budget exhaustion과 권한 제한은 범위 선택만으로 해제되지 않는다.
+
+검색·Goal 접기·상태 필터는 화면 표시만 바꾼다. 현재 보이는 항목을 실행 대상으로 암묵적으로 간주하지 않는다. 새 범위 승인 없이 화면 필터가 active scope를 바꾸어서는 안 된다.
+
+## 3. 기본 동작은 Task까지 실행
+
+사용자는 종료점을 선택하고 Flow가 필요한 선행 범위를 계산한다. 별도의 선행 조건 무시 모드나 실행 불가능한 Task만 선택해 대기시키는 단독 실행 모드는 만들지 않는다.
+
+```text
+A → B → D
+
+A/B 미완료       → A, B, D     → D까지 실행 · 3개 Task
+A 완료          → B, D        → D까지 실행 · 2개 Task
+B까지 유효 완료  → D           → D만 실행 · 1개 Task
+B 실행 중       → B 대기 + D   → D까지 실행
+```
+
+`D만 실행`은 다른 정책이 아니라 계산된 범위가 D 하나이고 모든 필요한 선행 조건이 유효하게 완료됐을 때의 표시다. 실행 중인 B를 다시 claim하지 않으며, 새로 시작할 Task가 D 하나라는 이유만으로 선행 완료 전에 `만 실행`으로 표시하지 않는다. D 자체가 이미 완료되었다면 재실행하지 않고 `이미 완료`로 표시한다.
+
+선행 관계는 목록 위치가 아니라 current Task Graph로 계산한다. 공통 선행 Task는 stable identity로 중복 제거한다. 완료된 Task는 현재 revision/input에 유효한 완료 evidence와 Artifact를 재사용하고, 단순히 과거에 succeeded였다는 이유로 재사용하지 않는다.
+
+```text
+        ┌─ B ─ D ─┐
+A ──────┤         ├─ F ─ G
+        └─ C ─ E ─┘
+
+D까지: A/B/D 중 아직 필요한 업무
+F까지: A/B/C/D/E/F 중 아직 필요한 업무
+D와 E까지: 두 선행 집합을 합치되 A는 한 번만 실행
+```
+
+관계없는 분기와 종료점의 후속 Task는 포함하지 않는다. Failed/parked 선행 작업은 제거하거나 완료로 가정하지 않고 필요한 복구·승인을 preview에 표시한다. 첫 버전이 지원하지 않는 cross-Goal/cross-Project dependency는 명시적으로 거부하며 숨은 외부 범위 확장을 하지 않는다.
+
+## 4. Preview와 승인
+
+Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
+
+- Project, 선택 방식, Goal/종료점, Graph와 scope revision.
+- 실제 미완료 대상, 자동 포함된 선행 Task, 재사용할 완료 evidence.
+- 이미 실행 중인 포함 대상과 범위 밖 실행, 대기/실패/park 이유.
+- dependency상 병렬 가능한 관계와 현재 capacity/resource 조건의 claim 후보.
+- candidate digest와 명시적인 실행 범위 추가/교체 결과.
+
+Preview는 자원 예약이나 실행권이 아니다. 승인 command는 Project-scoped command identity, preview digest와 expected scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. 단순 capacity 변동은 대기 이유를 갱신하고 실제 claim/호출 예약에서 다시 검사한다.
+
+카드 클릭과 UI의 선택은 draft 변경일 뿐이다. 사용자가 실행 미리보기를 승인하기 전에 Run을 만들지 않는다. 최초 선택과 이미 승인된 active scope는 화면에서 구분한다.
+
+## 5. 실행 범위는 claim 경계다
+
+Flow는 claim transaction에서 current scope revision과 Task membership을 dependency, input, pause, execution capacity와 함께 검증한다. 다른 caller나 UI 재연결이 scope를 우회하지 못한다. 선택 범위가 F까지라면 G는 처음부터 그 범위로 claim할 수 없어야 한다. F 완료 event를 받은 뒤 scheduler 전체를 멈추는 방식으로 경계를 구현하지 않는다.
+
+선택한 Task 안의 정상 Implement/Prepare/Gate/Review/Fix/Publish와 허용된 template repair expansion은 동일한 업무 범위에 포함된다. 새 review round마다 사용자 승인을 요구하지 않는다. 다른 Task/Goal을 추가하거나 종료점을 바꾸는 patch는 범위 재계산·승인을 요구한다. Review expansion이 unrelated in-flight sibling을 stale로 만들지 않는 기존 계약은 유지한다.
+
+범위 변경과 claim 경쟁은 Flow transaction으로 순서가 정해진다. 교체 전 이미 claim된 Run은 `이미 실행 중`으로 공개하며 자동 취소하지 않는다. 교체 후에는 제외된 Task의 새 claim을 허용하지 않는다. 선택 취소, 상세 패널 닫기, 전체화면 종료가 Run cancel을 뜻해서는 안 된다.
+
+범위 축소 때 실행 중 업무를 안전하게 이어갈지 별도 pause/cancel할지 표시한다. 기존 claim의 회수, descendant 정리와 unknown effect quarantine은 기존 Flow/Studio 규칙을 따른다. 승인 범위를 복구해도 restart 때 성공한 작업을 다시 실행하지 않는다.
+
+## 6. 완료와 중단
+
+Task 완료는 코드 작성 종료가 아니라 해당 template의 completion이다. 개발 Task는 B6의 exact ref 확인을 마친 Publish Integration이 완료 경계다. `D까지`는 D의 review/fix와 통합 확인까지 포함한다.
+
+범위 밖 미완료 Task를 skipped/canceled/succeeded로 바꾸지 않는다. `선택 범위 완료`와 Goal 전체 완료를 구분하고, 남아 있는 Task 수를 표시한다. No-ready 상태만으로 성공을 선언하지 않으며 dependency/capacity/retry wait와 park를 구분한다.
+
+일시정지는 새 admission 중지와 이미 실행 중인 작업의 정산을 구분한다. 취소·권한 회수·예산 변경은 각각 typed owner command다. UI가 lifecycle 상태를 직접 덮어쓰는 성공 처리/재개 버튼은 두지 않는다.
+
+## 7. 병렬 관계와 여러 Goal
+
+`의존성상 병렬 가능`은 서로의 완료를 요구하지 않는 관계다. `현재 시작 후보`는 선택 범위와 선행 완료, execution capacity, workspace/effect lease 등을 통과한 현재의 claim 후보 집합이다. 실제 provider/account 호출 자원은 Studio가 route를 정한 뒤 [호출 자원 계약](graph-execution.md#호출-route와-자원-예약)으로 예약한다. 미래 계정 가용성을 UI가 확정된 것으로 표시하지 않는다.
+
+각 쌍이 병렬 가능해도 셋을 동시에 실행할 capacity가 있다는 뜻은 아니다. `병렬 후보 3개 / 현재 시작 후보 2개`처럼 집합의 한도를 설명한다. Graph의 같은 열을 배리어로 사용하지 않는다. B가 통합 완료되고 C가 실행 중이어도 자원이 허용하면 D는 C를 기다리지 않고 시작한다.
+
+Task별 worktree의 동일 소스 경로 변경 예정은 공유 workspace의 실제 write 충돌과 다르다. Source overlap은 integration conflict 위험으로 표시하고, 실제 공유 자원 대기는 별도 이유로 표시한다. 자원 대기를 영구 Task dependency Edge로 저장하지 않는다.
+
+B6-UI는 현재 Project의 복수 Goal에서 후보를 수집하는 최소 Flow admission을 연결한다. UI가 Goal마다 독립적인 무제한 실행 loop를 돌리지 않는다. Goal 간 동률은 명시한 priority와 stable key/identity로 결정하고 공통 execution capacity와 전역 provider 자원을 사용한다. 고급 fairness와 multi-project scheduler는 후속 범위다. M3/B2의 Goal-scoped claim API와 완료 조건은 변경하지 않는다.
+
+## 8. 최소 acceptance
+
+1. A/B/D 상태별로 위 네 가지 범위와 `까지/만` 표시를 확인한다. 실행 중 선행 Task의 Run을 중복 생성하지 않는다.
+2. 복수 종료점의 공통 선행 작업은 한 번만 포함되고, 완료된 선행 evidence는 재사용된다.
+3. F까지 승인한 상태에서 F의 publish 결과와 다음 claim이 경쟁해도 G를 claim하지 않는다.
+4. 승인 뒤 생긴 Goal/Task, 검색 필터와 접힌 Goal이 active scope를 암묵적으로 바꾸지 않는다.
+5. Preview 승인과 scope 교체의 stale revision, 동일 command 재전송, claim race와 restart를 검증한다.
+6. Scope 축소가 기존 Run이나 unknown effect를 숨기거나 강제 완료시키지 않는다.
+7. B와 C가 병렬 실행 중 B만 완료되면 C를 기다리지 않고 D가 진행할 수 있다.
+8. 여러 Goal이 공통 execution/account/quota-group capacity를 경쟁해도 한도를 중복 배분하지 않는다.
+9. 정상 Fix/Review expansion은 범위 안에서 이어지고, 새 업무 추가는 재승인 없이 실행되지 않는다.
+10. 범위 완료와 Goal 완료를 구분하고 excluded Task의 lifecycle을 변경하지 않는다.

@@ -22,6 +22,7 @@ Auto Relay가 Igor Theora를 구현
 - 모든 기능을 범용화하기 전에 하나의 실제 vertical loop를 먼저 완성한다.
 - B5부터 같은 Project/Goal의 독립 Task를 별도 worktree에서 실제 병렬 실행한다. Target ref별 통합 후보 준비·최종 리뷰·게시 순서는 Flow가 직렬화한다.
 - 자동 merge 뒤 다음 Task가 시작되어야 한다.
+- B6 뒤 B6-UI에서 최소 운영 UI와 현재 Project의 실행 범위 admission을 연결하고 B7에서 실제 사용한다. 전체 Design Room과 sub-agent는 앞당기지 않는다.
 - 모든 구현 Agent는 루트 [`AGENTS.md`](../AGENTS.md)와 [`code-structure-policy.md`](code-structure-policy.md)를 따른다.
 - 첫 production source 전에 [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)의 structural checker와 gate seam을 만든다.
 
@@ -30,20 +31,22 @@ Auto Relay가 Igor Theora를 구현
 다음 visible behavior가 실제 repository에서 한 번 연속으로 일어나야 한다.
 
 ```text
-1. 독립 Task A/B/C와 후속 Task D가 Flow publish command로 등록된다.
-2. Flow가 capacity와 resource 조건을 확인해 복수 Implement NodeRun을 동시에 claim한다.
-3. Crew가 각 Run의 Implementer Agent와 권한을 resolve한다.
-4. Studio가 직접 provider/model을 호출해 Task별 worktree를 병렬로 수정한다.
-5. 먼저 준비된 Task부터 최신 integration head와 3-way candidate를 만든다.
-6. 그 exact candidate의 structural gate와 독립 Review를 수행한다.
-7. finding은 Fix 뒤 재준비·재검토하고, conflict는 Maestro 복구 경로로 해결한다.
-8. 통과한 exact commit을 non-force로 게시하고 target ref에서 확인한다.
-9. 나머지 독립 Task의 구현이 끝나지 않아도 준비된 Task를 개별 통합할 수 있다.
-10. D의 선언된 dependency가 통합 완료되면 D가 자동으로 시작한다.
-11. Task D는 Igor Theora 자체 source를 변경하는 작업이다.
+1. 운영 UI에서 Project 역할별 모델과 전역 provider 계정/rotation을 설정한다.
+2. 독립 Task A/B/C와 후속 Task D를 UI의 Flow publish command로 등록한다.
+3. 전체 Project/선택 Goal/Task까지 중 실행 범위를 preview하고 승인한다.
+4. Flow가 capacity와 resource 조건을 확인해 복수 Implement NodeRun을 동시에 claim한다.
+5. Crew가 각 Run의 Implementer Agent와 권한을 resolve한다.
+6. Studio가 실제 계정 자원을 예약하고 직접 model을 호출해 Task별 worktree를 병렬 수정한다.
+7. 먼저 준비된 Task부터 최신 integration head와 3-way candidate를 만든다.
+8. 그 exact candidate의 structural gate와 독립 Review를 수행한다.
+9. finding은 Fix 뒤 재준비·재검토하고, conflict는 Maestro 복구 경로로 해결한다.
+10. 통과한 exact commit을 non-force로 게시하고 target ref에서 확인한다.
+11. 나머지 독립 Task의 구현이 끝나지 않아도 준비된 Task를 개별 통합할 수 있다.
+12. 승인 범위에 포함된 D의 dependency가 통합 완료되면 D가 자동으로 시작한다.
+13. Task D는 Igor Theora 자체 source를 변경하는 작업이며 UI에서 진행·대기·이력을 확인한다.
 ```
 
-실제 NodeRun 실행 구간이 겹치는 병렬 동작과 개별 통합이 확인되고 Task D가 시작되면 첫 self-hosting cutover가 성립한다. 모든 Task를 모아 한 번에 merge하는 batch를 기본 완료 조건으로 두지 않는다. Conflict 경로의 최소 검증은 B6 acceptance에서 별도로 확인한다.
+UI에서 DB 직접 수정 없이 설정·등록·범위 승인·관찰·필요한 판단 전달이 가능하고, 실제 NodeRun 실행 구간이 겹치는 병렬 동작과 개별 통합이 확인되며 Task D가 시작되면 첫 self-hosting cutover가 성립한다. 모든 Task를 모아 한 번에 merge하는 batch를 기본 완료 조건으로 두지 않는다. Conflict 경로의 최소 검증은 B6 acceptance에서 별도로 확인한다. 승인한 종료점의 후속 작업은 범위 밖이면 시작하지 않는다. Sub-agent 증원 evidence는 B7 완료 조건이 아니다.
 
 ## Bootstrap quality policy
 
@@ -53,7 +56,7 @@ Auto Relay가 Igor Theora를 구현
 전체 test suite
 CI
 lint
-browser dogfood
+모든 Task의 browser dogfood
 affected validation
 별도 acceptance engine
 사용자 merge 승인
@@ -74,7 +77,7 @@ remote/current ref confirmation
 
 B5부터 clean 3-way candidate를 준비하고 그 결과에 structural gate와 독립 review를 적용한다. B6는 승인된 exact commit을 non-force로 게시한다. Head가 전진하면 새 candidate를 준비·재검토하고, conflict는 Maestro가 복구를 지휘한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)과 [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구)다.
 
-compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만 Flow kernel의 영구 mandatory validation으로 하드코딩하지 않는다. 이후 검증이 필요해지면 versioned Validation Node로 Graph template에 추가한다.
+compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만 Flow kernel의 영구 mandatory validation으로 하드코딩하지 않는다. 이후 검증이 필요해지면 versioned Validation Node로 Graph template에 추가한다. B6-UI의 화면 fixture와 B7의 UI cutover 확인은 해당 milestone의 검증이며 모든 개발 Task에 browser gate를 추가하는 것이 아니다.
 
 ## Milestone별 선행 계약
 
@@ -85,12 +88,16 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 | B3 | Crew 설정 revision snapshot 제공. 실제 route/usage를 실행 전 mutable snapshot에 섞지 않음. | [Run Manifest](agents-and-runtime.md#run-manifest) |
 | B4 | Tool 필터와 process 권한 격리 구분. 지원 platform별 실행 프로필·강제 범위·잔여 위험·우회 검증을 명시. | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
 | B4 | Durable dispatch intent, 실행 중복 방지, descendant 정리, effect reconciliation와 자원 해제. DB claim을 external exactly-once로 간주하지 않음. | [M3 B3/B4 handoff](design/M3-B2-FLOW-GRAPH-KERNEL.md#14-b3b4-handoff) |
+| B4 | 실제 route/resource key의 atomic reserve/dispatch/settle. 전역 multi-account, quota identity와 provider별 rotation. | [호출 자원 계약](graph-execution.md#호출-route와-자원-예약), [계정과 rotation](provider-accounts-and-rotation.md) |
 | B4 | Context admission, 큰 payload의 원본 reference 보존, 안전한 resume 또는 명시적 park. 전체 Paging·hybrid search는 제외. | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B4 → C3 | 하나의 Studio Agent loop. B4는 NodeRun 출처부터 구현하되 Room 요청을 배제하는 identity 계약은 만들지 않음. C3에서 Room dispatch/publish 연결. | [실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
 | B5 | 실제 병렬 Task claim/dispatch, 별도 worktree와 resource/budget 경계, sibling failure 격리. | [Task 병렬성](graph-execution.md#task-graph-병렬성) |
+| B5 | 여러 계정의 마지막 slot 경쟁, 공유 group, failover/cooldown과 unknown effect 검증. | [계정 acceptance](provider-accounts-and-rotation.md#8-적용-시점과-acceptance) |
 | B5 | 최신 head와 3-way candidate 준비, 동일 결과의 gate·독립 review, 결과·round expansion·completion·receipt의 atomic commit. | [후보 준비](graph-execution.md#b5-후보-준비와-최종-리뷰), [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
 | B6 | Target별 통합 순서, prepared/gated/reviewed/published tree 동일성, expected head 조건부 non-force publish와 durable intent/ref reconciliation. | [게시와 복구](graph-execution.md#b6-게시와-복구) |
 | B6 | Conflict notification, 최소 Conductor와 typed repair command, 해결 결과 재검토. 일반 Graph 재설계는 제외. | [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구) |
+| B6-UI | 현재 Project의 전체/Goal/종료점 범위, Flow preview·승인·claim fencing와 복수 Goal admission. | [실행 범위](execution-scopes.md) |
+| B6-UI | 목록/Graph, 클릭 즉시 선택·상세, scroll/fullscreen, 이력·Lane·설정. | [UI 설계](ui-design.md), [승인 목업](mockups/README.md) |
 | 모든 입력 경로 | 초기 생성부터 Flow publish command 사용. Direct DB seed 예외 없음. B2는 test harness만 제공. | [Task 입력](bridge-and-goal-authoring.md#기존-task-직접-입력) |
 
 B4의 실행 프로필은 강제 격리 또는 명시 승인된 trusted-local 중 실제 지원할 범위를 상세 설계에 적는다. Trusted-local을 sandbox로 주장하지 않는다. 전체 OS sandbox 구현을 M2/M3에 요구하거나 아직 정하지 않은 platform mechanism을 임의 default로 채우지 않는다.
@@ -200,16 +207,20 @@ M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG
 
 Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장한다. Process 실행을 통한 권한 우회와 호스트 격리 검증은 B4 실행 프로필의 책임이며 Tool 비노출만으로 검증 완료했다고 주장하지 않는다. Studio의 실제 invocation/usage evidence 기록을 Crew에 구현하지 않는다.
 
+역할별 provider/model 선호와 pool/고정 계정 제약은 설정 snapshot으로 전달한다. 실제 계정 가용성, route와 credential 처리는 B4 Studio의 책임이며 설정 화면은 B6-UI에서 연결한다.
+
 ### B4 — Studio model runtime
 
 목표:
 
 - Room, Agent Lane와 Room Journal
 - direct HTTP Provider Adapter 최소 1개
-- Model Catalog와 account binding
+- Model Catalog와 전역 multi-account registry/credential reference
+- provider별 연속성 우선·순차 분산·여유 우선 선택 policy와 고정 계정
+- 실제 route와 공유 quota group에 결합된 reserve/dispatch/settle
 - Model Invocation과 canonical streaming event
 - Tool-call loop
-- Continuation Handle
+- Continuation Handle과 account 전환 시 portable context 경계
 - workspace read/write/process/Git capability와 실행 권한 프로필
 - Crew Agent와 Flow NodeRun 연결
 - Agent Run admission snapshot, append-only evidence와 terminal summary
@@ -218,7 +229,7 @@ Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장
 
 provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop를 먼저 완성하되 실행 identity가 NodeRun 없는 Room 요청을 원천 배제하지 않게 한다. Room 요청의 사용자-facing dispatch, 일반 Context Paging과 hybrid retrieval은 각각 C3, C1, C2에 남긴다.
 
-B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다.
+B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다. Rotation은 Flow의 실패/replay 정책과 실제 예약을 우회하지 않는다. Model/account 예시를 실제 지원 catalog로 하드코딩하지 않는다.
 
 B5의 복수 NodeRun을 실행할 수 있도록 Run별 context·workspace·receipt·cancel·budget 경계를 유지한다. B4가 별도 Task scheduler를 만들거나 하나의 전역 Agent loop로 모든 Run을 직렬화하지 않는다. 실제 병렬 claim/dispatch 연결은 B5 acceptance에서 확인한다.
 
@@ -250,10 +261,13 @@ Implement
 - expansion idempotency와 crash/revision conflict fixture
 - no-op candidate의 동일한 검토 계약
 - failure classification
+- 공유 account/quota group의 병렬 경쟁·rotation·failover와 unknown-effect fixture
 
 Review 실행 성공과 Task 완료는 다르다. B5는 검토된 candidate를 publish 전 대기로 보존하고 B6가 실제 ref 확인과 Task completion을 연결한다. `changes_requested`나 conflict만 먼저 commit해 다음 Task가 시작되는 경로를 허용하지 않는다. B2의 정적 DAG·AND 의미를 암묵적으로 바꾸지 않는다.
 
 B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, concurrent claim의 capacity·공유 effect fencing, sibling failure/park 격리, clean 3-way·conflict evidence, gate/finding 뒤 재준비와 atomic expansion을 확인한다. 동시 expansion의 revision 충돌 때문에 정상 sibling result를 버리거나 Agent를 재실행하지 않아야 한다. 같은 repository 파일의 변경 예정 overlap은 isolated worktree의 물리 write 충돌과 구분한다.
+
+계정 마지막 slot 경쟁, 사용 중 계정으로의 failover 대기, 같은 group의 429/cooldown, 인증 실패, 응답 유실과 중복 reservation/late result를 검증한다. 일반 account rotation이 user budget, replay safety 또는 고정 model/계정 제약을 우회하지 않는다.
 
 ### B6 — Automatic integration과 next
 
@@ -274,19 +288,43 @@ B6는 B5가 만든 3-way candidate를 그대로 게시한다. 최소 Maestro con
 
 B6 acceptance는 준비 순서에 따른 개별 통합, conflict 중 독립 Task 전진, repair 재전송·crash, review 중 head 변경, 미검토 tree 게시 거부, push 응답 유실·result 정산 전 crash, no-op와 next admission을 포함한다. Actual merge conflict를 단순한 head 전진 또는 provider 재시도와 혼동하지 않는다.
 
-B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
+B6 완료 뒤 B6-UI를 연결하고 첫 self-hosting dogfood를 실행한다.
+
+### B6-UI — 최소 운영 화면과 실행 범위
+
+정본: [UI 설계](ui-design.md), [실행 범위](execution-scopes.md), [Provider 설정](provider-accounts-and-rotation.md). 승인된 [v2 목업](mockups/README.md)은 reference이며 backend 구현이 아니다.
+
+범위:
+
+- Bridge의 최소 local UI/API, 정리된 Goal/Task 입력과 Flow publish command 연결
+- 현재 Project 전체, 선택 Goal, 선택 Task까지의 preview·승인·범위 교체
+- Flow-owned scope revision/receipt, dependency closure와 claim fencing
+- 같은 Project의 복수 Goal 후보를 공통 capacity로 처리하는 최소 admission
+- 목록과 Task Graph, 클릭 즉시 종료점 선택·상세 열기, 복수 선택
+- 큰 Graph의 가로·세로 scroll, zoom/100%/맞춤·전체화면과 위치 보존
+- 선행·후속·병렬 관계 및 execution/account/integration 대기 원인
+- NodeRun 이력·전체 로그·checkpoint·Agent Lane·candidate/review/ref evidence
+- 기존 Lane의 메시지 접수와 안전한 경계의 전달 상태
+- 역할별 모델·pool/고정 계정과 전역 provider account/rotation 설정
+- 테마 token과 반응형 작업 영역
+
+B6-UI는 UI 자체 scheduler, direct DB seed, 상태 직접 성공 처리와 unknown effect 강제 회수를 만들지 않는다. Scope 승인·계정 설정은 owner receipt로 확정한다. 최소 origin/session·권한 검증과 credential 비노출을 포함한다.
+
+Acceptance는 UI 설계의 fixture와 실제 owner API 연결을 확인한다. `D까지/D만`, 실행 중 선행 중복 금지, F 이후 G claim 차단, 복수 Goal 공통 capacity와 scope restart를 검증한다. 목록/Graph·click·scroll/fullscreen·계정 설정을 mock이 아닌 backend projection으로 확인한다. C3 전체 Design Room, 일반 Room Request 실행, mid-turn steering과 sub-agent는 비목표다.
 
 ### B7 — Self-hosting cutover
 
-- Auto Relay queue 대신 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
+- Auto Relay queue 대신 운영 UI에서 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
+- 역할별 model·전역 account/rotation 설정과 실행 범위 승인
 - Igor Theora가 자기 repository worktree 수정
 - 복수 독립 Task가 서로 다른 worktree에서 실제 병렬로 실행됨
 - 독립 review/fix/structural gate/integration
 - 준비된 Task부터 최신 head와 합친 후보를 검토하고 개별 게시
-- 다음 자기 Task 자동 시작
+- UI에서 진행·대기·필요한 판단과 현재/과거 NodeRun을 확인
+- 승인 범위 안의 다음 자기 Task 자동 시작, 범위 밖 후속은 미실행
 - 기존 Auto Relay는 fallback 외부 harness로 유지
 
-B7은 bootstrap critical path의 종료다.
+위 첫 self-hosting 완료 조건과 B6-UI의 실제 사용 evidence를 충족하면 B7은 bootstrap critical path의 종료다. 독립 Reviewer는 정식 Review Node이며 sub-agent 증원·재위임은 B7 이후 별도 확장이다.
 
 ## Self-hosting 이후
 
@@ -327,7 +365,7 @@ B4의 exact reference 열람과 C2의 자동 hybrid search는 별도 범위다.
 - Goal/Task Graph Draft
 - 승인된 draft revision/digest의 Flow command publish
 
-Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용 model/Tool loop나 placeholder Node를 추가하지 않는다. Room draft와 NodeRun output Artifact의 producer 경계를 유지한다.
+Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용 model/Tool loop나 placeholder Node를 추가하지 않는다. Room draft와 NodeRun output Artifact의 producer 경계를 유지한다. B6-UI의 정리된 Task 입력과 기존 Lane 메시지를 AI 기반 목표 작성·독립 Room 대화로 확장하며 기존 운영 UI를 다시 만들지 않는다.
 
 ### C4 — Maestro incident semantics
 
@@ -370,13 +408,15 @@ B5/B6에서 실제 병렬 실행·resource fencing·개별 3-way 통합·conflic
 - out-of-process Plugin Host
 - GitHub Tool Plugin
 
-### C8 — Product surfaces
+### C8 — Product surfaces 확장
 
-- Design, Execution, Operations, Improvement와 Plugin surfaces
-- Graph/Room linked navigation
-- Agent Lane와 Model Invocation timeline
-- incident and restart control
-- settings and model/account management
+B6-UI의 작업 Graph·목록·설정·이력을 기본으로 확장한다. 운영 UI와 전역 계정 설정의 첫 구현을 이 단계까지 미루지 않는다.
+
+- Design, Execution, Operations, Improvement와 Plugin surfaces의 통합·고도화
+- 고급 Graph/Room linked navigation과 시각화
+- Agent Lane와 Model Invocation timeline 확장
+- 일반 incident·binary restart/replacement control
+- 고급 settings와 model/account 운영 분석
 
 ## 이후 확장 후보
 
@@ -393,7 +433,7 @@ multi-project scheduling
 remote Studio process
 ```
 
-이 항목들은 필요가 관찰된 뒤 Goal/Task로 추가한다.
+이 항목들은 필요가 관찰된 뒤 Goal/Task로 추가한다. Sub-agent의 승인된 후속 설계는 [Agent 증원과 업무 위임](agent-staffing-and-delegation.md)에 보존한다.
 
 ## Task 분할 규칙
 
