@@ -9,6 +9,7 @@
 | Immutable Goal bundle, Graph revision, port, retry policy | `internal/flow/graph.go`, `validation*.go` |
 | Flow-owned schema와 configured connection/atomic transaction | `internal/flow/schema.sql`, `store.go` |
 | Project-scoped publish, revision CAS, historical query, receipt | `internal/flow/publish.go`, `canonical.go` |
+| Persisted current ready/runtime query | `Root.QueryRuntime(ctx, project, goal)` — `internal/flow/query.go` |
 | Pure AND/branch/skip/Task·Goal completion | `internal/flow/frontier.go`, `decision*.go` |
 | Epoch, atomic claim, fixed revision/input binding/policy, lease | `internal/flow/claim.go`, `runtime.go` |
 | Result/Artifact settlement, normalized failure, retry/park/resume | `internal/flow/settle.go`, `failure_policy.go`, `resume.go` |
@@ -18,6 +19,14 @@
 Bridge는 exclusive data-directory lease 아래 DB를 열고 `flow.Open`과 `Initialize`를 완료한 뒤 ready 경계로 진행한다. 기본 capacity는 `1`, execution lease는 30초다. 초기화/복구 실패는 ready 없이 오류로 반환되며 partial initialization의 DB/lock은 정리된다. Crew/Studio root는 기존 bootstrap boundary를 유지한다.
 
 `Shutdown`은 mutation admission을 닫고 admitted transaction의 종료를 기다린다. Borrowed DB는 Flow가 닫지 않는다. Running execution을 성공으로 위조하지 않고 다음 initialize의 recovery 대상으로 남긴다. Bridge가 이후 DB와 lease를 순서대로 해제한다. Production에는 fake dispatch loop, Graph seed CLI 또는 crash flag가 없다.
+
+## Persisted read 소비 계약
+
+`QueryBundle`은 immutable 정의 조회다. 실행 관측에는 initialize 이후 `Root.QueryRuntime(ctx, project, goal)`을 사용한다. `RuntimeQuery.Snapshot`은 current revision의 Node/accepted Run/Artifact metadata binding, `Nodes`는 persisted reason·retry count/duration·latest Run state·slot state를 반환한다. `Goal`과 `Tasks`는 persisted lifecycle이며 `Frontier`의 derived lifecycle과 구분한다. `Frontier.Ready`의 순서와 reason은 Claim과 같은 pure evaluator가 결정한다.
+
+모든 값은 하나의 read transaction에서 읽은 owned value다. 다른 project의 identity/evidence는 반환하지 않지만 `Observation`의 active/quarantined slot 수는 공유 runtime 전체 capacity 관측이다. Query는 admission/writer 순서로 짧게 직렬화하여 settlement와 in-memory retry 관측도 일치시킨다. RetryNotBefore는 evaluator용 대기 관측이고 원 duration은 `Nodes.RetryDelay`다. Query는 Claim과 같은 monotonic retry anchor를 최초 관측할 수 있지만 기간·소비량을 리셋하지 않는다. Reopen은 기존 정책대로 첫 관측부터 보수적인 full wait를 적용한다.
+
+조회는 Run·slot·event·receipt·lifecycle을 쓰지 않으며 lease recovery나 실행권을 부여하지 않는다. 실제 실행에는 여전히 `Claim`이 필요하다. DB handle, claim token, Artifact payload, HTTP/CLI/UI 및 B4 reconciliation API는 노출하지 않는다.
 
 ## 실행 검증 evidence
 
