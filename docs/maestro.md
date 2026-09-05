@@ -323,11 +323,12 @@ Bridge child process start/stop/restart
 heartbeat와 exact child identity
 bounded restart loop
 Bridge 종료 뒤 재기동
-incident record
-manual restart command
+process lifecycle와 failure의 structured event
 ```
 
 B6에서는 위 bootstrap conflict 복구에 필요한 durable incident, 최소 Conductor 계약과 Flow repair command 연결을 추가한다. 기존 M2/M3 Task의 완료 조건으로 앞당기지 않는다.
+
+Manual recovery/restart command는 M2 상세 설계 §7.4에 따라 self-hosting 이후 범위에 둔다. B1의 structured event는 B6의 최소 conflict incident나 후속 일반 durable incident record를 구현했다는 의미가 아니다.
 
 그 뒤 self-hosting loop가 돌아가면 C4에서 다음을 확장한다.
 
