@@ -69,4 +69,33 @@ old, err := store.Query(ctx, "project-a", revision.Revision)
 - Windows native RED: `go test ./internal/crew` — 새 public symbol 미정의로 exit 1. 이후 GREEN: `go test ./...`, `go vet ./...`, `git diff --check`, `gofmt -l internal/crew`(출력 없음).
 - focused regression: 실제 file DB reopen, 과거 revision·receipt replay, Project 분리, canonical 정렬, detached 값, invalid reference, stale revision, 같은 command/다른 payload, 미래 schema 거부, receipt INSERT trigger 실패 후 revision rollback.
 - 구조 gate: `go build -o <paths.tmp>/structurecheck.exe ./cmd/structurecheck` 및 `<paths.tmp>/structurecheck.exe -root .` — exit 0. report: `C:/work/igor-theora/.relay/worker-sessions/M4-T02-eb7534446230/tmp/structure-report.json`, diagnostic: 같은 directory의 `structure-stderr.txt`. 다른 플랫폼은 미수행이다.
-- runtime dispatch와 external effect는 없다. 다음 `M4-T03`은 bounded contract loading과 exact content/provenance 고정을 추가한다. 현재 저장 내용은 Role/Agent/Profile 설정뿐이며 admission material 전체라고 주장하지 않는다.
+- runtime dispatch와 external effect는 없다. 아래 bounded contract loading을 추가했으며 admission material 전체라고 주장하지 않는다.
+
+## 선택 Role 계약 snapshot
+
+[`LoadRoleContracts(repository, roles)`](../internal/crew/contracts.go)는 명시한 Role의 `roles/<role>/agent.md`만 읽는다. caller가 신뢰하는 repository root를 제공하며 `os.Root`가 symlink·rename을 포함한 root 이탈을 막는다. Role은 단일 path component여야 한다. 누락, 중복 Role, 비정규 파일, invalid UTF-8, `MaxRoleContractBytes`(64 KiB) 초과는 오류이며 부분 결과를 반환하지 않는다. 줄바꿈·BOM·공백은 정규화하지 않는다.
+
+`RoleContract`는 `Role`, absolute `Repository`, repository-relative `Path`, exact `Content`, content SHA-256 `Digest`를 보존한다. provenance는 로드 시 지정한 출처이며 Git revision이나 파일의 원자적 일관성 증명이 아니다. 신뢰한 caller가 로드 결과를 publish하며 자연어 계약이 Tool 권한을 부여하지 않는다.
+
+```go
+contracts, err := crew.LoadRoleContracts(repository, []crew.RoleID{crew.RoleReviewer})
+// err 확인 후, 재시도에도 같은 contracts 값을 사용한다.
+revision, err := store.Publish(ctx, crew.PublishCommand{
+    Project: "project-a", Command: "review-contract",
+    SchemaVersion: crew.ConfigSchemaVersion, ExpectedRevision: 0,
+    Registry: registry, Contracts: contracts,
+})
+// revision.Contracts는 원본 파일 없이도 Query로 재현한다.
+```
+
+Publish/Query는 등록된 Role reference, 중복, provenance 형식, UTF-8·크기·digest를 검증한다. Contracts는 Role 순으로 canonical 정렬하며 내용과 provenance 모두 revision/receipt digest에 포함한다. 선택되지 않은 Role 계약은 요구하지 않는다. 빈 Contracts는 JSON에서 생략하여 기존 schema 1 content와 receipt digest를 유지한다. 원본 변경 후 새로 로드한 값은 새 command/revision으로 publish한다. 재시도 중 재로드하면 같은 command/다른 payload로 거부될 수 있다.
+
+## 계약 loading 검증 evidence
+
+- Task `M4-T03`, base `6c3f79c7b3dd9e71f296012580b3683222fac3a3`; 최종 tree identity는 relay 소유다.
+- 변경: `internal/crew/{contracts.go,contracts_test.go,revision.go,publish.go}`, 이 문서.
+- Windows native RED: `go test ./internal/crew` — 새 symbol 미정의 exit 1. GREEN: focused `TestRoleContract*`, `go test ./...`, `go vet ./...`, `gofmt -l internal/crew`, `git diff --check`.
+- Regression: 선택 Role만 로드, exact UTF-8/CRLF·digest·provenance, 누락·경계 이탈·oversize·invalid UTF-8·중복·잘못된 snapshot 거부, file DB reopen과 receipt replay, 변경 계약의 새 revision.
+- Windows symlink escape test는 symlink 생성 권한 부족으로 skip했다. 다른 플랫폼 native 검증은 미수행이다.
+- 구조 gate exit 0: `go build -o <paths.tmp>/structurecheck.exe ./cmd/structurecheck`, `<paths.tmp>/structurecheck.exe -root .`. stdout: `C:/work/igor-theora/.relay/worker-sessions/M4-T03-6c3f79c7b3dd/tmp/structure-report.json`; diagnostic: 같은 directory의 `structure-stderr.txt`.
+- Provider 실행과 Bridge wiring은 비활성이다. 다음 경계는 Skill reference/body resolve이며 이 loader는 Skill script를 실행하지 않는다.
