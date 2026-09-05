@@ -146,6 +146,34 @@ allowed, err := crew.ResolveEffectiveTools(crew.RoleReviewer, registeredTools,
 - Table fixture는 Reviewer write/process 제외, 세 grant union, authority/scope deny 우선, 네 scope 각각의 축소, 누락 scope deny-all, scope의 권한 확대 방지, 미등록 제외를 검증한다. 별도 fixture는 불변성·zero value·invalid input을 검증한다. 다른 플랫폼 native/compile-only 검증은 미수행이다.
 - 구조 gate build 및 `structurecheck.exe -root .` exit 0. stdout: `C:/work/igor-theora/.relay/worker-sessions/M4-T05-d8863afa7c5d/tmp/structure-report.json`; diagnostic: 같은 directory의 `structure-stderr.txt`. 외부 effect와 runtime dispatch는 활성화하지 않았다.
 
+## Project 역할별 route 선호
+
+[`RoleRoutePreference`, `RoutePolicyReference`, `AccountID`, `ValidateRoutePreferences`](../internal/crew/routes.go)는 Project 역할별 provider/model, 추가 capability 요구, 승인 account pool 또는 고정 account, exact policy ID/revision을 표현한다. `PublishCommand.Routes`로 전체 설정을 publish하고 `ConfigRevision.Routes`로 exact revision을 재열람한다. policy/account는 Studio의 opaque reference이며 credential·실제 가용성·선택 cursor를 저장하지 않는다.
+
+```go
+routes := []crew.RoleRoutePreference{{
+    Role: crew.RoleReviewer, Provider: "provider-id", Model: "model-id",
+    RequiredCapabilities: []crew.Capability{"tool_call"},
+    ApprovedPool: []crew.AccountID{"approved-account-a", "approved-account-b"},
+    Policy: crew.RoutePolicyReference{ID: "selection-policy", Revision: "v1"},
+}}
+// 기존 PublishCommand의 Routes에 넣고 새 Command/ExpectedRevision으로 저장한다.
+// 고정 계정은 ApprovedPool을 비우고 FixedAccount를 지정한다.
+```
+
+- Role당 하나만 허용하며 미등록 Role, 빈/invalid identity, 중복 capability/account, pool과 고정 account의 동시 지정 또는 둘 다 누락을 거부한다. 부분 설정을 위해 route 없는 Role은 허용하지만 소비자는 이를 암묵적 default/fallback으로 해석하지 않는다.
+- 승인 pool은 신뢰한 Project 설정 writer가 제공하는 명시적 부분집합이다. 전역 account 전체를 뜻하는 wildcard는 없다. Studio는 M5·M8 소비 시 model/capability 지원, account/provider binding, 접근 권한 및 현재 회수 상태를 별도로 검증해야 한다. 로컬 형식 검증 성공은 catalog 지원 증명이 아니다.
+- capability는 Role/Profile 요구에 추가되며 권한을 부여하거나 기존 요구를 대체하지 않는다. 고정 account가 불가해도 이 설정은 pool/provider/model fallback을 허용하지 않는다.
+- Role·capability·pool은 detached copy로 정렬하고 content/receipt digest에 포함한다. 빈 `Routes`는 JSON에서 생략하여 기존 schema 1 digest를 유지한다. query도 route 유효성을 검사한다. 설정 수정은 새 revision이며 기존 반환값·저장 revision을 덮어쓰지 않는다. 통합 immutable admission resolve는 `M4-T07` 범위다.
+
+### Route 검증 evidence
+
+- Task `M4-T06`, base/head at implementation `33447b4bcffbb8dc9ae704c3594be4149b5cc5ce`; 최종 tree identity는 relay 소유다.
+- 변경: `internal/crew/{routes.go,routes_test.go,revision.go,publish.go}`, 이 문서.
+- Windows native RED: `go test ./internal/crew -run TestRoute` — 미정의 symbol로 exit 1. GREEN: focused test, `go test ./...`, `go vet ./...`, `gofmt -l internal/crew`, `git diff --check`.
+- Regression: pool→고정 account/model/policy 수정의 새 revision, 과거 material·file DB reopen·detached 값, canonical receipt replay, 같은 command/다른 payload 거부, invalid 설정의 revision/receipt 무기록, foreign Project 조회 거부, 빈 route 호환성.
+- 구조 gate: build 및 `structurecheck.exe -root .` exit 0. report는 `C:/work/igor-theora/.relay/worker-sessions/M4-T06-33447b4bcffb/tmp/structure-report.json`, diagnostic은 같은 directory의 `structure-stderr.txt`. 다른 플랫폼 검증은 미수행이며 external effect·runtime dispatch는 활성화하지 않았다.
+
 ## Skill 검증 evidence
 
 - Task `M4-T04`, base `4fcca10d55f1d7e4005e051c1b1000dd10e3d966`; 최종 tree identity와 integration은 relay 소유다.

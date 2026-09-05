@@ -29,7 +29,8 @@ type PublishCommand struct {
 	ExpectedRevision uint64
 	SchemaVersion    int
 	Registry         Registry
-	Contracts        []RoleContract `json:",omitempty"`
+	Contracts        []RoleContract        `json:",omitempty"`
+	Routes           []RoleRoutePreference `json:",omitempty"`
 }
 
 // ConfigRevision is a detached value: modifying it never updates persisted state.
@@ -40,6 +41,7 @@ type ConfigRevision struct {
 	Digest        Digest
 	Registry      Registry
 	Contracts     []RoleContract
+	Routes        []RoleRoutePreference
 }
 
 func canonicalRegistry(r Registry) Registry {
@@ -85,14 +87,19 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 	}
 	c.Contracts = append([]RoleContract(nil), c.Contracts...)
 	slices.SortFunc(c.Contracts, func(a, b RoleContract) int { return cmp.Compare(a.Role, b.Role) })
+	if err := ValidateRoutePreferences(c.Routes, c.Registry); err != nil {
+		return nil, Digest{}, Digest{}, err
+	}
+	c.Routes = canonicalRoutes(c.Routes)
 	c.Registry = canonicalRegistry(c.Registry)
 	// Version and Project bind content identity; command/revision are not content.
 	content, err := json.Marshal(struct {
 		Project       ProjectKey
 		SchemaVersion int
 		Registry      Registry
-		Contracts     []RoleContract `json:",omitempty"`
-	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts})
+		Contracts     []RoleContract        `json:",omitempty"`
+		Routes        []RoleRoutePreference `json:",omitempty"`
+	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes})
 	if err != nil {
 		return nil, Digest{}, Digest{}, err
 	}

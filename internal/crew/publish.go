@@ -98,6 +98,7 @@ func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision
 		SchemaVersion int
 		Registry      Registry
 		Contracts     []RoleContract
+		Routes        []RoleRoutePreference
 	}
 	if err := json.Unmarshal(content, &decoded); err != nil {
 		return ConfigRevision{}, err
@@ -111,6 +112,10 @@ func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision
 	if err := validateContracts(decoded.Contracts, decoded.Registry); err != nil {
 		return ConfigRevision{}, fmt.Errorf("Crew stored contracts: %w", err)
 	}
+	if err := ValidateRoutePreferences(decoded.Routes, decoded.Registry); err != nil {
+		return ConfigRevision{}, fmt.Errorf("Crew stored routes: %w", err)
+	}
+	result.Routes = decoded.Routes
 	result.Contracts = decoded.Contracts
 	result.Registry = decoded.Registry
 	return result, nil
