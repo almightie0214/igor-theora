@@ -37,9 +37,20 @@ func validateResultIdentity(c SettleCommand) error {
 	}
 	return nil
 }
+func validateSettlement(c SettleCommand, n Node) error {
+	if _, err := decideFailure(c, *n.Policy, 0); err != nil {
+		return err
+	}
+	if c.Class == "success" && c.EffectState == "settled" {
+		return validateSuccess(c, n)
+	}
+	if len(c.Outputs) != 0 && c.EffectState == "settled" && c.Class != "effect_unknown" {
+		return ErrInvalidResult
+	}
+	return nil
+}
+
 func validateSuccess(c SettleCommand, n Node) error {
-	// Unknown effects cannot release ownership, even with a success label.
-	// Retry/park/quarantine settlement is implemented by the failure policy owner.
 	if c.Class != "success" || c.EffectState != "settled" {
 		return ErrUnsupportedResult
 	}

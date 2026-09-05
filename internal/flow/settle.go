@@ -72,6 +72,7 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 	}
 	payload := canonicalResult(c)
 	digest := commandDigest("result", payload)
+	var decision failureDecision
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
 		if err != nil || found {
@@ -89,14 +90,16 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 		if err != nil {
 			return err
 		}
-		if err = validateSuccess(c, n); err != nil {
+		if err = validateSettlement(c, n); err != nil {
 			return err
 		}
 		receipt = SettleReceipt{RunID: c.RunID, ResultID: c.ResultID, Artifacts: make(map[string]ArtifactBinding)}
-		if err = persistArtifacts(ctx, tx, c, &receipt); err != nil {
-			return err
+		if c.Class == "success" && c.EffectState == "settled" {
+			if err = persistArtifacts(ctx, tx, c, &receipt); err != nil {
+				return err
+			}
 		}
-		if err = persistSuccess(ctx, tx, c, q, digest, payload); err != nil {
+		if decision, err = persistResult(ctx, tx, c, q, n, digest, payload); err != nil {
 			return err
 		}
 		if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
@@ -109,6 +112,9 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 	}
 	r.store.writer.Lock()
 	delete(r.store.runtime.deadlines, c.RunID)
+	if decision.Delay > 0 {
+		r.store.runtime.retries[c.RunID] = r.store.runtime.policy.Now().Add(decision.Delay)
+	}
 	r.store.writer.Unlock()
 	return receipt, nil
 }

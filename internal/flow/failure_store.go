@@ -1,0 +1,65 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, n Node, digest [32]byte, payload SettleCommand) (failureDecision, error) {
+	var used int
+	err := tx.QueryRowContext(ctx, "SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&used)
+	if err != nil {
+		return failureDecision{}, err
+	}
+	d, err := decideFailure(c, *n.Policy, used)
+	if err != nil {
+		return d, err
+	}
+	if d.Node == NodeSucceeded {
+		return d, persistSuccess(ctx, tx, c, q, digest, payload)
+	}
+	payload.CommandID = c.CommandID
+	_, err = tx.ExecContext(ctx, "UPDATE flow_runs SET state=?,result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?", d.Run, c.ResultID, digest[:], canonicalJSON(payload), c.Checkpoint, c.Project, c.RunID)
+	if err != nil {
+		return d, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE flow_nodes SET state=?,reason=?,retry_count=?,retry_delay_ns=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", d.Node, canonicalJSON([]DecisionReason{{Code: d.Reason}}), d.RetryCount, int64(d.Delay), c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
+	if err != nil {
+		return d, err
+	}
+	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
+	if d.Quarantine {
+		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
+	}
+	result, err := tx.ExecContext(ctx, sqlText, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	if err != nil {
+		return d, err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count != 1 {
+		err = ErrStaleRun
+	}
+	return d, err
+}
+
+// A durable delay is a duration, not a wall-clock deadline. A new epoch starts
+// a conservative full wait on first observation without consuming another retry.
+func (rt *runtimeState) observeRetries(s *DecisionSnapshot) {
+	now := rt.policy.Now()
+	for id, n := range s.Nodes {
+		if n.State != NodePending || n.RetryNotBefore == 0 {
+			continue
+		}
+		deadline, ok := rt.retries[n.retryRun]
+		if !ok {
+			deadline = now.Add(n.RetryNotBefore)
+			rt.retries[n.retryRun] = deadline
+		}
+		n.RetryNotBefore = 0
+		if now.Before(deadline) {
+			n.RetryNotBefore = time.Nanosecond
+		}
+		s.Nodes[id] = n
+	}
+}

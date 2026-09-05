@@ -52,6 +52,7 @@ type NodeSnapshot struct {
 	Outputs     map[string]ArtifactBinding
 	ActiveRun   string
 	HasHistory  bool
+	retryRun    string
 	// RetryNotBefore and Now are elapsed monotonic observations in the same epoch.
 	RetryNotBefore time.Duration
 }

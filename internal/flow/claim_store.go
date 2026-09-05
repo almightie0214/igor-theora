@@ -24,7 +24,8 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.state,COALESCE(n.accepted_run_id,''),n.retry_delay_ns,
  COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id AND r.state='running'),''),
- EXISTS(SELECT 1 FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id)
+ EXISTS(SELECT 1 FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id),
+ COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision=n.graph_revision AND r.node_id=n.id ORDER BY ordinal DESC LIMIT 1),'')
  FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.goal_id=?`, c.Project, c.Goal)
 	if err != nil {
 		return s, o, err
@@ -33,7 +34,7 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 	for rows.Next() {
 		var id NodeID
 		var n NodeSnapshot
-		if err := rows.Scan(&id, &n.State, &n.AcceptedRun, &n.RetryNotBefore, &n.ActiveRun, &n.HasHistory); err != nil {
+		if err := rows.Scan(&id, &n.State, &n.AcceptedRun, &n.RetryNotBefore, &n.ActiveRun, &n.HasHistory, &n.retryRun); err != nil {
 			return s, o, err
 		}
 		s.Nodes[id] = n

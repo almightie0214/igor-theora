@@ -27,20 +27,23 @@ type ClaimCommand struct {
 	ReplayClass ReplayClass
 }
 type ExecutionRequest struct {
-	Project        ProjectKey
-	Goal           GoalID
-	Task           TaskID
-	Node           NodeID
-	RunID          string
-	Ordinal        int64
-	Epoch          int64
-	ClaimToken     string
-	TaskGraph      GraphRevision
-	ExecutionGraph GraphRevision
-	ExecutorKey    string
-	Inputs         map[string]ArtifactBinding
-	Policy         RetryPolicy
-	ReplayClass    ReplayClass
+	Project         ProjectKey
+	Goal            GoalID
+	Task            TaskID
+	Node            NodeID
+	RunID           string
+	Ordinal         int64
+	Epoch           int64
+	ClaimToken      string
+	TaskGraph       GraphRevision
+	ExecutionGraph  GraphRevision
+	ExecutorKey     string
+	Inputs          map[string]ArtifactBinding
+	Policy          RetryPolicy
+	ReplayClass     ReplayClass
+	Checkpoint      []byte
+	RemainingWork   string
+	BudgetReference string
 }
 
 // Replayed receipts convey no new dispatch authority. Neither a fresh claim nor
@@ -89,6 +92,7 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 		if err != nil {
 			return err
 		}
+		rt.observeRetries(&s)
 		d, err := DecideFrontier(c.Project, c.Goal, s, o)
 		if err != nil {
 			return err
@@ -102,6 +106,9 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 		}
 		request, err := newExecutionRequest(s.Bundle, d.Ready[0], rt.epoch, c.ReplayClass)
 		if err != nil {
+			return err
+		}
+		if err = loadContinuation(ctx, tx, &request); err != nil {
 			return err
 		}
 		now := rt.policy.Now()

@@ -21,6 +21,7 @@ type runtimeState struct {
 	epoch     int64
 	policy    RuntimePolicy
 	deadlines map[string]time.Time
+	retries   map[string]time.Time
 }
 
 // Initialize requires the caller's exclusive data-directory lock. It does not
@@ -65,7 +66,7 @@ func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 	if r.store.runtime.epoch != 0 {
 		return ErrRuntimeUnavailable
 	}
-	r.store.runtime = runtimeState{epoch: epoch, policy: p, deadlines: make(map[string]time.Time)}
+	r.store.runtime = runtimeState{epoch: epoch, policy: p, deadlines: make(map[string]time.Time), retries: make(map[string]time.Time)}
 	return nil
 }
 
