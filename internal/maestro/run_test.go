@@ -93,10 +93,10 @@ func TestRunCancellationKillsAndWaitsForExactChild(t *testing.T) {
 	cancel()
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Run() error = %v, want context.Canceled", err)
+		if err != nil {
+			t.Fatalf("Run() error = %v, want graceful stop", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("Run() did not settle canceled child")
 	}
 	if err := os.Remove(binary); err != nil {
@@ -127,8 +127,8 @@ func TestCancelStopsOnlyTheOwnedExactChild(t *testing.T) {
 	}()
 	waitForLogEvent(t, output, "bridge_ready")
 	cancel()
-	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Fatalf("Run() error = %v, want context.Canceled", err)
+	if err := <-result; err != nil {
+		t.Fatalf("Run() error = %v, want graceful stop", err)
 	}
 	before, err := os.ReadFile(peerAlive)
 	if err != nil {
@@ -171,6 +171,170 @@ func TestAwaitFirstOutcomePrioritizesReadyProtocolFailureOverCancellation(t *tes
 	if !observation.protocolRead || !errors.Is(observation.outcome, errUnexpectedEOF) {
 		t.Fatalf("observation = %#v, want pre-settlement protocol failure", observation)
 	}
+}
+
+func TestAwaitFirstOutcomeDoesNotReclassifyObservedWaitAsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	protocolDone := make(chan protocolResult, 1)
+	protocolDone <- protocolResult{terminal: true}
+	waitDone := make(chan error, 1)
+	waitDone <- nil
+
+	observation := awaitFirstOutcomeWithWaitObserved(
+		ctx,
+		protocolDone,
+		make(chan error),
+		waitDone,
+		cancel,
+	)
+	if !observation.protocolRead || !observation.protocol.terminal {
+		t.Fatalf("observation = %#v, want terminal protocol evidence", observation)
+	}
+	if !observation.waited || !observation.waitRepresented {
+		t.Fatalf("observation = %#v, want represented Wait evidence", observation)
+	}
+	if errors.Is(observation.outcome, context.Canceled) ||
+		observation.outcome == nil || !strings.Contains(observation.outcome.Error(), "status 0") {
+		t.Fatalf("observation outcome = %v, want unexpected status 0", observation.outcome)
+	}
+	if observation.failureReason != "unexpected_exit" {
+		t.Fatalf("failure reason = %q, want unexpected_exit", observation.failureReason)
+	}
+}
+
+func TestTerminalProtocolObservedBeforeCancellationPreservesNaturalExit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	protocolDone := make(chan protocolResult, 1)
+	protocolDone <- protocolResult{terminal: true}
+	waitDone := make(chan error, 1)
+	terminalObserved := make(chan struct{})
+	releaseObservation := make(chan struct{})
+	result := make(chan childObservation, 1)
+	go func() {
+		result <- awaitFirstOutcomeWithObservedHooks(
+			ctx,
+			protocolDone,
+			make(chan error),
+			waitDone,
+			func() {
+				cancel()
+				close(terminalObserved)
+				<-releaseObservation
+			},
+			nil,
+		)
+	}()
+	<-terminalObserved
+	waitDone <- nil
+	close(releaseObservation)
+	observation := <-result
+	if !observation.protocolRead || !observation.protocol.terminal ||
+		!observation.waited || !observation.waitRepresented {
+		t.Fatalf("observation = %#v, want terminal protocol and represented Wait", observation)
+	}
+	if errors.Is(observation.outcome, context.Canceled) ||
+		observation.outcome == nil || !strings.Contains(observation.outcome.Error(), "status 0") {
+		t.Fatalf("observation outcome = %v, want unexpected status 0", observation.outcome)
+	}
+
+	input := &writeCountingCloser{}
+	stdout, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatalf("open stdout sink: %v", err)
+	}
+	stderr, err := os.Open(os.DevNull)
+	if err != nil {
+		_ = stdout.Close()
+		t.Fatalf("open stderr sink: %v", err)
+	}
+	child := &childRecord{
+		spawnID: strings.Repeat("a", 32),
+		stdin:   input,
+		stdout:  stdout,
+		stderr:  stderr,
+	}
+	logger := testLogger(io.Discard)
+	logDone := make(chan error, 1)
+	logDone <- nil
+	err = settleSupervisionObservation(
+		child,
+		logger,
+		logger,
+		newProtocolSettlement(),
+		make(chan protocolResult),
+		logDone,
+		make(chan error),
+		observation,
+		time.Second,
+	)
+	if err == nil || !strings.Contains(err.Error(), "status 0") {
+		t.Fatalf("settlement error = %v, want unexpected status 0", err)
+	}
+	if input.writes != 0 {
+		t.Fatalf("post-exit shutdown writes = %d, want none", input.writes)
+	}
+}
+
+func TestObservedTerminalExitSettlesWithoutPostExitShutdownWrite(t *testing.T) {
+	input := &writeCountingCloser{}
+	stdout, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatalf("open stdout sink: %v", err)
+	}
+	stderr, err := os.Open(os.DevNull)
+	if err != nil {
+		_ = stdout.Close()
+		t.Fatalf("open stderr sink: %v", err)
+	}
+	child := &childRecord{
+		spawnID: strings.Repeat("a", 32),
+		stdin:   input,
+		stdout:  stdout,
+		stderr:  stderr,
+	}
+	logger := testLogger(io.Discard)
+	observation := childObservation{
+		outcome:          unexpectedExit(nil),
+		protocol:         protocolResult{terminal: true},
+		protocolRead:     true,
+		waited:           true,
+		waitRepresented:  true,
+		failureOperation: "wait for bridge child",
+		failureReason:    "unexpected_exit",
+	}
+	logDone := make(chan error, 1)
+	logDone <- nil
+
+	err = settleSupervisionObservation(
+		child,
+		logger,
+		logger,
+		newProtocolSettlement(),
+		make(chan protocolResult),
+		logDone,
+		make(chan error),
+		observation,
+		time.Second,
+	)
+	if err == nil || !strings.Contains(err.Error(), "status 0") {
+		t.Fatalf("settlement error = %v, want unexpected status 0", err)
+	}
+	if input.writes != 0 {
+		t.Fatalf("post-exit shutdown writes = %d, want none", input.writes)
+	}
+}
+
+type writeCountingCloser struct {
+	writes int
+}
+
+func (writer *writeCountingCloser) Write(data []byte) (int, error) {
+	writer.writes++
+	return len(data), nil
+}
+
+func (writer *writeCountingCloser) Close() error {
+	return nil
 }
 
 func TestSettlePreservesEOFAdjudicatedBeforeKillButDeliveredAfter(t *testing.T) {

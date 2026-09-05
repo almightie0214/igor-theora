@@ -6,12 +6,26 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 )
 
-// Run starts one Bridge generation and settles it without replacement.
-// Restart, health deadlines, and graceful command policy are later milestones.
+const gracefulShutdownTimeout = 5 * time.Second
+
+// Run supervises one Bridge generation without replacement.
+// Restart and health deadlines are later milestones.
 func Run(ctx context.Context, config Config, logger *slog.Logger, stderr *StderrSink) error {
-	logger.Info("Maestro starting", "event", "maestro_starting", "pid", os.Getpid())
+	return runWithGracefulTimeout(ctx, config, logger, stderr, gracefulShutdownTimeout)
+}
+
+func runWithGracefulTimeout(
+	ctx context.Context,
+	config Config,
+	logger *slog.Logger,
+	stderr *StderrSink,
+	gracefulTimeout time.Duration,
+) error {
+	maestroLogger := logger.With("pid", os.Getpid())
+	maestroLogger.Info("Maestro starting", "event", "maestro_starting")
 	spawnID, err := newSpawnID()
 	if err != nil {
 		return err
@@ -26,10 +40,17 @@ func Run(ctx context.Context, config Config, logger *slog.Logger, stderr *Stderr
 		"generation", child.generation,
 	)
 	childLogger.Info("Bridge spawned", "event", "bridge_spawned")
-	return superviseChild(ctx, child, childLogger, stderr)
+	return superviseChildWithTimeout(ctx, child, childLogger, maestroLogger, stderr, gracefulTimeout)
 }
 
-func superviseChild(ctx context.Context, child *childRecord, logger *slog.Logger, stderr *StderrSink) error {
+func superviseChildWithTimeout(
+	ctx context.Context,
+	child *childRecord,
+	logger *slog.Logger,
+	maestroLogger *slog.Logger,
+	stderr *StderrSink,
+	gracefulTimeout time.Duration,
+) error {
 	protocolState := newProtocolSettlement()
 	protocolDone := make(chan protocolResult, 1)
 	logDone := make(chan error, 1)
@@ -39,7 +60,35 @@ func superviseChild(ctx context.Context, child *childRecord, logger *slog.Logger
 	}()
 	go func() { logDone <- drainChildLogs(child.stderr, stderr, logger, child) }()
 	go func() { waitDone <- child.command.Wait() }()
-	return settleChild(ctx, child, logger, protocolState, protocolDone, logDone, waitDone)
+	observation := awaitFirstOutcome(ctx, protocolDone, logDone, waitDone)
+	return settleSupervisionObservation(
+		child,
+		logger,
+		maestroLogger,
+		protocolState,
+		protocolDone,
+		logDone,
+		waitDone,
+		observation,
+		gracefulTimeout,
+	)
+}
+
+func settleSupervisionObservation(
+	child *childRecord,
+	logger *slog.Logger,
+	maestroLogger *slog.Logger,
+	protocolState *protocolSettlement,
+	protocolDone <-chan protocolResult,
+	logDone <-chan error,
+	waitDone <-chan error,
+	observation childObservation,
+	gracefulTimeout time.Duration,
+) error {
+	if errors.Is(observation.outcome, context.Canceled) || errors.Is(observation.outcome, context.DeadlineExceeded) {
+		return stopChild(child, logger, maestroLogger, protocolState, protocolDone, logDone, waitDone, observation, gracefulTimeout)
+	}
+	return settleObservedChild(child, logger, protocolState, protocolDone, logDone, waitDone, observation)
 }
 
 func settleChild(
@@ -52,6 +101,18 @@ func settleChild(
 	waitDone <-chan error,
 ) error {
 	observation := awaitFirstOutcome(ctx, protocolDone, logDone, waitDone)
+	return settleObservedChild(child, logger, protocolState, protocolDone, logDone, waitDone, observation)
+}
+
+func settleObservedChild(
+	child *childRecord,
+	logger *slog.Logger,
+	protocolState *protocolSettlement,
+	protocolDone <-chan protocolResult,
+	logDone <-chan error,
+	waitDone <-chan error,
+	observation childObservation,
+) error {
 	_ = child.stdin.Close()
 	if !observation.waited {
 		collectReadyWait(&observation, waitDone)
@@ -106,12 +167,41 @@ func awaitFirstOutcome(
 	logDone <-chan error,
 	waitDone <-chan error,
 ) childObservation {
+	return awaitFirstOutcomeWithWaitObserved(ctx, protocolDone, logDone, waitDone, nil)
+}
+
+func awaitFirstOutcomeWithWaitObserved(
+	ctx context.Context,
+	protocolDone <-chan protocolResult,
+	logDone <-chan error,
+	waitDone <-chan error,
+	waitObserved func(),
+) childObservation {
+	return awaitFirstOutcomeWithObservedHooks(ctx, protocolDone, logDone, waitDone, nil, waitObserved)
+}
+
+func awaitFirstOutcomeWithObservedHooks(
+	ctx context.Context,
+	protocolDone <-chan protocolResult,
+	logDone <-chan error,
+	waitDone <-chan error,
+	terminalObserved func(),
+	waitObserved func(),
+) childObservation {
 	observation := childObservation{}
-	for {
-		if err := collectReadyProtocolFailure(&observation, protocolDone); err != nil {
-			observation.outcome = err
-			return observation
+	ctxDone := ctx.Done()
+	terminalLinearized := false
+	linearizeTerminal := func() {
+		if terminalLinearized || !observation.protocolRead || !observation.protocol.terminal || observation.protocol.err != nil {
+			return
 		}
+		terminalLinearized = true
+		ctxDone = nil
+		if terminalObserved != nil {
+			terminalObserved()
+		}
+	}
+	for {
 		select {
 		case result := <-protocolDone:
 			recordProtocol(&observation, result)
@@ -119,7 +209,8 @@ func awaitFirstOutcome(
 				observation.outcome = result.err
 				return observation
 			}
-		case <-ctx.Done():
+			linearizeTerminal()
+		case <-ctxDone:
 			if err := collectReadyProtocolFailure(&observation, protocolDone); err != nil {
 				observation.outcome = err
 				return observation
@@ -133,6 +224,7 @@ func awaitFirstOutcome(
 				observation.outcome = protocolErr
 				return observation
 			}
+			linearizeTerminal()
 			if err != nil {
 				observation.outcome = err
 				observation.failureOperation = "observe bridge stderr"
@@ -142,10 +234,14 @@ func awaitFirstOutcome(
 		case err := <-waitDone:
 			observation.waitErr = err
 			observation.waited = true
+			if waitObserved != nil {
+				waitObserved()
+			}
 			if protocolErr := collectReadyProtocolFailure(&observation, protocolDone); protocolErr != nil {
 				observation.outcome = protocolErr
 				return observation
 			}
+			linearizeTerminal()
 			observation.waitRepresented = true
 			observation.outcome = unexpectedExit(err)
 			observation.failureOperation = "wait for bridge child"

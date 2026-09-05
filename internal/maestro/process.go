@@ -29,7 +29,7 @@ type childRecord struct {
 	pid           int
 	spawnID       string
 	generation    uint64
-	stdin         *os.File
+	stdin         io.WriteCloser
 	stdout        *os.File
 	stderr        *os.File
 	started       time.Time
@@ -92,7 +92,8 @@ func (child *childRecord) recordHeartbeat(observed time.Time) {
 }
 
 func closeChildPipes(child *childRecord) {
-	closeFiles(child.stdin, child.stdout, child.stderr)
+	_ = child.stdin.Close()
+	closeFiles(child.stdout, child.stderr)
 }
 
 func closeFiles(files ...*os.File) {

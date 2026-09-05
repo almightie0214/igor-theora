@@ -33,6 +33,14 @@ func main() {
 	case "hold":
 		writeEvent("ready", spawnID, 0)
 		readStdin()
+	case "graceful":
+		writeEvent("ready", spawnID, 0)
+		gracefulStop(dataDir, spawnID, 1, false)
+	case "pre-ready-graceful":
+		gracefulStop(dataDir, spawnID, 0, false)
+	case "stop-exit":
+		writeEvent("ready", spawnID, 0)
+		gracefulStop(dataDir, spawnID, 1, true)
 	case "hold-peer":
 		writeEvent("ready", spawnID, 0)
 		holdPeer(dataDir)
@@ -131,6 +139,26 @@ func hold() {
 func readStdin() {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	hold()
+}
+
+func gracefulStop(dataDir, spawnID string, sequence uint64, nonzero bool) {
+	var command struct {
+		Version int    `json:"v"`
+		Type    string `json:"type"`
+		SpawnID string `json:"spawn_id"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&command); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	encoded, _ := json.Marshal(command)
+	_ = os.WriteFile(filepath.Join(dataDir, "shutdown.command"), encoded, 0o600)
+	if nonzero {
+		os.Exit(7)
+	}
+	writeEvent("stopping", spawnID, sequence)
+	writeEvent("stopped", spawnID, sequence+1)
 }
 
 func probeStdin(dataDir string) {
