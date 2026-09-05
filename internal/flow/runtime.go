@@ -24,9 +24,9 @@ type runtimeState struct {
 	retries   map[string]time.Time
 }
 
-// Initialize requires the caller's exclusive data-directory lock. It does not
-// recover old executions yet: their slots remain fenced until recovery settles
-// them. The same live Root (including value copies) cannot initialize twice.
+// Initialize requires the caller's exclusive data-directory lock. Epoch issuance
+// and old-owner recovery commit together before admission opens. The same live
+// Root (including value copies) cannot initialize twice.
 func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
@@ -56,6 +56,10 @@ func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 			return err
 		}
 		epoch, err = result.LastInsertId()
+		if err != nil {
+			return err
+		}
+		_, err = recoverRuns(ctx, tx, runtimeState{epoch: epoch, policy: p})
 		return err
 	})
 	if err != nil {
