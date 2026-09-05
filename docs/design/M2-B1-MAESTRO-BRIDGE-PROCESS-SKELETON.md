@@ -519,3 +519,13 @@ T05는 AR이 `9d474fb1ac5adc64582293d394143f0a1332ccf7`에 통합했다. 조율 
 - **수정 범위:** 이미 관찰한 자연 종료·protocol evidence를 보존하면서 operator stop과 bounded cleanup을 계속 수락한다. Terminal protocol과 실제 Wait의 역할을 분리하며, 자연 종료를 소급해서 operator 성공으로 바꾸지 않는다는 이유로 cancellation을 영구 비활성화하지 않는다. T06의 startup/heartbeat timeout을 앞당기는 작업이 아니다.
 - **완료 조건:** valid terminal frame/EOF를 보낸 뒤 살아 있는 owned child를 만들고, operator cancel 뒤 정해진 graceful deadline 안에 필요한 exact-handle force stop·단일 Wait·reader/writer join이 완료됨을 확인한다. 이미 관찰된 실제 Wait의 자연 status-0·nonzero evidence, terminal-first 뒤 정상적으로 도착한 Wait evidence와 post-exit write 방지, §18의 독립 command 오류 보존, 기존 graceful/blocked-write 경합 검증을 함께 유지한다. Global kill이나 임의 process 이름 검색은 사용하지 않는다.
 - **구조 검증:** 최종 source에 대해 M1 정식 build/direct-run gate를 수행한다. 현재 관찰 루프 70 logical lines, `run_test.go` 716 lines 및 terminal-first test 71 lines의 soft warning은 이전 645-line 파일에 대한 유지 승인으로 대체하지 않는다. 변경 책임에 맞게 구조를 정리하거나 실제 최종 finding별 독립 Reviewer 유지 근거를 남긴다. 상한·metric·예외 규칙을 완화하거나 줄 수만 맞추는 분할을 하지 않는다.
+
+## 20. T06 복구와 C-006 — cancellation 출처 보존
+
+T06은 아직 미완료다. AR이 보존한 최신 generation 2 carry에는 restart/health 구현과 검증 기록이 있지만, 공식 code review 진입 전에 checkpoint 용량 소진으로 정지했다. 복구에서는 기존 산출물과 고정 patch를 대조·보존하고 아래 결함을 수정한 뒤 최종 tree의 검증 및 AR 정식 review 경로로 진행한다. T06 전체를 처음부터 다시 설계하지 않는다.
+
+- **위치·원인:** `M2-T06-e91db3b5eafc-repair-1`의 `internal/maestro/run.go:208`은 `errors.Is(observation.outcome, operatorCause)`로 operator cancellation의 출처를 판단한다. Slice 필드를 가진 값 타입 error는 `WithCancelCause`에 유효하지만 비교 가능한 error가 아니므로, parent cause가 그대로 전파되어도 이 판정이 false가 된다.
+- **재현과 영향:** 조율 세션과 독립 Reviewer의 별도 단위 fixture에서 parent→health context의 cancellation 전파를 확인했으나 `operatorStop=false`, `gracefulRoute=false`였다. 이 observation은 graceful `stopChild` 대신 실패 정산 경로로 가므로 operator stop을 오분류한다. 검토 대상 `run.go` blob은 `ed107acf89cb6e22423d2f08aa1fe080ae6e49d9`다. 실제 child 재현을 수행했다는 주장은 아니다.
+- **수정 범위:** cancellation을 발생·관찰하는 경계에서 출처를 보존하고, 원인 error는 별도 payload로 전달한다. Error 값의 비교 가능성, 문자열, wrapping/`Is` 관계를 출처의 대리값으로 사용하지 않는다. 내부 health timeout이 먼저 결정된 뒤 parent가 취소되는 경우도 소급해서 operator stop으로 바꾸지 않는다.
+- **완료 조건:** non-comparable custom operator cause에서도 graceful stop과 matching command 경로가 유지된다. 원인 값이 같거나 wrapping 관계여도 먼저 결정된 internal health timeout의 출처가 유지되는 회귀를 함께 검증한다. 기존 timeout·restart/window·stable reset·exhausted-alive, C-005 terminal/Wait 및 독립 command 오류 검증을 보존한다. 같은 변경에서 `docs/inbox/separate-health-timeout-from-operator-cancellation.md`의 잘못된 cause 비교 권고도 실제 출처 계약과 맞춘다.
+- **검증 경계:** 수정 후 실제 tree에서 targeted test, 전체 Go test/build와 정식 direct 구조 gate를 확인한다. 기존 체크 결과를 새 source의 검증으로 재사용하지 않으며, checkpoint 소진을 피하려고 모델·상한·완료 기록을 바꾸거나 검토를 생략하지 않는다. T07 전체 smoke/handoff와 후속 domain 기능은 이번 수정으로 앞당기지 않는다.
