@@ -7,8 +7,8 @@ import (
 	"errors"
 )
 
-// Resume evidence remains immutable in its command receipt; the next execution
-// request fixes that approved reference alongside the previous checkpoint.
+// Explicit resumed results supersede the latest claim's binding. Otherwise the
+// latest immutable claim carries the admitted continuation, without history search.
 func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	var data []byte
 	var run string
@@ -19,15 +19,14 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	if err != nil {
 		return err
 	}
-	if len(data) == 0 {
-		return nil
-	}
 	var result SettleCommand
-	if err = json.Unmarshal(data, &result); err != nil {
-		return err
+	if len(data) != 0 {
+		if err = json.Unmarshal(data, &result); err != nil {
+			return err
+		}
 	}
 	if result.Class != "parked" && result.Class != "budget_exhausted" {
-		return nil
+		return inheritClaimContinuation(ctx, tx, q, run)
 	}
 	q.Checkpoint = result.Checkpoint
 	q.RemainingWork = result.RemainingWork
@@ -40,5 +39,24 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 		return err
 	}
 	q.BudgetReference = receipt.BudgetReference
+	return nil
+}
+
+func inheritClaimContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest, run string) error {
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Request.RunID')=? ORDER BY sequence LIMIT 1`, q.Project, run, run).Scan(&data)
+	if err != nil {
+		return err
+	}
+	var receipt ClaimReceipt
+	if err = json.Unmarshal(data, &receipt); err != nil {
+		return err
+	}
+	if receipt.Request == nil {
+		return &IntegrityError{Detail: "missing immutable claim request"}
+	}
+	q.Checkpoint = receipt.Request.Checkpoint
+	q.RemainingWork = receipt.Request.RemainingWork
+	q.BudgetReference = receipt.Request.BudgetReference
 	return nil
 }
