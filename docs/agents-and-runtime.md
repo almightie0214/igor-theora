@@ -118,7 +118,7 @@ Studio가 실제로 강제하는 권한과 input/output 경계다.
 - graph.apply
 ```
 
-자연어 계약을 모델이 무시해도 Machine policy가 실제 write를 막아야 한다.
+자연어 계약을 모델이 무시해도 Machine policy가 실제 write를 막아야 한다. 이 보장은 Tool 이름 필터만으로 성립하지 않으며 아래 실행 권한 경계에서 지원 프로필과 실제 강제 범위를 함께 정한다.
 
 ## Agent Profile
 
@@ -134,7 +134,7 @@ budget policy
 output contract
 ```
 
-Profile은 영속 설정이고 NodeRun마다 다시 만들어지는 lifecycle 객체가 아니다. 특정 실행에서 실제 사용한 exact revision과 route는 Flow의 Run Manifest에 기록한다.
+Profile은 영속 설정이고 NodeRun마다 다시 만들어지는 lifecycle 객체가 아니다. 특정 실행에서 사용한 exact revision은 Run Manifest의 admission snapshot에, 실제 route와 사용 이력은 append-only execution evidence에 기록한다. Flow는 자기 NodeRun에서 해당 manifest를 참조한다.
 
 ## Tool Authority
 
@@ -154,12 +154,12 @@ Tool 권한의 정본은 Session이나 Node가 아니라 Agent다.
 Agent Tool Authority
 ∩ Project policy
 ∩ Room visibility
-∩ Node execution scope
+∩ Execution origin scope
 ∩ 활성 capability
 = Effective Tool Set
 ```
 
-Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
+Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요청 실행에서는 승인된 Room request scope다. Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
 
 ### 예시
 
@@ -173,6 +173,21 @@ Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 
 | Maestro Conductor | incident read, Graph revision command, task supersede/prerequisite request |
 
 Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Integration Node를 결정하고 Studio의 internal Git executor를 호출한다.
+
+### 실행 권한 경계
+
+Tool 노출, workspace 분리와 OS 권한 격리는 서로 다른 보장이다. `process.run`으로 실행한 shell, interpreter, Git, Skill script와 자식 프로세스도 같은 권한 검토 대상이다. Tool 목록에서 `git.merge`를 제외하거나 Task별 worktree를 만들었다는 이유만으로 integration ref와 runtime DB가 보호됐다고 판단하지 않는다.
+
+B4 상세 설계는 실제 프로세스 실행을 도입하기 전에 지원 platform별 실행 프로필, 강제 수단, 잔여 위험과 검증 fixture를 명시해야 한다.
+
+- **격리 실행:** Agent 코드의 쓰기 범위는 할당된 workspace와 scratch로 제한한다. Flow/Crew/Studio DB, 권한 설정, 다른 실행의 workspace, integration ref와 credential은 그 범위 밖에 둔다. 직접 Tool 호출뿐 아니라 자식 프로세스와 우회 경로에서도 제한이 유지되어야 한다. Git metadata, ref와 설정의 공유 범위도 검사한다.
+- **Trusted-local 실행:** 강제 격리를 제공하지 않는 bootstrap 프로필은 Project 운영자의 명시적 승인을 요구한다. 실행 코드가 호스트 사용자 권한에 접근할 수 있다는 잔여 위험과 profile revision을 admission manifest에 남긴다. 이를 sandbox나 적대적 코드에 대한 write 차단으로 표시하지 않는다. 미선택 또는 지원하지 않는 프로필로 조용히 fallback하지 않는다.
+
+어느 프로필에서도 Studio Tool broker는 Effective Tool Set을 검사하며, integration은 일반 Agent 명령이 아니라 Flow의 internal executor 경로를 사용한다. Integration credential을 일반 Agent의 prompt, Tool result나 process environment에 상속하지 않는다. Trusted-local에서는 이것만으로 동일 호스트 사용자에 대한 credential 격리까지 보장하지 않음을 명시한다.
+
+Candidate 코드의 build/test, Skill script와 구조 gate 실행도 코드 실행이다. 이들을 validation이라는 이유로 더 넓은 호스트 권한에서 실행하지 않는다. Read-only Reviewer의 scratch 사용과 candidate/source 수정 권한은 구분한다.
+
+B4 fixture는 Tool 비노출뿐 아니라 직접 호출 우회, child process, workspace 경계, runtime DB/ref 접근과 credential 상속을 점검한다. 격리 프로필은 금지된 효과의 실제 거부를 검증하고, trusted-local은 명시 승인·위험 표시와 제공하는 제한만 검증한다. Descendant 종료, durable dispatch intent와 effect reconciliation은 M2/M3 handoff의 선행 조건을 함께 따른다.
 
 ## Skill
 
@@ -417,28 +432,48 @@ Reviewer가 직접 수정하는 경로는 두지 않는다.
 
 ## Run Manifest
 
-각 NodeRun에는 실제 실행 설정을 immutable하게 기록한다.
+Run Manifest는 Studio가 기록하는 실제 Agent 실행의 evidence bundle이다. Flow는 NodeRun에 manifest reference를 연결하며 Studio의 실행 기록을 직접 수정하지 않는다. 실행 전 설정과 나중에 관찰한 사실을 하나의 mutable snapshot으로 섞지 않는다.
+
+### Admission snapshot
+
+Agent 실행 admission 전에 고정하며 이후 덮어쓰지 않는다.
 
 ```text
+Agent Run identity와 execution origin
 Agent와 Agent Profile revision
 Role Contract digest
-사용한 Skill revision
+허용 Skill catalog/revision과 초기 선택
 Effective Tool Set와 authority digest
+execution profile, scope와 승인 reference
 Room / Agent Lane
-provider / model / account
-Context View와 source ranges
-input Artifact
-output Artifact
-Continuation Handle 사용 여부
+초기 provider route와 허용 routing policy
+초기 Context View와 input references
 execution tendency와 resolved budget source
 step cap의 명시값 또는 unset
+```
+
+### Append-only execution evidence
+
+실제 사용 시점에 exact revision과 identity를 추가한다.
+
+```text
+Model Invocation별 provider / model / opaque account reference
+실제로 로드한 Skill revision
+Context View와 주입 source ranges
+Continuation Handle 사용 여부와 lineage
+Tool invocation과 effect receipt
 Agent Step / Model Invocation / ToolCall 수
 Progress Lease와 checkpoint references
-budget exhaustion과 resumability
 usage와 cache lineage
 ```
 
-Run Manifest는 과거 실행을 설명하는 evidence이며 별도 lifecycle owner가 아니다.
+허용된 route 변경이나 Skill의 지연 로드는 admission snapshot을 rewrite하지 않는다. 권한·예산을 늘리는 변경은 별도의 승인 evidence와 새 admission 경계를 요구하며 과거 실행에 소급하지 않는다.
+
+### Terminal summary
+
+Studio가 해당 Agent 실행을 정산한 뒤 admission snapshot과 execution evidence를 참조하는 immutable summary를 만든다. Outcome, output submission digest/reference, 사용량, suspend reason과 resumability를 포함한다. 이후 Flow가 수락한 Artifact와 NodeRun outcome은 Flow의 settlement에 기록하고 manifest를 참조한다. 아직 수락되지 않은 output을 accepted Artifact로 표시하지 않는다.
+
+Resume가 새 Agent Run을 만들면 새 manifest에서 이전 checkpoint와 manifest를 참조한다. Run Manifest는 evidence이며 별도 lifecycle owner가 아니다. B3는 Crew 설정 snapshot을 제공하고, 실제 admission/evidence/summary 기록은 B4 Studio가 연결한다.
 
 ## Agent-turn async
 
@@ -453,20 +488,28 @@ Tool A result returns with original call identity
 
 pending Tool의 durable state, 중복 실행 방지와 result delivery는 Studio 책임이다. provider-native async는 Flow의 Node/Edge와 독립적인 내부 최적화다.
 
-## Agent Run과 행동 예산
+## Agent Run과 실행 출처
 
-Agent Run은 특정 Agent가 하나의 NodeRun 책임을 완료하기 위해 이어가는 전체 작업 loop다. 하나의 Agent Run은 여러 Model Invocation과 Agent Step을 포함할 수 있다.
+Agent Run은 Studio가 한 Agent에게 승인된 작업 요청을 수행시키는 전체 loop다. 여러 Model Invocation과 Agent Step을 포함하며 다음 두 실행 출처 중 정확히 하나에 연결된다.
 
 ```text
-NodeRun
-└─ Agent Run
-   ├─ Model Invocation
-   ├─ ToolCall / ToolResult
-   └─ 다음 Model Invocation
+NodeRun 실행 요청 → Agent Run → Model Invocation / ToolCall
+Room 요청        → Agent Run → Model Invocation / ToolCall
 ```
+
+- **NodeRun 출처:** Flow의 NodeRun ID/epoch/token, fixed input과 execution scope에 묶인다. Studio는 normalized evidence를 반환하며 Node lifecycle과 retry/resume 결정은 Flow가 소유한다.
+- **Room 요청 출처:** Studio가 보존한 Room request ID, trigger journal event와 승인된 request scope에 묶인다. Budget과 effect permission은 Project policy와 Crew authority 안에서 실행 전에 resolve한다. Bridge는 Studio의 Room command를 호출할 뿐 별도 Agent loop나 실행 writer를 만들지 않는다.
+
+동일 요청의 재전송으로 Agent 실행이나 Tool effect가 중복되지 않도록 origin/request identity를 durable하게 보존한다. Room 요청이라는 이유로 Tool 권한, effect reconciliation, context admission과 budget 집행을 우회하지 않는다. NodeRun 없는 실행의 결과·대기·suspend는 Studio의 Room 실행 기록으로 남고 Flow의 Task 상태를 합성하지 않는다.
+
+B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run identity와 실행 계약은 NodeRun을 유일한 가능한 출처로 고정하지 않되, Room request의 사용자-facing dispatch와 publish는 C3에서 연결한다. Chat을 위해 placeholder Node를 만들거나 C3에서 별도 Tool loop를 복제하지 않는다.
+
+## Agent Run과 행동 예산
 
 관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 미지정 step ceiling은 count-unbounded를 의미하며, Studio나 Provider Adapter가 임의로 `20`, `50` 같은 값으로 바꾸지 않는다.
 
-Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 계속할 수 있다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 Flow에 반환한다.
+Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 계속할 수 있다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
 
-자세한 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.
+Count-unbounded는 context window가 무한하다는 뜻이 아니다. B4부터 요청 크기와 큰 Tool payload를 제한하고, 안전한 context를 구성하지 못하면 같은 oversized 요청을 반복하지 않는다. 최소 admission/resume 계약은 [Context, 컴팩션과 검색](context-and-compaction.md)의 B4 절을 따른다.
+
+자세한 예산 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.

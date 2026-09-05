@@ -31,7 +31,7 @@ Igor Theora는 많은 기록을 남기되, 하나의 연속 실행에 여러 lif
 | **Node** | 독립적으로 실행·실패·재시작·관찰할 가치가 있는 작업 단계 |
 | **Edge** | dependency, outcome routing, Artifact 전달 또는 terminal ordering 관계 |
 | **NodeRun** | 하나의 Node를 실제로 한 번 수행한 실행 기록 |
-| **Artifact** | NodeRun이 만든 immutable 결과. Git tree, review findings, Goal draft와 Graph patch 등이 될 수 있다. |
+| **Artifact** | Flow 실행에서는 NodeRun output을 정산한 immutable 결과. Git tree, review findings와 Graph patch 등이 될 수 있다. Publish 전 Room draft는 별도 Studio 협업 기록이며 자동으로 Flow Artifact가 되지 않는다. |
 | **Ready Frontier** | incoming Edge, input Artifact와 resource 조건을 만족해 실행 가능한 Node 집합 |
 | **Incident** | 정상적인 NodeRun retry/resume만으로 전진할 수 없어 Maestro 개입이 필요한 상태 |
 | **Milestone** | 선택적인 진행 checkpoint. Goal의 필수 상위 계층이 아니라 여러 Task 또는 terminal Node를 참조한다. |
@@ -47,6 +47,8 @@ Agent의 연속 작업     → Agent Run
 개별 도구 요청        → ToolCall
 ```
 
+Agent Run의 출처는 NodeRun 또는 승인된 Room 요청 중 하나다. 위 계층이 모든 Room 대화에 Goal/Task/NodeRun을 요구한다는 뜻은 아니다.
+
 ## Agent와 협업
 
 | 용어 | 의미 |
@@ -57,12 +59,14 @@ Agent의 연속 작업     → Agent Run
 | **Agent Profile** | 특정 Agent의 영속 설정 |
 | **Skill** | 모델이 특정 일을 수행하는 방법·지식·절차·참고 자료 묶음 |
 | **Tool** | 모델이 호출할 수 있는 구조화된 기능 |
-| **Tool Authority** | Agent가 원칙적으로 사용할 수 있는 최대 Tool 범위 |
-| **Run Manifest** | 특정 NodeRun에서 사용한 Agent, 계약, Skill, Tool, model, context, budget과 input의 immutable snapshot |
+| **Tool Authority** | Agent가 원칙적으로 사용할 수 있는 최대 Tool 범위. 실제 프로세스 격리 보장과는 구분한다. |
+| **Run Manifest** | Studio가 기록하는 실행 evidence bundle. Immutable admission snapshot, append-only 실행 evidence와 immutable terminal summary로 나누며 Flow는 NodeRun에서 참조한다. |
 | **Room** | 사용자와 여러 Agent가 협업하는 durable 공간 |
+| **Room Request** | Studio가 보존하는 승인된 Room 실행 요청. Stable request ID, trigger journal event, scope와 승인 provenance를 가진다. |
+| **Execution Origin** | Agent Run이 시작된 출처. NodeRun 또는 Room Request 중 정확히 하나이며 권한·예산·결과 정산 경계를 결정한다. |
 | **Agent Lane** | 특정 Agent가 하나의 Room에서 유지하는 독립 문맥과 실행 lineage |
 | **Shared Board** | Room 참여자들이 명시적으로 공유한 결정, 질문, note와 Artifact |
-| **Agent Run** | 특정 Agent가 하나의 NodeRun 책임을 완료하기 위해 이어가는 전체 작업 loop. 여러 Model Invocation과 Agent Step을 포함할 수 있다. |
+| **Agent Run** | Studio가 한 Agent에게 승인된 작업 요청을 수행시키는 전체 loop. NodeRun 또는 Room Request에 연결되며 여러 Model Invocation과 Agent Step을 포함할 수 있다. |
 | **Agent Step** | model output, Tool 실행과 결과 반영으로 이어지는 한 행동 주기. 기본적으로 관측값이며 완료 판정 그 자체가 아니다. |
 | **Model Invocation** | Agent가 provider model을 실제로 한 번 호출한 실행 |
 | **Continuation Handle** | provider가 제공한 response, conversation 또는 session identity. Agent Lane을 최적화하기 위한 선택적 내부 자산이다. |
@@ -72,7 +76,7 @@ Agent의 연속 작업     → Agent Run
 
 Room은 provider-native session이 아니다. 하나의 Room에 여러 Agent가 참여할 수 있고, 각 Agent Lane은 서로 다른 provider/model과 Continuation Handle을 사용할 수 있다.
 
-관리형 Agent Run의 step ceiling이 미지정이면 count-unbounded다. Studio나 Provider Adapter가 `20`, `50` 같은 작은 숨은 기본값으로 바꾸지 않는다. 자세한 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.
+관리형 Agent Run의 step ceiling이 미지정이면 count-unbounded다. Studio나 Provider Adapter가 `20`, `50` 같은 작은 숨은 기본값으로 바꾸지 않는다. Context window의 수용 한도와 누적 실행 budget은 별도 제약이다. 자세한 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)과 [Context admission 계약](context-and-compaction.md#b4-최소-context-admission과-resume)이다.
 
 ## 대화 protocol
 
@@ -120,22 +124,24 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | Goal, Task Graph와 Graph Revision | Flow |
 | Execution Graph, Node, Edge와 NodeRun | Flow |
 | ready frontier, Node execution budget, retry/resume와 integration policy | Flow |
+| NodeRun output의 Artifact 수락과 command/result receipt | Flow |
 | Agent, Role, Role Contract와 Agent Profile | Crew |
 | Skill, Agent Tool Authority와 기본 실행 성향 | Crew |
-| Room, Agent Lane와 Room Journal | Studio |
+| Room, Room Request, Agent Lane, Room draft와 Room Journal | Studio |
 | provider/model/account와 Model Invocation | Studio |
-| Agent Run 측정, Progress Lease, checkpoint와 budget 집행 | Studio |
+| Agent Run, Run Manifest, Progress Lease, checkpoint와 budget 집행 | Studio |
+| Room Request의 Project/Crew policy 범위 내 budget resolve | Studio |
 | Context Paging, retrieval, composition과 prefix cache | Studio |
 | Tool 호출 loop와 실제 internal capability 실행 | Studio |
 | 외부 Plugin 설치, version, permission과 host | Plugin Manager |
-| Chat, draft, 사용자 승인과 read projection | Bridge |
+| Chat·draft UI, 사용자 승인 전달과 read projection | Bridge |
 | process lifecycle과 정상 정책 소진 뒤 exceptional incident authority | Maestro |
 
 ## 하드 소유권 규칙
 
 1. Flow만 Node, Edge와 NodeRun lifecycle을 변경한다.
 2. Crew만 Agent, Role Contract, Skill과 Tool Authority 정본을 변경한다.
-3. Studio만 Room, Agent Lane, Context View, Agent Run 측정과 Model Invocation 정본을 변경한다.
+3. Studio만 Room, Agent Lane, Context View, Agent Run과 Model Invocation 실행 정본을 변경한다.
 4. Maestro만 Bridge process를 시작·중지·교체하고 exceptional Graph repair를 지시한다.
 5. Bridge는 정본을 합성하지 않고 owner의 projection을 표시하며 command를 전달한다.
 6. Plugin은 Flow, Crew 또는 Studio의 DB를 직접 수정하지 않는다.
@@ -144,3 +150,5 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 9. subsystem 간 호출은 초기에는 in-process일 수 있지만 stable domain contract를 통해서만 수행한다.
 10. 내부 package 이름이나 persistence가 바뀌어도 외부 domain verb와 identity는 보존할 수 있게 한다.
 11. 작은 전역 step cap을 숨은 기본값으로 두지 않으며, 명시적인 cap의 값과 출처는 Run Manifest에 남긴다.
+
+용어가 후속 milestone의 구현 범위를 앞당기지는 않는다. M3/B2는 정적 Graph와 NodeRun output Artifact 계약을 유지하고, B4는 NodeRun 기반 Agent loop부터 구현하며, Room Request dispatch와 draft publish 연결은 C3에서 추가한다.

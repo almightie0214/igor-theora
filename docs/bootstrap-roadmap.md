@@ -30,14 +30,14 @@ Auto Relay가 Igor Theora를 구현
 다음 visible behavior가 실제 repository에서 한 번 연속으로 일어나야 한다.
 
 ```text
-1. Task A가 durable queue/Graph에 등록된다.
+1. Task A가 Flow publish command를 통해 durable Graph에 등록된다.
 2. Flow가 Implement Node를 ready/claim한다.
 3. Crew가 Implementer Agent를 resolve한다.
 4. Studio가 직접 provider/model을 호출해 worktree를 수정한다.
 5. 독립 Reviewer가 exact candidate를 검토한다.
 6. finding이 있으면 원 Implementer 또는 독립 Fixer가 수정한다.
-7. Reviewer pass와 structural gate 뒤 exact reviewed tree를 non-force integration한다.
-8. remote/current integration head에서 merge를 확인한다.
+7. Reviewer pass와 structural gate 뒤 exact reviewed tree를 non-force fast-forward integration한다.
+8. remote/current integration head에서 exact commit을 확인한다.
 9. Task A가 완료되고 Task B가 자동으로 시작된다.
 10. Task B가 Igor Theora 자체 source를 변경하는 작업이다.
 ```
@@ -67,11 +67,30 @@ affected validation
 structural complexity gate pass
 reviewed exact tree identity
 expected base/head 확인
-non-force merge/push
+non-force fast-forward integration/push
 remote/current ref confirmation
 ```
 
+B6 bootstrap은 FF-only다. Base가 전진했으면 자동 3-way/rebase로 기존 review를 재사용하지 않고 park한다. 후속 3-way가 tree를 바꾸면 그 결과를 새 candidate로 review/gate한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)이다.
+
 compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만 Flow kernel의 영구 mandatory validation으로 하드코딩하지 않는다. 이후 검증이 필요해지면 versioned Validation Node로 Graph template에 추가한다.
+
+## Milestone별 선행 계약
+
+아래는 각 milestone의 상세 설계와 acceptance에 반영할 경계다. 새 subsystem이나 별도 범용 framework를 추가하지 않으며, 후속 요구를 M2/B1·M3/B2 Task의 완료 조건으로 당기지 않는다.
+
+| 적용 시점 | 확정할 계약과 최소 검증 | 정본 |
+| --- | --- | --- |
+| B3 | Crew 설정 revision snapshot 제공. 실제 route/usage를 실행 전 mutable snapshot에 섞지 않음. | [Run Manifest](agents-and-runtime.md#run-manifest) |
+| B4 | Tool 필터와 process 권한 격리 구분. 지원 platform별 실행 프로필·강제 범위·잔여 위험·우회 검증을 명시. | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
+| B4 | Durable dispatch intent, 실행 중복 방지, descendant 정리, effect reconciliation와 자원 해제. DB claim을 external exactly-once로 간주하지 않음. | [M3 B3/B4 handoff](design/M3-B2-FLOW-GRAPH-KERNEL.md#14-b3b4-handoff) |
+| B4 | Context admission, 큰 payload의 원본 reference 보존, 안전한 resume 또는 명시적 park. 전체 Paging·hybrid search는 제외. | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
+| B4 → C3 | 하나의 Studio Agent loop. B4는 NodeRun 출처부터 구현하되 Room 요청을 배제하는 identity 계약은 만들지 않음. C3에서 Room dispatch/publish 연결. | [실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
+| B5 | Review 결과·round expansion·completion·receipt의 atomic commit. Crash/재전송/round exhaustion 중 다음 Task 조기 admission 방지. | [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
+| B6 | FF-only, reviewed/gated/published tree 동일성, expected head와 durable intent/ref reconciliation. | [B6 integration](graph-execution.md#b6-bootstrap은-ff-only) |
+| 모든 입력 경로 | 초기 생성부터 Flow publish command 사용. Direct DB seed 예외 없음. B2는 test harness만 제공. | [Task 입력](bridge-and-goal-authoring.md#기존-task-직접-입력) |
+
+B4의 실행 프로필은 강제 격리 또는 명시 승인된 trusted-local 중 실제 지원할 범위를 상세 설계에 적는다. Trusted-local을 sandbox로 주장하지 않는다. 전체 OS sandbox 구현을 M2/M3에 요구하거나 아직 정하지 않은 platform mechanism을 임의 default로 채우지 않는다.
 
 ## Critical path
 
@@ -174,9 +193,9 @@ M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG
 - Common/Role/Agent Skill reference
 - Agent Tool Authority
 - effective Tool intersection
-- Run Manifest snapshot
+- Run Manifest admission을 위한 immutable Crew 설정 snapshot
 
-Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장한다.
+Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장한다. Process 실행을 통한 권한 우회와 호스트 격리 검증은 B4 실행 프로필의 책임이며 Tool 비노출만으로 검증 완료했다고 주장하지 않는다. Studio의 실제 invocation/usage evidence 기록을 Crew에 구현하지 않는다.
 
 ### B4 — Studio model runtime
 
@@ -188,10 +207,15 @@ Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장
 - Model Invocation과 canonical streaming event
 - Tool-call loop
 - Continuation Handle
-- workspace read/write/process/Git capability
+- workspace read/write/process/Git capability와 실행 권한 프로필
 - Crew Agent와 Flow NodeRun 연결
+- Agent Run admission snapshot, append-only evidence와 terminal summary
+- durable dispatch intent, 중복 실행 방지, descendant/effect reconciliation
+- 최소 context admission, bounded 원본 열람과 안전한 resume/park
 
-provider native CLI/harness에 의존하지 않는다.
+provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop를 먼저 완성하되 실행 identity가 NodeRun 없는 Room 요청을 원천 배제하지 않게 한다. Room 요청의 사용자-facing dispatch, 일반 Context Paging과 hybrid retrieval은 각각 C3, C1, C2에 남긴다.
+
+B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다.
 
 ### B5 — Developer execution loop
 
@@ -212,8 +236,12 @@ Implement
 - independent Reviewer Room/Lane
 - structured verdict/findings
 - bounded Fix/re-review
+- Review 결과·round expansion·completion contract의 atomic settlement
+- expansion idempotency와 crash/revision conflict fixture
 - no-op completion
 - failure classification
+
+Review 실행 성공과 Task 완료는 다르다. `changes_requested` 결과만 먼저 commit해 다음 Task가 시작되거나, 다음 라운드를 추가하기 전에 Task가 terminal로 굳는 경로를 허용하지 않는다. B2의 정적 DAG·AND 의미를 암묵적으로 바꾸지 않는다.
 
 ### B6 — Automatic integration과 next
 
@@ -223,11 +251,13 @@ Implement
 - expected base/head
 - commit creation
 - structural gate result binding
-- non-force fast-forward 또는 initial 3-way integration
-- remote/current ref confirmation
+- non-force fast-forward integration만 실행
+- durable integration intent와 remote/current exact ref confirmation
 - crash 중 `merging` recovery
 - merge 뒤 next ready Task 자동 claim
-- integration conflict park
+- base-advanced 또는 integration conflict park
+
+B6에서는 실제 3-way integration을 실행하지 않는다. 후속 지원 시 새 merge tree의 독립 review/gate와 head 재검증을 추가하며, 미사용 executor를 bootstrap에 미리 구현하지 않는다.
 
 B6 완료 뒤 첫 self-hosting dogfood를 실행한다.
 
@@ -253,6 +283,8 @@ B7은 bootstrap critical path의 종료다.
 - Context View recovery
 - model summary 없는 critical path
 
+B4의 최소 admission·payload reference·park 경계를 일반적인 자동 Paging으로 확장한다. C1을 기다리는 동안 oversized 요청을 허용하는 것은 아니다.
+
 ### C2 — Hybrid Context Resolver
 
 - exact Graph/Artifact reference
@@ -264,15 +296,21 @@ B7은 bootstrap critical path의 종료다.
 - `context.search/open/around`
 - prefix cache lineage
 
+B4의 exact reference 열람과 C2의 자동 hybrid search는 별도 범위다.
+
 ### C3 — Bridge Design Room
 
 - user Chat
+- Studio 공통 Agent loop에 Room request dispatch 연결
+- Room request identity, 권한·예산·suspend projection
 - Facilitator, Challenger, Goal Architect
 - Brainstorm/Explore
 - Grill/Challenge
 - Synthesize
 - Goal/Task Graph Draft
-- user/trusted publish
+- 승인된 draft revision/digest의 Flow command publish
+
+Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용 model/Tool loop나 placeholder Node를 추가하지 않는다. Room draft와 NodeRun output Artifact의 producer 경계를 유지한다.
 
 ### C4 — Maestro incident semantics
 
@@ -295,6 +333,7 @@ B7은 bootstrap critical path의 종료다.
 - capacity-1 integration head
 - deterministic integration queue
 - conflict repair Graph
+- 실제 3-way 지원 시 새 결과 tree review/gate와 expected head 재검증
 
 ### C6 — Improvement Analyst
 
@@ -378,4 +417,4 @@ integration and next task
 
 이 문서는 고정 release plan이 아니다. Maestro와 Improvement Analyst가 만든 Proposal 또는 사용자 Design Room을 통해 새 Goal/Task Graph revision으로 발전할 수 있다.
 
-그러나 첫 self-hosting 완료 조건을 달성하기 전에는 critical path에 직접 필요하지 않은 기능을 끼워 넣지 않는다.
+그러나 첫 self-hosting 완료 조건을 달성하기 전에는 critical path에 직접 필요하지 않은 기능을 끼워 넣지 않는다. 작업 순서와 완료 표시는 [Task queue](handoff/TASKS.md)가 관리하며 설계 계약 정리만으로 queue를 전진시키지 않는다.

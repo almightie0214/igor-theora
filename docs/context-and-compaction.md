@@ -26,9 +26,26 @@ Room Journal
 | **Room Journal** | 원본 message, event, decision, Tool receipt와 Artifact reference 보존 |
 | **Context View** | 특정 Agent Lane이 현재 model에 전달할 portable projection |
 | **Context Pager** | high-water에서 오래된 완결 segment를 low-water까지 기계적으로 page-out |
-| **Context Resolver** | 현재 Goal·Task·Node와 대화에 관련된 archive 원본을 기계적으로 검색·선택 |
+| **Context Resolver** | 현재 실행 요청과 대화에 관련된 archive 원본을 기계적으로 검색·선택 |
 | **Context Composer** | 계약, Skill, Tool, protected state, retrieval과 최근 대화를 provider request로 조립 |
 | **Semantic Enrichment** | embedding, label 또는 optional reranking으로 검색 index를 보강 |
+
+NodeRun 출처에서는 Goal·Task·Node를 작업 문맥으로 사용하고, Room 요청 출처에서는 승인된 request와 shared decision을 사용한다. Context를 구성하려고 존재하지 않는 Goal이나 Node를 만들지 않는다.
+
+## B4 최소 context admission과 resume
+
+B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 일반적인 high-water/low-water Paging과 C2의 hybrid retrieval 전체를 B4로 당기지는 않는다.
+
+1. **요청 전 admission:** 정확한 serialized envelope를 기준으로 model context 한도, output/reasoning reserve와 estimator의 불확실성 여유를 함께 검사한다. Context 한도를 넘는 것으로 알려진 요청은 전송하지 않는다. Provider가 실제 한도 초과를 반환해도 같은 envelope의 일반 retry로 반복하지 않는다.
+2. **큰 payload의 외부화:** Tool output과 Artifact 본문은 inline budget 안에서만 주입한다. 큰 원본은 durable reference, digest와 exact-open 경로로 보존하고 bounded excerpt와 provenance를 전달한다. Tool call/result identity와 causal group은 유지한다. 원본 없이 조용히 잘라 버리는 truncation으로 해결하지 않는다.
+3. **안전한 재구성 또는 park:** 원본과 checkpoint에서 필요한 계약·작업 상태·미해결 effect·원본 참조를 보존한 유효한 View를 만들 수 있을 때만 새 요청을 admission한다. B4가 아직 안전한 재구성을 제공하지 못하면 park하는 것이 정상 경로다. 같은 oversized View를 그대로 재개하지 않는다.
+4. **명시적 evidence:** 구성 실패는 `parked`와 `reason: context_capacity_exceeded`로 반환하며 View/route/policy reference, 크기 관측, checkpoint, remaining work와 재개에 필요한 변경을 남긴다. 이는 Node 의미적 failure도, 누적 비용·token budget exhaustion도 아니다. 실제 재개 조건을 충족하지 못하면 `resumable: true`라고 표시하지 않는다.
+
+NodeRun 출처에서는 Flow가 이 evidence를 받아 park/resume를 결정한다. Room 요청은 Studio의 실행 기록에 남긴다. 어느 쪽도 새 View 또는 허용된 더 큰 route 등의 실질적인 변경 없이 자동 재시도하지 않는다. Route 변경은 Agent/Project capability·budget·data-transfer policy를 지키고 invocation evidence에 남긴다.
+
+Context 재구성은 미정산 Tool effect를 취소하거나 replay-safe로 승격하지 않는다. `effect_unknown`이 있으면 effect reconciliation이 먼저이며, context 여유가 생겨도 그 제약은 유지된다. 새 View와 불일치하는 provider-native continuation은 재사용하지 않는다.
+
+B4 fixture는 oversized Tool 결과의 원본 재열람, 보호 대상만으로 한도 초과, provider의 한도 초과 응답, 변경 없는 resume 거부와 unresolved Tool identity 보존을 포함한다. 이 계약은 M2/B1·M3/B2에 provider/Context 구현을 추가하는 요구가 아니다.
 
 ## Room Journal
 
@@ -110,16 +127,20 @@ recent suffix budget
 Runtime protocol envelope
 Agent identity와 Role Contract
 Agent Tool Authority와 Effective Tool Set
-현재 Goal / Task / Node
-현재 input Artifact
-확정 Decision과 Open Question
-현재 NodeRun control
+현재 Goal / Task / Node 또는 Room request
+현재 input Artifact의 identity와 필요한 작업 projection
+확정 Decision과 Open Question의 현재 작업 projection
+현재 execution control
 unresolved ToolCall group
 명시적으로 pinned된 segment
 최근 대화 suffix
 ```
 
 이미 구조화된 Goal, Task, Node, Decision과 Artifact를 대화 요약에서 재구성하지 않는다. owner의 exact projection을 protected context로 가져온다.
+
+보호하는 사실과 매 요청에 펼치는 원문 크기는 다르다. 큰 Artifact와 근거 원문은 stable identity/type/digest, 필요한 structured fields와 bounded source range를 주입하고 본문은 exact-open으로 읽을 수 있다. 이 선택은 source-linked projection이며 LLM summary로 원본을 대체하는 것이 아니다.
+
+Role Contract, authority, 현재 요청의 필수 제약과 unresolved Tool group의 control/identity는 크기를 맞추려고 조용히 버리지 않는다. Tool 결과 본문을 외부화해도 group의 call/result 관계와 미정산 상태는 보호한다. 최소 보호 envelope와 reserve만으로 한도를 넘거나 과도한 pin 때문에 안전한 View를 만들 수 없으면 admission을 거부하고 필요한 변경을 기록한다.
 
 ### Causal segment
 
@@ -146,7 +167,7 @@ start/end sequence
 message identities
 content digest
 participants and message kinds
-Goal / Task / Node / NodeRun references
+Goal / Task / Node / NodeRun 또는 Room request references
 Artifact references
 Tool call identities
 created time range
@@ -168,7 +189,7 @@ token estimate
 6. 실패하면 current View 유지
 ```
 
-컴팩션이 필요한데 안전한 candidate를 만들 수 없다면 oversized provider request를 보내지 않고 해당 Model Invocation admission을 중단한다. 이 실패는 Studio 내부의 단일 runtime failure이며 외부 승인 절차를 시작하지 않는다.
+컴팩션이 필요한데 안전한 candidate를 만들 수 없다면 oversized provider request를 보내지 않고 해당 Model Invocation admission을 중단한다. 이 실패는 Studio의 context admission evidence로 위 B4 계약처럼 반환하며, 컴팩션 자체에 외부 승인 절차를 추가하지 않는다. 예산·권한·route를 바꾸는 별도 복구 행동은 각 owner의 기존 승인 정책을 따른다.
 
 ## Context Resolver
 
@@ -178,7 +199,7 @@ Context Resolver의 authoritative path는 기계적이다.
 
 ```text
 1. exact reference
-   - 현재 Goal, Task, Node와 Artifact가 직접 참조한 segment
+   - 현재 실행 요청과 Artifact가 직접 참조한 segment
 
 2. Graph and Artifact lineage
    - 현재 input을 만든 결정·실행·대화
@@ -235,7 +256,7 @@ context.around
 artifact.open
 ```
 
-Tool도 Agent의 visibility와 Tool Authority를 지킨다.
+Tool도 Agent의 visibility와 Tool Authority를 지킨다. B4의 bounded 원본 열람은 이 전체 hybrid search 구현을 요구하지 않는다.
 
 ## Local embedding
 
@@ -306,9 +327,9 @@ Stable Prefix
 - stable Tool schemas
 
 Protected Work Context
-- Goal / Task / Node
+- Goal / Task / Node 또는 승인된 Room request
 - Decision / Open Question
-- input Artifact and execution scope
+- input Artifact references and execution scope
 
 Retrieved Original Context
 - selected Archive Segments with source references
@@ -329,7 +350,7 @@ retrieval range 축소
 오래된 recent suffix 추가 page-out
 ```
 
-Role Contract, Tool authority, current Goal/Task/Node와 unresolved Tool group은 제거하지 않는다.
+Role Contract, Tool authority, 현재 요청의 필수 제약과 unresolved Tool group은 제거하지 않는다. 그래도 envelope가 들어가지 않으면 위 admission 실패 경로를 따른다.
 
 ## Retrieval provenance
 
@@ -362,7 +383,7 @@ stable Tool schemas
 다음은 뒤쪽에 둔다.
 
 ```text
-Goal/Task/Node input
+현재 실행 요청의 input
 retrieved context
 recent dialogue
 current input and Tool results

@@ -19,6 +19,25 @@
 11. [외부 Plugin](plugins.md)
 12. [Bootstrap 로드맵](bootstrap-roadmap.md)
 
+## 계약별 정본과 적용 시점
+
+정의는 해당 owner 문서에서 관리하고 로드맵은 적용 시점을 연결한다. 같은 계약을 이슈·handoff·여러 설계 문서에서 독립적으로 재정의하지 않는다.
+
+| 확인할 계약 | 정본 |
+| --- | --- |
+| 용어, writer, Room draft와 Flow Artifact의 구분 | [용어와 소유권](glossary-and-ownership.md) |
+| Tool 권한과 실제 process 실행 프로필 | [실행 권한 경계](agents-and-runtime.md#실행-권한-경계) |
+| Admission snapshot, 실행 evidence와 terminal summary | [Run Manifest](agents-and-runtime.md#run-manifest) |
+| NodeRun/Room 요청 출처와 단일 Studio Agent loop | [Agent Run 실행 출처](agents-and-runtime.md#agent-run과-실행-출처) |
+| Count-unbounded, Progress Lease와 명시적 예산 | [Agent Run 예산](agent-run-budget.md) |
+| B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
+| B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
+| B6 FF-only와 후속 3-way의 tree 재검증 | [Integration](graph-execution.md#integration) |
+| 승인된 draft publish와 direct DB seed 금지 | [Bridge 입력 경계](bridge-and-goal-authoring.md#기존-task-직접-입력) |
+| 어떤 milestone에서 구현·검증할 것인가 | [Milestone별 선행 계약](bootstrap-roadmap.md#milestone별-선행-계약) |
+
+M2/B1·M3/B2의 현재 Task 경계는 유지한다. B4의 최소 context 안전 경계를 C1/C2 전체 구현과 혼동하지 않으며, B5의 동적 expansion이나 C3의 Room request dispatch를 M3에 앞당기지 않는다. 설계에 계약이 추가됐다는 사실은 그 기능의 구현 완료를 뜻하지 않는다.
+
 ## Structural complexity gate
 
 Repository source의 구조 정책은 [`code-structure-policy.md`](code-structure-policy.md)가 정본이며, `cmd/structurecheck`가 이를 기계적으로 검사한다. Repository root에서 task의 임시 출력 경로에 checker를 build한 뒤 이번 build의 binary를 직접 실행한다.
@@ -53,7 +72,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [M2 / B1 — Maestro가 Bridge process를 기동하는 최소 Go skeleton](design/M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)
 - [M3 / B2 — Flow Graph kernel](design/M3-B2-FLOW-GRAPH-KERNEL.md)
 
-구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다.
+구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3 이후 상세 명세를 작성할 때에는 위 정본과 로드맵의 선행 계약을 반영한다.
 
 ## 문서 규칙
 
@@ -65,6 +84,8 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - managed Agent Run의 미지정 step budget은 count-unbounded다. 작은 숨은 `max_steps` 기본값을 도입하지 않는다.
 - legacy 이름인 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession과 Attempt는 역사적 비교나 migration 설명에서만 사용한다.
 - 내부 source는 Plugin이라고 부르지 않는다. Plugin은 외부에서 설치되는 확장만 의미한다.
+- 계약 변경은 용어 정의, owner 문서와 로드맵의 관련 참조를 같은 변경에서 맞춘다. 이슈 요약만으로 정본의 안전 경계를 약화하지 않는다.
+- 문서 정리만으로 relay-owned Task 완료 표시나 `CURRENT_STATE.md`를 전진시키지 않는다.
 
 ## 현재 상태
 

@@ -84,6 +84,14 @@ Bridge에서 새 채팅 생성
 
 Bridge는 Room Journal의 write owner가 아니며 Studio의 Room command를 호출한다.
 
+### Publish 전 Agent 실행
+
+Design Room은 Goal/Task를 publish하기 전에도 Agent를 호출할 수 있다. Studio의 Agent Run은 NodeRun 또는 승인된 Room 요청 중 하나를 출처로 사용한다. Room request ID와 trigger journal event를 durable하게 연결하고, 같은 요청의 재전송을 새 실행으로 오인하지 않는다.
+
+Room 요청에도 Crew authority, Project policy, request scope, budget, context admission과 effect reconciliation을 적용한다. Bridge는 별도 model/Tool loop를 만들지 않으며 Chat을 위해 placeholder Flow Node를 생성하지 않는다. 실행 결과·대기·suspend는 Studio의 Room projection으로 표시한다.
+
+실행 출처의 정본은 [Agent와 Studio Runtime](agents-and-runtime.md#agent-run과-실행-출처), 예산은 [Agent Run 진행과 예산](agent-run-budget.md)을 따른다. B4는 공통 실행 계약과 NodeRun 기반 loop를 먼저 만들고, 사용자-facing Room request dispatch와 publish 연결은 C3 범위다.
+
 ## Brainstorm과 Grill의 차이
 
 ### Brainstorm / Explore
@@ -183,7 +191,7 @@ optional Domain Specialist
 
 ## 공유 Artifact
 
-대화 전체가 Goal 정본이 되지 않는다. 중요한 결과를 구조화된 Artifact로 만든다.
+대화 전체가 Goal 정본이 되지 않는다. 중요한 결과를 구조화된 협업 산출물로 만든다.
 
 ```text
 Problem Statement
@@ -197,7 +205,9 @@ Risk Register
 Improvement Proposal
 ```
 
-Artifact는 source Room, message/segment range와 producer Agent를 가리킨다.
+Publish 전 draft는 Studio의 Room/shared record이며 source Room, message/segment range, producer Agent/Agent Run과 digest를 가리킨다. 이를 NodeRun이 생성한 Flow-owned output Artifact와 혼동하지 않는다. Draft를 만들기 위해 가짜 producer NodeRun을 발급하지 않는다.
+
+Publish는 승인된 draft의 정확한 내용과 source reference를 Flow command로 전달하는 경계다. B2는 NodeRun output만 Artifact로 수락하고 외부 seed Artifact를 지원하지 않는다는 계약을 유지한다. C3는 Room draft를 Goal/Task publish input으로 연결하며 draft row를 Flow Artifact table에 직접 복사하지 않는다.
 
 ## Goal
 
@@ -269,17 +279,18 @@ UI 또는 명시적 자연어 승인 뒤 publish한다.
 
 정해진 source의 Improvement Proposal 같은 draft를 Inbox에 자동 등록한다. 바로 실행 Graph에 넣는 것과는 구분한다.
 
-Bridge의 optimistic UI가 owner receipt보다 먼저 Goal이나 Task를 authoritative하게 표시하지 않는다.
+승인은 사용자/정책 provenance와 해당 draft revision/digest에 연결한다. 승인 뒤 바뀐 draft나 Agent가 인용한 발언을 새 publish authorization으로 간주하지 않는다. Bridge의 optimistic UI가 owner receipt보다 먼저 Goal이나 Task를 authoritative하게 표시하지 않는다.
 
 ## 기존 Task 직접 입력
 
-Bootstrap 단계에서는 Codex나 사용자가 database/CLI/API를 통해 Task를 직접 넣을 수 있다. 이 경로도 Flow의 canonical Goal/Task command로 수렴시키는 것이 최종 목표다.
+Bootstrap 입력기, 사용자 CLI/API와 test fixture도 Flow의 canonical Goal/Task publish command로 수렴한다. 편의를 이유로 외부 producer가 Flow table에 Task를 직접 seed하는 예외는 두지 않는다.
 
-초기 편의를 위해 direct DB seed를 허용하더라도:
+- 최초 생성부터 Graph validation, project scope, stable key와 command idempotency를 적용한다.
+- Goal/Task/Graph, event와 receipt는 Flow transaction으로 함께 저장한다.
+- 외부 producer는 state, NodeRun, Artifact 수락과 merge 결과를 직접 수정하지 않는다.
+- Seed helper가 필요하면 Flow command를 호출하는 얇은 입력 adapter로 만든다.
 
-- Task 생성 이후 lifecycle writer는 Flow 하나다.
-- state, NodeRun, merge 결과를 외부 producer가 직접 수정하지 않는다.
-- stable Task key로 중복 insert를 막는다.
+M3/B2에서는 test harness가 이 경계를 검증한다. 이 문구가 B2에 사용자 CLI/API, Room publish나 direct DB seed를 추가하라는 요구는 아니다.
 
 ## Room과 Execution Graph 연결
 
@@ -345,7 +356,7 @@ Self-hosting critical path 뒤 다음 순서로 구현한다.
 
 ```text
 1. Room message UI/API
-2. Facilitator 단일 Agent Chat
+2. Facilitator 단일 Agent Chat과 Room request dispatch
 3. Challenger 호출과 Challenge mode
 4. Goal Draft / Task Graph Draft
 5. 사용자 publish

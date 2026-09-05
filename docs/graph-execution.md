@@ -79,7 +79,7 @@ Git 명령 한 번
 Agent의 일반 대화 turn
 ```
 
-이들은 NodeRun 내부 event와 receipt다.
+이들은 실행 출처에 따라 NodeRun 또는 Room 요청 내부의 event와 receipt다. NodeRun 없는 Room 대화를 위해 placeholder Node를 만들지 않는다.
 
 ## Edge
 
@@ -153,7 +153,7 @@ Merged Commit
 Improvement Proposal
 ```
 
-Artifact에는 stable identity, content digest, producer NodeRun, source lineage와 visibility가 있어야 한다. 큰 payload는 content-addressed blob으로 외부화할 수 있다.
+Artifact에는 stable identity, content digest, producer NodeRun, source lineage와 visibility가 있어야 한다. 큰 payload는 content-addressed blob으로 외부화할 수 있다. Publish 전 Room draft의 producer와 Flow Artifact의 경계는 [Bridge와 Goal 작성](bridge-and-goal-authoring.md)의 공유 Artifact 절을 따른다.
 
 ## Ready Frontier
 
@@ -203,15 +203,17 @@ capability_unavailable
 
 Flow의 retry decision은 spawn, model call과 Git mutation이 없는 deterministic policy로 둔다. 동일한 evidence와 policy revision은 동일한 action을 만든다.
 
+B4에서 안전한 context를 구성하지 못한 경우에는 `parked(reason=context_capacity_exceeded)`로 연결한다. 동일한 oversized envelope를 일반 provider retry로 반복하지 않으며, 새 Context View나 허용된 route 변경과 effect safety가 확인되어야 재개할 수 있다. 이는 B2에 provider-specific 판정이나 새 executor를 추가하는 요구가 아니다.
+
 ## 실패 지점에서 재시작
 
 프로그램이 중단된 경우 전체 Graph를 다시 시작하지 않는다.
 
 ```text
-1. running lease가 만료된 NodeRun을 interrupted로 기록한다.
+1. old epoch 또는 만료된 claim의 NodeRun을 interrupted로 기록한다.
 2. 이미 성공한 Node와 Artifact는 그대로 둔다.
 3. interrupted Node의 input, workspace, Agent Lane, Tool effect를 확인한다.
-4. 같은 Node의 다음 NodeRun을 생성한다.
+4. replay safety와 retry/resume policy가 허용할 때 같은 Node의 다음 NodeRun을 생성한다.
 5. downstream Node는 기존 Edge에 의해 계속 대기한다.
 ```
 
@@ -224,8 +226,8 @@ Fix #1 / Run 1 = interrupted
 Review #2 = pending
 Integrate = pending
 
-restart 후
-→ Fix #1 / Run 2부터 진행
+restart 후 replay safety 확인
+→ Fix #1 / Run 2부터 진행, 불명확하면 park
 ```
 
 ## Loop 표현
@@ -240,7 +242,32 @@ Review #1
 → Review #3
 ```
 
-이렇게 해야 review round, finding lineage, retry limit와 실패 지점을 명확하게 볼 수 있다. 같은 review result로 동일한 expansion이 중복 생성되지 않도록 source Node와 result digest를 idempotency identity로 사용한다.
+이렇게 해야 review round, finding lineage, retry limit와 실패 지점을 명확하게 볼 수 있다. 같은 review result로 동일한 expansion이 중복 생성되지 않도록 execution Graph identity, source Node와 accepted result digest를 idempotency identity로 사용한다. 사용하는 template revision도 고정한다.
+
+### B5 expansion과 완료 판정
+
+B2의 정적 DAG에서는 Review가 `changes_requested`를 정상 반환한 것도 Node 실행 성공이다. B5에서는 그 결과에 따른 다음 라운드가 아직 없다는 이유로 Task를 성공 또는 실패로 조기 정산하면 안 된다.
+
+B5의 versioned 개발 template은 다음을 **하나의 Flow transaction**으로 commit한다.
+
+```text
+current revision / accepted result / expansion identity 검증
+→ Review 결과와 findings 정산
+→ 필요한 Fix / Review / branch completion Node·Edge 추가
+→ 새 immutable Graph revision과 completion contract 게시
+→ skip / Task·Goal completion / Ready Frontier 판정 반영
+→ event / command·result·expansion receipt commit
+```
+
+- Expansion 계획은 순수하게 계산하고 transaction 안에서 expected revision과 입력을 재검증한다. 외부 model/Tool/Git 실행을 transaction 안에 넣지 않는다.
+- Reader와 scheduler는 변경 전 snapshot 또는 확장·정산이 모두 끝난 snapshot만 본다. Review 결과만 먼저 성공으로 공개하고 나중에 확장하는 두 단계 처리는 B5의 기본 계약이 아니다.
+- 새 revision에서도 과거 NodeRun의 실행 revision, accepted result와 terminal history는 덮어쓰지 않는다. 현재 topology/completion projection만 새 revision을 따른다.
+- 동일 result 재전송은 기존 expansion receipt를 반환한다. 다음 round, findings와 event가 중복 생성되지 않는다.
+- 유효하지 않은 expansion은 전체 transaction을 rollback하며 Task 완료나 downstream admission을 남기지 않는다.
+- Review round가 소진됐다고 unresolved findings를 Task 성공으로 바꾸지 않는다. Template의 명시적인 park 또는 Human Input 경로로 이어야 한다.
+- Branch별 completion leaf와 AND semantics는 유지한다. 공통 OR join이 필요하면 별도 typed semantics와 fixture를 추가하며 기존 AND를 조용히 바꾸지 않는다.
+
+B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, revision CAS 충돌, round exhaustion과 다음 Task 조기 claim 방지를 포함한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
 
 ## 초기 개발 template
 
@@ -261,7 +288,7 @@ Implement
 - Review pass 뒤 reviewed exact tree를 integration한다.
 - Bootstrap mode에서는 mandatory validation Node를 두지 않는다.
 - merge가 remote/current integration head에 확인된 뒤에만 다음 Task를 진행한다.
-- no-op candidate도 Reviewer pass이면 정상 완료할 수 있다.
+- no-op candidate도 Reviewer pass와 해당 integration/ref 확인 조건을 충족하면 정상 완료할 수 있다.
 
 ## Integration
 
@@ -278,18 +305,34 @@ Flow
 Studio
 - tree capture
 - commit creation
-- 3-way merge 실행
+- 정책이 허용한 Git integration 실행
 - push
 - remote ref 확인
 ```
 
-초기에는 direct non-force fast-forward integration을 우선한다. base가 전진했거나 conflict가 발생하면 force하지 않고 Node를 blocked/parked 상태로 두고 후속 Graph 경로를 선택한다.
+### B6 bootstrap은 FF-only
+
+B6에서 실제 자동 integration은 **non-force fast-forward만** 허용한다. 3-way integration은 후속 확장 범위이며 이를 위해 미사용 executor나 범용 merge framework를 미리 만들지 않는다.
+
+```text
+Reviewer가 검토한 candidate tree
+= structural gate가 검사한 tree
+= publish할 integration commit의 tree
+```
+
+Expected base/head가 전진했거나 다른 값이면 기존 candidate를 자동 rebase/3-way merge하거나 force하지 않고 park한다. 새 mutation 전 expected head를 확인하고, push 성공 응답만 믿지 않고 target ref의 exact commit을 확인한 뒤에만 Task 완료와 next admission을 허용한다. No-op도 review/gate와 expected head/ref 확인을 생략하지 않는다.
+
+실행 전 durable integration intent에 target ref, expected old head, candidate commit/tree와 review/gate reference를 남긴다. Push 뒤 응답 또는 result commit을 잃었으면 intent와 실제 ref를 대조해 이미 수행된 integration을 정산한다. 이미 수행한 효과의 재관찰과 base가 달라진 상태에서 새 mutation을 시도하는 것은 구분한다. 확인되지 않은 push를 blind replay하지 않으며 불명확하면 park한다.
+
+### 후속 3-way integration
+
+병렬 integration 등을 위해 실제 3-way를 도입할 때 merge 결과 tree가 기존 candidate와 달라지면 새 immutable candidate로 고정한다. 그 exact tree에 대한 독립 review와 structural gate를 다시 통과한 뒤 publish한다. Clean merge는 기존 review를 재사용할 근거가 아니다. Publish 직전 expected head를 재검증하며 다시 바뀌면 최신 결과에 맞는 새 경로를 선택한다.
 
 병렬 실행이 추가되면 구현과 리뷰는 병렬로 진행할 수 있지만 integration-head mutation은 capacity 1 resource로 직렬화한다.
 
 ## Dynamic Graph Revision
 
-Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다.
+Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다. 아래 exceptional repair는 C4 범위이며 B5의 정상 template expansion과 권한·목적을 구분한다.
 
 ### Task supersede
 
