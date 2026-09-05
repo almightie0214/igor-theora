@@ -84,6 +84,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 
 - [M1 / B0 — Repository authority와 structural complexity gate](design/M1-B0-REPOSITORY-STRUCTURE-GATE.md)
 - [M2 / B1 — Maestro가 Bridge process를 기동하는 최소 Go skeleton](design/M2-B1-MAESTRO-BRIDGE-PROCESS-SKELETON.md)
+- [B1 → B2 구현 인계와 보존할 검증](handoff/M2-B1-TO-B2.md)
 - [M3 / B2 — Flow Graph kernel](design/M3-B2-FLOW-GRAPH-KERNEL.md)
 - B6-UI 상세화 기준: [UI](ui-design.md), [Flow 실행 범위](execution-scopes.md), [계정·rotation](provider-accounts-and-rotation.md)
 
