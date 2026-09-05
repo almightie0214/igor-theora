@@ -367,6 +367,21 @@ B4의 exact reference 열람과 C2의 자동 hybrid search는 별도 범위다.
 
 Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용 model/Tool loop나 placeholder Node를 추가하지 않는다. Room draft와 NodeRun output Artifact의 producer 경계를 유지한다. B6-UI의 정리된 Task 입력과 기존 Lane 메시지를 AI 기반 목표 작성·독립 Room 대화로 확장하며 기존 운영 UI를 다시 만들지 않는다.
 
+### C3-Gate — Goal 완료 검토와 보완 루프
+
+후속 계획: [Goal Completion Gate](goal-completion-gate.md). B7 self-hosting 이후 C3 다음에 추가하며 기존 C4–C8 번호는 유지한다. Goal 사이의 별도 승인이 아니라 해당 Goal 자체의 완료 조건이다.
+
+- 승인된 Goal 완료 조건과 프로젝트 방향성·복잡도 기준·제약·계약의 exact revision 고정
+- 통합된 구현 snapshot과 증거를 독립 Goal Reviewer가 검토
+- `pass`, `changes_requested`, `needs_attention`을 검토 실행 종료와 구분
+- Flow가 사전 승인된 scope·권한·budget 안의 보완 Task와 재검토를 연결하고 유효한 pass에서만 Goal 완료
+- 구현 Task 통합 완료와 Goal 완료를 UI에서 구분하고 finding·보완·round 이력 표시
+- 새 versioned Goal template부터 적용하며 완료된 Goal과 진행 중 계약을 소급 변경하지 않음
+
+최소 완료 조건은 보완 Task → 독립 리뷰·통합 → 새 Gate pass → Goal 완료의 실제 흐름, 미승인 범위 확대 차단, stale/중복 결과와 crash의 조기 완료 방지, 기존 Goal 이력 보존이다. 증거 부족·기준 충돌·보완 정책 소진은 사용자 판단 대기로 남긴다. 상세한 범위와 acceptance는 후속 계획을 따른다.
+
+C4 일반 복구, C6 Improvement Analyst와 sub-agent 기능은 선행 조건이 아니다. B0–B7·B6-UI·M2/M3 완료 규칙과 현재 Task queue는 그대로이며, 지금 Gate 전용 schema·빈 API·별도 실행 계층을 추가하지 않는다. `Task까지` 실행을 Goal Gate나 보완 작업으로 암묵적으로 확대하지 않는다.
+
 ### C4 — Maestro incident semantics
 
 B6의 integration conflict 전용 복구를 일반 incident로 확장한다.
