@@ -95,7 +95,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [M9 / B7 — 운영 UI를 사용한 self-hosting cutover](design/M9-B7-SELF-HOSTING-CUTOVER.md)
 - B6-UI 상세화 기준: [UI](ui-design.md), [Flow 실행 범위](execution-scopes.md), [계정·rotation](provider-accounts-and-rotation.md)
 
-구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3–B7은 M4–M9의 83개 Task로 분해했으며 B6-UI를 M8로 포함한다. 분해는 구현 완료나 실행 범위 확대 승인을 뜻하지 않는다.
+구현 순서는 [Task queue](handoff/TASKS.md)로 관리한다. 각 worker와 Reviewer는 주입된 Task가 참조하는 milestone의 **Task별 완료 경계**를 적용한다. Milestone 전체 acceptance를 선행 Task의 완료 조건으로 당겨 적용하지 않는다. B3–B7은 M4–M9의 88개 Task로 분해했으며 B6-UI를 M8로 포함한다. 분해는 구현 완료나 실행 범위 확대 승인을 뜻하지 않는다.
 
 ## 문서 규칙
 

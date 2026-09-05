@@ -2,7 +2,7 @@
 
 > 상태: 분해 완료 · 구현 대기. 선행: M6-T16 및 M6/B5 독립 마감.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 14개 Task를 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 15개 Task를 문서·큐에 적힌 순서대로 수행한다.
 
 ## 목표와 완료 경계
 
@@ -50,8 +50,8 @@
 - 담당: Studio.
 - 선행: M7-T02.
 - 먼저 읽기: [정본 절](../graph-execution.md#b6-게시와-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Flow internal executor에서 exact M을 H→M ancestry 보존 조건으로 게시한다. 실제 ref update/transport 경계에 expected-H 조건을 결합한다.
-- 완료 조건: 외부 writer가 ref를 바꾸는 경합에서 fail closed하고 force publish하지 않는다. 단순 사전 read+무조건 push로 CAS를 대신하지 않는다. Publish 시 다른 merge tree를 계산하지 않는다.
+- 산출물: Flow의 publish admission/intent를 받아 Studio internal Git executor가 exact M을 H→M ancestry 보존 조건으로 게시한다. 실제 ref update/transport 경계에 expected-H 조건을 결합하고 effect/ref evidence를 Flow에 반환한다.
+- 완료 조건: 외부 writer가 ref를 바꾸는 경합에서 fail closed하고 force publish하지 않는다. 단순 사전 read+무조건 push로 CAS를 대신하지 않는다. Publish 시 다른 merge tree를 계산하지 않는다. Git transport/credential은 Studio에만 두고 Studio는 Flow table이나 Task completion을 쓰지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M7-T04
@@ -98,14 +98,25 @@
 - 완료 조건: Conductor는 Crew snapshot으로 resolve되고 write 권한/Graph mutation을 얻지 않는다. Coordinator/staffing 역할이나 새 공통 prompt를 추가하지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
+### M7-T15
+
+**Conflict 분석의 Flow command와 atomic admission**
+
+- 담당: Flow.
+- 선행: M7-T07.
+- 먼저 읽기: [정본 절](../maestro.md#bootstrap-integration-conflict-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
+- 산출물: Maestro가 소비할 typed conflict-analysis request를 정의한다. Source notification·현재 revision·scope·budget·effect 상태를 검증해 Conductor analysis Node와 completion 대기·event/receipt를 atomic하게 연결하고 기존 claim/request로만 dispatch한다.
+- 완료 조건: 동일 notification/command와 Maestro·Bridge restart에서 analysis Node 하나와 active NodeRun 최대 하나를 확인한다. Stale revision·잘못된 scope·소진 예산·미정산 effect는 dispatch 전에 거부/park한다. 분석 성공은 Task 완료가 아니고 기존 Publish completion을 보존한다.
+- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+
 ### M7-T08
 
 **Maestro conflict incident의 중복 방지**
 
 - 담당: Maestro.
-- 선행: M7-T07.
+- 선행: M7-T15.
 - 먼저 읽기: [정본 절](../maestro.md#bootstrap-integration-conflict-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Flow notification을 소비하고 source identity에 묶인 incident·진단 요청 receipt를 저장한다. Flow command로 Conductor NodeRun을 요청한다.
+- 산출물: Flow notification을 소비하고 source identity에 묶인 incident·진단 요청 receipt를 저장한다. M7-T15의 Flow conflict-analysis command로 Conductor 실행을 요청하고 Flow result/query로 결과를 읽는다.
 - 완료 조건: Maestro/Bridge restart·중복 알림이 두 incident/진단 Run을 만들지 않는다. Process supervisor의 health 실패와 의미적 conflict lifecycle을 분리한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
@@ -116,7 +127,7 @@
 - 담당: Maestro.
 - 선행: M7-T08.
 - 먼저 읽기: [정본 절](../maestro.md#bootstrap-integration-conflict-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Conductor 결과와 현재 head/revision을 읽어 재준비·원 Implementer/독립 Fixer·park/사용자 판단의 typed command를 결정한다.
+- 산출물: Conductor 결과와 현재 head/revision을 읽어 재준비·original_implementer_resume·isolated_fixer·park/사용자 판단의 typed command를 결정한다. M6-T14의 두 수정 배정 계약을 재사용한다.
 - 완료 조건: 기존 scope/권한/budget 내 policy-authorized repair는 매회 승인 대기가 없다. 의미/권한 변경과 일반 Graph redesign은 명시적으로 park/승인 요청한다. 별도 model loop를 만들지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
@@ -127,19 +138,19 @@
 - 담당: Flow.
 - 선행: M7-T09.
 - 먼저 읽기: [정본 절](../maestro.md#bootstrap-integration-conflict-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Source conflict·expected revision·scope·budget·command digest를 검증하고 repair Node/Edge/completion/event/receipt를 한 transaction에 적용한다.
-- 완료 조건: 잘못된 scope/revision·forged source를 거부하고 재전송·crash에 중복 Fixer가 없다. Effect가 남은 branch를 조기 대체하지 않는다.
+- 산출물: Source conflict·expected revision·scope·budget·수정 배정·command digest를 검증하고 repair Node/Edge/completion/event/receipt를 한 transaction에 적용한다.
+- 완료 조건: 잘못된 scope/revision·forged source·미허용 수정 배정을 거부하고 재전송·crash에 중복 repair Run이 없다. Effect가 남은 branch를 조기 대체하지 않는다. M6-T14의 Run/Lane·authority/usage binding을 보존한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M7-T11
 
-**Conflict Fixer의 해결 후보와 재검토**
+**Conflict 수정 배정의 해결 후보와 재검토**
 
 - 담당: Studio / Flow template 소비.
 - 선행: M7-T10.
 - 먼저 읽기: [정본 절](../maestro.md#bootstrap-integration-conflict-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 별도 workspace에 conflict work packet을 전달하고 새 구현 Artifact를 기존 Prepare/Gate/Review로 돌려보낸다.
-- 완료 조건: 실제 textual/rename conflict를 수정해도 Maestro 승인만으로 게시하지 않는다. Resolver private Lane 없이 독립 리뷰하고 재진입한 최신 H로 다시 준비한다.
+- 산출물: M6-T14의 typed 배정에 따라 원 Implementer의 기존 Lane/checkpoint에서 새 Run으로 재개하거나 독립 Fixer Lane/workspace로 conflict packet을 전달한다. 소유된 repair workspace와 새 구현 Artifact를 기존 Prepare/Gate/Review로 연결한다.
+- 완료 조건: 두 배정에서 실제 conflict 해결·새 manifest·기존 terminal 기록 보존을 확인한다. Maestro 승인만으로 게시하지 않고 resolver private Lane 없이 독립 리뷰한다. 재진입한 최신 H로 재준비하며 수정 Run의 effect/권한 경계를 유지한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M7-T12

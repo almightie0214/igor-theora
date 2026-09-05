@@ -2,7 +2,7 @@
 
 > 상태: 분해 완료 · 구현 대기. 선행: M5-T22 및 M5/B4 독립 마감.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 16개 Task를 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 16개 Task를 문서·큐에 적힌 순서대로 수행한다.
 
 ## 목표와 완료 경계
 
@@ -167,13 +167,13 @@
 
 ### M6-T14
 
-**Fix 뒤 새 preparation과 bounded round**
+**원 Implementer/독립 Fixer 배정과 새 review round**
 
 - 담당: Flow template / Studio 소비.
 - 선행: M6-T13.
-- 먼저 읽기: [정본 절](../graph-execution.md#b5-expansion과-완료-판정)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 확인된 finding을 Fixer work packet으로 연결하고 새 C→Prepare/Gate/Review 경로를 전개한다. 명시 round policy를 기록한다.
-- 완료 조건: 고친 source를 바로 Publish로 보내지 않는다. Round exhaustion은 unresolved finding과 checkpoint를 보존해 park하며 Agent Step cap으로 대신하지 않는다.
+- 먼저 읽기: [정본 절](../agents-and-runtime.md#fix-경로)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
+- 산출물: 확인된 finding의 수정 배정을 original_implementer_resume 또는 isolated_fixer로 고정한다. 전자는 기존 Implementer Lane/checkpoint에 새 Run·manifest를 연결하고 후자는 격리된 Fixer Lane을 만든다. 두 경로 모두 새 C→Prepare/Gate/Review로 전개한다.
+- 완료 조건: 국소 finding은 원 Implementer 경로, 구조 finding은 독립 Fixer 경로로 검증한다. Terminal Run을 reopening하지 않고 Crew authority·과거 소비/미정산 usage를 보존한다. Reviewer는 수정하지 않으며 명시 round exhaustion은 checkpoint와 finding을 가진 park다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M6-T15

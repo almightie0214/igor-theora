@@ -2,7 +2,7 @@
 
 > 상태: 분해 완료 · 구현 대기. 선행: M8-T18 및 M8/B6-UI 독립 마감.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 5개 Task를 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 5개 Task를 문서·큐에 적힌 순서대로 수행한다.
 
 ## 목표와 완료 경계
 
@@ -38,7 +38,7 @@
 - 담당: Bridge UI 실사용.
 - 선행: M9-T01.
 - 먼저 읽기: [정본 절](../ui-design.md#10-b6-ui와-b7-acceptance)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: M8 화면에서 역할 모델·전역 account/rotation·profile을 설정하고 Goal/Task를 Flow publish한다. D까지 범위를 preview·승인한다.
+- 산출물: M8 화면에서 역할 모델·전역 account/rotation과 M8-T21의 실행 budget·concurrency·profile 승인을 설정하고 Goal/Task를 Flow publish한다. D까지 범위를 preview·승인한다.
 - 완료 조건: UI receipt와 Flow revision/digest·scope membership을 대조한다. 직접 DB seed·AR queue 입력 없이 처리하고 secret은 evidence에서 제외한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 

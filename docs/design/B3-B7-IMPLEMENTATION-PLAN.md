@@ -13,11 +13,11 @@ Sol high worker가 한 태스크씩 구현할 수 있도록 **한 visible behavi
 | M4 / B3 | [Crew registry와 immutable 역할 설정](M4-B3-CREW-REGISTRY.md) | 8 | M3-T09 및 M3/B2 독립 마감 |
 | M5 / B4 | [Studio 직접 HTTP runtime과 실행 안전 경계](M5-B4-STUDIO-RUNTIME.md) | 22 | M4-T08 및 M4/B3 독립 마감 |
 | M6 / B5 | [병렬 개발 실행과 검토할 integration candidate](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 16 | M5-T22 및 M5/B4 독립 마감 |
-| M7 / B6 | [검증된 후보 게시와 Maestro conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 14 | M6-T16 및 M6/B5 독립 마감 |
-| M8 / B6-UI | [최소 운영 UI와 Flow 실행 범위](M8-B6-UI-OPERATIONS.md) | 18 | M7-T14 및 M7/B6 독립 마감 |
+| M7 / B6 | [검증된 후보 게시와 Maestro conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 15 | M6-T16 및 M6/B5 독립 마감 |
+| M8 / B6-UI | [최소 운영 UI와 Flow 실행 범위](M8-B6-UI-OPERATIONS.md) | 22 | M7-T14 및 M7/B6 독립 마감 |
 | M9 / B7 | [운영 UI를 사용한 self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8-T18 및 M8/B6-UI 독립 마감 |
 
-총 83개다. 각 milestone의 T01부터 마지막까지 순차 실행한다. 표의 선행 milestone은 전체 독립 마감 후 다음 범위를 연다. 이 큐의 순차 개발과 B5 제품의 실제 병렬 실행은 다른 층위다.
+총 88개다. 각 milestone은 문서와 큐의 표시 순서대로 실행하며 Task ID의 숫자로 재정렬하지 않는다. M7-T15와 M8-T19–T22는 기존 ID를 보존한 보완 Task다. 표의 선행 milestone은 전체 독립 마감 후 다음 범위를 연다. 이 큐의 순차 개발과 B5 제품의 실제 병렬 실행은 다른 층위다.
 
 [기존 작업 큐](../handoff/TASKS.md)의 M1/M2 완료 기록과 M3 순서·미완료 표시는 유지한다. 첫 미완료는 M3-T01이다. 이번 분해는 AR 실행 시작, 기존 완료 기록 갱신 또는 M3 이후의 자동 진행 승인이 아니다.
 
