@@ -498,3 +498,11 @@ AR의 T04 review round 2에서 다음 기존 계약 위반이 남았다. T04가 
 - **Kill 요청과 실제 exit 원인:** 같은 파일 `:52`의 `waitSettlementError`는 Kill 반환이 nil이면 모든 Wait 오류를 버린다. Signal 전달 성공은 자연 종료와 경합한 process의 exit 원인을 증명하지 못한다. 특히 Unix의 아직 회수하지 않은 process를 대상으로 한 성공한 signal 요청과 자연 nonzero Wait 결과를 동일시할 수 없다. 완료 조건은 실제 Wait evidence를 보존하고, 예상한 kill에 의한 종료라고 확인할 수 있는 경우에만 해당 오류를 예상 정산으로 분류하는 것이다. 자연 nonzero exit와 kill 요청 경합을 검증하고 platform에서 실행하지 못한 경우 compile 또는 policy fixture를 실제 process 검증처럼 보고하지 않는다.
 
 기존 §6·§10·§11의 evidence 보존·byte-identical log·단일 Wait 계약을 구체화한 것이며 새로운 기능이나 정책 상한을 추가하지 않는다.
+
+## 18. T05 복구 시 남은 command 결과 판정 지적
+
+T05의 `M2-T05-ed0399649cc7-repair-1`은 graceful command, deadline, force stop 및 여러 stop/exit race를 구현했지만 review round 2의 다음 지적이 남아 미완료다. 복구에서는 AR이 보존한 최신 carry를 검토·적용해 기존 산출물을 유지하고, 완료된 앞단계를 처음부터 다시 설계하지 않는다. 최종 검증은 수정 후 실제 tree에서 수행한다.
+
+- **원인과 위치:** `internal/maestro/stop.go:77`의 `commandInterrupted`는 `commandDone`을 즉시 수신할 수 있는지로 계산된다. Write가 deadline 전에 독립적인 `EPIPE`, `os.ErrClosed` 또는 Windows broken-pipe 오류를 판정했어도 결과의 channel 게시만 늦으면 interrupted로 분류된다. 이후 clean terminal 또는 확인된 force kill 경로에서 실제 command 오류를 local-close 오류로 오인하여 지운다.
+- **영향과 수정 범위:** §11의 shutdown 오류 보존 계약 위반이다. Write 결과의 판정과 stop 경계 결정을 같은 동기화 경계에서 순서화하고, 결과 전달 지연이 그 판정을 바꾸지 않도록 한다. Channel readiness만을 완료 여부의 대리값으로 사용하지 않는다. 정상 child 종료·force stop 때문에 발생한 알려진 pipe-close 오류만 기존 benign race 조건에 따라 처리하고, 독립적으로 판정된 command 오류는 로그와 최종 outcome에 보존한다.
+- **완료 조건:** deadline 전에 독립적인 `EPIPE` 계열 오류의 판정을 끝낸 뒤 publication만 stop 경계 뒤로 지연하는 결정적 fixture가 force kill 뒤에도 해당 오류를 보존한다. Suppression 대상이 아닌 `io.ErrShortWrite`만으로 이 조건을 검증하지 않는다. 기존 healthy/pre-ready graceful stop, clean terminal/status-0 exit와 늦은 writer의 benign race, blocked write deadline, exact child Wait 및 reader/writer join도 유지한다. T06 restart policy는 추가하지 않는다.
