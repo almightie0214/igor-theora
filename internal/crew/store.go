@@ -17,6 +17,7 @@ var schemaSQL string
 type Store struct {
 	db     *sql.DB
 	writer sync.Mutex
+	closed bool
 }
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
@@ -60,6 +61,9 @@ func checkSchema(ctx context.Context, tx *sql.Tx) error {
 func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err error) {
 	s.writer.Lock()
 	defer s.writer.Unlock()
+	if s.closed {
+		return ErrRuntimeUnavailable
+	}
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err

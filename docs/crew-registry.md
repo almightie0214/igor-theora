@@ -1,6 +1,6 @@
 # Crew identity와 순수 설정 검증
 
-이 문서는 Crew의 현재 public 설정·revision 저장 경계와 검증 evidence를 설명한다. admission snapshot, Tool 권한 집행과 실행은 이 경계에서 수행하지 않는다. 역할 의미는 [Agent와 Studio Runtime](agents-and-runtime.md#role과-agent), 실행 성향은 [예산 정책](agent-run-budget.md#9-role별-기본-성향)을 따른다.
+이 문서는 Crew의 현재 public 설정·revision 저장 경계와 검증 evidence를 설명한다. immutable admission snapshot과 Bridge lifecycle 소비는 [Crew runtime 경계](crew-runtime.md)를 따른다. 실제 Tool 권한 집행과 실행은 이 경계에서 수행하지 않는다. 역할 의미는 [Agent와 Studio Runtime](agents-and-runtime.md#role과-agent), 실행 성향은 [예산 정책](agent-run-budget.md#9-role별-기본-성향)을 따른다.
 
 ## Public boundary
 
@@ -44,7 +44,7 @@ err := crew.ValidateRegistry(registry)
 
 ## Project 설정 revision 저장
 
-[`OpenStore`](../internal/crew/store.go)는 caller 소유 `*sql.DB`를 빌리고 닫지 않는다. caller는 DB lifetime과 exclusive directory ownership을 보장한다. Crew SQL은 [`schema.sql`](../internal/crew/schema.sql)에만 정의하며 `crew_schema`, `crew_revisions`, `crew_receipts`를 소유한다. 전역 SQLite `user_version`이나 다른 subsystem table을 변경하지 않는다. Bridge wiring은 아직 활성화하지 않는다.
+[`OpenStore`](../internal/crew/store.go)는 caller 소유 `*sql.DB`를 빌리고 닫지 않는다. caller는 DB lifetime과 exclusive directory ownership을 보장한다. Crew SQL은 [`schema.sql`](../internal/crew/schema.sql)에만 정의하며 `crew_schema`, `crew_revisions`, `crew_receipts`를 소유한다. 전역 SQLite `user_version`이나 다른 subsystem table을 변경하지 않는다. Bridge는 [Crew runtime 경계](crew-runtime.md)를 통해 이 저장소를 초기화한다.
 
 [`PublishCommand`, `ConfigRevision`](../internal/crew/revision.go)와 [`Store.Publish`, `Store.Query`](../internal/crew/publish.go)가 public boundary다. `ProjectKey`별 revision은 1부터 증가한다. `ExpectedRevision`은 처음에는 0이며 stale publish는 `ErrRevisionConflict`다. 삭제·덮어쓰기 없이 exact revision을 조회하고 없는 Project/revision은 `sql.ErrNoRows`다.
 
@@ -98,7 +98,7 @@ Publish/Query는 등록된 Role reference, 중복, provenance 형식, UTF-8·크
 - Regression: 선택 Role만 로드, exact UTF-8/CRLF·digest·provenance, 누락·경계 이탈·oversize·invalid UTF-8·중복·잘못된 snapshot 거부, file DB reopen과 receipt replay, 변경 계약의 새 revision.
 - Windows symlink escape test는 symlink 생성 권한 부족으로 skip했다. 다른 플랫폼 native 검증은 미수행이다.
 - 구조 gate exit 0: `go build -o <paths.tmp>/structurecheck.exe ./cmd/structurecheck`, `<paths.tmp>/structurecheck.exe -root .`. stdout: `C:/work/igor-theora/.relay/worker-sessions/M4-T03-6c3f79c7b3dd/tmp/structure-report.json`; diagnostic: 같은 directory의 `structure-stderr.txt`.
-- Provider 실행과 Bridge wiring은 비활성이다. Skill reference/body resolve는 아래 경계가 제공하며 이 loader는 Skill script를 실행하지 않는다.
+- Provider 실행은 비활성이며 Bridge wiring은 [Crew runtime 경계](crew-runtime.md)에 연결되어 있다. Skill reference/body resolve는 아래 경계가 제공하며 이 loader는 Skill script를 실행하지 않는다.
 
 ## Skill metadata와 선택 본문 resolve
 
@@ -118,7 +118,7 @@ resolved, err := crew.ResolveSkills(repository, catalog, crew.SkillReferences{
 // resolved.Bodies는 명시적으로 선택한 exact 본문으로 소비한다.
 ```
 
-Skill resolve 결과는 현재 caller-owned 값이며 Store schema를 바꾸지 않는다. 통합 revision/admission snapshot 저장·재현은 `M4-T07` 경계다. 지연 로드 caller는 metadata의 exact revision/digest를 유지하며 원본 변경을 조용히 수용하지 않는다. Provider/Bridge 실행은 비활성이고 Effective Tool Set 순수 판정은 아래 경계가 제공한다.
+Skill resolve 결과는 현재 caller-owned 값이며 Store schema를 바꾸지 않는다. 통합 revision/admission snapshot 저장·재현은 `M4-T07` 경계다. 지연 로드 caller는 metadata의 exact revision/digest를 유지하며 원본 변경을 조용히 수용하지 않는다. Provider 실행은 비활성이며 Bridge composition은 [Crew runtime 경계](crew-runtime.md), Effective Tool Set 순수 판정은 아래 경계가 제공한다.
 
 ## Effective Tool Set 순수 판정
 
