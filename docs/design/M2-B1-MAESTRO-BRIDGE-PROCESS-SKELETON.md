@@ -181,6 +181,7 @@ B1 command는 하나뿐이다.
 - Spawn의 첫 event가 `seq: 0`이고 이후 event는 엄격히 증가한다. 정상 initialization에서는 `ready`가 첫 event지만 pre-ready shutdown에서는 `stopping`이 첫 event일 수 있다.
 - Spawn마다 새 stdout/stdin pipe와 spawn identity를 사용한다. PID가 재사용되어도 이전 child와 혼동하지 않는다.
 - Unknown protocol version/type, required field 누락, spawn mismatch, sequence regression, malformed JSON과 frame overflow는 health failure다.
+- Caller cancellation과 control 처리가 경합해도 이미 판정한 malformed/mismatched command 오류를 정상 shutdown으로 낮추지 않는다. 정상 종료를 위해 로컬에서 input을 닫아 발생한 reader 종료는 외부 protocol failure와 구분한다. 정상 terminal event는 `stopping` → cleanup → `stopped` 순서이며 `stopped`만 단독 발행하지 않는다.
 - V1의 unknown optional field는 무시할 수 있지만 의미를 추측하지 않는다.
 - 한 frame은 newline 포함 64 KiB 이하로 제한한다. Protocol/log pipe를 동시에 drain해 child가 backpressure로 멈추지 않게 한다.
 - Bridge stdout에는 protocol 외 text를 쓰지 않는다. 사용자-facing log는 stderr로 보낸다.
