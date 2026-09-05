@@ -6,7 +6,7 @@
 
 ## 범위와 순서
 
-Sol high worker가 한 태스크씩 구현할 수 있도록 **한 visible behavior와 그 실패 경계**를 기준으로 분리했다. 이 문서는 작업 지시와 인계 경계를 정하며 subsystem 설계 정본을 대체하지 않는다. Exact package/symbol은 선행 구현의 public boundary를 확인한 뒤 정한다.
+Astra medium worker가 한 태스크씩 구현할 수 있도록 **한 visible behavior와 그 실패 경계**를 기준으로 분리했다. 이 문서는 작업 지시와 인계 경계를 정하며 subsystem 설계 정본을 대체하지 않는다. Exact package/symbol은 선행 구현의 public boundary를 확인한 뒤 정한다.
 
 | 순서 | Milestone | 태스크 수 | 선행 완료 |
 | --- | --- | ---: | --- |
@@ -30,7 +30,7 @@ Sol high worker가 한 태스크씩 구현할 수 있도록 **한 visible behavi
 - Task의 완료 조건을 만족하는 focused regression을 실행한다. 다른 플랫폼은 native/compile-only/미수행을 구분한다. 전체 suite·CI·별도 acceptance engine을 Flow의 영구 mandatory Node로 만들지 않는다.
 - 예상보다 커지면 아직 미완료인 범위를 의미 있는 보완 Task로 분리하고 새 ID를 추가한다. 기존 ID 재사용·재번호 부여·완료 체크 조작 없이 의존성과 문서/큐를 함께 맞춘다. 줄 수만 줄이는 파일 분할이나 forwarding wrapper는 허용하지 않는다.
 - AR/harness 오류는 해당 Task의 코드 결함과 구분한다. 반복 preflight/context 오류가 나면 exact baseline·diff·실행한 검증·남은 작업·관련 receipt로 짧은 checkpoint를 보존한다. 같은 실패 session을 무작정 반복하거나 오류를 source 성공으로 기록하지 않는다. Harness 수정은 별도 승인된 작업이며 이번 분해가 해결했다고 주장하지 않는다.
-- 관리형 Run의 미지정 `max_steps`는 count-unbounded다. 이 분해의 Task 수, Sol high 설정 또는 AR 장애를 작은 숨은 step cap의 근거로 삼지 않는다. [Progress Lease·budget 계약](../agent-run-budget.md)을 그대로 따른다.
+- 관리형 Run의 미지정 `max_steps`는 count-unbounded다. 이 분해의 Task 수, Astra medium 설정 또는 AR 장애를 작은 숨은 step cap의 근거로 삼지 않는다. [Progress Lease·budget 계약](../agent-run-budget.md)을 그대로 따른다.
 
 ## Worker가 남길 인계
 
