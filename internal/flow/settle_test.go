@@ -1,0 +1,51 @@
+package flow
+
+import (
+	"context"
+	"crypto/sha256"
+	"testing"
+	"time"
+)
+
+func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
+	t.Helper()
+	ctx := context.Background()
+	r, err := Open(ctx, fileDatabase(t, storePath(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := validBundle()
+	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, *c.Request
+}
+func successResult(q ExecutionRequest) SettleCommand {
+	p := []byte("accepted")
+	return SettleCommand{Project: q.Project, CommandID: "settle", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "result", Class: "success", Outcome: "left", EffectState: "settled", ReplayClass: ReplayUnknown, Outputs: []ArtifactOutput{{Port: "out", Type: "text", Version: 1, Payload: p, Digest: sha256.Sum256(p)}}}
+}
+func TestSettlementAdvancesInput(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	receipt, err := r.Settle(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.RunID != q.RunID {
+		t.Fatal(receipt)
+	}
+	next, err := r.Claim(context.Background(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "next"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Request == nil || next.Request.Node != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
+		t.Fatal(next)
+	}
+}

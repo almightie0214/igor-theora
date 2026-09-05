@@ -36,14 +36,15 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 		if err := rows.Scan(&id, &n.State, &n.AcceptedRun, &n.RetryNotBefore, &n.ActiveRun, &n.HasHistory); err != nil {
 			return s, o, err
 		}
-		// Accepted outcomes/artifacts and retry deadlines are loaded by their
-		// settlement owners. Until that boundary exists, never invent success input.
 		s.Nodes[id] = n
 	}
 	if err := rows.Err(); err != nil {
 		return s, o, err
 	}
 	if err := rows.Close(); err != nil {
+		return s, o, err
+	}
+	if err := loadAcceptedOutputs(ctx, tx, &s); err != nil {
 		return s, o, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(state='active'),0),COALESCE(sum(state='quarantined'),0) FROM flow_slots`).Scan(&o.ActiveSlots, &o.QuarantinedSlots)

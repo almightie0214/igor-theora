@@ -1,0 +1,138 @@
+package flow
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"unicode/utf8"
+)
+
+// Validate text before JSON encoding or receipt replay: encoding/json replaces
+// malformed UTF-8 rather than reporting it as invalid executor evidence.
+func validateResultUTF8(c SettleCommand) error {
+	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
+		c.ResultID, c.Class, c.Outcome, c.EffectState, string(c.ReplayClass),
+		c.RemainingWork, c.BudgetEvidence}
+	for _, a := range c.Outputs {
+		texts = append(texts, a.Port, a.Type)
+		texts = append(texts, a.Sources...)
+	}
+	for _, text := range texts {
+		if !utf8.ValidString(text) {
+			return ErrInvalidResult
+		}
+	}
+	return nil
+}
+
+func validateResultIdentity(c SettleCommand) error {
+	for _, s := range []string{c.RunID, c.ResultID, c.ClaimToken} {
+		if blank(s) || !utf8.ValidString(s) {
+			return ErrInvalidResult
+		}
+	}
+	if c.Epoch <= 0 {
+		return ErrInvalidResult
+	}
+	return nil
+}
+func validateSuccess(c SettleCommand, n Node) error {
+	// Unknown effects cannot release ownership, even with a success label.
+	// Retry/park/quarantine settlement is implemented by the failure policy owner.
+	if c.Class != "success" || c.EffectState != "settled" {
+		return ErrUnsupportedResult
+	}
+	if c.ReplayClass != ReplayUnknown && c.ReplayClass != ReplaySideEffectFree {
+		return ErrInvalidResult
+	}
+	declared := false
+	for _, s := range n.Outcomes {
+		if s == c.Outcome {
+			declared = true
+		}
+	}
+	if !declared || len(c.Outputs) != len(n.Outputs) {
+		return ErrInvalidResult
+	}
+	ports := make(map[string]Port)
+	for _, p := range n.Outputs {
+		ports[p.Name] = p
+	}
+	for _, a := range c.Outputs {
+		p, ok := ports[a.Port]
+		if !ok {
+			return ErrInvalidResult
+		}
+		delete(ports, a.Port)
+		if err := validateArtifact(a, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func validateArtifact(a ArtifactOutput, p Port) error {
+	if a.Type != p.Type || a.Version != p.Version {
+		return ErrInvalidResult
+	}
+	if len(a.Payload) > 1048576 || sha256.Sum256(a.Payload) != a.Digest {
+		return ErrInvalidResult
+	}
+	seen := make(map[string]bool)
+	for _, s := range a.Sources {
+		if blank(s) || !utf8.ValidString(s) || seen[s] {
+			return ErrInvalidResult
+		}
+		seen[s] = true
+	}
+	return nil
+}
+func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) (ExecutionRequest, Node, error) {
+	var q ExecutionRequest
+	var n Node
+	if s.runtime.epoch == 0 || c.Epoch != s.runtime.epoch {
+		return q, n, ErrStaleRun
+	}
+	var state, token string
+	var epoch int64
+	var resultID sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.graph_id,r.graph_revision,r.node_id,r.task_graph_id,r.task_graph_revision,t.goal_id,t.id
+ FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id AND t.graph_revision=r.graph_revision
+ WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.ExecutionGraph.ID, &q.ExecutionGraph.Revision, &q.Node, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return q, n, ErrStaleRun
+	}
+	if err != nil {
+		return q, n, err
+	}
+	if resultID.Valid {
+		return q, n, ErrIdempotencyConflict
+	}
+	if state != "running" || epoch != c.Epoch || token != c.ClaimToken {
+		return q, n, ErrStaleRun
+	}
+	q.Project, q.RunID = c.Project, c.RunID
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal}, s.runtime.policy.Capacity)
+	if err != nil {
+		return q, n, err
+	}
+	n, err = settlementDefinition(snapshot.Bundle, q)
+	return q, n, err
+}
+
+func settlementDefinition(b GoalBundle, q ExecutionRequest) (Node, error) {
+	if b.Graph.ID != q.TaskGraph.ID || b.Graph.Revision != q.TaskGraph.Revision {
+		return Node{}, ErrStaleRun
+	}
+	for _, t := range b.Tasks {
+		if t.ID != q.Task {
+			continue
+		}
+		for _, node := range t.Graph.Nodes {
+			if node.ID == q.Node {
+				return node, nil
+			}
+		}
+	}
+	return Node{}, ErrStaleRun
+}

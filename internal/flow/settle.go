@@ -1,0 +1,138 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"sort"
+)
+
+var ErrUnsupportedResult = errors.New("unsupported_result_class")
+var ErrInvalidResult = errors.New("invalid_result")
+
+type ArtifactOutput struct {
+	Port    string
+	Type    string
+	Version uint32
+	Payload []byte
+	Digest  [32]byte
+	Sources []string
+}
+
+// SettleCommand carries normalized trusted executor evidence. The Flow boundary
+// computes the versioned canonical digest rather than trusting caller encoding.
+type SettleCommand struct {
+	Project        ProjectKey
+	CommandID      string
+	RunID          string
+	Epoch          int64
+	ClaimToken     string
+	ResultID       string
+	Class          string
+	Outcome        string
+	EffectState    string
+	ReplayClass    ReplayClass
+	Outputs        []ArtifactOutput
+	Checkpoint     []byte
+	RemainingWork  string
+	BudgetEvidence string
+}
+type SettleReceipt struct {
+	RunID     string
+	ResultID  string
+	Artifacts map[string]ArtifactBinding
+}
+
+func canonicalResult(c SettleCommand) SettleCommand {
+	c.CommandID = ""
+	c.Outputs = append([]ArtifactOutput{}, c.Outputs...)
+	for i := range c.Outputs {
+		c.Outputs[i].Sources = append([]string{}, c.Outputs[i].Sources...)
+		sort.Strings(c.Outputs[i].Sources)
+	}
+	sort.Slice(c.Outputs, func(i, j int) bool { return c.Outputs[i].Port < c.Outputs[j].Port })
+	return c
+}
+func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error) {
+	var receipt SettleReceipt
+	if r.store == nil {
+		return receipt, ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	if err := validateResultUTF8(c); err != nil {
+		return receipt, err
+	}
+	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+		return receipt, err
+	}
+	if err := validateResultIdentity(c); err != nil {
+		return receipt, err
+	}
+	payload := canonicalResult(c)
+	digest := commandDigest("result", payload)
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
+		if err != nil || found {
+			return err
+		}
+		found, err = acceptedResult(ctx, tx, c, digest, &receipt)
+		if err != nil {
+			return err
+		}
+		if found {
+			_, err = tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", c.Project, c.CommandID, digest[:], canonicalJSON(receipt))
+			return err
+		}
+		q, n, err := r.store.settlementRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		if err = validateSuccess(c, n); err != nil {
+			return err
+		}
+		receipt = SettleReceipt{RunID: c.RunID, ResultID: c.ResultID, Artifacts: make(map[string]ArtifactBinding)}
+		if err = persistArtifacts(ctx, tx, c, &receipt); err != nil {
+			return err
+		}
+		if err = persistSuccess(ctx, tx, c, q, digest, payload); err != nil {
+			return err
+		}
+		if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
+			return err
+		}
+		return persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
+	})
+	if err != nil {
+		return SettleReceipt{}, err
+	}
+	r.store.writer.Lock()
+	delete(r.store.runtime.deadlines, c.RunID)
+	r.store.writer.Unlock()
+	return receipt, nil
+}
+func acceptedResult(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *SettleReceipt) (bool, error) {
+	var stored, data []byte
+	var run string
+	err := tx.QueryRowContext(ctx, "SELECT id,result_digest,result FROM flow_runs WHERE project=? AND result_id=?", c.Project, c.ResultID).Scan(&run, &stored, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if run != c.RunID || !equalDigest(stored, digest) {
+		return false, ErrIdempotencyConflict
+	}
+	// The original command receipt is durable even after another runtime starts.
+	var original SettleCommand
+	if err = json.Unmarshal(data, &original); err != nil {
+		return false, err
+	}
+	err = tx.QueryRowContext(ctx, "SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND command_id=?", c.Project, c.RunID, original.CommandID).Scan(&data)
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal(data, out)
+}
