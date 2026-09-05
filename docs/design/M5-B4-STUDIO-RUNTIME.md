@@ -107,8 +107,8 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 담당: Studio.
 - 선행: M5-T07.
 - 먼저 읽기: [정본 절](../provider-accounts-and-rotation.md#4-provider별-선택-정책)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 연속성 우선·순차 분산·여유 우선·고정 계정을 선택하고 versioned cursor/selection receipt를 Flow reservation에 연결한다.
-- 완료 조건: 동률은 stable identity로 결정한다. 중복 selection은 cursor를 한 번만 전진시키고 reserve 전후 crash는 identity로 재대조한다. 불가한 고정 계정을 pool로 바꾸지 않는다.
+- 산출물: Studio-owned provider별 rotation policy의 versioned publish/update/query command를 구현하고 caller 권한·expected revision·idempotent receipt를 검증한다. 연속성 우선·순차 분산·여유 우선·고정 계정의 선택과 versioned cursor/selection receipt를 Flow reservation에 연결한다.
+- 완료 조건: 정책 revision의 저장/reopen·동일 command·stale update 거부를 검증한다. 정책 변경은 허용된 새 호출부터 적용하고 기존 Run의 routing 제약·현재 invocation binding을 덮어쓰지 않는다. 동률은 stable identity이며 중복 selection은 cursor를 한 번만 전진시킨다. Reserve 전후 crash는 identity로 재대조하고 고정 계정을 pool로 바꾸지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M5-T09

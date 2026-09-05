@@ -117,7 +117,7 @@
 - 담당: Bridge.
 - 선행: M8-T20.
 - 먼저 읽기: [정본 절](../ui-design.md#9-api-보안과-상태)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 기본 loopback의 API/session/origin·mutation authority를 마련하고 설정된 Project와 owner command/query를 연결한다. M8-T19/T20/T22의 설정·프로필 승인·pause/resume를 포함한다.
+- 산출물: 기본 loopback의 API/session/origin·mutation authority를 마련하고 설정된 Project와 owner command/query를 연결한다. M5-T08의 Studio rotation-policy command 및 M8-T19/T20/T22의 설정·프로필 승인·pause/resume를 포함한다.
 - 완료 조건: 외부 origin/무권한 mutation을 거부한다. Goal/Task 최초 입력도 Flow publish command를 사용하며 direct DB seed/API별 별도 scheduler가 없다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
@@ -249,7 +249,7 @@
 - 담당: Bridge UI / Studio command·Flow query 소비.
 - 선행: M8-T16.
 - 먼저 읽기: [정본 절](../ui-design.md#8-설정-페이지)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Provider별 rotation policy를 Studio versioned update/query command로 편집하고 expected policy revision·validation·receipt를 표시한다. Fixed-account 예외, Flow reservation·usage/cooldown·unknown effect와 선택/전환 이유를 조회한다.
+- 산출물: M5-T08이 제공한 Studio versioned rotation-policy update/query command를 사용해 provider별 정책을 편집하고 expected policy revision·validation·receipt를 표시한다. Fixed-account 예외, Flow reservation·usage/cooldown·unknown effect와 선택/전환 이유를 조회한다.
 - 완료 조건: UI에서 policy 변경·중복 제출·stale revision·재접속을 검증한다. 새 호출의 policy 적용과 기존 Run이 허용한 routing 제약/현재 invocation binding을 구분한다. 미보고 quota·shared group·다른 Project 사용을 정확히 표시하고 강제 slot 해제를 제공하지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
