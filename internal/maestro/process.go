@@ -24,17 +24,26 @@ const (
 )
 
 type childRecord struct {
-	command       *exec.Cmd
-	process       *os.Process
-	pid           int
-	spawnID       string
-	generation    uint64
-	stdin         io.WriteCloser
-	stdout        *os.File
-	stderr        *os.File
-	started       time.Time
-	heartbeatMu   sync.Mutex
-	lastHeartbeat time.Time
+	command          *exec.Cmd
+	process          *os.Process
+	pid              int
+	spawnID          string
+	generation       uint64
+	stdin            io.WriteCloser
+	stdout           *os.File
+	stderr           *os.File
+	clock            monotonicClock
+	cancellation     *generationCancellation
+	started          time.Time
+	heartbeatMu      sync.Mutex
+	healthySince     time.Time
+	lastHeartbeat    time.Time
+	failureAt        time.Time
+	healthUpdated    chan struct{}
+	healthMonitoring bool
+	startupTimeout   time.Duration
+	heartbeatTimeout time.Duration
+	healthFailure    error
 }
 
 func newSpawnID() (string, error) {
@@ -73,22 +82,25 @@ func startChild(config Config, generation uint64, spawnID string) (*childRecord,
 	}
 	closeFiles(childInput, childOutput, childLog)
 	return &childRecord{
-		command:    command,
-		process:    command.Process,
-		pid:        command.Process.Pid,
-		spawnID:    spawnID,
-		generation: generation,
-		stdin:      parentInput,
-		stdout:     parentOutput,
-		stderr:     parentLog,
-		started:    time.Now(),
+		command:       command,
+		process:       command.Process,
+		pid:           command.Process.Pid,
+		spawnID:       spawnID,
+		generation:    generation,
+		stdin:         parentInput,
+		stdout:        parentOutput,
+		stderr:        parentLog,
+		clock:         realClock{},
+		started:       time.Now(),
+		healthUpdated: make(chan struct{}, 1),
 	}, nil
 }
 
-func (child *childRecord) recordHeartbeat(observed time.Time) {
-	child.heartbeatMu.Lock()
-	child.lastHeartbeat = observed
-	child.heartbeatMu.Unlock()
+func (child *childRecord) now() time.Time {
+	if child.clock == nil {
+		return time.Now()
+	}
+	return child.clock.Now()
 }
 
 func closeChildPipes(child *childRecord) {

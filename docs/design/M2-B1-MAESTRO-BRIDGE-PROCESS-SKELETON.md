@@ -234,6 +234,17 @@ starting/healthy/backoff/exhausted → stopping → stopped
 - Exit code `0`도 Maestro가 shutdown을 요청하지 않았다면 unexpected exit다.
 - Startup timeout, heartbeat timeout, invalid protocol과 unexpected pipe EOF는 child health failure로 분류하고 exact child를 정산한 뒤 restart policy에 전달한다.
 
+#### T06의 사건 판정과 전달 순서
+
+한 generation의 최초 판정은 Maestro의 단일 동기화 경계에서 확정한다. Error 값은 원인 payload이며 출처를 비교하는 수단이 아니다. Channel readiness와 로그 timestamp도 사건 순서의 정본이 아니다.
+
+- 아직 판정이 없으면 먼저 parent cancellation의 현재 관찰 가능 여부를 확인한다. 이미 취소됐다면 callback 실행이 늦어도 operator 출처를 확정한다. 그렇지 않으면 해당 producer의 health/protocol/log/Wait 판정을 확정한다. 확정 후 다른 사건이 이를 소급해서 바꾸지 않는다.
+- Protocol decoder의 오류·unexpected EOF와 실제 `Wait` 반환은 producer가 결과 channel에 보내기 전에 기록한다. Stderr의 실제 I/O 오류도 같은 경계를 사용한다. 독립 reader들의 OS 수준 사건 발생 시점을 추정하지 않으며, 이 경계에서 판정한 순서를 사용한다.
+- Ready/heartbeat와 terminal/EOF/Wait producer는 기존 monotonic health deadline을 확인한다. Deadline과 같거나 늦은 health update는 healthy timestamp를 갱신하지 않고 timeout을 확정한다. Watcher가 늦어도 EOF/Wait가 이 deadline 위반을 덮지 않는다. Timeout의 restart timestamp는 만료된 deadline이며, 늦은 관찰·전달·cleanup 시간은 연속 healthy 기간에 더하지 않는다.
+- 정상 terminal protocol은 process exit를 확정하지 않는다. 실제 `Wait`가 아직 판정되지 않은 동안 operator stop을 계속 수락한다. 정상 stderr EOF 역시 종료 판정이 아니다. 실제 Wait가 먼저 판정되면 나중 cancellation이 자연 종료를 graceful 성공으로 바꾸지 않는다.
+- 관찰 루프의 모든 반환 경로는 최초 판정을 소비한다. 뒤에 들어온 protocol/log 오류와 Wait payload는 별도 정산 evidence로 보존한다. 따라서 operator가 먼저 판정된 경우 graceful 경로를 사용하면서도 독립 protocol 오류를 최종 오류로 반환할 수 있다. 이미 받은 Wait receipt가 있으면 shutdown write를 시작하지 않는다.
+- Timeout watcher 종료와 generation close는 통지·goroutine 정리다. 이미 확정한 timeout 종류와 timestamp를 지우지 않는다. Stop/kill 요청과 protocol 판정의 기존 `afterStop`/`afterKill` provenance 및 실제 Wait 종료 원인 검증도 그대로 유지한다.
+
 ### 7.3 Default bounded policy
 
 B1 default는 다음으로 고정한다. Internal tests는 clock과 duration을 주입할 수 있지만 bootstrap CLI에서 이 값을 임의로 약화하는 flag는 만들지 않는다.

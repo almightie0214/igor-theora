@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRunRejectsUnknownArgumentWithJSONDiagnostic(t *testing.T) {
@@ -42,11 +44,16 @@ func TestRunAcceptsConfigurationBeforeSpawnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	exit := run([]string{"--bridge-bin", bridgePath, "--data-dir", t.TempDir()}, &stderr)
-	if exit != 1 {
-		t.Fatalf("run() exit = %d, want 1 for executable load failure; stderr = %s", exit, stderr.String())
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	exit := runWithContext(ctx, []string{"--bridge-bin", bridgePath, "--data-dir", t.TempDir()}, &stderr)
+	if exit != 0 {
+		t.Fatalf("runWithContext() exit = %d, want 0 after exhausted operator stop; stderr = %s", exit, stderr.String())
 	}
 	assertLogRecord(t, firstLine(stderr.Bytes()), "maestro", "maestro_starting")
+	if !bytes.Contains(stderr.Bytes(), []byte(`"event":"bridge_restart_exhausted"`)) {
+		t.Fatalf("stderr lacks exhausted event after bounded start failures: %s", stderr.String())
+	}
 }
 
 func assertLogRecord(t *testing.T, line []byte, component, event string) {

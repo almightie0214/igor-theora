@@ -33,6 +33,26 @@ func main() {
 	case "hold":
 		writeEvent("ready", spawnID, 0)
 		readStdin()
+	case "no-ready":
+		readStdin()
+	case "no-heartbeat":
+		writeEvent("ready", spawnID, 0)
+		readStdin()
+	case "late-ready":
+		lateHealth(dataDir, spawnID, false)
+	case "late-heartbeat":
+		lateHealth(dataDir, spawnID, true)
+	case "operator-protocol":
+		waitForRelease(dataDir)
+		fmt.Fprintln(os.Stdout, "{")
+		gracefulStop(dataDir, spawnID, 0, false)
+	case "restart-once":
+		if nextRun(dataDir) == 1 {
+			writeEvent("ready", spawnID, 0)
+			os.Exit(7)
+		}
+		writeEvent("ready", spawnID, 0)
+		gracefulStop(dataDir, spawnID, 1, false)
 	case "graceful":
 		writeEvent("ready", spawnID, 0)
 		gracefulStop(dataDir, spawnID, 1, false)
@@ -208,4 +228,29 @@ func writePID(dataDir string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dataDir, "fixture.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+}
+
+func nextRun(dataDir string) int {
+	path := filepath.Join(dataDir, "fixture.runs")
+	contents, _ := os.ReadFile(path)
+	runs, _ := strconv.Atoi(string(contents))
+	runs++
+	_ = os.WriteFile(path, []byte(strconv.Itoa(runs)), 0o600)
+	return runs
+}
+
+func lateHealth(dataDir, spawnID string, heartbeat bool) {
+	sequence := uint64(0)
+	if heartbeat {
+		writeEvent("ready", spawnID, sequence)
+		sequence++
+	}
+	waitForRelease(dataDir)
+	eventType := "ready"
+	if heartbeat {
+		eventType = "heartbeat"
+	}
+	writeEvent(eventType, spawnID, sequence)
+	writeEvent("stopping", spawnID, sequence+1)
+	writeEvent("stopped", spawnID, sequence+2)
 }

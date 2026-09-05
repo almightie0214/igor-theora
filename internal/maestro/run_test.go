@@ -21,7 +21,7 @@ func TestRunSpawnsExactBridgeWithResolvedContract(t *testing.T) {
 	binary := buildBridgeFixture(t, "exact bridge ; fixture")
 	dataDir := filepath.Join(t.TempDir(), "complete")
 	output := newSafeBuffer()
-	err := Run(context.Background(), Config{BridgeBin: binary, DataDir: dataDir}, testLogger(output), NewStderrSink(output))
+	err := runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: dataDir}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 	if err == nil || !strings.Contains(err.Error(), "unexpected") {
 		t.Fatalf("Run() error = %v, want unexpected child exit", err)
 	}
@@ -148,7 +148,7 @@ func TestRunRejectsProtocolHealthFailuresAndSettlesChild(t *testing.T) {
 			output := newSafeBuffer()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			err := Run(ctx, Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), mode)}, testLogger(output), NewStderrSink(output))
+			err := runWithGracefulTimeout(ctx, Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), mode)}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 			if err == nil || errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("Run() error = %v, want protocol failure", err)
 			}
@@ -265,7 +265,7 @@ func TestRunPreservesAndLogsMalformedProtocolWhenChildExitsImmediately(t *testin
 	binary := buildBridgeFixture(t, "bridge-fixture")
 	for range 10 {
 		output := newSafeBuffer()
-		err := Run(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "malformed-exit")}, testLogger(output), NewStderrSink(output))
+		err := runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "malformed-exit")}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 		if err == nil || !strings.Contains(err.Error(), "invalid bridge protocol frame") {
 			t.Fatalf("Run() error = %v, want malformed protocol evidence", err)
 		}
@@ -425,7 +425,7 @@ func TestKillRequestCannotEraseNaturalNonzeroWaitEvidence(t *testing.T) {
 func TestRunClassifiesChildLogSinkFailureSeparatelyFromProtocol(t *testing.T) {
 	binary := buildBridgeFixture(t, "bridge-fixture")
 	output := newSafeBuffer()
-	err := Run(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "hold")}, testLogger(output), NewStderrSink(failingLogWriter{}))
+	err := runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "hold")}, testLogger(output), NewStderrSink(failingLogWriter{}), gracefulShutdownTimeout)
 	if err == nil || !strings.Contains(err.Error(), "pass through bridge stderr") {
 		t.Fatalf("Run() error = %v, want child log sink failure", err)
 	}
@@ -440,7 +440,7 @@ func TestRunDrainsProtocolAndChildLogsConcurrently(t *testing.T) {
 	output := newSafeBuffer()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := Run(ctx, Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "flood")}, testLogger(output), NewStderrSink(output))
+	err := runWithGracefulTimeout(ctx, Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "flood")}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Run() error = %v, want unexpected child exit without deadlock", err)
 	}
@@ -462,7 +462,7 @@ func TestRunDrainsProtocolAndChildLogsConcurrently(t *testing.T) {
 func TestRunAcceptsStrictlyIncreasingNonContiguousSequence(t *testing.T) {
 	binary := buildBridgeFixture(t, "bridge-fixture")
 	output := newSafeBuffer()
-	err := Run(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "sparse")}, testLogger(output), NewStderrSink(output))
+	err := runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "sparse")}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 	if err == nil || strings.Contains(err.Error(), errSequenceInvalid.Error()) {
 		t.Fatalf("Run() error = %v, want only unexpected child exit", err)
 	}
@@ -472,7 +472,7 @@ func TestRunAcceptsStrictlyIncreasingNonContiguousSequence(t *testing.T) {
 func TestRunAcceptsPreReadyTerminalLifecycle(t *testing.T) {
 	binary := buildBridgeFixture(t, "bridge-fixture")
 	output := newSafeBuffer()
-	err := Run(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "terminal")}, testLogger(output), NewStderrSink(output))
+	err := runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), "terminal")}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 	if err == nil || strings.Contains(err.Error(), errLifecycleInvalid.Error()) {
 		t.Fatalf("Run() error = %v, want only unexpected child exit", err)
 	}
@@ -486,7 +486,7 @@ func TestRunReencodesInvalidChildLogsWithBoundedExcerpt(t *testing.T) {
 	for _, mode := range []string{"invalidlog", "oversizedlog"} {
 		t.Run(mode, func(t *testing.T) {
 			output := newSafeBuffer()
-			_ = Run(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), mode)}, testLogger(output), NewStderrSink(output))
+			_ = runWithGracefulTimeout(context.Background(), Config{BridgeBin: binary, DataDir: filepath.Join(t.TempDir(), mode)}, testLogger(output), NewStderrSink(output), gracefulShutdownTimeout)
 			records := decodeLogLines(t, output.Bytes())
 			diagnostic := findLogEvent(t, records, "bridge_log_invalid")
 			excerpt, ok := diagnostic["excerpt"].(string)

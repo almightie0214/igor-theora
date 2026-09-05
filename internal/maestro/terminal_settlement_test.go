@@ -224,7 +224,7 @@ func (fixture *terminalChildFixture) observeCancellationAfterTerminal(t *testing
 	go func() {
 		result <- awaitFirstOutcomeWithObservedHooks(
 			ctx, fixture.protocolDone, fixture.logDone, fixture.waitDone,
-			func() { cancel(); close(terminalObserved) }, nil,
+			func() { cancel(); close(terminalObserved) }, nil, nil,
 		)
 	}()
 	select {
@@ -259,7 +259,7 @@ func observeTerminalThenNaturalWait() childObservation {
 	go func() {
 		result <- awaitFirstOutcomeWithObservedHooks(
 			ctx, protocolDone, make(chan error), waitDone,
-			func() { cancel(); close(terminalObserved); <-releaseObservation }, nil,
+			func() { cancel(); close(terminalObserved); <-releaseObservation }, nil, nil,
 		)
 	}()
 	<-terminalObserved

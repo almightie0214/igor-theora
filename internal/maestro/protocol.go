@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/bridgewire"
 )
@@ -77,7 +76,16 @@ func observeProtocol(
 	child *childRecord,
 	logger *slog.Logger,
 	settlement *protocolSettlement,
-) protocolResult {
+) (result protocolResult) {
+	defer func() {
+		if child.cancellation != nil {
+			source := cancellationPending
+			if result.err != nil {
+				source = cancellationProtocol
+			}
+			child.cancellation.recordOutcome(child, source, result.err)
+		}
+	}()
 	decoder := bridgewire.NewEventDecoder(reader)
 	state := stateStarting
 	var lastSequence uint64
@@ -121,15 +129,17 @@ func recordEvent(
 		if state != stateStarting {
 			return state, errLifecycleInvalid
 		}
-		child.recordHeartbeat(time.Now())
-		logger.Info("Bridge ready", attributes...)
+		if child.recordHeartbeat(child.now()) {
+			logger.Info("Bridge ready", attributes...)
+		}
 		return stateHealthy, nil
 	case bridgewire.EventHeartbeat:
 		if state != stateHealthy {
 			return state, errLifecycleInvalid
 		}
-		child.recordHeartbeat(time.Now())
-		logger.Info("Bridge heartbeat", attributes...)
+		if child.recordHeartbeat(child.now()) {
+			logger.Info("Bridge heartbeat", attributes...)
+		}
 		return stateHealthy, nil
 	case bridgewire.EventStopping:
 		if state != stateStarting && state != stateHealthy {

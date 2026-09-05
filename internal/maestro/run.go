@@ -11,10 +11,13 @@ import (
 
 const gracefulShutdownTimeout = 5 * time.Second
 
-// Run supervises one Bridge generation without replacement.
-// Restart and health deadlines are later milestones.
+// Run supervises Bridge generations until operator stop or an internal fatal error.
 func Run(ctx context.Context, config Config, logger *slog.Logger, stderr *StderrSink) error {
-	return runWithGracefulTimeout(ctx, config, logger, stderr, gracefulShutdownTimeout)
+	dependencies := defaultSupervisorDependencies()
+	if err := validateSupervisorDependencies(dependencies); err != nil {
+		return err
+	}
+	return runSupervisor(ctx, config, logger, stderr, defaultSupervisorSettings(), dependencies)
 }
 
 func runWithGracefulTimeout(
@@ -43,37 +46,6 @@ func runWithGracefulTimeout(
 	return superviseChildWithTimeout(ctx, child, childLogger, maestroLogger, stderr, gracefulTimeout)
 }
 
-func superviseChildWithTimeout(
-	ctx context.Context,
-	child *childRecord,
-	logger *slog.Logger,
-	maestroLogger *slog.Logger,
-	stderr *StderrSink,
-	gracefulTimeout time.Duration,
-) error {
-	protocolState := newProtocolSettlement()
-	protocolDone := make(chan protocolResult, 1)
-	logDone := make(chan error, 1)
-	waitDone := make(chan error, 1)
-	go func() {
-		protocolDone <- observeProtocol(child.stdout, child, logger, protocolState)
-	}()
-	go func() { logDone <- drainChildLogs(child.stderr, stderr, logger, child) }()
-	go func() { waitDone <- child.command.Wait() }()
-	observation := awaitFirstOutcome(ctx, protocolDone, logDone, waitDone)
-	return settleSupervisionObservation(
-		child,
-		logger,
-		maestroLogger,
-		protocolState,
-		protocolDone,
-		logDone,
-		waitDone,
-		observation,
-		gracefulTimeout,
-	)
-}
-
 func settleSupervisionObservation(
 	child *childRecord,
 	logger *slog.Logger,
@@ -85,7 +57,7 @@ func settleSupervisionObservation(
 	observation childObservation,
 	gracefulTimeout time.Duration,
 ) error {
-	if errors.Is(observation.outcome, context.Canceled) || errors.Is(observation.outcome, context.DeadlineExceeded) {
+	if observation.operatorStop {
 		return stopChild(child, logger, maestroLogger, protocolState, protocolDone, logDone, waitDone, observation, gracefulTimeout)
 	}
 	return settleObservedChild(child, logger, protocolState, protocolDone, logDone, waitDone, observation)
@@ -145,11 +117,20 @@ func settleObservedChild(
 	logger.Info("Bridge exited", "event", "bridge_exited")
 	joinedProtocolErr := additionalSettlementError(protocolErr, observation.outcome)
 	logErr := additionalSettlementError(observation.logErr, observation.outcome)
-	return errors.Join(observation.outcome, joinedProtocolErr, logErr, killErr, waitErr)
+	result := errors.Join(observation.outcome, joinedProtocolErr, logErr, killErr, waitErr)
+	if result != nil {
+		reason := observation.failureReason
+		if reason == "" && protocolErr != nil {
+			reason = "invalid_protocol"
+		}
+		return classifiedFailure{reason: reason, err: result}
+	}
+	return nil
 }
 
 type childObservation struct {
 	outcome          error
+	operatorStop     bool
 	protocol         protocolResult
 	logErr           error
 	waitErr          error
@@ -167,7 +148,19 @@ func awaitFirstOutcome(
 	logDone <-chan error,
 	waitDone <-chan error,
 ) childObservation {
-	return awaitFirstOutcomeWithWaitObserved(ctx, protocolDone, logDone, waitDone, nil)
+	return awaitFirstOutcomeWithCancellation(ctx, nil, protocolDone, logDone, waitDone)
+}
+
+func awaitFirstOutcomeWithCancellation(
+	ctx context.Context,
+	cancellation *generationCancellation,
+	protocolDone <-chan protocolResult,
+	logDone <-chan error,
+	waitDone <-chan error,
+) childObservation {
+	return awaitFirstOutcomeWithObservedHooks(
+		ctx, protocolDone, logDone, waitDone, nil, nil, cancellation,
+	)
 }
 
 func awaitFirstOutcomeWithWaitObserved(
@@ -177,7 +170,7 @@ func awaitFirstOutcomeWithWaitObserved(
 	waitDone <-chan error,
 	waitObserved func(),
 ) childObservation {
-	return awaitFirstOutcomeWithObservedHooks(ctx, protocolDone, logDone, waitDone, nil, waitObserved)
+	return awaitFirstOutcomeWithObservedHooks(ctx, protocolDone, logDone, waitDone, nil, waitObserved, nil)
 }
 
 func awaitFirstOutcomeWithObservedHooks(
@@ -187,8 +180,9 @@ func awaitFirstOutcomeWithObservedHooks(
 	waitDone <-chan error,
 	terminalObserved func(),
 	waitObserved func(),
-) childObservation {
-	observation := childObservation{}
+	cancellation *generationCancellation,
+) (observation childObservation) {
+	defer func() { observation.resolveDecision(cancellation) }()
 	hooks := observationHooks{terminal: terminalObserved, wait: waitObserved}
 	for {
 		select {
@@ -200,17 +194,9 @@ func awaitFirstOutcomeWithObservedHooks(
 			}
 			hooks.observeTerminal(&observation)
 		case <-ctx.Done():
-			if err := collectReadyProtocolFailure(&observation, protocolDone); err != nil {
-				observation.outcome = err
-				return observation
-			}
-			hooks.observeTerminal(&observation)
-			if collectReadyObservedWait(&observation, waitDone, hooks.wait) {
-				representUnexpectedWait(&observation)
-				return observation
-			}
-			observation.outcome = ctx.Err()
-			return observation
+			return observeCancellation(
+				ctx, protocolDone, waitDone, hooks, observation,
+			)
 		case err := <-logDone:
 			observation.logErr = err
 			observation.logRead = true
@@ -236,6 +222,27 @@ func awaitFirstOutcomeWithObservedHooks(
 			return observation
 		}
 	}
+}
+
+func observeCancellation(
+	ctx context.Context,
+	protocolDone <-chan protocolResult,
+	waitDone <-chan error,
+	hooks observationHooks,
+	observation childObservation,
+) childObservation {
+	if err := collectReadyProtocolFailure(&observation, protocolDone); err != nil {
+		observation.outcome = err
+		return observation
+	}
+	hooks.observeTerminal(&observation)
+	if collectReadyObservedWait(&observation, waitDone, hooks.wait) {
+		representUnexpectedWait(&observation)
+		return observation
+	}
+	observation.outcome = context.Cause(ctx)
+	observation.operatorStop = true
+	return observation
 }
 
 type observationHooks struct {

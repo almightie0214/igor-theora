@@ -23,7 +23,7 @@ func stopChild(
 ) error {
 	attempt := newCommandAttempt()
 	terminalBeforeStop := protocolState.startStop()
-	if terminalBeforeStop {
+	if terminalBeforeStop || observation.waited {
 		attempt.complete(nil)
 		attempt.publish()
 	} else {

@@ -18,6 +18,12 @@ func main() {
 }
 
 func run(arguments []string, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runWithContext(ctx, arguments, stderr)
+}
+
+func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) int {
 	stderrSink := maestro.NewStderrSink(stderr)
 	baseLogger := slog.New(slog.NewJSONHandler(stderrSink, nil)).With("component", "maestro")
 	logger := baseLogger.With("pid", os.Getpid())
@@ -46,8 +52,6 @@ func run(arguments []string, stderr io.Writer) int {
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if err := maestro.Run(ctx, config, baseLogger, stderrSink); err != nil {
 		logFailure(logger, "maestro_failed", "run supervisor", "internal_failure", err)
 		return 1
