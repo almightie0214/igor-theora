@@ -22,6 +22,7 @@ type LoopResult struct {
 	Calls          []string
 	ContextView    string
 	Progress       ProgressCheckpoint
+	Budget         *BudgetSummary
 }
 
 func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fresh bool, err error) {
@@ -44,6 +45,10 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
+		r.Budget, e = claimBudget(ctx, tx, c.Run)
+		if e != nil {
+			return e
+		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_loops(run_id,request) VALUES(?,?)`, c.Run, raw)
 		fresh = e == nil
 		return e
@@ -61,6 +66,9 @@ func (s *Store) saveLoop(ctx context.Context, r LoopResult) error {
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := saveBudget(ctx, tx, r.Run, r.Budget); e != nil {
+			return e
+		}
 		_, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=? WHERE run_id=? AND result IS NULL`, raw, r.Run)
 		return e
 	})

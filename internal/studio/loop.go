@@ -2,10 +2,8 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"time"
 )
 
 // LoopCommand is trusted NodeRun composition input. Context is rebuilt from the
@@ -41,11 +39,6 @@ func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResul
 	if m.Admission.Origin.Kind != OriginNodeRun {
 		return r, ErrConflict
 	}
-	// Explicit budgets require the budget owner before this executor is wired to
-	// production. Unset is count-unbounded, never a hidden default step ceiling.
-	if hasExplicitLoopBudget(m.Admission.Budget) {
-		return r, ErrUnavailable
-	}
 	var crew struct{ Profile struct{ Output string } }
 	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
 		return r, err
@@ -55,15 +48,12 @@ func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResul
 	if err != nil || !fresh {
 		return
 	}
-	r = LoopResult{Run: c.Run, ManifestDigest: m.Digest, Outcome: "interrupted"}
+	budget := newLoopBudget(*r.Budget)
+	ctx, cancelBudget := budget.executionContext(ctx)
+	defer cancelBudget()
+	r = LoopResult{Run: c.Run, ManifestDigest: m.Digest, ContextView: m.Admission.ContextView, Outcome: "interrupted"}
 	defer func() {
-		if r.Output != nil {
-			raw, _ := json.Marshal(r.Output)
-			r.OutputDigest = sha256.Sum256(raw)
-		}
-		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if saveErr := e.store.saveLoop(persist, r); saveErr != nil {
+		if saveErr := e.finishBudget(ctx, c, &r, budget); saveErr != nil {
 			err = saveErr
 		}
 	}()
@@ -76,29 +66,30 @@ func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResul
 		r.Outcome = view.Reason
 		return r, nil
 	}
-	err = e.runLoop(ctx, c, crew.Profile.Output, view.Input, &r)
+	err = e.runLoop(ctx, c, crew.Profile.Output, view.Input, &r, budget)
 	return
 }
 
-func hasExplicitLoopBudget(b BudgetSnapshot) bool {
-	return b.MaxSteps != nil || b.InputTokens != nil || b.OutputTokens != nil || b.ReasoningTokens != nil || b.CostMicros != nil || b.WallMilliseconds != nil
-}
-
-func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract string, input ChatInput, r *LoopResult) error {
+func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract string, input ChatInput, r *LoopResult, budget *loopBudget) (err error) {
 	p := newProgressTracker(c.Progress, r.ContextView)
+	defer func() {
+		if checkpointErr := e.finalBudgetCheckpoint(ctx, c, p, r, &input); checkpointErr != nil {
+			r.Outcome = "interrupted"
+			err = checkpointErr
+		}
+	}()
 	for step := uint64(1); ; step++ {
 		if err := ctx.Err(); err != nil {
 			r.Outcome = "cancelled"
 			return err
 		}
-		// Encoding/context admission precedes reservation on every invocation.
-		if _, err := EncodeChat(input); err != nil {
-			r.Outcome = string(ContextCapacityExceeded)
-			return err
+		if reason := budget.stop(input); reason != "" {
+			budget.exhaust(r, reason)
+			return nil
 		}
 		invocation := fmt.Sprintf("%s-inv-%d", c.Run, step)
 		dispatch := fmt.Sprintf("%s-http-%d", c.Run, step)
-		selection, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: invocation, Dispatch: dispatch}, e.reservations)
+		selection, reservation, err := e.selectBudgetCall(ctx, c, invocation, dispatch, input, r)
 		if err != nil {
 			return err
 		}
@@ -107,16 +98,14 @@ func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract str
 			return nil
 		}
 		r.Dispatches = append(r.Dispatches, dispatch)
-		evidence, err := e.http.Dispatch(ctx, DispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selection.ID, Input: input})
-		if err != nil {
-			// A completed HTTP response is not a validated Agent submission.
-			// Persistence/settlement errors must never publish Agent completion.
-			r.Outcome = "interrupted"
+		budget.summary.Steps++
+		budget.summary.Unsettled = append(budget.summary.Unsettled, dispatch)
+		if err := e.store.recordBudget(ctx, c.Run, budget.summary); err != nil {
 			return err
 		}
-		if evidence.Output.Outcome != Completed {
-			r.Outcome = string(evidence.Output.Outcome)
-			return nil
+		evidence, err := e.http.Dispatch(ctx, DispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selection.ID, Input: input})
+		if budget.afterDispatch(evidence, err, r) {
+			return err
 		}
 		action, err := decodeLoopAction(evidence.Output.Text, contract)
 		if err != nil {
@@ -137,7 +126,7 @@ func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract str
 			return nil
 		}
 		input.Messages = append(input.Messages, ChatMessage{Role: "assistant", Content: evidence.Output.Text})
-		message, err := e.applyLoopTool(ctx, c, invocation, action.Tool, r, p)
+		message, err := e.applyBudgetTool(ctx, c, invocation, action.Tool, r, p, budget)
 		if err != nil {
 			return err
 		}
@@ -170,4 +159,12 @@ func (e *AgentExecutor) applyLoopTool(ctx context.Context, c LoopCommand, invoca
 	}
 	p.observe(tool, result)
 	return e.store.ToolContextMessage(ctx, c.Lane, c.Run, call, 1024)
+}
+
+func (e *AgentExecutor) selectBudgetCall(ctx context.Context, c LoopCommand, invocation, dispatch string, input ChatInput, r *LoopResult) (SelectionReceipt, ReservationResult, error) {
+	if _, err := EncodeChat(input); err != nil {
+		r.Outcome = string(ContextCapacityExceeded)
+		return SelectionReceipt{}, ReservationResult{}, err
+	}
+	return e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: invocation, Dispatch: dispatch}, e.reservations)
 }

@@ -297,4 +297,42 @@ resumability
 
 B4는 NodeRun 기반 loop부터 구현하며 Room 요청의 사용자-facing 실행은 C3 범위다. 위 실행·예산 불변은 출처가 추가되어도 유지한다.
 
+### B4 명시 예산 구현 경계 (M5-T19)
+
+Studio `beginLoop`의 execution admission은 Project/Goal/Task/Node immutable origin에서
+accounting identity를 만든다. `studio_budget_accounts`의 head claim과 `studio_loops` intent는
+같은 transaction에 기록한다. Lane, account, NodeRun attempt 또는 선택적인 `PreviousRun`을
+바꾸거나 생략해도 allowance는 새로 생기지 않는다. 같은 Node의 분기는 한 allowance를
+공유하고 실행 중 head가 있으면 실패 폐쇄한다. 독립 Node의 실행은 직렬화하지 않는다.
+Manifest 저장 자체는 실행권 획득이 아니며 충돌하는 manifest도 execution admission에서 거절한다.
+
+`PreviousRun`은 현재 head와 일치해야 하는 선택적인 consistency hint다. 정상 후속 Run은
+durable 소비와 checkpoint를 자동으로 이어받는다. 한도 변경은 trusted Flow request의 새
+`BudgetReference`가 필요하다. 승인 reference는 Project 내에서 한 scope와 한도 snapshot에
+고정하며, 과거 승인 재사용은 거절한다. 새 승인의 수치는 **누적 총한도**이며 소비를 0으로
+초기화하지 않는다. 이 경계는 기존 Flow의 trusted in-process 승인 계약을 소비하며 사용자
+승인을 스스로 발급하지 않는다. Claim 또는 receipt가 미완료이면 재개를 차단한다. 예산 ledger
+도입 전 실행 기록이 있는 scope 역시 과거 소비를 0으로 migration하지 않고 거절한다.
+
+현재 text adapter는 검증된 provider input/output usage만 합산한다. Input admission은 기존
+serialized byte 상한과 4096 framing 여유를, output admission은 요청의 명시 completion
+상한을 사용한다. 실제 계량은 응답 usage이며 estimate를 실소비라고 표시하지 않는다.
+Reasoning과 금액은 지원하는 meter/pricing revision이 없으므로 summary에서 `null`이다.
+이 두 metric의 명시 cap(0 포함)은 HTTP 전에 실패 폐쇄한다. 이는 reasoning/금액의 실제
+계량 지원 완료를 뜻하지 않는다. `MeterStatus`가 이 한계를 밝히며, 미확인 HTTP usage는
+`Unsettled`로 남겨 새 승인으로도 재전송하지 않는다.
+
+시간 한도는 누적 active wall time이며 후속 승인 대기 시간은 소비에 넣지 않는다. 각 Run의
+deadline은 context 구성·선택·HTTP·Tool을 포함한다. private process 경계도 저장된 active Run
+deadline과 caller cancel을 교차 적용하되 process Tool을 공개하지 않는다. 이미 시작한 동기
+파일 I/O는 강제 중단할 수 없으므로 끝날 때까지 drain하고 receipt를 정산한다. HTTP·파일·process
+receipt와 checkpoint settlement는 실행 cancel과 분리한다. 따라서 반환은 deadline보다 늦을 수
+있지만 그 뒤 새 effect를 시작하지 않으며, timeout을 effect 부재 증명으로 바꾸지 않는다.
+`UnsettledEffects`가 남으면 `Resumable=false`다. 재시작의 active claim은 자동 해제하지 않는다.
+
+`BudgetSummary`는 identity, 승인 reference, 한도·출처, 누적 소비, 미정산 evidence,
+checkpoint, remaining work, reason과 resumability를 반환한다. `Resumable=true`는 Flow가
+승인과 필요한 context 재구성을 거쳐 새 Run을 만들 수 있다는 뜻이며, 소진된 같은 한도를
+즉시 재사용하거나 원 Run을 replay할 권한이 아니다. Step 0 소진도 durable checkpoint를 남긴다.
+
 이 정책은 긴 작업을 무조건 계속 돌리기 위한 것이 아니다. **진전하는 작업은 이어가고, 진전하지 않는 작업은 증거를 바탕으로 교정·전환·재설계하는 것**이 목적이다.

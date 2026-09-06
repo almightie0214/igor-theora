@@ -40,6 +40,10 @@ type BudgetLimit struct {
 	Reason    string
 }
 type BudgetSnapshot struct {
+	// PreviousRun is an optional consistency hint; Studio derives accounting identity
+	// from the immutable Flow origin. A new Flow BudgetReference approves changed
+	// cumulative ceilings; it never erases consumption.
+	PreviousRun      AgentRunID
 	Source           string
 	MaxSteps         *BudgetLimit
 	InputTokens      *BudgetLimit

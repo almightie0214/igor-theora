@@ -22,6 +22,7 @@ func TestAgentLoopIndependentRunsAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Origin.NodeRun.RunID = "parallel-node"
+	a.Origin.NodeRun.Node = "independent-node"
 	a.Execution.Workspace = t.TempDir()
 	second, err := s.Admit(ctx, AdmissionCommand{Lane: a.Lane, Origin: a.Origin, Crew: material, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 )
 
 const MaxToolOutputBytes = 32 * 1024
@@ -55,6 +56,11 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	if err != nil {
 		return ToolResult{}, err
 	}
+	ctx, cancelBudget, err := s.budgetEffectContext(ctx, m)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	defer cancelBudget()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return ToolResult{}, err
@@ -91,7 +97,7 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	var source []byte
 	if c.Tool == "source.read" {
 		source, err = s.toolSource(ctx, c)
-	} else {
+	} else if err = ctx.Err(); err == nil {
 		source, err = workspaceTool(m.Admission.Execution.Workspace, c)
 	}
 	r.Status = ToolSucceeded
@@ -114,8 +120,10 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	if err != nil {
 		return ToolResult{}, err
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		_, e := tx.ExecContext(ctx, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	err = s.transaction(persist, func(tx *sql.Tx) error {
+		_, e := tx.ExecContext(persist, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
 		return e
 	})
 	if err != nil {

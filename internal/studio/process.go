@@ -53,6 +53,11 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	if err != nil {
 		return processReceipt{}, err
 	}
+	ctx, cancelBudget, err := s.budgetEffectContext(ctx, m)
+	if err != nil {
+		return processReceipt{}, err
+	}
+	defer cancelBudget()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return processReceipt{}, err
