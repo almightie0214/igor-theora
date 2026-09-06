@@ -32,9 +32,13 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil || len(r.Required) != 0 {
 		return out, ErrUnavailable
 	}
+	historyMappings, err := codexHistoryMappings(r, mappings)
+	if err != nil {
+		return out, err
+	}
 	input := []any{}
 	for _, c := range r.Content {
-		item, e := encodeCodexContent(r, c, mappings)
+		item, e := encodeCodexContent(c, historyMappings)
 		if e != nil {
 			return out, e
 		}
@@ -79,7 +83,7 @@ func encodeCodexPrivate(r InvocationRequest, private []CodexPrivateMaterial) ([]
 	}
 	return input, nil
 }
-func encodeCodexContent(r InvocationRequest, c InvocationContent, mappings []NativeCallMapping) (any, error) {
+func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMapping) (any, error) {
 	if c.Kind == "text" {
 		if c.Role == "tool" {
 			return nil, ErrUnavailable
@@ -90,24 +94,13 @@ func encodeCodexContent(r InvocationRequest, c InvocationContent, mappings []Nat
 		}
 		return map[string]any{"type": "message", "role": c.Role, "content": []any{map[string]any{"type": kind, "text": c.Text}}}, nil
 	}
-	call, inv := "", ""
+	call := ""
 	if c.Call != nil {
-		call, inv = c.Call.ID, c.Call.Invocation
+		call = c.Call.ID
 	} else {
-		call, inv = c.Result.Call, c.Result.Invocation
+		call = c.Result.Call
 	}
-	var found *NativeCallMapping
-	for i, m := range mappings {
-		if m.StudioCall == call && m.Invocation == inv {
-			if found != nil || m.Provider != r.Scope.Provider || m.NativeCall == "" || m.NativeItem == "" {
-				return nil, ErrConflict
-			}
-			found = &mappings[i]
-		}
-	}
-	if found == nil {
-		return nil, ErrConflict
-	}
+	found := mappings[call]
 	if c.Call != nil {
 		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": c.Call.Name, "arguments": string(c.Call.Arguments)}, nil
 	}

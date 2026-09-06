@@ -7,7 +7,8 @@ Studio protocol owner의 순수 encoding/decoding 경계다. [지원 프로필](
 Provider identity는 [공통 정본](studio-invocation-protocol.md#canonical-identity)을 따른다. Encoder와 decoder는 `openai`/`codex-oauth-profile-v1`만 허용하고 native mapping provider는 검증한 request scope를 그대로 보존한다.
 
 - `EncodeCodexInvocation`은 common canonical digest와 exact body SHA-256을 분리한다. Tool definition/call/result는 native function wire로 바뀐다. 결과의 status/source/effect receipt를 output JSON string에 보존한다. unknown Tool effect는 재전송하지 않는다.
-- Native mapping은 provider/source invocation/Studio call에 묶인다. Private material은 exact scope/reference를 확인한 별도 adapter buffer이며 공개 content가 아니다. 호출자가 보호 저장과 reference resolution을 소유한다.
+- Native mapping은 provider/source invocation/Studio call에 묶인다. Request의 `codexHistoryMappings`는 소비하는 history 전체에서 동일 provider+source invocation 내 StudioCall·NativeCall·NativeItem의 일대일 대응을 wire 생성 전에 검증한다. 누락 identity, 중복 Studio mapping, native call/item 충돌은 거부하되 서로 다른 source invocation의 native ID 재사용은 허용한다. History 밖의 mapping은 소비하지 않는다. Result-side `ValidateNativeCallMappings`는 현재 result invocation 하나를 검증하는 별도 경계다.
+- Private material은 exact scope/reference를 확인한 별도 adapter buffer이며 공개 content가 아니다. 호출자가 보호 저장과 reference resolution을 소유한다.
 - `CodexSSEParser.Feed`는 임의 byte fragment를 받고 `Finish`는 완성된 common events/result/mapping/private material을 반환한다. parser 자체는 I/O를 하지 않는다. 오류 이후 parser는 재사용할 수 없다.
 - 총 4 MiB, frame 256 KiB, event 8192개 상한이다. EOF에서 미완성 frame을 dispatch하지 않는다. transport deadline/idle/cancel/close는 후속 transport 책임이다.
 
@@ -25,4 +26,6 @@ Provider identity는 [공통 정본](studio-invocation-protocol.md#canonical-ide
 
 두 번째 wire는 기존 pinned Sir `IG40` [Anthropic fixture](../internal/studio/testdata/invocation-anthropic.json)를 test-only translator와 common assembler로 소비한다. text/Tool/terminal 의미를 비교하되 signed thinking을 public text로 넣지 않으며 cache-write/reasoning unknown을 유지한다. 두 번째 provider registration이나 live 성공은 없다.
 
-검증 명령: `go test ./internal/studio -count=1`. 새 tree로 `go build -o <relay-tmp>/structurecheck.exe ./cmd/structurecheck` 후 해당 binary의 `-root .`를 실행한다. 실제 HTTP/live OAuth 검증과 production composition은 이 경계 밖이다.
+[Scoped mapping 회귀](../internal/studio/codex_mapping_test.go)는 유효한 common history의 두 호출에 대한 native call 충돌과 native item 충돌을 별도 거부 사례로 고정하고, source invocation이 다르면 두 ID의 재사용과 ToolCall/ToolResult 역변환을 확인한다. T34 historical probe를 덮어쓰거나 실행한 것으로 주장하지 않는다. 동일 충돌 의미를 새 fixture로 재현하며 historical `codex` 대신 T41 canonical provider `openai`를 request와 mapping에 사용한다. 충돌 조건과 기대 거부 결과는 유지한다.
+
+검증 명령: `go test ./internal/studio -run "TestCodexCodec|TestInvocation|TestCatalogInvocation" -count=1`. 새 tree로 `go build -o <relay-tmp>/structurecheck.exe ./cmd/structurecheck` 후 해당 binary의 `-root .`를 실행한다. 실제 HTTP/live OAuth 검증과 production composition은 이 경계 밖이다.
