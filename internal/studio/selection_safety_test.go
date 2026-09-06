@@ -1,0 +1,72 @@
+package studio
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func TestSelectionRaceWaitRefreshAndUnknownBlocks(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
+	c, port := selectionFixture(t, s, false)
+	reserve := port.Reserve
+	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		return ReservationResult{Binding: b, Reason: "capacity_wait"}, nil
+	}
+	first, _, err := s.SelectCall(ctx, c, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Attempt = 1
+	port.Reserve = reserve
+	next, _, err := s.SelectCall(ctx, c, port)
+	if err != nil || next.Cursor != 2 || next.ID == first.ID {
+		t.Fatalf("refresh: %+v %v", next, err)
+	}
+	c.Attempt = 2
+	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrConflict) {
+		t.Fatalf("bound invocation replaced: %v", err)
+	}
+	c.Invocation = "unknown"
+	c.Dispatch = "unknown"
+	c.Attempt = 0
+	port.Reserve = func(context.Context, CallBinding) (ReservationResult, error) {
+		return ReservationResult{}, errors.New("unknown commit")
+	}
+	if _, _, err = s.SelectCall(ctx, c, port); err == nil {
+		t.Fatal("expected unknown")
+	}
+	c.Attempt = 1
+	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unknown replaced: %v", err)
+	}
+}
+
+func TestSelectionConcurrentReplayAdvancesOnce(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
+	c, port := selectionFixture(t, s, false)
+	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		return ReservationResult{Binding: b, ReservationID: "same"}, nil
+	}
+	var wg sync.WaitGroup
+	results := make([]SelectionReceipt, 8)
+	errs := make([]error, 8)
+	for i := range results {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); results[i], _, errs[i] = s.SelectCall(ctx, c, port) }(i)
+	}
+	wg.Wait()
+	for i, result := range results {
+		if errs[i] != nil || result.Cursor != 1 || result.ID != results[0].ID {
+			t.Fatalf("duplicate: %+v %v", result, errs[i])
+		}
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_selections`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("cursor writes: %d %v", count, err)
+	}
+}
