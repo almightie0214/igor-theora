@@ -1,8 +1,8 @@
 # M5 — B4 Studio 직접 HTTP runtime과 실행 안전 경계
 
-> 상태: 분해 완료 · 구현 대기. 선행: M4-T08 및 M4/B3 독립 마감.
+> 상태: 기본 Task 및 T23/T24 구현 완료 · 독립 마감에서 C-M5-01 보완 필요. M6 시작 전 T25와 전체 마감 검토를 완료한다.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개 Task와 T19 뒤의 구조 개선 후속 T23/T24를 표시 순서대로 수행한다. T23 → T24 → T20 → T21 → T22이며 ID 숫자로 재정렬하지 않는다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개 Task와 후속 T23/T24/T25를 표시 순서대로 수행한다. T19 → T23 → T24 → T20 → T21 → T22 → T25이며 ID 숫자로 재정렬하지 않는다.
 
 ## 목표와 완료 경계
 
@@ -291,3 +291,20 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 산출물: 기존 fixture를 묶어 HTTP/Tool dispatch 전후, reserve/settle, checkpoint/reopen 및 실제 adapter의 최소 호출을 검증하고 M6용 handoff를 쓴다.
 - 완료 조건: 실제 HTTP evidence와 local deterministic fixture를 구분한다. Source/Tool/credential 비노출·replay safety·구조 gate를 확인하며 미수행 platform/실호출은 PASS로 쓰지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+
+### M5-T25
+
+**Claim에 묶인 작업 목표와 입력 Artifact를 실제 Agent context에 전달**
+
+- 담당: Flow read boundary / Bridge composition / Studio admission·context. 세 책임의 정본 소유권을 유지한다.
+- 선행: M5-T22. 독립 마감 후보 `3a102f2c649fe81ea32fb738c40aa8a9a69c4345`의 C-M5-01을 보완한다.
+- 먼저 읽기: [Flow B4 handoff](../flow-kernel-boundary.md), [B4 context 계약](../context-and-compaction.md#b4-최소-context-admission과-resume), [보호 대상](../context-and-compaction.md#보호-대상), [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계), 현재 Flow claim·Artifact 저장, Bridge `admit`, Studio `ComposeContext`·`source.read` 및 admission replay 구현.
+- 확인된 문제: Flow가 저장한 Goal/Task objective와 선행 Artifact payload가 claim의 metadata만 복사하는 Bridge→Studio 경로에서 빠진다. Context는 `ready`지만 실제 작업 내용이나 이를 읽을 수 있는 exact-open 경로가 없다. 재사용 Role 설명과 opaque ID를 구체적인 작업 입력으로 간주하지 않는다.
+- Flow 산출물: exact claimed Project·Goal/Task/Node·graph revision·input binding에 묶인 immutable 실행 자료를 Flow 소유의 scoped read로 제공한다. Input identity/type/version/digest/provenance와 필요한 정의를 검증하고 bounded content 또는 실제 원본에 도달하는 exact-open 계약을 반환한다. 다른 Project의 Artifact 열거·임의 payload 조회, DB handle 노출, 다른 subsystem의 Flow SQL 접근이나 lifecycle write는 추가하지 않는다.
+- Bridge 산출물: 해당 claim에서 읽은 자료와 Crew snapshot을 의도적인 Studio-owned contract로 admission에 묶는다. Latest graph, 호출자/model이 제공한 payload, 다른 Run의 자료로 대체하지 않는다. 필수 자료가 없거나 identity·digest·scope가 맞지 않으면 provider dispatch 전에 거부하거나 park한다.
+- Studio 산출물: immutable admission에 묶인 작업 목표와 필요한 input projection을 protected context에 보존하고 실제 serialized provider envelope에 전달한다. 큰 원본은 stable digest와 bounded projection, 해당 Run/Lane/Project 및 Tool Authority로 허용된 exact-open 경로를 제공한다. Metadata-only 상태를 원본 전달 완료로 표시하지 않는다. 보호 자료만으로 context 한도를 넘거나 안전한 원본 접근을 제공할 수 없으면 기존 capacity 경계로 fail closed한다. Unknown effect와 누적 budget fence를 유지한다.
+- 호환성: 지원되는 기존 cd0/fe0/current admission·terminal receipt의 원 bytes/digest와 readback/replay를 보존한다. 새 field/reference를 도입해도 과거 metadata-only receipt를 다시 쓰거나 과거 payload 전달의 증거로 승격하지 않는다. 과거 기록의 readback과 새 invocation 권한을 구분하며, 새 실행에 필요한 자료를 exact binding할 수 없으면 fail closed한다. 미통합 중간 후보 datastore를 위한 일반 history repair는 추가하지 않는다.
+- 완료 조건: 실제 Flow publish→producer Artifact 정산→consumer claim→Crew resolve→Bridge admission→Studio loop의 local deterministic HTTP fixture에서 Goal/Task objective와 필요한 input 내용이 실제 요청에 도달함을 검사한다. 큰 입력은 bounded exact-open으로 원본/digest를 확인하고, canned final response만으로 입력 전달을 판정하지 않는다. Wrong Project/stale 또는 바뀐 claim·input binding, missing payload, admission 이후 입력 대체, 다른 Run/Lane의 source 접근을 거부한다. Reopen/후속 context에서도 고정 원본과 receipt 불변을 검증한다.
+- 검증·인계: 기존 실패 재현의 canary 누락을 확인한 뒤 위 실제 envelope 회귀를 통과시키고, 관련 privacy/context/budget/reservation 회귀 및 새 exact-tree 구조 gate의 stdout/stderr/명시 exit를 보존한다. `studio-runtime-acceptance.md`에 새 source-linked 검증과 M6 소비 경계를 반영한다. T22 원 direct gate는 숫자 exit가 원본 tool result에 없어 확정할 수 없었음을 구분하고, 마감 reviewer의 명시적 fresh gate exit 0과 보완 후 gate를 별도 기록한다. 외부 유료 inference·Unix native·권한으로 skip된 경계를 PASS로 바꾸지 않는다.
+- 제외: M6 scheduler·worktree allocator·전체 개발 E2E, Room 사용자 dispatch, native provider harness, 일반 paging/hybrid retrieval, 새 manager/framework/owner와 정책 상한 완화. 구현 크기가 책임별 구조 상한을 넘을 전망이면 실제 경계로 추가 분해를 요청하고 기계적으로 파일만 나누지 않는다.
+- 마감: T25 뒤 AR을 멈추고 독립 마감 검토를 받는다. 최초 전체 Pro 리뷰는 최종 응답을 회수하지 못해 미완료이므로, `4637e4c62142bc8314a38cde2e292733348c7a4d`부터 새 최종 head까지 전체 M5 범위를 새 Temporary Chat에서 검토한다. 보완 delta만으로 미완료 전체 리뷰를 대체하거나 M6를 자동 시작하지 않는다.
