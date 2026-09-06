@@ -2,6 +2,8 @@
 
 > 상태: 승인된 v2 설계. B4에서 직접 model runtime에 연결하고 B5에서 병렬 검증한다. 운영 설정 UI는 B6-UI이며 M2/M3 완료 조건은 유지한다.
 
+2026-09-06 방향 보완: provider 인증은 Studio가 직접 획득·보관·갱신하는 자체 OAuth 계정을 기준으로 한다. OpenAI, xAI, Anthropic과 이후 provider의 OAuth/HTTP 차이는 각각의 adapter가 처리하며 Studio는 Theora 공통 요청·응답·Tool 계약을 소비한다. Native CLI credential 파일·환경 변수 API key를 runtime fallback으로 읽지 않는다. 현재 구현과의 비교 및 M6 선행 보완은 [자체 OAuth 수정안](design/M5-STUDIO-OAUTH-REMEDIATION.md)을 따른다. OAuth 연결·갱신·최소 운영 command는 M6 전에, 전체 설정 화면은 M8에서 제공하는 방향이며 초기 실제 활성 provider는 Codex(OpenAI) 하나로 확정했고 세부 작업은 [M5-T26–T39](design/M5-STUDIO-OAUTH-TASKS.md)다. 다른 provider는 후속 활성화이며 현재 OAuth 구현 완료를 뜻하지 않는다. 아래의 소유권·공유 quota·rotation·effect safety 계약은 유지한다.
+
 하나의 provider에 여러 승인된 계정을 등록하고 실제 모델·capability에 접근 가능한 계정을 선택한다. 정상 호출 사이의 부하 분산과 실패한 요청의 안전한 재시도는 다른 결정이다. Multi-account는 sub-agent 증원이 아니며 B7 이후로 미루지 않는다.
 
 이 문서는 [Agent와 Studio Runtime](agents-and-runtime.md)의 route/manifest와 [Flow 호출 자원 계약](graph-execution.md#호출-route와-자원-예약)을 구체화한다. 화면은 [UI 설계](ui-design.md), 승인된 시각·동작 기준은 [v2 목업](mockups/README.md)을 따른다.

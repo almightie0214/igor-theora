@@ -1,6 +1,6 @@
 # M4 — B3 Crew registry와 immutable 역할 설정
 
-> 상태: 분해 완료 · 구현 대기. 선행: M3-T09 및 M3/B2 독립 마감.
+> 상태: T09 보완과 전체 독립 마감 완료(2026-09-06). 선행 M3는 T11 보완을 포함해 마감됐다. [마감 근거와 현재 단계](../handoff/STATUS.md)를 따른다.
 >
 > 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 최초 8개 Task와 아래 누적 마감 보완 Task를 표시 순서대로 수행한다.
 

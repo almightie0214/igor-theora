@@ -333,6 +333,8 @@ Studio는 provider native CLI나 coding harness를 사용하지 않는다. 각 p
 
 Provider Adapter는 내부 source이며 Plugin이 아니다.
 
+인증의 목표 경로는 Studio 자체 OAuth 계정으로 수행하는 직접 HTTP 호출이다. 공통 요청·응답·Tool 계약은 Theora가 정의하고 OpenAI, xAI, Anthropic 및 이후 provider마다 OAuth/HTTP adapter가 해당 wire와 양방향 변환한다. OpenAI Responses 등 특정 provider의 schema나 SSE를 Studio loop의 정본으로 쓰지 않는다. Native CLI credential을 참조하지 않으며 [M5 보완안](design/M5-STUDIO-OAUTH-REMEDIATION.md)에 공통 계약·adapter 경계와 전환을 정리한다. 이 방향 결정은 아직 OAuth adapter가 구현됐다는 뜻이 아니다.
+
 Studio가 관리할 capability 예:
 
 ```text

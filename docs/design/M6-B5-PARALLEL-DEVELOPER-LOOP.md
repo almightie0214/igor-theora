@@ -1,8 +1,10 @@
 # M6 — B5 병렬 개발 실행과 검토할 integration candidate
 
-> 상태: 분해 완료 · 구현 대기. 선행: M5-T22 및 M5/B4 독립 마감.
+> 상태: 분해 완료 · 구현 대기. 선행: M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인.
 >
 > 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 16개 Task를 문서·큐에 적힌 순서대로 수행한다.
+
+인증·provider 전환은 [M5 자체 OAuth 보완안](M5-STUDIO-OAUTH-REMEDIATION.md)과 [T26–T39 실행 계약](M5-STUDIO-OAUTH-TASKS.md)을 따른다. 계정 연결·갱신, Theora 공통 요청·응답·Tool 계약과 초기 Codex(OpenAI) adapter/예산 경계가 검증되기 전에는 기존 API key fixture만으로 M6 선행 조건을 충족했다고 판단하지 않는다. 다른 provider의 실제 활성화는 사용자 선택에 따라 후속 작업이며 서로 다른 wire fixture의 공통 계약 검증과 구분한다. 이 문서 수정은 M6 실행 시작이나 보완 구현 완료를 뜻하지 않는다.
 
 ## 목표와 완료 경계
 
@@ -27,7 +29,7 @@
 **개발 template의 outcome과 completion 계약**
 
 - 담당: Flow.
-- 선행: M5-T22 및 M5/B4 독립 마감.
+- 선행: M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인.
 - 먼저 읽기: [정본 절](../graph-execution.md#초기-개발-template)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Implement/Prepare/Gate/Review/Fix/Publish의 versioned input/output·typed outcome·completion leaf를 정의하고 publish 미연결 상태를 park한다.
 - 완료 조건: Review pass·changes_requested·gate violation·conflict가 Task 성공을 만들지 않는다. AND/skip 의미를 바꾸거나 fake Publish success를 쓰지 않는다.

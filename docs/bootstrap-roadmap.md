@@ -215,6 +215,8 @@ Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장
 
 상세 명세: [M5 / B4 Task 분해](design/M5-B4-STUDIO-RUNTIME.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
+M6 진입 전 인증 방향을 [Studio 자체 OAuth 계정·공통 호출 계약과 provider별 adapter 보완안](design/M5-STUDIO-OAUTH-REMEDIATION.md)에 따라 정비한다. 자체 OAuth acquisition/refresh와 직접 HTTP 호출을 사용하며 provider wire는 Theora 공통 요청·응답·Tool 계약으로 변환한다. Native credential·API key fallback은 두지 않는다. 기존 M5-T25와 독립 마감은 유지하고 보완 작업의 정식 큐 편성·구현 완료는 별도로 기록한다.
+
 목표:
 
 - Room, Agent Lane와 Room Journal

@@ -96,7 +96,7 @@ B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. 
 
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
 
-구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. 첫 구현 작업은 [Issue #15 — Repository 구조 계약과 complexity gate](https://github.com/almightie0214/igor-theora/issues/15)다.
+구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. [진행 현황](docs/handoff/STATUS.md)의 2026-09-06 정리 기준 M1–M4는 마감 완료, M5는 T25까지 개별 완료이고 자체 OAuth 보완 T26–T39가 남아 있다. 보완 뒤 전체 M5 검토와 사용자 마감 승인을 다시 받으며 M6는 자동 시작하지 않는다.
 
 ## 문서
 

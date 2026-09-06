@@ -4,6 +4,8 @@
 
 저장소를 수정하는 모든 Agent와 development session은 먼저 루트 [`AGENTS.md`](../AGENTS.md)를 따른다.
 
+현재 단계·GitHub milestone/상위 이슈·남은 보완 작업은 [진행 현황](handoff/STATUS.md), 실행 순서는 [Task 큐](handoff/TASKS.md), 마감 근거는 [조율 기록](handoff/COORDINATION.md)을 확인한다.
+
 ## 읽는 순서
 
 1. [용어와 소유권](glossary-and-ownership.md)
@@ -92,6 +94,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [B3–B7 Task 분해·공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md)
 - [M4 / B3 — Crew registry와 immutable 역할 설정](design/M4-B3-CREW-REGISTRY.md)
 - [M5 / B4 — Studio 직접 HTTP runtime과 실행 안전 경계](design/M5-B4-STUDIO-RUNTIME.md)
+- [M5 보완안 — 자체 OAuth 계정·공통 호출 계약과 provider별 adapter](design/M5-STUDIO-OAUTH-REMEDIATION.md)
 - [M6 / B5 — 병렬 개발 실행과 검토할 integration candidate](design/M6-B5-PARALLEL-DEVELOPER-LOOP.md)
 - [M7 / B6 — 검증된 후보 게시와 Maestro conflict 복구](design/M7-B6-INTEGRATION-AND-REPAIR.md)
 - [M8 / B6-UI — 최소 운영 UI와 Flow 실행 범위](design/M8-B6-UI-OPERATIONS.md)
