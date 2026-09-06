@@ -96,16 +96,25 @@ func validateInvocationTerminal(t InvocationTerminal) error {
 
 func validateInvocationUsage(u InvocationUsage) error {
 	for _, m := range []InvocationMeasure{u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning} {
-		if m.Value == nil {
-			if m.Unit != "" || m.Inclusion != "" || m.Source != "" {
-				return ErrConflict
-			}
+		if m.Value == nil && m.Unit == "" && m.Inclusion == "" && m.Source == "" {
 			continue
 		}
 		if m.Unit != "tokens" || m.Source == "" {
 			return ErrConflict
 		}
 		if !slices.Contains([]string{"unknown", "included_in_input", "included_in_output", "exclusive", "total"}, m.Inclusion) {
+			return ErrConflict
+		}
+	}
+	for _, m := range []InvocationMeasure{u.CacheRead, u.CacheWrite, u.Reasoning} {
+		parent := InvocationMeasure{}
+		if m.Inclusion == "included_in_input" {
+			parent = u.Input
+		}
+		if m.Inclusion == "included_in_output" {
+			parent = u.Output
+		}
+		if m.Value != nil && parent.Value != nil && *m.Value > *parent.Value {
 			return ErrConflict
 		}
 	}

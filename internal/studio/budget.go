@@ -9,6 +9,7 @@ import (
 // BudgetSummary retains immutable limits, charged usage and unresolved dispatches.
 // Resumable requires a new authorized Run; it never permits replay of this loop.
 type BudgetSummary struct {
+	InvocationMeters     []InvocationMeterReceipt `json:",omitempty"`
 	SettlementUnsettled  []string
 	CheckpointRun        AgentRunID
 	StartedAt            time.Time
