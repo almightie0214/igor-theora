@@ -68,6 +68,9 @@ resumability. The context refusal still records why no wire was dispatched; it
 does not replace the budget outcome. Recovery returns the same saved budget
 result. Failure to persist any terminal or recovered park instead returns
 `interrupted`, with no completed output, so Flow retains the execution fence.
+If the preparation checkpoint committed before terminal persistence failed,
+recovery reuses only identical stored step-zero bytes. Different checkpoint
+contents remain a conflict; the original row is never overwritten or deleted.
 
 `CodexExecutor.SettleDispatch` replays old durable responses under their original
 Lane/Run/selection identity and never resends HTTP. Flow's `ReconcileCall` remains
