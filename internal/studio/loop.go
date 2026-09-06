@@ -14,6 +14,7 @@ type LoopCommand struct {
 	Lane            LaneRef
 	Run             AgentRunID
 	MaxOutputTokens int
+	Progress        ProgressPolicy
 }
 
 type AgentExecutor struct {
@@ -30,7 +31,7 @@ func NewAgentExecutor(s *Store, http *HTTPExecutor, reservations ReservationPort
 // The durable per-Run fence also rejects concurrent executors in other processes.
 // Interruptions require Flow reconciliation/new admission, never blind loop replay.
 func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResult, err error) {
-	if e.http == nil || e.http.store != e.store {
+	if e.http == nil || e.http.store != e.store || c.Progress.Revision == "" || c.Progress.WindowSteps == 0 || c.Progress.WindowSteps > 1<<32 {
 		return r, ErrUnavailable
 	}
 	m, route, _, err := e.store.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
@@ -84,6 +85,7 @@ func hasExplicitLoopBudget(b BudgetSnapshot) bool {
 }
 
 func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract string, input ChatInput, r *LoopResult) error {
+	p := newProgressTracker(c.Progress, r.ContextView)
 	for step := uint64(1); ; step++ {
 		if err := ctx.Err(); err != nil {
 			r.Outcome = "cancelled"
@@ -121,21 +123,36 @@ func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract str
 			r.Outcome = "invalid_output"
 			return err
 		}
+		p.checkpoint.Signal = "no_new_material"
+		if action.Progress != nil {
+			raw, _ := json.Marshal(action.Progress)
+			p.checkpoint.Report = string(raw)
+		}
 		if action.Output != nil {
+			if err := e.checkpointLoop(ctx, c, invocation, p, r, &input); err != nil {
+				return err
+			}
 			r.Outcome = "completed"
 			r.Output = action.Output
 			return nil
 		}
 		input.Messages = append(input.Messages, ChatMessage{Role: "assistant", Content: evidence.Output.Text})
-		message, err := e.applyLoopTool(ctx, c, invocation, action.Tool, r)
+		message, err := e.applyLoopTool(ctx, c, invocation, action.Tool, r, p)
 		if err != nil {
 			return err
 		}
 		input.Messages = append(input.Messages, message)
+		if err := e.checkpointLoop(ctx, c, invocation, p, r, &input); err != nil {
+			return err
+		}
+		if r.Progress.Action == "suspend" {
+			r.Outcome = "no_progress"
+			return nil
+		}
 	}
 }
 
-func (e *AgentExecutor) applyLoopTool(ctx context.Context, c LoopCommand, invocation string, tool *LoopTool, r *LoopResult) (ChatMessage, error) {
+func (e *AgentExecutor) applyLoopTool(ctx context.Context, c LoopCommand, invocation string, tool *LoopTool, r *LoopResult, p *progressTracker) (ChatMessage, error) {
 	if err := ctx.Err(); err != nil {
 		r.Outcome = "cancelled"
 		return ChatMessage{}, err
@@ -151,5 +168,6 @@ func (e *AgentExecutor) applyLoopTool(ctx context.Context, c LoopCommand, invoca
 		r.Outcome = string(EffectUnknown)
 		return ChatMessage{}, ErrConflict
 	}
+	p.observe(tool, result)
 	return e.store.ToolContextMessage(ctx, c.Lane, c.Run, call, 1024)
 }

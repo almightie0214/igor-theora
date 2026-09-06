@@ -49,7 +49,7 @@ func loopFixture(t *testing.T) (*Store, LoopCommand, ReservationPort) {
 	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reservation-" + b.CommandID, Binding: b}, nil
 	}
-	return s, LoopCommand{Lane: c.Lane, Run: admitted.ID, MaxOutputTokens: 1024}, port
+	return s, LoopCommand{Lane: c.Lane, Run: admitted.ID, MaxOutputTokens: 1024, Progress: ProgressPolicy{Revision: "fixture-v1", WindowSteps: 4}}, port
 }
 
 func loopHTTP(s *Store, url string) *HTTPExecutor {

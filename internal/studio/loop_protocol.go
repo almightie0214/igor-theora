@@ -26,10 +26,17 @@ type LoopOutput struct {
 	Findings  []string `json:"findings,omitzero"`
 	Reference string   `json:"reference,omitempty"`
 }
+type LoopProgressReport struct {
+	State      string   `json:"state"`
+	Facts      []string `json:"facts"`
+	NextAction string   `json:"next_action"`
+}
+
 type loopAction struct {
-	Kind   string      `json:"kind"`
-	Tool   *LoopTool   `json:"tool,omitempty"`
-	Output *LoopOutput `json:"output,omitempty"`
+	Progress *LoopProgressReport `json:"progress,omitempty"`
+	Kind     string              `json:"kind"`
+	Tool     *LoopTool           `json:"tool,omitempty"`
+	Output   *LoopOutput         `json:"output,omitempty"`
 }
 
 func validateLoopOutput(o *LoopOutput, contract string) error {

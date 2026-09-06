@@ -21,6 +21,7 @@ type LoopResult struct {
 	Dispatches     []string
 	Calls          []string
 	ContextView    string
+	Progress       ProgressCheckpoint
 }
 
 func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fresh bool, err error) {
