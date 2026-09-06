@@ -40,3 +40,16 @@ func settleProcess(ctx context.Context, r *processReceipt, wait func() processEx
 		r.WaitError = exit.Err.Error()
 	}
 }
+
+func processAdmissionCancelled(ctx context.Context, r *processReceipt) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	r.Status = ToolFailed
+	r.Error = "process canceled before spawn"
+	r.StopReason = "canceled"
+	if ctx.Err() == context.DeadlineExceeded {
+		r.StopReason = "timeout"
+	}
+	return true
+}

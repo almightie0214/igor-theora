@@ -42,7 +42,7 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 		r.Error = "Job configuration failed"
 		return
 	}
-	pi, err := createProcessChild(c, r, p)
+	pi, err := createProcessChild(ctx, c, r, p)
 	if err != nil {
 		r.Status = ToolFailed
 		r.Error = "process spawn failed"
@@ -52,6 +52,9 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 	defer windows.CloseHandle(pi.Thread)
 	r.PID = int(pi.ProcessId)
 	err = assign(job, pi, p)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err == nil {
 		_, err = windows.ResumeThread(pi.Thread)
 	}
@@ -83,7 +86,7 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 	}
 }
 
-func createProcessChild(c processRequest, r *processReceipt, p *processPipes) (windows.ProcessInformation, error) {
+func createProcessChild(ctx context.Context, c processRequest, r *processReceipt, p *processPipes) (windows.ProcessInformation, error) {
 	var pi windows.ProcessInformation
 	attrs, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
@@ -124,6 +127,9 @@ func createProcessChild(c processRequest, r *processReceipt, p *processPipes) (w
 		return pi, err
 	}
 	env := []uint16{0, 0}
+	if err = ctx.Err(); err != nil {
+		return pi, err
+	}
 	err = windows.CreateProcess(exe, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT, &env[0], dir, &si.StartupInfo, &pi)
 	return pi, err
 }

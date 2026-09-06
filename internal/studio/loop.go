@@ -54,6 +54,8 @@ func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResul
 	r = LoopResult{Run: c.Run, ManifestDigest: m.Digest, ContextView: m.Admission.ContextView, Outcome: "interrupted"}
 	defer func() {
 		if saveErr := e.finishBudget(ctx, c, &r, budget); saveErr != nil {
+			budget.summary.Resumable = false
+			r.Budget = &budget.summary
 			err = saveErr
 		}
 	}()
@@ -75,6 +77,7 @@ func (e *AgentExecutor) runLoop(ctx context.Context, c LoopCommand, contract str
 	defer func() {
 		if checkpointErr := e.finalBudgetCheckpoint(ctx, c, p, r, &input); checkpointErr != nil {
 			r.Outcome = "interrupted"
+			budget.summary.SettlementUnsettled = append(budget.summary.SettlementUnsettled, "checkpoint")
 			err = checkpointErr
 		}
 	}()

@@ -86,6 +86,12 @@ func priorBudgetTerminal(ctx context.Context, tx *sql.Tx, head AgentRunID) error
 	if len(raw) == 0 || json.Unmarshal(raw, &r) != nil || r.Budget == nil {
 		return ErrConflict
 	}
+	if (&loopBudget{summary: *r.Budget}).cappedMeterUnknown() {
+		return ErrConflict
+	}
+	if len(r.Budget.SettlementUnsettled) != 0 {
+		return ErrConflict
+	}
 	if len(r.Budget.Unsettled) != 0 || len(r.Budget.UnsettledEffects) != 0 || r.Outcome == string(EffectUnknown) || r.Outcome == "interrupted" {
 		return ErrConflict
 	}

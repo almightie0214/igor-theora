@@ -40,6 +40,7 @@ type BudgetLimit struct {
 	Reason    string
 }
 type BudgetSnapshot struct {
+	Pricing *PricingSnapshot
 	// PreviousRun is an optional consistency hint; Studio derives accounting identity
 	// from the immutable Flow origin. A new Flow BudgetReference approves changed
 	// cumulative ceilings; it never erases consumption.
@@ -116,6 +117,9 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 	return a, nil
 }
 func validateBudget(b BudgetSnapshot) error {
+	if err := validatePricing(b.Pricing); err != nil {
+		return err
+	}
 	for _, limit := range []*BudgetLimit{b.MaxSteps, b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
 		if limit == nil {
 			continue

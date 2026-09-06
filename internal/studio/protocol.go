@@ -30,9 +30,13 @@ func EncodeChat(input ChatInput) ([]byte, error) {
 	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > spec.MaxOutputTokens || len(input.Messages) == 0 {
 		return nil, fmt.Errorf("invalid output limit or empty history")
 	}
-	for _, message := range input.Messages {
+	messages := append([]ChatMessage(nil), input.Messages...)
+	for i, message := range messages {
 		if message.Content == "" || (message.Role != "system" && message.Role != "user" && message.Role != "assistant") {
 			return nil, fmt.Errorf("unsupported chat message")
+		}
+		if spec.Reasoning && message.Role == "system" {
+			messages[i].Role = "developer"
 		}
 	}
 	body, err := json.Marshal(struct {
@@ -42,7 +46,8 @@ func EncodeChat(input ChatInput) ([]byte, error) {
 		Stream    bool          `json:"stream"`
 		Store     bool          `json:"store"`
 		N         int           `json:"n"`
-	}{input.Model, input.Messages, input.MaxOutputTokens, false, false, 1})
+		Tier      string        `json:"service_tier"`
+	}{input.Model, messages, input.MaxOutputTokens, false, false, 1, "default"})
 	if err != nil {
 		return nil, err
 	}
@@ -65,33 +70,39 @@ const (
 )
 
 type ChatUsage struct {
-	InputTokens  int64 `json:"prompt_tokens"`
-	OutputTokens int64 `json:"completion_tokens"`
-	TotalTokens  int64 `json:"total_tokens"`
+	MeterRevision   string
+	CachedTokens    *uint64
+	ReasoningTokens *uint64
+	InputTokens     int64 `json:"prompt_tokens"`
+	OutputTokens    int64 `json:"completion_tokens"`
+	TotalTokens     int64 `json:"total_tokens"`
 }
 
 type ChatOutput struct {
-	ResponseID string
-	Model      string
-	Text       string
-	Outcome    ChatOutcome
-	Usage      ChatUsage
+	ServiceTier string
+	ResponseID  string
+	Model       string
+	Text        string
+	Outcome     ChatOutcome
+	Usage       ChatUsage
 }
 
 // DecodeChat accepts one complete non-streaming response. Errors never prove
 // remote completion and never authorize retry or reservation release.
 func DecodeChat(status int, body []byte, expectedModel string) (ChatOutput, error) {
-	if _, err := ResolveModel("openai", expectedModel, nil); err != nil {
+	spec, err := ResolveModel("openai", expectedModel, nil)
+	if err != nil {
 		return ChatOutput{}, err
 	}
 	if status != 200 {
 		return ChatOutput{Outcome: classifyChatError(status, body)}, nil
 	}
 	var response struct {
-		ID      string `json:"id"`
-		Object  string `json:"object"`
-		Model   string `json:"model"`
-		Choices []struct {
+		ID          string `json:"id"`
+		ServiceTier string `json:"service_tier"`
+		Object      string `json:"object"`
+		Model       string `json:"model"`
+		Choices     []struct {
 			Index   int    `json:"index"`
 			Finish  string `json:"finish_reason"`
 			Message struct {
@@ -124,31 +135,15 @@ func DecodeChat(status int, body []byte, expectedModel string) (ChatOutput, erro
 	if choice.Message.Content == nil && outcome != Refused {
 		return ChatOutput{Outcome: ProtocolUnknown}, fmt.Errorf("missing chat content")
 	}
-	usage, err := decodeChatUsage(response.Usage)
+	usage, err := decodeModelUsage(response.Usage, spec)
 	if err != nil {
 		return ChatOutput{Outcome: ProtocolUnknown}, err
 	}
-	output := ChatOutput{ResponseID: response.ID, Model: response.Model, Outcome: outcome, Usage: usage}
+	output := ChatOutput{ServiceTier: response.ServiceTier, ResponseID: response.ID, Model: response.Model, Outcome: outcome, Usage: usage}
 	if choice.Message.Content != nil {
 		output.Text = *choice.Message.Content
 	}
 	return output, nil
-}
-
-type chatWireUsage struct {
-	Input  *int64 `json:"prompt_tokens"`
-	Output *int64 `json:"completion_tokens"`
-	Total  *int64 `json:"total_tokens"`
-}
-
-func decodeChatUsage(usage *chatWireUsage) (ChatUsage, error) {
-	if usage == nil || usage.Input == nil || usage.Output == nil || usage.Total == nil {
-		return ChatUsage{}, fmt.Errorf("missing chat usage")
-	}
-	if *usage.Input < 0 || *usage.Output < 0 || *usage.Total < *usage.Input || *usage.Total-*usage.Input != *usage.Output {
-		return ChatUsage{}, fmt.Errorf("invalid chat usage")
-	}
-	return ChatUsage{*usage.Input, *usage.Output, *usage.Total}, nil
 }
 
 func validChatIdentity(id, object, model, expected string, choices int) bool {

@@ -32,8 +32,8 @@ func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {
 	if err != nil {
 		return ContextObservation{}, err
 	}
-	// This catalog supports no reasoning capability; completion reserve is the
-	// entire output allowance, with an additional estimator uncertainty reserve.
+	// Completion reserve includes visible and reasoning tokens, with an
+	// additional estimator uncertainty reserve for input framing.
 	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > spec.MaxOutputTokens {
 		return ContextObservation{}, ErrConflict
 	}

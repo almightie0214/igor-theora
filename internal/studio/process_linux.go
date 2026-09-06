@@ -25,6 +25,9 @@ func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	cmd.Stdout = p.output
 	cmd.Stderr = p.diagnostic
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if processAdmissionCancelled(ctx, r) {
+		return
+	}
 	if err = cmd.Start(); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process spawn failed"

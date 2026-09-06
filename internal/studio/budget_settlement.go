@@ -27,7 +27,10 @@ func (e *AgentExecutor) finishBudget(ctx context.Context, c LoopCommand, r *Loop
 			return err
 		}
 	}
-	b.summary.Checkpoint = r.Progress
+	if r.Progress.Step > 0 || b.summary.Checkpoint.ContextView == "" {
+		b.summary.Checkpoint = r.Progress
+		b.summary.CheckpointRun = c.Run
+	}
 	if len(b.summary.UnsettledEffects) != 0 || r.Outcome == string(EffectUnknown) {
 		b.summary.Resumable = false
 	}
@@ -36,7 +39,7 @@ func (e *AgentExecutor) finishBudget(ctx context.Context, c LoopCommand, r *Loop
 		raw, _ := json.Marshal(r.Output)
 		r.OutputDigest = sha256.Sum256(raw)
 	}
-	b.summary.MeterStatus = "input_output_provider_usage; reasoning_cost_unavailable"
+	b.summary.MeterStatus = UsageMeterRevision
 	r.Budget = &b.summary
 	return e.store.saveLoop(persist, *r)
 }
