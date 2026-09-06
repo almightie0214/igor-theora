@@ -14,9 +14,9 @@ func wallBudget(value uint64) BudgetSnapshot {
 
 func TestBudgetHTTPDeadlineRetainsUnknownAndCheckpoint(t *testing.T) {
 	s, c, port := loopFixture(t)
-	c = budgetRun(t, s, c, wallBudget(150))
+	c = budgetRun(t, s, c, wallBudget(3000))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(3500 * time.Millisecond)
 	}))
 	defer server.Close()
 	r, _ := NewAgentExecutor(s, loopHTTP(s, server.URL), port).Execute(context.Background(), c)
@@ -30,7 +30,7 @@ func TestBudgetHTTPDeadlineRetainsUnknownAndCheckpoint(t *testing.T) {
 
 func TestBudgetLateHTTPReceiptCannotExecuteTool(t *testing.T) {
 	s, c, port := loopFixture(t)
-	c = budgetRun(t, s, c, wallBudget(150))
+	c = budgetRun(t, s, c, wallBudget(3000))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		replyLoop(w, `{"kind":"tool","tool":{"name":"workspace.write","path":"late","content":"no"}}`)
 	}))
@@ -38,7 +38,7 @@ func TestBudgetLateHTTPReceiptCannotExecuteTool(t *testing.T) {
 	h := loopHTTP(s, server.URL)
 	h.port.Settle = func(ctx context.Context, _ ReservationResult, _ DispatchEvidence) error {
 		// Settlement is intentionally independent of the expired execution context.
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(3200 * time.Millisecond)
 		return ctx.Err()
 	}
 	r, err := NewAgentExecutor(s, h, port).Execute(context.Background(), c)
