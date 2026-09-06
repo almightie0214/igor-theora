@@ -65,10 +65,17 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
+	out = CodexEncodedInvocation{body, digest, sha256.Sum256(body)}
 	if len(body) > MaxCodexWireBytes {
 		return out, ErrContextCapacity
 	}
-	return CodexEncodedInvocation{body, digest, sha256.Sum256(body)}, nil
+	return out, nil
+}
+
+// Encoding rejection data is not dispatch permission. Only the actual pure
+// encoder's oversized V2 result may proceed to Store-owned no-send admission.
+func codexEncodedSizeRejection(r InvocationRequest, wire CodexEncodedInvocation, err error) bool {
+	return r.Scope.Protocol == CodexProductionRevision && err == ErrContextCapacity && len(wire.Body) > MaxCodexWireBytes
 }
 
 func encodeCodexPrivate(r InvocationRequest, private []CodexPrivateMaterial) ([]any, error) {

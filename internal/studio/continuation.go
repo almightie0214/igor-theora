@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 )
 
 var ErrContextUnchanged = errors.New("context resume requires a materially changed envelope")
@@ -37,9 +36,10 @@ type ContextView struct {
 	Observation                         ContextObservation
 	Effects                             []ToolEffect
 	Input                               ChatInput
-	Invocation                          *InvocationRequest `json:",omitempty"`
-	CommonDigest                        *[32]byte          `json:",omitempty"`
-	Rejected                            *ContextRejection  `json:",omitempty"`
+	Invocation                          *InvocationRequest    `json:",omitempty"`
+	CommonDigest                        *[32]byte             `json:",omitempty"`
+	Rejected                            *ContextRejection     `json:",omitempty"`
+	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
 }
 
 // ComposeContext publishes an immutable portable candidate, not dispatch authority
@@ -194,15 +194,7 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 }
 
 func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	if len(raw) > MaxManifestBytes {
-		return errors.New("context evidence exceeds storage bound")
-	}
-	v.ID = fmt.Sprintf("view-%x", sha256.Sum256(raw))
-	raw, err = json.Marshal(v)
+	raw, err := contextViewStorage(ctx, tx, v)
 	if err != nil {
 		return err
 	}
@@ -215,6 +207,12 @@ func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string)
 	err = tx.QueryRowContext(ctx, `SELECT evidence FROM studio_context_views WHERE run_id=? AND view_id=?`, run, id).Scan(&raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &v)
+	}
+	if err == nil && v.InvocationRef != nil {
+		if v.Invocation != nil || v.Run != run || v.ID != id {
+			return ContextView{}, ErrConflict
+		}
+		v.Invocation, err = loadContextInvocation(ctx, tx, run, *v.InvocationRef, v.CommonDigest)
 	}
 	return
 }

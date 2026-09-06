@@ -36,7 +36,7 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	o.ContextTokens = int(*window)
 	o.EstimatedInputTokens = estimated
 	o.ReserveTokens = int(*window - usable)
-	if int64(estimated) > usable {
+	if len(wire.Body) > MaxCodexWireBytes || int64(estimated) > usable {
 		return o, ErrContextCapacity
 	}
 	return o, nil

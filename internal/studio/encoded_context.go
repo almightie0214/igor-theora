@@ -54,19 +54,21 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		}
 	}
 	wire, err := EncodeCodexInvocation(r, c.Mappings, private)
-	if err != nil {
+	if err != nil && !codexEncodedSizeRejection(r, wire, err) {
 		return ContextView{}, err
 	}
 	v.Invocation, v.CommonDigest, v.EnvelopeDigest = &r, &wire.CommonDigest, wire.WireDigest
 	v.Observation = ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
-	for _, effect := range v.Effects {
-		if effect.Status == ToolEffectUnknown {
-			parkContext(&v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
-			break
-		}
-	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.publishInvocationContext(ctx, c, &v, wire)
+	return v, err
+}
+
+// publishInvocationContext owns atomic capacity/head validation and persistence,
+// separate from assembling protected material and computing the candidate wire.
+func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContextCommand, v *ContextView, wire CodexEncodedInvocation) error {
+	r := *v.Invocation
+	return s.transaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
@@ -76,29 +78,29 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 			if e == nil {
 				v.State, v.Reason, v.RequiredChanges = "ready", "", nil
 			} else if errors.Is(e, ErrContextCapacity) {
-				parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history before resuming")
+				parkContext(v, string(ContextCapacityExceeded), "reduce retireable history before resuming")
 			} else if !errors.Is(e, ErrUnavailable) {
 				return e
 			}
-			for _, effect := range v.Effects {
-				if effect.Status == ToolEffectUnknown {
-					parkContext(&v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
-				}
+		}
+		for _, effect := range v.Effects {
+			if effect.Status == ToolEffectUnknown {
+				parkContext(v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
+				break
 			}
 		}
-		if e := validateInvocationContextHead(ctx, tx, &v); e != nil {
+		if e := validateInvocationContextHead(ctx, tx, v); e != nil {
 			return e
 		}
-		if e := validateContextHead(ctx, tx, &v); e != nil {
+		if e := validateContextHead(ctx, tx, v); e != nil {
 			return e
 		}
-		if e := saveContextView(ctx, tx, &v); e != nil {
+		if e := saveContextView(ctx, tx, v); e != nil {
 			return e
 		}
 		_, e := tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
 		return e
 	})
-	return v, err
 }
 
 // Protection controls retention, not instruction authority. Rebuild this prefix

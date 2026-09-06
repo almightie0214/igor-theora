@@ -2,8 +2,10 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +26,7 @@ func TestCodexContextGrowthParksDurably(t *testing.T) {
 	assertContextParkRecovery(t, s, c, result)
 }
 
-func runContextGrowthFixture(t *testing.T, settlementError error) (*Store, CodexDispatchCommand, *CodexExecutor, LoopResult, int, error) {
+func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) (*Store, CodexDispatchCommand, *CodexExecutor, LoopResult, int, error) {
 	t.Helper()
 	s, c, reserve := productionRouteFixture(t)
 	ctx := context.Background()
@@ -36,7 +38,19 @@ func runContextGrowthFixture(t *testing.T, settlementError error) (*Store, Codex
 		t.Fatal(err)
 	}
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.Write([]byte(codecStream())) }))
+	body := codecStream()
+	if len(batch) > 0 {
+		body = codexMultiReadStream(batch[0])
+	}
+	if _, err := DecodeCodexInvocation(c.Request, []byte(body)); err != nil {
+		t.Fatal("invalid synthetic stream", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		r.Body.Close()
+		calls++
+		w.Write([]byte(body))
+	}))
 	defer server.Close()
 	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
@@ -64,6 +78,47 @@ func runContextGrowthFixture(t *testing.T, settlementError error) (*Store, Codex
 	a := NewAgentExecutor(s, nil, ReservationPort{})
 	result, err := a.ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "growth", WindowSteps: 2}}, c.Request, dispatch)
 	return s, c, executor, result, calls, err
+}
+
+func codexMultiReadStream(count int) string {
+	events := []any{map[string]any{"type": "response.created", "response": map[string]any{"id": "batch-response", "status": "in_progress"}}}
+	var items []any
+	for i := range count {
+		id, call := fmt.Sprintf("item-%d", i), fmt.Sprintf("call-%d", i)
+		added := map[string]any{"id": id, "type": "function_call", "call_id": call, "name": "workspace.read", "arguments": ""}
+		done := map[string]any{"id": id, "type": "function_call", "status": "completed", "call_id": call, "name": "workspace.read", "arguments": `{"path":"x"}`}
+		events = append(events, map[string]any{"type": "response.output_item.added", "output_index": i, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": i, "item": done})
+		items = append(items, done)
+	}
+	events = append(events, map[string]any{"type": "response.completed", "response": map[string]any{"id": "batch-response", "status": "completed", "output": items, "usage": map[string]any{"input_tokens": 3, "output_tokens": 7}}})
+	var text strings.Builder
+	for _, event := range events {
+		raw, _ := json.Marshal(event)
+		fmt.Fprintf(&text, "data: %s\n\n", raw)
+	}
+	return text.String()
+}
+
+func TestCodexEncodedBatchCapacityPark(t *testing.T) {
+	for _, batch := range []int{20, 24} {
+		t.Run(fmt.Sprint(batch), func(t *testing.T) {
+			s, c, _, result, calls, err := runContextGrowthFixture(t, nil, batch)
+			if err != nil || result.Outcome != string(ContextCapacityExceeded) {
+				t.Fatal("encoder rejection not controlled", result.Outcome, err)
+			}
+			v, err := s.ContextHead(context.Background(), c.Lane, c.Run)
+			if err != nil || v.Rejected == nil || v.Observation.EnvelopeBytes <= MaxCodexWireBytes {
+				t.Fatal("missing encoded-size evidence", err)
+			}
+			if calls != 1 || result.Budget.Steps != 1 || len(result.Calls) != batch {
+				t.Fatal("batch consumed incorrectly")
+			}
+			if batch == 24 && v.InvocationRef == nil {
+				t.Fatal("large exact rejection was not externalized")
+			}
+			assertContextParkRecovery(t, s, c, result)
+		})
+	}
 }
 
 func TestCodexContextParkSettlementRecovery(t *testing.T) {
@@ -148,6 +203,7 @@ func assertContextParkRecovery(t *testing.T, s *Store, c CodexDispatchCommand, r
 		t.Fatal(err)
 	}
 	resume.Mappings = first.OAuth.Mappings
+	assertRejectedEncoding(t, v, resume.Mappings)
 	if _, err = s.ComposeInvocationContext(ctx, resume); !errors.Is(err, ErrContextUnchanged) {
 		t.Fatal("unchanged rejected history resumed", err)
 	}
@@ -158,6 +214,21 @@ func assertContextParkRecovery(t *testing.T, s *Store, c CodexDispatchCommand, r
 		t.Fatal("smaller recovery context", err)
 	}
 	assertContextParkSuccessor(t, s, c, result, smaller)
+}
+
+func assertRejectedEncoding(t *testing.T, v ContextView, mappings []NativeCallMapping) {
+	t.Helper()
+	wire, err := EncodeCodexInvocation(*v.Invocation, mappings, nil)
+	oversized := v.Observation.EnvelopeBytes > MaxCodexWireBytes
+	if (err != nil) != oversized {
+		t.Fatal("encoder bound changed on readback", err)
+	}
+	if oversized && !errors.Is(err, ErrContextCapacity) {
+		t.Fatal("unexpected encoding rejection", err)
+	}
+	if wire.WireDigest != v.EnvelopeDigest || wire.CommonDigest != *v.CommonDigest {
+		t.Fatal("rejected request/digests lost on reopen")
+	}
 }
 
 func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, parked LoopResult, smaller ContextView) {

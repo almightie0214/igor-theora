@@ -164,12 +164,27 @@ the loop request unchanged; `ExecuteNative` still compares durable request ident
 
 ### Rejection during an already running native loop
 
-If appended, settled Tool history exceeds capacity, Studio atomically stores a
-new parked ContextView containing the exact attempted common request, encoded
+If appended, settled Tool history exceeds either the model estimate or the 4 MiB
+encoded-wire bound, Studio atomically stores a new parked ContextView containing the exact attempted common request, encoded
 digest/measurement, previous view and a ContextRejection no-send receipt. It does
 not create another HTTP intent or increment invocation consumption. The pending
 Flow settlement is recorded in the lifetime budget before releasing the Store
 transaction. CodexExecutor then settles only that recorded reservation.
+
+On encoder-size rejection the pure encoder returns the computed body and digests
+alongside its capacity error for rejection evidence only. The executor never sends
+those oversized bytes: it still performs Store route/grant/reservation/context
+checks and records the no-send receipt. The 4 MiB wire bound remains unchanged.
+A bare capacity error without this actual encoding result is not sufficient.
+
+A large rejected common request can itself exceed the 4 MiB view-metadata bound.
+For such capacity-parked views, Studio stores the exact JSON in immutable 1 MiB
+chunks scoped by Run and content digest, with an InvocationRef in the view.
+ContextView/ContextHead transparently restore it and verify chunk ordering, byte
+length, payload hash, and canonical common-request digest. Missing, corrupt or
+foreign payload references fail closed. This is lossless evidence storage, not
+context trimming, token estimation, or a Tool/Agent-step cap. Ordinary ready and
+historical inline views retain their representation and metadata bound.
 
 Only this Store-issued rejection proof can produce the native loop's durable
 context_capacity_exceeded outcome. An arbitrary dispatch-port error is not a
@@ -221,9 +236,9 @@ credentials. All login/token/observation/inference fixtures are synthetic/local.
 
 ## Structure review notes
 
-The fresh gate reports no hard violations. `ComposeInvocationContext` (77 logical
-lines) retains one protected-context publication operation and its atomic head
-validation; its projection/encoding and capacity policies remain separate.
+The fresh gate reports no hard violations. Context projection/encoding and its
+atomic Store publication are separate responsibilities; capacity policy remains
+a separate decision boundary.
 `activateVerifiedGrant` (61 logical lines) retains one atomic activation/CAS and
 credential persistence operation. These two touched functions exceed the soft
 60-line target; neither introduces a second lifecycle writer or crosses a hard

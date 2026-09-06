@@ -51,7 +51,7 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 		return out, ErrUnavailable // V1 is readback/reconciliation only in production.
 	}
 	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, c.Private)
-	if err != nil {
+	if err != nil && !codexEncodedSizeRejection(c.Request, wire, err) {
 		return out, err
 	}
 	selection, out, err := e.store.beginOAuthDispatch(ctx, c, wire)
