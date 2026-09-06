@@ -113,3 +113,22 @@ func (b *loopBudget) meterExceeded() string {
 	}
 	return ""
 }
+
+// A valid completed submission may finish exactly at its allowance. An
+// incomplete length-limited response needs cumulative exhaustion evidence.
+func (b *loopBudget) incompleteBudgetReason(outcome ChatOutcome) string {
+	if outcome != OutputLimit {
+		return ""
+	}
+	s := b.summary
+	if reached(s.Limits.InputTokens, s.InputTokens) || reached(s.Limits.OutputTokens, s.OutputTokens) || reached(s.Limits.ReasoningTokens, s.KnownReasoningTokens) {
+		return "token_limit"
+	}
+	if reached(s.Limits.CostMicros, microCeiling(s.CostNanoUSD)) {
+		return "cost_limit"
+	}
+	if reached(s.Limits.MaxSteps, s.Steps) {
+		return "step_limit"
+	}
+	return ""
+}

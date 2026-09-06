@@ -33,6 +33,7 @@ func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 		r.Error = "process spawn failed"
 		return
 	}
+	r.Activated = true
 	r.PID = cmd.Process.Pid
 	p.drain(r)
 	settleProcessGroup(ctx, r, func() (bool, error) {

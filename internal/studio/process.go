@@ -31,6 +31,7 @@ type processReceipt struct {
 	Environment                        []string
 	StdinID, StdoutID, StderrID        string
 	PID                                int
+	Activated                          bool
 	Exited                             bool
 	ExitCode                           int
 	Status                             ToolStatus
@@ -76,7 +77,9 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		r.Error = "executable identity unavailable"
 	} else {
 		r.ExecutableDigest = digest
-		executeProcess(ctx, c, &r)
+		if !processAdmissionCancelled(ctx, &r) {
+			executeProcess(ctx, c, &r)
+		}
 	}
 	receipt, _ := json.Marshal(r)
 	err = s.transaction(context.WithoutCancel(ctx), func(tx *sql.Tx) error {

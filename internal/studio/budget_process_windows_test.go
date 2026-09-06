@@ -27,7 +27,7 @@ func TestBudgetCancelBeforeResumeDoesNotExecuteChild(t *testing.T) {
 		cancel()
 		return err
 	})
-	if r.PID == 0 || !r.Exited || r.Status != ToolEffectUnknown {
+	if r.PID == 0 || r.Activated || !r.Exited || r.Status != ToolEffectUnknown {
 		t.Fatalf("%+v", r)
 	}
 	if _, err = os.Stat(canary); !os.IsNotExist(err) {

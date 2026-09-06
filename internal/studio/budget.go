@@ -135,6 +135,10 @@ func (b *loopBudget) afterDispatch(e DispatchEvidence, err error, r *LoopResult)
 		r.Outcome = "interrupted"
 		return true
 	}
+	if reason := b.incompleteBudgetReason(e.Output.Outcome); reason != "" {
+		b.exhaust(r, reason)
+		return true
+	}
 	if e.Output.Outcome != Completed {
 		r.Outcome = string(e.Output.Outcome)
 		return true

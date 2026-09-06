@@ -64,6 +64,7 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 		}
 		r.Error = "containment or resume failed"
 	} else {
+		r.Activated = true
 		p.drain(r)
 	}
 	settleProcess(ctx, r, func() processExit {
