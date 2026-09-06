@@ -2,7 +2,7 @@
 
 > 상태: 분해 완료 · 구현 대기. 선행: M4-T08 및 M4/B3 독립 마감.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 22개 Task를 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개 Task와 T19 뒤의 구조 개선 후속 T23/T24를 표시 순서대로 수행한다. T23 → T24 → T20 → T21 → T22이며 ID 숫자로 재정렬하지 않는다.
 
 ## 목표와 완료 경계
 
@@ -232,12 +232,39 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 완료 조건: 명시 cap과 unset을 구분하고 자동 충전하지 않는다. 소진 시 Tool 제거 후 가짜 완료를 강제하지 않으며 다음 Run은 과거 소비와 미정산 usage를 보존한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
+### M5-T23
+
+**공통 framing 정책과 OutputDigest 계산의 소유 경계**
+
+- 담당: Studio.
+- 선행: M5-T19의 기능 후보 `fe0c8dab037c061c9e6673e2f9c11725551f60d4` 통합·완료.
+- 성격: 사용자가 전달한 유지보수 개선 권고의 별도 후속 범위다. T19의 새 기능상 blocker나 전면 재작성으로 취급하지 않는다.
+- 먼저 읽기: [예산 정본](../agent-run-budget.md), 실제 `context.go`, `budget.go`, `budget_meter.go`, `budget_settlement.go`, `loop_store.go` 및 output contract/replay fixture.
+- 산출물: context/token/cost admission의 input framing 여유 `4096`을 단일한 명시 정책 기준으로 관리한다. 기존 단위와 보수적 계산 의미, 각 경계의 검증은 유지한다. 반환 결과와 저장/replay 결과의 `OutputDigest`가 하나의 canonical 계산 책임을 사용하게 한다.
+- 경계: 관련 없는 책임을 common/utils/manager에 모으지 않는다. 단순 forwarding wrapper나 줄 수만 줄이는 분할을 하지 않는다. 호출 전 예상 소비, 호출 후 실제 초과, 미완료 응답의 정확한 누적 소진 판정은 서로 다른 검사로 유지한다.
+- 완료 조건: JSON escape를 포함한 context/token/cost admission이 같은 framing 기준을 사용한다. 정상 output, 빈 findings와 필드 부재, output 없는 종료의 반환/저장/reopen replay digest와 canonical bytes가 일치한다. 기존 허가/범위 검사와 unsupported/unknown evidence 거부를 제거하지 않는다.
+- 검증·인계: 필요한 기존 focused fixture를 재사용·보강하고 해당 package test/build, fresh 구조 checker build/direct run의 stdout JSON·stderr·exit와 source identity를 남긴다. 변경된 source에 독립 review를 적용한다. 비용·reasoning 계량 범위, provider·역할·history 지원 범위를 확대하지 않는다.
+
+### M5-T24
+
+**예산 관측·최종 결과 판정·저장의 책임 분리**
+
+- 담당: Studio.
+- 선행: M5-T23.
+- 성격: 사용자의 최종 결과 경계 및 BudgetSummary 갱신 규칙 개선 권고를 처리한다. 기존 fe0 기능/evidence를 덮어쓰지 않는 별도 구조 개선 Task다.
+- 먼저 읽기: [예산 정본](../agent-run-budget.md), `budget.go`의 `afterDispatch`/`exhaust`, `budget_settlement.go`의 `finishBudget`, `loop.go` 종료 defer와 현재 budget/meter/settlement/checkpoint fixture.
+- 산출물: 실행·정산 관측의 수집, 명시적 우선순위에 따른 최종 outcome/Resumable/checkpoint 판정, 판정된 결과의 저장 경계를 구분한다. 호출 순서나 여러 defer의 후속 mutation에만 최종 의미가 의존하지 않게 한다. 여러 함수를 기계적으로 합치거나 거대 runtime manager를 만들지 않는다.
+- 갱신 불변: `CostNanoUSD`는 알려진 subtotal, nullable `CostMicros`는 전체 누적 비용이 알려졌을 때의 파생 표현이다. `KnownReasoningTokens`와 nullable `ReasoningTokens`, dimension별 uncertainty도 같은 known/unknown 구분을 유지한다. 원본 관측·알려진 누적값·파생 표현의 갱신 지점을 제한하며 unknown을 0으로 바꾸지 않는다. 현재 Run 관측과 상속된 작업 checkpoint/origin을 구분한다.
+- 경계: 호출 전 예상 소비 admission, 호출 후 actual overage, incomplete `OutputLimit`의 정확한 cumulative exhaustion은 의미가 다른 판정으로 유지한다. 저장 형식·추가 타입은 실제 불변에 필요한 최소치만 도입한다. 이미 통합한 fe0 및 실제 시작 cd0의 지원되는 정상 데이터/replay를 보존하며, 미통합 a830/e5의 잘못된 중간 datastore를 위한 일반 history repair/migration을 추가하지 않는다.
+- 완료 조건: deadline과 settlement 실패의 우선순위, unknown effect, 정상 완료의 cap 정확 일치, incomplete OutputLimit 누적 소진, 현재/상속 checkpoint 보존을 검증한다. known → unknown, unknown 이후 새 known 관측, replay/reopen/후속 Run에서 누적 소비·checkpoint 계보 및 원 receipt bytes/digest가 보존된다. 기존 omission/fork/concurrent admission과 미정산 usage fence를 유지한다.
+- 검증·인계: 기존 meaningful fixture를 중심으로 red/green과 관련 package 회귀, build 및 fresh 구조 gate를 확인하고 actual stdout/stderr/exit/source hashes를 인계한다. 변경 source의 독립 review를 받는다. 새 scheduler/provider/history repair와 T20–T22의 기능을 선행 구현하지 않는다.
+
 ### M5-T20
 
 **실패 분류와 허용된 account 전환**
 
 - 담당: Studio.
-- 선행: M5-T19.
+- 선행: M5-T24 (T19의 별도 구조 개선 후속 완료).
 - 먼저 읽기: [정본 절](../provider-accounts-and-rotation.md#6-실패와-전환)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: 429/cooldown·auth·잘못된 요청·provider-wide failure·응답 유실을 분류한다. Flow가 허용한 retry/resume에서만 새 selection/reservation을 수행한다.
 - 완료 조건: 동일 group cooldown·고정 model/account·총예산을 우회하지 않는다. Timeout/응답 유실은 다른 계정의 blind replay가 아니라 reconciliation으로 간다.
