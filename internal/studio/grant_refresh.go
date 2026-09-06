@@ -122,7 +122,23 @@ func (s *Store) BindPreparedGrant(ctx context.Context, prepared AccountSnapshot)
 		if e != nil {
 			return e
 		}
-		if !a.Spec.Active || !sameGrant(a, refreshClaim{Account: prepared.ID, Generation: prepared.AuthGeneration, Principal: prepared.PrincipalRef, Credential: prepared.CredentialRevision}) {
+		if !a.Spec.Active || !prepared.Spec.Active || prepared.Spec.Auth != AuthReady || !sameGrant(a, refreshClaim{Account: prepared.ID, Generation: prepared.AuthGeneration, Principal: prepared.PrincipalRef, Credential: prepared.CredentialRevision}) {
+			return ErrConflict
+		}
+		// Historical ready snapshots are readable, but only persisted verified
+		// identity and immutable OAuth metadata can authorize a new binding.
+		var verified bool
+		e = tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM studio_credential_metadata m JOIN studio_principals p ON p.ref=m.principal
+ WHERE m.revision=? AND m.account=? AND m.kind='oauth' AND m.principal=?
+ AND m.principal<>'' AND m.generation=? AND m.generation>0
+ AND p.account=m.account AND p.provider=? AND p.provider='openai'
+ AND p.issuer=? AND p.subject<>'' AND p.workspace<>'')`,
+			a.CredentialRevision, a.ID, a.PrincipalRef, a.AuthGeneration, a.Spec.Provider, CodexProfile().Issuer).Scan(&verified)
+		if e != nil {
+			return e
+		}
+		if !verified {
 			return ErrConflict
 		}
 		var count int
