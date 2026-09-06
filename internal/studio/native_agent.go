@@ -61,6 +61,9 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 	p := newProgressTracker(c.Progress, r.ContextView)
 	defer func() {
 		if saveErr := finish(ctx, c, &r); saveErr != nil {
+			// No durable terminal means no complete receipt, even if all model
+			// turns finished. Bridge must retain the original execution fence.
+			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 			err = saveErr
 		}
 	}()

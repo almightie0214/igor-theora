@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,7 +73,14 @@ func RunNodeRunFile(ctx context.Context, config Config, path string, output io.W
 		return err
 	}
 	defer f.Close()
-	d := json.NewDecoder(io.LimitReader(f, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > 4<<20 {
+		return errors.New("NodeRun configuration exceeds 4 MiB")
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	var command NodeRunCommand
 	if err = d.Decode(&command); err != nil {
