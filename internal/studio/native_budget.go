@@ -5,6 +5,12 @@ import (
 	"encoding/json"
 )
 
+// A terminal local stop permits budget handoff only when no earlier effect or
+// required meter/settlement remains unresolved. It never edits uncertainty lists.
+func nativeBudgetSettled(b BudgetSummary) bool {
+	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && len(b.SettlementUnsettled) == 0 && !(&loopBudget{summary: b}).cappedMeterUnknown()
+}
+
 // Check the durable counters before dispatch: a settled limit is a resumable
 // terminal, not a transport failure. Unknown dispatch/effect evidence stays fenced.
 func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResult) (bool, error) {

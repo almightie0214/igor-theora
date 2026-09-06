@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,7 +52,8 @@ func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispa
 	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: "production-inv", Dispatch: "production-dispatch"}, port)
+	firstID := fmt.Sprintf("%s-inv-1", m.ID)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: firstID, Dispatch: firstID + "-http"}, port)
 	if err != nil {
 		t.Fatal(err)
 	}

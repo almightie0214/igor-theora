@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -20,6 +21,7 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 	if err != nil {
 		return selection, out, err
 	}
+	var parked string
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
@@ -44,6 +46,10 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		var e error
 		out.Context, e = admitOAuthDispatchRequest(ctx, tx, c, selection, wire)
 		if e != nil {
+			if errors.Is(e, ErrContextCapacity) && r.Scope.Protocol == CodexProductionRevision {
+				parked, e = recordCodexContextPark(ctx, tx, c, wire, out, binding)
+				return e
+			}
 			return e
 		}
 		out.Dispatch, out.RequestDigest = b.Dispatch, wire.WireDigest
@@ -56,6 +62,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, b.Dispatch, c.Run, c.Selection, raw)
 		return e
 	})
+	if err == nil && parked != "" {
+		err = &codexContextPark{view: parked}
+	}
 	return
 }
 

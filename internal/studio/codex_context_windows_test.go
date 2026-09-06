@@ -77,4 +77,8 @@ func TestCodexNativeLoopUsesExactProtectedRequest(t *testing.T) {
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatalf("exact protected native loop: %s calls=%d err=%v", result.Outcome, calls, err)
 	}
+	var unused int
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_selections s LEFT JOIN studio_http_intents i ON i.selection=s.id WHERE s.run_id=? AND i.dispatch IS NULL`, c.Run).Scan(&unused); err != nil || unused != 0 {
+		t.Fatal("unused bootstrap reservation", unused, err)
+	}
 }

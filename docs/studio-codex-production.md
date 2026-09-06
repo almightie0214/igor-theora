@@ -162,13 +162,52 @@ initial instructions/options/content prefix and permits only appended loop
 history, then measures that exact new wire again. The dispatch port must pass
 the loop request unchanged; `ExecuteNative` still compares durable request identity.
 
+### Rejection during an already running native loop
+
+If appended, settled Tool history exceeds capacity, Studio atomically stores a
+new parked ContextView containing the exact attempted common request, encoded
+digest/measurement, previous view and a ContextRejection no-send receipt. It does
+not create another HTTP intent or increment invocation consumption. The pending
+Flow settlement is recorded in the lifetime budget before releasing the Store
+transaction. CodexExecutor then settles only that recorded reservation.
+
+Only this Store-issued rejection proof can produce the native loop's durable
+context_capacity_exceeded outcome. An arbitrary dispatch-port error is not a
+no-send proof. All prior HTTP/Tool effects, pending intents, required meters and
+settlements must be resolved before publishing a resumable budget handoff. The
+suspension checkpoint refers to the rejected view. Context resume compares the
+smaller candidate to that rejected growth, retains protected material, and rejects
+unchanged history. A terminal Run cannot issue new HTTP intents; execution resumes
+in a newly authorized Run while retaining the cumulative lifetime budget.
+
+If settlement or process completion is interrupted, ContextHead exposes the
+immutable rejection through the existing Lane/Run fence. Replay
+CodexExecutor.SettleContextPark using the original receipt, then invoke
+AgentExecutor.CompleteContextPark. The latter restores actual dispatch/Tool
+history and checkpoint from Studio, requires the original native request binding,
+and refuses unresolved effects/settlements. It never accepts a caller-written
+loop result or retries HTTP. A previously completed controlled park is idempotent.
+
+An account-local refresh_unknown during initial approved-pool enumeration now
+excludes that member while retaining its durable claim. Other healthy approved
+members may be selected in either pool order. A fixed unavailable account remains
+unavailable; storage and genuine route/authority errors are not swallowed. Shared
+Flow group capacity remains the final selection gate.
+
 ## T38 consumption and remaining human evidence
 
 Prepare candidate grants before `SelectCall`/Flow reservation. Configure capacity
 before observing; configure the same group capacity in Flow via its own commands.
 Publish the explicit Crew route with the collected account catalogs. Then use
 `SelectCall` → `ComposeCodexRequest` → `ComposeInvocationContext` (require ready)
-before `ExecuteNative`. Its dispatch port selects/reserves each invocation,
+before `ExecuteNative`. The bootstrap selection must use the loop's deterministic
+first invocation ID `<AgentRunID>-inv-1`. `ComposeCodexRequest` rejects a different
+initial ID. The first dispatch reuses that exact selection and its dispatch ID;
+calling `SelectCall` again must use the identical command so Flow replays the
+original reservation rather than reserving a second slot. Subsequent invocations
+select/reserve normally. If pre-loop context composition parks, T38 must settle
+that unused bootstrap reservation as a proven pre-dispatch refusal.
+Its dispatch port selects/reserves each invocation,
 passes the same request to `CodexExecutor.Dispatch`, sets `ContextView` to the
 admitted view ID, and supplies only durable native mappings/private material.
 No port may add protected content or private references after receiving the loop
@@ -189,3 +228,7 @@ validation; its projection/encoding and capacity policies remain separate.
 credential persistence operation. These two touched functions exceed the soft
 60-line target; neither introduces a second lifecycle writer or crosses a hard
 budget. No new production exception is requested.
+
+The added pool regression (66 logical lines; nested scenario 62) keeps one
+continuous two-order selection/reopen/fixed-account/shared-capacity scenario.
+It crosses only the test soft target; the hard function budgets remain satisfied.

@@ -56,7 +56,7 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 	}
 	selection, out, err := e.store.beginOAuthDispatch(ctx, c, wire)
 	if err != nil {
-		return out, err
+		return out, e.settleContextParkError(ctx, c, err)
 	}
 	return e.dispatchIntent(ctx, c, wire, selection, out, started)
 }

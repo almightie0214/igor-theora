@@ -39,11 +39,11 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 			continue
 		}
 		catalog, err := s.selectCodexCatalog(ctx, a, route)
-		if err != nil {
-			return nil, err
-		}
 		r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
-		if err := s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
+		if err == nil {
+			err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure)
+		}
+		if err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
 				continue
 			}

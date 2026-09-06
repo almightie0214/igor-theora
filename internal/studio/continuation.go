@@ -39,6 +39,7 @@ type ContextView struct {
 	Input                               ChatInput
 	Invocation                          *InvocationRequest `json:",omitempty"`
 	CommonDigest                        *[32]byte          `json:",omitempty"`
+	Rejected                            *ContextRejection  `json:",omitempty"`
 }
 
 // ComposeContext publishes an immutable portable candidate, not dispatch authority
@@ -227,6 +228,24 @@ func (s *Store) ContextView(ctx context.Context, lane LaneRef, run AgentRunID, i
 		var e error
 		v, e = loadContextView(ctx, tx, run, id)
 		return e
+	})
+	return
+}
+
+// ContextHead exposes the current immutable view through the same Lane/Run fence,
+// including the no-send receipt needed to reconcile a failed local park.
+func (s *Store) ContextHead(ctx context.Context, lane LaneRef, run AgentRunID) (v ContextView, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		var id string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, run).Scan(&id); err != nil {
+			return err
+		}
+		var err error
+		v, err = loadContextView(ctx, tx, run, id)
+		return err
 	})
 	return
 }

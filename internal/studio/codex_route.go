@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -32,6 +34,9 @@ func (s *Store) selectCodexCatalog(ctx context.Context, a AccountSnapshot, route
 		return nil, nil
 	}
 	if _, err := s.BindPreparedGrant(ctx, a); err != nil {
+		if errors.Is(err, ErrRefreshUnknown) && route.FixedAccount == "" {
+			return nil, ErrAccountUnavailable
+		}
 		return nil, err
 	}
 	var selected CatalogRoute
@@ -142,6 +147,9 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 		return input, ErrConflict
 	}
 	c := selected.Catalog
+	if selected.Binding.Invocation != fmt.Sprintf("%s-inv-1", run) {
+		return input, ErrConflict
+	}
 	if route.CatalogRevisions[AccountID(selected.Binding.Route.Account)] != c.CatalogRevision {
 		return input, ErrConflict
 	}

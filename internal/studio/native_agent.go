@@ -68,7 +68,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			r.Dispatches = append(r.Dispatches, id)
 		}
 		if callErr != nil {
-			return callErr
+			return e.parkNativeContext(ctx, c, input, callErr, r)
 		}
 		evidence, readErr := e.store.DispatchEvidence(ctx, c.Lane, c.Run, id)
 		if readErr != nil {
@@ -140,14 +140,18 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	}
 	if r.Outcome == "budget_exhausted" {
 		budget.Reason = r.Budget.Reason
-		budget.Resumable = len(budget.Unsettled) == 0 && len(budget.UnsettledEffects) == 0 && len(budget.SettlementUnsettled) == 0 && !(&loopBudget{summary: budget}).cappedMeterUnknown()
+		budget.Resumable = nativeBudgetSettled(budget)
+	}
+	if r.Outcome == string(ContextCapacityExceeded) {
+		budget.Reason = r.Outcome
+		budget.Resumable = nativeBudgetSettled(budget)
 	}
 	budget.Checkpoint, budget.CheckpointRun = r.Progress, c.Run
 	r.Budget = &budget
 	if r.Outcome == "interrupted" || r.Outcome == "cancelled" {
 		return nil
 	}
-	if len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
+	if len(budget.Unsettled) != 0 || len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
 		r.Output = nil
 		r.Outcome = "interrupted"
 		return ErrConflict
