@@ -12,6 +12,9 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+//go:embed call_schema.sql
+var callSchemaSQL string
+
 const schemaVersion = 1
 
 var errUnsupportedSchema = errors.New("unsupported Flow schema")
@@ -32,7 +35,13 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		return nil, errors.New("Flow requires a database")
 	}
 	s := &store{db: db}
-	if err := s.write(ctx, migrateSchema); err != nil {
+	if err := s.write(ctx, func(tx *sql.Tx) error {
+		if err := migrateSchema(tx); err != nil {
+			return err
+		}
+		_, err := tx.Exec(callSchemaSQL)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return s, nil
