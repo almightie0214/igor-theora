@@ -78,7 +78,7 @@ func (b *loopBudget) stop(input ChatInput) string {
 		return reason
 	}
 	body, err := EncodeChat(input)
-	if err == nil && limits.InputTokens != nil && saturatedAdd(uint64(len(body)), 4096) > limits.InputTokens.Value-s.InputTokens {
+	if err == nil && limits.InputTokens != nil && saturatedAdd(uint64(len(body)), inputFramingReserveTokens) > limits.InputTokens.Value-s.InputTokens {
 		return "token_limit"
 	}
 	if limits.OutputTokens != nil && uint64(input.MaxOutputTokens) > limits.OutputTokens.Value-s.OutputTokens {

@@ -59,7 +59,7 @@ func TestBudgetApprovalCannotReplayAfterNewerApproval(t *testing.T) {
 		r.Run = next.Run
 		r.Outcome = "budget_exhausted"
 		r.Budget.Steps = uint64(i + 1)
-		if err = s.saveLoop(context.Background(), r); err != nil {
+		if err = s.saveLoop(context.Background(), &r); err != nil {
 			t.Fatal(err)
 		}
 	}

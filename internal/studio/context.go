@@ -15,6 +15,11 @@ var ErrContextCapacity = errors.New("parked: context_capacity_exceeded")
 const ContextCapacityExceeded ChatOutcome = "context_capacity_exceeded"
 const ContextPolicyRevision = "serialized-byte-upper-bound-v1"
 
+// inputFramingReserveTokens is the shared context, token and cost admission
+// margin for server-side framing, beyond one token per serialized JSON byte.
+// It is an estimate only; actual usage accounting never charges this reserve.
+const inputFramingReserveTokens = 4096
+
 // ContextObservation measures the exact JSON sent, including escaping and framing.
 // The supported text tokenizer uses byte tokens: one token per serialized byte is
 // deliberately conservative. A fixed margin covers server-side message framing.
@@ -37,7 +42,7 @@ func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {
 	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > spec.MaxOutputTokens {
 		return ContextObservation{}, ErrConflict
 	}
-	reserve := input.MaxOutputTokens + 4096
+	reserve := input.MaxOutputTokens + inputFramingReserveTokens
 	observation := ContextObservation{ContextPolicyRevision, len(body), len(body), reserve, spec.ContextTokens}
 	if reserve > spec.ContextTokens || len(body) > spec.ContextTokens-reserve {
 		return observation, ErrContextCapacity

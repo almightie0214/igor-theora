@@ -56,9 +56,15 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 	return
 }
 
-func (s *Store) saveLoop(ctx context.Context, r LoopResult) error {
+// saveLoop seals the returned and durable result from the same canonical output
+// bytes. No output has no digest, including when settlement removed a submission.
+func (s *Store) saveLoop(ctx context.Context, r *LoopResult) error {
+	r.OutputDigest = [32]byte{}
 	if r.Output != nil {
-		raw, _ := json.Marshal(r.Output)
+		raw, err := json.Marshal(r.Output)
+		if err != nil {
+			return err
+		}
 		r.OutputDigest = sha256.Sum256(raw)
 	}
 	raw, err := json.Marshal(r)

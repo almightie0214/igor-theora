@@ -2,8 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -36,12 +34,10 @@ func (e *AgentExecutor) finishBudget(ctx context.Context, c LoopCommand, r *Loop
 	}
 	if r.Output != nil {
 		b.summary.RemainingWork = ""
-		raw, _ := json.Marshal(r.Output)
-		r.OutputDigest = sha256.Sum256(raw)
 	}
 	b.summary.MeterStatus = UsageMeterRevision
 	r.Budget = &b.summary
-	return e.store.saveLoop(persist, *r)
+	return e.store.saveLoop(persist, r)
 }
 
 func (e *AgentExecutor) settleBudgetEffects(ctx context.Context, c LoopCommand, b *loopBudget) error {

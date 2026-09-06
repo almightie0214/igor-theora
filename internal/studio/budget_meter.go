@@ -42,7 +42,7 @@ func (b *loopBudget) costStop(input ChatInput) string {
 	if err != nil {
 		return ""
 	} // context/encoding admission owns malformed requests
-	upper, ok := pricedTokens(*p, saturatedAdd(uint64(len(body)), 4096), 0, uint64(input.MaxOutputTokens))
+	upper, ok := pricedTokens(*p, saturatedAdd(uint64(len(body)), inputFramingReserveTokens), 0, uint64(input.MaxOutputTokens))
 	if !ok || s.CostNanoUSD > math.MaxUint64-upper {
 		return "cost_limit"
 	}
