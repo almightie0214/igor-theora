@@ -66,6 +66,9 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 	}
 	summary.Reason, summary.Resumable = "", false
 	summary.StartedAt = time.Now().UTC()
+	if summary.RemainingWork == "" {
+		summary.RemainingWork = "execute admitted NodeRun"
+	}
 	if a.Origin.NodeRun.RemainingWork != "" {
 		summary.RemainingWork = a.Origin.NodeRun.RemainingWork
 	}
