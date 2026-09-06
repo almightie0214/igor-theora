@@ -32,10 +32,13 @@ type AccountSpec struct {
 	Concurrency  uint32
 }
 type AccountSnapshot struct {
-	ID                 AccountID
-	Revision           uint64
-	Spec               AccountSpec
-	CredentialRevision string
+	ID                    AccountID
+	Revision              uint64
+	Spec                  AccountSpec
+	CredentialRevision    string
+	AuthGeneration        uint64 `json:",omitempty"`
+	ConfigurationRevision uint64 `json:",omitempty"`
+	PrincipalRef          string `json:",omitempty"`
 }
 
 // AccountCommand is restricted to authenticated server administrators by composition.
@@ -125,27 +128,45 @@ func (s *Store) PublishAccount(ctx context.Context, c AccountCommand) (out Accou
 			if e != nil {
 				return e
 			}
-			if old.Revision != c.ExpectedRevision || old.Spec.Provider != c.Spec.Provider || old.Spec.QuotaGroup != c.Spec.QuotaGroup {
-				return ErrConflict
-			}
-			// Only credential replacement may clear revocation; metadata updates
-			// must not reactivate the same credential via an intermediate state.
-			if old.Spec.Auth == AuthRevoked && c.Spec.Auth != AuthRevoked {
-				return ErrConflict
-			}
-			if c.Spec.Auth == AuthReady && old.CredentialRevision == "" {
-				return ErrConflict
+			if e := validateAccountUpdate(old, c); e != nil {
+				return e
 			}
 			out.ID = c.ID
 			out.Revision = old.Revision + 1
 			out.CredentialRevision = old.CredentialRevision
+			out.PrincipalRef = old.PrincipalRef
+			out.AuthGeneration = old.AuthGeneration
+			out.ConfigurationRevision = old.ConfigurationRevision
+			if old.Spec.Active != c.Spec.Active || old.Spec.Auth != c.Spec.Auth {
+				out.AuthGeneration++
+			}
 		}
+		if c.Spec.Auth == AuthRevoked {
+			if e := discardAccountPayloads(ctx, tx, out.ID); e != nil {
+				return e
+			}
+		}
+		out.ConfigurationRevision++
 		return saveAccount(ctx, tx, c.Command, request, out)
 	})
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
 	return
+}
+
+func validateAccountUpdate(old AccountSnapshot, c AccountCommand) error {
+	if old.Revision != c.ExpectedRevision || old.Spec.Provider != c.Spec.Provider || old.Spec.QuotaGroup != c.Spec.QuotaGroup {
+		return ErrConflict
+	}
+	// Metadata never establishes authentication or clears a revocation.
+	if old.Spec.Auth == AuthRevoked && c.Spec.Auth != AuthRevoked {
+		return ErrConflict
+	}
+	if c.Spec.Auth == AuthReady && old.Spec.Auth != AuthReady {
+		return ErrConflict
+	}
+	return nil
 }
 
 // Account returns metadata only. There is deliberately no hard-delete/group-move API.

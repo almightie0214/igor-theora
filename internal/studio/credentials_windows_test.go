@@ -3,6 +3,7 @@ package studio
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,6 +113,18 @@ func publishTestAuth(t *testing.T, s *Store, a AccountSnapshot, command string, 
 	t.Helper()
 	spec := a.Spec
 	spec.Auth = auth
+	// Legacy ready fixtures preserve historical admission, not a production activation API.
+	if auth == AuthReady {
+		a.Revision++
+		a.Spec = spec
+		err := s.transaction(context.Background(), func(tx *sql.Tx) error {
+			return saveAccount(context.Background(), tx, command, []byte(`{}`), a)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
 	out, err := s.PublishAccount(context.Background(), AccountCommand{Command: command, ID: a.ID, ExpectedRevision: a.Revision, Spec: spec})
 	if err != nil {
 		t.Fatal(err)

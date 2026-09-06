@@ -35,8 +35,11 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Historical API-key fixture only; metadata commands cannot authenticate.
 	account.Spec.Auth = studio.AuthReady
-	account, err = rt.agents.store.PublishAccount(ctx, studio.AccountCommand{Command: "authenticated", ID: account.ID, ExpectedRevision: account.Revision, Spec: account.Spec})
+	account.Revision++
+	rawAccount, _ := json.Marshal(account)
+	_, err = rt.database.ExecContext(ctx, `INSERT INTO studio_accounts VALUES(?,?,?,?,?)`, account.ID, account.Revision, "authenticated", []byte(`{}`), rawAccount)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -104,6 +104,10 @@ func (s *Store) dispatchCredential(ctx context.Context, selection SelectionRecei
 		if account.Revision != selection.AccountRevision || account.CredentialRevision != selection.CredentialRevision || account.Spec.QuotaGroup != route.Group || !accountEligible(account, admittedRoute{Provider: route.Provider, Model: route.Model}) {
 			return ErrConflict
 		}
+		// OAuth envelopes must never reach the legacy API-key transport.
+		if account.PrincipalRef != "" {
+			return ErrUnavailable
+		}
 		var protected []byte
 		if e = tx.QueryRowContext(ctx, `SELECT protected FROM studio_credentials WHERE revision=? AND account=?`, account.CredentialRevision, account.ID).Scan(&protected); e != nil {
 			return ErrUnavailable

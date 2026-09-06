@@ -45,7 +45,7 @@ func (s *Store) ReplaceCredential(ctx context.Context, id AccountID, expected ui
 		if e != nil {
 			return e
 		}
-		if old.Revision != expected {
+		if old.Revision != expected || old.PrincipalRef != "" {
 			return ErrConflict
 		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_credentials VALUES(?,?,?)`, revision, id, protected); e != nil {
@@ -53,6 +53,7 @@ func (s *Store) ReplaceCredential(ctx context.Context, id AccountID, expected ui
 		}
 		out = old
 		out.Revision++
+		out.AuthGeneration++
 		out.CredentialRevision = revision
 		out.Spec.Auth = AuthRequired
 		request, _ := json.Marshal(struct {
