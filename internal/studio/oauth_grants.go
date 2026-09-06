@@ -70,6 +70,8 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		out.Revision++
 		out.AuthGeneration++
 		out.PrincipalRef = principal
+		// Verified workspace aliases share one resource key; refresh never changes it.
+		out.Spec.QuotaGroup = canonicalQuotaGroup(g.provider, g.issuer, g.workspace)
 		out.CredentialRevision = revision
 		out.Spec.Auth = AuthReady
 		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_credential_metadata VALUES(?,?,?,?,?)`, revision, old.ID, "oauth", principal, out.AuthGeneration); e != nil {

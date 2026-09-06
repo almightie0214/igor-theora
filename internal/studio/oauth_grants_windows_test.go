@@ -48,6 +48,9 @@ func TestVerifiedGrantIdentityAndDisposal(t *testing.T) {
 	if err != nil || a.ID == b.ID || a.PrincipalRef == b.PrincipalRef {
 		t.Fatalf("two accounts: %v", err)
 	}
+	if a.Spec.QuotaGroup != b.Spec.QuotaGroup || a.Spec.QuotaGroup == "org" {
+		t.Fatal("verified workspace aliases did not share canonical quota")
+	}
 	assertGrantReconnect(t, db, s, path, a)
 }
 
