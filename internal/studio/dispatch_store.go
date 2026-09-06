@@ -24,6 +24,7 @@ type DispatchEvidence struct {
 	RequestDigest [32]byte
 	Output        ChatOutput
 	Status        int
+	Context       ContextObservation
 }
 
 func (s *Store) beginDispatch(ctx context.Context, c DispatchCommand, body []byte) (selection SelectionReceipt, out DispatchEvidence, err error) {
@@ -45,8 +46,16 @@ func (s *Store) beginDispatch(ctx context.Context, c DispatchCommand, body []byt
 		if out.Reservation.ReservationID == "" || out.Reservation.Binding != b || b.AgentRun != string(c.Run) || b.Route.Provider != "openai" || b.Route.Model != c.Input.Model {
 			return ErrConflict
 		}
+		observation, e := MeasureContext(c.Input, body)
+		if e != nil {
+			return e
+		}
+		out.Context = observation
 		out.Dispatch = b.Dispatch
 		out.RequestDigest = sha256.Sum256(body)
+		if e := rejectRepeatedContext(ctx, tx, c.Run, out.RequestDigest); e != nil {
+			return e
+		}
 		out.Output.Outcome = EffectUnknown
 		encoded, e := json.Marshal(out)
 		if e != nil {

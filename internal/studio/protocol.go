@@ -35,7 +35,7 @@ func EncodeChat(input ChatInput) ([]byte, error) {
 			return nil, fmt.Errorf("unsupported chat message")
 		}
 	}
-	return json.Marshal(struct {
+	body, err := json.Marshal(struct {
 		Model     string        `json:"model"`
 		Messages  []ChatMessage `json:"messages"`
 		MaxTokens int           `json:"max_completion_tokens"`
@@ -43,6 +43,11 @@ func EncodeChat(input ChatInput) ([]byte, error) {
 		Store     bool          `json:"store"`
 		N         int           `json:"n"`
 	}{input.Model, input.Messages, input.MaxOutputTokens, false, false, 1})
+	if err != nil {
+		return nil, err
+	}
+	_, err = MeasureContext(input, body)
+	return body, err
 }
 
 type ChatOutcome string
@@ -80,7 +85,7 @@ func DecodeChat(status int, body []byte, expectedModel string) (ChatOutput, erro
 		return ChatOutput{}, err
 	}
 	if status != 200 {
-		return ChatOutput{Outcome: classifyChatStatus(status)}, nil
+		return ChatOutput{Outcome: classifyChatError(status, body)}, nil
 	}
 	var response struct {
 		ID      string `json:"id"`
