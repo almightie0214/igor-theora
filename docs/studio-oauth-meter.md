@@ -6,7 +6,7 @@ Studio accounting은 `InvocationMeterReceipt`를 `BudgetSummary.InvocationMeters
 - `InvocationMeterTotal`은 호환되는 inclusion만 합산한다. Unknown, incompatible inclusion, overflow는 원 invocation reference를 남기고 nullable total을 unknown으로 유지한다. Input/cache 및 output/reasoning을 더해 이중 차감하지 않는다. 후속 known 관측은 과거 unknown을 제거하지 않는다.
 - 미보고 dimension은 0이 아니다. 알려진 source·unit·inclusion 아래 value만 unknown인 관측도 허용한다. 보고된 subset이 보고된 parent보다 크면 거절한다.
 - 구독 quota는 별도 quota observation이다. 현재 OAuth actual monetary cost는 미보고이며 API USD/token tariff를 적용하지 않는다. API 등가 추정은 이 accounting 경계에서 산출하지 않는다. 추후 제공하더라도 명시적인 estimate로 분리해야 한다.
-- `InvocationBudgetStop`은 현재 Codex profile revision만 받는다. Remote output bound와 실제 금액 근거가 없으므로 요청 output/monetary cap 및 Run input/output/reasoning/cost hard cap 조합을 거절한다. Chat의 byte/framing estimate나 로컬 stream 종료를 OAuth remote bound로 사용하지 않는다.
+- `InvocationBudgetStop`은 provider `openai`와 현재 Codex profile revision 조합만 받는다. Catalog identity를 `codex`로 변환하거나 그 namespace를 alias로 허용하지 않는다. Remote output bound와 실제 금액 근거가 없으므로 요청 output/monetary cap 및 Run input/output/reasoning/cost hard cap 조합을 거절한다. Chat의 byte/framing estimate나 로컬 stream 종료를 OAuth remote bound로 사용하지 않는다.
 - Unset `MaxSteps`는 count-unbounded다. Wall deadline의 active elapsed enforcement는 기존 execution context가 담당한다. 이 순수 admission 함수는 저장된 wall 소비도 검사하지만 timer/transport/Flow reservation을 대신하지 않는다.
 
 ## Persistence와 이후 호출자 계약

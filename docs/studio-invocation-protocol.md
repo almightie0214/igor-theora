@@ -16,6 +16,8 @@ Private continuation은 public content kind가 아니다. `InvocationPrivateRef`
 
 ## Canonical identity
 
+OAuth catalog/account의 provider 정본은 `openai`, auth는 `oauth`, protocol은 `codex-oauth-profile-v1`이다. CatalogRoute의 provider/principal/model/profile을 common scope에 그대로 전달하며 `codex` alias로 변환하지 않는다. Generic assembler의 `fixture-v1`/`codex` 및 Anthropic conformance identity는 test-only이며 활성 가능한 route를 뜻하지 않는다.
+
 [Canonical 구현](../internal/studio/invocation_canonical.go)의 `CanonicalInvocationRequest`와 `CanonicalInvocationEvidence`는 검증 후 JSON bytes와 SHA-256을 반환한다. Evidence에는 version, 전체 ordered events, 조립 result가 포함된다. Request digest와 실제 HTTP body digest는 별개다. Credential과 raw private payload는 어느 쪽 common envelope에도 넣지 않는다.
 
 v1 serialization은 Go JSON string escaping, lexical object-key ordering, 공백 없는 encoding, 선언된 null/empty array 구분, ordered arrays, 원 number lexeme 보존이다. 따라서 `1`과 `1.0`은 별도 identity다. Duplicate key, trailing value, object가 아닌 schema/arguments, 64단계를 넘는 JSON nesting은 거부한다. 이는 RFC 8785/JCS라는 주장이 아니다. Decoder/저장 writer는 당시 version의 bytes를 보존하며 과거 Chat/Tool receipt를 이 규칙으로 재직렬화하지 않는다.

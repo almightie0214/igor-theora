@@ -71,7 +71,7 @@ func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDeco
 	if _, _, err := CanonicalInvocationRequest(r); err != nil {
 		return empty, err
 	}
-	if r.Scope.Provider != "codex" || r.Scope.Protocol != CodexProfileRevision {
+	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProfileRevision {
 		return empty, ErrUnavailable
 	}
 	s := codexDecodeState{request: r}
@@ -220,7 +220,7 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 	case "function_call":
 		c.Kind = "tool_call"
 		c.Call = &InvocationToolCall{ID: c.ID + "/call", Invocation: s.request.ID, Name: e.Item.Name, Arguments: json.RawMessage(e.Item.Arguments)}
-		s.out.Mappings = append(s.out.Mappings, NativeCallMapping{Provider: "codex", Invocation: s.request.ID, NativeItem: e.Item.ID, NativeCall: e.Item.CallID, StudioCall: c.Call.ID})
+		s.out.Mappings = append(s.out.Mappings, NativeCallMapping{Provider: s.request.Scope.Provider, Invocation: s.request.ID, NativeItem: e.Item.ID, NativeCall: e.Item.CallID, StudioCall: c.Call.ID})
 	case "reasoning":
 		if e.Item.Encrypted == "" {
 			return ErrUnavailable

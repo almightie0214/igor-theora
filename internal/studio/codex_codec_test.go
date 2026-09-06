@@ -10,6 +10,7 @@ import (
 
 func codecRequest() InvocationRequest {
 	r := invocationFixture()
+	r.Scope.Provider = "openai"
 	r.Scope.Protocol = CodexProfileRevision
 	return r
 }

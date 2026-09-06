@@ -112,7 +112,7 @@ func (s BudgetSummary) InvocationMeterTotal(dimension string) InvocationMeterTot
 // cancellation nor the legacy Chat byte estimate establishes such a bound.
 // This does not activate a route or replace catalog/credential admission.
 func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
-	if r.Scope.Provider != "codex" || r.Scope.Protocol != CodexProfileRevision {
+	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProfileRevision {
 		return "usage_unsettled"
 	}
 	if r.Budget.MonetaryCap != nil || s.Limits.CostMicros != nil {

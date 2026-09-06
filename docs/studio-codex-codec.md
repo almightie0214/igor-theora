@@ -4,6 +4,8 @@ Studio protocol owner의 순수 encoding/decoding 경계다. [지원 프로필](
 
 ## 호출 경계
 
+Provider identity는 [공통 정본](studio-invocation-protocol.md#canonical-identity)을 따른다. Encoder와 decoder는 `openai`/`codex-oauth-profile-v1`만 허용하고 native mapping provider는 검증한 request scope를 그대로 보존한다.
+
 - `EncodeCodexInvocation`은 common canonical digest와 exact body SHA-256을 분리한다. Tool definition/call/result는 native function wire로 바뀐다. 결과의 status/source/effect receipt를 output JSON string에 보존한다. unknown Tool effect는 재전송하지 않는다.
 - Native mapping은 provider/source invocation/Studio call에 묶인다. Private material은 exact scope/reference를 확인한 별도 adapter buffer이며 공개 content가 아니다. 호출자가 보호 저장과 reference resolution을 소유한다.
 - `CodexSSEParser.Feed`는 임의 byte fragment를 받고 `Finish`는 완성된 common events/result/mapping/private material을 반환한다. parser 자체는 I/O를 하지 않는다. 오류 이후 parser는 재사용할 수 없다.
@@ -18,6 +20,8 @@ Studio protocol owner의 순수 encoding/decoding 경계다. [지원 프로필](
 ## Evidence
 
 [회귀 테스트](../internal/studio/codex_codec_test.go)는 [고정 reference](studio-codex-profile.md#evidence와-지원-판정)의 Responses event shape를 사용한다. reference `stream_test.go`의 identity-incomplete fixture를 성공으로 승격하지 않는다. 성공 transcript의 response/item identity와 status는 명시적인 synthetic 보완이다. fragment/multiline/CRLF, multiple item, arguments, malformed/truncated/duplicate JSON, failure/missing meter, native Tool result와 private scope를 검증한다.
+
+[Catalog 연결 회귀](../internal/studio/catalog_invocation_test.go)는 실제 SQLite에 저장한 synthetic `fixture-alias` catalog의 Text capability, `medium` effort, 빈 tier admission 뒤 common scope/canonical digest → uncapped budget → encode/decode와 mapping provider를 검사한다. Effort/tier는 catalog admission 조건일 뿐 wire 전송 검증이 아니며 native Tool transcript도 synthetic fixture다. 실제 모델 지원, remote bound, credential/HTTP, production activation 또는 live 성공을 증명하지 않는다. 기존 synthetic meter receipt의 namespace/bytes는 재작성하지 않는다.
 
 두 번째 wire는 기존 pinned Sir `IG40` [Anthropic fixture](../internal/studio/testdata/invocation-anthropic.json)를 test-only translator와 common assembler로 소비한다. text/Tool/terminal 의미를 비교하되 signed thinking을 public text로 넣지 않으며 cache-write/reasoning unknown을 유지한다. 두 번째 provider registration이나 live 성공은 없다.
 

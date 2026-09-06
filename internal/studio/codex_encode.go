@@ -26,7 +26,7 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
-	if r.Scope.Provider != "codex" || r.Scope.Protocol != CodexProfileRevision {
+	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProfileRevision {
 		return out, ErrUnavailable
 	}
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil || len(r.Required) != 0 {

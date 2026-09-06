@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// Synthetic historical namespaces remain reducer evidence, not OAuth admission.
+// Preserve these scopes rather than migrating stored receipts to an active route.
 func TestInvocationBudgetMeterHistory(t *testing.T) {
 	s := BudgetSummary{Identity: "scope", CheckpointRun: "prior"}
 	value := uint64(7)
@@ -90,7 +92,7 @@ func TestInvocationMeterDurableSuccessor(t *testing.T) {
 
 func TestOAuthBudgetAdmission(t *testing.T) {
 	s := BudgetSummary{}
-	r := InvocationRequest{Scope: InvocationScope{Provider: "codex", Protocol: CodexProfileRevision}}
+	r := codecRequest()
 	if reason := s.InvocationBudgetStop(r); reason != "" {
 		t.Fatal(reason)
 	}
