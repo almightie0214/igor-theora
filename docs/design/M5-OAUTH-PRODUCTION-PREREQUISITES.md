@@ -1,10 +1,13 @@
 # M5-T38 production prerequisites
 
-상태: 2026-09-07 root 인계용 실행 제안. 원 M5-T38/T39는 pending이다.
-이 문서는 큐를 변경하거나 기존 실패 attempt를 성공으로 바꾸지 않는다.
+상태: 2026-09-07 승인된 T43–T46 실행 계약. 네 행을 원 T38 앞에 pending으로 등록한다.
+원 M5-T38/T39는 pending이며 기존 실패 attempt를 성공으로 바꾸지 않는다.
 `d821c3468d7b012869682724e547e7354f77b003`의 정본/구현과
-`docs/handoff/TASKS.md`를 대조했다. 현재 M5의 최대 ID는 T42이며 T43–T46은
-미사용이다. Root가 실제 등록 직전에 큐와 ID를 재확인한다.
+`docs/handoff/TASKS.md`를 대조했다. 등록 직전 T43–T46이 미사용임을 재확인했다.
+GitHub 대응은 T43 [#129](https://github.com/almightie0214/igor-theora/issues/129),
+T44 [#130](https://github.com/almightie0214/igor-theora/issues/130),
+T45 [#131](https://github.com/almightie0214/igor-theora/issues/131),
+T46 [#132](https://github.com/almightie0214/igor-theora/issues/132)이며 모두 M5 milestone의 pending Task다.
 
 ## 확인한 차단과 필요한 분리
 
@@ -37,8 +40,10 @@ T37 → T43 fixed identity source → T44 acquisition/refresh composition
 
 ## M5-T43 — 고정 OIDC discovery/JWKS identity source
 
-담당은 Studio Codex identity adapter, 선행은 T37이다. 현재 worker candidate가
-이 단위를 구현한다. 사용자 방향인 Thrago의 discovery→JWKS→RS256 방식은
+담당은 Studio Codex identity adapter, 선행은 T37이다. 구현 후보 `d624299a42db276cd0399c35c3f22f5380185e2c`는
+독립 Pro 리뷰와 root의 exact-tree admission 뒤 main에 ff-only 통합됐다. T43 새 AR worker는
+[별도 인계](../handoff/M5-T43-RESUME.md)에 따라 실제 요구사항/검증/기존 리뷰 근거를 확인하고
+자신의 정상 finish/review/bookkeeping 경로로 완료한다. 사용자 방향인 Thrago의 discovery→JWKS→RS256 방식은
 Theora의 고정 destination, 엄격한 claim 검증, Studio activation에 맞춘다.
 
 완료조건:
@@ -77,6 +82,10 @@ T28–T31 및 pinned official Codex login source를 읽는다.
 - 두 계정을 실제 운영 command로 만드는 fixture에서 재기동, 격리, shared quota,
   refresh winner 공유, reconnect/disable/logout 경합을 검증한다. Observation만으로
   `ready`를 만들지 않는다. Secret은 query/log/browser persistence에 없다.
+- Package-private fixture key 주입만 사용하는 기존 테스트와 별도로 discovery→JWKS→token
+  POST의 전체 연결을 deterministic fixture로 검증한다. Durable refresh claim 뒤 metadata
+  실패는 실제 token POST 이전이어도 보수적인 unknown/reconnect를 유지한다. 이전 token의
+  자동 retry나 claim 제거로 이를 조용히 복구하지 않는다.
 - Inference route는 T46/T38 admission 이전에 열지 않는다. 사람이 필요한 단계는
   사용자가 Theora의 일회성 URL에서 provider 로그인/동의를 수행할 때다. 그때
   exact 실행 command와 목적을 전달하며 agent가 credential을 대신 읽지 않는다.
