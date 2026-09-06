@@ -1,0 +1,72 @@
+//go:build windows && amd64
+
+package studio
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+func TestProcessContainmentCanary(t *testing.T) {
+	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "containment-canary" {
+		return
+	}
+	if err := os.WriteFile(os.Args[len(os.Args)-1], []byte("executed"), 0600); err != nil {
+		os.Exit(8)
+	}
+	os.Exit(0)
+}
+
+func TestProcessJobAssignmentFailure(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := t.TempDir()
+	canary := filepath.Join(workspace, "child-executed")
+	c := processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessContainmentCanary$", "--", "containment-canary", canary}}
+	r := processReceipt{Workspace: workspace, Status: ToolEffectUnknown}
+	var handles []windows.Handle
+	var assignErr error
+	executeProcessWithAssignment(c, &r, func(job windows.Handle, pi windows.ProcessInformation, p *processPipes) error {
+		handles = []windows.Handle{job, pi.Process, pi.Thread, windows.Handle(p.input.Fd()), windows.Handle(p.output.Fd()), windows.Handle(p.diagnostic.Fd())}
+		for _, f := range p.readers {
+			handles = append(handles, windows.Handle(f.Fd()))
+		}
+		// Use the real API with an invalid Job handle, after suspended child creation.
+		assignErr = windows.AssignProcessToJobObject(0, pi.Process)
+		return assignErr
+	})
+	if !errors.Is(assignErr, windows.ERROR_INVALID_HANDLE) {
+		t.Fatalf("assignment failure: %v", assignErr)
+	}
+	assertFailedContainment(t, r, canary, handles)
+}
+
+func assertFailedContainment(t *testing.T, r processReceipt, canary string, handles []windows.Handle) {
+	t.Helper()
+	if r.PID == 0 || !r.Exited || r.ExitCode != 1 {
+		t.Fatalf("owned child termination not observed: %+v", r)
+	}
+	if r.Status != ToolEffectUnknown || r.Error != "containment or resume failed" {
+		t.Fatalf("unsafe receipt: %+v", r)
+	}
+	if _, err := os.Stat(canary); !os.IsNotExist(err) {
+		t.Fatalf("suspended child executed: %v", err)
+	}
+	if len(handles) != 8 {
+		t.Fatalf("missing owned handles: %d", len(handles))
+	}
+	for _, h := range handles {
+		var flags uint32
+		result, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetHandleInformation").Call(uintptr(h), uintptr(unsafe.Pointer(&flags)))
+		if result != 0 || !errors.Is(err, windows.ERROR_INVALID_HANDLE) {
+			t.Fatalf("handle %v not closed: %v", h, err)
+		}
+	}
+}

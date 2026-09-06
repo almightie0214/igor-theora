@@ -1,0 +1,217 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+type processRequest struct {
+	Lane                         LaneRef
+	Run                          AgentRunID
+	Invocation, Call, Executable string
+	Args                         []string
+}
+
+type processReceipt struct {
+	Dispatch, Invocation, Call     string
+	Run                            AgentRunID
+	Workspace, Scratch, Executable string
+	RequestDigest                  [32]byte
+	ExecutableDigest               [32]byte
+	Approval                       ProcessApproval
+	Environment                    []string
+	StdinID, StdoutID, StderrID    string
+	PID                            int
+	Exited                         bool
+	ExitCode                       int
+	Status                         ToolStatus
+	Stdout, Stderr                 []byte
+	Truncated                      bool
+	Error                          string
+}
+
+// spawnProcess is deliberately private: cancellation and descendant settlement
+// are not yet available. Even a clean direct-child exit remains effect_unknown.
+// currentAuthority must revalidate the Project operator's current policy/scope;
+// neither a model request nor a stored approval can supply that authority.
+func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error) (processReceipt, error) {
+	m, err := s.authorizeProcess(ctx, c, currentAuthority)
+	if err != nil {
+		return processReceipt{}, err
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return processReceipt{}, err
+	}
+	r := processReceipt{Run: c.Run, Invocation: c.Invocation, Call: c.Call, RequestDigest: sha256.Sum256(data), Workspace: m.Admission.Execution.Workspace, Scratch: m.Admission.Execution.Scratch, Executable: c.Executable, Approval: *m.Admission.Approval, Environment: []string{}, Status: ToolEffectUnknown}
+	fresh, err := s.processIntent(ctx, &r)
+	if err != nil || !fresh {
+		return r, err
+	}
+	// Recheck after durable intent, before any external effect.
+	if _, err = s.authorizeProcess(ctx, c, currentAuthority); err != nil {
+		r.Status = ToolFailed
+		r.Error = "process admission recheck failed"
+	} else if digest, e := processExecutable(c.Executable); e != nil {
+		r.Status = ToolFailed
+		r.Error = "executable identity unavailable"
+	} else {
+		r.ExecutableDigest = digest
+		executeProcess(c, &r)
+	}
+	receipt, _ := json.Marshal(r)
+	err = s.transaction(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
+		_, e := tx.ExecContext(context.WithoutCancel(ctx), `UPDATE studio_process_calls SET receipt=? WHERE run_id=? AND call_id=?`, receipt, c.Run, c.Call)
+		return e
+	})
+	if err != nil {
+		r.Status = ToolEffectUnknown
+	}
+	return r, err
+}
+
+func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current func(context.Context, ProcessApproval) error) (RunManifest, error) {
+	if current == nil || ctx.Err() != nil {
+		return RunManifest{}, errors.New("current process authority required")
+	}
+	if err := validateProcessRequest(c); err != nil {
+		return RunManifest{}, err
+	}
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return m, err
+	}
+	var crew struct{ Tools []string }
+	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
+		return m, err
+	}
+	if !slices.Contains(crew.Tools, "process.run") || m.Admission.Approval == nil || m.Admission.Execution.Platform != runtime.GOOS+"/"+runtime.GOARCH {
+		return m, errors.New("process profile or Tool denied")
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		a, e := loadAdmissionApproval(ctx, tx, c.Lane.Room.Project, m.Admission.Execution)
+		if e != nil {
+			return e
+		}
+		if a == nil || *a != *m.Admission.Approval {
+			return errors.New("process approval changed")
+		}
+		return validateApproval(a.Payload)
+	})
+	if err != nil {
+		return m, err
+	}
+	if err = current(ctx, *m.Admission.Approval); err != nil {
+		return m, err
+	}
+	for _, path := range []string{m.Admission.Execution.Workspace, m.Admission.Execution.Scratch} {
+		if err = processDirectory(path); err != nil {
+			return m, err
+		}
+	}
+	return m, nil
+}
+
+func validateProcessRequest(c processRequest) error {
+	if !validKey(c.Call) || !validKey(c.Invocation) || !filepath.IsAbs(c.Executable) || len(c.Args) > 256 {
+		return errors.New("invalid process admission")
+	}
+	for _, arg := range c.Args {
+		if len(arg) > 32768 || strings.ContainsRune(arg, 0) {
+			return errors.New("invalid process argument")
+		}
+	}
+	return nil
+}
+
+// The allocator/operator must keep executable and directory identities stable
+// during dispatch. Trusted-local is not a hostile concurrent mutation sandbox.
+func processExecutable(path string) ([32]byte, error) {
+	var out [32]byte
+	info, err := os.Lstat(path)
+	if err != nil {
+		return out, err
+	}
+	if !info.Mode().IsRegular() {
+		return out, errors.New("executable must be regular")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return out, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return out, err
+	}
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+func processDirectory(path string) error {
+	if !filepath.IsAbs(path) {
+		return errors.New("absolute process directory required")
+	}
+	for p := filepath.Clean(path); ; p = filepath.Dir(p) {
+		info, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("process directory link denied")
+		}
+		// Git discovers metadata in ancestors, including linked-worktree files.
+		if _, err := os.Lstat(filepath.Join(p, ".git")); !os.IsNotExist(err) {
+			return errors.New("Git workspace requires allocator verification")
+		}
+		if filepath.Dir(p) == p {
+			break
+		}
+	}
+	return nil
+}
+
+func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh bool, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var data []byte
+		e := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_process_calls WHERE run_id=? AND call_id=?`, r.Run, r.Call).Scan(&data)
+		if e == nil {
+			var old processReceipt
+			if e = json.Unmarshal(data, &old); e != nil {
+				return e
+			}
+			if old.RequestDigest != r.RequestDigest {
+				return ErrConflict
+			}
+			*r = old
+			return nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		r.Dispatch, e = newID("process-")
+		if e != nil {
+			return e
+		}
+		r.StdinID = r.Dispatch + "/stdin"
+		r.StdoutID = r.Dispatch + "/stdout"
+		r.StderrID = r.Dispatch + "/stderr"
+		data, e = json.Marshal(r)
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_process_calls VALUES(?,?,?)`, r.Run, r.Call, data)
+		fresh = e == nil
+		return e
+	})
+	return
+}
