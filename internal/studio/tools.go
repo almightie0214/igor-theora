@@ -1,0 +1,161 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+)
+
+const MaxToolOutputBytes = 32 * 1024
+const MaxToolSourceBytes = 4 * 1024 * 1024
+
+type ToolStatus string
+
+const (
+	ToolSucceeded     ToolStatus = "succeeded"
+	ToolFailed        ToolStatus = "failed"
+	ToolEffectUnknown ToolStatus = "effect_unknown"
+)
+
+// ToolCall is supplied by the authenticated Run executor, not an authority grant.
+// Source names a prior successful ToolCall in the same Run. Writes are create-only.
+type ToolCall struct {
+	Lane       LaneRef
+	Run        AgentRunID
+	Invocation string
+	ID         string
+	Tool       string
+	Path       string
+	Content    []byte
+	Source     string
+	Offset     int
+	Limit      int
+}
+type ToolResult struct {
+	Run        AgentRunID
+	Invocation string
+	Call       string
+	Status     ToolStatus
+	Output     []byte
+	Digest     [32]byte
+	Size       int
+	Truncated  bool
+	Error      string
+}
+
+// DispatchTool checks the immutable Crew allowlist even for direct calls. Durable
+// intent precedes I/O; an interrupted call is never blindly replayed. This does
+// not authorize process execution or perform Flow effect reconciliation.
+func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error) {
+	m, err := s.authorizeTool(ctx, c)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	digest := sha256.Sum256(data)
+	r := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}
+	fresh := false
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var old, receipt []byte
+		e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&old, &receipt)
+		if e == nil {
+			if string(old) != string(digest[:]) {
+				return ErrConflict
+			}
+			return json.Unmarshal(receipt, &r)
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		receipt, e = json.Marshal(r)
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, c.ID, digest[:], receipt)
+		fresh = e == nil
+		return e
+	})
+	if err != nil || !fresh {
+		return r, err
+	}
+	var source []byte
+	if c.Tool == "source.read" {
+		source, err = s.toolSource(ctx, c)
+	} else {
+		source, err = workspaceTool(m.Admission.Execution.Workspace, c)
+	}
+	r.Status = ToolSucceeded
+	if err != nil {
+		r.Status = ToolFailed
+		r.Error = "workspace/source operation denied or failed"
+		if c.Tool == "workspace.write" {
+			r.Status = ToolEffectUnknown
+		}
+		source = nil
+	}
+	r.Size = len(source)
+	r.Digest = sha256.Sum256(source)
+	r.Output = source
+	if len(r.Output) > MaxToolOutputBytes {
+		r.Output = r.Output[:MaxToolOutputBytes]
+		r.Truncated = true
+	}
+	receipt, err := json.Marshal(r)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		_, e := tx.ExecContext(ctx, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
+		return e
+	})
+	if err != nil {
+		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, err
+	}
+	return r, nil
+}
+
+func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err error) {
+	if !validKey(c.Source) || c.Limit < 1 {
+		return nil, errors.New("exact source and bounded range required")
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var receipt, source []byte
+		if e := tx.QueryRowContext(ctx, `SELECT receipt,source FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.Source).Scan(&receipt, &source); e != nil {
+			return e
+		}
+		var r ToolResult
+		if e := json.Unmarshal(receipt, &r); e != nil {
+			return e
+		}
+		if r.Status != ToolSucceeded || sha256.Sum256(source) != r.Digest || c.Offset > len(source) {
+			return errors.New("source unavailable")
+		}
+		out = slices.Clone(source[c.Offset : c.Offset+min(c.Limit, len(source)-c.Offset)])
+		return nil
+	})
+	return
+}
+
+func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, error) {
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return RunManifest{}, err
+	}
+	var crew struct{ Tools []string }
+	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
+		return RunManifest{}, err
+	}
+	if !slices.Contains(crew.Tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "source.read"}, c.Tool) {
+		return RunManifest{}, errors.New("Tool denied")
+	}
+	if !validKey(c.ID) || !validKey(c.Invocation) || len(c.Content) > MaxToolSourceBytes || c.Offset < 0 || c.Limit < 0 || c.Limit > MaxToolOutputBytes {
+		return RunManifest{}, errors.New("invalid Tool call bounds")
+	}
+	return m, nil
+}

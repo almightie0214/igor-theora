@@ -1,0 +1,107 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestToolBroker(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "tools.sqlite"))
+	c := manifestFixture(t, s)
+	c.Execution.Workspace = t.TempDir()
+	var material map[string]any
+	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
+		t.Fatal(err)
+	}
+	material["Tools"] = []string{"workspace.read", "workspace.write", "source.read", "process.run"}
+	data, _ := json.Marshal(material)
+	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "write", Tool: "workspace.write", Path: "new.txt", Content: []byte("hello")}
+	r, err := s.DispatchTool(ctx, call)
+	if err != nil || r.Status != ToolSucceeded {
+		t.Fatalf("write: %+v %v", r, err)
+	}
+	again, err := s.DispatchTool(ctx, call)
+	if err != nil || again.Digest != r.Digest {
+		t.Fatalf("replay: %v", err)
+	}
+	call.ID = "read"
+	call.Tool = "workspace.read"
+	call.Content = nil
+	r, err = s.DispatchTool(ctx, call)
+	if err != nil || string(r.Output) != "hello" {
+		t.Fatalf("read: %+v %v", r, err)
+	}
+	call.ID = "source"
+	call.Tool = "source.read"
+	call.Path = ""
+	call.Source = "read"
+	call.Offset = 1
+	call.Limit = 2
+	r, err = s.DispatchTool(ctx, call)
+	if err != nil || string(r.Output) != "el" {
+		t.Fatalf("source: %+v %v", r, err)
+	}
+	assertToolFences(t, s, c, m)
+	assertToolReopen(t, s, call)
+}
+
+func assertToolReopen(t *testing.T, s *Store, call ToolCall) {
+	ctx := context.Background()
+	s.Shutdown()
+	reopened, err := OpenStore(ctx, s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := reopened.DispatchTool(ctx, call)
+	if err != nil || string(r.Output) != "el" {
+		t.Fatalf("reopen: %+v %v", r, err)
+	}
+	call.Limit = 1
+	if _, err = reopened.DispatchTool(ctx, call); !errors.Is(err, ErrConflict) {
+		t.Fatalf("conflict: %v", err)
+	}
+	call.Lane.Agent = "other"
+	if _, err = reopened.DispatchTool(ctx, call); err == nil {
+		t.Fatal("foreign lane accepted")
+	}
+}
+
+func assertToolFences(t *testing.T, s *Store, c AdmissionCommand, m RunManifest) {
+	ctx := context.Background()
+	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", Path: "new.txt"}
+	var r ToolResult
+	var err error
+	for _, tool := range []string{"hidden", "process.run"} {
+		call.ID = tool
+		call.Tool = tool
+		if _, err = s.DispatchTool(ctx, call); err == nil || err.Error() != "Tool denied" {
+			t.Fatalf("%s: expected Tool authorization denial, got %v", tool, err)
+		}
+	}
+	for i, p := range []string{"../outside", ".git/config", "a/../../outside", "NUL", "file:stream"} {
+		call = ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: string(rune('a' + i)), Tool: "workspace.read", Path: p}
+		r, err = s.DispatchTool(ctx, call)
+		if err == nil && r.Status == ToolSucceeded {
+			t.Fatal("unsafe path", p)
+		}
+	}
+	if err = os.WriteFile(filepath.Join(c.Execution.Workspace, "big"), make([]byte, MaxToolOutputBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call = ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "big", Tool: "workspace.read", Path: "big"}
+	r, err = s.DispatchTool(ctx, call)
+	if err != nil || !r.Truncated || len(r.Output) != MaxToolOutputBytes {
+		t.Fatalf("bounded: %+v %v", r, err)
+	}
+}
