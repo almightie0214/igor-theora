@@ -98,5 +98,10 @@ func (p *processPipes) finish(r *processReceipt) {
 	r.Stdout = r.Stdout[:min(len(r.Stdout), MaxToolOutputBytes)]
 	r.Stderr = r.Stderr[:min(len(r.Stderr), MaxToolOutputBytes)]
 	r.DrainComplete = r.StdoutError == "" && r.StderrError == ""
-	r.Error = "descendant settlement unavailable"
+	if r.Error == "" {
+		r.Error = "production process reconciliation unavailable"
+		if r.DescendantError != "" {
+			r.Error = r.DescendantError
+		}
+	}
 }

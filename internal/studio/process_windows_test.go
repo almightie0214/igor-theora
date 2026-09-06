@@ -6,12 +6,45 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestProcessBreakawayHelper(t *testing.T) {
+	if len(os.Args) < 2 || os.Args[len(os.Args)-1] != "breakaway-helper" {
+		return
+	}
+	exe, _ := os.Executable()
+	cmd := exec.Command(exe, "-test.run=^TestProcessChild$", "--", "studio-child")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB}
+	if err := cmd.Start(); err == nil {
+		_ = cmd.Wait()
+		os.Exit(8)
+	}
+	os.Exit(0)
+}
+
+func TestProcessJobUnknownOnQueryFailure(t *testing.T) {
+	r := processReceipt{Status: ToolEffectUnknown}
+	settleProcessJob(0, &r)
+	if r.DescendantsCleared || r.DescendantError == "" || r.Status != ToolEffectUnknown {
+		t.Fatalf("lost unknown: %+v", r)
+	}
+}
+
+func TestProcessJobBreakawayDenied(t *testing.T) {
+	exe, _ := os.Executable()
+	r := processReceipt{Workspace: t.TempDir(), Status: ToolEffectUnknown}
+	executeProcess(context.Background(), processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessBreakawayHelper$", "--", "breakaway-helper"}}, &r)
+	if !r.Exited || r.ExitCode != 0 || !r.DescendantsCleared || !r.DrainComplete {
+		t.Fatalf("breakaway evidence: %+v", r)
+	}
+}
 
 func TestProcessContainmentCanary(t *testing.T) {
 	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "containment-canary" {

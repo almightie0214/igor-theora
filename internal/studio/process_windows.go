@@ -76,8 +76,9 @@ func executeProcessWithAssignment(ctx context.Context, c processRequest, r *proc
 			return processExit{Err: e}
 		}
 		return processExit{Exited: true, Code: int(code)}
-	}, func() error { return windows.TerminateProcess(pi.Process, 1) })
+	}, func() error { return windows.TerminateJobObject(job, 1) })
 	if err == nil {
+		settleProcessJob(job, r)
 		p.finish(r)
 	}
 }

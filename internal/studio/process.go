@@ -40,10 +40,12 @@ type processReceipt struct {
 	StopReason, SignalError, WaitError string
 	StdoutError, StderrError           string
 	DrainComplete                      bool
+	DescendantsCleared                 bool
+	DescendantError                    string
 }
 
-// spawnProcess is deliberately private: descendant settlement is not yet
-// available. Even a clean direct-child exit remains effect_unknown.
+// spawnProcess stays private until production effect reconciliation is wired.
+// Cleanup evidence alone does not release resources or activate the Tool.
 // currentAuthority must revalidate the Project operator's current policy/scope;
 // neither a model request nor a stored approval can supply that authority.
 func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error) (processReceipt, error) {

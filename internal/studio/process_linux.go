@@ -6,6 +6,8 @@ import (
 	"context"
 	"os/exec"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
@@ -30,7 +32,14 @@ func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	}
 	r.PID = cmd.Process.Pid
 	p.drain(r)
-	settleProcess(ctx, r, func() processExit {
+	settleProcessGroup(ctx, r, func() (bool, error) {
+		var info unix.Siginfo
+		err := unix.Waitid(unix.P_PID, r.PID, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil)
+		if err == unix.EINTR {
+			return false, nil
+		}
+		return info.Signo != 0, err
+	}, func() error { return syscall.Kill(-r.PID, syscall.SIGKILL) }, func() processExit {
 		err := cmd.Wait()
 		exit := processExit{Err: err}
 		if cmd.ProcessState != nil {
@@ -38,6 +47,6 @@ func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 			exit.Code = cmd.ProcessState.ExitCode()
 		}
 		return exit
-	}, cmd.Process.Kill)
+	})
 	p.finish(r)
 }
