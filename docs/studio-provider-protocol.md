@@ -4,6 +4,11 @@ Studio의 catalog와 순수 JSON adapter 경계 정본이다. HTTP dispatch, cre
 Flow reservation, context token 추정 및 Tool 실행은 여기서 수행하지 않는다.
 상위 권한은 [Studio runtime](agents-and-runtime.md#provider-adapter와-model-catalog)을 따른다.
 
+## 공통 Invocation 계약
+
+새 provider-independent typed 경계는 [공통 Invocation 계약](studio-invocation-protocol.md)의
+`studio-invocation-v1`이다. 기존 Chat/text loop와 receipt를 대체하거나 production에 연결하지 않는다.
+
 ## Codex OAuth 프로필
 
 새 OAuth 경로의 관찰값·unknown·미지원 상태는 [Codex 지원 프로필](studio-codex-profile.md)이

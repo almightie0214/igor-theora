@@ -1,0 +1,36 @@
+# Studio 공통 Invocation 계약
+
+Studio invocation owner의 `studio-invocation-v1` typed boundary 정본이다. [OAuth 설계](design/M5-STUDIO-OAUTH-REMEDIATION.md#4-theora-공통-요청응답-계약)를 구현하며 [기존 Chat protocol](studio-provider-protocol.md), text `LoopProtocol`, broker `ToolCall`/`ToolResult`, immutable dispatch schema 및 과거 receipt 직렬화는 변경하지 않는다. 새 production route, HTTP codec, Tool 실행 권한은 제공하지 않는다.
+
+## 소비 경계
+
+[타입](../internal/studio/invocation.go)의 `InvocationRequest`는 Studio ID, principal/model/provider/protocol scope, 고정 route/capability revision, protected instructions, ordered typed history, Tool schema, Crew output contract와 명시 budget 요구를 담는다. 실제 capability 및 budget admission은 후속 owner가 집행한다. Schema object를 담는 것은 JSON Schema 전체 validator를 구현했다는 뜻이 아니다. Crew authority 및 arguments/schema 일치는 Tool 실행 직전에 별도로 검증해야 한다.
+
+`InvocationToolCall`은 완성된 structured native intent이며 기존 authorized filesystem `ToolCall`과 다르다. `InvocationToolResult`는 같은 call/invocation, status, bounded output, exact source 및 effect receipt reference를 담는다. Adapter가 이를 native 결과로 변환한다. 일반 text에서 JSON Tool 지시를 추출하지 않는다. `InvocationResult`는 한 모델 호출의 결과이지 역할 최종 제출이나 Flow acceptance가 아니다. Crew의 `implementation_result`, `findings_and_verdict`, `revised_artifact` 검증은 별도 경계다.
+
+`AssembleInvocation`은 `start` → ordered `delta`/`content`/`usage` → 단일 `terminal`을 검증한다. Event ID는 비어 있지 않고 invocation 내 유일하며 sequence는 0부터 연속이다. v1은 하나의 partial item을 순차 조립한다. Interleaved partial items는 unavailable이며 codec이 완성된 ordered items를 제공해야 한다. Delta만으로 Tool을 실행할 수 없고, 완성 content는 누적 delta bytes와 정확히 같아야 한다. Partial/malformed arguments, duplicate JSON keys, 중복 item/call, foreign invocation, 알려지지 않은 event/content/effect는 거부한다. Tool-ready 관찰은 실행 허가가 아니다.
+
+Terminal의 `reason`, `delivery`, `effect`, `evidence`는 독립 필드다. `completed`/`tool_calls`는 received/ended evidence를 요구하지만 Tool 실행·정산이나 Flow 예약 해제를 의미하지 않는다. `unknown` effect는 그대로 보존한다. EOF·`[DONE]`은 공통 terminal이 아니다. Usage는 각 input/output/cache-read/cache-write/reasoning dimension에 nullable value, unit, inclusion, source를 갖는다. Nil은 unknown이며 zero나 다른 dimension으로 보충하지 않는다. Snapshot event history는 canonical evidence에 모두 남고 result는 마지막 snapshot이다. Inclusion의 provider별 사실 및 monetary accounting은 후속 meter owner가 고정한다.
+
+Private continuation은 public content kind가 아니다. `InvocationPrivateRef`는 opaque reference만 담고 provider/principal/model/protocol exact scope가 request와 같아야 한다. Payload 저장·권한·resume 검증은 context owner 책임이다. Native mapping은 `NativeCallMapping`으로 분리한다. `ValidateNativeCallMappings`는 provider+invocation binding, 완성 call과의 일대일 대응 및 native item/call의 missing/duplicate를 거부한다. Native ID를 Studio call ID나 전역 멱등 키로 삼지 않는다.
+
+## Canonical identity
+
+[Canonical 구현](../internal/studio/invocation_canonical.go)의 `CanonicalInvocationRequest`와 `CanonicalInvocationEvidence`는 검증 후 JSON bytes와 SHA-256을 반환한다. Evidence에는 version, 전체 ordered events, 조립 result가 포함된다. Request digest와 실제 HTTP body digest는 별개다. Credential과 raw private payload는 어느 쪽 common envelope에도 넣지 않는다.
+
+v1 serialization은 Go JSON string escaping, lexical object-key ordering, 공백 없는 encoding, 선언된 null/empty array 구분, ordered arrays, 원 number lexeme 보존이다. 따라서 `1`과 `1.0`은 별도 identity다. Duplicate key, trailing value, object가 아닌 schema/arguments, 64단계를 넘는 JSON nesting은 거부한다. 이는 RFC 8785/JCS라는 주장이 아니다. Decoder/저장 writer는 당시 version의 bytes를 보존하며 과거 Chat/Tool receipt를 이 규칙으로 재직렬화하지 않는다.
+
+## 고정 source conformance
+
+두 fixture는 Sir commit `36eebe5586220d4a556bfa7e21c4e7209c1b32a9`의 [src/selftest.ts](https://github.com/almightie0214/igor-sir/blob/36eebe5586220d4a556bfa7e21c4e7209c1b32a9/src/selftest.ts) IG40에서 가져온 synthetic wire event 배열이다. 이번 작업은 로컬 Git object를 확인했으며 외부 최신성 확인이나 live 호출을 하지 않았다. SSE framing이 아니라 원 event JSON을 보존한다.
+
+| Fixture | 고정 source | 기대 common 의미와 차이 |
+| --- | --- | --- |
+| [Responses](../internal/studio/testdata/invocation-responses.json) | IG40 §4 `responsesEvents` | `output_text`로 `the answer`, function_call `c1/read_file`, arguments string `{"path":"x"}`, response.completed usage 3/7. Public reasoning summary는 text와 별도이며 이 v1 최소 content 지원 밖이다. Source에 native item ID가 없어 완전한 dispatch evidence로 admission할 수 없다. |
+| [Anthropic](../internal/studio/testdata/invocation-anthropic.json) | IG40 첫 `anthropicSseResponse` | block index별 text와 tool_use `tu1/read_file`, partial_json, stop_reason=tool_use + message_stop. Input은 message_start의 3, output은 message_delta의 7. Thinking/signature/redacted payload는 public text로 옮기지 않는다. |
+
+[Conformance test](../internal/studio/invocation_conformance_test.go)는 서로 다른 shape의 text/Tool/terminal/usage 관찰을 같은 typed 의미에 연결한다. Missing native identity는 임의로 채우지 않고 mapping 검증 실패로 고정한다. Cache/reasoning usage와 inclusion은 이 fixture에서 unknown이다. 이것은 완전한 provider decoder나 second production provider 지원이 아니다. T34 codec은 framing, native identity, terminal ordering, private-material capability를 별도로 검증해야 하며 이 불완전 source fixture를 성공 evidence로 승격하면 안 된다.
+
+## 검증
+
+`go test ./internal/studio -run TestInvocation -count=1`은 canonical JSON, unsafe order/identity/effect, partial arguments, scoped private continuation 및 source conformance를 검증한다. 기존 상태 보존은 `go test ./internal/studio`, static 검사는 `go vet ./internal/studio`로 확인한다. Exact-tree `structurecheck` stdout/stderr/exit는 relay `paths.tmp`에 보존한다. 새 persistence writer나 production wiring은 없으며 T34–T38이 이 typed boundary를 소비한다.

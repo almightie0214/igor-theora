@@ -1,0 +1,178 @@
+package studio
+
+import (
+	"fmt"
+	"slices"
+)
+
+func validInvocationScope(s InvocationScope) bool {
+	return s.Provider != "" && s.Principal != "" && s.Model != "" && s.Protocol != ""
+}
+
+func validateInvocationRequest(r InvocationRequest) error {
+	if r.Version != InvocationVersion || r.ID == "" || !validInvocationScope(r.Scope) {
+		return ErrConflict
+	}
+	if r.RouteRevision == "" || r.CapabilityRevision == "" || len(r.Content) == 0 {
+		return ErrConflict
+	}
+	if !slices.Contains([]string{"implementation_result", "findings_and_verdict", "revised_artifact"}, r.OutputContract) {
+		return ErrConflict
+	}
+	if err := validateInvocationTools(r.Tools); err != nil {
+		return err
+	}
+	if err := validateInvocationHistory(r.Content); err != nil {
+		return err
+	}
+	for _, p := range r.Private {
+		if p.Scope != r.Scope || p.Reference == "" {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+func validateInvocationContent(c InvocationContent) error {
+	if c.ID == "" || !slices.Contains([]string{"user", "assistant", "tool"}, c.Role) {
+		return ErrConflict
+	}
+	switch c.Kind {
+	case "text":
+		if c.Call != nil || c.Result != nil {
+			return ErrConflict
+		}
+	case "tool_call":
+		if c.Call == nil || c.Result != nil || c.Text != "" || c.Role != "assistant" {
+			return ErrConflict
+		}
+		return validateInvocationCall(*c.Call)
+	case "tool_result":
+		if !validInvocationResultContent(c) {
+			return ErrConflict
+		}
+		return validateInvocationToolResult(*c.Result)
+	default:
+		return ErrConflict
+	}
+	return nil
+}
+
+func validInvocationResultContent(c InvocationContent) bool {
+	return c.Result != nil && c.Call == nil && c.Text == "" && c.Role == "tool"
+}
+
+func validateInvocationToolResult(r InvocationToolResult) error {
+	if r.Call == "" || r.Invocation == "" || r.Source == "" || r.EffectReceipt == "" {
+		return ErrConflict
+	}
+	if len(r.Output) > MaxToolOutputBytes {
+		return ErrConflict
+	}
+	if !slices.Contains([]ToolStatus{ToolSucceeded, ToolFailed, ToolEffectUnknown}, r.Status) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateInvocationTerminal(t InvocationTerminal) error {
+	if !slices.Contains([]string{"completed", "tool_calls", "output_limit", "refused", "failed", "unknown"}, t.Reason) {
+		return ErrConflict
+	}
+	if !slices.Contains([]string{"not_sent", "received", "unknown"}, t.Delivery) {
+		return ErrConflict
+	}
+	if !slices.Contains([]string{"none", "ended", "unknown"}, t.Effect) || t.Evidence == "" {
+		return ErrConflict
+	}
+	if t.Delivery == "not_sent" && t.Effect != "none" {
+		return ErrConflict
+	}
+	if slices.Contains([]string{"completed", "tool_calls"}, t.Reason) && (t.Effect != "ended" || t.Delivery != "received") {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateInvocationUsage(u InvocationUsage) error {
+	for _, m := range []InvocationMeasure{u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning} {
+		if m.Value == nil {
+			if m.Unit != "" || m.Inclusion != "" || m.Source != "" {
+				return ErrConflict
+			}
+			continue
+		}
+		if m.Unit != "tokens" || m.Source == "" {
+			return ErrConflict
+		}
+		if !slices.Contains([]string{"unknown", "included_in_input", "included_in_output", "exclusive", "total"}, m.Inclusion) {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+// ValidateNativeCallMappings binds native identities to one invocation only.
+func ValidateNativeCallMappings(r InvocationRequest, result InvocationResult, mappings []NativeCallMapping) error {
+	expected, err := invocationMappingCalls(r, result)
+	if err != nil {
+		return err
+	}
+	calls, items, studio := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, m := range mappings {
+		if m.Provider != r.Scope.Provider || m.Invocation != r.ID {
+			return ErrConflict
+		}
+		if m.NativeCall == "" || m.NativeItem == "" || !expected[m.StudioCall] {
+			return ErrConflict
+		}
+		if calls[m.NativeCall] || items[m.NativeItem] || studio[m.StudioCall] {
+			return ErrConflict
+		}
+		calls[m.NativeCall], items[m.NativeItem], studio[m.StudioCall] = true, true, true
+	}
+	if len(studio) != len(expected) {
+		return fmt.Errorf("missing native call mapping")
+	}
+	return nil
+}
+
+// Collect only unique calls belonging to the exact result/request invocation.
+func invocationMappingCalls(r InvocationRequest, result InvocationResult) (map[string]bool, error) {
+	if result.Version != InvocationVersion || result.Invocation != r.ID {
+		return nil, ErrConflict
+	}
+	expected := map[string]bool{}
+	for _, c := range result.Content {
+		if c.Call == nil {
+			continue
+		}
+		if c.Call.Invocation != r.ID || c.Call.ID == "" || expected[c.Call.ID] {
+			return nil, ErrConflict
+		}
+		expected[c.Call.ID] = true
+	}
+	return expected, nil
+}
+
+func validateInvocationTools(tools []InvocationToolDefinition) error {
+	names := map[string]bool{}
+	for _, tool := range tools {
+		if tool.Name == "" || names[tool.Name] {
+			return ErrConflict
+		}
+		names[tool.Name] = true
+		if _, err := canonicalJSONObject(tool.Schema); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateInvocationCall(c InvocationToolCall) error {
+	if c.ID == "" || c.Invocation == "" || c.Name == "" {
+		return ErrConflict
+	}
+	_, err := canonicalJSONObject(c.Arguments)
+	return err
+}

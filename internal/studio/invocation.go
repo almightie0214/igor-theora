@@ -1,0 +1,124 @@
+package studio
+
+import "encoding/json"
+
+// InvocationVersion is independent of legacy Chat and durable Tool receipts.
+const InvocationVersion = "studio-invocation-v1"
+
+type InvocationScope struct {
+	Provider  string `json:"provider"`
+	Principal string `json:"principal"`
+	Model     string `json:"model"`
+	Protocol  string `json:"protocol"`
+}
+
+type InvocationPrivateRef struct {
+	Scope     InvocationScope `json:"scope"`
+	Reference string          `json:"reference"`
+}
+
+type InvocationToolDefinition struct {
+	Name   string          `json:"name"`
+	Schema json.RawMessage `json:"schema"`
+}
+
+// InvocationToolCall is observed native intent, never Crew execution authority.
+// Existing ToolCall remains the broker's authorized filesystem command.
+type InvocationToolCall struct {
+	ID         string          `json:"id"`
+	Invocation string          `json:"invocation"`
+	Name       string          `json:"name"`
+	Arguments  json.RawMessage `json:"arguments"`
+}
+
+type InvocationToolResult struct {
+	Call          string     `json:"call"`
+	Invocation    string     `json:"invocation"`
+	Status        ToolStatus `json:"status"`
+	Output        string     `json:"output"`
+	Source        string     `json:"source"`
+	EffectReceipt string     `json:"effect_receipt"`
+}
+
+// Content order is semantic. Private continuation is never a public content kind.
+type InvocationContent struct {
+	ID     string                `json:"id"`
+	Kind   string                `json:"kind"`
+	Role   string                `json:"role"`
+	Text   string                `json:"text,omitempty"`
+	Call   *InvocationToolCall   `json:"call,omitempty"`
+	Result *InvocationToolResult `json:"result,omitempty"`
+}
+
+type InvocationBudget struct {
+	MaxOutputTokens *uint64 `json:"max_output_tokens"`
+	MonetaryCap     *uint64 `json:"monetary_cap_microusd"`
+}
+
+type InvocationRequest struct {
+	Version            string                     `json:"version"`
+	ID                 string                     `json:"id"`
+	Scope              InvocationScope            `json:"scope"`
+	RouteRevision      string                     `json:"route_revision"`
+	CapabilityRevision string                     `json:"capability_revision"`
+	Required           []Capability               `json:"required"`
+	Instructions       []string                   `json:"instructions"`
+	Content            []InvocationContent        `json:"content"`
+	Tools              []InvocationToolDefinition `json:"tools"`
+	OutputContract     string                     `json:"output_contract"`
+	Budget             InvocationBudget           `json:"budget"`
+	Private            []InvocationPrivateRef     `json:"private"`
+}
+
+// Nil Value means unknown, not zero. Inclusion and source are dimension-specific.
+type InvocationMeasure struct {
+	Value     *uint64 `json:"value"`
+	Unit      string  `json:"unit"`
+	Inclusion string  `json:"inclusion"`
+	Source    string  `json:"source"`
+}
+type InvocationUsage struct {
+	Input      InvocationMeasure `json:"input"`
+	Output     InvocationMeasure `json:"output"`
+	CacheRead  InvocationMeasure `json:"cache_read"`
+	CacheWrite InvocationMeasure `json:"cache_write"`
+	Reasoning  InvocationMeasure `json:"reasoning"`
+}
+
+// Terminal reason, delivery, and remote effect are separate observations.
+type InvocationTerminal struct {
+	Reason   string `json:"reason"`
+	Delivery string `json:"delivery"`
+	Effect   string `json:"effect"`
+	Evidence string `json:"evidence"`
+}
+
+type InvocationEvent struct {
+	Version    string              `json:"version"`
+	Invocation string              `json:"invocation"`
+	ID         string              `json:"id"`
+	Sequence   uint64              `json:"sequence"`
+	Kind       string              `json:"kind"`
+	Content    *InvocationContent  `json:"content,omitempty"`
+	Delta      string              `json:"delta,omitempty"`
+	Item       string              `json:"item,omitempty"`
+	Usage      *InvocationUsage    `json:"usage,omitempty"`
+	Terminal   *InvocationTerminal `json:"terminal,omitempty"`
+}
+
+type InvocationResult struct {
+	Version    string              `json:"version"`
+	Invocation string              `json:"invocation"`
+	Content    []InvocationContent `json:"content"`
+	Usage      InvocationUsage     `json:"usage"`
+	Terminal   InvocationTerminal  `json:"terminal"`
+}
+
+// NativeCallMapping is internal adapter evidence, not a global execution key.
+type NativeCallMapping struct {
+	Provider   string `json:"provider"`
+	Invocation string `json:"invocation"`
+	NativeItem string `json:"native_item"`
+	NativeCall string `json:"native_call"`
+	StudioCall string `json:"studio_call"`
+}

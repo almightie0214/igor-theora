@@ -1,0 +1,140 @@
+package studio
+
+// AssembleInvocation validates a complete common transcript without I/O. Partial
+// deltas are observations only: only a matching complete content item is usable.
+// Neither a ready call nor a terminal grants Tool authority or Flow acceptance.
+func AssembleInvocation(r InvocationRequest, events []InvocationEvent) (InvocationResult, error) {
+	result := InvocationResult{Version: InvocationVersion, Invocation: r.ID, Content: []InvocationContent{}}
+	if err := validateInvocationRequest(r); err != nil {
+		return result, err
+	}
+	if len(events) < 2 {
+		return result, ErrConflict
+	}
+	seen := map[string]bool{}
+	state := invocationAssembly{items: map[string]bool{}, calls: map[string]bool{}, partial: map[string]string{}}
+	for i, e := range events {
+		if !validInvocationEventIdentity(r, e) {
+			return result, ErrConflict
+		}
+		if seen[e.ID] || e.Sequence != uint64(i) {
+			return result, ErrConflict
+		}
+		seen[e.ID] = true
+		if err := validateInvocationEventPayload(e); err != nil {
+			return result, err
+		}
+		if (i == 0) != (e.Kind == "start") || (i == len(events)-1) != (e.Kind == "terminal") {
+			return result, ErrConflict
+		}
+		if err := state.apply(r, e, &result); err != nil {
+			return result, err
+		}
+	}
+	if len(state.partial) != 0 {
+		return result, ErrConflict
+	}
+	if result.Terminal.Reason == "tool_calls" && len(state.calls) == 0 {
+		return result, ErrConflict
+	}
+	return result, nil
+}
+
+type invocationAssembly struct {
+	items   map[string]bool
+	calls   map[string]bool
+	partial map[string]string
+	pending string
+}
+
+func validateInvocationEventPayload(e InvocationEvent) error {
+	expected := map[string][3]bool{
+		"start": {}, "delta": {}, "content": {true, false, false},
+		"usage": {false, true, false}, "terminal": {false, false, true},
+	}
+	shape, ok := expected[e.Kind]
+	if !ok || shape != [3]bool{e.Content != nil, e.Usage != nil, e.Terminal != nil} {
+		return ErrConflict
+	}
+	if e.Kind == "delta" {
+		if e.Item == "" || e.Delta == "" {
+			return ErrConflict
+		}
+		return nil
+	}
+	if e.Item != "" || e.Delta != "" {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validInvocationEventIdentity(r InvocationRequest, e InvocationEvent) bool {
+	return e.Version == InvocationVersion && e.Invocation == r.ID && e.ID != ""
+}
+
+func (s *invocationAssembly) apply(r InvocationRequest, e InvocationEvent, result *InvocationResult) error {
+	switch e.Kind {
+	case "delta":
+		if s.items[e.Item] || (s.pending != "" && s.pending != e.Item) {
+			return ErrConflict
+		}
+		s.pending = e.Item
+		s.partial[e.Item] += e.Delta
+	case "content":
+		if err := s.content(r, *e.Content); err != nil {
+			return err
+		}
+		result.Content = append(result.Content, *e.Content)
+	case "usage":
+		if err := validateInvocationUsage(*e.Usage); err != nil {
+			return err
+		}
+		result.Usage = *e.Usage
+	case "terminal":
+		if err := validateInvocationTerminal(*e.Terminal); err != nil {
+			return err
+		}
+		result.Terminal = *e.Terminal
+	}
+	return nil
+}
+
+func (s *invocationAssembly) content(r InvocationRequest, c InvocationContent) error {
+	if err := validateInvocationContent(c); err != nil {
+		return err
+	}
+	if c.Role != "assistant" || s.items[c.ID] {
+		return ErrConflict
+	}
+	if s.pending != "" && s.pending != c.ID {
+		return ErrConflict
+	}
+	if c.Call != nil {
+		if c.Call.Invocation != r.ID || s.calls[c.Call.ID] {
+			return ErrConflict
+		}
+		allowed := false
+		for _, tool := range r.Tools {
+			if tool.Name == c.Call.Name {
+				allowed = true
+			}
+		}
+		if !allowed {
+			return ErrConflict
+		}
+		s.calls[c.Call.ID] = true
+	}
+	if partial, ok := s.partial[c.ID]; ok {
+		complete := c.Text
+		if c.Call != nil {
+			complete = string(c.Call.Arguments)
+		}
+		if complete != partial {
+			return ErrConflict
+		}
+		delete(s.partial, c.ID)
+	}
+	s.pending = ""
+	s.items[c.ID] = true
+	return nil
+}
