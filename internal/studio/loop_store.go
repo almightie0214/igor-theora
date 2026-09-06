@@ -1,0 +1,66 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB);`
+
+// LoopResult preserves the exact submission and invocation references. An absent
+// durable result means interrupted execution, never permission to rerun effects.
+type LoopResult struct {
+	Run            AgentRunID
+	ManifestDigest [32]byte
+	Outcome        string
+	Output         *LoopOutput
+	OutputDigest   [32]byte
+	Dispatches     []string
+	Calls          []string
+	ContextView    string
+}
+
+func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fresh bool, err error) {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return r, false, err
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
+			return e
+		}
+		var old, result []byte
+		e := tx.QueryRowContext(ctx, `SELECT request,result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&old, &result)
+		if e == nil {
+			if string(old) != string(raw) || len(result) == 0 {
+				return ErrConflict
+			}
+			return json.Unmarshal(result, &r)
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_loops(run_id,request) VALUES(?,?)`, c.Run, raw)
+		fresh = e == nil
+		return e
+	})
+	return
+}
+
+func (s *Store) saveLoop(ctx context.Context, r LoopResult) error {
+	if r.Output != nil {
+		raw, _ := json.Marshal(r.Output)
+		r.OutputDigest = sha256.Sum256(raw)
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		_, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=? WHERE run_id=? AND result IS NULL`, raw, r.Run)
+		return e
+	})
+}
