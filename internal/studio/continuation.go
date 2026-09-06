@@ -37,6 +37,8 @@ type ContextView struct {
 	Observation                         ContextObservation
 	Effects                             []ToolEffect
 	Input                               ChatInput
+	Invocation                          *InvocationRequest `json:",omitempty"`
+	CommonDigest                        *[32]byte          `json:",omitempty"`
 }
 
 // ComposeContext publishes an immutable portable candidate, not dispatch authority
@@ -128,6 +130,9 @@ func validateContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error 
 	old, err := loadContextView(ctx, tx, v.Run, head)
 	if err != nil {
 		return err
+	}
+	if (old.Invocation == nil) != (v.Invocation == nil) {
+		return ErrConflict
 	}
 	if old.Checkpoint != v.Checkpoint || old.RemainingWork != v.RemainingWork || old.Input.MaxOutputTokens != v.Input.MaxOutputTokens {
 		return ErrConflict

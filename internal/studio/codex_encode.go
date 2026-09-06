@@ -58,7 +58,7 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 		return out, err
 	}
 	if len(body) > MaxCodexWireBytes {
-		return out, ErrConflict
+		return out, ErrContextCapacity
 	}
 	return CodexEncodedInvocation{body, digest, sha256.Sum256(body)}, nil
 }
@@ -72,6 +72,9 @@ func encodeCodexPrivate(r InvocationRequest, private []CodexPrivateMaterial) ([]
 		if p.Ref != r.Private[i] || p.Ref.Scope != r.Scope {
 			return nil, ErrConflict
 		}
+		if err := validateCodexPrivateFields(p.Body); err != nil {
+			return nil, err
+		}
 		var item codexItem
 		if err := decodeCodexJSON(p.Body, &item); err != nil {
 			return nil, err
@@ -83,6 +86,22 @@ func encodeCodexPrivate(r InvocationRequest, private []CodexPrivateMaterial) ([]
 	}
 	return input, nil
 }
+func validateCodexPrivateFields(body []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return ErrConflict
+	}
+	for key := range fields {
+		if key == "summary" && string(fields[key]) == "[]" {
+			continue
+		}
+		if key != "type" && key != "id" && key != "encrypted_content" {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
 func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMapping) (any, error) {
 	if c.Kind == "text" {
 		if c.Role == "tool" {

@@ -46,6 +46,10 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e := oauthDispatchCatalog(ctx, tx, r); e != nil {
 			return e
 		}
+		if e := rejectRepeatedContext(ctx, tx, c.Run, wire.WireDigest); e != nil {
+			return e
+		}
+		out.Context = ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
 		out.Dispatch, out.RequestDigest = b.Dispatch, wire.WireDigest
 		out.Output.Outcome = EffectUnknown
 		out.OAuth = &OAuthDispatchEvidence{Grant: binding, CommonDigest: wire.CommonDigest, WireDigest: wire.WireDigest, Request: r}

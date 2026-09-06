@@ -1,0 +1,119 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+)
+
+// InvocationContextCommand is a portable candidate, not dispatch authority.
+// Private material must be resolved separately from protected durable evidence.
+// Route switching requires a new authorized Run and fresh admission.
+type InvocationContextCommand struct {
+	Lane                                LaneRef
+	Run                                 AgentRunID
+	Previous, Checkpoint, RemainingWork string
+	Request                             InvocationRequest
+	Mappings                            []NativeCallMapping
+	ContinuationDispatch                string
+}
+
+// ComposeInvocationContext preserves the existing protected task/effect projection
+// but measures provider encoding, never the legacy Chat envelope. The current
+// profile has no proven context/output reserve, so candidates remain unavailable.
+func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContextCommand) (ContextView, error) {
+	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
+	if err != nil {
+		return ContextView{}, err
+	}
+	if c.Request.Scope.Provider != route.Provider || c.Request.Scope.Model != route.Model || c.Checkpoint == "" || c.RemainingWork == "" {
+		return ContextView{}, ErrConflict
+	}
+	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
+		return ContextView{}, err
+	}
+	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
+	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
+	if err = s.composeProtected(ctx, command, m, &v); err != nil {
+		return ContextView{}, err
+	}
+	r := projectProtectedInvocation(c.Request, v.Input.Messages)
+	v.Input = ChatInput{}
+	var private []CodexPrivateMaterial
+	if c.ContinuationDispatch != "" {
+		private, err = s.CodexContinuation(ctx, c.Lane, c.Run, c.ContinuationDispatch, r.Scope)
+		if err != nil {
+			return ContextView{}, err
+		}
+	}
+	wire, err := EncodeCodexInvocation(r, c.Mappings, private)
+	if err != nil {
+		return ContextView{}, err
+	}
+	v.Invocation, v.CommonDigest, v.EnvelopeDigest = &r, &wire.CommonDigest, wire.WireDigest
+	v.Observation = ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
+	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
+	for _, effect := range v.Effects {
+		if effect.Status == ToolEffectUnknown {
+			parkContext(&v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
+			break
+		}
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
+			return e
+		}
+		if e := validateInvocationContextHead(ctx, tx, &v); e != nil {
+			return e
+		}
+		if e := validateContextHead(ctx, tx, &v); e != nil {
+			return e
+		}
+		if e := saveContextView(ctx, tx, &v); e != nil {
+			return e
+		}
+		_, e := tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
+		return e
+	})
+	return v, err
+}
+
+// Protection controls retention, not instruction authority. Rebuild this prefix
+// from durable material on every resume, independently of retireable history.
+func projectProtectedInvocation(r InvocationRequest, messages []ChatMessage) InvocationRequest {
+	r.Instructions = append([]string(nil), r.Instructions...)
+	content := make([]InvocationContent, 0, len(messages)+len(r.Content))
+	for i, message := range messages {
+		if message.Role == "system" {
+			r.Instructions = append(r.Instructions, message.Content)
+			continue
+		}
+		content = append(content, InvocationContent{ID: fmt.Sprintf("protected-context-%d", i), Kind: "text", Role: message.Role, Text: message.Content})
+	}
+	r.Content = append(content, r.Content...)
+	return r
+}
+
+func validateInvocationContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error {
+	if v.Previous == "" {
+		return nil
+	}
+	old, err := loadContextView(ctx, tx, v.Run, v.Previous)
+	if err != nil {
+		return err
+	}
+	if old.Invocation == nil || old.Invocation.Scope != v.Invocation.Scope || old.ManifestDigest != v.ManifestDigest {
+		return ErrConflict
+	}
+	// Retiring history cannot change fixed route, output policy or private scope.
+	a, b := *old.Invocation, *v.Invocation
+	a.ID, b.ID = "", ""
+	a.Content, b.Content = nil, nil
+	rawA, _ := json.Marshal(a)
+	rawB, _ := json.Marshal(b)
+	if string(rawA) != string(rawB) {
+		return ErrConflict
+	}
+	return nil
+}
