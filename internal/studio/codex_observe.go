@@ -27,7 +27,7 @@ func (s *Store) ObserveCodex(ctx context.Context, id AccountID) (CodexObservatio
 	if err != nil {
 		return CodexObservations{}, err
 	}
-	client := codexIdentityHTTPClient()
+	client := s.codexClient(codexIdentityHTTPClient())
 	defer client.CloseIdleConnections()
 	return s.observeCodex(ctx, a, client)
 }

@@ -31,6 +31,7 @@ type agentRuntime struct {
 	root     Root
 	store    *studio.Store
 	executor *studio.AgentExecutor
+	codex    *studio.CodexExecutor
 	mu       sync.Mutex
 	stopped  bool
 	active   sync.WaitGroup
@@ -40,7 +41,7 @@ type agentRuntime struct {
 
 func newAgentRuntime(root Root, store *studio.Store) *agentRuntime {
 	http := studio.NewHTTPExecutor(store, agentDispatchPort(root.flow))
-	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, http, selectionReservationPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
+	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, http, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(store, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
@@ -95,7 +96,7 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	result, executeErr := a.executor.Execute(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
+	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress}, a.codex)
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err != nil {
 		// An incomplete executor receipt cannot prove absence of effects.

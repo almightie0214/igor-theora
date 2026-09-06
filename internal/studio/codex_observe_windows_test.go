@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const productionCatalogFixture = `{"models":[{"slug":"observed-alias","supported_reasoning_levels":[{"effort":"high"},{"effort":"low"}],"service_tiers":[{"id":"priority"}],"context_window":128000,"effective_context_window_percent":90,"max_context_window":256000,"auto_compact_token_limit":100000}]}`
@@ -41,7 +42,10 @@ func observedAccount(t *testing.T, s *Store, name string) (AccountSnapshot, Code
 		t.Fatal(err)
 	}
 	a, _ := s.Account(ctx, op.ID)
-	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "activate-"+name), fixtureGrant(name))
+	grant := fixtureGrant(name)
+	payload, _ := json.Marshal(codexGrantPayload{Access: "fixture-access", Refresh: "fixture-refresh", RefreshedAt: time.Now().Unix()})
+	grant.payload = NewCredentialInput(payload)
+	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "activate-"+name), grant)
 	if err != nil {
 		t.Fatal(err)
 	}

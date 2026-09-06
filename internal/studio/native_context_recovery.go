@@ -16,14 +16,20 @@ func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, r
 	if err != nil {
 		return r, err
 	}
+	v, err := e.store.ContextView(ctx, lane, run, view)
+	if err != nil || v.Rejected == nil {
+		return r, ErrConflict
+	}
 	if terminal {
-		if r.Outcome != string(ContextCapacityExceeded) || r.ContextView != view {
+		if r.ContextView != view || r.Outcome != v.Reason {
 			return LoopResult{}, ErrConflict
 		}
 		return r, nil
 	}
-	v, err := e.store.ContextView(ctx, lane, run, view)
-	if err != nil || v.Rejected == nil || v.Invocation == nil {
+	if v.Rejected.Preparation {
+		return e.completeCodexPreparation(ctx, c, r, v)
+	}
+	if v.Invocation == nil {
 		return r, ErrConflict
 	}
 	initial, err := e.store.ContextView(ctx, lane, run, v.Previous)
@@ -50,7 +56,7 @@ func (s *Store) nativeParkState(ctx context.Context, lane LaneRef, run AgentRunI
 		if err := tx.QueryRowContext(ctx, `SELECT request,result FROM studio_loops WHERE run_id=?`, run).Scan(&request, &result); err != nil {
 			return err
 		}
-		if json.Unmarshal(request, &c) != nil || c.NativeRequestDigest == "" || c.Lane != lane || c.Run != run {
+		if json.Unmarshal(request, &c) != nil || (c.NativeRequestDigest == "" && !c.CodexComposition) || c.Lane != lane || c.Run != run {
 			return ErrConflict
 		}
 		if len(result) != 0 {

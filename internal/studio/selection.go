@@ -130,6 +130,7 @@ func (s *Store) recordReservation(ctx context.Context, id string, result Reserva
 }
 
 type admittedRoute struct {
+	continuation                          bool
 	Provider, Model                       string
 	Protocol, Effort, Tier, ContextPolicy string
 	CatalogRevisions                      map[AccountID]string
@@ -173,6 +174,10 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	if err != nil {
 		return out, err
 	}
+	route, err = s.codexRunSelectionRoute(ctx, c, route)
+	if err != nil {
+		return out, err
+	}
 	candidates, err := s.selectionCandidates(ctx, c, route, port)
 	if err != nil {
 		return out, err
@@ -199,7 +204,11 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		chosen, reason, e := chooseAccount(candidates, policy.Mode, cursor, previous, route.FixedAccount)
+		choiceCursor, e := codexSelectionCursor(ctx, tx, route, revision, cursor)
+		if e != nil {
+			return e
+		}
+		chosen, reason, e := chooseAccount(candidates, policy.Mode, choiceCursor, previous, route.FixedAccount)
 		if e != nil {
 			return e
 		}
@@ -215,6 +224,9 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 			return e
 		}
 		origin := manifest.Admission.Origin.NodeRun
+		if route.continuation {
+			reason = "run_continuity"
+		}
 		binding := CallBinding{Project: origin.Project, CommandID: id, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: chosen.route}
 		out = SelectionReceipt{ID: id, Policy: policy, Cursor: cursor + 1, AccountRevision: current.Revision, CredentialRevision: current.CredentialRevision, Reason: reason, Binding: binding}
 		out.Catalog = chosen.catalog

@@ -3,6 +3,7 @@ package bridge
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -34,7 +35,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		c.BudgetEvidence = string(raw)
 		c.RemainingWork = r.Budget.RemainingWork
 	}
-	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.SettlementUnsettled) > 0 || r.Outcome == "effect_unknown" {
+	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.SettlementUnsettled) > 0 || slices.Contains([]string{"effect_unknown", "interrupted", "cancelled"}, r.Outcome) {
 		c.Class, c.EffectState = "effect_unknown", "unknown"
 		return c, nil
 	}

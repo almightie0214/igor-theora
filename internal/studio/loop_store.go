@@ -45,6 +45,11 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
+		if c.CodexComposition {
+			if e = freshCodexPreparation(ctx, tx, c.Run); e != nil {
+				return e
+			}
+		}
 		r.Budget, e = claimBudget(ctx, tx, c.Run)
 		if e != nil {
 			return e

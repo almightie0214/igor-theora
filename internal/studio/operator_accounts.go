@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 )
 
-// OperatorAccount omits grant, quota and raw provider identity. Workspace is an
+// OperatorAccount omits grant, usage and raw provider identity. Workspace is an
 // opaque verified principal/workspace binding, not a provider display name.
 type OperatorAccount struct {
-	ID        AccountID
-	Revision  uint64
-	Name      string
-	Provider  string
-	Auth      AuthState
-	Workspace string
+	ID         AccountID
+	Revision   uint64
+	Name       string
+	Provider   string
+	Auth       AuthState
+	Workspace  string
+	QuotaGroup string `json:",omitempty"`
 }
 
 type OperatorAccountCommand struct {
@@ -25,7 +26,7 @@ type OperatorAccountCommand struct {
 }
 
 func operatorAccount(a AccountSnapshot) OperatorAccount {
-	return OperatorAccount{a.ID, a.Revision, a.Spec.Name, a.Spec.Provider, a.Spec.Auth, a.PrincipalRef}
+	return OperatorAccount{ID: a.ID, Revision: a.Revision, Name: a.Spec.Name, Provider: a.Spec.Provider, Auth: a.Spec.Auth, Workspace: a.PrincipalRef, QuotaGroup: a.Spec.QuotaGroup}
 }
 
 // CreateOAuthAccount creates only an inactive, unconfigured login target. No

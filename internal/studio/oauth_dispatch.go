@@ -39,7 +39,9 @@ type CodexExecutor struct {
 }
 
 func NewCodexExecutor(s *Store, port DispatchPort) *CodexExecutor {
-	return &CodexExecutor{s, port, newCodexHTTPTransport()}
+	transport := newCodexHTTPTransport()
+	transport.client = s.codexClient(transport.client)
+	return &CodexExecutor{s, port, transport}
 }
 
 func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (out DispatchEvidence, err error) {
@@ -52,10 +54,13 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 	}
 	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, c.Private)
 	if err != nil && !codexEncodedSizeRejection(c.Request, wire, err) {
-		return out, err
+		return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))
 	}
 	selection, out, err := e.store.beginOAuthDispatch(ctx, c, wire)
 	if err != nil {
+		if parked := new(codexContextPark); !errors.As(err, &parked) {
+			err = e.refuseUnsentCodex(ctx, c, err)
+		}
 		return out, e.settleContextParkError(ctx, c, err)
 	}
 	return e.dispatchIntent(ctx, c, wire, selection, out, started)

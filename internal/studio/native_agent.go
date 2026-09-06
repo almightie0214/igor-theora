@@ -16,6 +16,9 @@ type NativeInvocationDispatch func(context.Context, InvocationRequest) (string, 
 // ExecuteNative keeps the existing per-Run restart fence and progress policy.
 // Route/context/grant preparation belongs to composition, not this portable loop.
 func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch NativeInvocationDispatch) (r LoopResult, err error) {
+	if c.CodexComposition {
+		return r, ErrConflict
+	}
 	if dispatch == nil || c.Progress.Revision == "" || c.Progress.WindowSteps == 0 || c.Progress.WindowSteps > 1<<32 {
 		return r, ErrUnavailable
 	}
@@ -42,10 +45,22 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 	if err != nil || !fresh {
 		return r, err
 	}
-	r.Run, r.ManifestDigest, r.ContextView, r.Outcome = c.Run, m.Digest, m.Admission.ContextView, "interrupted"
+	return e.executeNativeLoop(ctx, c, m, input, dispatch, r, e.finishNativeLoop)
+}
+
+// The caller owns the durable loop/budget fence and exact request binding.
+func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error) (r LoopResult, err error) {
+	r = initial
+	budget := newLoopBudget(*r.Budget)
+	ctx, cancel := budget.executionContext(ctx)
+	defer cancel()
+	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
+	if r.ContextView == "" {
+		r.ContextView = m.Admission.ContextView
+	}
 	p := newProgressTracker(c.Progress, r.ContextView)
 	defer func() {
-		if saveErr := e.finishNativeLoop(ctx, c, &r); saveErr != nil {
+		if saveErr := finish(ctx, c, &r); saveErr != nil {
 			err = saveErr
 		}
 	}()

@@ -1,0 +1,121 @@
+package studio
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// ExecuteCodex owns preparation under the same durable Run and lifetime-budget
+// fence as execution. A crash never grants permission to repeat preparation.
+func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *CodexExecutor) (r LoopResult, err error) {
+	m, route, _, err := e.store.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
+	if err != nil {
+		return r, err
+	}
+	if http == nil || http.store != e.store || route.Protocol != CodexProductionRevision || c.MaxOutputTokens != 0 || c.NativeRequestDigest != "" || c.CodexComposition {
+		return r, ErrUnavailable
+	}
+	if m.Admission.Origin.Kind != OriginNodeRun || !validNativeProgress(c.Progress) {
+		return r, ErrConflict
+	}
+	c.CodexComposition = true
+	var fresh bool
+	r, fresh, err = e.store.beginLoop(ctx, c)
+	if err != nil || !fresh {
+		return r, err
+	}
+	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
+	budget := newLoopBudget(*r.Budget)
+	ctx, cancel := budget.executionContext(ctx)
+	defer cancel()
+	view, selected, err := e.prepareCodexLoop(ctx, c)
+	if err != nil || view.State != "ready" {
+		return e.closeCodexPreparation(ctx, c, http, r, budget.elapsed())
+	}
+	bound, err := e.store.bindCodexLoop(ctx, c, view)
+	if err != nil {
+		return e.closeCodexPreparation(ctx, c, http, r, budget.elapsed())
+	}
+	r.ContextView = view.ID
+	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
+		if err := e.store.recordCodexElapsed(ctx, c.Run, budget.elapsed()); err != nil {
+			return err
+		}
+		if len(r.Dispatches) == 0 && (r.Outcome == "interrupted" || r.Outcome == "cancelled" || r.Outcome == "budget_exhausted") {
+			closed, err := e.closeCodexPreparation(ctx, c, http, *r, budget.elapsed())
+			*r = closed
+			return err
+		}
+		return e.finishNativeLoop(ctx, c, r)
+	}
+	return e.executeNativeLoop(ctx, bound, m, *view.Invocation, e.codexDispatch(http, c, view.ID, selected), r, finish)
+}
+
+func validNativeProgress(p ProgressPolicy) bool {
+	return p.Revision != "" && p.WindowSteps > 0 && p.WindowSteps <= 1<<32
+}
+
+func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand) (ContextView, SelectionReceipt, error) {
+	first := fmt.Sprintf("%s-inv-1", c.Run)
+	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http"}, e.reservations)
+	if err != nil {
+		return ContextView{}, selected, err
+	}
+	if reservation.ReservationID == "" {
+		return ContextView{}, selected, ErrAccountUnavailable
+	}
+	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}})
+	if err != nil {
+		return ContextView{}, selected, err
+	}
+	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: "Agent Run admitted", RemainingWork: "execute admitted NodeRun"})
+	return view, selected, err
+}
+
+func (e *AgentExecutor) codexDispatch(http *CodexExecutor, c LoopCommand, view string, first SelectionReceipt) NativeInvocationDispatch {
+	var mappings []NativeCallMapping
+	return func(ctx context.Context, input InvocationRequest) (string, error) {
+		selected := first
+		if input.ID != first.Binding.Invocation {
+			var reservation ReservationResult
+			var err error
+			selected, reservation, err = e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, e.reservations)
+			if err != nil {
+				return "", err
+			}
+			if reservation.ReservationID == "" {
+				return "", ErrAccountUnavailable
+			}
+		}
+		account, err := e.store.Account(ctx, AccountID(selected.Binding.Route.Account))
+		if err != nil {
+			return "", err
+		}
+		out, err := http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: input, Mappings: mappings, ContextView: view})
+		if out.OAuth != nil {
+			mappings = append(mappings, out.OAuth.Mappings...)
+		}
+		return out.Dispatch, err
+	}
+}
+
+// An error is never itself evidence. Store verifies that preparation still owns
+// the fence and no HTTP intent exists before issuing an immutable refusal.
+func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor, r LoopResult, elapsed uint64) (LoopResult, error) {
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := e.store.recordCodexElapsed(persist, c.Run, elapsed); err != nil {
+		return r, err
+	}
+	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations)
+	if err != nil {
+		return r, err
+	}
+	if view.Rejected.Reservation.ReservationID != "" {
+		if err = http.SettleContextPark(persist, c.Lane, c.Run, view.ID); err != nil {
+			return r, err
+		}
+	}
+	return e.CompleteContextPark(persist, c.Lane, c.Run, view.ID)
+}

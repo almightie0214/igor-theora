@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -11,7 +12,7 @@ import (
 // force is an explicit operator refresh, never an inference replay. Unknown
 // lifetime uses the reference's eight-day refresh schedule, not a guessed expiry.
 func (s *Store) PrepareCodexGrant(ctx context.Context, a AccountSnapshot, force bool) (AccountSnapshot, error) {
-	return s.prepareCodexGrant(ctx, a, force, codexExchange{endpoint: CodexProfile().Token})
+	return s.prepareCodexGrant(ctx, a, force, codexExchange{endpoint: CodexProfile().Token, client: s.codexClient(nil)})
 }
 
 func (s *Store) prepareCodexGrant(ctx context.Context, a AccountSnapshot, force bool, wire codexExchange) (AccountSnapshot, error) {
@@ -75,7 +76,11 @@ func samePreparationAuthority(a, current AccountSnapshot) bool {
 
 func (s *Store) preparationPayload(ctx context.Context, a AccountSnapshot) ([]byte, error) {
 	var protected []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT protected FROM studio_credentials WHERE account=? AND revision=?`, a.ID, a.CredentialRevision).Scan(&protected); err != nil {
+	// Join the Store's short read/write serialization. An independent pooled
+	// SQLite reader can otherwise race the refresh claim/commit writer.
+	if err := s.transaction(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT protected FROM studio_credentials WHERE account=? AND revision=?`, a.ID, a.CredentialRevision).Scan(&protected)
+	}); err != nil {
 		return nil, ErrUnavailable
 	}
 	defer clear(protected)

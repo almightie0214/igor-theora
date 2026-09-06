@@ -31,40 +31,61 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 			return nil, ErrConflict
 		}
 		seen[id] = true
-		a, err := s.Account(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !accountEligible(a, route) {
-			continue
-		}
-		catalog, err := s.selectCodexCatalog(ctx, a, route)
-		r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
-		if err == nil {
-			err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure)
-		}
+		candidate, err := s.selectionCandidate(ctx, c, id, route, port)
 		if err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
 				continue
 			}
 			return nil, err
 		}
-		capacity, err := port.Availability(ctx, r)
-		if err != nil {
-			return nil, err
-		}
-		if capacity.Capacity > uint64(^uint32(0)) || capacity.Used > uint64(^uint32(0)) {
-			return nil, ErrConflict
-		}
-		// Flow atomically enforces its configured cap, not registry metadata.
-		// Until capacity updates are synchronized, a mismatch must exclude the
-		// account; checking Used against the new cap alone races other selectors.
-		if !candidateCapacityAvailable(a, capacity) {
-			continue
-		}
-		out = append(out, selectionCandidate{a, r, capacity, catalog})
+		out = append(out, candidate)
 	}
 	return out, nil
+}
+
+// Candidate acquisition/preparation is separate from pool enumeration and the
+// pure rotation decision. Grant refresh precedes catalog checks and Flow reserve.
+func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id AccountID, route admittedRoute, port ReservationPort) (out selectionCandidate, err error) {
+	a, err := s.Account(ctx, id)
+	if err != nil {
+		return out, err
+	}
+	if !accountEligible(a, route) {
+		return out, ErrAccountUnavailable
+	}
+	if route.Protocol == CodexProductionRevision {
+		a, err = s.PrepareCodexGrant(ctx, a, false)
+		if err != nil {
+			return out, codexCandidateError(route, err)
+		}
+	}
+	catalog, err := s.selectCodexCatalog(ctx, a, route)
+	if err != nil {
+		return out, err
+	}
+	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
+	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
+		return out, err
+	}
+	capacity, err := port.Availability(ctx, r)
+	if err != nil {
+		return out, err
+	}
+	if capacity.Capacity > uint64(^uint32(0)) || capacity.Used > uint64(^uint32(0)) {
+		return out, ErrConflict
+	}
+	// Flow owns atomic capacity; mismatched registry metadata excludes a member.
+	if !candidateCapacityAvailable(a, capacity) {
+		return out, ErrAccountUnavailable
+	}
+	return selectionCandidate{a, r, capacity, catalog}, nil
+}
+
+func codexCandidateError(route admittedRoute, err error) error {
+	if route.FixedAccount == "" && (errors.Is(err, ErrRefreshUnknown) || errors.Is(err, ErrUnavailable)) {
+		return ErrAccountUnavailable
+	}
+	return err
 }
 func candidateCapacityAvailable(a AccountSnapshot, capacity SelectionCapacity) bool {
 	return capacity.Capacity == uint64(a.Spec.Concurrency) && capacity.Available && capacity.Capacity > 0 && capacity.Used < capacity.Capacity

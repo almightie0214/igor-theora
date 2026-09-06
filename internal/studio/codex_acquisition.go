@@ -57,7 +57,7 @@ func NewCodexAcquisition(s *Store) (*CodexAcquisition, error) {
 	if s == nil || runtime.GOOS != "windows" {
 		return nil, ErrUnavailable
 	}
-	return &CodexAcquisition{store: s, wire: codexExchange{endpoint: CodexProfile().Token},
+	return &CodexAcquisition{store: s, wire: codexExchange{endpoint: CodexProfile().Token, client: s.codexClient(nil)},
 		attempts: map[string]*codexAttempt{}, address: "127.0.0.1:1455",
 		redirect: CodexProfile().Redirect, ttl: 5 * time.Minute}, nil
 }

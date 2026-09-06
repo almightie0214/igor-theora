@@ -9,6 +9,7 @@ import (
 // LoopCommand is trusted NodeRun composition input. Context is rebuilt from the
 // immutable manifest; callers cannot replace Role authority or provider routes.
 type LoopCommand struct {
+	CodexComposition    bool   `json:",omitempty"`
 	NativeRequestDigest string `json:",omitempty"`
 	Lane                LaneRef
 	Run                 AgentRunID
@@ -30,6 +31,9 @@ func NewAgentExecutor(s *Store, http *HTTPExecutor, reservations ReservationPort
 // The durable per-Run fence also rejects concurrent executors in other processes.
 // Interruptions require Flow reconciliation/new admission, never blind loop replay.
 func (e *AgentExecutor) Execute(ctx context.Context, c LoopCommand) (r LoopResult, err error) {
+	if c.CodexComposition {
+		return r, ErrConflict
+	}
 	if e.http == nil || e.http.store != e.store || c.Progress.Revision == "" || c.Progress.WindowSteps == 0 || c.Progress.WindowSteps > 1<<32 {
 		return r, ErrUnavailable
 	}

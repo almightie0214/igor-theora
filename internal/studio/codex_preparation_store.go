@@ -1,0 +1,141 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+)
+
+// Pre-existing selections/context/intents belong to their original execution.
+// A missing old loop row is not permission to upgrade or replay that execution.
+func freshCodexPreparation(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_selections WHERE run_id=?) + (SELECT count(*) FROM studio_http_intents WHERE run_id=?) + (SELECT count(*) FROM studio_context_heads WHERE run_id=?)`, run, run, run).Scan(&count)
+	if err == nil && count != 0 {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView) (LoopCommand, error) {
+	old, _ := json.Marshal(c)
+	next := c
+	if v.State != "ready" || v.Invocation == nil || v.CommonDigest == nil || c.NativeRequestDigest != "" {
+		return c, ErrConflict
+	}
+	if err := s.authorizeNativeRequest(ctx, c.Lane, c.Run, *v.Invocation); err != nil {
+		return c, err
+	}
+	next.NativeRequestDigest = fmt.Sprintf("%x", *v.CommonDigest)
+	raw, _ := json.Marshal(next)
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var head string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&head); err != nil {
+			return err
+		}
+		if head != v.ID {
+			return ErrConflict
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE studio_loops SET request=? WHERE run_id=? AND request=? AND result IS NULL`, raw, c.Run, old)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err == nil && n != 1 {
+			return ErrConflict
+		}
+		return err
+	})
+	return next, err
+}
+
+// Resolve only the original selection's Flow command. A crash on either side of
+// Reserve is reconciled idempotently; a missing reply remains fenced.
+func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port ReservationPort) (ReservationResult, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? AND invocation=?`, c.Run, fmt.Sprintf("%s-inv-1", c.Run)).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return ReservationResult{}, nil
+	}
+	if err != nil {
+		return ReservationResult{}, err
+	}
+	var selected SelectionReceipt
+	if err = json.Unmarshal(raw, &selected); err != nil {
+		return ReservationResult{}, err
+	}
+	r, err := port.Reserve(ctx, selected.Binding)
+	if err != nil {
+		return r, err
+	}
+	if r.Binding != selected.Binding || (r.ReservationID == "" && r.Reason != "capacity_wait") {
+		return ReservationResult{}, ErrConflict
+	}
+	return r, s.recordReservation(ctx, selected.ID, r)
+}
+
+func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort) (v ContextView, err error) {
+	reservation, err := s.preparationReservation(ctx, c, port)
+	if err != nil {
+		return v, err
+	}
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return v, err
+	}
+	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Codex preparation refused before HTTP", RemainingWork: "repair preparation or context and admit a new Run"}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkCodexPreparation(ctx, tx, c); err != nil {
+			return err
+		}
+		var head string
+		err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&head)
+		if err == nil {
+			v, err = loadContextView(ctx, tx, c.Run, head)
+			if err != nil {
+				return err
+			}
+			if v.Rejected != nil {
+				return ErrConflict
+			}
+			v.Previous, v.ID = v.ID, ""
+		} else if err != sql.ErrNoRows {
+			return err
+		}
+		if v.State != "parked" {
+			parkContext(&v, "preparation_unavailable", "repair configuration or capacity and admit a new Run")
+		}
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation, Preparation: true}
+		if err = saveContextView(ctx, tx, &v); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_context_heads VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, c.Run, v.ID); err != nil {
+			return err
+		}
+		if reservation.ReservationID != "" {
+			return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v))
+		}
+		return nil
+	})
+	return
+}
+
+func checkCodexPreparation(ctx context.Context, tx *sql.Tx, c LoopCommand) error {
+	var raw, terminal []byte
+	if err := tx.QueryRowContext(ctx, `SELECT request,result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&raw, &terminal); err != nil {
+		return err
+	}
+	expected, _ := json.Marshal(c)
+	if !c.CodexComposition || string(raw) != string(expected) || len(terminal) != 0 {
+		return ErrConflict
+	}
+	var intents int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&intents); err != nil {
+		return err
+	}
+	if intents != 0 {
+		return ErrConflict
+	}
+	return nil
+}

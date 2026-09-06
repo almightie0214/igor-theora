@@ -1,0 +1,121 @@
+package studio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCodexAgentComposition(t *testing.T) {
+	s, c, reserve := productionRouteSetup(t, false)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, codecStream())
+			return
+		}
+		fmt.Fprint(w, nativeFinalStream())
+	}))
+	defer server.Close()
+	httpExecutor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor.transport.endpoint = server.URL
+	agent := NewAgentExecutor(s, nil, reserve)
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production", WindowSteps: 10}}
+	result, err := agent.ExecuteCodex(context.Background(), command, httpExecutor)
+	if err != nil || result.Outcome != "completed" || calls != 2 {
+		t.Fatalf("result=%+v calls=%d err=%v", result, calls, err)
+	}
+	if _, err = agent.ExecuteCodex(context.Background(), command, httpExecutor); err == nil || calls != 2 {
+		t.Fatalf("replay sent HTTP: calls=%d err=%v", calls, err)
+	}
+}
+
+func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
+	s, c, port := productionRouteSetup(t, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	reserve := port.Reserve
+	first := true
+	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
+		if first {
+			first = false
+			close(entered)
+			<-release
+			cancel()
+		}
+		return reserve(context.WithoutCancel(ctx), b)
+	}
+	settles := 0
+	http := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+		settles++
+		return errors.New("fixture settlement interrupted")
+	}})
+	agent := NewAgentExecutor(s, nil, port)
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
+	done := make(chan error, 1)
+	go func() { _, err := agent.ExecuteCodex(ctx, command, http); done <- err }()
+	<-entered
+	reopened, err := OpenStore(context.Background(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := NewAgentExecutor(reopened, nil, port)
+	otherHTTP := NewCodexExecutor(reopened, DispatchPort{})
+	if _, err = other.ExecuteCodex(context.Background(), command, otherHTTP); !errors.Is(err, ErrConflict) {
+		t.Fatalf("concurrent preparation acquired fence: %v", err)
+	}
+	close(release)
+	if err = <-done; err == nil || settles != 1 {
+		t.Fatal("missing failed settlement", err)
+	}
+	view, err := reopened.ContextHead(context.Background(), c.Lane, c.Run)
+	if err != nil || view.Rejected == nil || !view.Rejected.Preparation {
+		t.Fatal("missing durable no-send", err)
+	}
+	if _, err = other.CompleteContextPark(context.Background(), c.Lane, c.Run, view.ID); err == nil {
+		t.Fatal("pending settlement released")
+	}
+	otherHTTP.port.Settle = func(_ context.Context, r ReservationResult, e DispatchEvidence) error {
+		if !e.OAuth.NoDispatch || r.Binding != view.Rejected.Reservation.Binding {
+			t.Error("original identity lost")
+		}
+		return nil
+	}
+	if err = otherHTTP.SettleContextPark(context.Background(), c.Lane, c.Run, view.ID); err != nil {
+		t.Fatal(err)
+	}
+	result, err := other.CompleteContextPark(context.Background(), c.Lane, c.Run, view.ID)
+	if err != nil || result.Outcome != "preparation_unavailable" || len(result.Dispatches) != 0 {
+		t.Fatalf("recovery: %+v %v", result, err)
+	}
+	if _, err = other.CompleteContextPark(context.Background(), c.Lane, c.Run, view.ID); err != nil {
+		t.Fatal("recovery replay", err)
+	}
+}
+
+func TestCodexPreparationCapacityNoSend(t *testing.T) {
+	s, c, port := productionRouteSetup(t, false, strings.Repeat("large protected objective ", 12000))
+	settled := 0
+	http := NewCodexExecutor(s, DispatchPort{Settle: func(_ context.Context, _ ReservationResult, e DispatchEvidence) error {
+		if !e.OAuth.NoDispatch || e.Output.Outcome != ContextCapacityExceeded {
+			t.Error("not exact capacity refusal")
+		}
+		settled++
+		return nil
+	}})
+	agent := NewAgentExecutor(s, nil, port)
+	result, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
+	if err != nil || result.Outcome != string(ContextCapacityExceeded) || settled != 1 || result.Budget.Steps != 0 {
+		t.Fatalf("capacity: %+v settled=%d %v", result, settled, err)
+	}
+	view, err := s.ContextHead(context.Background(), c.Lane, c.Run)
+	if err != nil || view.Invocation == nil || !strings.Contains(view.Invocation.Instructions[0], "large protected objective") {
+		t.Fatal("protected material lost", err)
+	}
+}

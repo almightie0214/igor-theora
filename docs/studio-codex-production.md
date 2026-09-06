@@ -1,8 +1,8 @@
 # T44–T46 production subset and composition contract
 
-This candidate implements OAuth preparation, authenticated observation and exact
-wire/context admission. It does not install Bridge's T38 NodeRun route or claim
-T39 live acceptance. The original AR errors/salvage/queue are unchanged. Existing
+This implementation includes OAuth preparation, authenticated observation, exact
+wire/context admission and the [T38 Bridge NodeRun composition](studio-codex-noderun.md).
+It does not claim T39 live acceptance. The original AR errors/salvage/queue are unchanged. Existing
 Flow/Crew/Studio/Maestro writers and budget/effect receipts remain authoritative.
 
 ## Version and source evidence
@@ -228,8 +228,8 @@ admitted view ID, and supplies only durable native mappings/private material.
 No port may add protected content or private references after receiving the loop
 request. If a new catalog/account/policy is needed, admit a new authorized Run.
 
-T38 still owns actual Bridge NodeRun composition, stop/drain and migration across
-the full Flow lifecycle. T39 owns the human login, restart, live catalog,
+T38 now connects actual Bridge NodeRun composition, stop/drain and original-identity
+receipt handling through the existing Flow lifecycle. T39 owns the human login, restart, live catalog,
 direct-HTTP/Tool/settlement evidence and any live incompatibility assessment.
 No OAuth, quota, catalog or inference call in this candidate's tests used real
 credentials. All login/token/observation/inference fixtures are synthetic/local.

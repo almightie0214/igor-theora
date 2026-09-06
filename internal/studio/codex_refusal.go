@@ -1,0 +1,85 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+// The phase fence and immutable selection prove absence of transport, even when
+// encoding or a changed grant prevents intent admission. Unknown intents never
+// take this path. Unsupported continuation stays in the rejected common request.
+func (e *CodexExecutor) refuseUnsentCodex(ctx context.Context, c CodexDispatchCommand, cause error) error {
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	view, err := e.store.recordCodexRefusal(persist, c)
+	if err != nil {
+		return cause // no Store proof: preserve the original unresolved boundary
+	}
+	return &codexContextPark{view: view, reason: "invocation_unavailable"}
+}
+
+func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand) (view string, err error) {
+	_, digest, err := CanonicalInvocationRequest(c.Request)
+	if err != nil {
+		return "", err
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		reservation, err := codexRefusalAuthority(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		if err = validateCodexContextRequest(ctx, tx, c); err != nil {
+			return err
+		}
+		v, err := loadContextView(ctx, tx, c.Run, c.ContextView)
+		if err != nil {
+			return err
+		}
+		v.Previous, v.ID = v.ID, ""
+		v.Invocation, v.CommonDigest, v.EnvelopeDigest = &c.Request, &digest, [32]byte{}
+		v.Observation = ContextObservation{} // no validated wire measurement
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation}
+		parkContext(&v, "invocation_unavailable", "repair unsupported request or account binding; preserve all private material and effects")
+		if err = saveContextView(ctx, tx, &v); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=?`, v.ID, c.Run); err != nil {
+			return err
+		}
+		view = v.ID
+		return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v))
+	})
+	return
+}
+
+func codexRefusalAuthority(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) (r ReservationResult, err error) {
+	var raw []byte
+	if err = checkRun(ctx, tx, c.Lane, c.Run); err != nil {
+		return
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT request FROM studio_loops WHERE run_id=? AND result IS NULL`, c.Run).Scan(&raw); err != nil {
+		return
+	}
+	var loop LoopCommand
+	if json.Unmarshal(raw, &loop) != nil || !loop.CodexComposition || loop.NativeRequestDigest == "" {
+		return r, ErrConflict
+	}
+	var selected SelectionReceipt
+	var reserved []byte
+	if err = tx.QueryRowContext(ctx, `SELECT s.receipt,r.receipt FROM studio_selections s JOIN studio_selection_reservations r ON r.selection=s.id WHERE s.id=? AND s.run_id=?`, c.Selection, c.Run).Scan(&raw, &reserved); err != nil {
+		return
+	}
+	if json.Unmarshal(raw, &selected) != nil || json.Unmarshal(reserved, &r) != nil || r.ReservationID == "" || r.Binding != selected.Binding || selected.Binding.Invocation != c.Request.ID {
+		return r, ErrConflict
+	}
+	if err = validateSelectedCodexRequest(selected, c.Request); err != nil {
+		return
+	}
+	var intents int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE dispatch=?`, r.Binding.Dispatch).Scan(&intents); err == nil && intents != 0 {
+		err = ErrConflict
+	}
+	return
+}

@@ -10,16 +10,27 @@ import (
 // ContextRejection is an immutable, locally proven no-send receipt. It has no
 // HTTP intent and cannot be mistaken for an unknown transport outcome.
 type ContextRejection struct {
+	Preparation bool `json:",omitempty"`
 	Dispatch    string
 	Reservation ReservationResult
 	Grant       GrantBinding
 }
 
 // Only the Store constructs this proof after committing the rejected view.
-type codexContextPark struct{ view string }
+type codexContextPark struct{ view, reason string }
 
-func (*codexContextPark) Error() string { return "parked: context_capacity_exceeded" }
-func (*codexContextPark) Unwrap() error { return ErrContextCapacity }
+func (p *codexContextPark) Error() string {
+	if p.reason != "" {
+		return "parked: " + p.reason
+	}
+	return "parked: context_capacity_exceeded"
+}
+func (p *codexContextPark) Unwrap() error {
+	if p.reason != "" {
+		return ErrUnavailable
+	}
+	return ErrContextCapacity
+}
 
 func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, wire CodexEncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
@@ -33,7 +44,7 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 	v.Invocation = &c.Request
 	v.CommonDigest, v.EnvelopeDigest = &wire.CommonDigest, wire.WireDigest
 	v.Observation = out.Context
-	v.Rejected = &ContextRejection{out.Reservation.Binding.Dispatch, out.Reservation, binding}
+	v.Rejected = &ContextRejection{Dispatch: out.Reservation.Binding.Dispatch, Reservation: out.Reservation, Grant: binding}
 	parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history relative to this rejected view; preserve protected authority and receipts")
 	if err = saveContextView(ctx, tx, &v); err != nil {
 		return "", err
@@ -50,8 +61,16 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 
 func contextRejectionEvidence(v ContextView) DispatchEvidence {
 	r := v.Rejected
+	var request InvocationRequest
+	var digest [32]byte
+	if v.Invocation != nil {
+		request = *v.Invocation
+	}
+	if v.CommonDigest != nil {
+		digest = *v.CommonDigest
+	}
 	return DispatchEvidence{Dispatch: r.Dispatch, Reservation: r.Reservation, RequestDigest: v.EnvelopeDigest, Context: v.Observation,
-		Output: ChatOutput{Outcome: ContextCapacityExceeded}, OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: *v.CommonDigest, WireDigest: v.EnvelopeDigest, Request: *v.Invocation, NoDispatch: true}}
+		Output: ChatOutput{Outcome: ChatOutcome(v.Reason)}, OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
 }
 
 // SettleContextPark replays only the immutable local no-send receipt, including
@@ -64,7 +83,7 @@ func (e *CodexExecutor) SettleContextPark(ctx context.Context, lane LaneRef, run
 	if err != nil {
 		return err
 	}
-	if v.Rejected == nil || v.Invocation == nil || v.CommonDigest == nil {
+	if v.Rejected == nil || v.Rejected.Reservation.ReservationID == "" {
 		return ErrConflict
 	}
 	return e.settle(ctx, contextRejectionEvidence(v))

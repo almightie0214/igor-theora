@@ -17,10 +17,18 @@ import (
 
 func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
 	t.Helper()
+	return productionRouteSetup(t, true, history...)
+}
+
+func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
+	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "production.sqlite"))
 	ctx := context.Background()
 	a, observed := observedAccount(t, s, "one")
 	c := manifestFixture(t, s)
+	if !compose && len(history) > 0 {
+		c.Origin.NodeRun.Material.TaskObjective = history[0]
+	}
 	c.Execution.Workspace = t.TempDir()
 	if err := os.WriteFile(filepath.Join(c.Execution.Workspace, "x"), []byte("production read fixture"), 0600); err != nil {
 		t.Fatal(err)
@@ -52,6 +60,9 @@ func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispa
 	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
+	if !compose {
+		return s, CodexDispatchCommand{Lane: c.Lane, Run: m.ID, Prepared: a}, port
+	}
 	firstID := fmt.Sprintf("%s-inv-1", m.ID)
 	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: firstID, Dispatch: firstID + "-http"}, port)
 	if err != nil {
