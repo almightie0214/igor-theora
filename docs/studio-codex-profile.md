@@ -4,6 +4,8 @@ Studio provider protocol owner의 `codex-oauth-profile-v1` 정본이다. [프로
 
 ## Evidence와 지원 판정
 
+2026-09-07 갱신: [identity-source evidence revision](studio-codex-identity-source.md)은 공식 공개 discovery/JWKS의 실제 수신과 고정 allowlist 구현을 추가한다. 아래 `codex-oauth-profile-v1`은 과거 invocation/receipt가 참조하는 source snapshot으로 유지한다. 특히 아래의 JWKS `unknown`은 당시 관찰이며 현재 source가 구할 수 없다는 뜻이 아니다. 새 evidence만으로 production/client/context 지원을 선언하지 않는다.
+
 관찰 기준일은 2026-09-06이다. 이번 작업은 아래 revision의 로컬 Git object를 직접 읽었다. 원격 최신성 확인, 공식 사이트 재수신, 사용자 로그인, token 교환, inference는 수행하지 않았다.
 
 - Thrago `78d8d064ebd34e62e99d9e6adbe1a50cb385ca11`: [Codex source](https://github.com/almightie0214/igor-thrago/tree/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/codex), [Responses source](https://github.com/almightie0214/igor-thrago/tree/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/responses).

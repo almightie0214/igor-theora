@@ -1,6 +1,6 @@
 # Codex acquisition 경계
 
-Studio OAuth lifecycle의 현재 구현과 운영 composition 인계다. 권한은 [OAuth 수정안](design/M5-STUDIO-OAUTH-REMEDIATION.md)과 [고정 profile](studio-codex-profile.md)을 따른다. 실제 로그인, JWKS discovery, provider 등록 승인 및 production 활성화는 이 구현의 검증 결과가 아니다.
+Studio OAuth lifecycle의 현재 구현과 운영 composition 인계다. 권한은 [OAuth 수정안](design/M5-STUDIO-OAUTH-REMEDIATION.md)과 [고정 profile](studio-codex-profile.md)을 따른다. 실제 로그인, provider 등록 승인 및 production 활성화는 이 구현의 검증 결과가 아니다. 공개 discovery/JWKS 검증은 [2026-09-07 evidence](studio-codex-identity-source.md)에 별도로 기록한다.
 
 ## 운영 boundary
 
@@ -8,7 +8,7 @@ Studio OAuth lifecycle의 현재 구현과 운영 composition 인계다. 권한�
 
 상태는 `waiting`, `verifying`, `activated`, `failed`, `cancelled`, `timed_out`이다. 메모리에 없는 ID는 `interrupted`로 취급한다. Restart 뒤 code/verifier/token을 복구하거나 교환하지 않는다. 모든 시도는 메모리에만 있고 인스턴스당 최대 128개이며 자동 eviction하지 않는다. `Close`는 모든 시도를 취소하고 listener/exchange owner 종료를 기다린다. Store shutdown 전에 호출한다. 취소와 activation commit이 경합하면 이미 commit된 activation이 승리할 수 있으며 완료 상태로 반환한다.
 
-`NewCodexAcquisition`은 등록 client/redirect와 고정 JWKS authority가 unknown이므로 항상 `ErrUnavailable`이다. 내부 fixture만 로컬 endpoint와 신뢰된 RSA public key를 주입한다. 환경/API 설정으로 endpoint/key를 주입하는 production 우회가 없다. 따라서 지금은 remote/headless 또는 live 로그인 지원을 주장하지 않는다.
+`NewCodexAcquisition`은 client-use 계약과 production composition이 아직 미완성이므로 항상 `ErrUnavailable`이다. [2026-09-07 identity-source revision](studio-codex-identity-source.md)에서 고정 discovery/JWKS source는 실제 확인하고 구현했다. Code/refresh 교환은 token POST 전에 이를 읽어 기존 signature/claim verifier에 전달한다. 내부 fixture만 로컬 endpoint와 신뢰된 RSA public key를 주입한다. 환경/API 설정으로 endpoint/key를 주입하는 production 우회가 없다. 따라서 지금은 remote/headless 또는 live 로그인 지원을 주장하지 않는다.
 
 ## 검증·secret 경계
 

@@ -50,8 +50,9 @@ type CodexAcquisition struct {
 	closed            bool
 }
 
-// NewCodexAcquisition fails closed until client registration and fixed JWKS
-// authority are verified. Fixture composition is package-private, not a setting.
+// NewCodexAcquisition fails closed pending the client-use contract and production
+// composition. Fixed JWKS evidence is now available; it does not grant client use.
+// Fixture composition is package-private, not a setting.
 func NewCodexAcquisition(s *Store) (*CodexAcquisition, error) { return nil, ErrUnavailable }
 
 func oauthRandom() (string, error) {

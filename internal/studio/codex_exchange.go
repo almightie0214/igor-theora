@@ -20,6 +20,11 @@ type codexExchange struct {
 
 func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect string) (verifiedGrant, error) {
 	var empty verifiedGrant
+	var err error
+	e, err = e.withSigningKeys(ctx)
+	if err != nil {
+		return empty, err
+	}
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {CodexProfile().ClientID}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {redirect}}
 	raw, err := e.tokenRequest(ctx, form)
 	if err != nil {

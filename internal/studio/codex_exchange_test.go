@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,7 +32,7 @@ func TestCodexExchangeBoundsAndRedirect(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("HTTP_PROXY", destination.URL)
-			e := codexExchange{endpoint: server.URL}
+			e := codexExchange{endpoint: server.URL, keys: map[string]*rsa.PublicKey{}}
 			if _, err := e.exchange(context.Background(), "code", "verifier", "redirect"); err == nil {
 				t.Fatal("invalid response accepted")
 			}

@@ -19,6 +19,11 @@ func (e codexExchange) refresh(ctx context.Context, payload []byte) (verifiedGra
 	if strictOAuthJSON(payload, &old) != nil || old.Refresh == "" {
 		return verifiedGrant{}, ErrUnavailable
 	}
+	var err error
+	e, err = e.withSigningKeys(ctx)
+	if err != nil {
+		return verifiedGrant{}, err
+	}
 	raw, err := e.tokenRequest(ctx, url.Values{"grant_type": {"refresh_token"}, "client_id": {CodexProfile().ClientID}, "refresh_token": {old.Refresh}})
 	if err != nil {
 		return verifiedGrant{}, err

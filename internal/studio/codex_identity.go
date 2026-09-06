@@ -66,7 +66,7 @@ func uniqueOAuthValue(d *json.Decoder, depth int) error {
 }
 
 // Keys are trusted adapter input, never obtained from a JWT URL or caller profile.
-// Production remains unavailable until the issuer's JWKS destination is evidenced.
+// codex_jwks.go resolves the fixed issuer key source before token-consuming I/O.
 func verifyCodexIdentity(token string, keys map[string]*rsa.PublicKey) (codexIdentity, error) {
 	var empty codexIdentity
 	if len(token) > 16384 {
