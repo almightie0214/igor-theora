@@ -21,6 +21,12 @@ CREATE TRIGGER IF NOT EXISTS studio_credential_metadata_no_delete BEFORE DELETE 
 CREATE TRIGGER IF NOT EXISTS studio_credentials_metadata AFTER INSERT ON studio_credentials BEGIN
  INSERT OR IGNORE INTO studio_credential_metadata VALUES(NEW.revision,NEW.account,'legacy','',0);
 END;
+-- A claimed revision is uncertain until atomic rotation commits. No TTL/reclaim.
+CREATE TABLE IF NOT EXISTS studio_refresh_claims (
+ credential TEXT PRIMARY KEY, account TEXT NOT NULL, generation INTEGER NOT NULL,
+ principal TEXT NOT NULL, command TEXT NOT NULL UNIQUE,
+ state TEXT NOT NULL CHECK(state IN ('refresh_unknown','committed')), winner TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS studio_principals (
  ref TEXT PRIMARY KEY, provider TEXT NOT NULL, issuer TEXT NOT NULL,
  subject TEXT NOT NULL, workspace TEXT NOT NULL, account TEXT NOT NULL UNIQUE,

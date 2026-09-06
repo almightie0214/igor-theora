@@ -161,6 +161,8 @@ func (h *OperatorCommands) execute(w http.ResponseWriter, r *http.Request, c ope
 	switch c.Action {
 	case "begin", "status", "cancel":
 		out, err = h.loginCommand(r.Context(), c)
+	case "disable", "disconnect":
+		out, err = h.store.AccountLifecycle(r.Context(), studio.AccountLifecycleCommand{Command: "operator-" + h.namespace + "-" + c.RequestID, ID: c.Account, ExpectedRevision: c.Revision, Action: c.Action})
 	case "list":
 		out, err = h.store.OperatorAccounts(r.Context())
 	case "create", "rename":

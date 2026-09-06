@@ -40,9 +40,11 @@ var ErrConflict = errors.New("Studio command identity conflict")
 // project/agent scope; handles are scoped identifiers, not bearer credentials.
 // No raw journal or cross-agent query surface is exposed.
 type Store struct {
-	db     *sql.DB
-	writer sync.Mutex
-	closed bool
+	db        *sql.DB
+	writer    sync.Mutex
+	closed    bool
+	refreshMu sync.Mutex
+	refreshes map[AccountID]*refreshFlight
 }
 
 const JournalSchemaVersion = 2

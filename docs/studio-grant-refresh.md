@@ -1,0 +1,31 @@
+# Studio grant 갱신과 회수
+
+Studio가 refresh claim·credential payload·account authority를 소유한다. 이 문서는 [OAuth 정본](design/M5-STUDIO-OAUTH-REMEDIATION.md#갱신과-회수)의 구현 경계를 설명하며 production OAuth composition을 활성화하지 않는다.
+
+## 준비와 회전
+
+- `Store.prepareGrant`는 account별 single-flight 결과를 공유한다. Owner 취소는 교환에 전달하고 waiter 취소는 owner를 취소하지 않는다. 다른 Store/process는 SQLite의 credential별 unique claim으로 추가 교환을 막는다.
+- `claimRefresh`는 I/O 전에 `studio_refresh_claims`에 `refresh_unknown`을 저장한다. 네트워크 중 transaction을 유지하지 않는다. 전송 전 crash도 보수적으로 unknown이며 TTL/reclaim은 없다.
+- `commitRefresh`는 account/AuthGeneration/PrincipalRef/old CredentialRevision과 claim command를 CAS한다. 새 protected payload, 불변 metadata, account history, committed winner를 한 transaction에 저장하고 이전 payload만 폐기한다. Refresh는 configuration revision과 auth generation을 변경하지 않는다.
+- 응답 유실, malformed response, 보호 실패 또는 commit 실패는 원 claim을 unknown으로 유지한다. 동일 authority의 직접 committed winner만 재사용하며 새 refresh가 이미 unknown이면 winner 재사용도 거부한다. 원 token을 자동 재교환하지 않는다.
+- `BindPreparedGrant`는 selection 관찰과 별도인 실제 credential binding을 제공하고 현재 활성 상태·authority·revision·unknown 여부를 검사한다. 실제 HTTP intent/최종 전송 검사는 후속 dispatch composition 책임이다. 기존 legacy dispatch 경로는 변경하지 않는다.
+
+## Codex wire와 검증 한계
+
+`codexExchange.refresh`는 acquisition과 동일한 token transport를 사용한다. Proxy 비상속, redirect 금지, 재시도 없음, 5초 header/TLS 제한, 15초 전체 timeout, 8 KiB header와 32 KiB body 제한이 있다. Model reservation이나 Flow table을 사용하지 않는다.
+
+[Codex profile](studio-codex-profile.md)의 `refresh_rotation`은 여전히 unknown이다. 따라서 missing/null/empty refresh token은 각각 실패 폐쇄하며 원 token으로 대체하지 않는다. Nonempty rotated refresh/access token과 검증된 ID-token principal이 필요하다. ID token 누락을 허용하는 계약은 아직 광고하지 않는다. 이 보수적 fixture 구현은 실제 provider refresh 성공의 증거가 아니다. Production client/JWKS authority와 route는 unavailable로 유지한다.
+
+## 운영 command
+
+Bridge의 기존 인증·same-origin·single-use request 경계에서 `disable`, `disconnect`를 제공한다. 둘 다 AccountID와 expected revision을 요구하고 AuthGeneration을 증가시킨다.
+
+- `disable`: 새 admission을 막는다. 진행 중 원격 효과를 취소했다고 주장하지 않는다.
+- `disconnect`: 새 인증 사용을 막고 모든 account payload를 같은 transaction에서 폐기한다.
+- 재연결: 기존 `begin` → verified activation을 사용한다. 실패한 acquisition은 기존 grant를 변경하지 않으며, 시작 이후 disable/disconnect/다른 activation이 있으면 late activation CAS가 실패한다.
+
+AccountID, principal, history, immutable credential metadata, Flow hold는 삭제하지 않는다. SQLite page/WAL/backup 물리 소거와 원격 revoke 성공은 보장하지 않는다.
+
+## 회귀 증거
+
+`grant_refresh_windows_test.go`는 concurrent winner, unknown 재교환 금지, reopen, CAS loser, disable/disconnect/reconnect 후 late refresh와 principal 변경을 검증한다. `codex_refresh_test.go`는 local HTTP form과 missing/null/empty/rotated/실패 응답을 검증한다. 기존 acquisition, grant disposal, operator 인증 회귀는 그대로 유지한다.

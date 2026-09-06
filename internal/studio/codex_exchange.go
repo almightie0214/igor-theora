@@ -21,9 +21,18 @@ type codexExchange struct {
 func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect string) (verifiedGrant, error) {
 	var empty verifiedGrant
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {CodexProfile().ClientID}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {redirect}}
+	raw, err := e.tokenRequest(ctx, form)
+	if err != nil {
+		return empty, err
+	}
+	defer clear(raw)
+	return e.grant(raw, time.Now())
+}
+
+func (e codexExchange) tokenRequest(ctx context.Context, form url.Values) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return empty, ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, ResponseHeaderTimeout: 5 * time.Second, TLSHandshakeTimeout: 5 * time.Second, MaxResponseHeaderBytes: 8192}
@@ -31,15 +40,16 @@ func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect st
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrUnavailable }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return empty, ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32769))
-	defer clear(raw)
+
 	if err != nil || len(raw) > 32768 || resp.StatusCode != http.StatusOK {
-		return empty, ErrUnavailable
+		clear(raw)
+		return nil, ErrUnavailable
 	}
-	return e.grant(raw, time.Now())
+	return raw, nil
 }
 
 func (e codexExchange) grant(raw []byte, now time.Time) (verifiedGrant, error) {
