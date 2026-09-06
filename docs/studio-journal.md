@@ -1,10 +1,10 @@
 # Studio Room/Lane journal
 
-Studio는 Room/Lane identity와 append-only journal을 소유한다. 이 문서는 현재 storage API와 신뢰 경계를 설명한다. HTTP 실행, Agent Run admission, Context Resolver 및 사용자-facing Room dispatch는 제공하지 않는다. 의미 정본은 [Room과 Agent Lane](agents-and-runtime.md#room)이다.
+Studio는 Room/Lane identity와 append-only journal을 소유한다. 이 문서는 현재 storage API와 신뢰 경계를 설명한다. HTTP 실행, Context Resolver 및 사용자-facing Room dispatch는 제공하지 않는다. Agent Run admission은 [manifest 저장 경계](studio-manifest.md)가 제공한다. 의미 정본은 [Room과 Agent Lane](agents-and-runtime.md#room)이다.
 
 ## Public boundary
 
-- `internal/studio.OpenStore(ctx, db)`는 Bridge-owned SQLite DB를 빌린다. `JournalSchemaVersion = 1`이며 다른 version은 거부한다. Studio table만 생성하고 Flow/Crew state는 수정하지 않는다.
+- `internal/studio.OpenStore(ctx, db)`는 Bridge-owned SQLite DB를 빌린다. `JournalSchemaVersion = 2`이며 version 1은 기존 journal을 보존해 transaction 안에서 migration한다. 다른 version은 거부한다. Studio table만 생성하고 Flow/Crew state는 수정하지 않는다.
 - `Store.CreateRoom(ctx, project, command)`는 `RoomRef`를 반환한다. Project-scoped command 재전송은 같은 identity를 반환한다.
 - `Store.CreateLane(ctx, room, agent, roleRevision, command)`는 `LaneRef`를 반환한다. 같은 Room의 여러 Lane을 허용하며 Agent와 Role contract revision을 불변으로 저장한다. 같은 command의 다른 payload는 `ErrConflict`다.
 - Room/Lane ID는 Studio의 cryptographic random identity다. Provider session ID 입력 필드는 없다.

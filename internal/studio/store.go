@@ -12,6 +12,9 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+//go:embed manifest_schema.sql
+var manifestSchemaSQL string
+
 var ErrUnavailable = errors.New("Studio storage unavailable")
 var ErrConflict = errors.New("Studio command identity conflict")
 
@@ -24,7 +27,7 @@ type Store struct {
 	closed bool
 }
 
-const JournalSchemaVersion = 1
+const JournalSchemaVersion = 2
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if db == nil {
@@ -38,6 +41,13 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		var version int
 		err := tx.QueryRowContext(ctx, `SELECT version FROM studio_schema WHERE singleton=1`).Scan(&version)
 		if err == nil {
+			if version == 1 {
+				if _, err = tx.ExecContext(ctx, manifestSchemaSQL); err != nil {
+					return err
+				}
+				_, err = tx.ExecContext(ctx, `UPDATE studio_schema SET version=? WHERE singleton=1`, JournalSchemaVersion)
+				return err
+			}
 			if version != JournalSchemaVersion {
 				return fmt.Errorf("unsupported Studio schema: %d", version)
 			}
@@ -46,7 +56,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, schemaSQL); err != nil {
+		if _, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)

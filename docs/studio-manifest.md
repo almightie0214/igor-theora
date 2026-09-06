@@ -1,0 +1,46 @@
+# Studio Agent Run manifest 저장 경계
+
+Studio는 Agent Run identity, immutable admission과 append-only execution evidence를 소유한다. 이 문서는 현재 public storage 계약을 설명한다. 실제 HTTP/Tool dispatch, Flow settlement, Room dispatch와 terminal summary는 제공하지 않는다. 의미 정본은 [Run Manifest](agents-and-runtime.md#run-manifest)와 [process profile ADR](decisions/process-execution-profiles.md)이다.
+
+## 입력과 소유권
+
+`internal/studio`는 Flow/Crew package를 import하지 않는다. 인증된 Bridge composition이 Flow claim과 Crew resolve 결과를 Studio-owned 계약으로 변환한다. Model argument로 이 API를 호출하거나 Project 운영자 identity를 신뢰해서는 안 된다. 현재 production wiring은 없다.
+
+- `NodeRunRequest`는 Flow `ExecutionRequest`의 claim, graph revision, fixed inputs, retry policy, continuation과 budget reference를 보존한다. Graph/input/policy는 JSON 원본으로 전달한다.
+- `CaptureCrewMaterial(json.Marshal(snapshot.Material()), snapshot.Digest())`는 전체 Crew material의 SHA-256과 binding 필드를 확인하고 private bytes로 보존한다. 실제 호출에서는 Go의 다중 반환값을 먼저 처리한다. 이 함수는 transport 무결성을 확인할 뿐 Crew publish authority를 발급하지 않는다.
+- `ExecutionOrigin`은 `OriginNodeRun` 또는 향후 `OriginRoom`의 tagged union이다. 현재 `Admit`는 정확히 하나의 NodeRun 출처만 허용한다.
+- `LaneRef.RoleRevision`에는 Crew Role Contract digest의 lowercase hex를 전달한다. Project, Agent와 contract가 Crew material 및 저장된 Lane과 일치해야 한다.
+
+## Admission과 evidence
+
+`Store.Admit(ctx, AdmissionCommand)`는 Studio-generated `AgentRunID`, SHA-256 `Digest`, version 1 `AdmissionSnapshot`을 반환한다. Snapshot은 Lane, claim/input, 전체 Crew material과 digest, execution scope/profile, 승인 원본, 초기 Context View reference 및 budget을 고정한다. Crew material에는 Agent/Profile revision, Role Contract, Skill catalog/초기 선택, Tool authority, routing 제약과 tendency가 포함된다.
+
+Project/NodeRun identity가 idempotency key다. 같은 payload는 같은 manifest이며 claim token/epoch, Lane, budget 또는 설정이 달라지면 `ErrConflict`다. Retry/resume로 새 실행을 승인하려면 Flow가 새 NodeRun identity를 제공해야 한다. 현재 claim lease의 유효성, Context View의 수용 가능성, resource reservation은 저장 성공으로 증명되지 않는다.
+
+`BudgetSnapshot`의 각 pointer는 `nil`이면 unset이다. 명시적인 0도 보존하며 cap에는 값/출처/주체/이유를 요구한다. 숨은 step 기본값을 생성하지 않는다. Execution scope digest는 인증된 composition이 origin, workspace/scratch와 허용 capability를 포함해 계산해야 한다.
+
+`Store.Manifest(ctx, lane, run)`은 detached snapshot을 반환한다. 설정 변경이나 반환값 수정은 저장된 admission에 영향을 주지 않는다. 최대 manifest 크기는 4 MiB다.
+
+`Store.AppendEvidence(ctx, EvidenceCommand)`는 invocation 또는 usage의 durable reference/digest와 invocation identity를 별도 append-only table에 기록한다. 같은 Run/command는 동일 receipt를 반환하며 payload 충돌은 거부한다. 이 API는 실제 route/usage 원본 저장소를 대체하거나 reservation/settlement를 승인하지 않는다. `QueryEvidence(ctx, lane, run, after, limit)`은 해당 Lane의 Run만 1–100개씩 반환한다. Shared journal에 manifest나 private execution evidence를 자동 노출하지 않는다.
+
+## Process 승인과 비활성 경계
+
+`ApproveProcess`는 인증된 Project 운영자의 `ApprovalCommand`를 durable receipt로 저장한다. ADR의 exact profile/platform/revision, 명시적 위험 수락, policy revision, scope와 유한한 유효 기간을 요구한다. Duplicate command로 만료를 연장하지 않는다. `RevokeProcess`는 별도 append-only 취소 기록을 저장한다.
+
+Profile이 선택된 admission은 현재 승인 receipt의 Project/profile/platform/scope/만료/취소를 검사하고 receipt 원본과 digest를 snapshot에 고정한다. 취소 또는 만료 뒤 `Admit` 재전송도 거부하지만 기존 manifest는 `Manifest`로 조회할 수 있다. Profile이 없는 admission은 process 권한이 없으며 부분적인 profile selection은 거부한다.
+
+승인 저장은 실제 운영자 인증 구현이 아니다. Composition은 운영자 권한을 확인해야 한다. 후속 executor는 dispatch 직전에 현재 권한·취소·만료와 exact scope를 다시 검사해야 하며 native containment 검증 전에는 process를 활성화하지 않는다. Trusted-local은 sandbox가 아니다.
+
+## 저장과 검증
+
+Studio schema version 2는 version 1 journal을 원자적으로 보존·확장한다. Admission, evidence, 승인과 취소의 UPDATE/DELETE는 SQL trigger로도 거부한다. Flow table은 수정하지 않는다.
+
+M5-T03 base: `396380def42358b076e425cdf3371212d292b938`. 변경 경로는 `internal/studio/{admission_material.go,manifest.go,approval.go,evidence.go,manifest_schema.sql,store.go,manifest_test.go,manifest_safety_test.go}` 및 이 문서와 `studio-journal.md`다. 최종 head/tree와 review/integration receipt는 relay가 소유한다.
+
+- `TestManifestImmutableReopen`, `TestAdmissionRejectsInvalidAndPinsConfig`: durable reopen, claim 충돌, detached snapshot, 설정 revision 변경, 명시 cap/unset, scope 거부.
+- `TestManifestEvidenceSeparate`, `TestManifestConcurrentReplay`: admission/evidence 분리, 동일 명령 재전송, 동시 admission 단일 identity, SQL mutation 거부.
+- `TestProcessApprovalAdmission`, `TestManifestSchemaMigration`: 승인 binding/취소/reopen, 만료 연장 충돌 및 기존 journal migration.
+- Windows native: `go test ./...`, `go vet ./...`, `gofmt`와 freshly built `structurecheck -root .` 검증. Process 실행 및 다른 OS native/compile-only 검증은 미수행이다.
+- Gate artifact 위치: relay session `M5-T03-396380def423/tmp/`의 `red.log`, `go-test.log`, `go-vet.log`, `structure-report.json`, `structure-stderr.log`. 기존 Flow soft warning은 이번 Studio 변경의 finding이 아니다.
+
+다음 adapter 작업은 고정 Crew route와 context reference를 소비하되 catalog 검증·실제 invocation 원본·reservation binding을 추가해야 한다. 이번 작업은 checkpoint나 외부 effect를 생성하지 않았고 Flow lifecycle을 변경하지 않았다.

@@ -1,0 +1,140 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+const ProcessRiskRevision = "studio-process-profiles/v1"
+
+// ApprovalCommand is supplied only by an authenticated Project operator, never
+// by the Agent or model. No public HTTP approval endpoint is exposed here.
+type ApprovalCommand struct {
+	Project         string
+	Command         string
+	Approver        string
+	PolicyRevision  string
+	Profile         string
+	ProfileRevision uint64
+	Platform        string
+	ScopeDigest     [32]byte
+	RiskRevision    string
+	ApprovedAt      time.Time
+	ExpiresAt       time.Time
+}
+type ProcessApproval struct {
+	ID      string
+	Digest  [32]byte
+	Payload ApprovalCommand
+}
+
+func validateApproval(c ApprovalCommand) error {
+	for _, key := range []string{c.Project, c.Command, c.Approver, c.PolicyRevision} {
+		if !validKey(key) {
+			return errors.New("invalid approval identity")
+		}
+	}
+	supported := (c.Profile == "trusted-local-windows" && c.Platform == "windows/amd64") || (c.Profile == "trusted-local-linux" && c.Platform == "linux/amd64")
+	if !supported || c.ProfileRevision != 1 || c.RiskRevision != ProcessRiskRevision {
+		return errors.New("unsupported process profile or risk revision")
+	}
+	if c.ScopeDigest == ([32]byte{}) || c.ApprovedAt.IsZero() || !c.ExpiresAt.After(c.ApprovedAt) {
+		return errors.New("invalid approval scope or lifetime")
+	}
+	return nil
+}
+func (s *Store) ApproveProcess(ctx context.Context, c ApprovalCommand) (out ProcessApproval, err error) {
+	if err = validateApproval(c); err != nil {
+		return out, err
+	}
+	c.ApprovedAt = c.ApprovedAt.UTC()
+	c.ExpiresAt = c.ExpiresAt.UTC()
+	data, err := json.Marshal(c)
+	if err != nil {
+		return out, err
+	}
+	out.Payload = c
+	out.Digest = sha256.Sum256(data)
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var old []byte
+		e := tx.QueryRowContext(ctx, `SELECT id,payload FROM studio_process_approvals WHERE project=? AND command=?`, c.Project, c.Command).Scan(&out.ID, &old)
+		if e == nil {
+			if string(old) != string(data) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		now := time.Now()
+		if c.ApprovedAt.After(now) || !c.ExpiresAt.After(now) {
+			return errors.New("approval not currently valid")
+		}
+		out.ID, e = newID("approval-")
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_process_approvals VALUES(?,?,?,?)`, out.ID, c.Project, c.Command, data)
+		return e
+	})
+	if err != nil {
+		return ProcessApproval{}, err
+	}
+	return out, nil
+}
+
+// RevokeProcess adds permanent evidence without rewriting the original receipt.
+func (s *Store) RevokeProcess(ctx context.Context, project, id, command, approver string) error {
+	for _, key := range []string{project, id, command, approver} {
+		if !validKey(key) {
+			return errors.New("invalid revocation")
+		}
+	}
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		var found string
+		if e := tx.QueryRowContext(ctx, `SELECT id FROM studio_process_approvals WHERE id=? AND project=?`, id, project).Scan(&found); e != nil {
+			return e
+		}
+		var oldID, oldApprover string
+		e := tx.QueryRowContext(ctx, `SELECT approval,approver FROM studio_process_revocations WHERE project=? AND command=?`, project, command).Scan(&oldID, &oldApprover)
+		if e == nil {
+			if oldID != id || oldApprover != approver {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_process_revocations VALUES(?,?,?,?)`, project, command, id, approver)
+		return e
+	})
+}
+func loadAdmissionApproval(ctx context.Context, tx *sql.Tx, project string, scope ExecutionScope) (*ProcessApproval, error) {
+	if scope.Profile == "" {
+		if scope.Revision != 0 || scope.Platform != "" || scope.ApprovalID != "" {
+			return nil, errors.New("incomplete process selection")
+		}
+		return nil, nil
+	}
+	var a ProcessApproval
+	var data []byte
+	e := tx.QueryRowContext(ctx, `SELECT id,payload FROM studio_process_approvals WHERE id=? AND project=? AND NOT EXISTS(SELECT 1 FROM studio_process_revocations WHERE approval=studio_process_approvals.id)`, scope.ApprovalID, project).Scan(&a.ID, &data)
+	if e != nil {
+		return nil, e
+	}
+	if e = json.Unmarshal(data, &a.Payload); e != nil {
+		return nil, e
+	}
+	a.Digest = sha256.Sum256(data)
+	c := a.Payload
+	if c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
+		return nil, errors.New("approval binding or lifetime mismatch")
+	}
+	return &a, nil
+}
