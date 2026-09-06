@@ -1,6 +1,6 @@
 # B3–B7 구현 분해와 실행 계약
 
-> 상태: M4 마감 완료, M5-T25까지 개별 구현 완료·OAuth 보완 T26–T39 및 사용자 마감 승인 대기. M6 이후는 대기. M4=B3, M5=B4, M6=B5, M7=B6, M8=B6-UI, M9=B7.
+> 상태: M4 마감 완료, M5-T32까지 AR 개별 실행 완료·T40 binding 보완과 T33–T39 및 사용자 마감 승인 대기. M6 이후는 대기. M4=B3, M5=B4, M6=B5, M7=B6, M8=B6-UI, M9=B7.
 >
 > 기준: main `ff4c1058b5a00cc3e688f6a20d50f7ff53a731d2`, 2026-09-06. 설계 정본은 [문서 안내](../README.md)와 [로드맵](../bootstrap-roadmap.md)다.
 
@@ -11,15 +11,15 @@ Astra medium worker가 한 태스크씩 구현할 수 있도록 **한 visible be
 | 순서 | Milestone | 태스크 수 | 선행 완료 |
 | --- | --- | ---: | --- |
 | M4 / B3 | [Crew registry와 immutable 역할 설정](M4-B3-CREW-REGISTRY.md) | 9 | M3-T11 및 M3/B2 독립 마감 |
-| M5 / B4 | [Studio 직접 HTTP runtime과 실행 안전 경계](M5-B4-STUDIO-RUNTIME.md), [OAuth 보완 T26–T39](M5-STUDIO-OAUTH-TASKS.md) | 39 | M4-T09 및 M4/B3 독립 마감 |
+| M5 / B4 | [Studio 직접 HTTP runtime과 실행 안전 경계](M5-B4-STUDIO-RUNTIME.md), [OAuth 보완 T26–T39·T40](M5-STUDIO-OAUTH-TASKS.md) | 40 | M4-T09 및 M4/B3 독립 마감 |
 | M6 / B5 | [병렬 개발 실행과 검토할 integration candidate](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 16 | M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인 |
 | M7 / B6 | [검증된 후보 게시와 Maestro conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 15 | M6-T16 및 M6/B5 독립 마감 |
 | M8 / B6-UI | [최소 운영 UI와 Flow 실행 범위](M8-B6-UI-OPERATIONS.md) | 22 | M7-T14 및 M7/B6 독립 마감 |
 | M9 / B7 | [운영 UI를 사용한 self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8-T18 및 M8/B6-UI 독립 마감 |
 
-M4–M9는 총 106개다. 각 milestone은 문서와 큐의 표시 순서대로 실행하며 Task ID의 숫자로 재정렬하지 않는다. M4-T09, M5-T23–T39, M7-T15와 M8-T19–T22는 기존 ID를 보존한 보완 Task다. 표의 선행 milestone은 전체 독립 마감 후 다음 범위를 연다. 이 큐의 순차 개발과 B5 제품의 실제 병렬 실행은 다른 층위다.
+M4–M9는 총 107개다. 각 milestone은 문서와 큐의 표시 순서대로 실행하며 Task ID의 숫자로 재정렬하지 않는다. M4-T09, M5-T23–T40, M7-T15와 M8-T19–T22는 기존 ID를 보존한 보완 Task다. T40은 T32 뒤 T33 앞이다. 표의 선행 milestone은 전체 독립 마감 후 다음 범위를 연다. 이 큐의 순차 개발과 B5 제품의 실제 병렬 실행은 다른 층위다.
 
-[작업 큐](../handoff/TASKS.md)의 완료 기록과 실행 순서는 유지한다. 2026-09-06 기준 M1–M4는 마감 완료, M5는 39개 중 25개 완료이며 첫 미완료는 M5-T26이다. 사용자는 계획·GitHub 정리의 origin/main 반영 후 M5 보완 실행을 승인했다. T39 이후 전체 M5 검토 결과로 사용자에게 마감 승인을 다시 받아야 하며, 이번 지시로 M6를 자동 시작하지 않는다. 현재 상태와 GitHub 대응은 [진행 현황](../handoff/STATUS.md)을 따른다.
+[작업 큐](../handoff/TASKS.md)의 완료 기록과 실행 순서는 유지한다. 2026-09-06 T32 후 기준 M1–M4는 마감 완료, M5는 40개 중 32개 AR 실행 완료이며 첫 미완료는 M5-T40이다. T31 추가 검토 finding의 보완 전에는 T31/T32를 원격 게시 완료로 보지 않는다. 사용자는 최초 계획·GitHub 정리의 origin/main 반영 후 M5 보완 실행을 승인했고 해당 계획은 게시됐다. T39 이후 전체 M5 검토 결과로 사용자에게 마감 승인을 다시 받아야 하며, 이번 지시로 M6를 자동 시작하지 않는다. 현재 상태와 GitHub 대응은 [진행 현황](../handoff/STATUS.md)을 따른다.
 
 ## Task 실행 경계
 

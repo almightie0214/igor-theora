@@ -1,7 +1,7 @@
 # M5 OAuth 보완 — 실행 Task 계약
 
 > 정본 방향: [비교·수정안](M5-STUDIO-OAUTH-REMEDIATION.md). 사용자 선택(2026-09-06): M6 전에 실제 활성화하는 provider는 Codex(OpenAI) 하나다. xAI·Anthropic·기타 provider의 계정 연결과 활성화는 후속 작업이다.
-> M5-T25 이후 T26–T39를 표시 순서대로 수행한다. 아래 Task의 개별 완료는 M5 전체 승인이나 M6 시작을 뜻하지 않는다. 사용자 지시(2026-09-06)에 따라 계획·큐·GitHub 정리를 origin/main에 먼저 반영한 뒤 실행하며, 보완 완료 후 전체 검토 결과로 사용자 마감 승인을 다시 받는다.
+> M5-T25 이후 T26–T39와 [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md)을 큐 표시 순서(T26–T32 → T40 → T33–T39)대로 수행한다. 아래 Task의 개별 완료는 M5 전체 승인이나 M6 시작을 뜻하지 않는다. 사용자 지시(2026-09-06)에 따라 계획·큐·GitHub 정리를 origin/main에 먼저 반영한 뒤 실행하며, 보완 완료 후 전체 검토 결과로 사용자 마감 승인을 다시 받는다.
 
 ## 공통 실행 경계
 
@@ -89,7 +89,7 @@
 
 **공통 usage의 의미와 OAuth 실행 budget 집행**
 
-- 담당: Studio accounting/budget / provider meter. 선행: T32.
+- 담당: Studio accounting/budget / provider meter. 선행: T40(기존 T32 포함).
 - 먼저 읽기: 수정안 §4·§8, `budget*`, `meter.go`, 현재 T19/T23/T24 회귀와 Run budget 정본.
 - 산출물: input/output/cache/reasoning의 단위·포함 관계·source와 dimension별 known/unknown을 공통 meter에 보존한다. 구독 quota, 실제 금전 비용, 명시적 API 등가 추정을 구별한다. Profile별 output bound와 hard-cap admission을 연결한다.
 - 완료 조건: OAuth에 API USD/token 단가를 실청구액으로 적용하지 않는다. Actual cost 근거가 없는 monetary hard cap은 거부하며 미보고 meter를 0으로 채우지 않는다. Known→unknown→known, 후속 Run/reopen, account/provider 전환에서도 누적 소비·unknown history·checkpoint·receipt가 보존된다. Remote 상한을 보장할 수 없는 cap을 로컬 stream 종료로 충족했다고 추정하지 않는다. Unset max_steps는 count-unbounded다.
@@ -153,7 +153,7 @@
 - 먼저 읽기: 수정안 §9·§10, 전체 OAuth Task acceptance, `studio-runtime-acceptance.md` 및 기존 검증 한계.
 - 산출물: 승인된 Codex OAuth 계정의 사용자 로그인→재시작→직접 HTTP→공통 읽기 Tool loop→정산을 source-linked evidence로 검증한다. 두 계정 등록/격리, auth lifecycle와 실패/재연결 경계를 fixture·live로 구분한다. 실제 live 호출 범위는 연결된 사용자와 검증 목적에 맞게 제한하고 secret/raw identity를 공개 산출물에 복사하지 않는다.
 - 완료 조건: 수동 DB seed/ready 변조·native credential/API key·다른 provider fallback 없이 작동한다. Actual wire/common digest, provider terminal·known/unknown meter·Flow receipt를 보존한다. Live login이나 환경이 준비되지 않으면 필요한 사용자 행동과 remaining work를 남기고 마감을 보류한다. 미실행/skip/unknown을 PASS나 fake completion으로 바꾸지 않는다. xAI/Anthropic live 활성화는 요구하지 않는다.
-- 인계: account/runtime/provider/meter 정본, migration/as-built 지원표, source/test/report hashes 및 실제 검증/미수행을 갱신한다. Full suite는 필요한 최종 통합 범위에서 한 번 실행하고 fresh exact-tree gate를 보존한다. 최초 전체 Pro 응답은 유실됐으므로 original M5 base `4637e4c62142bc8314a38cde2e292733348c7a4d` → 새 최종 head의 **전체 39개 Task**를 새 Temporary Chat Pro로 독립 검토한다. 추가 confirmed finding은 보완 Task로 집행한다.
+- 인계: account/runtime/provider/meter 정본, migration/as-built 지원표, source/test/report hashes 및 실제 검증/미수행을 갱신한다. Full suite는 필요한 최종 통합 범위에서 한 번 실행하고 fresh exact-tree gate를 보존한다. 최초 전체 Pro 응답은 유실됐으므로 original M5 base `4637e4c62142bc8314a38cde2e292733348c7a4d` → 새 최종 head의 **T40을 포함한 전체 40개 Task**를 새 Temporary Chat Pro로 독립 검토한다. 추가 confirmed finding은 보완 Task로 집행한다.
 - 종료 경계: AR은 T39에서 멈춘다. 독립 Reviewer, 구조 gate, reviewed tree identity, non-force integration과 target ref confirmation을 모두 충족한 뒤 전체 M5 검토 결과와 남은 제약을 사용자에게 제시하고 마감 승인을 다시 받는다. 승인 전 M5 상위 이슈·milestone을 닫지 않는다. M6는 자동 시작하지 않으며 사용자의 후속 진행 지시를 따른다.
 
 ## 제안 단위와 정식 Task 대응
