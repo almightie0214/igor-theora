@@ -88,8 +88,15 @@ func recoverRuns(ctx context.Context, tx *sql.Tx, rt runtimeState) ([]recoveryRu
 	for i := range runs {
 		run := &runs[i]
 		c := SettleCommand{Class: "retryable_failure", EffectState: "unknown", ReplayClass: run.q.ReplayClass}
-		if c.ReplayClass == ReplaySideEffectFree {
+		unresolved, callErr := unresolvedCalls(ctx, tx, run.q.Project, run.q.RunID)
+		if callErr != nil {
+			return nil, callErr
+		}
+		if c.ReplayClass == ReplaySideEffectFree && !unresolved {
 			c.EffectState = "settled"
+		}
+		if err = quarantineRunCalls(ctx, tx, run.q.Project, run.q.RunID); err != nil {
+			return nil, err
 		}
 		run.decision, err = decideFailure(c, run.q.Policy, run.used)
 		if err != nil {

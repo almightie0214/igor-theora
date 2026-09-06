@@ -114,6 +114,14 @@ func callCapacity(ctx context.Context, tx *sql.Tx, c ReserveCallCommand) (bool, 
 	if count != 0 {
 		return false, ErrIdempotencyConflict
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_call_reservations r
+ JOIN flow_call_states s ON s.reservation_id=r.id
+ WHERE r.project=? AND r.run_id=? AND s.state='quarantined'`, c.Project, c.RunID).Scan(&count); err != nil {
+		return false, err
+	}
+	if count != 0 {
+		return false, ErrCallSettlement
+	}
 	for _, res := range c.Route.resources(CallLimits{}) {
 		var capacity, used int64
 		if err := tx.QueryRowContext(ctx, "SELECT capacity FROM flow_call_resources WHERE kind=? AND resource_key=?", res.kind, res.key).Scan(&capacity); err != nil {

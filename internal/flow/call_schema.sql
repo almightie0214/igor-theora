@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS flow_call_reservations (
  agent_run TEXT NOT NULL, invocation TEXT NOT NULL UNIQUE, dispatch TEXT NOT NULL UNIQUE,
  binding BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS flow_call_states (
+ reservation_id TEXT PRIMARY KEY REFERENCES flow_call_reservations(id),
+ state TEXT NOT NULL CHECK(state IN ('quarantined','released'))
+);
 CREATE TABLE IF NOT EXISTS flow_call_holds (
  reservation_id TEXT NOT NULL REFERENCES flow_call_reservations(id),
  kind TEXT NOT NULL, resource_key TEXT NOT NULL,

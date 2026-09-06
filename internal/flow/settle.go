@@ -90,6 +90,9 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 		if err != nil {
 			return err
 		}
+		if err = settleRunCalls(ctx, tx, c); err != nil {
+			return err
+		}
 		if err = validateSettlement(c, n); err != nil {
 			return err
 		}
