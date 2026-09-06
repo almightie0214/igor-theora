@@ -30,6 +30,9 @@ var toolsSchemaSQL string
 //go:embed process_schema.sql
 var processSchemaSQL string
 
+//go:embed continuation_schema.sql
+var continuationSchemaSQL string
+
 var ErrUnavailable = errors.New("Studio storage unavailable")
 var ErrConflict = errors.New("Studio command identity conflict")
 
@@ -53,7 +56,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL); err != nil {
+		if _, err := tx.ExecContext(ctx, accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL); err != nil {
 			return err
 		}
 		var version int
