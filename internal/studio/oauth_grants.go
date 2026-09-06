@@ -9,7 +9,8 @@ import (
 
 // verifiedGrant is an internal adapter result, never an operator DTO. Only the
 // provider verifier may construct it after validating the entire token response.
-// No production constructor is wired until acquisition implements that verifier.
+// Codex acquisition constructs it after signature and claim validation; production
+// construction remains unavailable while the client/JWKS authority is unverified.
 // Payload is a provider-private envelope; persistence does not parse OAuth wire.
 type verifiedGrant struct {
 	provider, issuer, subject, workspace string

@@ -23,7 +23,7 @@ Studio provider protocol owner의 `codex-oauth-profile-v1` 정본이다. [프로
 | redirect | 프로필 후보는 `http://localhost:1455/auth/callback`; reference는 tcp4 `127.0.0.1` bind 뒤 URL 공개, 1457 fallback도 갖지만 이번 허용 후보에는 넣지 않음 |
 | scopes | `openid profile email offline_access api.connectors.read api.connectors.invoke`; source 기본값이지 Theora 승인 근거는 아님 |
 | authorize flags | `response_type=code`, `originator=codex_cli_rs`, `id_token_add_organizations=true`, `codex_cli_simplified_flow=true` |
-| attempt | reference TTL 5분. 실제 listener/timeout/cancel 구현은 T29이며 현재 URL 생성·listener 없음 |
+| attempt | reference TTL 5분. [acquisition 구현](../internal/studio/codex_acquisition.go)은 bind-before-URL, single-use callback, cancel/timeout/join을 제공한다. production constructor는 등록/JWKS 근거가 없어 unavailable이다 |
 | exchange | code+verifier+동일 redirect binding, refresh는 별도 token 요청. 응답 기한과 rotation은 실제 grant 검증 전 unknown |
 
 T29 principal 검증은 단순 JWT decode가 아니다. `token_verifier.go`의 RS256 signature/kid/JWKS 근거에 더해 issuer exact match, aud의 client 포함, azp가 있으면 client 일치 및 복수 aud이면 azp 필수, exp 미래, 비어 있지 않은 sub와 `https://api.openai.com/auth.chatgpt_account_id` workspace를 검증한다. 중복/모호한 claim·key, 잘못된 audience/issuer/subject/workspace는 실패 폐쇄한다. 검증된 `(issuer, subject, workspace)`가 stable local AccountID에 연결되며 표시 이름이나 model input을 header identity로 쓰지 않는다. ID-token exp는 identity 검증 기한이지 access-token expiry가 아니다.
@@ -67,6 +67,6 @@ Codex reference `responses/stream_test.go`, `tool_test.go` 및 `stream.go`와 �
 
 ## 검증과 후속 소비
 
-`go test ./internal/studio -run TestCodexProfile -count=1`은 pinned fixture, proxy/base URL 환경 오염, 반환 collection 변조 격리, unknown/unsupported capability 및 빈 요구의 unavailable, API-key catalog 격리를 검증한다. 새로운 HTTP client나 persistence writer는 없다. Signature·callback·SSE 검증은 각각 T29/T34의 책임이며 현재 구현됐다고 표시하지 않는다.
+`go test ./internal/studio -run TestCodexProfile -count=1`은 pinned fixture, proxy/base URL 환경 오염, 반환 collection 변조 격리, unknown/unsupported capability 및 빈 요구의 unavailable, API-key catalog 격리를 검증한다. Acquisition의 signature·callback·bounded token HTTP와 원자 grant activation 검증은 [acquisition 정본](studio-codex-acquisition.md)을 따른다. SSE는 아직 구현되지 않았다.
 
 T28–T35는 이 revision과 근거를 소비하되 검증되지 않은 등록 계약, nonce/JWKS, refresh rotation, model/effort/tier, quota scope, revoke, remote output bound, actual billing을 추정값으로 채우지 않는다. 새로운 evidence가 지원 상태를 바꾸면 별도 profile revision으로 고정한다. 기존 admission/dispatch/Tool/budget receipt의 bytes/digest 및 unresolved identity는 그대로 유지한다.

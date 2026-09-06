@@ -1,0 +1,214 @@
+package studio
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// OAuthAttemptStatus contains no login material. Unknown IDs (including attempts
+// lost on restart) are interrupted and can never resume a code exchange.
+type OAuthAttemptStatus struct {
+	ID    string
+	State string
+}
+
+// OAuthLogin is a one-time handoff, not a status/query or persistence DTO.
+type OAuthLogin struct {
+	ID  string
+	URL string `json:"-"`
+}
+
+func (OAuthLogin) String() string   { return "[redacted]" }
+func (OAuthLogin) GoString() string { return "[redacted]" }
+
+type codexAttempt struct {
+	status OAuthAttemptStatus
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// CodexAcquisition owns only the in-process login lifecycle. Bridge must scope
+// commands to an authenticated operator. Close must be joined before Store shutdown.
+type CodexAcquisition struct {
+	mu                sync.Mutex
+	store             *Store
+	wire              codexExchange
+	attempts          map[string]*codexAttempt
+	address, redirect string
+	ttl               time.Duration
+	closed            bool
+}
+
+// NewCodexAcquisition fails closed until client registration and fixed JWKS
+// authority are verified. Fixture composition is package-private, not a setting.
+func NewCodexAcquisition(s *Store) (*CodexAcquisition, error) { return nil, ErrUnavailable }
+
+func oauthRandom() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", ErrUnavailable
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID) (OAuthLogin, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || len(a.attempts) >= 128 {
+		return OAuthLogin{}, ErrUnavailable
+	}
+	old, err := a.store.Account(ctx, account)
+	if err != nil || old.Spec.Provider != "openai" {
+		return OAuthLogin{}, ErrUnavailable
+	}
+	id, err := oauthRandom()
+	if err != nil {
+		return OAuthLogin{}, err
+	}
+	state, err := oauthRandom()
+	if err != nil {
+		return OAuthLogin{}, err
+	}
+	verifier, err := oauthRandom()
+	if err != nil {
+		return OAuthLogin{}, err
+	}
+	listener, err := net.Listen("tcp4", a.address)
+	if err != nil {
+		return OAuthLogin{}, ErrUnavailable
+	}
+	life, cancel := context.WithTimeout(context.Background(), a.ttl)
+	attempt := &codexAttempt{OAuthAttemptStatus{id, "waiting"}, cancel, make(chan struct{})}
+	a.attempts[id] = attempt
+	command := grantActivation{Command: "oauth-" + id, Account: account, ExpectedRevision: old.Revision, AuthGeneration: old.AuthGeneration, CredentialRevision: old.CredentialRevision}
+	go a.serve(life, attempt, listener, command, state, verifier)
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{"client_id": {CodexProfile().ClientID}, "response_type": {"code"}, "redirect_uri": {a.redirect}, "scope": {strings.Join(CodexProfile().Scopes, " ")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "originator": {"codex_cli_rs"}, "id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}}
+	return OAuthLogin{id, CodexProfile().Authorize + "?" + q.Encode()}, nil
+}
+
+func (a *CodexAcquisition) Status(id string) OAuthAttemptStatus {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p := a.attempts[id]; p != nil {
+		return p.status
+	}
+	return OAuthAttemptStatus{id, "interrupted"}
+}
+
+func (a *CodexAcquisition) Cancel(id string) OAuthAttemptStatus {
+	a.mu.Lock()
+	p := a.attempts[id]
+	if p != nil {
+		p.cancel()
+	}
+	a.mu.Unlock()
+	if p != nil {
+		<-p.done
+	}
+	return a.Status(id)
+}
+
+func (a *CodexAcquisition) Close() {
+	a.mu.Lock()
+	a.closed = true
+	var pending []*codexAttempt
+	for _, p := range a.attempts {
+		p.cancel()
+		pending = append(pending, p)
+	}
+	a.mu.Unlock()
+	for _, p := range pending {
+		<-p.done
+	}
+}
+
+func (a *CodexAcquisition) serve(ctx context.Context, p *codexAttempt, listener net.Listener, command grantActivation, state, verifier string) {
+	defer close(p.done)
+	defer p.cancel()
+	codes := make(chan string, 1)
+	var once sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		code, ok := codexCallback(r, state, a.redirect)
+		if !ok {
+			http.Error(w, "Invalid callback", http.StatusBadRequest)
+			return
+		}
+		accepted := false
+		once.Do(func() { codes <- code; accepted = true })
+		if !accepted {
+			http.Error(w, "Callback consumed", http.StatusConflict)
+			return
+		}
+		_, _ = io.WriteString(w, "Login received. Return to Theora.")
+	})
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: time.Second, MaxHeaderBytes: 4096, ErrorLog: log.New(io.Discard, "", 0)}
+	served := make(chan struct{})
+	go func() { defer close(served); _ = server.Serve(listener) }()
+	stateResult := "failed"
+	select {
+	case code := <-codes:
+		a.mu.Lock()
+		p.status.State = "verifying"
+		a.mu.Unlock()
+		grant, err := a.wire.exchange(ctx, code, verifier, a.redirect)
+		if err == nil {
+			_, err = a.store.activateVerifiedGrant(ctx, command, grant)
+			if err == nil {
+				stateResult = "activated"
+			}
+		}
+	case <-ctx.Done():
+	case <-served:
+	}
+	shutdown, stopShutdown := context.WithTimeout(context.Background(), 4*time.Second)
+	_ = server.Shutdown(shutdown)
+	stopShutdown()
+	_ = server.Close()
+	<-served
+	if stateResult != "activated" {
+		if ctx.Err() == context.DeadlineExceeded {
+			stateResult = "timed_out"
+		} else if ctx.Err() != nil {
+			stateResult = "cancelled"
+		}
+	}
+	a.mu.Lock()
+	p.status.State = stateResult
+	a.mu.Unlock()
+}
+
+func codexCallback(r *http.Request, state, redirect string) (string, bool) {
+	target, _ := url.Parse(redirect)
+	if r.Method != http.MethodGet || r.URL.Path != target.Path || r.Host != target.Host {
+		return "", false
+	}
+	if len(r.URL.RawQuery) > 4096 {
+		return "", false
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["state"]) != 1 || len(q["code"]) != 1 {
+		return "", false
+	}
+	if _, exists := q["error"]; exists {
+		return "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(state)) != 1 {
+		return "", false
+	}
+	code := q.Get("code")
+	return code, len(code) > 0 && len(code) <= 2048
+}
