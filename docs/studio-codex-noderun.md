@@ -62,6 +62,13 @@ effect history and refuses unresolved effects/settlements. Capacity refusals are
 resumable only under the existing budget rules. Other configuration/private
 refusals require correction and a new admission. A completed park is idempotent.
 
+An independently exhausted step or wall allowance remains `budget_exhausted`
+through this cleanup, with its `step_limit`/`time_limit` checkpoint and budget
+resumability. The context refusal still records why no wire was dispatched; it
+does not replace the budget outcome. Recovery returns the same saved budget
+result. Failure to persist any terminal or recovered park instead returns
+`interrupted`, with no completed output, so Flow retains the execution fence.
+
 `CodexExecutor.SettleDispatch` replays old durable responses under their original
 Lane/Run/selection identity and never resends HTTP. Flow's `ReconcileCall` remains
 the authority for a proven later resolution of a quarantined call. No automatic

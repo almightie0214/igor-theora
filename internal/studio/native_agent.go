@@ -65,6 +65,10 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 			// turns finished. Bridge must retain the original execution fence.
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 			err = saveErr
+		} else if r.Outcome == "budget_exhausted" {
+			// A successfully persisted controlled budget stop supersedes the
+			// execution deadline error that led into its no-send cleanup.
+			err = nil
 		}
 	}()
 	err = e.runNativeTurns(ctx, c, input, dispatch, p, &r)

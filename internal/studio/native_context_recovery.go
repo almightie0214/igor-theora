@@ -28,7 +28,7 @@ func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, r
 		return r, ErrConflict
 	}
 	if terminal {
-		if r.ContextView != view || r.Outcome != v.Reason {
+		if !contextParkTerminalMatches(r, v) {
 			return LoopResult{}, ErrConflict
 		}
 		return r, nil

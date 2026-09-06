@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -41,6 +42,44 @@ func TestProductionNodeRunExample(t *testing.T) {
 	}
 	if f.sends["Bearer synthetic-one"] != 2 || f.sends["Bearer synthetic-two"] != 2 {
 		t.Fatal("example rotation")
+	}
+}
+
+func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	f := newProductionWireFixture(t)
+	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
+	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
+	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
+	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	c := productionExample(t, one, two, oc, tc)
+	c.Binding.Budget.MaxSteps = &studio.BudgetLimit{Value: 0, Source: "request", Principal: "operator", Reason: "zero-step probe"}
+	r, err := rt.runNodeRun(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err = rt.database.QueryRowContext(ctx, `SELECT result FROM flow_runs WHERE id=?`, r.RunID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var settled flow.SettleCommand
+	if err = json.Unmarshal(raw, &settled); err != nil {
+		t.Fatal(err)
+	}
+	if settled.Class != "budget_exhausted" || settled.EffectState != "settled" || len(f.bodies) != 0 {
+		t.Fatal("budget stop misclassified", settled.Class, settled.EffectState)
+	}
+	var budget studio.BudgetSummary
+	if err = json.Unmarshal([]byte(settled.BudgetEvidence), &budget); err != nil {
+		t.Fatal(err)
+	}
+	if budget.Reason != "step_limit" || !budget.Resumable {
+		t.Fatal("Flow lost budget suspension", budget.Reason)
 	}
 }
 
