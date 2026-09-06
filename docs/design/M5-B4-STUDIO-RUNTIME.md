@@ -1,8 +1,8 @@
 # M5 — B4 Studio 직접 HTTP runtime과 실행 안전 경계
 
-> 상태: T32까지 개별 실행 완료 · T31 binding 보완 T40, T33–T39와 전체 독립 마감 대기. M6는 전체 검토 뒤 사용자 마감 승인과 후속 진행 지시를 받기 전 자동 시작하지 않는다.
+> 상태: T34와 T40까지 개별 실행 완료 · 호출 identity 보완 T41/T42, T35–T39와 전체 독립 마감 대기. M6는 전체 검토 뒤 사용자 마감 승인과 후속 진행 지시를 받기 전 자동 시작하지 않는다.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개와 후속 T23–T40을 포함한 40개 Task를 표시 순서대로 수행한다. T19 → T23 → T24 → T20 → T21 → T22 → T25 → T26–T32 → T40 → T33–T39이며 ID 숫자로 재정렬하지 않는다. [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md)은 T31의 확인된 결함을 해소하며 T39 종료선과 전체 사용자 마감 재승인 경계는 유지한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개와 후속 T23–T42를 포함한 42개 Task를 표시 순서대로 수행한다. T19 → T23 → T24 → T20 → T21 → T22 → T25 → T26–T32 → T40 → T33–T34 → T41 → T42 → T35–T39이며 ID 숫자로 재정렬하지 않는다. [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md)은 T31의 확인된 결함을 해소하며 T39 종료선과 전체 사용자 마감 재승인 경계는 유지한다.
 
 2026-09-06 추가 방향: M6 진입 전에 [Studio 자체 OAuth 계정·공통 호출 계약과 provider별 adapter 보완안](M5-STUDIO-OAUTH-REMEDIATION.md)을 [T26–T39 실행 계약](M5-STUDIO-OAUTH-TASKS.md)에 따라 구현·검증한다. 사용자 선택으로 초기 실제 활성 provider는 Codex(OpenAI)이며 다른 provider는 후속 활성화다. 기존 T25와 전체 M5 마감을 대체하지 않고 과거 구현·검증 범위를 OAuth 완료로 재해석하지 않는다.
 
