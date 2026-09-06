@@ -1,0 +1,77 @@
+package studio
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestCodexHTTPBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		terminal   bool
+	}{
+		{"terminal", codecStream(), 200, true},
+		{"eof", "data: [DONE]\n\n", 200, false},
+		{"unauthorized", codecStream(), 401, false},
+		{"redirect", codecStream(), 307, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("ChatGPT-Account-ID") != "workspace" {
+					t.Error("missing authentication")
+				}
+				w.Header().Set("Location", "/again")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			transport := newCodexHTTPTransport()
+			transport.endpoint = server.URL
+			defer transport.client.CloseIdleConnections()
+			request := codecRequest()
+			wire, err := EncodeCodexInvocation(request, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, status, err := transport.execute(context.Background(), request, wire.Body, "fixture", "workspace")
+			if (err == nil) != tc.terminal || status != tc.status || calls != 1 {
+				t.Fatalf("status=%d calls=%d err=%v", status, calls, err)
+			}
+			if tc.terminal && out.Result.Terminal.Effect != "ended" {
+				t.Fatalf("terminal: %+v", out.Result.Terminal)
+			}
+		})
+	}
+}
+
+func TestCodexHTTPIdleCancelJoin(t *testing.T) {
+	stopped := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(stopped)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	transport := newCodexHTTPTransport()
+	transport.endpoint, transport.idle = server.URL, 20*time.Millisecond
+	defer transport.client.CloseIdleConnections()
+	r := codecRequest()
+	wire, _ := EncodeCodexInvocation(r, nil, nil)
+	if _, _, err := transport.execute(context.Background(), r, wire.Body, "fixture", "workspace"); err == nil {
+		t.Fatal("idle stream accepted")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("HTTP request not cancelled")
+	}
+}

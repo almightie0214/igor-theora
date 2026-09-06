@@ -17,6 +17,14 @@ type FailureDisposition struct {
 }
 
 func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
+	// OAuth evidence is independent of the historical Chat projection. Unknown
+	// OAuth effects must not be promoted by a legacy outcome or HTTP status.
+	if e.OAuth != nil {
+		if e.OAuth.NoDispatch || e.OAuth.Result.Terminal.Effect == "ended" {
+			return FailureDisposition{}
+		}
+		return FailureDisposition{Class: EffectUnknown, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}
+	}
 	d := FailureDisposition{Class: e.Output.Outcome, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}
 	switch e.Output.Outcome {
 	case Completed, OutputLimit, Refused:

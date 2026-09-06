@@ -25,6 +25,7 @@ type DispatchEvidence struct {
 	Output        ChatOutput
 	Status        int
 	Context       ContextObservation
+	OAuth         *OAuthDispatchEvidence `json:",omitempty"`
 }
 
 func (s *Store) beginDispatch(ctx context.Context, c DispatchCommand, body []byte) (selection SelectionReceipt, out DispatchEvidence, err error) {
@@ -74,7 +75,13 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,evidence) VALUES(?,?)`, out.Dispatch, raw)
-		return e
+		if e != nil {
+			return e
+		}
+		if out.OAuth != nil {
+			return saveOAuthMeter(ctx, tx, out)
+		}
+		return nil
 	})
 }
 
