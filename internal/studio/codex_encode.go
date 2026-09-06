@@ -1,0 +1,119 @@
+package studio
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"strings"
+)
+
+const MaxCodexWireBytes = 4 << 20
+
+// CodexPrivateMaterial is detached adapter-only material, never public content.
+// Persistence owns protection and resolving references within the exact scope.
+type CodexPrivateMaterial struct {
+	Ref  InvocationPrivateRef
+	Body json.RawMessage
+}
+type CodexEncodedInvocation struct {
+	Body                     []byte
+	CommonDigest, WireDigest [32]byte
+}
+
+// EncodeCodexInvocation is pure encoding, not route or budget authorization.
+func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (CodexEncodedInvocation, error) {
+	var out CodexEncodedInvocation
+	_, digest, err := CanonicalInvocationRequest(r)
+	if err != nil {
+		return out, err
+	}
+	if r.Scope.Provider != "codex" || r.Scope.Protocol != CodexProfileRevision {
+		return out, ErrUnavailable
+	}
+	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil || len(r.Required) != 0 {
+		return out, ErrUnavailable
+	}
+	input := []any{}
+	for _, c := range r.Content {
+		item, e := encodeCodexContent(r, c, mappings)
+		if e != nil {
+			return out, e
+		}
+		input = append(input, item)
+	}
+	material, err := encodeCodexPrivate(r, private)
+	if err != nil {
+		return out, err
+	}
+	input = append(input, material...)
+	tools := []any{}
+	for _, t := range r.Tools {
+		tools = append(tools, map[string]any{"type": "function", "name": t.Name, "parameters": t.Schema})
+	}
+	body, err := json.Marshal(map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "input": input, "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}})
+	if err != nil {
+		return out, err
+	}
+	if len(body) > MaxCodexWireBytes {
+		return out, ErrConflict
+	}
+	return CodexEncodedInvocation{body, digest, sha256.Sum256(body)}, nil
+}
+
+func encodeCodexPrivate(r InvocationRequest, private []CodexPrivateMaterial) ([]any, error) {
+	if len(private) != len(r.Private) {
+		return nil, ErrConflict
+	}
+	input := []any{}
+	for i, p := range private {
+		if p.Ref != r.Private[i] || p.Ref.Scope != r.Scope {
+			return nil, ErrConflict
+		}
+		var item codexItem
+		if err := decodeCodexJSON(p.Body, &item); err != nil {
+			return nil, err
+		}
+		if item.Type != "reasoning" || item.ID == "" || item.Encrypted == "" {
+			return nil, ErrConflict
+		}
+		input = append(input, json.RawMessage(p.Body))
+	}
+	return input, nil
+}
+func encodeCodexContent(r InvocationRequest, c InvocationContent, mappings []NativeCallMapping) (any, error) {
+	if c.Kind == "text" {
+		if c.Role == "tool" {
+			return nil, ErrUnavailable
+		}
+		kind := "input_text"
+		if c.Role == "assistant" {
+			kind = "output_text"
+		}
+		return map[string]any{"type": "message", "role": c.Role, "content": []any{map[string]any{"type": kind, "text": c.Text}}}, nil
+	}
+	call, inv := "", ""
+	if c.Call != nil {
+		call, inv = c.Call.ID, c.Call.Invocation
+	} else {
+		call, inv = c.Result.Call, c.Result.Invocation
+	}
+	var found *NativeCallMapping
+	for i, m := range mappings {
+		if m.StudioCall == call && m.Invocation == inv {
+			if found != nil || m.Provider != r.Scope.Provider || m.NativeCall == "" || m.NativeItem == "" {
+				return nil, ErrConflict
+			}
+			found = &mappings[i]
+		}
+	}
+	if found == nil {
+		return nil, ErrConflict
+	}
+	if c.Call != nil {
+		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": c.Call.Name, "arguments": string(c.Call.Arguments)}, nil
+	}
+	if c.Result.Status == ToolEffectUnknown {
+		return nil, ErrUnavailable
+	}
+	output, _ := json.Marshal(c.Result)
+	return map[string]any{"type": "function_call_output", "call_id": found.NativeCall, "output": string(output)}, nil
+}

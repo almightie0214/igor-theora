@@ -31,13 +31,18 @@ func AssembleInvocation(r InvocationRequest, events []InvocationEvent) (Invocati
 			return result, err
 		}
 	}
-	if len(state.partial) != 0 {
+	// Failed/unknown remote terminals retain partial observations, never content.
+	if len(state.partial) != 0 && !invocationPartialTerminal(result.Terminal) {
 		return result, ErrConflict
 	}
 	if result.Terminal.Reason == "tool_calls" && len(state.calls) == 0 {
 		return result, ErrConflict
 	}
 	return result, nil
+}
+
+func invocationPartialTerminal(t InvocationTerminal) bool {
+	return (t.Reason == "failed" || t.Reason == "unknown") && t.Delivery == "received" && t.Effect == "ended"
 }
 
 type invocationAssembly struct {

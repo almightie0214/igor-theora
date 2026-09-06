@@ -67,6 +67,6 @@ Codex reference `responses/stream_test.go`, `tool_test.go` 및 `stream.go`와 �
 
 ## 검증과 후속 소비
 
-`go test ./internal/studio -run TestCodexProfile -count=1`은 pinned fixture, proxy/base URL 환경 오염, 반환 collection 변조 격리, unknown/unsupported capability 및 빈 요구의 unavailable, API-key catalog 격리를 검증한다. Acquisition의 signature·callback·bounded token HTTP와 원자 grant activation 검증은 [acquisition 정본](studio-codex-acquisition.md)을 따른다. SSE는 아직 구현되지 않았다.
+`go test ./internal/studio -run TestCodexProfile -count=1`은 pinned fixture, proxy/base URL 환경 오염, 반환 collection 변조 격리, unknown/unsupported capability 및 빈 요구의 unavailable, API-key catalog 격리를 검증한다. Acquisition의 signature·callback·bounded token HTTP와 원자 grant activation 검증은 [acquisition 정본](studio-codex-acquisition.md)을 따른다. 순수 SSE와 request 변환 경계 및 명시적인 지원 한계는 [codec 정본](studio-codex-codec.md)을 따른다. production HTTP 활성화 근거는 아니다.
 
 T28–T35는 이 revision과 근거를 소비하되 검증되지 않은 등록 계약, nonce/JWKS, refresh rotation, model/effort/tier, quota scope, revoke, remote output bound, actual billing을 추정값으로 채우지 않는다. 새로운 evidence가 지원 상태를 바꾸면 별도 profile revision으로 고정한다. 기존 admission/dispatch/Tool/budget receipt의 bytes/digest 및 unresolved identity는 그대로 유지한다.

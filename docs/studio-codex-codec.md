@@ -1,0 +1,24 @@
+# Codex invocation codec
+
+Studio protocol owner의 순수 encoding/decoding 경계다. [지원 프로필](studio-codex-profile.md), [공통 계약 source](../internal/studio/invocation.go)를 소비하며 HTTP, credential, persistence, Tool 실행 또는 production admission 권한은 제공하지 않는다.
+
+## 호출 경계
+
+- `EncodeCodexInvocation`은 common canonical digest와 exact body SHA-256을 분리한다. Tool definition/call/result는 native function wire로 바뀐다. 결과의 status/source/effect receipt를 output JSON string에 보존한다. unknown Tool effect는 재전송하지 않는다.
+- Native mapping은 provider/source invocation/Studio call에 묶인다. Private material은 exact scope/reference를 확인한 별도 adapter buffer이며 공개 content가 아니다. 호출자가 보호 저장과 reference resolution을 소유한다.
+- `CodexSSEParser.Feed`는 임의 byte fragment를 받고 `Finish`는 완성된 common events/result/mapping/private material을 반환한다. parser 자체는 I/O를 하지 않는다. 오류 이후 parser는 재사용할 수 없다.
+- 총 4 MiB, frame 256 KiB, event 8192개 상한이다. EOF에서 미완성 frame을 dispatch하지 않는다. transport deadline/idle/cancel/close는 후속 transport 책임이다.
+
+## 검증과 지원 한계
+
+`response.created`의 nonempty response identity부터 순차 item의 add/delta/done 및 terminal output mirror를 검사한다. function arguments는 조립 bytes와 done JSON이 일치해야 한다. native item/call 중복과 누락은 거부한다. `response.completed`만 성공 terminal 후보이며 failed/incomplete는 실패/unknown으로 보존한다. `[DONE]`, EOF, text delta는 completion 증거가 아니다. 누락 usage는 dimension별 unknown이다.
+
+현재 순차 output item과 message당 단일 output_text part를 지원한다. interleaved item, 여러 text part, refusal 및 미지원 event는 unavailable이다. 알려진 content/text/arguments mirror event는 identity와 payload를 검사한다. metadata 예외는 profile reference의 `response.in_progress`뿐이며 response identity/status를 확인한다. 임의 unknown event allowlist는 없다. 지원되지 않은 Required capability와 hard output/monetary cap을 삭제하지 않고 거부한다. effort/tier는 아직 common request field가 없어 이 codec이 기본값을 추정하지 않는다. OutputContract는 Crew의 local 최종 제출 계약으로 유지하며 vendor structured-output schema로 오인하지 않는다.
+
+## Evidence
+
+[회귀 테스트](../internal/studio/codex_codec_test.go)는 [고정 reference](studio-codex-profile.md#evidence와-지원-판정)의 Responses event shape를 사용한다. reference `stream_test.go`의 identity-incomplete fixture를 성공으로 승격하지 않는다. 성공 transcript의 response/item identity와 status는 명시적인 synthetic 보완이다. fragment/multiline/CRLF, multiple item, arguments, malformed/truncated/duplicate JSON, failure/missing meter, native Tool result와 private scope를 검증한다.
+
+두 번째 wire는 기존 pinned Sir `IG40` [Anthropic fixture](../internal/studio/testdata/invocation-anthropic.json)를 test-only translator와 common assembler로 소비한다. text/Tool/terminal 의미를 비교하되 signed thinking을 public text로 넣지 않으며 cache-write/reasoning unknown을 유지한다. 두 번째 provider registration이나 live 성공은 없다.
+
+검증 명령: `go test ./internal/studio -count=1`. 새 tree로 `go build -o <relay-tmp>/structurecheck.exe ./cmd/structurecheck` 후 해당 binary의 `-root .`를 실행한다. 실제 HTTP/live OAuth 검증과 production composition은 이 경계 밖이다.
