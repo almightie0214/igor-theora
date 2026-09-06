@@ -158,7 +158,7 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		var old []byte
 		e = tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Lane.Room.Project, a.Origin.NodeRun.RunID).Scan(&out.ID, &old)
 		if e == nil {
-			if string(old) != string(data) {
+			if !admissionReplayMatches(old, data, a) {
 				return ErrConflict
 			}
 			return decodeManifest(out.ID, old, &out)

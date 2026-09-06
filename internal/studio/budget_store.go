@@ -50,7 +50,11 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 			return nil, err
 		}
 		summary = prior
+		preserveLegacyMeterUnknown(&summary, head)
 		if err = priorBudgetTerminal(ctx, tx, head); err != nil {
+			return nil, err
+		}
+		if err = restoreLegacyCheckpoint(ctx, tx, &summary, head); err != nil {
 			return nil, err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -168,4 +172,37 @@ func rejectUnaccountedLoops(ctx context.Context, tx *sql.Tx, identity string) er
 		}
 	}
 	return rows.Err()
+}
+
+// Pre-meter summaries used null without dimension-specific uncertainty lists.
+// A later known response must never promote that unknown history to known zero.
+func preserveLegacyMeterUnknown(s *BudgetSummary, head AgentRunID) {
+	if s.Steps == 0 {
+		return
+	}
+	reference := "legacy-meter/" + string(head)
+	if s.CostMicros == nil && len(s.CostUnsettled) == 0 {
+		s.CostUnsettled = []string{reference}
+	}
+	if s.ReasoningTokens == nil && len(s.ReasoningUnsettled) == 0 {
+		s.ReasoningUnsettled = []string{reference}
+	}
+}
+
+// Base-version summaries stored the head Run's checkpoint without its Run ID.
+// Bind it only after checking the actual journal, never to the new successor.
+func restoreLegacyCheckpoint(ctx context.Context, tx *sql.Tx, s *BudgetSummary, head AgentRunID) error {
+	if s.CheckpointRun != "" || s.Checkpoint.ContextView == "" {
+		return nil
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT checkpoint FROM studio_progress WHERE run_id=? AND step=?`, head, s.Checkpoint.Step).Scan(&raw); err != nil {
+		return err
+	}
+	var checkpoint ProgressCheckpoint
+	if json.Unmarshal(raw, &checkpoint) != nil || checkpoint != s.Checkpoint {
+		return ErrConflict
+	}
+	s.CheckpointRun = head
+	return nil
 }

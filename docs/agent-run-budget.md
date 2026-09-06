@@ -314,6 +314,13 @@ durable 소비와 checkpoint를 자동으로 이어받는다. 한도 변경은 t
 승인을 스스로 발급하지 않는다. Claim 또는 receipt가 미완료이면 재개를 차단한다. 예산 ledger
 도입 전 실행 기록이 있는 scope 역시 과거 소비를 0으로 migration하지 않고 거절한다.
 
+이미 저장된 T19 초기 summary의 null 계량값은 dimension별 목록이 없어도
+`legacy-meter/<원본 Run>` uncertainty로 유지한다. 이전 checkpoint의 Run 필드가 없으면
+검증된 predecessor의 실제 checkpoint journal과 일치할 때만 그 원본 Run을 연결한다.
+Manifest replay는 새 선택 필드가 과거 bytes에 없고 현재 값도 unset일 때만 과거의
+serialization 형태를 비교한다. 원본 admission bytes/digest를 수정하지 않으며 실제 설정
+변경과 다른 모든 byte 차이는 계속 충돌로 처리한다.
+
 현재 text adapter는 검증된 provider input/output usage와 선택적인 cached/reasoning
 usage를 typed `ChatUsage`로 보존한다. Input admission은 기존 serialized byte 상한과
 4096 framing 여유를, output/reasoning admission은 명시 completion 상한 전체를 사용한다.
