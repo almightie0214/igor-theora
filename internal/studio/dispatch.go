@@ -14,8 +14,9 @@ import (
 // Flow reservation/epoch/token and Settle must issue an idempotent Flow command.
 // Neither callback is accepted from model input. Unknown effects retain the hold.
 type DispatchPort struct {
-	Validate func(context.Context, ReservationResult) error
-	Settle   func(context.Context, ReservationResult, DispatchEvidence) error
+	AuthorizeFailure func(context.Context, FailureAdmission) error
+	Validate         func(context.Context, ReservationResult) error
+	Settle           func(context.Context, ReservationResult, DispatchEvidence) error
 }
 
 type HTTPExecutor struct {
@@ -50,6 +51,10 @@ func (e *HTTPExecutor) Dispatch(ctx context.Context, c DispatchCommand) (out Dis
 	}
 	// All failures beyond intent deliberately fence this identity against replay.
 	if err = e.port.Validate(ctx, out.Reservation); err != nil {
+		return out, err
+	}
+	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch}
+	if err = e.store.checkFailureAdmission(ctx, command, selection.Binding.Route, selection.CredentialRevision, e.port.AuthorizeFailure); err != nil {
 		return out, err
 	}
 	secret, err := e.store.dispatchCredential(ctx, selection)

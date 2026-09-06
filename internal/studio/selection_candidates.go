@@ -15,7 +15,7 @@ type selectionCandidate struct {
 	capacity SelectionCapacity
 }
 
-func (s *Store) selectionCandidates(ctx context.Context, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
+func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
 	ids := route.ApprovedPool
 	if route.FixedAccount != "" {
 		ids = []AccountID{route.FixedAccount}
@@ -38,6 +38,12 @@ func (s *Store) selectionCandidates(ctx context.Context, route admittedRoute, po
 			continue
 		}
 		r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
+		if err := s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
+			if errors.Is(err, ErrAccountUnavailable) {
+				continue
+			}
+			return nil, err
+		}
 		capacity, err := port.Availability(ctx, r)
 		if err != nil {
 			return nil, err
@@ -48,16 +54,17 @@ func (s *Store) selectionCandidates(ctx context.Context, route admittedRoute, po
 		// Flow atomically enforces its configured cap, not registry metadata.
 		// Until capacity updates are synchronized, a mismatch must exclude the
 		// account; checking Used against the new cap alone races other selectors.
-		if capacity.Capacity != uint64(a.Spec.Concurrency) {
-			continue
-		}
-		if !capacity.Available || capacity.Capacity == 0 || capacity.Used >= capacity.Capacity {
+		if !candidateCapacityAvailable(a, capacity) {
 			continue
 		}
 		out = append(out, selectionCandidate{a, r, capacity})
 	}
 	return out, nil
 }
+func candidateCapacityAvailable(a AccountSnapshot, capacity SelectionCapacity) bool {
+	return capacity.Capacity == uint64(a.Spec.Concurrency) && capacity.Available && capacity.Capacity > 0 && capacity.Used < capacity.Capacity
+}
+
 func accountEligible(a AccountSnapshot, route admittedRoute) bool {
 	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Concurrency == 0 || a.Spec.Provider != route.Provider || !slices.Contains(a.Spec.Models, route.Model) {
 		return false
