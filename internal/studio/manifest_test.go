@@ -60,6 +60,7 @@ func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
 	if err = json.Unmarshal(requestBytes, &request); err != nil {
 		t.Fatal(err)
 	}
+	request.Material = &TaskMaterial{GoalObjective: "fixture goal", TaskObjective: "fixture task", Node: json.RawMessage(`{"ID":"n"}`), Inputs: map[string]InputMaterial{}}
 	return AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: ExecutionScope{Workspace: "workspace", ScopeDigest: sha256.Sum256([]byte("scope"))}, ContextView: "view-1", Budget: BudgetSnapshot{Source: "project-policy/1"}}
 }
 

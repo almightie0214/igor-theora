@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -135,6 +136,21 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err error) {
 	if !validKey(c.Source) || c.Limit < 1 {
 		return nil, errors.New("exact source and bounded range required")
+	}
+	if strings.HasPrefix(c.Source, "input:") {
+		m, e := s.Manifest(ctx, c.Lane, c.Run)
+		if e != nil {
+			return nil, e
+		}
+		material := m.Admission.Origin.NodeRun.Material
+		if material == nil {
+			return nil, ErrConflict
+		}
+		input, ok := material.Inputs[strings.TrimPrefix(c.Source, "input:")]
+		if !ok || sha256.Sum256(input.Payload) != input.Digest || c.Offset > len(input.Payload) {
+			return nil, ErrConflict
+		}
+		return slices.Clone(input.Payload[c.Offset : c.Offset+min(c.Limit, len(input.Payload)-c.Offset)]), nil
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var receipt, source []byte

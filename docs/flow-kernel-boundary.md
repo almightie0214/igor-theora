@@ -49,7 +49,7 @@ Unix에서는 checker의 `.exe` suffix를 생략한다. 구조 gate의 정식 in
 
 ## 후속 구현의 안전 경계
 
-B3 Crew는 Role/Agent 및 Tool authority를 resolve하며 Flow SQL을 쓰지 않는다. `executor_key`는 opaque adapter key이며 model 이름이 아니다. B4 Studio는 typed command와 normalized evidence를 소비한다. 현재 execution request의 input은 immutable Artifact **metadata binding**이며 payload 전달 API는 아니다. 실제 adapter가 payload를 읽는 경계는 Flow 소유의 project-scoped query로 설계해야 하며 Studio의 direct SQL로 우회하지 않는다.
+B3 Crew는 Role/Agent 및 Tool authority를 resolve하며 Flow SQL을 쓰지 않는다. `executor_key`는 opaque adapter key이며 model 이름이 아니다. B4 Studio는 typed command와 normalized evidence를 소비한다. Execution request의 input은 immutable Artifact **metadata binding**이다. `Root.ReadClaimMaterial(ctx, request)`는 현재 active claim의 전체 receipt와 exact revision을 인증한 뒤 Goal/Task objective, Node 정의 및 해당 input의 payload/digest/provenance를 반환한다. Bridge는 이를 Studio `TaskMaterial`로 admission에 고정하며 Studio의 direct Flow SQL로 우회하지 않는다.
 
 DB claim과 receipt replay는 external exactly-once를 보장하지 않는다. 실제 effect를 도입하기 전 dispatch intent, execution deduplication, descendant process 정리, effect reconciliation, resource fencing/release가 필요하다. Unknown replay/effect를 safe로 올리는 fallback은 없다. Test fake만 side-effect-free evidence를 제공한다.
 

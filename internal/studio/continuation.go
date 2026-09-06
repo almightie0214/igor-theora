@@ -52,8 +52,17 @@ func (s *Store) ComposeContext(ctx context.Context, c ContextCommand) (ContextVi
 	}
 	c.Input.Required = route.RequiredCapabilities
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Input: c.Input}
+	materialCapacity := false
 	if err = s.composeProtected(ctx, c, m, &v); err != nil {
-		return ContextView{}, err
+		if !errors.Is(err, ErrContextCapacity) {
+			return ContextView{}, err
+		}
+		materialCapacity = true
+		v.Input.Messages = []ChatMessage{{Role: "system", Content: "Required immutable task material unavailable; no execution authorized."}}
+		v.Effects, err = s.materialCapacityEffects(ctx, c)
+		if err != nil {
+			return ContextView{}, err
+		}
 	}
 	body, err := EncodeChat(v.Input)
 	if err != nil && !errors.Is(err, ErrContextCapacity) {
@@ -62,7 +71,7 @@ func (s *Store) ComposeContext(ctx context.Context, c ContextCommand) (ContextVi
 	v.EnvelopeDigest = sha256.Sum256(body)
 	v.Observation, _ = MeasureContext(v.Input, body)
 	v.State = "ready"
-	if errors.Is(err, ErrContextCapacity) {
+	if materialCapacity || errors.Is(err, ErrContextCapacity) {
 		parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history or admit an authorized larger route")
 	}
 	for _, effect := range v.Effects {
@@ -138,7 +147,11 @@ func parkContext(v *ContextView, reason, change string) {
 
 func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunManifest, v *ContextView) error {
 	// Admission holds exact Role/Tool authority, input references and budget policy.
-	fixed, err := json.Marshal(m.Admission)
+	admission, err := protectedTaskAdmission(m.Admission)
+	if err != nil {
+		return err
+	}
+	fixed, err := json.Marshal(admission)
 	if err != nil {
 		return err
 	}

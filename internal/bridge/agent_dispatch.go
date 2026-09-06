@@ -113,6 +113,10 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
+	claimMaterial, err := a.root.flow.ReadClaimMaterial(ctx, q)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
 	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
 	if err != nil {
 		return studio.RunManifest{}, err
@@ -140,6 +144,14 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	}
 	var request studio.NodeRunRequest
 	if err = json.Unmarshal(raw, &request); err != nil {
+		return studio.RunManifest{}, err
+	}
+	raw, err = json.Marshal(claimMaterial)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	request.Material = &studio.TaskMaterial{}
+	if err = json.Unmarshal(raw, request.Material); err != nil {
 		return studio.RunManifest{}, err
 	}
 	return a.store.Admit(ctx, studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget})

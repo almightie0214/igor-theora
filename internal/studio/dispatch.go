@@ -41,6 +41,13 @@ func (e *HTTPExecutor) Dispatch(ctx context.Context, c DispatchCommand) (out Dis
 	if e.port.Validate == nil || e.port.Settle == nil {
 		return out, ErrUnavailable
 	}
+	m, err := e.store.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return out, err
+	}
+	if m.Admission.Origin.NodeRun.Material == nil {
+		return out, ErrContextCapacity
+	}
 	body, err := EncodeChat(c.Input)
 	if err != nil {
 		return out, err

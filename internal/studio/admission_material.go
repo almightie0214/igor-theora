@@ -10,6 +10,8 @@ import (
 // through JSON, preserving fixed graph/input/policy bytes without importing a
 // sibling lifecycle owner. It is supplied only after claim authentication.
 type NodeRunRequest struct {
+	Material        *TaskMaterial   `json:",omitempty"`
+	InputProjection json.RawMessage `json:",omitempty"`
 	Project         string
 	Goal            string
 	Task            string

@@ -15,7 +15,7 @@ Studio / Flow 검증 owner의 M5-T22 evidence다. 기존 fixture의 검증 범�
 | `go vet ./...` | exit 0 | `vet.stdout` / `vet.stderr` |
 | `go build ./...` | exit 0 | `build.stdout` / `build.stderr` |
 | `go build -o <evidence-root>/structurecheck.exe ./cmd/structurecheck` | exit 0 | `structure-build.stdout` / `structure-build.stderr` |
-| `<evidence-root>/structurecheck.exe -root .` | exit 0 | `structure.json` / `structure.stderr` |
+| `<evidence-root>/structurecheck.exe -root .` | 원 tool result에 숫자 exit 없음: 확정 불가 | `structure.json` / `structure.stderr` |
 
 모든 stderr는 0 bytes다. 구조 report는 `b0-structure-v1`, complete=true, 279 files / 1814 functions, soft 11 / hard 0 / blocking 0 / exception 1이다. 기존 source의 soft warning은 이 검증 작업에서 변경하거나 면제하지 않았다. 새 checker를 build한 후 직접 실행했으며 기존 binary의 report를 재사용하지 않았다.
 
@@ -49,6 +49,20 @@ SHA-256:
 - Maestro `TestKillRequestCannotEraseNaturalNonzeroWaitEvidence`도 skip됐다. 상세 사유는 JSON test output에 보존한다. Studio process/DPAPI/HTTP fixture는 skip되지 않았다.
 - Unix native/compile-only evidence를 이번 Windows 실행으로 대체하지 않는다. 지원 프로필의 범위는 [process descendant evidence](studio-process-descendant-evidence.md)를 따른다. Trusted-local은 sandbox가 아니다.
 - HTTP `stream:false`의 canonical evidence이며 provider SSE 지원 증거가 아니다. Source 비노출은 principal/Tool 경계의 권한 검사이지 승인된 provider 입력 전체를 비밀로 유지한다는 주장이 아니다.
+
+## Claim 작업 자료 보완 evidence
+
+M5-T25 base는 `e95a1f2d0ec1e7fc1c1457410e25bf46de04e82a`다. T22 direct gate의 원 숫자 exit는 확정할 수 없다. [T25 설계](M5-B4-STUDIO-RUNTIME.md#m5-t25)가 기록한 마감 reviewer의 fresh gate exit 0과 이번 보완 source의 fresh gate는 별도 evidence다.
+
+- [Bridge canary](../../internal/bridge/claim_material_test.go) `TestClaimObjectiveContextCanary`: Flow publish → producer 정산 → consumer claim → Crew resolve → admission → Studio loop의 실제 local TLS HTTP body에서 `scripted graph`, `branch`, `left`를 검사한다. 최초 red는 serialized envelope의 Goal canary 누락이었다. Canned terminal response는 전송 내용의 증거로 사용하지 않는다.
+- [Claim 인증](../../internal/bridge/claim_http_test.go): foreign Project, stale token, revision 변경, input 누락을 거부한다. HTTP transport는 test 안에서만 loopback으로 고정하며 외부 inference를 하지 않는다.
+- [Studio 입력 원본](../../internal/studio/task_material_test.go): 큰 원본의 bounded projection 및 `source.read Source=input:<port>`를 통한 digest 일치, Tool authority, foreign Run/Lane 거부, admission 교체 거부, reopen의 receipt digest/projection/원본 불변을 확인한다. 과거 metadata-only admission은 readback 가능하지만 새로운 context/HTTP 실행 권한이 아니다.
+- Repair 검증: `go test -p 1 -count=1 ./...`, `go vet ./...`, `go build -o <task-tmp>/ ./cmd/...`, fresh `structurecheck.exe -root .` 모두 exit 0. 관련 Bridge/Studio/Flow package도 `-count=1`로 통과했다. 이전 session의 resume checkpoint overflow는 harness 오류이며 source gate 실패나 성공의 증거로 사용하지 않는다.
+- Evidence root: `C:/work/igor-theora/.relay/worker-sessions/M5-T25-e95a1f2d0ec1-repair-1/tmp/`. `red.log`는 canary 누락 exit 1, `focused.log`와 `tests.log`, `vet.log`는 이번 검증 결과다. Fresh 구조 report는 `structure.json`/`structure.stderr`, 명시 exit는 `gates.txt`, 최종 source hashes는 `source-hashes.txt`에 보존한다. Windows native 결과이며 외부 유료 inference, Unix native, 권한으로 skip된 경계는 PASS로 승격하지 않는다.
+
+Review 보완에서는 Goal/Task objective를 identity가 아닌 nonblank 본문으로 검증한다. HTTP canary는 각각 256-byte를 넘고 줄바꿈과 앞뒤 공백이 있는 objective를 publish하고 실제 요청의 admission을 역직렬화하여 원문 일치를 검사한다. `review-red.log`는 admission `ErrConflict` 재현(exit 1), `review-green.log`와 `review-tests.log`는 focused/전체 test 통과(exit 0)다. `go vet ./...`, fresh command build 및 `review-structure.json`/`review-structure.stderr`의 구조 gate도 exit 0이다. 기존 storage/context capacity 경계는 유지한다.
+
+M6는 Flow `ReadClaimMaterial`의 exact claim 자료만 Studio admission에 전달해야 한다. 큰 입력은 admission 원본과 2048-byte 이하 projection을 분리하고 같은 Run/Lane/Project와 `source.read` Tool authority 아래 bounded Offset/Limit으로 연다. 저장 bound 또는 보호 context capacity를 넘으면 실행하지 않는다. 과거 receipt를 새 자료로 rewrite하거나 metadata-only 과거 기록을 입력 전달 evidence로 취급하지 않는다.
 
 ## M6가 소비할 경계
 

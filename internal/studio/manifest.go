@@ -114,7 +114,7 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 	if err := validateBudget(c.Budget); err != nil {
 		return a, err
 	}
-	return a, nil
+	return a, validateTaskMaterial(r)
 }
 func validateBudget(b BudgetSnapshot) error {
 	if err := validatePricing(b.Pricing); err != nil {
