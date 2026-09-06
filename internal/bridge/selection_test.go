@@ -37,6 +37,31 @@ func TestSelectionReservationPortUsesFlowCapacityAndReplay(t *testing.T) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	assertSelectionCapacityWait(t, port, b)
+	assertHTTPReservationFence(t, root, first)
+}
+
+func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio.ReservationResult) {
+	t.Helper()
+	ctx := context.Background()
+	port := agentDispatchPort(root)
+	if err := port.Validate(ctx, reservation); err != nil {
+		t.Fatal(err)
+	}
+	forged := reservation
+	forged.Binding.ClaimToken = "stale"
+	if err := port.Validate(ctx, forged); err == nil {
+		t.Fatal("forged reservation dispatched")
+	}
+	evidence := studio.DispatchEvidence{Output: studio.ChatOutput{Outcome: studio.Completed}}
+	if err := port.Settle(ctx, reservation, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if err := port.Settle(ctx, reservation, evidence); err != nil {
+		t.Fatal("duplicate settlement", err)
+	}
+	if err := port.Validate(ctx, reservation); err == nil {
+		t.Fatal("released reservation dispatched")
+	}
 }
 
 func assertSelectionCapacityWait(t *testing.T, port studio.ReservationPort, b studio.CallBinding) {

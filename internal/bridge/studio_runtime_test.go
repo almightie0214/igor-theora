@@ -1,0 +1,167 @@
+package bridge
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"time"
+
+	"errors"
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func TestStudioRuntimeStopsAdmission(t *testing.T) {
+	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.agents == nil || rt.agents.store == nil {
+		t.Fatal("Studio executor not composed")
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = rt.agents.DispatchNext(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "after-stop"}, AgentBinding{})
+	if !errors.Is(err, studio.ErrUnavailable) {
+		t.Fatalf("admission after stop: %v", err)
+	}
+}
+
+func TestAgentAdmissionAndLateResult(t *testing.T) {
+	ctx := context.Background()
+	config := resolvedTestConfig(t, t.TempDir())
+	rt, err := openRuntime(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rt.Close() }()
+	harnessPublish(t, rt.root.flow)
+	q := harnessClaim(t, rt.root.flow, "agent-claim")
+	publish := crewRuntimeFixture(t)
+	revision, err := rt.root.crew.Publish(ctx, publish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(publish.Registry.Roles[0].ID)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
+	m, err := rt.agents.admit(ctx, q, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Admission.Origin.NodeRun.ExecutorKey != q.ExecutorKey || m.Admission.Origin.NodeRun.ClaimToken != q.ClaimToken {
+		t.Fatal("request changed")
+	}
+	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:exact"}, Budget: &studio.BudgetSummary{}}
+	raw, _ := json.Marshal(r.Output)
+	r.OutputDigest = sha256.Sum256(raw)
+	command, err := normalizeAgentResult(q, m, r, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := command
+	stale.ClaimToken = "wrong"
+	if _, err := rt.root.flow.Settle(ctx, stale); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatalf("stale token: %v", err)
+	}
+	receipt, err := rt.root.flow.Settle(ctx, command)
+	if err != nil || receipt.Artifacts["out"].ProducerRun != q.RunID {
+		t.Fatalf("artifact: %+v %v", receipt, err)
+	}
+	q = harnessClaim(t, rt.root.flow, "next-claim")
+	late := agentResultCommand(q)
+	late.Class, late.EffectState = "parked", "settled"
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rt, err = openRuntime(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.root.flow.Settle(ctx, late); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatalf("late epoch: %v", err)
+	}
+}
+
+func TestProviderFailureRemainsNodeScoped(t *testing.T) {
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	harnessPublish(t, rt.root.flow)
+	q := harnessClaim(t, rt.root.flow, "failure-claim")
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: string(studio.ProviderFailure), Budget: &studio.BudgetSummary{Unsettled: []string{"lost-response"}}}
+	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, errors.New("provider unavailable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.root.flow.Settle(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	// Runtime stays available; no Bridge terminal event is emitted by dispatch.
+	live, done, err := rt.agents.begin(ctx)
+	if err != nil || live.Err() != nil {
+		t.Fatalf("provider stopped Bridge: %v", err)
+	}
+	done()
+	next, err := rt.root.flow.Claim(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "after-failure", ReplayClass: q.ReplayClass})
+	if err != nil || next.Request != nil {
+		t.Fatalf("unknown effect replay: %+v %v", next, err)
+	}
+}
+
+func TestAgentStopDrainsBeforeStoreShutdown(t *testing.T) {
+	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, done, err := rt.agents.begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- rt.Close() }()
+	<-ctx.Done()
+	select {
+	case <-closed:
+		t.Fatal("closed before settlement drained")
+	default:
+	}
+	if _, err := rt.agents.store.CreateRoom(context.Background(), "project", "settlement"); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop did not drain")
+	}
+}
+
+func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
+	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:source"}, Budget: &studio.BudgetSummary{Unsettled: []string{"dispatch"}}}
+	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Class != "effect_unknown" || c.EffectState != "unknown" || len(c.Outputs) != 0 {
+		t.Fatalf("unknown promoted: %+v", c)
+	}
+	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID {
+		t.Fatal("lost claim fence")
+	}
+	r.ManifestDigest = [32]byte{2}
+	if _, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil); err == nil {
+		t.Fatal("foreign manifest accepted")
+	}
+}

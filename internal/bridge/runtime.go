@@ -13,16 +13,19 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 
 	_ "modernc.org/sqlite"
 )
 
 const databaseProbeTimeout = 5 * time.Second
+const flowClaimLeaseDuration = 30 * time.Second
 
 var errDataDirectoryInUse = errors.New("bridge data directory is already in use")
 
 // bridgeRuntime owns resources that live for one Bridge process invocation.
 type bridgeRuntime struct {
+	agents   *agentRuntime
 	root     Root
 	database *sql.DB
 	lease    *runtimeLease
@@ -74,13 +77,18 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err != nil {
 		return nil, fmt.Errorf("open Flow: %w", err)
 	}
-	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: 30 * time.Second}); err != nil {
+	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: flowClaimLeaseDuration}); err != nil {
 		return nil, fmt.Errorf("initialize Flow: %w", err)
 	}
 	runtime.root.crew, err = crew.Open(ctx, runtime.database)
 	if err != nil {
 		return nil, fmt.Errorf("open Crew: %w", err)
 	}
+	store, err := studio.OpenStore(ctx, runtime.database)
+	if err != nil {
+		return nil, fmt.Errorf("open Studio: %w", err)
+	}
+	runtime.agents = newAgentRuntime(runtime.root, store)
 	return runtime, nil
 }
 
@@ -120,6 +128,10 @@ func openDatabase(ctx context.Context, databasePath string) (*sql.DB, error) {
 // Close releases initialized resources in reverse order. It is idempotent.
 func (runtime *bridgeRuntime) Close() error {
 	runtime.closeOnce.Do(func() {
+		if runtime.agents != nil {
+			runtime.agents.Stop()
+			runtime.agents.store.Shutdown()
+		}
 		runtime.root.crew.Shutdown()
 		runtime.root.flow.Shutdown()
 		if runtime.database != nil {

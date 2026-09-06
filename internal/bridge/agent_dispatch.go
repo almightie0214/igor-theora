@@ -1,0 +1,159 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+// AgentBinding is trusted server configuration for an executor_key, not model
+// input. Crew revisions and output mappings must be explicit, never inferred
+// from provider model names. No scheduler or Room dispatch is installed here.
+type AgentBinding struct {
+	ExecutorKey     string
+	Crew            crew.ResolveRequest
+	Execution       studio.ExecutionScope
+	Budget          studio.BudgetSnapshot
+	ContextView     string
+	MaxOutputTokens int
+	Progress        studio.ProgressPolicy
+	Output          flow.Port
+	Outcome         string
+}
+
+type agentRuntime struct {
+	root     Root
+	store    *studio.Store
+	executor *studio.AgentExecutor
+	mu       sync.Mutex
+	stopped  bool
+	active   sync.WaitGroup
+	cancels  map[uint64]context.CancelFunc
+	next     uint64
+}
+
+func newAgentRuntime(root Root, store *studio.Store) *agentRuntime {
+	http := studio.NewHTTPExecutor(store, agentDispatchPort(root.flow))
+	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, http, selectionReservationPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
+}
+
+func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopped {
+		return nil, nil, studio.ErrUnavailable
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	a.next++
+	id := a.next
+	a.cancels[id] = cancel
+	a.active.Add(1)
+	return ctx, func() { cancel(); a.mu.Lock(); delete(a.cancels, id); a.mu.Unlock(); a.active.Done() }, nil
+}
+
+// Stop fences admission before cancelling and draining effect/result settlement.
+// Flow and the borrowed database must remain live until this returns.
+func (a *agentRuntime) Stop() {
+	a.mu.Lock()
+	a.stopped = true
+	for _, cancel := range a.cancels {
+		cancel()
+	}
+	a.mu.Unlock()
+	a.active.Wait()
+}
+
+// DispatchNext consumes only a fresh Flow claim. Provider failures are normalized
+// into NodeRun evidence, never sent to the Bridge lifecycle event channel.
+func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand, binding AgentBinding) (flow.SettleReceipt, error) {
+	ctx, done, err := a.begin(ctx)
+	if err != nil {
+		return flow.SettleReceipt{}, err
+	}
+	defer done()
+	receipt, err := a.root.flow.Claim(ctx, claim)
+	if err != nil {
+		return flow.SettleReceipt{}, err
+	}
+	if receipt.Replayed || receipt.Request == nil {
+		return flow.SettleReceipt{}, studio.ErrConflict
+	}
+	q := *receipt.Request
+	return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+		return a.executeClaim(execution, q, binding, settlement)
+	})
+}
+
+func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, settlement *claimSettlement) (flow.SettleReceipt, error) {
+	m, err := a.admit(ctx, q, binding)
+	if err != nil {
+		return a.settleAdmissionFailure(ctx, q, err, settlement)
+	}
+	result, executeErr := a.executor.Execute(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
+	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
+	if err != nil {
+		// An incomplete executor receipt cannot prove absence of effects.
+		// Preserve the original claim and quarantine rather than orphan its slot.
+		command = agentResultCommand(q)
+		command.Class, command.EffectState = "effect_unknown", "unknown"
+		command.RemainingWork = "reconcile missing or invalid Studio result"
+	}
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return settlement.settle(persist, a.root.flow, command)
+}
+
+func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, error) {
+	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
+		return studio.RunManifest{}, studio.ErrConflict
+	}
+	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	material := snapshot.Material()
+	raw, err := json.Marshal(material)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	captured, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	lane, err := a.store.CreateLane(ctx, room, string(material.Agent.ID), fmt.Sprintf("%x", material.Contract.Digest), "flow-lane-"+q.RunID)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	raw, err = json.Marshal(q)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	var request studio.NodeRunRequest
+	if err = json.Unmarshal(raw, &request); err != nil {
+		return studio.RunManifest{}, err
+	}
+	return a.store.Admit(ctx, studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget})
+}
+
+func (a *agentRuntime) settleAdmissionFailure(ctx context.Context, q flow.ExecutionRequest, cause error, settlement *claimSettlement) (flow.SettleReceipt, error) {
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	c := agentResultCommand(q)
+	c.Class, c.EffectState = "parked", "settled"
+	c.RemainingWork = "repair admission configuration"
+	receipt, err := settlement.settle(persist, a.root.flow, c)
+	if err != nil {
+		return receipt, err
+	}
+	return receipt, cause
+}

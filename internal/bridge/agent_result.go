@@ -1,0 +1,77 @@
+package bridge
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func agentResultCommand(q flow.ExecutionRequest) flow.SettleCommand {
+	return flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+}
+
+// Missing accounting/settlement evidence is unknown, not a successful empty Run.
+// Only the immutable Flow claim supplies the epoch/token and replay classification.
+func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studio.LoopResult, b AgentBinding, executeErr error) (flow.SettleCommand, error) {
+	c := agentResultCommand(q)
+	if r.Run != m.ID || r.ManifestDigest != m.Digest {
+		return c, studio.ErrConflict
+	}
+	c.Class, c.EffectState = "parked", "settled"
+	checkpoint, err := json.Marshal(r.Progress)
+	if err != nil {
+		return c, err
+	}
+	c.Checkpoint = checkpoint
+	c.RemainingWork = "resume admitted work after reconciliation or correction"
+	if r.Budget != nil {
+		raw, err := json.Marshal(r.Budget)
+		if err != nil {
+			return c, err
+		}
+		c.BudgetEvidence = string(raw)
+		c.RemainingWork = r.Budget.RemainingWork
+	}
+	if r.Budget == nil || len(r.Budget.Unsettled) > 0 || len(r.Budget.UnsettledEffects) > 0 || len(r.Budget.SettlementUnsettled) > 0 || r.Outcome == "effect_unknown" {
+		c.Class, c.EffectState = "effect_unknown", "unknown"
+		return c, nil
+	}
+	if executeErr != nil {
+		return c, nil
+	}
+	switch r.Outcome {
+	case "budget_exhausted":
+		c.Class = "budget_exhausted"
+	case "completed":
+		return agentSuccessResult(c, q, r, b)
+	}
+	return c, nil
+}
+
+func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.LoopResult, b AgentBinding) (flow.SettleCommand, error) {
+	if r.Output == nil || b.Output.Name == "" || b.Outcome == "" {
+		return c, studio.ErrConflict
+	}
+	raw, err := json.Marshal(r.Output)
+	if err != nil {
+		return c, err
+	}
+	if sha256.Sum256(raw) != r.OutputDigest {
+		return c, studio.ErrConflict
+	}
+	// Flow lineage accepts only existing project-scoped Artifact IDs.
+	// Studio's exact external reference stays in the canonical payload.
+	sources := []string{}
+	seen := map[string]bool{}
+	for _, input := range q.Inputs {
+		if !seen[input.ID] {
+			sources = append(sources, input.ID)
+			seen[input.ID] = true
+		}
+	}
+	c.Class, c.Outcome = "success", b.Outcome
+	c.Outputs = []flow.ArtifactOutput{{Port: b.Output.Name, Type: b.Output.Type, Version: b.Output.Version, Payload: raw, Digest: r.OutputDigest, Sources: sources}}
+	return c, nil
+}
