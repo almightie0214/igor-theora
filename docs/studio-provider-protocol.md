@@ -4,6 +4,12 @@ Studio의 catalog와 순수 JSON adapter 경계 정본이다. HTTP dispatch, cre
 Flow reservation, context token 추정 및 Tool 실행은 여기서 수행하지 않는다.
 상위 권한은 [Studio runtime](agents-and-runtime.md#provider-adapter와-model-catalog)을 따른다.
 
+## Codex OAuth 프로필
+
+새 OAuth 경로의 관찰값·unknown·미지원 상태는 [Codex 지원 프로필](studio-codex-profile.md)이
+정본이다. `codex-oauth-profile-v1`은 검사 전용이며 production route를 활성화하지 않는다.
+기존 `ResolveModel`의 API-key catalog를 Codex OAuth 지원 목록으로 사용하지 않는다.
+
 ## 지원 revision과 공식 근거
 
 Adapter revision은 `openai-chat-text-v1`이다. `ResolveModel`은 `openai`의

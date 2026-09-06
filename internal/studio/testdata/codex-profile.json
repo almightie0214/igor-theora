@@ -1,0 +1,30 @@
+{
+  "Revision": "codex-oauth-profile-v1",
+  "ReferenceRevision": "78d8d064ebd34e62e99d9e6adbe1a50cb385ca11",
+  "Observation": "2026-09-06; local pinned source inspection; no login or HTTP",
+  "Issuer": "https://auth.openai.com",
+  "ClientID": "app_EMoamEEZ73f0CkXaXp7hrann",
+  "Authorize": "https://auth.openai.com/oauth/authorize",
+  "Token": "https://auth.openai.com/oauth/token",
+  "Redirect": "http://localhost:1455/auth/callback",
+  "Scopes": ["openid", "profile", "email", "offline_access", "api.connectors.read", "api.connectors.invoke"],
+  "Endpoint": "https://chatgpt.com/backend-api/codex/responses",
+  "Headers": {
+    "Authorization": "Bearer <protected access token>",
+    "ChatGPT-Account-ID": "<verified workspace>",
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Originator": "codex_cli_rs",
+    "User-Agent": "codex_cli_rs",
+    "OpenAI-Beta": "responses=experimental",
+    "Session_ID": "<invocation-scoped opaque ID>"
+  },
+  "Features": {
+    "text": "observed", "native_tools": "observed", "terminal": "observed", "usage": "observed",
+    "model": "unknown", "effort": "unknown", "tier": "unknown", "output_bound": "unknown", "actual_cost": "unknown",
+    "client_registration": "unknown", "nonce": "unknown", "jwks_allowlist": "unknown", "refresh_rotation": "unknown",
+    "revoke": "unknown", "quota_scope": "unknown",
+    "parallel_tools": "unsupported", "text_tool_fallback": "unsupported", "proxy_inheritance": "unsupported",
+    "redirect_following": "unsupported", "transport_replay": "unsupported", "production": "unsupported"
+  }
+}
