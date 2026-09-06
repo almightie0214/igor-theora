@@ -19,7 +19,7 @@ func TestToolBroker(t *testing.T) {
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	material["Tools"] = []string{"workspace.read", "workspace.write", "source.read", "process.run"}
+	material["Tools"] = []string{"workspace.read", "workspace.write", "source.read", "process.run", "git.commit", "git.update-ref"}
 	data, _ := json.Marshal(material)
 	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
 	m, err := s.Admit(ctx, c)
@@ -52,6 +52,12 @@ func TestToolBroker(t *testing.T) {
 	if err != nil || string(r.Output) != "el" {
 		t.Fatalf("source: %+v %v", r, err)
 	}
+	if err = s.ReconcileToolEffects(ctx, c.Lane, m.ID, func(context.Context, ToolQuarantine) error {
+		t.Fatal("settled tools quarantined")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	assertToolFences(t, s, c, m)
 	assertToolReopen(t, s, call)
 }
@@ -82,7 +88,7 @@ func assertToolFences(t *testing.T, s *Store, c AdmissionCommand, m RunManifest)
 	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", Path: "new.txt"}
 	var r ToolResult
 	var err error
-	for _, tool := range []string{"hidden", "process.run"} {
+	for _, tool := range []string{"hidden", "process.run", "git.commit", "git.update-ref"} {
 		call.ID = tool
 		call.Tool = tool
 		if _, err = s.DispatchTool(ctx, call); err == nil || err.Error() != "Tool denied" {

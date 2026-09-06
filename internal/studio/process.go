@@ -187,6 +187,9 @@ func processDirectory(path string) error {
 
 func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh bool, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := fenceToolExecutor(ctx, tx, r.Run, r.Call, true); e != nil {
+			return e
+		}
 		var data []byte
 		e := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_process_calls WHERE run_id=? AND call_id=?`, r.Run, r.Call).Scan(&data)
 		if e == nil {

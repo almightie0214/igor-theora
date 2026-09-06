@@ -48,7 +48,8 @@ type ToolResult struct {
 
 // DispatchTool checks the immutable Crew allowlist even for direct calls. Durable
 // intent precedes I/O; an interrupted call is never blindly replayed. This does
-// not authorize process execution or perform Flow effect reconciliation.
+// not authorize process execution. ReconcileToolEffects reports unknown receipts
+// through the trusted Flow quarantine port after executor admission stops.
 func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error) {
 	m, err := s.authorizeTool(ctx, c)
 	if err != nil {
@@ -62,6 +63,9 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	r := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}
 	fresh := false
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
+			return e
+		}
 		var old, receipt []byte
 		e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&old, &receipt)
 		if e == nil {
