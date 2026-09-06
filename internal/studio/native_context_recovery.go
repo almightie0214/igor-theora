@@ -11,7 +11,14 @@ import (
 // reservation has been reconciled through CodexExecutor.SettleContextPark. It
 // restores history/checkpoint from Studio, never from a caller-written result.
 // Unknown effects and unresolved settlement still fence the original Run.
-func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, run AgentRunID, view string) (LoopResult, error) {
+func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, run AgentRunID, view string) (r LoopResult, err error) {
+	defer func() {
+		if err != nil {
+			// Recovery/preparation completion is also an executor receipt
+			// boundary. Failed persistence cannot advertise a settled park.
+			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
+		}
+	}()
 	c, r, terminal, err := e.store.nativeParkState(ctx, lane, run)
 	if err != nil {
 		return r, err
