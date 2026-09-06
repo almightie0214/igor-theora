@@ -71,7 +71,7 @@ func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDeco
 	if _, _, err := CanonicalInvocationRequest(r); err != nil {
 		return empty, err
 	}
-	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProfileRevision {
+	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {
 		return empty, ErrUnavailable
 	}
 	s := codexDecodeState{request: r}

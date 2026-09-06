@@ -97,6 +97,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			return nil
 		}
 		input.Content = append(input.Content, turn.Content...)
+		input.Private = append(input.Private, turn.Private...)
 	}
 }
 

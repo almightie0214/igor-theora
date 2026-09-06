@@ -10,13 +10,14 @@ import (
 // CodexDispatchCommand contains immutable invocation material, not an endpoint or
 // credential. Production composition remains separate from this executor.
 type CodexDispatchCommand struct {
-	Lane      LaneRef
-	Run       AgentRunID
-	Selection string
-	Prepared  AccountSnapshot
-	Request   InvocationRequest
-	Mappings  []NativeCallMapping
-	Private   []CodexPrivateMaterial
+	Lane        LaneRef
+	Run         AgentRunID
+	Selection   string
+	Prepared    AccountSnapshot
+	Request     InvocationRequest
+	Mappings    []NativeCallMapping
+	Private     []CodexPrivateMaterial
+	ContextView string
 }
 
 type OAuthDispatchEvidence struct {
@@ -45,6 +46,9 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 	started := time.Now()
 	if e.port.Validate == nil || e.port.Settle == nil {
 		return out, ErrUnavailable
+	}
+	if c.Request.Scope.Protocol != CodexProductionRevision && e.transport.endpoint == CodexProfile().Endpoint {
+		return out, ErrUnavailable // V1 is readback/reconciliation only in production.
 	}
 	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, c.Private)
 	if err != nil {

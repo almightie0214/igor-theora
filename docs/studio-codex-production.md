@@ -1,0 +1,191 @@
+# T44–T46 production subset and composition contract
+
+This candidate implements OAuth preparation, authenticated observation and exact
+wire/context admission. It does not install Bridge's T38 NodeRun route or claim
+T39 live acceptance. The original AR errors/salvage/queue are unchanged. Existing
+Flow/Crew/Studio/Maestro writers and budget/effect receipts remain authoritative.
+
+## Version and source evidence
+
+New requests explicitly use `codex-oauth-profile-v2`. The V1 profile constants,
+fixture and old canonical receipt fields remain unchanged; additive common/Crew
+fields use `omitempty`. V1 encoding/readback/settlement remains supported, but the
+production executor refuses new V1 sends. An old pending/running request cannot
+become V2 by changing its fields or reusing its invocation identity.
+
+The [client contract](studio-codex-client-contract.md) records current Sir,
+Thrago and official revisions. Catalog/usage reuse Thrago's
+`internal/provider/codex/{chat_models,chat_http,usage,usage_parse}.go` and
+`internal/providerusage/catalog.go` (managed credential access). Exact effort and
+service-tier IDs additionally follow official [ModelInfo](https://github.com/openai/codex/blob/a9896da3febcaf30e1c5d7b452fb6334b1a0bc51/codex-rs/protocol/src/openai_models.rs)
+and `service_tier_for_request`. SHA-256 of that source is
+`2e9923d405a497441a0b264efc07de6ce21cdb108442e660a8b9fb63ca415aed`;
+`protocol/src/config_types.rs` is
+`96b4050a2498275ba5a11da0021bc75d5fb2fd2c50802f0930629aa7716a282a`.
+Official `core/src/client_common.rs` was also read (SHA-256
+`e2764adfedd90b34e6c863e2ca0d83f238cc80310a7bf0d4d2bdd9ae62abb3ed`).
+
+Sir's current `src/compaction.ts:estimateSerializedEnvelope` and
+`estimateFullEnvelopeTokens` supplied the empirical full-envelope estimator.
+Its working-file SHA-256 was
+`8180a6fe20e26ca02c78c71060be4f112dab87c6fd666acab0d4db3546fd8e08`.
+The only local code delta versus `eddc11b8...` was `checkpointMax` 16000→32000;
+the estimator is unchanged. README/design files were also dirty and were not
+modified or adopted as Theora authority. Thrago's prototype
+`actor_plan_policy.go:planPreparedWithinBudget` uses a 256 KiB body limit; neither
+that nor Sir's estimate proves a remote output/token limit.
+
+## Operator session (T44)
+
+On the Windows account that will own the DPAPI-protected Studio database, run a
+foreground session using an exclusive, private data directory. The command does
+not open an inference route. Do not run it concurrently with Bridge/Maestro on
+the same data directory; the existing exclusive lease enforces this.
+
+```powershell
+go run ./cmd/bridge --operator-console --data-dir C:\TheoraData --spawn-id 0123456789abcdef0123456789abcdef
+```
+
+Enter one JSON command per line. IDs and revisions below are placeholders to
+replace with the previous response. Responses are `{Status, Result}`. The in-memory
+console adapter uses the existing authenticated same-origin command handler. It
+does not expose an HTTP server, print its internal bearer, or read native auth.
+Keep the session open while the human completes login; EOF or Ctrl-C closes and
+joins all attempts before shutting down Store/DB.
+
+```json
+{"RequestID":"create-1","Action":"create","Name":"account one"}
+{"RequestID":"login-1","Action":"begin","Account":"ACCOUNT_ID"}
+{"RequestID":"status-1","Action":"status","Attempt":"ATTEMPT_ID"}
+{"RequestID":"list-1","Action":"list"}
+{"RequestID":"capacity-1","Action":"configure","Account":"ACCOUNT_ID","Revision":2,"Concurrency":2}
+{"RequestID":"observe-1","Action":"observe","Account":"ACCOUNT_ID"}
+```
+
+Only the first successful `begin` response contains the one-time provider URL.
+The human opens it and performs provider login/consent; agents must not read or
+enter credentials. Do not capture the session in a transcript or redirect the
+login response to a log. Callback state/code are scrubbed from the URL by the
+static callback page; status/cancel never return them. There is no remote/headless
+login flow. Additional actions are `cancel`, `rename`, `disable`, `disconnect`,
+and explicit `refresh` (Account plus current Revision). Reconnect uses `begin`.
+A failed reconnect leaves the old grant intact; a successful explicit reconnect
+enables the account with a new generation. Configuration does not authenticate.
+
+Create the second account with another `create` and `begin`; select the intended
+provider account in the human login UI. Stable local ID and opaque verified
+workspace/principal are returned by `list`. Different subjects sharing a verified
+workspace retain one quota group. No secret, token, or raw provider identity is
+returned by account listing. Observation outputs include safe opaque binding IDs.
+
+## Observation and exact route (T45)
+
+`Store.ObserveCodex(ctx, account)` prepares the grant, then GETs only
+`https://chatgpt.com/backend-api/codex/models?client_version=0.146.0` and
+`https://chatgpt.com/backend-api/wham/usage`. Each response is bounded at 1 MiB;
+the pair is bounded in time and stored atomically. Source, time, profile, provider,
+auth, endpoint, principal, account, generation, credential and configuration
+revision are retained. A rotation/configuration/disable race rejects the entire
+pair. Quota is an observation only: it cannot release Flow holds or mint capacity.
+
+Model aliases have empty Snapshot. Explicit context window, max window, effective
+input percentage, auto-compaction threshold, default effort/tier, tool mode and
+input modalities are preserved. Missing metadata stays missing; no reference
+default effort, 95% input percentage or context window is copied. Standard/default
+wire omission is selected with empty `Tier`; `default` is rejected as an explicit
+wire value, and UI `fast` is never silently mapped to `priority`.
+
+New Crew `RoleRoutePreference` fields are `Protocol`, `Effort`, `Tier`,
+`ContextPolicy`, and `CatalogRevisions` keyed by every approved/fixed AccountID.
+For this subset set Protocol to `codex-oauth-profile-v2` and ContextPolicy to
+`codex-serialized-estimate-v1`. Account pool/fixed-account and rotation policy
+remain existing Crew authority. Role, Profile and route requirements are merged;
+none is dropped. A new Crew revision is required after catalog expiry/refresh or
+changing the selected policy. Current observations expire after fifteen minutes.
+
+Selection pins catalog revision and options in its immutable receipt; account
+model aliases are admitted from the authenticated catalog, not static API-key
+`ResolveModel`. Supported capabilities are text and native function Tool calls,
+intersected with Theora's implemented schemas and Crew authority. Source-observed
+ordinary text/function support is narrowed by explicit input-modality/tool-mode
+metadata. `code_mode_only`, unknown tool modes and non-text-only models cannot
+gain unsupported native capability. Images, audio, parallel calls, server-enforced
+structured output and other unsupported requirements are rejected.
+
+`ComposeCodexRequest` constructs common request scope/options from the immutable
+Crew/selection material and accepts only portable content, instructions, additional
+requirements and budget. It does not override an already formed request. Encoding
+retains `reasoning.effort`, exact nonempty `service_tier`, and
+`parallel_tool_calls:false`; common and body digests remain distinct. Final intent
+rechecks selected options, catalog, current binding and context before HTTP.
+
+## Explicit estimated admission (T46 design change)
+
+Strict requests are unchanged. Remote hard output/reasoning/token caps and actual
+monetary caps remain unavailable. Stream close never proves remote termination,
+and unknown meters/effects/settlement holds survive. Unset max_steps remains
+count-unbounded; none of the local capacity values below is a step ceiling.
+
+The new opt-in policy accepts an **empirical local input estimate**, not a promise
+that every accepted request fits remotely. It is appropriate only when no hard
+token/cost guarantee is requested. The endpoint may reject an estimated fit;
+normal failure/unknown settlement applies. Old routes with no policy do not
+automatically opt in. This explicit policy choice is pinned in Crew and the
+common request and is part of the independent review scope.
+
+The deterministic algorithm measures the final encoded UTF-8 JSON, including
+escaping, Tool schemas, full Tool result framing, instructions and portable
+history: `max(ceil(UTF8 bytes/3), ceil(Unicode code points/2))`, plus a local
+framing allowance of `256 + 32*(content items + Tool definitions + 1)` estimated
+tokens. These are policy constants, not a provider tokenizer. It does not equate
+`len(body)` with tokens. The observed model's `context_window`, or its explicitly
+reported `max_context_window` fallback, and explicitly reported effective input
+percentage give the usable input threshold and remaining headroom. A percentage
+of 100, missing values, invalid/overflowing metadata or excess input is rejected.
+Headroom is reported separately from estimated input and is **not an enforced
+remote output cap**. Official local auto-compaction limits are retained as
+metadata only; they do not supply a missing remote cap.
+
+Encrypted/private replay has no proven cost bound under this estimator and is
+unsupported in V2. Provider-private outputs remain protected in durable evidence;
+the native loop propagates their scoped references, so the next unsupported
+request is rejected instead of silently discarding/rewriting them. This subset
+supports text/function turns without encrypted continuation. Supporting such
+continuation later requires a separately reviewed cost/count contract. The
+fixture success is not evidence that every live Codex model omits private output.
+
+`ComposeInvocationContext` projects protected task objectives/input/authority and
+unresolved Tool effects before the loop. Overflow parks without dropping them;
+resume requires a smaller changed view with fixed scope and output policy. V2
+dispatch requires the current ready `ContextView`. It compares the protected
+initial instructions/options/content prefix and permits only appended loop
+history, then measures that exact new wire again. The dispatch port must pass
+the loop request unchanged; `ExecuteNative` still compares durable request identity.
+
+## T38 consumption and remaining human evidence
+
+Prepare candidate grants before `SelectCall`/Flow reservation. Configure capacity
+before observing; configure the same group capacity in Flow via its own commands.
+Publish the explicit Crew route with the collected account catalogs. Then use
+`SelectCall` → `ComposeCodexRequest` → `ComposeInvocationContext` (require ready)
+before `ExecuteNative`. Its dispatch port selects/reserves each invocation,
+passes the same request to `CodexExecutor.Dispatch`, sets `ContextView` to the
+admitted view ID, and supplies only durable native mappings/private material.
+No port may add protected content or private references after receiving the loop
+request. If a new catalog/account/policy is needed, admit a new authorized Run.
+
+T38 still owns actual Bridge NodeRun composition, stop/drain and migration across
+the full Flow lifecycle. T39 owns the human login, restart, live catalog,
+direct-HTTP/Tool/settlement evidence and any live incompatibility assessment.
+No OAuth, quota, catalog or inference call in this candidate's tests used real
+credentials. All login/token/observation/inference fixtures are synthetic/local.
+
+## Structure review notes
+
+The fresh gate reports no hard violations. `ComposeInvocationContext` (77 logical
+lines) retains one protected-context publication operation and its atomic head
+validation; its projection/encoding and capacity policies remain separate.
+`activateVerifiedGrant` (61 logical lines) retains one atomic activation/CAS and
+credential persistence operation. These two touched functions exceed the soft
+60-line target; neither introduces a second lifecycle writer or crosses a hard
+budget. No new production exception is requested.

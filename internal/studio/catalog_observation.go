@@ -17,9 +17,25 @@ const (
 // Principal is Studio's opaque verified principal reference; no token is persisted.
 type ObservationScope struct{ Provider, Auth, Endpoint, Principal string }
 type CatalogModel struct {
-	ID, Snapshot   string
-	Efforts, Tiers []string
-	Capabilities   []Capability
+	ID, Snapshot               string
+	Efforts, Tiers             []string
+	Capabilities               []Capability
+	Context                    *CatalogContext `json:",omitempty"`
+	DefaultEffort, DefaultTier string          `json:",omitempty"`
+	ToolMode                   *string         `json:",omitempty"`
+	InputModalities            []string        `json:",omitempty"`
+}
+
+// Nil is unreported, never a copy of Codex's client-side defaults.
+type CatalogContext struct {
+	Window                *int64 `json:",omitempty"`
+	MaxWindow             *int64 `json:",omitempty"`
+	EffectiveInputPercent *int64 `json:",omitempty"`
+	AutoCompact           *int64 `json:",omitempty"`
+}
+type ObservationBinding struct {
+	Grant                 GrantBinding
+	ConfigurationRevision uint64
 }
 type CatalogObservation struct {
 	Revision, Profile string
@@ -27,6 +43,7 @@ type CatalogObservation struct {
 	Source            string
 	ObservedAt        time.Time
 	Models            []CatalogModel
+	Binding           *ObservationBinding `json:",omitempty"`
 }
 type CatalogRequest struct {
 	Revision            string
@@ -49,7 +66,7 @@ func validObservationScope(scope ObservationScope) bool {
 }
 
 func validateCatalog(o CatalogObservation) error {
-	if !validObservationScope(o.Scope) || o.Profile != CodexProfileRevision || o.Source != codexModelsSource || o.ObservedAt.IsZero() {
+	if !validObservationScope(o.Scope) || !codexProtocol(o.Profile) || o.Source != codexModelsSource || o.ObservedAt.IsZero() {
 		return ErrUnavailable
 	}
 	if !validKey(o.Revision) || len(o.Models) == 0 || len(o.Models) > 1000 {
@@ -69,6 +86,9 @@ func validCatalogModel(m CatalogModel) bool {
 	if !validKey(m.ID) || len(m.Efforts) == 0 || len(m.Tiers) == 0 || len(m.Capabilities) > 32 {
 		return false
 	}
+	if m.Context != nil && !validCatalogContext(*m.Context) {
+		return false
+	}
 	// Missing/null wire values normalize to empty strings, not permission
 	// to omit effort. Shared validation also fences stored observations.
 	for _, effort := range m.Efforts {
@@ -76,11 +96,25 @@ func validCatalogModel(m CatalogModel) bool {
 			return false
 		}
 	}
+	for _, tier := range m.Tiers {
+		if tier != "" && (!validKey(tier) || strings.ContainsAny(tier, " \t")) {
+			return false
+		}
+	}
 	return true
 }
 
+func validCatalogContext(c CatalogContext) bool {
+	for _, value := range []*int64{c.Window, c.MaxWindow, c.AutoCompact} {
+		if value != nil && (*value <= 0 || *value > 1<<31) {
+			return false
+		}
+	}
+	return c.EffectiveInputPercent == nil || (*c.EffectiveInputPercent > 0 && *c.EffectiveInputPercent <= 100)
+}
+
 // recordCatalog accepts only trusted adapter observations, never operator/model
-// metadata. Transport activation is deferred until the bounded OAuth composition.
+// metadata. Production collection separately checks actual credential binding.
 func (s *Store) recordCatalog(ctx context.Context, o CatalogObservation) error {
 	if err := validateCatalog(o); err != nil {
 		return err

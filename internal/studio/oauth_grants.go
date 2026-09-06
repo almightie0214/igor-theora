@@ -9,8 +9,8 @@ import (
 
 // verifiedGrant is an internal adapter result, never an operator DTO. Only the
 // provider verifier may construct it after validating the entire token response.
-// Codex acquisition constructs it after signature and claim validation; production
-// construction remains unavailable while the client/JWKS authority is unverified.
+// Codex acquisition constructs it after signature and claim validation; refresh
+// may retain only the identity of its existing protected, verified grant.
 // Payload is a provider-private envelope; persistence does not parse OAuth wire.
 type verifiedGrant struct {
 	provider, issuer, subject, workspace string
@@ -74,6 +74,7 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		out.Spec.QuotaGroup = canonicalQuotaGroup(g.provider, g.issuer, g.workspace)
 		out.CredentialRevision = revision
 		out.Spec.Auth = AuthReady
+		out.Spec.Active = true // only a completed, explicit login/reconnect enables the grant
 		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_credential_metadata VALUES(?,?,?,?,?)`, revision, old.ID, "oauth", principal, out.AuthGeneration); e != nil {
 			return ErrUnavailable
 		}

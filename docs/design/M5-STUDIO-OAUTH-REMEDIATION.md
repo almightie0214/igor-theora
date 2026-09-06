@@ -222,6 +222,10 @@ API USD/token 가격을 구독 OAuth 실제 청구액으로 계산하지 않는�
 
 Token/time/Tool/process budget은 유지한다. 현재 `max_completion_tokens`를 모든 endpoint에 전송하지 않는다. Output bound 지원을 provider별로 확인하며 remote 상한을 강제할 수 없으면 검증된 최악 상한으로 admission하거나 보장 불가능한 hard cap 조합을 거부한다. 로컬 stream 종료로 원격 소비 중단을 추정하지 않는다. 미지정 step cap은 count-unbounded다.
 
+### T46의 명시적 estimated input 지원 subset
+
+[T44–T46 production 계약](../studio-codex-production.md)의 새 `codex-oauth-profile-v2` / `codex-serialized-estimate-v1`은 Crew에 명시적으로 고정한 empirical local estimate를 허용한다. 이는 기존 strict cap의 자동 완화가 아니다. 최종 encoded JSON의 schema/escaping/framing과 explicit model context/percentage로 input/headroom을 따로 계산하며 원격 수용·output cap 보장을 주장하지 않는다. Missing metadata, encrypted/private replay, hard token/reasoning/output/actual monetary cap 조합은 거부한다. Provider reject·stream loss의 기존 unknown 정산을 유지한다. 이 설계 변경과 근거·지원 한계는 exact candidate의 독립 리뷰 대상이다.
+
 ## 9. 작업 분해와 M6 진입
 
 | 제안 | 작업 | 완료 경계 |

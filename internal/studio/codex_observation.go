@@ -10,8 +10,16 @@ import (
 func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, observed time.Time) (CatalogObservation, error) {
 	var wire struct {
 		Models []struct {
-			Slug    string `json:"slug"`
-			Efforts []struct {
+			Slug             string   `json:"slug"`
+			DefaultEffort    string   `json:"default_reasoning_level"`
+			DefaultTier      string   `json:"default_service_tier"`
+			Window           *int64   `json:"context_window"`
+			MaxWindow        *int64   `json:"max_context_window"`
+			EffectivePercent *int64   `json:"effective_context_window_percent"`
+			AutoCompact      *int64   `json:"auto_compact_token_limit"`
+			ToolMode         *string  `json:"tool_mode"`
+			InputModalities  []string `json:"input_modalities"`
+			Efforts          []struct {
 				Effort string `json:"effort"`
 			} `json:"supported_reasoning_levels"`
 			Tiers []struct {
@@ -25,6 +33,9 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 	out := CatalogObservation{Revision: revision, Profile: CodexProfileRevision, Scope: scope, Source: codexModelsSource, ObservedAt: observed}
 	for _, m := range wire.Models {
 		model := CatalogModel{ID: m.Slug, Capabilities: []Capability{Text}}
+		model.DefaultEffort, model.DefaultTier = m.DefaultEffort, m.DefaultTier
+		model.Context = &CatalogContext{m.Window, m.MaxWindow, m.EffectivePercent, m.AutoCompact}
+		model.ToolMode, model.InputModalities = m.ToolMode, m.InputModalities
 		for _, e := range m.Efforts {
 			model.Efforts = append(model.Efforts, e.Effort)
 		}

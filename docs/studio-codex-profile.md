@@ -2,6 +2,8 @@
 
 Studio provider protocol owner의 `codex-oauth-profile-v1` 정본이다. [프로필 구현](../internal/studio/codex_profile.go)과 [고정 fixture](../internal/studio/testdata/codex-profile.json)는 **source 관찰값**을 제공하며 credential, HTTP 실행 권한 또는 model catalog가 아니다. 기존 [Chat protocol](studio-provider-protocol.md)과 과거 API-key receipt는 변경하지 않는다. 설계 권한은 [OAuth 수정안](design/M5-STUDIO-OAUTH-REMEDIATION.md)이다.
 
+현재 운영 acquisition과 명시적 V2 route는 [T44–T46 production 계약](studio-codex-production.md)을 따른다. 아래 V1 profile/receipt의 관찰값과 API는 historical readback을 위해 유지하며, 과거 pending/running 요청을 새 protocol로 재전송하지 않는다.
+
 ## Evidence와 지원 판정
 
 2026-09-07 갱신: [identity-source evidence revision](studio-codex-identity-source.md)은 공식 공개 discovery/JWKS의 실제 수신과 고정 allowlist 구현을 추가한다. 아래 `codex-oauth-profile-v1`은 과거 invocation/receipt가 참조하는 source snapshot으로 유지한다. 특히 아래의 JWKS `unknown`은 당시 관찰이며 현재 source가 구할 수 없다는 뜻이 아니다. 새 evidence만으로 production/client/context 지원을 선언하지 않는다.

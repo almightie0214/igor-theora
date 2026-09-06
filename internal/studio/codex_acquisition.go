@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -50,10 +51,16 @@ type CodexAcquisition struct {
 	closed            bool
 }
 
-// NewCodexAcquisition fails closed pending the client-use contract and production
-// composition. Fixed JWKS evidence is now available; it does not grant client use.
-// Fixture composition is package-private, not a setting.
-func NewCodexAcquisition(s *Store) (*CodexAcquisition, error) { return nil, ErrUnavailable }
+// NewCodexAcquisition uses the source-pinned public PKCE client. Beginning is not
+// provider consent or inference admission. Only Windows has protected storage.
+func NewCodexAcquisition(s *Store) (*CodexAcquisition, error) {
+	if s == nil || runtime.GOOS != "windows" {
+		return nil, ErrUnavailable
+	}
+	return &CodexAcquisition{store: s, wire: codexExchange{endpoint: CodexProfile().Token},
+		attempts: map[string]*codexAttempt{}, address: "127.0.0.1:1455",
+		redirect: CodexProfile().Redirect, ttl: 5 * time.Minute}, nil
+}
 
 func oauthRandom() (string, error) {
 	var b [32]byte
@@ -154,7 +161,9 @@ func (a *CodexAcquisition) serve(ctx context.Context, p *codexAttempt, listener 
 			http.Error(w, "Callback consumed", http.StatusConflict)
 			return
 		}
-		_, _ = io.WriteString(w, "Login received. Return to Theora.")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'")
+		_, _ = io.WriteString(w, "<script>history.replaceState(null,'',location.pathname)</script>Login received. Return to Theora.")
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: time.Second, MaxHeaderBytes: 4096, ErrorLog: log.New(io.Discard, "", 0)}
 	served := make(chan struct{})

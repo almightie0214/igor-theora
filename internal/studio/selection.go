@@ -38,6 +38,7 @@ type SelectionReceipt struct {
 	CredentialRevision string
 	Reason             string
 	Binding            CallBinding
+	Catalog            *CatalogRoute `json:",omitempty"`
 }
 
 // Reservation callbacks are installed by trusted Bridge composition, not callers.
@@ -129,20 +130,28 @@ func (s *Store) recordReservation(ctx context.Context, id string, result Reserva
 }
 
 type admittedRoute struct {
-	Provider, Model      string
-	RequiredCapabilities []Capability
-	ApprovedPool         []AccountID
-	FixedAccount         AccountID
-	Policy               struct{ ID, Revision string }
+	Provider, Model                       string
+	Protocol, Effort, Tier, ContextPolicy string
+	CatalogRevisions                      map[AccountID]string
+	RequiredCapabilities                  []Capability
+	ApprovedPool                          []AccountID
+	FixedAccount                          AccountID
+	Policy                                struct{ ID, Revision string }
 }
 
 func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
-	var material struct{ Route admittedRoute }
+	var material struct {
+		Route         admittedRoute
+		Role, Profile struct{ RequiredCapabilities []Capability }
+	}
 	if err == nil {
 		err = json.Unmarshal(m.Admission.Crew, &material)
 	}
 	route := material.Route
+	if route.Protocol != "" {
+		route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
+	}
 	revision, e := strconv.ParseUint(route.Policy.Revision, 10, 64)
 	if err == nil {
 		err = e
@@ -150,8 +159,11 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	if err == nil && (revision == 0 || route.Policy.ID != route.Provider || (len(route.ApprovedPool) == 0) == (route.FixedAccount == "")) {
 		err = ErrConflict
 	}
-	if err == nil {
+	if err == nil && route.Protocol == "" {
 		_, err = ResolveModel(route.Provider, route.Model, route.RequiredCapabilities)
+	}
+	if err == nil && route.Protocol != "" {
+		err = validateCodexRoute(route)
 	}
 	return m, route, revision, err
 }
@@ -205,6 +217,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		origin := manifest.Admission.Origin.NodeRun
 		binding := CallBinding{Project: origin.Project, CommandID: id, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: chosen.route}
 		out = SelectionReceipt{ID: id, Policy: policy, Cursor: cursor + 1, AccountRevision: current.Revision, CredentialRevision: current.CredentialRevision, Reason: reason, Binding: binding}
+		out.Catalog = chosen.catalog
 		raw, _ := json.Marshal(out)
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, id, c.Run, c.Invocation, c.Dispatch, policy.Provider, revision, out.Cursor, request, raw, c.Attempt)
 		return e

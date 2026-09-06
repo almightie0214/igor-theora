@@ -23,6 +23,7 @@ type QuotaObservation struct {
 	Source     string
 	ObservedAt time.Time
 	Windows    []QuotaWindow
+	Binding    *ObservationBinding `json:",omitempty"`
 }
 type QuotaProjection struct {
 	Observation QuotaObservation

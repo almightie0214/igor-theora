@@ -15,7 +15,7 @@ Studio가 refresh claim·credential payload·account authority를 소유한다. 
 
 `codexExchange.refresh`는 acquisition과 동일한 token transport를 사용한다. Proxy 비상속, redirect 금지, 재시도 없음, 5초 header/TLS 제한, 15초 전체 timeout, 8 KiB header와 32 KiB body 제한이 있다. Model reservation이나 Flow table을 사용하지 않는다.
 
-[Codex profile](studio-codex-profile.md)의 `refresh_rotation`은 여전히 unknown이다. 따라서 missing/null/empty refresh token은 각각 실패 폐쇄하며 원 token으로 대체하지 않는다. Nonempty rotated refresh/access token과 검증된 ID-token principal이 필요하다. ID token 누락을 허용하는 계약은 아직 광고하지 않는다. 이 보수적 fixture 구현은 실제 provider refresh 성공의 증거가 아니다. Production client/JWKS authority와 route는 unavailable로 유지한다.
+V1 profile의 unknown은 역사적 관찰이다. 현재 T44는 [공식 caller/persistence 계약](studio-codex-client-contract.md)에 따라 JSON refresh와 새 access 필수, missing/null ID·refresh retention을 같은 verified grant 안에서 지원한다. Empty/잘못된 값과 principal 변경은 거부한다. `PrepareCodexGrant`가 운영 preparation/winner 경로를 제공하며, 실패한 token POST나 POST 전 metadata 실패의 durable unknown은 자동 retry로 해소하지 않는다. 실제 provider refresh 성공은 합성 fixture의 주장에 포함되지 않는다.
 
 ## 운영 command
 
@@ -31,4 +31,4 @@ AccountID, principal, history, immutable credential metadata, Flow hold는 삭�
 
 `grant_binding_test.go`는 legacy ready readback·bytes/digest 보존과 새 binding 거부를 파일 DB reopen 전후로 검증한다. `grant_binding_windows_test.go`는 trusted activation·refresh winner의 정상 binding과 metadata/principal 손상·누락 및 authority fence 거부를 reopen 전후로 검증한다. 손상 fixture는 test-only이며 native credential이나 production DB seed를 사용하지 않는다. Historical evidence: T31 `0fe2ce404938920b7d5534e4de3acbb0a18d5c27`의 F-T31-01은 empty principal 양쪽의 equality만으로 legacy ready binding이 성공한 finding이며 [보완 계약](design/M5-OAUTH-BINDING-REMEDIATION.md)에서 추적한다.
 
-`grant_refresh_windows_test.go`는 concurrent winner, unknown 재교환 금지, reopen, CAS loser, disable/disconnect/reconnect 후 late refresh와 principal 변경을 검증한다. `codex_refresh_test.go`는 local HTTP form과 missing/null/empty/rotated/실패 응답을 검증한다. 기존 acquisition, grant disposal, operator 인증 회귀는 그대로 유지한다.
+`grant_refresh_windows_test.go`는 concurrent winner, unknown 재교환 금지, reopen, CAS loser, disable/disconnect/reconnect 후 late refresh와 principal 변경을 검증한다. `codex_refresh_test.go`는 local JSON HTTP와 missing/null retention·empty/rotated/실패 응답을 검증한다. 기존 acquisition, grant disposal, operator 인증 회귀는 그대로 유지한다.

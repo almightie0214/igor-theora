@@ -13,6 +13,7 @@ type selectionCandidate struct {
 	account  AccountSnapshot
 	route    SelectionRoute
 	capacity SelectionCapacity
+	catalog  *CatalogRoute
 }
 
 func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
@@ -37,6 +38,10 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 		if !accountEligible(a, route) {
 			continue
 		}
+		catalog, err := s.selectCodexCatalog(ctx, a, route)
+		if err != nil {
+			return nil, err
+		}
 		r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
 		if err := s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
@@ -57,7 +62,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 		if !candidateCapacityAvailable(a, capacity) {
 			continue
 		}
-		out = append(out, selectionCandidate{a, r, capacity})
+		out = append(out, selectionCandidate{a, r, capacity, catalog})
 	}
 	return out, nil
 }
@@ -66,7 +71,13 @@ func candidateCapacityAvailable(a AccountSnapshot, capacity SelectionCapacity) b
 }
 
 func accountEligible(a AccountSnapshot, route admittedRoute) bool {
-	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Concurrency == 0 || a.Spec.Provider != route.Provider || !slices.Contains(a.Spec.Models, route.Model) {
+	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Concurrency == 0 || a.Spec.Provider != route.Provider {
+		return false
+	}
+	if route.Protocol == CodexProductionRevision {
+		return a.PrincipalRef != ""
+	}
+	if !slices.Contains(a.Spec.Models, route.Model) {
 		return false
 	}
 	for _, capability := range route.RequiredCapabilities {

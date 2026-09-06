@@ -22,6 +22,7 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	flags.SetOutput(io.Discard)
 	dataDir := flags.String("data-dir", "", "Bridge data directory")
 	spawnID := flags.String("spawn-id", "", "Maestro spawn identity")
+	operatorConsole := flags.Bool("operator-console", false, "foreground local OAuth account command session")
 	if err := flags.Parse(arguments); err != nil {
 		logFailure(newLogger(stderr, ""), "parse arguments", "invalid_argument", err)
 		return 2
@@ -39,6 +40,13 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	logger = newLogger(stderr, config.SpawnID)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *operatorConsole {
+		if err := bridge.RunOperatorConsole(ctx, config, stdin, stdout); err != nil {
+			logFailure(logger, "operator console", "operator_failed", err)
+			return 1
+		}
+		return 0
+	}
 	if err := bridge.Run(ctx, config, logger, stdin, stdout); err != nil {
 		logger.Error("operation failed",
 			"event", "bridge_failed",

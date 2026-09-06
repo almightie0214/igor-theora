@@ -13,6 +13,7 @@ import (
 type NativeTurn struct {
 	Content []InvocationContent
 	Output  *LoopOutput
+	Private []InvocationPrivateRef
 }
 
 // ConsumeNativeTurn reads durable HTTP evidence rather than trusting model text
@@ -27,6 +28,13 @@ func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 	}
 	if err = s.authorizeNativeRequest(ctx, lane, run, common.Request); err != nil {
 		return turn, err
+	}
+	private, err := codexContinuationMaterial(common, common.Request.Scope)
+	if err != nil {
+		return turn, err
+	}
+	for _, p := range private {
+		turn.Private = append(turn.Private, p.Ref)
 	}
 	calls, output, err := planNativeTurn(common.Request, common.Events)
 	if err != nil {

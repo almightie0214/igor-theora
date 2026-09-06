@@ -13,6 +13,10 @@ func (s *Store) CodexContinuation(ctx context.Context, lane LaneRef, run AgentRu
 	if err != nil {
 		return nil, err
 	}
+	return codexContinuationMaterial(evidence, scope)
+}
+
+func codexContinuationMaterial(evidence *OAuthDispatchEvidence, scope InvocationScope) ([]CodexPrivateMaterial, error) {
 	if evidence.Request.Scope != scope {
 		return nil, ErrConflict
 	}

@@ -1,0 +1,37 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"reflect"
+)
+
+// The initial protected projection is prepared before ExecuteNative. Later
+// loop turns may append history; the dispatch port may never rewrite the request.
+func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
+	v, err := loadContextView(ctx, tx, c.Run, c.ContextView)
+	if err != nil {
+		return err
+	}
+	if v.State != "ready" || v.Invocation == nil {
+		return ErrUnavailable
+	}
+	var head string
+	if err = tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&head); err != nil {
+		return err
+	}
+	if head != v.ID {
+		return ErrConflict
+	}
+	old, next := *v.Invocation, c.Request
+	if len(next.Content) < len(old.Content) || !reflect.DeepEqual(next.Content[:len(old.Content)], old.Content) {
+		return ErrConflict
+	}
+	old.ID, next.ID = "", ""
+	old.Content, next.Content = nil, nil
+	old.Private, next.Private = nil, nil // independently resolved/checked; current policy rejects private replay
+	if !reflect.DeepEqual(old, next) {
+		return ErrConflict
+	}
+	return nil
+}

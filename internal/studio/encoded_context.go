@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -20,8 +21,8 @@ type InvocationContextCommand struct {
 }
 
 // ComposeInvocationContext preserves the existing protected task/effect projection
-// but measures provider encoding, never the legacy Chat envelope. The current
-// profile has no proven context/output reserve, so candidates remain unavailable.
+// but measures provider encoding, never the legacy Chat envelope. V1 stays parked;
+// V2 requires an explicit estimate policy and authenticated model metadata.
 func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContextCommand) (ContextView, error) {
 	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
 	if err != nil {
@@ -32,6 +33,11 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	}
 	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return ContextView{}, err
+	}
+	if c.Request.Scope.Protocol == CodexProductionRevision {
+		if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
+			return ContextView{}, err
+		}
 	}
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
 	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
@@ -63,6 +69,22 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
+		}
+		if r.Scope.Protocol == CodexProductionRevision {
+			observation, e := admitCodexCapacity(ctx, tx, r, wire)
+			v.Observation = observation
+			if e == nil {
+				v.State, v.Reason, v.RequiredChanges = "ready", "", nil
+			} else if errors.Is(e, ErrContextCapacity) {
+				parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history before resuming")
+			} else if !errors.Is(e, ErrUnavailable) {
+				return e
+			}
+			for _, effect := range v.Effects {
+				if effect.Status == ToolEffectUnknown {
+					parkContext(&v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
+				}
+			}
 		}
 		if e := validateInvocationContextHead(ctx, tx, &v); e != nil {
 			return e

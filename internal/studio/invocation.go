@@ -61,6 +61,9 @@ type InvocationRequest struct {
 	Scope              InvocationScope            `json:"scope"`
 	RouteRevision      string                     `json:"route_revision"`
 	CapabilityRevision string                     `json:"capability_revision"`
+	Effort             string                     `json:"effort,omitempty"`
+	Tier               string                     `json:"tier,omitempty"`
+	ContextPolicy      string                     `json:"context_policy,omitempty"`
 	Required           []Capability               `json:"required"`
 	Instructions       []string                   `json:"instructions"`
 	Content            []InvocationContent        `json:"content"`

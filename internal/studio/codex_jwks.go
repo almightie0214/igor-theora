@@ -31,6 +31,9 @@ func (e codexExchange) withSigningKeys(ctx context.Context) (codexExchange, erro
 	}
 	client := codexIdentityHTTPClient()
 	defer client.CloseIdleConnections()
+	if e.client != nil {
+		client = e.client
+	}
 	keys, err := fetchCodexSigningKeys(ctx, client)
 	if err != nil {
 		return e, err

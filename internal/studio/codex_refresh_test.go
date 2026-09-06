@@ -21,8 +21,9 @@ func TestCodexRefreshWireRotation(t *testing.T) {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				if r.ParseForm() != nil || r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "old" || r.Form.Get("client_id") != CodexProfile().ClientID {
-					t.Error("wrong refresh form")
+				var form map[string]string
+				if json.NewDecoder(r.Body).Decode(&form) != nil || r.Header.Get("Content-Type") != "application/json" || form["grant_type"] != "refresh_token" || form["refresh_token"] != "old" || form["client_id"] != CodexProfile().ClientID {
+					t.Error("wrong refresh JSON")
 				}
 				if mode == "lost" {
 					w.WriteHeader(503)
@@ -42,10 +43,17 @@ func TestCodexRefreshWireRotation(t *testing.T) {
 			defer server.Close()
 			e := codexExchange{endpoint: server.URL, keys: map[string]*rsa.PublicKey{"fixture": &key.PublicKey}}
 			g, err := e.refresh(context.Background(), []byte(`{"access_token":"old-access","refresh_token":"old"}`))
-			if (err == nil) != (mode == "rotated") {
+			if (err == nil) != (mode == "rotated" || mode == "missing" || mode == "null") {
 				t.Fatalf("rotation policy: %v", err)
 			}
 			if g.payload != nil {
+				var payload codexGrantPayload
+				if json.Unmarshal(g.payload.value, &payload) != nil {
+					t.Fatal("payload")
+				}
+				if mode != "rotated" && payload.Refresh != "old" {
+					t.Fatal("omitted refresh not retained")
+				}
 				clear(g.payload.value)
 			}
 			if calls.Load() != 1 {

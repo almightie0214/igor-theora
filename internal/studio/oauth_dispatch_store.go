@@ -8,6 +8,14 @@ import (
 )
 
 func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, wire CodexEncodedInvocation) (selection SelectionReceipt, out DispatchEvidence, err error) {
+	if c.Request.Scope.Protocol == CodexProductionRevision {
+		if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
+			return
+		}
+		if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
+			return
+		}
+	}
 	binding, err := s.BindPreparedGrant(ctx, c.Prepared)
 	if err != nil {
 		return selection, out, err
@@ -33,27 +41,15 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e := oauthSelectionAuthority(ctx, tx, selection, binding); e != nil {
 			return e
 		}
-		var pending int
-		if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.run_id=? AND r.dispatch IS NULL`, c.Run).Scan(&pending); e != nil {
+		var e error
+		out.Context, e = admitOAuthDispatchRequest(ctx, tx, c, selection, wire)
+		if e != nil {
 			return e
 		}
-		if pending != 0 {
-			return ErrConflict
-		}
-		if e := oauthDispatchBudget(ctx, tx, c.Run, r); e != nil {
-			return e
-		}
-		if e := oauthDispatchCatalog(ctx, tx, r); e != nil {
-			return e
-		}
-		if e := rejectRepeatedContext(ctx, tx, c.Run, wire.WireDigest); e != nil {
-			return e
-		}
-		out.Context = ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
 		out.Dispatch, out.RequestDigest = b.Dispatch, wire.WireDigest
 		out.Output.Outcome = EffectUnknown
 		out.OAuth = &OAuthDispatchEvidence{Grant: binding, CommonDigest: wire.CommonDigest, WireDigest: wire.WireDigest, Request: r}
-		raw, e := json.Marshal(out)
+		raw, e = json.Marshal(out)
 		if e != nil {
 			return e
 		}
@@ -61,6 +57,38 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		return e
 	})
 	return
+}
+
+// Admission is checked inside the same transaction as durable intent creation.
+// The V1 seam remains available only to private transport fixtures/reconciliation.
+func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire CodexEncodedInvocation) (ContextObservation, error) {
+	o := ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
+	var pending int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.run_id=? AND r.dispatch IS NULL`, c.Run).Scan(&pending); err != nil {
+		return o, err
+	}
+	if pending != 0 {
+		return o, ErrConflict
+	}
+	if err := oauthDispatchBudget(ctx, tx, c.Run, c.Request); err != nil {
+		return o, err
+	}
+	if err := oauthDispatchCatalog(ctx, tx, c.Request); err != nil {
+		return o, err
+	}
+	if err := rejectRepeatedContext(ctx, tx, c.Run, wire.WireDigest); err != nil {
+		return o, err
+	}
+	if c.Request.Scope.Protocol == CodexProductionRevision {
+		if err := validateSelectedCodexRequest(selected, c.Request); err != nil {
+			return o, err
+		}
+		if err := validateCodexContextRequest(ctx, tx, c); err != nil {
+			return o, err
+		}
+		return admitCodexCapacity(ctx, tx, c.Request, wire)
+	}
+	return o, nil
 }
 
 // Selection's observed revision remains unchanged. Only a proven refresh winner
@@ -142,7 +170,7 @@ func (s *Store) oauthDispatchCredential(ctx context.Context, selection Selection
 
 func oauthRequestBinding(c CodexDispatchCommand, reservation ReservationResult, b CallBinding, binding GrantBinding) error {
 	r := c.Request
-	if reservation.ReservationID == "" || reservation.Binding != b || b.AgentRun != string(c.Run) || b.Invocation != r.ID || b.Route.Provider != r.Scope.Provider || b.Route.Model != r.Scope.Model || b.Route.Account != string(binding.Account) || r.Scope.Principal != binding.PrincipalRef || r.CapabilityRevision != CodexProfileRevision {
+	if reservation.ReservationID == "" || reservation.Binding != b || b.AgentRun != string(c.Run) || b.Invocation != r.ID || b.Route.Provider != r.Scope.Provider || b.Route.Model != r.Scope.Model || b.Route.Account != string(binding.Account) || r.Scope.Principal != binding.PrincipalRef || r.CapabilityRevision != r.Scope.Protocol {
 		return ErrConflict
 	}
 	return nil
@@ -183,6 +211,14 @@ func oauthDispatchBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, r Invo
 }
 
 func oauthDispatchCatalog(ctx context.Context, tx *sql.Tx, r InvocationRequest) error {
+	if r.Scope.Protocol == CodexProductionRevision {
+		o, err := loadCodexCatalog(ctx, tx, r.RouteRevision)
+		if err != nil {
+			return err
+		}
+		_, err = matchCodexCatalog(o, r)
+		return err
+	}
 	var raw []byte
 	// Catalog identity is read from its immutable observation, never a caller route.
 	var catalog CatalogObservation
@@ -214,7 +250,11 @@ func validateOAuthAccountSelection(old, current AccountSnapshot, selection Selec
 	if old.CredentialRevision != selection.CredentialRevision || old.PrincipalRef != binding.PrincipalRef || old.AuthGeneration != binding.AuthGeneration || !old.Spec.Active || old.Spec.Auth != AuthReady || !sameGrant(current, refreshClaim{Account: binding.Account, Generation: binding.AuthGeneration, Principal: binding.PrincipalRef, Credential: binding.CredentialRevision}) || !current.Spec.Active || current.Spec.QuotaGroup != selection.Binding.Route.Group {
 		return ErrConflict
 	}
-	if current.ConfigurationRevision != old.ConfigurationRevision || !accountEligible(current, admittedRoute{Provider: selection.Binding.Route.Provider, Model: selection.Binding.Route.Model}) {
+	route := admittedRoute{Provider: selection.Binding.Route.Provider, Model: selection.Binding.Route.Model}
+	if selection.Catalog != nil {
+		route.Protocol = selection.Catalog.Profile
+	}
+	if current.ConfigurationRevision != old.ConfigurationRevision || !accountEligible(current, route) {
 		return ErrConflict
 	}
 	return nil

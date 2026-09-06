@@ -146,6 +146,10 @@ material과 T33/T37 accounting/private continuation을 보존한다.
 실제 provider evidence로 충족할 수 없는 항목은 구체적인 missing contract와 안전한
 지원 subset의 가능 여부를 root에 보고한다. 미실행을 PASS로 표시하지 않는다.
 
+## 외주 후보의 T44–T46 구현 계약
+
+현재 후보의 실제 public API, 운영 command, exact observation/wire와 명시적 estimated-context 지원 범위는 [production 계약](../studio-codex-production.md), token response source/retention 근거는 [client 계약](../studio-codex-client-contract.md)에 고정한다. T46은 기존 strict cap을 바꾸지 않는 새 opt-in 정책이며 같은 후보의 독립 리뷰 대상이다. 이 문서 링크 추가는 queue row 완료나 T38/T39 live acceptance를 대신하지 않는다.
+
 ## T38/T39 재개와 정상 완료 경로
 
 T43–T46 뒤 원 T38의 완료조건은 그대로 적용한다. Bridge는 fresh Flow claim의

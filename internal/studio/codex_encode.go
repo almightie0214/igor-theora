@@ -26,11 +26,11 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
-	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProfileRevision {
+	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {
 		return out, ErrUnavailable
 	}
-	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil || len(r.Required) != 0 {
-		return out, ErrUnavailable
+	if err := codexRequestOptions(r); err != nil {
+		return out, err
 	}
 	historyMappings, err := codexHistoryMappings(r, mappings)
 	if err != nil {
@@ -53,7 +53,15 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	for _, t := range r.Tools {
 		tools = append(tools, map[string]any{"type": "function", "name": t.Name, "parameters": t.Schema})
 	}
-	body, err := json.Marshal(map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "input": input, "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}})
+	fields := map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "input": input, "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}}
+	if r.Scope.Protocol == CodexProductionRevision {
+		fields["reasoning"] = map[string]string{"effort": r.Effort}
+		fields["parallel_tool_calls"] = false
+		if r.Tier != "" {
+			fields["service_tier"] = r.Tier
+		}
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return out, err
 	}

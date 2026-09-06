@@ -16,6 +16,7 @@ import (
 type codexExchange struct {
 	endpoint string
 	keys     map[string]*rsa.PublicKey
+	client   *http.Client // private full-chain HTTP fixture; never operator configuration
 }
 
 func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect string) (verifiedGrant, error) {
@@ -26,7 +27,7 @@ func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect st
 		return empty, err
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {CodexProfile().ClientID}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {redirect}}
-	raw, err := e.tokenRequest(ctx, form)
+	raw, err := e.tokenRequest(ctx, form.Encode(), "application/x-www-form-urlencoded")
 	if err != nil {
 		return empty, err
 	}
@@ -34,15 +35,20 @@ func (e codexExchange) exchange(ctx context.Context, code, verifier, redirect st
 	return e.grant(raw, time.Now())
 }
 
-func (e codexExchange) tokenRequest(ctx context.Context, form url.Values) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, strings.NewReader(form.Encode()))
+func (e codexExchange) tokenRequest(ctx context.Context, body, contentType string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, strings.NewReader(body))
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Accept", "application/json")
+	req.GetBody = nil
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, ResponseHeaderTimeout: 5 * time.Second, TLSHandshakeTimeout: 5 * time.Second, MaxResponseHeaderBytes: 8192}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrUnavailable }}
+	if e.client != nil {
+		client = e.client
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -59,40 +65,30 @@ func (e codexExchange) tokenRequest(ctx context.Context, form url.Values) ([]byt
 
 func (e codexExchange) grant(raw []byte, now time.Time) (verifiedGrant, error) {
 	var empty verifiedGrant
-	var wire struct {
-		Access  string `json:"access_token"`
-		Refresh string `json:"refresh_token"`
-		ID      string `json:"id_token"`
-		Type    string `json:"token_type"`
-		Expires *int64 `json:"expires_in"`
-	}
-	if strictOAuthJSON(raw, &wire) != nil {
-		return empty, ErrUnavailable
-	}
-	if wire.Access == "" || wire.Refresh == "" || !strings.EqualFold(wire.Type, "Bearer") {
-		return empty, ErrUnavailable
-	}
-	identity, err := verifyCodexIdentity(wire.ID, e.keys)
+	wire, err := decodeCodexTokens(raw)
 	if err != nil {
 		return empty, ErrUnavailable
 	}
-	// A missing access lifetime stays unknown; ID-token exp is not substituted.
+	if wire.Refresh == nil || wire.ID == nil {
+		return empty, ErrUnavailable
+	}
+	identity, err := verifyCodexIdentity(*wire.ID, e.keys)
+	if err != nil {
+		return empty, ErrUnavailable
+	}
+	return codexTokenGrant(wire, *wire.Refresh, identity, now)
+}
+
+func codexTokenGrant(wire codexTokenResponse, refresh string, identity codexIdentity, now time.Time) (verifiedGrant, error) {
 	var expiry *int64
 	if wire.Expires != nil {
-		if *wire.Expires <= 0 || *wire.Expires > 31536000 {
-			return empty, ErrUnavailable
-		}
 		v := now.Unix() + *wire.Expires
 		expiry = &v
 	}
-	payload, err := json.Marshal(struct {
-		Access  string `json:"access_token"`
-		Refresh string `json:"refresh_token"`
-		Expiry  *int64 `json:"access_expires_at"`
-	}{wire.Access, wire.Refresh, expiry})
+	payload, err := json.Marshal(codexGrantPayload{wire.Access, refresh, expiry, now.Unix(), identity.subject, identity.workspace})
 	if err != nil || len(payload) > 16384 {
 		clear(payload)
-		return empty, ErrUnavailable
+		return verifiedGrant{}, ErrUnavailable
 	}
 	return verifiedGrant{provider: "openai", issuer: CodexProfile().Issuer, subject: identity.subject, workspace: identity.workspace, payload: &CredentialInput{value: payload}}, nil
 }

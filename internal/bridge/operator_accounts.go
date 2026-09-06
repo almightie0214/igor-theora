@@ -40,16 +40,17 @@ type OperatorCommands struct {
 }
 
 type operatorCommand struct {
-	RequestID string
-	Action    string
-	Account   studio.AccountID
-	Revision  uint64
-	Name      string
-	Attempt   string
+	RequestID   string
+	Action      string
+	Account     studio.AccountID
+	Revision    uint64
+	Name        string
+	Attempt     string
+	Concurrency uint32
 }
 
-// NewOperatorCommands composes the verified Studio boundary. Begin remains
-// unavailable while the production provider acquisition profile is unavailable.
+// NewOperatorCommands composes the verified Studio boundary. The caller owns
+// authenticated operator delivery and must close/join it before Store shutdown.
 func NewOperatorCommands(store *studio.Store, origin string) (*OperatorCommands, string, error) {
 	return newOperatorCommands(store, nil, origin)
 }
@@ -161,6 +162,8 @@ func (h *OperatorCommands) execute(w http.ResponseWriter, r *http.Request, c ope
 	switch c.Action {
 	case "begin", "status", "cancel":
 		out, err = h.loginCommand(r.Context(), c)
+	case "refresh", "observe", "configure":
+		out, err = h.observeCommand(r.Context(), c)
 	case "disable", "disconnect":
 		out, err = h.store.AccountLifecycle(r.Context(), studio.AccountLifecycleCommand{Command: "operator-" + h.namespace + "-" + c.RequestID, ID: c.Account, ExpectedRevision: c.Revision, Action: c.Action})
 	case "list":
