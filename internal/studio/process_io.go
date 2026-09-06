@@ -46,25 +46,57 @@ func (p *processPipes) close() {
 }
 func (p *processPipes) drain(r *processReceipt) {
 	p.wg.Add(2)
-	go func() { defer p.wg.Done(); r.Stdout = boundedProcessRead(p.readers[0]) }()
-	go func() { defer p.wg.Done(); r.Stderr = boundedProcessRead(p.readers[1]) }()
+	go func() {
+		defer p.wg.Done()
+		var err error
+		r.Stdout, err = boundedProcessRead(p.readers[0])
+		if err != nil {
+			r.StdoutError = err.Error()
+		}
+	}()
+	go func() {
+		defer p.wg.Done()
+		var err error
+		r.Stderr, err = boundedProcessRead(p.readers[1])
+		if err != nil {
+			r.StderrError = err.Error()
+		}
+	}()
 }
-func boundedProcessRead(f *os.File) []byte {
-	data, _ := io.ReadAll(io.LimitReader(f, MaxToolOutputBytes+1))
-	_, _ = io.Copy(io.Discard, f)
-	return data
+func boundedProcessRead(f *os.File) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(f, MaxToolOutputBytes+1))
+	if err != nil {
+		return data, err
+	}
+	_, err = io.Copy(io.Discard, f)
+	return data, err
 }
 func (p *processPipes) finish(r *processReceipt) {
 	_ = p.input.Close()
 	_ = p.output.Close()
 	_ = p.diagnostic.Close()
-	// Descendants may retain pipes. Do not await their EOF or claim complete drain.
-	for _, f := range p.readers {
-		_ = f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-	}
+	// Windows anonymous pipes do not support deadlines. Close interrupts their
+	// reads too; join the closer before returning ownership of the receipt.
+	finished := make(chan struct{})
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		timer := time.NewTimer(100 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-finished:
+		case <-timer.C:
+			for _, f := range p.readers {
+				_ = f.Close()
+			}
+		}
+	}()
 	p.wg.Wait()
+	close(finished)
+	<-closed
 	r.Truncated = len(r.Stdout) > MaxToolOutputBytes || len(r.Stderr) > MaxToolOutputBytes
 	r.Stdout = r.Stdout[:min(len(r.Stdout), MaxToolOutputBytes)]
 	r.Stderr = r.Stderr[:min(len(r.Stderr), MaxToolOutputBytes)]
-	r.Error = "descendant settlement and complete pipe drain unavailable"
+	r.DrainComplete = r.StdoutError == "" && r.StderrError == ""
+	r.Error = "descendant settlement unavailable"
 }

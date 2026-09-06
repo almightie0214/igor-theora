@@ -22,25 +22,28 @@ type processRequest struct {
 }
 
 type processReceipt struct {
-	Dispatch, Invocation, Call     string
-	Run                            AgentRunID
-	Workspace, Scratch, Executable string
-	RequestDigest                  [32]byte
-	ExecutableDigest               [32]byte
-	Approval                       ProcessApproval
-	Environment                    []string
-	StdinID, StdoutID, StderrID    string
-	PID                            int
-	Exited                         bool
-	ExitCode                       int
-	Status                         ToolStatus
-	Stdout, Stderr                 []byte
-	Truncated                      bool
-	Error                          string
+	Dispatch, Invocation, Call         string
+	Run                                AgentRunID
+	Workspace, Scratch, Executable     string
+	RequestDigest                      [32]byte
+	ExecutableDigest                   [32]byte
+	Approval                           ProcessApproval
+	Environment                        []string
+	StdinID, StdoutID, StderrID        string
+	PID                                int
+	Exited                             bool
+	ExitCode                           int
+	Status                             ToolStatus
+	Stdout, Stderr                     []byte
+	Truncated                          bool
+	Error                              string
+	StopReason, SignalError, WaitError string
+	StdoutError, StderrError           string
+	DrainComplete                      bool
 }
 
-// spawnProcess is deliberately private: cancellation and descendant settlement
-// are not yet available. Even a clean direct-child exit remains effect_unknown.
+// spawnProcess is deliberately private: descendant settlement is not yet
+// available. Even a clean direct-child exit remains effect_unknown.
 // currentAuthority must revalidate the Project operator's current policy/scope;
 // neither a model request nor a stored approval can supply that authority.
 func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error) (processReceipt, error) {
@@ -66,7 +69,7 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		r.Error = "executable identity unavailable"
 	} else {
 		r.ExecutableDigest = digest
-		executeProcess(c, &r)
+		executeProcess(ctx, c, &r)
 	}
 	receipt, _ := json.Marshal(r)
 	err = s.transaction(context.WithoutCancel(ctx), func(tx *sql.Tx) error {

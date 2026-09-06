@@ -3,6 +3,7 @@
 package studio
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func TestProcessJobAssignmentFailure(t *testing.T) {
 	r := processReceipt{Workspace: workspace, Status: ToolEffectUnknown}
 	var handles []windows.Handle
 	var assignErr error
-	executeProcessWithAssignment(c, &r, func(job windows.Handle, pi windows.ProcessInformation, p *processPipes) error {
+	executeProcessWithAssignment(context.Background(), c, &r, func(job windows.Handle, pi windows.ProcessInformation, p *processPipes) error {
 		handles = []windows.Handle{job, pi.Process, pi.Thread, windows.Handle(p.input.Fd()), windows.Handle(p.output.Fd()), windows.Handle(p.diagnostic.Fd())}
 		for _, f := range p.readers {
 			handles = append(handles, windows.Handle(f.Fd()))

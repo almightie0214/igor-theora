@@ -3,11 +3,12 @@
 package studio
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 )
 
-func executeProcess(c processRequest, r *processReceipt) {
+func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	p, err := newProcessPipes(r)
 	if err != nil {
 		r.Status = ToolFailed
@@ -29,10 +30,14 @@ func executeProcess(c processRequest, r *processReceipt) {
 	}
 	r.PID = cmd.Process.Pid
 	p.drain(r)
-	_ = cmd.Wait()
-	if cmd.ProcessState != nil {
-		r.Exited = cmd.ProcessState.Exited()
-		r.ExitCode = cmd.ProcessState.ExitCode()
-	}
+	settleProcess(ctx, r, func() processExit {
+		err := cmd.Wait()
+		exit := processExit{Err: err}
+		if cmd.ProcessState != nil {
+			exit.Exited = cmd.ProcessState.Exited() || cmd.ProcessState.Sys().(syscall.WaitStatus).Signaled()
+			exit.Code = cmd.ProcessState.ExitCode()
+		}
+		return exit
+	}, cmd.Process.Kill)
 	p.finish(r)
 }

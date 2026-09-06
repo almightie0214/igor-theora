@@ -3,21 +3,23 @@
 package studio
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-func executeProcess(c processRequest, r *processReceipt) {
-	executeProcessWithAssignment(c, r, func(job windows.Handle, pi windows.ProcessInformation, _ *processPipes) error {
+func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
+	executeProcessWithAssignment(ctx, c, r, func(job windows.Handle, pi windows.ProcessInformation, _ *processPipes) error {
 		return windows.AssignProcessToJobObject(job, pi.Process)
 	})
 }
 
 // Assignment is injected per call so native fixtures can fail containment after
 // suspended creation without global hooks or a production bypass flag.
-func executeProcessWithAssignment(c processRequest, r *processReceipt, assign func(windows.Handle, windows.ProcessInformation, *processPipes) error) {
+func executeProcessWithAssignment(ctx context.Context, c processRequest, r *processReceipt, assign func(windows.Handle, windows.ProcessInformation, *processPipes) error) {
 	p, err := newProcessPipes(r)
 	if err != nil {
 		r.Status = ToolFailed
@@ -54,17 +56,27 @@ func executeProcessWithAssignment(c processRequest, r *processReceipt, assign fu
 		_, err = windows.ResumeThread(pi.Thread)
 	}
 	if err != nil {
-		_ = windows.TerminateProcess(pi.Process, 1)
+		if stopErr := windows.TerminateProcess(pi.Process, 1); stopErr != nil {
+			r.SignalError = stopErr.Error()
+		}
 		r.Error = "containment or resume failed"
 	} else {
 		p.drain(r)
 	}
-	event, waitErr := windows.WaitForSingleObject(pi.Process, windows.INFINITE)
-	var code uint32
-	if waitErr == nil && event == windows.WAIT_OBJECT_0 && windows.GetExitCodeProcess(pi.Process, &code) == nil {
-		r.Exited = true
-		r.ExitCode = int(code)
-	}
+	settleProcess(ctx, r, func() processExit {
+		event, waitErr := windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+		if waitErr != nil {
+			return processExit{Err: waitErr}
+		}
+		if event != windows.WAIT_OBJECT_0 {
+			return processExit{Err: errors.New("unexpected process wait event")}
+		}
+		var code uint32
+		if e := windows.GetExitCodeProcess(pi.Process, &code); e != nil {
+			return processExit{Err: e}
+		}
+		return processExit{Exited: true, Code: int(code)}
+	}, func() error { return windows.TerminateProcess(pi.Process, 1) })
 	if err == nil {
 		p.finish(r)
 	}

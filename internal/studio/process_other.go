@@ -2,7 +2,9 @@
 
 package studio
 
-func executeProcess(_ processRequest, r *processReceipt) {
+import "context"
+
+func executeProcess(_ context.Context, _ processRequest, r *processReceipt) {
 	r.Status = ToolFailed
 	r.Error = "unsupported process platform"
 }
