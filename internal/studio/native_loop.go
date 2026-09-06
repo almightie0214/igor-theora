@@ -1,0 +1,145 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"reflect"
+)
+
+// NativeTurn is portable ordered history for the next adapter request, or a
+// separately validated Role submission. It contains no provider-private material.
+type NativeTurn struct {
+	Content []InvocationContent
+	Output  *LoopOutput
+}
+
+// ConsumeNativeTurn reads durable HTTP evidence rather than trusting model text
+// or caller-supplied terminal flags. Calls run sequentially through the existing
+// broker journal; replay reads receipts, and interrupted effects remain fenced.
+// Production selection/context composition is intentionally not installed here.
+func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (NativeTurn, error) {
+	var turn NativeTurn
+	common, assembled, err := s.nativeTurnEvidence(ctx, lane, run, dispatch)
+	if err != nil {
+		return turn, err
+	}
+	if err = s.authorizeNativeRequest(ctx, lane, run, common.Request); err != nil {
+		return turn, err
+	}
+	calls, output, err := planNativeTurn(common.Request, common.Events)
+	if err != nil {
+		return turn, err
+	}
+	// Preflight every call before any operation, including hidden tools and bounds.
+	for i := range calls {
+		calls[i].Lane, calls[i].Run = lane, run
+		if _, err = s.authorizeTool(ctx, calls[i]); err != nil {
+			return turn, err
+		}
+	}
+	turn.Content = append(turn.Content, assembled.Content...)
+	for _, call := range calls {
+		if err = ctx.Err(); err != nil {
+			return turn, err
+		}
+		result, err := s.DispatchTool(ctx, call)
+		if err != nil {
+			return turn, err
+		}
+		if result.Status == ToolEffectUnknown {
+			return turn, ErrConflict
+		}
+		raw, err := json.Marshal(result)
+		if err != nil {
+			return turn, err
+		}
+		receipt := fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(raw))
+		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: receipt}
+		turn.Content = append(turn.Content, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value})
+	}
+	turn.Output = output
+	return turn, nil
+}
+
+func (s *Store) nativeTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
+	evidence, err := s.DispatchEvidence(ctx, lane, run, dispatch)
+	if err != nil {
+		return nil, InvocationResult{}, err
+	}
+	if evidence.OAuth == nil || evidence.OAuth.NoDispatch {
+		return nil, InvocationResult{}, ErrConflict
+	}
+	common := evidence.OAuth
+	var budgetRaw []byte
+	if err = s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&budgetRaw); err != nil {
+		return nil, InvocationResult{}, err
+	}
+	var budget BudgetSummary
+	if err = json.Unmarshal(budgetRaw, &budget); err != nil {
+		return nil, InvocationResult{}, err
+	}
+	if len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
+		return nil, InvocationResult{}, ErrConflict
+	}
+	_, digest, err := CanonicalInvocationEvidence(common.Request, common.Events)
+	if err != nil || digest != common.EvidenceDigest {
+		return nil, InvocationResult{}, ErrConflict
+	}
+	assembled, err := AssembleInvocation(common.Request, common.Events)
+	if err != nil || !reflect.DeepEqual(assembled, common.Result) {
+		return nil, InvocationResult{}, ErrConflict
+	}
+	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
+		return nil, InvocationResult{}, err
+	}
+	if err = s.nativeEffectFence(ctx, lane, run, assembled); err != nil {
+		return nil, InvocationResult{}, err
+	}
+	return common, assembled, nil
+}
+
+func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) error {
+	manifest, err := s.Manifest(ctx, lane, run)
+	if err != nil {
+		return err
+	}
+	var crew struct {
+		Tools   []string
+		Profile struct{ Output string }
+	}
+	if err = json.Unmarshal(manifest.Admission.Crew, &crew); err != nil {
+		return err
+	}
+	if request.OutputContract != crew.Profile.Output {
+		return ErrConflict
+	}
+	allowed := nativeToolDefinitions(crew.Tools)
+	for _, definition := range request.Tools {
+		found := false
+		for _, candidate := range allowed {
+			if sameNativeDefinition(definition, candidate) {
+				found = true
+			}
+		}
+		if !found {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+// NativeTools exposes only implemented broker schemas intersected with immutable
+// Crew authority; unsupported process/git tools never become native capabilities.
+func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) ([]InvocationToolDefinition, error) {
+	manifest, err := s.Manifest(ctx, lane, run)
+	if err != nil {
+		return nil, err
+	}
+	var crew struct{ Tools []string }
+	if err = json.Unmarshal(manifest.Admission.Crew, &crew); err != nil {
+		return nil, err
+	}
+	return nativeToolDefinitions(crew.Tools), nil
+}

@@ -1,0 +1,137 @@
+package studio
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"reflect"
+)
+
+// NativeSubmissionProtocol describes only the Role submission, never text Tool calls.
+const NativeSubmissionProtocol = `Use native Tools for operations. For final submission return only a JSON object with contract, summary and the fields required by the admitted Role output contract. A submission is not Flow acceptance.`
+
+func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
+	out := []InvocationToolDefinition{}
+	for _, name := range allowed {
+		var schema string
+		switch name {
+		case "workspace.read":
+			schema = `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`
+		case "workspace.write":
+			schema = `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`
+		case "source.read":
+			schema = `{"type":"object","properties":{"source":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1}},"required":["source","offset","limit"],"additionalProperties":false}`
+		default:
+			continue
+		}
+		out = append(out, InvocationToolDefinition{Name: name, Schema: json.RawMessage(schema)})
+	}
+	return out
+}
+
+// planNativeTurn validates the whole turn before the first local effect.
+func planNativeTurn(request InvocationRequest, events []InvocationEvent) ([]ToolCall, *LoopOutput, error) {
+	result, err := AssembleInvocation(request, events)
+	if err != nil {
+		return nil, nil, err
+	}
+	if result.Terminal.Delivery != "received" || result.Terminal.Effect != "ended" {
+		return nil, nil, ErrConflict
+	}
+	calls := []ToolCall{}
+	var text bytes.Buffer
+	for _, item := range result.Content {
+		if item.Call == nil {
+			text.WriteString(item.Text)
+			continue
+		}
+		call, err := decodeNativeTool(*item.Call)
+		if err != nil {
+			return nil, nil, err
+		}
+		calls = append(calls, call)
+	}
+	if len(calls) > 0 {
+		if result.Terminal.Reason != "tool_calls" {
+			return nil, nil, ErrConflict
+		}
+		return calls, nil, nil
+	}
+	if result.Terminal.Reason != "completed" {
+		return nil, nil, ErrConflict
+	}
+	var output LoopOutput
+	if err := strictNativeJSON(text.Bytes(), &output); err != nil {
+		return nil, nil, err
+	}
+	if err := validateLoopOutput(&output, request.OutputContract); err != nil {
+		return nil, nil, err
+	}
+	return nil, &output, nil
+}
+
+func strictNativeJSON(raw []byte, target any) error {
+	if _, err := canonicalJSONObject(raw); err != nil {
+		return err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(target); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return ErrConflict
+	}
+	return nil
+}
+
+func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
+	out := ToolCall{Invocation: call.Invocation, ID: call.ID, Tool: call.Name}
+	var fields map[string]json.RawMessage
+	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
+		return out, err
+	}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}}
+	keys, ok := expected[call.Name]
+	if !ok || len(fields) != len(keys) {
+		return out, ErrConflict
+	}
+	for _, key := range keys {
+		if _, ok := fields[key]; !ok {
+			return out, ErrConflict
+		}
+	}
+	var args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+		Source  string `json:"source"`
+		Offset  int    `json:"offset"`
+		Limit   int    `json:"limit"`
+	}
+	if err := strictNativeJSON(call.Arguments, &args); err != nil {
+		return out, err
+	}
+	for _, value := range fields {
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return out, ErrConflict
+		}
+	}
+	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
+	if call.Name == "source.read" {
+		if out.Source == "" || out.Offset < 0 || out.Limit < 1 || out.Limit > MaxToolOutputBytes {
+			return out, ErrConflict
+		}
+	} else if out.Path == "" {
+		return out, ErrConflict
+	}
+	return out, nil
+}
+
+func sameNativeDefinition(a, b InvocationToolDefinition) bool {
+	x, err := canonicalJSONObject(a.Schema)
+	if err != nil {
+		return false
+	}
+	y, err := canonicalJSONObject(b.Schema)
+	return err == nil && a.Name == b.Name && reflect.DeepEqual(x, y)
+}
