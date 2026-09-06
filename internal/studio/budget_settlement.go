@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -11,33 +12,32 @@ import (
 func (e *AgentExecutor) finishBudget(ctx context.Context, c LoopCommand, r *LoopResult, b *loopBudget) error {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := e.settleBudgetEffects(persist, c, b); err != nil {
-		return err
+	settlementErr := e.settleBudgetEffects(persist, c, b)
+	if settlementErr != nil {
+		b.summary.SettlementUnsettled = append(b.summary.SettlementUnsettled, "tool-settlement")
 	}
-	if reached(b.summary.Limits.WallMilliseconds, b.elapsed()) {
-		b.exhaust(r, "time_limit")
-		r.Output = nil
-	}
-	b.summary.WallMilliseconds = b.elapsed()
 	if r.Progress.Step == 0 {
 		r.Progress = ProgressCheckpoint{ContextView: r.ContextView, Signal: "admitted_no_dispatch", Action: "suspend"}
 		if err := e.store.saveProgress(persist, c.Lane, c.Run, r.Progress); err != nil {
-			return err
+			b.summary.SettlementUnsettled = append(b.summary.SettlementUnsettled, "checkpoint")
+			settlementErr = errors.Join(settlementErr, err)
 		}
 	}
-	if r.Progress.Step > 0 || b.summary.Checkpoint.ContextView == "" {
-		b.summary.Checkpoint = r.Progress
-		b.summary.CheckpointRun = c.Run
+	remainingWork := b.summary.RemainingWork
+	b.decideFinal(r, b.elapsed())
+	// A failed observation write keeps the durable active claim fenced. Do not
+	// publish a terminal receipt that implies checkpoint settlement succeeded.
+	if settlementErr != nil {
+		return settlementErr
 	}
-	if len(b.summary.UnsettledEffects) != 0 || r.Outcome == string(EffectUnknown) {
-		b.summary.Resumable = false
+	if err := e.store.saveLoop(persist, r); err != nil {
+		b.summary.RemainingWork = remainingWork
+		r.OutputDigest = [32]byte{}
+		b.summary.SettlementUnsettled = append(b.summary.SettlementUnsettled, "loop-storage")
+		b.decideFinal(r, b.summary.WallMilliseconds)
+		return err
 	}
-	if r.Output != nil {
-		b.summary.RemainingWork = ""
-	}
-	b.summary.MeterStatus = UsageMeterRevision
-	r.Budget = &b.summary
-	return e.store.saveLoop(persist, r)
+	return nil
 }
 
 func (e *AgentExecutor) settleBudgetEffects(ctx context.Context, c LoopCommand, b *loopBudget) error {

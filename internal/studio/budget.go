@@ -90,12 +90,6 @@ func (b *loopBudget) stop(input ChatInput) string {
 func (b *loopBudget) exhaust(r *LoopResult, reason string) {
 	r.Outcome = "budget_exhausted"
 	b.summary.Reason = reason
-	b.summary.MeterStatus = UsageMeterRevision
-	b.summary.Resumable = len(b.summary.Unsettled) == 0 && len(b.summary.UnsettledEffects) == 0 && len(b.summary.SettlementUnsettled) == 0 && !b.cappedMeterUnknown()
-	if r.Progress.Step > 0 {
-		b.summary.Checkpoint = r.Progress
-		b.summary.CheckpointRun = r.Run
-	}
 }
 
 // executionContext covers composition, selection, HTTP and Tool execution. It
@@ -147,9 +141,8 @@ func (b *loopBudget) afterDispatch(e DispatchEvidence, err error, r *LoopResult)
 }
 
 func (b *loopBudget) observe(e DispatchEvidence) {
+	defer b.deriveMeters()
 	if e.Output.ResponseID == "" || e.Output.Outcome == EffectUnknown || e.Output.Outcome == ProtocolUnknown {
-		b.summary.ReasoningTokens = nil
-		b.summary.CostMicros = nil
 		return
 	}
 	b.summary.InputTokens = saturatedAdd(b.summary.InputTokens, uint64(e.Output.Usage.InputTokens))

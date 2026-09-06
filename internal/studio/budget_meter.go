@@ -60,13 +60,8 @@ func (b *loopBudget) observeMeters(e DispatchEvidence) {
 	dispatch := s.Unsettled[len(s.Unsettled)-1]
 	if u.MeterRevision != UsageMeterRevision || u.ReasoningTokens == nil {
 		s.ReasoningUnsettled = append(s.ReasoningUnsettled, dispatch)
-		s.ReasoningTokens = nil
 	} else {
 		s.KnownReasoningTokens = saturatedAdd(s.KnownReasoningTokens, *u.ReasoningTokens)
-		if s.ReasoningTokens != nil {
-			value := s.KnownReasoningTokens
-			s.ReasoningTokens = &value
-		}
 	}
 	b.observeCost(e, dispatch)
 }
@@ -77,19 +72,31 @@ func (b *loopBudget) observeCost(e DispatchEvidence, dispatch string) {
 	u := e.Output.Usage
 	if p == nil || p.Model != e.Output.Model || e.Output.ServiceTier != p.ServiceTier || u.MeterRevision != UsageMeterRevision || u.CachedTokens == nil {
 		s.CostUnsettled = append(s.CostUnsettled, dispatch)
-		s.CostMicros = nil
 		return
 	}
 	amount, ok := pricedTokens(*p, uint64(u.InputTokens), *u.CachedTokens, uint64(u.OutputTokens))
 	if !ok || s.CostNanoUSD > math.MaxUint64-amount {
 		s.CostUnsettled = append(s.CostUnsettled, dispatch)
-		s.CostMicros = nil
 		return
 	}
 	s.CostNanoUSD += amount
+}
+
+// deriveMeters is the sole projection of known subtotals into nullable totals.
+// A pending whole-response observation makes both dimensions unknown.
+func (b *loopBudget) deriveMeters() {
+	s := &b.summary
+	s.CostMicros, s.ReasoningTokens = nil, nil
+	if len(s.Unsettled) != 0 {
+		return
+	}
 	if len(s.CostUnsettled) == 0 {
 		value := microCeiling(s.CostNanoUSD)
 		s.CostMicros = &value
+	}
+	if len(s.ReasoningUnsettled) == 0 {
+		value := s.KnownReasoningTokens
+		s.ReasoningTokens = &value
 	}
 }
 
