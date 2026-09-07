@@ -13,6 +13,15 @@ import (
 // Git runs with the process owner's executable, but never inherited repository,
 // index or object overrides. Hooks cannot turn allocation into arbitrary effects.
 func worktreeCommand(ctx context.Context, repo string, args ...string) (string, error) {
+	cmd := newWorktreeGitCommand(ctx, repo, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("worktree Git %s failed: %w: %s", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *exec.Cmd {
 	command := []string{"-C", repo, "-c", "core.hooksPath=", "-c", "submodule.recurse=false"}
 	cmd := exec.CommandContext(ctx, "git", append(command, args...)...)
 	for _, entry := range os.Environ() {
@@ -20,12 +29,8 @@ func worktreeCommand(ctx context.Context, repo string, args ...string) (string, 
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("worktree Git %s failed: %w: %s", args[0], err, out)
-	}
-	return strings.TrimSpace(string(out)), nil
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1")
+	return cmd
 }
 
 func exactGitOID(value string) bool {
