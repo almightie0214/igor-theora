@@ -47,14 +47,14 @@ func (s *codexDecodeState) checkCompletedOutput(e codexEvent, raw json.RawMessag
 	// Codex compact terminal and Thrago's completed-item path use the validated
 	// item.done stream, not a mandatory duplicate aggregate. Empty is allowed only
 	// here, after every streamed item has completed; later assembly still validates.
-	if terminalUnreported(raw) || len(e.Response.Output) == 0 {
+	var actualRaw []json.RawMessage
+	if (!terminalUnreported(raw) && json.Unmarshal(raw, &actualRaw) != nil) || len(actualRaw) != len(e.Response.Output) {
+		return terminalFailure("terminal_output_mismatch", ErrConflict, terminalDifference(-1, -1, "output", terminalJSON(s.itemRaw), raw))
+	}
+	if len(actualRaw) == 0 {
 		return nil
 	}
 	if len(e.Response.Output) != len(s.items) {
-		return terminalFailure("terminal_output_mismatch", ErrConflict, terminalDifference(-1, -1, "output", terminalJSON(s.itemRaw), raw))
-	}
-	var actualRaw []json.RawMessage
-	if json.Unmarshal(raw, &actualRaw) != nil && len(s.items) > 0 {
 		return terminalFailure("terminal_output_mismatch", ErrConflict, terminalDifference(-1, -1, "output", terminalJSON(s.itemRaw), raw))
 	}
 	for i, actual := range e.Response.Output {

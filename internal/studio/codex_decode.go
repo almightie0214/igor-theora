@@ -3,6 +3,7 @@ package studio
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 type codexItem struct {
@@ -89,6 +90,9 @@ func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDeco
 		}
 		var e codexEvent
 		if err := decodeCodexJSON(raw, &e); err != nil {
+			return failedCodexDecode("event_json", index, raw, err)
+		}
+		if err := checkCodexJSONKeys(raw, reflect.TypeOf(e)); err != nil {
 			return failedCodexDecode("event_json", index, raw, err)
 		}
 		var envelope struct {

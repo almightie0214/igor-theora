@@ -17,7 +17,11 @@ The SSE parser accepts arbitrary fragments and bounded metadata. Its limits are
 sequential item add/delta/done order, text/argument mirrors and native identities.
 Named metadata and reasoning-summary events are auxiliary; they do not authorize
 Tools, extend a finished stream or supply terminal evidence. Unknown semantic
-events, malformed/duplicate JSON and truncated frames remain errors.
+events, malformed/duplicate JSON and truncated frames remain errors. Consumed
+JSON field names are case-sensitive: case-folded aliases (including collisions
+with the canonical spelling) are rejected before event application. Unknown
+provider metadata remains opaque. Raw terminal arrays must parse and match their
+typed lengths before indexing, so malformed mirrors cannot panic or bypass checks.
 
 ## Terminal presence and duplicate output
 

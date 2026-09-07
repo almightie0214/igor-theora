@@ -80,8 +80,9 @@ func compareTerminalText(want, got codexItem, wantRaw, gotRaw json.RawMessage, i
 		return terminalDifference(index, -1, "content", wantRaw, gotRaw)
 	}
 	var a, b []json.RawMessage
-	_ = json.Unmarshal(wantRaw, &a)
-	_ = json.Unmarshal(gotRaw, &b)
+	if json.Unmarshal(wantRaw, &a) != nil || json.Unmarshal(gotRaw, &b) != nil || len(a) != len(want.Content) || len(b) != len(got.Content) {
+		return terminalDifference(index, -1, "content", wantRaw, gotRaw)
+	}
 	for i, part := range want.Content {
 		left, right := terminalObject(a[i]), terminalObject(b[i])
 		if part.Type != got.Content[i].Type {
