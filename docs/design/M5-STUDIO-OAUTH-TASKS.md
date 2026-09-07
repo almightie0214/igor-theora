@@ -1,7 +1,7 @@
 # M5 OAuth 보완 — 실행 Task 계약
 
 > 정본 방향: [비교·수정안](M5-STUDIO-OAUTH-REMEDIATION.md). 사용자 선택(2026-09-06): M6 전에 실제 활성화하는 provider는 Codex(OpenAI) 하나다. xAI·Anthropic·기타 provider의 계정 연결과 활성화는 후속 작업이다.
-> M5-T25 이후 T26–T39와 [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md) 및 [T41 provider identity 보완](M5-PROVIDER-IDENTITY-REMEDIATION.md)을 큐 표시 순서(T26–T32 → T40 → T33–T34 → T41 → T42 → T35–T39)대로 수행한다. 아래 Task의 개별 완료는 M5 전체 승인이나 M6 시작을 뜻하지 않는다. 사용자 지시(2026-09-06)에 따라 계획·큐·GitHub 정리를 origin/main에 먼저 반영한 뒤 실행하며, 보완 완료 후 전체 검토 결과로 사용자 마감 승인을 다시 받는다.
+> M5-T25 이후 T26–T39와 [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md) 및 [T41 provider identity 보완](M5-PROVIDER-IDENTITY-REMEDIATION.md)을 큐 표시 순서(T26–T32 → T40 → T33–T34 → T41 → T42 → T35–T39)대로 수행한다. 아래 Task의 개별 완료는 M5 전체 승인이나 M6 시작을 뜻하지 않는다. 사용자 지시(2026-09-06)에 따라 계획·큐·GitHub 정리를 origin/main에 먼저 반영한 뒤 실행하며, 최신 사용자 지시에 따라 coordinator가 전체 독립 리뷰와 지적사항 수정을 완료하면 추가 재승인 없이 등록된 다음 마일스톤으로 진행한다.
 
 ## 공통 실행 경계
 
