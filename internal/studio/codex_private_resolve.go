@@ -38,10 +38,10 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 			out = nil
 		}
 	}()
-	cursor := 0
+	history := privateHistoryProof{mappings: map[string]NativeCallMapping{}}
 	privateBytes := 0
 	for _, dispatch := range dispatches {
-		material, e := s.privateReplaySource(ctx, c, grant, dispatch, &cursor)
+		material, e := s.privateReplaySource(ctx, c, grant, dispatch, &history)
 		if e != nil {
 			return out, e
 		}
@@ -60,6 +60,9 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 		if p.Ref != c.Request.Private[i] {
 			return out, ErrConflict
 		}
+	}
+	if err = history.requireMappings(c.Request, c.Mappings); err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -107,7 +110,7 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 	return
 }
 
-func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, dispatch string, cursor *int) ([]CodexPrivateMaterial, error) {
+func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, dispatch string, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
 	common, result, err := s.nativeTurnEvidence(ctx, c.Lane, c.Run, dispatch)
 	if err != nil {
 		return nil, err
@@ -121,11 +124,7 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if result.Terminal.Effect != "ended" || result.Terminal.Reason != "tool_calls" {
 		return nil, ErrConflict
 	}
-	for _, item := range result.Content {
-		if err := requirePrivateHistoryItem(c.Request.Content, item, cursor); err != nil {
-			return nil, err
-		}
-	}
+	owned := append([]InvocationContent(nil), result.Content...)
 	for _, item := range result.Content {
 		if item.Call == nil {
 			continue
@@ -134,9 +133,10 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 		if err != nil {
 			return nil, err
 		}
-		if err = requirePrivateHistoryItem(c.Request.Content, expected, cursor); err != nil {
-			return nil, err
-		}
+		owned = append(owned, expected)
+	}
+	if err = history.requireSource(c.Request, common, owned); err != nil {
+		return nil, err
 	}
 	return codexContinuationMaterial(common, c.Request.Scope)
 }

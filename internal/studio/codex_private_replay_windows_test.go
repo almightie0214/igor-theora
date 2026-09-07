@@ -48,6 +48,11 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 		t.Fatal(err)
 	}
 	c.Request, c.Selection = second.OAuth.Request, second.Reservation.Binding.CommandID
+	first, err := s.DispatchEvidence(ctx, c.Lane, c.Run, result.Dispatches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mappings = first.OAuth.Mappings
 	c.Prepared, err = s.Account(ctx, AccountID(second.Reservation.Binding.Route.Account))
 	if err != nil {
 		t.Fatal(err)

@@ -126,3 +126,28 @@ func TestCodexKnownTelemetryDoesNotGrantLifecycle(t *testing.T) {
 		}
 	}
 }
+
+type dataAndEOFReader struct{ data []byte }
+
+func (r *dataAndEOFReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, io.EOF
+}
+
+func TestCodexFramingErrorPreservesSimultaneousEOF(t *testing.T) {
+	raw := []byte("data: {invalid\n\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out, err := readCodexStream(ctx, cancel, io.NopCloser(&dataAndEOFReader{data: raw}), codecRequest(), time.Second)
+	if err == nil || out.StreamFailure == nil {
+		t.Fatal("expected framing failure")
+	}
+	d := out.StreamFailure
+	if !d.EOF || d.Phase != "frame_parse" || d.Reason != "sse_invalid_json" || d.PrefixSHA256 != sha256.Sum256(raw) {
+		t.Fatal("read EOF observation lost", d)
+	}
+	if len(out.Events) != 0 || out.Result.Terminal.Effect != "" {
+		t.Fatal("EOF promoted invalid data")
+	}
+}

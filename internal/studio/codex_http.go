@@ -108,7 +108,7 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 		n, err := body.Read(buffer)
 		if n > 0 {
 			if e := parser.Feed(buffer[:n]); e != nil {
-				return parser.diagnose(CodexDecodedInvocation{}, "frame_parse", e, false)
+				return parser.diagnose(CodexDecodedInvocation{}, "frame_parse", e, err == io.EOF)
 			}
 			select {
 			case activity <- struct{}{}:

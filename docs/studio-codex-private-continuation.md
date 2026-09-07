@@ -52,6 +52,13 @@ Foreign Runs, omitted/reordered references, substituted accounts and modified
 source history cannot provide a different private payload. These checks read
 Studio's own journals; they do not write Flow lifecycle state or release holds.
 
+An entry claiming a source's output namespace or Call/Result invocation must be
+an exact member of that source's stored output/Tool history; invented source-like
+IDs are rejected, not skipped as unrelated text. The complete consumed native
+mapping set must also equal the owner-held mappings, including NativeCall,
+NativeItem and NativeName. Neither a caller label nor a nonempty native ID is
+provenance by itself.
+
 The pure encoder remains an encoder, not an authority service. After owner
 resolution it validates the supported reasoning-item input fields and places
 private items at their original output positions, before the corresponding Tool

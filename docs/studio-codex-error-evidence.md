@@ -112,6 +112,8 @@ The prefix hash is bounded by the existing stream limit plus one sentinel.
 EOF and diagnostics do not establish a valid provider terminal or usage.
 Capture failures derive their category from the actual capture error and reuse
 only byte/hash/EOF observations. Old records are not backfilled.
+If the same read returns bytes and EOF, a framing failure preserves that observed
+EOF while retaining the parsing failure category; it does not become a terminal.
 
 Focused red tests additionally demonstrated rejection of standard SSE id/retry
 metadata and recognized reasoning-summary events. The pinned
