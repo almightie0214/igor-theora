@@ -175,6 +175,9 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 		}
 	}
 	if r.Outcome == "budget_exhausted" {
+		if err := e.alignNativeParkCheckpoint(persist, c, r); err != nil {
+			return err
+		}
 		budget.Reason = r.Budget.Reason
 		budget.Resumable = nativeBudgetSettled(budget)
 	}

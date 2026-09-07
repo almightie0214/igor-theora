@@ -185,6 +185,7 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 **전체 보완의 최종 통합 리뷰와 M5 마감 인계**
 
 - 원 finding: 통합 검증. 직접 선행: M10-T01–M10-T12 모두.
+- 실행 담당: coordinator가 최종 Pro 리뷰·admission·게시·target ref 확인과 마감 인계를 수행한다. Worker에 준비 작업을 맡기면 산출물은 대응표·관련 회귀·검증 근거이며, worker의 준비 완료를 T13 전체 완료로 기록하지 않는다. 외부 리뷰와 게시를 금지한 일반 worker에게 이 최종 단계를 배정하지 않는다.
 - 수정 경계: M10 수정 후보와 `docs/design/m5-review-findings.md`, T39 acceptance, M5 완료 조건.
 - 재현/확인: 개별 수정만으로 M5 연결부와 전체 마감 근거를 대신할 수 없다.
 - 완료 조건: **loop-F03을 포함한 전체 13건의 보완**을 최종 exact commit/tree에서 독립 Pro로 통합 리뷰한다. 각 항목의 수정 commit·현재 source·완료 조건·기존 검증·최종 리뷰 판정을 대응표에 남긴다. 이미 완료된 수정이나 새 delta가 없는 항목도 최종 연결부·완료 조건 확인에서 제외하지 않는다.

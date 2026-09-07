@@ -34,6 +34,13 @@ preserves an independently exhausted lifetime budget (`budget_exhausted` with
 non-exhausted budget terminates as `context_capacity_exceeded`. Active recovery
 and terminal replay preserve the original dispatch, meter and Tool history;
 unresolved usage, effects or settlement still fence completion. The regression
+Final elapsed-wall accounting may select a new budget reason after an active park
+has already saved its checkpoint. Before terminal persistence, Studio appends an
+aligned park checkpoint through the same no-send proof and settlement fences.
+The previous observation remains immutable; a crash after the aligned checkpoint
+replays it without adding another observation. Step-zero preparation retains its
+existing completion path and inherited work checkpoint.
+
 `TestM10T07ContextParkBudgetRecovery` covers settlement failure, reopen, recovery
 between checkpoint and terminal persistence, and repeated terminal recovery.
 Large exact views use bounded content-addressed

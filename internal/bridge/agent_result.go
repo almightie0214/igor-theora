@@ -21,7 +21,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		return c, studio.ErrConflict
 	}
 	c.Class, c.EffectState = "parked", "settled"
-	checkpoint, err := json.Marshal(r.Progress)
+	checkpoint, err := json.Marshal(agentWorkCheckpoint(r))
 	if err != nil {
 		return c, err
 	}
@@ -49,6 +49,15 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		return agentSuccessResult(c, q, r, b)
 	}
 	return c, nil
+}
+
+// Flow resumes work, whereas a zero-step Run's Progress only describes that
+// attempt. Select inherited work without changing its origin in BudgetEvidence.
+func agentWorkCheckpoint(r studio.LoopResult) studio.ProgressCheckpoint {
+	if r.Progress.Step != 0 || r.Budget == nil || r.Budget.CheckpointRun == "" {
+		return r.Progress
+	}
+	return r.Budget.Checkpoint
 }
 
 func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.LoopResult, b AgentBinding) (flow.SettleCommand, error) {

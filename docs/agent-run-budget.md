@@ -318,6 +318,9 @@ durable 소비와 checkpoint를 자동으로 이어받는다. 한도 변경은 t
 Run을 명시해야 한다. Native loop의 후속 Run이 새 step checkpoint 없이 종료되면 기존
 checkpoint와 originating Run을 함께 보존한다. 새 작업 step이 기록된 경우에만 둘을 현재
 Run의 checkpoint로 교체하며, zero-step terminal과 reopen은 출처를 바꾸지 않는다.
+Bridge도 현재 Run의 progress가 step zero이면 originating Run이 있는 budget checkpoint를
+Flow의 정산 checkpoint로 전달한다. Flow는 이 값을 보존해 승인된 후속 claim에 연결하며,
+originating Run은 원 budget evidence에 유지한다. 현재 Run에 새 progress가 있으면 그것이 우선한다.
 누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
 복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.

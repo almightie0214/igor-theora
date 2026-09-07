@@ -52,3 +52,21 @@ func (e *AgentExecutor) parkNativeContext(ctx context.Context, c LoopCommand, in
 	}
 	return nil
 }
+
+// Final elapsed accounting can change the budget reason after an active park
+// saved its checkpoint. Append the corrected observation before sealing the
+// terminal so normal reopen matching sees the same reason. Step-zero preparation
+// has no work checkpoint to replace and retains its existing completion path.
+func (e *AgentExecutor) alignNativeParkCheckpoint(ctx context.Context, c LoopCommand, r *LoopResult) error {
+	if r.Progress.Step == 0 || r.Progress.Action != "suspend" || r.Progress.Signal == r.Budget.Reason {
+		return nil
+	}
+	v, err := e.store.ContextView(ctx, c.Lane, c.Run, r.ContextView)
+	if err != nil {
+		return err
+	}
+	if v.Rejected == nil || v.Rejected.Preparation || v.Invocation == nil {
+		return ErrConflict
+	}
+	return e.parkNativeContext(ctx, c, *v.Invocation, &codexContextPark{view: v.ID}, r)
+}
