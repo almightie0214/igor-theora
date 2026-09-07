@@ -1,7 +1,7 @@
 # M5 보완안 — 자체 OAuth 계정과 provider 독립적인 Studio 호출 계약
 
 > 작성·보완: 2026-09-06. 방향 확정·세부 구현 제안. API key 중심 구현을 자체 OAuth 계정으로 전환하며 OpenAI, xAI, Anthropic과 이후 provider를 각자의 adapter로 연결한다.
-> 구현 완료 보고가 아니다. O1–O8의 실행 분해는 [M5-T26–T39 Task 계약](M5-STUDIO-OAUTH-TASKS.md)이며 독립 계획 검토 뒤 실행한다. M5-T25의 실행 자료 계약과 M5 독립 마감은 유지하며 OAuth 보완으로 대체하지 않는다.
+> 아래 초기 비교·O1–O8 제안은 historical evidence다. 현재 실행·지원 정본은 [단일 production 계약](../studio-codex-production.md)이며 초기 API-key/호환·migration 제안은 현재 경로가 아니다. 구현 완료 보고가 아니다. O1–O8의 실행 분해는 [M5-T26–T39 Task 계약](M5-STUDIO-OAUTH-TASKS.md)이며 독립 계획 검토 뒤 실행한다. M5-T25의 실행 자료 계약과 M5 독립 마감은 유지하며 OAuth 보완으로 대체하지 않는다.
 
 ## 1. 목표와 핵심 결정
 
@@ -49,7 +49,7 @@ Thrago의 [live fixture closure](https://github.com/almightie0214/igor-thrago/bl
 
 공식 [Authentication](https://learn.chatgpt.com/docs/auth)은 구독 로그인과 API key 인증을 구분하며, [App Server](https://learn.chatgpt.com/docs/app-server)는 host가 token lifecycle을 소유하는 experimental 외부 token 모드도 설명한다. 이 문서들이 Theora의 backend endpoint/client ID 사용과 장기 호환성을 확정하지는 않는다. 구체적인 wire는 source 관찰과 새 live 검증을 구분한다. App Server를 Theora runtime으로 도입한다는 제안은 아니다.
 
-## 3. 현재 Theora와 목표의 차이
+## 3. 초기 비교 시점 Theora와 목표의 차이 (historical evidence)
 
 | 항목 | 현재 구현 | 목표 |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Thrago의 [live fixture closure](https://github.com/almightie0214/igor-thrago/bl
 | usage | Chat Completions token과 API 가격 | provider meter 의미, 구독 quota, 운영 budget을 구분 |
 | 운영 surface | 계정 관리 production entrypoint 미연결 | 자체 연결·목록·이름 변경·사용 중지·재연결·연결 해제 |
 
-현재 source: [accounts.go](../../internal/studio/accounts.go), [credentials.go](../../internal/studio/credentials.go), [dispatch_store.go](../../internal/studio/dispatch_store.go), [protocol.go](../../internal/studio/protocol.go), [catalog.go](../../internal/studio/catalog.go), [loop_protocol.go](../../internal/studio/loop_protocol.go), [budget_meter.go](../../internal/studio/budget_meter.go).
+현재 source: [accounts.go](../../internal/studio/accounts.go), [credentials.go](../../internal/studio/credentials.go), [dispatch_store.go](../../internal/studio/dispatch_store.go), [protocol.go](../../internal/studio/protocol.go), [catalog.go](../../internal/studio/catalog.go), [loop_protocol.go](../../internal/studio/loop_protocol.go), 현재 [budget_invocation.go](../../internal/studio/budget_invocation.go) (초기 `budget_meter.go`는 제거됨).
 
 Codex adapter 예시는 `chatgpt.com/backend-api/codex/responses`, access-token Bearer 및 검증된 `ChatGPT-Account-ID`, Responses input/tools와 SSE다. 이는 Codex wire 예시이며 Theora 전체나 다른 provider의 필수 형식이 아니다. Chat Completions 자체도 streaming/function calling을 지원하며 현재 Theora가 text-only로 구현한 것이다.
 
@@ -208,7 +208,7 @@ Studio loop는 provider 분기 없이 공통 ToolCall을 받는다. Provider의 
 
 Tool source invocation과 durable receipt를 보존해 중복/restart가 재실행을 만들지 않게 한다. ToolResult는 해당 adapter가 native result로 역변환한다. 역할 최종 제출과 Flow acceptance는 그대로 분리한다. 자체 response 포맷을 사용해도 provider가 로컬 Tool을 직접 실행하는 구조가 되지 않는다.
 
-Context는 최종 provider wire 기준으로 Tool schema·escaping·reasoning material·framing을 포함해 측정한다. 현재 byte 상한 추정의 타당성은 endpoint/model별로 다시 검증한다. T25의 claimed 작업 목표와 Artifact는 protected material로 보존한다. Room/Lane은 provider session/response ID와 독립이며 다른 principal/provider로 전환할 때 portable history와 완료 Tool receipt만 재구성한다. Private continuation이나 미정산 effect를 재사용하지 않는다.
+Context는 최종 provider wire 기준으로 Tool schema·escaping·reasoning material·framing을 포함해 측정한다. 현재 byte 상한 추정의 타당성은 endpoint/model별로 다시 검증한다. T25의 claimed 작업 목표와 Artifact는 protected material로 보존한다. Room/Lane은 provider session/response ID와 독립이며 다른 principal/provider로 전환할 때 portable history와 완료 Tool receipt만 재구성한다. Foreign scope의 private continuation이나 미정산 effect를 재사용하지 않는다. 현재 동일 admitted Run/account/auth generation/principal/model/protocol의 정산된 private material은 [보호 reference 계약](../studio-codex-private-continuation.md)에 따라 원 순서·bytes로 재전송한다.
 
 ## 8. Catalog·quota·budget
 
@@ -222,9 +222,11 @@ API USD/token 가격을 구독 OAuth 실제 청구액으로 계산하지 않는�
 
 Token/time/Tool/process budget은 유지한다. 현재 `max_completion_tokens`를 모든 endpoint에 전송하지 않는다. Output bound 지원을 provider별로 확인하며 remote 상한을 강제할 수 없으면 검증된 최악 상한으로 admission하거나 보장 불가능한 hard cap 조합을 거부한다. 로컬 stream 종료로 원격 소비 중단을 추정하지 않는다. 미지정 step cap은 count-unbounded다.
 
-### T46의 명시적 estimated input 지원 subset
+### T46의 현재 local estimate 지원 subset
 
-[T44–T46 production 계약](../studio-codex-production.md)의 새 `codex-oauth-profile-v2` / `codex-serialized-estimate-v1`은 Crew에 명시적으로 고정한 empirical local estimate를 허용한다. 이는 기존 strict cap의 자동 완화가 아니다. 최종 encoded JSON의 schema/escaping/framing과 explicit model context/percentage로 input/headroom을 따로 계산하며 원격 수용·output cap 보장을 주장하지 않는다. Missing metadata, encrypted/private replay, hard token/reasoning/output/actual monetary cap 조합은 거부한다. Provider reject·stream loss의 기존 unknown 정산을 유지한다. 이 설계 변경과 근거·지원 한계는 exact candidate의 독립 리뷰 대상이다.
+[현재 production 계약](../studio-codex-production.md)은 `codex-oauth` / `studio-invocation` 단일 경로다. 제거된 `ContextPolicy`, version별 profile/policy, opt-in 또는 percentage 선택 경로는 없다. Crew의 양수 `LocalReserveTokens`와 명시적인 양수 wall allowance가 필요하다. 최종 encoded JSON의 schema/escaping/framing을 포함한 empirical estimate를 관측 window − local reserve와 비교하며 equality는 허용한다. Missing/invalid window, zero 또는 window 이상 reserve와 overflow는 실패 폐쇄한다. Percentage 누락은 default로 채우지 않으며 admission의 필수 근거도 아니다.
+
+보호된 private reference는 정상 지원한다. Opaque bytes도 envelope 추정에는 포함하지만 decoded contribution은 `PrivateContext: unknown`, `EstimateScope: encoded_envelope_only`로 남긴다. Local estimate/reserve/wall은 원격 context 수용·token/output/reasoning 상한·actual currency 보장이 아니다. 해당 hard cap 요구는 삭제하지 않고 거부하며 provider reject·stream loss의 unknown usage/effect/settlement를 보존한다. 구현 근거는 [capacity](../../internal/studio/codex_capacity.go), [reserve fixture](../../internal/studio/codex_local_reserve_test.go), [private fixture](../../internal/studio/codex_private_encode_test.go)다. Private reference만 있고 owner-held body가 없는 음성 fixture의 거부를 private 지원 전체의 거부로 해석하지 않는다.
 
 ## 9. 작업 분해와 M6 진입
 
@@ -261,7 +263,7 @@ O2는 수동 DB seed/ready 변경으로 대체하지 않는다. Live 로그인�
 
 Provider 추가 시 loop/store/Flow 전반에 provider switch를 누적하지 않는다. 공통 lifecycle은 기존 owner에 한 번 두고 provider wire는 adapter 안에서 끝낸다. 단순 forwarding wrapper·generic manager 없이 책임 단위로 나누며 production file 400/600, 함수 60/100 logical lines, cyclomatic 15, nesting 4 기준을 적용한다.
 
-Old API key 계정·Run을 OAuth로 자동 변환하지 않는다. 과거 manifest/receipt는 당시 protocol로 읽고 미정산 호출은 원래 identity로 reconciliation한다. 새 production admission은 자체 OAuth route를 명시하며 old API key를 숨은 fallback으로 활성화하지 않는다. Pending/running protocol을 덮어쓰지 않고 새 admission을 만든다. Schema migration은 old→new/reopen fixture로 검증한다.
+Old API key 계정·Run을 OAuth로 자동 변환하지 않는다. 과거 manifest/receipt는 당시 protocol로 읽고 미정산 호출은 원래 identity로 reconciliation한다. 새 production admission은 자체 OAuth route를 명시하며 old API key를 숨은 fallback으로 활성화하지 않는다. Pending/running protocol을 덮어쓰지 않고 새 admission을 만든다. 현재 계약은 schema migration이나 old→new request 변환을 제공하지 않는다. Reopen은 원 bytes와 미정산 authority를 보존하며 obsolete 요청을 현재 실행으로 승격하지 않는다.
 
 참고 저장소의 RPC/Actor lifecycle, file-based store, native import, account hard-delete, 독립 capacity lease, 광범위 event 무시, 임의 timeout/history count ceiling을 복사하지 않는다. Reference의 128-message 제한을 Agent step cap으로 가져오지 않는다.
 

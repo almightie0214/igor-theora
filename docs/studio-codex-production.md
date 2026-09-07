@@ -12,6 +12,12 @@ request-byte compatibility, old schema conversion or migration is supported.
 Current implementation, configuration, fixtures and documents change together;
 Git records history. New schema initialization and current CAS/digest authority
 remain. Existing data and unsettled effects are not reset or reclassified.
+Account commands use `operator-account` (create/rename) and `account-lifecycle`
+(disable/disconnect). These Kind values are persisted request bytes: reusing a
+CommandID stored with the historical `-v1` Kind returns `ErrConflict`, including
+after reopen. No fallback, dual read/write or conversion repairs that conflict.
+The existing `JournalSchemaVersion = 2` is not a new request revision. See
+[account command fixtures](../internal/studio/m10_t12_account_discriminator_test.go).
 
 The [client contract](studio-codex-client-contract.md) records current Sir,
 Thrago and official revisions. Catalog/usage reuse Thrago's
@@ -96,11 +102,11 @@ wire omission is selected with empty `Tier`; `default` is rejected as an explici
 wire value, and UI `fast` is never silently mapped to `priority`.
 
 New Crew `RoleRoutePreference` fields are `Protocol`, `Effort`, `Tier`,
-`ContextPolicy`, and `CatalogRevisions` keyed by every approved/fixed AccountID.
+`LocalReserveTokens`, and `CatalogRevisions` keyed by every approved/fixed AccountID.
 Set Protocol to `codex-oauth` and supply a positive `LocalReserveTokens`. Account pool/fixed-account and rotation policy
 remain existing Crew authority. Role, Profile and route requirements are merged;
 none is dropped. A new Crew revision is required after catalog expiry/refresh or
-changing the selected policy. Current observations expire after fifteen minutes.
+changing the local reserve or other route requirements. Current observations expire after fifteen minutes.
 
 Selection pins catalog revision and options in its immutable receipt; account
 model aliases are admitted from the authenticated catalog, not static API-key
@@ -120,7 +126,7 @@ rechecks selected options, catalog, current binding and context before HTTP.
 
 ## Explicit estimated admission (T46 design change)
 
-Strict requests are unchanged. Remote hard output/reasoning/token caps and actual
+There is no alternate strict or opt-in policy path. Remote hard output/reasoning/token caps and actual
 monetary caps remain unavailable. Stream close never proves remote termination,
 and unknown meters/effects/settlement holds survive. Unset max_steps remains
 count-unbounded; none of the local capacity values below is a step ceiling.

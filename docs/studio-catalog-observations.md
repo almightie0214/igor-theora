@@ -1,11 +1,11 @@
 # Studio catalog·quota 관측
 
-Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설계 §8](design/M5-STUDIO-OAUTH-REMEDIATION.md#8-catalogquotabudget)과 [Codex profile](studio-codex-profile.md)을 따른다. T45의 `ObserveCodex` fixed HTTP 수집과 V2 exact selection은 [production 계약](studio-codex-production.md)을 따른다. T38 NodeRun composition은 별도다. 기존 API-key `ResolveModel` 및 historical receipt는 유지한다.
+Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설계 §8](design/M5-STUDIO-OAUTH-REMEDIATION.md#8-catalogquotabudget)과 [Codex profile](studio-codex-profile.md)을 따른다. `ObserveCodex` fixed HTTP 수집과 현재 exact selection은 [production 계약](studio-codex-production.md)을 따른다. NodeRun 연결은 [현재 composition](studio-codex-noderun.md)에 있다. 과거 receipt는 보존하지만 API-key 실행이나 version별 호환 경로는 제공하지 않는다.
 
 ## Evidence와 admission
 
 - `catalog_observation.go`의 provider/auth/inference endpoint/opaque verified principal scope, source URL, observation time, profile revision, catalog revision을 immutable `studio_observations`에 저장한다. 동일 revision의 다른 bytes는 conflict이며 reopen 이후에도 원본을 읽는다.
-- `admitCatalog`는 trusted composition용 내부 경계다. 모델·effort·wire tier를 정확히 선택하고 요구 capability가 관측과 구현 양쪽에 존재해야 한다. 구현 capability 인자는 operator/model input이 아니다. V1 seam이며 V2 selection/dispatch는 실제 grant/config binding과 Crew의 effort/tier/required capability까지 추가로 검사한다.
+- `admitCatalog`는 trusted composition용 내부 경계다. 모델·effort·wire tier를 정확히 선택하고 요구 capability가 관측과 구현 양쪽에 존재해야 한다. 구현 capability 인자는 operator/model input이 아니다. 현재 selection/dispatch는 실제 grant/config binding과 Crew의 effort/tier/required capability까지 추가로 검사한다.
 - 신규 admission의 freshness는 로컬 보수적 정책 15분이다. 미래 관측과 만료 관측은 unavailable이다. 이는 provider 보장 TTL이 아니다. 기존 Run은 저장된 `CatalogRoute`를 유지하며 최신 catalog로 자동 교체하지 않는다. 해당 route는 dispatch 권한이 아니며 T38 composition에서 Run material에 고정해야 한다.
 - `Snapshot`은 evidence가 없으면 빈 문자열이다. 별칭에 날짜나 가짜 snapshot을 붙이지 않는다. Credential refresh 및 account configuration revision은 catalog revision과 독립이다.
 
@@ -13,7 +13,7 @@ Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설�
 
 `codex_observation.go`는 bounded JSON decoder이며 네트워크를 호출하지 않는다. Source evidence는 Thrago revision `78d8d064ebd34e62e99d9e6adbe1a50cb385ca11`의 [chat_models.go](https://github.com/almightie0214/igor-thrago/blob/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/codex/chat_models.go), [usage_parse.go](https://github.com/almightie0214/igor-thrago/blob/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/codex/usage_parse.go)다. 2026-09-06 로컬 pinned Git object를 확인했다. 테스트의 model 이름과 wire는 합성 fixture이며 실제 계정 entitlement나 live 성공이 아니다.
 
-`/models?client_version=0.146.0`의 slug, supported_reasoning_levels, service_tiers를 읽는다. 기본 effort를 추정하지 않고 wire tier 생략은 pinned Responses profile의 standard 의미다. Fast UI alias와 unknown summary 지원을 추측하지 않는다. V1 decoder의 Text 관측을 V2 수집 경로에서 source-observed text/native function support와 explicit model mode의 교집합으로 제한한다. Context metadata의 누락은 default로 채우지 않는다. 1 MiB, JSON depth 및 중복 key 검증은 기존 OAuth parser를 재사용한다. 다른 provider 경로를 등록하지 않는다.
+`/models?client_version=0.146.0`의 slug, supported_reasoning_levels, service_tiers를 읽는다. 기본 effort를 추정하지 않고 wire tier 생략은 pinned Responses profile의 standard 의미다. Fast UI alias와 unknown summary 지원을 추측하지 않는다. decoder의 Text 관측을 실제 수집 경로에서 source-observed text/native function support와 explicit model mode의 교집합으로 제한한다. Context metadata의 누락은 default로 채우지 않는다. Capacity admission은 관측 window에서 Crew의 양수 `LocalReserveTokens`를 뺀 값과 최종 envelope 추정을 비교한다. Effective input percentage는 관측 metadata이며 선택 정책이나 필수 reserve 근거가 아니다. 1 MiB, JSON depth 및 중복 key 검증은 기존 OAuth parser를 재사용한다. 다른 provider 경로를 등록하지 않는다.
 
 ## Quota와 Flow 분리
 

@@ -1,6 +1,8 @@
 # M5-T38 production prerequisites
 
-상태: 2026-09-07 승인된 T43–T46 실행 계약. 네 행을 원 T38 앞에 pending으로 등록한다.
+이 문서는 2026-09-07 차단 분석과 실행 분해의 historical evidence다. 현재 지원 정본은 [production 계약](../studio-codex-production.md), 로그인 절차는 [operator commands](../operator-account-commands.md)다. 아래 pending/constructor unavailable은 당시 baseline의 상태이지 현재 운영 지시가 아니다. 현재 T39 live PASS와 남은 M10 보완·coordinator 마감은 [M10 설계](M10-PR133-REVIEW-REMEDIATION.md)에 따른다.
+
+당시 상태: 2026-09-07 승인된 T43–T46 실행 계약. 네 행을 원 T38 앞에 pending으로 등록한다.
 원 M5-T38/T39는 pending이며 기존 실패 attempt를 성공으로 바꾸지 않는다.
 `d821c3468d7b012869682724e547e7354f77b003`의 정본/구현과
 `docs/handoff/TASKS.md`를 대조했다. 등록 직전 T43–T46이 미사용임을 재확인했다.
@@ -9,11 +11,11 @@ T44 [#130](https://github.com/almightie0214/igor-theora/issues/130),
 T45 [#131](https://github.com/almightie0214/igor-theora/issues/131),
 T46 [#132](https://github.com/almightie0214/igor-theora/issues/132)이며 모두 M5 milestone의 pending Task다.
 
-## 확인한 차단과 필요한 분리
+## 당시 확인한 차단과 필요한 분리 (historical evidence)
 
 T38 attempt `568ad298-3567-405b-bb16-5c6acff1d32d`는 선행 차단을 보고했다.
 `NewCodexAcquisition`의 무조건 unavailable과 `ComposeInvocationContext`의
-`context_evidence_unavailable` park는 실제 source 동작이다. Focused
+`context_evidence_unavailable` park는 당시 baseline의 source 동작이었다. Focused
 profile/context tests의 PASS는 이 실패 폐쇄 동작을 검증한 것이며 production
 성공 증거가 아니다. AR harness crash로 분류하지 않는다.
 
@@ -109,8 +111,8 @@ registry를 만들지 않는다. T32/T34의 decoder와 admission seam을 이어 
 - Crew route부터 selection/admission, common request, final Codex body까지 model,
   effort/tier/required capability와 revision을 고정한다. Unsupported 요구를 생략해
   성공시키지 않는다. Dispatch가 catalog의 model 존재만 검사하는 기존 seam을 보완한다.
-- 새 production profile/protocol이 필요하면 v1 receipt의 readback/reconciliation을
-  먼저 fixture로 고정한다. 과거 pending/running request를 새 protocol로 재전송하지 않는다.
+- 현재 profile/protocol은 단일 계약이며 version별 실행·호환·자동 변환을 제공하지 않는다.
+  과거 pending/running request를 새 protocol로 재전송하거나 원 receipt/hold를 재분류하지 않는다.
 - Fixture로 stale/foreign catalog, 두 계정 격리, shared group, exact encoded effort/tier,
   auth generation/config 변경, unsupported native Tool capability를 검증한다.
 
@@ -146,9 +148,9 @@ material과 T33/T37 accounting/private continuation을 보존한다.
 실제 provider evidence로 충족할 수 없는 항목은 구체적인 missing contract와 안전한
 지원 subset의 가능 여부를 root에 보고한다. 미실행을 PASS로 표시하지 않는다.
 
-## 외주 후보의 T44–T46 구현 계약
+## 현재 T44–T46 구현 계약
 
-현재 후보의 실제 public API, 운영 command, exact observation/wire와 명시적 estimated-context 지원 범위는 [production 계약](../studio-codex-production.md), token response source/retention 근거는 [client 계약](../studio-codex-client-contract.md)에 고정한다. T46은 기존 strict cap을 바꾸지 않는 새 opt-in 정책이며 같은 후보의 독립 리뷰 대상이다. 이 문서 링크 추가는 queue row 완료나 T38/T39 live acceptance를 대신하지 않는다.
+현재 public API, 운영 command, exact observation/wire와 local estimate 지원 범위는 [production 계약](../studio-codex-production.md), token response source/retention 근거는 [client 계약](../studio-codex-client-contract.md)에 고정한다. T46은 별도 opt-in/ContextPolicy 경로가 아니다. 양수 local reserve와 명시적인 양수 wall allowance, 관측 window를 요구하며 percentage는 관측 metadata로만 남긴다. [보호 private reference](../studio-codex-private-continuation.md)는 정상 지원하지만 decoded contribution은 unknown이다. Envelope estimate는 원격 token/output/currency 보장이 아니며 해당 hard cap은 거부한다. 이 문서 수정은 queue 완료나 live acceptance를 대신하지 않는다.
 
 ## T38/T39 재개와 정상 완료 경로
 
@@ -168,7 +170,4 @@ AR에서 실제 parse되는지 확인한다. 현재 worker는 root main/AR workt
 확인한다. npm source의 값이나 다른 runtime의 값만으로 확인했다고 하지 않는다.
 제품 OAuth 차단 원인과 checkpoint 설정 문제를 섞지 않는다.
 
-T39는 실제 사용자 로그인→재시작→direct HTTP→읽기 Tool→정산 증거를 별도로 수집한다.
-현재 사용자 지시가 과거 문서의 M5 마감 재승인/M6 금지를 대체한다. 전체 M5 독립 리뷰는
-T25 이후 base `68eba409833dc587671c4eca721552acefba0741`부터 최종 exact head까지이며,
-통과 뒤 등록된 M6로 자동 진행한다. 지금 candidate는 그 전체 마감 리뷰가 아니다.
+T39의 승인된 live 증거는 이미 PASS이며 반복 로그인·호출을 요구하지 않는다. 현재 순서는 M4→M10→M5 잔여 coordinator 마감→M6–M9다. 완료된 post-T25 전체 리뷰를 반복하지 않고 수정 delta와 finding을 검증하며, M10-T13에서 전체 보완과 연결부를 최종 통합 리뷰한다. Exact-tree fresh gate, reviewed tree identity, non-force integration과 target ref 확인은 유지한다. 실제 마감은 coordinator 소유이며 이 문서로 성공 처리하지 않는다.
