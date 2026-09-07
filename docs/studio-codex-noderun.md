@@ -2,7 +2,9 @@
 
 Bridge's fresh-claim executor now calls `AgentExecutor.ExecuteCodex`. Production
 NodeRuns require an immutable Crew `codex-oauth-profile-v2` route and the explicit
-`codex-serialized-estimate-v1` context policy. No route falls back to the legacy
+`codex-serialized-estimate-v1` context policy, or the separately explicit
+[`codex-serialized-local-reserve-v1`](studio-codex-production.md#t39-explicit-local-reserve-policy)
+with a positive Crew `LocalReserveTokens`. No route falls back to the legacy
 API-key executor, native auth files, another provider, or an old protocol.
 
 ## Execution and failure ownership
@@ -131,6 +133,19 @@ T39 must inspect its result Artifact and Studio's durable common/wire digests,
 native terminal, Tool receipt, known/unknown meters and Flow call settlement.
 Private output or unavailable live context/model metadata may produce a truthful
 park. Record that incompatibility rather than reporting live PASS.
+
+A missing provider percent may be corrected only by explicitly publishing a new
+Crew command/revision with the local-reserve policy and chosen headroom (the T39
+probe uses 16000). Keep the old observation unchanged. After a fully settled
+no-send park, the command's optional `Resume` calls Flow's existing
+`ResumeParked` before consuming `Claim`. Supply the original Project/ExpectedRun
+and a new explicit resume CommandID; use a new claim CommandID for the successor.
+Setup commands replay normally. This preserves the original suspended Run and
+cumulative budget. An unresolved effect/hold is not eligible for this correction;
+`Resume` cannot establish provider termination or replace reconciliation.
+
+The [T39 live evidence report](design/m5-t39-live-acceptance.md) distinguishes
+actual observation, no-send correction and the later unresolved HTTP result.
 
 ## As-built validation boundary
 

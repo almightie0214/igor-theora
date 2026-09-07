@@ -64,6 +64,7 @@ type InvocationRequest struct {
 	Effort             string                     `json:"effort,omitempty"`
 	Tier               string                     `json:"tier,omitempty"`
 	ContextPolicy      string                     `json:"context_policy,omitempty"`
+	LocalReserveTokens uint64                     `json:"local_reserve_tokens,omitempty"`
 	Required           []Capability               `json:"required"`
 	Instructions       []string                   `json:"instructions"`
 	Content            []InvocationContent        `json:"content"`

@@ -11,7 +11,7 @@ import (
 )
 
 func validateCodexRoute(r admittedRoute) error {
-	if r.Provider != "openai" || r.Protocol != CodexProductionRevision || !validKey(r.Model) || !validKey(r.Effort) || r.ContextPolicy != CodexEstimatedContextPolicy || !codexImplemented(r.RequiredCapabilities) {
+	if r.Provider != "openai" || r.Protocol != CodexProductionRevision || !validKey(r.Model) || !validKey(r.Effort) || !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || !codexImplemented(r.RequiredCapabilities) {
 		return ErrUnavailable
 	}
 	ids := r.ApprovedPool
@@ -109,7 +109,7 @@ func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run Agent
 	if err != nil {
 		return err
 	}
-	if route.Protocol != CodexProductionRevision || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || r.Effort != route.Effort || r.Tier != route.Tier || r.ContextPolicy != route.ContextPolicy {
+	if route.Protocol != CodexProductionRevision || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || r.Effort != route.Effort || r.Tier != route.Tier || r.ContextPolicy != route.ContextPolicy || r.LocalReserveTokens != route.LocalReserveTokens {
 		return ErrConflict
 	}
 	for _, required := range route.RequiredCapabilities {
@@ -157,6 +157,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol
 	input.Effort, input.Tier, input.ContextPolicy = route.Effort, route.Tier, route.ContextPolicy
+	input.LocalReserveTokens = route.LocalReserveTokens
 	input.Required = mergeCodexRequirements(route.RequiredCapabilities, materialInput.Required)
 	if !codexImplemented(input.Required) {
 		return input, ErrUnavailable

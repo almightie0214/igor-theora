@@ -30,6 +30,7 @@ type ContextObservation struct {
 	EstimatedInputTokens int
 	ReserveTokens        int
 	ContextTokens        int
+	ReserveSource        string `json:",omitempty"`
 }
 
 func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {
@@ -43,7 +44,7 @@ func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {
 		return ContextObservation{}, ErrConflict
 	}
 	reserve := input.MaxOutputTokens + inputFramingReserveTokens
-	observation := ContextObservation{ContextPolicyRevision, len(body), len(body), reserve, spec.ContextTokens}
+	observation := ContextObservation{Policy: ContextPolicyRevision, EnvelopeBytes: len(body), EstimatedInputTokens: len(body), ReserveTokens: reserve, ContextTokens: spec.ContextTokens}
 	if reserve > spec.ContextTokens || len(body) > spec.ContextTokens-reserve {
 		return observation, ErrContextCapacity
 	}

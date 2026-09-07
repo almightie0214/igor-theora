@@ -21,13 +21,15 @@ type RoutePolicyReference struct {
 // them. Studio must validate catalog access and current revocation at dispatch;
 // saving these references does not assert availability or authorize fallback.
 type RoleRoutePreference struct {
-	Role                 RoleID
-	Provider             string
-	Model                string
-	Protocol             string               `json:",omitempty"`
-	Effort               string               `json:",omitempty"`
-	Tier                 string               `json:",omitempty"`
-	ContextPolicy        string               `json:",omitempty"`
+	Role          RoleID
+	Provider      string
+	Model         string
+	Protocol      string `json:",omitempty"`
+	Effort        string `json:",omitempty"`
+	Tier          string `json:",omitempty"`
+	ContextPolicy string `json:",omitempty"`
+	// LocalReserveTokens is operator-selected headroom, never provider metadata.
+	LocalReserveTokens   uint64               `json:",omitempty"`
 	CatalogRevisions     map[AccountID]string `json:",omitempty"`
 	RequiredCapabilities []Capability
 	ApprovedPool         []AccountID `json:",omitempty"`
@@ -110,7 +112,7 @@ func canonicalRoutes(routes []RoleRoutePreference) []RoleRoutePreference {
 
 func validateObservedRoute(r RoleRoutePreference) error {
 	if r.Protocol == "" {
-		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || len(r.CatalogRevisions) != 0 {
+		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || r.LocalReserveTokens != 0 || len(r.CatalogRevisions) != 0 {
 			return fmt.Errorf("observed route requires explicit protocol")
 		}
 		return nil

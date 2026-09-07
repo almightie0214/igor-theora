@@ -54,19 +54,32 @@ func TestSelectionConcurrentReplayAdvancesOnce(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	results := make([]SelectionReceipt, 8)
+	reservations := make([]ReservationResult, 8)
 	errs := make([]error, 8)
+	start := make(chan struct{})
 	for i := range results {
 		wg.Add(1)
-		go func(i int) { defer wg.Done(); results[i], _, errs[i] = s.SelectCall(ctx, c, port) }(i)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], reservations[i], errs[i] = s.SelectCall(ctx, c, port)
+		}(i)
 	}
+	close(start)
 	wg.Wait()
 	for i, result := range results {
 		if errs[i] != nil || result.Cursor != 1 || result.ID != results[0].ID {
 			t.Fatalf("duplicate: %+v %v", result, errs[i])
 		}
+		if reservations[i].Binding != result.Binding || reservations[i].ReservationID != "same" {
+			t.Fatalf("reservation identity: %+v", reservations[i])
+		}
 	}
 	var count int
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_selections`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("cursor writes: %d %v", count, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_selection_reservations`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("reservation writes: %d %v", count, err)
 	}
 }

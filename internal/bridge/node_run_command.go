@@ -24,6 +24,7 @@ type NodeRunCommand struct {
 		Limits flow.CallLimits
 	}
 	Claim   flow.ClaimCommand
+	Resume  *flow.ResumeParkedCommand
 	Binding AgentBinding
 }
 
@@ -59,6 +60,11 @@ func (runtime *bridgeRuntime) runNodeRun(ctx context.Context, c NodeRunCommand) 
 	}
 	if c.Graph != nil {
 		if _, err := runtime.root.flow.Publish(ctx, *c.Graph); err != nil {
+			return flow.SettleReceipt{}, err
+		}
+	}
+	if c.Resume != nil {
+		if _, err := runtime.root.flow.ResumeParked(ctx, *c.Resume); err != nil {
 			return flow.SettleReceipt{}, err
 		}
 	}

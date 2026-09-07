@@ -146,6 +146,35 @@ Headroom is reported separately from estimated input and is **not an enforced
 remote output cap**. Official local auto-compaction limits are retained as
 metadata only; they do not supply a missing remote cap.
 
+### T39 explicit local reserve policy
+
+The separate opt-in `codex-serialized-local-reserve-v1` policy uses the same
+final escaped-envelope estimator and the actual observed model window, with
+`LocalReserveTokens` explicitly supplied in the immutable Crew route. The common
+request pins this as `local_reserve_tokens`; context evidence records
+`ReserveSource: local_crew_policy`. It is an operator choice, not an observation.
+There is no default value. Zero, a reserve at least as large as the window,
+missing window metadata and overflow are rejected. Admission compares estimated
+input against `observed window - local reserve`; equality fits. This is empirical
+headroom, not an enforced output, token or monetary cap.
+
+The old `codex-serialized-estimate-v1` keeps its observed-percent requirement and
+rejects a nonzero local reserve. Missing provider percent remains missing under
+both policies. Existing immutable routes/requests never switch automatically.
+Role requirements, protected context, Tool authority, exact common/wire digests,
+private-replay rejection, hard-budget rejection and unknown holds are unchanged.
+
+T39's explicit probe setting is 16000 tokens of local headroom. It is not the
+checkpoint size or a step ceiling. Source comparison used Sir
+`eddc11b8c2c35313f586042d3503e9a58b71e42b`, `src/compaction.ts`:
+`COMPACTION_DEFAULTS.reserve`, `compactionThresholds`,
+`estimateSerializedEnvelope` and final `candidate.estimate_after + reserve`
+validation. The working-file SHA-256 remains
+`8180a6fe20e26ca02c78c71060be4f112dab87c6fd666acab0d4db3546fd8e08`;
+its only source delta is the independent checkpointMax 16000-to-32000 change.
+Theora does not import Sir's high/low-water defaults or checkpoint machinery.
+The local value must be deliberately configured for each admitted route.
+
 Encrypted/private replay has no proven cost bound under this estimator and is
 unsupported in V2. Provider-private outputs remain protected in durable evidence;
 the native loop propagates their scoped references, so the next unsupported

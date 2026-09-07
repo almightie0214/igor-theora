@@ -68,12 +68,18 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	if origin == nil {
 		return ErrConflict
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),s.receipt FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch JOIN studio_selections s ON s.id=i.selection ORDER BY i.rowid`)
-	if err != nil {
-		return err
-	}
-	requests, err := failureAdmissions(rows, c, candidate, credential, origin.Project, origin.RunID)
-	rows.Close()
+	// Drain the reader under Store serialization so pooled SQLite readers cannot
+	// race a selection/reservation commit. Flow callbacks stay outside the lock.
+	var requests []FailureAdmission
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		rows, e := tx.QueryContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),s.receipt FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch JOIN studio_selections s ON s.id=i.selection ORDER BY i.rowid`)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		requests, e = failureAdmissions(rows, c, candidate, credential, origin.Project, origin.RunID)
+		return e
+	})
 	if err != nil {
 		return err
 	}
