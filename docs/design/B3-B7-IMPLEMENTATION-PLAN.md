@@ -13,19 +13,19 @@
 | M4 / B3 | [Crew registry](M4-B3-CREW-REGISTRY.md) | 9 | M3 독립 마감 |
 | M10 / M5 보완 | [PR 133 리뷰 보완](M10-PR133-REVIEW-REMEDIATION.md) | 13 | M4 마감 및 이미 통합된 M5 source `655e572` 이상 |
 | M5 / B4 | [Studio runtime](M5-B4-STUDIO-RUNTIME.md), [OAuth 보완](M5-STUDIO-OAUTH-TASKS.md) | 46 | 기존 구현 완료 유지; 잔여 T39 마감은 M10-T13 이후 |
-| M6 / B5 | [병렬 개발 실행](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 16 | M5-T39 및 coordinator의 M5 독립 마감 |
+| M6 / B5 | [병렬 개발 실행](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 19 | M5-T39 및 coordinator의 M5 독립 마감 |
 | M7 / B6 | [후보 게시·conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 15 | M6-T16 및 M6 독립 마감 |
 | M8 / B6-UI | [최소 운영 UI](M8-B6-UI-OPERATIONS.md) | 22 | M7 전체 Task 및 독립 마감 |
 | M9 / B7 | [Self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8 전체 Task 및 독립 마감 |
 
-기존 M4–M9 113개와 M10 13개, 총 126개 Task다. [큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M10과 M5-T39 마감은 완료했으며 현재 첫 미완료 M6-T01부터 처리한다. M10은 별도 세션 병렬 의뢰가 가능하며 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
+[큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M6는 T17·T18·T19 연결부 리뷰를 T05·T08·T14 뒤에 추가하며 지적사항을 해결한 뒤 다음 구간으로 진행한다. M10의 별도 세션 병렬 의뢰와 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
 
 전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 수정 delta를 Pro 국소 검증했으며 완료 근거는 [인계](../handoff/M10-T13-REVIEW.md)에 남겼다. T13에서 loop-F03 포함 전체13건 보완의 최종 통합 Pro 리뷰와 M5 연결부·완료 조건 확인을 수행했다. 이미 완료된 수정도 최종 확인에 포함했고 review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감했다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
 
 ## Task 실행 경계
 
 - Worker는 주입된 Task ID의 절, 이 공통 계약, 루트 [AGENTS.md](../../AGENTS.md), 해당 정본 절과 선행 handoff만 먼저 읽는다. 이전 전체 로그·모든 milestone 문서를 공통 prompt로 넣지 않는다.
-- M4–M9의 `선행`은 최소 직전 Task이며 선형 체인의 모든 앞선 산출물을 포함한다. M10은 별도 문서의 직접 선행 DAG를 따른다. 명시된 다른 단계의 material도 필요하면 public interface로 소비한다. Milestone 마지막의 전체 acceptance를 첫 Task에 당기지 않는다.
+- M4–M9의 `선행`은 큐 표시 순서의 최소 직전 Task이며 선형 체인의 모든 앞선 산출물을 포함한다. M6의 T17·T18·T19도 필수 선행이고 ID 숫자로 순서를 추론하지 않는다. M10은 별도 문서의 직접 선행 DAG를 따른다. 명시된 다른 단계의 material도 필요하면 public interface로 소비한다. Milestone 마지막의 전체 acceptance를 첫 Task에 당기지 않는다.
 - Task는 주된 owner 하나의 동작을 구현한다. Composition Task는 이미 정의된 command/result를 연결하며 여러 subsystem lifecycle을 재설계하지 않는다. 검증 Task는 앞서 만든 작은 fixture를 묶고 누락 기능을 한꺼번에 구현하지 않는다.
 - Storage·decision·외부 effect·presentation을 각각 이해 가능한 책임으로 유지한다. 순수 계약/판정 다음에 durable write, 이후 executor와 wiring을 연결한다. 아직 미구현 안전 경계는 **실패 폐쇄**하며 실제 dispatch/publish 경로에 조기 노출하지 않는다.
 - Task의 완료 조건을 만족하는 focused regression을 실행한다. 다른 플랫폼은 native/compile-only/미수행을 구분한다. 전체 suite·CI·별도 acceptance engine을 Flow의 영구 mandatory Node로 만들지 않는다.

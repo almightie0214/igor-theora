@@ -1,8 +1,8 @@
 # M6 — B5 병렬 개발 실행과 검토할 integration candidate
 
-> 상태: 분해 완료 · M6-T01 구현 대기. 선행 M10·M5/B4의 [coordinator 마감](../handoff/M10-T13-REVIEW.md)을 확인했다. 기존 승인에 따라 추가 마감 재승인 없이16개 Task를 진행한다.
+> 선행 M10·M5/B4의 [coordinator 마감](../handoff/M10-T13-REVIEW.md)을 확인했다. 개별 진행·완료는 GitHub Task Issue와 [실행 큐](../handoff/TASKS.md)를 따른다. 기존 승인에 따라 추가 마감 재승인 없이 진행한다.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 16개 Task를 문서·큐에 적힌 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 모든 Task를 `{solo}`로 수행한다. 기존 T01–T16의 ID는 유지하고 연결부 리뷰 T17·T18·T19를 각각 T05·T08·T14 뒤에 실행한다. 실제 순서는 [Task 큐](../handoff/TASKS.md)가 정본이다.
 
 인증·provider 전환은 [M5 자체 OAuth 보완안](M5-STUDIO-OAUTH-REMEDIATION.md)과 [T26–T39 실행 계약](M5-STUDIO-OAUTH-TASKS.md)을 따른다. 계정 연결·갱신, Theora 공통 요청·응답·Tool 계약과 초기 Codex(OpenAI) adapter/예산 경계가 검증되기 전에는 기존 API key fixture만으로 M6 선행 조건을 충족했다고 판단하지 않는다. 다른 provider의 실제 활성화는 사용자 선택에 따라 후속 작업이며 서로 다른 wire fixture의 공통 계약 검증과 구분한다. 이 문서 수정은 M6 실행 시작이나 보완 구현 완료를 뜻하지 않는다.
 
@@ -13,6 +13,16 @@
 실제 target ref 게시와 Task completion은 M7이다. Conflict는 source-linked park까지이며 Maestro 복구는 M7에서 연결한다. B2의 정적 DAG/AND 계약, budget·replay safety는 유지한다. Staffing/일반 Graph redesign은 제외한다.
 
 각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
+
+## 중간 리뷰와 마감 리뷰
+
+2026-09-08 사용자 지시에 따라 T17·T18·T19는 해당 구간의 연결부를 독립 검토하고 발견한 지적사항을 해결한 뒤 후속 구현을 허용하는 필수 Task다. 개별 구현 Task의 독립 review·구조 gate·exact tree·non-force 통합·target-ref 확인은 그대로 유지한다. 리뷰어는 구현자와 독립된 세션으로 배정하며 자기 리뷰를 독립 PASS로 기록하지 않는다.
+
+- 리뷰 입력은 해당 구간의 exact base/head/tree, 선행 public 계약, 변경 경로, focused 검증과 기존 review 근거다. 앞선 전체 코드·대화·로그를 매번 반복 제출하지 않는다. 이전 코드라도 이번 변경이 영향을 준 경계는 검토한다.
+- Finding은 source에서 독립적으로 확인하고 구현자 또는 별도 Fixer가 수정한다. 수정 delta와 영향받은 연결부를 재검토하고 필요한 회귀·fresh 구조 gate를 통과해야 해당 리뷰 Task가 완료된다. 지적사항 목록만 남기고 다음 구간으로 넘어가지 않는다. 큰 수정은 미완료 범위를 새 보완 Task로 분리하고 다음 구간 앞에 배치하며 해결 전 리뷰 Task를 완료 처리하지 않는다.
+- T17 이후 T06, T18 이후 T09, T19 이후 T15가 진행된다. 모든 중간 리뷰와 수정은 `{solo}`이며 공용 큐·통합은 조율자/AR의 기존 소유권을 따른다.
+- T16 및 coordinator의 마일스톤 마감 리뷰는 전체 실행 흐름, 구간 사이 연결, 누락된 수용 조건, crash/reopen·동시성, M7 인계 경계와 중간 finding의 해소·후속 회귀 여부에 집중한다. 중간 리뷰의 exact source 근거를 재사용하고 전체 구현을 처음부터 다시 리뷰하는 것을 기본으로 요구하지 않는다. 근거가 없거나 후속 변경으로 무효화된 경계는 다시 검토한다.
+- AR 오류의 이벤트 전달·진단·Codex 외주·재개는 [현재 조율 계약](../handoff/COORDINATION.md)을 따른다. 이 운영 연결은 M6 제품 기능의 일부가 아니다.
 
 ## 설계 정본
 
@@ -31,7 +41,7 @@
 - 담당: Flow.
 - 선행: [M10-T13의 최종 통합 리뷰·마감 인계](M10-PR133-REVIEW-REMEDIATION.md#m10-t13) 이후 M5-T39 및 coordinator의 M5/B4 독립 마감. [현재 조율 계약](../handoff/COORDINATION.md)에 따라 review/gate/tree/non-force/target-ref admission을 유지하며, 이미 승인된 후속 진행에 추가 사용자 마감 재승인을 요구하지 않는다.
 - 먼저 읽기: [정본 절](../graph-execution.md#초기-개발-template)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Implement/Prepare/Gate/Review/Fix/Publish의 versioned input/output·typed outcome·completion leaf를 정의하고 publish 미연결 상태를 park한다.
+- 산출물: Implement/Prepare/Gate/Review/Fix/Publish의 현재 단일 input/output 계약·typed outcome·completion leaf를 정의하고 publish 미연결 상태를 park한다.
 - 완료 조건: Review pass·changes_requested·gate violation·conflict가 Task 성공을 만들지 않는다. AND/skip 의미를 바꾸거나 fake Publish success를 쓰지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
@@ -84,7 +94,7 @@
 **Review round expansion의 순수 계획**
 
 - 담당: Flow.
-- 선행: M6-T05.
+- 선행: M6-T17(T01–T05 연결부 리뷰와 지적 수정 완료).
 - 먼저 읽기: [정본 절](../graph-execution.md#b5-expansion과-완료-판정)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Source result·template revision으로 다음 Fix/Prepare/Gate/Review와 completion 교체 계획을 순수하게 계산한다.
 - 완료 조건: 같은 source identity/result digest는 같은 expansion이다. Cycle/잘못된 output/round exhaustion을 판정하고 running/unknown-effect branch 대체를 거부한다.
@@ -117,7 +127,7 @@
 **Clean 3-way integration 후보 준비**
 
 - 담당: Studio.
-- 선행: M6-T08.
+- 선행: M6-T18(T06–T08 연결부 리뷰와 지적 수정 완료).
 - 먼저 읽기: [정본 절](../graph-execution.md#b5-후보-준비와-최종-리뷰)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Git merge semantics로 H/C/merge-base/strategy revision에 묶인 M을 별도 candidate workspace에서 만든다.
 - 완료 조건: Diverged merge·rename·FF·no-op의 commit/tree/provenance를 검증한다. Published ref를 움직이지 않고 임의 파일 overwrite로 merge를 흉내 내지 않는다.
@@ -183,7 +193,7 @@
 **병렬 계정 경쟁과 failover 검증**
 
 - 담당: Flow / Studio 검증.
-- 선행: M6-T14.
+- 선행: M6-T19(T09–T14 연결부 리뷰와 지적 수정 완료).
 - 먼저 읽기: [정본 절](../provider-accounts-and-rotation.md#8-적용-시점과-acceptance)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: 마지막 slot·공유 group·다른 Project alias·사용 중 account failover·cooldown·auth·응답 유실의 동시 fixture를 연결한다.
 - 완료 조건: 같은 reservation/late result가 이중 dispatch/release를 만들지 않는다. 원격 종료 후 local Tool 대기에는 provider slot이 반환되고 unknown effect는 유지된다.
@@ -198,4 +208,38 @@
 - 먼저 읽기: [정본 절](../bootstrap-roadmap.md#b5--parallel-developer-execution-loop와-candidate-준비)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: 독립 A/B의 실제 실행 중첩, candidate/gate/review, Fix 재준비·crash/reopen을 연결해 M7용 reviewed-candidate handoff를 만든다.
 - 완료 조건: C/H/M과 report/verdict identity가 맞고 publish 전에는 Task/후속이 완료·claim되지 않는다. Conflict/park sibling의 격리와 구조 gate를 확인한다.
+- 마감 검토: T17·T18·T19의 exact review/수정 근거와 T15 결과를 재사용해 전체 흐름·구간 간 연결·누락·후속 회귀·M7 경계를 독립 검토한다. 발견된 지적은 수정·재검증한 뒤 인계하며 M7 자동 진입 전에 coordinator가 M6 마감을 확인한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+
+### M6-T17
+
+**실행 격리 연결부 리뷰와 지적 수정**
+
+- 담당: 독립 Reviewer / Flow·Studio의 해당 구현 owner.
+- 선행: M6-T05. 실행 위치는 T05 뒤·T06 앞이다.
+- 먼저 읽기: 이 문서의 중간 리뷰 계약, T01–T05와 실제 public boundary, [Task Graph 병렬성](../graph-execution.md#task-graph-병렬성).
+- 산출물: template outcome·worktree ownership/reopen·immutable Artifact/object 보존·물리 resource lease·복수 dispatch/cancel/result의 연결부에 대한 exact source 리뷰와 확인된 finding 수정.
+- 완료 조건: 별도 worktree의 같은 파일 수정 허용, 공유 물리 자원 경쟁 차단, Run별 취소/결과 격리와 미정산 effect 보존을 검증한다. 지적사항을 해결하고 수정 delta·영향 경계의 독립 재검토 및 merge admission을 마쳐야 T06을 진행한다.
+- 인계: GitHub Issue에 진행/완료를, PR에 검토·수정·검증·exact tree·통합 근거를 한 번 기록하고 서로 연결한다. 큐 체크만 최소 projection으로 반영한다.
+
+### M6-T18
+
+**결과 정산과 Graph 확장 연결부 리뷰 및 지적 수정**
+
+- 담당: 독립 Reviewer / Flow.
+- 선행: M6-T08 및 M6-T17. 실행 위치는 T08 뒤·T09 앞이다.
+- 먼저 읽기: 이 문서의 중간 리뷰 계약, T06–T08와 T17에서 검증한 선행 계약, [B5 expansion과 완료 판정](../graph-execution.md#b5-expansion과-완료-판정).
+- 산출물: 순수 expansion 계획·result/Artifact/Graph/completion의 단일 transaction·sibling CAS 충돌·in-flight binding lineage에 대한 exact source 리뷰와 확인된 finding 수정.
+- 완료 조건: crash/reopen·동시 expansion·중복/지연 결과에서 부분 반영·중복 round·불필요한 Agent/Tool 재실행·후속 조기 claim이 없고 권한 변경/unknown-effect 경계가 유지된다. 수정 delta·영향 경계의 독립 재검토 및 merge admission을 마쳐야 T09를 진행한다.
+- 인계: GitHub Issue와 PR에 기존 T17 근거, 이번 검토·수정·검증·통합 근거를 연결한다. 앞 구간의 전체 리뷰를 반복하지 않는다.
+
+### M6-T19
+
+**통합 후보·Review/Fix 연결부 리뷰와 지적 수정**
+
+- 담당: 독립 Reviewer / Flow·Studio의 해당 구현 owner.
+- 선행: M6-T14 및 M6-T18. 실행 위치는 T14 뒤·T15 앞이다.
+- 먼저 읽기: 이 문서의 중간 리뷰 계약, T09–T14와 T18에서 검증한 결과/expansion 계약, [B5 후보 준비와 최종 리뷰](../graph-execution.md#b5-후보-준비와-최종-리뷰).
+- 산출물: C/H/M lineage·실제 Git merge/conflict·fresh gate report·독립 Reviewer authority·verdict 수락·두 Fix 배정과 새 review round의 연결부에 대한 exact source 리뷰와 확인된 finding 수정.
+- 완료 조건: 검사·리뷰한 exact candidate가 일치하고 stale/다른 candidate의 pass와 gate violation pass를 거부한다. 수정 후 새 후보/검토, Lane·권한·usage/effect 보존, conflict/operational failure 구분과 publish 전 미완료 경계를 검증한다. 수정 delta·영향 경계의 독립 재검토 및 merge admission을 마쳐야 T15를 진행한다.
+- 인계: GitHub Issue와 PR에 T17/T18 근거와 이번 검토·수정·검증·통합 근거를 연결해 T16의 전체 흐름·누락 검토 입력으로 제공한다.
