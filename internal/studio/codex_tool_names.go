@@ -86,3 +86,32 @@ func (s *codexDecodeState) finishToolCall(c *InvocationContent, item codexItem) 
 	s.out.Mappings = append(s.out.Mappings, mapping)
 	return nil
 }
+
+// Result-side provenance must be complete before ConsumeNativeTurn can execute
+// a Tool, not only when the next request eventually re-encodes its history.
+func validateCodexNativeNames(r InvocationRequest, result InvocationResult, mappings []NativeCallMapping) error {
+	if r.ToolNamePolicy == "" {
+		return nil
+	}
+	names, err := codexToolNames(r)
+	if err != nil {
+		return err
+	}
+	expected := map[string]string{}
+	for _, content := range result.Content {
+		if content.Call == nil {
+			continue
+		}
+		name, err := codexEncodedToolName(content.Call.Name, names)
+		if err != nil {
+			return err
+		}
+		expected[content.Call.ID] = name
+	}
+	for _, mapping := range mappings {
+		if mapping.NativeName != expected[mapping.StudioCall] {
+			return ErrConflict
+		}
+	}
+	return nil
+}

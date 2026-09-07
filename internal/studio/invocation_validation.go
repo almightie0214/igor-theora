@@ -143,7 +143,7 @@ func ValidateNativeCallMappings(r InvocationRequest, result InvocationResult, ma
 	if len(studio) != len(expected) {
 		return fmt.Errorf("missing native call mapping")
 	}
-	return nil
+	return validateCodexNativeNames(r, result, mappings)
 }
 
 // Collect only unique calls belonging to the exact result/request invocation.

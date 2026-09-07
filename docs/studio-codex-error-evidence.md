@@ -74,6 +74,13 @@ Continuation checks that native name against its source mapping. Unknown names
 and canonical/native collisions fail closed. The new policy is part of common
 and Crew digests and cannot be injected into an existing admitted route.
 
+Current-result validation also compares each NativeName against the uniquely
+derived name for its canonical result call. Both decode completion and durable
+turn consumption use this guard before any Tool effect. A missing or contradictory
+stored native name is rejected there, even if all call/item IDs still match and
+the canonical event digest remains valid; waiting until next-turn encoding would
+be too late to validate that provenance.
+
 Empty policy retains historical bytes and mapping fields; no old intent, response
 or in-flight request is rewritten. Such historical raw-name encoding does not
 become evidence of live compatibility. Select the explicit new policy for a new

@@ -94,3 +94,22 @@ func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
 		t.Fatal("oversize native name accepted")
 	}
 }
+
+func TestCodexNativeNameResultMappingRejectsContradiction(t *testing.T) {
+	r := toolNamePolicyRequest(t)
+	var p CodexSSEParser
+	if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace.read", "workspace_read"))); err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.Finish(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, native := range []string{"", "workspace.read", "other"} {
+		mappings := append([]NativeCallMapping(nil), out.Mappings...)
+		mappings[0].NativeName = native
+		if err := ValidateNativeCallMappings(r, out.Result, mappings); err == nil {
+			t.Errorf("contradictory native name accepted before Tool consumption: %q", native)
+		}
+	}
+}
