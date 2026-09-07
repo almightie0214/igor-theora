@@ -96,7 +96,7 @@ B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. 
 
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
 
-구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. [진행 현황](docs/handoff/STATUS.md)의 2026-09-08 기준 M1–M4는 마감 완료, M5는 45/46개 Task가 개별 완료다. 승인된 T39 live와 post-T25 전체 리뷰는 완료했고, [PR 133의 남은 보완을 M10](docs/design/M10-PR133-REVIEW-REMEDIATION.md)으로 편성했다. 실행 순서는 **M4 → M10 → M5 잔여 마감 → M6–M9**이며 수정 delta 검증·admission 뒤 coordinator가 M5를 마감한다.
+구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. [진행 현황](docs/handoff/STATUS.md)의 2026-09-08 기준 M1–M4, M10(13/13), M5/B4(46/46)는 마감 완료다. 승인된 T39 live와 post-T25 전체 리뷰를 재사용하고, [M10 최종 통합 검토·수정 검증·게시](docs/handoff/M10-T13-REVIEW.md)를 마쳤다. 다음 작업은 **M6-T01**이며 이후 M6→M7→M8→M9 순서로 진행한다.
 
 ## 문서
 

@@ -1,6 +1,6 @@
 # B3–B7 구현 분해와 실행 계약
 
-> 상태: M4 마감 완료, M10 편성 완료. M5는 45/46개 개별 완료이고 승인된 T39 live·post-T25 전체 리뷰를 완료했다. M10 수정과 국소 검증 뒤 M5 잔여 마감을 수행한다.
+> 상태: M4, M10(13/13), M5/B4(46/46) 마감 완료. [최종 통합 검토·수정 검증·게시 근거](../handoff/M10-T13-REVIEW.md)를 확인하고 현재 첫 미완료 M6-T01부터 진행한다.
 >
 > 기준: 2026-09-08 사용자 지시. M10은 기존 M5 구현의 보완 단계이며 B 단계 번호와 기존 Task ID를 바꾸지 않는다.
 
@@ -18,9 +18,9 @@
 | M8 / B6-UI | [최소 운영 UI](M8-B6-UI-OPERATIONS.md) | 22 | M7 전체 Task 및 독립 마감 |
 | M9 / B7 | [Self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8 전체 Task 및 독립 마감 |
 
-기존 M4–M9 113개와 M10 13개, 총 126개 Task다. [큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M10의 첫 미완료부터 처리하고 M5-T39 마감으로 돌아온다. M10은 별도 세션 병렬 의뢰가 가능하며 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
+기존 M4–M9 113개와 M10 13개, 총 126개 Task다. [큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M10과 M5-T39 마감은 완료했으며 현재 첫 미완료 M6-T01부터 처리한다. M10은 별도 세션 병렬 의뢰가 가능하며 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
 
-전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존 290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 남은 수정 delta를 Pro 국소 검증한다. T13은 loop-F03 포함 전체 13건 보완의 최종 통합 Pro 리뷰와 M5 연결부·완료 조건 확인을 수행한다. 이미 완료된 수정도 이 최종 확인에서 제외하지 않는다. review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감한다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
+전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 수정 delta를 Pro 국소 검증했으며 완료 근거는 [인계](../handoff/M10-T13-REVIEW.md)에 남겼다. T13에서 loop-F03 포함 전체13건 보완의 최종 통합 Pro 리뷰와 M5 연결부·완료 조건 확인을 수행했다. 이미 완료된 수정도 최종 확인에 포함했고 review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감했다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
 
 ## Task 실행 경계
 
