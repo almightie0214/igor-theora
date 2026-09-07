@@ -4,6 +4,21 @@ ComposeInvocationContext is the single runtime context path. It projects exact
 Flow objectives/inputs, Crew role and Tool authority, checkpoint/remaining work
 and durable effect/source evidence into the current common invocation. Protected
 external data remains user-role content, never system instruction authority.
+`composeProtected` separates the Flow input projection from the admission's
+instruction-bearing contracts before `projectProtectedInvocation` builds the
+native request. Each input's bounded excerpt, binding, digest, sources, size and
+same-Run `source.read` exact-open reference travel together as protected user
+content. Goal and Task objectives retain their exact multiline text in the
+admitted work contract; input text cannot acquire that authority. Resume rebuilds
+this user projection from durable admission rather than retireable history.
+
+Coverage: `TestFlowInputProtectedUserWireOnResume` checks the actual encoded
+Codex instructions/input roles on initial composition and a smaller resume after
+reopen, including multiline objectives/input and exact input recovery. The
+`assertContextSource` helper in `internal/studio/context_test.go` has no current
+call sites: it describes Tool-source receipt bounds and foreign-Lane checks, not
+Flow-input wire-role coverage. Input exact-open authority and foreign Run/Lane
+rejection remain covered by `TestTaskMaterialExactOpenAndImmutableReopen`.
 
 The [Codex production contract](studio-codex-production.md) defines the final-wire
 estimate and explicit local reserve. The old Chat serialized-byte/output-reserve

@@ -89,11 +89,18 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 	if err != nil {
 		return err
 	}
+	// Input provenance authenticates data, not instructions. The projection is
+	// protected from retirement but must not inherit Crew/Role authority.
+	inputs := admission.Origin.NodeRun.InputProjection
+	admission.Origin.NodeRun.InputProjection = nil
 	fixed, err := json.Marshal(admission)
 	if err != nil {
 		return err
 	}
-	v.messages = []ContextMessage{{Role: "system", Content: string(fixed)}}
+	v.messages = []ContextMessage{
+		{Role: "system", Content: string(fixed)},
+		{Role: "user", Content: string(inputs)},
+	}
 	checkpoint, _ := json.Marshal(struct{ Checkpoint, RemainingWork string }{c.Checkpoint, c.RemainingWork})
 	v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(checkpoint)})
 	for cursor := ""; ; {
