@@ -34,27 +34,33 @@ GitHub: [M10 milestone](https://github.com/almightie0214/igor-theora/milestone/1
 
 선행 없음은 위 공통 baseline이 준비됐음을 전제로 한다. T01→T02는 terminal mirror 공유, T02→T03은 codec fixture와 최종 의미 비교, T05→T06→T07은 finishNativeLoop와 budget/checkpoint 복구 계약 공유 때문에 직렬화한다. T07은 T04의 최초·재개 context도 함께 소비한다. T10은 운영 안내 T08과 현재 discriminator T12를 반영한다.
 
-위 표는 ID 대응표다. 순차 relay의 큐 표시 순서는 **T01–T09 → T12 → T10 → T11 → T13**으로 선행을 먼저 배치한다. ID 숫자로 다시 정렬하지 않는다.
+위 표는 ID 대응표다. 실제 큐는 아래 병렬 wave 순서로 배치하며 ID 숫자로 다시 정렬하지 않는다.
 
 ## 병렬 세션 배정
 
-| 독립 작업 묶음 | 묶음 안 순서 | 주된 수정 경계 |
+실제 Auto Relay의 `queue/parse.rs`와 `wave.rs::next_wave`를 기준으로 큐를 편성한다. `{solo}`는 단독 wave이고, `{touches: ...}`는 서로 겹치지 않는 수정 경로를 선언한다. 실행기는 첫 미완료부터 연속된 서로소 prefix를 동시성 한도까지 선택하며 첫 경로 충돌에서 wave를 닫는다. 자연어 `직접 선행`을 DAG로 해석하지 않으므로 **큐 순서와 실제 write-set 겹침**이 선행 실행을 보장해야 한다.
+
+| 실행 순서 | Task | 실제 큐 표기와 경계 |
 | --- | --- | --- |
-| A: 응답 codec | T01 → T02 → T03 | terminal/decode와 conformance fixture |
-| B: budget·checkpoint 복구 | T05 → T06 → T07 | native loop, budget, active context recovery |
-| C: 입력 권한 | T04 | protected context 구성과 wire projection |
-| D: 계정 요청 계약 | T12 | account lifecycle/operator discriminator |
-| E: OAuth 문서 | T08 → T10 (T12 통합 후) | OAuth 운영·지원 계약 문서 |
-| F: 조율 문서 | T09 → T11 | 공통 실행 계약·큐·현재 포인터 |
-| 최종 인계 | T01–T12 완료 → T13 → M5-T39 | 수정 결합 검증·M5 coordinator 마감 |
+| 병렬 후보 1 | T01 · T04 · T05 · T12 · T08 | 각각 `{touches: ...}`, 서로소 수정 경로 |
+| 단독 조율 | T09 | `{solo}`, 공용 실행·인계 계약 동기화 |
+| 병렬 후보 2 | T02 · T06 · T10 | 각각 `{touches: ...}`, 앞 묶음에서 선행 완료 |
+| 병렬 후보 3 | T03 · T07 | 각각 `{touches: ...}`, codec fixture 및 runtime 경로 겹침으로 앞 선행과 같은 wave에 들어가지 않음 |
+| 단독 포인터 | T11 | `{solo}`, 실제 큐·현재 상태 일치 확인 |
+| 단독 마감 | T13 | `{solo}`, 모든 수정의 결합 검증·M5-T39 인계 |
 
-A/B/C/D와 준비된 문서 작업은 별도 worktree·세션에서 병렬 수행할 수 있다. 실제 동시 세션 수는 실행 환경의 예산·자원에 맞추며 모두를 한 번에 시작할 필요는 없다. 같은 묶음 안 Task를 동시에 수정하지 않는다. T07/T10은 표의 추가 선행 통합을 기다린다.
+큐 표시 순서는 **T01 → T04 → T05 → T12 → T08 → T09 → T02 → T06 → T10 → T03 → T07 → T11 → T13**이다. 표는 동시성 한도가 충분할 때의 묶음이며, 작은 한도에서는 더 작은 wave로 나뉜다. 한도가 1이면 같은 큐를 순차 실행한다. Task ID는 바꾸지 않는다.
 
-- 조율자가 Task ID·exact base·허용 변경 경로·선행 evidence를 세션마다 고정한다. source 작업자는 관련 문서도 갱신하되 공용 큐/STATUS/finding 체크는 조율자가 반영한다. T09/T11은 큐 편성·파생 상태 문서 자체가 산출물인 예외이며 완료 체크를 스스로 전진시키지 않는다.
-- 공유 파일이나 계약의 새 겹침이 발견되면 해당 작업의 순서를 조정한다. 파일 목록이 다르다는 사실만으로 의미상 독립을 가정하지 않는다.
-- ready 결과부터 통합하되 target ref별 후보 준비·review/gate·게시를 직렬화한다. base가 전진하면 최신 head와 후보를 다시 만들고 변경된 결합 범위를 검증한다. 전체 묶음 완료를 기다리는 일괄 merge는 필요 없다.
-- 기존 relay는 첫 미완료 한 건을 선택한다. 이 문서만으로 병렬 scheduler가 생기지 않는다. 병렬 의뢰는 조율 세션이 수행하고 동일 Task를 relay와 중복 실행하지 않는다. 외부 watcher는 재활성화하지 않는다.
-- 위 병렬 의뢰는 개발 harness 운영 방식이다. M6 제품의 scheduler나 B7 이후 staffing 구현을 M10에 추가하지 않는다.
+### 수정 경로 계약
+
+구체적 production·test·문서 경로는 [큐](../handoff/TASKS.md)의 `{touches: ...}`가 정본이다. 병렬 작업은 그 범위 안에서 수정하며 관련 새 회귀는 `internal/studio/m10_tNN*_test.go`, 새 지식은 `docs/inbox/m10-tNN-*.md`로 Task별 경로를 쓴다. 문서 Task는 테스트를 추가하지 않는다. 공용 test helper를 임의로 수정하거나 모든 Task에 `internal/studio/*`·`docs/*`를 선언해 병렬성을 없애지 않는다.
+
+- T01/T02/T03의 codec fixture, T05/T06/T07의 native loop·budget은 실제 공유 수정 경로여서 wave를 분리한다. 가짜 lock 파일이나 사용하지 않을 경로로 의존성을 표현하지 않는다.
+- T04의 context 구성과 T07의 복구, T12의 discriminator와 T10의 지원 설명도 선행 관계를 유지한다. T09의 단독 wave가 첫 묶음과 후속 묶음의 경계를 닫는다.
+- 선언 밖 파일 변경이 필요하면 조율자가 실제 수정 범위·선행·큐를 다시 맞춘 뒤 배정한다. 선언 밖 변경을 숨기거나 충돌 검사만 우회하지 않는다.
+- 공용 TASKS/STATUS/CURRENT_STATE/COORDINATION, M10 설계와 finding 체크는 조율자가 반영한다. T09/T11은 해당 문서 자체가 산출물인 단독 작업이며 자기 완료 체크·AR 성공 receipt를 만들지 않는다.
+- Auto Relay는 선택된 wave의 멤버를 별도 worktree에서 실행하고 그 wave의 결과를 통합한다. 별도 직접 세션 의뢰를 사용하면 조율자가 같은 경로·선행을 지키고 ready 후보의 target ref 통합을 직렬화한다. 두 실행 방식을 동일 Task에 중복 사용하지 않는다.
+- 실제 실행은 재개 시점의 relay 동시성·예산 설정을 따른다. 이 변경은 큐의 병렬 배정을 가능하게 하며 AR·watcher를 시작하거나 M6 제품 scheduler·B7 이후 staffing을 구현하지 않는다.
 
 ## 공통 완료 계약
 
