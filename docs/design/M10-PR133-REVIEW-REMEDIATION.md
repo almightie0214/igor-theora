@@ -1,6 +1,6 @@
 # M10 — PR 133 리뷰 보완과 M5 마감 준비
 
-> 상태: 편성 완료 · 13개 Task 미완료. 2026-09-08 사용자 지시에 따라 **M4 → M10 → M5 잔여 마감 → M6 → M7 → M8 → M9** 순서로 배치한다.
+> 상태: 2026-09-08 coordinator 마감 · 13/13 완료. 전체13건 통합 검토와 새 연결부 수정 검증·게시 근거는 [M10-T13 인계](../handoff/M10-T13-REVIEW.md)를 따른다. M5/B4도 마감했으며 현재 첫 미완료는 M6-T01이다. 아래 Task별 조건과 과거 배정 순서는 유지한다.
 >
 > M10은 이미 구현된 M5의 보완 작업이다. M5 source를 만들기 전의 선행 개발 단계라는 뜻이 아니며, 기존 M1–M5 Task ID와 완료 기록은 유지한다.
 
@@ -10,9 +10,9 @@ GitHub: [M10 milestone](https://github.com/almightie0214/igor-theora/milestone/1
 
 - 원본: [PR #133](https://github.com/almightie0214/igor-theora/pull/133), [finding 목록](m5-review-findings.md). 기존 post-T25 리뷰 base/head와 재현 관찰은 그 문서에 보존한다.
 - 구현 시작 기준: main `655e57227ad6aa0e086f7cae1f4f8da307da3c2b` 이상. 독립 세션은 배정 시점 exact base/head와 변경 경로를 인계한다.
-- 정식 12건 + 로컬 정책 1건 중 **loop-F03은 완료**다. 새 미완료 Task로 재등록하지 않는다. 나머지 12건을 T01–T12에 일대일 대응하고 T13을 결합 검증·마감 인계로 둔다.
-- [승인된 1계정·1Task T39 live](m5-t39-live-acceptance.md)는 PASS다. M5는 45/46개 개별 완료이고 T39의 남은 작업은 리뷰 보완과 coordinator 마감이다.
-- 현재 계획은 Task 등록과 의존성 정리다. 제품 수정 완료·AR 재시작·추가 OAuth 실호출을 뜻하지 않는다. 실제 unknown 운영 상태는 [원 owner 인계](../handoff/UNSETTLED-OPERATIONS.md)에 남긴다.
+- 편성 당시 정식12건+로컬 정책1건 중 loop-F03은 이미 완료였으며 나머지12건을 T01–T12에 일대일 대응했다. T13에서 전체13건과 연결부를 검토하고 마감했다. 완료된 Task를 다시 등록하지 않는다.
+- [승인된1계정·1Task T39 live](m5-t39-live-acceptance.md)는 PASS다. 편성 당시 M5는45/46개 완료였으며, 이후 리뷰 보완·T13 admission과 coordinator의 T39 마감을 마쳤다.
+- Task 등록·의존성 정리 자체가 제품 수정 완료·AR 재시작·추가 OAuth 실호출을 뜻하지는 않는다. 현재 완료 판정은 상단의 검토·게시 인계를 따른다. 실제 unknown 운영 상태는 [원 owner 인계](../handoff/UNSETTLED-OPERATIONS.md)에 남긴다.
 
 ## Task 대응과 선행 조건
 
