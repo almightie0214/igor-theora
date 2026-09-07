@@ -108,7 +108,7 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 	var epoch int64
 	var resultID sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token,r.result_id,r.graph_id,r.graph_revision,r.node_id,r.task_graph_id,r.task_graph_revision,t.goal_id,t.id
- FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id AND t.graph_revision=r.graph_revision
+ FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
  WHERE r.project=? AND r.id=?`, c.Project, c.RunID).Scan(&state, &epoch, &token, &resultID, &q.ExecutionGraph.ID, &q.ExecutionGraph.Revision, &q.Node, &q.TaskGraph.ID, &q.TaskGraph.Revision, &q.Goal, &q.Task)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, n, ErrStaleRun
@@ -127,8 +127,7 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 	if err != nil {
 		return q, n, err
 	}
-	n, err = settlementDefinition(snapshot.Bundle, q)
-	return q, n, err
+	return settlementLineage(ctx, tx, q, snapshot)
 }
 
 func settlementDefinition(b GoalBundle, q ExecutionRequest) (Node, error) {
@@ -138,6 +137,9 @@ func settlementDefinition(b GoalBundle, q ExecutionRequest) (Node, error) {
 	for _, t := range b.Tasks {
 		if t.ID != q.Task {
 			continue
+		}
+		if t.Graph.Revision.ID != q.ExecutionGraph.ID || t.Graph.Revision.Revision != q.ExecutionGraph.Revision {
+			return Node{}, ErrStaleRun
 		}
 		for _, node := range t.Graph.Nodes {
 			if node.ID == q.Node {

@@ -71,10 +71,10 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 	var data []byte
 	var state, runState string
 	var current string
-	err := tx.QueryRowContext(ctx, `SELECT r.result,r.state,n.state,r.graph_id,r.graph_revision,r.node_id,t.goal_id,
- (SELECT id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.graph_revision=r.graph_revision AND x.node_id=r.node_id ORDER BY ordinal DESC LIMIT 1)
- FROM flow_runs r JOIN flow_nodes n ON n.project=r.project AND n.graph_id=r.graph_id AND n.graph_revision=r.graph_revision AND n.id=r.node_id
- JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision
+	err := tx.QueryRowContext(ctx, `SELECT r.result,r.state,n.state,r.graph_id,t.graph_revision,r.node_id,t.goal_id,
+ (SELECT id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY graph_revision DESC,ordinal DESC LIMIT 1)
+ FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
+ JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
  WHERE r.project=? AND r.id=?`, c.Project, c.ExpectedRun).Scan(&data, &runState, &state, &q.ExecutionGraph.ID, &q.ExecutionGraph.Revision, &q.Node, &q.Goal, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, ErrResumeDenied

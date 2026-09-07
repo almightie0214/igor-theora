@@ -46,9 +46,9 @@ type recoveryRun struct {
 }
 
 func recoveryCandidates(ctx context.Context, tx *sql.Tx, rt runtimeState) ([]recoveryRun, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.project,r.id,r.epoch,r.claim_token,r.graph_id,r.graph_revision,r.node_id,r.fixed_policy,r.replay_class,t.goal_id,t.id,n.retry_count
- FROM flow_runs r JOIN flow_nodes n ON n.project=r.project AND n.graph_id=r.graph_id AND n.graph_revision=r.graph_revision AND n.id=r.node_id
- JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id
+	rows, err := tx.QueryContext(ctx, `SELECT r.project,r.id,r.epoch,r.claim_token,r.graph_id,t.graph_revision,r.node_id,r.fixed_policy,r.replay_class,t.goal_id,t.id,n.retry_count
+ FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id
+ JOIN flow_nodes n ON n.project=t.project AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision AND n.id=r.node_id
  WHERE r.state='running' ORDER BY r.project,r.id`)
 	if err != nil {
 		return nil, err

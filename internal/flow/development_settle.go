@@ -15,8 +15,9 @@ type DevelopmentExpansionApplication struct {
 	Bindings []Edge
 }
 
-// SettleDevelopment accepts a result and its exact expansion in Root.Settle's
-// transaction. Replay returns the sealed receipt before revision/epoch checks.
+// SettleDevelopment accepts a result and expansion in Root.Settle's transaction.
+// A sibling revision change replans only the pure delta, preserving source-owned
+// bindings and fixed Run lineage. Replay returns the sealed receipt first.
 func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, application DevelopmentExpansionApplication) (SettleReceipt, error) {
 	return r.settle(ctx, c, &application)
 }
@@ -26,12 +27,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	var managed bool
-	for _, task := range s.Bundle.Tasks {
-		if task.ID == q.Task {
-			_, managed = developmentBinding(task.Graph, q.Node)
-		}
-	}
+	_, managed := developmentBinding(lineageTask(s.Bundle, q.Task).Graph, q.Node)
 	if !managed {
 		if a != nil {
 			return nil, ErrDevelopmentExpansion
@@ -51,8 +47,8 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDevelopmentPreconditions(s, q.Node, snapshot, a.Plan); err != nil {
-		return nil, err
+	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
+		return nil, ErrRevisionConflict
 	}
 	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
 	if err != nil {
@@ -61,23 +57,28 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err := validateDevelopmentReplacementBindings(g, plan); err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(plan, a.Plan) {
-		return nil, ErrDevelopmentExpansion
+	if err := checkDevelopmentPreconditions(snapshot, plan, a.Plan); err != nil {
+		return nil, err
 	}
+	a.Plan = plan
 	next, err := buildDevelopmentRevision(b, g, q.Task, *a)
 	return &next, err
 }
 
-func checkDevelopmentPreconditions(s DecisionSnapshot, source NodeID, snapshot DevelopmentExpansionSnapshot, plan DevelopmentExpansionPlan) error {
-	// Until binding-lineage rebasing is connected, do not copy an in-flight or
-	// resumable sibling into a revision where it cannot be safely reconciled.
-	for id, state := range s.Nodes {
-		if id != source && state.HasHistory && !nodeTerminal(state.State) {
+func checkDevelopmentPreconditions(snapshot DevelopmentExpansionSnapshot, fresh, supplied DevelopmentExpansionPlan) error {
+	if supplied.ExpectedRevision != snapshot.Revision {
+		if supplied.ExpectedRevision.ID != snapshot.Revision.ID || supplied.ExpectedRevision.Revision >= snapshot.Revision.Revision {
 			return ErrRevisionConflict
 		}
+		// Only the snapshot-dependent preconditions and sibling completion leaves
+		// may change. The source-owned delta and Artifact binding IDs stay fixed.
+		supplied.ExpectedRevision = fresh.ExpectedRevision
+		supplied.SnapshotDigest = fresh.SnapshotDigest
+		supplied.NextRevision = fresh.NextRevision
+		supplied.CompletionNodes = fresh.CompletionNodes
 	}
-	if plan.ExpectedRevision != snapshot.Revision || plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
-		return ErrRevisionConflict
+	if !reflect.DeepEqual(fresh, supplied) {
+		return ErrDevelopmentExpansion
 	}
 	return nil
 }

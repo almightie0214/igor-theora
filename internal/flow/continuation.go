@@ -12,7 +12,7 @@ import (
 func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
 	var data []byte
 	var run string
-	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision=? AND node_id=? ORDER BY ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&run, &data)
+	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision<=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&run, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
