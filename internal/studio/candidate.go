@@ -1,0 +1,164 @@
+package studio
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+)
+
+// CandidateStrategyRevision fixes the supported local ort policy. GitVersion in
+// the artifact also binds the actual engine. Arbitrary strategy/config input is
+// not accepted; repository paths and checkout filters remain operator-approved.
+const CandidateStrategyRevision = "ort-v2-renames50-no-renormalize-tracked-attributes"
+
+type CandidateCommand struct {
+	Workspace                   WorktreeCommand // Base is the expected exact target head H.
+	TargetRef, StrategyRevision string
+	Implementation              ImplementationReference
+}
+
+type CandidateArtifact struct {
+	TargetRef, Head, Commit, Tree, Kind string
+	MergeBases                          []string
+	StrategyRevision, GitVersion        string
+	Implementation                      ImplementationReference
+	Preparation                         ImplementationProvenance
+}
+
+type CandidateReference struct {
+	Object string
+	Digest [32]byte
+}
+
+// PrepareCandidate is a local executor, not a Flow scheduler or publisher. The
+// trusted caller holds Flow's target preparation reservation and exclusive lease
+// for the new Prepare Run workspace throughout this call. An incomplete attempt
+// is quarantined, never automatically reset/replayed. Only complete receipts may
+// reopen; no implementation checkout, target ref or Flow table is modified.
+func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeasePort) (CandidateReference, error) {
+	implementation, err := validateCandidateCommand(ctx, c)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	expected, _, err := planWorktree(ctx, c.Workspace)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	// Ref storage may be case-insensitive even though Git refnames are not.
+	// Conservatively reject case aliases on every filesystem before allocation.
+	if strings.EqualFold(c.TargetRef, expected.Branch) {
+		return CandidateReference{}, errors.New("candidate workspace branch cannot be the published target")
+	}
+	r, err := AllocateWorktree(ctx, c.Workspace, port)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	slot := filepath.Join(filepath.Dir(r.Path), "candidate")
+	if err = os.Mkdir(slot, 0700); errors.Is(err, os.ErrExist) {
+		return reopenCandidate(ctx, c, r, slot)
+	}
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	if err = writeCandidateRecord(filepath.Join(slot, "intent.json"), c); err != nil {
+		return CandidateReference{}, err
+	}
+	if err = validateImplementationCheckout(ctx, r, c.Workspace.Base); err != nil {
+		return CandidateReference{}, err
+	}
+	a, err := mergeCandidate(ctx, c, r, implementation)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	ref, err := retainCandidate(ctx, r.Repository, a)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	if err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), ref); err != nil {
+		return CandidateReference{}, err
+	}
+	return ref, nil
+}
+
+func validateCandidateCommand(ctx context.Context, c CandidateCommand) (ImplementationArtifact, error) {
+	var zero ImplementationArtifact
+	if c.StrategyRevision != CandidateStrategyRevision || !strings.HasPrefix(c.TargetRef, "refs/heads/") || !exactGitOID(c.Workspace.Base) {
+		return zero, errors.New("exact head, full target branch and supported merge strategy required")
+	}
+	repo := c.Workspace.Repository
+	if _, err := worktreeCommand(ctx, repo, "check-ref-format", c.TargetRef); err != nil {
+		return zero, err
+	}
+	// A symbolic target could alias the private candidate branch and thereby be
+	// moved by materialization without an explicit update-ref to the target name.
+	cmd := newWorktreeGitCommand(ctx, repo, "symbolic-ref", "--quiet", "--no-recurse", c.TargetRef)
+	_, inspectErr := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(inspectErr, &exit) || exit.ExitCode() != 1 {
+		return zero, errors.New("candidate target must be a direct branch ref")
+	}
+	head, err := worktreeCommand(ctx, repo, "rev-parse", "--verify", c.TargetRef+"^{commit}")
+	if err != nil || head != c.Workspace.Base {
+		return zero, errors.New("candidate target head changed")
+	}
+	a, err := ReadImplementation(ctx, repo, c.Implementation)
+	if err != nil {
+		return zero, err
+	}
+	p, o := a.Provenance, c.Workspace.Origin
+	if p.Project != o.Project || p.Goal != o.Goal || p.Task != o.Task || p.RunID == o.RunID {
+		return zero, errors.New("candidate requires same task and separate Prepare Run")
+	}
+	return a, nil
+}
+
+func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, slot string) (CandidateReference, error) {
+	var intent CandidateCommand
+	var ref CandidateReference
+	physical, err := physicalDirectory(slot)
+	if err != nil || physical != slot {
+		return ref, errors.New("candidate allocation directory replaced")
+	}
+	data, err := os.ReadFile(filepath.Join(slot, "intent.json"))
+	if err != nil || json.Unmarshal(data, &intent) != nil || !reflect.DeepEqual(intent, c) {
+		return ref, errors.New("candidate intent mismatch; reconciliation required")
+	}
+	data, err = os.ReadFile(filepath.Join(slot, "receipt.json"))
+	if err != nil || json.Unmarshal(data, &ref) != nil {
+		return CandidateReference{}, errors.New("candidate incomplete; reconciliation required")
+	}
+	a, err := ReadCandidate(ctx, r.Repository, ref)
+	if err != nil {
+		return CandidateReference{}, err
+	}
+	if a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.StrategyRevision != c.StrategyRevision || a.Preparation != candidateProvenance(r) {
+		return CandidateReference{}, ErrConflict
+	}
+	if err = validateImplementationCheckout(ctx, r, a.Commit); err != nil {
+		return CandidateReference{}, err
+	}
+	return ref, nil
+}
+
+func candidateProvenance(r WorktreeReceipt) ImplementationProvenance {
+	o := r.Origin
+	return ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}
+}
+
+func writeCandidateRecord(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(data, '\n'))
+	return errors.Join(err, f.Sync(), f.Close())
+}
