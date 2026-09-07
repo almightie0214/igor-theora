@@ -62,8 +62,6 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 	if r.store == nil {
 		return receipt, ErrRuntimeUnavailable
 	}
-	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
 	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
 		return receipt, err
 	}
@@ -79,7 +77,11 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 	// Digest the original command so a receipt can replay without re-resolving
 	// filesystem paths after restart or later workspace changes.
 	digest := commandDigest("claim", c)
+	// Filesystem resolution can block; do not prevent existing claim renewals
+	// while preparing a sibling's physical scope. Authority is checked below.
 	scopes, scopeErr := normalizeExecutionResources(c.Resources)
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
 	var deadline time.Time
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)

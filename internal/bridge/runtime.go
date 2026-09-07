@@ -77,7 +77,11 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err != nil {
 		return nil, fmt.Errorf("open Flow: %w", err)
 	}
-	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: flowClaimLeaseDuration}); err != nil {
+	capacity := config.ExecutionCapacity
+	if capacity == 0 {
+		capacity = 1
+	}
+	if err = runtime.root.flow.Initialize(ctx, flow.RuntimePolicy{Capacity: capacity, LeaseDuration: flowClaimLeaseDuration}); err != nil {
 		return nil, fmt.Errorf("initialize Flow: %w", err)
 	}
 	runtime.root.crew, err = crew.Open(ctx, runtime.database)
