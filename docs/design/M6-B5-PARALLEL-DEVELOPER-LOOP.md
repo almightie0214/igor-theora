@@ -1,6 +1,6 @@
 # M6 — B5 병렬 개발 실행과 검토할 integration candidate
 
-> 상태: 분해 완료 · 구현 대기. 선행: M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인.
+> 상태: 분해 완료 · 구현 대기. 선행: M10 수정·국소 검증 및 M5-T39와 coordinator의 M5/B4 마감. 기존 승인에 따라 그 경계 충족 후 추가 마감 재승인 없이 진행한다.
 >
 > 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 16개 Task를 문서·큐에 적힌 순서대로 수행한다.
 

@@ -1,30 +1,31 @@
 # B3–B7 구현 분해와 실행 계약
 
-> 상태: M4 마감 완료, M5-T34 및 T40까지 AR 개별 실행 완료·T41/T42 호출 identity 보완과 T35–T39 및 사용자 마감 승인 대기. M6 이후는 대기. M4=B3, M5=B4, M6=B5, M7=B6, M8=B6-UI, M9=B7.
+> 상태: M4 마감 완료, M10 편성 완료. M5는 45/46개 개별 완료이고 승인된 T39 live·post-T25 전체 리뷰를 완료했다. M10 수정과 국소 검증 뒤 M5 잔여 마감을 수행한다.
 >
-> 기준: main `ff4c1058b5a00cc3e688f6a20d50f7ff53a731d2`, 2026-09-06. 설계 정본은 [문서 안내](../README.md)와 [로드맵](../bootstrap-roadmap.md)다.
+> 기준: 2026-09-08 사용자 지시. M10은 기존 M5 구현의 보완 단계이며 B 단계 번호와 기존 Task ID를 바꾸지 않는다.
 
 ## 범위와 순서
 
-Astra medium worker가 한 태스크씩 구현할 수 있도록 **한 visible behavior와 그 실패 경계**를 기준으로 분리했다. 이 문서는 작업 지시와 인계 경계를 정하며 subsystem 설계 정본을 대체하지 않는다. Exact package/symbol은 선행 구현의 public boundary를 확인한 뒤 정한다.
+작업 지시와 인계는 한 visible behavior와 실패 경계로 나눈다. 설계 정본은 [문서 안내](../README.md), 실행 상태는 [진행 현황](../handoff/STATUS.md)을 따른다.
 
 | 순서 | Milestone | 태스크 수 | 선행 완료 |
 | --- | --- | ---: | --- |
-| M4 / B3 | [Crew registry와 immutable 역할 설정](M4-B3-CREW-REGISTRY.md) | 9 | M3-T11 및 M3/B2 독립 마감 |
-| M5 / B4 | [Studio 직접 HTTP runtime과 실행 안전 경계](M5-B4-STUDIO-RUNTIME.md), [OAuth 보완 T26–T39·T40–T42](M5-STUDIO-OAUTH-TASKS.md) | 42 | M4-T09 및 M4/B3 독립 마감 |
-| M6 / B5 | [병렬 개발 실행과 검토할 integration candidate](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 16 | M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인 |
-| M7 / B6 | [검증된 후보 게시와 Maestro conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 15 | M6-T16 및 M6/B5 독립 마감 |
-| M8 / B6-UI | [최소 운영 UI와 Flow 실행 범위](M8-B6-UI-OPERATIONS.md) | 22 | M7-T14 및 M7/B6 독립 마감 |
-| M9 / B7 | [운영 UI를 사용한 self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8-T18 및 M8/B6-UI 독립 마감 |
+| M4 / B3 | [Crew registry](M4-B3-CREW-REGISTRY.md) | 9 | M3 독립 마감 |
+| M10 / M5 보완 | [PR 133 리뷰 보완](M10-PR133-REVIEW-REMEDIATION.md) | 13 | M4 마감 및 이미 통합된 M5 source `655e572` 이상 |
+| M5 / B4 | [Studio runtime](M5-B4-STUDIO-RUNTIME.md), [OAuth 보완](M5-STUDIO-OAUTH-TASKS.md) | 46 | 기존 구현 완료 유지; 잔여 T39 마감은 M10-T13 이후 |
+| M6 / B5 | [병렬 개발 실행](M6-B5-PARALLEL-DEVELOPER-LOOP.md) | 16 | M5-T39 및 coordinator의 M5 독립 마감 |
+| M7 / B6 | [후보 게시·conflict 복구](M7-B6-INTEGRATION-AND-REPAIR.md) | 15 | M6-T16 및 M6 독립 마감 |
+| M8 / B6-UI | [최소 운영 UI](M8-B6-UI-OPERATIONS.md) | 22 | M7 전체 Task 및 독립 마감 |
+| M9 / B7 | [Self-hosting cutover](M9-B7-SELF-HOSTING-CUTOVER.md) | 5 | M8 전체 Task 및 독립 마감 |
 
-M4–M9는 총 109개다. 각 milestone은 문서와 큐의 표시 순서대로 실행하며 Task ID의 숫자로 재정렬하지 않는다. M4-T09, M5-T23–T42, M7-T15와 M8-T19–T22는 기존 ID를 보존한 보완 Task다. T40은 T32 뒤 T33 앞, T41/T42는 T34 뒤 T35 앞이다. 표의 선행 milestone은 전체 독립 마감 후 다음 범위를 연다. 이 큐의 순차 개발과 B5 제품의 실제 병렬 실행은 다른 층위다.
+기존 M4–M9 113개와 M10 13개, 총 126개 Task다. [큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M10의 첫 미완료부터 처리하고 M5-T39 마감으로 돌아온다. M10은 별도 세션 병렬 의뢰가 가능하며 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
 
-[작업 큐](../handoff/TASKS.md)의 완료 기록과 실행 순서는 유지한다. 2026-09-06 T34 후 기준 M1–M4는 마감 완료, M5는 42개 중 35개 AR 실행 완료이며 첫 미완료는 M5-T41이다. T31 finding은 T40에서 해결·게시됐다. T33 추가 검토 finding의 보완 전에는 T33/T34를 원격 게시 완료로 보지 않는다. 사용자는 최초 계획·GitHub 정리의 origin/main 반영 후 M5 보완 실행을 승인했고 해당 계획은 게시됐다. T39 이후 전체 M5 검토 결과로 사용자에게 마감 승인을 다시 받아야 하며, 이번 지시로 M6를 자동 시작하지 않는다. 현재 상태와 GitHub 대응은 [진행 현황](../handoff/STATUS.md)을 따른다.
+전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존 290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 남은 수정 delta를 Pro 국소 검증한다. M5 연결부·완료 조건과 review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감한다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
 
 ## Task 실행 경계
 
 - Worker는 주입된 Task ID의 절, 이 공통 계약, 루트 [AGENTS.md](../../AGENTS.md), 해당 정본 절과 선행 handoff만 먼저 읽는다. 이전 전체 로그·모든 milestone 문서를 공통 prompt로 넣지 않는다.
-- `선행`은 최소 직전 Task이며 선형 체인의 모든 앞선 산출물을 포함한다. 명시된 다른 단계의 material도 필요하면 public interface로 소비한다. Milestone 마지막의 전체 acceptance를 첫 Task에 당기지 않는다.
+- M4–M9의 `선행`은 최소 직전 Task이며 선형 체인의 모든 앞선 산출물을 포함한다. M10은 별도 문서의 직접 선행 DAG를 따른다. 명시된 다른 단계의 material도 필요하면 public interface로 소비한다. Milestone 마지막의 전체 acceptance를 첫 Task에 당기지 않는다.
 - Task는 주된 owner 하나의 동작을 구현한다. Composition Task는 이미 정의된 command/result를 연결하며 여러 subsystem lifecycle을 재설계하지 않는다. 검증 Task는 앞서 만든 작은 fixture를 묶고 누락 기능을 한꺼번에 구현하지 않는다.
 - Storage·decision·외부 effect·presentation을 각각 이해 가능한 책임으로 유지한다. 순수 계약/판정 다음에 durable write, 이후 executor와 wiring을 연결한다. 아직 미구현 안전 경계는 **실패 폐쇄**하며 실제 dispatch/publish 경로에 조기 노출하지 않는다.
 - Task의 완료 조건을 만족하는 focused regression을 실행한다. 다른 플랫폼은 native/compile-only/미수행을 구분한다. 전체 suite·CI·별도 acceptance engine을 Flow의 영구 mandatory Node로 만들지 않는다.
