@@ -1,5 +1,7 @@
 # Bootstrap 로드맵
 
+현재 실행 편성은 **M4 → M10 → M5 잔여 마감 → M6–M9**다. [M10](design/M10-PR133-REVIEW-REMEDIATION.md)은 PR 133의 남은 지적 12건과 결합 검증을 처리한다. 기존 M5 구현·승인된 T39 live·post-T25 전체 리뷰를 보존하고 수정 delta 검증과 admission 뒤 M5를 마감한다. B0–B7 제품 단계와 기존 Task ID는 바꾸지 않는다.
+
 > 상태: 초기 implementation roadmap
 
 목표는 완성된 제품을 한 번에 만드는 것이 아니라, 기존 Auto Relay를 외부 개발 harness로 사용해 Igor Theora의 최소 self-hosting loop를 먼저 살리는 것이다.

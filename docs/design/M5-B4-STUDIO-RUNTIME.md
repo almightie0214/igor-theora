@@ -1,8 +1,8 @@
 # M5 — B4 Studio 직접 HTTP runtime과 실행 안전 경계
 
-> 상태: T34와 T40까지 개별 실행 완료 · 호출 identity 보완 T41/T42, T35–T39와 전체 독립 마감 대기. M6는 전체 검토 뒤 사용자 마감 승인과 후속 진행 지시를 받기 전 자동 시작하지 않는다.
+> 상태: 45/46개 개별 완료. 승인된 T39 live와 post-T25 전체 리뷰는 완료했다. [M10](M10-PR133-REVIEW-REMEDIATION.md) 수정·국소 검증 뒤 coordinator가 M5-T39와 M5 잔여 마감을 기록하고 기존 승인에 따라 M6–M9로 진행한다.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 기본 22개와 후속 T23–T42를 포함한 42개 Task를 표시 순서대로 수행한다. T19 → T23 → T24 → T20 → T21 → T22 → T25 → T26–T32 → T40 → T33–T34 → T41 → T42 → T35–T39이며 ID 숫자로 재정렬하지 않는다. [T40 binding 보완](M5-OAUTH-BINDING-REMEDIATION.md)은 T31의 확인된 결함을 해소하며 T39 종료선과 전체 사용자 마감 재승인 경계는 유지한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md)과 [큐](../handoff/TASKS.md). 기본 22개와 후속 T23–T46, 총 46개 Task의 기존 ID·완료·실행 이력을 유지한다. 현재 표시 순서는 M4 → M10 → M5 잔여 마감이며 과거 M5 구현을 다시 실행하지 않는다.
 
 2026-09-06 추가 방향: M6 진입 전에 [Studio 자체 OAuth 계정·공통 호출 계약과 provider별 adapter 보완안](M5-STUDIO-OAUTH-REMEDIATION.md)을 [T26–T39 실행 계약](M5-STUDIO-OAUTH-TASKS.md)에 따라 구현·검증한다. 사용자 선택으로 초기 실제 활성 provider는 Codex(OpenAI)이며 다른 provider는 후속 활성화다. 기존 T25와 전체 M5 마감을 대체하지 않고 과거 구현·검증 범위를 OAuth 완료로 재해석하지 않는다.
 
@@ -220,7 +220,7 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 선행: M5-T17.
 - 먼저 읽기: [정본 절](../agent-run-budget.md#4-progress-lease)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Step/Invocation/ToolCall telemetry, durable checkpoint와 기계적 진전·무진전 관찰을 연결한다. 유효 진전에서 lease를 자동 갱신한다.
-- 완료 조건: 미지정 max_steps로 50회 이상 진전하는 fixture가 계속된다. 동일 행동 반복은 checkpoint/교정/suspend 경로로 가고 단순 whitespace 변경을 진전으로 신뢰하지 않는다.
+- 완료 조건: 미지정 max_steps로 새로운 자료와 반복 자료 모두 50회 이상 실행할 수 있다. 진전이 감지되지 않으면 자연어 교정 내용을 Tool 결과 뒤의 다음 모델 요청에 전달하고 계속하며, 무진전 구간 횟수만으로 중단하지 않는다. 단순 whitespace 변경과 자기 보고를 진전으로 신뢰하지 않는다. 명시적 예산·사용자 취소·미정산 effect 경계는 유지한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M5-T19
@@ -309,4 +309,4 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 완료 조건: 실제 Flow publish→producer Artifact 정산→consumer claim→Crew resolve→Bridge admission→Studio loop의 local deterministic HTTP fixture에서 Goal/Task objective와 필요한 input 내용이 실제 요청에 도달함을 검사한다. 큰 입력은 bounded exact-open으로 원본/digest를 확인하고, canned final response만으로 입력 전달을 판정하지 않는다. Wrong Project/stale 또는 바뀐 claim·input binding, missing payload, admission 이후 입력 대체, 다른 Run/Lane의 source 접근을 거부한다. Reopen/후속 context에서도 고정 원본과 receipt 불변을 검증한다.
 - 검증·인계: 기존 실패 재현의 canary 누락을 확인한 뒤 위 실제 envelope 회귀를 통과시키고, 관련 privacy/context/budget/reservation 회귀 및 새 exact-tree 구조 gate의 stdout/stderr/명시 exit를 보존한다. `studio-runtime-acceptance.md`에 새 source-linked 검증과 M6 소비 경계를 반영한다. T22 원 direct gate는 숫자 exit가 원본 tool result에 없어 확정할 수 없었음을 구분하고, 마감 reviewer의 명시적 fresh gate exit 0과 보완 후 gate를 별도 기록한다. 외부 유료 inference·Unix native·권한으로 skip된 경계를 PASS로 바꾸지 않는다.
 - 제외: M6 scheduler·worktree allocator·전체 개발 E2E, Room 사용자 dispatch, native provider harness, 일반 paging/hybrid retrieval, 새 manager/framework/owner와 정책 상한 완화. 구현 크기가 책임별 구조 상한을 넘을 전망이면 실제 경계로 추가 분해를 요청하고 기계적으로 파일만 나누지 않는다.
-- 마감: T25 뒤 AR을 멈추고 보완 source를 독립 검증한다. 이어지는 사용자 지정 OAuth 보완은 [T26–T39](M5-STUDIO-OAUTH-TASKS.md)로 수행한다. 최초 전체 Pro 리뷰는 최종 응답을 회수하지 못해 미완료이므로, 모든 보완 뒤 `4637e4c62142bc8314a38cde2e292733348c7a4d`부터 새 최종 head까지 전체 M5 범위를 새 Temporary Chat에서 검토한다. 보완 delta만으로 미완료 전체 리뷰를 대체하거나 M6를 자동 시작하지 않는다.
+- 마감: T25 이후 OAuth 보완과 전체 post-T25 리뷰는 완료했다. 현재 남은 범위는 [M10](M10-PR133-REVIEW-REMEDIATION.md)의 finding 수정 delta 국소 검증과 연결부·완료 조건 확인이다. [현재 조율](../handoff/COORDINATION.md)의 admission 뒤 coordinator가 M5를 마감하며 기존 전체 리뷰·승인된 live를 반복하거나 추가 마감 재승인을 요구하지 않는다.

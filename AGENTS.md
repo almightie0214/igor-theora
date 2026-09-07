@@ -63,6 +63,7 @@
 - Agent Step 수는 기본적으로 telemetry와 무진전 탐지에 사용하며, 횟수가 많다는 이유만으로 진행 중인 작업을 실패시키지 않는다.
 - 무한 반복은 작은 step cap이 아니라 기계적인 Progress Lease, checkpoint, token·비용·시간 budget과 no-progress detection으로 제어한다.
 - Progress Lease는 실제 진전이 관찰되면 Studio가 자동 갱신한다. 매 구간마다 Agent, 사용자, Flow 또는 Maestro의 허가를 받지 않는다.
+- 무진전 관찰은 구체적인 자연어 교정 내용을 다음 모델 요청에 전달하는 데 사용한다. 무진전 구간 횟수만으로 Run을 중단하거나 checkpoint 제출을 계속 실행의 허가 조건으로 삼지 않는다. 명시적 자원 예산, 사용자 취소와 미정산 effect 등 독립적인 중단 조건은 유지한다.
 - 명시적인 hard step cap은 bounded probe나 사용자가 요구한 작업에만 허용하며, 값·출처·이유를 Run Manifest에 기록한다.
 - budget exhaustion은 곧바로 의미적 작업 실패가 아니다. 현재 checkpoint와 remaining work를 가진 resumable 상태로 Flow에 반환할 수 있어야 한다.
 - step budget 소진 시 Tool을 제거하고 미완성 상태에서 best-effort final answer만 강제하는 방식을 기본 동작으로 사용하지 않는다.

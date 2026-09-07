@@ -6,6 +6,8 @@
 
 현재 단계·GitHub milestone/상위 이슈·남은 보완 작업은 [진행 현황](handoff/STATUS.md), 실행 순서는 [Task 큐](handoff/TASKS.md), 마감 근거는 [조율 기록](handoff/COORDINATION.md)을 확인한다.
 
+현재 M5 리뷰 보완의 범위·선행·병렬 배정은 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원 지적과 완료된 loop-F03 근거는 [PR 133 finding](design/m5-review-findings.md)을 따른다. 실행 순서는 M4 → M10 → M5 잔여 마감 → M6–M9다.
+
 ## 읽는 순서
 
 1. [용어와 소유권](glossary-and-ownership.md)
