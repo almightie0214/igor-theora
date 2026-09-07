@@ -34,6 +34,7 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 	b.Edges = sortValues(b.Edges)
 	for i := range b.Tasks {
 		g := &b.Tasks[i].Graph
+		g.Development = canonicalDevelopment(g.Development)
 		g.Nodes = append([]Node{}, g.Nodes...)
 		for j := range g.Nodes {
 			n := &g.Nodes[j]

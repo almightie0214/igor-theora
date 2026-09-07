@@ -33,6 +33,9 @@ func validateExecution(g ExecutionGraph, path string, globalIDs map[NodeID]bool)
 	if err := validateBindings(g, path); err != nil {
 		return err
 	}
+	if err := validateDevelopmentGraph(g); err != nil {
+		return err
+	}
 	return validateCompletion(g, arcs, nodes, path+".completion_nodes")
 }
 
@@ -107,6 +110,9 @@ func validateCompletion(g ExecutionGraph, arcs map[NodeID][]NodeID, nodes map[No
 	}
 	for _, n := range g.Nodes {
 		if len(arcs[n.ID]) == 0 && !seen[n.ID] {
+			if binding, ok := developmentBinding(g, n.ID); ok && binding.Retired {
+				continue
+			}
 			return invalid(InvalidCompletion, path, "every leaf must be a completion node")
 		}
 	}

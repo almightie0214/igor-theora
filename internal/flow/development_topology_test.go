@@ -1,0 +1,108 @@
+package flow
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func TestDevelopmentPublishRejectsConsumesOnlyTopology(t *testing.T) {
+	b := developmentSettlementBundle()
+	g := &b.Tasks[0].Graph
+	g.Edges = g.Edges[:len(g.Edges)-1] // Keep the Review -> Publish Artifact binding.
+	ctx := context.Background()
+	r, err := Open(ctx, fileDatabase(t, storePath(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "invalid-topology", Bundle: b}); !errors.Is(err, ErrDevelopmentExpansion) {
+		t.Fatalf("Consumes-only topology accepted: %v", err)
+	}
+	var count int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_graphs").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("invalid graph persisted: %d %v", count, err)
+	}
+	// The normal control topology remains publishable, claimable and settleable.
+	r, c := developmentSettlementFixture(t)
+	if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func developmentIndirectBranchBundle(incoming bool) GoalBundle {
+	b := developmentSettlementBundle()
+	g := &b.Tasks[0].Graph
+	g.Nodes, g.Edges, g.Development.Nodes = g.Nodes[:1], nil, nil
+	stages := []DevelopmentExpansionNode{
+		{ID: NodeID(DevelopmentReview), Stage: DevelopmentGate, Round: 1, BranchID: "main"},
+		{ID: "review-a", Stage: DevelopmentReview, Round: 1, BranchID: "main"},
+		{ID: NodeID(DevelopmentPublish), Stage: DevelopmentPublish, Round: 1, BranchID: "main"},
+		{ID: "gate-b", Stage: DevelopmentGate, Round: 1, BranchID: "other"},
+		{ID: "review-b", Stage: DevelopmentReview, Round: 1, BranchID: "other"},
+		{ID: "publish-b", Stage: DevelopmentPublish, Round: 1, BranchID: "other"},
+	}
+	for _, stage := range stages {
+		n := developmentNodeFor(*g, stage)
+		g.Nodes = append(g.Nodes, n)
+		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: n.ID, Stage: stage.Stage, Round: 1, BranchID: stage.BranchID})
+		for _, port := range n.Inputs {
+			from := NodeID("seed")
+			if port.Name == "review" {
+				from = "review-a"
+				if stage.BranchID == "other" {
+					from = "review-b"
+				}
+			}
+			g.Edges = append(g.Edges, Edge{From: from, To: n.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
+		}
+	}
+	ordinary := g.Nodes[0]
+	ordinary.ID, ordinary.Key, ordinary.Outputs = "ordinary", "ordinary", nil
+	g.Nodes = append(g.Nodes, ordinary)
+	g.Edges = append(g.Edges,
+		Edge{From: NodeID(DevelopmentReview), To: "review-a", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
+		Edge{From: "review-a", To: NodeID(DevelopmentPublish), Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
+		Edge{From: "gate-b", To: "review-b", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
+		Edge{From: "review-b", To: "publish-b", Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
+		Edge{From: "ordinary", To: "gate-b", Kind: RequiresSuccess},
+	)
+	if incoming {
+		g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentReview), To: "ordinary", Kind: RequiresSuccess}, Edge{From: "ordinary", To: "review-a", Kind: RequiresSuccess})
+	} else {
+		g.Edges = append(g.Edges, Edge{From: "review-a", To: "ordinary", Kind: RequiresSuccess})
+	}
+	g.CompletionNodes = []NodeID{NodeID(DevelopmentPublish), "publish-b"}
+	return b
+}
+
+func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
+	for _, incoming := range []bool{false, true} {
+		name := "outgoing"
+		if incoming {
+			name = "incoming"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := developmentIndirectBranchBundle(incoming)
+			r, c := startDevelopmentSettlement(t, b)
+			c.Outcome = string(DevelopmentGateViolation)
+			port := developmentPort("gate", "gate_report")
+			c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: []byte("violation"), Digest: sha256.Sum256([]byte("violation"))}}
+			a := developmentApplication(t, r, c)
+			before := developmentCounts(t, r)
+			if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrDevelopmentExpansion) {
+				t.Errorf("unsafe replacement accepted: %v", err)
+			}
+			if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
+				t.Errorf("partial acceptance: %v -> %v", before, after)
+			}
+			for id, want := range map[NodeID]string{NodeID(DevelopmentReview): "running", "review-a": "pending", "ordinary": "pending", "gate-b": "pending", "review-b": "pending", "publish-b": "parked"} {
+				var state string
+				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=1", id).Scan(&state); err != nil || state != want {
+					t.Errorf("%s: %s, want %s: %v", id, state, want, err)
+				}
+			}
+		})
+	}
+}

@@ -1,0 +1,152 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"reflect"
+)
+
+// DevelopmentExpansionApplication supplies only new nodes' Artifact bindings.
+// Stage executors/policies come from the pinned template. Assignment producers
+// must supply the fix_assignment contract; Flow does not choose a Fixer here.
+// No callback or external effect runs in the transaction.
+type DevelopmentExpansionApplication struct {
+	Plan     DevelopmentExpansionPlan
+	Bindings []Edge
+}
+
+// SettleDevelopment accepts a result and its exact expansion in Root.Settle's
+// transaction. Replay returns the sealed receipt before revision/epoch checks.
+func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, application DevelopmentExpansionApplication) (SettleReceipt, error) {
+	return r.settle(ctx, c, &application)
+}
+
+func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int) (*GoalBundle, error) {
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
+	if err != nil {
+		return nil, err
+	}
+	var managed bool
+	for _, task := range s.Bundle.Tasks {
+		if task.ID == q.Task {
+			_, managed = developmentBinding(task.Graph, q.Node)
+		}
+	}
+	if !managed {
+		if a != nil {
+			return nil, ErrDevelopmentExpansion
+		}
+		return nil, nil
+	}
+	if c.Class != "success" || c.EffectState != "settled" {
+		if a != nil {
+			return nil, ErrDevelopmentExpansion
+		}
+		return nil, nil
+	}
+	if a == nil {
+		return nil, ErrDevelopmentExpansion
+	}
+	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDevelopmentPreconditions(s, q.Node, snapshot, a.Plan); err != nil {
+		return nil, err
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDevelopmentReplacementBindings(g, plan); err != nil {
+		return nil, err
+	}
+	if !reflect.DeepEqual(plan, a.Plan) {
+		return nil, ErrDevelopmentExpansion
+	}
+	next, err := buildDevelopmentRevision(b, g, q.Task, *a)
+	return &next, err
+}
+
+func checkDevelopmentPreconditions(s DecisionSnapshot, source NodeID, snapshot DevelopmentExpansionSnapshot, plan DevelopmentExpansionPlan) error {
+	// Until binding-lineage rebasing is connected, do not copy an in-flight or
+	// resumable sibling into a revision where it cannot be safely reconciled.
+	for id, state := range s.Nodes {
+		if id != source && state.HasHistory && !nodeTerminal(state.State) {
+			return ErrRevisionConflict
+		}
+	}
+	if plan.ExpectedRevision != snapshot.Revision || plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
+		return ErrRevisionConflict
+	}
+	return nil
+}
+
+// The planner sees only control edges between managed nodes. Check the full
+// runtime boundary so omitted dependencies cannot propagate skips outside the
+// replacement closure, including paths through ordinary nodes.
+func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentExpansionPlan) error {
+	retired := make(map[NodeID]bool)
+	source, _ := developmentBinding(g, plan.Source)
+	for _, id := range plan.ReplaceNodes {
+		retired[id] = true
+	}
+	for _, edge := range g.Edges {
+		if retired[edge.From] && !retired[edge.To] {
+			return ErrDevelopmentExpansion
+		}
+		if !retired[edge.To] || retired[edge.From] || edge.From == plan.Source {
+			continue
+		}
+		// Only Artifact context producers have an existing boundary contract.
+		// Control dependencies from outside the closure are not source-owned.
+		if edge.Kind != Consumes {
+			return ErrDevelopmentExpansion
+		}
+		if binding, managed := developmentBinding(g, edge.From); managed && binding.BranchID != source.BranchID {
+			return ErrDevelopmentExpansion
+		}
+	}
+	return nil
+}
+
+func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication) (GoalBundle, error) {
+	b = canonicalBundle(b)
+	for i := range b.Tasks {
+		if b.Tasks[i].ID != task {
+			continue
+		}
+		next := &b.Tasks[i].Graph
+		next.Revision.Revision = a.Plan.NextRevision
+		next.CompletionNodes = a.Plan.CompletionNodes
+		for _, id := range a.Plan.ReplaceNodes {
+			for j := range next.Development.Nodes {
+				if next.Development.Nodes[j].ID == id {
+					next.Development.Nodes[j].Retired = true
+				}
+			}
+		}
+		added := make(map[NodeID]bool)
+		for _, node := range a.Plan.AddNodes {
+			added[node.ID] = true
+			next.Nodes = append(next.Nodes, developmentNodeFor(g, node))
+			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
+		}
+		next.Edges = append(next.Edges, a.Plan.AddEdges...)
+		for _, edge := range a.Bindings {
+			if edge.Kind != Consumes || !added[edge.To] {
+				return b, ErrDevelopmentExpansion
+			}
+			next.Edges = append(next.Edges, edge)
+		}
+	}
+	b.Graph.Revision++
+	b = canonicalBundle(b)
+	if err := validatePublishUTF8(PublishCommand{Bundle: b}); err != nil {
+		return b, err
+	}
+	if err := ValidateBundle(b.Project, b); err != nil {
+		return b, err
+	}
+	return b, nil
+}

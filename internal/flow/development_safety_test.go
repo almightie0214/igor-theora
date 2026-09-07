@@ -1,0 +1,113 @@
+package flow
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+)
+
+func TestDevelopmentSettlementConcurrentReplayAndClaim(t *testing.T) {
+	r, c := developmentSettlementFixture(t)
+	a := developmentApplication(t, r, c)
+	var wg sync.WaitGroup
+	receipts := make([]SettleReceipt, 2)
+	errs := make([]error, 3)
+	var claim ClaimReceipt
+	wg.Add(3)
+	for i := range receipts {
+		go func(i int) { defer wg.Done(); receipts[i], errs[i] = r.SettleDevelopment(context.Background(), c, a) }(i)
+	}
+	go func() {
+		defer wg.Done()
+		claim, errs[2] = r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "race-claim"})
+	}()
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(receipts[0], receipts[1]) {
+		t.Fatal("replay differs")
+	}
+	if claim.Request != nil && claim.Request.Node != a.Plan.AddNodes[0].ID {
+		t.Fatalf("partial frontier: %+v", claim)
+	}
+	var revisions, events int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_graphs WHERE id='exec-graph'").Scan(&revisions); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_events WHERE entity_id=?", a.Plan.Identity).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if revisions != 2 || events != 1 {
+		t.Fatalf("duplicate expansion: %d/%d", revisions, events)
+	}
+}
+
+func TestDevelopmentSettlementUnsafeReplacementRollback(t *testing.T) {
+	r, c := developmentSettlementFixture(t)
+	a := developmentApplication(t, r, c)
+	// Simulate a changed replacement observation after planning. State fencing is
+	// checked inside the same transaction, even though the definition is unchanged.
+	if _, err := r.store.db.Exec("UPDATE flow_nodes SET state='running' WHERE id=?", DevelopmentPublish); err != nil {
+		t.Fatal(err)
+	}
+	before := developmentCounts(t, r)
+	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale observation: %v", err)
+	}
+	if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
+		t.Fatal("partial expansion")
+	}
+}
+
+func TestDevelopmentReplacementChecksArtifactConsumers(t *testing.T) {
+	g := developmentSettlementBundle().Tasks[0].Graph
+	p := DevelopmentExpansionPlan{Source: NodeID(DevelopmentReview), ReplaceNodes: []NodeID{NodeID(DevelopmentPublish)}}
+	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentPublish), To: "external-consumer", Kind: Consumes, Output: "publication", Input: "publication"})
+	if err := validateDevelopmentReplacementBindings(g, p); !errors.Is(err, ErrDevelopmentExpansion) {
+		t.Fatalf("retired producer escaped closure: %v", err)
+	}
+}
+
+func TestDevelopmentSettlementOperationalFailureKeepsQuarantine(t *testing.T) {
+	r, c := developmentSettlementFixture(t)
+	c.Class, c.EffectState, c.Outcome = "effect_unknown", "unknown", ""
+	c.Outputs = nil
+	receipt, err := r.Settle(context.Background(), c)
+	if err != nil || receipt.Expansion != nil {
+		t.Fatalf("failure settlement: %+v %v", receipt, err)
+	}
+	var state string
+	if err := r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", c.RunID).Scan(&state); err != nil || state != "quarantined" {
+		t.Fatalf("effect ownership: %s %v", state, err)
+	}
+	b, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
+	if err != nil || b.Graph.Revision != 1 {
+		t.Fatalf("failure expanded: %+v %v", b, err)
+	}
+}
+
+func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
+	b := developmentSettlementBundle()
+	canonical := canonicalBundle(b)
+	digest := canonical.Graph.ContentDigest
+	b.Tasks[0].Graph.Development.Nodes[0].BranchID = "changed"
+	b.Tasks[0].Graph.Development.Executors[0].ExecutorKey = "changed"
+	if canonicalBundle(canonical).Graph.ContentDigest != digest {
+		t.Fatal("borrowed template mutated")
+	}
+	r, c := developmentSettlementFixture(t)
+	current, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Graph.Revision++
+	current.Tasks[0].Graph.Revision.Revision++
+	if _, err := r.Publish(context.Background(), PublishCommand{Project: c.Project, CommandID: "static-replace", ExpectedCurrentRevision: 1, Bundle: current}); !errors.Is(err, ErrRevisionLocked) {
+		t.Fatalf("static replacement unlocked: %v", err)
+	}
+}

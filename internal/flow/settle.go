@@ -42,6 +42,7 @@ type SettleReceipt struct {
 	RunID     string
 	ResultID  string
 	Artifacts map[string]ArtifactBinding
+	Expansion *DevelopmentExpansionPlan `json:",omitempty"`
 }
 
 func canonicalResult(c SettleCommand) SettleCommand {
@@ -55,6 +56,10 @@ func canonicalResult(c SettleCommand) SettleCommand {
 	return c
 }
 func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error) {
+	return r.settle(ctx, c, nil)
+}
+
+func (r Root) settle(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication) (SettleReceipt, error) {
 	var receipt SettleReceipt
 	if r.store == nil {
 		return receipt, ErrRuntimeUnavailable
@@ -70,45 +75,15 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 	if err := validateResultIdentity(c); err != nil {
 		return receipt, err
 	}
-	payload := canonicalResult(c)
-	digest := commandDigest("result", payload)
+	digest := commandDigest("result", canonicalResult(c))
 	var decision failureDecision
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
+		found, err := replaySettlement(ctx, tx, c, digest, &receipt)
 		if err != nil || found {
 			return err
 		}
-		found, err = acceptedResult(ctx, tx, c, digest, &receipt)
-		if err != nil {
-			return err
-		}
-		if found {
-			_, err = tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", c.Project, c.CommandID, digest[:], canonicalJSON(receipt))
-			return err
-		}
-		q, n, err := r.store.settlementRun(ctx, tx, c)
-		if err != nil {
-			return err
-		}
-		if err = settleRunCalls(ctx, tx, c); err != nil {
-			return err
-		}
-		if err = validateSettlement(c, n); err != nil {
-			return err
-		}
-		receipt = SettleReceipt{RunID: c.RunID, ResultID: c.ResultID, Artifacts: make(map[string]ArtifactBinding)}
-		if c.Class == "success" && c.EffectState == "settled" {
-			if err = persistArtifacts(ctx, tx, c, &receipt); err != nil {
-				return err
-			}
-		}
-		if decision, err = persistResult(ctx, tx, c, q, n, digest, payload); err != nil {
-			return err
-		}
-		if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
-			return err
-		}
-		return persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
+		receipt, decision, err = r.store.settleFreshResult(ctx, tx, c, expansion, digest)
+		return err
 	})
 	if err != nil {
 		return SettleReceipt{}, err
@@ -121,6 +96,19 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 	r.store.writer.Unlock()
 	return receipt, nil
 }
+func replaySettlement(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *SettleReceipt) (bool, error) {
+	found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, out)
+	if err != nil || found {
+		return found, err
+	}
+	found, err = acceptedResult(ctx, tx, c, digest, out)
+	if err != nil || !found {
+		return found, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", c.Project, c.CommandID, digest[:], canonicalJSON(out))
+	return true, err
+}
+
 func acceptedResult(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *SettleReceipt) (bool, error) {
 	var stored, data []byte
 	var run string

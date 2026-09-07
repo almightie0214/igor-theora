@@ -65,6 +65,9 @@ func (r Root) Publish(ctx context.Context, c PublishCommand) (PublishReceipt, er
 		if err := ValidateBundle(c.Project, c.Bundle); err != nil {
 			return err
 		}
+		if err := validateDevelopmentInitial(c.Bundle); err != nil {
+			return err
+		}
 		if err := checkPublish(ctx, tx, c); err != nil {
 			return err
 		}

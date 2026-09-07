@@ -149,7 +149,11 @@ func persistTask(ctx context.Context, tx *sql.Tx, b GoalBundle, t Task) error {
 		return err
 	}
 	for _, n := range g.Nodes {
-		_, err := tx.ExecContext(ctx, "INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES(?,?,?,?,?,?,'pending',?)", b.Project, g.Revision.ID, g.Revision.Revision, n.ID, n.Key, t.ID, []byte("[]"))
+		state := NodePending
+		if binding, ok := developmentBinding(g, n.ID); ok && binding.Stage == DevelopmentPublish {
+			state = NodeParked
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES(?,?,?,?,?,?,?,?)", b.Project, g.Revision.ID, g.Revision.Revision, n.ID, n.Key, t.ID, state, []byte("[]"))
 		if err != nil {
 			return err
 		}

@@ -1,0 +1,45 @@
+# 개발 결과와 expansion transaction
+
+Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설명한다. 의미 규칙은 [B5 expansion 정본](graph-execution.md#b5-expansion과-완료-판정), port와 순수 계획은 [개발 template 계약](development-template.md)이 소유한다. 이 경계는 Git/model/Tool 실행, Reviewer payload 인증, Fixer 배정 또는 target ref 게시를 수행하지 않는다.
+
+## Public boundary
+
+- `ExecutionGraph.Development *DevelopmentGraphTemplate`: 개발 Graph의 opt-in이다. `Policy`, stage별 `Executors`와 `DevelopmentNodeBinding{ID, Stage, Round, BranchID, Retired}`를 immutable definition/digest에 포함한다. 없는 Graph의 canonical JSON과 정적 B2 검증은 유지한다.
+- `Root.Publish`: stage의 전체 input/output/outcome과 executor/retry policy, planner와 동일한 control-only topology를 검증한다. `Consumes`만으로 연결하여 non-Publish leaf를 숨긴 Graph는 실행 전에 거부한다. 최초 round만 허용하고 Publish projection은 처음부터 parked다. 실행 후 일반 static replacement는 계속 `ErrRevisionLocked`다.
+- `Root.PlanDevelopment(ctx, result)`: 현재 DB의 Graph·Node·Run/effect 관측으로 T06 planner를 호출한다. caller가 안전하다고 주장한 snapshot을 신뢰하지 않는다. plan 자체는 쓰기 권한이 아니다.
+- `Root.SettleDevelopment(ctx, result, DevelopmentExpansionApplication{Plan, Bindings})`: T06 계획을 기존 `Root.Settle` transaction owner에 전달한다. `Bindings`는 새 Node에만 향하는 `Consumes` Edge다. 모든 필수 input은 정확히 하나의 같은 Graph producer와 type/version으로 연결되어야 한다. executor/policy와 기존 Node 정의·binding은 caller가 변경할 수 없다.
+- `SettleReceipt.Expansion`: 수락된 plan과 identity/result digest/expected revision/snapshot digest를 보존한다. 기존 command/result receipt와 append-only expansion event가 같은 commit에 들어간다.
+
+호출 예시는 `internal/flow/development_settle_test.go`의 `developmentApplication`과 `TestDevelopmentSettlementAtomicRound`다. seed producer는 fixture의 context/assignment Artifact 공급자일 뿐 실제 Reviewer 인증이나 Fixer 배정 구현이 아니다. 제품 호출자는 승인된 executor에서 정규화한 `fix_assignment`와 그 source evidence를 공급해야 한다.
+
+## 원자성과 실패 폐쇄
+
+`settle_transaction.go`의 `settleFreshResult`는 하나의 `sql.Tx`에서 다음을 처리한다.
+
+1. Run epoch/token/current revision, call settlement와 result 계약 검증.
+2. 현재 snapshot으로 plan 재계산, expected revision/snapshot digest 및 전체 plan 일치 검증.
+3. 기존 Artifact 검증·저장, source Run/result/checkpoint와 slot 정산.
+4. 새 execution 및 task Graph revision 게시. source 정산 이후 projection을 새 revision으로 복사하고 새 Node, `skipped(template_replaced)`, 새 completion을 설치.
+5. park/skip/Task·Goal/frontier 판정, event와 command/result/expansion receipt 저장.
+
+오류는 모든 쓰기를 rollback한다. 외부 effect callback은 없다. Reader와 Claim은 commit 전 또는 이후 snapshot만 읽는다. 과거 Graph·Run revision/fixed input/policy/result를 수정하지 않으며 retired Node 정의도 삭제하지 않는다. 순수 planner가 보지 않는 `Consumes`와 일반 Node를 경유하는 control Edge도 실제 Graph에서 검사한다. Replacement 밖으로 나가는 모든 dependency와 source 외부에서 들어오는 control dependency를 거부하여 다른 branch를 generic skip propagation으로 제거하지 않는다. 외부 Artifact context producer의 기존 binding 계약은 유지한다.
+
+같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 아직 수락하지 않은 stale plan은 `ErrRevisionConflict`이며 외부 실행을 재시도하라는 의미가 아니다.
+
+Review pass, conflict, round exhaustion과 Publish는 성공 completion이 아니다. Publish는 계속 parked이며 generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
+
+## 현재 연결 한계
+
+Sibling revision CAS 재계획과 in-flight fixed binding lineage 수락은 M6-T08 범위다. 그 연결 전에는 source 외 history가 있는 nonterminal Node가 존재하면 `ErrRevisionConflict`로 결과 transaction 전체를 거부한다. 이는 running·retry·parked/unknown-effect 실행을 새 revision에서 유실하지 않기 위한 임시 admission 제한이다. 해당 result와 외부 effect는 재실행하거나 버리지 않고 유지해야 한다.
+
+실제 candidate/Gate/Review payload 인증과 Fixer 배정은 후속 executor/evidence owner에 남는다. caller가 제공한 typed Artifact가 인증된 Git/verdict임을 이 transaction이 주장하지 않는다. 실제 Publish 활성화와 Task 성공은 exact-ref 검증을 연결할 때까지 금지한다.
+
+## 검증
+
+M6-T07 base: `64432430eff176b9dcfec8425150fc9542104b86`. Windows native에서 다음을 수행한다.
+
+- `go test ./internal/flow -run TestDevelopment -count=1`: 순수 계획, 단일 transaction, invalid plan/binding/Artifact rollback, stale observation, sealed replay, concurrent settle/claim, 다중 round exhaustion과 downstream fence.
+- `TestDevelopmentSettlementProcessCrash`: 별도 test process를 commit 직전/직후 `os.Exit`로 종료한다. SQLite reopen 후 각각 전체 rollback과 lost-response receipt replay를 검증한다. 실제 provider/Git effect는 없다.
+- `go test -p 1 ./...`, `go vet ./...`, 변경 Go 파일 `gofmt` 및 fresh `structurecheck`.
+
+로그는 relay가 지정한 attempt `paths.tmp`의 `red.log`, `focused.log`, `suite.log`, `vet.log`, `structure.json`, `structure.stderr`에 보존한다. 다른 플랫폼 검증이나 relay 소유 독립 review·commit·통합 완료를 뜻하지 않는다.

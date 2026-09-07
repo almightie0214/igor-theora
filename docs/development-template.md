@@ -1,6 +1,6 @@
 # 개발 template 계약
 
-Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·outcome·completion 계약을 정의한다. 실행 Graph 생성, durable expansion, Studio executor 및 Git publish를 활성화하는 API가 아니다. 동작 정본은 [초기 개발 template](graph-execution.md#초기-개발-template)과 [B5 완료 판정](graph-execution.md#b5-expansion과-완료-판정)이다.
+Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·outcome·completion 계약을 정의한다. 순수 stage 판정과 planner는 실행 권한을 부여하지 않는다. 명시적으로 개발 template을 고정한 Graph의 durable result/expansion은 [단일 transaction 경계](development-settlement.md)가 담당한다. Studio executor와 Git publish는 이 API로 활성화하지 않는다. 동작 정본은 [초기 개발 template](graph-execution.md#초기-개발-template)과 [B5 완료 판정](graph-execution.md#b5-expansion과-완료-판정)이다.
 
 ## Public boundary
 
@@ -33,9 +33,9 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 - Gate violation, changes_requested, Fix 결과, head_changed는 후속 round가 아직 연결되지 않았으므로 `expansion_unavailable` park다.
 - Review pass와 주장된 `ref_confirmed`도 `publish_unavailable` park다. fake Publish success는 없다.
 - Implement/clean/Gate pass의 `TaskActive`는 순수 계약의 중간 판정일 뿐 실행 가능성이나 Task 성공을 선언하지 않는다.
-- 이 API는 payload의 Git identity, gate report, reviewer verdict를 인증하지 않는다. 해당 executor와 evidence validator, atomic result/expansion transaction을 연결하기 전에 일반 `Root.Settle`로 이 계약을 실행 Graph에 우회 등록해서는 안 된다. 일반 B2 Graph 동작은 변경하지 않았다.
+- 이 API는 payload의 Git identity, gate report, reviewer verdict를 인증하지 않는다. 개발 Graph는 `DevelopmentGraphTemplate`으로 소유권과 executor를 고정하고 `Root.SettleDevelopment`로 성공 결과를 정산한다. 일반 `Root.Settle`은 해당 stage의 성공 결과를 거부하며 operational failure는 기존 failure 경계에 남긴다. 일반 B2 Graph 동작은 유지한다.
 
-다음 소비자는 workspace receipt와 immutable implementation Artifact를 이 port 계약에 맞춰 제공한다. Flow Artifact `Sources`에는 기존 project-scoped Artifact ID만 들어간다. Studio 외부 reference는 payload에 보존한다. Expansion identity와 source result digest의 순수 연결은 아래 planner가 제공하며, durable 연결은 후속 transaction 작업 범위다. 실제 Git 게시와 exact-ref evidence를 검증하기 전에는 Publish completion을 활성화하지 않는다.
+다음 소비자는 workspace receipt와 immutable implementation Artifact를 이 port 계약에 맞춰 제공한다. Flow Artifact `Sources`에는 기존 project-scoped Artifact ID만 들어간다. Studio 외부 reference는 payload에 보존한다. Expansion identity와 source result digest의 순수 연결은 아래 planner가 제공하며, durable 연결은 [result/expansion transaction](development-settlement.md)이 제공한다. 실제 Git 게시와 exact-ref evidence를 검증하기 전에는 Publish completion을 활성화하지 않는다.
 
 ## 순수 review round expansion
 
@@ -50,7 +50,7 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 - source는 해당 Run의 running 또는 동일 digest가 봉인된 succeeded 상태여야 한다. outcome/output/type/version/digest, identity, topology/cycle, completion leaf와 생성 ID 충돌을 검사한다. 실패 시 부분 plan 없이 error를 반환한다. 실제 Run claim·권한·payload evidence 인증은 수행하지 않는다.
 - Round exhaustion은 `round_exhausted`, merge conflict는 `integration_conflict`, Review pass는 `publish_unavailable` park다. 모두 source와 result digest로 findings/checkpoint evidence를 가리키며 기존 completion을 보존한다. 새 round의 Publish도 parked leaf다. Task success나 fake publication을 만들지 않는다.
 
-소비 예시는 `internal/flow/development_expansion_test.go`의 `expansionFixture`와 `TestDevelopmentExpansionDeterministicRound`다. 결과의 `ExpectedRevision`·`SnapshotDigest`는 transaction 재검증 입력이고 `NextRevision`은 게시할 revision 번호다. 후속 transaction owner는 source result/Artifact·evidence, stage input binding, Graph revision, replacement skip, completion/frontier, event/receipt를 **한 transaction**에 반영해야 한다. 이 연결 전에는 `DevelopmentDecision`의 기존 `expansion_unavailable` fail-closed 동작을 유지한다. CAS 충돌은 계획 재계산 사유이지 Agent/Tool 재실행 사유가 아니다.
+소비 예시는 `internal/flow/development_expansion_test.go`의 `expansionFixture`와 `TestDevelopmentExpansionDeterministicRound`다. 결과의 `ExpectedRevision`·`SnapshotDigest`는 transaction 재검증 입력이고 `NextRevision`은 게시할 revision 번호다. `Root.SettleDevelopment`는 source result/Artifact·evidence, stage input binding, Graph revision, replacement skip, completion/frontier, event/receipt를 **한 transaction**에 반영한다. 순수 `DevelopmentDecision`의 기존 `expansion_unavailable` fail-closed 동작은 유지한다. CAS 충돌은 계획 재계산 사유이지 Agent/Tool 재실행 사유가 아니다.
 
 ## 검증 근거
 

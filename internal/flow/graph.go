@@ -48,6 +48,7 @@ type ExecutionGraph struct {
 	Nodes           []Node
 	Edges           []Edge
 	CompletionNodes []NodeID
+	Development     *DevelopmentGraphTemplate `json:",omitempty"`
 }
 
 type Node struct {
