@@ -23,6 +23,7 @@ func TestProductionNodeRunExample(t *testing.T) {
 	}
 	defer rt.Close()
 	f := newProductionWireFixture(t)
+	f.nativeNames = true
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
@@ -53,6 +54,7 @@ func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
 	}
 	defer rt.Close()
 	f := newProductionWireFixture(t)
+	f.nativeNames = true
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)

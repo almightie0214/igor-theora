@@ -14,6 +14,7 @@ func TestRouteLocalReserveRevisionReopen(t *testing.T) {
 	r := routeFixture()
 	r.Protocol, r.Effort, r.ContextPolicy = "codex-oauth-profile-v2", "low", "codex-serialized-local-reserve-v1"
 	r.LocalReserveTokens = 16000
+	r.ToolNamePolicy = "codex-function-names-v1"
 	r.CatalogRevisions = map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}
 	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
 	first, err := store.Publish(ctx, c)
@@ -34,7 +35,7 @@ func TestRouteLocalReserveRevisionReopen(t *testing.T) {
 	}
 	_, reopened := openTestStore(t, path)
 	old, err := reopened.Query(ctx, "p", 1)
-	if err != nil || old.Routes[0].LocalReserveTokens != 16000 {
+	if err != nil || old.Routes[0].LocalReserveTokens != 16000 || old.Routes[0].ToolNamePolicy != r.ToolNamePolicy {
 		t.Fatal("old reserve lost", err)
 	}
 }

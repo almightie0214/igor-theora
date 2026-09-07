@@ -49,12 +49,19 @@ wire digest is
 `6314a81866bdac8878cc79e6ed91b58b2ba96b4c64918b95ab6ee38dde214b19`.
 They identify a sent request, not a successful execution.
 
-The current transport drops non-200 response bodies. The HTTP status therefore
+The transport used for this actual call dropped non-200 response bodies. The HTTP status therefore
 does not establish its precise cause or prove no effect under the existing
 contract. Changing account/claim, blindly retrying, fabricating a terminal or
 clearing the hold would not supply that missing evidence. This attempt stops at
 that boundary. Private replay and remote hard budget combinations remain
 unsupported; no evidence says they were exercised successfully here.
+
+Subsequent authorized source work adds prospective sanitized non-200 diagnostics
+and an explicit canonical/native Tool-name policy. The
+[source comparison and tests](../studio-codex-error-evidence.md) establish a
+dotted-name wire defect, but do not establish that it caused this particular 400.
+No new live call was made, no old evidence was backfilled and the original
+effect_unknown/quarantined slot and call hold remain intact.
 
 ## Evidence and validation
 

@@ -21,6 +21,7 @@ type CodexDispatchCommand struct {
 }
 
 type OAuthDispatchEvidence struct {
+	HTTPError                                *CodexHTTPError `json:",omitempty"`
 	Grant                                    GrantBinding
 	CommonDigest, WireDigest, EvidenceDigest [32]byte
 	Request                                  InvocationRequest
@@ -103,6 +104,7 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	if receiveErr == nil {
 		receiveErr = captureOAuthResponse(out.OAuth, decoded)
 	}
+	out.OAuth.HTTPError = decoded.HTTPError
 	out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
 	if err = e.store.saveDispatch(persist, out); err != nil {
 		return out, err

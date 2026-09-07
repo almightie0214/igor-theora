@@ -65,6 +65,7 @@ type InvocationRequest struct {
 	Tier               string                     `json:"tier,omitempty"`
 	ContextPolicy      string                     `json:"context_policy,omitempty"`
 	LocalReserveTokens uint64                     `json:"local_reserve_tokens,omitempty"`
+	ToolNamePolicy     string                     `json:"tool_name_policy,omitempty"`
 	Required           []Capability               `json:"required"`
 	Instructions       []string                   `json:"instructions"`
 	Content            []InvocationContent        `json:"content"`
@@ -125,4 +126,5 @@ type NativeCallMapping struct {
 	NativeItem string `json:"native_item"`
 	NativeCall string `json:"native_call"`
 	StudioCall string `json:"studio_call"`
+	NativeName string `json:"native_name,omitempty"`
 }

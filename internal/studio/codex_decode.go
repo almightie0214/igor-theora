@@ -42,10 +42,11 @@ type codexEvent struct {
 	Response     codexResponse `json:"response"`
 }
 type CodexDecodedInvocation struct {
-	Events   []InvocationEvent
-	Result   InvocationResult
-	Mappings []NativeCallMapping
-	Private  []CodexPrivateMaterial
+	HTTPError *CodexHTTPError `json:",omitempty"`
+	Events    []InvocationEvent
+	Result    InvocationResult
+	Mappings  []NativeCallMapping
+	Private   []CodexPrivateMaterial
 }
 type codexDecodeState struct {
 	request  InvocationRequest
@@ -218,9 +219,9 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 		c.Kind = "text"
 		c.Text = e.Item.Content[0].Text
 	case "function_call":
-		c.Kind = "tool_call"
-		c.Call = &InvocationToolCall{ID: c.ID + "/call", Invocation: s.request.ID, Name: e.Item.Name, Arguments: json.RawMessage(e.Item.Arguments)}
-		s.out.Mappings = append(s.out.Mappings, NativeCallMapping{Provider: s.request.Scope.Provider, Invocation: s.request.ID, NativeItem: e.Item.ID, NativeCall: e.Item.CallID, StudioCall: c.Call.ID})
+		if err := s.finishToolCall(&c, e.Item); err != nil {
+			return err
+		}
 	case "reasoning":
 		if e.Item.Encrypted == "" {
 			return ErrUnavailable

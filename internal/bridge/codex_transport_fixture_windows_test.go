@@ -31,6 +31,7 @@ type productionWireFixture struct {
 	block       chan struct{}
 	entered     chan struct{}
 	omitPercent bool
+	nativeNames bool
 }
 
 func newProductionWireFixture(t *testing.T) *productionWireFixture {
@@ -111,7 +112,33 @@ func (f *productionWireFixture) inference(r *http.Request) (string, error) {
 		case <-f.block:
 		}
 	}
-	return productionStream(turn%2 == 1), nil
+	stream := productionStream(turn%2 == 1)
+	if f.nativeNames {
+		if err := checkFixtureNativeNames(raw); err != nil {
+			return "", err
+		}
+		stream = strings.ReplaceAll(stream, "workspace.read", "workspace_read")
+	}
+	return stream, nil
+}
+
+func checkFixtureNativeNames(raw []byte) error {
+	var wire struct {
+		Tools []struct{ Name string }
+		Input []struct{ Type, Name string }
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	if len(wire.Tools) != 1 || wire.Tools[0].Name != "workspace_read" {
+		return errors.New("invalid native tool definition")
+	}
+	for _, item := range wire.Input {
+		if item.Type == "function_call" && item.Name != "workspace_read" {
+			return errors.New("invalid native history name")
+		}
+	}
+	return nil
 }
 
 func productionStream(tool bool) string {

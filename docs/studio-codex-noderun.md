@@ -121,6 +121,11 @@ Those requirements must not be silently removed from an existing role. The
 example's two minute wall allowance is explicit operator configuration; there is
 no step cap or token/monetary guarantee. Tool authority is only `workspace.read`.
 
+For a new live admission with dotted canonical Tool names, explicitly set
+`Crew.Routes[0].ToolNamePolicy` to `codex-function-names-v1`. This codec policy
+keeps canonical authority and native names separate; historical empty-policy
+requests remain unchanged. See [name and error evidence](studio-codex-error-evidence.md).
+
 The example publishes two independent probe tasks. After the first succeeds,
 change only `Claim.CommandID` to `probe-claim-2` and run the same configuration
 again. Setup commands replay their immutable receipts and Flow chooses the next

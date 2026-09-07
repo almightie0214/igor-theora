@@ -30,6 +30,7 @@ type RoleRoutePreference struct {
 	ContextPolicy string `json:",omitempty"`
 	// LocalReserveTokens is operator-selected headroom, never provider metadata.
 	LocalReserveTokens   uint64               `json:",omitempty"`
+	ToolNamePolicy       string               `json:",omitempty"`
 	CatalogRevisions     map[AccountID]string `json:",omitempty"`
 	RequiredCapabilities []Capability
 	ApprovedPool         []AccountID `json:",omitempty"`
@@ -112,7 +113,7 @@ func canonicalRoutes(routes []RoleRoutePreference) []RoleRoutePreference {
 
 func validateObservedRoute(r RoleRoutePreference) error {
 	if r.Protocol == "" {
-		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || r.LocalReserveTokens != 0 || len(r.CatalogRevisions) != 0 {
+		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || r.LocalReserveTokens != 0 || r.ToolNamePolicy != "" || len(r.CatalogRevisions) != 0 {
 			return fmt.Errorf("observed route requires explicit protocol")
 		}
 		return nil

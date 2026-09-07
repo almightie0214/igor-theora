@@ -134,6 +134,7 @@ type admittedRoute struct {
 	Provider, Model                       string
 	Protocol, Effort, Tier, ContextPolicy string
 	LocalReserveTokens                    uint64
+	ToolNamePolicy                        string
 	CatalogRevisions                      map[AccountID]string
 	RequiredCapabilities                  []Capability
 	ApprovedPool                          []AccountID

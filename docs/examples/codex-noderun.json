@@ -114,6 +114,7 @@
         "Provider": "openai",
         "Model": "MODEL_ID",
         "Protocol": "codex-oauth-profile-v2",
+        "ToolNamePolicy": "codex-function-names-v1",
         "Effort": "EFFORT_ID",
         "Tier": "",
         "ContextPolicy": "codex-serialized-estimate-v1",

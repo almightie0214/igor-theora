@@ -23,6 +23,7 @@ func TestProductionNodeRunLocalReserveCorrection(t *testing.T) {
 	defer rt.Close()
 	f := newProductionWireFixture(t)
 	f.omitPercent = true
+	f.nativeNames = true
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)

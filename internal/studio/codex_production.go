@@ -41,7 +41,7 @@ func codexRequestOptions(r InvocationRequest) error {
 		return ErrUnavailable
 	}
 	if r.Scope.Protocol == CodexProfileRevision {
-		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || r.LocalReserveTokens != 0 || len(r.Required) != 0 {
+		if !codexLegacyOptions(r) {
 			return ErrUnavailable
 		}
 		return nil
@@ -52,6 +52,9 @@ func codexRequestOptions(r InvocationRequest) error {
 	if !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) {
 		return ErrUnavailable
 	}
+	if !validCodexToolNamePolicy(r.ToolNamePolicy) {
+		return ErrUnavailable
+	}
 	if len(r.Private) != 0 {
 		return ErrUnavailable
 	}
@@ -59,6 +62,10 @@ func codexRequestOptions(r InvocationRequest) error {
 		return ErrUnavailable
 	} // use explicit empty tier for wire omission
 	return nil
+}
+
+func codexLegacyOptions(r InvocationRequest) bool {
+	return r.Effort == "" && r.Tier == "" && r.ContextPolicy == "" && r.LocalReserveTokens == 0 && r.ToolNamePolicy == "" && len(r.Required) == 0
 }
 
 func validCodexContextPolicy(policy string, reserve uint64) bool {

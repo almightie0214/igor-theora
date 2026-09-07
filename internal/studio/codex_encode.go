@@ -36,9 +36,13 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
+	names, err := codexToolNames(r)
+	if err != nil {
+		return out, err
+	}
 	input := []any{}
 	for _, c := range r.Content {
-		item, e := encodeCodexContent(c, historyMappings)
+		item, e := encodeCodexContent(c, historyMappings, names)
 		if e != nil {
 			return out, e
 		}
@@ -49,9 +53,9 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 		return out, err
 	}
 	input = append(input, material...)
-	tools := []any{}
-	for _, t := range r.Tools {
-		tools = append(tools, map[string]any{"type": "function", "name": t.Name, "parameters": t.Schema})
+	tools, err := encodeCodexTools(r.Tools, names)
+	if err != nil {
+		return out, err
 	}
 	fields := map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "input": input, "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}}
 	if r.Scope.Protocol == CodexProductionRevision {
@@ -117,7 +121,7 @@ func validateCodexPrivateFields(body []byte) error {
 	return nil
 }
 
-func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMapping) (any, error) {
+func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMapping, names map[string]string) (any, error) {
 	if c.Kind == "text" {
 		if c.Role == "tool" {
 			return nil, ErrUnavailable
@@ -136,7 +140,11 @@ func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMappi
 	}
 	found := mappings[call]
 	if c.Call != nil {
-		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": c.Call.Name, "arguments": string(c.Call.Arguments)}, nil
+		name, err := codexEncodedToolName(c.Call.Name, names)
+		if err != nil || (names != nil && found.NativeName != name) {
+			return nil, ErrConflict
+		}
+		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": name, "arguments": string(c.Call.Arguments)}, nil
 	}
 	if c.Result.Status == ToolEffectUnknown {
 		return nil, ErrUnavailable
