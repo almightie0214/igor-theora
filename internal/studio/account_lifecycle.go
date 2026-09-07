@@ -23,7 +23,7 @@ func (s *Store) AccountLifecycle(ctx context.Context, c AccountLifecycleCommand)
 	request, _ := json.Marshal(struct {
 		Kind    string
 		Command AccountLifecycleCommand
-	}{"account-lifecycle-v1", c})
+	}{"account-lifecycle", c})
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, found, e := accountReplay(ctx, tx, c.Command, request)
 		if e != nil {

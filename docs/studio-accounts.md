@@ -12,7 +12,19 @@ commands are described in the [production contract](studio-codex-production.md).
 There is no API-key executor or static-model execution fallback.
 
 Account commands retain current revision CAS and immutable command/digest
-identity. Grants can become ready only through verified provider evidence.
+identity. The persisted request `Kind` is `operator-account` for create/rename
+(with `Create` distinguishing them) and `account-lifecycle` for disable/disconnect.
+These are unversioned internal discriminators, not schema versions.
+
+Replay compares exact request bytes for the same CommandID (`Command` in Go).
+A stored `operator-account-v1` or `account-lifecycle-v1` request therefore conflicts
+with the current request under that same CommandID and returns `ErrConflict`, even
+when all command fields otherwise match. Reopen does not rewrite those receipts.
+There is no fallback, dual read/write, automatic conversion, data reset or hold
+release; a conflict is not permission to retry an uncertain effect under a new ID.
+`JournalSchemaVersion = 2` remains unchanged and is a separate storage marker.
+
+Grants can become ready only through verified provider evidence.
 Metadata publication cannot authenticate, revive revoked credentials or substitute
 another principal. Capacity zero disables new admission. A shared provider quota
 group is one Flow resource across all its aliases.

@@ -47,7 +47,7 @@ func (s *Store) operatorAccountCommand(ctx context.Context, c OperatorAccountCom
 		Kind    string
 		Create  bool
 		Command OperatorAccountCommand
-	}{"operator-account-v1", create, c})
+	}{"operator-account", create, c})
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, found, e := accountReplay(ctx, tx, c.Command, request)
 		if e != nil {
