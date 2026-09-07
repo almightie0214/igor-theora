@@ -1,0 +1,112 @@
+package studio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// Git runs with the process owner's executable, but never inherited repository,
+// index or object overrides. Hooks cannot turn allocation into arbitrary effects.
+func worktreeCommand(ctx context.Context, repo string, args ...string) (string, error) {
+	command := []string{"-C", repo, "-c", "core.hooksPath=", "-c", "submodule.recurse=false"}
+	cmd := exec.CommandContext(ctx, "git", append(command, args...)...)
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("worktree Git %s failed: %w: %s", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func exactGitOID(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func physicalDirectory(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errors.New("absolute worktree directory required")
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("worktree path is not a directory")
+	}
+	return filepath.Clean(real), nil
+}
+
+func gitPhysicalPath(ctx context.Context, repo, option string) (string, error) {
+	path, err := worktreeCommand(ctx, repo, "rev-parse", "--path-format=absolute", option)
+	if err != nil {
+		return "", err
+	}
+	return physicalDirectory(path)
+}
+
+func validateOwnedWorktree(ctx context.Context, r WorktreeReceipt) error {
+	// A symlink/junction replacement is not ownership, even if it leads to Git.
+	path, err := physicalDirectory(r.Path)
+	if err != nil {
+		return err
+	}
+	if path != r.Path {
+		return ErrConflict
+	}
+	for option, want := range map[string]string{"--show-toplevel": r.Path, "--git-common-dir": r.CommonDir, "--absolute-git-dir": r.GitDir} {
+		actual, err := gitPhysicalPath(ctx, r.Path, option)
+		if err != nil {
+			return err
+		}
+		if actual != want {
+			return ErrConflict
+		}
+	}
+	// The back pointer and allocation-specific lock prove the Git registration
+	// still names this checkout. A copied .git file alone cannot satisfy this.
+	back, err := os.ReadFile(filepath.Join(r.GitDir, "gitdir"))
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(strings.TrimSpace(string(back))) != filepath.Join(r.Path, ".git") {
+		return ErrConflict
+	}
+	lock, err := os.ReadFile(filepath.Join(r.GitDir, "locked"))
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(lock)) != r.Owner {
+		return ErrConflict
+	}
+	branch, err := worktreeCommand(ctx, r.Path, "symbolic-ref", "HEAD")
+	if err != nil {
+		return err
+	}
+	if branch != r.Branch {
+		return ErrConflict
+	}
+	_, err = worktreeCommand(ctx, r.Path, "merge-base", "--is-ancestor", r.Base, "HEAD")
+	return err
+}
