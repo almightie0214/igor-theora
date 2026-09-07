@@ -20,7 +20,7 @@
 
 기존 M4–M9 113개와 M10 13개, 총 126개 Task다. [큐](../handoff/TASKS.md)의 표시 순서대로 실행하며 ID 숫자로 재정렬하지 않는다. 기존 완료 체크는 유지한다. M10의 첫 미완료부터 처리하고 M5-T39 마감으로 돌아온다. M10은 별도 세션 병렬 의뢰가 가능하며 직접 선행·작업 묶음은 M10 문서를 따른다. 이 운영 방식은 M6 제품의 병렬 scheduler 구현과 구분한다.
 
-전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존 290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 남은 수정 delta를 Pro 국소 검증한다. M5 연결부·완료 조건과 review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감한다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
+전체 M5 post-T25 리뷰 범위는 `68eba409833dc587671c4eca721552acefba0741` → `1404b96b1f59f9d1019cf0eb1875837f70aafa13`이다. 기존 290파일 전체 리뷰를 반복하지 않고 [finding](m5-review-findings.md)의 남은 수정 delta를 Pro 국소 검증한다. T13은 loop-F03 포함 전체 13건 보완의 최종 통합 Pro 리뷰와 M5 연결부·완료 조건 확인을 수행한다. 이미 완료된 수정도 이 최종 확인에서 제외하지 않는다. review/gate/tree/non-force/target-ref admission을 확인한 coordinator가 마감한다. 승인된 T39 live와 loop-F03의 완료는 유지하며 추가 마감 재승인 없이 등록된 M6–M9를 진행한다.
 
 ## Task 실행 경계
 
