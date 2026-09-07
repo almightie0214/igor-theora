@@ -30,7 +30,7 @@ GitHub: [M10 milestone](https://github.com/almightie0214/igor-theora/milestone/1
 | [M10-T10](#m10-t10) | [#144](https://github.com/almightie0214/igor-theora/issues/144) | milestone-F02 | T46와 OAuth 지원 문서를 현재 단일 계약으로 정리 | M10-T08, M10-T12 |
 | [M10-T11](#m10-t11) | [#145](https://github.com/almightie0214/igor-theora/issues/145) | milestone-F03 | 사람용 next와 실제 큐 순서의 일치 확인 | M10-T09 |
 | [M10-T12](#m10-t12) | [#146](https://github.com/almightie0214/igor-theora/issues/146) | LOCAL-POL01 | 내부 요청 discriminator의 불필요한 revision 제거 | 없음 |
-| [M10-T13](#m10-t13) | [#147](https://github.com/almightie0214/igor-theora/issues/147) | 통합 검증 | 수정 delta 독립 검증과 M5 마감 인계 | M10-T01–M10-T12 모두 |
+| [M10-T13](#m10-t13) | [#147](https://github.com/almightie0214/igor-theora/issues/147) | 통합 검증 | 전체 보완의 최종 통합 리뷰와 M5 마감 인계 | M10-T01–M10-T12 모두 |
 
 선행 없음은 위 공통 baseline이 준비됐음을 전제로 한다. T01→T02는 terminal mirror 공유, T02→T03은 codec fixture와 최종 의미 비교, T05→T06→T07은 finishNativeLoop와 budget/checkpoint 복구 계약 공유 때문에 직렬화한다. T07은 T04의 최초·재개 context도 함께 소비한다. T10은 운영 안내 T08과 현재 discriminator T12를 반영한다.
 
@@ -66,7 +66,7 @@ GitHub: [M10 milestone](https://github.com/almightie0214/igor-theora/milestone/1
 
 각 수정 Task는 원 finding과 현재 source를 대조하고 최소 수정, 관련 회귀, 구조 budget, exact base/head/tree, 남은 위험을 인계한다. 원 재현 PASS는 결함 재현 성공이지 수정 검증 PASS가 아니다. 문서 Task는 source 대조·링크·상태 일치로 확인하며 의미 없는 테스트를 추가하지 않는다.
 
-독립 Reviewer pass와 fresh 구조 gate, reviewed tree identity, non-force integration, target ref confirmation을 admission 근거로 남긴다. Pro 수정 검증은 **해당 수정 delta와 finding**으로 한정해 개별 후보 또는 정확히 고정한 결합 후보에 수행한다. 이미 검증한 변경을 새 material delta 없이 반복하지 않는다. T13은 기존 결과를 결합하고 새 결합 변경만 추가 검증한다. loop-F03의 사용자 지시상 추가 Pro 리뷰 면제는 그대로 보존한다.
+독립 Reviewer pass와 fresh 구조 gate, reviewed tree identity, non-force integration, target ref confirmation을 admission 근거로 남긴다. Pro 수정 검증은 **해당 수정 delta와 finding**으로 한정해 개별 후보 또는 정확히 고정한 결합 후보에 수행한다. 이미 검증한 변경을 새 material delta 없이 반복하지 않는다. T13은 새 변경 유무와 관계없이 loop-F03과 나머지 12건을 모두 포함한 최종 통합 후보의 독립 Pro 리뷰를 수행한다. 각 수정의 개별 검증 근거는 재사용하되 연결부와 M5 완료 조건의 누락은 최종 상태에서 확인한다. loop-F03의 당시 개별 추가 리뷰 생략은 이 최종 리뷰의 제외 근거가 아니다.
 
 Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / nesting 4다. 권장 파일 400 / 함수 60을 넘으면 책임 분리 또는 구체적 유지 근거를 남긴다. Studio·Flow·Crew·Bridge 소유 경계, 단일 현재 계약, count-unbounded와 자연어 progress guidance를 유지한다. 예산·취소·미정산 경계 완화, compatibility/migration·새 owner/framework 추가는 범위 밖이다.
 
@@ -182,12 +182,15 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 
 ### M10-T13
 
-**수정 delta 독립 검증과 M5 마감 인계**
+**전체 보완의 최종 통합 리뷰와 M5 마감 인계**
 
 - 원 finding: 통합 검증. 직접 선행: M10-T01–M10-T12 모두.
 - 수정 경계: M10 수정 후보와 `docs/design/m5-review-findings.md`, T39 acceptance, M5 완료 조건.
 - 재현/확인: 개별 수정만으로 M5 연결부와 전체 마감 근거를 대신할 수 없다.
-- 완료 조건: 남은 12개 항목의 변경/검증/판정/통합 commit 대응표와 최종 exact-tree fresh 구조 gate를 남긴다. 기존 리뷰에 수정 delta와 관련 finding만 추가 Pro 국소 검증한다. route→grant→dispatch→Tool/context/budget→Bridge→Flow 연결과 완료 조건 누락을 확인한다. 미해결 blocker가 없고 reviewed tree identity·non-force 게시·target ref를 확인하면 coordinator에 M5-T39 마감을 인계한다. T39와 M5 상위 이슈의 실제 마감은 그 소유자가 별도로 기록한다. 기존 290파일 전체 리뷰·완료된 live·loop-F03 추가 리뷰를 반복하지 않는다.
+- 완료 조건: **loop-F03을 포함한 전체 13건의 보완**을 최종 exact commit/tree에서 독립 Pro로 통합 리뷰한다. 각 항목의 수정 commit·현재 source·완료 조건·기존 검증·최종 리뷰 판정을 대응표에 남긴다. 이미 완료된 수정이나 새 delta가 없는 항목도 최종 연결부·완료 조건 확인에서 제외하지 않는다.
+- 리뷰 입력: loop-F03의 통합 commit 655e572, M10-T01–T12 수정 delta·관련 finding, 최종 후보의 관련 호출/소비 경로, 기존 post-T25 전체 리뷰와 검증 근거, M5 완료 조건. 과거 290파일 전체 diff를 다시 리뷰하는 대신 모든 보완과 그 연결부를 빠짐없이 다룬다.
+- 결합 확인: route→grant→dispatch→Tool/context/budget→Bridge→Flow 연결과 완료 조건 누락을 확인한다. loop-F03의 자연어 guidance 전달·Tool 결과 순서·user role·instructions/Tool 권한·무진전 시 계속 실행이 context 구성/재개, wall budget/terminal, checkpoint 계승, 취소·unknown effect 정산 수정과 함께 유지되는지도 확인한다. 필요한 결합 회귀를 수행하고 기존 live PASS는 재사용한다.
+- 마감 인계: 전체 13건의 최종 통합 리뷰 PASS, 미해결 blocker 0, 최종 exact-tree fresh 구조 gate, reviewed tree identity·non-force 게시·target ref를 확인한 뒤 coordinator에 M5-T39 마감을 인계한다. T39와 M5 상위 이슈의 실제 마감은 그 소유자가 별도로 기록한다. 개별 수정 PASS만으로 최종 리뷰를 대신하지 않는다. 완료된 OAuth 실호출과 기존 290파일 전체 리뷰는 반복하지 않는다.
 
 
 ## 마감

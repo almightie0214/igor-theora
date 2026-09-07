@@ -60,7 +60,7 @@
   - 확정한 동작: 사용자 지시에 따라 checkpoint 요청→교정→중단의 단계적 종료를 제거했다. 진전이 감지되지 않은 구간에는 관찰의 한계와 구체적인 다음 행동을 자연어 `Guidance`로 기록하고, 최신 Tool 결과 뒤의 user-role 메시지로 다음 모델 요청에 전달해 같은 Run을 계속한다. 별도 checkpoint 제출을 계속 실행의 허가 조건으로 삼지 않는다. 기존 instructions·Tool 권한과 명시적 예산·사용자 취소·미정산 effect 경계는 유지한다.
   - 완료 근거: [655e572 — fix(studio): deliver progress guidance without automatic suspension](https://github.com/almightie0214/igor-theora/commit/655e57227ad6aa0e086f7cae1f4f8da307da3c2b)을 main에 non-force fast-forward하고 원격 ref를 확인했다. AGENTS·예산 정책·실행 문서·T18 완료 조건·T39 coverage도 같은 계약으로 맞췄다.
   - 검증: `go test ./internal/studio ./internal/bridge -count=1`, 교정 관련 집중 회귀, `go vet ./internal/studio ./internal/bridge` PASS. 현재 변경 소스 사본으로 fresh 구조 checker를 build·실행해 hard/blocking 0을 확인했다. 정상 진전과 반복 자료 모두 62번째 호출 완료, 실제 production wire의 교정 문구·Tool 결과 순서·instructions/Tool 보존, reopen 기록, 진전 회복, 명시적 예산과 사용자 취소를 검증했다. 자기 보고와 교정 문구 자체는 진전 generation 갱신 근거가 아니다.
-  - 리뷰 범위: 이 수정의 추가 Pro 리뷰와 재검사 없이 머지하라는 사용자 지시를 적용했다. 추가 독립 리뷰 PASS를 주장하지 않으며, 다른 finding의 상태나 M5 전체 마감으로 확대하지 않는다.
+  - 당시 리뷰 범위: 이 수정의 추가 Pro 리뷰와 재검사 없이 머지하라는 사용자 지시를 적용했다. 당시 추가 독립 리뷰 PASS를 주장하지 않는다. 최신 지시에 따라 T13의 최종 통합 리뷰에는 이 수정도 포함하며, 그 최종 판정은 아직 미완료다.
 
 ## 문서·인계 보완
 
@@ -94,8 +94,8 @@
 ## 수정 뒤 검증과 마감 범위
 
 1. 위 체크리스트의 수정과 관련 회귀 검증을 완료하고 fresh exact-tree 구조 gate를 남긴다.
-2. 남은 수정은 Pro에 **수정 delta와 관련 finding만** 국소 검증으로 전달한다. 사용자 지시로 추가 리뷰 없이 통합한 loop-F03은 이 단계의 미완료 작업으로 다시 올리지 않는다. T01부터 또는 기존 290파일 전체를 다시 리뷰하지 않는다.
-3. M5는 route→grant→dispatch→Tool/context/budget→Bridge→Flow 사이의 연결 누락과 완료 조건만 종합 확인한다.
+2. 남은 수정의 개별 Pro 검증은 **수정 delta와 관련 finding**으로 범위를 고정한다. loop-F03은 완료된 구현 Task로 유지하며 당시 생략한 별도 개별 리뷰를 다시 Task로 만들지 않는다. 이어지는 최종 통합 리뷰에는 아래와 같이 loop-F03도 포함한다. T01부터 또는 기존 290파일 전체를 다시 리뷰하지 않는다.
+3. T13은 **loop-F03을 포함한 전체 13건**을 최종 통합 후보에서 독립 Pro로 리뷰한다. 모든 보완과 route→grant→dispatch→Tool/context/budget→Bridge→Flow 연결·M5 완료 조건을 확인하고 항목별 판정을 남긴다. loop-F03의 guidance 전달·계속 실행·권한과 context/resume·budget/terminal·checkpoint·취소/unknown 정산 간 결합도 포함한다. 새 delta가 없거나 개별 수정이 완료됐다는 이유로 최종 검토에서 제외하지 않는다. 필요한 결합 회귀를 수행한다.
 4. T25 exact multiline Goal·Task·input의 native-wire assertion과 미호출 `assertContextSource`는 관련 수정 검증에서 대조할 비차단 coverage 메모다. 별도 입증되지 않은 실행 결함으로 중복 계산하지 않는다.
 5. 독립 리뷰·구조 gate·reviewed tree identity·non-force integration·target-ref 확인 뒤 coordinator가 마감한다. 완료된 OAuth 실호출은 반복하지 않으며 실제 unknown 운영 상태는 원 owner 경로에 남긴다.
 
