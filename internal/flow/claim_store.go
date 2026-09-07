@@ -52,6 +52,42 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 	return s, o, err
 }
 
+// prepareClaim selects a deterministic non-conflicting candidate from the same
+// snapshot that will persist its slot and resources. Waits never edit graph edges.
+func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState) (ExecutionRequest, string, error) {
+	var request ExecutionRequest
+	s, o, err := loadClaimSnapshot(ctx, tx, c, rt.policy.Capacity)
+	if err != nil {
+		return request, "", err
+	}
+	rt.observeRetries(&s)
+	d, err := DecideFrontier(c.Project, c.Goal, s, o)
+	if err != nil {
+		return request, "", err
+	}
+	if len(d.Ready) == 0 {
+		reason := "waiting_dependency"
+		if o.ActiveSlots+o.QuarantinedSlots >= o.Capacity {
+			reason = "capacity_wait"
+		}
+		return request, reason, nil
+	}
+	held, err := loadExecutionResources(ctx, tx)
+	if err != nil {
+		return request, "", err
+	}
+	next, available, err := selectResourceReady(d.Ready, scopes, held)
+	if err != nil {
+		return request, "", err
+	}
+	if !available {
+		return request, "resource_wait", nil
+	}
+	request, err = newExecutionRequest(s.Bundle, next, rt.epoch, c.ReplayClass)
+	request.Resources = scopes[next.Node]
+	return request, "", err
+}
+
 func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
 	g := r.ExecutionGraph
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(ordinal),0)+1 FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision=? AND node_id=?`, r.Project, g.ID, g.Revision, r.Node).Scan(&r.Ordinal)
@@ -79,6 +115,9 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_slots VALUES(?,?,?, ?,?,'active',?,?)`, slot, r.Project, r.RunID, r.Epoch, r.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO flow_execution_resources VALUES(?,?,?)", r.Project, r.RunID, canonicalJSON(r.Resources)); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE flow_tasks SET state='active' WHERE project=? AND id=?", r.Project, r.Task); err != nil {

@@ -1,0 +1,246 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// ExecutionResources is trusted adapter admission material, not source-overlap
+// hints or model input. WritePaths are absolute physical files/directories (a
+// directory includes descendants). EffectKeys identify actual shared DB/ref or
+// external effect targets globally within this Flow database, never per Project.
+// The adapter must map aliases to the same key and declare every possible write.
+// Empty resources grant no workspace/effect authority. Provider slots are separate.
+type ExecutionResources struct {
+	WritePaths []string
+	EffectKeys []string
+}
+
+func normalizeExecutionResources(in map[NodeID]ExecutionResources) (map[NodeID]ExecutionResources, error) {
+	if in == nil {
+		return nil, nil
+	}
+	out := make(map[NodeID]ExecutionResources, len(in))
+	for node, scope := range in {
+		if blank(node) || !utf8.ValidString(string(node)) {
+			return nil, invalid(InvalidScope, "resources", "invalid Node identity")
+		}
+		normalized, err := normalizeResourceScope(scope)
+		if err != nil {
+			return nil, err
+		}
+		out[node] = normalized
+	}
+	return out, nil
+}
+
+func normalizeResourceScope(in ExecutionResources) (ExecutionResources, error) {
+	var out ExecutionResources
+	for _, path := range in.WritePaths {
+		physical, err := physicalWritePath(path)
+		if err != nil {
+			return out, err
+		}
+		out.WritePaths = append(out.WritePaths, physical)
+	}
+	for _, key := range in.EffectKeys {
+		if blank(key) || !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
+			return out, invalid(InvalidScope, "effect_key", "required UTF-8 physical resource identity")
+		}
+		out.EffectKeys = append(out.EffectKeys, key)
+	}
+	out.WritePaths = sortedResourceSet(out.WritePaths)
+	out.EffectKeys = sortedResourceSet(out.EffectKeys)
+	return out, nil
+}
+
+func sortedResourceSet(values []string) []string {
+	sort.Strings(values)
+	var out []string
+	for _, value := range values {
+		if len(out) == 0 || out[len(out)-1] != value {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// Resolve existing ancestors too: worktree destinations need not exist yet.
+// Private operator-owned roots must remain stable while the lease is held; this
+// is cooperative scheduling, not a sandbox against hostile filesystem mutation.
+func physicalWritePath(path string) (string, error) {
+	if !utf8.ValidString(path) || strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
+		return "", invalid(InvalidScope, "write_path", "absolute UTF-8 path required")
+	}
+	// A lexical clean before symlink resolution can move link/../file to a
+	// different resource. Reject parent traversal, including missing descendants,
+	// rather than guess filesystem/platform-specific resolution order.
+	for _, component := range strings.Split(filepath.ToSlash(path), "/") {
+		if component == ".." {
+			return "", invalid(InvalidScope, "write_path", "parent traversal is not allowed")
+		}
+	}
+	path = filepath.Clean(path)
+	parent := path
+	var tail []string
+	for {
+		physical, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				physical = filepath.Join(physical, tail[i])
+			}
+			if runtime.GOOS == "windows" {
+				physical = strings.ToLower(physical)
+			}
+			return filepath.Clean(physical), nil
+		}
+		// A dangling link is not a missing destination; never guess its target.
+		if _, statErr := os.Lstat(parent); !errors.Is(statErr, os.ErrNotExist) || !errors.Is(err, os.ErrNotExist) {
+			return "", errors.Join(invalid(InvalidScope, "write_path", "cannot resolve physical path"), err)
+		}
+		next := filepath.Dir(parent)
+		if next == parent {
+			return "", err
+		}
+		tail = append(tail, filepath.Base(parent))
+		parent = next
+	}
+}
+
+func resourceScopesConflict(a, b ExecutionResources) bool {
+	for _, left := range a.WritePaths {
+		for _, right := range b.WritePaths {
+			if pathContains(left, right) || pathContains(right, left) {
+				return true
+			}
+		}
+	}
+	for _, left := range a.EffectKeys {
+		for _, right := range b.EffectKeys {
+			if left == right {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func pathContains(parent, child string) bool {
+	if parent == child {
+		return true
+	}
+	return strings.HasPrefix(child, strings.TrimSuffix(parent, string(filepath.Separator))+string(filepath.Separator))
+}
+
+func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT resources FROM flow_execution_resources")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var held []ExecutionResources
+	for rows.Next() {
+		var data []byte
+		var scope ExecutionResources
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &scope); err != nil {
+			return nil, err
+		}
+		held = append(held, scope)
+	}
+	return held, rows.Err()
+}
+
+func selectResourceReady(ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, bool, error) {
+	// An explicit map must cover every ready candidate: omission cannot silently
+	// grant an unscoped claim. Nil preserves existing resource-free executors.
+	for _, node := range ready {
+		if _, ok := scopes[node.Node]; scopes != nil && !ok {
+			return NodeDecision{}, false, invalid(InvalidScope, "resources", "missing ready Node scope")
+		}
+	}
+	for _, node := range ready {
+		blocked := false
+		for _, scope := range held {
+			if resourceScopesConflict(scopes[node.Node], scope) {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			return node, true, nil
+		}
+	}
+	return NodeDecision{}, false, nil
+}
+
+// ValidateExecutionResources verifies the exact current claim and its physical
+// authority before an adapter uses a workspace/effect. A receipt or ownership
+// record alone is not write authority; expired/quarantined claims fail closed.
+func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest, wanted ExecutionResources) error {
+	scope, err := normalizeResourceScope(wanted)
+	if err != nil {
+		return err
+	}
+	if r.store == nil {
+		return ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	r.store.writer.Lock()
+	defer r.store.writer.Unlock()
+	rt := &r.store.runtime
+	if r.store.closed || rt.epoch == 0 || rt.epoch != q.Epoch || !rt.policy.Now().Before(rt.deadlines[q.RunID]) {
+		return ErrStaleRun
+	}
+	conn, err := r.store.connection(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = authenticateMaterialClaim(ctx, tx, q); err != nil {
+		return err
+	}
+	return validateResourceCoverage(q.Resources, scope)
+}
+
+func validateResourceCoverage(held, scope ExecutionResources) error {
+	for _, path := range scope.WritePaths {
+		covered := false
+		for _, parent := range held.WritePaths {
+			if pathContains(parent, path) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return invalid(InvalidScope, "write_path", "path outside claimed resources")
+		}
+	}
+	for _, key := range scope.EffectKeys {
+		if !sortContains(held.EffectKeys, key) {
+			return invalid(InvalidScope, "effect_key", "effect outside claimed resources")
+		}
+	}
+	return nil
+}
+
+func sortContains(values []string, key string) bool {
+	i := sort.SearchStrings(values, key)
+	return i < len(values) && values[i] == key
+}

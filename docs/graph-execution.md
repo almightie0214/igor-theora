@@ -429,6 +429,10 @@ B5부터 실제 독립 Task의 Implement/Fix NodeRun을 동시에 실행한다. 
 
 Task별 worktree는 서로 다른 물리 write scope다. 같은 repository 파일을 변경할 예정이라는 사실만으로 병렬 실행을 금지하지 않으며 source overlap은 통합 conflict의 검토 입력으로 남긴다. 공유 workspace, 외부 effect 대상 또는 capacity가 제한된 자원은 같은 resource lease로 충돌을 막는다. Dependency가 있는 Task를 병렬화하거나 한 worktree를 여러 Implementer가 공동 수정하지 않는다.
 
+현재 Flow admission 경계는 `ClaimCommand.Resources`의 Node별 `ExecutionResources`다. 신뢰된 composition이 `WritePaths`에 절대 물리 경로를, `EffectKeys`에 alias·Project와 무관한 공유 DB/ref/effect identity를 지정한다. 경로는 기존 ancestor의 symlink와 Windows 대소문자를 정규화하며 directory와 descendant를 함께 배타적으로 예약한다. `..` component가 있는 입력 경로는 claim·사용 권한 검증 모두에서 정규화 전에 거부한다. Symlink 이후의 parent traversal을 lexical clean하면 실제 쓰기 대상과 다른 resource가 되므로, 미존재 descendant를 포함해 이를 추측하지 않는다. Source overlap 목록은 이 scope가 아니다. 명시된 resource map은 모든 ready Node를 포함해야 하며, nil은 기존 resource-free executor 호환용이지 write 권한이 아니다.
+
+`Claim`은 동일 transaction에서 비충돌 ready Node·execution slot·resource·receipt를 저장한다. 충돌 시 `resource_wait` receipt를 반환하고 Graph Edge를 추가하지 않는다. 대기 receipt 재전송은 대기를 그대로 반환하므로 새 admission에는 새 command identity를 쓴다. Resource는 `flow_slots`의 정상 정산·quarantine 수명을 따른다. Adapter는 사용 직전 `Root.ValidateExecutionResources(ctx, request, wanted)`로 exact claim·epoch/token·lease와 실제 scope를 검사하고 사용 중 lease를 유지한다. Private operator-owned root의 안정성과 실제 DB/ref alias를 동일 key로 매핑하는 책임은 composition에 있다. 이는 임의 filesystem 변경을 차단하는 sandbox가 아니다. Studio worktree와 복수 dispatch의 production 연결은 별도 composition 경계이며 이 API 추가만으로 활성화하지 않는다.
+
 B6는 준비된 Task의 통합 순서를 durable하게 선택하고 target ref별 후보 준비·최종 리뷰·게시를 직렬화한다. 구현 concurrency와 통합 capacity를 하나의 전역 active Task 상태로 합치지 않는다. Conflict로 parked된 Task는 독립 Task를 실패시키지 않는다. C5는 이 bootstrap 동작 위에서 고급 fairness·throughput 정책을 확장한다.
 
 ### 호출 route와 자원 예약

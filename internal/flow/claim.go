@@ -25,6 +25,8 @@ type ClaimCommand struct {
 	Goal        GoalID
 	CommandID   string
 	ReplayClass ReplayClass
+	// Resources is resolved by trusted composition before claim, keyed by Node.
+	Resources map[NodeID]ExecutionResources `json:",omitzero"`
 }
 type ExecutionRequest struct {
 	Project         ProjectKey
@@ -44,6 +46,7 @@ type ExecutionRequest struct {
 	Checkpoint      []byte
 	RemainingWork   string
 	BudgetReference string
+	Resources       ExecutionResources `json:",omitempty"`
 }
 
 // Replayed receipts convey no new dispatch authority. Neither a fresh claim nor
@@ -73,7 +76,10 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 	if c.ReplayClass != ReplayUnknown && c.ReplayClass != ReplaySideEffectFree {
 		return receipt, invalid(InvalidPolicy, "replay_class", "unknown class")
 	}
+	// Digest the original command so a receipt can replay without re-resolving
+	// filesystem paths after restart or later workspace changes.
 	digest := commandDigest("claim", c)
+	scopes, scopeErr := normalizeExecutionResources(c.Resources)
 	var deadline time.Time
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
@@ -88,25 +94,16 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 		if rt.epoch == 0 {
 			return ErrRuntimeUnavailable
 		}
-		s, o, err := loadClaimSnapshot(ctx, tx, c, rt.policy.Capacity)
+		if scopeErr != nil {
+			return scopeErr
+		}
+		request, reason, err := prepareClaim(ctx, tx, c, scopes, rt)
 		if err != nil {
 			return err
 		}
-		rt.observeRetries(&s)
-		d, err := DecideFrontier(c.Project, c.Goal, s, o)
-		if err != nil {
-			return err
-		}
-		if len(d.Ready) == 0 {
-			receipt.Reason = "waiting_dependency"
-			if o.ActiveSlots+o.QuarantinedSlots >= o.Capacity {
-				receipt.Reason = "capacity_wait"
-			}
+		if reason != "" {
+			receipt.Reason = reason
 			return persistCommand(ctx, tx, c.Project, c.CommandID, string(c.Goal), "", digest, receipt)
-		}
-		request, err := newExecutionRequest(s.Bundle, d.Ready[0], rt.epoch, c.ReplayClass)
-		if err != nil {
-			return err
 		}
 		if err = loadContinuation(ctx, tx, &request); err != nil {
 			return err
