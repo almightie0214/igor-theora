@@ -5,60 +5,67 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
 func TestAgentClaimLeaseRenewsBeyondOriginalDeadline(t *testing.T) {
-	ctx := context.Background()
-	db, err := openDatabase(ctx, t.TempDir()+"/lease.sqlite3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	root, err := flow.Open(ctx, db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var seconds atomic.Int64
-	now := time.Now()
-	if err := root.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: 30 * time.Second, Now: func() time.Time { return now.Add(time.Duration(seconds.Load()) * time.Second) }}); err != nil {
-		t.Fatal(err)
-	}
-	defer root.Shutdown()
-	harnessPublish(t, root)
-	q := harnessClaim(t, root, "lease-claim")
-	renewed := make(chan struct{}, 10)
-	renew := func(ctx context.Context, c flow.RenewLeaseCommand) (flow.LeaseReceipt, error) {
-		seconds.Add(10)
-		r, err := root.RenewLease(ctx, c)
-		if err == nil {
-			renewed <- struct{}{}
-		}
-		return r, err
-	}
-	_, err = withAgentClaimLease(ctx, q, 50*time.Millisecond, renew, func(ctx context.Context, _ *claimSettlement) (flow.SettleReceipt, error) {
-		for i := 0; i < 4; i++ {
-			select {
-			case <-renewed:
-			case <-ctx.Done():
-				return flow.SettleReceipt{}, ctx.Err()
-			}
-		}
-		route := flow.CallRoute{Provider: "provider", Group: "group", Account: "account", Model: "model"}
-		if err := root.ConfigureCallRoute(ctx, route, flow.CallLimits{Provider: 1, Group: 1, Account: 1, Model: 1}); err != nil {
-			return flow.SettleReceipt{}, err
-		}
-		reservation, err := root.ReserveCall(ctx, flow.ReserveCallCommand{Project: q.Project, CommandID: "later-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+	// Flow observations, renewal ticks and context deadlines share virtual time;
+	// host scheduling and SQLite I/O must not consume a shortened lease budget.
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, err := openDatabase(ctx, t.TempDir()+"/lease.sqlite3")
 		if err != nil {
-			return flow.SettleReceipt{}, err
+			t.Fatal(err)
 		}
-		return flow.SettleReceipt{}, root.ValidateCallDispatch(ctx, reservation)
+		defer db.Close()
+		root, err := flow.Open(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := root.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: flowClaimLeaseDuration}); err != nil {
+			t.Fatal(err)
+		}
+		defer root.Shutdown()
+		harnessPublish(t, root)
+		q := harnessClaim(t, root, "lease-claim")
+		claimedAt := time.Now()
+		renewed := make(chan struct{}, 10)
+		renew := func(ctx context.Context, c flow.RenewLeaseCommand) (flow.LeaseReceipt, error) {
+			r, err := root.RenewLease(ctx, c)
+			if err == nil {
+				renewed <- struct{}{}
+			}
+			return r, err
+		}
+		_, err = withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, renew, func(ctx context.Context, _ *claimSettlement) (flow.SettleReceipt, error) {
+			// The immediate renewal plus four ticks crosses the original deadline.
+			for i := 0; i < 5; i++ {
+				select {
+				case <-renewed:
+				case <-ctx.Done():
+					return flow.SettleReceipt{}, ctx.Err()
+				}
+			}
+			if elapsed := time.Since(claimedAt); elapsed <= flowClaimLeaseDuration {
+				t.Fatalf("dispatch must cross original lease deadline: elapsed %v", elapsed)
+			}
+			route := flow.CallRoute{Provider: "provider", Group: "group", Account: "account", Model: "model"}
+			if err := root.ConfigureCallRoute(ctx, route, flow.CallLimits{Provider: 1, Group: 1, Account: 1, Model: 1}); err != nil {
+				return flow.SettleReceipt{}, err
+			}
+			reservation, err := root.ReserveCall(ctx, flow.ReserveCallCommand{Project: q.Project, CommandID: "later-call", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+			if err != nil {
+				return flow.SettleReceipt{}, err
+			}
+			return flow.SettleReceipt{}, root.ValidateCallDispatch(ctx, reservation)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestAgentClaimLeaseContinuesDuringCancelledSettlement(t *testing.T) {
