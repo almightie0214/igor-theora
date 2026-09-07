@@ -22,7 +22,7 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return false, err
 	}
-	if len(budget.Unsettled) != 0 || len(budget.UnsettledEffects) != 0 || len(budget.SettlementUnsettled) != 0 {
+	if !nativeBudgetSettled(budget) {
 		return false, ErrConflict
 	}
 	if err := s.nativeEffectFence(ctx, c.Lane, c.Run, InvocationResult{}); err != nil {

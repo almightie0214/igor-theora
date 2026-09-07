@@ -26,6 +26,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 		return r, err
 	}
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
+	caller := ctx
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
 	defer cancel()
@@ -47,7 +48,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 			*r = closed
 			return err
 		}
-		return e.finishNativeLoop(ctx, c, r)
+		return e.finishNativeLoop(caller, c, r)
 	}
 	return e.executeNativeLoop(ctx, bound, m, *view.Invocation, e.codexDispatch(http, c, view.ID, selected), r, finish)
 }

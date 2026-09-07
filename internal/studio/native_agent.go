@@ -51,6 +51,7 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 // The caller owns the durable loop/budget fence and exact request binding.
 func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error) (r LoopResult, err error) {
 	r = initial
+	caller := ctx
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
 	defer cancel()
@@ -60,7 +61,12 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 	}
 	p := newProgressTracker(c.Progress, r.ContextView)
 	defer func() {
-		if saveErr := finish(ctx, c, &r); saveErr != nil {
+		if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
+			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
+			err = saveErr
+			return
+		}
+		if saveErr := finish(caller, c, &r); saveErr != nil {
 			// No durable terminal means no complete receipt, even if all model
 			// turns finished. Bridge must retain the original execution fence.
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
@@ -158,6 +164,15 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	var budget BudgetSummary
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return err
+	}
+	// Caller cancellation is not permission to seal an execution. A local wall
+	// stop is controlled only after all durable dispatch/effect fences drain.
+	if ctx.Err() != nil {
+		r.Outcome = "interrupted"
+	} else if reached(budget.Limits.WallMilliseconds, budget.WallMilliseconds) {
+		if _, err := e.store.nativeBudgetStop(persist, c, r); err != nil {
+			return err
+		}
 	}
 	if r.Outcome == "budget_exhausted" {
 		budget.Reason = r.Budget.Reason
