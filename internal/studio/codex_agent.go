@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -30,13 +31,13 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
 	defer cancel()
-	view, selected, err := e.prepareCodexLoop(ctx, c)
+	view, selected, err := e.prepareCodexLoop(ctx, c, *r.Budget)
 	if err != nil || view.State != "ready" {
-		return e.closeCodexPreparation(ctx, c, http, r, budget.elapsed())
+		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed())
 	}
 	bound, err := e.store.bindCodexLoop(ctx, c, view)
 	if err != nil {
-		return e.closeCodexPreparation(ctx, c, http, r, budget.elapsed())
+		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed())
 	}
 	r.ContextView = view.ID
 	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
@@ -44,7 +45,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 			return err
 		}
 		if len(r.Dispatches) == 0 && (r.Outcome == "interrupted" || r.Outcome == "cancelled" || r.Outcome == "budget_exhausted") {
-			closed, err := e.closeCodexPreparation(ctx, c, http, *r, budget.elapsed())
+			closed, err := e.closeCodexPreparation(caller, c, http, *r, budget.elapsed())
 			*r = closed
 			return err
 		}
@@ -57,7 +58,7 @@ func validNativeProgress(p ProgressPolicy) bool {
 	return p.Revision != "" && p.WindowSteps > 0 && p.WindowSteps <= 1<<32
 }
 
-func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand) (ContextView, SelectionReceipt, error) {
+func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-1", c.Run)
 	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http"}, e.reservations)
 	if err != nil {
@@ -70,7 +71,18 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand) (Co
 	if err != nil {
 		return ContextView{}, selected, err
 	}
-	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: "Agent Run admitted", RemainingWork: "execute admitted NodeRun"})
+	checkpoint := "Agent Run admitted"
+	if budget.CheckpointRun != "" {
+		raw, err := json.Marshal(struct {
+			Run      AgentRunID
+			Progress ProgressCheckpoint
+		}{budget.CheckpointRun, budget.Checkpoint})
+		if err != nil {
+			return ContextView{}, selected, err
+		}
+		checkpoint = string(raw)
+	}
+	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork})
 	return view, selected, err
 }
 
@@ -118,5 +130,12 @@ func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand
 			return r, err
 		}
 	}
-	return e.CompleteContextPark(persist, c.Lane, c.Run, view.ID)
+	// Receipt drain is detached; terminal classification still observes the
+	// original caller, including cancellation during preparation or settlement.
+	completed, err := e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
+	if err != nil {
+		r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
+		return r, err
+	}
+	return completed, nil
 }

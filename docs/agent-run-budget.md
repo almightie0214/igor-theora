@@ -321,6 +321,9 @@ Run의 checkpoint로 교체하며, zero-step terminal과 reopen은 출처를 바
 Bridge도 현재 Run의 progress가 step zero이면 originating Run이 있는 budget checkpoint를
 Flow의 정산 checkpoint로 전달한다. Flow는 이 값을 보존해 승인된 후속 claim에 연결하며,
 originating Run은 원 budget evidence에 유지한다. 현재 Run에 새 progress가 있으면 그것이 우선한다.
+Codex production preparation은 현재 budget owner가 계승한 작업 checkpoint와 originating Run을
+protected user context로 직렬화하고 RemainingWork도 이어받는다. 새 Run의 초기 progress나
+provider-private payload를 이전 작업의 대용물로 사용하지 않는다.
 누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
 복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.

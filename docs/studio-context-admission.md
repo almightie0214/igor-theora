@@ -40,6 +40,11 @@ aligned park checkpoint through the same no-send proof and settlement fences.
 The previous observation remains immutable; a crash after the aligned checkpoint
 replays it without adding another observation. Step-zero preparation retains its
 existing completion path and inherited work checkpoint.
+Preparation refusal and reservation settlement drain with a detached context;
+completion still uses the original caller. Cancellation before the first HTTP,
+including during a no-dispatch settlement, leaves the execution fenced instead
+of sealing an ordinary capacity/configuration park. An expired local wall with a
+live caller remains eligible for a settled budget terminal.
 
 `TestM10T07ContextParkBudgetRecovery` covers settlement failure, reopen, recovery
 between checkpoint and terminal persistence, and repeated terminal recovery.
