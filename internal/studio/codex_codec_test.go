@@ -3,6 +3,7 @@ package studio
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -72,9 +73,15 @@ func assertCodexOtherConformance(t *testing.T, out CodexDecodedInvocation) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var events []map[string]json.RawMessage
-	if err = json.Unmarshal(wire, &events); err != nil {
+	if err := codexOtherConformance(out, wire); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func codexOtherConformance(out CodexDecodedInvocation, wire []byte) error {
+	var events []map[string]json.RawMessage
+	if err := json.Unmarshal(wire, &events); err != nil {
+		return err
 	}
 	var other fixtureMeaning
 	for _, e := range events {
@@ -86,25 +93,33 @@ func assertCodexOtherConformance(t *testing.T, out CodexDecodedInvocation) {
 	ar.Scope.Provider = "anthropic"
 	ar.Tools[0].Name = "read_file"
 	ae := invocationEvents()
-	ae[1].Content.Call.Name = "read_file"
+	ae[1].Content.Call.Name = other.name
 	ae[1].Content.Call.Arguments = json.RawMessage(other.args)
+	ae[2].Terminal.Reason = other.terminal
 	ae = append(ae[:1], append([]InvocationEvent{{Version: InvocationVersion, Invocation: ar.ID, ID: "text", Kind: "content", Content: &InvocationContent{ID: "text", Role: "assistant", Kind: "text", Text: other.text}}}, ae[1:]...)...)
 	for i := range ae {
 		ae[i].Sequence = uint64(i)
 	}
 	common, err := AssembleInvocation(ar, ae)
 	if err != nil {
-		t.Fatal(err)
+		return err
+	}
+	// The pinned fixture uses read_file for the codec's workspace.read Tool.
+	// Keep the alias explicit; never replace an observed name with the expectation.
+	toolNames := map[string]string{"read_file": "workspace.read"}
+	if toolNames[common.Content[1].Call.Name] != out.Result.Content[1].Call.Name {
+		return fmt.Errorf("conformance tool name")
 	}
 	if common.Terminal.Reason != out.Result.Terminal.Reason {
-		t.Fatal("conformance terminal")
+		return fmt.Errorf("conformance terminal")
 	}
 	if other.text != out.Result.Content[0].Text || other.args != string(out.Result.Content[1].Call.Arguments) || other.terminal != out.Result.Terminal.Reason || other.output != *out.Result.Usage.Output.Value {
-		t.Fatal("different common meaning")
+		return fmt.Errorf("different common meaning")
 	}
 	if out.Result.Usage.Reasoning.Value != nil || out.Result.Usage.CacheWrite.Value != nil {
-		t.Fatal("unknown became zero")
+		return fmt.Errorf("unknown became zero")
 	}
+	return nil
 }
 func TestCodexCodecRejectsCorruption(t *testing.T) {
 	raw := codecStream()

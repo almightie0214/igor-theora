@@ -37,7 +37,8 @@ func TestInvocationSourceConformance(t *testing.T) {
 			r := invocationFixture()
 			r.Tools[0].Name = "read_file"
 			events := invocationEvents()
-			events[1].Content.Call.Name = "read_file"
+			events[1].Content.Call.Name = v.name
+			events[2].Terminal.Reason = v.terminal
 			events[1].Content.Call.Arguments = json.RawMessage(args)
 			events = append(events[:1], append([]InvocationEvent{{Version: InvocationVersion, Invocation: r.ID, ID: "text", Kind: "content", Content: &InvocationContent{ID: "text", Kind: "text", Role: "assistant", Text: text}}}, events[1:]...)...)
 			usage := InvocationUsage{Input: InvocationMeasure{Value: &input, Unit: "tokens", Inclusion: "unknown", Source: provider}, Output: InvocationMeasure{Value: &output, Unit: "tokens", Inclusion: "unknown", Source: provider}}
@@ -94,8 +95,9 @@ func TestInvocationPartialPrivateAndMapping(t *testing.T) {
 }
 
 type fixtureMeaning struct {
-	text, args, native, terminal string
-	input, output                uint64
+	text, args, native, name, terminal string
+	stopReason                         string
+	input, output                      uint64
 }
 
 func (v *fixtureMeaning) responses(kind string, event map[string]json.RawMessage) {
@@ -111,6 +113,7 @@ func (v *fixtureMeaning) responses(kind string, event map[string]json.RawMessage
 		if item.Type == "function_call" {
 			v.args = item.Arguments
 			v.native = item.Call
+			v.name = item.Name
 		}
 	case "response.completed":
 		var response struct {
@@ -136,10 +139,11 @@ func (v *fixtureMeaning) anthropic(kind string, event map[string]json.RawMessage
 		_ = json.Unmarshal(event["message"], &message)
 		v.input = message.Usage.Input
 	case "content_block_start":
-		var block struct{ Type, ID string }
+		var block struct{ Type, ID, Name string }
 		_ = json.Unmarshal(event["content_block"], &block)
 		if block.Type == "tool_use" {
 			v.native = block.ID
+			v.name = block.Name
 		}
 	case "content_block_delta":
 		var delta struct {
@@ -163,7 +167,10 @@ func (v *fixtureMeaning) anthropic(kind string, event map[string]json.RawMessage
 		}
 		_ = json.Unmarshal(event["usage"], &usage)
 		v.output = usage.Output
-		if delta.Stop == "tool_use" {
+		v.stopReason = delta.Stop
+	case "message_stop":
+		// A stop reason announces intent; only message_stop observes completion.
+		if v.stopReason == "tool_use" {
 			v.terminal = "tool_calls"
 		}
 	}
