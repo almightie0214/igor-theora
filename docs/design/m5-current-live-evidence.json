@@ -1,0 +1,157 @@
+{
+  "result": "PASS",
+  "boundary": "one current-contract Task / one account / workspace.read / 120s",
+  "source": "4b548dc338a87cdc669ac9f2513c8653530977d7",
+  "source_tree": "4a5f59c408969f867a940aaf5bb672a339059c8e",
+  "docs_base": "c22db9d67e7265b54bade9c6c947a62d9b68be01",
+  "binary_sha256": "ca1e20dea3d5f00eae29a9afc104a5ac7b5d5c7f0a1caecf8ddf8a2bbe43be73",
+  "login_ready_at": "2026-09-07T08:40:33.0277537Z",
+  "started_at": "2026-09-07T08:47:27.9382863Z",
+  "catalog_observed_at": "2026-09-07T08:47:27.2375438Z",
+  "model": "gpt-5.4-mini",
+  "effort": "low",
+  "context_window": 272000,
+  "local_reserve_tokens": 16000,
+  "wall_allowance_ms": 120000,
+  "recorded_run_wall_ms": 4717,
+  "max_steps": null,
+  "observed_steps": 2,
+  "node_run": "ab4a47b5deed34b414672e80c469b586",
+  "agent_run": "run-1f9f1303a625bc63c27f69a2a0fc3814",
+  "goal_state": "succeeded",
+  "task_states": {
+    "probe-task-1": "succeeded"
+  },
+  "flow_class": "success",
+  "flow_effect_state": "settled",
+  "tool": {
+    "name": "workspace.read",
+    "arguments": {
+      "path": "x"
+    },
+    "count": 1,
+    "status": "succeeded",
+    "marker_sha256": "5d85294ff3b158ae2fb23c219f1446e75c37dbd538baa500cd83e564e66f0f6d",
+    "marker_absent_from_initial_request": true,
+    "marker_matches_tool_and_artifact": true
+  },
+  "artifact": {
+    "id": "ebb0ea1a375fbbe38fa9dcf75a861712a8d0c6c35d05b568edd66c416edae1fc",
+    "port": "result",
+    "sha256": "e30c3d9611944143d49a45c621a0694dfce4887050d940993f2155358e7adf91",
+    "contract": "findings_and_verdict",
+    "verdict": "pass"
+  },
+  "calls": [
+    {
+      "Dispatch": "run-1f9f1303a625bc63c27f69a2a0fc3814-inv-1-http",
+      "Reservation": "9f14c22ba975bc3ff17e967e6ce7d5ce9e469c79033eaf8c9c4f87c23e92e06e",
+      "State": "released",
+      "Holds": 0
+    },
+    {
+      "Dispatch": "run-1f9f1303a625bc63c27f69a2a0fc3814-inv-2-http",
+      "Reservation": "bcdaab8ca1be1443d0ffdc939edf4a90f46d516a907cbcc9713fd1ca8e508a19",
+      "State": "released",
+      "Holds": 0
+    }
+  ],
+  "invocations": [
+    {
+      "id": "run-1f9f1303a625bc63c27f69a2a0fc3814-inv-1",
+      "http_status": 200,
+      "terminal": "tool_calls",
+      "effect": "ended",
+      "wall_ms": 2033,
+      "private_input_refs": 0,
+      "common_sha256": "4c59ad68eb1fd70b8126a4b26ce1fa2a6771970554a3a5b7b4b51ee1a0ddb8d0",
+      "wire_sha256": "9a7ebdbef960db5c1e13d5355bcdf2dac71eda477e1e46b1ca7098c0417190cb",
+      "usage": {
+        "input": {
+          "value": 1577,
+          "unit": "tokens",
+          "inclusion": "total",
+          "source": "codex-oauth/response.usage/input_tokens"
+        },
+        "output": {
+          "value": 54,
+          "unit": "tokens",
+          "inclusion": "total",
+          "source": "codex-oauth/response.usage/output_tokens"
+        },
+        "cache_read": {
+          "value": 0,
+          "unit": "tokens",
+          "inclusion": "included_in_input",
+          "source": "codex-oauth/response.usage/input_tokens_details.cached_tokens"
+        },
+        "cache_write": {
+          "value": null,
+          "unit": "tokens",
+          "inclusion": "unknown",
+          "source": "codex-oauth/response.usage/unreported_cache_write"
+        },
+        "reasoning": {
+          "value": 34,
+          "unit": "tokens",
+          "inclusion": "included_in_output",
+          "source": "codex-oauth/response.usage/output_tokens_details.reasoning_tokens"
+        }
+      }
+    },
+    {
+      "id": "run-1f9f1303a625bc63c27f69a2a0fc3814-inv-2",
+      "http_status": 200,
+      "terminal": "completed",
+      "effect": "ended",
+      "wall_ms": 2619,
+      "private_input_refs": 1,
+      "common_sha256": "b5473f3b6525a65aa6c862a5b76e4b2709058baa7320f2acd65f02b224b73eb4",
+      "wire_sha256": "86d3c5f5b5e1d9e05eaa62142afd59e838e5099e4acdada6276fc044bf42c62f",
+      "usage": {
+        "input": {
+          "value": 1857,
+          "unit": "tokens",
+          "inclusion": "total",
+          "source": "codex-oauth/response.usage/input_tokens"
+        },
+        "output": {
+          "value": 87,
+          "unit": "tokens",
+          "inclusion": "total",
+          "source": "codex-oauth/response.usage/output_tokens"
+        },
+        "cache_read": {
+          "value": 0,
+          "unit": "tokens",
+          "inclusion": "included_in_input",
+          "source": "codex-oauth/response.usage/input_tokens_details.cached_tokens"
+        },
+        "cache_write": {
+          "value": null,
+          "unit": "tokens",
+          "inclusion": "unknown",
+          "source": "codex-oauth/response.usage/unreported_cache_write"
+        },
+        "reasoning": {
+          "value": 30,
+          "unit": "tokens",
+          "inclusion": "included_in_output",
+          "source": "codex-oauth/response.usage/output_tokens_details.reasoning_tokens"
+        }
+      }
+    }
+  ],
+  "reopen_verified": true,
+  "unsettled": {
+    "Unsettled": null,
+    "UnsettledEffects": null,
+    "SettlementUnsettled": []
+  },
+  "cost": "unknown; no currency guarantee",
+  "historical_operations": "separate; no access during this execution",
+  "scope_limitations": [
+    "one account only; no additional live account rotation",
+    "no whole-M5 closure or later milestone acceptance"
+  ]
+}
