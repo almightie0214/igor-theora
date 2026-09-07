@@ -153,8 +153,8 @@
 - 먼저 읽기: 수정안 §9·§10, 전체 OAuth Task acceptance, `studio-runtime-acceptance.md` 및 기존 검증 한계.
 - 산출물: 승인된 Codex OAuth 계정의 사용자 로그인→재시작→직접 HTTP→공통 읽기 Tool loop→정산을 source-linked evidence로 검증한다. 두 계정 등록/격리, auth lifecycle와 실패/재연결 경계를 fixture·live로 구분한다. 실제 live 호출 범위는 연결된 사용자와 검증 목적에 맞게 제한하고 secret/raw identity를 공개 산출물에 복사하지 않는다.
 - 완료 조건: 수동 DB seed/ready 변조·native credential/API key·다른 provider fallback 없이 작동한다. Actual wire/common digest, provider terminal·known/unknown meter·Flow receipt를 보존한다. Live login이나 환경이 준비되지 않으면 필요한 사용자 행동과 remaining work를 남기고 마감을 보류한다. 미실행/skip/unknown을 PASS나 fake completion으로 바꾸지 않는다. xAI/Anthropic live 활성화는 요구하지 않는다.
-- 인계: account/runtime/provider/meter 정본, migration/as-built 지원표, source/test/report hashes 및 실제 검증/미수행을 갱신한다. Full suite는 필요한 최종 통합 범위에서 한 번 실행하고 fresh exact-tree gate를 보존한다. 최초 전체 Pro 응답은 유실됐으므로 original M5 base `4637e4c62142bc8314a38cde2e292733348c7a4d` → 새 최종 head의 **T40–T42를 포함한 전체 42개 Task**를 새 Temporary Chat Pro로 독립 검토한다. 추가 confirmed finding은 보완 Task로 집행한다.
-- 종료 경계: AR은 T39에서 멈춘다. 독립 Reviewer, 구조 gate, reviewed tree identity, non-force integration과 target ref confirmation을 모두 충족한 뒤 전체 M5 검토 결과와 남은 제약을 사용자에게 제시하고 마감 승인을 다시 받는다. 승인 전 M5 상위 이슈·milestone을 닫지 않는다. M6는 자동 시작하지 않으며 사용자의 후속 진행 지시를 따른다.
+- 인계: account/runtime/provider/meter 정본, migration/as-built 지원표, source/test/report hashes 및 실제 검증/미수행을 갱신한다. Full suite는 필요한 최종 통합 범위에서 한 번 실행하고 fresh exact-tree gate를 보존한다. 최신 사용자 지시에 따라 coordinator는 T25 이후 base `68eba409833dc587671c4eca721552acefba0741` → 최종 exact head의 누적 변경(T26 이후 및 T40–T46 보완 포함)을 새 Temporary Chat Pro로 독립 검토한다. 이전 source는 관련 실행 경로를 이해하는 문맥으로만 읽고, 같은 범위의 검토·통과한 검증을 새 근거 없이 반복하지 않는다. 추가 confirmed finding은 보완 Task 또는 승인된 외주로 해결한다.
+- 종료 경계: AR은 T39에서 멈춘다. Coordinator가 실제 live evidence와 독립 Reviewer, 구조 gate, reviewed tree identity, non-force integration 및 target ref confirmation을 확인하고 전체 M5 리뷰 지적사항까지 해결한 뒤 마감한다. 최신 사용자는 이후 등록된 M6 진행도 승인했으므로 추가 마감 재승인을 요구하지 않고 다음 마일스톤을 진행한다. T39 worker가 전체 마일스톤 승인·후속 시작을 대신하지 않는다.
 
 ## 제안 단위와 정식 Task 대응
 
