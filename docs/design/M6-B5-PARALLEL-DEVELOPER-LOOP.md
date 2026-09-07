@@ -1,6 +1,6 @@
 # M6 — B5 병렬 개발 실행과 검토할 integration candidate
 
-> 상태: 분해 완료 · M6-T01 구현 대기. 선행 M10·M5/B4의 [coordinator 마감](../handoff/M10-T13-REVIEW.md)을 확인했다. 기존 승인에 따라 추가 마감 재승인 없이16개 Task를 진행한다.
+> 선행 M10·M5/B4의 [coordinator 마감](../handoff/M10-T13-REVIEW.md)을 확인했다. 개별 진행·완료는 GitHub Task Issue와 [실행 큐](../handoff/TASKS.md)를 따른다. 기존 승인에 따라 추가 마감 재승인 없이 진행한다.
 >
 > 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 모든 Task를 `{solo}`로 수행한다. 기존 T01–T16의 ID는 유지하고 연결부 리뷰 T17·T18·T19를 각각 T05·T08·T14 뒤에 실행한다. 실제 순서는 [Task 큐](../handoff/TASKS.md)가 정본이다.
 
