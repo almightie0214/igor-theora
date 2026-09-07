@@ -28,5 +28,13 @@ The current context head is immutable. A resume must name that head and retain
 scope, protected work and options while reducing encoded bytes. Same-size,
 unchanged, stale-ancestor or foreign requests fail. Unknown effects remain parked
 and retain their source/receipt identities. Context decisions do not release Flow
-holds or change lifecycle owners. Large exact views use bounded content-addressed
+holds or change lifecycle owners. After no-send settlement, context park recovery
+preserves an independently exhausted lifetime budget (`budget_exhausted` with
+`time_limit` or `step_limit`) and the same suspend checkpoint signal. Only a
+non-exhausted budget terminates as `context_capacity_exceeded`. Active recovery
+and terminal replay preserve the original dispatch, meter and Tool history;
+unresolved usage, effects or settlement still fence completion. The regression
+`TestM10T07ContextParkBudgetRecovery` covers settlement failure, reopen, recovery
+between checkpoint and terminal persistence, and repeated terminal recovery.
+Large exact views use bounded content-addressed
 storage; this is a size choice within the same format, not a versioned read path.

@@ -29,20 +29,26 @@ func (e *AgentExecutor) parkNativeContext(ctx context.Context, c LoopCommand, in
 	}
 	// Includes actual unresolved Tool effects, pending HTTP intents and every
 	// settlement list, not just the known no-send status of the rejected turn.
-	if _, err = e.store.nativeBudgetStop(persist, c, r); err != nil {
+	stopped, err := e.store.nativeBudgetStop(persist, c, r)
+	if err != nil {
 		return err
 	}
-	r.ContextView = v.ID
-	if r.Progress.Signal == v.Reason && r.Progress.ContextView == v.ID {
+	signal := v.Reason
+	if stopped {
+		// No-send evidence does not supersede the settled lifetime budget.
+		signal = r.Budget.Reason
+	} else {
 		r.Outcome = v.Reason
+	}
+	r.ContextView = v.ID
+	if r.Progress.Signal == signal && r.Progress.ContextView == v.ID {
 		return nil
 	}
 	r.Progress.Step++
 	r.Progress.ContextView, r.Progress.Invocation = v.ID, input.ID
-	r.Progress.Action, r.Progress.Signal = "suspend", v.Reason
+	r.Progress.Action, r.Progress.Signal = "suspend", signal
 	if err = e.store.saveProgress(persist, c.Lane, c.Run, r.Progress); err != nil {
 		return err
 	}
-	r.Outcome = v.Reason
 	return nil
 }

@@ -78,5 +78,8 @@ func contextParkTerminalMatches(r LoopResult, v ContextView) bool {
 	if r.Outcome == v.Reason {
 		return true
 	}
-	return v.Rejected.Preparation && r.Outcome == "budget_exhausted" && r.Budget != nil
+	return r.Outcome == "budget_exhausted" && r.Budget != nil &&
+		r.Progress.ContextView == v.ID && r.Progress.Action == "suspend" &&
+		r.Progress.Signal == r.Budget.Reason &&
+		(r.Budget.Reason == "time_limit" || r.Budget.Reason == "step_limit")
 }
