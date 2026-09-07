@@ -9,6 +9,7 @@ import (
 type codexItem struct {
 	ID        string             `json:"id"`
 	Type      string             `json:"type"`
+	Role      *string            `json:"role"`
 	Status    string             `json:"status"`
 	CallID    string             `json:"call_id"`
 	Name      string             `json:"name"`
@@ -171,7 +172,7 @@ func (s *codexDecodeState) addItem(e codexEvent) error {
 	}
 	switch e.Item.Type {
 	case "message":
-		if len(e.Item.Content) != 0 {
+		if !codexAssistantRole(e.Item) || len(e.Item.Content) != 0 {
 			return ErrConflict
 		}
 	case "function_call":
@@ -220,6 +221,9 @@ func (s *codexDecodeState) itemID() string {
 	return fmt.Sprintf("%s/item/%d", s.request.ID, len(s.items))
 }
 func codexDoneIdentity(a, b codexItem) bool {
+	if b.Type == "message" && !codexAssistantRole(b) {
+		return false
+	}
 	return a.ID == b.ID && a.Type == b.Type && a.CallID == b.CallID && a.Name == b.Name && (b.Status == "completed" || b.Type == "reasoning")
 }
 func (s *codexDecodeState) finishItem(e codexEvent) error {

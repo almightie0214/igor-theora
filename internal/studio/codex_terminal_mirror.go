@@ -38,6 +38,11 @@ func terminalDifference(index, part int, field string, expected, actual json.Raw
 	return &CodexTerminalMismatch{index, part, field, terminalObservation(expected), terminalObservation(actual)}
 }
 
+// Missing/null roles are unreported; explicit roles must authorize assistant output.
+func codexAssistantRole(item codexItem) bool {
+	return item.Role == nil || *item.Role == "assistant"
+}
+
 type terminalCheck struct {
 	field string
 	equal bool
@@ -69,6 +74,9 @@ func publicTerminalChecks(want, got codexItem, actual map[string]json.RawMessage
 		status = true
 	}
 	checks := []terminalCheck{{"status", status}}
+	if want.Type == "message" {
+		checks = append(checks, terminalCheck{"role", codexAssistantRole(got)})
+	}
 	if want.Type == "function_call" {
 		checks = append(checks, terminalCheck{"call_id", want.CallID == got.CallID}, terminalCheck{"name", want.Name == got.Name}, terminalCheck{"arguments", want.Arguments == got.Arguments})
 	}

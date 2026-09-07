@@ -22,6 +22,10 @@ JSON field names are case-sensitive: case-folded aliases (including collisions
 with the canonical spelling) are rejected before event application. Unknown
 provider metadata remains opaque. Raw terminal arrays must parse and match their
 typed lengths before indexing, so malformed mirrors cannot panic or bypass checks.
+Message roles at item add, item done and duplicate completed output may be omitted
+or null (unreported), or explicitly `assistant`. Any other explicit role, including
+an empty string, is rejected rather than normalized into common assistant content.
+Role presence need not match across boundaries; each reported role must be valid.
 
 ## Terminal presence and duplicate output
 
