@@ -17,7 +17,7 @@ live sequence, not whole-M5 closure or additional live account rotation.
   the execution worker.
 - The existing m5-current environment was used. No second Task, resend after
   failure, additional environment, API key/native credential import, credential
-  copying, historical DB conversion or hold release was performed.
+  copying, historical DB conversion or manual/historical hold release was performed.
 
 ## Observed sequence
 
