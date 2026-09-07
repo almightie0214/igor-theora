@@ -8,7 +8,7 @@
 
 > **관리형 Agent Run에는 작은 전역 기본 step cap을 두지 않는다.**
 >
-> 작업은 행동 횟수가 많다는 이유로 중단하지 않는다. 명시적인 자원이 소진되거나, 기계적으로 관찰 가능한 진전이 장기간 없거나, 안전하게 계속할 수 없는 경우에만 suspend 또는 종료한다.
+> 작업은 행동 횟수나 무진전 관찰 구간 횟수가 많다는 이유로 중단하지 않는다. 무진전 관찰은 자연어 교정 내용으로 모델에 전달하고 같은 Run을 계속한다. 명시적인 자원이 소진되거나, 사용자가 취소하거나, 안전하게 계속할 수 없는 경우에는 해당 독립적인 조건에 따라 suspend 또는 종료한다.
 
 ## 1. 실행 단위
 
@@ -98,9 +98,9 @@ NodeRun 출처인 경우 Flow의 downstream admission
 
 ## 4. Progress Lease
 
-무한 반복을 막는 기본 수단은 작은 `max_steps`가 아니라 **Progress Lease**다.
+반복을 관찰하는 기본 단위는 작은 `max_steps`가 아니라 **Progress Lease**의 관찰 구간이다.
 
-Progress Lease는 Agent Run이 일정 실행 구간 동안 작업할 권한이며, Studio가 기계적으로 관찰한 진전이 있으면 자동으로 갱신한다. Agent, 사용자, Crew, Flow 또는 Maestro의 매회 승인을 받지 않는다.
+Progress Lease는 Agent Run의 진전 관찰과 checkpoint 기록을 위한 구간이다. 실행 권한과 자원 예산은 기존 admission이 정한다. Studio가 기계적으로 관찰한 진전이 있으면 generation을 자동 갱신하며, 진전을 감지하지 못해도 교정 내용을 전달하고 다음 관찰 구간을 이어간다. Agent, 사용자, Crew, Flow 또는 Maestro의 매회 승인을 받지 않는다.
 
 ```text
 Agent Run 시작
@@ -108,7 +108,7 @@ Agent Run 시작
 → 진행 evidence 관찰
 → checkpoint 기록
 → 진전이 있으면 자동 갱신
-→ 진전이 없으면 진단·교정·suspend 단계로 이동
+→ 진전을 감지하지 못하면 자연어 교정 내용을 다음 요청에 넣고 계속 실행
 ```
 
 실행 구간은 종료 한도가 아니라 checkpoint와 무진전 판정을 위한 관찰 단위다. 특정 step 숫자를 전역 상수로 고정하지 않고 Role, 실행 요청 성격과 실제 동작에 맞게 정책으로 정한다.
@@ -130,7 +130,7 @@ review finding이 처리되거나 상태가 바뀜
 
 단일 신호 하나가 항상 의미 있는 진전을 증명하지는 않는다. 예를 들어 같은 파일을 조금씩 반복해서 읽거나 무의미한 whitespace 변경을 만드는 것은 진전으로 인정하지 않는다.
 
-## 6. 무진전 신호와 단계적 대응
+## 6. 무진전 신호와 자연어 피드백
 
 다음 패턴은 no-progress 후보다.
 
@@ -143,19 +143,20 @@ worktree, Artifact와 remaining work 변화 없음
 provider failure class와 route가 바뀌지 않은 채 반복됨
 ```
 
-무진전이 감지되어도 즉시 Task 또는 Node를 실패시키지 않는다.
+이 신호는 실제 작업의 무진전을 확정하지 않는다. 무진전 구간이 반복됐다는 이유만으로 Agent Run을 중단하거나 Task 또는 Node를 실패시키지 않는다.
 
 기본 대응 순서는 다음과 같다.
 
 ```text
-1. Studio가 progress checkpoint를 요구한다.
-2. Agent가 현재 상태, 확인한 사실과 다음 행동을 구조화해 제출한다.
-3. 같은 Agent Run을 계속하거나 Context를 재구성한다.
-4. 필요하면 실행 출처의 제어 경계를 통해 새 Agent Run 또는 다른 Agent로 전환한다.
-5. NodeRun 출처에서 Flow의 정상 retry/resume 정책까지 소진되면 Maestro Incident로 승격한다.
+1. Studio가 관찰 구간과 감지하지 못한 진전 신호를 checkpoint에 기록한다.
+2. 최신 Tool 결과를 검토하고, 불필요한 반복이면 다른 source·검증·가설을 시도하라는 자연어 교정 내용을 만든다.
+3. 실제로 유효한 작업이면 계속할 수 있음을 명시하고, 교정 내용을 Tool 결과 뒤의 user-role 메시지로 다음 모델 요청에 전달한다.
+4. 같은 Agent Run에서 기존 Tool 권한과 자원 예산 아래 계속 실행한다. 다음 관찰 구간에도 진전이 감지되지 않으면 다시 안내하며 횟수만으로 중단하지 않는다.
 ```
 
-NodeRun의 재시도·Agent 교체는 Flow가 결정한다. Room 요청은 Studio의 승인된 Room protocol에 따라 대기·suspend하고 Bridge에 상태를 보여주며, 이를 위해 가짜 NodeRun이나 Task failure를 만들지 않는다.
+Checkpoint는 기계적 실행 기록이며, 모델의 별도 보고를 계속 실행의 허가 조건으로 삼지 않는다. 모델의 자기 보고나 교정 문구 추가만으로 진전 generation을 갱신하지 않는다. 교정 문구는 저장된 checkpoint의 `Guidance`와 다음 요청의 실제 wire로 대조할 수 있다. terminal 응답이나 독립적인 중단 조건으로 다음 요청이 없으면 checkpoint 기록만으로 전달됐다고 판단하지 않는다.
+
+NodeRun의 재시도·Agent 교체가 별도로 필요한 경우에는 Flow가 결정한다. Room 요청은 Studio의 승인된 Room protocol을 따르며, 무진전 관찰만으로 가짜 NodeRun이나 Task failure를 만들지 않는다.
 
 외부 effect가 불명확한 경우에는 새 실행을 시작하지 않고 안전한 reconciliation 또는 사용자 판단을 기다린다.
 
@@ -170,7 +171,6 @@ wall-clock lease
 ToolCall 또는 특정 effect 횟수
 workspace/process timeout
 provider rate/usage limit
-no-progress policy
 사용자 cancel과 실행 출처의 revoke
 ```
 
@@ -292,7 +292,7 @@ resumability
 - Agent Step 수를 telemetry로 남긴다.
 - budget exhaustion을 의미적 `failed`와 구분한다.
 - 최소한의 durable progress checkpoint와 resume seam을 둔다.
-- no-progress 정책이 정상적인 긴 작업을 횟수만으로 차단하지 않는다.
+- no-progress 관찰은 자연어 교정 내용을 다음 모델 요청에 전달하며, 관찰 구간 횟수만으로 작업을 차단하지 않는다.
 - Context admission 실패를 budget exhaustion이나 무조건 retry 가능한 provider 장애로 치환하지 않는다.
 
 B4는 NodeRun 기반 loop부터 구현하며 Room 요청의 사용자-facing 실행은 C3 범위다. 위 실행·예산 불변은 출처가 추가되어도 유지한다.

@@ -114,12 +114,11 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			r.Output, r.Outcome = turn.Output, "completed"
 			return nil
 		}
-		if r.Progress.Action == "suspend" {
-			r.Outcome = "no_progress"
-			return nil
-		}
 		input.Content = append(input.Content, turn.Content...)
 		input.Private = append(input.Private, turn.Private...)
+		if r.Progress.Guidance != "" {
+			input.Content = append(input.Content, InvocationContent{ID: input.ID + "-progress-guidance", Kind: "text", Role: "user", Text: r.Progress.Guidance})
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -26,6 +27,7 @@ type ProgressCheckpoint struct {
 	LeaseThroughStep  uint64
 	NoProgressWindows uint64
 	Action            string
+	Guidance          string
 	Signal            string
 	Report            string
 	Invocation        string
@@ -79,7 +81,7 @@ func (p *progressTracker) advance(r *LoopResult, invocation string) ProgressChec
 	if len(r.Calls) > 0 {
 		c.Call = r.Calls[len(r.Calls)-1]
 	}
-	c.Action = "observe"
+	c.Action, c.Guidance = "observe", ""
 	if c.Step%p.policy.WindowSteps == 0 {
 		if p.windowProgress {
 			c.Generation++
@@ -87,25 +89,15 @@ func (p *progressTracker) advance(r *LoopResult, invocation string) ProgressChec
 			c.Action = "renew"
 		} else {
 			c.NoProgressWindows++
-			c.Action = progressAction(c.NoProgressWindows)
+			c.Action = "correct"
+			c.Guidance = fmt.Sprintf("Progress observation: over the last %d model/tool cycles, this observer did not detect new complete, successful Tool output (%d consecutive observation windows). This limited signal does not establish that your work has stalled. Review the latest Tool results and your remaining work. If an action adds no useful information, choose a different source, test, or hypothesis; if it is still useful, continue it. Continue executing the task within its existing instructions and budget. Do not manufacture different output merely to satisfy this observer.", p.policy.WindowSteps, c.NoProgressWindows)
 		}
-		if c.Action != "suspend" {
-			c.LeaseThroughStep = c.Step + p.policy.WindowSteps
-		}
+		// The next observation interval is not renewed execution authority.
+		// Missing novelty produces guidance, never a count-based stop.
+		c.LeaseThroughStep = c.Step + p.policy.WindowSteps
 		p.windowProgress = false
 	}
 	return *c
-}
-
-func progressAction(windows uint64) string {
-	switch windows {
-	case 1:
-		return "request_checkpoint"
-	case 2:
-		return "correct"
-	default:
-		return "suspend"
-	}
 }
 
 func (s *Store) saveProgress(ctx context.Context, lane LaneRef, run AgentRunID, c ProgressCheckpoint) error {

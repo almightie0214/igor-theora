@@ -24,7 +24,7 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 			count := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				count++
-				if progressing && count == 62 {
+				if count == 62 {
 					fmt.Fprint(w, nativeFinalStream())
 					return
 				}
@@ -70,11 +70,7 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 			if err != nil {
 				t.Fatalf("responses=%d dispatches=%d tools=%d outcome=%s: %v", count, len(result.Dispatches), len(result.Calls), result.Outcome, err)
 			}
-			if progressing {
-				if result.Outcome != "completed" || count != 62 {
-					t.Fatalf("%+v count=%d", result, count)
-				}
-			} else if result.Outcome != "no_progress" || count != 8 {
+			if result.Outcome != "completed" || count != 62 {
 				t.Fatalf("%+v count=%d", result, count)
 			}
 			before := count

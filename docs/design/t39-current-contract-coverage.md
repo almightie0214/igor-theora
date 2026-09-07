@@ -31,7 +31,7 @@ explicit resource choices; neither is a hidden step cap or remote output guarant
 
 | Behavior | Current tests |
 | --- | --- |
-| Count-unbounded progress and repetition stop | TestNativeAgentProgressAndRestart runs 62 progressing turns and checks no-progress suspension/restart; TestProgressTruncatedLeadingWhitespaceDoesNotRenew checks broker evidence |
+| Count-unbounded progress and repetition guidance | TestNativeAgentProgressAndRestart completes 62 calls with both new and repeated material and checks replay fencing; TestCodexProgressGuidanceReachesWireAndRecovers checks actual guidance delivery and recovery; TestNativeProgressGuidancePreservesStopControls checks explicit budget/cancel; TestProgressTruncatedLeadingWhitespaceDoesNotRenew checks broker evidence |
 | Checkpoint and approved successor | TestNativeBudgetExhaustionAndApprovedSuccessor; TestCodexBudgetPreparationRecoversCheckpointOnlyState; TestBudgetRequiresCompleteCurrentMeterLineage |
 | Deadline, cancellation and unknown effects | TestOAuthWallDeadlineAndReopen; TestCodexPreparationPreservesBudgetStop; TestProductionBridgeSharedQuotaStopAndOriginalReceipt |
 | Unknown usage/cost, strict caps and settlement | TestInvocationBudgetMeterHistory; TestInvocationUsageUnknownMetadataAndInclusion; TestOAuthBudgetAdmission; TestNativeBudgetSettlementFailureKeepsFence; TestCodexPrivateResolverPreservesUnknownBudgetFence |

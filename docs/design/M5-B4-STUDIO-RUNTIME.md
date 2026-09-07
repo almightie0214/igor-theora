@@ -220,7 +220,7 @@ Flow NodeRun 요청을 받아 Crew snapshot과 portable Lane을 구성하고 예
 - 선행: M5-T17.
 - 먼저 읽기: [정본 절](../agent-run-budget.md#4-progress-lease)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Step/Invocation/ToolCall telemetry, durable checkpoint와 기계적 진전·무진전 관찰을 연결한다. 유효 진전에서 lease를 자동 갱신한다.
-- 완료 조건: 미지정 max_steps로 50회 이상 진전하는 fixture가 계속된다. 동일 행동 반복은 checkpoint/교정/suspend 경로로 가고 단순 whitespace 변경을 진전으로 신뢰하지 않는다.
+- 완료 조건: 미지정 max_steps로 새로운 자료와 반복 자료 모두 50회 이상 실행할 수 있다. 진전이 감지되지 않으면 자연어 교정 내용을 Tool 결과 뒤의 다음 모델 요청에 전달하고 계속하며, 무진전 구간 횟수만으로 중단하지 않는다. 단순 whitespace 변경과 자기 보고를 진전으로 신뢰하지 않는다. 명시적 예산·사용자 취소·미정산 effect 경계는 유지한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
 ### M5-T19
