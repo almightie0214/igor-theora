@@ -315,7 +315,10 @@ durable 소비와 checkpoint를 자동으로 이어받는다. 한도 변경은 t
 도입 전 실행 기록이 있는 scope 역시 과거 소비를 0으로 migration하지 않고 거절한다.
 
 현재 budget의 호출 수와 invocation meter lineage는 일치해야 하며 checkpoint는 원본
-Run을 명시해야 한다. 누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
+Run을 명시해야 한다. Native loop의 후속 Run이 새 step checkpoint 없이 종료되면 기존
+checkpoint와 originating Run을 함께 보존한다. 새 작업 step이 기록된 경우에만 둘을 현재
+Run의 checkpoint로 교체하며, zero-step terminal과 reopen은 출처를 바꾸지 않는다.
+누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
 복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.
 

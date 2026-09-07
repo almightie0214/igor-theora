@@ -182,7 +182,11 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 		budget.Reason = r.Outcome
 		budget.Resumable = nativeBudgetSettled(budget)
 	}
-	budget.Checkpoint, budget.CheckpointRun = r.Progress, c.Run
+	// A pre-dispatch stop has no work checkpoint of its own. Preserve both
+	// inherited material and its origin until this Run observes a completed step.
+	if r.Progress.Step != 0 {
+		budget.Checkpoint, budget.CheckpointRun = r.Progress, c.Run
+	}
 	r.Budget = &budget
 	if r.Outcome == "interrupted" || r.Outcome == "cancelled" {
 		return nil
