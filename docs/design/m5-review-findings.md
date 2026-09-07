@@ -1,6 +1,6 @@
 # M5 리뷰 지적사항과 수정 체크리스트
 
-상태: **수정 전 · M5 마감 차단**. 이 문서는 확인된 지적사항과 완료 조건을 정리한다. 목록 작성은 수정 완료나 M5 마감을 뜻하지 않는다.
+상태: **부분 수정 · loop-F03 main 반영 완료 · M5 마감 차단**. 13개 항목 중 loop-F03을 수정·검증하고 통합했다. 나머지 12개 항목과 M5 마감은 아직 완료하지 않았다.
 
 ## 기준과 판정
 
@@ -50,10 +50,13 @@
   - 확인: A의 step 1 checkpoint가 dispatch 0·progress row 0인 B에서 빈 값으로 바뀌고 C가 B의 빈 checkpoint를 계승했다. A의 원 journal과 소비·meter는 남아 있다.
   - 완료 조건: 현재 Run에 새 durable work checkpoint가 있을 때만 predecessor checkpoint를 교체한다. A→무작업 B→승인된 C 및 reopen에서 원 checkpoint와 originating Run을 검증한다.
 
-- [ ] **loop-F03 — checkpoint 요청·교정을 기록만 하고 모델에 전달하지 않음**
+- [x] **loop-F03 — 무진전 교정 내용을 모델에 전달하고 실행을 계속함**
   - 위치: `internal/studio/native_agent.go::runNativeTurns`, `progress.go::progressTracker`.
-  - 확인: step 4의 `request_checkpoint`, step 6의 `correct` 다음 요청 5·7에는 일반 provider text/Tool call/result만 추가됐고 실제 개입 지시는 없었다. step 8에서 suspend됐다.
-  - 완료 조건: 현재 native request/context 경계로 checkpoint 요청과 교정 지시를 실제 전달한다. 자기 보고만으로 lease를 갱신하지 않고, 정상 진전·반복·50회 초과 진행을 검증한다.
+  - 기존 결함: 무진전 대응을 기록만 하고 실제 모델 요청에 전달하지 않았다. 당시 자동 suspend 계약과 재현 근거는 [수정 전 목록](https://github.com/almightie0214/igor-theora/blob/842be565d57fb3b8f02a74e42e489103735f7177/docs/design/m5-review-findings.md)에 보존한다.
+  - 확정한 동작: 사용자 지시에 따라 checkpoint 요청→교정→중단의 단계적 종료를 제거했다. 진전이 감지되지 않은 구간에는 관찰의 한계와 구체적인 다음 행동을 자연어 `Guidance`로 기록하고, 최신 Tool 결과 뒤의 user-role 메시지로 다음 모델 요청에 전달해 같은 Run을 계속한다. 별도 checkpoint 제출을 계속 실행의 허가 조건으로 삼지 않는다. 기존 instructions·Tool 권한과 명시적 예산·사용자 취소·미정산 effect 경계는 유지한다.
+  - 완료 근거: [655e572 — fix(studio): deliver progress guidance without automatic suspension](https://github.com/almightie0214/igor-theora/commit/655e57227ad6aa0e086f7cae1f4f8da307da3c2b)을 main에 non-force fast-forward하고 원격 ref를 확인했다. AGENTS·예산 정책·실행 문서·T18 완료 조건·T39 coverage도 같은 계약으로 맞췄다.
+  - 검증: `go test ./internal/studio ./internal/bridge -count=1`, 교정 관련 집중 회귀, `go vet ./internal/studio ./internal/bridge` PASS. 현재 변경 소스 사본으로 fresh 구조 checker를 build·실행해 hard/blocking 0을 확인했다. 정상 진전과 반복 자료 모두 62번째 호출 완료, 실제 production wire의 교정 문구·Tool 결과 순서·instructions/Tool 보존, reopen 기록, 진전 회복, 명시적 예산과 사용자 취소를 검증했다. 자기 보고와 교정 문구 자체는 진전 generation 갱신 근거가 아니다.
+  - 리뷰 범위: 이 수정의 추가 Pro 리뷰와 재검사 없이 머지하라는 사용자 지시를 적용했다. 추가 독립 리뷰 PASS를 주장하지 않으며, 다른 finding의 상태나 M5 전체 마감으로 확대하지 않는다.
 
 ## 문서·인계 보완
 
@@ -87,7 +90,7 @@
 ## 수정 뒤 검증과 마감 범위
 
 1. 위 체크리스트의 수정과 관련 회귀 검증을 완료하고 fresh exact-tree 구조 gate를 남긴다.
-2. Pro에는 **수정 delta와 관련 finding만** 국소 검증으로 전달한다. T01부터 또는 기존 290파일 전체를 다시 리뷰하지 않는다.
+2. 남은 수정은 Pro에 **수정 delta와 관련 finding만** 국소 검증으로 전달한다. 사용자 지시로 추가 리뷰 없이 통합한 loop-F03은 이 단계의 미완료 작업으로 다시 올리지 않는다. T01부터 또는 기존 290파일 전체를 다시 리뷰하지 않는다.
 3. M5는 route→grant→dispatch→Tool/context/budget→Bridge→Flow 사이의 연결 누락과 완료 조건만 종합 확인한다.
 4. T25 exact multiline Goal·Task·input의 native-wire assertion과 미호출 `assertContextSource`는 관련 수정 검증에서 대조할 비차단 coverage 메모다. 별도 입증되지 않은 실행 결함으로 중복 계산하지 않는다.
 5. 독립 리뷰·구조 gate·reviewed tree identity·non-force integration·target-ref 확인 뒤 coordinator가 마감한다. 완료된 OAuth 실호출은 반복하지 않으며 실제 unknown 운영 상태는 원 owner 경로에 남긴다.
