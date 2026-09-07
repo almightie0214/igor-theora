@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestBindPreparedGrantRejectsLegacyReadyWithoutChangingHistory(t *testing.T) {
+func TestBindPreparedGrantRejectsUnverifiedStorageWithoutRepair(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "legacy.sqlite")
 	db, s := openJournal(t, path)
@@ -19,22 +19,19 @@ func TestBindPreparedGrantRejectsLegacyReadyWithoutChangingHistory(t *testing.T)
 	if _, err := db.Exec(`INSERT INTO studio_accounts VALUES('legacy-account',1,'legacy',?,?); INSERT INTO studio_credentials VALUES('legacy-credential','legacy-account',X'01020304')`, request, snapshot); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		a, err := s.Account(ctx, "legacy-account")
-		if err != nil || !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision != "legacy-credential" {
-			t.Fatalf("legacy readback: %+v %v", a, err)
-		}
-		binding, err := s.BindPreparedGrant(ctx, a)
-		if !errors.Is(err, ErrConflict) || binding != (GrantBinding{}) {
-			t.Errorf("legacy authorized: %+v %v", binding, err)
-		}
-		assertLegacyBindingHistory(t, db, request, snapshot)
-		s.Shutdown()
-		if err = db.Close(); err != nil {
-			t.Fatal(err)
-		}
-		db, s = openJournal(t, path)
+	a, err := s.Account(ctx, "legacy-account")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if binding, err := s.BindPreparedGrant(ctx, a); !errors.Is(err, ErrConflict) || binding != (GrantBinding{}) {
+		t.Fatal("unverified authority accepted", err)
+	}
+	assertLegacyBindingHistory(t, db, request, snapshot)
+	s.Shutdown()
+	if _, err = OpenStore(ctx, db); err == nil {
+		t.Fatal("unverified credential layout repaired on reopen")
+	}
+	assertLegacyBindingHistory(t, db, request, snapshot)
 }
 
 func assertLegacyBindingHistory(t *testing.T, db *sql.DB, request, snapshot []byte) {
@@ -50,11 +47,10 @@ func assertLegacyBindingHistory(t *testing.T, db *sql.DB, request, snapshot []by
 	if err = db.QueryRow(`SELECT protected FROM studio_credentials WHERE revision='legacy-credential'`).Scan(&cipher); err != nil || !bytes.Equal(cipher, []byte{1, 2, 3, 4}) {
 		t.Fatal("legacy payload changed", err)
 	}
-	var kind string
-	if err = db.QueryRow(`SELECT kind FROM studio_credential_metadata WHERE revision='legacy-credential'`).Scan(&kind); err != nil || kind != "legacy" {
-		t.Fatal("legacy metadata changed", err)
-	}
 	var count int
+	if err = db.QueryRow(`SELECT count(*) FROM studio_credential_metadata`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("implicit metadata created", err)
+	}
 	if err = db.QueryRow(`SELECT count(*) FROM studio_refresh_claims`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("binding created refresh claim", err)
 	}

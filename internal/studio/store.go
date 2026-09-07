@@ -56,33 +56,65 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	}
 	s := &Store{db: db}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
+		var initialized int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_schema' COLLATE NOCASE`).Scan(&initialized); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL); err != nil {
-			return err
-		}
-		var version int
-		err := tx.QueryRowContext(ctx, `SELECT version FROM studio_schema WHERE singleton=1`).Scan(&version)
-		if err == nil {
+		if initialized != 0 {
+			var version int
+			if err := tx.QueryRowContext(ctx, `SELECT version FROM studio_schema WHERE singleton=1`).Scan(&version); err != nil {
+				return err
+			}
 			if version != JournalSchemaVersion {
 				return fmt.Errorf("unsupported Studio schema: %d", version)
 			}
-			return nil
+			return validateCredentialStorage(ctx, tx)
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		var partial int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'studio_*'`).Scan(&partial); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL); err != nil {
+		if partial != 0 {
+			return ErrConflict
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)
+		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Reopening validates the current credential contract without DDL or backfill.
+// Immutable metadata may outlive disposed payloads, but a live payload must have
+// explicit OAuth provenance. No insert/delete compatibility trigger is allowed.
+func validateCredentialStorage(ctx context.Context, tx *sql.Tx) error {
+	var required, extra int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='trigger' AND lower(name) IN ('studio_credentials_no_update','studio_credential_metadata_no_update','studio_credential_metadata_no_delete')`).Scan(&required); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='trigger' AND lower(tbl_name)='studio_credentials' AND lower(name)<>'studio_credentials_no_update'`).Scan(&extra); err != nil {
+		return err
+	}
+	if required != 3 || extra != 0 {
+		return ErrConflict
+	}
+	var invalid int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM studio_credentials c LEFT JOIN studio_credential_metadata m ON m.revision=c.revision AND m.account=c.account WHERE m.revision IS NULL OR m.kind<>'oauth' OR m.principal='' OR m.generation<=0 LIMIT 1`).Scan(&invalid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		return ErrConflict
+	}
+	return err
 }
 
 func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err error) {

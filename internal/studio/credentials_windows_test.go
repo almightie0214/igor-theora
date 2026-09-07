@@ -3,7 +3,7 @@ package studio
 import (
 	"bytes"
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,14 +23,16 @@ func TestCredentialWriteOnlyReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret := []byte("test-only-private-key-not-for-provider")
+	secret := []byte(`{"access_token":"test-only-private-not-for-provider","refresh_token":"fixture"}`)
 	input := NewCredentialInput(secret)
 	formatted := fmt.Sprintf("%v %+v %#v", input, input, input)
 	raw, _ := json.Marshal(input)
 	if bytes.Contains([]byte(formatted), secret) || bytes.Contains(raw, secret) {
 		t.Fatal("input exposed")
 	}
-	a, err = s.ReplaceCredential(ctx, a.ID, a.Revision, input)
+	grant := fixtureGrant("credential-subject")
+	grant.payload = input
+	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "activate"), grant)
 	if err != nil || a.CredentialRevision == "" || len(input.value) != 0 {
 		t.Fatalf("replace: %v", err)
 	}
@@ -71,7 +73,24 @@ func TestCredentialWriteOnlyReopen(t *testing.T) {
 	}
 }
 
-func TestRevokedCredentialRequiresReplacement(t *testing.T) {
+func TestCredentialMetadataExplicitOAuthReopen(t *testing.T) {
+	_, s, account := bindingFixture(t)
+	var kind, principal string
+	var generation uint64
+	if err := s.db.QueryRow(`SELECT kind,principal,generation FROM studio_credential_metadata WHERE revision=?`, account.CredentialRevision).Scan(&kind, &principal, &generation); err != nil || kind != "oauth" || principal != account.PrincipalRef || generation != account.AuthGeneration {
+		t.Fatal("missing explicit OAuth metadata", err)
+	}
+	s.Shutdown()
+	reopened, err := OpenStore(context.Background(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.BindPreparedGrant(context.Background(), account); err != nil {
+		t.Fatal("current explicit metadata rejected", err)
+	}
+}
+
+func TestRevokedCredentialRequiresVerifiedReconnect(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "revocation.sqlite")
 	db, s := openJournal(t, path)
@@ -79,12 +98,16 @@ func TestRevokedCredentialRequiresReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err = s.ReplaceCredential(ctx, a.ID, a.Revision, NewCredentialInput([]byte("test-only-old-key")))
+	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "activate"), fixtureGrant("revocation-subject"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a = publishTestAuth(t, s, a, "ready", AuthReady)
-	a = publishTestAuth(t, s, a, "revoke", AuthRevoked)
+	revokedSpec := a.Spec
+	revokedSpec.Auth = AuthRevoked
+	a, err = s.PublishAccount(ctx, AccountCommand{Command: "revoke", ID: a.ID, ExpectedRevision: a.Revision, Spec: revokedSpec})
+	if err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	_, s = openJournal(t, path)
 	for _, auth := range []AuthState{AuthRequired, AuthReady} {
@@ -99,37 +122,10 @@ func TestRevokedCredentialRequiresReplacement(t *testing.T) {
 	if err != nil || got.Spec.Auth != AuthRevoked || got.Revision != a.Revision || got.CredentialRevision != a.CredentialRevision {
 		t.Fatalf("rejected transition changed snapshot: %+v %v", got, err)
 	}
-	replacement, err := s.ReplaceCredential(ctx, a.ID, a.Revision, NewCredentialInput([]byte("test-only-new-key")))
-	if err != nil || replacement.Spec.Auth != AuthRequired || replacement.CredentialRevision == a.CredentialRevision {
+	replacement, err := s.activateVerifiedGrant(ctx, activationFor(a, "reconnect"), fixtureGrant("revocation-subject"))
+	if err != nil || replacement.Spec.Auth != AuthReady || replacement.CredentialRevision == a.CredentialRevision {
 		t.Fatalf("replacement: %+v %v", replacement, err)
 	}
-	ready := publishTestAuth(t, s, replacement, "replacement-ready", AuthReady)
-	if ready.CredentialRevision != replacement.CredentialRevision {
-		t.Fatal("ready changed credential binding")
-	}
-}
-
-func publishTestAuth(t *testing.T, s *Store, a AccountSnapshot, command string, auth AuthState) AccountSnapshot {
-	t.Helper()
-	spec := a.Spec
-	spec.Auth = auth
-	// Legacy ready fixtures preserve historical admission, not a production activation API.
-	if auth == AuthReady {
-		a.Revision++
-		a.Spec = spec
-		err := s.transaction(context.Background(), func(tx *sql.Tx) error {
-			return saveAccount(context.Background(), tx, command, []byte(`{}`), a)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
-	}
-	out, err := s.PublishAccount(context.Background(), AccountCommand{Command: command, ID: a.ID, ExpectedRevision: a.Revision, Spec: spec})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
 }
 
 func assertCredentialEnvironment(t *testing.T, secret []byte) {

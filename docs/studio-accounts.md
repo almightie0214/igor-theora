@@ -27,3 +27,12 @@ Missing/unknown effects retain their original resource holds. This code change
 performs no data reset, credential deletion or historical status reclassification.
 Current schema initialization does not migrate older development data. Historical
 implementation details are preserved in Git rather than executable compatibility.
+
+Initialization runs only for an empty Studio namespace. Reopen performs no DDL:
+it validates the current credential metadata layout and immutable guards, rejects
+installed credential fallback/delete-compatibility triggers, and requires explicit
+OAuth provenance for each live ciphertext row. Incompatible storage is left
+unchanged, even when its schema marker equals the current marker. The untyped
+ReplaceCredential writer has been removed; verified activation and refresh write
+metadata before ciphertext. Normal authenticated revocation/reconnect may dispose
+payloads while retaining immutable metadata history.

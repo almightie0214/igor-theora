@@ -17,6 +17,9 @@ independent review acquisition/adjudication are retained in the task handoff.
 - Optional-field admission byte repair, legacy meter/checkpoint reconstruction
   and Studio schema 1-to-2 migration. Flow's initialization-only routine is named
   initializeSchema; it performs no migration.
+- Credential SQL backfill, legacy default triggers, trigger-dropping migration
+  and the untyped ReplaceCredential writer. Existing storage is validated without
+  DDL; an old layout or installed compatibility trigger is rejected without repair.
 
 Current schema initialization, format validation, execution IDs, epochs,
 configuration CAS/digests, grant generations, external model/catalog identity and
@@ -38,6 +41,7 @@ explicit resource choices; neither is a hidden step cap or remote output guarant
 | Compact terminal, optional metadata and contradictions | TestCodexAcceptsCompactCompleted; TestCodexTerminalStatusPresence; TestCodexTerminalReasonsAndSafeFieldObservations; TestCompactTerminalCannotCloseOpenItem; TestTerminalPrivateMirrorDoesNotReplaceDoneBytes |
 | Normal Bridge Tool-to-final and resources | TestProductionNodeRunCompactPrivateTerminal; TestProductionNodeRunLocalReserveWithoutPercent; TestProductionBridgeOperatorAccountsAndReopen |
 | Current-only execution/configuration/schema | TestCodexRejectsRetiredContractsBeforeAnyTransport; TestObservedRouteOptionsArePinnedAndDetached; TestManifestRejectsIncompatibleSchemaWithoutMutation |
+| Current credential storage and unchanged incompatible data | TestCredentialSchemaRejectsOldLayoutWithoutMutation; TestCredentialSchemaRejectsInstalledCompatibilityTriggers; TestCredentialSchemaHasNoImplicitMetadata; TestCredentialWriteOnlyReopen; TestRevokedCredentialRequiresVerifiedReconnect |
 
 These are current runtime tests, not a compatibility execution harness. Old
 transport-specific tests were retired instead of keeping their production API

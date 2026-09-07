@@ -119,10 +119,6 @@ func TestMetadataCannotActivateCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err = s.ReplaceCredential(ctx, a.ID, a.Revision, NewCredentialInput([]byte("fixture-secret")))
-	if err != nil {
-		t.Fatal(err)
-	}
 	spec := a.Spec
 	spec.Auth = AuthReady
 	if _, err = s.PublishAccount(ctx, AccountCommand{Command: "bypass", ID: a.ID, ExpectedRevision: a.Revision, Spec: spec}); !errors.Is(err, ErrConflict) {

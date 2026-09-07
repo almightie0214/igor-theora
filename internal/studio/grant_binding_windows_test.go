@@ -68,23 +68,21 @@ func TestBindPreparedGrantRejectsUnverifiedMetadata(t *testing.T) {
 	}
 	for name, mutation := range mutations {
 		t.Run(name, func(t *testing.T) {
-			path, s, a := bindingFixture(t)
+			_, s, a := bindingFixture(t)
 			// Corruption is test-only. Production identity and metadata remain immutable.
 			_, err := s.db.Exec(`DROP TRIGGER studio_credential_metadata_no_update; DROP TRIGGER studio_credential_metadata_no_delete; DROP TRIGGER studio_principals_no_update; DROP TRIGGER studio_principals_no_delete;` + mutation)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for range 2 {
-				got, err := s.BindPreparedGrant(context.Background(), a)
-				if !errors.Is(err, ErrConflict) || got != (GrantBinding{}) {
-					t.Fatalf("corrupt authority accepted: %+v %v", got, err)
-				}
-				s.Shutdown()
-				if err = s.db.Close(); err != nil {
-					t.Fatal(err)
-				}
-				_, s = openJournal(t, path)
+			got, err := s.BindPreparedGrant(context.Background(), a)
+			if !errors.Is(err, ErrConflict) || got != (GrantBinding{}) {
+				t.Fatal("corrupt authority accepted", err)
 			}
+			s.Shutdown()
+			if _, err = OpenStore(context.Background(), s.db); err == nil {
+				t.Fatal("corrupt credential schema repaired on reopen")
+			}
+
 		})
 	}
 }
