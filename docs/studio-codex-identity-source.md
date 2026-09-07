@@ -1,9 +1,9 @@
 # Codex OIDC identity source — 2026-09-07
 
-Evidence revision: `codex-identity-source-2026-09-07-v1`, implemented by
+Evidence revision: `codex-identity-source-2026-09-07`, implemented by
 [`codex_jwks.go`](../internal/studio/codex_jwks.go). This is a new identity-source
 evidence revision, not a replacement invocation protocol. Persisted
-`codex-oauth-profile-v1` manifests, requests and receipts keep their original
+`codex-oauth` manifests, requests and receipts keep their original
 meaning and digest. Production route activation requires a separately reviewed
 profile and composition change; this evidence alone does not admit a Run.
 

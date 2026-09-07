@@ -41,21 +41,16 @@ func TestOAuthDispatchIdentityFences(t *testing.T) {
 	}
 }
 
-func TestOAuthIntentCrashAndRefreshWinner(t *testing.T) {
+func TestOAuthIntentCrashKeepsOriginalGrant(t *testing.T) {
 	path, s, c := oauthDispatchFixture(t)
 	ctx := context.Background()
 	old := c.Prepared
-	var err error
-	c.Prepared, err = s.prepareGrant(ctx, old, func(context.Context, []byte) (verifiedGrant, error) { return fixtureGrant("subject"), nil })
-	if err != nil {
-		t.Fatal(err)
-	}
 	wire, err := EncodeCodexInvocation(c.Request, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, out, err := s.beginOAuthDispatch(ctx, c, wire)
-	if err != nil || out.OAuth.Grant.CredentialRevision == old.CredentialRevision {
+	if err != nil || out.OAuth.Grant.CredentialRevision != old.CredentialRevision {
 		t.Fatal("actual refresh binding", err)
 	}
 	s.Shutdown()
@@ -76,5 +71,18 @@ func TestOAuthIntentCrashAndRefreshWinner(t *testing.T) {
 	saved, err := s.DispatchEvidence(ctx, c.Lane, c.Run, out.Dispatch)
 	if err != nil || saved.OAuth.NoDispatch || saved.OAuth.Result.Terminal.Effect != "" {
 		t.Fatal("intent lost uncertainty", err)
+	}
+}
+
+func TestOAuthRefreshedGrantRequiresCurrentCatalogAdmission(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	var err error
+	c.Prepared, err = s.prepareGrant(context.Background(), c.Prepared, func(context.Context, []byte) (verifiedGrant, error) { return fixtureGrant("one"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("stale catalog dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	if _, err = e.Dispatch(context.Background(), c); err == nil {
+		t.Fatal("old observation survived refresh")
 	}
 }

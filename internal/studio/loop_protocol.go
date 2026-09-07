@@ -1,13 +1,8 @@
 package studio
 
 import (
-	"encoding/json"
-	"io"
 	"strings"
 )
-
-// LoopProtocol is a Studio text protocol, not a provider-native Tool capability.
-const LoopProtocol = `Return exactly one JSON object. For a Tool: {"kind":"tool","tool":{"name":"workspace.read|workspace.write|source.read","path":"relative path","content":"text","source":"prior call identity","offset":0,"limit":256}}. Only admitted Tools are allowed. For completion: {"kind":"terminal","output":{"contract":"admitted Profile.Output","summary":"nonempty","verdict":"pass|fail","findings":[],"reference":"exact artifact reference"}}. Review requires verdict and findings; other contracts require reference. Never claim Flow acceptance.`
 
 type LoopTool struct {
 	Name    string `json:"name"`
@@ -32,13 +27,6 @@ type LoopProgressReport struct {
 	NextAction string   `json:"next_action"`
 }
 
-type loopAction struct {
-	Progress *LoopProgressReport `json:"progress,omitempty"`
-	Kind     string              `json:"kind"`
-	Tool     *LoopTool           `json:"tool,omitempty"`
-	Output   *LoopOutput         `json:"output,omitempty"`
-}
-
 func validateLoopOutput(o *LoopOutput, contract string) error {
 	if o.Contract != contract || strings.TrimSpace(o.Summary) == "" {
 		return ErrConflict
@@ -56,30 +44,4 @@ func validateLoopOutput(o *LoopOutput, contract string) error {
 		return ErrConflict
 	}
 	return nil
-}
-
-func decodeLoopAction(text, contract string) (a loopAction, err error) {
-	d := json.NewDecoder(strings.NewReader(text))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&a); err != nil {
-		return
-	}
-	var extra any
-	if d.Decode(&extra) != io.EOF {
-		return a, ErrConflict
-	}
-	switch a.Kind {
-	case "tool":
-		if a.Tool == nil || a.Output != nil || a.Tool.Name == "" {
-			return a, ErrConflict
-		}
-	case "terminal":
-		if a.Tool != nil || a.Output == nil {
-			return a, ErrConflict
-		}
-		return a, validateLoopOutput(a.Output, contract)
-	default:
-		return a, ErrConflict
-	}
-	return
 }

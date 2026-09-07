@@ -10,37 +10,17 @@ import (
 // No HTTP error from the current adapter proves that execution did not happen.
 // Reconciliation must also settle unknown usage before any budget is reused.
 type FailureDisposition struct {
-	Class                  ChatOutcome
+	Class                  InvocationOutcome
 	Scope                  string
 	Action                 string
 	ReconciliationRequired bool
 }
 
 func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
-	// OAuth evidence is independent of the historical Chat projection. Unknown
-	// OAuth effects must not be promoted by a legacy outcome or HTTP status.
-	if e.OAuth != nil {
-		if e.OAuth.NoDispatch || e.OAuth.Result.Terminal.Effect == "ended" {
-			return FailureDisposition{}
-		}
-		return FailureDisposition{Class: EffectUnknown, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}
-	}
-	d := FailureDisposition{Class: e.Output.Outcome, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}
-	switch e.Output.Outcome {
-	case Completed, OutputLimit, Refused:
+	if e.OAuth != nil && (e.OAuth.NoDispatch || e.OAuth.Result.Terminal.Effect == "ended") {
 		return FailureDisposition{}
-	case RateLimited:
-		d.Scope, d.Action = "group", "cooldown"
-	case AuthenticationFailed:
-		d.Scope, d.Action = "credential", "authentication_required"
-	case InvalidRequest, ContextCapacityExceeded:
-		d.Action = "correct_input"
-	case ProviderFailure:
-		d.Scope, d.Action = "provider", "provider_backoff"
-	default:
-		d.Class = EffectUnknown
 	}
-	return d
+	return FailureDisposition{Class: EffectUnknown, Scope: "invocation", Action: "reconcile", ReconciliationRequired: true}
 }
 
 // FailureAdmission is passed only to trusted Flow/Bridge composition. Evidence is

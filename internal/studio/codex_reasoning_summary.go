@@ -14,9 +14,6 @@ func codexMetadataEvent(kind string) bool {
 // Pinned Codex client treats these as non-semantic telemetry. They cannot start
 // a response, supply usage, authorize a Tool or extend a completed stream.
 func (s *codexDecodeState) acceptMetadata(e codexEvent) error {
-	if s.request.Scope.Protocol != CodexProductionRevision {
-		return ErrUnavailable
-	}
 	if s.terminal {
 		return ErrConflict
 	}
@@ -30,9 +27,6 @@ func (s *codexDecodeState) acceptMetadata(e codexEvent) error {
 // The completed reasoning item's full body remains protected private evidence;
 // known summary events must never erase it or enable unsupported private replay.
 func (s *codexDecodeState) acceptReasoningSummary(e codexEvent) error {
-	if s.request.Scope.Protocol != CodexProductionRevision {
-		return ErrUnavailable
-	}
 	if s.active == nil || s.active.Type != "reasoning" || e.SummaryIndex == nil || *e.SummaryIndex < 0 {
 		return ErrConflict
 	}
@@ -55,19 +49,14 @@ func (s *codexDecodeState) acceptReasoningSummary(e codexEvent) error {
 }
 
 func (s *codexDecodeState) finishReasoningItem(id string, e codexEvent) error {
-	if e.Item.Encrypted == "" && s.request.Scope.Protocol != CodexProductionRevision {
-		return codexProtocolFailure("reasoning_payload_missing", ErrUnavailable)
+	index := uint64(len(s.items))
+	private := CodexPrivateMaterial{
+		Ref:              InvocationPrivateRef{Scope: s.request.Scope, Reference: id + "/private"},
+		SourceInvocation: s.request.ID, OutputIndex: &index,
+		ExactBody: append(json.RawMessage(nil), e.RawItem...),
 	}
-	// Even summary-only V2 items are retained privately. They are not discarded
-	// to make a later unsupported continuation appear runnable.
-	raw := append(json.RawMessage(nil), e.RawItem...)
-	private := CodexPrivateMaterial{Ref: InvocationPrivateRef{Scope: s.request.Scope, Reference: id + "/private"}, Body: raw}
-	if s.request.PrivateContinuationPolicy == CodexProtectedPrivatePolicy {
-		index := uint64(len(s.items))
-		private.SourceInvocation = s.request.ID
-		private.OutputIndex = &index
-		private.ExactBody = raw
-		private.Body = nil
+	if err := validateExactPrivateItem(private); err != nil {
+		return err
 	}
 	s.out.Private = append(s.out.Private, private)
 	return nil

@@ -109,7 +109,7 @@ func (s BudgetSummary) InvocationMeterTotal(dimension string) InvocationMeterTot
 
 // InvocationBudgetStop is the OAuth pre-wire budget boundary. No current profile
 // proves a remote output bound or actual monetary tariff. Neither local stream
-// cancellation nor the legacy Chat byte estimate establishes such a bound.
+// cancellation nor a local encoded-byte estimate establishes such a bound.
 // This does not activate a route or replace catalog/credential admission.
 func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {

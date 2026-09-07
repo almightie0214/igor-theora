@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -158,7 +159,7 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		var old []byte
 		e = tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Lane.Room.Project, a.Origin.NodeRun.RunID).Scan(&out.ID, &old)
 		if e == nil {
-			if !admissionReplayMatches(old, data, a) {
+			if !bytes.Equal(old, data) {
 				return ErrConflict
 			}
 			return decodeManifest(out.ID, old, &out)

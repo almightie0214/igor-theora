@@ -44,7 +44,7 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 			reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 				return SelectionCapacity{true, 0, 2}, nil
 			}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
-				return ReservationResult{ReservationID: "res-" + b.Dispatch, Binding: b}, nil
+				return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 			}}
 			dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
 				selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, reserve)
@@ -56,16 +56,19 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 				command.Request = input
 				command.Mappings = mappings
 				out, err := executor.Dispatch(ctx, command)
+				if err != nil {
+					return out.Dispatch, fmt.Errorf("dispatch at response %d, context %s: %w", count, command.ContextView, err)
+				}
 				if out.OAuth != nil {
 					mappings = append(mappings, out.OAuth.Mappings...)
 				}
 				return out.Dispatch, err
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-progress", WindowSteps: 2}}
-			agent := NewAgentExecutor(s, nil, ReservationPort{})
+			agent := NewAgentExecutor(s, ReservationPort{})
 			result, err := agent.ExecuteNative(ctx, command, c.Request, dispatch)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("responses=%d dispatches=%d tools=%d outcome=%s: %v", count, len(result.Dispatches), len(result.Calls), result.Outcome, err)
 			}
 			if progressing {
 				if result.Outcome != "completed" || count != 62 {

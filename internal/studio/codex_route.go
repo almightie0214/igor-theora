@@ -11,10 +11,7 @@ import (
 )
 
 func validateCodexRoute(r admittedRoute) error {
-	if !validCodexPrivatePolicy(r.Protocol, r.ContextPolicy, r.PrivateContinuationPolicy, r.LocalReserveTokens) {
-		return ErrUnavailable
-	}
-	if r.Provider != "openai" || r.Protocol != CodexProductionRevision || !validKey(r.Model) || !validKey(r.Effort) || !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || !validCodexToolNamePolicy(r.ToolNamePolicy) || !codexImplemented(r.RequiredCapabilities) {
+	if r.Provider != "openai" || r.Protocol != CodexProtocol || !validKey(r.Model) || !validKey(r.Effort) || r.LocalReserveTokens == 0 || !codexImplemented(r.RequiredCapabilities) {
 		return ErrUnavailable
 	}
 	ids := r.ApprovedPool
@@ -33,9 +30,6 @@ func validateCodexRoute(r admittedRoute) error {
 }
 
 func (s *Store) selectCodexCatalog(ctx context.Context, a AccountSnapshot, route admittedRoute) (*CatalogRoute, error) {
-	if route.Protocol == "" {
-		return nil, nil
-	}
 	if _, err := s.BindPreparedGrant(ctx, a); err != nil {
 		if errors.Is(err, ErrRefreshUnknown) && route.FixedAccount == "" {
 			return nil, ErrAccountUnavailable
@@ -112,10 +106,10 @@ func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run Agent
 	if err != nil {
 		return err
 	}
-	if route.Protocol != CodexProductionRevision || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || !sameCodexRouteOptions(r, route) {
+	if route.Protocol != CodexProtocol || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || !sameCodexRouteOptions(r, route) {
 		return ErrConflict
 	}
-	if err := codexPrivateWallAdmission(r, m.Admission.Budget); err != nil {
+	if err := codexPrivateWallAdmission(m.Admission.Budget); err != nil {
 		return err
 	}
 	for _, required := range route.RequiredCapabilities {
@@ -127,7 +121,7 @@ func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run Agent
 }
 
 func sameCodexRouteOptions(r InvocationRequest, route admittedRoute) bool {
-	return r.Effort == route.Effort && r.Tier == route.Tier && r.ContextPolicy == route.ContextPolicy && r.LocalReserveTokens == route.LocalReserveTokens && r.ToolNamePolicy == route.ToolNamePolicy && r.PrivateContinuationPolicy == route.PrivateContinuationPolicy
+	return r.Effort == route.Effort && r.Tier == route.Tier && r.LocalReserveTokens == route.LocalReserveTokens
 }
 
 func validateSelectedCodexRequest(selection SelectionReceipt, r InvocationRequest) error {
@@ -153,7 +147,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	if err != nil {
 		return input, err
 	}
-	if route.Protocol != CodexProductionRevision || selected.Catalog == nil || selected.Binding.AgentRun != string(run) {
+	if route.Protocol != CodexProtocol || selected.Catalog == nil || selected.Binding.AgentRun != string(run) {
 		return input, ErrConflict
 	}
 	c := selected.Catalog
@@ -166,10 +160,8 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	input.Version, input.ID = InvocationVersion, selected.Binding.Invocation
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol
-	input.Effort, input.Tier, input.ContextPolicy = route.Effort, route.Tier, route.ContextPolicy
+	input.Effort, input.Tier = route.Effort, route.Tier
 	input.LocalReserveTokens = route.LocalReserveTokens
-	input.ToolNamePolicy = route.ToolNamePolicy
-	input.PrivateContinuationPolicy = route.PrivateContinuationPolicy
 	input.Required = mergeCodexRequirements(route.RequiredCapabilities, materialInput.Required)
 	if !codexImplemented(input.Required) {
 		return input, ErrUnavailable

@@ -2,16 +2,16 @@
 
 This implementation includes OAuth preparation, authenticated observation, exact
 wire/context admission and the [T38 Bridge NodeRun composition](studio-codex-noderun.md).
-It does not claim T39 live acceptance. The original AR errors/salvage/queue are unchanged. Existing
+Current acceptance is recorded separately from historical experiments. Existing
 Flow/Crew/Studio/Maestro writers and budget/effect receipts remain authoritative.
 
-## Version and source evidence
+## Single current contract
 
-New requests explicitly use `codex-oauth-profile-v2`. The V1 profile constants,
-fixture and old canonical receipt fields remain unchanged; additive common/Crew
-fields use `omitempty`. V1 encoding/readback/settlement remains supported, but the
-production executor refuses new V1 sends. An old pending/running request cannot
-become V2 by changing its fields or reusing its invocation identity.
+Requests use `codex-oauth` and `studio-invocation`. No version-specific internal execution,
+request-byte compatibility, old schema conversion or migration is supported.
+Current implementation, configuration, fixtures and documents change together;
+Git records history. New schema initialization and current CAS/digest authority
+remain. Existing data and unsettled effects are not reset or reclassified.
 
 The [client contract](studio-codex-client-contract.md) records current Sir,
 Thrago and official revisions. Catalog/usage reuse Thrago's
@@ -97,8 +97,7 @@ wire value, and UI `fast` is never silently mapped to `priority`.
 
 New Crew `RoleRoutePreference` fields are `Protocol`, `Effort`, `Tier`,
 `ContextPolicy`, and `CatalogRevisions` keyed by every approved/fixed AccountID.
-For this subset set Protocol to `codex-oauth-profile-v2` and ContextPolicy to
-`codex-serialized-estimate-v1`. Account pool/fixed-account and rotation policy
+Set Protocol to `codex-oauth` and supply a positive `LocalReserveTokens`. Account pool/fixed-account and rotation policy
 remain existing Crew authority. Role, Profile and route requirements are merged;
 none is dropped. A new Crew revision is required after catalog expiry/refresh or
 changing the selected policy. Current observations expire after fifteen minutes.
@@ -126,69 +125,24 @@ monetary caps remain unavailable. Stream close never proves remote termination,
 and unknown meters/effects/settlement holds survive. Unset max_steps remains
 count-unbounded; none of the local capacity values below is a step ceiling.
 
-The new opt-in policy accepts an **empirical local input estimate**, not a promise
-that every accepted request fits remotely. It is appropriate only when no hard
-token/cost guarantee is requested. The endpoint may reject an estimated fit;
-normal failure/unknown settlement applies. Old routes with no policy do not
-automatically opt in. This explicit policy choice is pinned in Crew and the
-common request and is part of the independent review scope.
+The current contract uses one empirical full-envelope estimator. It measures
+final escaped JSON, including Tool schemas and results, using the larger of
+ceil(bytes/3) and ceil(Unicode runes/2), plus 256 + 32*(content items + tools + 1).
+Admission compares this estimate against observed model window minus the explicit
+local reserve. Equality fits. Missing/invalid window, zero reserve, a reserve at
+least as large as the window, or overflow fails closed. Effective input percent
+remains observed metadata and is never fabricated or required by an alternate
+policy. The probe example uses 16000 tokens of local headroom; this is not a
+checkpoint size, step ceiling or output cap, and there is no default value.
 
-The deterministic algorithm measures the final encoded UTF-8 JSON, including
-escaping, Tool schemas, full Tool result framing, instructions and portable
-history: `max(ceil(UTF8 bytes/3), ceil(Unicode code points/2))`, plus a local
-framing allowance of `256 + 32*(content items + Tool definitions + 1)` estimated
-tokens. These are policy constants, not a provider tokenizer. It does not equate
-`len(body)` with tokens. The observed model's `context_window`, or its explicitly
-reported `max_context_window` fallback, and explicitly reported effective input
-percentage give the usable input threshold and remaining headroom. A percentage
-of 100, missing values, invalid/overflowing metadata or excess input is rejected.
-Headroom is reported separately from estimated input and is **not an enforced
-remote output cap**. Official local auto-compaction limits are retained as
-metadata only; they do not supply a missing remote cap.
-
-### T39 explicit local reserve policy
-
-The separate opt-in `codex-serialized-local-reserve-v1` policy uses the same
-final escaped-envelope estimator and the actual observed model window, with
-`LocalReserveTokens` explicitly supplied in the immutable Crew route. The common
-request pins this as `local_reserve_tokens`; context evidence records
-`ReserveSource: local_crew_policy`. It is an operator choice, not an observation.
-There is no default value. Zero, a reserve at least as large as the window,
-missing window metadata and overflow are rejected. Admission compares estimated
-input against `observed window - local reserve`; equality fits. This is empirical
-headroom, not an enforced output, token or monetary cap.
-
-The old `codex-serialized-estimate-v1` keeps its observed-percent requirement and
-rejects a nonzero local reserve. Missing provider percent remains missing under
-both policies. Existing immutable routes/requests never switch automatically.
-Role requirements, protected context, Tool authority, exact common/wire digests,
-private-replay rejection, hard-budget rejection and unknown holds are unchanged.
-
-T39's explicit probe setting is 16000 tokens of local headroom. It is not the
-checkpoint size or a step ceiling. Source comparison used Sir
-`eddc11b8c2c35313f586042d3503e9a58b71e42b`, `src/compaction.ts`:
-`COMPACTION_DEFAULTS.reserve`, `compactionThresholds`,
-`estimateSerializedEnvelope` and final `candidate.estimate_after + reserve`
-validation. The working-file SHA-256 remains
-`8180a6fe20e26ca02c78c71060be4f112dab87c6fd666acab0d4db3546fd8e08`;
-its only source delta is the independent checkpointMax 16000-to-32000 change.
-Theora does not import Sir's high/low-water defaults or checkpoint machinery.
-The local value must be deliberately configured for each admitted route.
-
-Encrypted/private replay has no proven decoded-context cost bound under this
-estimator and remains unsupported by the existing policies. The separate
-[protected-private opt-in](studio-codex-private-continuation.md) explicitly accepts
-unknown private context under a local reserve and wall allowance, without a
-remote hard-cap guarantee. Provider-private outputs remain protected in evidence;
-the native loop propagates their scoped references, so the next unsupported
-request is rejected instead of silently discarding/rewriting them. This subset
-supports text/function turns without encrypted continuation unless that new
-Crew/common policy is explicitly admitted. The
-fixture success is not evidence that every live Codex model omits private output.
+Private continuation is part of the [current contract](studio-codex-private-continuation.md).
+Its decoded context contribution remains unknown and a positive explicit wall
+allowance is required. Strict input/output/reasoning-token and money guarantees
+are still unavailable; no option is dropped to make a request admissible.
 
 `ComposeInvocationContext` projects protected task objectives/input/authority and
 unresolved Tool effects before the loop. Overflow parks without dropping them;
-resume requires a smaller changed view with fixed scope and output policy. V2
+resume requires a smaller changed view with fixed scope and output policy. The current contract
 dispatch requires the current ready `ContextView`. It compares the protected
 initial instructions/options/content prefix and permits only appended loop
 history, then measures that exact new wire again. The dispatch port must pass
@@ -216,7 +170,7 @@ ContextView/ContextHead transparently restore it and verify chunk ordering, byte
 length, payload hash, and canonical common-request digest. Missing, corrupt or
 foreign payload references fail closed. This is lossless evidence storage, not
 context trimming, token estimation, or a Tool/Agent-step cap. Ordinary ready and
-historical inline views retain their representation and metadata bound.
+small current views remain inline under the same metadata bound.
 
 Only this Store-issued rejection proof can produce the native loop's durable
 context_capacity_exceeded outcome. An arbitrary dispatch-port error is not a

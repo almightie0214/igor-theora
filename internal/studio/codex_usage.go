@@ -19,7 +19,7 @@ func decodeCodexUsage(raw json.RawMessage) (InvocationUsage, error) {
 		}
 	}
 	measure := func(value *uint64, inclusion, field string) InvocationMeasure {
-		return InvocationMeasure{Value: value, Unit: "tokens", Inclusion: inclusion, Source: CodexProfileRevision + "/response.usage/" + field}
+		return InvocationMeasure{Value: value, Unit: "tokens", Inclusion: inclusion, Source: CodexProtocol + "/response.usage/" + field}
 	}
 	u := InvocationUsage{
 		Input: measure(wire.Input, "total", "input_tokens"), Output: measure(wire.Output, "total", "output_tokens"),

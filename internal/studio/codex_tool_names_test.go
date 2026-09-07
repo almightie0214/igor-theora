@@ -6,24 +6,8 @@ import (
 	"testing"
 )
 
-func toolNamePolicyRequest(t *testing.T) InvocationRequest {
-	t.Helper()
-	r, _ := capacityFixture()
-	raw, _ := json.Marshal(r)
-	var fields map[string]any
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatal(err)
-	}
-	fields["tool_name_policy"] = "codex-function-names-v1"
-	raw, _ = json.Marshal(fields)
-	if err := json.Unmarshal(raw, &r); err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 func TestCodexNativeToolNamePolicyWireAndDecode(t *testing.T) {
-	r := toolNamePolicyRequest(t)
+	r := codecRequest()
 	w, err := EncodeCodexInvocation(r, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -45,26 +29,14 @@ func TestCodexNativeToolNamePolicyWireAndDecode(t *testing.T) {
 	}
 }
 
-func TestCodexNativeToolNamesHistoryAndLegacy(t *testing.T) {
+func TestCodexNativeToolNamesHistory(t *testing.T) {
 	r, mappings := codexMappingHistory()
-	legacy, err := EncodeCodexInvocation(r, mappings, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Scope.Protocol, r.CapabilityRevision = CodexProductionRevision, CodexProductionRevision
-	r.Effort, r.ContextPolicy, r.ToolNamePolicy = "low", CodexEstimatedContextPolicy, CodexToolNamePolicy
-	for i := range mappings {
-		mappings[i].NativeName = "workspace_read"
-	}
 	w, err := EncodeCodexInvocation(r, mappings, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(w.Body), `"name":"workspace.read"`) || !strings.Contains(string(legacy.Body), `"name":"workspace.read"`) {
-		t.Fatal("history/legacy name policy")
-	}
-	if w.CommonDigest == legacy.CommonDigest || mappings[0].StudioCall != "a" || r.Content[1].Call.Name != "workspace.read" {
-		t.Fatal("canonical identity changed")
+	if strings.Contains(string(w.Body), `"name":"workspace.read"`) || mappings[0].StudioCall != "a" || r.Content[1].Call.Name != "workspace.read" {
+		t.Fatal("canonical/native authority changed")
 	}
 	mappings[0].NativeName = "other"
 	if _, err = EncodeCodexInvocation(r, mappings, nil); err == nil {
@@ -73,10 +45,10 @@ func TestCodexNativeToolNamesHistoryAndLegacy(t *testing.T) {
 }
 
 func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
-	r := toolNamePolicyRequest(t)
+	r := codecRequest()
 	for _, name := range []string{"workspace_read", "workspace.read", "other"} {
 		var p CodexSSEParser
-		if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace.read", name))); err != nil {
+		if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace_read", name))); err != nil {
 			t.Fatal(err)
 		}
 		_, err := p.Finish(r)
@@ -96,7 +68,7 @@ func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
 }
 
 func TestCodexNativeNameResultMappingRejectsContradiction(t *testing.T) {
-	r := toolNamePolicyRequest(t)
+	r := codecRequest()
 	var p CodexSSEParser
 	if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace.read", "workspace_read"))); err != nil {
 		t.Fatal(err)

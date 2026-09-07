@@ -16,8 +16,8 @@ import (
 func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResult) {
 	t.Helper()
 	s, c, port := configuredProductionRoute(t, false, func(a *AdmissionCommand, r *admittedRoute) {
-		r.ContextPolicy, r.LocalReserveTokens = CodexLocalReserveContextPolicy, 16000
-		r.PrivateContinuationPolicy, r.ToolNamePolicy = CodexProtectedPrivatePolicy, CodexToolNamePolicy
+		r.LocalReserveTokens = 16000
+
 		a.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "operator", Reason: "explicit private-context probe"}
 	})
 	ctx := context.Background()
@@ -38,7 +38,7 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 	t.Cleanup(server.Close)
 	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "private-probe", WindowSteps: 10}}, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatalf("private actor outcome=%s calls=%d err=%v", result.Outcome, calls, err)
@@ -127,7 +127,7 @@ func TestCodexPrivateResolutionRejectsForeignProvenance(t *testing.T) {
 			case "model":
 				bad.Request.Scope.Model = "foreign"
 			case "protocol":
-				bad.Request.Scope.Protocol = CodexProfileRevision
+				bad.Request.Scope.Protocol = "unsupported"
 			case "run":
 				bad.Run = "foreign"
 			case "ref":
@@ -151,7 +151,7 @@ func TestCodexPrivateResolutionRejectsForeignProvenance(t *testing.T) {
 
 func TestCodexPrivatePolicyRejectsUnknownAndUnboundedBudget(t *testing.T) {
 	r, _, _ := exactPrivateFixture()
-	if codexPrivateWallAdmission(r, BudgetSnapshot{}) == nil {
+	if codexPrivateWallAdmission(BudgetSnapshot{}) == nil {
 		t.Fatal("implicit unbounded wall accepted")
 	}
 	limit := &BudgetLimit{Value: 1000000}

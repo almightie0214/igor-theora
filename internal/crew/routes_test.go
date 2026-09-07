@@ -10,7 +10,7 @@ import (
 )
 
 func routeFixture() RoleRoutePreference {
-	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}, Policy: RoutePolicyReference{ID: "rotation", Revision: "v1"}}
+	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}, Policy: RoutePolicyReference{ID: "rotation", Revision: "1"}}
 }
 
 func TestRouteRevisionReopen(t *testing.T) {
@@ -35,12 +35,13 @@ func TestRouteRevisionReopen(t *testing.T) {
 	c.Command, c.ExpectedRevision = "two", 1
 	c.Routes[0].ApprovedPool = nil
 	c.Routes[0].FixedAccount = "account-a"
-	c.Routes[0].Policy.Revision = "v2"
+	c.Routes[0].CatalogRevisions = map[AccountID]string{"account-a": "catalog-a"}
+	c.Routes[0].Policy.Revision = "2"
 	second, err := store.Publish(ctx, c)
 	if err != nil || second.Revision != 2 || second.Digest == first.Digest {
 		t.Fatalf("new revision: %+v %v", second, err)
 	}
-	if first.Routes[0].Model != "model" || first.Routes[0].Policy.Revision != "v1" {
+	if first.Routes[0].Model != "model" || first.Routes[0].Policy.Revision != "1" {
 		t.Fatal("old material changed")
 	}
 	second.Routes[0].FixedAccount = "caller-mutation"

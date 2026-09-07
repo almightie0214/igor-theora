@@ -36,7 +36,7 @@ func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatc
 	}
 	old.ID, next.ID = "", ""
 	old.Content, next.Content = nil, nil
-	old.Private, next.Private = nil, nil // independently resolved from same-Run evidence under the explicit private policy
+	old.Private, next.Private = nil, nil // independently resolved from same-Run evidence under current private provenance checks
 	if !reflect.DeepEqual(old, next) {
 		return ErrConflict
 	}

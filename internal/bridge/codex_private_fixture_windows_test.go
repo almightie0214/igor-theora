@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func productionPrivateStream(input string) string {
+func productionPrivateStream(input string, compact bool) string {
 	item := map[string]any{"type": "reasoning", "id": "private-item", "summary": []any{}, "encrypted_content": "fixture-private-cipher"}
 	var out strings.Builder
 	for _, line := range strings.Split(input, "\n\n") {
@@ -32,6 +32,10 @@ func productionPrivateStream(input string) string {
 		if event["type"] == "response.completed" {
 			r := event["response"].(map[string]any)
 			r["output"] = append([]any{item}, r["output"].([]any)...)
+			if compact {
+				delete(r, "status")
+				delete(r, "output")
+			}
 		}
 		raw, _ := json.Marshal(event)
 		fmt.Fprintf(&out, "data: %s\n\n", raw)
@@ -45,6 +49,33 @@ func productionPrivateStream(input string) string {
 	return out.String()
 }
 
+func TestProductionNodeRunCompactPrivateTerminal(t *testing.T) {
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	f := newProductionWireFixture(t)
+	f.privateReplay, f.compactTerminal = true, true
+	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
+	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
+	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
+	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	c := productionExample(t, one, two, oc, tc)
+
+	c.Crew.Routes[0].LocalReserveTokens = 16000
+
+	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("private-policy-read-marker"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := rt.runNodeRun(ctx, c)
+	if err != nil || r.Artifacts["result"].ProducerRun == "" || len(f.bodies) != 2 {
+		t.Fatal("compact terminal Flow result", r, err)
+	}
+	assertPrivateFlowEvidence(t, rt, r.RunID, f.bodies[1])
+}
+
 func TestProductionNodeRunPrivatePolicySettlement(t *testing.T) {
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
@@ -53,15 +84,15 @@ func TestProductionNodeRunPrivatePolicySettlement(t *testing.T) {
 	}
 	defer rt.Close()
 	f := newProductionWireFixture(t)
-	f.nativeNames, f.privateReplay = true, true
+	f.privateReplay = true
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	c := productionExample(t, one, two, oc, tc)
-	c.Crew.Routes[0].ContextPolicy = studio.CodexLocalReserveContextPolicy
+
 	c.Crew.Routes[0].LocalReserveTokens = 16000
-	c.Crew.Routes[0].PrivateContinuationPolicy = studio.CodexProtectedPrivatePolicy
+
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("private-policy-read-marker"), 0600); err != nil {
 		t.Fatal(err)
 	}

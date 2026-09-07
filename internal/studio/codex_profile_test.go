@@ -35,7 +35,7 @@ func TestCodexProfilePinned(t *testing.T) {
 func TestCodexProfileUnavailable(t *testing.T) {
 	for _, feature := range []string{"native_tools", "output_bound", "actual_cost", "unknown", "text"} {
 		t.Run(feature, func(t *testing.T) {
-			if err := AdmitCodexProfile(CodexProfileRevision, []string{feature}); !errors.Is(err, ErrUnavailable) {
+			if err := AdmitCodexProfile(CodexProtocol, []string{feature}); !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("unimplemented OAuth route admitted: %v", err)
 			}
 		})
@@ -43,7 +43,7 @@ func TestCodexProfileUnavailable(t *testing.T) {
 	if err := AdmitCodexProfile("foreign-revision", nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
-	if err := AdmitCodexProfile(CodexProfileRevision, nil); !errors.Is(err, ErrUnavailable) {
+	if err := AdmitCodexProfile(CodexProtocol, nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("empty requirements activated route")
 	}
 	if _, err := ResolveModel("codex", "gpt-4.1-2025-04-14", nil); err == nil {

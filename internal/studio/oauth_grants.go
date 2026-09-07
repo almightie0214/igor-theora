@@ -121,7 +121,7 @@ func bindGrantPrincipal(ctx context.Context, tx *sql.Tx, old AccountSnapshot, g 
 }
 
 // discardAccountPayloads is transaction-local so lifecycle commands can fence
-// authentication and dispose all legacy/OAuth payloads atomically. Metadata stays.
+// authentication and dispose protected payloads atomically. Metadata stays.
 func discardAccountPayloads(ctx context.Context, tx *sql.Tx, id AccountID) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM studio_credentials WHERE account=?`, id)
 	return err

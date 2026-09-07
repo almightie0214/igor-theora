@@ -2,7 +2,7 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -54,6 +54,9 @@ func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
 	defer server.Close()
 	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
+	if _, _, err := s.beginLoop(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}); err != nil {
+		t.Fatal(err)
+	}
 	first, err := executor.Dispatch(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -112,48 +115,14 @@ func TestNativeAuthorityRejectsHiddenAndChangedSchema(t *testing.T) {
 }
 
 func nativeHTTPFixture(t *testing.T) (*Store, CodexDispatchCommand) {
-	_, s, c := oauthDispatchFixture(t)
-	ctx := context.Background()
-	manifest, err := s.Manifest(ctx, c.Lane, c.Run)
+	t.Helper()
+	s, c, _ := productionRouteFixture(t)
+	m, err := s.Manifest(context.Background(), c.Lane, c.Run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := manifest.Admission
-	a.Execution.Workspace = t.TempDir()
-	a.Origin.NodeRun.RunID = "native-loop-node"
-	var material map[string]any
-	if err = json.Unmarshal(a.Crew, &material); err != nil {
+	if err = os.WriteFile(filepath.Join(m.Admission.Execution.Workspace, "x"), []byte("native read material"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	material["Tools"] = []string{"workspace.read"}
-	crewRaw, _ := json.Marshal(material)
-	crew, err := CaptureCrewMaterial(crewRaw, sha256.Sum256(crewRaw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	admitted, err := s.Admit(ctx, AdmissionCommand{Lane: c.Lane, Origin: a.Origin, Crew: crew, Execution: a.Execution, ContextView: a.ContextView, Budget: a.Budget})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Run = admitted.ID
-	c.Request.ID = "native-first-inv"
-	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
-	}}
-	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: "native-first"}, reserve)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Selection = selected.ID
-	if err = os.WriteFile(filepath.Join(a.Execution.Workspace, "x"), []byte("native read material"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	c.Request.Tools, err = s.NativeTools(ctx, c.Lane, c.Run)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Request.OutputContract = "findings_and_verdict"
 	return s, c
 }

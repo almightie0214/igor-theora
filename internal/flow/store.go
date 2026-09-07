@@ -36,7 +36,7 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 	}
 	s := &store{db: db}
 	if err := s.write(ctx, func(tx *sql.Tx) error {
-		if err := migrateSchema(tx); err != nil {
+		if err := initializeSchema(tx); err != nil {
 			return err
 		}
 		_, err := tx.Exec(callSchemaSQL)
@@ -100,7 +100,7 @@ func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error
 	return nil
 }
 
-func migrateSchema(tx *sql.Tx) error {
+func initializeSchema(tx *sql.Tx) error {
 	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS flow_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0))"); err != nil {
 		return err
 	}

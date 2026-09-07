@@ -5,23 +5,9 @@ import (
 	"regexp"
 )
 
-const CodexToolNamePolicy = "codex-function-names-v1"
-
 var codexToolNameInvalid = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
-func validCodexToolNamePolicy(policy string) bool {
-	return policy == "" || policy == CodexToolNamePolicy
-}
-
-// Empty policy preserves historical wire bytes. New mappings are explicit
-// common/Crew material and never rename canonical Tool authority.
 func codexToolNames(r InvocationRequest) (map[string]string, error) {
-	if r.ToolNamePolicy == "" {
-		return nil, nil
-	}
-	if r.ToolNamePolicy != CodexToolNamePolicy {
-		return nil, ErrUnavailable
-	}
 	names, seen := map[string]string{}, map[string]bool{}
 	for _, tool := range r.Tools {
 		name := codexToolNameInvalid.ReplaceAllString(tool.Name, "_")
@@ -34,9 +20,6 @@ func codexToolNames(r InvocationRequest) (map[string]string, error) {
 }
 
 func codexCanonicalToolName(r InvocationRequest, native string) (string, error) {
-	if r.ToolNamePolicy == "" {
-		return native, nil
-	}
 	names, err := codexToolNames(r)
 	if err != nil {
 		return "", err
@@ -50,9 +33,6 @@ func codexCanonicalToolName(r InvocationRequest, native string) (string, error) 
 }
 
 func codexEncodedToolName(name string, names map[string]string) (string, error) {
-	if names == nil {
-		return name, nil
-	}
 	native, ok := names[name]
 	if !ok {
 		return "", ErrConflict
@@ -80,9 +60,7 @@ func (s *codexDecodeState) finishToolCall(c *InvocationContent, item codexItem) 
 	c.Kind = "tool_call"
 	c.Call = &InvocationToolCall{ID: c.ID + "/call", Invocation: s.request.ID, Name: name, Arguments: json.RawMessage(item.Arguments)}
 	mapping := NativeCallMapping{Provider: s.request.Scope.Provider, Invocation: s.request.ID, NativeItem: item.ID, NativeCall: item.CallID, StudioCall: c.Call.ID}
-	if s.request.ToolNamePolicy != "" {
-		mapping.NativeName = item.Name
-	}
+	mapping.NativeName = item.Name
 	s.out.Mappings = append(s.out.Mappings, mapping)
 	return nil
 }
@@ -90,7 +68,7 @@ func (s *codexDecodeState) finishToolCall(c *InvocationContent, item codexItem) 
 // Result-side provenance must be complete before ConsumeNativeTurn can execute
 // a Tool, not only when the next request eventually re-encodes its history.
 func validateCodexNativeNames(r InvocationRequest, result InvocationResult, mappings []NativeCallMapping) error {
-	if r.ToolNamePolicy == "" {
+	if !codexProtocol(r.Scope.Protocol) {
 		return nil
 	}
 	names, err := codexToolNames(r)

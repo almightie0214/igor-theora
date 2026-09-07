@@ -3,7 +3,7 @@ package studio
 import (
 	"context"
 	"errors"
-	"slices"
+
 	"sort"
 )
 
@@ -53,11 +53,9 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if !accountEligible(a, route) {
 		return out, ErrAccountUnavailable
 	}
-	if route.Protocol == CodexProductionRevision {
-		a, err = s.PrepareCodexGrant(ctx, a, false)
-		if err != nil {
-			return out, codexCandidateError(route, err)
-		}
+	a, err = s.PrepareCodexGrant(ctx, a, false)
+	if err != nil {
+		return out, codexCandidateError(route, err)
 	}
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
 	if err != nil {
@@ -95,19 +93,9 @@ func accountEligible(a AccountSnapshot, route admittedRoute) bool {
 	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Concurrency == 0 || a.Spec.Provider != route.Provider {
 		return false
 	}
-	if route.Protocol == CodexProductionRevision {
-		return a.PrincipalRef != ""
-	}
-	if !slices.Contains(a.Spec.Models, route.Model) {
-		return false
-	}
-	for _, capability := range route.RequiredCapabilities {
-		if !slices.Contains(a.Spec.Capabilities, capability) {
-			return false
-		}
-	}
-	return true
+	return route.Protocol == CodexProtocol && a.PrincipalRef != ""
 }
+
 func chooseAccount(candidates []selectionCandidate, mode RotationMode, cursor uint64, previous, fixed AccountID) (selectionCandidate, string, error) {
 	if len(candidates) == 0 {
 		return selectionCandidate{}, "", ErrAccountUnavailable

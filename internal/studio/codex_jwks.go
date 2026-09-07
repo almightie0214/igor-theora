@@ -12,8 +12,8 @@ import (
 )
 
 // Identity evidence is versioned separately from the persisted invocation wire
-// protocol. See docs/studio-codex-identity-source.md; v1 receipts are not rewritten.
-const CodexIdentityEvidenceRevision = "codex-identity-source-2026-09-07-v1"
+// protocol. See docs/studio-codex-identity-source.md for the pinned public source.
+const CodexIdentityEvidenceRevision = "codex-identity-source-2026-09-07"
 
 const codexJWKSURL = "https://auth.openai.com/.well-known/jwks.json"
 const codexDiscoveryURL = "https://auth.openai.com/.well-known/openid-configuration"

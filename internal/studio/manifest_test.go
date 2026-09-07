@@ -26,7 +26,7 @@ func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
 	c := crew.PublishCommand{Project: "p", Command: "config", SchemaVersion: crew.ConfigSchemaVersion,
 		Registry:  crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}, Profiles: []crew.AgentProfile{{ID: "profile", Agent: "a", Role: role, Output: crew.OutputReview, Tendency: crew.TendencyDeep}}},
 		Contracts: []crew.RoleContract{{Role: role, Repository: t.TempDir(), Path: "roles/reviewer/agent.md", Content: "review", Digest: sha256.Sum256([]byte("review"))}},
-		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", FixedAccount: "account", Policy: crew.RoutePolicyReference{ID: "policy", Revision: "1"}}},
+		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: map[crew.AccountID]string{"account": "catalog"}, FixedAccount: "account", Policy: crew.RoutePolicyReference{ID: "policy", Revision: "1"}}},
 		Materials: []crew.ProfileMaterial{{Profile: "profile"}}}
 	rev, err := cs.Publish(ctx, c)
 	if err != nil {

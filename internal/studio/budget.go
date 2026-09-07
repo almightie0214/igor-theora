@@ -60,34 +60,6 @@ func (b *loopBudget) elapsed() uint64 {
 	return saturatedAdd(b.summary.WallMilliseconds, milliseconds)
 }
 
-func (b *loopBudget) stop(input ChatInput) string {
-	s := b.summary
-	limits := s.Limits
-	if len(s.Unsettled) > 0 {
-		return "usage_unsettled"
-	}
-	if reached(limits.MaxSteps, s.Steps) {
-		return "step_limit"
-	}
-	if reached(limits.WallMilliseconds, b.elapsed()) {
-		return "time_limit"
-	}
-	if reached(limits.InputTokens, s.InputTokens) || reached(limits.OutputTokens, s.OutputTokens) {
-		return "token_limit"
-	}
-	if reason := b.meterStop(input); reason != "" {
-		return reason
-	}
-	body, err := EncodeChat(input)
-	if err == nil && limits.InputTokens != nil && saturatedAdd(uint64(len(body)), inputFramingReserveTokens) > limits.InputTokens.Value-s.InputTokens {
-		return "token_limit"
-	}
-	if limits.OutputTokens != nil && uint64(input.MaxOutputTokens) > limits.OutputTokens.Value-s.OutputTokens {
-		return "token_limit"
-	}
-	return ""
-}
-
 func (b *loopBudget) exhaust(r *LoopResult, reason string) {
 	r.Outcome = "budget_exhausted"
 	b.summary.Reason = reason
@@ -107,49 +79,4 @@ func (b *loopBudget) executionContext(ctx context.Context) (context.Context, con
 		}
 	}
 	return context.WithCancel(ctx)
-}
-
-func (b *loopBudget) afterDispatch(e DispatchEvidence, err error, r *LoopResult) bool {
-	b.observe(e)
-	if err != nil && len(b.summary.Unsettled) == 0 {
-		b.summary.SettlementUnsettled = append(b.summary.SettlementUnsettled, "http-settlement")
-	}
-	if reached(b.summary.Limits.WallMilliseconds, b.elapsed()) {
-		b.exhaust(r, "time_limit")
-		return true
-	}
-	if reason := b.meterExceeded(); reason != "" {
-		b.exhaust(r, reason)
-		return true
-	}
-	if b.cappedMeterUnknown() {
-		b.exhaust(r, "usage_unsettled")
-		return true
-	}
-	if err != nil {
-		r.Outcome = "interrupted"
-		return true
-	}
-	if reason := b.incompleteBudgetReason(e.Output.Outcome); reason != "" {
-		b.exhaust(r, reason)
-		return true
-	}
-	if e.Output.Outcome != Completed {
-		r.Outcome = string(e.Output.Outcome)
-		return true
-	}
-	return false
-}
-
-func (b *loopBudget) observe(e DispatchEvidence) {
-	defer b.deriveMeters()
-	if e.Output.ResponseID == "" || e.Output.Outcome == EffectUnknown || e.Output.Outcome == ProtocolUnknown {
-		return
-	}
-	b.summary.InputTokens = saturatedAdd(b.summary.InputTokens, uint64(e.Output.Usage.InputTokens))
-	b.summary.OutputTokens = saturatedAdd(b.summary.OutputTokens, uint64(e.Output.Usage.OutputTokens))
-	if len(b.summary.Unsettled) > 0 {
-		b.observeMeters(e)
-	}
-	b.summary.Unsettled = nil
 }

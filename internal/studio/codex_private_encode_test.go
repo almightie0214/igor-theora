@@ -9,8 +9,8 @@ import (
 
 func exactPrivateFixture() (InvocationRequest, []NativeCallMapping, []CodexPrivateMaterial) {
 	r, _ := capacityFixture()
-	r.ContextPolicy, r.LocalReserveTokens = CodexLocalReserveContextPolicy, 16000
-	r.PrivateContinuationPolicy, r.ToolNamePolicy = CodexProtectedPrivatePolicy, CodexToolNamePolicy
+	r.LocalReserveTokens = 16000
+
 	source := "source-invocation"
 	call := InvocationToolCall{ID: "source-call", Invocation: source, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x"}`)}
 	result := InvocationToolResult{Call: call.ID, Invocation: source, Status: ToolSucceeded, Output: "read result", Source: call.ID, EffectReceipt: "receipt"}
@@ -56,7 +56,7 @@ func TestCodexPrivateExactBytesAndOriginalOrder(t *testing.T) {
 }
 
 func TestCodexPrivateEncodingRejectsForeignOrderAndSize(t *testing.T) {
-	for _, mode := range []string{"scope", "ref", "order", "position", "source", "legacy-body", "oversize", "default-policy", "hard-output", "money"} {
+	for _, mode := range []string{"scope", "ref", "order", "position", "source", "oversize", "hard-output", "money"} {
 		t.Run(mode, func(t *testing.T) {
 			r, m, p := exactPrivateFixture()
 			switch mode {
@@ -71,12 +71,8 @@ func TestCodexPrivateEncodingRejectsForeignOrderAndSize(t *testing.T) {
 				p[0].OutputIndex = nil
 			case "source":
 				p[0].SourceInvocation = "foreign"
-			case "legacy-body":
-				p[0].Body = p[0].ExactBody
 			case "oversize":
 				p[0].ExactBody = []byte(strings.Repeat(" ", MaxCodexFrameBytes+1))
-			case "default-policy":
-				r.PrivateContinuationPolicy = ""
 			case "hard-output":
 				n := uint64(1)
 				r.Budget.MaxOutputTokens = &n

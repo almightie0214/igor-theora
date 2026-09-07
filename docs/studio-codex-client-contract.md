@@ -58,7 +58,7 @@ uses an eight-day refresh schedule, following Thrago's local last-refresh policy
 this is not an eight-day token-validity claim. Legacy payloads lacking a refresh
 timestamp require refresh. Explicit operator refresh is available. Concurrent
 preparations share a single owner or a proven direct winner. After rotation a
-new catalog observation/re-admission is required for V2; old observations do not
+new catalog observation/re-admission is required for current execution; old observations do not
 quietly acquire a new credential binding.
 
 Successful explicit login/reconnect enables the account, but its concurrency

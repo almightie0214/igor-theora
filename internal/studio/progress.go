@@ -97,21 +97,6 @@ func (p *progressTracker) advance(r *LoopResult, invocation string) ProgressChec
 	return *c
 }
 
-func (e *AgentExecutor) checkpointLoop(ctx context.Context, command LoopCommand, invocation string, p *progressTracker, r *LoopResult, input *ChatInput) error {
-	c := p.advance(r, invocation)
-	if err := e.store.saveProgress(ctx, command.Lane, command.Run, c); err != nil {
-		return err
-	}
-	r.Progress = c
-	switch c.Action {
-	case "request_checkpoint":
-		input.Messages = append(input.Messages, ChatMessage{Role: "system", Content: `No mechanical progress observed. Include a structured progress object in your next action: {"state":"current state","facts":["verified facts"],"next_action":"specific correction"}. This self-report does not renew the lease.`})
-	case "correct":
-		input.Messages = append(input.Messages, ChatMessage{Role: "system", Content: "No mechanical progress after checkpoint request. Correct the repeated action or submit a valid terminal result; another unchanged observation window suspends this Run."})
-	}
-	return nil
-}
-
 func progressAction(windows uint64) string {
 	switch windows {
 	case 1:

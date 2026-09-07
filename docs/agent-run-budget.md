@@ -314,50 +314,14 @@ durable 소비와 checkpoint를 자동으로 이어받는다. 한도 변경은 t
 승인을 스스로 발급하지 않는다. Claim 또는 receipt가 미완료이면 재개를 차단한다. 예산 ledger
 도입 전 실행 기록이 있는 scope 역시 과거 소비를 0으로 migration하지 않고 거절한다.
 
-이미 저장된 T19 초기 summary의 null 계량값은 dimension별 목록이 없어도
-`legacy-meter/<원본 Run>` uncertainty로 유지한다. 이전 checkpoint의 Run 필드가 없으면
-검증된 predecessor의 실제 checkpoint journal과 일치할 때만 그 원본 Run을 연결한다.
-Manifest replay는 새 선택 필드가 과거 bytes에 없고 현재 값도 unset일 때만 과거의
-serialization 형태를 비교한다. 원본 admission bytes/digest를 수정하지 않으며 실제 설정
-변경과 다른 모든 byte 차이는 계속 충돌로 처리한다.
+현재 budget의 호출 수와 invocation meter lineage는 일치해야 하며 checkpoint는 원본
+Run을 명시해야 한다. 누락된 계량 차원이나 checkpoint 출처를 구형 자료에서 추정하여
+복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
+원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.
 
-현재 text adapter는 검증된 provider input/output usage와 선택적인 cached/reasoning
-usage를 typed `ChatUsage`로 보존한다. Input admission은 기존 serialized byte 상한과
-4096 framing 여유를, output/reasoning admission은 명시 completion 상한 전체를 사용한다.
-Reasoning은 completion의 부분집합이므로 비용을 이중 차감하지 않는다. 실제 소비는 응답
-usage이며 estimate를 실소비로 표시하지 않는다.
-
-`BudgetSnapshot.Pricing`은 명시적인 versioned standard-tier USD tariff다. `StandardPricing`
-에서 제공하는 검증된 snapshot만 admission되며 실제 응답 model과 service tier가 일치해야
-계량한다. 요청에는 `service_tier=default`를 명시한다. Nano USD/token 정수로 합산하고
-누적값에 대해 micro USD 올림을 한 번 적용해 fractional 소비를 후속 Run에도 보존한다.
-Overflow, 누락된 cached detail, 다른 tier 또는 가격 증거 부재는 `CostUnsettled`와 null
-`CostMicros`로 남는다. Reasoning detail 부재는 `ReasoningUnsettled`와 null
-`ReasoningTokens`로 남는다. 미지정 cap 아래에서도 unknown history를 보존하므로 나중의
-새 승인으로 0이라고 바꾸지 않는다. 해당 cap이 설정되어 있으면 후속 effect 전에 중단한다.
-전체 HTTP usage 부재는 별도 `Unsettled`다.
-
-지원 모델·요금·계량 출처 및 미지원 경계는 [M5-T19 meter evidence](studio-meter-evidence.md)에
-고정한다. 기존 GPT-4.1에 reasoning capability를 가정하지 않으며, 실제 reasoning 계량 fixture는
-최소 GPT-5 Mini snapshot으로 검증한다. 지원하지 않는 model/metric/pricing은 호출 전 실패
-폐쇄한다. 계정별 실제 가용성·청구서의 세금/credit/계약 할인까지 입증했다고 주장하지 않는다.
-
-시간 한도는 누적 active wall time이며 후속 승인 대기 시간은 소비에 넣지 않는다. 각 Run의
-deadline은 context 구성·선택·HTTP·Tool을 포함한다. private process 경계도 저장된 active Run
-deadline과 caller cancel을 교차 적용하되 process Tool을 공개하지 않는다. 이미 시작한 동기
-파일 I/O는 강제 중단할 수 없으므로 끝날 때까지 drain하고 receipt를 정산한다. HTTP·파일·process
-receipt와 checkpoint settlement는 실행 cancel과 분리한다. 따라서 반환은 deadline보다 늦을 수
-있지만 그 뒤 새 effect를 시작하지 않으며, timeout을 effect 부재 증명으로 바꾸지 않는다.
-`UnsettledEffects`가 남으면 `Resumable=false`다. 재시작의 active claim은 자동 해제하지 않는다.
-HTTP/Flow 정산이나 checkpoint 저장의 오류는 `SettlementUnsettled`로 남긴다. Deadline이
-지나도 이 오류를 숨기거나 allowance를 해제하지 않는다. Windows의 suspended process도
-취소를 확인한 뒤에는 resume하지 않는다.
-
-`BudgetSummary`는 identity, 승인 reference, 한도·출처, 누적 소비, 미정산 evidence,
-checkpoint, remaining work, reason과 resumability를 반환한다. `Resumable=true`는 Flow가
-승인과 필요한 context 재구성을 거쳐 새 Run을 만들 수 있다는 뜻이며, 소진된 같은 한도를
-즉시 재사용하거나 원 Run을 replay할 권한이 아니다. Step 0 소진도 durable checkpoint를 남긴다.
-새 dispatch가 없는 후속 Run은 이전 유효 checkpoint를 덮지 않으며 `CheckpointRun`으로
-그 원본 Run을 식별한다. 현재 Run의 Step 0 admission 관측은 별도로 저장한다.
-
-이 정책은 긴 작업을 무조건 계속 돌리기 위한 것이 아니다. **진전하는 작업은 이어가고, 진전하지 않는 작업은 증거를 바탕으로 교정·전환·재설계하는 것**이 목적이다.
+현재 Codex 실행은 common invocation의 실제 usage만 기록한다. 누락 차원, private context,
+비용과 미정산 효과의 불확실성을 로컬 estimate로 채우지 않는다. 입력 여유분은 명시적
+LocalReserveTokens이며 checkpoint 크기나 원격 출력 상한이 아니다. Strict token/cost
+보장이 필요한 admission은 현재 adapter가 충족하지 못하면 실행 전 거부한다. 외부 가격
+관찰값의 source/snapshot과 내부 실행 계약 버전은 구분한다. Text adapter의 ChatUsage,
+4096 framing/output-reserve 및 별도 누적 Chat meter 실행 경로는 제거했다.

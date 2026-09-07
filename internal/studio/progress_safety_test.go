@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"context"
 	"testing"
 )
 
@@ -30,29 +29,5 @@ func TestProgressCorrectionAndSignalSafety(t *testing.T) {
 	p.observe(&LoopTool{Name: "workspace.write"}, ToolResult{Status: ToolSucceeded, Output: []byte("real correction")})
 	if c := p.advance(&r, "inv"); c.Action != "renew" || c.NoProgressWindows != 0 {
 		t.Fatalf("%+v", c)
-	}
-}
-
-func TestProgressPolicyRequiredAndCheckpointAppendOnly(t *testing.T) {
-	s, c, port := loopFixture(t)
-	executor := NewAgentExecutor(s, loopHTTP(s, "http://127.0.0.1:1"), port)
-	c.Progress = ProgressPolicy{}
-	if _, err := executor.Execute(context.Background(), c); err == nil {
-		t.Fatal("unset progress policy accepted")
-	}
-	c.Progress = ProgressPolicy{Revision: "test", WindowSteps: 2}
-	if _, fresh, err := s.beginLoop(context.Background(), c); err != nil || !fresh {
-		t.Fatal(err)
-	}
-	checkpoint := ProgressCheckpoint{Step: 1, Generation: 1}
-	if err := s.saveProgress(context.Background(), c.Lane, c.Run, checkpoint); err != nil {
-		t.Fatal(err)
-	}
-	checkpoint.Generation = 9
-	if err := s.saveProgress(context.Background(), c.Lane, c.Run, checkpoint); err == nil {
-		t.Fatal("checkpoint overwritten")
-	}
-	if _, _, err := s.beginLoop(context.Background(), c); err == nil {
-		t.Fatal("checkpoint enabled crash replay")
 	}
 }

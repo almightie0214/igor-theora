@@ -38,7 +38,7 @@ func readCodexHTTPError(ctx context.Context, body io.ReadCloser) *CodexHTTPError
 	close(done)
 	<-joined
 	defer clear(raw)
-	o := &CodexHTTPError{Revision: "codex-http-error-v1", Source: "http_response_body", ReadState: "complete", BodyComplete: err == nil && len(raw) <= maxCodexErrorBytes}
+	o := &CodexHTTPError{Revision: "codex-http-error", Source: "http_response_body", ReadState: "complete", BodyComplete: err == nil && len(raw) <= maxCodexErrorBytes}
 	if err != nil {
 		o.ReadState = "read_failed"
 	}

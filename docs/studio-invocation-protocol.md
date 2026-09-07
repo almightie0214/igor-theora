@@ -1,6 +1,6 @@
 # Studio 공통 Invocation 계약
 
-Studio invocation owner의 `studio-invocation-v1` typed boundary 정본이다. [OAuth 설계](design/M5-STUDIO-OAUTH-REMEDIATION.md#4-theora-공통-요청응답-계약)를 구현하며 [기존 Chat protocol](studio-provider-protocol.md), text `LoopProtocol`, broker `ToolCall`/`ToolResult`, immutable dispatch schema 및 과거 receipt 직렬화는 변경하지 않는다. 새 production route, HTTP codec, Tool 실행 권한은 제공하지 않는다.
+Studio invocation owner의 `studio-invocation` typed boundary 정본이다. [OAuth 설계](design/M5-STUDIO-OAUTH-REMEDIATION.md#4-theora-공통-요청응답-계약)를 구현하며 [기존 Chat protocol](studio-provider-protocol.md), text `LoopProtocol`, broker `ToolCall`/`ToolResult`, immutable dispatch schema 및 과거 receipt 직렬화는 변경하지 않는다. 새 production route, HTTP codec, Tool 실행 권한은 제공하지 않는다.
 
 ## 소비 경계
 
@@ -16,7 +16,7 @@ Private continuation은 public content kind가 아니다. `InvocationPrivateRef`
 
 ## Canonical identity
 
-OAuth catalog/account의 provider 정본은 `openai`, auth는 `oauth`, protocol은 `codex-oauth-profile-v1`이다. CatalogRoute의 provider/principal/model/profile을 common scope에 그대로 전달하며 `codex` alias로 변환하지 않는다. Generic assembler의 `fixture-v1`/`codex` 및 Anthropic conformance identity는 test-only이며 활성 가능한 route를 뜻하지 않는다.
+OAuth catalog/account의 provider 정본은 `openai`, auth는 `oauth`, protocol은 `codex-oauth`이다. CatalogRoute의 provider/principal/model/profile을 common scope에 그대로 전달하며 `codex` alias로 변환하지 않는다. Generic assembler의 `fixture-v1`/`codex` 및 Anthropic conformance identity는 test-only이며 활성 가능한 route를 뜻하지 않는다.
 
 [Canonical 구현](../internal/studio/invocation_canonical.go)의 `CanonicalInvocationRequest`와 `CanonicalInvocationEvidence`는 검증 후 JSON bytes와 SHA-256을 반환한다. Evidence에는 version, 전체 ordered events, 조립 result가 포함된다. Request digest와 실제 HTTP body digest는 별개다. Credential과 raw private payload는 어느 쪽 common envelope에도 넣지 않는다.
 

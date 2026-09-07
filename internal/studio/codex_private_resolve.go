@@ -9,7 +9,7 @@ import (
 	"reflect"
 )
 
-// Only Studio resolves opt-in private inputs from prior settled responses of
+// Only Studio resolves private inputs from prior settled responses of
 // this Run. A caller supplies ordered refs, never trusted private bodies.
 func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand) (out []CodexPrivateMaterial, err error) {
 	if len(c.Private) != 0 {
@@ -82,18 +82,10 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if err := tx.QueryRowContext(ctx, `SELECT rowid FROM studio_selections WHERE id=? AND run_id=?`, c.Selection, c.Run).Scan(&cutoff); err != nil {
 			return err
 		}
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&raw); err != nil {
+		if err := oauthDispatchBudget(ctx, tx, c.Run, c.Request); err != nil {
 			return err
 		}
-		var budget BudgetSummary
-		if err := json.Unmarshal(raw, &budget); err != nil {
-			return err
-		}
-		if budget.InvocationBudgetStop(c.Request) != "" {
-			return ErrUnavailable
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? ORDER BY s.rowid`, c.Run, cutoff)
+		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 ORDER BY s.rowid`, c.Run, cutoff)
 		if err != nil {
 			return err
 		}
@@ -115,7 +107,7 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err != nil {
 		return nil, err
 	}
-	if common.Request.Scope != c.Request.Scope || common.Request.PrivateContinuationPolicy != c.Request.PrivateContinuationPolicy {
+	if common.Request.Scope != c.Request.Scope {
 		return nil, ErrConflict
 	}
 	if common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration || common.Grant.PrincipalRef != grant.PrincipalRef {

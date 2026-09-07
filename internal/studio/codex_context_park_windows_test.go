@@ -75,7 +75,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		}
 		return out.Dispatch, err
 	}
-	a := NewAgentExecutor(s, nil, ReservationPort{})
+	a := NewAgentExecutor(s, ReservationPort{})
 	result, err := a.ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "growth", WindowSteps: 2}}, c.Request, dispatch)
 	return s, c, executor, result, calls, err
 }
@@ -85,8 +85,8 @@ func codexMultiReadStream(count int) string {
 	var items []any
 	for i := range count {
 		id, call := fmt.Sprintf("item-%d", i), fmt.Sprintf("call-%d", i)
-		added := map[string]any{"id": id, "type": "function_call", "call_id": call, "name": "workspace.read", "arguments": ""}
-		done := map[string]any{"id": id, "type": "function_call", "status": "completed", "call_id": call, "name": "workspace.read", "arguments": `{"path":"x"}`}
+		added := map[string]any{"id": id, "type": "function_call", "call_id": call, "name": "workspace_read", "arguments": ""}
+		done := map[string]any{"id": id, "type": "function_call", "status": "completed", "call_id": call, "name": "workspace_read", "arguments": `{"path":"x"}`}
 		events = append(events, map[string]any{"type": "response.output_item.added", "output_index": i, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": i, "item": done})
 		items = append(items, done)
 	}
@@ -132,7 +132,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	if err != nil || v.Rejected == nil {
 		t.Fatal("missing no-send receipt", err)
 	}
-	a := NewAgentExecutor(s, nil, ReservationPort{})
+	a := NewAgentExecutor(s, ReservationPort{})
 	if _, err = a.CompleteContextPark(ctx, c.Lane, c.Run, v.ID); err == nil {
 		t.Fatal("unsettled reservation cleared")
 	}
@@ -147,7 +147,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	a = NewAgentExecutor(s, nil, ReservationPort{})
+	a = NewAgentExecutor(s, ReservationPort{})
 	completed, err := a.CompleteContextPark(ctx, c.Lane, c.Run, v.ID)
 	if err != nil || !completed.Budget.Resumable || completed.Budget.Steps != 1 {
 		t.Fatal("no-send reconciliation failed", err)
@@ -162,7 +162,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 func TestNativeContextParkRequiresDurableProof(t *testing.T) {
 	s, c, _ := productionRouteFixture(t)
 	r := LoopResult{Outcome: "interrupted"}
-	err := NewAgentExecutor(s, nil, ReservationPort{}).parkNativeContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
+	err := NewAgentExecutor(s, ReservationPort{}).parkNativeContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
 	if !errors.Is(err, ErrContextCapacity) || r.Outcome != "interrupted" {
 		t.Fatal("untrusted error treated as no-send proof")
 	}
@@ -281,7 +281,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 		out, err := e.Dispatch(ctx, command)
 		return out.Dispatch, err
 	}
-	result, err := NewAgentExecutor(s, nil, ReservationPort{}).ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
+	result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
 	if err != nil || result.Outcome != "completed" || result.Budget.Identity != parked.Budget.Identity || result.Budget.Steps != 2 || len(result.Budget.InvocationMeters) != 2 {
 		t.Fatalf("cumulative authorized successor: %s %v", result.Outcome, err)
 	}

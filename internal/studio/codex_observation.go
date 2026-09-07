@@ -30,7 +30,7 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 	if len(raw) > 1024*1024 || strictOAuthJSON(raw, &wire) != nil {
 		return CatalogObservation{}, ErrUnavailable
 	}
-	out := CatalogObservation{Revision: revision, Profile: CodexProfileRevision, Scope: scope, Source: codexModelsSource, ObservedAt: observed}
+	out := CatalogObservation{Revision: revision, Profile: CodexProtocol, Scope: scope, Source: codexModelsSource, ObservedAt: observed}
 	for _, m := range wire.Models {
 		model := CatalogModel{ID: m.Slug, Capabilities: []Capability{Text}}
 		model.DefaultEffort, model.DefaultTier = m.DefaultEffort, m.DefaultTier

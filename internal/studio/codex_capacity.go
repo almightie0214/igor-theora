@@ -9,10 +9,10 @@ import (
 // measureCodexCapacity is an explicitly opted-in local estimate, not a token
 // count contract or remote output cap. Sir's full-envelope estimator is applied
 // to final escaped JSON, including schemas/results, with a framing allowance.
-// Headroom is either observed-percent policy or explicit local Crew policy.
+// Headroom is explicitly supplied by Crew; missing provider percent stays missing.
 func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
-	o := ContextObservation{Policy: r.ContextPolicy, EnvelopeBytes: len(wire.Body)}
-	if !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || r.Scope.Protocol != CodexProductionRevision || !codexPrivateRequestAllowed(r) || model.Context == nil {
+	o := ContextObservation{Policy: "codex-serialized-local-reserve", EnvelopeBytes: len(wire.Body)}
+	if r.LocalReserveTokens == 0 || r.Scope.Protocol != CodexProtocol || model.Context == nil {
 		return o, ErrUnavailable
 	}
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil {
@@ -30,7 +30,7 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 		return o, ErrUnavailable
 	}
 	// bounded metadata and wire make both the arithmetic and int conversion safe.
-	usable, source, err := codexUsableContext(r, *c, *window)
+	usable, source, err := codexUsableContext(r.LocalReserveTokens, *window)
 	if err != nil {
 		return o, err
 	}
@@ -50,17 +50,11 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	return o, nil
 }
 
-func codexUsableContext(r InvocationRequest, c CatalogContext, window int64) (int64, string, error) {
-	if r.ContextPolicy == CodexLocalReserveContextPolicy {
-		if r.LocalReserveTokens == 0 || r.LocalReserveTokens >= uint64(window) {
-			return 0, "", ErrUnavailable
-		}
-		return window - int64(r.LocalReserveTokens), "local_crew_policy", nil
-	}
-	if c.EffectiveInputPercent == nil || *c.EffectiveInputPercent >= 100 {
+func codexUsableContext(reserve uint64, window int64) (int64, string, error) {
+	if reserve == 0 || reserve >= uint64(window) {
 		return 0, "", ErrUnavailable
 	}
-	return window * *c.EffectiveInputPercent / 100, "", nil
+	return window - int64(reserve), "local_crew_policy", nil
 }
 
 func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wire CodexEncodedInvocation) (ContextObservation, error) {

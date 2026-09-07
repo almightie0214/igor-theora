@@ -52,7 +52,7 @@ func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio
 	if err := port.Validate(ctx, forged); err == nil {
 		t.Fatal("forged reservation dispatched")
 	}
-	evidence := studio.DispatchEvidence{Output: studio.ChatOutput{Outcome: studio.Completed}}
+	evidence := studio.DispatchEvidence{OAuth: &studio.OAuthDispatchEvidence{Result: studio.InvocationResult{Terminal: studio.InvocationTerminal{Effect: "ended"}}}}
 	if err := port.Settle(ctx, reservation, evidence); err != nil {
 		t.Fatal(err)
 	}

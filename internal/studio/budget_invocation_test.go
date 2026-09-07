@@ -13,7 +13,7 @@ func TestInvocationBudgetMeterHistory(t *testing.T) {
 	value := uint64(7)
 	known := InvocationUsage{Input: InvocationMeasure{Value: &value, Unit: "tokens", Inclusion: "total", Source: "wire/input"}}
 	for i, u := range []InvocationUsage{known, {}, known} {
-		if err := s.ObserveInvocationMeter(InvocationMeterReceipt{Invocation: string(rune('a' + i)), Scope: InvocationScope{Provider: "codex", Principal: "principal", Model: "model", Protocol: CodexProfileRevision}, Usage: u}); err != nil {
+		if err := s.ObserveInvocationMeter(InvocationMeterReceipt{Invocation: string(rune('a' + i)), Scope: InvocationScope{Provider: "codex", Principal: "principal", Model: "model", Protocol: CodexProtocol}, Usage: u}); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := json.Marshal(s)
@@ -62,10 +62,11 @@ func TestInvocationMeterDurableSuccessor(t *testing.T) {
 	if err = json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
-	receipt := InvocationMeterReceipt{Invocation: "unknown", Scope: InvocationScope{Provider: "codex", Principal: "p", Model: "m", Protocol: CodexProfileRevision}}
+	receipt := InvocationMeterReceipt{Invocation: "unknown", Scope: InvocationScope{Provider: "openai", Principal: "p", Model: "m", Protocol: CodexProtocol}}
 	if err = b.ObserveInvocationMeter(receipt); err != nil {
 		t.Fatal(err)
 	}
+	b.Steps++
 	b.CheckpointRun = c.Run
 	if err = s.saveLoop(ctx, &LoopResult{Run: c.Run, Outcome: "completed", Budget: &b}); err != nil {
 		t.Fatal(err)

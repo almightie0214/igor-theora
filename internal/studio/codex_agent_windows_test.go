@@ -24,7 +24,7 @@ func TestCodexAgentComposition(t *testing.T) {
 	defer server.Close()
 	httpExecutor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
-	agent := NewAgentExecutor(s, nil, reserve)
+	agent := NewAgentExecutor(s, reserve)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production", WindowSteps: 10}}
 	result, err := agent.ExecuteCodex(context.Background(), command, httpExecutor)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
@@ -56,7 +56,7 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 		settles++
 		return errors.New("fixture settlement interrupted")
 	}})
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 	done := make(chan error, 1)
 	go func() { _, err := agent.ExecuteCodex(ctx, command, http); done <- err }()
@@ -65,7 +65,7 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := NewAgentExecutor(reopened, nil, port)
+	other := NewAgentExecutor(reopened, port)
 	otherHTTP := NewCodexExecutor(reopened, DispatchPort{})
 	if _, err = other.ExecuteCodex(context.Background(), command, otherHTTP); !errors.Is(err, ErrConflict) {
 		t.Fatalf("concurrent preparation acquired fence: %v", err)
@@ -103,13 +103,13 @@ func TestCodexPreparationCapacityNoSend(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false, strings.Repeat("large protected objective ", 12000))
 	settled := 0
 	http := NewCodexExecutor(s, DispatchPort{Settle: func(_ context.Context, _ ReservationResult, e DispatchEvidence) error {
-		if !e.OAuth.NoDispatch || e.Output.Outcome != ContextCapacityExceeded {
+		if !e.OAuth.NoDispatch || e.Context.EstimatedInputTokens <= e.Context.ContextTokens-e.Context.ReserveTokens {
 			t.Error("not exact capacity refusal")
 		}
 		settled++
 		return nil
 	}})
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
 	if err != nil || result.Outcome != string(ContextCapacityExceeded) || settled != 1 || result.Budget.Steps != 0 {
 		t.Fatalf("capacity: %+v settled=%d %v", result, settled, err)

@@ -99,7 +99,7 @@ func collectCodexObservations(ctx context.Context, client *http.Client, scope Ob
 	if err != nil {
 		return out, err
 	}
-	out.Catalog.Profile = CodexProductionRevision
+	out.Catalog.Profile = CodexProtocol
 	for i := range out.Catalog.Models {
 		m := &out.Catalog.Models[i]
 		m.Capabilities = codexObservedCapabilities(*m)

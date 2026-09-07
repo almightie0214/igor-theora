@@ -14,7 +14,7 @@ func codexMappingHistory() (InvocationRequest, []NativeCallMapping) {
 		call := InvocationToolCall{ID: id, Invocation: "source", Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x"}`)}
 		result := InvocationToolResult{Call: id, Invocation: call.Invocation, Status: ToolSucceeded, Output: "ok", Source: "source", EffectReceipt: "receipt"}
 		r.Content = append(r.Content, InvocationContent{ID: "call-" + id, Kind: "tool_call", Role: "assistant", Call: &call}, InvocationContent{ID: "result-" + id, Kind: "tool_result", Role: "tool", Result: &result})
-		mappings = append(mappings, NativeCallMapping{Provider: r.Scope.Provider, Invocation: call.Invocation, StudioCall: id, NativeCall: "native-" + id, NativeItem: "item-" + id})
+		mappings = append(mappings, NativeCallMapping{Provider: r.Scope.Provider, Invocation: call.Invocation, StudioCall: id, NativeCall: "native-" + id, NativeItem: "item-" + id, NativeName: "workspace_read"})
 	}
 	return r, mappings
 }

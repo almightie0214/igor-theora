@@ -1,5 +1,5 @@
 {
-  "Revision": "codex-oauth-profile-v1",
+  "Revision": "codex-oauth",
   "ReferenceRevision": "78d8d064ebd34e62e99d9e6adbe1a50cb385ca11",
   "Observation": "2026-09-06; local pinned source inspection; no login or HTTP",
   "Issuer": "https://auth.openai.com",

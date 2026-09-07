@@ -1,7 +1,7 @@
 package studio
 
-// CodexProfileRevision identifies source-observed wire facts, not live authorization.
-const CodexProfileRevision = "codex-oauth-profile-v1"
+// CodexProtocol identifies source-observed wire facts, not live authorization.
+const CodexProtocol = "codex-oauth"
 
 // ProfileSupport distinguishes missing evidence from an explicitly excluded feature.
 // Observed means reference-source support, never implemented Theora support.
@@ -36,7 +36,7 @@ type CodexSupportProfile struct {
 // Registered use of this client/redirect by Theora remains unknown.
 func CodexProfile() CodexSupportProfile {
 	return CodexSupportProfile{
-		Revision:          CodexProfileRevision,
+		Revision:          CodexProtocol,
 		ReferenceRevision: "78d8d064ebd34e62e99d9e6adbe1a50cb385ca11",
 		Observation:       "2026-09-06; local pinned source inspection; no login or HTTP",
 		Issuer:            "https://auth.openai.com",

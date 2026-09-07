@@ -13,6 +13,9 @@ import (
 func TestOAuthSuccessfulNextCall(t *testing.T) {
 	for _, abort := range []bool{false, true} {
 		_, s, c := oauthDispatchFixture(t)
+		if _, _, err := s.beginLoop(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}); err != nil {
+			t.Fatal(err)
+		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(codecStream())) }))
 		e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error {
 			if abort {
@@ -28,6 +31,15 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 		}
 		if d := ClassifyDispatchFailure(out); d.ReconciliationRequired {
 			t.Fatalf("successful/no-dispatch classified as failure: %+v", d)
+		}
+		if !abort {
+			// Actual source Tools must settle before their history can be replayed.
+			turn, err := s.ConsumeNativeTurn(context.Background(), c.Lane, c.Run, out.Dispatch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Request.Content = append(c.Request.Content, turn.Content...)
+			c.Mappings = out.OAuth.Mappings
 		}
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
 		selected, _, err := s.SelectCall(context.Background(), next, ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {

@@ -9,7 +9,7 @@ import (
 func TestCodexLocalReserveAbsentPercentAndExactBoundary(t *testing.T) {
 	r, m := capacityFixture()
 	m.Context.EffectiveInputPercent = nil
-	r.ContextPolicy, r.LocalReserveTokens = CodexLocalReserveContextPolicy, 16000
+	r.LocalReserveTokens = 16000
 	w, err := EncodeCodexInvocation(r, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -35,10 +35,10 @@ func TestCodexLocalReserveAbsentPercentAndExactBoundary(t *testing.T) {
 }
 
 func TestCodexLocalReserveUnsupportedBoundaries(t *testing.T) {
-	for _, mode := range []string{"unset", "window", "overflow", "missing-window", "private", "hard-output", "money", "observed-policy", "v1"} {
+	for _, mode := range []string{"unset", "window", "overflow", "missing-window", "private", "hard-output", "money", "foreign-protocol"} {
 		t.Run(mode, func(t *testing.T) {
 			r, m := capacityFixture()
-			r.ContextPolicy, r.LocalReserveTokens = CodexLocalReserveContextPolicy, 16000
+			r.LocalReserveTokens = 16000
 			m.Context.EffectiveInputPercent = nil
 			switch mode {
 			case "unset":
@@ -57,10 +57,8 @@ func TestCodexLocalReserveUnsupportedBoundaries(t *testing.T) {
 			case "money":
 				n := uint64(1)
 				r.Budget.MonetaryCap = &n
-			case "observed-policy":
-				r.ContextPolicy = CodexEstimatedContextPolicy
-			case "v1":
-				r.Scope.Protocol = CodexProfileRevision
+			case "foreign-protocol":
+				r.Scope.Protocol = "unsupported"
 			}
 			w, err := EncodeCodexInvocation(r, nil, nil)
 			if err == nil {

@@ -22,17 +22,17 @@ import (
 )
 
 type productionWireFixture struct {
-	t             *testing.T
-	key           *rsa.PrivateKey
-	mu            sync.Mutex
-	paths         []string
-	sends         map[string]int
-	bodies        [][]byte
-	block         chan struct{}
-	entered       chan struct{}
-	omitPercent   bool
-	nativeNames   bool
-	privateReplay bool
+	t               *testing.T
+	key             *rsa.PrivateKey
+	mu              sync.Mutex
+	paths           []string
+	sends           map[string]int
+	bodies          [][]byte
+	block           chan struct{}
+	entered         chan struct{}
+	omitPercent     bool
+	privateReplay   bool
+	compactTerminal bool
 }
 
 func newProductionWireFixture(t *testing.T) *productionWireFixture {
@@ -115,13 +115,10 @@ func (f *productionWireFixture) inference(r *http.Request) (string, error) {
 	}
 	stream := productionStream(turn%2 == 1)
 	if f.privateReplay {
-		stream = productionPrivateStream(stream)
+		stream = productionPrivateStream(stream, f.compactTerminal)
 	}
-	if f.nativeNames {
-		if err := checkFixtureNativeNames(raw); err != nil {
-			return "", err
-		}
-		stream = strings.ReplaceAll(stream, "workspace.read", "workspace_read")
+	if err := checkFixtureNativeNames(raw); err != nil {
+		return "", err
 	}
 	return stream, nil
 }
@@ -149,8 +146,8 @@ func productionStream(tool bool) string {
 	item := map[string]any{"id": "item", "type": "message", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": `{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[]}`}}}
 	added := map[string]any{"id": "item", "type": "message"}
 	if tool {
-		item = map[string]any{"id": "item", "type": "function_call", "status": "completed", "call_id": "read-x", "name": "workspace.read", "arguments": `{"path":"x"}`}
-		added = map[string]any{"id": "item", "type": "function_call", "call_id": "read-x", "name": "workspace.read", "arguments": ""}
+		item = map[string]any{"id": "item", "type": "function_call", "status": "completed", "call_id": "read-x", "name": "workspace_read", "arguments": `{"path":"x"}`}
+		added = map[string]any{"id": "item", "type": "function_call", "call_id": "read-x", "name": "workspace_read", "arguments": ""}
 	}
 	events := []any{map[string]any{"type": "response.created", "response": map[string]any{"id": "response", "status": "in_progress"}}, map[string]any{"type": "response.output_item.added", "output_index": 0, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item}, map[string]any{"type": "response.completed", "response": map[string]any{"id": "response", "status": "completed", "output": []any{item}, "usage": map[string]int{"input_tokens": 3, "output_tokens": 7}}}}
 	var out strings.Builder

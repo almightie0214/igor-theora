@@ -81,7 +81,7 @@ func TestCodexObservationWire(t *testing.T) {
 			t.Fatalf("invalid accepted: %s", raw)
 		}
 	}
-	if err := AdmitCodexProfile(CodexProfileRevision, nil); err == nil {
+	if err := AdmitCodexProfile(CodexProtocol, nil); err == nil {
 		t.Fatal("observation activated production")
 	}
 }

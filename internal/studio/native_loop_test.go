@@ -13,7 +13,7 @@ func TestNativeTurnRejectsTextToolAndUnsafeEvidence(t *testing.T) {
 			r.Tools = nativeToolDefinitions([]string{"workspace.read"})
 			switch name {
 			case "text tool":
-				events[1].Content = &InvocationContent{ID: "text", Kind: "text", Role: "assistant", Text: `{"kind":"tool","tool":{"name":"workspace.read","path":"x"}}`}
+				events[1].Content = &InvocationContent{ID: "text", Kind: "text", Role: "assistant", Text: `{"kind":"tool","tool":{"name":"workspace_read","path":"x"}}`}
 				events[2].Terminal.Reason = "completed"
 			case "partial":
 				events[1].Content.Call.Arguments = json.RawMessage(`{"path":`)

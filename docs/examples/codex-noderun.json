@@ -113,11 +113,9 @@
         "Role": "reviewer",
         "Provider": "openai",
         "Model": "MODEL_ID",
-        "Protocol": "codex-oauth-profile-v2",
-        "ToolNamePolicy": "codex-function-names-v1",
+        "Protocol": "codex-oauth",
         "Effort": "EFFORT_ID",
         "Tier": "",
-        "ContextPolicy": "codex-serialized-estimate-v1",
         "ApprovedPool": [
           "ACCOUNT_1",
           "ACCOUNT_2"
@@ -129,7 +127,8 @@
         "Policy": {
           "ID": "openai",
           "Revision": "1"
-        }
+        },
+        "LocalReserveTokens": 16000
       }
     ],
     "Materials": [

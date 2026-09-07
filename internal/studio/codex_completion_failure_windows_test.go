@@ -21,7 +21,7 @@ func TestCodexTerminalPersistenceFailureRemainsInterrupted(t *testing.T) {
 	defer server.Close()
 	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
 	if err == nil || r.Outcome != "interrupted" || r.Output != nil {
 		t.Fatalf("unpersisted terminal exposed: outcome=%s output=%v err=%v", r.Outcome, r.Output != nil, err)
@@ -35,7 +35,7 @@ func TestCodexPreparationPersistenceFailureRemainsInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	executor := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
 	if err == nil || r.Outcome != "interrupted" || r.Output != nil {
 		t.Fatalf("unpersisted preparation park exposed: outcome=%s output=%v err=%v", r.Outcome, r.Output != nil, err)
@@ -55,7 +55,7 @@ func TestCodexBudgetPreparationRecoversCheckpointOnlyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	executor := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
-	r, err := NewAgentExecutor(s, nil, port).ExecuteCodex(context.Background(), c, executor)
+	r, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if err == nil || r.Outcome != "interrupted" {
 		t.Fatal("fault did not interrupt", err)
 	}
@@ -81,7 +81,7 @@ func assertPreparationCompletesAfterFault(t *testing.T, s *Store, c LoopCommand,
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := NewAgentExecutor(reopened, nil, ReservationPort{})
+	agent := NewAgentExecutor(reopened, ReservationPort{})
 	r, err := agent.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 	if err != nil || r.Outcome != outcome {
 		t.Fatalf("checkpoint-only recovery failed: outcome=%s err=%v", r.Outcome, err)

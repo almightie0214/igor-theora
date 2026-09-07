@@ -45,7 +45,7 @@ func testCodexPreparationBudget(t *testing.T, kind string) {
 		return nil
 	}})
 	executor.transport.endpoint = server.URL
-	agent := NewAgentExecutor(s, nil, port)
+	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), c, executor)
 	if err != nil || r.Outcome != "budget_exhausted" || r.Budget.Reason != kind || !r.Budget.Resumable {
 		t.Fatalf("budget stop lost: outcome=%s reason=%s resumable=%v err=%v", r.Outcome, r.Budget.Reason, r.Budget.Resumable, err)
@@ -57,7 +57,7 @@ func testCodexPreparationBudget(t *testing.T, kind string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := NewAgentExecutor(reopened, nil, port).CompleteContextPark(context.Background(), c.Lane, c.Run, r.ContextView)
+	recovered, err := NewAgentExecutor(reopened, port).CompleteContextPark(context.Background(), c.Lane, c.Run, r.ContextView)
 	if err != nil || !reflect.DeepEqual(r, recovered) {
 		t.Fatal("budget recovery changed", err)
 	}

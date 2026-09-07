@@ -12,18 +12,14 @@ import (
 
 var ErrContextCapacity = errors.New("parked: context_capacity_exceeded")
 
-const ContextCapacityExceeded ChatOutcome = "context_capacity_exceeded"
-const ContextPolicyRevision = "serialized-byte-upper-bound-v1"
+const ContextCapacityExceeded InvocationOutcome = "context_capacity_exceeded"
 
-// inputFramingReserveTokens is the shared context, token and cost admission
-// margin for server-side framing, beyond one token per serialized JSON byte.
-// It is an estimate only; actual usage accounting never charges this reserve.
-const inputFramingReserveTokens = 4096
+// Local context evidence is an estimate of the encoded invocation envelope.
+type ContextMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
 
-// ContextObservation measures the exact JSON sent, including escaping and framing.
-// The supported text tokenizer uses byte tokens: one token per serialized byte is
-// deliberately conservative. A fixed margin covers server-side message framing.
-// This policy never drops protected messages to manufacture capacity.
 type ContextObservation struct {
 	Policy               string
 	EnvelopeBytes        int
@@ -36,30 +32,12 @@ type ContextObservation struct {
 	EstimateScope string `json:",omitempty"`
 }
 
-func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {
-	spec, err := ResolveModel("openai", input.Model, input.Required)
-	if err != nil {
-		return ContextObservation{}, err
-	}
-	// Completion reserve includes visible and reasoning tokens, with an
-	// additional estimator uncertainty reserve for input framing.
-	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > spec.MaxOutputTokens {
-		return ContextObservation{}, ErrConflict
-	}
-	reserve := input.MaxOutputTokens + inputFramingReserveTokens
-	observation := ContextObservation{Policy: ContextPolicyRevision, EnvelopeBytes: len(body), EstimatedInputTokens: len(body), ReserveTokens: reserve, ContextTokens: spec.ContextTokens}
-	if reserve > spec.ContextTokens || len(body) > spec.ContextTokens-reserve {
-		return observation, ErrContextCapacity
-	}
-	return observation, nil
-}
-
 // ToolContextMessage projects the stored receipt, never caller-supplied output.
-// The text-only adapter receives explicit causal provenance rather than claiming
-// native Tool protocol support. source.read reopens the full durable original.
-func (s *Store) ToolContextMessage(ctx context.Context, lane LaneRef, run AgentRunID, call string, excerptBytes int) (ChatMessage, error) {
+// Protected context keeps explicit causal provenance. source.read reopens the
+// full durable original.
+func (s *Store) ToolContextMessage(ctx context.Context, lane LaneRef, run AgentRunID, call string, excerptBytes int) (ContextMessage, error) {
 	if excerptBytes < 0 || excerptBytes > MaxToolOutputBytes {
-		return ChatMessage{}, ErrConflict
+		return ContextMessage{}, ErrConflict
 	}
 	var r ToolResult
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
@@ -87,12 +65,12 @@ func (s *Store) ToolContextMessage(ctx context.Context, lane LaneRef, run AgentR
 		return nil
 	})
 	if err != nil {
-		return ChatMessage{}, err
+		return ContextMessage{}, err
 	}
 	payload := struct {
 		Receipt   ToolResult
 		ExactOpen string
 	}{r, fmt.Sprintf("source.read Source=%s (same Run; bounded Offset/Limit)", call)}
 	raw, err := json.Marshal(payload)
-	return ChatMessage{Role: "user", Content: string(raw)}, err
+	return ContextMessage{Role: "user", Content: string(raw)}, err
 }

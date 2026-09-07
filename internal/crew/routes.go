@@ -21,22 +21,19 @@ type RoutePolicyReference struct {
 // them. Studio must validate catalog access and current revocation at dispatch;
 // saving these references does not assert availability or authorize fallback.
 type RoleRoutePreference struct {
-	Role          RoleID
-	Provider      string
-	Model         string
-	Protocol      string `json:",omitempty"`
-	Effort        string `json:",omitempty"`
-	Tier          string `json:",omitempty"`
-	ContextPolicy string `json:",omitempty"`
+	Role     RoleID
+	Provider string
+	Model    string
+	Protocol string `json:",omitempty"`
+	Effort   string `json:",omitempty"`
+	Tier     string `json:",omitempty"`
 	// LocalReserveTokens is operator-selected headroom, never provider metadata.
-	LocalReserveTokens        uint64               `json:",omitempty"`
-	ToolNamePolicy            string               `json:",omitempty"`
-	PrivateContinuationPolicy string               `json:",omitempty"`
-	CatalogRevisions          map[AccountID]string `json:",omitempty"`
-	RequiredCapabilities      []Capability
-	ApprovedPool              []AccountID `json:",omitempty"`
-	FixedAccount              AccountID   `json:",omitempty"`
-	Policy                    RoutePolicyReference
+	LocalReserveTokens   uint64               `json:",omitempty"`
+	CatalogRevisions     map[AccountID]string `json:",omitempty"`
+	RequiredCapabilities []Capability
+	ApprovedPool         []AccountID `json:",omitempty"`
+	FixedAccount         AccountID   `json:",omitempty"`
+	Policy               RoutePolicyReference
 }
 
 // ValidateRoutePreferences validates local shape and references without I/O.
@@ -113,13 +110,10 @@ func canonicalRoutes(routes []RoleRoutePreference) []RoleRoutePreference {
 }
 
 func validateObservedRoute(r RoleRoutePreference) error {
-	if r.Protocol == "" {
-		if r.Effort != "" || r.Tier != "" || r.ContextPolicy != "" || r.LocalReserveTokens != 0 || r.ToolNamePolicy != "" || r.PrivateContinuationPolicy != "" || len(r.CatalogRevisions) != 0 {
-			return fmt.Errorf("observed route requires explicit protocol")
-		}
-		return nil
+	if r.LocalReserveTokens == 0 {
+		return fmt.Errorf("route requires explicit local reserve")
 	}
-	for _, value := range []string{r.Protocol, r.Effort, r.ContextPolicy} {
+	for _, value := range []string{r.Protocol, r.Effort} {
 		if err := addIdentity(map[string]struct{}{}, value, struct{}{}, "observed route"); err != nil {
 			return err
 		}

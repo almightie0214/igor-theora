@@ -108,11 +108,11 @@ func fixtureProductionBinding(t *testing.T, rt *bridgeRuntime, accounts []studio
 		pub.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
 	for i := range pub.Routes {
-		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", ApprovedPool: pool, Protocol: studio.CodexProductionRevision, Effort: "high", ContextPolicy: studio.CodexEstimatedContextPolicy, CatalogRevisions: revisions, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
+		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", ApprovedPool: pool, Protocol: studio.CodexProtocol, Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: revisions, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
 	}
 	revision, err := rt.root.crew.Publish(ctx, pub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return AgentBinding{ExecutorKey: "test-script", Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(crew.RoleReviewer), Tools: []crew.ToolID{"workspace.read"}}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "fixture-policy"}, Progress: studio.ProgressPolicy{Revision: "fixture", WindowSteps: 10}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
+	return AgentBinding{ExecutorKey: "test-script", Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(crew.RoleReviewer), Tools: []crew.ToolID{"workspace.read"}}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "fixture-policy", WallMilliseconds: &studio.BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded current fixture"}}, Progress: studio.ProgressPolicy{Revision: "fixture", WindowSteps: 10}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
 }

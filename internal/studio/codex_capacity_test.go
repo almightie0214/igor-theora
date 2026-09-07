@@ -9,10 +9,10 @@ import (
 
 func capacityFixture() (InvocationRequest, CatalogModel) {
 	r := codecRequest()
-	r.Scope.Protocol = CodexProductionRevision
-	r.CapabilityRevision = CodexProductionRevision
+	r.Scope.Protocol = CodexProtocol
+	r.CapabilityRevision = CodexProtocol
 	r.Effort = "high"
-	r.ContextPolicy = CodexEstimatedContextPolicy
+	r.LocalReserveTokens = 16000
 	window, percent := int64(128000), int64(90)
 	return r, CatalogModel{ID: r.Scope.Model, Context: &CatalogContext{Window: &window, EffectiveInputPercent: &percent}}
 }
@@ -47,23 +47,19 @@ func TestCodexCapacityFinalEscapingSchemaAndOverflow(t *testing.T) {
 }
 
 func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
-	for _, mode := range []string{"missing-window", "missing-percent", "full-percent", "private", "hard-output", "money", "legacy-policy", "overflow-metadata"} {
+	for _, mode := range []string{"missing-window", "private", "hard-output", "money", "legacy-policy", "overflow-metadata"} {
 		t.Run(mode, func(t *testing.T) {
 			r, m := capacityFixture()
 			var private []CodexPrivateMaterial
 			switch mode {
 			case "missing-window":
 				m.Context.Window = nil
-			case "missing-percent":
-				m.Context.EffectiveInputPercent = nil
-			case "full-percent":
-				*m.Context.EffectiveInputPercent = 100
 			case "overflow-metadata":
 				*m.Context.Window = 1 << 62
 			case "private":
 				ref := InvocationPrivateRef{Scope: r.Scope, Reference: "private"}
 				r.Private = []InvocationPrivateRef{ref}
-				private = []CodexPrivateMaterial{{Ref: ref, Body: []byte(`{"type":"reasoning","id":"r","encrypted_content":"opaque"}`)}}
+				private = []CodexPrivateMaterial{{Ref: ref, ExactBody: []byte(`{"type":"reasoning","id":"r","encrypted_content":"opaque"}`)}}
 			case "hard-output":
 				n := uint64(1)
 				r.Budget.MaxOutputTokens = &n
@@ -71,7 +67,7 @@ func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
 				n := uint64(1)
 				r.Budget.MonetaryCap = &n
 			case "legacy-policy":
-				r.ContextPolicy = ""
+				r.LocalReserveTokens = 0
 			}
 			w, err := EncodeCodexInvocation(r, nil, private)
 			if err == nil {
@@ -84,7 +80,7 @@ func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
 	}
 }
 
-func TestCodexV2HardBudgetsAndUnknownRemainEnforced(t *testing.T) {
+func TestCodexHardBudgetsAndUnknownRemainEnforced(t *testing.T) {
 	r, _ := capacityFixture()
 	limit := &BudgetLimit{Value: 1000000}
 	for _, summary := range []BudgetSummary{

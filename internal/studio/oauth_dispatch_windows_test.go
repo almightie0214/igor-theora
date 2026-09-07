@@ -6,37 +6,19 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func oauthDispatchFixture(t *testing.T) (string, *Store, CodexDispatchCommand) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "oauth.sqlite")
-	_, s := openJournal(t, path)
-	c, reserve := selectionFixture(t, s, true)
-	a, err := s.Account(context.Background(), "account-a")
-	if err != nil {
+	s, c, _ := productionRouteFixture(t)
+	var sequence int
+	var name, path string
+	if err := s.db.QueryRow("PRAGMA database_list").Scan(&sequence, &name, &path); err != nil {
 		t.Fatal(err)
 	}
-	a, err = s.activateVerifiedGrant(context.Background(), activationFor(a, "activate"), fixtureGrant("subject"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected, _, err := s.SelectCall(context.Background(), c, reserve)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := codecRequest()
-	r.ID, r.Scope.Model, r.Scope.Principal = c.Invocation, selected.Binding.Route.Model, a.PrincipalRef
-	r.RouteRevision, r.CapabilityRevision = "catalog-fixture", CodexProfileRevision
-	o := CatalogObservation{Revision: r.RouteRevision, Profile: CodexProfileRevision, Scope: ObservationScope{"openai", "oauth", CodexProfile().Endpoint, a.PrincipalRef}, Source: codexModelsSource, ObservedAt: time.Now().UTC(), Models: []CatalogModel{{ID: r.Scope.Model, Efforts: []string{"medium"}, Tiers: []string{""}}}}
-	if err = s.recordCatalog(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	return path, s, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: a, Request: r}
+	return path, s, c
 }
 
 func assertOAuthBudgetReceipt(t *testing.T, s *Store, c CodexDispatchCommand, meter, pending bool) {

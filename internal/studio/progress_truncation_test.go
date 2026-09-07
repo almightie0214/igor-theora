@@ -9,6 +9,9 @@ import (
 
 func TestProgressTruncatedLeadingWhitespaceDoesNotRenew(t *testing.T) {
 	s, c, _ := loopFixture(t)
+	if _, _, err := s.beginLoop(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
 	p := newProgressTracker(ProgressPolicy{Revision: "truncation-fixture", WindowSteps: 1}, "view")
 	r := LoopResult{}
 	for i, want := range []string{"request_checkpoint", "correct", "suspend"} {

@@ -5,17 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 )
 
 func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, wire CodexEncodedInvocation) (selection SelectionReceipt, out DispatchEvidence, err error) {
-	if c.Request.Scope.Protocol == CodexProductionRevision {
-		if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
-			return
-		}
-		if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
-			return
-		}
+	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
+		return
+	}
+	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
+		return
 	}
 	binding, err := s.BindPreparedGrant(ctx, c.Prepared)
 	if err != nil {
@@ -46,14 +43,13 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		var e error
 		out.Context, e = admitOAuthDispatchRequest(ctx, tx, c, selection, wire)
 		if e != nil {
-			if errors.Is(e, ErrContextCapacity) && r.Scope.Protocol == CodexProductionRevision {
+			if errors.Is(e, ErrContextCapacity) {
 				parked, e = recordCodexContextPark(ctx, tx, c, wire, out, binding)
 				return e
 			}
 			return e
 		}
 		out.Dispatch, out.RequestDigest = b.Dispatch, wire.WireDigest
-		out.Output.Outcome = EffectUnknown
 		out.OAuth = &OAuthDispatchEvidence{Grant: binding, CommonDigest: wire.CommonDigest, WireDigest: wire.WireDigest, Request: r}
 		raw, e = json.Marshal(out)
 		if e != nil {
@@ -69,9 +65,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 }
 
 // Admission is checked inside the same transaction as durable intent creation.
-// The V1 seam remains available only to private transport fixtures/reconciliation.
+// Every invocation uses the same route, protected-context and capacity checks.
 func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire CodexEncodedInvocation) (ContextObservation, error) {
-	o := ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
+	o := ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	var pending int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.run_id=? AND r.dispatch IS NULL`, c.Run).Scan(&pending); err != nil {
 		return o, err
@@ -88,16 +84,13 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 	if err := rejectRepeatedContext(ctx, tx, c.Run, wire.WireDigest); err != nil {
 		return o, err
 	}
-	if c.Request.Scope.Protocol == CodexProductionRevision {
-		if err := validateSelectedCodexRequest(selected, c.Request); err != nil {
-			return o, err
-		}
-		if err := validateCodexContextRequest(ctx, tx, c); err != nil {
-			return o, err
-		}
-		return admitCodexCapacity(ctx, tx, c.Request, wire)
+	if err := validateSelectedCodexRequest(selected, c.Request); err != nil {
+		return o, err
 	}
-	return o, nil
+	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
+		return o, err
+	}
+	return admitCodexCapacity(ctx, tx, c.Request, wire)
 }
 
 // Selection's observed revision remains unchanged. Only a proven refresh winner
@@ -220,39 +213,12 @@ func oauthDispatchBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, r Invo
 }
 
 func oauthDispatchCatalog(ctx context.Context, tx *sql.Tx, r InvocationRequest) error {
-	if r.Scope.Protocol == CodexProductionRevision {
-		o, err := loadCodexCatalog(ctx, tx, r.RouteRevision)
-		if err != nil {
-			return err
-		}
-		_, err = matchCodexCatalog(o, r)
+	o, err := loadCodexCatalog(ctx, tx, r.RouteRevision)
+	if err != nil {
 		return err
 	}
-	var raw []byte
-	// Catalog identity is read from its immutable observation, never a caller route.
-	var catalog CatalogObservation
-	if e := tx.QueryRowContext(ctx, `SELECT evidence FROM studio_observations WHERE kind='catalog' AND revision=?`, r.RouteRevision).Scan(&raw); e != nil {
-		return e
-	}
-	if e := json.Unmarshal(raw, &catalog); e != nil {
-		return e
-	}
-	if e := validateCatalog(catalog); e != nil {
-		return e
-	}
-	if catalog.Scope.Principal != r.Scope.Principal || !freshObservation(catalog.ObservedAt, time.Now()) {
-		return ErrUnavailable
-	}
-	found := false
-	for _, model := range catalog.Models {
-		if model.ID == r.Scope.Model {
-			found = true
-		}
-	}
-	if !found {
-		return ErrUnavailable
-	}
-	return nil
+	_, err = matchCodexCatalog(o, r)
+	return err
 }
 
 func validateOAuthAccountSelection(old, current AccountSnapshot, selection SelectionReceipt, binding GrantBinding) error {

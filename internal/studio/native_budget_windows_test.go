@@ -32,6 +32,15 @@ func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, steps uint6
 		t.Fatal(err)
 	}
 	c.Run = next.ID
+	r := c.Request
+	r.ID = fmt.Sprintf("%s-inv-1", c.Run)
+	r.Instructions = nil
+	r.Content = r.Content[len(r.Content)-1:]
+	v, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "work", Request: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Request, c.ContextView = *v.Invocation, v.ID
 	return c
 }
 
@@ -41,7 +50,7 @@ func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, set
 	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil
 	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
-		return ReservationResult{ReservationID: "res-" + b.Dispatch, Binding: b}, nil
+		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
 	var mappings []NativeCallMapping
 	return func(ctx context.Context, input InvocationRequest) (string, error) {
@@ -77,7 +86,7 @@ func TestNativeBudgetExhaustionAndApprovedSuccessor(t *testing.T) {
 	ctx := context.Background()
 	dispatch := nativeBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-budget", WindowSteps: 2}}
-	result, err := NewAgentExecutor(s, nil, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
+	result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,13 +95,13 @@ func TestNativeBudgetExhaustionAndApprovedSuccessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := NewAgentExecutor(reopened, nil, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
+	replay, err := NewAgentExecutor(reopened, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
 	if err != nil || !reflect.DeepEqual(result, replay) || count != 1 {
 		t.Fatal("durable exhausted replay", err)
 	}
 	next := nativeBudgetRun(t, reopened, c, 2, c.Run)
 	command.Run = next.Run
-	completed, err := NewAgentExecutor(reopened, nil, ReservationPort{}).ExecuteNative(ctx, command, next.Request, nativeBudgetDispatch(reopened, next, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil }))
+	completed, err := NewAgentExecutor(reopened, ReservationPort{}).ExecuteNative(ctx, command, next.Request, nativeBudgetDispatch(reopened, next, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil }))
 	if err != nil || completed.Outcome != "completed" || completed.Budget.Steps != 2 || count != 2 {
 		t.Fatalf("successor %+v %v count=%d", completed, err, count)
 	}
@@ -110,7 +119,7 @@ func TestNativeBudgetSettlementFailureKeepsFence(t *testing.T) {
 	ctx := context.Background()
 	dispatch := nativeBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return ErrConflict })
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-budget", WindowSteps: 2}}
-	agent := NewAgentExecutor(s, nil, ReservationPort{})
+	agent := NewAgentExecutor(s, ReservationPort{})
 	result, err := agent.ExecuteNative(ctx, command, c.Request, dispatch)
 	if err == nil || result.Outcome != "interrupted" || result.Budget.Resumable {
 		t.Fatalf("%+v %v", result, err)

@@ -2,7 +2,7 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,8 +20,6 @@ type ContextCommand struct {
 	Run                       AgentRunID
 	Previous                  string
 	Checkpoint, RemainingWork string
-	Input                     ChatInput
-	Recent                    []ChatMessage
 }
 
 type ContextView struct {
@@ -35,79 +33,13 @@ type ContextView struct {
 	EnvelopeDigest                      [32]byte
 	Observation                         ContextObservation
 	Effects                             []ToolEffect
-	Input                               ChatInput
+	messages                            []ContextMessage
 	Invocation                          *InvocationRequest    `json:",omitempty"`
 	CommonDigest                        *[32]byte             `json:",omitempty"`
 	Rejected                            *ContextRejection     `json:",omitempty"`
 	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
 }
 
-// ComposeContext publishes an immutable portable candidate, not dispatch authority
-// or a Flow resume command. It keeps all effect identities and source digests;
-// no capacity outcome settles effects or releases a reservation.
-func (s *Store) ComposeContext(ctx context.Context, c ContextCommand) (ContextView, error) {
-	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
-	if err != nil {
-		return ContextView{}, err
-	}
-	if c.Input.Model != route.Model || len(c.Input.Messages) != 0 || c.Checkpoint == "" || c.RemainingWork == "" {
-		return ContextView{}, ErrConflict
-	}
-	c.Input.Required = route.RequiredCapabilities
-	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Input: c.Input}
-	materialCapacity := false
-	if err = s.composeProtected(ctx, c, m, &v); err != nil {
-		if !errors.Is(err, ErrContextCapacity) {
-			return ContextView{}, err
-		}
-		materialCapacity = true
-		v.Input.Messages = []ChatMessage{{Role: "system", Content: "Required immutable task material unavailable; no execution authorized."}}
-		v.Effects, err = s.materialCapacityEffects(ctx, c)
-		if err != nil {
-			return ContextView{}, err
-		}
-	}
-	body, err := EncodeChat(v.Input)
-	if err != nil && !errors.Is(err, ErrContextCapacity) {
-		return ContextView{}, err
-	}
-	v.EnvelopeDigest = sha256.Sum256(body)
-	v.Observation, _ = MeasureContext(v.Input, body)
-	v.State = "ready"
-	if materialCapacity || errors.Is(err, ErrContextCapacity) {
-		parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history or admit an authorized larger route")
-	}
-	for _, effect := range v.Effects {
-		if effect.Status == ToolEffectUnknown {
-			parkContext(&v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
-			break
-		}
-	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
-			return e
-		}
-		if e := rejectRepeatedContext(ctx, tx, c.Run, v.EnvelopeDigest); e != nil {
-			if !errors.Is(e, ErrContextCapacity) {
-				return e
-			}
-			parkContext(&v, string(ContextCapacityExceeded), "replace provider-rejected envelope")
-		}
-		if e := validateContextHead(ctx, tx, &v); e != nil {
-			return e
-		}
-		if e := saveContextView(ctx, tx, &v); e != nil {
-			return e
-		}
-		_, e := tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
-		return e
-	})
-	return v, err
-}
-
-// The durable head is authoritative: callers cannot reset continuation by omitting
-// Previous or compare against a larger ancestor. Validation and advancement share
-// the publication transaction, including competing Store instances.
 func validateContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error {
 	var head string
 	err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, v.Run).Scan(&head)
@@ -135,7 +67,7 @@ func validateContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error 
 	if (old.Invocation == nil) != (v.Invocation == nil) {
 		return ErrConflict
 	}
-	if old.Checkpoint != v.Checkpoint || old.RemainingWork != v.RemainingWork || old.Input.MaxOutputTokens != v.Input.MaxOutputTokens {
+	if old.Checkpoint != v.Checkpoint || old.RemainingWork != v.RemainingWork {
 		return ErrConflict
 	}
 	if old.EnvelopeDigest == v.EnvelopeDigest || v.Observation.EnvelopeBytes >= old.Observation.EnvelopeBytes {
@@ -161,9 +93,9 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 	if err != nil {
 		return err
 	}
-	v.Input.Messages = []ChatMessage{{Role: "system", Content: string(fixed)}}
+	v.messages = []ContextMessage{{Role: "system", Content: string(fixed)}}
 	checkpoint, _ := json.Marshal(struct{ Checkpoint, RemainingWork string }{c.Checkpoint, c.RemainingWork})
-	v.Input.Messages = append(v.Input.Messages, ChatMessage{Role: "user", Content: string(checkpoint)})
+	v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(checkpoint)})
 	for cursor := ""; ; {
 		effects, e := s.ToolEffects(ctx, c.Lane, c.Run, cursor, 100)
 		if e != nil {
@@ -175,13 +107,13 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 			if e != nil {
 				return e
 			}
-			v.Input.Messages = append(v.Input.Messages, ChatMessage{Role: "user", Content: string(raw)})
+			v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(raw)})
 			if effect.Kind == "file" {
 				message, e := s.ToolContextMessage(ctx, c.Lane, c.Run, effect.Call, 256)
 				if e != nil {
 					return e
 				}
-				v.Input.Messages = append(v.Input.Messages, message)
+				v.messages = append(v.messages, message)
 			}
 		}
 		if len(effects) < 100 {
@@ -189,7 +121,6 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 		}
 		cursor = effects[len(effects)-1].Dispatch
 	}
-	v.Input.Messages = append(v.Input.Messages, c.Recent...)
 	return nil
 }
 

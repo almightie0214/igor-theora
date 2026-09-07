@@ -11,6 +11,17 @@
 - 새 abstraction, owner, manager와 generic framework는 현재 Task의 실제 동작에 필요할 때만 추가한다.
 - 구현 전 관련 설계 문서와 현재 source를 확인하고, 설계 의미가 바뀌면 같은 변경에서 문서를 갱신한다.
 
+## 개발 완료 전 단일 계약
+
+- 사용자가 개발 완료와 외부 호환 계약의 필요성을 명시하기 전까지 내부 실행·요청·결과·저장 형식은 **현재 계약 하나**만 유지한다. Agent가 임의로 이 개발 단계의 종료를 선언하지 않는다.
+- 내부 계약 변경에 `V1`/`V2`, `vN` 또는 새 계약 revision을 붙여 관리하지 않는다. 현재 구현·설정·fixture·테스트·문서를 함께 수정하고 변경 이력은 Git commit으로 추적한다.
+- 구버전 실행 분기, legacy fallback, compatibility shim, dual read/write, 구형 schema 변환, upgrade/downgrade 및 버전 간 migration 코드를 추가하거나 유지하지 않는다. 기존 V1→V2 등을 위한 코드와 호환성 전용 테스트도 현재 계약 기준으로 제거·정리한다. 이름만 바꾸고 같은 분기를 남기는 것도 금지한다.
+- 현재 schema의 신규 초기화는 허용하지만, 과거 개발용 데이터에 맞추기 위한 자동 변환·자동 보정은 구현하지 않는다. 계약 변경만을 근거로 기존 자료나 실제 미정산 외부 효과 상태를 삭제·초기화·성공 처리하지 않는다.
+- Git commit, 실행 ID/epoch, 동시성 CAS와 외부 provider가 제공하는 model/catalog 식별자는 계약 버전 관리와 구분한다. 이런 식별자를 내부 하위 호환 계층을 유지하는 근거로 사용하지 않는다.
+- 현행 STATUS·acceptance·완료 판정은 현재 계약과 해당 source의 검증 결과를 기준으로 한다. 대체된 계약의 실패를 현재 실패로 누적하거나 계속 해결해야 할 항목으로 자동 유지하지 않는다. 필요한 과거 근거는 Git 이력 또는 당시 commit에 연결한 별도 자료로 남기며, 현행 문서에 상세 실패 원문을 계속 복제하지 않는다.
+- 과거 테스트 실패 기록과 현재 실제로 남아 있는 미정산 호출·자원 상태는 구분한다. 후자는 현재 lifecycle owner가 관리할 상태이며, 구버전 실행 호환성을 유지할 이유는 아니다.
+- Reviewer는 개발 단계의 불필요한 계약 revision·버전별 호환 분기·migration 유지 및 추가를 blocking finding으로 다룬다. 과거 문서·리뷰·fixture가 호환성 유지를 요구하더라도 이 최신 계약이 우선한다.
+
 ## 소유권 불변
 
 - Flow만 Goal·Task·Graph·Node·Edge·NodeRun lifecycle을 변경한다.

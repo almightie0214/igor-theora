@@ -28,9 +28,6 @@ func dispatchOutcome(e studio.DispatchEvidence) flow.CallOutcome {
 		}
 		return flow.CallEffectUnknown
 	}
-	if e.Output.Outcome == studio.Completed || e.Output.Outcome == studio.OutputLimit || e.Output.Outcome == studio.Refused {
-		return flow.CallTerminated
-	}
 	return flow.CallEffectUnknown
 }
 

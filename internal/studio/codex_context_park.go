@@ -70,7 +70,7 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 		digest = *v.CommonDigest
 	}
 	return DispatchEvidence{Dispatch: r.Dispatch, Reservation: r.Reservation, RequestDigest: v.EnvelopeDigest, Context: v.Observation,
-		Output: ChatOutput{Outcome: ChatOutcome(v.Reason)}, OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
+		OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
 }
 
 // SettleContextPark replays only the immutable local no-send receipt, including

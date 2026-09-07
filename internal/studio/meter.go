@@ -2,8 +2,6 @@ package studio
 
 import "math"
 
-const UsageMeterRevision = "openai-chat-usage-2026-09-06-v1"
-
 // PricingSnapshot is a pinned standard-tier text-token tariff, in nano USD/token.
 // This is token charge accounting, not an invoice (tax/credits/contracts excluded).
 type PricingSnapshot struct {

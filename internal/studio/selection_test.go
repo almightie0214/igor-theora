@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, ReservationPort) {
@@ -16,26 +17,25 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	ctx := context.Background()
 	c := manifestFixture(t, s)
 	ids := []AccountID{"account-a", "account-b"}
-	// Metadata-only fixture: no secret or provider traffic is needed for selection.
+	catalogs := map[AccountID]string{}
 	for _, id := range ids {
-		a := AccountSnapshot{ID: id, Revision: 1, CredentialRevision: "opaque", Spec: AccountSpec{Provider: "openai", Name: string(id), QuotaGroup: "group", Active: true, Auth: AuthReady, Models: []string{"gpt-4.1-2025-04-14"}, Concurrency: 2}}
-		raw, _ := json.Marshal(a)
-		if _, err := s.db.Exec(`INSERT INTO studio_accounts VALUES(?,?,?,?,?)`, id, 1, string(id), raw, raw); err != nil {
-			t.Fatal(err)
-		}
+		catalogs[id] = seedSelectionAccount(t, s, id)
 	}
 	var material map[string]any
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", ApprovedPool: ids}
+	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: catalogs, ApprovedPool: ids}
 	route.Policy.ID = "openai"
 	route.Policy.Revision = "1"
 	if fixed {
 		route.FixedAccount = ids[0]
 		route.ApprovedPool = nil
+		route.CatalogRevisions = map[AccountID]string{ids[0]: catalogs[ids[0]]}
 	}
+	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded current fixture"}
 	material["Route"] = route
+	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
 	raw, _ := json.Marshal(material)
 	var err error
 	c.Crew, err = CaptureCrewMaterial(raw, sha256.Sum256(raw))
@@ -158,4 +158,30 @@ func TestSelectionPolicies(t *testing.T) {
 	if err != nil || got.capacity.Used != 0 {
 		t.Fatal("headroom", err)
 	}
+}
+
+func seedSelectionAccount(t *testing.T, s *Store, id AccountID) string {
+	t.Helper()
+	ctx := context.Background()
+	a := AccountSnapshot{ID: id, Revision: 1, AuthGeneration: 1, ConfigurationRevision: 1, Spec: AccountSpec{Provider: "openai", Name: string(id), QuotaGroup: "group", Active: true, Auth: AuthRequired, Concurrency: 2}}
+	raw, _ := json.Marshal(a)
+	if _, err := s.db.Exec(`INSERT INTO studio_accounts VALUES(?,?,?,?,?)`, id, 1, string(id), raw, raw); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(codexGrantPayload{Access: "fixture-access", Refresh: "fixture-refresh", RefreshedAt: time.Now().Unix()})
+	grant := verifiedGrant{provider: "openai", issuer: CodexProfile().Issuer, subject: string(id), workspace: "workspace", payload: NewCredentialInput(payload)}
+	var err error
+	a, err = s.activateVerifiedGrant(ctx, grantActivation{Command: "activate-" + string(id), Account: id, ExpectedRevision: 1, AuthGeneration: 1}, grant)
+	if errors.Is(err, ErrUnavailable) {
+		t.Skip("credential protection unavailable on this platform")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := int64(128000)
+	o := CatalogObservation{Revision: "catalog-" + string(id), Profile: CodexProtocol, Scope: ObservationScope{"openai", "oauth", CodexProfile().Endpoint, a.PrincipalRef}, Source: codexModelsSource, ObservedAt: time.Now().UTC(), Binding: &ObservationBinding{Grant: GrantBinding{Account: a.ID, PrincipalRef: a.PrincipalRef, CredentialRevision: a.CredentialRevision, AuthGeneration: a.AuthGeneration}, ConfigurationRevision: a.ConfigurationRevision}, Models: []CatalogModel{{ID: "gpt-4.1-2025-04-14", Efforts: []string{"high"}, Tiers: []string{""}, Capabilities: []Capability{Text, NativeTools}, Context: &CatalogContext{Window: &window}}}}
+	if err = s.recordCatalog(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	return o.Revision
 }

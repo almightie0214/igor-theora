@@ -48,39 +48,16 @@ func codexContinuationMaterial(evidence *OAuthDispatchEvidence, scope Invocation
 	return material, nil
 }
 
-// Reading V2 output provenance is distinct from admitting it for replay. Only
-// the explicit protected-private policy can admit these bytes to a new request.
 func validateRetainedCodexPrivate(r InvocationRequest, material []CodexPrivateMaterial) error {
-	if r.PrivateContinuationPolicy == CodexProtectedPrivatePolicy {
-		if err := validatePrivateReplayMaterial(r, material); err != nil {
-			return err
-		}
-		for _, p := range material {
-			if p.SourceInvocation != r.ID {
-				return ErrConflict
-			}
-		}
-		return nil
+	if !codexProtocol(r.Scope.Protocol) {
+		return ErrUnavailable
 	}
-	if r.Scope.Protocol != CodexProductionRevision {
-		_, err := encodeCodexPrivate(r, material)
+	if err := validatePrivateReplayMaterial(r, material); err != nil {
 		return err
 	}
-	for _, private := range material {
-		if len(private.Body) > MaxCodexFrameBytes {
+	for _, p := range material {
+		if p.SourceInvocation != r.ID {
 			return ErrConflict
-		}
-		var item codexItem
-		if err := decodeCodexJSON(private.Body, &item); err != nil {
-			return err
-		}
-		if item.Type != "reasoning" || item.ID == "" {
-			return ErrConflict
-		}
-		for _, part := range item.Summary {
-			if part.Type != "summary_text" {
-				return ErrUnavailable
-			}
 		}
 	}
 	return nil

@@ -19,10 +19,11 @@ type CodexStreamFailure struct {
 	BytesRead, PrefixBytes            uint64
 	PrefixSHA256                      [32]byte
 	EOF                               bool
+	TerminalMismatch                  *CodexTerminalMismatch `json:",omitempty"`
 }
 
 func codexStreamFailure(phase string, index int, raw []byte, err error) *CodexStreamFailure {
-	d := &CodexStreamFailure{Revision: "codex-stream-failure-v1", Phase: phase, FrameIndex: index, Category: "io", PrefixSHA256: sha256.Sum256(nil)}
+	d := &CodexStreamFailure{Revision: "codex-stream-failure", Phase: phase, FrameIndex: index, Category: "io", PrefixSHA256: sha256.Sum256(nil)}
 	switch {
 	case err == nil:
 		d.Category = ""
@@ -39,6 +40,7 @@ func codexStreamFailure(phase string, index int, raw []byte, err error) *CodexSt
 	var reason *codexProtocolError
 	if errors.As(err, &reason) {
 		d.Reason = reason.reason
+		d.TerminalMismatch = reason.terminal
 	}
 	if len(raw) == 0 {
 		return d
@@ -64,14 +66,15 @@ func codexStreamFailure(phase string, index int, raw []byte, err error) *CodexSt
 }
 
 type codexProtocolError struct {
-	reason string
-	cause  error
+	reason   string
+	cause    error
+	terminal *CodexTerminalMismatch
 }
 
 func (e *codexProtocolError) Error() string { return e.reason }
 func (e *codexProtocolError) Unwrap() error { return e.cause }
 func codexProtocolFailure(reason string, cause error) error {
-	return &codexProtocolError{reason, cause}
+	return &codexProtocolError{reason: reason, cause: cause}
 }
 
 func codexCaptureDiagnostic(decoded CodexDecodedInvocation, err error) *CodexStreamFailure {

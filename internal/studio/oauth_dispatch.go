@@ -51,18 +51,14 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 	if e.port.Validate == nil || e.port.Settle == nil {
 		return out, ErrUnavailable
 	}
-	if c.Request.Scope.Protocol != CodexProductionRevision && e.transport.endpoint == CodexProfile().Endpoint {
-		return out, ErrUnavailable // V1 is readback/reconciliation only in production.
+	if c.Request.Scope.Protocol != CodexProtocol {
+		return out, ErrUnavailable
 	}
-	private := c.Private
-	if c.Request.PrivateContinuationPolicy == CodexProtectedPrivatePolicy {
-		var err error
-		private, err = e.store.resolvePrivateReplay(ctx, c)
-		if err != nil {
-			return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))
-		}
-		defer clearPrivateReplay(private)
+	private, err := e.store.resolvePrivateReplay(ctx, c)
+	if err != nil {
+		return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))
 	}
+	defer clearPrivateReplay(private)
 	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, private)
 	if err != nil && !codexEncodedSizeRejection(c.Request, wire, err) {
 		return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))

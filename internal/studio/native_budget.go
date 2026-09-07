@@ -8,7 +8,7 @@ import (
 // A terminal local stop permits budget handoff only when no earlier effect or
 // required meter/settlement remains unresolved. It never edits uncertainty lists.
 func nativeBudgetSettled(b BudgetSummary) bool {
-	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && len(b.SettlementUnsettled) == 0 && !(&loopBudget{summary: b}).cappedMeterUnknown()
+	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && len(b.SettlementUnsettled) == 0 && !b.cappedMeterUnknown()
 }
 
 // Check the durable counters before dispatch: a settled limit is a resumable
@@ -48,4 +48,8 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 	budget.Reason = reason
 	r.Budget = &budget
 	return true, nil
+}
+
+func (b BudgetSummary) cappedMeterUnknown() bool {
+	return (b.Limits.CostMicros != nil && b.CostMicros == nil) || (b.Limits.ReasoningTokens != nil && b.ReasoningTokens == nil)
 }

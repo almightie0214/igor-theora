@@ -24,6 +24,7 @@ func TestCatalogInvocationIdentity(t *testing.T) {
 	r := invocationFixture()
 	r.Scope = InvocationScope{Provider: route.Scope.Provider, Principal: route.Scope.Principal, Model: route.Model, Protocol: route.Profile}
 	r.RouteRevision, r.CapabilityRevision = route.CatalogRevision, route.Profile
+	r.Effort, r.LocalReserveTokens = "high", 16000
 	before, digest, err := CanonicalInvocationRequest(r)
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +61,8 @@ func TestCatalogInvocationIdentity(t *testing.T) {
 
 func TestCodexInvocationRejectsForeignIdentity(t *testing.T) {
 	for _, scope := range []InvocationScope{
-		{Provider: "codex", Protocol: CodexProfileRevision},
-		{Provider: "anthropic", Protocol: CodexProfileRevision},
+		{Provider: "codex", Protocol: CodexProtocol},
+		{Provider: "anthropic", Protocol: CodexProtocol},
 		{Provider: "openai", Protocol: "fixture-v1"},
 	} {
 		t.Run(scope.Provider+"/"+scope.Protocol, func(t *testing.T) {

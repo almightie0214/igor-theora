@@ -11,7 +11,7 @@ import (
 func catalogFixture() (CatalogObservation, CatalogRequest, time.Time) {
 	now := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
 	scope := ObservationScope{Provider: "openai", Auth: "oauth", Endpoint: CodexProfile().Endpoint, Principal: "principal-fixture"}
-	observation := CatalogObservation{Revision: "catalog-fixture-1", Profile: CodexProfileRevision, Scope: scope, Source: codexModelsSource, ObservedAt: now, Models: []CatalogModel{{ID: "fixture-alias", Efforts: []string{"medium"}, Tiers: []string{""}, Capabilities: []Capability{Text, "native_tools"}}}}
+	observation := CatalogObservation{Revision: "catalog-fixture-1", Profile: CodexProtocol, Scope: scope, Source: codexModelsSource, ObservedAt: now, Models: []CatalogModel{{ID: "fixture-alias", Efforts: []string{"medium"}, Tiers: []string{""}, Capabilities: []Capability{Text, "native_tools"}}}}
 	request := CatalogRequest{Revision: observation.Revision, Scope: scope, Model: "fixture-alias", Effort: "medium", Required: []Capability{Text}}
 	return observation, request, now
 }

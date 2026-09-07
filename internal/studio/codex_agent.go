@@ -13,7 +13,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	if err != nil {
 		return r, err
 	}
-	if http == nil || http.store != e.store || route.Protocol != CodexProductionRevision || c.MaxOutputTokens != 0 || c.NativeRequestDigest != "" || c.CodexComposition {
+	if http == nil || http.store != e.store || route.Protocol != CodexProtocol || c.MaxOutputTokens != 0 || c.NativeRequestDigest != "" || c.CodexComposition {
 		return r, ErrUnavailable
 	}
 	if m.Admission.Origin.Kind != OriginNodeRun || !validNativeProgress(c.Progress) {

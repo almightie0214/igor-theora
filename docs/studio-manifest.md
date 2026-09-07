@@ -33,13 +33,13 @@ Profile이 선택된 admission은 현재 승인 receipt의 Project/profile/platf
 
 ## 저장과 검증
 
-Studio schema version 2는 version 1 journal을 원자적으로 보존·확장한다. Admission, evidence, 승인과 취소의 UPDATE/DELETE는 SQL trigger로도 거부한다. Flow table은 수정하지 않는다.
+Studio는 현재 schema만 초기화하며 다른 schema는 변환 없이 거부한다. Admission, evidence, 승인과 취소의 UPDATE/DELETE는 SQL trigger로도 거부한다. Flow table은 수정하지 않는다.
 
 M5-T03 base: `396380def42358b076e425cdf3371212d292b938`. 변경 경로는 `internal/studio/{admission_material.go,manifest.go,approval.go,evidence.go,manifest_schema.sql,store.go,manifest_test.go,manifest_safety_test.go}` 및 이 문서와 `studio-journal.md`다. 최종 head/tree와 review/integration receipt는 relay가 소유한다.
 
 - `TestManifestImmutableReopen`, `TestAdmissionRejectsInvalidAndPinsConfig`: durable reopen, claim 충돌, detached snapshot, 설정 revision 변경, 명시 cap/unset, scope 거부.
 - `TestManifestEvidenceSeparate`, `TestManifestConcurrentReplay`: admission/evidence 분리, 동일 명령 재전송, 동시 admission 단일 identity, SQL mutation 거부.
-- `TestProcessApprovalAdmission`, `TestManifestSchemaMigration`: 승인 binding/취소/reopen, 만료 연장 충돌 및 기존 journal migration.
+- `TestProcessApprovalAdmission`, `TestManifestRejectsIncompatibleSchemaWithoutMutation`: 승인 binding/취소/reopen, 만료 연장 충돌 및 호환되지 않는 schema의 무변경 거부.
 - Windows native: `go test ./...`, `go vet ./...`, `gofmt`와 freshly built `structurecheck -root .` 검증. Process 실행 및 다른 OS native/compile-only 검증은 미수행이다.
 - Gate artifact 위치: relay session `M5-T03-396380def423/tmp/`의 `red.log`, `go-test.log`, `go-vet.log`, `structure-report.json`, `structure-stderr.log`. 기존 Flow soft warning은 이번 Studio 변경의 finding이 아니다.
 

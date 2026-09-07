@@ -1,20 +1,18 @@
 # T38 production NodeRun composition
 
-Bridge's fresh-claim executor now calls `AgentExecutor.ExecuteCodex`. Production
-NodeRuns require an immutable Crew `codex-oauth-profile-v2` route and the explicit
-`codex-serialized-estimate-v1` context policy, or the separately explicit
-[`codex-serialized-local-reserve-v1`](studio-codex-production.md#t39-explicit-local-reserve-policy)
-with a positive Crew `LocalReserveTokens`. No route falls back to the legacy
-API-key executor, native auth files, another provider, or an old protocol.
+Bridge calls AgentExecutor.ExecuteCodex with an immutable Crew `codex-oauth`
+route, a positive LocalReserveTokens value and an explicit positive wall budget.
+The current runtime has one native invocation path. The old text Tool loop and
+API-key HTTP executor have been removed.
 
 ## Execution and failure ownership
 
 Studio acquires the existing durable loop and cumulative budget fence **before**
-grant preparation, selection or Flow reservation. An additive `CodexComposition`
-field distinguishes this lifecycle from old loop requests. A pending loop is
+grant preparation, selection or Flow reservation. The `CodexComposition` phase flag distinguishes automatic preparation from the
+current native port with an already prepared context. A pending loop is
 never rerun, including after restart. Pre-existing selections, context or HTTP
 intents without a loop row also prevent new composition; absence of that row
-does not authorize an upgrade. Old admission bytes and receipts remain readable.
+does not authorize a new execution.
 
 The live owner prepares candidate grants before selection. It reserves exactly
 `<Run>-inv-1` / `<Run>-inv-1-http`, composes the request from immutable Crew
@@ -121,10 +119,8 @@ Those requirements must not be silently removed from an existing role. The
 example's two minute wall allowance is explicit operator configuration; there is
 no step cap or token/monetary guarantee. Tool authority is only `workspace.read`.
 
-For a new live admission with dotted canonical Tool names, explicitly set
-`Crew.Routes[0].ToolNamePolicy` to `codex-function-names-v1`. This codec policy
-keeps canonical authority and native names separate; historical empty-policy
-requests remain unchanged. See [name and error evidence](studio-codex-error-evidence.md).
+Canonical dotted Tool names always map to valid native names under the current
+contract. See [name and error evidence](studio-codex-error-evidence.md).
 
 The example publishes two independent probe tasks. After the first succeeds,
 change only `Claim.CommandID` to `probe-claim-2` and run the same configuration
@@ -139,48 +135,19 @@ native terminal, Tool receipt, known/unknown meters and Flow call settlement.
 Private output or unavailable live context/model metadata may produce a truthful
 park. Record that incompatibility rather than reporting live PASS.
 
-A missing provider percent may be corrected only by explicitly publishing a new
-Crew command/revision with the local-reserve policy and chosen headroom (the T39
-probe uses 16000). Keep the old observation unchanged. After a fully settled
-no-send park, the command's optional `Resume` calls Flow's existing
-`ResumeParked` before consuming `Claim`. Supply the original Project/ExpectedRun
-and a new explicit resume CommandID; use a new claim CommandID for the successor.
-Setup commands replay normally. This preserves the original suspended Run and
-cumulative budget. An unresolved effect/hold is not eligible for this correction;
-`Resume` cannot establish provider termination or replace reconciliation.
+The local reserve is explicit operator configuration. Missing provider percent
+stays missing and does not select another execution policy. After a fully settled
+no-send park, the optional Resume command uses Flow.ResumeParked and a new claim
+identity; it cannot authorize replay of an unknown effect or replace reconciliation.
 
-The [T39 live evidence report](design/m5-t39-live-acceptance.md) distinguishes
-actual observation, no-send correction and the later unresolved HTTP result.
+The current runtime restores exact private bytes from same-Run owner provenance
+without a policy flag. The [current acceptance record](design/m5-t39-live-acceptance.md)
+separates current-source validation from original-source experiment archives and
+the operating record of unsettled external calls.
 
-For an explicitly approved private-capable admission, set the separate
-[`PrivateContinuationPolicy`](studio-codex-private-continuation.md) together with
-local reserve and an explicit wall allowance. The runtime restores exact private
-bytes from settled same-Run provenance; operators do not supply private payloads.
-This policy is not permission to replay either of the existing unknown live Runs.
-
-## As-built validation boundary
-
-| Boundary | T38 evidence | Remaining live evidence |
-| --- | --- | --- |
-| Two account acquisition | Operator commands, callback, discovery/JWKS, signed synthetic token exchange, protected persistence and reopen | Human consent and actual provider acceptance |
-| Catalog/selection | Authenticated synthetic observations, isolated catalogs/principals, per-Run pin and cross-Run rotation | Actual account entitlement and current catalog |
-| Bridge/Flow | Fresh claim, protected task, native HTTP/read Tool/result, original reservation and durable Flow settlement | Actual provider stream and live meters |
-| Capacity/stop | Shared group denies an account with free local slots; Stop drains and unknown HTTP hold survives reopen | No live termination claim from cancellation |
-| Preparation/restart | Concurrent starts denied; cancellation and oversized protected context settle only Store-issued no-send proof; interrupted settlement recovers | No blind restart execution |
-| Unsupported/private | Private continuation retained; unused next reservation refused without HTTP; strict output/cost requirements remain unavailable | Determine whether chosen live model fits this subset |
-
-The Bridge integration fixtures run with `go test -tags theora_fixture
-./internal/bridge`. That build tag exposes only an HTTP substitution seam on a
-temporary Store; it is absent from production binaries. All account/Flow/Crew/
-Studio lifecycle commands still execute, and no production DB seed is used.
-The JSON example is exercised through the same `runNodeRun` command in these
-fixtures. Ordinary Studio tests additionally cover old V1 receipts, refresh
-winner/unknown races, context growth, authority and original-identity recovery.
-
-Reference behavior was checked at Sir `eddc11b8c2c35313f586042d3503e9a58b71e42b`
-(`src/providers/oauth-refresh.ts`) and Thrago
-`78d8d064ebd34e62e99d9e6adbe1a50cb385ca11`
-(`internal/provider/codex/chat_http.go`). Single-flight refresh and an explicit
-synthetic transport seam inform the implementation; neither project's manager,
-lifecycle or schema is adopted as Theora authority. No live login or inference
-was performed for this T38 candidate.
+The Bridge fixtures run with `go test -tags theora_fixture ./internal/bridge`.
+The fixture-only HTTP seam still runs normal account, Crew, Studio, Tool, Flow,
+Artifact and settlement owners. Current tests cover compact private terminals,
+two-turn read/final submission, shared capacity, grant refresh, cancellation,
+unknown holds, preparation/restart and exact no-send recovery. Fixtures do not
+establish a live provider result.

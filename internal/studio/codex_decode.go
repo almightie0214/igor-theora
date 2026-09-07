@@ -3,7 +3,6 @@ package studio
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 )
 
 type codexItem struct {
@@ -27,10 +26,11 @@ type codexResponse struct {
 	Usage  json.RawMessage `json:"usage"`
 }
 type codexEvent struct {
-	RawItem   json.RawMessage `json:"-"`
-	Text      string          `json:"text"`
-	Arguments string          `json:"arguments"`
-	Part      struct {
+	RawItem     json.RawMessage `json:"-"`
+	RawResponse json.RawMessage `json:"-"`
+	Text        string          `json:"text"`
+	Arguments   string          `json:"arguments"`
+	Part        struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"part"`
@@ -57,6 +57,7 @@ type codexDecodeState struct {
 	out      CodexDecodedInvocation
 	response string
 	items    []codexItem
+	itemRaw  []json.RawMessage
 	active   *codexItem
 	partial  string
 	hasDelta bool
@@ -91,12 +92,14 @@ func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDeco
 			return failedCodexDecode("event_json", index, raw, err)
 		}
 		var envelope struct {
-			Item json.RawMessage `json:"item"`
+			Item     json.RawMessage `json:"item"`
+			Response json.RawMessage `json:"response"`
 		}
 		if err := json.Unmarshal(raw, &envelope); err != nil {
 			return failedCodexDecode("item_json", index, raw, ErrConflict)
 		}
 		e.RawItem = envelope.Item
+		e.RawResponse = envelope.Response
 		if err := s.apply(e); err != nil {
 			return failedCodexDecode("event_apply", index, raw, err)
 		}
@@ -252,57 +255,7 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 		s.emit(InvocationEvent{Kind: "content", Content: &c})
 	}
 	s.items = append(s.items, e.Item)
+	s.itemRaw = append(s.itemRaw, e.RawItem)
 	s.active = nil
-	return nil
-}
-func codexOutputEqual(a, b []codexItem) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if !reflect.DeepEqual(a[i], b[i]) {
-			return false
-		}
-	}
-	return true
-}
-func (s *codexDecodeState) finish(e codexEvent) error {
-	if e.Response.ID != s.response {
-		return ErrConflict
-	}
-	if e.Type == "response.completed" {
-		if s.active != nil || !codexOutputEqual(e.Response.Output, s.items) {
-			return ErrConflict
-		}
-	}
-	// Failure output may contain unfinished items. Only previously completed
-	// content remains usable; deltas remain observations in the common evidence.
-	reason := "failed"
-	switch e.Type {
-	case "response.completed":
-		if e.Response.Status != "completed" {
-			return ErrConflict
-		}
-		reason = "completed"
-		if len(s.out.Mappings) > 0 {
-			reason = "tool_calls"
-		}
-	case "response.failed":
-		if e.Response.Status != "failed" {
-			return ErrConflict
-		}
-	case "response.incomplete":
-		if e.Response.Status != "incomplete" {
-			return ErrConflict
-		}
-		reason = "unknown"
-	}
-	usage, err := decodeCodexUsage(e.Response.Usage)
-	if err != nil {
-		return err
-	}
-	s.emit(InvocationEvent{Kind: "usage", Usage: &usage})
-	s.emit(InvocationEvent{Kind: "terminal", Terminal: &InvocationTerminal{Reason: reason, Delivery: "received", Effect: "ended", Evidence: s.response + "/" + e.Type}})
-	s.terminal = true
 	return nil
 }

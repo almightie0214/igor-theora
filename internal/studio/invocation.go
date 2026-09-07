@@ -2,8 +2,8 @@ package studio
 
 import "encoding/json"
 
-// InvocationVersion is independent of legacy Chat and durable Tool receipts.
-const InvocationVersion = "studio-invocation-v1"
+// InvocationVersion names the single current common format; Git tracks changes.
+const InvocationVersion = "studio-invocation"
 
 type InvocationScope struct {
 	Provider  string `json:"provider"`
@@ -56,24 +56,21 @@ type InvocationBudget struct {
 }
 
 type InvocationRequest struct {
-	Version                   string                     `json:"version"`
-	ID                        string                     `json:"id"`
-	Scope                     InvocationScope            `json:"scope"`
-	RouteRevision             string                     `json:"route_revision"`
-	CapabilityRevision        string                     `json:"capability_revision"`
-	Effort                    string                     `json:"effort,omitempty"`
-	Tier                      string                     `json:"tier,omitempty"`
-	ContextPolicy             string                     `json:"context_policy,omitempty"`
-	LocalReserveTokens        uint64                     `json:"local_reserve_tokens,omitempty"`
-	ToolNamePolicy            string                     `json:"tool_name_policy,omitempty"`
-	PrivateContinuationPolicy string                     `json:"private_continuation_policy,omitempty"`
-	Required                  []Capability               `json:"required"`
-	Instructions              []string                   `json:"instructions"`
-	Content                   []InvocationContent        `json:"content"`
-	Tools                     []InvocationToolDefinition `json:"tools"`
-	OutputContract            string                     `json:"output_contract"`
-	Budget                    InvocationBudget           `json:"budget"`
-	Private                   []InvocationPrivateRef     `json:"private"`
+	Version            string                     `json:"version"`
+	ID                 string                     `json:"id"`
+	Scope              InvocationScope            `json:"scope"`
+	RouteRevision      string                     `json:"route_revision"`
+	CapabilityRevision string                     `json:"capability_revision"`
+	Effort             string                     `json:"effort,omitempty"`
+	Tier               string                     `json:"tier,omitempty"`
+	LocalReserveTokens uint64                     `json:"local_reserve_tokens,omitempty"`
+	Required           []Capability               `json:"required"`
+	Instructions       []string                   `json:"instructions"`
+	Content            []InvocationContent        `json:"content"`
+	Tools              []InvocationToolDefinition `json:"tools"`
+	OutputContract     string                     `json:"output_contract"`
+	Budget             InvocationBudget           `json:"budget"`
+	Private            []InvocationPrivateRef     `json:"private"`
 }
 
 // Nil Value means unknown, not zero. Inclusion and source are dimension-specific.

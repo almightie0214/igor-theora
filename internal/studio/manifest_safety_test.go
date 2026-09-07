@@ -109,7 +109,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 	}
 }
 
-func TestManifestSchemaMigration(t *testing.T) {
+func TestManifestRejectsIncompatibleSchemaWithoutMutation(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -121,19 +121,17 @@ func TestManifestSchemaMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`INSERT INTO studio_rooms VALUES('room','p','create')`)
-	if err != nil {
+	if _, err = OpenStore(ctx, db); err == nil {
+		t.Fatal("incompatible schema opened")
+	}
+	var version, added int
+	if err = db.QueryRow(`SELECT version FROM studio_schema`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	s, err := OpenStore(ctx, db)
-	if err != nil {
+	if err = db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='studio_runs'`).Scan(&added); err != nil {
 		t.Fatal(err)
 	}
-	room, err := s.CreateRoom(ctx, "p", "create")
-	if err != nil || room.ID != "room" {
-		t.Fatal("lost journal", err)
-	}
-	if _, err = OpenStore(ctx, db); err != nil {
-		t.Fatal("reopen migration", err)
+	if version != 1 || added != 0 {
+		t.Fatal("incompatible database changed")
 	}
 }

@@ -40,8 +40,7 @@ type agentRuntime struct {
 }
 
 func newAgentRuntime(root Root, store *studio.Store) *agentRuntime {
-	http := studio.NewHTTPExecutor(store, agentDispatchPort(root.flow))
-	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, http, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(store, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
+	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(store, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {

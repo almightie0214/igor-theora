@@ -11,7 +11,10 @@ import (
 func codecRequest() InvocationRequest {
 	r := invocationFixture()
 	r.Scope.Provider = "openai"
-	r.Scope.Protocol = CodexProfileRevision
+	r.Scope.Protocol = CodexProtocol
+	r.CapabilityRevision = CodexProtocol
+	r.Effort = "high"
+	r.LocalReserveTokens = 16000
 	return r
 }
 func TestCodexCodecEncoding(t *testing.T) {
@@ -37,11 +40,11 @@ func codecStream() string {
 		`data: {"type":"response.output_item.added","output_index":0,"item":{"id":"m1","type":"message"}}`,
 		`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m1","delta":"the answer"}`,
 		`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"m1","type":"message","status":"completed","content":[{"type":"output_text","text":"the answer"}]}}`,
-		`data: {"type":"response.output_item.added","output_index":1,"item":{"id":"f1","type":"function_call","call_id":"c1","name":"workspace.read","arguments":""}}`,
+		`data: {"type":"response.output_item.added","output_index":1,"item":{"id":"f1","type":"function_call","call_id":"c1","name":"workspace_read","arguments":""}}`,
 		`data: {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"f1","delta":"{\"path\":"}`,
 		`data: {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"f1","delta":"\"x\"}"}`,
-		`data: {"type":"response.output_item.done","output_index":1,"item":{"id":"f1","type":"function_call","status":"completed","call_id":"c1","name":"workspace.read","arguments":"{\"path\":\"x\"}"}}`,
-		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"id":"m1","type":"message","status":"completed","content":[{"type":"output_text","text":"the answer"}]},{"id":"f1","type":"function_call","status":"completed","call_id":"c1","name":"workspace.read","arguments":"{\"path\":\"x\"}"}],"usage":{"input_tokens":3,"output_tokens":7}}}`,
+		`data: {"type":"response.output_item.done","output_index":1,"item":{"id":"f1","type":"function_call","status":"completed","call_id":"c1","name":"workspace_read","arguments":"{\"path\":\"x\"}"}}`,
+		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"id":"m1","type":"message","status":"completed","content":[{"type":"output_text","text":"the answer"}]},{"id":"f1","type":"function_call","status":"completed","call_id":"c1","name":"workspace_read","arguments":"{\"path\":\"x\"}"}],"usage":{"input_tokens":3,"output_tokens":7}}}`,
 		"",
 	}, "\n\n")
 }
@@ -164,19 +167,7 @@ func TestCodexCodecToolRoundTrip(t *testing.T) {
 		t.Fatal("unknown effect replay")
 	}
 }
-func TestCodexCodecPrivateScope(t *testing.T) {
-	r := codecRequest()
-	ref := InvocationPrivateRef{Scope: r.Scope, Reference: "private"}
-	r.Private = []InvocationPrivateRef{ref}
-	p := []CodexPrivateMaterial{{Ref: ref, Body: json.RawMessage(`{"id":"p1","type":"reasoning","encrypted_content":"SECRET","summary":[]}`)}}
-	if _, err := EncodeCodexInvocation(r, nil, p); err != nil {
-		t.Fatal(err)
-	}
-	p[0].Ref.Scope.Principal = "foreign"
-	if _, err := EncodeCodexInvocation(r, nil, p); err == nil {
-		t.Fatal("foreign private")
-	}
-}
+
 func TestCodexCodecNoSyntheticTerminal(t *testing.T) {
 	for _, raw := range []string{"", "data: [DONE]\n\n", "data: {\"type\":\"response.completed\"}\n\n", "data: {", "data: {\"type\":\"unknown\"}\n\n"} {
 		if _, err := DecodeCodexInvocation(codecRequest(), []byte(raw)); err == nil {

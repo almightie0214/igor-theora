@@ -8,7 +8,7 @@ import (
 )
 
 // Pre-existing selections/context/intents belong to their original execution.
-// A missing old loop row is not permission to upgrade or replay that execution.
+// A missing loop row never authorizes reuse of an existing execution.
 func freshCodexPreparation(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_selections WHERE run_id=?) + (SELECT count(*) FROM studio_http_intents WHERE run_id=?) + (SELECT count(*) FROM studio_context_heads WHERE run_id=?)`, run, run, run).Scan(&count)

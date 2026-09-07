@@ -9,11 +9,8 @@ import (
 
 // A production Run's native context pins one principal and catalog. Rotation is
 // between Runs; later invocations cannot select a different account and rewrite
-// that context. Historical/non-composed selection seams retain their behavior.
+// that context. The native composition port uses the same current route.
 func (s *Store) codexRunSelectionRoute(ctx context.Context, c SelectionCommand, route admittedRoute) (admittedRoute, error) {
-	if route.Protocol != CodexProductionRevision {
-		return route, nil
-	}
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT request FROM studio_loops WHERE run_id=?`, c.Run).Scan(&raw)
 	if err == sql.ErrNoRows {
@@ -48,7 +45,7 @@ func (s *Store) codexRunSelectionRoute(ctx context.Context, c SelectionCommand, 
 // The journal cursor remains unique for every invocation. Account rotation
 // advances only for real choices; pinned Tool continuations do not bias it.
 func codexSelectionCursor(ctx context.Context, tx *sql.Tx, route admittedRoute, revision, cursor uint64) (uint64, error) {
-	if route.Protocol != CodexProductionRevision || route.continuation {
+	if route.continuation {
 		return cursor, nil
 	}
 	var choices uint64

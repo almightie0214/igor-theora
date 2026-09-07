@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
+
 	"testing"
 	"time"
 )
@@ -41,8 +41,9 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProductionRevision, Effort: "high", Tier: "priority", ContextPolicy: CodexEstimatedContextPolicy, FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
+	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", LocalReserveTokens: 16000, FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
 	route.Policy.ID, route.Policy.Revision = "openai", "1"
+	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded test"}
 	configure(&c, &route)
 	material["Route"], material["Tools"] = route, []string{"workspace.read"}
 	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
@@ -108,7 +109,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
-	if err != nil || out.Context.Policy != CodexEstimatedContextPolicy || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
+	if err != nil || out.Context.Policy != "codex-serialized-local-reserve" || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
 		t.Fatal("production dispatch/admission", err)
 	}
 	reopened, err := OpenStore(ctx, s.db)
@@ -138,7 +139,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 			case "required":
 				c.Request.Required = nil
 			case "context-policy":
-				c.Request.ContextPolicy = ""
+				c.Request.LocalReserveTokens = 0
 			case "protected":
 				c.Request.Instructions = nil
 			case "private":
@@ -175,15 +176,22 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 	}
 }
 
-func TestCodexProductionNoV1Resend(t *testing.T) {
+func TestCodexRejectsRetiredContractsBeforeAnyTransport(t *testing.T) {
 	_, s, c := oauthDispatchFixture(t)
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("v1 dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
-	if _, err := e.Dispatch(context.Background(), c); !errors.Is(err, ErrUnavailable) {
-		t.Fatal(err)
-	}
-	// V1 encoding and canonical bytes remain unchanged when optional V2 fields are absent.
-	raw, _, err := CanonicalInvocationRequest(c.Request)
-	if err != nil || strings.Contains(string(raw), `"effort"`) || strings.Contains(string(raw), `"context_policy"`) {
-		t.Fatal("v1 canonical extension drift")
+	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("retired contract dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+		t.Fatal("retired contract settled")
+		return nil
+	}})
+	for _, protocol := range []string{"codex-oauth-profile-v1", "codex-oauth-profile-v2", ""} {
+		c.Request.Scope.Protocol, c.Request.CapabilityRevision = protocol, protocol
+		if _, err := EncodeCodexInvocation(c.Request, nil, nil); err == nil {
+			t.Fatal("retired encoder accepted", protocol)
+		}
+		if _, err := DecodeCodexInvocation(c.Request, []byte(codecStream())); err == nil {
+			t.Fatal("retired decoder accepted", protocol)
+		}
+		if _, err := e.Dispatch(context.Background(), c); err == nil {
+			t.Fatal("retired dispatcher accepted", protocol)
+		}
 	}
 }

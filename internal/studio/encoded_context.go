@@ -21,8 +21,7 @@ type InvocationContextCommand struct {
 }
 
 // ComposeInvocationContext preserves the existing protected task/effect projection
-// but measures provider encoding, never the legacy Chat envelope. V1 stays parked;
-// V2 requires an explicit estimate policy and authenticated model metadata.
+// and measures the current encoded invocation against authenticated model metadata.
 func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContextCommand) (ContextView, error) {
 	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run})
 	if err != nil {
@@ -34,18 +33,16 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return ContextView{}, err
 	}
-	if c.Request.Scope.Protocol == CodexProductionRevision {
-		if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
-			return ContextView{}, err
-		}
+	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
+		return ContextView{}, err
 	}
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
 	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
 	if err = s.composeProtected(ctx, command, m, &v); err != nil {
 		return ContextView{}, err
 	}
-	r := projectProtectedInvocation(c.Request, v.Input.Messages)
-	v.Input = ChatInput{}
+	r := projectProtectedInvocation(c.Request, v.messages)
+	v.messages = nil
 	var private []CodexPrivateMaterial
 	if c.ContinuationDispatch != "" {
 		private, err = s.CodexContinuation(ctx, c.Lane, c.Run, c.ContinuationDispatch, r.Scope)
@@ -58,7 +55,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v.Invocation, v.CommonDigest, v.EnvelopeDigest = &r, &wire.CommonDigest, wire.WireDigest
-	v.Observation = ContextObservation{Policy: "codex-encoded-bytes-unverified-v1", EnvelopeBytes: len(wire.Body)}
+	v.Observation = ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
 	err = s.publishInvocationContext(ctx, c, &v, wire)
 	return v, err
@@ -72,16 +69,14 @@ func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContex
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
-		if r.Scope.Protocol == CodexProductionRevision {
-			observation, e := admitCodexCapacity(ctx, tx, r, wire)
-			v.Observation = observation
-			if e == nil {
-				v.State, v.Reason, v.RequiredChanges = "ready", "", nil
-			} else if errors.Is(e, ErrContextCapacity) {
-				parkContext(v, string(ContextCapacityExceeded), "reduce retireable history before resuming")
-			} else if !errors.Is(e, ErrUnavailable) {
-				return e
-			}
+		observation, e := admitCodexCapacity(ctx, tx, r, wire)
+		v.Observation = observation
+		if e == nil {
+			v.State, v.Reason, v.RequiredChanges = "ready", "", nil
+		} else if errors.Is(e, ErrContextCapacity) {
+			parkContext(v, string(ContextCapacityExceeded), "reduce retireable history before resuming")
+		} else if !errors.Is(e, ErrUnavailable) {
+			return e
 		}
 		for _, effect := range v.Effects {
 			if effect.Status == ToolEffectUnknown {
@@ -98,14 +93,14 @@ func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContex
 		if e := saveContextView(ctx, tx, v); e != nil {
 			return e
 		}
-		_, e := tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
 		return e
 	})
 }
 
 // Protection controls retention, not instruction authority. Rebuild this prefix
 // from durable material on every resume, independently of retireable history.
-func projectProtectedInvocation(r InvocationRequest, messages []ChatMessage) InvocationRequest {
+func projectProtectedInvocation(r InvocationRequest, messages []ContextMessage) InvocationRequest {
 	r.Instructions = append([]string(nil), r.Instructions...)
 	content := make([]InvocationContent, 0, len(messages)+len(r.Content))
 	for i, message := range messages {

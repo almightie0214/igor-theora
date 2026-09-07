@@ -6,18 +6,6 @@ import (
 	"encoding/json"
 )
 
-func classifyChatError(status int, body []byte) ChatOutcome {
-	var failure struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if status == 400 && json.Unmarshal(body, &failure) == nil && failure.Error.Code == "context_length_exceeded" {
-		return ContextCapacityExceeded
-	}
-	return classifyChatStatus(status)
-}
-
 // Use durable response evidence within the same Run, independent of dispatch,
 // selection or account identity. Rotation cannot make an unchanged view fit.
 func rejectRepeatedContext(ctx context.Context, tx *sql.Tx, run AgentRunID, digest [32]byte) error {
@@ -35,7 +23,7 @@ func rejectRepeatedContext(ctx context.Context, tx *sql.Tx, run AgentRunID, dige
 		if err := json.Unmarshal(raw, &evidence); err != nil {
 			return err
 		}
-		if evidence.RequestDigest == digest && evidence.Output.Outcome == ContextCapacityExceeded {
+		if evidence.RequestDigest == digest && evidence.OAuth != nil && evidence.OAuth.NoDispatch && (evidence.Context.EnvelopeBytes > MaxCodexWireBytes || evidence.Context.EstimatedInputTokens > evidence.Context.ContextTokens-evidence.Context.ReserveTokens) {
 			return ErrContextCapacity
 		}
 	}

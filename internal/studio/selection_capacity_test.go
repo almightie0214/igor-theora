@@ -47,7 +47,7 @@ func TestSelectionLoweredCapRejectsConcurrentAdmissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Spec.Concurrency = 1
-	if _, err = s.PublishAccount(ctx, AccountCommand{Command: "lower-cap", ID: a.ID, ExpectedRevision: a.Revision, Spec: a.Spec}); err != nil {
+	if _, err = s.ConfigureOAuthCapacity(ctx, OperatorAccountCommand{Command: "lower-cap", ID: a.ID, ExpectedRevision: a.Revision}, 1); err != nil {
 		t.Fatal(err)
 	}
 	assertConcurrentCapRejections(t, s, c, port)
@@ -76,7 +76,7 @@ func assertConcurrentCapRejections(t *testing.T, s *Store, c SelectionCommand, p
 	}
 	wg.Wait()
 	for _, err := range errs {
-		if !errors.Is(err, ErrAccountUnavailable) {
+		if !errors.Is(err, ErrConflict) {
 			t.Errorf("cap mismatch must fail closed: %v", err)
 		}
 	}

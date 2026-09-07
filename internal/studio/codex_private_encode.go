@@ -9,32 +9,8 @@ import (
 	"strings"
 )
 
-func encodeCodexInput(r InvocationRequest, mappings map[string]NativeCallMapping, names map[string]string, private []CodexPrivateMaterial) (any, error) {
-	if r.PrivateContinuationPolicy == CodexProtectedPrivatePolicy {
-		return encodeProtectedCodexInput(r, mappings, names, private)
-	}
-	input := []any{}
-	for _, content := range r.Content {
-		item, err := encodeCodexContent(content, mappings, names)
-		if err != nil {
-			return nil, err
-		}
-		input = append(input, item)
-	}
-	material, err := encodeCodexPrivate(r, private)
-	if err != nil {
-		return nil, err
-	}
-	return append(input, material...), nil
-}
-
-// Private JSON is validated then spliced verbatim; encoding/json would otherwise
-// compact/escape RawMessage bytes. The empty-policy body path stays unchanged.
 func marshalCodexEnvelope(fields map[string]any) ([]byte, error) {
-	input, exact := fields["input"].(json.RawMessage)
-	if !exact {
-		return json.Marshal(fields)
-	}
+	input := fields["input"].(json.RawMessage)
 	delete(fields, "input")
 	other, err := json.Marshal(fields)
 	if err != nil {
@@ -131,7 +107,7 @@ func validatePrivateReplayMaterial(r InvocationRequest, private []CodexPrivateMa
 }
 
 func validateExactPrivateItem(p CodexPrivateMaterial) error {
-	if p.SourceInvocation == "" || p.OutputIndex == nil || *p.OutputIndex >= MaxCodexEvents || len(p.Body) != 0 || len(p.ExactBody) > MaxCodexFrameBytes {
+	if p.SourceInvocation == "" || p.OutputIndex == nil || *p.OutputIndex >= MaxCodexEvents || len(p.ExactBody) > MaxCodexFrameBytes {
 		return ErrConflict
 	}
 	if p.Ref.Reference != fmt.Sprintf("%s/item/%d/private", p.SourceInvocation, *p.OutputIndex) {

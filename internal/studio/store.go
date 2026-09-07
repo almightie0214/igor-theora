@@ -65,13 +65,6 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		var version int
 		err := tx.QueryRowContext(ctx, `SELECT version FROM studio_schema WHERE singleton=1`).Scan(&version)
 		if err == nil {
-			if version == 1 {
-				if _, err = tx.ExecContext(ctx, manifestSchemaSQL); err != nil {
-					return err
-				}
-				_, err = tx.ExecContext(ctx, `UPDATE studio_schema SET version=? WHERE singleton=1`, JournalSchemaVersion)
-				return err
-			}
 			if version != JournalSchemaVersion {
 				return fmt.Errorf("unsupported Studio schema: %d", version)
 			}

@@ -130,17 +130,15 @@ func (s *Store) recordReservation(ctx context.Context, id string, result Reserva
 }
 
 type admittedRoute struct {
-	continuation                          bool
-	Provider, Model                       string
-	Protocol, Effort, Tier, ContextPolicy string
-	LocalReserveTokens                    uint64
-	ToolNamePolicy                        string
-	PrivateContinuationPolicy             string
-	CatalogRevisions                      map[AccountID]string
-	RequiredCapabilities                  []Capability
-	ApprovedPool                          []AccountID
-	FixedAccount                          AccountID
-	Policy                                struct{ ID, Revision string }
+	continuation           bool
+	Provider, Model        string
+	Protocol, Effort, Tier string
+	LocalReserveTokens     uint64
+	CatalogRevisions       map[AccountID]string
+	RequiredCapabilities   []Capability
+	ApprovedPool           []AccountID
+	FixedAccount           AccountID
+	Policy                 struct{ ID, Revision string }
 }
 
 func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
@@ -153,9 +151,7 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 		err = json.Unmarshal(m.Admission.Crew, &material)
 	}
 	route := material.Route
-	if route.Protocol != "" {
-		route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
-	}
+	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
 	revision, e := strconv.ParseUint(route.Policy.Revision, 10, 64)
 	if err == nil {
 		err = e
@@ -163,10 +159,7 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	if err == nil && (revision == 0 || route.Policy.ID != route.Provider || (len(route.ApprovedPool) == 0) == (route.FixedAccount == "")) {
 		err = ErrConflict
 	}
-	if err == nil && route.Protocol == "" {
-		_, err = ResolveModel(route.Provider, route.Model, route.RequiredCapabilities)
-	}
-	if err == nil && route.Protocol != "" {
+	if err == nil {
 		err = validateCodexRoute(route)
 	}
 	return m, route, revision, err
