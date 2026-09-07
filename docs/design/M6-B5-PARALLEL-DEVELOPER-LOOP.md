@@ -29,7 +29,7 @@
 **개발 template의 outcome과 completion 계약**
 
 - 담당: Flow.
-- 선행: M5-T39 및 M5/B4 전체 독립 검토·사용자 마감 승인.
+- 선행: [M10-T13의 최종 통합 리뷰·마감 인계](M10-PR133-REVIEW-REMEDIATION.md#m10-t13) 이후 M5-T39 및 coordinator의 M5/B4 독립 마감. [현재 조율 계약](../handoff/COORDINATION.md)에 따라 review/gate/tree/non-force/target-ref admission을 유지하며, 이미 승인된 후속 진행에 추가 사용자 마감 재승인을 요구하지 않는다.
 - 먼저 읽기: [정본 절](../graph-execution.md#초기-개발-template)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: Implement/Prepare/Gate/Review/Fix/Publish의 versioned input/output·typed outcome·completion leaf를 정의하고 publish 미연결 상태를 park한다.
 - 완료 조건: Review pass·changes_requested·gate violation·conflict가 Task 성공을 만들지 않는다. AND/skip 의미를 바꾸거나 fake Publish success를 쓰지 않는다.
