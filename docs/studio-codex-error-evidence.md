@@ -84,10 +84,54 @@ be too late to validate that provenance.
 Empty policy retains historical bytes and mapping fields; no old intent, response
 or in-flight request is rewritten. Such historical raw-name encoding does not
 become evidence of live compatibility. Select the explicit new policy for a new
-authorized admission using dotted canonical Tools. Private replay and strict
-token/cost guarantees remain unsupported.
+authorized admission using dotted canonical Tools. Private replay remains denied
+unless the separate [protected-private policy](studio-codex-private-continuation.md)
+is explicitly admitted; strict token/cost guarantees remain unsupported.
 
 Tests cover missing diagnostics (red), sanitized bounded/cancelled error reads,
 durable unknown response/reopen with no resend, name-rule mismatch (red),
 canonical/native decode/history/collision checks, and a synthetic production
 read-Tool/result loop. No further live request was sent for these corrections.
+
+## HTTP200 stream failure and prospective recovery
+
+The separately approved independent revalidation at source7df0b5a received HTTP200
+but failed without retained events/terminal, after2502ms. Its stderr was empty and
+exit0 represented only Flow settlement. With no raw trace, neither timeout,
+summary/private output nor a specific decoder error is established as its cause.
+The original and independent unknown Runs are both preserved.
+
+Source inspection establishes where evidence was lost: parser/decoder error
+returns replaced partial state with an empty decoded invocation; transport and
+dispatch then returned generic errors. Prospective `OAuth.StreamFailure` now
+preserves a fixed phase/category/reason, allowlisted event/item kinds, ordinal
+frame index, bounded observed-prefix byte count/SHA-256 and EOF observation.
+Frame hashes identify their `sse_frame` or `event_json` domain. No frame payload,
+private summary, unknown event-name echo, header or identity is stored there.
+The prefix hash is bounded by the existing stream limit plus one sentinel.
+EOF and diagnostics do not establish a valid provider terminal or usage.
+Capture failures derive their category from the actual capture error and reuse
+only byte/hash/EOF observations. Old records are not backfilled.
+
+Focused red tests additionally demonstrated rejection of standard SSE id/retry
+metadata and recognized reasoning-summary events. The pinned
+[Codex SSE implementation](https://github.com/openai/codex/blob/a9896da3febcaf30e1c5d7b452fb6334b1a0bc51/codex-rs/codex-api/src/sse/responses.rs)
+handles summary deltas/done and separately treats known metadata as telemetry.
+Sir `src/protocol-lab/stream-decoder.ts` at eddc11b8c2c35313f586042d3503e9a58b71e42b
+uses a thinking channel; Thrago `chat_stream_events.go`/`chat_stream.go` at
+78d8d064ebd34e62e99d9e6adbe1a50cb385ca11 separates reasoning progress and id/retry.
+Their broader permissive handling is not adopted.
+
+The parser now accepts id/retry and empty/metadata-only frames without reconnecting
+or resending. Unknown fields and event/data mismatches remain errors. V2 accepts
+only the four named reasoning-summary progress events attached to an active
+reasoning item; supplied indices/identity are checked. Its completed raw item,
+including summary-only output, stays protected private evidence. Summary progress
+never becomes public assistant content. Three source-listed telemetry kinds may
+precede response.created but do not establish identity/usage/terminal. Unknown
+events, missing terminals and events after terminal remain rejected.
+
+The combined private policy's synthetic actor/Bridge tests demonstrate Tool→HTTP→
+final, while the unchanged default policy's private-returning actor still stops
+with its original unused-reservation no-send proof. No additional live invocation
+was issued for these source corrections.

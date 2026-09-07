@@ -3,6 +3,7 @@ package studio
 import (
 	"bytes"
 	"encoding/json"
+	"hash"
 	"strings"
 )
 
@@ -12,16 +13,20 @@ const MaxCodexEvents = 8192
 // CodexSSEParser accepts arbitrary byte fragments. Errors poison the parser;
 // Finish never dispatches an unterminated frame. Transport owns deadlines/I/O.
 type CodexSSEParser struct {
-	pending []byte
-	frames  []json.RawMessage
-	total   int
-	failed  bool
+	pending                []byte
+	frames                 []json.RawMessage
+	total                  int
+	failed                 bool
+	failure                *CodexStreamFailure
+	digest                 hash.Hash
+	readBytes, digestBytes uint64
 }
 
 func (p *CodexSSEParser) Feed(chunk []byte) error {
 	if p.failed {
 		return ErrConflict
 	}
+	p.observeBytes(chunk)
 	err := p.feed(chunk)
 	if err != nil {
 		p.failed = true
@@ -30,7 +35,7 @@ func (p *CodexSSEParser) Feed(chunk []byte) error {
 }
 func (p *CodexSSEParser) feed(chunk []byte) error {
 	if len(chunk) > MaxCodexWireBytes-p.total {
-		return ErrConflict
+		return p.failureAt("stream_limit", nil, ErrConflict)
 	}
 	p.total += len(chunk)
 	p.pending = append(p.pending, chunk...)
@@ -38,16 +43,16 @@ func (p *CodexSSEParser) feed(chunk []byte) error {
 		end, n := codexFrameEnd(p.pending)
 		if end < 0 {
 			if len(p.pending) > MaxCodexFrameBytes {
-				return ErrConflict
+				return p.failureAt("frame_limit", nil, ErrConflict)
 			}
 			return nil
 		}
 		if end > MaxCodexFrameBytes || len(p.frames) >= MaxCodexEvents {
-			return ErrConflict
+			return p.failureAt("frame_limit", nil, ErrConflict)
 		}
 		data, err := parseCodexFrame(p.pending[:end])
 		if err != nil {
-			return err
+			return p.failureAt("frame_parse", p.pending[:end], err)
 		}
 		if data != nil {
 			p.frames = append(p.frames, data)
@@ -67,12 +72,16 @@ func parseCodexFrame(raw []byte) (json.RawMessage, error) {
 	data := []string{}
 	event := ""
 	for _, line := range lines {
-		if strings.HasPrefix(line, ":") {
+		if line == "" || strings.HasPrefix(line, ":") {
 			continue
 		}
 		key, value, ok := strings.Cut(line, ":")
+		// EventSource control metadata never authorizes reconnect or HTTP replay.
+		if key == "id" || key == "retry" {
+			continue
+		}
 		if !ok {
-			return nil, ErrConflict
+			return nil, codexProtocolFailure("sse_missing_colon", ErrConflict)
 		}
 		value = strings.TrimPrefix(value, " ")
 		switch key {
@@ -80,17 +89,14 @@ func parseCodexFrame(raw []byte) (json.RawMessage, error) {
 			data = append(data, value)
 		case "event":
 			if event != "" {
-				return nil, ErrConflict
+				return nil, codexProtocolFailure("sse_duplicate_event", ErrConflict)
 			}
 			event = value
 		default:
-			return nil, ErrConflict
+			return nil, codexProtocolFailure("sse_unsupported_field", ErrConflict)
 		}
 	}
 	if len(data) == 0 {
-		if event != "" {
-			return nil, ErrConflict
-		}
 		return nil, nil
 	}
 	body := []byte(strings.Join(data, "\n"))
@@ -101,10 +107,10 @@ func parseCodexFrame(raw []byte) (json.RawMessage, error) {
 		Type string `json:"type"`
 	}
 	if err := decodeCodexJSON(body, &envelope); err != nil {
-		return nil, err
+		return nil, codexProtocolFailure("sse_invalid_json", err)
 	}
 	if event != "" && event != envelope.Type {
-		return nil, ErrConflict
+		return nil, codexProtocolFailure("sse_event_type_mismatch", ErrConflict)
 	}
 	return body, nil
 }
@@ -119,18 +125,18 @@ func decodeCodexJSON(raw []byte, v any) error {
 }
 func (p *CodexSSEParser) Finish(r InvocationRequest) (CodexDecodedInvocation, error) {
 	if p.failed || len(p.pending) != 0 {
-		return CodexDecodedInvocation{}, ErrConflict
+		return p.diagnose(CodexDecodedInvocation{}, "unfinished_frame", ErrConflict, true)
 	}
 	result, err := decodeCodexFrames(r, p.frames)
 	if err != nil {
 		p.failed = true
 	}
-	return result, err
+	return p.diagnose(result, "decode", err, true)
 }
 func DecodeCodexInvocation(r InvocationRequest, raw []byte) (CodexDecodedInvocation, error) {
 	var p CodexSSEParser
 	if err := p.Feed(raw); err != nil {
-		return CodexDecodedInvocation{}, err
+		return p.diagnose(CodexDecodedInvocation{}, "frame_parse", err, true)
 	}
 	return p.Finish(r)
 }

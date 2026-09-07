@@ -152,6 +152,12 @@ cumulative budget. An unresolved effect/hold is not eligible for this correction
 The [T39 live evidence report](design/m5-t39-live-acceptance.md) distinguishes
 actual observation, no-send correction and the later unresolved HTTP result.
 
+For an explicitly approved private-capable admission, set the separate
+[`PrivateContinuationPolicy`](studio-codex-private-continuation.md) together with
+local reserve and an explicit wall allowance. The runtime restores exact private
+bytes from settled same-Run provenance; operators do not supply private payloads.
+This policy is not permission to replay either of the existing unknown live Runs.
+
 ## As-built validation boundary
 
 | Boundary | T38 evidence | Remaining live evidence |

@@ -7,13 +7,14 @@ import (
 )
 
 type codexItem struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	Status    string `json:"status"`
-	CallID    string `json:"call_id"`
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-	Encrypted string `json:"encrypted_content"`
+	ID        string             `json:"id"`
+	Type      string             `json:"type"`
+	Status    string             `json:"status"`
+	CallID    string             `json:"call_id"`
+	Name      string             `json:"name"`
+	Arguments string             `json:"arguments"`
+	Encrypted string             `json:"encrypted_content"`
+	Summary   []codexSummaryPart `json:"summary"`
 	Content   []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -36,17 +37,20 @@ type codexEvent struct {
 	Type         string        `json:"type"`
 	Index        *int          `json:"output_index"`
 	ContentIndex *int          `json:"content_index"`
+	SummaryIndex *int          `json:"summary_index"`
 	ItemID       string        `json:"item_id"`
 	Delta        string        `json:"delta"`
 	Item         codexItem     `json:"item"`
 	Response     codexResponse `json:"response"`
 }
 type CodexDecodedInvocation struct {
-	HTTPError *CodexHTTPError `json:",omitempty"`
-	Events    []InvocationEvent
-	Result    InvocationResult
-	Mappings  []NativeCallMapping
-	Private   []CodexPrivateMaterial
+	StreamFailure *CodexStreamFailure `json:",omitempty"`
+	streamRead    *CodexStreamFailure
+	HTTPError     *CodexHTTPError `json:",omitempty"`
+	Events        []InvocationEvent
+	Result        InvocationResult
+	Mappings      []NativeCallMapping
+	Private       []CodexPrivateMaterial
 }
 type codexDecodeState struct {
 	request  InvocationRequest
@@ -68,66 +72,65 @@ func (s *codexDecodeState) emit(e InvocationEvent) {
 	s.out.Events = append(s.out.Events, e)
 }
 func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDecodedInvocation, error) {
-	empty := CodexDecodedInvocation{}
 	if _, _, err := CanonicalInvocationRequest(r); err != nil {
-		return empty, err
+		return failedCodexDecode("request_validation", -1, nil, err)
 	}
 	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {
-		return empty, ErrUnavailable
+		return failedCodexDecode("request_validation", -1, nil, ErrUnavailable)
 	}
 	s := codexDecodeState{request: r}
-	for _, raw := range frames {
+	for index, raw := range frames {
 		if string(raw) == "[DONE]" {
 			if !s.terminal {
-				return empty, ErrConflict
+				return failedCodexDecode("terminal_marker", index, raw, ErrConflict)
 			}
 			continue
 		}
 		var e codexEvent
 		if err := decodeCodexJSON(raw, &e); err != nil {
-			return empty, err
+			return failedCodexDecode("event_json", index, raw, err)
 		}
 		var envelope struct {
 			Item json.RawMessage `json:"item"`
 		}
 		if err := json.Unmarshal(raw, &envelope); err != nil {
-			return empty, ErrConflict
+			return failedCodexDecode("item_json", index, raw, ErrConflict)
 		}
 		e.RawItem = envelope.Item
 		if err := s.apply(e); err != nil {
-			return empty, err
+			return failedCodexDecode("event_apply", index, raw, err)
 		}
 	}
 	if !s.terminal {
-		return empty, ErrConflict
+		return failedCodexDecode("missing_terminal", len(frames), nil, ErrConflict)
 	}
 	result, err := AssembleInvocation(r, s.out.Events)
 	if err != nil {
-		return empty, err
+		return failedCodexDecode("assemble", len(frames), nil, err)
 	}
 	if err = ValidateNativeCallMappings(r, result, s.out.Mappings); err != nil {
-		return empty, err
+		return failedCodexDecode("mapping_validation", len(frames), nil, err)
 	}
 	s.out.Result = result
 	return s.out, nil
 }
 func (s *codexDecodeState) apply(e codexEvent) error {
+	if codexMetadataEvent(e.Type) {
+		return s.acceptMetadata(e)
+	}
 	if s.terminal {
 		return ErrConflict
 	}
 	if s.response == "" {
-		if e.Type != "response.created" || e.Response.ID == "" || e.Response.Status != "in_progress" {
-			return ErrConflict
-		}
-		s.response = e.Response.ID
-		s.emit(InvocationEvent{Kind: "start"})
-		return nil
+		return s.startResponse(e)
 	}
 	switch e.Type {
 	case "response.in_progress":
 		if e.Response.ID != s.response || e.Response.Status != "in_progress" {
 			return ErrConflict
 		}
+	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done":
+		return s.acceptReasoningSummary(e)
 	case "response.output_item.added":
 		return s.addItem(e)
 	case "response.content_part.added", "response.content_part.done", "response.output_text.done", "response.function_call_arguments.done":
@@ -141,6 +144,15 @@ func (s *codexDecodeState) apply(e codexEvent) error {
 	default:
 		return ErrUnavailable
 	}
+	return nil
+}
+
+func (s *codexDecodeState) startResponse(e codexEvent) error {
+	if e.Type != "response.created" || e.Response.ID == "" || e.Response.Status != "in_progress" {
+		return ErrConflict
+	}
+	s.response = e.Response.ID
+	s.emit(InvocationEvent{Kind: "start"})
 	return nil
 }
 func (s *codexDecodeState) addItem(e codexEvent) error {
@@ -223,11 +235,9 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 			return err
 		}
 	case "reasoning":
-		if e.Item.Encrypted == "" {
-			return ErrUnavailable
+		if err := s.finishReasoningItem(c.ID, e); err != nil {
+			return err
 		}
-		raw := append(json.RawMessage(nil), e.RawItem...)
-		s.out.Private = append(s.out.Private, CodexPrivateMaterial{Ref: InvocationPrivateRef{Scope: s.request.Scope, Reference: c.ID + "/private"}, Body: raw})
 	default:
 		return ErrUnavailable
 	}

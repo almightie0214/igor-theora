@@ -31,6 +31,9 @@ type ContextObservation struct {
 	ReserveTokens        int
 	ContextTokens        int
 	ReserveSource        string `json:",omitempty"`
+	PrivateContext       string `json:",omitempty"`
+	// encoded_envelope_only is not a complete decoded-context token estimate.
+	EstimateScope string `json:",omitempty"`
 }
 
 func MeasureContext(input ChatInput, body []byte) (ContextObservation, error) {

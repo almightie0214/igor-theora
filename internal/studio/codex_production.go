@@ -55,7 +55,7 @@ func codexRequestOptions(r InvocationRequest) error {
 	if !validCodexToolNamePolicy(r.ToolNamePolicy) {
 		return ErrUnavailable
 	}
-	if len(r.Private) != 0 {
+	if !codexPrivateRequestAllowed(r) {
 		return ErrUnavailable
 	}
 	if r.Tier == "default" {
@@ -65,7 +65,7 @@ func codexRequestOptions(r InvocationRequest) error {
 }
 
 func codexLegacyOptions(r InvocationRequest) bool {
-	return r.Effort == "" && r.Tier == "" && r.ContextPolicy == "" && r.LocalReserveTokens == 0 && r.ToolNamePolicy == "" && len(r.Required) == 0
+	return r.Effort == "" && r.Tier == "" && r.ContextPolicy == "" && r.LocalReserveTokens == 0 && r.ToolNamePolicy == "" && r.PrivateContinuationPolicy == "" && len(r.Required) == 0
 }
 
 func validCodexContextPolicy(policy string, reserve uint64) bool {

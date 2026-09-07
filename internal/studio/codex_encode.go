@@ -11,8 +11,11 @@ const MaxCodexWireBytes = 4 << 20
 // CodexPrivateMaterial is detached adapter-only material, never public content.
 // Persistence owns protection and resolving references within the exact scope.
 type CodexPrivateMaterial struct {
-	Ref  InvocationPrivateRef
-	Body json.RawMessage
+	Ref              InvocationPrivateRef
+	Body             json.RawMessage `json:",omitempty"`
+	SourceInvocation string          `json:",omitempty"`
+	OutputIndex      *uint64         `json:",omitempty"`
+	ExactBody        []byte          `json:",omitempty"`
 }
 type CodexEncodedInvocation struct {
 	Body                     []byte
@@ -40,19 +43,10 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
-	input := []any{}
-	for _, c := range r.Content {
-		item, e := encodeCodexContent(c, historyMappings, names)
-		if e != nil {
-			return out, e
-		}
-		input = append(input, item)
-	}
-	material, err := encodeCodexPrivate(r, private)
+	input, err := encodeCodexInput(r, historyMappings, names, private)
 	if err != nil {
 		return out, err
 	}
-	input = append(input, material...)
 	tools, err := encodeCodexTools(r.Tools, names)
 	if err != nil {
 		return out, err
@@ -65,7 +59,7 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 			fields["service_tier"] = r.Tier
 		}
 	}
-	body, err := json.Marshal(fields)
+	body, err := marshalCodexEnvelope(fields)
 	if err != nil {
 		return out, err
 	}

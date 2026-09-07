@@ -21,6 +21,10 @@ func productionRouteFixture(t *testing.T, history ...string) (*Store, CodexDispa
 }
 
 func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
+	return configuredProductionRoute(t, compose, func(*AdmissionCommand, *admittedRoute) {}, history...)
+}
+
+func configuredProductionRoute(t *testing.T, compose bool, configure func(*AdmissionCommand, *admittedRoute), history ...string) (*Store, CodexDispatchCommand, ReservationPort) {
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "production.sqlite"))
 	ctx := context.Background()
@@ -39,6 +43,7 @@ func productionRouteSetup(t *testing.T, compose bool, history ...string) (*Store
 	}
 	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProductionRevision, Effort: "high", Tier: "priority", ContextPolicy: CodexEstimatedContextPolicy, FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
 	route.Policy.ID, route.Policy.Revision = "openai", "1"
+	configure(&c, &route)
 	material["Route"], material["Tools"] = route, []string{"workspace.read"}
 	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
 	raw, _ := json.Marshal(material)

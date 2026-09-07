@@ -57,6 +57,7 @@ func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, b
 	request.Header.Del("Authorization")
 	request.Header.Del("ChatGPT-Account-ID")
 	if err != nil {
+		out.StreamFailure = codexStreamFailure("response_headers", -1, nil, err)
 		return out, 0, errors.New("Codex HTTP transport failed; remote effect unknown")
 	}
 	defer response.Body.Close()
@@ -107,7 +108,7 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 		n, err := body.Read(buffer)
 		if n > 0 {
 			if e := parser.Feed(buffer[:n]); e != nil {
-				return CodexDecodedInvocation{}, e
+				return parser.diagnose(CodexDecodedInvocation{}, "frame_parse", e, false)
 			}
 			select {
 			case activity <- struct{}{}:
@@ -118,7 +119,11 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 			return parser.Finish(r)
 		}
 		if err != nil {
-			return CodexDecodedInvocation{}, errors.New("Codex stream interrupted; remote effect unknown")
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			out, _ := parser.diagnose(CodexDecodedInvocation{}, "transport_read", err, false)
+			return out, errors.New("Codex stream interrupted; remote effect unknown")
 		}
 	}
 }

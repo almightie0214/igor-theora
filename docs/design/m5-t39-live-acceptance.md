@@ -3,7 +3,9 @@
 T39 is **incomplete**. Human login, production reopen and authenticated catalog/
 quota observation succeeded. The explicit local-reserve correction reached actual
 HTTP, which returned 400 without a durable provider terminal. No successful
-read-Tool loop, role result Artifact or live meter settlement is claimed.
+read-Tool loop, role result Artifact or live meter settlement is claimed. A later
+explicitly approved independent revalidation received HTTP200 but still had no
+validated stream terminal/events; that separate unknown is preserved below.
 
 ## Current attempt versus historical evidence
 
@@ -88,3 +90,57 @@ Remaining work is legitimate reconciliation of the retained unknown call, a
 diagnosable supported live request, actual read-marker and role Artifact evidence,
 known/unknown meter and Flow settlement, and only then the documented second
 independent claim. Human login is already complete and is not the current blocker.
+
+## Separately approved independent revalidation
+
+The user approved an independent environment, preserving the original unknown,
+with at most two probe Tasks, each having a 120000ms wall allowance and only
+workspace.read. A new normal operator login completed for two accounts at
+2026-09-07T02:37:09.9887087Z. The helper exited before another process opened the
+new data. No credential or database state was copied from the original environment.
+
+The already reviewed7df0b5a production binary was hash-verified and used without
+repeating its suite or review. New authenticated catalog/quota observations both
+succeeded. A common available gpt-5.4-mini/low route used observed window272000,
+explicit local reserve16000 and codex-function-names-v1. The first Task alone ran.
+
+| Observation | Actual result |
+| --- | --- |
+| HTTP status / recorded invocation wall | 200 / 2502ms |
+| Context admission | ready; encoded5647 bytes, local estimate3208, reserve16000, observed window272000 |
+| Provider terminal/events/usage | no validated terminal/events retained; input/output usage unknown |
+| Tool / role Artifact | zero Tool receipts; no result Artifact |
+| Flow and call state after reopen | effect_unknown, suspended/quarantined slot; one quarantined call with four resource holds |
+| Second Task / extra live calls | not run |
+| Original environment | untouched, original HTTP400 unknown retained |
+
+Common request digest:
+`35512e4918fd7cd74ac0a62cb8bc42e983a038f1e32b9c6d7304b4d1ea52f2f7`.
+Wire digest:
+`8321f6358d880cb6d05e076c5e9e8d0f84c66bf2c8b133e465844608fd57306b`.
+Exit0 meant a Flow receipt, not success. No raw stream or exact failure stage was
+retained by that binary. Timeout, private output or a specific decoder mismatch
+must not be asserted as the actual cause.
+
+Evidence is preserved under the approved independent environment's evidence
+directory and the external candidate handoff: APPROVAL.json, login-ready.json,
+observe.jsonl, binary-check.json, both stdout/stderr/exit and probe-1-reopen.json,
+with status/hashes. The local reader uses normal exclusive Bridge reopen and
+public queries plus narrowly scoped read-only terminal/Tool/Artifact projections;
+it does not query credential/header/private-identity storage. It never invokes
+HTTP or a Tool. It omits protected private payloads from its output.
+
+Subsequent source work, based on root main94bbc624, adds
+[sanitized stream diagnostics](../studio-codex-error-evidence.md) and the explicit
+[protected-private policy](../studio-codex-private-continuation.md). Source-backed
+SSE/summary mismatches and diagnostic loss have red/green regressions; private
+restoration is separated from replay admission. Existing-policy private output
+still stops with no-send, while the new policy's synthetic actor/Bridge executes
+read Tool→second HTTP→final Artifact and releases both calls. Opaque decoded
+context remains unknown and strict caps remain unavailable. These results do
+not reconstruct either lost live stream or authorize clearing either hold.
+
+The original and independent live attempts therefore both remain unresolved.
+Source verification/review and the root's concrete remaining live authorization
+boundary must be completed before another actual call. No additional account
+connection, data directory, capacity expansion or third Task was created here.

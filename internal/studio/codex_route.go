@@ -11,6 +11,9 @@ import (
 )
 
 func validateCodexRoute(r admittedRoute) error {
+	if !validCodexPrivatePolicy(r.Protocol, r.ContextPolicy, r.PrivateContinuationPolicy, r.LocalReserveTokens) {
+		return ErrUnavailable
+	}
 	if r.Provider != "openai" || r.Protocol != CodexProductionRevision || !validKey(r.Model) || !validKey(r.Effort) || !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || !validCodexToolNamePolicy(r.ToolNamePolicy) || !codexImplemented(r.RequiredCapabilities) {
 		return ErrUnavailable
 	}
@@ -105,12 +108,15 @@ func matchCodexCatalog(o CatalogObservation, r InvocationRequest) (CatalogModel,
 // intent. A caller cannot downgrade effort, omit a required feature, or change
 // policy merely because the model exists in the current catalog.
 func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run AgentRunID, r InvocationRequest) error {
-	_, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run})
+	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run})
 	if err != nil {
 		return err
 	}
 	if route.Protocol != CodexProductionRevision || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || !sameCodexRouteOptions(r, route) {
 		return ErrConflict
+	}
+	if err := codexPrivateWallAdmission(r, m.Admission.Budget); err != nil {
+		return err
 	}
 	for _, required := range route.RequiredCapabilities {
 		if !slices.Contains(r.Required, required) {
@@ -121,7 +127,7 @@ func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run Agent
 }
 
 func sameCodexRouteOptions(r InvocationRequest, route admittedRoute) bool {
-	return r.Effort == route.Effort && r.Tier == route.Tier && r.ContextPolicy == route.ContextPolicy && r.LocalReserveTokens == route.LocalReserveTokens && r.ToolNamePolicy == route.ToolNamePolicy
+	return r.Effort == route.Effort && r.Tier == route.Tier && r.ContextPolicy == route.ContextPolicy && r.LocalReserveTokens == route.LocalReserveTokens && r.ToolNamePolicy == route.ToolNamePolicy && r.PrivateContinuationPolicy == route.PrivateContinuationPolicy
 }
 
 func validateSelectedCodexRequest(selection SelectionReceipt, r InvocationRequest) error {
@@ -163,6 +169,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	input.Effort, input.Tier, input.ContextPolicy = route.Effort, route.Tier, route.ContextPolicy
 	input.LocalReserveTokens = route.LocalReserveTokens
 	input.ToolNamePolicy = route.ToolNamePolicy
+	input.PrivateContinuationPolicy = route.PrivateContinuationPolicy
 	input.Required = mergeCodexRequirements(route.RequiredCapabilities, materialInput.Required)
 	if !codexImplemented(input.Required) {
 		return input, ErrUnavailable

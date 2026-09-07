@@ -21,7 +21,8 @@ type CodexDispatchCommand struct {
 }
 
 type OAuthDispatchEvidence struct {
-	HTTPError                                *CodexHTTPError `json:",omitempty"`
+	StreamFailure                            *CodexStreamFailure `json:",omitempty"`
+	HTTPError                                *CodexHTTPError     `json:",omitempty"`
 	Grant                                    GrantBinding
 	CommonDigest, WireDigest, EvidenceDigest [32]byte
 	Request                                  InvocationRequest
@@ -53,7 +54,16 @@ func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (o
 	if c.Request.Scope.Protocol != CodexProductionRevision && e.transport.endpoint == CodexProfile().Endpoint {
 		return out, ErrUnavailable // V1 is readback/reconciliation only in production.
 	}
-	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, c.Private)
+	private := c.Private
+	if c.Request.PrivateContinuationPolicy == CodexProtectedPrivatePolicy {
+		var err error
+		private, err = e.store.resolvePrivateReplay(ctx, c)
+		if err != nil {
+			return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))
+		}
+		defer clearPrivateReplay(private)
+	}
+	wire, err := EncodeCodexInvocation(c.Request, c.Mappings, private)
 	if err != nil && !codexEncodedSizeRejection(c.Request, wire, err) {
 		return out, e.settleContextParkError(ctx, c, e.refuseUnsentCodex(ctx, c, err))
 	}
@@ -103,8 +113,12 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	defer cancel()
 	if receiveErr == nil {
 		receiveErr = captureOAuthResponse(out.OAuth, decoded)
+		if receiveErr != nil {
+			decoded.StreamFailure = codexCaptureDiagnostic(decoded, receiveErr)
+		}
 	}
 	out.OAuth.HTTPError = decoded.HTTPError
+	out.OAuth.StreamFailure = decoded.StreamFailure
 	out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
 	if err = e.store.saveDispatch(persist, out); err != nil {
 		return out, err

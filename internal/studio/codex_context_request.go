@@ -36,7 +36,7 @@ func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatc
 	}
 	old.ID, next.ID = "", ""
 	old.Content, next.Content = nil, nil
-	old.Private, next.Private = nil, nil // independently resolved/checked; current policy rejects private replay
+	old.Private, next.Private = nil, nil // independently resolved from same-Run evidence under the explicit private policy
 	if !reflect.DeepEqual(old, next) {
 		return ErrConflict
 	}

@@ -12,7 +12,7 @@ import (
 // Headroom is either observed-percent policy or explicit local Crew policy.
 func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
 	o := ContextObservation{Policy: r.ContextPolicy, EnvelopeBytes: len(wire.Body)}
-	if !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || r.Scope.Protocol != CodexProductionRevision || len(r.Private) != 0 || model.Context == nil {
+	if !validCodexContextPolicy(r.ContextPolicy, r.LocalReserveTokens) || r.Scope.Protocol != CodexProductionRevision || !codexPrivateRequestAllowed(r) || model.Context == nil {
 		return o, ErrUnavailable
 	}
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil {
@@ -40,6 +40,10 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	o.EstimatedInputTokens = estimated
 	o.ReserveTokens = int(*window - usable)
 	o.ReserveSource = source
+	if len(r.Private) > 0 {
+		o.PrivateContext = "unknown"
+		o.EstimateScope = "encoded_envelope_only"
+	}
 	if len(wire.Body) > MaxCodexWireBytes || int64(estimated) > usable {
 		return o, ErrContextCapacity
 	}

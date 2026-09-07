@@ -175,12 +175,15 @@ its only source delta is the independent checkpointMax 16000-to-32000 change.
 Theora does not import Sir's high/low-water defaults or checkpoint machinery.
 The local value must be deliberately configured for each admitted route.
 
-Encrypted/private replay has no proven cost bound under this estimator and is
-unsupported in V2. Provider-private outputs remain protected in durable evidence;
+Encrypted/private replay has no proven decoded-context cost bound under this
+estimator and remains unsupported by the existing policies. The separate
+[protected-private opt-in](studio-codex-private-continuation.md) explicitly accepts
+unknown private context under a local reserve and wall allowance, without a
+remote hard-cap guarantee. Provider-private outputs remain protected in evidence;
 the native loop propagates their scoped references, so the next unsupported
 request is rejected instead of silently discarding/rewriting them. This subset
-supports text/function turns without encrypted continuation. Supporting such
-continuation later requires a separately reviewed cost/count contract. The
+supports text/function turns without encrypted continuation unless that new
+Crew/common policy is explicitly admitted. The
 fixture success is not evidence that every live Codex model omits private output.
 
 `ComposeInvocationContext` projects protected task objectives/input/authority and

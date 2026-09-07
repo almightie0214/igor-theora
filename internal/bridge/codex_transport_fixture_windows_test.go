@@ -22,16 +22,17 @@ import (
 )
 
 type productionWireFixture struct {
-	t           *testing.T
-	key         *rsa.PrivateKey
-	mu          sync.Mutex
-	paths       []string
-	sends       map[string]int
-	bodies      [][]byte
-	block       chan struct{}
-	entered     chan struct{}
-	omitPercent bool
-	nativeNames bool
+	t             *testing.T
+	key           *rsa.PrivateKey
+	mu            sync.Mutex
+	paths         []string
+	sends         map[string]int
+	bodies        [][]byte
+	block         chan struct{}
+	entered       chan struct{}
+	omitPercent   bool
+	nativeNames   bool
+	privateReplay bool
 }
 
 func newProductionWireFixture(t *testing.T) *productionWireFixture {
@@ -113,6 +114,9 @@ func (f *productionWireFixture) inference(r *http.Request) (string, error) {
 		}
 	}
 	stream := productionStream(turn%2 == 1)
+	if f.privateReplay {
+		stream = productionPrivateStream(stream)
+	}
 	if f.nativeNames {
 		if err := checkFixtureNativeNames(raw); err != nil {
 			return "", err

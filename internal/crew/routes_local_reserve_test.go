@@ -15,12 +15,18 @@ func TestRouteLocalReserveRevisionReopen(t *testing.T) {
 	r.Protocol, r.Effort, r.ContextPolicy = "codex-oauth-profile-v2", "low", "codex-serialized-local-reserve-v1"
 	r.LocalReserveTokens = 16000
 	r.ToolNamePolicy = "codex-function-names-v1"
+	r.PrivateContinuationPolicy = "codex-protected-private-v1"
 	r.CatalogRevisions = map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}
 	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
 	first, err := store.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Routes[0].PrivateContinuationPolicy = "different-policy"
+	if _, err = store.Publish(ctx, c); !errors.Is(err, ErrCommandConflict) {
+		t.Fatal("private policy not pinned", err)
+	}
+	c.Routes[0].PrivateContinuationPolicy = r.PrivateContinuationPolicy
 	c.Routes[0].LocalReserveTokens = 8000
 	if _, err = store.Publish(ctx, c); !errors.Is(err, ErrCommandConflict) {
 		t.Fatal("changed reserve replay accepted", err)
@@ -35,7 +41,7 @@ func TestRouteLocalReserveRevisionReopen(t *testing.T) {
 	}
 	_, reopened := openTestStore(t, path)
 	old, err := reopened.Query(ctx, "p", 1)
-	if err != nil || old.Routes[0].LocalReserveTokens != 16000 || old.Routes[0].ToolNamePolicy != r.ToolNamePolicy {
+	if err != nil || old.Routes[0].LocalReserveTokens != 16000 || old.Routes[0].ToolNamePolicy != r.ToolNamePolicy || old.Routes[0].PrivateContinuationPolicy != r.PrivateContinuationPolicy {
 		t.Fatal("old reserve lost", err)
 	}
 }
