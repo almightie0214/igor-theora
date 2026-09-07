@@ -24,13 +24,19 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 
 오류는 모든 쓰기를 rollback한다. 외부 effect callback은 없다. Reader와 Claim은 commit 전 또는 이후 snapshot만 읽는다. 과거 Graph·Run revision/fixed input/policy/result를 수정하지 않으며 retired Node 정의도 삭제하지 않는다. 순수 planner가 보지 않는 `Consumes`와 일반 Node를 경유하는 control Edge도 실제 Graph에서 검사한다. Replacement 밖으로 나가는 모든 dependency와 source 외부에서 들어오는 control dependency를 거부하여 다른 branch를 generic skip propagation으로 제거하지 않는다. 외부 Artifact context producer의 기존 binding 계약은 유지한다.
 
-같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 아직 수락하지 않은 stale plan은 `ErrRevisionConflict`이며 외부 실행을 재시도하라는 의미가 아니다.
+같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 plan은 `ErrRevisionConflict`로 거부한다. 호출자는 현재 관측으로 순수 계획만 다시 계산하며 Agent/Tool을 재실행하지 않는다. Sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획한다.
 
 Review pass, conflict, round exhaustion과 Publish는 성공 completion이 아니다. Publish는 계속 parked이며 generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
 
-## 현재 연결 한계
+## Sibling revision과 in-flight lineage
 
-Sibling revision CAS 재계획과 in-flight fixed binding lineage 수락은 M6-T08 범위다. 그 연결 전에는 source 외 history가 있는 nonterminal Node가 존재하면 `ErrRevisionConflict`로 결과 transaction 전체를 거부한다. 이는 running·retry·parked/unknown-effect 실행을 새 revision에서 유실하지 않기 위한 임시 admission 제한이다. 해당 result와 외부 effect는 재실행하거나 버리지 않고 유지해야 한다.
+`settlementLineage`는 claim revision부터 현재까지 모든 immutable bundle의 digest·연속성과 해당 Run의 Node 정의, incoming Edge, task/goal objective, 개발 branch·executor·policy를 검증한다. 현재 input Artifact binding과 저장된 fixed input/policy도 같아야 한다. 중간 revision에서 권한을 바꿨다가 되돌려도 `ErrStaleRun`이며 result/effect 쓰기 전에 거부한다.
+
+`checkDevelopmentPreconditions`는 이전 execution revision의 plan을 현재 snapshot으로 재계산한다. Source-owned delta와 Artifact binding ID는 유지하고 snapshot precondition·revision·sibling completion leaf만 갱신한다. 독립 sibling의 running·retry·parked history 자체는 거부 사유가 아니다. Run의 claim revision은 고정하고 현재 Node projection만 갱신하며, recovery·resume·continuation도 revision을 가로질러 해당 Run의 history를 찾는다.
+
+Unknown-effect sibling은 새 revision과 reopen 뒤에도 quarantine된다. 그 branch를 대체하거나 재실행하지 않고 독립 branch만 진행할 수 있다. 새 Run을 resume한 뒤 과거 result를 재전송해도 봉인 receipt만 반환하며 현재 Run의 slot을 해제하지 않는다.
+
+## 현재 연결 한계
 
 실제 candidate/Gate/Review payload 인증과 Fixer 배정은 후속 executor/evidence owner에 남는다. caller가 제공한 typed Artifact가 인증된 Git/verdict임을 이 transaction이 주장하지 않는다. 실제 Publish 활성화와 Task 성공은 exact-ref 검증을 연결할 때까지 금지한다.
 
