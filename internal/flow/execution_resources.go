@@ -73,20 +73,35 @@ func sortedResourceSet(values []string) []string {
 	return out
 }
 
-// Resolve existing ancestors too: worktree destinations need not exist yet.
-// Private operator-owned roots must remain stable while the lease is held; this
-// is cooperative scheduling, not a sandbox against hostile filesystem mutation.
-func physicalWritePath(path string) (string, error) {
+// Validate spelling before lexical cleaning or filesystem discovery can erase
+// ambiguous components, including aliases of not-yet-created destinations.
+func validateWritePathSpelling(path string) error {
 	if !utf8.ValidString(path) || strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
-		return "", invalid(InvalidScope, "write_path", "absolute UTF-8 path required")
+		return invalid(InvalidScope, "write_path", "absolute UTF-8 path required")
 	}
 	// A lexical clean before symlink resolution can move link/../file to a
 	// different resource. Reject parent traversal, including missing descendants,
 	// rather than guess filesystem/platform-specific resolution order.
 	for _, component := range strings.Split(filepath.ToSlash(path), "/") {
 		if component == ".." {
-			return "", invalid(InvalidScope, "write_path", "parent traversal is not allowed")
+			return invalid(InvalidScope, "write_path", "parent traversal is not allowed")
 		}
+		// Win32 strips trailing dots/spaces when creating ordinary paths. A
+		// missing alias cannot be resolved by EvalSymlinks, so reject it before
+		// persisting a lease under a different identity than the eventual write.
+		if runtime.GOOS == "windows" && component != "." && (strings.HasSuffix(component, ".") || strings.HasSuffix(component, " ")) {
+			return invalid(InvalidScope, "write_path", "trailing dot or space is not allowed")
+		}
+	}
+	return nil
+}
+
+// Resolve existing ancestors too: worktree destinations need not exist yet.
+// Private operator-owned roots must remain stable while the lease is held; this
+// is cooperative scheduling, not a sandbox against hostile filesystem mutation.
+func physicalWritePath(path string) (string, error) {
+	if err := validateWritePathSpelling(path); err != nil {
+		return "", err
 	}
 	path = filepath.Clean(path)
 	parent := path
