@@ -58,7 +58,7 @@ func PublishIntegration(ctx context.Context, c PublishIntegrationCommand) (Integ
 		return out, err
 	}
 	if head != a.Head {
-		out.Outcome = "head_changed"
+		out.Outcome, out.ObservedHead = "head_changed", head
 		return out, errors.New("integration target head changed")
 	}
 	// The read above is diagnostic only. The old OID is checked again under Git's

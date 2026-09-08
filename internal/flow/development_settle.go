@@ -50,22 +50,37 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
-		return nil, ErrRevisionConflict
-	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
-	if err != nil {
+	if err := validateIntegrationHeadChange(ctx, tx, q, c, g); err != nil {
 		return nil, err
 	}
-	if err := validateDevelopmentReplacementBindings(g, plan); err != nil {
+	if err := replanDevelopmentSettlement(g, snapshot, q.Node, c, a); err != nil {
 		return nil, err
 	}
-	if err := checkDevelopmentPreconditions(snapshot, plan, a.Plan); err != nil {
-		return nil, err
+	if c.Outcome == string(DevelopmentHeadChanged) {
+		if err := integrationReprepareBindings(ctx, tx, q, g, a); err != nil {
+			return nil, err
+		}
 	}
-	a.Plan = plan
 	next, err := buildDevelopmentRevision(b, g, q.Task, *a)
 	return &next, err
+}
+
+func replanDevelopmentSettlement(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, source NodeID, c SettleCommand, a *DevelopmentExpansionApplication) error {
+	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
+		return ErrRevisionConflict
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: source, Result: c})
+	if err != nil {
+		return err
+	}
+	if err := validateDevelopmentReplacementBindings(g, plan); err != nil {
+		return err
+	}
+	if err := checkDevelopmentPreconditions(snapshot, plan, a.Plan); err != nil {
+		return err
+	}
+	a.Plan = plan
+	return nil
 }
 
 func checkDevelopmentPreconditions(snapshot DevelopmentExpansionSnapshot, fresh, supplied DevelopmentExpansionPlan) error {

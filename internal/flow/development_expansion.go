@@ -73,8 +73,8 @@ type DevelopmentExpansionPlan struct {
 	ParkReason       string
 }
 
-// PlanDevelopmentExpansion plans changes_requested and gate_violation rounds.
-// Conflict, exhausted rounds and Publish remain evidence-linked parks. Fixed
+// PlanDevelopmentExpansion plans finding repairs and head_changed reprepare rounds.
+// Conflict, exhausted rounds and ref confirmation remain evidence-linked parks. Fixed
 // continues an installed successor; other outcomes retain the stage decision. This
 // does not accept a result, authenticate domain payloads, access a store or run
 // an executor; Root.Settle and the static B2 graph API remain unchanged.
@@ -105,6 +105,9 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 		Template: r.Graph.Template, ExpectedRevision: r.Graph.Revision,
 		SnapshotDigest: developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1,
 		CompletionNodes: sortValues(r.Graph.CompletionNodes), TaskState: decision.TaskState, ParkReason: decision.ParkReason,
+	}
+	if r.Result.Outcome == string(DevelopmentHeadChanged) {
+		return planIntegrationHeadChange(r, source, p)
 	}
 	if r.Result.Outcome != string(DevelopmentChangesRequested) && r.Result.Outcome != string(DevelopmentGateViolation) {
 		if r.Result.Outcome == string(DevelopmentFixed) && developmentFixedSuccessor(r.Graph, nodes, source) {

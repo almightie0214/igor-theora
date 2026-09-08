@@ -38,6 +38,9 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 		if err = persistDevelopmentRevision(ctx, tx, q, *next, expansion.Plan); err != nil {
 			return receipt, decision, err
 		}
+		if err = persistIntegrationHeadChange(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+			return receipt, decision, err
+		}
 		receipt.Expansion = &expansion.Plan
 	}
 	if err = settleProjections(ctx, tx, q, s.runtime.policy.Capacity); err != nil {

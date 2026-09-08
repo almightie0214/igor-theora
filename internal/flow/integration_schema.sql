@@ -15,6 +15,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS flow_one_integration_target
 CREATE INDEX IF NOT EXISTS flow_integration_order
  ON flow_integration_queue(target,priority DESC,ready_sequence,identity);
 
+-- Append-only effect settlement; the original intent remains immutable.
+CREATE TABLE IF NOT EXISTS flow_integration_settlements (
+ intent TEXT PRIMARY KEY REFERENCES flow_integration_intents(identity),
+ outcome TEXT NOT NULL CHECK(outcome='head_changed'), evidence BLOB NOT NULL
+);
+
 -- Created before mutation; no replay or Run retry can grant a second dispatch.
 CREATE TABLE IF NOT EXISTS flow_integration_intents (
  identity TEXT PRIMARY KEY,
