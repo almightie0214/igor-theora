@@ -51,6 +51,33 @@ D와 E까지: 두 선행 집합을 합치되 A는 한 번만 실행
 
 관계없는 분기와 종료점의 후속 Task는 포함하지 않는다. Failed/parked 선행 작업은 제거하거나 완료로 가정하지 않고 필요한 복구·승인을 preview에 표시한다. 첫 버전이 지원하지 않는 cross-Goal/cross-Project dependency는 명시적으로 거부하며 숨은 외부 범위 확장을 하지 않는다.
 
+### Flow 순수 계산 boundary
+
+`internal/flow/execution_scope.go`의 `DecideExecutionScope(project, snapshots, selection)`은
+`ExecutionScopeDecision`을 반환한다. `ExecutionScopeSelection.Mode`는 `ScopeProject`,
+`ScopeGoals`, `ScopeThroughTasks`이며, 종료점은 Project 내부의 `ScopeTaskRef{Goal, Task}`로 지정한다.
+예를 들어 D까지는 `ExecutionScopeSelection{Mode: ScopeThroughTasks, Endpoints:
+[]ScopeTaskRef{{Goal: goalID, Task: taskD}}}`를 전달한다.
+
+- 입력 `[]DecisionSnapshot`은 같은 owner read snapshot에서 읽은 Project의 등록·승인된 current
+  inventory다. Draft/canceled/superseded 정의와 과거 Run을 current projection으로 섞지 않는다.
+  개별 `QueryRuntime` 호출들을 시간차로 합친 결과는 이 일관성 계약을 충족하지 않는다.
+- 기존 `DecideFrontier`의 Graph·accepted Run·Artifact 검증과 template completion 판정을 재사용한다.
+  Revision/input에 대한 accepted projection 유효성은 기존 storage owner가 보장한다. 유효하지 않은
+  과거 성공은 current projection으로 공급하지 않는다. 선행이 미완료인데 후속이 완료된 모순된
+  snapshot, 완료 Task의 active Run, 누락 projection/evidence는 오류로 닫는다.
+- `Targets`는 중복 제거한 선택 대상, `Required`는 실행 중·failed/parked를 포함한 미완료 closure,
+  `Reused`는 current Graph revision과 accepted Node/Artifact evidence다. `Required.Automatic`은
+  자동 선행을 구분한다. 결과 목록은 Goal/Task stable identity 순이며 scheduler 순서가 아니다.
+- `Required.State`는 파생 Task 상태다. `TaskActive`만으로 실행 중이라고 판단하지 않고
+  `ActiveRuns`의 Node/Run identity로 기존 실행을 표시한다. 이 결과 자체는 claim 후보가 아니다.
+- `Endpoints.Mode`의 `until`/`only`/`already_complete`는 각 종료점의 전체 선행 완료 여부로
+  계산한다. 공통 선행은 한 번 포함하며 독립 분기와 후속 Task는 포함하지 않는다.
+
+Focused 검증은 `go test ./internal/flow -run TestExecutionScope -count=1`이다.
+이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project snapshot 조회와
+preview digest는 M8-T02, durable 승인과 production claim fence는 후속 Task 범위다.
+
 ## 4. Preview와 승인
 
 Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
