@@ -33,7 +33,7 @@ func candidateFixture(t *testing.T, kind string) (CandidateCommand, WorktreeLeas
 	}
 	origin := r.Origin
 	origin.Node, origin.RunID, origin.ClaimToken = "prepare", "prepare-run", "prepare-token"
-	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, Repository: r.Repository, Root: candidateTempDir(t), Base: strings.TrimSpace(worktreeGit(t, r.Repository, "rev-parse", "HEAD"))}, TargetRef: strings.TrimSpace(worktreeGit(t, r.Repository, "symbolic-ref", "HEAD")), Implementation: ref, StrategyRevision: CandidateStrategyRevision}
+	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, Repository: r.Repository, Root: candidateTempDir(t), Base: strings.TrimSpace(worktreeGit(t, r.Repository, "rev-parse", "HEAD"))}, TargetRef: strings.TrimSpace(worktreeGit(t, r.Repository, "symbolic-ref", "HEAD")), Implementation: ref, Strategy: CandidateStrategy}
 	return c, port, implementation
 }
 
@@ -113,7 +113,7 @@ func TestCandidateGitMergeSemantics(t *testing.T) {
 
 func assertCandidateBinding(t *testing.T, c CandidateCommand, a CandidateArtifact) {
 	t.Helper()
-	if a.Head != c.Workspace.Base || a.Implementation != c.Implementation || a.Commit == "" || a.Tree != strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", a.Commit+"^{tree}")) || a.StrategyRevision != CandidateStrategyRevision || a.GitVersion == "" || a.Preparation.RunID != c.Workspace.Origin.RunID {
+	if a.Head != c.Workspace.Base || a.Implementation != c.Implementation || a.Commit == "" || a.Tree != strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", a.Commit+"^{tree}")) || a.Strategy != CandidateStrategy || a.GitVersion == "" || a.Preparation.RunID != c.Workspace.Origin.RunID {
 		t.Fatalf("candidate binding mismatch: %+v", a)
 	}
 }

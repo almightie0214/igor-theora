@@ -94,7 +94,7 @@ func ReadCandidate(ctx context.Context, repo string, ref CandidateReference) (Ca
 }
 
 func validateCandidateIdentity(ctx context.Context, repo string, a CandidateArtifact) error {
-	if !exactGitOID(a.Head) || !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || a.StrategyRevision != CandidateStrategyRevision || a.GitVersion == "" || !strings.HasPrefix(a.TargetRef, "refs/heads/") {
+	if !exactGitOID(a.Head) || !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || a.Strategy != CandidateStrategy || a.GitVersion == "" || !strings.HasPrefix(a.TargetRef, "refs/heads/") {
 		return errors.New("invalid candidate identity")
 	}
 	_, err := worktreeCommand(ctx, repo, "check-ref-format", a.TargetRef)

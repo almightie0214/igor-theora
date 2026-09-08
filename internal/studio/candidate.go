@@ -11,21 +11,21 @@ import (
 	"strings"
 )
 
-// CandidateStrategyRevision fixes the supported local ort policy. GitVersion in
+// CandidateStrategy fixes the supported local ort policy. GitVersion in
 // the artifact also binds the actual engine. Arbitrary strategy/config input is
 // not accepted; repository paths and checkout filters remain operator-approved.
-const CandidateStrategyRevision = "ort-v2-renames50-no-renormalize-tracked-attributes"
+const CandidateStrategy = "ort-renames50-no-renormalize-tracked-attributes"
 
 type CandidateCommand struct {
-	Workspace                   WorktreeCommand // Base is the expected exact target head H.
-	TargetRef, StrategyRevision string
-	Implementation              ImplementationReference
+	Workspace           WorktreeCommand // Base is the expected exact target head H.
+	TargetRef, Strategy string
+	Implementation      ImplementationReference
 }
 
 type CandidateArtifact struct {
 	TargetRef, Head, Commit, Tree, Kind string
 	MergeBases                          []string
-	StrategyRevision, GitVersion        string
+	Strategy, GitVersion                string
 	Implementation                      ImplementationReference
 	Preparation                         ImplementationProvenance
 }
@@ -69,25 +69,25 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 		return CandidateReference{}, err
 	}
 	if err = validateImplementationCheckout(ctx, r, c.Workspace.Base); err != nil {
-		return CandidateReference{}, err
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, CandidateArtifact{}, implementation, err, slot)
 	}
 	a, err := mergeCandidate(ctx, c, r, implementation)
 	if err != nil {
-		return CandidateReference{}, err
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
 	ref, err := retainCandidate(ctx, r.Repository, a)
 	if err != nil {
-		return CandidateReference{}, err
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
 	if err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), ref); err != nil {
-		return CandidateReference{}, err
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
 	return ref, nil
 }
 
 func validateCandidateCommand(ctx context.Context, c CandidateCommand) (ImplementationArtifact, error) {
 	var zero ImplementationArtifact
-	if c.StrategyRevision != CandidateStrategyRevision || !strings.HasPrefix(c.TargetRef, "refs/heads/") || !exactGitOID(c.Workspace.Base) {
+	if c.Strategy != CandidateStrategy || !strings.HasPrefix(c.TargetRef, "refs/heads/") || !exactGitOID(c.Workspace.Base) {
 		return zero, errors.New("exact head, full target branch and supported merge strategy required")
 	}
 	repo := c.Workspace.Repository
@@ -128,6 +128,9 @@ func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt,
 	if err != nil || json.Unmarshal(data, &intent) != nil || !reflect.DeepEqual(intent, c) {
 		return ref, errors.New("candidate intent mismatch; reconciliation required")
 	}
+	if _, failureErr := os.Lstat(filepath.Join(slot, "failure.json")); !errors.Is(failureErr, os.ErrNotExist) {
+		return ref, errors.New("candidate failure quarantined; reconciliation required")
+	}
 	data, err = os.ReadFile(filepath.Join(slot, "receipt.json"))
 	if err != nil || json.Unmarshal(data, &ref) != nil {
 		return CandidateReference{}, errors.New("candidate incomplete; reconciliation required")
@@ -136,13 +139,20 @@ func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt,
 	if err != nil {
 		return CandidateReference{}, err
 	}
-	if a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.StrategyRevision != c.StrategyRevision || a.Preparation != candidateProvenance(r) {
-		return CandidateReference{}, ErrConflict
+	if err = validateCandidateReplay(a, c, r); err != nil {
+		return CandidateReference{}, err
 	}
 	if err = validateImplementationCheckout(ctx, r, a.Commit); err != nil {
 		return CandidateReference{}, err
 	}
 	return ref, nil
+}
+
+func validateCandidateReplay(a CandidateArtifact, c CandidateCommand, r WorktreeReceipt) error {
+	if a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.Strategy != c.Strategy || a.Preparation != candidateProvenance(r) {
+		return ErrConflict
+	}
+	return nil
 }
 
 func candidateProvenance(r WorktreeReceipt) ImplementationProvenance {
