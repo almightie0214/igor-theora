@@ -34,6 +34,11 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 		}
 		return nil, nil
 	}
+	// Ref acceptance belongs to the trusted intent reconciliation command, never
+	// an executor/model's generic success assertion.
+	if c.Outcome == string(DevelopmentRefConfirmed) {
+		return nil, ErrIntegrationReconciliationRequired
+	}
 	if c.Class != "success" || c.EffectState != "settled" {
 		if a != nil {
 			return nil, ErrDevelopmentExpansion
@@ -50,22 +55,37 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err != nil {
 		return nil, err
 	}
-	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
-		return nil, ErrRevisionConflict
-	}
-	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
-	if err != nil {
+	if err := validateIntegrationHeadChange(ctx, tx, q, c, g); err != nil {
 		return nil, err
+	}
+	if err := replanDevelopmentSettlement(g, snapshot, q.Node, c, a); err != nil {
+		return nil, err
+	}
+	if c.Outcome == string(DevelopmentHeadChanged) {
+		if err := integrationReprepareBindings(ctx, tx, q, g, a); err != nil {
+			return nil, err
+		}
+	}
+	next, err := buildDevelopmentRevision(b, g, q.Task, *a, nil)
+	return &next, err
+}
+
+func replanDevelopmentSettlement(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, source NodeID, c SettleCommand, a *DevelopmentExpansionApplication) error {
+	if a.Plan.ExpectedRevision == snapshot.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(snapshot) {
+		return ErrRevisionConflict
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: source, Result: c})
+	if err != nil {
+		return err
 	}
 	if err := validateDevelopmentReplacementBindings(g, plan); err != nil {
-		return nil, err
+		return err
 	}
 	if err := checkDevelopmentPreconditions(snapshot, plan, a.Plan); err != nil {
-		return nil, err
+		return err
 	}
 	a.Plan = plan
-	next, err := buildDevelopmentRevision(b, g, q.Task, *a)
-	return &next, err
+	return nil
 }
 
 func checkDevelopmentPreconditions(snapshot DevelopmentExpansionSnapshot, fresh, supplied DevelopmentExpansionPlan) error {
@@ -114,7 +134,7 @@ func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentEx
 	return nil
 }
 
-func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication) (GoalBundle, error) {
+func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication, repair *ConflictRepairMaterial) (GoalBundle, error) {
 	b = canonicalBundle(b)
 	for i := range b.Tasks {
 		if b.Tasks[i].ID != task {
@@ -133,7 +153,12 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 		added := make(map[NodeID]bool)
 		for _, node := range a.Plan.AddNodes {
 			added[node.ID] = true
-			next.Nodes = append(next.Nodes, developmentNodeFor(g, node))
+			definition := developmentNodeFor(g, node)
+			if repair != nil && node.Stage == DevelopmentFix {
+				definition.ConflictRepair = repair
+				definition.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
+			}
+			next.Nodes = append(next.Nodes, definition)
 			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
 		}
 		next.Edges = append(next.Edges, a.Plan.AddEdges...)

@@ -8,7 +8,9 @@ import "reflect"
 type DevelopmentGraphTemplate struct {
 	// IntegrationTarget is a trusted composition key for the physical repository/ref,
 	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
-	IntegrationTarget string `json:",omitempty"`
+	IntegrationTarget string                  `json:",omitempty"`
+	ConflictAnalysis  *ConflictAnalysisPolicy `json:",omitempty"`
+	ConflictRepair    *ConflictRepairPolicy   `json:",omitempty"`
 	Policy            DevelopmentTemplatePolicy
 	Nodes             []DevelopmentNodeBinding
 	Executors         []DevelopmentExecutor
@@ -30,7 +32,18 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 	if d == nil {
 		return nil
 	}
-	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	var analysis *ConflictAnalysisPolicy
+	if d.ConflictAnalysis != nil {
+		p := *d.ConflictAnalysis
+		analysis = &p
+	}
+	var repair *ConflictRepairPolicy
+	if d.ConflictRepair != nil {
+		p := *d.ConflictRepair
+		p.Allowed = sortValues(p.Allowed)
+		repair = &p
+	}
+	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
@@ -45,6 +58,9 @@ func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bo
 }
 
 func validateDevelopmentGraph(g ExecutionGraph) error {
+	if err := validateConflictAnalysisGraph(g); err != nil {
+		return err
+	}
 	d := g.Development
 	if d == nil {
 		return nil
@@ -139,6 +155,9 @@ func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, p Developme
 	contract, err := DevelopmentContract(b.Stage)
 	if err != nil {
 		return err
+	}
+	if n.ConflictRepair != nil && b.Stage == DevelopmentFix {
+		contract.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
 	}
 	var outcomes []string
 	for _, o := range contract.Outcomes {

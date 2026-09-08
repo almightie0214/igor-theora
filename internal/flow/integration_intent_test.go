@@ -13,9 +13,25 @@ import (
 // wired. Only this fixture opens the parked leaf after real stage settlement.
 func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 	t.Helper()
+	return integrationPublishRoundsFixture(t, 3)
+}
+
+func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIntegrationCommand) {
+	t.Helper()
+	return integrationPublishBindingFixture(t, rounds, reviewFixtureBinding())
+}
+
+func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, AdmitIntegrationCommand) {
+	t.Helper()
 	ctx := context.Background()
 	r := integrationRoot(t)
-	integrationReady(t, r, "p", "repo/main", 0)
+	b := integrationBundle("p", "repo/main", 0)
+	b.Tasks[0].Graph.Development.Policy.MaxRounds = rounds
+	downstream := validBundle().Tasks[0]
+	downstream.ID, downstream.Key, downstream.Graph.Revision.ID = "downstream", "downstream", "downstream-graph"
+	b.Tasks = append(b.Tasks, downstream)
+	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
+	integrationReadyBundle(t, r, b)
 	for i, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: string(stage)})
 		if err != nil || claim.Request == nil {
@@ -23,15 +39,20 @@ func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 		}
 		outcomes := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
 		c := developmentStageResult(*claim.Request, stage, outcomes[i], "result-"+string(stage))
-		if stage != DevelopmentReview {
-			c.Outputs[0].Payload = reviewFixturePayload(c.Outputs[0].Port)
-			c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
+		switch stage {
+		case DevelopmentPrepare:
+			c.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
+		case DevelopmentGate:
+			c.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
+		case DevelopmentReview:
+			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		}
+		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 		if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.store.db.Exec("UPDATE flow_tasks SET state='active' WHERE project='p'"); err != nil {
+	if _, err := r.store.db.Exec("UPDATE flow_tasks SET state='active' WHERE project='p' AND id='task-id'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.db.Exec("UPDATE flow_nodes SET state='pending' WHERE project='p' AND id=?", DevelopmentPublish); err != nil {
@@ -43,7 +64,7 @@ func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 	}
 	q := *claim.Request
 	return r, AdmitIntegrationCommand{CommandID: "intent", Request: q, Candidate: IntegrationCandidateEvidence{
-		Binding: reviewFixtureBinding(), Target: "repo/main", TargetRef: "refs/heads/main",
+		Binding: binding, Target: "repo/main", TargetRef: "refs/heads/main",
 		ImplementationCommit: strings.Repeat("d", 40), PrepareRun: q.Inputs["preparation"].ProducerRun,
 	}}
 }

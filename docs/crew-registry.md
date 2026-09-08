@@ -15,8 +15,11 @@
 | `implementer` | `implementation_result` | `continuous` |
 | `reviewer` | `findings_and_verdict` | `deep` |
 | `fixer` | `revised_artifact` | `continuous` |
+| `maestro-conductor` | `repair_proposal` | `deep` |
 
-세 기본 Role은 `tool_call`, `structured_output` model capability를 요구한다. Profile의 `RequiredCapabilities`는 Role 요구사항에 추가되는 요구이며 대체 목록이나 Tool grant가 아니다. 실제 model 지원 여부는 Studio catalog 소비 시 확인한다. `interactive`, `deep`, `continuous`, `bounded`는 정책 입력이다. `bounded`도 숫자 cap을 만들지 않으며 실제 제한과 provenance 검증은 admission의 책임이다.
+최소 Conductor의 계약·권한 상한·모델 reference와 소비 경계는 [Conductor Crew 계약](crew-conductor.md)을 따른다.
+
+네 기본 Role은 `tool_call`, `structured_output` model capability를 요구한다. Profile의 `RequiredCapabilities`는 Role 요구사항에 추가되는 요구이며 대체 목록이나 Tool grant가 아니다. 실제 model 지원 여부는 Studio catalog 소비 시 확인한다. `interactive`, `deep`, `continuous`, `bounded`는 정책 입력이다. `bounded`도 숫자 cap을 만들지 않으며 실제 제한과 provenance 검증은 admission의 책임이다.
 
 소비 예시:
 

@@ -1,0 +1,237 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+)
+
+// ReenterIntegrationCommand is trusted operator budget approval, never model
+// output. MaxRounds is an explicitly approved total, not a reset of consumed
+// rounds. Old review/checkpoint evidence cannot resume a released publication path.
+type ReenterIntegrationCommand struct {
+	Project                                            ProjectKey
+	CommandID, Reservation, SourceRun, BudgetReference string
+	ExpectedRevision                                   GraphRevision
+	MaxRounds                                          uint32
+}
+
+type IntegrationReentryReceipt struct {
+	Reservation string
+	Revision    GraphRevision
+	Prepare     NodeID
+}
+
+func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationCommand) (IntegrationReentryReceipt, error) {
+	var out IntegrationReentryReceipt
+	if r.store == nil {
+		return out, ErrRuntimeUnavailable
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+		return out, err
+	}
+	if !validIntegrationTarget(c.BudgetReference) {
+		return out, ErrResumeDenied
+	}
+	digest := commandDigest("integration_reentry", c)
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &out)
+		if err != nil || found {
+			return err
+		}
+		if r.store.runtime.epoch == 0 {
+			return ErrRuntimeUnavailable
+		}
+		q, b, g, s, err := integrationReentrySource(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		prerequisites, err := integrationReentryPrerequisites(ctx, tx, q, g)
+		if err != nil {
+			return err
+		}
+		next, p, err := buildIntegrationReentry(b, g, s, q, c, digest, prerequisites)
+		if err != nil {
+			return err
+		}
+		if err := persistDevelopmentRevision(ctx, tx, q, next, p); err != nil {
+			return err
+		}
+		if err := settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
+			return err
+		}
+		out = IntegrationReentryReceipt{Reservation: c.Reservation, Revision: lineageTask(next, q.Task).Graph.Revision, Prepare: p.AddNodes[0].ID}
+		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Reservation, c.SourceRun, digest, out)
+	})
+	if err != nil {
+		return IntegrationReentryReceipt{}, err
+	}
+	return out, nil
+}
+
+func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.node_id,r.result FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_runs r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.Node, &data)
+	if err != nil {
+		return q, GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, err
+	}
+	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	if err != nil {
+		return q, b, g, s, err
+	}
+	q.ExecutionGraph = g.Revision
+	if err := validateIntegrationReentryEffects(ctx, tx, c, g); err != nil {
+		return q, b, g, s, err
+	}
+	if g.Revision != c.ExpectedRevision {
+		return q, b, g, s, ErrRevisionConflict
+	}
+	var result SettleCommand
+	if err := json.Unmarshal(data, &result); err != nil {
+		return q, b, g, s, err
+	}
+	return q, b, g, s, validateIntegrationReentry(result, s, q, c)
+}
+
+func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand, g ExecutionGraph) error {
+	var e IntegrationEntry
+	e.Identity, e.Project = c.Reservation, c.Project
+	if err := tx.QueryRowContext(ctx, "SELECT target FROM flow_integration_queue WHERE identity=? AND project=?", c.Reservation, c.Project).Scan(&e.Target); err != nil {
+		return err
+	}
+	out, err := integrationReservationEffects(ctx, tx, e, g)
+	if err != nil {
+		return err
+	}
+	if !out.Released || len(out.Quarantined) > 0 {
+		return ErrIntegrationReconciliationRequired
+	}
+	return nil
+}
+
+func validateIntegrationReentry(result SettleCommand, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand) error {
+	// Conflict repairs and findings have their own policy/assignment authority.
+	allowed := result.Class == "parked" || result.Class == "budget_exhausted" || result.Outcome == string(DevelopmentHeadChanged)
+	if !allowed || result.Outcome == string(DevelopmentConflict) || result.EffectState != "settled" || result.BudgetEvidence == c.BudgetReference {
+		return ErrResumeDenied
+	}
+	for _, n := range s.Nodes {
+		if n.State == NodeRunning || n.EffectState != "settled" {
+			return ErrIntegrationReconciliationRequired
+		}
+		if n.ID == q.Node && (n.State != NodeParked || n.RunID != c.SourceRun) {
+			return ErrResumeDenied
+		}
+	}
+	return nil
+}
+
+func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []Edge) (GoalBundle, DevelopmentExpansionPlan, error) {
+	source, _ := developmentBinding(g, q.Node)
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
+	if source.Retired || source.Round >= c.MaxRounds || c.MaxRounds < s.Template.MaxRounds {
+		return b, p, ErrResumeDenied
+	}
+	p.Template.MaxRounds = c.MaxRounds
+	prepare, replaced := integrationReentryRound(s, source)
+	p.ReplaceNodes = replaced
+	if prepare == "" {
+		return b, p, ErrResumeDenied
+	}
+	nodes, edges := developmentRepairRound(p.Identity, DevelopmentExpansionNode{ID: q.Node, Round: source.Round, BranchID: source.BranchID})
+	p.AddNodes, p.AddEdges = nodes[1:], edges[2:]
+	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[3].ID)
+	if err := validateIntegrationReentryClosure(g, p, source, prerequisites); err != nil {
+		return b, p, err
+	}
+	for _, edge := range prerequisites {
+		edge.To = p.AddNodes[0].ID
+		p.AddEdges = append(p.AddEdges, edge)
+	}
+	bindings, err := conflictRepairBindings(g, p, "", prepare)
+	if err != nil {
+		return b, p, err
+	}
+	b = canonicalBundle(b)
+	for i := range b.Tasks {
+		if b.Tasks[i].ID == q.Task {
+			b.Tasks[i].Graph.Development.Policy.MaxRounds = c.MaxRounds
+		}
+	}
+	next, err := buildDevelopmentRevision(b, g, q.Task, DevelopmentExpansionApplication{Plan: p, Bindings: bindings}, nil)
+	return next, p, err
+}
+
+// Do not discard external control prerequisites or skip downstream consumers.
+// Accepted local stages remain history; only fresh Artifacts feed the new round.
+func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding, prerequisites []Edge) error {
+	retired := make(map[NodeID]bool)
+	for _, id := range p.ReplaceNodes {
+		retired[id] = true
+	}
+	for _, edge := range g.Edges {
+		if retired[edge.From] && !retired[edge.To] {
+			return ErrDevelopmentExpansion
+		}
+		if retired[edge.To] && edge.Kind != Consumes {
+			if slices.Contains(prerequisites, edge) {
+				continue
+			}
+			producer, ok := developmentBinding(g, edge.From)
+			if !ok || producer.BranchID != source.BranchID || producer.Round != source.Round {
+				return ErrDevelopmentExpansion
+			}
+		}
+	}
+	return nil
+}
+
+func integrationReentryRound(s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
+	var prepare NodeID
+	var replaced []NodeID
+	for _, n := range s.Nodes {
+		if n.BranchID != source.BranchID || n.Round != source.Round {
+			continue
+		}
+		if n.Stage == DevelopmentPrepare {
+			prepare = n.ID
+		}
+		if n.State == NodePending || n.State == NodeParked {
+			replaced = append(replaced, n.ID)
+		}
+	}
+	return prepare, replaced
+}
+
+// Generic checkpoint resume would reuse stale preparation/gate/review inputs.
+// Integration stages must settle their reservation and enter a fresh round.
+func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.graph_id=?`, q.Project, q.ExecutionGraph.ID).Scan(&count)
+	if err != nil || count == 0 {
+		return err
+	}
+	var task TaskID
+	if err := tx.QueryRowContext(ctx, "SELECT task_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&task); err != nil {
+		return err
+	}
+	q.Task = task
+	_, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	if err != nil {
+		return err
+	}
+	binding, ok := developmentBinding(g, q.Node)
+	if ok && integrationStage(binding.Stage) {
+		return ErrResumeDenied
+	}
+	return nil
+}
+
+func integrationStage(stage DevelopmentStage) bool {
+	return stage == DevelopmentPrepare || stage == DevelopmentGate || stage == DevelopmentReview || stage == DevelopmentPublish
+}

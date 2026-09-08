@@ -15,6 +15,7 @@ const (
 	RoleImplementer RoleID = "implementer"
 	RoleReviewer    RoleID = "reviewer"
 	RoleFixer       RoleID = "fixer"
+	RoleConductor   RoleID = "maestro-conductor"
 )
 
 // OutputContract describes the required submission, not Flow acceptance.
@@ -24,6 +25,7 @@ const (
 	OutputImplementation  OutputContract = "implementation_result"
 	OutputReview          OutputContract = "findings_and_verdict"
 	OutputRevisedArtifact OutputContract = "revised_artifact"
+	OutputRepairProposal  OutputContract = "repair_proposal"
 )
 
 // Capability names describe model requirements, never Tool grants or availability.
@@ -81,6 +83,7 @@ func DefaultRoles() []Role {
 		{RoleImplementer, OutputImplementation, []Capability{"tool_call", "structured_output"}, TendencyContinuous},
 		{RoleReviewer, OutputReview, []Capability{"tool_call", "structured_output"}, TendencyDeep},
 		{RoleFixer, OutputRevisedArtifact, []Capability{"tool_call", "structured_output"}, TendencyContinuous},
+		{RoleConductor, OutputRepairProposal, []Capability{"tool_call", "structured_output"}, TendencyDeep},
 	}
 }
 
@@ -138,7 +141,7 @@ func validateProfile(p AgentProfile, roles map[RoleID]Role, agents map[AgentID]A
 
 func validateContract(output OutputContract, tendency ExecutionTendency, capabilities []Capability) error {
 	switch output {
-	case OutputImplementation, OutputReview, OutputRevisedArtifact:
+	case OutputImplementation, OutputReview, OutputRevisedArtifact, OutputRepairProposal:
 	default:
 		return fmt.Errorf("unknown output contract %q", output)
 	}

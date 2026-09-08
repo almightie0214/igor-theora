@@ -30,9 +30,9 @@ type PublishIntegrationCommand struct {
 	Admission  PublishIntegrationAdmission
 }
 
-// IntegrationPublishEvidence acknowledges an attempted ref update, not Task
-// success. Once dispatched, failure is conservatively unknown and requires
-// reconciliation; neither the command nor this result authorizes a retry.
+// IntegrationPublishEvidence records a ref update acknowledgement or read-only
+// confirmation, not Task success. Once dispatched, failure is conservatively
+// unknown; neither this result nor reconciliation authorizes a mutation retry.
 type IntegrationPublishEvidence struct {
 	Intent, Reservation        string
 	Origin                     WorktreeOrigin
@@ -40,6 +40,7 @@ type IntegrationPublishEvidence struct {
 	ExpectedHead, Commit, Tree string
 	Outcome, EffectState       string
 	RefConfirmed               bool
+	ObservedHead               string
 	Diagnostic                 string
 }
 
@@ -57,7 +58,7 @@ func PublishIntegration(ctx context.Context, c PublishIntegrationCommand) (Integ
 		return out, err
 	}
 	if head != a.Head {
-		out.Outcome = "head_changed"
+		out.Outcome, out.ObservedHead = "head_changed", head
 		return out, errors.New("integration target head changed")
 	}
 	// The read above is diagnostic only. The old OID is checked again under Git's

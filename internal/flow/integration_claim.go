@@ -25,6 +25,20 @@ func integrationReadyClaims(ctx context.Context, tx *sql.Tx, b GoalBundle, ready
 }
 
 func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project ProjectKey, node NodeID) (*IntegrationEntry, bool, error) {
+	if err := validateConflictAnalysisClaim(ctx, tx, t, project, node); err != nil {
+		// Safety waits exclude only this candidate, not independent ready work.
+		// Storage and integrity failures must still abort the claim transaction.
+		if errors.Is(err, ErrConflictAnalysis) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if err := validateConflictRepairClaim(ctx, tx, t, project, node); err != nil {
+		if errors.Is(err, ErrConflictAnalysis) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
 	binding, managed := developmentBinding(t.Graph, node)
 	if !managed || t.Graph.Development.IntegrationTarget == "" {
 		return nil, true, nil
@@ -39,7 +53,7 @@ func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project Proj
 	// unknown. Unreserved historical waiters must still have a pending Prepare
 	// in the current revision; keeping their rows preserves accepted queue order.
 	err := tx.QueryRowContext(ctx, `SELECT identity,target,project,goal_id,task_id,graph_id,prepare_node,branch_id,round,priority,ready_sequence,reserved
- FROM flow_integration_queue q WHERE target=? AND (reserved=1 OR EXISTS(
+ FROM flow_integration_queue q WHERE target=? AND NOT EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=q.identity) AND (reserved=1 OR EXISTS(
  SELECT 1 FROM flow_tasks t JOIN flow_nodes n ON n.project=t.project AND n.task_id=t.id
  AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision
  WHERE t.project=q.project AND t.id=q.task_id AND t.goal_id=q.goal_id

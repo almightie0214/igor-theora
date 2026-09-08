@@ -112,7 +112,7 @@ func TestPublishIntegrationNoOpStaleHead(t *testing.T) {
 	old := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "rev-parse", c.Admission.Head+"^"))
 	worktreeGit(t, c.Target.Repository, "update-ref", c.Target.Ref, old)
 	out, err := PublishIntegration(context.Background(), c)
-	if err == nil || out.Outcome != "head_changed" {
+	if err == nil || out.Outcome != "head_changed" || out.ObservedHead != old || out.EffectState != "not_started" {
 		t.Fatalf("%+v %v", out, err)
 	}
 }

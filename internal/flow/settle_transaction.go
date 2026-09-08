@@ -21,6 +21,10 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if err = validateSettlement(c, n); err != nil {
 		return receipt, decision, err
 	}
+	conflict, err := prepareIntegrationConflict(ctx, tx, q, c, s.runtime.policy.Capacity)
+	if err != nil {
+		return receipt, decision, err
+	}
 	next, err := prepareDevelopmentSettlement(ctx, tx, q, c, expansion, s.runtime.policy.Capacity)
 	if err != nil {
 		return receipt, decision, err
@@ -31,18 +35,41 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 			return receipt, decision, err
 		}
 	}
-	if decision, err = persistResult(ctx, tx, c, q, n, digest, canonicalResult(c)); err != nil {
+	projection := c
+	if conflict != nil && c.Class == "success" {
+		// Accept the business evidence without marking Prepare/Run successful.
+		// Keep the original command immutable for result-digest replay.
+		projection.Class = "parked"
+	}
+	if decision, err = persistResult(ctx, tx, projection, q, n, digest, canonicalResult(c)); err != nil {
 		return receipt, decision, err
 	}
-	if next != nil {
-		if err = persistDevelopmentRevision(ctx, tx, q, *next, expansion.Plan); err != nil {
-			return receipt, decision, err
-		}
-		receipt.Expansion = &expansion.Plan
+	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt); err != nil {
+		return receipt, decision, err
+	}
+	if err = persistIntegrationConflict(ctx, tx, conflict, next); err != nil {
+		return receipt, decision, err
 	}
 	if err = settleProjections(ctx, tx, q, s.runtime.policy.Capacity); err != nil {
 		return receipt, decision, err
 	}
 	err = persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
 	return receipt, decision, err
+}
+
+func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt) error {
+	if next == nil {
+		return nil
+	}
+	if err := persistDevelopmentRevision(ctx, tx, q, *next, expansion.Plan); err != nil {
+		return err
+	}
+	if err := persistIntegrationHeadChange(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+		return err
+	}
+	if err := releaseIntegrationFindingRound(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+		return err
+	}
+	receipt.Expansion = &expansion.Plan
+	return nil
 }

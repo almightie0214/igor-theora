@@ -16,7 +16,8 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
-	FixPreviousLane *studio.LaneRef // Trusted predecessor fence; required for fix_assignment inputs.
+	FixPreviousLane *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
+	RepairWorkspace *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
 	ExecutorKey     string
 	Crew            crew.ResolveRequest
 	Execution       studio.ExecutionScope
@@ -98,6 +99,9 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	}
 	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress}, a.codex)
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
+	if err == nil {
+		command, err = a.captureConflictResult(ctx, q, binding, m, command)
+	}
 	if err != nil {
 		// An incomplete executor receipt cannot prove absence of effects.
 		// Preserve the original claim and quarantine rather than orphan its slot.

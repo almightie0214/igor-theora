@@ -122,9 +122,11 @@ func (r Root) QueryIntegrationIntent(ctx context.Context, project ProjectKey, id
 	}
 	defer conn.Close()
 	var raw []byte
-	if err := conn.QueryRowContext(ctx, "SELECT evidence FROM flow_integration_intents WHERE project=? AND identity=?", project, identity).Scan(&raw); err != nil {
+	var state string
+	if err := conn.QueryRowContext(ctx, "SELECT i.evidence,COALESCE(s.outcome,i.state) FROM flow_integration_intents i LEFT JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.project=? AND i.identity=?", project, identity).Scan(&raw, &state); err != nil {
 		return out, err
 	}
 	err = json.Unmarshal(raw, &out)
+	out.State = state
 	return out, err
 }

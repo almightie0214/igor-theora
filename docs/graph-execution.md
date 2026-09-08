@@ -361,6 +361,10 @@ M을 만들 때 3-way merge를 사용해도 target ref의 H → M 갱신은 ance
 
 초기 통합은 target ref별로 Prepare/Gate/Review/Publish 한 경로씩 진행한다. 이 예약은 Flow가 소유하며 DB transaction이나 process mutex를 model 실행 동안 붙잡지 않는다. Conflict, 명시적 park 또는 budget exhaustion 시 descendant/effect를 정산한 뒤 예약을 해제해 독립 Task가 진행할 수 있게 한다. 재진입 시 최신 head로 다시 준비한다. Unknown effect가 남은 자원은 reconciliation 전까지 quarantine한다.
 
+Review의 `changes_requested` 또는 Gate의 `gate_violation`으로 Fix round를 설치할 때도 기존 candidate의 예약을 같은 result/revision transaction에서 정산·해제한다. Fix 완료 후 새 Prepare는 자신의 round identity로 일반 ready 순서에 참여하며 기존 예약을 상속하지 않는다. Target effect가 미정산이면 result·round·예약 변경을 함께 거부하고 원 evidence를 보존한다. Target과 무관한 terminal unknown 자원은 정확한 lease를 유지한다.
+
+Conflict 분석이 승인한 reprepare의 Prepare가 budget으로 park된 뒤, 예약 정산과 명시적 budget 승인으로 재진입할 때는 accepted analysis의 `RequiresSuccess` 선행 조건을 새 Prepare에도 보존한다. Flow는 immutable repair/analysis receipt, 원 Prepare의 branch/round와 현재 accepted analysis Run을 인증하며 무관한 외부 선행 조건을 버리거나 허용하지 않는다. Candidate·gate·review Artifact는 새 round에서 다시 생성한다.
+
 예를 들어 A, C, B 순서로 준비되면 W0+A의 후보를 검토·게시해 W1을 만들고, W1+C → W2, W2+B → W3를 같은 조건으로 처리한다. A/B/C가 함께 있어야 유효한 기능이라면 하나의 Task 안의 병렬 Node와 명시적인 AND 입력으로 결합하고, 하나의 후보·최종 리뷰·publish completion을 사용한다. 서로 독립적인 Task의 완료를 암묵적으로 bundle 완료로 바꾸지 않는다.
 
 ### Conflict와 Maestro

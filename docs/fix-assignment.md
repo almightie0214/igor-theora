@@ -26,4 +26,6 @@
 
 `internal/flow/fix_*_test.go`와 `internal/studio/fix_*_test.go`는 두 배정, accepted source/input fence, replay/reopen, terminal 보존, 누적/unknown usage, private checkpoint 격리를 검증한다. `TestDevelopmentSettlementRoundsAndDownstreamFence`는 새 Fix output 이후 Prepare/Gate/Review와 publish 전 downstream fence를 검증한다. `TestFixRoundExhaustionPreservesCheckpointAndFindings`는 명시 round 소진이 새 Run 재개가 아니라 checkpoint·finding·remaining work를 보존한 park임을 검증한다.
 
-이 consumer는 structured Review에 대한 confirmed assignment만 admission한다. Gate violation만 있는 입력이나 자동 triage는 일반 assignment로 추측하지 않고 실패 폐쇄한다. Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git commit이나 target ref를 게시하지 않는다.
+`AdmitFix`는 structured Review에 대한 confirmed assignment만 admission한다. Conflict는
+[별도 `AdmitConflictFix` consumer](conflict-fix-execution.md)가 동일 Run/Lane·회계 경계를 재사용한다.
+Gate violation만 있는 입력이나 자동 triage는 일반 assignment로 추측하지 않고 실패 폐쇄한다. Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git commit이나 target ref를 게시하지 않는다.

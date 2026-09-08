@@ -172,7 +172,10 @@ Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요
 | Fixer | workspace read/write, process run, revised Artifact submit |
 | Challenger | Room read, question/challenge submit |
 | Improvement Analyst | execution evidence read, proposal/issue submit |
-| Maestro Conductor | incident read, Graph revision command, task supersede/prerequisite request |
+| Maestro Conductor (bootstrap) | incident/workspace read, diff, structured repair proposal |
+
+최소 Conductor는 [Crew 계약](crew-conductor.md)에 따라 분석과 제안만 수행한다. Graph revision,
+task supersede/prerequisite는 일반 incident 확장 경계이며 bootstrap Agent Tool 권한이 아니다.
 
 Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration Node를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
 

@@ -29,7 +29,11 @@ func TestProcessAndSubsystemImportBoundaries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		owner := strings.Split(filepath.ToSlash(relative), "/")[0]
+		relative = filepath.ToSlash(relative)
+		owner := strings.Split(relative, "/")[0]
+		if strings.HasPrefix(relative, "maestro/incident/") {
+			owner = "maestro/incident"
+		}
 		return checkOwnerImports(t, path, owner)
 	})
 	if err != nil {
@@ -66,6 +70,10 @@ func allowedBootstrapImport(owner, target string) bool {
 	switch owner {
 	case "maestro":
 		return target == "bridgewire"
+	case "maestro/incident":
+		// Semantic recovery consumes Flow commands and Crew's proposal contract,
+		// separately from the database-free supervisor; no Bridge/Studio access.
+		return target == "flow" || target == "crew"
 	case "bridge":
 		return target == "bridgewire" || target == "flow" || target == "crew" || target == "studio"
 	default:

@@ -78,9 +78,11 @@ func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
 	if strings.Contains(string(artifact.Payload), "token") || strings.Join(artifact.Sources, ",") != "source-C,source-H" {
 		t.Fatal("invalid public lineage")
 	}
-	if _, err = studio.ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, *payload.Conflict); err != nil {
+	retained, err := studio.ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, *payload.Conflict)
+	if err != nil {
 		t.Fatal(err)
 	}
+	assertPreparationNotification(t, q, payload, retained)
 	// This tests the semantic park only. Production effect reconciliation must
 	// precede settlement; the bridge never fabricates this settled state.
 	decision, err := flow.DecideDevelopmentResult(flow.DevelopmentPrepare, flow.SettleCommand{Class: "success", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outcome: string(outcome), Outputs: []flow.ArtifactOutput{artifact}})
@@ -90,6 +92,14 @@ func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
 	_, _, err = PrepareIntegrationArtifact(context.Background(), q, c, port)
 	if err == nil {
 		t.Fatal("quarantined attempt replayed")
+	}
+}
+
+func assertPreparationNotification(t *testing.T, q flow.ExecutionRequest, payload PreparationArtifact, retained studio.PreparationFailureEvidence) {
+	t.Helper()
+	e := payload.ConflictEvidence
+	if e == nil || e.PreparationRun != q.RunID || e.Head != retained.Head || e.ImplementationCommit != retained.ImplementationCommit || e.Effect != retained.Effect || e.Strategy != retained.Strategy || len(e.MergeBases) != len(retained.MergeBases) || e.Reference.Object != payload.Conflict.Object || e.Reference.Digest != payload.Conflict.Digest {
+		t.Fatal("notification evidence differs from retained Studio source", e)
 	}
 }
 

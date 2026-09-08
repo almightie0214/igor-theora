@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func validateIntegrationRepository(ctx context.Context, target IntegrationGitTarget) error {
+func validateIntegrationBareRepository(ctx context.Context, target IntegrationGitTarget) error {
 	path, err := physicalDirectory(target.Repository)
 	if err != nil || path != target.Repository {
 		return errors.New("pinned physical integration repository required")
@@ -24,13 +24,20 @@ func validateIntegrationRepository(ctx context.Context, target IntegrationGitTar
 	if err != nil || common != path {
 		return errors.New("publication requires the physical bare common directory")
 	}
+	return nil
+}
+
+func validateIntegrationRepository(ctx context.Context, target IntegrationGitTarget) error {
+	if err := validateIntegrationBareRepository(ctx, target); err != nil {
+		return err
+	}
 	if err := validateIntegrationCheckoutFence(target); err != nil {
 		return err
 	}
 	if !strings.HasPrefix(target.Ref, "refs/heads/") {
 		return errors.New("full integration branch required")
 	}
-	if _, err = worktreeCommand(ctx, path, "check-ref-format", target.Ref); err != nil {
+	if _, err := worktreeCommand(ctx, target.Repository, "check-ref-format", target.Ref); err != nil {
 		return err
 	}
 	return integrationDirectRef(ctx, target)
