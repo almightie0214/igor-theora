@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 )
 
 // ReenterIntegrationCommand is trusted operator budget approval, never model
@@ -49,7 +50,11 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err != nil {
 			return err
 		}
-		next, p, err := buildIntegrationReentry(b, g, s, q, c, digest)
+		prerequisites, err := integrationReentryPrerequisites(ctx, tx, q, g)
+		if err != nil {
+			return err
+		}
+		next, p, err := buildIntegrationReentry(b, g, s, q, c, digest, prerequisites)
 		if err != nil {
 			return err
 		}
@@ -126,7 +131,7 @@ func validateIntegrationReentry(result SettleCommand, s DevelopmentExpansionSnap
 	return nil
 }
 
-func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte) (GoalBundle, DevelopmentExpansionPlan, error) {
+func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []Edge) (GoalBundle, DevelopmentExpansionPlan, error) {
 	source, _ := developmentBinding(g, q.Node)
 	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
 	if source.Retired || source.Round >= c.MaxRounds || c.MaxRounds < s.Template.MaxRounds {
@@ -141,8 +146,12 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 	nodes, edges := developmentRepairRound(p.Identity, DevelopmentExpansionNode{ID: q.Node, Round: source.Round, BranchID: source.BranchID})
 	p.AddNodes, p.AddEdges = nodes[1:], edges[2:]
 	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[3].ID)
-	if err := validateIntegrationReentryClosure(g, p, source); err != nil {
+	if err := validateIntegrationReentryClosure(g, p, source, prerequisites); err != nil {
 		return b, p, err
+	}
+	for _, edge := range prerequisites {
+		edge.To = p.AddNodes[0].ID
+		p.AddEdges = append(p.AddEdges, edge)
 	}
 	bindings, err := conflictRepairBindings(g, p, "", prepare)
 	if err != nil {
@@ -160,7 +169,7 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 
 // Do not discard external control prerequisites or skip downstream consumers.
 // Accepted local stages remain history; only fresh Artifacts feed the new round.
-func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding) error {
+func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding, prerequisites []Edge) error {
 	retired := make(map[NodeID]bool)
 	for _, id := range p.ReplaceNodes {
 		retired[id] = true
@@ -170,6 +179,9 @@ func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionP
 			return ErrDevelopmentExpansion
 		}
 		if retired[edge.To] && edge.Kind != Consumes {
+			if slices.Contains(prerequisites, edge) {
+				continue
+			}
 			producer, ok := developmentBinding(g, edge.From)
 			if !ok || producer.BranchID != source.BranchID || producer.Round != source.Round {
 				return ErrDevelopmentExpansion

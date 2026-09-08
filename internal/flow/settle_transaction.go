@@ -67,6 +67,9 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if err := persistIntegrationHeadChange(ctx, tx, q, c, *next, expansion.Plan); err != nil {
 		return err
 	}
+	if err := releaseIntegrationFindingRound(ctx, tx, q, c, *next, expansion.Plan); err != nil {
+		return err
+	}
 	receipt.Expansion = &expansion.Plan
 	return nil
 }
