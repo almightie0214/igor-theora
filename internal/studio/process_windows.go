@@ -127,7 +127,18 @@ func createProcessChild(ctx context.Context, c processRequest, r *processReceipt
 	if err != nil {
 		return pi, err
 	}
-	env := []uint16{0, 0}
+	env := []uint16{0}
+	for _, value := range r.Environment {
+		encoded, e := windows.UTF16FromString(value)
+		if e != nil {
+			return pi, e
+		}
+		env = append(env[:len(env)-1], encoded...)
+		env = append(env, 0)
+	}
+	if len(env) == 1 {
+		env = append(env, 0)
+	}
 	if err = ctx.Err(); err != nil {
 		return pi, err
 	}

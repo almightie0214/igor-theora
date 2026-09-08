@@ -37,6 +37,7 @@ type processReceipt struct {
 	Status                             ToolStatus
 	Stdout, Stderr                     []byte
 	Truncated                          bool
+	OutputLimit                        int // Internal executor cap; zero uses the Tool limit.
 	Error                              string
 	StopReason, SignalError, WaitError string
 	StdoutError, StderrError           string

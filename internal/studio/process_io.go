@@ -49,7 +49,7 @@ func (p *processPipes) drain(r *processReceipt) {
 	go func() {
 		defer p.wg.Done()
 		var err error
-		r.Stdout, err = boundedProcessRead(p.readers[0])
+		r.Stdout, err = boundedProcessReadLimit(p.readers[0], processOutputLimit(r))
 		if err != nil {
 			r.StdoutError = err.Error()
 		}
@@ -57,14 +57,25 @@ func (p *processPipes) drain(r *processReceipt) {
 	go func() {
 		defer p.wg.Done()
 		var err error
-		r.Stderr, err = boundedProcessRead(p.readers[1])
+		r.Stderr, err = boundedProcessReadLimit(p.readers[1], processOutputLimit(r))
 		if err != nil {
 			r.StderrError = err.Error()
 		}
 	}()
 }
+func processOutputLimit(r *processReceipt) int {
+	if r.OutputLimit > 0 && r.OutputLimit <= 32*1024*1024 {
+		return r.OutputLimit
+	}
+	return MaxToolOutputBytes
+}
+
 func boundedProcessRead(f *os.File) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(f, MaxToolOutputBytes+1))
+	return boundedProcessReadLimit(f, MaxToolOutputBytes)
+}
+
+func boundedProcessReadLimit(f *os.File, limit int) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return data, err
 	}
@@ -94,9 +105,10 @@ func (p *processPipes) finish(r *processReceipt) {
 	p.wg.Wait()
 	close(finished)
 	<-closed
-	r.Truncated = len(r.Stdout) > MaxToolOutputBytes || len(r.Stderr) > MaxToolOutputBytes
-	r.Stdout = r.Stdout[:min(len(r.Stdout), MaxToolOutputBytes)]
-	r.Stderr = r.Stderr[:min(len(r.Stderr), MaxToolOutputBytes)]
+	limit := processOutputLimit(r)
+	r.Truncated = len(r.Stdout) > limit || len(r.Stderr) > limit
+	r.Stdout = r.Stdout[:min(len(r.Stdout), limit)]
+	r.Stderr = r.Stderr[:min(len(r.Stderr), limit)]
 	r.DrainComplete = r.StdoutError == "" && r.StderrError == ""
 	if r.Error == "" {
 		r.Error = "production process reconciliation unavailable"

@@ -20,7 +20,7 @@ func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	defer p.close()
 	cmd := exec.Command(c.Executable, c.Args...)
 	cmd.Dir = r.Workspace
-	cmd.Env = []string{}
+	cmd.Env = append([]string{}, r.Environment...)
 	cmd.Stdin = p.input
 	cmd.Stdout = p.output
 	cmd.Stderr = p.diagnostic
