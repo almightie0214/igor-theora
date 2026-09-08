@@ -14,3 +14,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS flow_one_integration_target
  ON flow_integration_queue(target) WHERE reserved=1;
 CREATE INDEX IF NOT EXISTS flow_integration_order
  ON flow_integration_queue(target,priority DESC,ready_sequence,identity);
+
+-- Created before mutation; no replay or Run retry can grant a second dispatch.
+CREATE TABLE IF NOT EXISTS flow_integration_intents (
+ identity TEXT PRIMARY KEY,
+ reservation TEXT NOT NULL UNIQUE REFERENCES flow_integration_queue(identity),
+ project TEXT NOT NULL, run_id TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state='unknown'), evidence BLOB NOT NULL,
+ UNIQUE(project,run_id),
+ FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+);
