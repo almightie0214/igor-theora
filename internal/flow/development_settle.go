@@ -34,6 +34,11 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 		}
 		return nil, nil
 	}
+	// Ref acceptance belongs to the trusted intent reconciliation command, never
+	// an executor/model's generic success assertion.
+	if c.Outcome == string(DevelopmentRefConfirmed) {
+		return nil, ErrIntegrationReconciliationRequired
+	}
 	if c.Class != "success" || c.EffectState != "settled" {
 		if a != nil {
 			return nil, ErrDevelopmentExpansion

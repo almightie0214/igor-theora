@@ -47,6 +47,18 @@ Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw
 - Ref update 응답 또는 Flow result commit 전 crash에서 intent만으로 반복 관측할 수 있다. 남은 `worktrees` crash fence를 획득하거나 제거하지 않는다. 확인 evidence가 있어도 fence 정산은 별도이며 게시 안전 검증을 우회하지 않는다.
 - Evidence는 원래 intent/reservation/Publish Run/target/H/M/tree를 보존한다. 이는 관측 시점의 ref 상태이지 외부 writer를 영구 차단하는 보장이 아니다. 후속 Flow settlement가 같은 intent에 한 번만 수락하고 Task completion/next admission을 결정한다.
 
+## Flow의 확인 정산과 next admission
+
+Trusted composition은 `bridge.IntegrationConfirmationCommand(commandID, intent, evidence)`로 Studio의 `ref_confirmed / confirmed`만 정규화한 뒤 `flow.Root.ConfirmIntegration`에 전달한다. `update_acknowledged`, unknown, 다른 origin/target/H/M/tree 또는 exact M이 아닌 observation은 거부한다. 이 경계는 model Tool이나 외부 API가 아니다.
+
+- Flow는 durable intent의 원래 Run/epoch/token, reservation, reviewed candidate binding을 대조한다. Admission 당시 Prepare/Gate/Review 검증을 거친 intent가 필수이며 H=M인 no-op도 예외가 없다. Generic `Settle`/`SettleDevelopment`의 `ref_confirmed` 주장은 확인 정산을 대신하지 않는다.
+- `flow_integration_settlements`의 intent별 단일 `ref_confirmed` receipt, publication Artifact, 현재 completion leaf, dependent ready projection/event와 target 예약 해제를 한 transaction에 반영한다. 실제 후속 실행은 기존 `Claim`의 capacity/resource/command receipt 경계를 통과한다.
+- 같은 command 또는 다른 command ID의 동일 confirmation은 원래 receipt를 반환한다. Commit 응답 유실 뒤 재전송해도 publication Artifact·completion·next Run을 복제하지 않는다. 기존 `head_changed` 정산은 confirmation으로 교체하지 않는다. 신규 초기화는 현재 `internal/flow/integration_schema.sql`만 사용하며 구형 schema 자동 변환은 제공하지 않는다. 기존 자료나 미정산 effect를 삭제·초기화하지 않는다.
+- Restart 뒤 원래 Run이 `interrupted`/parked여도 terminal result를 고치지 않고 별도 effect acceptance로 현재 leaf를 정산한다. 살아 있는 원래 Run은 `interrupted`로 revoke한다. 새 Run이 생겼거나 lineage/완료 leaf/예약이 바뀌었다면 이전 confirmation을 붙이지 않고 실패 폐쇄한다. 이미 `failed`/`skipped`인 leaf도 거부하여 전파된 dependent skip을 부분 성공으로 덮어쓰지 않는다. Query의 intent state는 `ref_confirmed`가 된다.
+- Ref 확인은 private workspace cleanup이나 provider 종료의 증거가 아니다. 관련 resource/call hold는 보존하고 Run revoke와 같은 transaction에서 outstanding call 상태도 `quarantined`로 전환한다. 이후 call hold 해제는 `ReconcileCall`의 trusted evidence가 필요하며 target-only Git executor slot만 해제한다. Studio crash fence도 자동 제거하지 않는다.
+
+현재 helper는 기존 Bridge dispatcher에 자동 연결하지 않는다. Publish leaf activation, pinned target 설정과 실제 executor dispatch를 묶는 운영 wiring은 이 trusted API를 소비해야 하며, fixture가 직접 연 leaf를 production 활성화 근거로 쓰지 않는다.
+
 ## 검증
 
-Windows native Git fixture를 `TestPublishIntegration*`에서 실행한다. Fast-forward, 3-way exact M, no-op, stale head, validation 뒤 direct/symbolic ref 경합, prepared lock 중 writer 차단, admission/tree/provenance 오류와 commit 응답 유실을 확인한다. `TestPublishAdmission*`은 Bridge의 flag 소비와 reservation/ref binding을 검증한다. 기존 `TestIntegrationIntent*`가 Flow의 durable admission/replay 규칙을 고정한다. `TestReconcileIntegration*`은 응답/result 유실 뒤 반복 확인, no-op, crash fence 보존, 같은 tree의 다른 commit 거부와 mutation 없는 unknown 반환을 확인한다. `TestReconcileIntent*`는 durable intent의 원래 Run 보존과 잘못된 reservation/target/ref 거부를 검증한다.
+Windows native Git fixture를 `TestPublishIntegration*`에서 실행한다. Fast-forward, 3-way exact M, no-op, stale head, validation 뒤 direct/symbolic ref 경합, prepared lock 중 writer 차단, admission/tree/provenance 오류와 commit 응답 유실을 확인한다. `TestPublishAdmission*`은 Bridge의 flag 소비와 reservation/ref binding을 검증한다. 기존 `TestIntegrationIntent*`가 Flow의 durable admission/replay 규칙을 고정한다. `TestReconcileIntegration*`은 응답/result 유실 뒤 반복 확인, no-op, crash fence 보존, 같은 tree의 다른 commit 거부와 mutation 없는 unknown 반환을 확인한다. `TestReconcileIntent*`는 durable intent의 원래 Run 보존과 잘못된 reservation/target/ref 거부를 검증한다. Flow/Bridge의 `TestIntegrationConfirmation*`은 next 조기 claim 금지, no-op의 전체 stage 검증, 동시 중복·reopen·receipt 직전 rollback, 원래 terminal result 보존, 새 Run/forged evidence 거부, private quarantine 보존, fatal failure 전파 뒤 confirmation 거부 및 outstanding call의 quarantine/reconciliation을 검증한다.

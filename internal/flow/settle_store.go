@@ -102,6 +102,14 @@ func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) e
 		if n.State != NodeSucceeded {
 			continue
 		}
+		confirmed, err := loadConfirmedOutputs(ctx, tx, s.Bundle.Project, n.AcceptedRun, &n)
+		if err != nil {
+			return err
+		}
+		if confirmed {
+			s.Nodes[id] = n
+			continue
+		}
 		var data []byte
 		if err := tx.QueryRowContext(ctx, "SELECT result FROM flow_runs WHERE project=? AND id=? AND state='succeeded'", s.Bundle.Project, n.AcceptedRun).Scan(&data); err != nil {
 			return err

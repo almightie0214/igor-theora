@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS flow_integration_releases (
 -- Append-only effect settlement; the original intent remains immutable.
 CREATE TABLE IF NOT EXISTS flow_integration_settlements (
  intent TEXT PRIMARY KEY REFERENCES flow_integration_intents(identity),
- outcome TEXT NOT NULL CHECK(outcome='head_changed'), evidence BLOB NOT NULL
+ outcome TEXT NOT NULL CHECK(outcome IN ('head_changed','ref_confirmed')), evidence BLOB NOT NULL
 );
 
 -- Created before mutation; no replay or Run retry can grant a second dispatch.

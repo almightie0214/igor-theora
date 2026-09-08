@@ -18,6 +18,11 @@ func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 
 func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIntegrationCommand) {
 	t.Helper()
+	return integrationPublishBindingFixture(t, rounds, reviewFixtureBinding())
+}
+
+func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, AdmitIntegrationCommand) {
+	t.Helper()
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo/main", 0)
@@ -34,10 +39,15 @@ func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIn
 		}
 		outcomes := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
 		c := developmentStageResult(*claim.Request, stage, outcomes[i], "result-"+string(stage))
-		if stage != DevelopmentReview {
-			c.Outputs[0].Payload = reviewFixturePayload(c.Outputs[0].Port)
-			c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
+		switch stage {
+		case DevelopmentPrepare:
+			c.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
+		case DevelopmentGate:
+			c.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
+		case DevelopmentReview:
+			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		}
+		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 		if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +64,7 @@ func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIn
 	}
 	q := *claim.Request
 	return r, AdmitIntegrationCommand{CommandID: "intent", Request: q, Candidate: IntegrationCandidateEvidence{
-		Binding: reviewFixtureBinding(), Target: "repo/main", TargetRef: "refs/heads/main",
+		Binding: binding, Target: "repo/main", TargetRef: "refs/heads/main",
 		ImplementationCommit: strings.Repeat("d", 40), PrepareRun: q.Inputs["preparation"].ProducerRun,
 	}}
 }
