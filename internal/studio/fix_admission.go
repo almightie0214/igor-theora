@@ -52,6 +52,10 @@ func (s *Store) AdmitFix(ctx context.Context, c FixCommand) (RunManifest, error)
 	if err != nil {
 		return RunManifest{}, err
 	}
+	return s.admitAssignedFix(ctx, c, assignment, c.Request.Material.Inputs["assignment"].Digest, "address confirmed review findings")
+}
+
+func (s *Store) admitAssignedFix(ctx context.Context, c FixCommand, assignment FixAssignmentMaterial, digest [32]byte, remaining string) (RunManifest, error) {
 	previous, err := s.Manifest(ctx, c.PreviousLane, AgentRunID(assignment.Lineage.PreviousRun))
 	if err != nil {
 		return RunManifest{}, err
@@ -66,14 +70,14 @@ func (s *Store) AdmitFix(ctx context.Context, c FixCommand) (RunManifest, error)
 	if err != nil {
 		return RunManifest{}, err
 	}
-	evidence.AssignmentDigest = c.Request.Material.Inputs["assignment"].Digest
+	evidence.AssignmentDigest = digest
 	lane, err := s.fixLane(ctx, c, assignment, previous)
 	if err != nil {
 		return RunManifest{}, err
 	}
 	r := c.Request
 	// Caller-provided continuation is never authority for a predecessor checkpoint.
-	r.Checkpoint, r.RemainingWork = nil, "address confirmed review findings"
+	r.Checkpoint, r.RemainingWork = nil, remaining
 	if assignment.Mode == "original_implementer_resume" {
 		r.Checkpoint, _ = json.Marshal(evidence.Checkpoint)
 	}
@@ -93,7 +97,7 @@ func requireFixAdmission(c AdmissionCommand) error {
 
 func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 	var a FixAssignmentMaterial
-	if r.Material == nil || validateTaskMaterial(&r) != nil {
+	if r.Material == nil || validateReviewFixMaterial(r) != nil {
 		return a, ErrConflict
 	}
 	input, ok := r.Material.Inputs["assignment"]
@@ -110,6 +114,17 @@ func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 		return a, ErrConflict
 	}
 	return a, nil
+}
+
+func validateReviewFixMaterial(r NodeRunRequest) error {
+	if err := validateTaskMaterial(&r); err != nil {
+		return err
+	}
+	var node struct{ ConflictRepair json.RawMessage }
+	if json.Unmarshal(r.Material.Node, &node) != nil || len(node.ConflictRepair) != 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 func validateFixPredecessor(c FixCommand, a FixAssignmentMaterial, m RunManifest) error {

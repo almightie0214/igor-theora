@@ -53,8 +53,9 @@ Artifact와 digest를 고정한다. `Root.ReadConflictRepair`는 active Fix clai
   cumulative usage를 기존 admission과 loop-claim 경계에서 검증해야 한다. 새 budget으로 초기화하면 안 된다.
 - Fix의 `assignment` input에는 accepted `repair_proposal`을 연결하되 배정 authority는
   `Node.ConflictRepair.Command.Assignment`에만 있다. Review 전용 `ReadFixAssignment`는 이 입력을 거부한다.
-  현재 Bridge/Studio의 Review consumer는 conflict를 실행하지 않으며 M7-T11이 이 별도 인증 material을
-  기존 M6-T14 Run/Lane admission에 연결한다. 일반 admission으로 우회하지 않는다.
+  Bridge는 conflict Node에 `ReadConflictRepair`를 적용하고 Studio `AdmitConflictFix`로 전달한다.
+  [Conflict Fix 실행](conflict-fix-execution.md)은 별도 인증 material을 기존 Run/Lane admission에
+  연결한다. Review 전용 constructor나 일반 admission으로 우회하지 않는다.
 - Repair 적용은 기존 target 예약을 해제하거나 이관하지 않는다. M7-T12의 effect-aware 정산 전에는
   새 Prepare의 target admission이 기존 예약에 막힌다. 이를 회피하는 별도 예약 owner는 추가하지 않는다.
 
