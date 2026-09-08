@@ -1,0 +1,127 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+)
+
+func fixTestCrew(t *testing.T, c CrewMaterial, role string) CrewMaterial {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(c.content), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["Role"].(map[string]any)["ID"] = role
+	m["Agent"].(map[string]any)["Role"] = role
+	contract := m["Contract"].(map[string]any)
+	contract["Role"] = role
+	raw, _ := json.Marshal(m)
+	out, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, LoopResult) {
+	t.Helper()
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "fix.sqlite"))
+	c := manifestFixture(t, s)
+	c.Crew = fixTestCrew(t, c.Crew, "implementer")
+	old, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := s.beginLoop(ctx, LoopCommand{Run: old.ID, Lane: c.Lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest, result.Outcome = old.ID, old.Digest, "submitted"
+	result.Progress = ProgressCheckpoint{Report: "private implementation context", ContextView: "private-view"}
+	result.Budget.InputTokens = 123
+	result.Budget.Checkpoint, result.Budget.CheckpointRun = result.Progress, old.ID
+	if err = s.saveLoop(ctx, &result); err != nil {
+		t.Fatal(err)
+	}
+	kind := "local"
+	if mode == "isolated_fixer" {
+		kind = "structural"
+		c.Crew = fixTestCrew(t, c.Crew, "fixer")
+	}
+	implementation := []byte("implementation")
+	v := flow.ReviewVerdict{Version: 1, Verdict: flow.DevelopmentChangesRequested, Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference{Object: "candidate", Digest: [32]byte{1}}, Gate: flow.ReviewGateReference{Path: "gate", Digest: [32]byte{2}}, Head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Tree: "cccccccccccccccccccccccccccccccccccccccc"}, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix"}}}
+	a, err := flow.NewFixAssignment(v, []flow.ConfirmedFinding{{ID: "f", Kind: kind}}, flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: string(old.ID), PreviousNodeRun: old.Admission.Origin.NodeRun.RunID, ImplementationDigest: sha256.Sum256(implementation)}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(a)
+	q := *c.Origin.NodeRun
+	q.Node, q.RunID = "fix", "fix-run"
+	q.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "task", Node: json.RawMessage(`{"ID":"fix"}`), Inputs: map[string]InputMaterial{}}
+	bindings := map[string]json.RawMessage{}
+	for name, payload := range map[string][]byte{"assignment": raw, "implementation": implementation} {
+		bindings[name] = json.RawMessage(`{}`)
+		q.Material.Inputs[name] = InputMaterial{Binding: bindings[name], Digest: sha256.Sum256(payload), Payload: payload}
+	}
+	q.Inputs, _ = json.Marshal(bindings)
+	return s, FixCommand{Request: q, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, PreviousLane: c.Lane}, old, result
+}
+
+func TestFixAdmissionRoutesAndCumulativeBudget(t *testing.T) {
+	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
+		t.Run(mode, func(t *testing.T) {
+			s, c, old, terminal := fixFixture(t, mode)
+			ctx := context.Background()
+			m, err := s.AdmitFix(ctx, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.ID == old.ID || m.Admission.Fix.Mode != mode {
+				t.Fatal("terminal run reopened")
+			}
+			same := m.Admission.Lane == old.Admission.Lane
+			if same != (mode == "original_implementer_resume") {
+				t.Fatal("lane routing")
+			}
+			if (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
+				t.Fatal("private checkpoint isolation")
+			}
+			again, err := s.AdmitFix(ctx, c)
+			if err != nil || !reflect.DeepEqual(m, again) {
+				t.Fatal("replay", err)
+			}
+			next, _, err := s.beginLoop(ctx, LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
+			if err != nil || next.Budget.InputTokens != 123 || next.Budget.Identity != terminal.Budget.Identity {
+				t.Fatal("usage reset", next, err)
+			}
+			before, _ := s.Manifest(ctx, c.PreviousLane, old.ID)
+			if !reflect.DeepEqual(before, old) {
+				t.Fatal("predecessor mutated")
+			}
+		})
+	}
+}
+
+func TestFixAdmissionRejectsReviewerAndUnknownEffect(t *testing.T) {
+	s, c, _, _ := fixFixture(t, "original_implementer_resume")
+	c.Crew = fixTestCrew(t, c.Crew, "reviewer")
+	if _, err := s.AdmitFix(context.Background(), c); err == nil {
+		t.Fatal("reviewer fixes")
+	}
+	s, c, old, result := fixFixture(t, "isolated_fixer")
+	result.Budget.UnsettledEffects = []string{"unknown"}
+	raw, _ := json.Marshal(result)
+	if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitFix(context.Background(), c); err == nil {
+		t.Fatal("unknown effect discarded")
+	}
+}

@@ -17,7 +17,11 @@ CREATE TABLE IF NOT EXISTS studio_budget_approvals(project TEXT NOT NULL, refere
 
 // Scope is derived from the authenticated immutable Flow origin, never from
 // the optional PreviousRun hint, Lane, account, attempt or executor identity.
+// A Fix's sealed admission inherits the validated predecessor account across Nodes.
 func budgetIdentity(a AdmissionSnapshot) string {
+	if a.Fix != nil {
+		return a.Fix.BudgetIdentity
+	}
 	r := a.Origin.NodeRun
 	raw, _ := json.Marshal([]string{r.Project, r.Goal, r.Task, r.Node})
 	return fmt.Sprintf("budget-%x", sha256.Sum256(raw))

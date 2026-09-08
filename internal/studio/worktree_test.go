@@ -22,7 +22,7 @@ func worktreeGit(t *testing.T, dir string, args ...string) string {
 
 func worktreeFixture(t *testing.T) (WorktreeCommand, WorktreeLeasePort) {
 	t.Helper()
-	repo := t.TempDir()
+	repo := candidateTempDir(t)
 	worktreeGit(t, repo, "init", "-q")
 	if err := os.WriteFile(filepath.Join(repo, "source.txt"), []byte("base"), 0600); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func worktreeFixture(t *testing.T) (WorktreeCommand, WorktreeLeasePort) {
 	worktreeGit(t, repo, "add", "source.txt")
 	worktreeGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "core.hooksPath=", "commit", "-qm", "base")
 	base := worktreeGit(t, repo, "rev-parse", "HEAD")
-	c := WorktreeCommand{Repository: repo, Root: t.TempDir(), Base: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
+	c := WorktreeCommand{Repository: repo, Root: candidateTempDir(t), Base: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
 	port := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	return c, port
 }

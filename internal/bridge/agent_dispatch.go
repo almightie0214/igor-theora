@@ -16,6 +16,7 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
+	FixPreviousLane *studio.LaneRef // Trusted predecessor fence; required for fix_assignment inputs.
 	ExecutorKey     string
 	Crew            crew.ResolveRequest
 	Execution       studio.ExecutionScope
@@ -106,6 +107,9 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	if m.Admission.Fix != nil && command.Class == "success" {
+		return settlement.settleFix(persist, a.root.flow, command)
+	}
 	return settlement.settle(persist, a.root.flow, command)
 }
 
@@ -130,14 +134,6 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	lane, err := a.store.CreateLane(ctx, room, string(material.Agent.ID), fmt.Sprintf("%x", material.Contract.Digest), "flow-lane-"+q.RunID)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
 	raw, err = json.Marshal(q)
 	if err != nil {
 		return studio.RunManifest{}, err
@@ -152,6 +148,17 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	}
 	request.Material = &studio.TaskMaterial{}
 	if err = json.Unmarshal(raw, request.Material); err != nil {
+		return studio.RunManifest{}, err
+	}
+	if _, fix := claimMaterial.Inputs["assignment"]; fix {
+		return a.admitFix(ctx, q, b, request, captured)
+	}
+	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	lane, err := a.store.CreateLane(ctx, room, string(material.Agent.ID), fmt.Sprintf("%x", material.Contract.Digest), "flow-lane-"+q.RunID)
+	if err != nil {
 		return studio.RunManifest{}, err
 	}
 	return a.store.Admit(ctx, studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget})

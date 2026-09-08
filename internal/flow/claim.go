@@ -43,6 +43,8 @@ type ExecutionRequest struct {
 	Inputs          map[string]ArtifactBinding
 	Policy          RetryPolicy
 	ReplayClass     ReplayClass
+	ReplacedRuns    []string `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
+	ContinuationRun string   `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
 	Checkpoint      []byte
 	RemainingWork   string
 	BudgetReference string
