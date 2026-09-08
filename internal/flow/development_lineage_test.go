@@ -166,6 +166,7 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	results[0].Outcome = "pass"
+	setReviewFixtureVerdict(&results[0])
 	if _, err := r.SettleDevelopment(ctx, results[0], developmentApplication(t, r, results[0])); err != nil {
 		t.Fatal(err)
 	}

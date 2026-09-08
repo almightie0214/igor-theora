@@ -50,6 +50,7 @@ func settlementLineage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, s De
 	if len(d.Reasons) != 0 || !reflect.DeepEqual(d.Inputs, fixedInputs) {
 		return q, Node{}, ErrStaleRun
 	}
+	q.Inputs = fixedInputs
 	q.ExecutionGraph, q.TaskGraph = task.Graph.Revision, s.Bundle.Graph
 	return q, node, nil
 }

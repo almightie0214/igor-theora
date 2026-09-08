@@ -50,6 +50,11 @@ func developmentSettlementFixture(t *testing.T) (Root, SettleCommand) {
 
 func startDevelopmentSettlement(t *testing.T, b GoalBundle) (Root, SettleCommand) {
 	t.Helper()
+	return startReviewSettlement(t, b, "pass")
+}
+
+func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root, SettleCommand) {
+	t.Helper()
 	seed := b.Tasks[0].Graph.Nodes[0]
 	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
@@ -69,7 +74,10 @@ func startDevelopmentSettlement(t *testing.T, b GoalBundle) (Root, SettleCommand
 	c := successResult(*claim.Request)
 	c.Outputs = nil
 	for _, port := range seed.Outputs {
-		payload := []byte(port.Name)
+		payload := reviewFixturePayload(port.Name)
+		if port.Name == "gate" {
+			payload = reviewFixtureGatePayload(gateOutcome)
+		}
 		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Version: port.Version, Payload: payload, Digest: sha256.Sum256(payload)})
 	}
 	if _, err = r.Settle(ctx, c); err != nil {
@@ -83,6 +91,7 @@ func startDevelopmentSettlement(t *testing.T, b GoalBundle) (Root, SettleCommand
 	c.CommandID, c.ResultID, c.Outcome = "review-result", "review-result", "changes_requested"
 	port := developmentPort("review", "review_result")
 	c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: []byte("findings"), Digest: sha256.Sum256([]byte("findings"))}}
+	setReviewFixtureVerdict(&c)
 	return r, c
 }
 

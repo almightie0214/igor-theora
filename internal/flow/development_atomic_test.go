@@ -137,6 +137,7 @@ func TestDevelopmentSettlementParkDoesNotComplete(t *testing.T) {
 			r, c := developmentSettlementFixture(t)
 			ctx := context.Background()
 			c.Outcome = outcome
+			setReviewFixtureVerdict(&c)
 			a := developmentApplication(t, r, c)
 			if _, err := r.SettleDevelopment(ctx, c, a); err != nil {
 				t.Fatal(err)

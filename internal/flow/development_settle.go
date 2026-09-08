@@ -43,6 +43,9 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if a == nil {
 		return nil, ErrDevelopmentExpansion
 	}
+	if err := validateDevelopmentReview(ctx, tx, s.Bundle, q, c); err != nil {
+		return nil, err
+	}
 	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
 	if err != nil {
 		return nil, err

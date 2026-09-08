@@ -26,7 +26,7 @@ Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratc
 
 Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 후속 executor는 새 Reviewer Run에서 context를 시작하고 다른 Run의 history/native continuation을 수입하지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
 
-Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 후속 Flow 경계다.
+Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
 
 ## 소비와 검증 경계
 
