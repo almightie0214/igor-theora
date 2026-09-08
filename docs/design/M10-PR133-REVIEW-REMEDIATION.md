@@ -1,10 +1,10 @@
 # M10 — PR 133 리뷰 보완과 M5 마감 준비
 
-> 상태: 2026-09-08 coordinator 마감 · 13/13 완료. 전체13건 통합 검토와 새 연결부 수정 검증·게시 근거는 [M10-T13 인계](../handoff/M10-T13-REVIEW.md)를 따른다. M5/B4도 마감했으며 현재 첫 미완료는 M6-T01이다. 아래 Task별 조건과 과거 배정 순서는 유지한다.
+> 검토·게시·마감 근거는 [M10-T13 인계](../handoff/M10-T13-REVIEW.md), 개발 상태는 [상위 Issue #134](https://github.com/almightie0214/igor-theora/issues/134), 다음 Task는 [실행 큐](../handoff/TASKS.md)를 따른다. 아래 Task별 조건과 과거 배정 순서는 유지한다.
 >
 > M10은 이미 구현된 M5의 보완 작업이다. M5 source를 만들기 전의 선행 개발 단계라는 뜻이 아니며, 기존 M1–M5 Task ID와 완료 기록은 유지한다.
 
-GitHub: [M10 milestone](https://github.com/almightie0214/igor-theora/milestone/10) · [상위 이슈 #134](https://github.com/almightie0214/igor-theora/issues/134) · Task 이슈 #135–#147. 계획 문서는 PR #133에서 함께 추적한다.
+GitHub: [상위 이슈 #134](https://github.com/almightie0214/igor-theora/issues/134) · Task 이슈 #135–#147. 계획 문서는 PR #133에서 함께 추적한다. GitHub milestone의 생성·배정·동기화는 중단하며 설계 단계 M10의 범위와 수용 조건은 유지한다.
 
 ## 근거와 범위
 
