@@ -1,0 +1,166 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"sort"
+)
+
+type scopeCandidate struct {
+	Preview   ScopePreviewNode
+	Priority  int
+	Key       TaskKey
+	NodeKey   NodeKey
+	Resources ExecutionResources
+}
+
+func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, s scopePreviewSnapshot, p *ExecutionScopePreview) error {
+	held, err := loadExecutionResources(ctx, tx)
+	if err != nil {
+		return err
+	}
+	members := make(map[ScopeTaskRef]bool)
+	for _, task := range p.Decision.Required {
+		members[task.Ref] = true
+	}
+	var candidates []scopeCandidate
+	for _, q := range s.Goals {
+		next, err := observeScopeGoal(ctx, tx, request, q, members, held, p)
+		if err != nil {
+			return err
+		}
+		candidates = append(candidates, next...)
+	}
+	selectScopeCandidates(candidates, held, s.Observation, p)
+	sort.Slice(p.Nodes, func(i, j int) bool {
+		a, b := p.Nodes[i], p.Nodes[j]
+		if a.Ref.Goal != b.Ref.Goal {
+			return a.Ref.Goal < b.Ref.Goal
+		}
+		if a.Ref.Task != b.Ref.Task {
+			return a.Ref.Task < b.Ref.Task
+		}
+		return a.Node < b.Node
+	})
+	return nil
+}
+
+// Selection consumes a local hypothetical capacity/resource set, never leases.
+func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResources, observation DecisionObservation, p *ExecutionScopePreview) {
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
+		}
+		if a.Preview.Ref.Goal != b.Preview.Ref.Goal {
+			return a.Preview.Ref.Goal < b.Preview.Ref.Goal
+		}
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		if a.Preview.Ref.Task != b.Preview.Ref.Task {
+			return a.Preview.Ref.Task < b.Preview.Ref.Task
+		}
+		// Match DecideFrontier's within-Task ordering consumed by Claim.
+		return a.NodeKey < b.NodeKey
+	})
+	available := observation.Capacity - observation.ActiveSlots - observation.QuarantinedSlots
+	for _, c := range candidates {
+		code := ""
+		if previewResourceConflict(c.Resources, held) {
+			code = "resource_wait"
+		} else if available == 0 {
+			code = "capacity_wait"
+		}
+		if code != "" {
+			addScopeCandidateWait(p, c.Preview, code)
+			continue
+		}
+		p.ClaimCandidates = append(p.ClaimCandidates, c.Preview)
+		held = append(held, c.Resources)
+		available--
+	}
+}
+
+func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, q RuntimeQuery, members map[ScopeTaskRef]bool, held []ExecutionResources, p *ExecutionScopePreview) ([]scopeCandidate, error) {
+	b := q.Snapshot.Bundle
+	// Parallel dependency readiness is separate from current physical availability.
+	dependency := q.Snapshot
+	dependency.Nodes = make(map[NodeID]NodeSnapshot, len(q.Snapshot.Nodes))
+	for id, n := range q.Snapshot.Nodes {
+		n.RetryNotBefore = 0
+		dependency.Nodes[id] = n
+	}
+	parallel, err := DecideFrontier(request.Project, b.ID, dependency, DecisionObservation{Capacity: 1})
+	if err != nil {
+		return nil, err
+	}
+	frontier, err := DecideFrontier(request.Project, b.ID, q.Snapshot, p.Observation)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []scopeCandidate
+	for _, task := range sortedReadyTasks(b.Tasks) {
+		ref := ScopeTaskRef{Goal: b.ID, Task: task.ID}
+		if !members[ref] {
+			continue
+		}
+		for _, node := range task.Graph.Nodes {
+			n := ScopePreviewNode{Ref: ref, Node: node.ID, State: frontier.Nodes[node.ID].State, Reasons: append([]DecisionReason(nil), frontier.Nodes[node.ID].Reasons...), Evidence: q.Nodes[node.ID], DependencyReady: parallel.Nodes[node.ID].Ready}
+			n.Reasons = append(n.Reasons, n.Evidence.Reasons...)
+			if n.State == NodeFailed {
+				n.Reasons = append(n.Reasons, DecisionReason{Code: "failed"})
+			}
+			if n.DependencyReady {
+				scope, ok := request.Resources[b.ID][node.ID]
+				if request.Resources != nil && !ok {
+					return nil, invalid(InvalidScope, "preview.resources", "missing dependency-ready Node scope")
+				}
+				allowed, err := observeScopeResource(ctx, tx, task, request.Project, &n, scope, held)
+				if err != nil {
+					return nil, err
+				}
+				if allowed && frontier.Nodes[node.ID].Ready {
+					candidates = append(candidates, scopeCandidate{Preview: n, Priority: task.Priority, Key: task.Key, NodeKey: node.Key, Resources: scope})
+				}
+			}
+			sortReasons(n.Reasons)
+			p.Nodes = append(p.Nodes, n)
+		}
+	}
+	return candidates, nil
+}
+
+func observeScopeResource(ctx context.Context, tx *sql.Tx, task Task, project ProjectKey, n *ScopePreviewNode, scope ExecutionResources, held []ExecutionResources) (bool, error) {
+	_, allowed, err := integrationClaimEntry(ctx, tx, task, project, n.Node)
+	if err != nil {
+		return false, err
+	}
+	if !allowed {
+		n.Reasons = append(n.Reasons, DecisionReason{Code: "integration_wait"})
+	}
+	if previewResourceConflict(scope, held) {
+		n.Reasons = append(n.Reasons, DecisionReason{Code: "resource_wait"})
+		allowed = false
+	}
+	return allowed, nil
+}
+
+func previewResourceConflict(scope ExecutionResources, held []ExecutionResources) bool {
+	for _, other := range held {
+		if resourceScopesConflict(scope, other) {
+			return true
+		}
+	}
+	return false
+}
+
+func addScopeCandidateWait(p *ExecutionScopePreview, c ScopePreviewNode, code string) {
+	for i := range p.Nodes {
+		if p.Nodes[i].Ref == c.Ref && p.Nodes[i].Node == c.Node {
+			p.Nodes[i].Reasons = append(p.Nodes[i].Reasons, DecisionReason{Code: code})
+			sortReasons(p.Nodes[i].Reasons)
+			return
+		}
+	}
+}

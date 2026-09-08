@@ -75,8 +75,8 @@ D와 E까지: 두 선행 집합을 합치되 A는 한 번만 실행
   계산한다. 공통 선행은 한 번 포함하며 독립 분기와 후속 Task는 포함하지 않는다.
 
 Focused 검증은 `go test ./internal/flow -run TestExecutionScope -count=1`이다.
-이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project snapshot 조회와
-preview digest는 M8-T02, durable 승인과 production claim fence는 후속 Task 범위다.
+이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project 조회와 digest는
+아래 preview boundary가 제공하며 durable 승인과 production claim fence는 후속 Task 범위다.
 
 ## 4. Preview와 승인
 
@@ -91,6 +91,44 @@ Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
 Preview는 자원 예약이나 실행권이 아니다. 승인 command는 Project-scoped command identity, preview digest와 expected scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. 단순 capacity 변동은 대기 이유를 갱신하고 실제 claim/호출 예약에서 다시 검사한다.
 
 카드 클릭과 UI의 선택은 draft 변경일 뿐이다. 사용자가 실행 미리보기를 승인하기 전에 Run을 만들지 않는다. 최초 선택과 이미 승인된 active scope는 화면에서 구분한다.
+
+### Flow preview query boundary
+
+`Root.PreviewExecutionScope(ctx, ScopePreviewRequest)`는 `ExecutionScopePreview`를 반환한다.
+예를 들어 `ScopePreviewRequest{Project: project, Selection: ExecutionScopeSelection{Mode:
+ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 D까지를 조회한다.
+`Initialize`로 runtime capacity와 epoch가 준비되어 있어야 한다.
+
+- `scope_preview_query.go`는 admission→writer 순서로 잠근 뒤 단일 read transaction에서 모든
+  current Goal의 Graph·Node/accepted Artifact, Run/slot, recovery 이유와 공통 capacity를 읽는다.
+  서로 다른 `QueryRuntime` 호출을 합치지 않으며 retry clock도 한 번만 관측한다.
+- `Decision`은 순수 closure 결과다. `Selection`은 중복 제거된 선택, `Graphs`는 Project의
+  current Goal별 Task Graph revision/digest다. 각 Task의 execution Graph는 `Decision`에 있다.
+- `ExistingRuns`는 포함 여부와 과거 Graph identity를 함께 반환한다. 범위 밖 실행 및 current
+  projection에서 벗어난 active/quarantined Run도 보존한다. `Nodes`는 포함 Task의 파생 상태,
+  dependency/resource/capacity 이유와 durable `NodeRuntimeEvidence`를 구분한다.
+- `Parallel`은 Task dependency상 병렬 관계이며 실행권이 아니다. `DependencyReady`와
+  `ClaimCandidates`는 다르다. 후자는 기존 integration/conflict admission query와 physical
+  resource 충돌을 검사하고 priority·stable identity 순으로 공통 capacity만큼 가상 선택한다.
+  같은 Task의 Node는 `DecideFrontier`/`Claim`과 동일하게 `Node.Key` 순으로 선택한다.
+  provider/account 가용성은 확정하지 않으며 production scheduler나 claim을 호출하지 않는다.
+- `Resources`는 Claim과 같은 trusted adapter 자료를 Goal/Node별로 받는다. nil은 resource-free
+  executor를 뜻한다. 명시한 map은 포함된 dependency-ready Node를 모두 커버해야 한다.
+  이 query에 UI가 임의 physical authority를 주입하도록 연결해서는 안 된다.
+- `CandidateDigest`는 `Domain: "scope-preview"`로 해시 용도를 구분하는 SHA-256이다.
+  정규화된 선택·Graph 정의·scope
+  revision/change·durable Node recovery/완료 evidence·Run identity·resource 선언을 고정한다.
+  capacity, lease 점유와 retry 시간 경과는 제외한다. 따라서 의미 변경에는 새 digest가 생기고,
+  단순 가용성 변화는 대기 이유/후보만 갱신한다. Project inventory 전체를 보수적으로 fence한다.
+- 현재 durable active scope owner는 아직 없으므로 public query의 `ScopeRevision`은 0,
+  `Change.Kind`는 `add`다. 내부 `scopePreviewSnapshot.Revision/Members`와
+  `scopeChange`는 `replace`의 Added/Removed/Retained 계산 경계다. 후속 승인 owner는 이 값을
+  caller가 아니라 **같은 transaction의 durable record**에서 읽도록 연결하고 expected
+  Graph/scope revision과 digest를 재검증해야 한다. 이 query 자체는 승인 receipt가 아니다.
+
+Focused 검증: `go test ./internal/flow -run "TestScopePreview|TestExecutionScope" -count=1`.
+동시 publish 중 snapshot 일관성, 무쓰기, scope 교체 delta, digest semantic fence,
+failed/parked·범위 밖 quarantine, 복수 Goal의 공통 capacity/resource와 retry 경과를 검증한다.
 
 ## 5. 실행 범위는 claim 경계다
 
