@@ -86,8 +86,10 @@ func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capa
 	if _, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state=? WHERE project=? AND id=?", d.Goal, q.Project, q.Goal); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)", q.Project, q.Goal, q.RunID, canonicalJSON(d))
-	return err
+	if _, err = tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)", q.Project, q.Goal, q.RunID, canonicalJSON(d)); err != nil {
+		return err
+	}
+	return persistIntegrationReady(ctx, tx, s)
 }
 func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) error {
 	ids := make([]NodeID, 0, len(s.Nodes))

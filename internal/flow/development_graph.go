@@ -6,9 +6,12 @@ import "reflect"
 // immutable graph. Ordinary nodes may supply context Artifacts. Retired nodes
 // remain defined for historical results but cannot become completion leaves.
 type DevelopmentGraphTemplate struct {
-	Policy    DevelopmentTemplatePolicy
-	Nodes     []DevelopmentNodeBinding
-	Executors []DevelopmentExecutor
+	// IntegrationTarget is a trusted composition key for the physical repository/ref,
+	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
+	IntegrationTarget string `json:",omitempty"`
+	Policy            DevelopmentTemplatePolicy
+	Nodes             []DevelopmentNodeBinding
+	Executors         []DevelopmentExecutor
 }
 type DevelopmentNodeBinding struct {
 	ID       NodeID
@@ -27,7 +30,7 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 	if d == nil {
 		return nil
 	}
-	return &DevelopmentGraphTemplate{Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
@@ -80,6 +83,9 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 // Validate the same control-only view used at settlement before any execution
 // can start. Artifact edges must not hide non-Publish leaves from the planner.
 func validateDevelopmentGraphTopology(g ExecutionGraph) error {
+	if err := validateIntegrationTopology(g); err != nil {
+		return err
+	}
 	nodes := make(map[NodeID]DevelopmentExpansionNode)
 	for _, b := range g.Development.Nodes {
 		state := NodePending

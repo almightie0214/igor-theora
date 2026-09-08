@@ -49,6 +49,7 @@ type ExecutionRequest struct {
 	RemainingWork   string
 	BudgetReference string
 	Resources       ExecutionResources `json:",omitempty"`
+	Integration     *IntegrationEntry  `json:",omitempty"`
 }
 
 // Replayed receipts convey no new dispatch authority. Neither a fresh claim nor

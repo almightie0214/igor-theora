@@ -1,0 +1,90 @@
+package flow
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestIntegrationUnreservedParkDoesNotBlockOtherProject(t *testing.T) {
+	ctx := context.Background()
+	r := integrationRoot(t)
+	b := integrationBundle("first", "repo/main", 0)
+	g := &b.Tasks[0].Graph
+	fix := DevelopmentExpansionNode{ID: "a-fix", Stage: DevelopmentFix, Round: 1, BranchID: "main"}
+	g.Nodes = append(g.Nodes, developmentNodeFor(*g, fix))
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: fix.ID, Stage: fix.Stage, Round: fix.Round, BranchID: fix.BranchID})
+	g.Edges = append(g.Edges,
+		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "implementation", Output: "implementation"},
+		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "assignment", Output: "assignment"},
+		Edge{From: fix.ID, To: NodeID(DevelopmentPublish), Kind: RequiresSuccess},
+	)
+	integrationReadyBundle(t, r, b)
+	entries, err := r.QueryIntegrationQueue(ctx, "repo/main")
+	if err != nil || len(entries) != 1 || entries[0].Reserved {
+		t.Fatalf("queue: %+v %v", entries, err)
+	}
+	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fix"})
+	if err != nil || q.Request == nil || q.Request.Node != fix.ID {
+		t.Fatalf("fix: %+v %v", q, err)
+	}
+	c := developmentResult(t, DevelopmentFix, DevelopmentFixed)
+	c.Project, c.RunID, c.Epoch, c.ClaimToken = q.Request.Project, q.Request.RunID, q.Request.Epoch, q.Request.ClaimToken
+	c.CommandID, c.ResultID = "fixed", "fixed"
+	plan, err := r.PlanDevelopment(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	err = r.store.db.QueryRow(`SELECT n.state FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE n.project=? AND n.id=?`, b.Project, DevelopmentPrepare).Scan(&state)
+	if err != nil || state != "parked" {
+		t.Fatalf("current Prepare: %s %v", state, err)
+	}
+	integrationReady(t, r, "second", "repo/main", 0)
+	next, err := r.Claim(ctx, ClaimCommand{Project: "second", Goal: b.ID, CommandID: "prepare"})
+	if err != nil || next.Request == nil {
+		t.Fatalf("parked waiter blocks target: %+v %v", next, err)
+	}
+}
+
+func TestIntegrationReservedParkStillBlocksOtherProject(t *testing.T) {
+	for _, effect := range []string{"settled", "unknown"} {
+		t.Run(effect, func(t *testing.T) {
+			ctx := context.Background()
+			r := integrationRoot(t)
+			integrationReady(t, r, "first", "repo/main", 0)
+			q, err := r.Claim(ctx, ClaimCommand{Project: "first", Goal: "goal-id", CommandID: "prepare"})
+			if err != nil || q.Request == nil {
+				t.Fatalf("Prepare: %+v %v", q, err)
+			}
+			c := successResult(*q.Request)
+			c.CommandID, c.ResultID = "prepare-park", "prepare-park"
+			c.Class, c.EffectState, c.Outputs = "budget_exhausted", effect, nil
+			if _, err := r.Settle(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			integrationReady(t, r, "second", "repo/main", 0)
+			next, err := r.Claim(ctx, ClaimCommand{Project: "second", Goal: "goal-id", CommandID: "prepare"})
+			if err != nil || next.Request != nil || next.Reason != "integration_wait" {
+				t.Fatalf("reserved owner bypassed: %+v %v", next, err)
+			}
+		})
+	}
+}
+
+func TestIntegrationPublishRejectsMissingPrepareTopology(t *testing.T) {
+	ctx := context.Background()
+	r := integrationRoot(t)
+	b := developmentSettlementBundle()
+	b.Tasks[0].Graph.Development.IntegrationTarget = "repo/main"
+	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "invalid", Bundle: b}); !errors.Is(err, ErrDevelopmentExpansion) {
+		t.Fatalf("target-enabled Review without Prepare accepted: %v", err)
+	}
+	var count int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_graphs").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("invalid graph persisted: %d %v", count, err)
+	}
+}

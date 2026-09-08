@@ -72,11 +72,18 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 		}
 		return request, reason, nil
 	}
+	ready, integrations, err := integrationReadyClaims(ctx, tx, s.Bundle, d.Ready)
+	if err != nil {
+		return request, "", err
+	}
+	if len(ready) == 0 {
+		return request, "integration_wait", nil
+	}
 	held, err := loadExecutionResources(ctx, tx)
 	if err != nil {
 		return request, "", err
 	}
-	next, available, err := selectResourceReady(d.Ready, scopes, held)
+	next, available, err := selectResourceReady(ready, scopes, held)
 	if err != nil {
 		return request, "", err
 	}
@@ -84,7 +91,12 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 		return request, "resource_wait", nil
 	}
 	request, err = newExecutionRequest(s.Bundle, next, rt.epoch, c.ReplayClass)
+	if err != nil {
+		return request, "", err
+	}
 	request.Resources = scopes[next.Node]
+	request.Integration = integrations[next.Node]
+	err = reserveIntegrationClaim(ctx, tx, request.Integration)
 	return request, "", err
 }
 
