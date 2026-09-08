@@ -68,6 +68,7 @@ type ExecutionScope struct {
 	ApprovalID  string
 }
 type AdmissionCommand struct {
+	fix         *FixAdmission   // Only AdmitFix may bind cross-Node accounting.
 	review      *ReviewerPacket // Only AdmitReviewer may construct this binding.
 	Lane        LaneRef
 	Origin      ExecutionOrigin
@@ -77,6 +78,7 @@ type AdmissionCommand struct {
 	Budget      BudgetSnapshot
 }
 type AdmissionSnapshot struct {
+	Fix         *FixAdmission   `json:",omitempty"`
 	Review      *ReviewerPacket `json:",omitempty"`
 	Version     int
 	Lane        LaneRef
@@ -95,7 +97,7 @@ type RunManifest struct {
 }
 
 func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
-	a := AdmissionSnapshot{Review: c.review, Version: 1, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
+	a := AdmissionSnapshot{Fix: c.fix, Review: c.review, Version: 1, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
 	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
 		return a, errors.New("unsupported execution origin")
 	}
@@ -138,6 +140,9 @@ func validateBudget(b BudgetSnapshot) error {
 // Epoch/token changes cannot silently replace an existing admission. Resume must
 // carry a new Flow NodeRun identity. No Flow store is read or written.
 func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest, err error) {
+	if err := requireFixAdmission(c); err != nil {
+		return out, err
+	}
 	a, err := admissionSnapshot(c)
 	if err != nil {
 		return out, err

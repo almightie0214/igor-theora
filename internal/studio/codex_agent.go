@@ -31,7 +31,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
 	defer cancel()
-	view, selected, err := e.prepareCodexLoop(ctx, c, *r.Budget)
+	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget))
 	if err != nil || view.State != "ready" {
 		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed())
 	}

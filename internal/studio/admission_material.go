@@ -26,6 +26,8 @@ type NodeRunRequest struct {
 	Inputs          json.RawMessage
 	Policy          json.RawMessage
 	ReplayClass     string
+	ReplacedRuns    []string `json:",omitempty"`
+	ContinuationRun string   `json:",omitempty"`
 	Checkpoint      []byte
 	RemainingWork   string
 	BudgetReference string

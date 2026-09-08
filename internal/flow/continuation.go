@@ -28,6 +28,7 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	if result.Class != "parked" && result.Class != "budget_exhausted" {
 		return inheritClaimContinuation(ctx, tx, q, run)
 	}
+	q.ContinuationRun = run
 	q.Checkpoint = result.Checkpoint
 	q.RemainingWork = result.RemainingWork
 	err = tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Resumed')=1 ORDER BY sequence DESC LIMIT 1`, q.Project, run).Scan(&data)
@@ -55,6 +56,8 @@ func inheritClaimContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionReque
 	if receipt.Request == nil {
 		return &IntegrityError{Detail: "missing immutable claim request"}
 	}
+	q.ReplacedRuns = append(append([]string(nil), receipt.Request.ReplacedRuns...), run)
+	q.ContinuationRun = receipt.Request.ContinuationRun
 	q.Checkpoint = receipt.Request.Checkpoint
 	q.RemainingWork = receipt.Request.RemainingWork
 	q.BudgetReference = receipt.Request.BudgetReference

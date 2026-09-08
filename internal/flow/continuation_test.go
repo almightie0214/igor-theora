@@ -63,6 +63,9 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 	if err != nil || second.Request == nil {
 		t.Fatal(second, err)
 	}
+	if second.Request.ContinuationRun != first.Request.RunID {
+		t.Fatal("lost authenticated resume lineage")
+	}
 	assertContinuationBinding(t, *second.Request, "C", "W", "B1")
 	r = replaceContinuationRun(t, r, dbPath, policy, &now, path, claim, second)
 	assertContinuationReplays(t, r, claim, second, resume, resumed, result, settled)
@@ -93,6 +96,9 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 	}
 	if third.Request == nil || third.Request.Ordinal != 3 || third.Request.ClaimToken == second.Request.ClaimToken || used != 1 {
 		t.Fatal(third, used)
+	}
+	if !reflect.DeepEqual(third.Request.ReplacedRuns, []string{second.Request.RunID}) || third.Request.ContinuationRun != second.Request.ContinuationRun {
+		t.Fatal("replacement accounting lineage lost or park lineage changed")
 	}
 	assertContinuationBinding(t, *third.Request, "C", "W", "B1")
 	assertNewContinuation(t, r, *third.Request)
