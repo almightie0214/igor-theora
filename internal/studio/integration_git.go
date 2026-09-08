@@ -1,0 +1,99 @@
+package studio
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+)
+
+func validateIntegrationRepository(ctx context.Context, target IntegrationGitTarget) error {
+	path, err := physicalDirectory(target.Repository)
+	if err != nil || path != target.Repository {
+		return errors.New("pinned physical integration repository required")
+	}
+	bare, err := worktreeCommand(ctx, path, "rev-parse", "--is-bare-repository")
+	if err != nil || bare != "true" {
+		return errors.New("local publication requires bare target; never stale a live checkout")
+	}
+	if !strings.HasPrefix(target.Ref, "refs/heads/") {
+		return errors.New("full integration branch required")
+	}
+	if _, err = worktreeCommand(ctx, path, "check-ref-format", target.Ref); err != nil {
+		return err
+	}
+	return integrationDirectRef(ctx, target)
+}
+
+func integrationDirectRef(ctx context.Context, target IntegrationGitTarget) error {
+	cmd := newWorktreeGitCommand(ctx, target.Repository, "symbolic-ref", "--quiet", "--no-recurse", target.Ref)
+	_, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return errors.New("integration target must be a direct branch")
+	}
+	return nil
+}
+
+// updateIntegrationRef keeps Git's lock through direct-ref inspection. no-deref
+// alone accepts a same-H symbolic ref and replaces it, so a preflight inspection
+// is insufficient. All cooperating Git writers are fenced by prepare's lock.
+func updateIntegrationRef(ctx context.Context, c PublishIntegrationCommand) (string, error) {
+	cmd := newWorktreeGitCommand(ctx, c.Target.Repository, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--stdin")
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return "", err
+	}
+	defer input.Close()
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	defer output.Close()
+	if err = cmd.Start(); err != nil {
+		return "", err
+	}
+	// EOF aborts an uncommitted transaction. Always reap before returning evidence.
+	reader := bufio.NewReader(output)
+	err = runIntegrationTransaction(ctx, c, input, reader)
+	input.Close()
+	waitErr := cmd.Wait()
+	return strings.TrimSpace(diagnostic.String()), errors.Join(err, waitErr)
+}
+
+func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand, input io.Writer, output *bufio.Reader) error {
+	if err := integrationTransactionStep(input, output, "start\n", "start: ok\n"); err != nil {
+		return err
+	}
+	prepare := "option no-deref\nupdate " + c.Target.Ref + " " + c.Admission.Commit + " " + c.Admission.Head + "\nprepare\n"
+	if err := integrationTransactionStep(input, output, prepare, "prepare: ok\n"); err != nil {
+		return err
+	}
+	if err := integrationDirectRef(ctx, c.Target); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return integrationTransactionStep(input, output, "commit\n", "commit: ok\n")
+}
+
+func integrationTransactionStep(input io.Writer, output *bufio.Reader, command, expected string) error {
+	if _, err := io.WriteString(input, command); err != nil {
+		return err
+	}
+	line, err := output.ReadString('\n')
+	if err != nil {
+		return err
+	}
+	if line != expected {
+		return fmt.Errorf("unexpected integration transaction acknowledgement: %q", line)
+	}
+	return nil
+}
