@@ -71,9 +71,9 @@ func allowedBootstrapImport(owner, target string) bool {
 	case "maestro":
 		return target == "bridgewire"
 	case "maestro/incident":
-		// Semantic recovery consumes typed Flow commands, separately from the
-		// database-free process supervisor and without Bridge/Crew/Studio access.
-		return target == "flow"
+		// Semantic recovery consumes Flow commands and Crew's proposal contract,
+		// separately from the database-free supervisor; no Bridge/Studio access.
+		return target == "flow" || target == "crew"
 	case "bridge":
 		return target == "bridgewire" || target == "flow" || target == "crew" || target == "studio"
 	default:

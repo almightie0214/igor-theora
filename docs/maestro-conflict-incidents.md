@@ -60,8 +60,9 @@ Source의 H는 conflict 당시 관측일 뿐 현재 Git head 확인이 아니다
 현재 제공하는 것은 in-process typed composition boundary이며 production process 간 RPC/polling이나
 Conductor provider dispatch를 활성화하지 않는다. 기존 Flow claim이 분석 Node를 실행하는 유일한
 경계다. 후속 composition의 remote adapter는 동일 command/receipt identity와 scope를 보존해야 한다.
-M7-T09는 `Query`의 source/command/receipt와 `ObserveAnalysis`의 accepted proposal을 소비해 제한된
-repair 결정을 구현한다. 새로운 revision으로 재결정하는 정책은 이 소비자의 자동 replay에 넣지 않는다.
+[`DecideRepair`의 제한된 repair 결정](maestro-repair-decisions.md)은 `Query`의 source/command/receipt와
+`ObserveAnalysis`의 accepted proposal을 소비한다. 새로운 revision으로 재결정하는 정책은 이
+소비자의 자동 replay에 넣지 않는다.
 
 ## 검증 evidence
 
