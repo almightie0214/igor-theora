@@ -49,6 +49,7 @@ func TestConflictRepairFixedCandidateKeepsReviewAndPublishFences(t *testing.T) {
 			if err != nil || next.Request != nil {
 				t.Fatal("unsettled target reservation bypassed", next, err)
 			}
+			assertFixedRepairReenters(t, r, c)
 		})
 	}
 }

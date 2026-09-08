@@ -44,6 +44,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS flow_one_integration_target
 CREATE INDEX IF NOT EXISTS flow_integration_order
  ON flow_integration_queue(target,priority DESC,ready_sequence,identity);
 
+-- Scheduling release never deletes retained per-Run resource quarantine.
+CREATE TABLE IF NOT EXISTS flow_integration_releases (
+ reservation TEXT PRIMARY KEY REFERENCES flow_integration_queue(identity),
+ source_run TEXT NOT NULL, evidence BLOB NOT NULL
+);
+
 -- Append-only effect settlement; the original intent remains immutable.
 CREATE TABLE IF NOT EXISTS flow_integration_settlements (
  intent TEXT PRIMARY KEY REFERENCES flow_integration_intents(identity),

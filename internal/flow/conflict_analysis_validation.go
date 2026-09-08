@@ -57,7 +57,7 @@ func validateAnalysisEffects(ctx context.Context, tx *sql.Tx, n IntegrationConfl
 	var count int
 	// An acknowledgment never settles effect ownership. Inspect the durable target
 	// intent and quarantine as well as the source's normalized observation.
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_intents i JOIN flow_integration_queue q ON q.identity=i.reservation LEFT JOIN flow_integration_settlements s ON s.intent=i.identity WHERE q.target=? AND s.intent IS NULL`, n.Target).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_intents i JOIN flow_integration_queue q ON q.identity=i.reservation LEFT JOIN flow_integration_settlements s ON s.intent=i.identity WHERE q.identity=? AND s.intent IS NULL`, n.Reservation).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {
@@ -70,7 +70,7 @@ func validateAnalysisEffects(ctx context.Context, tx *sql.Tx, n IntegrationConfl
 		return ErrConflictAnalysis
 	}
 	var reserved bool
-	if err := tx.QueryRowContext(ctx, `SELECT reserved FROM flow_integration_queue WHERE identity=? AND project=? AND task_id=? AND target=? AND prepare_node=?`, n.Reservation, n.Project, n.Task, n.Target, n.Node).Scan(&reserved); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT (reserved OR EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=flow_integration_queue.identity)) FROM flow_integration_queue WHERE identity=? AND project=? AND task_id=? AND target=? AND prepare_node=?`, n.Reservation, n.Project, n.Task, n.Target, n.Node).Scan(&reserved); err != nil {
 		return err
 	}
 	if !reserved {

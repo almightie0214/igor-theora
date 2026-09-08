@@ -80,5 +80,6 @@ Review round 1의 envelope 수정은 `review-bridge.log`, `review-suite.log`/`re
 통과했고 fresh structural checker의 hard/blocking finding은 0건이다.
 실제 provider 호출이나 target ref 게시, 다른 플랫폼 native 실행을 검증했다고 주장하지 않는다.
 
-기존 conflict target 예약의 effect-aware 해제·이관은 M7-T12다. 현재 Flow에서는 정산 전 새 Prepare
-claim이 차단된다. Studio Git fixture의 fresh candidate 검증은 예약을 우회하는 production 경로가 아니다.
+기존 conflict target 예약은 [통합 예약 정산](integration-reservation-settlement.md)의
+`SettleIntegrationReservation`으로 해제한다. 정산 전 새 Prepare claim은 차단되며, 정산 뒤에도
+기존 queue/resource admission과 최신 H의 fresh candidate 검증을 우회하지 않는다.

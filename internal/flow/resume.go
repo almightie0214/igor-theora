@@ -92,7 +92,7 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 	if !resumable(result, c.BudgetReference) {
 		return q, ErrResumeDenied
 	}
-	return q, nil
+	return q, rejectIntegrationCheckpointResume(ctx, tx, q)
 }
 func resumable(c SettleCommand, budget string) bool {
 	if c.EffectState != "settled" || c.ReplayClass != ReplaySideEffectFree || len(c.Checkpoint) == 0 {
