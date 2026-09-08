@@ -1,3 +1,16 @@
+-- Durable outbox and a separate immutable delivery receipt. Ack is not repair
+-- admission, effect settlement, or Maestro store ownership.
+CREATE TABLE IF NOT EXISTS flow_integration_conflicts (
+ identity TEXT PRIMARY KEY, project TEXT NOT NULL, run_id TEXT NOT NULL,
+ result_id TEXT NOT NULL, sequence INTEGER NOT NULL UNIQUE REFERENCES flow_events(sequence),
+ evidence BLOB NOT NULL, UNIQUE(project,run_id),
+ FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+);
+CREATE TABLE IF NOT EXISTS flow_integration_conflict_receipts (
+ identity TEXT PRIMARY KEY REFERENCES flow_integration_conflicts(identity),
+ evidence BLOB NOT NULL
+);
+
 -- Queue ownership spans NodeRuns; a settled Run does not release the target.
 CREATE TABLE IF NOT EXISTS flow_integration_queue (
  identity TEXT PRIMARY KEY, target TEXT NOT NULL CHECK(length(target)>0),

@@ -14,8 +14,9 @@ import (
 // PreparationArtifact carries either a valid candidate or retained conflict,
 // never both. Operational failures stay on the normal executor error path.
 type PreparationArtifact struct {
-	Candidate *studio.CandidateReference          `json:",omitempty"`
-	Conflict  *studio.PreparationFailureReference `json:",omitempty"`
+	Candidate        *studio.CandidateReference          `json:",omitempty"`
+	Conflict         *studio.PreparationFailureReference `json:",omitempty"`
+	ConflictEvidence *flow.IntegrationConflictEvidence   `json:",omitempty"`
 }
 
 // PrepareIntegrationArtifact is trusted executor composition, not scheduling or
@@ -47,7 +48,14 @@ func PrepareIntegrationArtifact(ctx context.Context, q flow.ExecutionRequest, c 
 		if !errors.As(err, &failure) || failure.Evidence.Kind != "integration_conflict" {
 			return "", flow.ArtifactOutput{}, err
 		}
-		outcome, payload = flow.DevelopmentConflict, PreparationArtifact{Conflict: &failure.Reference}
+		e := failure.Evidence
+		normalized := flow.IntegrationConflictEvidence{
+			PreparationRun: q.RunID, TargetRef: e.TargetRef, Head: e.Head,
+			ImplementationCommit: e.ImplementationCommit, MergeBases: e.MergeBases,
+			Strategy: e.Strategy, Effect: e.Effect,
+			Reference: flow.ConflictReference{Object: failure.Reference.Object, Digest: failure.Reference.Digest},
+		}
+		outcome, payload = flow.DevelopmentConflict, PreparationArtifact{Conflict: &failure.Reference, ConflictEvidence: &normalized}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
