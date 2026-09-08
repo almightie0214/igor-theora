@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type structuralReport struct {
@@ -48,11 +49,47 @@ func validateStructuralReport(report structuralReport) error {
 	return nil
 }
 
+// Checker field names are lowercase ASCII. Validate the complete JSON before
+// projecting it so duplicate keys, decoder case/Unicode aliases and malformed
+// UTF-8 cannot erase findings. Extra report detail stays in the original stdout.
+func decodeStructuralReport(raw []byte, report *structuralReport) error {
+	canonical, err := canonicalJSONObject(raw)
+	if err != nil {
+		return err
+	}
+	var value any
+	if err = json.Unmarshal(canonical, &value); err != nil {
+		return err
+	}
+	if !structuralReportKeys(value) {
+		return errors.New("noncanonical checker field name")
+	}
+	return json.Unmarshal(canonical, report)
+}
+
+func structuralReportKeys(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if key == "" || strings.Trim(key, "abcdefghijklmnopqrstuvwxyz_0123456789") != "" || !structuralReportKeys(child) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if !structuralReportKeys(child) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Keep stdout verbatim, including every soft finding, for Review. Exit alone is
 // never a pass: malformed/incomplete reports remain operational failures.
 func classifyStructuralGate(a *StructuralGateArtifact) error {
 	var report structuralReport
-	if err := json.Unmarshal(a.Check.Stdout, &report); err != nil {
+	if err := decodeStructuralReport(a.Check.Stdout, &report); err != nil {
 		return errors.New("checker did not emit a JSON report")
 	}
 	if err := validateStructuralReport(report); err != nil {
