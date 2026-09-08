@@ -67,11 +67,11 @@ func TestRegistryRejectsInvalidIdentityAndReferences(t *testing.T) {
 
 func TestDefaultRoleContracts(t *testing.T) {
 	roles := DefaultRoles()
-	if len(roles) != 3 {
+	if len(roles) != 4 {
 		t.Fatalf("roles: %v", roles)
 	}
-	outputs := []OutputContract{OutputImplementation, OutputReview, OutputRevisedArtifact}
-	tendencies := []ExecutionTendency{TendencyContinuous, TendencyDeep, TendencyContinuous}
+	outputs := []OutputContract{OutputImplementation, OutputReview, OutputRevisedArtifact, OutputRepairProposal}
+	tendencies := []ExecutionTendency{TendencyContinuous, TendencyDeep, TendencyContinuous, TendencyDeep}
 	for i, role := range roles {
 		if role.Output != outputs[i] || role.Tendency != tendencies[i] {
 			t.Fatalf("contract: %+v", role)

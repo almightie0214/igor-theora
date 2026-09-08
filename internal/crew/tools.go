@@ -44,8 +44,9 @@ func (s EffectiveToolSet) Allows(id ToolID) bool {
 // Caller binds role, authority and scopes to the selected Agent/Project revision;
 // this pure calculation does not authenticate identities or resolve revisions.
 // Unknown references are omitted, duplicate grants collapse, malformed identities
-// and duplicate catalog entries fail without a partial result. Reviewer exposure
-// is capped at read/diff/review submission even if configuration grants more.
+// and duplicate catalog entries fail without a partial result. Reviewer and
+// Conductor exposure is capped at their read/submission Tools even if
+// configuration grants more.
 func ResolveEffectiveTools(role RoleID, catalog []ToolID, authority ToolAuthority, scopes ToolScopes) (EffectiveToolSet, error) {
 	if err := addIdentity(map[RoleID]bool{}, role, true, "role"); err != nil {
 		return EffectiveToolSet{}, err
@@ -76,7 +77,12 @@ func ResolveEffectiveTools(role RoleID, catalog []ToolID, authority ToolAuthorit
 }
 
 func toolAllowed(id ToolID, role RoleID, a ToolAuthority, s ToolScopes) bool {
-	if role == RoleReviewer && id != "workspace.read" && id != "workspace.diff" && id != "review.submit" {
+	if role == RoleReviewer && !slices.Contains([]ToolID{"workspace.read", "workspace.diff", "review.submit"}, id) {
+		return false
+	}
+	// Bootstrap Conductor proposes repairs; even broader configured grants cannot
+	// turn diagnosis into source writes, review approval or Graph mutation.
+	if role == RoleConductor && !slices.Contains([]ToolID{"incident.read", "workspace.read", "workspace.diff", "repair.propose"}, id) {
 		return false
 	}
 	if slices.Contains(a.Deny, id) || slices.Contains(s.Deny, id) {
