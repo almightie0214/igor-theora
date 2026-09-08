@@ -39,6 +39,12 @@ func workspaceTool(workspace string, c ToolCall) ([]byte, error) {
 	if c.Tool == "workspace.write" {
 		return createWorkspaceFile(root, c)
 	}
+	return readWorkspaceFile(root, c)
+}
+
+// Read the bounded regular file through the validated root, then apply the
+// optional byte range advertised by the native workspace.read contract.
+func readWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
 	f, err := root.Open(c.Path)
 	if err != nil {
 		return nil, err
@@ -55,7 +61,13 @@ func workspaceTool(workspace string, c ToolCall) ([]byte, error) {
 	if len(data) > MaxToolSourceBytes {
 		return nil, errors.New("source too large")
 	}
-	return data, err
+	if err != nil || c.Limit == 0 {
+		return data, err
+	}
+	if c.Offset > len(data) {
+		return nil, ErrConflict
+	}
+	return data[c.Offset : c.Offset+min(c.Limit, len(data)-c.Offset)], nil
 }
 
 func createWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {

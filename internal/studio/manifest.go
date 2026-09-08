@@ -68,6 +68,7 @@ type ExecutionScope struct {
 	ApprovalID  string
 }
 type AdmissionCommand struct {
+	review      *ReviewerPacket // Only AdmitReviewer may construct this binding.
 	Lane        LaneRef
 	Origin      ExecutionOrigin
 	Crew        CrewMaterial
@@ -76,6 +77,7 @@ type AdmissionCommand struct {
 	Budget      BudgetSnapshot
 }
 type AdmissionSnapshot struct {
+	Review      *ReviewerPacket `json:",omitempty"`
 	Version     int
 	Lane        LaneRef
 	Origin      ExecutionOrigin
@@ -93,7 +95,7 @@ type RunManifest struct {
 }
 
 func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
-	a := AdmissionSnapshot{Version: 1, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
+	a := AdmissionSnapshot{Review: c.review, Version: 1, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
 	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
 		return a, errors.New("unsupported execution origin")
 	}

@@ -1,0 +1,162 @@
+package studio
+
+import (
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"strings"
+)
+
+// reviewerGit preserves literal bytes and fails rather than truncating evidence.
+// No working-tree filters, external diff drivers, replacement objects or fetches.
+func reviewerGit(ctx context.Context, repo string, args ...string) ([]byte, error) {
+	cmd := newWorktreeGitCommand(ctx, repo, args...)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(pipe, MaxManifestBytes+1))
+	if readErr != nil || len(data) > MaxManifestBytes {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, errors.New("review Git evidence incomplete or oversized")
+	}
+	if err = cmd.Wait(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func reviewerSources(ctx context.Context, c ReviewerCommand, tree string) (map[string][]byte, error) {
+	out := make(map[string][]byte)
+	total := 0
+	for _, path := range c.SourcePaths {
+		if _, exists := out[path]; exists {
+			return nil, ErrConflict
+		}
+		data, err := reviewerSource(ctx, c.Repository, tree, path)
+		if err != nil {
+			return nil, err
+		}
+		total += len(data)
+		if total > MaxManifestBytes {
+			return nil, errors.New("review sources exceed storage bound")
+		}
+		out[path] = data
+	}
+	return out, nil
+}
+
+// Reviewer reads must never silently lose the tail with no authorized reopen Tool.
+func reviewerToolSource(ctx context.Context, repo, tree string, c ToolCall) ([]byte, error) {
+	data, err := reviewerSource(ctx, repo, tree, c.Path)
+	if err != nil {
+		return nil, err
+	}
+	if c.Offset > len(data) {
+		return nil, ErrConflict
+	}
+	if c.Limit == 0 {
+		if len(data) > MaxToolOutputBytes {
+			return nil, errors.New("bounded Offset/Limit required for large Reviewer source")
+		}
+		return data, nil
+	}
+	return data[c.Offset : c.Offset+min(c.Limit, len(data)-c.Offset)], nil
+}
+
+func reviewerSource(ctx context.Context, repo, tree, path string) ([]byte, error) {
+	if err := validateWorkspacePath(repo, path); err != nil {
+		return nil, err
+	}
+	// Literal pathspec prevents glob/magic expansion. Reject symlink and gitlink
+	// modes rather than following candidate-controlled links into host/private data.
+	entry, err := reviewerGit(ctx, repo, "ls-tree", "-z", tree, "--", ":(literal)"+path)
+	if err != nil {
+		return nil, err
+	}
+	metadata, name, ok := strings.Cut(string(entry), "\t")
+	fields := strings.Fields(metadata)
+	if !ok || name != path+"\x00" || len(fields) != 3 {
+		return nil, errors.New("exact review source missing")
+	}
+	if (fields[0] != "100644" && fields[0] != "100755") || fields[1] != "blob" || !exactGitOID(fields[2]) {
+		return nil, errors.New("review source must be a regular Git blob")
+	}
+	return reviewerGit(ctx, repo, "cat-file", "blob", fields[2])
+}
+
+func reviewerGate(c ReviewerCommand, a CandidateArtifact) (StructuralGateArtifact, error) {
+	g, err := ReadStructuralGate(c.Gate)
+	if err != nil {
+		return g, err
+	}
+	if err = reviewerGateBinding(c, a, g); err != nil {
+		return g, err
+	}
+	if err = structuralProcessComplete(g.Build); err != nil {
+		return g, err
+	}
+	if g.Build.ExitCode != 0 || g.BinaryDigest == ([32]byte{}) {
+		return g, ErrConflict
+	}
+	if err = structuralProcessComplete(g.Check); err != nil {
+		return g, err
+	}
+	original := g
+	if err = classifyStructuralGate(&g); err != nil {
+		return g, err
+	}
+	if g.Outcome != original.Outcome || g.PolicyRevision != original.PolicyRevision || g.SoftWarnings != original.SoftWarnings {
+		return g, ErrConflict
+	}
+	return g, nil
+}
+
+func reviewerGateBinding(c ReviewerCommand, a CandidateArtifact, g StructuralGateArtifact) error {
+	if g.Candidate != c.Candidate || g.Command.Candidate != c.Candidate || g.Head != a.Head || g.Commit != a.Commit || g.Tree != a.Tree || g.Error != "" {
+		return ErrConflict
+	}
+	return nil
+}
+
+func reviewerScratch(ctx context.Context, c ReviewerCommand, w WorktreeReceipt) error {
+	scratch, err := physicalDirectory(c.Scratch)
+	if err != nil || scratch != filepath.Clean(c.Scratch) {
+		return errors.New("physical Reviewer scratch required")
+	}
+	common, err := gitPhysicalPath(ctx, c.Repository, "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	roots := []string{c.Repository, w.Path, common}
+	// Scratch must also avoid sibling implementation/resolver worktrees.
+	listing, err := reviewerGit(ctx, c.Repository, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	for _, field := range strings.Split(string(listing), "\x00") {
+		if root, ok := strings.CutPrefix(field, "worktree "); ok {
+			roots = append(roots, root)
+		}
+	}
+	for _, root := range roots {
+		physical, err := physicalDirectory(root)
+		if err != nil {
+			return err
+		}
+		if reviewerPathsOverlap(physical, scratch) {
+			return errors.New("Reviewer scratch overlaps source or Git storage")
+		}
+	}
+	return nil
+}
+
+func reviewerPathsOverlap(a, b string) bool {
+	a, b = strings.ToLower(filepath.Clean(a)), strings.ToLower(filepath.Clean(b))
+	return a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator))
+}

@@ -104,6 +104,9 @@ func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current 
 	if err != nil {
 		return m, err
 	}
+	if m.Admission.Review != nil {
+		return m, errors.New("Reviewer processes denied")
+	}
 	var crew struct{ Tools []string }
 	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
 		return m, err

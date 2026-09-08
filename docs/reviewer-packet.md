@@ -1,0 +1,35 @@
+# 독립 Reviewer packet과 Studio admission
+
+이 문서는 Studio의 [`AdmitReviewer`](../internal/studio/reviewer.go) 소비 경계와 실제 권한 보장을 설명한다. 독립성의 정본은 [독립 Reviewer](agents-and-runtime.md#독립-reviewer)다. Provider dispatch, verdict 수락, Fix 배정, publish와 Task 완료는 이 API의 책임이 아니다.
+
+## 입력과 봉인
+
+신뢰된 Flow/Crew composition은 `ReviewerCommand`에 인증된 Review `NodeRunRequest`, Reviewer `CrewMaterial`, budget, Task 명세·acceptance, 승인 repository, `CandidateReference`, `StructuralGateReference`, 필요한 source path와 별도 scratch를 전달한다. Agent Tool에 이 API를 노출하지 않는다. Caller는 명세와 source 선택을 Task 정본에서 가져오며 임의 대화로 대체하지 않는다.
+
+`AdmitReviewer`는 다음을 직접 해석한 `ReviewerPacket`을 기존 `RunManifest.Admission.Review`에 원자적으로 봉인한다.
+
+- C의 commit/tree/base와 private Lane 없는 implementation provenance
+- 고정 H, M commit/tree, H 대비 M의 literal Git diff
+- M tree에서 읽은 필요한 regular Git blob
+- exact candidate에 연결된 gate reference, canonical checker stdout·stderr·exit, policy revision과 soft warning
+- Reviewer Role Contract와 실제 execution guarantee
+
+Gate의 불완전 실행·operational failure·변조·다른 candidate/tree binding은 거부한다. Hard violation은 그대로 Review evidence에 남기며 pass나 Task 성공으로 변환하지 않는다. Packet이 manifest 저장 한도를 넘으면 잘라서 성공시키지 않고 실패한다.
+
+`Request`의 graph body, input payload, checkpoint, remaining work를 복사하지 않는다. Run identity별 별도 Room/Lane을 만들어 Implementer/resolver Room의 private/shared journal을 모두 제외한다. 같은 Run의 동일 재전송은 기존 manifest를 반환하며, 명세·후보·gate·권한 변경은 충돌이다. 중간 중단은 빈 Room/Lane을 남길 수 있지만 부분 packet을 dispatchable Run으로 만들지 않는다. `Manifest(ctx, lane, run)`은 저장한 exact packet을 재열람한다.
+
+## 권한과 실행 보장
+
+Crew의 Reviewer role·contract와 read/diff/review 제출 allowlist를 확인한다. Studio가 실제 제공하는 `workspace.read`는 mutable checkout이 아니라 manifest의 고정 tree에서 blob을 읽는다. Literal path만 허용하고 `.git`, traversal, symlink, gitlink, 없는 source를 거부한다. 큰 파일은 명시 `Offset`/`Limit`으로 읽으며 reopen 수단 없이 tail을 잘라 성공시키지 않는다.
+
+Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratch는 repository, Git common storage, candidate와 등록된 sibling worktree 어느 것과도 겹칠 수 없다. Scratch는 host evidence용이며 Reviewer write grant가 아니다. Process profile과 approval을 상속하지 않는다. 보장은 broker의 read-only 정책이지 OS sandbox가 아니며 신뢰된 host/operator의 파일 변경을 막는다는 주장을 하지 않는다. Git 읽기는 Studio 내부 object reader이고 candidate 프로그램을 실행하지 않는다.
+
+Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 후속 executor는 새 Reviewer Run에서 context를 시작하고 다른 Run의 history/native continuation을 수입하지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
+
+Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 후속 Flow 경계다.
+
+## 소비와 검증 경계
+
+신뢰된 caller는 `AdmitReviewer`의 반환값에서 `manifest.ID`와 `manifest.Admission.Lane`을 소비한다. 기존 Studio context·Tool·process 경계는 저장된 `Admission.Review`로 이 Run의 정책을 적용한다. 일반 `Admit`에 임의 packet을 주입할 수 없으며, 이 API만으로 Bridge scheduler에 Review dispatch를 등록하거나 Flow verdict를 수락하지 않는다. 후속 composition은 인증된 claim에서 이 command를 구성하고 반환한 독립 Lane/Run을 executor에 전달해야 한다.
+
+`go test ./internal/studio -run TestReviewer -count=1`은 실제 Git candidate와 fresh checker를 사용하는 Windows/amd64 검증이다. Packet의 읽을 수 있는 모델 입력, private context 제외, replay/reopen, host source 변경 뒤 exact object 읽기, native Tool의 큰 source 재열람, 쓰기/process 거부와 잘못된 gate·source·scratch를 검사한다. Checker 실행을 보장하지 않는 플랫폼에서는 관련 fixture를 skip하며 native 실행 PASS로 간주하지 않는다. 정확한 검증·독립 리뷰·통합 근거는 해당 PR에 기록한다.
