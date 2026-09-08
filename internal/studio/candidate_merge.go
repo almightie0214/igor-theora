@@ -11,7 +11,7 @@ import (
 )
 
 func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, implementation ImplementationArtifact) (CandidateArtifact, error) {
-	a := CandidateArtifact{TargetRef: c.TargetRef, Head: c.Workspace.Base, Implementation: c.Implementation, StrategyRevision: c.StrategyRevision, Preparation: candidateProvenance(r)}
+	a := CandidateArtifact{TargetRef: c.TargetRef, Head: c.Workspace.Base, Implementation: c.Implementation, Strategy: c.Strategy, Preparation: candidateProvenance(r)}
 	var err error
 	if err = rejectCandidateMergeConfig(ctx, r.Path); err != nil {
 		return a, err
@@ -40,7 +40,7 @@ func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, 
 	}
 	// Only the allocated private branch advances. Git materializes the exact tree;
 	// no file copying, target checkout reset, merge hook, or automatic commit runs.
-	if _, err = worktreeCommand(ctx, r.Path, "-c", "merge.autoStash=false", "merge", "--ff-only", "--no-edit", "--no-autostash", "--", a.Commit); err != nil {
+	if _, err = preparationCommand(ctx, r.Path, "-c", "merge.autoStash=false", "merge", "--ff-only", "--no-edit", "--no-autostash", "--", a.Commit); err != nil {
 		return a, err
 	}
 	if err = validateImplementationCheckout(ctx, r, a.Commit); err != nil {
@@ -51,7 +51,7 @@ func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, 
 }
 
 // Ambient merge configuration (including custom executable drivers) cannot silently
-// change a named strategy revision. A future policy may explicitly snapshot it.
+// change a named strategy. A future policy may explicitly snapshot it.
 func rejectCandidateMergeConfig(ctx context.Context, repo string) error {
 	cmd := newWorktreeGitCommand(ctx, repo, "config", "--get-regexp", "^merge\\.")
 	out, err := cmd.CombinedOutput()
@@ -99,25 +99,19 @@ func createCandidateMerge(ctx context.Context, repo, head, commit string) (strin
 	// Empty core.attributesFile disables configured and default user attributes;
 	// GIT_ATTR_NOSYSTEM disables installation attributes. Tracked .gitattributes
 	// still participate in Git semantics and are retained with H/C.
-	merge := newWorktreeGitCommand(ctx, repo, "-c", "core.attributesFile=", "-c", "merge.renames=true", "-c", "merge.renameLimit=0", "-c", "merge.directoryRenames=conflict", "-c", "merge.renormalize=false", "merge-tree", "--write-tree", "-Xfind-renames=50%", "-Xno-renormalize", head, commit)
+	merge := newWorktreeGitCommand(ctx, repo, "-c", "core.attributesFile=", "-c", "merge.renames=true", "-c", "merge.renameLimit=0", "-c", "merge.directoryRenames=conflict", "-c", "merge.renormalize=false", "merge-tree", "--write-tree", "-z", "-Xfind-renames=50%", "-Xno-renormalize", head, commit)
 	merge.Env = append(merge.Env, "GIT_ATTR_NOSYSTEM=1")
-	data, err := merge.CombinedOutput()
-	out := strings.TrimSpace(string(data))
+	evidence, runErr := runPreparationGit(merge, "merge-tree")
+	tree, err := parseCandidateMerge(evidence, runErr, ctx.Err() != nil)
 	if err != nil {
-		// Conflict and operational error both fail closed. Typed source-linked
-		// conflict/effect reconciliation belongs to the subsequent executor boundary.
-		return "", fmt.Errorf("candidate merge-tree failed: %w: %s", err, out)
+		return "", err
 	}
-	tree := strings.Fields(out)
-	if len(tree) != 1 || !exactGitOID(tree[0]) {
-		return "", errors.New("merge-tree did not produce one clean tree")
-	}
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree[0], "-p", head, "-p", commit)
+	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", head, "-p", commit)
 	cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
 	cmd.Stdin = strings.NewReader("Studio integration candidate\n")
-	data, err = cmd.CombinedOutput()
+	evidence, err = runPreparationGit(cmd, "commit-tree")
 	if err != nil {
-		return "", fmt.Errorf("create candidate commit: %w: %s", err, data)
+		return "", &preparationGitError{evidence: evidence, cause: err}
 	}
-	return strings.TrimSpace(string(data)), nil
+	return strings.TrimSpace(string(evidence.Stdout)), nil
 }

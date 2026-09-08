@@ -65,7 +65,7 @@ func TestCandidateRejectsUnsafePreparation(t *testing.T) {
 			case "same-run":
 				c.Workspace.Origin.RunID = implementation.Worktree.Origin.RunID
 			case "strategy":
-				c.StrategyRevision = "ours"
+				c.Strategy = "ours"
 			case "short-ref":
 				c.TargetRef = "HEAD"
 			case "dirty-workspace":
