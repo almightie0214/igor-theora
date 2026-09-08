@@ -67,6 +67,9 @@ func TestPublishIntegrationCASBoundary(t *testing.T) {
 			if raw, err := updateIntegrationRef(context.Background(), c); err == nil {
 				t.Fatalf("CAS accepted raced %s target: %s", kind, raw)
 			}
+			if err := validateIntegrationCheckoutFence(c.Target); err != nil {
+				t.Fatal("aborted transaction left checkout fence", err)
+			}
 			if kind != "head" {
 				if got := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "symbolic-ref", c.Target.Ref)); got != "refs/heads/alias" {
 					t.Fatal("symbolic target changed", got)

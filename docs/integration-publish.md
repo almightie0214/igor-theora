@@ -11,7 +11,9 @@
 
 ## 현재 지원 범위
 
-`Kind="local"`인 physical bare repository의 direct `refs/heads/*`만 게시한다. Target에는 exact M과 그 reachable objects가 이미 있어야 한다. Source와 target이 같은 bare object store를 사용하거나 사전 object staging이 끝난 구성이 대상이다. Linked worktree를 포함한 live checkout을 ref 갱신으로 stale하게 만드는 경로는 제공하지 않는다.
+`Kind="local"`인 physical bare repository의 direct `refs/heads/*`만 게시한다. Target에는 exact M과 그 reachable objects가 이미 있어야 한다. Source와 target이 같은 bare object store를 사용하거나 사전 object staging이 끝난 구성이 대상이다. Target은 linked worktree registration이 없는 전용 bare 게시 저장소여야 한다. 기존 `worktrees` 경로는 비어 있는 디렉터리도 거부한다.
+
+게시 executor는 Git common directory의 `worktrees` 경로에 exclusive regular file을 만들고 ref transaction이 끝날 때까지 유지한다. 기존 linked checkout이 있으면 획득이 실패하고, 보유 중에는 Git이 registration directory를 만들 수 없어 동시 checkout 부착도 실패한다. 정상 반환에서는 자신의 파일 identity를 확인한 뒤 해제한다. Crash나 fence 기록/해제 실패로 파일이 남으면 다음 게시를 실패 폐쇄하며 자동 제거하지 않는다. 파일에는 intent/reservation/Run/H/M만 기록하고 mutation authority는 저장하지 않는다. 남은 fence는 해당 intent의 effect를 확인한 후 운영자가 정산해야 한다.
 
 Remote transport, 자동 object transfer, credential 선택은 아직 연결하지 않았으며 mutation 전에 실패 폐쇄한다. 일반 `ls-remote` 후 무조건 `push`나 `--force-with-lease`로 이 경계를 우회하지 않는다. Remote 지원에는 같은 transport transaction에서 expected-H를 보장하는 구현과 별도 검증이 필요하다.
 

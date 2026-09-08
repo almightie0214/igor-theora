@@ -20,6 +20,13 @@ func validateIntegrationRepository(ctx context.Context, target IntegrationGitTar
 	if err != nil || bare != "true" {
 		return errors.New("local publication requires bare target; never stale a live checkout")
 	}
+	common, err := gitPhysicalPath(ctx, path, "--git-common-dir")
+	if err != nil || common != path {
+		return errors.New("publication requires the physical bare common directory")
+	}
+	if err := validateIntegrationCheckoutFence(target); err != nil {
+		return err
+	}
 	if !strings.HasPrefix(target.Ref, "refs/heads/") {
 		return errors.New("full integration branch required")
 	}
@@ -42,7 +49,12 @@ func integrationDirectRef(ctx context.Context, target IntegrationGitTarget) erro
 // updateIntegrationRef keeps Git's lock through direct-ref inspection. no-deref
 // alone accepts a same-H symbolic ref and replaces it, so a preflight inspection
 // is insufficient. All cooperating Git writers are fenced by prepare's lock.
-func updateIntegrationRef(ctx context.Context, c PublishIntegrationCommand) (string, error) {
+func updateIntegrationRef(ctx context.Context, c PublishIntegrationCommand) (raw string, err error) {
+	release, err := acquireIntegrationCheckoutFence(c)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	cmd := newWorktreeGitCommand(ctx, c.Target.Repository, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--stdin")
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic
