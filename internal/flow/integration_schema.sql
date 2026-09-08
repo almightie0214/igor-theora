@@ -11,6 +11,14 @@ CREATE TABLE IF NOT EXISTS flow_integration_conflict_receipts (
  evidence BLOB NOT NULL
 );
 
+-- One analysis admission per immutable conflict, independent of delivery/command IDs.
+CREATE TABLE IF NOT EXISTS flow_conflict_analyses (
+ identity TEXT PRIMARY KEY REFERENCES flow_integration_conflicts(identity),
+ project TEXT NOT NULL, task_id TEXT NOT NULL, digest BLOB NOT NULL,
+ evidence BLOB NOT NULL,
+ FOREIGN KEY(project,task_id) REFERENCES flow_tasks(project,id)
+);
+
 -- Queue ownership spans NodeRuns; a settled Run does not release the target.
 CREATE TABLE IF NOT EXISTS flow_integration_queue (
  identity TEXT PRIMARY KEY, target TEXT NOT NULL CHECK(length(target)>0),

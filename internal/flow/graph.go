@@ -60,6 +60,8 @@ type Node struct {
 	Outputs     []Port
 	// A pointer distinguishes an omitted policy from explicit zero retries.
 	Policy *RetryPolicy
+	// ConflictAnalysis is Flow-authenticated read context, not Tool authority.
+	ConflictAnalysis *ConflictAnalysisMaterial `json:",omitempty"`
 }
 
 // Port is required and single-bound. Optional/default/multi-producer inputs

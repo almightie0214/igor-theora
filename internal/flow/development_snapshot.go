@@ -8,6 +8,11 @@ import (
 
 func validateDevelopmentInitial(b GoalBundle) error {
 	for _, task := range b.Tasks {
+		for _, node := range task.Graph.Nodes {
+			if node.ConflictAnalysis != nil {
+				return ErrConflictAnalysis
+			}
+		}
 		if task.Graph.Development == nil {
 			continue
 		}

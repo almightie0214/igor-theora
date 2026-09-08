@@ -42,6 +42,11 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 				p := *n.Policy
 				n.Policy = &p
 			}
+			if n.ConflictAnalysis != nil {
+				m := *n.ConflictAnalysis
+				m.Source.Evidence.MergeBases = append([]string{}, m.Source.Evidence.MergeBases...)
+				n.ConflictAnalysis = &m
+			}
 			n.Outcomes = sortValues(n.Outcomes)
 			n.Inputs = sortValues(n.Inputs)
 			n.Outputs = sortValues(n.Outputs)

@@ -70,5 +70,5 @@ M7-T06 기준 base는 `94974e2307445f7843f63d3cb8888815aa03b511`이다.
 Studio를 `^Test[A-M]`, `^Test[N-Q]`, `^Test[R-Z]`로 나누어 모두 통과시켰다. Windows native 검증이며
 다른 플랫폼 실행을 의미하지 않는다.
 
-후속 M7-T15/M7-T08은 이 source identity/receipt를 소비하여 analysis admission과 Maestro incident를
-각 owner의 transaction으로 연결해야 한다. 이번 변경은 Conductor/repair 실행을 활성화하지 않는다.
+[Flow conflict 분석 admission](flow-conflict-analysis.md)은 이 source identity/receipt를 소비하여
+analysis Node를 원자적으로 연결한다. M7-T08의 Maestro incident 저장과 repair 실행은 별도 owner 경계다.
