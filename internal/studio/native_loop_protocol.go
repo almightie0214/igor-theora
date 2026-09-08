@@ -16,7 +16,7 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 		var schema string
 		switch name {
 		case "workspace.read":
-			schema = `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`
+			schema = `{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32768}},"required":["path"],"dependentRequired":{"offset":["limit"],"limit":["offset"]},"additionalProperties":false}`
 		case "workspace.write":
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`
 		case "source.read":
@@ -93,6 +93,9 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	}
 	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}}
 	keys, ok := expected[call.Name]
+	if call.Name == "workspace.read" && len(fields) > 1 {
+		keys = []string{"path", "offset", "limit"}
+	}
 	if !ok || len(fields) != len(keys) {
 		return out, ErrConflict
 	}
@@ -117,14 +120,22 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		}
 	}
 	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
-	if call.Name == "source.read" {
-		if out.Source == "" || out.Offset < 0 || out.Limit < 1 || out.Limit > MaxToolOutputBytes {
-			return out, ErrConflict
-		}
-	} else if out.Path == "" {
-		return out, ErrConflict
+	return out, validateNativeToolArguments(out, len(fields))
+}
+
+func validateNativeToolArguments(c ToolCall, fields int) error {
+	if c.Tool == "source.read" && c.Source == "" {
+		return ErrConflict
 	}
-	return out, nil
+	if c.Tool != "source.read" && c.Path == "" {
+		return ErrConflict
+	}
+	if c.Tool == "source.read" || (c.Tool == "workspace.read" && fields > 1) {
+		if c.Offset < 0 || c.Limit < 1 || c.Limit > MaxToolOutputBytes {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 func sameNativeDefinition(a, b InvocationToolDefinition) bool {

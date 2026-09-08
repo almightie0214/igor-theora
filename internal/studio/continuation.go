@@ -93,6 +93,8 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 	// protected from retirement but must not inherit Crew/Role authority.
 	inputs := admission.Origin.NodeRun.InputProjection
 	admission.Origin.NodeRun.InputProjection = nil
+	review := admission.Review
+	admission.Review = nil
 	fixed, err := json.Marshal(admission)
 	if err != nil {
 		return err
@@ -100,6 +102,13 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 	v.messages = []ContextMessage{
 		{Role: "system", Content: string(fixed)},
 		{Role: "user", Content: string(inputs)},
+	}
+	if review != nil {
+		raw, e := reviewerContext(review)
+		if e != nil {
+			return e
+		}
+		v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(raw)})
 	}
 	checkpoint, _ := json.Marshal(struct{ Checkpoint, RemainingWork string }{c.Checkpoint, c.RemainingWork})
 	v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(checkpoint)})

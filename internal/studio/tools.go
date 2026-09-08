@@ -99,7 +99,11 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	if c.Tool == "source.read" {
 		source, err = s.toolSource(ctx, c)
 	} else if err = ctx.Err(); err == nil {
-		source, err = workspaceTool(m.Admission.Execution.Workspace, c)
+		if review := m.Admission.Review; review != nil {
+			source, err = reviewerToolSource(ctx, m.Admission.Execution.Workspace, review.Tree, c)
+		} else {
+			source, err = workspaceTool(m.Admission.Execution.Workspace, c)
+		}
 	}
 	r.Status = ToolSucceeded
 	if err != nil {
@@ -174,6 +178,9 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err != nil {
 		return RunManifest{}, err
+	}
+	if m.Admission.Review != nil && c.Tool != "workspace.read" {
+		return RunManifest{}, errors.New("Reviewer Tool denied")
 	}
 	var crew struct{ Tools []string }
 	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
