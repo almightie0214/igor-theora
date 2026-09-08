@@ -109,6 +109,9 @@ func buildConflictAnalysisRevision(b GoalBundle, c RequestConflictAnalysisComman
 }
 
 func validateConflictAnalysisGraph(g ExecutionGraph) error {
+	if err := validateConflictRepairGraph(g); err != nil {
+		return err
+	}
 	var p *ConflictAnalysisPolicy
 	if g.Development != nil {
 		p = g.Development.ConflictAnalysis

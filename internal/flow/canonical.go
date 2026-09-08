@@ -47,6 +47,15 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 				m.Source.Evidence.MergeBases = append([]string{}, m.Source.Evidence.MergeBases...)
 				n.ConflictAnalysis = &m
 			}
+			if n.ConflictRepair != nil {
+				m := *n.ConflictRepair
+				m.Source.Evidence.MergeBases = append([]string{}, m.Source.Evidence.MergeBases...)
+				if m.Command.Assignment != nil {
+					a := *m.Command.Assignment
+					m.Command.Assignment = &a
+				}
+				n.ConflictRepair = &m
+			}
 			n.Outcomes = sortValues(n.Outcomes)
 			n.Inputs = sortValues(n.Inputs)
 			n.Outputs = sortValues(n.Outputs)

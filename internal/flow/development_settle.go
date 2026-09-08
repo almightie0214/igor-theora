@@ -61,7 +61,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 			return nil, err
 		}
 	}
-	next, err := buildDevelopmentRevision(b, g, q.Task, *a)
+	next, err := buildDevelopmentRevision(b, g, q.Task, *a, nil)
 	return &next, err
 }
 
@@ -129,7 +129,7 @@ func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentEx
 	return nil
 }
 
-func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication) (GoalBundle, error) {
+func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a DevelopmentExpansionApplication, repair *ConflictRepairMaterial) (GoalBundle, error) {
 	b = canonicalBundle(b)
 	for i := range b.Tasks {
 		if b.Tasks[i].ID != task {
@@ -148,7 +148,12 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 		added := make(map[NodeID]bool)
 		for _, node := range a.Plan.AddNodes {
 			added[node.ID] = true
-			next.Nodes = append(next.Nodes, developmentNodeFor(g, node))
+			definition := developmentNodeFor(g, node)
+			if repair != nil && node.Stage == DevelopmentFix {
+				definition.ConflictRepair = repair
+				definition.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
+			}
+			next.Nodes = append(next.Nodes, definition)
 			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
 		}
 		next.Edges = append(next.Edges, a.Plan.AddEdges...)

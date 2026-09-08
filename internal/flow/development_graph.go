@@ -10,6 +10,7 @@ type DevelopmentGraphTemplate struct {
 	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
 	IntegrationTarget string                  `json:",omitempty"`
 	ConflictAnalysis  *ConflictAnalysisPolicy `json:",omitempty"`
+	ConflictRepair    *ConflictRepairPolicy   `json:",omitempty"`
 	Policy            DevelopmentTemplatePolicy
 	Nodes             []DevelopmentNodeBinding
 	Executors         []DevelopmentExecutor
@@ -36,7 +37,13 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 		p := *d.ConflictAnalysis
 		analysis = &p
 	}
-	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	var repair *ConflictRepairPolicy
+	if d.ConflictRepair != nil {
+		p := *d.ConflictRepair
+		p.Allowed = sortValues(p.Allowed)
+		repair = &p
+	}
+	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
@@ -148,6 +155,9 @@ func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, p Developme
 	contract, err := DevelopmentContract(b.Stage)
 	if err != nil {
 		return err
+	}
+	if n.ConflictRepair != nil && b.Stage == DevelopmentFix {
+		contract.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
 	}
 	var outcomes []string
 	for _, o := range contract.Outcomes {

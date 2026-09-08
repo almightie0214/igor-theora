@@ -33,6 +33,12 @@ func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project Proj
 		}
 		return nil, false, err
 	}
+	if err := validateConflictRepairClaim(ctx, tx, t, project, node); err != nil {
+		if errors.Is(err, ErrConflictAnalysis) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
 	binding, managed := developmentBinding(t.Graph, node)
 	if !managed || t.Graph.Development.IntegrationTarget == "" {
 		return nil, true, nil

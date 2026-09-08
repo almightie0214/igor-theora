@@ -66,8 +66,9 @@ conflict C와 source Artifact/producer를 인증해야 한다. 기존 Review용 
 요청을 직접 받지 않는다.
 
 결정은 저장한 incident 상태를 변경하거나 해결하지 않는다. 새 model loop, provider 호출,
-process restart, Graph write 또는 repair dispatch를 추가하지 않는다. M7-T10의 Flow 적용은
-source/revision/scope/budget/배정/digest를 재검증하고 atomic receipt를 저장해야 한다.
+process restart, Graph write 또는 repair dispatch를 추가하지 않는다.
+[Flow 적용](flow-conflict-repair.md)의 `Root.ApplyConflictRepair`는
+source/revision/scope/budget/배정/digest를 재검증하고 atomic receipt를 저장한다.
 전송 경로를 활성화하기 전 sender는 exact command를 durable하게 봉인하고 응답 유실 시 그것만
 재전송해야 한다. M7-T11의 실행 연결은 기존 Run/Lane·authority/usage fence와 새 후보의
 Prepare/Gate/독립 Review를 보존해야 한다. Maestro 결정은 Reviewer pass나 publish 허가가 아니다.

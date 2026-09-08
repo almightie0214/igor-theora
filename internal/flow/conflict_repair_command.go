@@ -2,7 +2,7 @@ package flow
 
 // ConflictRepairAction is a bounded Maestro request, never a dispatch or publish
 // grant. Flow must authenticate all bindings and persist an atomic receipt before
-// applying a repair. No application endpoint is enabled by this contract alone.
+// applying a repair through ApplyConflictRepair.
 type ConflictRepairAction string
 
 const (
