@@ -33,7 +33,10 @@ func (s *store) validateIntegrationAdmission(ctx context.Context, tx *sql.Tx, c 
 	if err := validateIntegrationEvidence(c.Candidate, *q.Integration, material.Inputs); err != nil {
 		return err
 	}
-	return validateIntegrationProducers(ctx, tx, q, task, material.Inputs)
+	if err := validateIntegrationProducers(ctx, tx, q, task, material.Inputs); err != nil {
+		return err
+	}
+	return validateIntegrationReadiness(ctx, tx, c)
 }
 
 func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {

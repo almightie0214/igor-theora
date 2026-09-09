@@ -51,11 +51,19 @@ func retireDevelopmentNodes(ctx context.Context, tx *sql.Tx, project ProjectKey,
 			return err
 		}
 	}
-	// Publish is never claimable. A parked business outcome also parks remaining
-	// pending nodes in that source branch before generic skip/frontier evaluation.
+	// Publish waits for trusted readiness. Preserve a sibling's sealed readiness;
+	// ordinary expansion cannot revoke it or reopen retired/unknown-effect leaves.
+	// A parked business outcome also parks pending nodes in its source branch.
 	source, _ := developmentBinding(g, p.Source)
 	for _, binding := range g.Development.Nodes {
 		if binding.Stage != DevelopmentPublish && (p.TaskState != TaskParked || binding.BranchID != source.BranchID) {
+			continue
+		}
+		preserve, err := preserveIntegrationReadiness(ctx, tx, project, g, binding)
+		if err != nil {
+			return err
+		}
+		if preserve {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state='parked',reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state IN ('pending','parked')`, canonicalJSON([]DecisionReason{{Code: p.ParkReason, SourceNode: p.Source}}), project, g.Revision.ID, g.Revision.Revision, binding.ID); err != nil {

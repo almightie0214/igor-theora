@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// Publish remains disabled in production until the Git executor/ref verifier is
-// wired. Only this fixture opens the parked leaf after real stage settlement.
+// The fixture uses owner readiness after accepted stage settlement. It never
+// grants publication authority by editing lifecycle projections.
 func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 	t.Helper()
 	return integrationPublishRoundsFixture(t, 3)
@@ -23,15 +23,35 @@ func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIn
 
 func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, AdmitIntegrationCommand) {
 	t.Helper()
+	r, ready := integrationReadinessFixture(t, rounds, binding)
 	ctx := context.Background()
+	if _, err := r.ReadyIntegration(ctx, ready); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	return r, AdmitIntegrationCommand{CommandID: "intent", Request: *claim.Request, Candidate: ready.Candidate}
+}
+
+func integrationReadinessFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, ReadyIntegrationCommand) {
+	t.Helper()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo/main", 0)
 	b.Tasks[0].Graph.Development.Policy.MaxRounds = rounds
+	return integrationReadinessBundleFixture(t, r, b, binding)
+}
+
+func integrationReadinessBundleFixture(t *testing.T, r Root, b GoalBundle, binding ReviewBinding) (Root, ReadyIntegrationCommand) {
+	t.Helper()
+	ctx := context.Background()
 	downstream := validBundle().Tasks[0]
 	downstream.ID, downstream.Key, downstream.Graph.Revision.ID = "downstream", "downstream", "downstream-graph"
 	b.Tasks = append(b.Tasks, downstream)
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	integrationReadyBundle(t, r, b)
+	var prepareRun string
 	for i, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: string(stage)})
 		if err != nil || claim.Request == nil {
@@ -41,6 +61,7 @@ func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding Revie
 		c := developmentStageResult(*claim.Request, stage, outcomes[i], "result-"+string(stage))
 		switch stage {
 		case DevelopmentPrepare:
+			prepareRun = claim.Request.RunID
 			c.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
 		case DevelopmentGate:
 			c.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
@@ -52,21 +73,18 @@ func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding Revie
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.store.db.Exec("UPDATE flow_tasks SET state='active' WHERE project='p' AND id='task-id'"); err != nil {
+	b, err := r.QueryBundle(ctx, "p", "goal-id", 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.store.db.Exec("UPDATE flow_nodes SET state='pending' WHERE project='p' AND id=?", DevelopmentPublish); err != nil {
-		t.Fatal(err)
+	queue, err := r.QueryIntegrationQueue(ctx, "repo/main")
+	if err != nil || len(queue) != 1 {
+		t.Fatal(queue, err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
-	if err != nil || claim.Request == nil {
-		t.Fatal(claim, err)
-	}
-	q := *claim.Request
-	return r, AdmitIntegrationCommand{CommandID: "intent", Request: q, Candidate: IntegrationCandidateEvidence{
-		Binding: binding, Target: "repo/main", TargetRef: "refs/heads/main",
-		ImplementationCommit: strings.Repeat("d", 40), PrepareRun: q.Inputs["preparation"].ProducerRun,
-	}}
+	candidate := IntegrationCandidateEvidence{Binding: binding, Target: "repo/main", TargetRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40)}
+	candidate.PrepareRun = prepareRun
+	ready := ReadyIntegrationCommand{Project: "p", Goal: "goal-id", Task: "task-id", Node: NodeID(DevelopmentPublish), CommandID: "ready-publish", ExpectedRevision: lineageTask(b, "task-id").Graph.Revision, Reservation: queue[0].Identity, Candidate: candidate}
+	return r, ready
 }
 
 func TestIntegrationIntentDurableAndReplayCannotMutate(t *testing.T) {

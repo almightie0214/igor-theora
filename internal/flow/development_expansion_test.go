@@ -131,7 +131,7 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 		{DevelopmentReview, DevelopmentChangesRequested, "round_exhausted"},
 		{DevelopmentGate, DevelopmentGateViolation, "round_exhausted"},
 		{DevelopmentPrepare, DevelopmentConflict, "integration_conflict"},
-		{DevelopmentReview, DevelopmentReviewPassed, "publish_unavailable"},
+		{DevelopmentReview, DevelopmentReviewPassed, "integration_readiness_required"},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.outcome), func(t *testing.T) {

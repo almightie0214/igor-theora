@@ -152,7 +152,7 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 		verdict.Findings = []flow.ReviewFinding{{ID: "fix", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "Add repair evidence", Detail: "Add fixed.txt without losing the sibling content"}}
 	}
 	c, a, receipt := developerLoopSettle(t, r, q, string(outcome), verdict)
-	if outcome == flow.DevelopmentReviewPassed && receipt.Expansion.ParkReason != "publish_unavailable" {
+	if outcome == flow.DevelopmentReviewPassed && receipt.Expansion.ParkReason != "integration_readiness_required" {
 		t.Fatal("review pass escaped publish fence")
 	}
 	return developerReview{m, p, c, a, receipt}

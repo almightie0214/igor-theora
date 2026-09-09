@@ -9,8 +9,8 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-// This composes existing deterministic executors, not a model loop or production
-// Publish activation. The conflicting sibling keeps its private quarantine.
+// This composes deterministic executors and Flow owner readiness, not a model
+// loop. The conflicting sibling keeps its private quarantine.
 func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	requireStructuralGateCheckerExecution(t)
 	ctx := context.Background()
@@ -49,7 +49,7 @@ func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	gate := prepareDeveloperLoop(t, r, repo, head, implementations, true)
 	review := reviewDeveloperLoop(t, s, r, gate, manifestFixture(t, s), flow.DevelopmentReviewPassed)
 	assertDeveloperPublishFence(t, r)
-	admission := admitAcceptancePublish(t, s, r, repo, review)
+	admission := admitAcceptancePublish(t, r, repo, review)
 	target := IntegrationGitTarget{Key: "local-target", Kind: "local", Repository: candidateTempDir(t), Ref: admission.Intent.Candidate.TargetRef}
 	worktreeGit(t, target.Repository, "clone", "--bare", "--no-hardlinks", repo, ".")
 	publishAcceptanceIntent(t, repo, target, admission)
@@ -70,30 +70,39 @@ func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	assertAcceptanceNext(t, r)
 }
 
-func admitAcceptancePublish(t *testing.T, s *Store, r flow.Root, repo string, review developerReview) flow.IntegrationAdmission {
+func admitAcceptancePublish(t *testing.T, r flow.Root, repo string, review developerReview) flow.IntegrationAdmission {
 	t.Helper()
-	// Match Flow's existing integrationPublishBindingFixture: activation is
-	// test-only until the pinned-target production dispatcher is implemented.
-	if _, err := s.db.Exec("UPDATE flow_tasks SET state='active' WHERE project='p' AND id='B'"); err != nil {
+	p := review.packet
+	a, err := ReadCandidate(context.Background(), repo, p.Candidate)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("UPDATE flow_nodes SET state='pending' WHERE project='p' AND id=?", "B-"+string(flow.DevelopmentPublish)); err != nil {
+	c := flow.AdmitIntegrationCommand{CommandID: "integration-intent", Candidate: flow.IntegrationCandidateEvidence{
+		Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree},
+		Target:  "local-target", TargetRef: a.TargetRef, ImplementationCommit: p.Implementation.Commit, PrepareRun: a.Preparation.RunID,
+	}}
+	bundle, err := r.QueryBundle(context.Background(), "p", "g", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := r.QueryIntegrationQueue(context.Background(), "local-target")
+	if err != nil || len(queue) != 1 {
+		t.Fatal(queue, err)
+	}
+	ready := flow.ReadyIntegrationCommand{Project: "p", Goal: "g", Task: "B", Node: "B-" + flow.NodeID(flow.DevelopmentPublish), CommandID: "ready-publish", Reservation: queue[0].Identity, Candidate: c.Candidate}
+	for _, task := range bundle.Tasks {
+		if task.ID == "B" {
+			ready.ExpectedRevision = task.Graph.Revision
+		}
+	}
+	if _, err := r.ReadyIntegration(context.Background(), ready); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(context.Background(), flow.ClaimCommand{Project: "p", Goal: "g", CommandID: "publish-claim"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	q := *claim.Request
-	p := review.packet
-	a, err := ReadCandidate(context.Background(), repo, p.Candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := flow.AdmitIntegrationCommand{CommandID: "integration-intent", Request: q, Candidate: flow.IntegrationCandidateEvidence{
-		Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree},
-		Target:  "local-target", TargetRef: a.TargetRef, ImplementationCommit: p.Implementation.Commit, PrepareRun: a.Preparation.RunID,
-	}}
+	c.Request = *claim.Request
 	bad := c
 	bad.Candidate.Binding.Tree = p.Head
 	if _, err := r.AdmitIntegration(context.Background(), bad); err == nil {

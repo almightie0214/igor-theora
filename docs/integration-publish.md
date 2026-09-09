@@ -2,6 +2,17 @@
 
 이 문서는 Studio의 현재 게시 실행 경계와 Flow 소비 계약을 설명한다. Queue, intent admission, Task completion의 정본은 [Graph 실행](graph-execution.md#b6-게시와-복구)이며, 이 executor는 scheduling이나 completion을 구현하지 않는다.
 
+## Flow Publish readiness
+
+Review pass의 `SettleDevelopment`는 `integration_readiness_required`로 park한다. 단순 모델 `pass`나 Task text는 Publish claim 권한이 아니다. Trusted composition은 retained Studio candidate·implementation과 operator-pinned physical target/ref를 검증한 뒤 `Root.ReadyIntegration`에 `ReadyIntegrationCommand`를 전달한다.
+
+- Command는 Project/Goal/Task/Publish Node, exact current `ExpectedRevision`, durable `Reservation`, 정규화한 `IntegrationCandidateEvidence`를 고정한다. 현재 round의 미실행 parked completion leaf만 대상이다.
+- Flow는 예약 owner와 accepted Prepare/Gate/Review producer, exact preparation/gate 입력, candidate/H/M/tree와 pass verdict를 같은 transaction에서 대조한다. Target 미지정·불일치·stale revision·다른 round·잘못된 evidence는 거부하며 기존 park를 유지한다.
+- 성공하면 readiness receipt와 pending leaf/Task projection을 원자적으로 저장한다. 이 receipt에는 `MutationAllowed`가 없으며 scope/pause/capacity/target 예약을 우회하지 않는다. 실제 실행은 기존 `Claim`을 통과해야 한다.
+- 같은 command replay는 원래 receipt만 반환하며 consumed/retired leaf를 다시 열지 않는다. Reopen도 mutation 권한을 복원하지 않는다. `AdmitIntegration`은 readiness에 고정한 candidate/ref/C와 실제 claim inputs를 다시 대조한다. `ConfirmIntegration` 전에는 Task 성공과 dependent claim을 허용하지 않는다.
+- Intent 생성 전의 안전한 `retryable_failure / settled / ReplaySideEffectFree`는 기존 retry 정책을 따른다. Sibling graph revision은 durable readiness와 같은 round 예약이 유효한 pending Publish의 retry 대기를 보존한다. `reason` 문자열은 권한 근거가 아니며, unknown-effect/retired leaf를 readiness receipt로 다시 열지 않는다.
+- 준비되지 않은 기존 데이터의 자동 보정은 없다. Bridge의 자동 stage dispatch와 Studio object staging은 별도 연결부이며 이 API의 성공으로 실행됐다고 간주하지 않는다.
+
 ## 호출과 identity
 
 - Flow의 `Root.AdmitIntegration`이 durable intent를 commit한 직후 반환한 `IntegrationAdmission`만 `bridge.PublishAdmittedIntegration`에 전달한다. Query/replay의 `MutationAllowed=false`는 거부한다.
@@ -57,7 +68,7 @@ Trusted composition은 `bridge.IntegrationConfirmationCommand(commandID, intent,
 - Restart 뒤 원래 Run이 `interrupted`/parked여도 terminal result를 고치지 않고 별도 effect acceptance로 현재 leaf를 정산한다. 살아 있는 원래 Run은 `interrupted`로 revoke한다. 새 Run이 생겼거나 lineage/완료 leaf/예약이 바뀌었다면 이전 confirmation을 붙이지 않고 실패 폐쇄한다. 이미 `failed`/`skipped`인 leaf도 거부하여 전파된 dependent skip을 부분 성공으로 덮어쓰지 않는다. Query의 intent state는 `ref_confirmed`가 된다.
 - Ref 확인은 private workspace cleanup이나 provider 종료의 증거가 아니다. 관련 resource/call hold는 보존하고 Run revoke와 같은 transaction에서 outstanding call 상태도 `quarantined`로 전환한다. 이후 call hold 해제는 `ReconcileCall`의 trusted evidence가 필요하며 target-only Git executor slot만 해제한다. Studio crash fence도 자동 제거하지 않는다.
 
-현재 helper는 기존 Bridge dispatcher에 자동 연결하지 않는다. Publish leaf activation, pinned target 설정과 실제 executor dispatch를 묶는 운영 wiring은 이 trusted API를 소비해야 하며, fixture가 직접 연 leaf를 production 활성화 근거로 쓰지 않는다.
+현재 helper는 기존 Bridge dispatcher에 자동 연결하지 않는다. 운영 wiring은 위 `ReadyIntegration`과 pinned target 설정·실제 executor dispatch를 연결해야 한다. `TestIntegrationAcceptanceReviewedTreeAfterLostResult`는 정상 owner readiness API를 사용하며 테스트 SQL로 leaf를 열지 않는다.
 
 ## 검증
 

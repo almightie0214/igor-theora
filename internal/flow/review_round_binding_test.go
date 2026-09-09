@@ -51,7 +51,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	setRoundPayload(t, &c, verdict)
 	app := developmentApplication(t, r, c)
 	accepted, err := r.SettleDevelopment(ctx, c, app)
-	if err != nil || accepted.Expansion.ParkReason != "publish_unavailable" {
+	if err != nil || accepted.Expansion.ParkReason != "integration_readiness_required" {
 		t.Fatal(accepted, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)

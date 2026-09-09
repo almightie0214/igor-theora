@@ -87,9 +87,9 @@ func developmentPort(name, kind string) Port {
 }
 
 // DevelopmentDecision describes a semantic successor, not scheduler admission.
-// Next is diagnostic while parked. Only exact-ref Publish can eventually be a
-// successful completion leaf; that executor and its evidence verifier are not
-// connected, so even a claimed ref_confirmed must remain parked.
+// Next is diagnostic while parked. Review pass awaits ReadyIntegration's trusted
+// evidence check; only ConfirmIntegration can accept exact-ref publication.
+// Generic ref_confirmed assertions remain parked in this pure decision.
 type DevelopmentDecision struct {
 	Next       DevelopmentStage
 	TaskState  TaskState
@@ -135,7 +135,7 @@ func developmentSuccess(outcome DevelopmentOutcome) DevelopmentDecision {
 	case DevelopmentFixed, DevelopmentHeadChanged:
 		d.Next, d.ParkReason = DevelopmentPrepare, "expansion_unavailable"
 	case DevelopmentReviewPassed:
-		d.Next, d.ParkReason = DevelopmentPublish, "publish_unavailable"
+		d.Next, d.ParkReason = DevelopmentPublish, "integration_readiness_required"
 	case DevelopmentRefConfirmed:
 		d.ParkReason = "publish_unavailable"
 	}

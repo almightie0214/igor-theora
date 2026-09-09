@@ -18,7 +18,7 @@ func TestDevelopmentOutcomesNeverCompleteBeforePublish(t *testing.T) {
 		{DevelopmentPrepare, DevelopmentConflict, "", "integration_conflict"},
 		{DevelopmentGate, DevelopmentGatePassed, DevelopmentReview, ""},
 		{DevelopmentGate, DevelopmentGateViolation, DevelopmentFix, "expansion_unavailable"},
-		{DevelopmentReview, DevelopmentReviewPassed, DevelopmentPublish, "publish_unavailable"},
+		{DevelopmentReview, DevelopmentReviewPassed, DevelopmentPublish, "integration_readiness_required"},
 		{DevelopmentReview, DevelopmentChangesRequested, DevelopmentFix, "expansion_unavailable"},
 		{DevelopmentFix, DevelopmentFixed, DevelopmentPrepare, "expansion_unavailable"},
 		{DevelopmentPublish, DevelopmentHeadChanged, DevelopmentPrepare, "expansion_unavailable"},
