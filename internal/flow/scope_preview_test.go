@@ -26,6 +26,7 @@ func previewFixture(t *testing.T) (Root, GoalBundle) {
 
 func TestScopePreviewReadOnlyAndDigest(t *testing.T) {
 	r, b := previewFixture(t)
+	approvePolicyFixture(t, r, b.Project)
 	ctx := context.Background()
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
 	before := queryCounts(t, r)

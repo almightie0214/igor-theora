@@ -89,25 +89,35 @@ func (r Root) QueryExecutionPolicy(ctx context.Context, caller ExecutionPolicyCa
 // The returned immutable revision is the new Run's policy snapshot; it is not a
 // BudgetReference authorizing a refill or a change to retry accounting lineage.
 func executionPolicyAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionPolicyReceipt, string, error) {
-	policy, err := loadExecutionPolicy(ctx, tx, project, 0)
+	policy, available, err := loadExecutionPolicyAvailability(ctx, tx, project)
 	if err != nil {
 		return policy, "", err
 	}
-	if policy.Revision == 0 {
-		return policy, "execution_policy_required", nil
-	}
-	for _, value := range policy.Limits.Budget.values() {
-		if value != nil && *value == 0 {
-			return policy, "execution_budget_exhausted", nil
-		}
+	return policy, executionPolicyWait(policy, available), nil
+}
+
+// Preview and admission consume the same Project-wide ledger, not selected Goals.
+func loadExecutionPolicyAvailability(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionPolicyReceipt, int, error) {
+	policy, err := loadExecutionPolicy(ctx, tx, project, 0)
+	if err != nil {
+		return policy, 0, err
 	}
 	var used int
 	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE project=?`, project).Scan(&used)
-	if err != nil {
-		return policy, "", err
+	return policy, max(0, policy.Limits.Concurrency-used), err
+}
+
+func executionPolicyWait(policy ExecutionPolicyReceipt, available int) string {
+	if policy.Revision == 0 {
+		return "execution_policy_required"
 	}
-	if used >= policy.Limits.Concurrency {
-		return policy, "capacity_wait", nil
+	for _, value := range policy.Limits.Budget.values() {
+		if value != nil && *value == 0 {
+			return "execution_budget_exhausted"
+		}
 	}
-	return policy, "", nil
+	if available == 0 {
+		return "capacity_wait"
+	}
+	return ""
 }

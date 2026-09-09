@@ -10,6 +10,7 @@ import (
 
 func TestScopePreviewSharedCapacityAndResources(t *testing.T) {
 	r, b := previewFixture(t)
+	approvePolicyFixture(t, r, b.Project)
 	ctx := context.Background()
 	other := otherScopeGoal().Bundle
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
@@ -162,6 +163,7 @@ func TestScopePreviewDigestSemanticFencesAndCanonicalSelection(t *testing.T) {
 
 func TestScopePreviewRetryElapsedDoesNotChangeDigest(t *testing.T) {
 	r, b := previewFixture(t)
+	approvePolicyFixture(t, r, b.Project)
 	ctx := context.Background()
 	now := time.Now()
 	r.store.runtime.policy.Now = func() time.Time { return now }

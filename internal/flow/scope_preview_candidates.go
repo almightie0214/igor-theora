@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 )
 
@@ -31,7 +32,8 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 		}
 		candidates = append(candidates, next...)
 	}
-	selectScopeCandidates(candidates, held, s.Observation, p)
+	observeScopePolicyWaits(s, p)
+	selectScopeCandidates(candidates, held, s, p)
 	sort.Slice(p.Nodes, func(i, j int) bool {
 		a, b := p.Nodes[i], p.Nodes[j]
 		if a.Ref.Goal != b.Ref.Goal {
@@ -45,8 +47,24 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 	return nil
 }
 
+// Policy and pause reasons supplement dependency/resource evidence, even when
+// those independent fences already kept a Node out of the candidate list.
+func observeScopePolicyWaits(s scopePreviewSnapshot, p *ExecutionScopePreview) {
+	reason := executionPolicyWait(s.Policy, s.ProjectAvailable)
+	for i := range p.Nodes {
+		n := &p.Nodes[i]
+		if reason != "" && !slices.Contains(n.Reasons, DecisionReason{Code: reason}) {
+			n.Reasons = append(n.Reasons, DecisionReason{Code: reason})
+		}
+		if p.Control.Paused {
+			n.Reasons = append(n.Reasons, DecisionReason{Code: "execution_paused"})
+		}
+		sortReasons(n.Reasons)
+	}
+}
+
 // Selection consumes a local hypothetical capacity/resource set, never leases.
-func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResources, observation DecisionObservation, p *ExecutionScopePreview) {
+func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResources, s scopePreviewSnapshot, p *ExecutionScopePreview) {
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
 		if a.Priority != b.Priority {
@@ -64,14 +82,15 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 		// Match DecideFrontier's within-Task ordering consumed by Claim.
 		return a.NodeKey < b.NodeKey
 	})
-	available := observation.Capacity - observation.ActiveSlots - observation.QuarantinedSlots
+	if p.Control.Paused || executionPolicyWait(s.Policy, s.ProjectAvailable) != "" {
+		return
+	}
+	available := min(s.ProjectAvailable, s.Observation.Capacity-s.Observation.ActiveSlots-s.Observation.QuarantinedSlots)
 	for _, c := range candidates {
 		code := ""
-		if p.Control.Paused {
-			code = "execution_paused"
-		} else if previewResourceConflict(c.Resources, held) {
+		if previewResourceConflict(c.Resources, held) {
 			code = "resource_wait"
-		} else if available == 0 {
+		} else if available <= 0 {
 			code = "capacity_wait"
 		}
 		if code != "" {

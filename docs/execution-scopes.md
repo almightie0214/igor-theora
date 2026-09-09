@@ -101,6 +101,7 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 
 - `scope_preview_query.go`는 admission→writer 순서로 잠근 뒤 단일 read transaction에서 모든
   current Goal의 Graph·Node/accepted Artifact, Run/slot, recovery 이유와 공통 capacity를 읽는다.
+  `Policy`는 같은 transaction의 current Project execution policy receipt이며 revision 0은 미승인이다.
   서로 다른 `QueryRuntime` 호출을 합치지 않으며 retry clock도 한 번만 관측한다.
 - `Decision`은 순수 closure 결과다. `Selection`은 중복 제거된 선택, `Graphs`는 Project의
   current Goal별 Task Graph revision/digest다. 각 Task의 execution Graph는 `Decision`에 있다.
@@ -109,7 +110,12 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
   dependency/resource/capacity 이유와 durable `NodeRuntimeEvidence`를 구분한다.
 - `Parallel`은 Task dependency상 병렬 관계이며 실행권이 아니다. `DependencyReady`와
   `ClaimCandidates`는 다르다. 후자는 기존 integration/conflict admission query와 physical
-  resource 충돌을 검사하고 priority·stable identity 순으로 공통 capacity만큼 가상 선택한다.
+  resource 충돌을 검사하고 priority·stable identity 순으로 global 여유와 Project concurrency 여유의
+  작은 값까지 가상 선택한다. Project 점유는 선택 밖 Goal과 quarantine까지 기존 slot ledger에서 센다.
+  실제 admission과 같은 policy 판정으로 미승인은 `execution_policy_required`, 여섯 budget 차원의
+  명시적 zero는 `execution_budget_exhausted`, Project 여유 소진은 `capacity_wait`를 표시한다.
+  Policy·pause 이유는 dependency/resource 이유를 덮어쓰지 않는다. Scope가 미승인이어도 draft closure는
+  계산하며 scope 선택·승인이 budget/pause를 해제하지 않는다.
   같은 Task의 Node는 `DecideFrontier`/`Claim`과 동일하게 `Node.Key` 순으로 선택한다.
   provider/account 가용성은 확정하지 않으며 production scheduler나 claim을 호출하지 않는다.
 - `Resources`는 Claim과 같은 trusted adapter 자료를 Goal/Node별로 받는다. nil은 resource-free
@@ -118,8 +124,13 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
 - `CandidateDigest`는 `Domain: "scope-preview"`로 해시 용도를 구분하는 SHA-256이다.
   정규화된 선택·Graph 정의·scope
   revision/change·durable Node recovery/완료 evidence·Run identity·resource 선언을 고정한다.
-  capacity, lease 점유와 retry 시간 경과는 제외한다. 따라서 의미 변경에는 새 digest가 생기고,
-  단순 가용성 변화는 대기 이유/후보만 갱신한다. Project inventory 전체를 보수적으로 fence한다.
+  policy 승인 유무와 승인 budget limits도 의미 변경으로 고정한다. Global/Project concurrency,
+  policy receipt revision·attribution, lease 점유와 retry 시간 경과는 제외한다. 따라서 budget 변경은
+  새 preview를 요구하지만 concurrency-only 변경은 승인을 stale로 만들지 않는다. 이는 scope 승인의
+  의미 확인이며 budget refill이나 기존 Run policy/usage 변경이 아니다. 과거 승인 command replay는
+  계속 원래 receipt를 반환한다. 단순 가용성 변화는 대기 이유/후보만 갱신하며 Project inventory
+  전체를 보수적으로 fence한다. Policy 의미와 가용성의 경계는
+  [Scope preview policy digest ADR](decisions/scope-preview-policy-digest.md)을 따른다.
 - `ScopeRevision`과 기존 membership은 **같은 transaction의 durable active scope record**에서
   읽는다. 미승인 Project만 revision 0과 `Change.Kind: "add"`이며 이후는 `replace`다.
   `scopeChange`가 Added/Removed/Retained를 계산한다. 이 query 자체는 승인 receipt가 아니며

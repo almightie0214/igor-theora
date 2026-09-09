@@ -13,7 +13,14 @@ import (
 
 func localAPIFixture(t *testing.T, mutate bool) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
-	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
+	return localAPICapacityFixture(t, mutate, 1)
+}
+
+func localAPICapacityFixture(t *testing.T, mutate bool, capacity int) (*LocalAPI, string, *bridgeRuntime) {
+	t.Helper()
+	config := resolvedTestConfig(t, t.TempDir())
+	config.ExecutionCapacity = capacity
+	rt, err := openRuntime(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

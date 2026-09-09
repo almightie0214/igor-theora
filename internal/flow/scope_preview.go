@@ -53,6 +53,7 @@ type ExecutionScopePreview struct {
 	Graphs          []ScopeGraphRevision
 	ScopeRevision   uint64
 	Control         ExecutionControlReceipt
+	Policy          ExecutionPolicyReceipt
 	CandidateDigest [32]byte
 	Change          ScopeChange
 	ExistingRuns    []ScopeExistingRun
@@ -65,12 +66,14 @@ type ExecutionScopePreview struct {
 // scopePreviewSnapshot is loaded under one owner transaction. Active scope
 // revision/membership come from durable approval, never from a caller.
 type scopePreviewSnapshot struct {
-	Goals       []RuntimeQuery
-	Observation DecisionObservation
-	Revision    uint64
-	Control     ExecutionControlReceipt
-	Members     []ScopeTaskRef
-	Runs        []ScopeExistingRun
+	Goals            []RuntimeQuery
+	Observation      DecisionObservation
+	Revision         uint64
+	Control          ExecutionControlReceipt
+	Policy           ExecutionPolicyReceipt
+	ProjectAvailable int
+	Members          []ScopeTaskRef
+	Runs             []ScopeExistingRun
 }
 
 func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (ExecutionScopePreview, error) {
@@ -82,7 +85,7 @@ func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (Exe
 	if err != nil {
 		return ExecutionScopePreview{}, err
 	}
-	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Control: s.Control, Observation: s.Observation}
+	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Control: s.Control, Policy: s.Policy, Observation: s.Observation}
 	members := make(map[ScopeTaskRef]bool)
 	for _, task := range d.Required {
 		members[task.Ref] = true
@@ -163,9 +166,11 @@ func scopeParallelPairs(members map[ScopeTaskRef]bool, index map[ScopeTaskRef]sc
 	return pairs
 }
 
-// The digest deliberately excludes capacity, physical lease occupancy, observed
-// retry time and claim ordering. Definitions, durable recovery evidence, accepted
-// inputs and Run identities remain semantic fences. JSON string-key maps have
+// The digest deliberately excludes global/Project capacity, policy attribution,
+// physical lease occupancy, observed retry time and claim ordering. Policy approval
+// presence and budget limits are semantic fences, not a refill authorization.
+// Definitions, durable recovery evidence, accepted inputs and Run identities remain
+// semantic fences. JSON string-key maps have
 // deterministic encoding; all set-like slices are canonicalized before hashing.
 func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resources map[GoalID]map[NodeID]ExecutionResources) [32]byte {
 	type semanticNode struct {
@@ -198,14 +203,16 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 		runs[i].SlotState = ""
 	}
 	return sha256.Sum256(canonicalJSON(struct {
-		Domain    string
-		Project   ProjectKey
-		Selection ExecutionScopeSelection
-		Revision  uint64
-		Control   ExecutionControlReceipt
-		Change    ScopeChange
-		Goals     []semanticGoal
-		Runs      []ScopeExistingRun
-		Resources map[GoalID]map[NodeID]ExecutionResources
-	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(runs), resources}))
+		Domain         string
+		Project        ProjectKey
+		Selection      ExecutionScopeSelection
+		Revision       uint64
+		Control        ExecutionControlReceipt
+		Change         ScopeChange
+		Goals          []semanticGoal
+		Runs           []ScopeExistingRun
+		Resources      map[GoalID]map[NodeID]ExecutionResources
+		PolicyApproved bool
+		Budget         ExecutionBudget
+	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(runs), resources, s.Policy.Revision != 0, s.Policy.Limits.Budget}))
 }
