@@ -67,7 +67,9 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 	available := observation.Capacity - observation.ActiveSlots - observation.QuarantinedSlots
 	for _, c := range candidates {
 		code := ""
-		if previewResourceConflict(c.Resources, held) {
+		if p.Control.Paused {
+			code = "execution_paused"
+		} else if previewResourceConflict(c.Resources, held) {
 			code = "resource_wait"
 		} else if available == 0 {
 			code = "capacity_wait"

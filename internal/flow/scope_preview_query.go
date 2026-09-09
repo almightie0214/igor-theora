@@ -85,6 +85,10 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 		return s, err
 	}
 	s.Revision, s.Members = active.Revision, active.Members
+	s.Control, err = loadExecutionControl(ctx, tx, project)
+	if err != nil {
+		return s, err
+	}
 	goals, err := loadScopeGoalIDs(ctx, tx, project)
 	if err != nil {
 		return s, err

@@ -56,6 +56,9 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 // snapshot that will persist its slot and resources. Waits never edit graph edges.
 func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState) (ExecutionRequest, string, error) {
 	var request ExecutionRequest
+	if reason, err := executionPauseAdmission(ctx, tx, c.Project); err != nil || reason != "" {
+		return request, reason, err
+	}
 	s, o, err := loadClaimSnapshot(ctx, tx, c, rt.policy.Capacity)
 	if err != nil {
 		return request, "", err

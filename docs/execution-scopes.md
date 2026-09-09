@@ -188,6 +188,53 @@ Task 완료는 코드 작성 종료가 아니라 해당 template의 completion�
 
 일시정지는 새 admission 중지와 이미 실행 중인 작업의 정산을 구분한다. 취소·권한 회수·예산 변경은 각각 typed owner command다. UI가 lifecycle 상태를 직접 덮어쓰는 성공 처리/재개 버튼은 두지 않는다.
 
+### Flow durable pause/resume command와 drain query
+
+`Root.SetExecutionPaused(ctx, ExecutionPolicyCaller, SetExecutionPausedCommand)`는 Project의
+새 admission을 제어한다. Caller는 실행 설정과 같은 trusted operator composition 자료이며
+agent payload에서 생성하지 않는다. `Paused: true`는 pause, `false`는 resume다.
+
+```go
+state, err := root.QueryExecutionControl(ctx, caller, project)
+// err를 처리한 뒤 현재 조회 revision으로 제출한다.
+receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedCommand{
+    Project: project, CommandID: commandID,
+    ExpectedRevision: state.Control.Revision,
+    ExpectedScopeRevision: state.ScopeRevision,
+    Paused: true, Reason: "operator requested drain",
+})
+```
+
+- `execution_control.go`는 claim과 같은 admission→writer→`store.write` 순서를 사용한다.
+  `flow_execution_controls`와 shared receipt/event를 원자적으로 저장한다. Project-scoped
+  command 재전송은 과거 receipt를 반환하며 다른 payload/principal은 `ErrIdempotencyConflict`다.
+- Pause revision은 scope revision과 독립이다. `ExpectedScopeRevision`은 조작 대상의 CAS fence이며
+  scope 교체가 pause를 해제하지 않는다. Stale pause/scope revision은 `ErrExecutionControlStale`다.
+  최초 record가 없는 Project는 revision 0이며, 이 기본값은 scope/실행 정책 승인 자체가 아니다.
+- Resume는 current scope·execution policy 승인과 현재 Crew/Project 권한 상한·명시적 zero budget을
+  검사한다. 승인 부족/zero budget은 `ErrExecutionResumeBlocked`다. Receipt의 `ScopeRevision`과
+  `PolicyRevision`은 이 검사 evidence다. Resume는 실행권·budget 충전·Node별 park 해제·effect
+  정산이 아니다. 개별 Node의 dependency/park/retry, physical resource와 capacity는 다음 claim에서,
+  누적 usage와 invocation effect는 기존 호출 budget owner에서 계속 검사한다.
+- 모든 production Run 생성은 `Root.Claim`의 `prepareClaim`에서 `executionPauseAdmission`을
+  transaction 안에서 소비한다. Pause 이후 신규 claim은 `Reason: "execution_paused"` receipt만
+  쓰고 Run/slot을 만들지 않는다. 먼저 claim된 Run은 계속 drain할 수 있으며 lease/settle은 막지 않는다.
+  Claim receipt replay는 기존 실행 evidence만 반환한다. Pause 때 거부된 claim은 resume 뒤에도 같은
+  receipt를 반환하므로 새 admission 시도에는 새 command identity를 쓴다.
+- `QueryExecutionControl`은 Initialize 전에도 pause receipt, 현재 scope revision과 Project의 모든
+  running/quarantined `ExistingRuns`를 단일 read transaction에서 반환한다. 범위 밖 Run도 남고
+  `Included`는 현재 승인 membership 기준이다. Run 목록이 비었다는 사실은 scope/Goal 성공이 아니다.
+  Shutdown한 owner는 command replay와 query도 거부한다.
+- Preview의 `Control`은 같은 snapshot의 receipt다. Pause 중에는 `ClaimCandidates`가 비고 후보의
+  이유가 `execution_paused`이며, pause/resume revision 변경은 preview digest를 stale로 만든다.
+  Scope 승인·pause/resume·reopen은 기존 Run snapshot/unknown effect/예약을 덮어쓰지 않는다.
+
+Focused 검증은 `go test ./internal/flow -run TestExecutionControl -count=1`이다. Claim 경합,
+replay/CAS·권한·rollback, scope 교체, drain·park·quarantine, Project 격리와 reopen을 검증한다.
+M8-T04는 이 transaction fence를 유지하면서 scope membership/revision과 M8-T19의
+`executionPolicyAdmission`을 새 Run의 policy snapshot에 연결한다. 현재 pause fence는 이미 모든
+production claim에 적용되며, 후속 scope/policy wiring을 대신하지 않는다.
+
 ## 7. 병렬 관계와 여러 Goal
 
 `의존성상 병렬 가능`은 서로의 완료를 요구하지 않는 관계다. `현재 시작 후보`는 선택 범위와 선행 완료, execution capacity, workspace/effect lease 등을 통과한 현재의 claim 후보 집합이다. 실제 provider/account 호출 자원은 Studio가 route를 정한 뒤 [호출 자원 계약](graph-execution.md#호출-route와-자원-예약)으로 예약한다. 미래 계정 가용성을 UI가 확정된 것으로 표시하지 않는다.

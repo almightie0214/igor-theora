@@ -52,6 +52,7 @@ type ExecutionScopePreview struct {
 	Selection       ExecutionScopeSelection
 	Graphs          []ScopeGraphRevision
 	ScopeRevision   uint64
+	Control         ExecutionControlReceipt
 	CandidateDigest [32]byte
 	Change          ScopeChange
 	ExistingRuns    []ScopeExistingRun
@@ -67,6 +68,7 @@ type scopePreviewSnapshot struct {
 	Goals       []RuntimeQuery
 	Observation DecisionObservation
 	Revision    uint64
+	Control     ExecutionControlReceipt
 	Members     []ScopeTaskRef
 	Runs        []ScopeExistingRun
 }
@@ -80,7 +82,7 @@ func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (Exe
 	if err != nil {
 		return ExecutionScopePreview{}, err
 	}
-	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Observation: s.Observation}
+	p := ExecutionScopePreview{Decision: d, Selection: canonicalScopeSelection(request.Selection), ScopeRevision: s.Revision, Control: s.Control, Observation: s.Observation}
 	members := make(map[ScopeTaskRef]bool)
 	for _, task := range d.Required {
 		members[task.Ref] = true
@@ -200,9 +202,10 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 		Project   ProjectKey
 		Selection ExecutionScopeSelection
 		Revision  uint64
+		Control   ExecutionControlReceipt
 		Change    ScopeChange
 		Goals     []semanticGoal
 		Runs      []ScopeExistingRun
 		Resources map[GoalID]map[NodeID]ExecutionResources
-	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Change, goals, sortValues(runs), resources}))
+	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(runs), resources}))
 }
