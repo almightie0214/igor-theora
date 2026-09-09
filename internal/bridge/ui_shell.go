@@ -14,6 +14,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/shell.js": "text/javascript; charset=utf-8", "/shell.css": "text/css; charset=utf-8",
 		"/scope.js": "text/javascript; charset=utf-8", "/scope-model.js": "text/javascript; charset=utf-8",
 		"/run-detail.js": "text/javascript; charset=utf-8", "/run-detail-model.js": "text/javascript; charset=utf-8",
+		"/lane-messages.js": "text/javascript; charset=utf-8", "/lane-messages-model.js": "text/javascript; charset=utf-8",
 		"/themes.css":        "text/css; charset=utf-8",
 		"/graph-viewport.js": "text/javascript; charset=utf-8", "/graph-fullscreen.js": "text/javascript; charset=utf-8",
 		"/task-graph.js": "text/javascript; charset=utf-8", "/task-graph-model.js": "text/javascript; charset=utf-8",

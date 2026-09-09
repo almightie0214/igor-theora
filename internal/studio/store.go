@@ -48,6 +48,9 @@ type Store struct {
 	refreshes map[AccountID]*refreshFlight
 }
 
+//go:embed lane_messages_schema.sql
+var laneMessagesSchemaSQL string
+
 const JournalSchemaVersion = 2
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
@@ -68,7 +71,10 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if version != JournalSchemaVersion {
 				return fmt.Errorf("unsupported Studio schema: %d", version)
 			}
-			return validateCredentialStorage(ctx, tx)
+			if err := validateCredentialStorage(ctx, tx); err != nil {
+				return err
+			}
+			return validateLaneMessageStorage(ctx, tx)
 		}
 		var partial int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'studio_*'`).Scan(&partial); err != nil {
@@ -80,7 +86,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL); err != nil {
+		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)

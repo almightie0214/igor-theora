@@ -16,7 +16,7 @@ const svgElement = (tag, attributes) => {
 
 // Shares draft identities between list and Graph. All execution evidence is read
 // through the owner API; selection never publishes, previews or approves a scope.
-export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}, queryEvidence) {
+export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}, queryEvidence, laneMessages) {
   let disposeDetail = () => {};
   let detailIdentity, detailState;
   const selected = new Set();
@@ -58,7 +58,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
     evidence.setAttribute('role', 'status');
     container.append(evidence);
-    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, queryEvidence, detailState);
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, queryEvidence, detailState, laneMessages);
     try {
       const runtime = await queryRuntime(goal.Bundle.ID);
       if (version !== generation) return;

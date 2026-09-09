@@ -1,11 +1,13 @@
 import { RunDetailController, runLabel } from './run-detail-model.js';
+import { createLaneMessages } from './lane-messages.js';
+import { LaneMessageController } from './lane-messages-model.js';
 
 const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
 const json = data => el('pre', JSON.stringify(data, null, 2));
 
-// Read-only tabs live beneath the Task's current relationship/runtime header.
+// Evidence tabs and the explicit Lane inbox live beneath the Task runtime header.
 // DOM text is never interpreted as HTML, including provider logs and findings.
-export function mountRunDetail(container, goal, task, api, previous) {
+export function mountRunDetail(container, goal, task, api, previous, laneMessages) {
   const root = el('section'); root.className = 'run-detail';
   root.setAttribute('aria-label', 'NodeRun 이력과 evidence');
   root.innerHTML = `<h3>현재 / 과거 NodeRun</h3><p>Implement → Prepare → Gate → Review → Publish · Fix/Review round는 같은 Node의 retry와 별개입니다.</p>
@@ -17,6 +19,7 @@ export function mountRunDetail(container, goal, task, api, previous) {
   const find = selector => root.querySelector(selector);
   const tabs = ['개요', '전체 로그', 'Agent Lane', 'checkpoint', 'manifest', '변경·검토'];
   let tab = 0;
+  const messageViews = new Map();
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render);
   model.selected = previous?.selected || '';
   const tabButtons = tabs.map((name, index) => {
@@ -93,12 +96,18 @@ export function mountRunDetail(container, goal, task, api, previous) {
         const disposition = !log.Response ? 'response 미확정 / 미보고' : log.NoDispatch ? '전송 없음 확정 · NoDispatch' : log.Result ? 'response 저장됨 · 정규화 result 있음' : 'response 저장됨 · 정규화 result 없음 (실패 관측 확인)';
         panel.append(el('h4', `원본 dispatch ${log.Dispatch} · ${disposition}`), json(log));
       }
-      if (tab === 2) panel.append(el('p', '메시지 접수·전달은 별도 owner command 경계이며 이 읽기 전용 화면에서 전달했다고 표시하지 않습니다.'));
+      if (tab === 2) {
+        const target = { Project: model.project, Goal: model.goal, Run: model.selected, Agent: model.agentID };
+        const key = JSON.stringify([target.Project, target.Goal, target.Run, target.Agent]);
+        if (!laneMessages.has(key)) laneMessages.set(key, new LaneMessageController(target, api));
+        if (!messageViews.has(key)) messageViews.set(key, createLaneMessages(laneMessages.get(key)));
+        messageViews.get(key).mount(panel);
+      }
     }
   }
   find('[data-refresh-runs]').addEventListener('click', () => model.refresh());
   find('[data-run]').addEventListener('change', event => model.select(event.target.value));
   find('[data-agent]').addEventListener('change', event => model.selectAgent(event.target.value));
   void model.refresh();
-  return () => { model.dispose(); return { selected: model.selected }; };
+  return () => { model.dispose(); for (const view of messageViews.values()) view.dispose(); return { selected: model.selected }; };
 }

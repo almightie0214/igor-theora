@@ -80,7 +80,10 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) error {
 		if e := saveBudget(ctx, tx, r.Run, r.Budget); e != nil {
 			return e
 		}
-		_, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=? WHERE run_id=? AND result IS NULL`, raw, r.Run)
+		if _, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=? WHERE run_id=? AND result IS NULL`, raw, r.Run); e != nil {
+			return e
+		}
+		_, e := tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
 		return e
 	})
 }

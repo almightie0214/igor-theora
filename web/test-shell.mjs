@@ -16,7 +16,7 @@ assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js']);
+const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js']);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);

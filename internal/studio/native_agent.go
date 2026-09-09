@@ -91,7 +91,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			return stopErr
 		}
 		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, step)
-		id, callErr := dispatch(ctx, input)
+		id, callErr := e.dispatchNativeInbox(ctx, c, &input, dispatch)
 		if id != "" {
 			r.Dispatches = append(r.Dispatches, id)
 		}

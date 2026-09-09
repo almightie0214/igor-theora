@@ -38,7 +38,10 @@ export function mountTasks(shell) {
   let api;
   let mode = 'list';
   const scope = mountScope(shell, root);
-  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next), (route, body) => api(route, body));
+  // Page-session state survives graph.replace() and detail remounts. The API
+  // closure follows same-Project authentication renewal without changing commands.
+  const laneMessages = new Map();
+  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));

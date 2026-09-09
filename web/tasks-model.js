@@ -23,7 +23,7 @@ export function parseDraft(raw, project) {
 
 export function createAPI(bearer, transport = fetch) {
   return async (route, payload) => {
-    if (!['/api/flow/tasks/query', '/api/flow/publish', '/api/flow/runtime/query', '/api/flow/scope/preview', '/api/flow/scope/approve', '/api/flow/scope/query', '/api/flow/scope/progress', '/api/flow/control', '/api/flow/control/query', '/api/execution/query', '/api/run/query', '/api/run/agent/query', '/api/run/log/query', '/api/run/checkpoints/query'].includes(route)) throw new Error('지원하지 않는 API입니다.');
+    if (!['/api/flow/tasks/query', '/api/flow/publish', '/api/flow/runtime/query', '/api/flow/scope/preview', '/api/flow/scope/approve', '/api/flow/scope/query', '/api/flow/scope/progress', '/api/flow/control', '/api/flow/control/query', '/api/execution/query', '/api/run/query', '/api/run/agent/query', '/api/run/log/query', '/api/run/checkpoints/query', '/api/run/messages/submit', '/api/run/messages/query'].includes(route)) throw new Error('지원하지 않는 API입니다.');
     const response = await transport(route, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
       body: JSON.stringify(payload), cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30000),

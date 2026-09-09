@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { LaneMessageController } from './lane-messages-model.js';
+const target = { Project: 'p', Goal: 'g', Run: 'node', Agent: 'agent' };
+const calls = [];
+let lost = true;
+const api = async (route, body) => {
+  calls.push([route, structuredClone(body)]);
+  if (route.endsWith('/query')) return { Run: 'agent', Entries: [{ Sequence: 1, Run: 'agent', Command: 'stable', Body: 'note', Kind: 'note', State: 'waiting' }], Next: 1, More: false };
+  if (lost) { lost = false; throw Error('connection lost'); }
+  return { Sequence: 1, Run: 'agent', Command: body.Command, Kind: body.Kind, Body: body.Body, State: 'waiting' };
+};
+const model = new LaneMessageController(target, api, () => {}, () => 'stable');
+model.body = 'note';
+await model.submit();
+assert.equal(model.status, 'pending');
+model.body = 'changed';
+await model.submit();
+assert.deepEqual(calls[0][1], calls[1][1]);
+assert.equal(model.receipt.State, 'waiting');
+model.body = 'note';
+await model.submit();
+assert.equal(calls.filter(([route]) => route.endsWith('/submit')).length, 2, 'accepted double click must not create a new command');
+await model.refresh();
+assert.equal(model.entries.length, 1);
+await model.refresh();
+assert.equal(model.entries.length, 1);
+let resolve;
+const slow = new LaneMessageController(target, () => new Promise(r => { resolve = r; }));
+const waiting = slow.refresh(); slow.dispose(); resolve({ Run: 'agent', Entries: [], More: false }); await waiting;
+assert.equal(slow.entries.length, 0);
+console.log('Lane message command replay, reconnect and disposal: PASS');
