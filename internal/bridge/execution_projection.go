@@ -66,6 +66,7 @@ type ExecutionProjection struct {
 }
 
 func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
+	h.runRoutes(rt)
 	h.routes["/api/execution/query"] = localRoute{execute: localCommand(func(ctx context.Context, q ExecutionProjectionRequest) (any, error) {
 		return h.queryExecution(ctx, rt, q)
 	})}

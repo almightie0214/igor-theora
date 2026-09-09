@@ -64,7 +64,7 @@ export async function testGraphBrowser(evaluate, command) {
   assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /g \/ b/);
   await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); runtimeFails = true; document.querySelector("[data-task=b]").click()');
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("조회 실패")');
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query"].includes(r))'), true, 'selection never dispatches mutations or preview');
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(r))'), true, 'selection never dispatches mutations or preview');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   await evaluate('document.querySelector("[data-mode=graph]").click()');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);

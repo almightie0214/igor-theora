@@ -1,5 +1,6 @@
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
+import { mountRunDetail } from './run-detail.js';
 
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -15,7 +16,9 @@ const svgElement = (tag, attributes) => {
 
 // Shares draft identities between list and Graph. All execution evidence is read
 // through the owner API; selection never publishes, previews or approves a scope.
-export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}) {
+export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}, queryEvidence) {
+  let disposeDetail = () => {};
+  let detailIdentity, detailState;
   const selected = new Set();
   const viewportStates = new Map();
   let viewports = [];
@@ -39,6 +42,10 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
 
   async function detail(goal, task) {
     const version = ++generation;
+    const previous = disposeDetail();
+    const identity = taskIdentity(goal.Bundle.ID, task.ID);
+    detailState = identity === detailIdentity ? previous : undefined;
+    detailIdentity = identity;
     const container = shell.slot('detail');
     const r = relations(goal.Bundle, task.ID);
     const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Key || id).join(', ') || '없음';
@@ -51,6 +58,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
     evidence.setAttribute('role', 'status');
     container.append(evidence);
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, queryEvidence, detailState);
     try {
       const runtime = await queryRuntime(goal.Bundle.ID);
       if (version !== generation) return;
@@ -144,7 +152,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
         if (task) void detail(goal, task);
-        else { generation++; shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
+        else { generation++; disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();
     },

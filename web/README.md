@@ -25,7 +25,7 @@
 - 입력은 기존 Flow `PublishCommand`의 완전한 JSON이다. `Project`, 재전송에도 유지할 `CommandID`, `ExpectedCurrentRevision`, `Bundle`을 명시한다. Bundle은 Goal ID/Key/Objective, Graph revision, Task별 execution Graph·completion nodes와 Task dependencies를 포함한다. 단순 입력 검증 뒤 `/api/flow/publish`로 전달하며 최종 validation·revision·stable-key·idempotency 판정은 Flow가 수행한다. UI가 임의 executor/template을 만들지 않는다. 정확한 타입은 [`flow.PublishCommand`](../internal/flow/publish.go), [`flow.GoalBundle`](../internal/flow/graph.go)을 따른다.
 - `pending`은 미확정이며 목록에 추가하지 않는다. `accepted`는 일치하는 `PublishReceipt`를 수신한 경우만 표시한다. `rejected`는 이전에 미확정 시도가 없는 command의 4xx owner/authority 오류(408 제외)이며 안전한 오류 코드와 CommandID를 표시한다. 한 번 미확정이 된 command는 재전송의 401/403/session 거부로 확정하지 않는다. 일치하는 receipt를 받을 때까지 `pending`·draft 편집 잠금·exact retry를 유지하므로 같은 Project의 인증을 갱신한 뒤 원본을 재확인할 수 있다. 네트워크·30초 timeout·5xx·receipt 불일치는 미확인 `pending`으로 남기고 보존한 exact payload만 재확인한다. 중복 클릭은 합치며 응답 유실 뒤 새 CommandID를 발급하지 않는다. 페이지를 다시 열 때 원본 JSON을 다시 제출해 durable owner receipt를 복구할 수 있다. Draft는 자동 저장되지 않으므로 재접속 전에 원본을 보존해야 한다.
 - 목록은 `POST /api/flow/tasks/query`에 `{"Project":"<current-project>"}`를 보내 [`flow.QueryTaskList`](../internal/flow/task_list.go)의 `TaskListProjection{Project, Goals}`를 읽는다. 각 Goal은 `Bundle`, `State`, `Tasks`(Task ID→lifecycle state)를 포함한다. 현재 정의·상태는 하나의 read-only owner transaction에서 읽으며 등록 직후에도 새 snapshot으로 교체한다. UI에만 존재하는 목록 정본이나 실행 scheduler는 없다.
-- 조회 실패 시 기존 목록은 `이전 목록 · 갱신 필요`로 남긴다. 새로고침·같은 Project 인증 갱신·화면 전환은 draft, 검색과 접기를 보존한다. 다른 Project로 바꾸려면 새 화면을 사용한다. 검색과 접기는 API mutation·active scope를 바꾸지 않는다. 실행 preview는 아래 별도 scope view 경계이며 과거 Run은 후속 작업이다.
+- 조회 실패 시 기존 목록은 `이전 목록 · 갱신 필요`로 남긴다. 새로고침·같은 Project 인증 갱신·화면 전환은 draft, 검색과 접기를 보존한다. 다른 Project로 바꾸려면 새 화면을 사용한다. 검색과 접기는 API mutation·active scope를 바꾸지 않는다. 실행 preview는 아래 별도 scope view 경계이며 과거 Run은 아래 상세 view에서 조회한다.
 
 ## Task Graph와 종료점 초안
 
@@ -43,7 +43,7 @@
 
 [`graph-fullscreen.js`](graph-fullscreen.js)의 `mountGraphFullscreen`은 `.app-shell`에 native fullscreen을 요청한다. 거부·미지원이면 넓은 앱 레이아웃과 fallback 안내를 유지한다. Sidebar·장식 제목만 숨기고 scope·Graph·상세 DOM은 유지한다. 복귀 버튼/Esc와 native `fullscreenchange`로 돌아가며 열린 modal/popover의 Esc는 먼저 owner/native handler가 처리한다. 상세 닫기는 전체화면과 독립적이다. 어느 viewport 조작도 scope/Run command, browser storage 또는 새 실행을 만들지 않는다.
 
-Graph의 선택 callback은 [`scope.js`](scope.js)에 종료점 초안만 전달한다. 선택 자체는 API를 호출하지 않는다. 과거 Run 상세는 별도 후속 작업이다.
+Graph의 선택 callback은 [`scope.js`](scope.js)에 종료점 초안만 전달한다. 선택 자체는 API를 호출하지 않는다. 과거 Run 상세는 아래 읽기 전용 evidence view가 소유한다.
 
 ## 실행 preview · 승인 · pause
 
@@ -56,6 +56,21 @@ Graph의 선택 callback은 [`scope.js`](scope.js)에 종료점 초안만 전달
 - 응답 유실·timeout·5xx·receipt 불일치는 `pending`으로 남기며 모든 새 실행 mutation을 잠근다. 같은 payload/CommandID의 exact retry만 허용한다. 재시도의 인증 거부는 이전 commit을 부정하는 증거가 아니므로 미확인을 유지한다. UI의 command/receipt 원본 영역에는 비밀이 없는 원본을 표시한다. 인증과 command는 browser storage에 저장하지 않으므로 화면을 닫기 전 미확인 원본을 보존해야 한다. 새 페이지의 자동 replay/import는 제공하지 않으며 보존한 원본은 인증된 동일 owner API에 재전송할 수 있다.
 
 Local API preview는 trusted physical resource 입력을 받지 않는 resource-free query다. UI는 이를 workspace·provider/account 가용성이나 실행권으로 과장하지 않는다. Scope 승인 뒤 scheduler를 시작하거나 종료점 event로 정지시키는 UI loop는 없다. 실제 backend 전체 실행 acceptance는 M8-T18의 별도 경계다.
+
+## Task 상세 · 과거 Run · 검토 evidence
+
+[`run-detail.js`](run-detail.js)는 Task header 아래에 NodeRun/AgentRun selector와 개요·전체 로그·Agent Lane·checkpoint·manifest·변경·검토 탭을 제공한다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시하며 Graph revision·attempt/retry ordinal·review round를 별도로 표시한다. 이력 새로고침과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
+
+상세 API는 기존 session/Origin/Project fence 아래의 read-only POST다. 공통 identity는 `{Project, Goal, Run}`이며 Agent 조회에는 `Agent`와 `Limit`(1–100)을 추가한다. Browser가 Lane·Room·파일 경로를 지정하지 않는다.
+
+- `/api/run/query` → [`flow.Root.QueryRunDetail`](../internal/flow/run_detail.go): exact Run의 immutable execution Graph에서 stage/round를 읽고 result identity·상태·Artifact binding/digest/source를 반환한다. Typed gate/findings/publication evidence만 공개하며 claim token과 host gate path를 제외한다. 원본 Artifact digest는 공개 필드만의 digest가 아니라 보존된 전체 원본 digest다.
+- `/api/run/agent/query` → [`studio.Store.QueryRunDetail`](../internal/studio/run_detail.go): manifest identity/digest·executor·ordinal, 봉인된 Reviewer packet의 C/H/M/tree·structural report와 exact Run event page. `After`/`Next`로 이동하고 sequence 중복을 제거한다. 꽉 찬 마지막 page 뒤에는 빈 page가 한 번 올 수 있다.
+- `/api/run/log/query` → `studio.Store.QueryRunLog`: `Dispatch` identity를 같은 AgentRun에서 확인하고 durable invocation event와 result를 표시한다. Request instructions/content, grant binding, wire bytes와 protected private continuation은 반환하지 않는다. `Response`는 동일 owner snapshot에서 확인한 durable response row 존재 여부다. Intent만 있으면 미확정이며, 저장된 response라도 정규화 `Result`는 `null`일 수 있다. `NoDispatch`는 확정된 전송 없음을, `StreamFailure`/`HTTPError`는 안전한 실패 관측을 별도로 표시한다. Response 저장만으로 원격 effect 성공을 단정하지 않는다. Provider가 저장하지 않은 원문/시각은 만들어내지 않는다. 전체 로그 탭은 보존된 공개 invocation 원문을 reference별로 탐색하며 secret/private 원본 전체를 뜻하지 않는다.
+- `/api/run/checkpoints/query` → `studio.Store.QueryRunCheckpoints`: `Step`/`Next`로 진행 관측의 counter/action/source identity를 조회한다. 첫 요청의 `Step`은 생략 또는 `null`이며 step 0도 포함한다. 이후에는 응답 `Next`를 그대로 보내며 `Step: 0`은 step 0 이후를 뜻한다. 빈 첫 page의 `Next`는 `null`이다. Private context·guidance·임의 continuation checkpoint bytes는 비공개다.
+
+변경·검토 탭은 해당 Run의 gate/findings/exact ref evidence를 expandable 원본 영역으로 제공한다. 다른 단계의 receipt는 해당 NodeRun으로 이동해 확인한다. C/H/M과 structural stdout/stderr는 Reviewer AgentRun의 봉인된 packet에서 읽으며 현재 Crew 설정으로 재구성하지 않는다. 지원하지 않는 Artifact payload는 binding/digest/source만 표시하고 임의 파일 읽기를 제공하지 않는다. 메시지 접수·전달은 후속 owner command 경계이며 이 화면은 전달 성공을 만들어내지 않는다.
+
+`test-run-detail.mjs`는 과거/현재 identity·늦은 응답·page 중복·revision mismatch를, `test-run-browser.mjs`는 `mountTasks → createAPI → fetch`의 인증된 transport와 다섯 상세 query allowlist, step 0 pagination·NoDispatch 표시, native 탭 키보드·320px·원문 HTML escape·checkpoint·C/H/M·refresh 선택 보존과 query-only 동작을 확인한다. 실제 owner 검증은 `go test ./internal/flow ./internal/studio ./internal/bridge -run "TestRunDetail|TestLocalAPIRunDetail" -count=1`이다. Retry 이후 과거 결과, review round/findings reopen, publication authority 제외, checkpoint paging과 Windows native dispatch 원문 private boundary를 검사한다. 브라우저 transport fixture는 실제 전체 backend acceptance를 대신하지 않는다.
 
 ## 검증
 

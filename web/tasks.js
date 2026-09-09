@@ -38,7 +38,7 @@ export function mountTasks(shell) {
   let api;
   let mode = 'list';
   const scope = mountScope(shell, root);
-  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next));
+  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next), (route, body) => api(route, body));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));

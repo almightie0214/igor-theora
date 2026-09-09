@@ -27,6 +27,7 @@ export async function testScopeBrowser(evaluate, command) {
       let value;
       if (route.endsWith('/tasks/query')) value = { Project: 'project', Goals: [{ Bundle: bundle, State: 'active', Tasks: { A: 'succeeded', B: 'active', D: 'pending', G: 'parked' } }] };
       else if (route.endsWith('/runtime/query')) value = { Snapshot: { Bundle: bundle }, Nodes: {} };
+      else if (route === '/api/execution/query') value = { Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle }, Nodes: {} }, Runs: [] } }, Studio: { Status: 'ok', Data: { Runs: [] } } };
       else if (route.endsWith('/scope/preview')) value = {
         Decision: { Project: 'project', Targets: [ref('D')], Required: [{ Ref: ref('B'), Automatic: true, State: 'active', ActiveRuns: [{ Run: 'run-b' }] }, { Ref: ref('D'), State: 'pending' }], Reused: [{ Ref: ref('A'), Graph: graph }], Endpoints: [{ Ref: ref('D'), Mode: scopeEndpointMode }] },
         Selection: body.Selection, Graphs: [{ Goal: 'goal', Graph: graph }], ScopeRevision: scopeRevision, CandidateDigest: Array(32).fill(5), Change: { Kind: scopeRevision ? 'replace' : 'add', Added: [ref('D')], Removed: [ref('G')] }, ExistingRuns: runs,

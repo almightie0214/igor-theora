@@ -46,4 +46,4 @@ Intent만 있으면 response 미확정이며 성공이 아니다. `NoDispatch`�
 - Studio: `TestExecutionQueryHistoryEvidenceReopen` — 실제 store reopen, 중복 evidence, Project 분리, 비밀 비노출. Windows native `TestExecutionProjectionActualDispatch`와 `TestExecutionProjectionResponseAtomicity`는 실제 local HTTP dispatch, 재접속 revision/cursor, response·meter rollback을 검증한다. `TestOAuthDispatchDurability`는 unknown/unauthorized/NoDispatch의 projection phase를 함께 검증한다.
 - Maestro: `TestQueryProjectObservationReadOnly` — 실제 owner query와 immutable incident 보존.
 
-UI의 표시/상세 로그 탭과 Maestro peer transport 설치는 이 query 계약을 소비하는 후속 surface다. 이 문서는 milestone 완료 판정이나 relay-owned handoff가 아니다.
+UI의 표시/상세 로그 탭은 [Task 상세 evidence](../web/README.md#task-상세--과거-run--검토-evidence)에서 이 query와 exact Run 상세 owner query를 소비한다. Maestro peer transport 설치는 후속 surface다. 이 문서는 milestone 완료 판정이나 relay-owned handoff가 아니다.

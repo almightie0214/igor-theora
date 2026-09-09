@@ -40,13 +40,19 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 }
 
 // DispatchEvidence enforces the same private Lane boundary as manifest queries.
-func (s *Store) DispatchEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (out DispatchEvidence, err error) {
+func (s *Store) DispatchEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (DispatchEvidence, error) {
+	out, _, err := s.dispatchEvidence(ctx, lane, run, dispatch)
+	return out, err
+}
+
+// Read the response-presence bit with its payload in the same owner snapshot.
+func (s *Store) dispatchEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (out DispatchEvidence, response bool, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, lane, run); e != nil {
 			return e
 		}
 		var raw []byte
-		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.dispatch=? AND i.run_id=?`, dispatch, run).Scan(&raw); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.dispatch=? AND i.run_id=?`, dispatch, run).Scan(&raw, &response); e != nil {
 			return e
 		}
 		return json.Unmarshal(raw, &out)

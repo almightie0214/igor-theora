@@ -58,6 +58,12 @@ main { min-width: 0; padding: var(--space-4); }
 label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
 select { width: min(100%, 20rem); margin-bottom: var(--space-2); }
 [data-slot="detail"] { padding: var(--space-3); }
+.run-detail { display: grid; gap: var(--space-2); margin-top: var(--space-3); min-width: 0; }
+.run-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+.run-detail select { display: block; max-width: 100%; }
+.run-detail [role="tablist"] { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.run-detail [aria-selected="true"] { border-width: 3px; font-weight: 700; background: var(--selected); }
+.run-detail [aria-selected="true"]::before { content: '✓ '; }
 @media (max-width: 70rem) {
   .app-shell { grid-template-columns: 13rem minmax(0, 1fr); }
   main { padding: var(--space-3); }
