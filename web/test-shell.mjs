@@ -12,6 +12,7 @@ import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
 import { testSettingsBrowser } from './test-settings-browser.mjs';
 import { testRoleSettingsBrowser } from './test-role-settings-browser.mjs';
 import { testAccountSettingsBrowser } from './test-account-settings-browser.mjs';
+import { testRotationSettingsBrowser } from './test-rotation-settings-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -20,7 +21,7 @@ assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js']);
+const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -150,6 +151,7 @@ try {
   await testSettingsBrowser(evaluate, command);
   await testRoleSettingsBrowser(evaluate, command);
   await testAccountSettingsBrowser(evaluate, command);
+  await testRotationSettingsBrowser(evaluate, command);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

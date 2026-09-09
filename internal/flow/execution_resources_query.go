@@ -16,6 +16,23 @@ type CallResourceObservation struct {
 	Quarantined int
 }
 
+// QueryCallResources observes shared holds without requiring a published Goal.
+// Counts are local Flow reservations, never provider quota or release authority.
+func (r Root) QueryCallResources(ctx context.Context, project ProjectKey) (out []CallResourceObservation, err error) {
+	if r.store == nil {
+		return nil, ErrRuntimeUnavailable
+	}
+	if blank(project) {
+		return nil, ErrNotFound
+	}
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		var e error
+		out, e = executionCallResources(ctx, tx, project)
+		return e
+	})
+	return
+}
+
 func executionCallResources(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]CallResourceObservation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.kind,r.resource_key,r.capacity,COUNT(h.reservation_id),
  COALESCE(SUM(CASE WHEN c.project=? THEN 1 ELSE 0 END),0),

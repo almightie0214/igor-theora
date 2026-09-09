@@ -101,6 +101,18 @@ func (s *Store) Rotation(ctx context.Context, caller PolicyCaller, provider stri
 	if err = caller.validate(); err != nil {
 		return
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error { var e error; out, e = rotationAt(ctx, tx, provider, revision); return e })
+	if provider != "openai" {
+		return out, ErrConflict
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var e error
+		out, e = rotationAt(ctx, tx, provider, revision)
+		// Revision zero is an unconfigured default, not an admitted policy.
+		if revision == 0 && errors.Is(e, sql.ErrNoRows) {
+			out = RotationSnapshot{Provider: provider, Mode: RotationContinuity}
+			return nil
+		}
+		return e
+	})
 	return
 }
