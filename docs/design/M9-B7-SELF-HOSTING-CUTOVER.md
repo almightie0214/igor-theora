@@ -10,6 +10,8 @@
 
 새 subsystem 구현을 섞지 않는 실제 사용 검증이다. 선행의 결함은 해당 owner의 작은 보완 Task로 돌린다. Native/live 미수행을 mock PASS로 대체하지 않으며 증원·재위임 evidence는 요구하지 않는다. Auto Relay는 외부 fallback으로 남긴다.
 
+M9-T01 준비 점검에서 확인한 운영 연결부는 [M11-T05–T08 보완](M9-READINESS-FOLLOWUPS.md)으로 먼저 수정·검증한다. 해당 수정과 독립 연결부 검토 후 보존한 준비 초안을 현재 source/실제 운영 입력과 대조해 T01을 재개한다. 보완 Task의 선행은 준비 점검이며 T01 완료를 요구하지 않는다.
+
 각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
 
 ## 설계 정본
