@@ -53,7 +53,7 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
 
 - 원 finding: [M8-T23 F02](execution-control-bridge-review.md#f02--scope-progress의-goal-상태가-보존된-owner-lifecycle과-불일치), P2. 위 공통 exact base/head/tree를 사용한다.
 - 담당 owner: Flow. Bridge의 progress/runtime/execution 조회 응답 일치 regression을 함께 검증한다.
-- 직접 선행: M8-T23의 검토·명세 인계. M11-T01과 논리적 구현 의존성은 없지만 공용 편성은 coordinator가 solo 순서로 정한다. 수정·독립 재검토·통합은 M8-T08보다 앞선다.
+- 직접 선행: M8-T23의 검토·명세 인계. 실제 solo 실행은 M11-T01 다음 M11-T02다. 이는 통합 직렬화 순서이며 두 수정 사이에 제품 동작의 논리적 의존성을 추가하지 않는다. 두 Task의 수정·독립 재검토·통합은 M8-T08보다 앞선다.
 - Exact source: `internal/flow/project_progress.go`의 `scopeProgress` (검토 head 90–104). `settle_store.go`의 `settleProjections` (79–100)와 `project_settlement_test.go`의 `TestProjectAdmissionExcludedFailureKeepsGoalNonterminal`을 대조한다.
 - 재현 조건: A → B에서 A만 scope에 승인하고 실제 claim/실패 정산한다. Owner는 A `failed`, 제외 B `pending`, Goal/event `parked`를 보존한다. `QueryRuntime.Goal`은 `parked`지만 `QueryExecutionScopeProgress.Goals[0].State`는 `failed`다.
 - 수정 경계: progress의 Goal lifecycle 표시를 같은 owner read snapshot의 보존 상태와 정합화한다. Dependency-derived frontier와 persisted lifecycle의 의미를 구분한다. 이 표시를 맞추기 위해 제외 Task/Node를 failed/skipped로 저장하거나 query가 lifecycle을 쓰게 해서는 안 된다.
