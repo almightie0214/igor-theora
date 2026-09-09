@@ -1,0 +1,111 @@
+// Draft validation is an input aid; Flow remains the Graph and authority validator.
+export function parseDraft(raw, project) {
+  const c = JSON.parse(raw);
+  const text = value => typeof value === 'string' && value.trim().length > 0;
+  const revision = value => Number.isSafeInteger(value) && value >= 0;
+  const graph = value => value && text(value.ID) && revision(value.Revision) && value.Revision > 0 && value.SchemaVersion === 1;
+  if (!c || c.Project !== project || c.Bundle?.Project !== project) throw new Error('현재 Project와 draft Project가 일치해야 합니다.');
+  if (!text(c.CommandID) || !revision(c.ExpectedCurrentRevision)) throw new Error('CommandID와 ExpectedCurrentRevision이 필요합니다.');
+  const b = c.Bundle;
+  if (!text(b.ID) || !text(b.Key) || !text(b.Objective) || !graph(b.Graph)) throw new Error('Goal ID, Key, Objective와 Graph revision을 확인하세요.');
+  if (!Array.isArray(b.Tasks) || !b.Tasks.length) throw new Error('Task가 하나 이상 필요합니다.');
+  const ids = new Set(), keys = new Set();
+  for (const task of b.Tasks) {
+    if (!task || !text(task.ID) || !text(task.Key) || !text(task.Objective) || ids.has(task.ID) || keys.has(task.Key)) throw new Error('Task ID/Key는 고유해야 하며 Objective가 필요합니다.');
+    if (!graph(task.Graph?.Revision) || !Array.isArray(task.Graph.Nodes) || !task.Graph.Nodes.length || !Array.isArray(task.Graph.CompletionNodes) || !task.Graph.CompletionNodes.length) throw new Error('Task execution Graph와 completion nodes가 필요합니다.');
+    ids.add(task.ID); keys.add(task.Key);
+  }
+  for (const edge of b.Edges || []) {
+    if (!ids.has(edge.From) || !ids.has(edge.To) || edge.From === edge.To) throw new Error('Task dependency는 이 Goal 안의 다른 Task를 참조해야 합니다.');
+  }
+  return c;
+}
+
+export function createAPI(bearer, transport = fetch) {
+  return async (route, payload) => {
+    if (!['/api/flow/tasks/query', '/api/flow/publish'].includes(route)) throw new Error('지원하지 않는 API입니다.');
+    const response = await transport(route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+      body: JSON.stringify(payload), cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      // Never echo raw server/provider text. 5xx/transport failures may follow a
+      // committed mutation, so only an exact replay may resolve their outcome.
+      let code = `HTTP ${response.status}`;
+      try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) code += ` · ${body.Error}`; } catch { /* Non-JSON authority response. */ }
+      throw Object.assign(new Error(code), { definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
+    }
+    return response.json();
+  };
+}
+
+export class TaskController {
+  constructor(project, api, changed) {
+    this.project = project;
+    this.api = api;
+    this.changed = changed;
+    this.snapshot = null;
+    this.freshness = 'disconnected';
+    this.command = { state: 'idle' };
+    this.busy = false;
+    this.refreshing = false;
+  }
+
+  async refresh() {
+    // A publish receipt arriving during an older query must trigger a later
+    // owner read, rather than treating that in-flight snapshot as its refresh.
+    if (this.refreshing) { this.refreshAgain = true; return; }
+    this.refreshing = true;
+    this.freshness = this.snapshot ? 'stale' : 'loading';
+    this.changed();
+    try {
+      const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });
+      if (snapshot?.Project !== this.project || !Array.isArray(snapshot.Goals)) throw new Error('잘못된 owner projection');
+      this.snapshot = snapshot;
+      this.freshness = 'current';
+    } catch {
+      this.freshness = this.snapshot ? 'stale' : 'error';
+    } finally {
+      this.refreshing = false;
+      this.changed();
+      if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); }
+    }
+  }
+
+  async submit(raw) {
+    if (this.busy || this.command.state === 'pending') return;
+    const payload = parseDraft(raw, this.project);
+    if (this.command.state === 'accepted' && JSON.stringify(payload) === JSON.stringify(this.command.payload)) return;
+    this.command = { state: 'pending', payload, retryable: false };
+    await this.send();
+  }
+
+  async retry() {
+    if (this.busy || this.command.state !== 'pending' || !this.command.retryable) return;
+    await this.send();
+  }
+
+  async send() {
+    this.busy = true;
+    this.command.retryable = false;
+    this.changed();
+    try {
+      const receipt = await this.api('/api/flow/publish', this.command.payload);
+      const b = this.command.payload.Bundle;
+      if (receipt?.GoalID !== b.ID || receipt.Graph?.ID !== b.Graph.ID || receipt.Graph?.Revision !== b.Graph.Revision) throw new Error('receipt 불일치');
+      this.command = { ...this.command, state: 'accepted', receipt, reason: '', retryable: false, unresolved: false };
+      await this.refresh();
+    } catch (error) {
+      // A rejected replay describes only that attempt, not a prior commit whose
+      // response was lost. Keep that uncertainty until an exact receipt resolves it.
+      const unresolved = this.command.unresolved || !error.definitive;
+      const reason = unresolved
+        ? '원본 응답 미확인 · 인증/연결을 확인한 뒤 같은 command로 재확인하세요.'
+        : error.message;
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason };
+    } finally {
+      this.busy = false;
+      this.changed();
+    }
+  }
+}

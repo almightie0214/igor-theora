@@ -42,6 +42,9 @@ func (h *LocalAPI) flowRoutes(owner flow.Root) {
 }
 
 func (h *LocalAPI) flowQueryRoutes(owner flow.Root) {
+	h.routes["/api/flow/tasks/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
+		return owner.QueryTaskList(ctx, c.Project)
+	})}
 	h.routes["/api/flow/bundle/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.QueryBundle(ctx, c.Project, c.Goal, c.Revision)
 	})}

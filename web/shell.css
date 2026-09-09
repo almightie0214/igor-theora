@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; font-size: 1rem; line-height: 1.6; }
-button, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 0.35rem; min-height: 2.75rem; padding: 0.5rem 0.75rem; }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 0.35rem; min-height: 2.75rem; padding: 0.5rem 0.75rem; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface-subtle); }
 button:disabled { cursor: not-allowed; border-style: dashed; color: var(--muted); }
@@ -65,6 +65,18 @@ select { width: min(100%, 20rem); margin-bottom: var(--space-2); }
   main { padding: var(--space-2); }
   .scope-bar, .panel-header, .settings-body { padding: var(--space-2); }
 }
+.task-browser { padding: var(--space-3); }
+.task-form { display: grid; gap: var(--space-2); }
+.task-form input, .task-form textarea, .task-toolbar input { width: 100%; min-width: 0; }
+.task-form textarea { resize: vertical; }
+.task-form label, .task-toolbar label { margin: 0; }
+.task-intake, .command-status, .task-toolbar, .goal-group { margin-block: var(--space-3); }
+.task-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.task-toolbar > div { flex: 1 1 12rem; min-width: 0; }
+summary { cursor: pointer; min-height: 2.75rem; padding: var(--space-2); font-weight: 600; }
+.goal-group { border: 1px solid var(--border); border-radius: var(--radius); }
+.goal-group ul { padding-inline: 2rem 1rem; }
+.goal-group li { margin-block: var(--space-2); }
 @media (forced-colors: active) {
   nav button[aria-current="page"] { border-color: Highlight; }
   :focus-visible { outline-color: Highlight; }

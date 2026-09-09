@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check shell.js && node --check main.js && node --check test-shell.mjs",
+    "check": "node --check shell.js && node --check main.js && node --check tasks.js && node --check tasks-model.js && node --check test-shell.mjs && node test-tasks.mjs",
     "build": "npm run check && go test .",
     "test": "node test-shell.mjs"
   }

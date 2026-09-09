@@ -1,5 +1,6 @@
 import { mountShell } from './shell.js';
 
-// Host/API composition owns authentication and projections. This entry point
-// deliberately has no sample data, command dispatch, or stored session bearer.
-mountShell(document.querySelector('#app'));
+import { mountTasks } from './tasks.js';
+
+// Authentication is explicit and memory-only; mounting never dispatches a command.
+mountTasks(mountShell(document.querySelector('#app')));

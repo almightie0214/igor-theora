@@ -4,7 +4,7 @@
 
 ## 제공과 소비
 
-`bridge.StartLocalAPI`가 반환하는 loopback origin의 `/`에서 shell을 제공한다. `web.Assets`는 다섯 정적 파일만 Go binary에 embed한다. 별도 npm dependency, asset server, 외부 font/CDN은 없다. 정적 shell에는 Project identity나 bearer를 넣지 않는다. API의 POST/Origin/Host/session 검증은 그대로 유지한다. 브라우저의 bearer 전달·실제 owner view 연결은 후속 composition에서 구현하며 이 화면은 의도적으로 `데이터 미연결`에서 시작한다.
+`bridge.StartLocalAPI`가 반환하는 loopback origin의 `/`에서 shell을 제공한다. `web.Assets`는 명시된 browser 자산만 Go binary에 embed한다. 별도 npm dependency, asset server, 외부 font/CDN은 없다. 정적 shell에는 Project identity나 bearer를 넣지 않는다. API의 POST/Origin/Host/session 검증은 그대로 유지한다. 화면은 `데이터 미연결`에서 시작하며, 사용자가 trusted local host로부터 받은 Project와 bearer를 연결 양식에 입력해야 owner 목록을 조회한다. Bearer는 입력 직후 필드에서 지우고 메모리 closure에만 보관한다. URL, browser storage, 로그로 전달하지 않는다. 페이지를 닫으면 인증 정보가 사라진다.
 
 `main.js`의 `mountShell(root)` 반환값을 소비해 owner view를 연결한다.
 
@@ -18,6 +18,15 @@
 
 `themes.css`는 배경·표면·텍스트·경계·선택·focus와 공통 간격 token을 소유한다. 10가지 테마는 현재 document에만 적용되며 local storage를 사용하지 않는다. 상태는 기호+텍스트, 현재 화면은 `aria-current`+`선택됨`+테두리로 구분한다. 테마 변경은 실행 설정 저장이 아니다.
 
+## Goal / Task 입력과 목록
+
+`main.js`는 `mountTasks(shell)`로 `tasks` slot을 연결한다. `tasks-model.js`의 `TaskController`가 publish 상태와 owner snapshot을 보유하고, `tasks.js`는 입력·검색·native details 접기를 소유한다. 이 view는 scope/claim command를 호출하지 않는다.
+
+- 입력은 기존 Flow `PublishCommand`의 완전한 JSON이다. `Project`, 재전송에도 유지할 `CommandID`, `ExpectedCurrentRevision`, `Bundle`을 명시한다. Bundle은 Goal ID/Key/Objective, Graph revision, Task별 execution Graph·completion nodes와 Task dependencies를 포함한다. 단순 입력 검증 뒤 `/api/flow/publish`로 전달하며 최종 validation·revision·stable-key·idempotency 판정은 Flow가 수행한다. UI가 임의 executor/template을 만들지 않는다. 정확한 타입은 [`flow.PublishCommand`](../internal/flow/publish.go), [`flow.GoalBundle`](../internal/flow/graph.go)을 따른다.
+- `pending`은 미확정이며 목록에 추가하지 않는다. `accepted`는 일치하는 `PublishReceipt`를 수신한 경우만 표시한다. `rejected`는 이전에 미확정 시도가 없는 command의 4xx owner/authority 오류(408 제외)이며 안전한 오류 코드와 CommandID를 표시한다. 한 번 미확정이 된 command는 재전송의 401/403/session 거부로 확정하지 않는다. 일치하는 receipt를 받을 때까지 `pending`·draft 편집 잠금·exact retry를 유지하므로 같은 Project의 인증을 갱신한 뒤 원본을 재확인할 수 있다. 네트워크·30초 timeout·5xx·receipt 불일치는 미확인 `pending`으로 남기고 보존한 exact payload만 재확인한다. 중복 클릭은 합치며 응답 유실 뒤 새 CommandID를 발급하지 않는다. 페이지를 다시 열 때 원본 JSON을 다시 제출해 durable owner receipt를 복구할 수 있다. Draft는 자동 저장되지 않으므로 재접속 전에 원본을 보존해야 한다.
+- 목록은 `POST /api/flow/tasks/query`에 `{"Project":"<current-project>"}`를 보내 [`flow.QueryTaskList`](../internal/flow/task_list.go)의 `TaskListProjection{Project, Goals}`를 읽는다. 각 Goal은 `Bundle`, `State`, `Tasks`(Task ID→lifecycle state)를 포함한다. 현재 정의·상태는 하나의 read-only owner transaction에서 읽으며 등록 직후에도 새 snapshot으로 교체한다. UI에만 존재하는 목록 정본이나 실행 scheduler는 없다.
+- 조회 실패 시 기존 목록은 `이전 목록 · 갱신 필요`로 남긴다. 새로고침·같은 Project 인증 갱신·화면 전환은 draft, 검색과 접기를 보존한다. 다른 Project로 바꾸려면 새 화면을 사용한다. 검색과 접기는 API mutation·active scope를 바꾸지 않는다. Graph 선택·실행 preview·과거 Run은 후속 view 경계다.
+
 ## 검증
 
 ```text
@@ -30,4 +39,4 @@ npm run build
 
 브라우저 회귀는 설치된 Chromium/Edge를 사용한다. `BROWSER_PATH`에 executable 경로, `TASK_TMP`에 relay가 지정한 scratch 경로를 지정한 뒤 `web`에서 `npm test`를 실행한다. 브라우저 profile과 네 개의 작업/설정 화면 screenshot은 scratch에만 남는다. 테스트는 브라우저를 종료하고 listener를 join한다. Fixture Task는 테스트에서만 주입한다.
 
-Focused HTTP 검증은 `go test ./internal/bridge -run TestLocalAPI -count=1`이다. 정적 자산 allowlist, API 인증 유지, 잘못된 Host/cross-site 거부와 shell 보안 header를 검증한다. 브라우저 회귀는 native keyboard, focus, 상세 닫기·선택 보존, 320px 화면, 모든 테마의 WCAG AA 텍스트 대비, 실제 조회 상태 표시, 자동 API 호출·storage 부재를 확인한다. 실제 backend 실행 acceptance는 후속 작업이며 이 shell의 통과로 대체하지 않는다.
+Focused HTTP 검증은 `go test ./internal/bridge -run TestLocalAPI -count=1`이다. 정적 자산 allowlist, API 인증 유지, 잘못된 Host/cross-site 거부와 shell 보안 header를 검증한다. 브라우저 회귀는 native keyboard, focus, 상세 닫기·선택 보존, 320px 화면, 모든 테마의 WCAG AA 텍스트 대비, 실제 조회 상태 표시, 자동 API 호출·storage 부재를 확인한다. 추가 browser 회귀 `test-task-browser.mjs`는 transport fixture로 입력 검증, pending/accepted·중복 클릭, owner 문자열 escape, 검색·키보드 접기·stale/refresh 보존을 확인한다. `test-tasks.mjs`는 rejected·응답 유실·exact retry를 확인한다. `TestLocalAPITaskListPublishReplay`와 `TestLocalAPITaskListProjectFence`는 실제 Flow publish/query·동일 receipt·중복 방지·Project fence·scope 불변을 검증한다. 실제 backend 전체 실행 acceptance는 후속 작업이며 browser fixture 통과로 대체하지 않는다.
