@@ -2,7 +2,7 @@
 
 > 상태: 분해 완료 · 구현 대기. 선행: M7-T14 및 M7/B6 독립 마감.
 >
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 22개 Task를 문서·큐에 적힌 순서대로 수행한다.
+> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 24개 Task를 문서·큐에 적힌 순서대로 수행한다.
 
 ## 목표와 완료 경계
 
@@ -11,6 +11,18 @@
 승인 v2는 시각/상호작용 reference다. Simulator·local storage는 실행 정본이 아니다. Full Design Room, 신규 Room request dispatch, mid-turn steering, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 제외한다.
 
 각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
+
+## 중간 리뷰와 M11 보완
+
+리뷰어는 해당 구현자와 독립된 세션이며 자기 검토를 독립 PASS로 기록하지 않는다. 입력은 해당 구간의 exact base/head/tree, 현재 public 계약, 변경 경로와 focused 검증·기존 review 근거다. 앞선 전체 코드·대화·로그를 반복 제출하지 않되 이번 변경의 영향을 받은 선행 경계를 검토한다.
+
+Finding을 source에서 독립적으로 검증하고 실제 수정 작업을 M11의 해당 owner별 Task로 분리한다. 각 M11 Task에는 원 리뷰의 exact source/지적, 재현 조건, 수정 범위·선행, 수용 조건과 원 리뷰 링크를 연결한다. 수정 delta와 영향 경계의 독립 재검토, 필요한 focused 회귀와 fresh 구조 gate, reviewed tree 일치 및 non-force 통합·target-ref 확인을 마친 뒤 후속 M8 구간으로 진행한다. 전체 과거 suite 반복이나 중복 현황 문서 작성은 요구하지 않는다.
+
+리뷰 수행 완료와 finding 해소를 구분한다. T23/T24는 독립 검토·지적 검증·M11 후속 명세 인계를 마치면 검토 작업을 완료할 수 있지만, finding이 있으면 무지적 PASS나 후속 M8 진입 승인을 기록하지 않는다. Coordinator는 해당 리뷰에서 실행을 정지한 채 M11 Task/Issue를 편성·검증·통합한다. M11 후속의 수정·독립 재검토가 끝나야 T08 또는 T21을 재개한다. 따라서 리뷰 Task를 미완료로 유지해 선행 M11 수정을 영구 차단하는 순환 의존성을 만들지 않는다. 지적이 없으면 빈 M11 Task 없이 다음 M8 구간으로 진행한다.
+
+두 Task와 수정은 solo. 공용 큐와 통합은 기존 coordinator/AR 소유권을 따른다. T18의 실제 backend UI acceptance 및 coordinator 최종 독립 마감은 유지한다. 중간 review exact 근거를 재사용하면서 구간 간 연결·누락·후속 회귀·M9 인계를 판정한다.
+
+M11은 [리뷰 지적 보완 단계](M11-REVIEW-FOLLOWUPS.md)이며, 현재 큐의 M7과 M8 사이에 놓는다. T23 뒤 확인된 M11 후속을 마쳐야 T08을, T24 뒤 추가된 M11 후속을 마쳐야 T21을 진행한다.
 
 ## 설계 정본
 
@@ -132,12 +144,24 @@
 - 완료 조건: 끊긴 뒤 snapshot/cursor를 재대조해 중복 event를 처리한다. Bridge가 owner lifecycle을 쓰지 않고 실제 stale 상태와 조회 실패를 표시할 수 있다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
+### M8-T23
+
+**실행 제어와 Bridge API/projection 연결부 리뷰 및 M11 후속 인계**
+
+- 담당: 독립 Reviewer / Flow·Studio·Bridge의 해당 owner.
+- 선행: M8-T07. 위치 T07 뒤/T08 앞.
+- 범위: 실제 실행 순서 T01→T02→T03→T19→T22→T04→T05→T20→T06→T07.
+- 먼저 읽기: M8 중간 리뷰 계약, execution-scopes.md, provider-accounts-and-rotation.md, 해당 Task의 public command/query·receipt와 기존 검증 근거.
+- 산출물: scope dependency closure/preview/digest/승인·교체, budget/concurrency·복수 Goal capacity, pause/resume admission fence, Studio 실행 profile 선택·명시 승인, Bridge local API의 owner command·보안 경계와 execution projection/reconnect cursor 연결 검토 및 source로 확인한 finding의 M11 후속 명세.
+- 완료 조건: stale/중복 command와 경합·reopen, scope 밖 claim·pause 뒤 새 admission 차단, 기존 Run snapshot·usage provenance·unknown effect 보존, profile 승인 권한과 secret 비노출, projection consistency/cursor 재접속을 실제 owner API/receipt와 대조한다. UI 자체 scheduler나 direct table write 없이 연결되고 확인된 finding이 해소돼야 T08을 진행한다.
+- 인계: Issue에 진행 상태, PR에 검토·수정·검증·exact tree·통합 근거를 기록하고 서로 연결한다. 기존 검증 근거를 재사용한다.
+
 ### M8-T08
 
 **운영 화면 shell과 theme token**
 
 - 담당: Bridge UI.
-- 선행: M8-T07.
+- 선행: M8-T23 및 그 리뷰에서 등록된 M11 후속의 검증 완료.
 - 먼저 읽기: [정본 절](../ui-design.md#2-화면-구조)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: 승인된 v2의 작업/설정 영역과 반응형 shell·theme token·키보드 focus 구조를 실제 API 연결 가능한 형태로 만든다.
 - 완료 조건: 색상 없이도 상태/선택이 구분되고 좁은 화면에서 작업 영역을 사용할 수 있다. Simulator 버튼·가짜 실행 성공·불필요한 연결 장식을 제품에 넣지 않는다.
@@ -209,12 +233,24 @@
 - 완료 조건: Retry/재접속에 중복 전달이 없고 종료 Run에는 전달했다고 표시하지 않는다. Goal/input/authority 변경은 Flow 새 admission으로 넘기며 봉인 verdict·mid-turn state를 덮어쓰지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
+### M8-T24
+
+**운영 UI와 owner API 연결부 리뷰 및 M11 후속 인계**
+
+- 담당: 독립 Reviewer / Bridge UI·Flow·Studio의 해당 owner.
+- 선행: M8-T14 및 M8-T23. 위치 T14 뒤/T21 앞.
+- 범위: T08→T09→T10→T11→T12→T13→T14, T23에서 확인한 backend 계약 소비 경계.
+- 먼저 읽기: M8 중간 리뷰 계약, ui-design.md, mockups/README.md, 해당 UI/API source와 focused browser·owner receipt 근거.
+- 산출물: UI 입력·Task 등록/목록, Graph 선택/관계/viewport·전체화면, scope preview/승인·pause, Task/과거 Run·review 이력, 기존 Lane 메시지 접수/안전 전달이 실제 backend에 연결되는지 독립 검토하고 source로 확인한 finding을 M11 후속 명세로 인계한다. 기존 M11 Task와 중복 여부를 대조하고 새 지적에는 다음 고유 ID를 사용한다.
+- 완료 조건: mock/local storage를 정본으로 사용하지 않고 사용자 조작→owner command/receipt→projection·재접속을 대조한다. 승인 scope/disabled 이유, stale/중복 입력, 기존 Run 이력 보존과 메시지의 안전한 전달 상태를 focused browser·통합 검증으로 확인한다. 수정 delta의 독립 재검토·gate·통합을 마친 뒤 T21로 진행한다.
+- 인계: T23 및 이번 exact 검토 근거를 PR/Issue에 연결하고 T18/최종 마감 입력으로 제공한다. 아직 후속인 설정 UI T21/T15/T16/T17 구현을 이 Task에 당겨 요구하지 않는다.
+
 ### M8-T21
 
 **Project 실행 설정과 프로필 승인 화면**
 
 - 담당: Bridge UI / Flow·Studio command 소비.
-- 선행: M8-T14.
+- 선행: M8-T24 및 그 리뷰에서 추가된 M11 후속의 검증 완료.
 - 먼저 읽기: [정본 절](../ui-design.md#8-설정-페이지)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
 - 산출물: M8-T19/T20의 command/query로 실행 budget·concurrency와 지원 profile 선택·trusted-local 명시 승인을 별도 Project 설정 화면에 연결한다. 적용 시점·잔여 위험·pending/accepted/rejected receipt를 표시한다.
 - 완료 조건: UI만으로 설정·승인하고 재접속 뒤 exact owner revision/receipt를 대조한다. Secret·권한 상한과 기존 Run snapshot/미정산 usage를 보존하며 승인 없는 profile로 조용히 실행하지 않는다. 이 화면이 M9-T02의 실행 설정을 공급한다.
