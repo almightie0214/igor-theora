@@ -34,7 +34,11 @@ type NodeRuntimeEvidence struct {
 // creates a receipt, recovers a lease or changes durable state. Retry observation
 // shares Claim's monotonic epoch anchor; repeated queries cannot restart a wait.
 // Initialize must have established the runtime capacity and epoch first.
-func (r Root) QueryRuntime(ctx context.Context, project ProjectKey, goal GoalID) (out RuntimeQuery, err error) {
+func (r Root) QueryRuntime(ctx context.Context, project ProjectKey, goal GoalID) (RuntimeQuery, error) {
+	return r.queryRuntime(ctx, project, goal, nil)
+}
+
+func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID, read func(*sql.Tx) error) (out RuntimeQuery, err error) {
 	if blank(project) || blank(goal) || !utf8.ValidString(string(project)) || !utf8.ValidString(string(goal)) {
 		return out, invalid(InvalidScope, "query", "project and goal require UTF-8 identity")
 	}
@@ -70,6 +74,11 @@ func (r Root) QueryRuntime(ctx context.Context, project ProjectKey, goal GoalID)
 	}
 	if err = loadRuntimeEvidence(ctx, tx, &out); err != nil {
 		return RuntimeQuery{}, err
+	}
+	if read != nil {
+		if err = read(tx); err != nil {
+			return RuntimeQuery{}, err
+		}
 	}
 	s.runtime.observeRetries(&out.Snapshot)
 	out.Frontier, err = DecideFrontier(project, goal, out.Snapshot, out.Observation)

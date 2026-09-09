@@ -19,6 +19,9 @@ import (
 // ceilings and principal are fixed for the session; changing them requires a new
 // session. No bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
+	// MaestroQuery is a trusted read-only peer connection. Bridge never opens or
+	// migrates Maestro's database. A missing peer is explicitly unavailable.
+	MaestroQuery      func(context.Context, flow.ProjectKey) ([]MaestroObservation, error) `json:"-"`
 	Project           flow.ProjectKey
 	Principal         string
 	AuthorityRevision string
@@ -65,6 +68,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
 	h.crewRoutes(rt.root.crew)
+	h.executionRoutes(rt)
 	return h, token, nil
 }
 

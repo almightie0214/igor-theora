@@ -59,5 +59,12 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error
 	if out.OAuth.Result.Terminal.Effect != "ended" {
 		summary.UnsettledEffects = append(summary.UnsettledEffects, out.Dispatch)
 	}
-	return saveBudget(ctx, tx, run, &summary)
+	if err := saveBudget(ctx, tx, run, &summary); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	return recordDispatchProjection(ctx, tx, out.Reservation.Binding, "usage", EvidenceUsage, raw)
 }

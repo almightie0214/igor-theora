@@ -1,0 +1,49 @@
+# 실행 projection과 재접속
+
+Bridge의 현재 read-only 실행 조회 계약이다. 실행 승인, lifecycle 변경, scheduler 및 Maestro process health를 정의하지 않는다. 권한과 UI 상태의 정본은 [UI API 계약](ui-design.md#9-api-보안과-상태)이다.
+
+## Public boundary
+
+- `POST /api/execution/query`: `ExecutionProjectionRequest{Project, Goal, Limit, Cursor}`. 기존 `LocalAPI`의 session/Origin/Project 검사를 그대로 통과해야 한다. Mutation 권한 없이 조회 가능하다.
+- `Limit`은 1–100이며 **event page** 크기다. Graph/Run의 제품 상한이 아니다.
+- `flow.Root.QueryExecution`: 선택 Goal의 runtime/과거 Run, Project scope/policy/control, 공유 call resource 보유량과 Project event를 같은 read transaction에서 읽는다. `Runtime.Frontier`는 관측일 뿐 admission 허가가 아니다.
+- `crew.Root.QueryCurrent`: 최신 설정 revision을 동일 owner transaction에서 조회한다. 기존 `Query`는 계속 exact revision을 요구한다.
+- `studio.Store.QueryExecution`: Project의 immutable AgentRun/Lane/manifest digest와 invocation/usage evidence를 같은 owner snapshot에서 조회한다. 상세 admission의 claim token, private context와 host 경로는 반환하지 않는다.
+- `incident.ConflictIncidents.QueryProject`: Maestro의 semantic incident와 analysis Node identity를 조회한다. 명령이나 repair 권한은 반환하지 않는다.
+
+Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 host가 `LocalAPIConfig.MaestroQuery`에 read-only peer를 연결하고 `incident.Observation`을 `bridge.MaestroObservation`으로 매핑한다. Peer가 없으면 `unavailable`을 반환한다. 이것을 정상 process health나 incident 없음으로 해석하면 안 된다. 현재 기본 local server에는 Maestro peer transport가 연결되어 있지 않다.
+
+## Snapshot과 cursor 적용
+
+첫 요청 예시:
+
+```json
+{"Project":"project","Goal":"goal","Limit":100}
+```
+
+후속 요청은 응답의 `Cursor`를 **그대로** 같은 Project/Goal 요청에 포함한다. Cursor는 session bearer가 아니며, 재시작 후 새 인증 session에서도 사용할 수 있다.
+
+1. 응답의 owner별 snapshot을 교체한다. 이 응답은 cross-owner atomic transaction이 아니라 revision vector다. Owner 간 상태 차이를 자체 lifecycle 판정으로 메우지 않는다.
+2. `Events`는 invalidation/evidence identity다. Flow event의 원본 effect/command payload는 공개하지 않는다. `(Project, owner, Sequence)`로 중복을 제거하고 event를 실행 명령으로 replay하지 않는다.
+3. `HighWater`는 해당 snapshot과 같은 transaction의 journal 상한이다. `Next`는 실제 반환한 마지막 event이며 `More`가 있으면 다음 page를 조회한다. Snapshot은 event page가 끝나기 전에도 더 최신일 수 있으므로 event를 snapshot 위에 lifecycle patch로 적용하지 않는다.
+4. Snapshot revision은 content digest다. Event가 없는 scope/policy 변경도 다음 poll에서 `Changed`로 검출한다. Flow의 단순 관측 시계 증가는 revision에 포함하지 않는다.
+5. Owner 조회 실패 시 그 owner의 cursor를 전진시키지 않는다. `Data`는 없으며 `query_failed`, `Retryable`, 이전 revision이 있으면 `Stale`를 표시한다. Client가 보관한 이전 화면은 stale 표시 없이 재사용하면 안 된다. `not_found`와 연결되지 않은 `unavailable`도 정상 빈 snapshot과 구분한다.
+6. Cursor가 owner journal 상한보다 앞서면 `Reset`과 0부터 다시 읽은 page를 반환한다. Project/Goal이 다른 cursor와 음수 cursor는 거부한다.
+7. Client는 한 polling 요청씩 순서대로 적용하거나, 이전 요청의 늦은 응답을 폐기한다. Digest의 크기를 비교해 시간 순서를 추정하지 않는다. Snapshot 재조회가 정본이므로 disconnect 중 모든 event의 exactly-once 전달을 가정하지 않는다.
+
+조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
+
+## Studio dispatch evidence
+
+Production `beginOAuthDispatch`는 HTTP 전에 `invocation` intent reference를, `saveDispatch`는 response reference를 해당 원본과 같은 transaction에서 기록한다. `saveOAuthMeter`는 실제 호출의 usage receipt와 `usage` reference를 함께 기록한다. Reference는 `dispatch/<dispatch-id>/intent`, `/response`, `/usage`이며 digest는 각각 원본 evidence/receipt의 SHA-256이다. 원본 OAuth content나 credential은 projection에 포함하지 않는다.
+
+Intent만 있으면 response 미확정이며 성공이 아니다. `NoDispatch`는 response까지 있지만 usage event는 없다. Unknown response의 usage event도 소비 관측일 뿐 effect 성공이나 reservation 해제를 뜻하지 않는다. 저장 실패는 response·meter·projection을 함께 rollback한다. 이 연결 이전에 저장된 response를 query가 쓰기 backfill하지는 않는다. 기존 상세 owner evidence는 `DispatchEvidence`로 조회한다.
+
+## 검증 경계
+
+- Bridge: `TestExecutionProjectionReconnect`, `TestExecutionProjectionPaginationAndReadOnlyFence`, `TestExecutionProjectionPartialFailureAndMaestro`.
+- Flow: `TestExecutionQuerySnapshotHistoryAndCursor`와 기존 `QueryRuntime` lifecycle/보존 회귀.
+- Studio: `TestExecutionQueryHistoryEvidenceReopen` — 실제 store reopen, 중복 evidence, Project 분리, 비밀 비노출. Windows native `TestExecutionProjectionActualDispatch`와 `TestExecutionProjectionResponseAtomicity`는 실제 local HTTP dispatch, 재접속 revision/cursor, response·meter rollback을 검증한다. `TestOAuthDispatchDurability`는 unknown/unauthorized/NoDispatch의 projection phase를 함께 검증한다.
+- Maestro: `TestQueryProjectObservationReadOnly` — 실제 owner query와 immutable incident 보존.
+
+UI의 표시/상세 로그 탭과 Maestro peer transport 설치는 이 query 계약을 소비하는 후속 surface다. 이 문서는 milestone 완료 판정이나 relay-owned handoff가 아니다.

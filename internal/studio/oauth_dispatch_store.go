@@ -56,7 +56,10 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, b.Dispatch, c.Run, c.Selection, raw)
-		return e
+		if e != nil {
+			return e
+		}
+		return recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw)
 	})
 	if err == nil && parked != "" {
 		err = &codexContextPark{view: parked}

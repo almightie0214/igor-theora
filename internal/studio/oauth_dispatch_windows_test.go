@@ -87,6 +87,7 @@ func TestOAuthDispatchDurability(t *testing.T) {
 				t.Fatalf("reopen: %v", err)
 			}
 			assertOAuthBudgetReceipt(t, s, c, !tc.noDispatch, true)
+			assertOAuthProjectionPhases(t, s, c, tc.noDispatch)
 			before := calls
 			if _, err = e.Dispatch(ctx, c); err == nil || calls != before {
 				t.Fatal("duplicate HTTP", err)
