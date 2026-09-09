@@ -91,6 +91,9 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if h.serveShell(w, r) {
+		return
+	}
 	if !h.session.authorized(r) {
 		http.Error(w, "unauthorized", 401)
 		return

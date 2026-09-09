@@ -1,0 +1,10 @@
+// Package web provides the dependency-free operating shell's static assets.
+// UI data and mutation authority remain behind Bridge's authenticated API.
+package web
+
+import "embed"
+
+// Assets contains only browser assets, never tests, host config or credentials.
+//
+//go:embed index.html main.js shell.js themes.css shell.css
+var Assets embed.FS

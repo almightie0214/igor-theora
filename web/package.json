@@ -1,0 +1,10 @@
+{
+  "name": "theora-operating-shell",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check shell.js && node --check main.js && node --check test-shell.mjs",
+    "build": "npm run check && go test .",
+    "test": "node test-shell.mjs"
+  }
+}

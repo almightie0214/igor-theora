@@ -1,0 +1,53 @@
+package bridge
+
+import (
+	"net/http"
+
+	"github.com/almightie0214/igor-theora/web"
+)
+
+// serveShell exposes only non-sensitive presentation assets. It never bootstraps
+// an operator session; API requests still pass the existing bearer/origin fence.
+func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
+	assets := map[string]string{
+		"/": "text/html; charset=utf-8", "/main.js": "text/javascript; charset=utf-8",
+		"/shell.js": "text/javascript; charset=utf-8", "/shell.css": "text/css; charset=utf-8",
+		"/themes.css": "text/css; charset=utf-8",
+	}
+	media, ok := assets[r.URL.Path]
+	if !ok || r.URL.RawQuery != "" {
+		return false
+	}
+	if r.Host != h.session.host || r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+		(r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.session.origin) {
+		http.Error(w, "origin denied", http.StatusForbidden)
+		return true
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "GET or HEAD required", http.StatusMethodNotAllowed)
+		return true
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.closed {
+		http.Error(w, "session closed", http.StatusGone)
+		return true
+	}
+	name := r.URL.Path[1:]
+	if name == "" {
+		name = "index.html"
+	}
+	data, err := web.Assets.ReadFile(name)
+	if err != nil {
+		http.Error(w, "asset unavailable", http.StatusInternalServerError)
+		return true
+	}
+	w.Header().Set("Content-Type", media)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+	return true
+}
