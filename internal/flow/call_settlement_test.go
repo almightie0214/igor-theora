@@ -21,6 +21,7 @@ func callSettlementFixture(t *testing.T) (Root, CallReservationReceipt) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree})
 	if err != nil || claim.Request == nil {
 		t.Fatalf("claim %+v %v", claim, err)

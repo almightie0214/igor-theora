@@ -23,6 +23,7 @@ func TestDeveloperLoopReviewedCandidateHandoff(t *testing.T) {
 	if _, err := r.Publish(ctx, flow.PublishCommand{Project: "p", CommandID: "publish", Bundle: bundle}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, r, "p")
 	repo := candidateTempDir(t)
 	worktreeGit(t, repo, "init", "-q")
 	copyGateChecker(t, repo)

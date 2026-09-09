@@ -63,19 +63,20 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if err != nil {
 		return request, "", err
 	}
+	scope, policy, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
+	if err != nil || reason != "" {
+		return request, reason, err
+	}
 	rt.observeRetries(&s)
 	d, err := DecideFrontier(c.Project, c.Goal, s, o)
 	if err != nil {
 		return request, "", err
 	}
-	if len(d.Ready) == 0 {
-		reason := "waiting_dependency"
-		if o.ActiveSlots+o.QuarantinedSlots >= o.Capacity {
-			reason = "capacity_wait"
-		}
+	included, reason := scopeClaimCandidates(scope, c.Goal, d.Ready, o)
+	if reason != "" {
 		return request, reason, nil
 	}
-	ready, integrations, err := integrationReadyClaims(ctx, tx, s.Bundle, d.Ready)
+	ready, integrations, err := integrationReadyClaims(ctx, tx, s.Bundle, included)
 	if err != nil {
 		return request, "", err
 	}
@@ -97,6 +98,8 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if err != nil {
 		return request, "", err
 	}
+	request.ScopeRevision = scope.Revision
+	request.ExecutionPolicy = policy
 	request.Resources = scopes[next.Node]
 	request.Integration = integrations[next.Node]
 	err = reserveIntegrationClaim(ctx, tx, request.Integration)

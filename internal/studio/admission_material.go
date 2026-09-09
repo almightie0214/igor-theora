@@ -25,6 +25,8 @@ type NodeRunRequest struct {
 	ExecutorKey     string
 	Inputs          json.RawMessage
 	Policy          json.RawMessage
+	ScopeRevision   uint64
+	ExecutionPolicy json.RawMessage
 	ReplayClass     string
 	ReplacedRuns    []string `json:",omitempty"`
 	ContinuationRun string   `json:",omitempty"`

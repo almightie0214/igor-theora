@@ -40,6 +40,7 @@ func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 3, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	return r, b
 }
 
@@ -129,6 +130,7 @@ func TestResourceClaimsAtomicAndGlobal(t *testing.T) {
 	if _, err := r.Publish(ctx, PublishCommand{Project: other.Project, CommandID: "publish", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, other.Project)
 	var wg sync.WaitGroup
 	receipts := make(chan ClaimReceipt, 2)
 	errs := make(chan error, 2)

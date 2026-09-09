@@ -25,6 +25,7 @@ func TestRetryDelayAndExhaustion(t *testing.T) {
 			if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute, Now: func() time.Time { return now }}); err != nil {
 				t.Fatal(err)
 			}
+			approveClaimFixture(t, r, b.Project)
 			claim := func(id string) ClaimReceipt {
 				v, e := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: id, ReplayClass: ReplaySideEffectFree})
 				if e != nil {

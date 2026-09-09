@@ -64,6 +64,7 @@ func prepareExcessFlowOwnership(t *testing.T, config Config) {
 	if _, err := r.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, r, b.Project)
 	harnessClaim(t, r, "first-slot")
 	harnessClaim(t, r, "second-slot")
 }

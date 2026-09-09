@@ -49,6 +49,7 @@ func harnessPublish(t *testing.T, r flow.Root) flow.PublishReceipt {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, r, b.Project)
 	return receipt
 }
 

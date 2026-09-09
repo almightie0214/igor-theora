@@ -76,7 +76,7 @@ D와 E까지: 두 선행 집합을 합치되 A는 한 번만 실행
 
 Focused 검증은 `go test ./internal/flow -run TestExecutionScope -count=1`이다.
 이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project 조회와 digest,
-durable 승인은 아래 owner boundary가 제공하며 production claim fence는 후속 Task 범위다.
+durable 승인은 아래 owner boundary가 제공하며 production claim은 §5의 transaction fence를 소비한다.
 
 ## 4. Preview와 승인
 
@@ -133,7 +133,7 @@ failed/parked·범위 밖 quarantine, 복수 Goal의 공통 capacity/resource와
 
 `Root.ApproveExecutionScope(ctx, ApproveExecutionScopeCommand)`는 최초 승인과 교체에 동일하게
 `ExecutionScopeReceipt`를 반환한다. 호출자는 trusted operator adapter이며 agent가 작성한
-권한 선언을 승인으로 취급하지 않는다. Bridge 인증·production claim 연결은 후속 구현 범위다.
+권한 선언을 승인으로 취급하지 않는다. Bridge operator API 인증은 후속 구현 범위이며 production claim은 §5의 fence를 소비한다.
 
 ```go
 receipt, err := root.ApproveExecutionScope(ctx, flow.ApproveExecutionScopeCommand{
@@ -164,7 +164,7 @@ receipt, err := root.ApproveExecutionScope(ctx, flow.ApproveExecutionScopeComman
   Shutdown한 owner는 query와 replay도 거부한다. Preview는 계속 Initialize를 요구한다.
 - Scope 승인·축소는 기존 Run/Node lifecycle, slot, physical resource, retry·park·unknown effect를
   변경하지 않는다. Reopen의 기존 recovery는 별도로 수행되며 approval을 rewrite하지 않는다.
-  Production claim의 scope membership fence는 M8-T04가 이 durable record를 소비해 연결한다.
+  Production claim의 scope membership fence는 이 durable record를 같은 transaction에서 읽는다.
 
 Focused 검증: `go test ./internal/flow -run "TestScopeApproval|TestScopePreview|TestExecutionScope" -count=1`.
 재전송·교체·Project 격리·stale Graph/scope/digest·capacity 변동·동시 승인·rollback 및 실행 중 Run과
@@ -179,6 +179,40 @@ Flow는 claim transaction에서 current scope revision과 Task membership을 dep
 범위 변경과 claim 경쟁은 Flow transaction으로 순서가 정해진다. 교체 전 이미 claim된 Run은 `이미 실행 중`으로 공개하며 자동 취소하지 않는다. 교체 후에는 제외된 Task의 새 claim을 허용하지 않는다. 선택 취소, 상세 패널 닫기, 전체화면 종료가 Run cancel을 뜻해서는 안 된다.
 
 범위 축소 때 실행 중 업무를 안전하게 이어갈지 별도 pause/cancel할지 표시한다. 기존 claim의 회수, descendant 정리와 unknown effect quarantine은 기존 Flow/Studio 규칙을 따른다. 승인 범위를 복구해도 restart 때 성공한 작업을 다시 실행하지 않는다.
+
+### Flow claim admission boundary
+
+`Root.Claim`과 이를 호출하는 `DispatchReady`/Bridge dispatch는 모두 `prepareClaim`의 동일한
+write transaction을 통과한다. 신규 Run 생성은 `persistClaim` 한 곳에서만 수행한다.
+
+- `executionPauseAdmission` → current Graph/Node snapshot → `scopeClaimAdmission` →
+  `DecideFrontier` → `scopeClaimCandidates` → integration/physical resource 예약 순이다.
+  미승인은 `execution_scope_required`/`execution_policy_required`, ready 후보가 모두 범위 밖이면
+  `execution_scope_excluded` receipt를 반환하고 Run/slot/Node 상태를 쓰지 않는다.
+- `scope_claim.go`는 승인한 `Members`의 `(Goal, Task)`만 사용한다. Selection을 재계산하지 않으며,
+  새 Goal/Task를 자동 포함하지 않는다. Task 내부 repair expansion의 Graph revision 증가는
+  membership을 무효화하지 않는다. Dependency와 exact integration evidence 검증은 유지한다.
+- `ExecutionRequest.ScopeRevision`과 `ExecutionRequest.ExecutionPolicy`는 claim transaction에서
+  읽은 승인 evidence다. Shared command receipt/event에 원자적으로 고정하고 `ReadClaimMaterial`은
+  이 필드까지 exact request로 인증한다. 교체 후 재전송은 이전 receipt이며 새 실행권이 아니다.
+- `executionPolicyAdmission`은 모든 Goal의 active/quarantined slot을 Project concurrency에 합산한다.
+  명시적 zero budget은 `execution_budget_exhausted`다. Runtime global capacity 및 physical resource
+  fence는 별도로 유지하며 capacity 축소가 기존 예약을 제거하지 않는다.
+- Bridge `claimBudget`은 인증된 claim 정책을 일반/Fix/ConflictFix의 Studio budget 상한에 적용한다.
+  더 엄격한 adapter 상한·pricing·PreviousRun은 보존한다. Studio origin에도 scope revision과 policy
+  bytes를 고정한다. 정책 변경만으로 `BudgetReference`를 만들거나 누적 usage를 충전하지 않으며,
+  기존 Studio predecessor/unknown-effect/budget-reference 검증을 계속 거친다.
+  Flow가 적용한 limit의 accounting provenance는 Project의 Flow budget authority로 안정화한다.
+  전체 policy revision/digest·operator attribution은 origin evidence에 두므로 concurrency만 변경해도
+  동일 budget의 retry/Fix가 새 승인을 요구하지 않는다. 실제 limit 변경은 계속 exact 비교 대상이다.
+- Scope 교체와 pause는 기존 claim의 settle/drain을 막거나 취소하지 않는다. 승인 없는 기존 DB도
+  신규 claim에는 실패 폐쇄하며 자동 migration 승인을 만들지 않는다.
+
+Focused 검증: `go test ./internal/flow -run "TestScopeClaim|TestExecutionControl|TestExecutionPolicy" -count=1`
+및 `go test ./internal/bridge -run "TestClaimPolicy|TestFlowOwnedCrashMatrix" -count=1`.
+Exact Publish Integration confirmation과 다음 claim의 경합, 종료점 후속 차단, 신규 업무 제외,
+정상 Fix expansion, scope 교체/reopen/replay, 정책 snapshot·zero budget·Studio 상한을 검증한다.
+복수 Goal 후보를 선택하는 Project scheduler는 별도 후속 범위다.
 
 ## 6. 완료와 중단
 
@@ -231,9 +265,8 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
 
 Focused 검증은 `go test ./internal/flow -run TestExecutionControl -count=1`이다. Claim 경합,
 replay/CAS·권한·rollback, scope 교체, drain·park·quarantine, Project 격리와 reopen을 검증한다.
-M8-T04는 이 transaction fence를 유지하면서 scope membership/revision과 M8-T19의
-`executionPolicyAdmission`을 새 Run의 policy snapshot에 연결한다. 현재 pause fence는 이미 모든
-production claim에 적용되며, 후속 scope/policy wiring을 대신하지 않는다.
+이 pause fence와 §5의 scope membership/revision·`executionPolicyAdmission`은 모든 production
+claim에서 함께 적용된다. Resume receipt는 개별 Node의 새 claim 검사를 대신하지 않는다.
 
 ## 7. 병렬 관계와 여러 Goal
 

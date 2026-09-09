@@ -58,6 +58,7 @@ func integrationReadyBundle(t *testing.T, r Root, b GoalBundle) SettleCommand {
 	if _, err := r.Publish(ctx, PublishCommand{Project: project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, project)
 	q, err := r.Claim(ctx, ClaimCommand{Project: project, Goal: b.ID, CommandID: "seed"})
 	if err != nil || q.Request == nil || q.Request.Node != "seed" {
 		t.Fatalf("seed: %+v %v", q, err)

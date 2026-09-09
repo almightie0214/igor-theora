@@ -63,6 +63,7 @@ func TestQueryRuntimeRetryReopen(t *testing.T) {
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	c, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree})
 	if err != nil {
 		t.Fatal(err)

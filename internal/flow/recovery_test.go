@@ -28,6 +28,7 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 				if err = r.Initialize(ctx, policy); err != nil {
 					t.Fatal(err)
 				}
+				approveClaimFixture(t, r, b.Project)
 				c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: replay}
 				first, err := r.Claim(ctx, c)
 				if err != nil {

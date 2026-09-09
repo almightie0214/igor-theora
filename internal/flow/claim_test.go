@@ -22,6 +22,7 @@ func TestAtomicClaim(t *testing.T) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: 30 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	var wg sync.WaitGroup
 	results := make(chan ClaimReceipt, 8)
 	for i := 0; i < 8; i++ {

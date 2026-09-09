@@ -52,6 +52,7 @@ func TestScopePreviewCapacityAndRunDigest(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
+	approveClaimFixture(t, r, b.Project)
 	p, err := r.PreviewExecutionScope(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +110,7 @@ func TestScopePreviewMatchesClaimNodeKeyOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, b := previewNodeKeyFixture(t, tc.capacity)
+			approveClaimFixture(t, r, b.Project)
 			var resources map[NodeID]ExecutionResources
 			request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
 			if tc.resource {

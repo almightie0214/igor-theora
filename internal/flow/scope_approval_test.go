@@ -63,12 +63,22 @@ func assertScopeApprovalReplay(t *testing.T, r Root, c ApproveExecutionScopeComm
 	}
 }
 
+func prepareStaleRunFixture(t *testing.T, r Root, b GoalBundle, kind string) uint64 {
+	t.Helper()
+	if kind == "run" {
+		approveClaimFixture(t, r, b.Project)
+		return 1
+	}
+	return 0
+}
+
 func TestScopeApprovalStaleAndCapacity(t *testing.T) {
 	for _, kind := range []string{"scope", "graph", "digest", "publish", "run", "capacity"} {
 		t.Run(kind, func(t *testing.T) {
 			r, b := previewFixture(t)
 			ctx := context.Background()
 			request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
+			expectedRevision := prepareStaleRunFixture(t, r, b, kind)
 			c := scopeApprovalDraft(t, r, request, "approve")
 			switch kind {
 			case "scope":
@@ -101,7 +111,7 @@ func TestScopeApprovalStaleAndCapacity(t *testing.T) {
 				t.Fatal(err)
 			}
 			active, err := r.QueryExecutionScope(ctx, b.Project)
-			if err != nil || active.Revision != 0 {
+			if err != nil || active.Revision != expectedRevision {
 				t.Fatal(active, err)
 			}
 		})

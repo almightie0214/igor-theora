@@ -32,6 +32,15 @@ func (d *crashDriver) Open(name string) (driver.Conn, error) {
 	}
 	return &crashConn{Conn: c, probe: d}, nil
 }
+func (c *crashConn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	c.inTx = true
+	return &crashTx{Tx: tx, conn: c}, nil
+}
+
 func (c *crashConn) Begin() (driver.Tx, error) {
 	tx, err := c.Conn.Begin()
 	if err != nil {

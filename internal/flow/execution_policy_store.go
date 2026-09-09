@@ -81,7 +81,7 @@ func (r Root) QueryExecutionPolicy(ctx context.Context, caller ExecutionPolicyCa
 	return loadExecutionPolicy(ctx, tx, project, revision)
 }
 
-// executionPolicyAdmission is consumed inside the eventual claim transaction,
+// executionPolicyAdmission is consumed inside the claim transaction,
 // never as an out-of-transaction permission. Global RuntimePolicy capacity and
 // resource checks still apply independently. Project limits count every Goal's
 // active AND quarantined ownership using the existing slot ledger, even when a
@@ -95,6 +95,11 @@ func executionPolicyAdmission(ctx context.Context, tx *sql.Tx, project ProjectKe
 	}
 	if policy.Revision == 0 {
 		return policy, "execution_policy_required", nil
+	}
+	for _, value := range policy.Limits.Budget.values() {
+		if value != nil && *value == 0 {
+			return policy, "execution_budget_exhausted", nil
+		}
 	}
 	var used int
 	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE project=?`, project).Scan(&used)

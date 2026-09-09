@@ -54,6 +54,7 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "outside", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)

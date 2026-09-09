@@ -26,6 +26,7 @@ func TestQueryRuntimeProjectIsolationAndCompletion(t *testing.T) {
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	completeQueryGoal(t, r, b)
 	assertQueryComplete(t, r, b)
 	other, err := r.QueryRuntime(ctx, "other", b.ID)

@@ -18,6 +18,7 @@ func TestScopeApprovalShrinkReopenPreservesUnknownEffect(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "all")); err != nil {
 		t.Fatal(err)
 	}
+	approvePolicyFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -103,6 +104,7 @@ func TestScopeApprovalShrinkPreservesRunningAndFrozenMembership(t *testing.T) {
 	if _, err := r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "all")); err != nil {
 		t.Fatal(err)
 	}
+	approvePolicyFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: other.ID, CommandID: "claim"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)

@@ -126,6 +126,8 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "other", Bundle: otherScopeGoal().Bundle}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
+	c.ExpectedScopeRevision = 2
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: "other-goal", CommandID: "claim-a", Resources: map[NodeID]ExecutionResources{"other-node": {EffectKeys: []string{"shared"}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -137,6 +139,9 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 	expired := time.Now().Add(2 * time.Minute)
 	r.store.runtime.policy.Now = func() time.Time { return expired }
 	if err = r.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.ApproveExecutionScope(ctx, scopeApprovalDraft(t, r, request, "shrink")); err != nil {
 		t.Fatal(err)
 	}
 	before := policyOwnedRows(t, r)
@@ -153,6 +158,7 @@ func TestExecutionControlReopenPreservesQuarantine(t *testing.T) {
 		t.Fatal(blocked, err)
 	}
 	assertScopeUnknownEffect(t, reopened, request, claim.Request.RunID)
+	c.ExpectedScopeRevision = 3
 	c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
 	if _, err = reopened.SetExecutionPaused(ctx, caller, c); err != nil {
 		t.Fatal(err)
@@ -172,6 +178,7 @@ func TestExecutionControlProjectIsolation(t *testing.T) {
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "unaffected"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)

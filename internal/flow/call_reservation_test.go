@@ -30,6 +30,7 @@ func TestCallReservationAtomicGlobal(t *testing.T) {
 		if _, err = r.Publish(ctx, PublishCommand{Project: project, CommandID: "publish", Bundle: b}); err != nil {
 			t.Fatal(err)
 		}
+		approveClaimFixture(t, r, project)
 		got, e := r.Claim(ctx, ClaimCommand{Project: project, Goal: b.ID, CommandID: "claim"})
 		if e != nil || got.Request == nil {
 			t.Fatalf("claim %v %v", got, e)

@@ -21,6 +21,7 @@ func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	c, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim"})
 	if err != nil {
 		t.Fatal(err)

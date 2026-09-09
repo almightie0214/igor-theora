@@ -173,6 +173,7 @@ func testFixDispatchReplacement(t *testing.T, resumed bool) {
 	if _, err = rt.root.flow.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "publish-fix", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, rt.root.flow, b.Project)
 	settleDispatchContext(t, rt, b)
 	original, err := rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "implement", ReplayClass: flow.ReplaySideEffectFree}, binding)
 	if err != nil {

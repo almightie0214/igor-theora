@@ -24,6 +24,7 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 	if _, err = rt.root.flow.Publish(ctx, flow.PublishCommand{Project: bundle.Project, CommandID: "publish", Bundle: bundle}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, rt.root.flow, bundle.Project)
 	producer := harnessClaim(t, rt.root.flow, "producer")
 	harnessSettle(t, rt.root.flow, producer)
 	q := harnessClaim(t, rt.root.flow, "consumer")

@@ -64,6 +64,7 @@ func parallelCallFixture(t *testing.T, shared string) (*bridgeRuntime, [2]studio
 		if _, err = rt.root.flow.Publish(ctx, flow.PublishCommand{Project: project, CommandID: "publish", Bundle: bundle}); err != nil {
 			t.Fatal(err)
 		}
+		approveFlowFixture(t, rt.root.flow, project)
 		claim, err := rt.root.flow.Claim(ctx, flow.ClaimCommand{Project: project, Goal: bundle.ID, CommandID: "claim"})
 		if err != nil || claim.Request == nil {
 			t.Fatalf("claim: %+v %v", claim, err)

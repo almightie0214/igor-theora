@@ -32,6 +32,7 @@ func publishProductionNodes(t *testing.T, rt *bridgeRuntime) {
 	if _, err := rt.root.flow.Publish(context.Background(), flow.PublishCommand{Project: b.Project, CommandID: "production-publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, rt.root.flow, b.Project)
 }
 
 func TestProductionBridgeSharedQuotaStopAndOriginalReceipt(t *testing.T) {

@@ -32,6 +32,7 @@ func TestSettlementBranchCompletesTaskAndGoal(t *testing.T) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	for i, id := range []NodeID{"n-a", "n-b", "n-end"} {
 		command := string(rune('a' + i))
 		claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim-" + command})

@@ -79,6 +79,7 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	if _, err := r.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, r, b.Project)
 	q := harnessClaim(t, r, "seed")
 	old, err := studio.ReadImplementation(ctx, candidate.Workspace.Repository, candidate.Implementation)
 	if err != nil {

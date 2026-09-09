@@ -69,6 +69,7 @@ func TestFixSettlementActivatesPrepare(t *testing.T) {
 	if _, err = r.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "fix-publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveFlowFixture(t, r, b.Project)
 	seed := harnessClaim(t, r, "seed")
 	c := fakeResult(seed)
 	c.Outputs = nil

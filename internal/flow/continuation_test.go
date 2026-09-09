@@ -37,6 +37,7 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claim := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "r1", ReplayClass: ReplaySideEffectFree}
 	first, err := r.Claim(ctx, claim)
 	if err != nil || first.Request == nil {

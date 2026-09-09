@@ -41,6 +41,7 @@ func TestExecutionPolicyShrinkPreservesRunsAndReservations(t *testing.T) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	claims := []ClaimCommand{{Project: b.Project, Goal: b.ID, CommandID: "claim-a"}, {Project: b.Project, Goal: other.ID, CommandID: "claim-b"}}
 	for _, claim := range claims {
 		receipt, err := r.Claim(ctx, claim)
@@ -62,7 +63,7 @@ func TestExecutionPolicyShrinkPreservesRunsAndReservations(t *testing.T) {
 	if !reflect.DeepEqual(first, pinned) {
 		t.Fatal("pinned policy mutated")
 	}
-	policyAdmissionForTest(t, r, b.Project, "capacity_wait")
+	policyAdmissionForTest(t, r, b.Project, "execution_budget_exhausted")
 	expired := time.Now().Add(2 * time.Minute)
 	r.store.runtime.policy.Now = func() time.Time { return expired }
 	if err = r.Recover(ctx); err != nil {
@@ -87,7 +88,7 @@ func assertPolicyReopen(t *testing.T, r Root, caller ExecutionPolicyCaller, c Up
 	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	policyAdmissionForTest(t, reopened, c.Project, "capacity_wait")
+	policyAdmissionForTest(t, reopened, c.Project, "execution_budget_exhausted")
 	if after := policyOwnedRows(t, reopened); !reflect.DeepEqual(before, after) {
 		t.Fatal("reopen rewrote quarantined ownership")
 	}

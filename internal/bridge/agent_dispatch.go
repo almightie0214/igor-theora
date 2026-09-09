@@ -125,6 +125,10 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
+	if !validClaimAdmission(q) {
+		return studio.RunManifest{}, studio.ErrConflict
+	}
+	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
 	if err != nil {
 		return studio.RunManifest{}, err

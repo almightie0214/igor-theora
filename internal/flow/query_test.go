@@ -20,6 +20,7 @@ func TestQueryRuntimeReadyAndActive(t *testing.T) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	q, err := r.QueryRuntime(ctx, b.Project, b.ID)
 	if err != nil || len(q.Frontier.Ready) != 1 {
 		t.Fatalf("ready: %+v %v", q, err)

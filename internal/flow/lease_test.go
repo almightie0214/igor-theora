@@ -28,6 +28,7 @@ func TestCapacityReceiptsAndLease(t *testing.T) {
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: 30 * time.Second, Now: func() time.Time { return now }}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: 30 * time.Second}); !errors.Is(err, ErrRuntimeUnavailable) {
 		t.Fatalf("double init %v", err)
 	}

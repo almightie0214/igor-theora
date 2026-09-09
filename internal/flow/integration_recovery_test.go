@@ -26,6 +26,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
+	approveClaimFixture(t, r, b.Project)
 	first, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "seed-first", ReplayClass: ReplaySideEffectFree})
 	if err != nil || first.Request == nil {
 		t.Fatal(first, err)
