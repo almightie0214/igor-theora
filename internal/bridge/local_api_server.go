@@ -1,0 +1,86 @@
+package bridge
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// LocalAPIServer owns the loopback listener and exclusive Bridge runtime. It does
+// not claim/dispatch work. Embedders deliver its session bearer to the operator
+// through a trusted local channel; no unauthenticated bootstrap route exists.
+type LocalAPIServer struct {
+	Origin  string
+	server  *http.Server
+	handler *LocalAPI
+	runtime *bridgeRuntime
+	served  chan error
+	done    chan struct{}
+	watched chan struct{}
+	once    sync.Once
+	err     error
+}
+
+// StartLocalAPI binds an OS-selected port on IPv4 loopback only. External listen
+// interfaces are deliberately unsupported, rather than implicitly enabling a
+// remote control plane. Returned bearer is ephemeral and never persisted/logged.
+func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig) (*LocalAPIServer, string, error) {
+	rt, err := openRuntime(ctx, runtimeConfig)
+	if err != nil {
+		return nil, "", err
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		_ = rt.Close()
+		return nil, "", err
+	}
+	origin := "http://" + listener.Addr().String()
+	handler, token, err := rt.newLocalAPI(apiConfig, origin)
+	if err != nil {
+		_ = listener.Close()
+		_ = rt.Close()
+		return nil, "", err
+	}
+	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{})}
+	s.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
+		BaseContext: func(net.Listener) context.Context { return ctx }}
+	go func() { s.served <- s.server.Serve(listener) }()
+	go func() {
+		defer close(s.watched)
+		select {
+		case <-ctx.Done():
+			s.shutdown()
+		case <-s.done:
+		}
+	}()
+	return s, token, nil
+}
+
+// Close joins requests and the listener before closing owner stores/data lease.
+// It also joins the context watcher and is safe to call after cancellation.
+func (s *LocalAPIServer) Close() error {
+	s.shutdown()
+	<-s.watched
+	return s.err
+}
+
+func (s *LocalAPIServer) shutdown() {
+	s.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		shutdownErr := s.server.Shutdown(ctx)
+		if shutdownErr != nil {
+			_ = s.server.Close()
+		}
+		serveErr := <-s.served
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+		s.handler.Close()
+		s.err = errors.Join(shutdownErr, serveErr, s.runtime.Close())
+		close(s.done)
+	})
+}

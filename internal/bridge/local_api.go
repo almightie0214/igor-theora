@@ -1,0 +1,179 @@
+package bridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+)
+
+// LocalAPIConfig is trusted host configuration, never an HTTP command. Authority
+// ceilings and principal are fixed for the session; changing them requires a new
+// session. No bearer, credential, resource path or scheduler is client-configured.
+type LocalAPIConfig struct {
+	Project           flow.ProjectKey
+	Principal         string
+	AuthorityRevision string
+	Mutations         bool
+	Administrator     bool
+	CrewCeiling       flow.ExecutionLimits
+	ProjectCeiling    flow.ExecutionLimits
+}
+
+type localRoute struct {
+	mutation bool
+	admin    bool
+	execute  func(context.Context, []byte) (any, error)
+}
+
+// LocalAPI connects a single configured Project to owner commands. The returned
+// bearer must be delivered over a trusted host channel, never URL/log/storage.
+// All routes use POST JSON, including read-only queries, to require exact Origin.
+type LocalAPI struct {
+	mu      sync.RWMutex
+	closed  bool
+	session *OperatorCommands
+	config  LocalAPIConfig
+	routes  map[string]localRoute
+}
+
+func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
+	if !localOwnerIdentity(string(c.Project)) || !localOwnerIdentity(c.Principal) || !localOwnerIdentity(c.AuthorityRevision) {
+		return nil, "", errors.New("local API requires Project, principal and authority revision")
+	}
+	// Detach pointer-valued budgets from the host's configuration.
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil, "", err
+	}
+	if err = json.Unmarshal(raw, &c); err != nil {
+		return nil, "", err
+	}
+	session, token, err := NewOperatorCommands(rt.agents.store, origin)
+	if err != nil {
+		return nil, "", err
+	}
+	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute)}
+	h.flowRoutes(rt.root.flow)
+	h.studioRoutes(rt.agents.store)
+	h.crewRoutes(rt.root.crew)
+	return h, token, nil
+}
+
+// The shared session must satisfy Studio ProcessCaller/validKey as well as
+// Flow's nonblank UTF-8 identity contract. These are owner identities, not HTTP
+// request IDs: Unicode and punctuation are valid and must remain unmodified.
+func localOwnerIdentity(value string) bool {
+	return value != "" && len(value) <= 256 && utf8.ValidString(value) && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
+}
+
+// Close revokes the session and joins in-flight commands before owner shutdown.
+func (h *LocalAPI) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	h.session.Close()
+}
+
+func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !h.session.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	if r.Host != h.session.host || r.Header.Get("Origin") != h.session.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "origin denied", 403)
+		return
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.closed {
+		http.Error(w, "session closed", 410)
+		return
+	}
+	route, ok := h.routes[r.URL.Path]
+	if !ok || r.URL.RawQuery != "" {
+		http.Error(w, "unknown route", 404)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST required", 405)
+		return
+	}
+	if route.mutation && !h.config.Mutations || route.admin && !h.config.Administrator {
+		http.Error(w, "authority denied", 403)
+		return
+	}
+	h.serveCommand(w, r, route)
+}
+
+func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route localRoute) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "JSON required", 415)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		http.Error(w, "command too large", 413)
+		return
+	}
+	var scope struct{ Project flow.ProjectKey }
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &scope) != nil {
+		http.Error(w, "invalid JSON", 400)
+		return
+	}
+	if scope.Project != h.config.Project {
+		http.Error(w, "Project denied", 403)
+		return
+	}
+	out, err := route.execute(r.Context(), raw)
+	if err != nil {
+		localAPIError(w, err, !route.mutation)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+var errLocalJSON = errors.New("invalid command JSON")
+
+// Strict decoding excludes caller authority fields and ambiguous trailing values.
+func localCommand[C any](execute func(context.Context, C) (any, error)) func(context.Context, []byte) (any, error) {
+	return func(ctx context.Context, raw []byte) (any, error) {
+		var c C
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&c); err != nil {
+			return nil, errLocalJSON
+		}
+		if d.Decode(new(any)) != io.EOF {
+			return nil, errLocalJSON
+		}
+		return execute(ctx, c)
+	}
+}
+
+type localQuery struct {
+	Project  flow.ProjectKey
+	Goal     flow.GoalID
+	Revision uint64
+	Command  string
+	Provider string
+}
+
+func (h *LocalAPI) flowCaller() flow.ExecutionPolicyCaller {
+	c := h.config
+	return flow.ExecutionPolicyCaller{Project: c.Project, Principal: c.Principal, Operator: true, AuthorityRevision: c.AuthorityRevision, CrewCeiling: c.CrewCeiling, ProjectCeiling: c.ProjectCeiling}
+}
