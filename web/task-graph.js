@@ -1,4 +1,5 @@
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons } from './task-graph-model.js';
+import { graphViewport } from './graph-viewport.js';
 
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -16,12 +17,15 @@ const svgElement = (tag, attributes) => {
 // through the owner API; selection never publishes, previews or approves a scope.
 export function taskGraphView(shell, root, queryRuntime) {
   const selected = new Set();
+  const viewportStates = new Map();
+  let viewports = [];
   let snapshot, active, generation = 0;
   const draft = element('p', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
   draft.dataset.endpoints = '';
   shell.slot('scope').prepend(draft);
 
   function updateSelection() {
+    for (const viewport of viewports) viewport.updateSelection();
     draft.textContent = `초안 종료점 ${selected.size}개: ${[...selected].map(id => JSON.parse(id).join(' / ')).join(', ') || '없음'} · 승인 범위와 별개`;
     for (const button of root.querySelectorAll('[data-task]')) {
       const chosen = selected.has(button.dataset.identity);
@@ -94,7 +98,7 @@ export function taskGraphView(shell, root, queryRuntime) {
   }
 
   function graph(goal, tasks) {
-    const container = element('div', undefined, 'task-graph-scroll');
+    const container = element('div');
     const { positions, routes, width, height } = graphLayout(goal.Bundle);
     const svg = svgElement('svg', { width, height, 'aria-label': 'Task dependency Graph' });
     const visible = new Set(tasks.map(t => t.ID));
@@ -112,12 +116,25 @@ export function taskGraphView(shell, root, queryRuntime) {
       box.append(button(goal, task)); svg.append(box);
     }
     const edges = element('p', `Task Edge (선행 → 후속): ${(goal.Bundle.Edges || []).map(e => `${e.From} → ${e.To} (${e.Kind})`).join('; ') || '없음'}`, 'muted');
-    container.append(svg, edges);
+    const identity = taskIdentity(goal.Bundle.Project, goal.Bundle.ID);
+    if (!viewportStates.has(identity)) viewportStates.set(identity, { zoom: 1, left: 0, top: 0 });
+    const viewport = graphViewport(svg, viewportStates.get(identity), canvas => {
+      const nodes = [...canvas.querySelectorAll('[data-task]')];
+      return nodes.find(node => selected.has(node.dataset.identity) && node.dataset.goal === active?.goal && node.dataset.task === active?.task)
+        || nodes.find(node => selected.has(node.dataset.identity));
+    });
+    viewports.push(viewport);
+    container.append(viewport.root, edges);
     return container;
   }
 
   return {
     button, graph, updateSelection,
+    beforeRender() {
+      for (const viewport of viewports) viewport.dispose();
+      viewports = [];
+    },
+    afterRender() { for (const viewport of viewports) viewport.restore(); },
     replace(next) {
       snapshot = next;
       // Keep draft endpoints even when hidden or removed; never silently approve

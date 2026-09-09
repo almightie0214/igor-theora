@@ -1,3 +1,5 @@
+import { mountGraphFullscreen } from './graph-fullscreen.js';
+
 export const themes = ['Paper', 'Slate', 'Midnight', 'Graphite', 'Forest', 'Sand', 'Rose', 'Lavender', 'Ocean', 'Contrast'];
 
 const pages = {
@@ -26,6 +28,7 @@ export function mountShell(root) {
         <header class="page-header"><div><p class="eyebrow">Project 운영</p><h1 tabindex="-1">작업 공간</h1><p data-description>${pages.work[1]}</p></div></header>
         <div class="freshness" role="status" aria-live="polite"><strong data-freshness>— 데이터 미연결</strong><span data-freshness-reason>Owner API를 연결하기 전에는 실행 상태를 표시하지 않습니다.</span></div>
         <section data-view="work" aria-label="작업 공간">
+          <div class="fullscreen-toolbar"><button type="button" data-fullscreen aria-pressed="false">Graph 전체화면</button><p data-fullscreen-status role="status"></p></div>
           <section class="scope-bar" aria-labelledby="scope-heading">
             <div><h2 id="scope-heading">실행 범위</h2><p>초안 선택과 승인된 범위는 별도로 표시됩니다.</p></div>
             <div data-slot="scope"><p>승인된 범위: 조회 전</p><button type="button" disabled aria-describedby="scope-disabled">범위 미리보기</button><p id="scope-disabled" class="muted">Flow preview 연결 후 사용할 수 있습니다.</p></div>
@@ -46,6 +49,7 @@ export function mountShell(root) {
       </main>
     </div>`;
 
+  const fullscreen = mountGraphFullscreen(root);
   const slot = name => root.querySelector(`[data-slot="${name}"]`);
   let page = 'work';
   let detailTrigger;
@@ -70,13 +74,13 @@ export function mountShell(root) {
   function closeDetail() {
     detail.hidden = true;
     // Only presentation is closed; the owner view retains its selection/data.
-    if (detailTrigger?.isConnected && detailTrigger.getClientRects().length) detailTrigger.focus();
-    else root.querySelector('h1').focus();
+    if (detailTrigger?.isConnected && detailTrigger.getClientRects().length) detailTrigger.focus({ preventScroll: true });
+    else root.querySelector(fullscreen.active() ? '[data-fullscreen]' : 'h1').focus({ preventScroll: true });
   }
   root.querySelector('[data-close-detail]').addEventListener('click', closeDetail);
   detail.addEventListener('keydown', event => {
     // Do not steal Escape from an owner dialog/popover or a handled event.
-    if (event.key === 'Escape' && !event.defaultPrevented && !event.target.closest('dialog, [role="dialog"], [popover]')) {
+    if (event.key === 'Escape' && !fullscreen.active() && !event.defaultPrevented && !event.target.closest('dialog, [role="dialog"], [popover]')) {
       event.preventDefault();
       closeDetail();
     }
@@ -88,7 +92,11 @@ export function mountShell(root) {
       detailTrigger = trigger;
       if (page !== 'work') navigate('work');
       detail.hidden = false;
-      root.querySelector('#detail-heading').focus();
+      const heading = root.querySelector('#detail-heading');
+      heading.focus({ preventScroll: true });
+      // Detail is a sibling of the Graph: reveal its focus in the outer page
+      // or fullscreen scroller without moving the Graph's own scroll viewport.
+      heading.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     },
     closeDetail,
     setProject(project) {

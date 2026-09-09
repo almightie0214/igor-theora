@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check shell.js && node --check main.js && node --check tasks.js && node --check tasks-model.js && node --check task-graph.js && node --check test-shell.mjs && node --check test-graph-browser.mjs && node test-tasks.mjs && node test-task-graph.mjs",
+    "check": "node --check shell.js && node --check main.js && node --check tasks.js && node --check tasks-model.js && node --check task-graph.js && node --check graph-viewport.js && node --check graph-fullscreen.js && node --check test-viewport-browser.mjs && node --check test-shell.mjs && node --check test-graph-browser.mjs && node test-tasks.mjs && node test-task-graph.mjs",
     "build": "npm run check && go test .",
     "test": "node test-shell.mjs"
   }

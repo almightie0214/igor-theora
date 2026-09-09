@@ -50,6 +50,7 @@ export function mountTasks(shell) {
       if (group.open) collapsed.delete(group.dataset.goal);
       else collapsed.add(group.dataset.goal);
     }
+    graph.beforeRender();
     container.replaceChildren();
     if (!model?.snapshot) return;
     const query = find('#task-search').value.trim().toLocaleLowerCase();
@@ -84,6 +85,7 @@ export function mountTasks(shell) {
       container.append(group);
     }
     graph.updateSelection();
+    graph.afterRender();
     if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '이 Project에 등록된 Goal / Task가 없습니다.';
   }
   function render() {

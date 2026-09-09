@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { testViewportBrowser } from './test-viewport-browser.mjs';
 
 export async function testGraphBrowser(evaluate, command) {
   await evaluate(`(async () => {
@@ -104,6 +105,7 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(routing.covered, false, 'Task Edge paths must stay outside card interiors');
   assert.equal(routing.distinct, true, 'A→C must have its own visible route');
   assert.ok(routing.arrowSeparation > 10, 'B→C and A→C arrowheads must be separated');
+  await testViewportBrowser(evaluate, command);
   await evaluate('window.fetch = savedFetch');
   console.log('PASS: Task Graph edges, relations, single/modifier/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');
 }

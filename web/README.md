@@ -35,7 +35,15 @@
 
 상세는 `POST /api/flow/runtime/query`의 [`flow.RuntimeQuery`](../internal/flow/query.go)를 읽는다. Goal/Project/Graph revision을 대조하고 이전 선택의 늦은 응답을 무시한다. Frontier/Node evidence의 reason code, 현재 NodeRun·slot 상태만 표시하고 조회 실패·revision 불일치는 미확인으로 남긴다. `capacity_wait`/`resource_wait`와 `integration_wait`는 별도 이유로 표시한다. 이 query는 trusted physical resource의 전체 가용성이나 계정별 호출 대기를 확정하지 않으며 현재 시작 후보도 UI가 계산하지 않는다. Source overlap 분석 필드가 없으므로 위험은 **미보고**다. 같은 source path 수정 예정은 통합 충돌 위험이지 물리 자원 잠금이나 dependency가 아니다.
 
-Graph viewport의 zoom/전체화면, scope preview/승인, 과거 Run 상세는 별도 후속 작업이다. 이 view는 read-only runtime query 외의 선택 관련 API를 호출하지 않는다.
+## Graph viewport와 전체화면
+
+[`graph-viewport.js`](graph-viewport.js)의 `graphViewport`는 렌더링된 SVG node/edge의 `getBBox()`와 여백으로 `viewBox`·canvas 크기를 계산한다. Task 수 상한이나 자동 축소는 없다. Goal별 두 축 scroll 영역과 확대/축소, 100%, 명시적 전체 맞춤, 선택 Task로 이동을 제공한다. 선택 이동은 현재 상세 기준의 선택 Task를 우선하며, 없으면 해당 Goal의 첫 선택 Task로 이동한다. 필터로 숨긴 선택은 변경하지 않으며 이동 버튼만 비활성화한다.
+
+`taskGraphView`의 `beforeRender`/`afterRender`는 DOM 교체 전 위치를 저장하고 새 Graph에 복구한다. Project/Goal identity별 zoom/scroll은 view의 메모리에만 보존하며 목록 전환, 접기, owner refresh와 상세 변경으로 초기화하지 않는다. 숨겨진 viewport는 위치를 덮어쓰지 않고 `ResizeObserver`로 다시 보일 때 복구한다. Canvas가 작아지거나 화면이 넓어지면 가능한 scroll 범위로 제한한다. 상세 focus 복귀에는 `preventScroll`을 사용해 offscreen 종료점으로 Graph를 강제 이동하지 않는다. 상세를 열 때는 제목에 focus를 준 뒤 `scrollIntoView`로 제목과 focus outline을 표시한다. 제목은 Graph의 형제 영역이므로 바깥 페이지/fullscreen 컨테이너만 이동한다. 브라우저 회귀는 320px/1440px에서 아래쪽 Goal의 키보드 선택 후 제목 가시성·focus와 Graph 내부 좌표/zoom 보존을 일반 화면과 fullscreen에서 함께 검사한다.
+
+[`graph-fullscreen.js`](graph-fullscreen.js)의 `mountGraphFullscreen`은 `.app-shell`에 native fullscreen을 요청한다. 거부·미지원이면 넓은 앱 레이아웃과 fallback 안내를 유지한다. Sidebar·장식 제목만 숨기고 scope·Graph·상세 DOM은 유지한다. 복귀 버튼/Esc와 native `fullscreenchange`로 돌아가며 열린 modal/popover의 Esc는 먼저 owner/native handler가 처리한다. 상세 닫기는 전체화면과 독립적이다. 어느 viewport 조작도 scope/Run command, browser storage 또는 새 실행을 만들지 않는다.
+
+Scope preview/승인과 과거 Run 상세는 별도 후속 작업이다. 이 view는 read-only runtime query 외의 선택 관련 API를 호출하지 않는다.
 
 ## 검증
 
@@ -47,6 +55,6 @@ npm run build
 
 `npm run build`는 구문 검증과 Go embed package 검증을 수행한다. 실제 서버 binary에 포함할 때는 저장소의 기존 Go build를 사용한다. 설치할 dependency나 생성할 dist 디렉터리는 없다.
 
-브라우저 회귀는 설치된 Chromium/Edge를 사용한다. `BROWSER_PATH`에 executable 경로, `TASK_TMP`에 relay가 지정한 scratch 경로를 지정한 뒤 `web`에서 `npm test`를 실행한다. 브라우저 profile과 네 개의 작업/설정 화면 screenshot은 scratch에만 남는다. 테스트는 브라우저를 종료하고 listener를 join한다. Fixture Task는 테스트에서만 주입한다.
+브라우저 회귀는 설치된 Chromium/Edge를 사용한다. `BROWSER_PATH`에 executable 경로, `TASK_TMP`에 relay가 지정한 scratch 경로를 지정한 뒤 `web`에서 `npm test`를 실행한다. 브라우저 profile과 네 개의 작업/설정 화면 screenshot은 scratch에만 남는다. 테스트는 브라우저를 종료하고 listener를 join한다. Fixture Task는 테스트에서만 주입한다. `test-viewport-browser.mjs`는 40 Task fixture로 실제 SVG bounds, 두 축 scroll, 확대/축소·100%·맞춤·선택 이동, 상세·목록·화면 전환·접기·refresh 후 위치 보존, native fullscreen과 외부 exit, 거부/미지원 fallback·modal 우선 Esc·독립 상세 닫기와 scope/query-only 불변을 검증한다.
 
 Focused HTTP 검증은 `go test ./internal/bridge -run TestLocalAPI -count=1`이다. 정적 자산 allowlist, API 인증 유지, 잘못된 Host/cross-site 거부와 shell 보안 header를 검증한다. 브라우저 회귀는 native keyboard, focus, 상세 닫기·선택 보존, 320px 화면, 모든 테마의 WCAG AA 텍스트 대비, 실제 조회 상태 표시, 자동 API 호출·storage 부재를 확인한다. 추가 browser 회귀 `test-task-browser.mjs`는 transport fixture로 입력 검증, pending/accepted·중복 클릭, owner 문자열 escape, 검색·키보드 접기·stale/refresh 보존을 확인한다. `test-tasks.mjs`는 rejected·응답 유실·exact retry를 확인한다. `test-task-graph.mjs`는 전이 관계·identity·선택·reason을, `test-graph-browser.mjs`는 실제 Task Edge 표시·단일/modifier/native 키보드 선택·목록 전환·검색 보존·NodeRun 구분·resource reason·조회 오류·revision 불일치·응답 역전과 320px Graph를 검증한다. `TestLocalAPITaskListPublishReplay`와 `TestLocalAPITaskListProjectFence`는 실제 Flow publish/query·동일 receipt·중복 방지·Project fence·scope 불변을 검증한다. 실제 backend 전체 실행 acceptance는 후속 작업이며 browser fixture 통과로 대체하지 않는다.
