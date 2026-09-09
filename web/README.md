@@ -121,6 +121,10 @@ Focused 검증: `node web/test-account-settings.mjs`, 기존 `web/test-shell.mjs
 
 `test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할·pool/고정 선택, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
 
+## 실제 backend acceptance
+
+`BROWSER_PATH`와 relay `TASK_TMP`를 설정한 뒤 `npm run test:backend`를 실행하면 `TestUIBackendAcceptance`가 실제 `StartLocalAPI` 서버에서 제품 UI를 검증한다. 기존 `npm test`의 transport fixture와 별도이며 provider 호출이나 OAuth 변경은 하지 않는다. 등록·목록/Graph·scope·설정/승인/rotation receipt·Run/메시지·서버 restart와 보존 경계, 기존 owner 회귀와 B7 소비 제한은 [backend acceptance evidence](../docs/design/ui-backend-acceptance.md)를 따른다.
+
 ## 검증
 
 ```text
