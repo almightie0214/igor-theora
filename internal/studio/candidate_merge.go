@@ -12,7 +12,12 @@ import (
 
 func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, implementation ImplementationArtifact) (CandidateArtifact, error) {
 	a := CandidateArtifact{TargetRef: c.TargetRef, Head: c.Workspace.Base, Implementation: c.Implementation, Strategy: c.Strategy, Preparation: candidateProvenance(r)}
-	var err error
+	a.Target, a.SourceRepository = c.Target, c.Workspace.Repository
+	identity, err := validateIntegrationSource(ctx, c.Workspace.Repository, c.Target)
+	if err != nil {
+		return a, err
+	}
+	a.SourceIdentity = identity
 	if err = rejectCandidateMergeConfig(ctx, r.Path); err != nil {
 		return a, err
 	}

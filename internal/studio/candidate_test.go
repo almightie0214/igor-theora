@@ -34,7 +34,19 @@ func candidateFixture(t *testing.T, kind string) (CandidateCommand, WorktreeLeas
 	origin := r.Origin
 	origin.Node, origin.RunID, origin.ClaimToken = "prepare", "prepare-run", "prepare-token"
 	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, Repository: r.Repository, Root: candidateTempDir(t), Base: strings.TrimSpace(worktreeGit(t, r.Repository, "rev-parse", "HEAD"))}, TargetRef: strings.TrimSpace(worktreeGit(t, r.Repository, "symbolic-ref", "HEAD")), Implementation: ref, Strategy: CandidateStrategy}
+	c.Target = candidateTargetFixture(t, r.Repository, c.TargetRef)
 	return c, port, implementation
+}
+
+func candidateTargetFixture(t *testing.T, repo, ref string) IntegrationGitTarget {
+	t.Helper()
+	target := candidateTempDir(t)
+	worktreeGit(t, target, "clone", "--bare", "--no-hardlinks", repo, ".")
+	pin, err := PinIntegrationGitTarget(context.Background(), "local-target", target, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pin
 }
 
 // Keep fixture paths short under the relay-provided tmp: Git for Windows also

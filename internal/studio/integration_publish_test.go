@@ -20,11 +20,12 @@ func publishFixture(t *testing.T, kind string) PublishIntegrationCommand {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := candidateTempDir(t)
-	worktreeGit(t, target, "clone", "--bare", "--no-hardlinks", c.Workspace.Repository, ".")
+	if err = StageIntegrationCandidate(context.Background(), StageIntegrationCommand{Repository: c.Workspace.Repository, Target: c.Target, Candidate: ref}); err != nil {
+		t.Fatal(err)
+	}
 	return PublishIntegrationCommand{
 		Repository: c.Workspace.Repository,
-		Target:     IntegrationGitTarget{Key: "local-target", Kind: "local", Repository: target, Ref: a.TargetRef},
+		Target:     c.Target,
 		Admission:  PublishIntegrationAdmission{MutationAllowed: true, Intent: strings.Repeat("a", 64), Reservation: "reservation", Origin: WorktreeOrigin{Project: a.Preparation.Project, Goal: a.Preparation.Goal, Task: a.Preparation.Task, RunID: "publish-run", Node: "publish", Epoch: 1, ClaimToken: "publish-token"}, Target: "local-target", Candidate: ref, Head: a.Head, Commit: a.Commit, Tree: a.Tree, ImplementationCommit: implementation.Commit, PrepareRun: a.Preparation.RunID},
 	}
 }

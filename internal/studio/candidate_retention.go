@@ -97,6 +97,9 @@ func validateCandidateIdentity(ctx context.Context, repo string, a CandidateArti
 	if !exactGitOID(a.Head) || !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || a.Strategy != CandidateStrategy || a.GitVersion == "" || !strings.HasPrefix(a.TargetRef, "refs/heads/") {
 		return errors.New("invalid candidate identity")
 	}
+	if a.Target.Kind != "local" || a.Target.Key == "" || a.Target.Identity == "" || a.Target.Repository == "" || a.Target.Ref != a.TargetRef || a.SourceRepository == "" || a.SourceIdentity == "" {
+		return errors.New("candidate physical repository binding required")
+	}
 	_, err := worktreeCommand(ctx, repo, "check-ref-format", a.TargetRef)
 	return err
 }

@@ -5,7 +5,7 @@
 
 ## Public boundary
 
-- `studio.PrepareCandidate`는 clean 결과만 `CandidateReference`로 반환한다.
+- `studio.PrepareCandidate`는 clean 결과만 `CandidateReference`로 반환한다. 입력은 [실제 target H와 local object staging](integration-publish.md#실제-target-h와-local-object-staging)의 operator-pinned target과 exact 관측 H를 사용한다. Source의 같은 이름 ref는 H의 정본이 아니다.
 - `studio.PreparationFailure`는 보존이 끝난 실패의 `Evidence`와 별도 `PreparationFailureReference`를 가진 error다.
   `Kind`는 `integration_conflict` 또는 `operational_failure`이며 `Effect`는 `quarantined`다.
 - `studio.ReadPreparationFailure`는 exact command/intent에 묶인 local receipt를 읽는다.

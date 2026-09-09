@@ -62,7 +62,13 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 	h := commit(repo, "target")
 	origin.Node, origin.RunID = "prepare", "prepare-run"
 	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", Node: "prepare", RunID: "prepare-run", Epoch: 1, ClaimToken: "token", Inputs: map[string]flow.ArtifactBinding{"implementation": {ID: "source-C", Project: "p"}, "target": {ID: "source-H", Project: "p"}}}
-	return q, studio.CandidateCommand{Workspace: studio.WorktreeCommand{Origin: origin, Repository: repo, Root: shortDir(), Base: h}, TargetRef: git(repo, "symbolic-ref", "HEAD"), Strategy: studio.CandidateStrategy, Implementation: ref}, port
+	targetRepo := shortDir()
+	git(targetRepo, "clone", "--bare", "--no-hardlinks", repo, ".")
+	target, err := studio.PinIntegrationGitTarget(context.Background(), "local-target", targetRepo, git(repo, "symbolic-ref", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q, studio.CandidateCommand{Target: target, Workspace: studio.WorktreeCommand{Origin: origin, Repository: repo, Root: shortDir(), Base: h}, TargetRef: git(repo, "symbolic-ref", "HEAD"), Strategy: studio.CandidateStrategy, Implementation: ref}, port
 }
 
 func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {

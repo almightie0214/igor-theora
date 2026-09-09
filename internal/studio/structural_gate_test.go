@@ -28,6 +28,7 @@ func structuralGateFixture(t *testing.T, source string) (*Store, StructuralGateC
 	}
 	candidateCommit(t, c.Workspace.Repository)
 	c.Workspace.Base = strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", "HEAD"))
+	c.Target = candidateTargetFixture(t, c.Workspace.Repository, c.TargetRef)
 	ref, err := PrepareCandidate(context.Background(), c, lease)
 	if err != nil {
 		t.Fatal(err)

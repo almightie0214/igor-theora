@@ -50,8 +50,14 @@ func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	review := reviewDeveloperLoop(t, s, r, gate, manifestFixture(t, s), flow.DevelopmentReviewPassed)
 	assertDeveloperPublishFence(t, r)
 	admission := admitAcceptancePublish(t, r, repo, review)
-	target := IntegrationGitTarget{Key: "local-target", Kind: "local", Repository: candidateTempDir(t), Ref: admission.Intent.Candidate.TargetRef}
-	worktreeGit(t, target.Repository, "clone", "--bare", "--no-hardlinks", repo, ".")
+	candidate, err := ReadCandidate(ctx, repo, gate.Candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := candidate.Target
+	if err = StageIntegrationCandidate(ctx, StageIntegrationCommand{Repository: repo, Target: target, Candidate: gate.Candidate}); err != nil {
+		t.Fatal(err)
+	}
 	publishAcceptanceIntent(t, repo, target, admission)
 	// Git changed, but its response has not settled Flow. Reopen with only the
 	// durable intent identity, never with a persisted mutation capability.

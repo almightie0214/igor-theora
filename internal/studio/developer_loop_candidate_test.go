@@ -33,6 +33,7 @@ func prepareDeveloperLoop(t *testing.T, r flow.Root, repo, head string, refs map
 			t.Fatal("Prepare lost fixed implementation", err)
 		}
 		c := CandidateCommand{Workspace: WorktreeCommand{Origin: developerOrigin(q), Repository: repo, Root: root, Base: head}, TargetRef: strings.TrimSpace(worktreeGit(t, repo, "symbolic-ref", "HEAD")), Implementation: implementation, Strategy: CandidateStrategy}
+		c.Target = candidateTargetFixture(t, repo, c.TargetRef)
 		ref, err := PrepareCandidate(context.Background(), c, developerLease(r, q))
 		if conflict && q.Task == "A" {
 			assertDeveloperConflict(t, r, q, repo, ref, err)

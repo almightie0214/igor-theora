@@ -151,6 +151,7 @@ func assertConflictReprepare(t *testing.T, s *Store, c ConflictFixCommand, candi
 	candidate.Workspace.Origin.RunID = "reprepare-run"
 	candidate.Workspace.Root = candidateTempDir(t)
 	candidate.Implementation = fixed
+	candidate.Target = candidateTargetFixture(t, candidate.Workspace.Repository, candidate.TargetRef)
 	ref, err := PrepareCandidate(ctx, candidate, c.Lease)
 	if err != nil {
 		t.Fatal(err)

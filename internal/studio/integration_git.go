@@ -12,6 +12,10 @@ import (
 )
 
 func validateIntegrationBareRepository(ctx context.Context, target IntegrationGitTarget) error {
+	identity, err := integrationDirectoryIdentity(target.Repository)
+	if err != nil || target.Identity == "" || identity != target.Identity || target.Kind != "local" || target.Key == "" {
+		return errors.New("pinned integration repository identity changed or missing")
+	}
 	path, err := physicalDirectory(target.Repository)
 	if err != nil || path != target.Repository {
 		return errors.New("pinned physical integration repository required")
@@ -92,6 +96,9 @@ func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand,
 	}
 	prepare := "option no-deref\nupdate " + c.Target.Ref + " " + c.Admission.Commit + " " + c.Admission.Head + "\nprepare\n"
 	if err := integrationTransactionStep(input, output, prepare, "prepare: ok\n"); err != nil {
+		return err
+	}
+	if err := validateIntegrationBareRepository(ctx, c.Target); err != nil {
 		return err
 	}
 	if err := integrationDirectRef(ctx, c.Target); err != nil {

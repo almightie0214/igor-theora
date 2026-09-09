@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -20,6 +19,7 @@ type CandidateCommand struct {
 	Workspace           WorktreeCommand // Base is the expected exact target head H.
 	TargetRef, Strategy string
 	Implementation      ImplementationReference
+	Target              IntegrationGitTarget // Trusted operator pin, never model input.
 }
 
 type CandidateArtifact struct {
@@ -28,6 +28,8 @@ type CandidateArtifact struct {
 	Strategy, GitVersion                string
 	Implementation                      ImplementationReference
 	Preparation                         ImplementationProvenance
+	Target                              IntegrationGitTarget
+	SourceRepository, SourceIdentity    string
 }
 
 type CandidateReference struct {
@@ -36,13 +38,16 @@ type CandidateReference struct {
 }
 
 // PrepareCandidate is a local executor, not a Flow scheduler or publisher. The
-// trusted caller holds Flow's target preparation reservation and exclusive lease
-// for the new Prepare Run workspace throughout this call. An incomplete attempt
+// trusted caller holds Flow's target preparation reservation, source object-store
+// effect lease and exclusive lease for the new Prepare Run workspace throughout this call. An incomplete attempt
 // is quarantined, never automatically reset/replayed. Only complete receipts may
 // reopen; no implementation checkout, target ref or Flow table is modified.
 func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeasePort) (CandidateReference, error) {
 	implementation, err := validateCandidateCommand(ctx, c)
 	if err != nil {
+		return CandidateReference{}, err
+	}
+	if err = prepareIntegrationHead(ctx, c, implementation, port); err != nil {
 		return CandidateReference{}, err
 	}
 	expected, _, err := planWorktree(ctx, c.Workspace)
@@ -75,6 +80,9 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 	if err != nil {
 		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
+	if err = validatePreparedCandidateTarget(ctx, c, a); err != nil {
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
+	}
 	ref, err := retainCandidate(ctx, r.Repository, a)
 	if err != nil {
 		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
@@ -94,17 +102,11 @@ func validateCandidateCommand(ctx context.Context, c CandidateCommand) (Implemen
 	if _, err := worktreeCommand(ctx, repo, "check-ref-format", c.TargetRef); err != nil {
 		return zero, err
 	}
-	// A symbolic target could alias the private candidate branch and thereby be
-	// moved by materialization without an explicit update-ref to the target name.
-	cmd := newWorktreeGitCommand(ctx, repo, "symbolic-ref", "--quiet", "--no-recurse", c.TargetRef)
-	_, inspectErr := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(inspectErr, &exit) || exit.ExitCode() != 1 {
-		return zero, errors.New("candidate target must be a direct branch ref")
+	if err := validateCandidateTarget(ctx, c); err != nil {
+		return zero, err
 	}
-	head, err := worktreeCommand(ctx, repo, "rev-parse", "--verify", c.TargetRef+"^{commit}")
-	if err != nil || head != c.Workspace.Base {
-		return zero, errors.New("candidate target head changed")
+	if _, err := validateIntegrationSource(ctx, repo, c.Target); err != nil {
+		return zero, err
 	}
 	a, err := ReadImplementation(ctx, repo, c.Implementation)
 	if err != nil {
@@ -145,11 +147,14 @@ func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt,
 	if err = validateImplementationCheckout(ctx, r, a.Commit); err != nil {
 		return CandidateReference{}, err
 	}
+	if err = validatePreparedCandidateTarget(ctx, c, a); err != nil {
+		return CandidateReference{}, err
+	}
 	return ref, nil
 }
 
 func validateCandidateReplay(a CandidateArtifact, c CandidateCommand, r WorktreeReceipt) error {
-	if a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.Strategy != c.Strategy || a.Preparation != candidateProvenance(r) {
+	if a.Target != c.Target || a.SourceRepository != c.Workspace.Repository || a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.Strategy != c.Strategy || a.Preparation != candidateProvenance(r) {
 		return ErrConflict
 	}
 	return nil

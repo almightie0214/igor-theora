@@ -11,6 +11,7 @@ import (
 // supports local bare repositories; unimplemented transports fail before mutation.
 type IntegrationGitTarget struct {
 	Key, Kind, Repository, Ref string
+	Identity                   string // Persistent physical directory identity from operator pinning.
 }
 
 // PublishIntegrationAdmission is normalized from Flow's fresh durable intent by
@@ -88,12 +89,18 @@ func validatePublishIntegration(ctx context.Context, c PublishIntegrationCommand
 	if err != nil {
 		return err
 	}
+	if err = validateIntegrationCandidateLocation(ctx, c.Repository, c.Target, candidate); err != nil {
+		return err
+	}
 	if err = validatePublishCandidate(ctx, c, candidate); err != nil {
 		return err
 	}
 	// Objects must already be retained at the local target. Object transfer is a
 	// separate Studio transport concern; no implicit fetch or credential fallback.
 	for _, repo := range []string{c.Repository, c.Target.Repository} {
+		if err := validateIntegrationObjectStore(ctx, repo); err != nil {
+			return err
+		}
 		tree, err := worktreeCommand(ctx, repo, "rev-parse", "--verify", a.Commit+"^{tree}")
 		if err != nil || tree != a.Tree {
 			return errors.New("integration exact tree unavailable or changed")
