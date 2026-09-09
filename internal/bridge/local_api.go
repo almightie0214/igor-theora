@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 // LocalAPIConfig is trusted host configuration, never an HTTP command. Authority
@@ -27,8 +28,11 @@ type LocalAPIConfig struct {
 	AuthorityRevision string
 	Mutations         bool
 	Administrator     bool
-	CrewCeiling       flow.ExecutionLimits
-	ProjectCeiling    flow.ExecutionLimits
+	// RoleAccounts is the trusted Project allowlist for newly selected accounts.
+	// Existing Crew-approved accounts remain selectable; empty never means all.
+	RoleAccounts   []studio.AccountID
+	CrewCeiling    flow.ExecutionLimits
+	ProjectCeiling flow.ExecutionLimits
 }
 
 type localRoute struct {
@@ -68,6 +72,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
 	h.crewRoutes(rt.root.crew)
+	h.roleSettingsRoutes(rt.root.crew, rt.agents.store)
 	h.executionRoutes(rt)
 	return h, token, nil
 }

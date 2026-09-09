@@ -1,4 +1,5 @@
 import { SettingsController, budgetFields, parseLimits } from './project-settings-model.js';
+import { mountRoleSettings } from './role-settings.js';
 
 const budgetLabels = { MaxSteps: '최대 steps', InputTokens: '입력 tokens', OutputTokens: '출력 tokens', ReasoningTokens: '추론 tokens', CostMicros: '비용 (micros)', WallMilliseconds: '시간 (milliseconds)' };
 export function mountProjectSettings(shell) {
@@ -49,9 +50,10 @@ export function mountProjectSettings(shell) {
       </form>
       <p data-approval-status role="status">명시 승인 조회 전 · 실행 허가 없음</p>
       <details><summary>원본 승인 · 현재 만료 / stale / revocation evidence</summary><pre data-approval-evidence></pre></details>
-      <h3>역할별 모델</h3><p>Implementer / Reviewer / Fixer / Conductor 설정은 별도 연결 예정입니다. 실행 설정은 역할 모델 권한과 별개입니다.</p>
+      <section data-role-settings aria-label="Project 역할별 모델"></section>
     </div>`;
   const find = selector => root.querySelector(selector);
+  const roleSettings = mountRoleSettings(find('[data-role-settings]'));
   let model, shownProfiles = '', shownAuthority = '', draftRevision = null, draftDirty = false, acceptedPolicyCommand;
   function resetPolicyDraft() {
     const p = model.policy;
@@ -145,6 +147,7 @@ export function mountProjectSettings(shell) {
   find('[data-approval-query]').addEventListener('submit', event => { event.preventDefault(); void model?.lookupApproval(find('#settings-approval-command').value.trim()); });
   return {
     connect(project, api) {
+      roleSettings.connect(project, api);
       if (!model) model = new SettingsController(project, api, render);
       // Explicit settings queries avoid making hidden-page failures look like
       // Task projection failures. Authentication renewal rechecks known evidence.

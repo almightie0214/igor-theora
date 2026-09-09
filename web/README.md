@@ -97,6 +97,18 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 `test-project-settings.mjs`와 `test-settings-browser.mjs`는 budget 입력, 명시 위험 동의, stale·유실 응답·동일 retry·인증 갱신, exact receipt 조회, 320px 설정 화면을 검증한다. 실제 owner 재접속·중복 receipt·권한 context는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로 검증한다. Browser transport fixture는 실제 backend 전체 실행 acceptance를 대체하지 않는다.
 
+## Project 역할 모델 설정
+
+[`mountRoleSettings`](role-settings.js)는 Project 실행 설정 아래에 Implementer / Reviewer / Fixer / Conductor route 편집을 제공합니다. 기존 Crew registry에 등록된 역할만 편집하며 registry·contracts·materials를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
+
+- `/api/crew/current`는 `crew.Root.QueryCurrent`의 최신 설정을 반환합니다. `/api/crew/query`는 계속 exact revision만 조회하며 과거 receipt를 현재 설정으로 대체하지 않습니다.
+- `/api/studio/role/validate`는 `{Project, Revision, Route}`를 받아 Crew의 현재 revision·route shape·Route/Role/Profile 요구사항의 합집합과 Studio의 저장된 account/catalog를 검증합니다. Route policy는 provider와 같은 ID·양의 정수 revision·해당 exact rotation policy의 존재를 확인하며, 잘못된 reference는 `invalid_route_policy` 또는 `route_policy_not_found`로 표시합니다. 응답은 같은 Project/revision/route와 `Valid`, allowlisted `Issues`, credential 없는 `Catalogs`입니다. 이 query는 네트워크 관측·credential refresh·capacity 예약·Run 생성을 하지 않습니다.
+- 새 account 선택은 trusted `LocalAPIConfig.RoleAccounts` 또는 기존 Crew Project route에 명시된 subset으로 제한합니다. 빈 allowlist는 전역 전체 계정 허가가 아닙니다. HTTP `/api/crew/publish`도 account subset을 검사하므로 client가 먼저 Crew에 미허용 account를 등록해 검증을 우회할 수 없습니다. Publish 검사는 command의 immutable `ExpectedRevision` 설정을 기준으로 하며 이후 route 제거가 원본 command replay를 깨뜨리지 않습니다. 새 command의 stale revision과 payload conflict는 Crew가 계속 거부합니다. Account ID와 exact catalog revision은 `account=revision` 형식으로 입력하며 pool/고정 account는 상호 배타적입니다. 미지원 provider/protocol/capability, 미허용·비활성·접근 불가 account, 미관측·binding 불일치·stale catalog를 명시적인 오류로 표시합니다.
+- Studio validation은 저장 전 조회 시점의 evidence이지 dispatch 권한이 아닙니다. 기존 Crew publish의 command/revision CAS와 실행 직전 Studio의 현재 revocation/catalog 검증을 대체하지 않습니다. 기본 적용은 이후 새 NodeRun이며 기존 Run snapshot, 역할 Tool 권한, Flow budget/concurrency와 Studio 프로필 명시 승인은 변경하지 않습니다.
+- [`RoleSettingsController`](role-settings-model.js)는 수정 중 초안의 기준 revision을 유지합니다. 새로고침으로 revision이 달라지면 저장을 잠그고 명시적인 초안 재작성을 요구합니다. 응답 유실 후에는 같은 command/payload만 재전송하며 인증 갱신도 원본을 보존합니다. exact revision 조회는 설정 이력일 뿐 command identity 증명이 아니므로 미확인 publish를 자동 확정하지 않습니다.
+
+`test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할·pool/고정 선택, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
+
 ## 검증
 
 ```text
