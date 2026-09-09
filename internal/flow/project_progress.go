@@ -88,19 +88,18 @@ func scopeProgress(project ProjectKey, s scopePreviewSnapshot) (ExecutionScopePr
 		}
 	}
 	for _, q := range s.Goals {
-		goal := ScopeGoalProgress{Goal: q.Snapshot.Bundle.ID}
-		states := make(map[TaskID]TaskState)
+		// Dependency-derived skips do not replace lifecycle retained by the owner
+		// for excluded work. Completion counts still require current evidence.
+		goal := ScopeGoalProgress{Goal: q.Snapshot.Bundle.ID, State: q.Goal}
 		for _, task := range q.Snapshot.Bundle.Tasks {
 			ref := ScopeTaskRef{Goal: goal.Goal, Task: task.ID}
-			states[task.ID] = index[ref].state
-			if states[task.ID] != TaskSucceeded {
+			if index[ref].state != TaskSucceeded {
 				goal.RemainingTasks++
 				if !members[ref] {
 					goal.ExcludedRemainingTasks++
 				}
 			}
 		}
-		goal.State = completeGoal(states)
 		out.Goals = append(out.Goals, goal)
 	}
 	return out, nil
