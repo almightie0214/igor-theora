@@ -85,6 +85,18 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 현재 schema의 신규 초기화에 inbox table을 포함하고 reopen은 현재 계약만 검증한다. Schema 불일치는 자동 migration·초기화·삭제 없이 거부하며 기존 journal·manifest·미정산 effect는 변경하지 않는다. `TestLaneMessageSchemaMismatchDoesNotMigrate`, `TestLaneMessageBoundaryReplay`, `TestLaneMessagesReachNextInvocationOnly`, `TestLocalAPILaneMessages`가 불일치 거부, 빈 경계 replay, 실제 HTTP의 다음 invocation 전달/종료 거부와 API authority를 검증한다. `test-lane-messages.mjs`와 `test-run-browser.mjs`는 미확정 retry, accepted 중복 클릭, 재접속 조회, 목록 새로고침·Task 전환 후 동일 command 재확인, 탭 전환·HTML escape·320px 표시를 검증한다.
 
+## Project 실행 설정과 프로필 승인
+
+[`project-settings.js`](project-settings.js)의 `mountProjectSettings`는 별도 설정 화면의 Project slot을 연결한다. 작업 공간에서 인증한 뒤 `실행 설정 / 승인 상태 새로고침`으로 조회한다. [`SettingsController`](project-settings-model.js)는 인증 갱신 시 같은 command와 승인 evidence를 유지한다.
+
+- `POST /api/settings/query`는 trusted session의 Project·Principal·AuthorityRevision·mutation 가능 여부·Crew/Project 상한만 공개한다. Client가 caller authority를 지정하지 않으며 secret과 host 경로는 반환하지 않는다.
+- `/api/flow/policy/query`와 `/api/flow/policy`는 [`ExecutionPolicyReceipt`](../internal/flow/execution_policy.go)의 exact revision과 expected-revision CAS를 소비한다. 모든 budget 항목은 빈 값(null/unbounded 요청)과 0(소비 금지)을 구분한다. JavaScript에서 정확히 표현할 수 없는 정수는 입력 거부한다. 새 admission에만 적용하며 기존 Run snapshot·소비·미정산 예약은 변경하지 않는다. 재접속 시 과거 exact revision 조회와 현재 정책을 별도 표시한다. 폼의 draft revision은 최신 query revision과 별개다. 수정하지 않은 폼만 최신 값으로 갱신하며, 수정 중 revision이 달라지면 충돌을 표시하고 저장을 막는다. 현재 receipt를 검토한 뒤 `초안 변경을 버리고 최신 정책으로 다시 작성`을 선택해야 새 기준에서 편집할 수 있다.
+- `/api/studio/profiles/query`의 지원 profile pair·risk revision/digest·전체 잔여 위험·제공 제한을 표시한다. Profile은 기본 선택하지 않는다. 운영자는 trusted 실행 binding의 nonzero scope digest와 만료 시각을 입력하고 명시 동의해야 `/api/studio/profile/approve`를 제출할 수 있다. 이 digest는 Flow preview digest가 아니다. UI가 workspace/capability binding을 임의 생성하거나 approval을 runtime default로 활성화하지 않는다.
+- [`ProcessApproval`](../internal/studio/approval.go)의 ID·digest·원본 payload와 `/api/studio/profile/query`의 만료·policy/profile stale·revocation을 구분한다. 새 페이지에서는 기존 승인 Command identity로 exact receipt를 조회한다. M9 실행 설정 소비자는 이 owner receipt와 exact binding을 새 manifest에 고정하고 dispatch에서 다시 검증해야 한다. 프로필 승인만으로 Tool 권한·integration 권한·fallback·scheduler를 활성화하지 않는다.
+- `pending/accepted/rejected`를 텍스트로 구분한다. 응답 유실 후 인증 거부는 원본 거부 증거가 아니므로 새 저장을 잠그고 같은 payload만 재전송한다. 승인 Command의 exact query가 원본 identity·전체 payload와 일치하면 timestamp 정규화를 고려해 `accepted`로 확정하고 잠금을 해제한다. 이때 원본 payload는 유지하며 만료·authority stale·revocation에 따른 현재 사용 불가 상태는 별도로 표시한다. Command 원본은 화면에서 복사할 수 있지만 browser storage에 저장하지 않는다. 페이지 종료 뒤 미확인 원본의 자동 import/replay는 제공하지 않는다.
+
+`test-project-settings.mjs`와 `test-settings-browser.mjs`는 budget 입력, 명시 위험 동의, stale·유실 응답·동일 retry·인증 갱신, exact receipt 조회, 320px 설정 화면을 검증한다. 실제 owner 재접속·중복 receipt·권한 context는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로 검증한다. Browser transport fixture는 실제 backend 전체 실행 acceptance를 대체하지 않는다.
+
 ## 검증
 
 ```text

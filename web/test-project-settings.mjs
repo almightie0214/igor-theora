@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { SettingsController, parseLimits } from './project-settings-model.js';
+
+const digest = Array(32).fill(7);
+const limits = { Concurrency: 2, Budget: { MaxSteps: null, InputTokens: 0, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
+const context = { Project: 'p', Principal: 'operator', AuthorityRevision: 'authority-1', Mutations: true, CrewCeiling: limits, ProjectCeiling: limits };
+const profile = { ID: 'trusted-local-windows', Platform: 'windows/amd64', Revision: 1, RiskRevision: 'risk-1', RiskDigest: digest, RiskNotice: 'NOT a sandbox', Limits: 'host credentials accessible', Activation: 'No fallback' };
+let policy = { Project: 'p', Revision: 0 }, approval, status, failure = '', calls = [], serial = 0;
+const api = async (route, body) => {
+  calls.push([route, structuredClone(body)]);
+  if (route === '/api/settings/query') return structuredClone(context);
+  if (route === '/api/studio/profiles/query') return [structuredClone(profile)];
+  if (route === '/api/flow/policy/query') return structuredClone(policy);
+  if (route === '/api/studio/profile/query') return structuredClone(status);
+  if (failure === 'denied') throw Object.assign(new Error('authority_denied'), { definitive: true });
+  if (route === '/api/flow/policy') {
+    policy = { ...body, Revision: body.ExpectedRevision + 1, Principal: context.Principal, AuthorityRevision: context.AuthorityRevision, Digest: digest, CrewCeiling: limits, ProjectCeiling: limits };
+    if (failure === 'lost') throw new Error('response lost');
+    return structuredClone(policy);
+  }
+  approval = { ID: 'approval-1', Digest: digest, Payload: { ...structuredClone(body), ExpiresAt: body.ExpiresAt.replace('.000Z', 'Z') } };
+  status = { Approval: approval, Revocations: [], Expired: false, PolicyStale: false, ProfileStale: false };
+  if (failure === 'lost') throw new Error('response lost');
+  return structuredClone(approval);
+};
+const m = new SettingsController('p', api, () => {}, () => `command-${++serial}`);
+assert.equal(m.canMutate, false);
+await m.refresh();
+assert.equal(m.canMutate, true);
+assert.deepEqual(parseLimits({ Concurrency: '2', MaxSteps: '', InputTokens: '0' }), limits);
+for (const value of ['-1', '1.5', '9007199254740993', '1e3']) assert.throws(() => parseLimits({ Concurrency: '2', MaxSteps: value }));
+await m.savePolicy(limits, 'new admissions', m.policy.Revision);
+assert.equal(m.command.state, 'accepted');
+assert.equal(m.policy.Revision, 1);
+await m.lookupPolicy('1');
+assert.deepEqual(m.policyLookup, policy);
+await assert.rejects(() => m.lookupPolicy('2'), /revision/);
+assert.equal(m.policyLookup, null);
+failure = 'lost';
+await m.savePolicy(limits, 'second', m.policy.Revision);
+assert.equal(m.command.state, 'pending');
+const original = structuredClone(m.command.payload);
+await m.refresh();
+await m.savePolicy(limits, 'must not replace pending');
+assert.deepEqual(m.command.payload, original);
+failure = 'denied';
+await m.retry();
+assert.equal(m.command.state, 'pending', 'denial after response loss cannot prove original rejection');
+failure = '';
+await m.retry();
+assert.equal(m.command.state, 'accepted');
+assert.deepEqual(calls.filter(([r]) => r === '/api/flow/policy').at(-1)[1], original);
+failure = 'denied';
+await m.savePolicy(limits, 'denied', m.policy.Revision);
+assert.equal(m.command.state, 'rejected');
+assert.equal(m.canMutate, false);
+failure = '';
+await m.refresh();
+const draft = { profile: profile.ID, scope: 'ab'.repeat(32), expires: '2099-01-01T00:00:00Z', acknowledged: false };
+await assert.rejects(() => m.approveProfile(draft), /명시/);
+await assert.rejects(() => m.approveProfile({ ...draft, acknowledged: true, scope: '00'.repeat(32) }), /digest/);
+await m.approveProfile({ ...draft, acknowledged: true });
+assert.equal(m.command.state, 'accepted');
+assert.equal(m.command.payload.Approver, 'operator');
+assert.deepEqual(m.command.payload.RiskDigest, digest);
+assert.deepEqual(m.approval.Approval, approval);
+const approvalCommand = approval.Payload.Command;
+status.Revocations.push({ Command: 'revoke', ApprovalID: approval.ID });
+await m.lookupApproval(approvalCommand);
+assert.equal(m.approval.Revocations.length, 1);
+const reconnected = new SettingsController('p', api, () => {});
+await reconnected.refresh();
+await reconnected.lookupApproval(approvalCommand);
+assert.deepEqual(reconnected.approval, status);
+assert.equal(calls.some(([r]) => /claim|dispatch|settle|cancel/.test(r)), false);
+// A form must submit its own base revision, not a later query revision.
+const baseRevision = m.policy.Revision;
+policy = { ...policy, Revision: baseRevision + 1, Limits: { ...limits, Budget: { ...limits.Budget, InputTokens: 500 } } };
+await m.refresh();
+const beforeConflict = calls.length;
+await assert.rejects(() => m.savePolicy(limits, 'old form', baseRevision), /충돌/);
+assert.equal(calls.length, beforeConflict, 'stale draft must not submit a mutation');
+
+// Lost approval reply followed by changed authority: replay is denied, exact
+// query resolves the outcome without making the stale approval usable.
+failure = 'lost';
+await m.approveProfile({ ...draft, acknowledged: true });
+const pendingApproval = structuredClone(m.command.payload);
+context.AuthorityRevision = 'authority-2';
+status.PolicyStale = true;
+failure = 'denied';
+await m.refresh();
+await m.retry();
+assert.equal(m.command.state, 'pending');
+const exactStatus = structuredClone(status);
+for (const field of ['ScopeDigest', 'RiskDigest', 'Approver', 'PolicyRevision', 'Profile', 'ExpiresAt']) {
+  status = structuredClone(exactStatus);
+  status.Approval.Payload[field] = field.endsWith('Digest') ? Array(32).fill(9) : 'mismatch';
+  await m.lookupApproval(pendingApproval.Command);
+  assert.equal(m.command.state, 'pending', `${field} mismatch cannot resolve pending approval`);
+}
+status = exactStatus;
+await m.lookupApproval(pendingApproval.Command);
+assert.equal(m.command.state, 'accepted');
+assert.deepEqual(m.command.payload, pendingApproval, 'preserve original timestamps and authority');
+assert.equal(m.command.retryable, false);
+assert.equal(m.approval.PolicyStale, true);
+await m.refresh();
+assert.equal(m.canMutate, true, 'stale approval does not permanently lock new commands');
+context.Project = 'wrong';
+await m.refresh();
+assert.equal(m.canMutate, false);
+console.log('PASS: settings limits, exact receipts, explicit risk approval, stale/uncertain recovery and reconnect');

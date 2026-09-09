@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check shell.js && node --check main.js && node --check tasks.js && node --check tasks-model.js && node --check task-graph.js && node --check graph-viewport.js && node --check graph-fullscreen.js && node --check test-viewport-browser.mjs && node --check test-shell.mjs && node --check test-graph-browser.mjs && node --check scope.js && node --check scope-model.js && node test-tasks.mjs && node test-task-graph.mjs && node test-scope.mjs && node --check run-detail.js && node --check run-detail-model.js && node test-run-detail.mjs && node --check lane-messages.js && node test-lane-messages.mjs && node test-lane-message-reconciliation.mjs",
+    "check": "node --check shell.js && node --check main.js && node --check tasks.js && node --check tasks-model.js && node --check task-graph.js && node --check graph-viewport.js && node --check graph-fullscreen.js && node --check test-viewport-browser.mjs && node --check test-shell.mjs && node --check test-graph-browser.mjs && node --check scope.js && node --check scope-model.js && node test-tasks.mjs && node test-task-graph.mjs && node test-scope.mjs && node --check run-detail.js && node --check run-detail-model.js && node test-run-detail.mjs && node --check lane-messages.js && node test-lane-messages.mjs && node test-lane-message-reconciliation.mjs && node --check project-settings.js && node test-project-settings.mjs",
     "build": "npm run check && go test .",
     "test": "node test-shell.mjs"
   }

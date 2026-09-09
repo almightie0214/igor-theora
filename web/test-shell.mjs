@@ -9,6 +9,7 @@ import { testGraphBrowser } from './test-graph-browser.mjs';
 import { testScopeBrowser } from './test-scope-browser.mjs';
 import { testRunBrowser } from './test-run-browser.mjs';
 import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
+import { testSettingsBrowser } from './test-settings-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -17,7 +18,7 @@ assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js']);
+const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js']);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -144,6 +145,7 @@ try {
   await testScopeBrowser(evaluate, command);
   await testRunBrowser(evaluate, command);
   await testLaneMessagesBrowser(evaluate);
+  await testSettingsBrowser(evaluate, command);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');
