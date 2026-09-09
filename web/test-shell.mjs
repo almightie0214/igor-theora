@@ -8,6 +8,7 @@ import { testTaskBrowser } from './test-task-browser.mjs';
 import { testGraphBrowser } from './test-graph-browser.mjs';
 import { testScopeBrowser } from './test-scope-browser.mjs';
 import { testRunBrowser } from './test-run-browser.mjs';
+import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -142,6 +143,7 @@ try {
   await testGraphBrowser(evaluate, command);
   await testScopeBrowser(evaluate, command);
   await testRunBrowser(evaluate, command);
+  await testLaneMessagesBrowser(evaluate);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

@@ -23,7 +23,7 @@ export function createLaneMessages(model) {
     if (model.command) {
       const original = document.createElement('details'); original.append(text('summary', '재접속용 원본 command · 화면을 닫기 전에 보존하세요'), text('pre', JSON.stringify(model.command, null, 2))); host.append(original);
     }
-    const status = text('p', model.error || (model.status === 'pending' ? '접수 미확정 · 대상과 command를 유지합니다.' : model.receipt ? messageState(model.receipt) : '접수 전')); status.setAttribute('role', 'status'); host.append(status);
+    const status = text('p', model.error || (model.status === 'pending' ? '접수 미확정 · 대상과 command를 유지합니다.' : model.status === 'rejected' ? '요청 거부 · 입력을 수정하고 명시적으로 새 제출할 수 있습니다.' : model.receipt ? messageState(model.receipt) : '접수 전')); status.setAttribute('role', 'status'); host.append(status);
     for (const [label, more] of [['메시지 새로고침 / 재접속 대조', false], ...(model.more ? [['다음 메시지 page', true]] : [])]) {
       const button = text('button', label); button.type = 'button'; button.disabled = model.loading; button.addEventListener('click', () => void model.refresh(more)); host.append(button);
     }

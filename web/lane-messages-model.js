@@ -5,7 +5,8 @@ export class LaneMessageController {
   dispose() { this.generation++; }
   async submit() {
     if (this.busy || (this.status === 'accepted' && this.body === this.command.Body && this.kind === this.command.Kind)) return;
-    if (this.status !== 'pending') {
+    const unresolved = this.status === 'pending';
+    if (!unresolved) {
       if (!this.body.trim() || new TextEncoder().encode(this.body).length > 16384) { this.error = '메시지는 1–16384 UTF-8 bytes여야 합니다.'; this.changed(); return; }
       this.command = { ...this.target, Command: this.commandID(), Kind: this.kind, Body: this.body };
     }
@@ -17,7 +18,15 @@ export class LaneMessageController {
       if (receipt.Run !== this.target.Agent || receipt.Command !== this.command.Command || receipt.Body !== this.command.Body || receipt.Kind !== this.command.Kind || !['waiting', 'invocation_received', 'rejected'].includes(receipt.State)) throw Error('receipt identity 불일치');
       this.receipt = receipt; this.status = 'accepted';
       this.entries = [...new Map([...this.entries, receipt].map(e => [e.Sequence, e])).values()];
-    } catch (error) { if (generation === this.generation) this.error = `접수 미확정 · ${error.message} · 동일 command로 재확인하세요.`; }
+    } catch (error) {
+      if (generation === this.generation) {
+        // A retry's HTTP rejection cannot disprove an earlier uncertain commit.
+        this.status = unresolved || !error.definitive ? 'pending' : 'rejected';
+        this.error = this.status === 'pending'
+          ? `접수 미확정 · ${error.message} · 동일 command로 재확인하세요.`
+          : `요청 거부 · ${error.message} · 입력을 수정하고 명시적으로 새 제출할 수 있습니다.`;
+      }
+    }
     finally { if (generation === this.generation) { this.busy = false; this.changed(); } }
   }
   async refresh(more = false) {
