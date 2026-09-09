@@ -35,6 +35,14 @@ main { min-width: 0; padding: var(--space-4); }
 .freshness span { color: var(--muted); }
 .scope-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .scope-bar button { margin-block: 0.5rem; }
+[data-slot="scope"] { min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.scope-controls { display: grid; gap: var(--space-1); }
+.scope-controls input, .scope-controls fieldset { min-width: 0; max-width: 100%; }
+.scope-controls pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+.scope-controls fieldset label { display: flex; align-items: center; gap: var(--space-1); }
+.task-node[data-scope-membership="자동 선행"] { border-style: dashed; }
+.task-node[data-scope-membership="범위 밖"] { background: var(--surface-subtle); }
+[data-scope-mark] { font-size: 0.8rem; font-weight: 600; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .work-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: start; }
 .work-layout:has(.detail-area:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.75fr); }

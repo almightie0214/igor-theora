@@ -9,7 +9,7 @@ import (
 
 func TestLocalAPIUIShell(t *testing.T) {
 	api, _, _ := localAPIFixture(t, false)
-	for _, path := range []string{"/", "/shell.js", "/main.js", "/shell.css", "/themes.css", "/tasks.js", "/tasks-model.js", "/task-graph.js", "/task-graph-model.js", "/graph-viewport.js", "/graph-fullscreen.js"} {
+	for _, path := range []string{"/", "/shell.js", "/main.js", "/shell.css", "/themes.css", "/tasks.js", "/tasks-model.js", "/task-graph.js", "/task-graph-model.js", "/graph-viewport.js", "/graph-fullscreen.js", "/scope.js", "/scope-model.js"} {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1456"+path, nil)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)

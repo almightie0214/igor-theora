@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { testTaskBrowser } from './test-task-browser.mjs';
 import { testGraphBrowser } from './test-graph-browser.mjs';
+import { testScopeBrowser } from './test-scope-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -14,7 +15,7 @@ assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js']);
+const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js']);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -138,6 +139,7 @@ try {
   assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
   await testTaskBrowser(evaluate, command);
   await testGraphBrowser(evaluate, command);
+  await testScopeBrowser(evaluate, command);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

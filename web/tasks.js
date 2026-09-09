@@ -1,5 +1,6 @@
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
+import { mountScope } from './scope.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -36,7 +37,8 @@ export function mountTasks(shell) {
   let snapshot;
   let api;
   let mode = 'list';
-  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }));
+  const scope = mountScope(shell, root);
+  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
@@ -86,6 +88,7 @@ export function mountTasks(shell) {
     }
     graph.updateSelection();
     graph.afterRender();
+    scope.markGraph();
     if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '이 Project에 등록된 Goal / Task가 없습니다.';
   }
   function render() {
@@ -100,7 +103,7 @@ export function mountTasks(shell) {
     const labels = { idle: '등록 command 없음', pending: '… pending · 결과 확인 중', accepted: '✓ accepted · Flow 등록 확인', rejected: '! rejected · 등록 거부' };
     find('[data-command]').textContent = `${labels[c.state]}${c.payload ? ` · ${c.payload.CommandID}` : ''}${c.reason ? ` · ${c.reason}` : ''}${c.receipt ? ` · Goal ${c.receipt.GoalID} · revision ${c.receipt.Graph.Revision}` : ''}`;
     find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `Flow owner 목록 · ${model.snapshot?.Goals.length ?? 0} Goal` }[model.freshness];
-    if (snapshot !== model.snapshot) { snapshot = model.snapshot; graph.replace(snapshot); renderList(); }
+    if (snapshot !== model.snapshot) { snapshot = model.snapshot; graph.replace(snapshot); scope.snapshot(snapshot); renderList(); }
   }
   find('[data-connect]').addEventListener('submit', async event => {
     event.preventDefault();
@@ -113,6 +116,7 @@ export function mountTasks(shell) {
     api = createAPI(find('#task-bearer').value);
     find('#task-bearer').value = '';
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
+    scope.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '입력한 session으로 owner를 조회합니다. 권한 판정은 API가 수행합니다.';
     await model.refresh();

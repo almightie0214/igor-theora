@@ -15,7 +15,7 @@ const svgElement = (tag, attributes) => {
 
 // Shares draft identities between list and Graph. All execution evidence is read
 // through the owner API; selection never publishes, previews or approves a scope.
-export function taskGraphView(shell, root, queryRuntime) {
+export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}) {
   const selected = new Set();
   const viewportStates = new Map();
   let viewports = [];
@@ -85,6 +85,7 @@ export function taskGraphView(shell, root, queryRuntime) {
       selectEndpoint(selected, node.dataset.identity, event.shiftKey || event.ctrlKey || event.metaKey);
       active = { goal: goal.Bundle.ID, task: task.ID };
       updateSelection();
+      selectionChanged([...selected].map(id => { const [Goal, Task] = JSON.parse(id); return { Goal, Task }; }));
       void detail(goal, task);
       shell.openDetail(node);
     };
