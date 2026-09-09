@@ -23,6 +23,7 @@ type ApprovalCommand struct {
 	Platform        string
 	ScopeDigest     [32]byte
 	RiskRevision    string
+	RiskDigest      [32]byte
 	ApprovedAt      time.Time
 	ExpiresAt       time.Time
 }
@@ -38,16 +39,25 @@ func validateApproval(c ApprovalCommand) error {
 			return errors.New("invalid approval identity")
 		}
 	}
-	supported := (c.Profile == "trusted-local-windows" && c.Platform == "windows/amd64") || (c.Profile == "trusted-local-linux" && c.Platform == "linux/amd64")
-	if !supported || c.ProfileRevision != 1 || c.RiskRevision != ProcessRiskRevision {
-		return errors.New("unsupported process profile or risk revision")
+	p, err := processProfile(c.Profile, c.Platform, c.ProfileRevision)
+	if err != nil || c.RiskRevision != p.RiskRevision || c.RiskDigest != p.RiskDigest {
+		return ErrProcessProfileStale
 	}
 	if c.ScopeDigest == ([32]byte{}) || c.ApprovedAt.IsZero() || !c.ExpiresAt.After(c.ApprovedAt) {
 		return errors.New("invalid approval scope or lifetime")
 	}
 	return nil
 }
-func (s *Store) ApproveProcess(ctx context.Context, c ApprovalCommand) (out ProcessApproval, err error) {
+
+// ApproveProcess atomically selects the exact profile and explicitly approves its
+// notice/scope. No separate mutable default can silently broaden this approval.
+func (s *Store) ApproveProcess(ctx context.Context, caller ProcessCaller, c ApprovalCommand) (out ProcessApproval, err error) {
+	if err = caller.validate(c.Project); err != nil {
+		return out, err
+	}
+	if c.Approver != caller.Principal || c.PolicyRevision != caller.PolicyRevision {
+		return out, ErrProcessAuthority
+	}
 	if err = validateApproval(c); err != nil {
 		return out, err
 	}
@@ -89,7 +99,11 @@ func (s *Store) ApproveProcess(ctx context.Context, c ApprovalCommand) (out Proc
 }
 
 // RevokeProcess adds permanent evidence without rewriting the original receipt.
-func (s *Store) RevokeProcess(ctx context.Context, project, id, command, approver string) error {
+func (s *Store) RevokeProcess(ctx context.Context, caller ProcessCaller, project, id, command string) error {
+	if err := caller.validate(project); err != nil {
+		return err
+	}
+	approver := caller.Principal
 	for _, key := range []string{project, id, command, approver} {
 		if !validKey(key) {
 			return errors.New("invalid revocation")
@@ -133,7 +147,10 @@ func loadAdmissionApproval(ctx context.Context, tx *sql.Tx, project string, scop
 	}
 	a.Digest = sha256.Sum256(data)
 	c := a.Payload
-	if c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
+	if e = validateApproval(c); e != nil {
+		return nil, e
+	}
+	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
 		return nil, errors.New("approval binding or lifetime mismatch")
 	}
 	return &a, nil

@@ -25,11 +25,19 @@ Project/NodeRun identity가 idempotency key다. 같은 payload는 같은 manifes
 
 ## Process 승인과 비활성 경계
 
-`ApproveProcess`는 인증된 Project 운영자의 `ApprovalCommand`를 durable receipt로 저장한다. ADR의 exact profile/platform/revision, 명시적 위험 수락, policy revision, scope와 유한한 유효 기간을 요구한다. Duplicate command로 만료를 연장하지 않는다. `RevokeProcess`는 별도 append-only 취소 기록을 저장한다.
+`ProcessProfiles()`는 ADR의 Windows/amd64·Linux/amd64 trusted-local exact profile/revision과 위험 고지·제공 제한·활성화 조건을 조회한다. `RiskDigest`는 `RiskDigest` 필드가 zero인 `ProcessProfile`의 Go JSON bytes에 대한 SHA-256이다. UI는 조회한 고지를 표시하고 digest를 그대로 제출한다. Catalog 조회나 선택은 native 검증 또는 Tool 활성화 evidence가 아니다.
+
+`Store.ApproveProcess(ctx, ProcessCaller, ApprovalCommand)`는 프로필 선택과 명시 승인을 하나의 원자적 durable command로 저장한다. 별도의 mutable 기본 프로필이나 자동 fallback은 없다. Caller는 인증된 server composition이 현재 Project 운영자 권한에서 만들며 client JSON이나 Agent 출력에서 역직렬화하지 않는다. Project·operator·principal·현재 policy revision을 검사하고 payload의 `Approver`/`PolicyRevision`과 대조한다. ADR의 exact profile/platform/revision, `RiskRevision`과 `RiskDigest`, scope와 유한한 유효 기간을 요구한다. 권한 불일치는 `ErrProcessAuthority`, 미지원·미선택·stale profile/notice는 `ErrProcessProfileStale`다.
+
+Project/command의 동일 payload는 같은 `ProcessApproval` ID/digest를 반환하며 만료를 연장하지 않는다. 다른 payload 재전송은 `ErrConflict`다. `Store.RevokeProcess(ctx, caller, project, approvalID, command)`는 caller 권한을 다시 검사하고 별도 append-only 취소 기록을 저장한다. 동일 회수 재전송은 중복 기록을 만들지 않으며 회수가 실행 종료나 effect 정산을 의미하지 않는다.
+
+`Store.ProcessApprovalByCommand(ctx, caller, project, command)`는 재접속 시 원래 승인 receipt와 `ProcessRevocation` 목록, `Expired`·`PolicyStale`·`ProfileStale` 상태를 반환한다. Query는 만료·취소·stale 기록도 그대로 보존하며 승인 갱신이 아니다. 존재하지 않는 command는 `sql.ErrNoRows`다. 이전 형식의 위험 digest 없는 receipt도 조회할 수 있으나 새 admission/dispatch는 실패 폐쇄한다; 기존 manifest와 DB를 backfill/rewrite하지 않는다.
 
 Profile이 선택된 admission은 현재 승인 receipt의 Project/profile/platform/scope/만료/취소를 검사하고 receipt 원본과 digest를 snapshot에 고정한다. 취소 또는 만료 뒤 `Admit` 재전송도 거부하지만 기존 manifest는 `Manifest`로 조회할 수 있다. Profile이 없는 admission은 process 권한이 없으며 부분적인 profile selection은 거부한다.
 
-승인 저장은 실제 운영자 인증 구현이 아니다. Composition은 운영자 권한을 확인해야 한다. 후속 executor는 dispatch 직전에 현재 권한·취소·만료와 exact scope를 다시 검사해야 하며 native containment 검증 전에는 process를 활성화하지 않는다. Trusted-local은 sandbox가 아니다.
+승인 저장은 실제 운영자 인증 구현이 아니다. Composition은 운영자 권한을 확인해야 한다. Executor는 dispatch 직전에 현재 권한·취소·만료와 exact scope를 다시 검사해야 하며 native containment 검증 전에는 process를 활성화하지 않는다. Trusted-local은 sandbox가 아니다. Bridge local API와 승인 화면은 이 owner command/query를 소비하며 caller 인증은 별도 transport 경계에서 구현한다.
+
+승인 command 회귀는 `TestProcessApprovalRequiresRiskDigest`, `TestProcessProfilesExactNotices`, `TestProcessApprovalRejectsCallerAndStaleSelection`, `TestProcessApprovalReconnectAndImmutableManifest`, `TestProcessApprovalConcurrentReceipt`, `TestProcessApprovalLegacyHistoryFailsClosed`가 고정한다. `TestProcessApprovalAdmission`과 `TestProcessApprovalFence`는 기존 manifest·spawn 승인 fence를 함께 검증한다.
 
 ## 저장과 검증
 

@@ -25,7 +25,7 @@ func processFixture(t *testing.T) (*Store, processRequest) {
 	crew["Tools"] = []string{"process.run"}
 	data, _ := json.Marshal(crew)
 	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
-	a, err := s.ApproveProcess(context.Background(), ApprovalCommand{Project: c.Lane.Room.Project, Command: "approve", Approver: "operator", PolicyRevision: "policy-1", Profile: c.Execution.Profile, ProfileRevision: 1, Platform: c.Execution.Platform, ScopeDigest: c.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
+	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: c.Lane.Room.Project, Command: "approve", Approver: "operator", PolicyRevision: "policy-1", Profile: c.Execution.Profile, ProfileRevision: 1, Platform: c.Execution.Platform, ScopeDigest: c.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestProcessApprovalFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RevokeProcess(context.Background(), c.Lane.Room.Project, m.Admission.Approval.ID, "revoke", "operator"); err != nil {
+	if err = revokeProcessFixture(s, context.Background(), c.Lane.Room.Project, m.Admission.Approval.ID, "revoke", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.spawnProcess(context.Background(), c, func(context.Context, ProcessApproval) error { return nil }); err == nil {

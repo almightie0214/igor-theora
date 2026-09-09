@@ -19,16 +19,16 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
 	approval := ApprovalCommand{Project: "p", Command: "approve", Approver: "operator", PolicyRevision: "1", Profile: "trusted-local-windows", ProfileRevision: 1, Platform: "windows/amd64", ScopeDigest: c.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
-	receipt, err := s.ApproveProcess(ctx, approval)
+	receipt, err := approveProcessFixture(s, ctx, approval)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.ApproveProcess(ctx, approval)
+	again, err := approveProcessFixture(s, ctx, approval)
 	if err != nil || !reflect.DeepEqual(receipt, again) {
 		t.Fatal("approval replay", err)
 	}
 	approval.ExpiresAt = approval.ExpiresAt.Add(time.Hour)
-	if _, err = s.ApproveProcess(ctx, approval); !errors.Is(err, ErrConflict) {
+	if _, err = approveProcessFixture(s, ctx, approval); !errors.Is(err, ErrConflict) {
 		t.Fatal("extended replay", err)
 	}
 	c.Execution.Profile = receipt.Payload.Profile
@@ -52,7 +52,7 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(m.Admission.Approval, &receipt) {
 		t.Fatal("approval snapshot", err)
 	}
-	if err = s.RevokeProcess(ctx, "p", receipt.ID, "revoke", "operator"); err != nil {
+	if err = revokeProcessFixture(s, ctx, "p", receipt.ID, "revoke", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {

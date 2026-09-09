@@ -43,7 +43,7 @@ func structuralGateFixture(t *testing.T, source string) (*Store, StructuralGateC
 	_, s := openJournal(t, filepath.Join(candidateTempDir(t), "studio.db"))
 	g := StructuralGateCommand{Candidate: ref, Workspace: w, GoExecutable: goExe, Execution: ExecutionScope{Workspace: w.Path, Scratch: candidateTempDir(t), Profile: "trusted-local-" + runtime.GOOS, Revision: 1, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
 	g.Execution.ScopeDigest = StructuralGateScopeDigest(g)
-	a, err := s.ApproveProcess(context.Background(), ApprovalCommand{Project: w.Origin.Project, Command: "gate-approval", Approver: "operator", PolicyRevision: "policy", Profile: g.Execution.Profile, ProfileRevision: 1, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
+	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: w.Origin.Project, Command: "gate-approval", Approver: "operator", PolicyRevision: "policy", Profile: g.Execution.Profile, ProfileRevision: 1, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}

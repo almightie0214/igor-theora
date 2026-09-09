@@ -113,7 +113,7 @@ func TestStructuralGateRevocationBetweenBuildAndCheck(t *testing.T) {
 	authority.Current = func(ctx context.Context, a ProcessApproval) error {
 		calls++
 		if calls == 2 {
-			return s.RevokeProcess(ctx, a.Payload.Project, a.ID, "revoke", "operator")
+			return revokeProcessFixture(s, ctx, a.Payload.Project, a.ID, "revoke", "operator")
 		}
 		return nil
 	}
