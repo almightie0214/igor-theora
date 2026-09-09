@@ -79,6 +79,8 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
 
 ### M11-T03
 
+대응 Issue: [#173](https://github.com/almightie0214/igor-theora/issues/173). 원 리뷰 Issue: [M8-T24 #165](https://github.com/almightie0214/igor-theora/issues/165).
+
 **Lane 메시지의 최초 확정 거부와 미확정 재전송 구분** `{solo}`
 
 - 원 finding: [M8-T24 F01](operating-ui-owner-api-review.md#f01--최초의-확정적-메시지-거부를-미확정으로-잠금), P2. 위 공통 exact 입력을 사용한다.
@@ -94,6 +96,8 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
 - Focused 검증: `web`에서 `npm run check`, `npm run build`, `npm test`와 새 model/browser 회귀; `go test ./internal/bridge -run "TestLocalAPI" -count=1`. Browser scratch·fresh 구조 gate는 공통 경계를 따른다.
 
 ### M11-T04
+
+대응 Issue: [#174](https://github.com/almightie0214/igor-theora/issues/174). 원 리뷰 Issue: [M8-T24 #165](https://github.com/almightie0214/igor-theora/issues/165).
 
 **Lane 메시지 재조회와 현재 command·전달 receipt 정합화** `{solo}`
 
