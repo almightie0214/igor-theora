@@ -212,7 +212,7 @@ Focused 검증: `go test ./internal/flow -run "TestScopeClaim|TestExecutionContr
 및 `go test ./internal/bridge -run "TestClaimPolicy|TestFlowOwnedCrashMatrix" -count=1`.
 Exact Publish Integration confirmation과 다음 claim의 경합, 종료점 후속 차단, 신규 업무 제외,
 정상 Fix expansion, scope 교체/reopen/replay, 정책 snapshot·zero budget·Studio 상한을 검증한다.
-복수 Goal 후보를 선택하는 Project scheduler는 별도 후속 범위다.
+복수 Goal 후보는 아래 §7의 Project admission도 같은 transaction fence로 선택한다.
 
 ## 6. 완료와 중단
 
@@ -277,6 +277,39 @@ claim에서 함께 적용된다. Resume receipt는 개별 Node의 새 claim 검�
 Task별 worktree의 동일 소스 경로 변경 예정은 공유 workspace의 실제 write 충돌과 다르다. Source overlap은 integration conflict 위험으로 표시하고, 실제 공유 자원 대기는 별도 이유로 표시한다. 자원 대기를 영구 Task dependency Edge로 저장하지 않는다.
 
 B6-UI는 현재 Project의 복수 Goal에서 후보를 수집하는 최소 Flow admission을 연결한다. UI가 Goal마다 독립적인 무제한 실행 loop를 돌리지 않는다. Goal 간 동률은 명시한 priority와 stable key/identity로 결정하고 공통 execution capacity와 전역 provider 자원을 사용한다. 고급 fairness와 multi-project scheduler는 후속 범위다. M3/B2의 Goal-scoped claim API와 완료 조건은 변경하지 않는다.
+
+### Flow Project admission과 완료 조회 boundary
+
+`Root.ClaimProject(ctx, ProjectClaimCommand)`는 승인된 고정 membership의 복수 Goal을 단일
+claim transaction에서 관측하고 Task priority 내림차순, Goal identity, Task key/identity,
+Node key 순으로 한 후보를 선택한다. Preview의 `observeScopeCandidates`를 재사용하며 실제
+예약 전 `prepareClaim`으로 같은 snapshot에서 재검증한다. Goal-scoped `Root.Claim`은 유지한다.
+
+- `ProjectClaimCommand.Resources`는 trusted adapter의 Goal→Node resource map이다. 명시한 map의
+  누락은 실패 폐쇄하고 nil만 resource-free다. Scope/policy/pause, dependency/retry,
+  integration 및 physical resource fence와 Project/global capacity를 모두 적용한다.
+- `claimPrepared`가 두 admission 경로의 receipt/Run/slot/lease를 원자적으로 기록한다.
+  `project_claim` digest는 Goal claim과 구분하며 replay/reopen은 이전 request만 반환한다.
+- `Root.DispatchProjectReady(ctx, command, concurrency, execute)`는 기존 `DispatchBatch`의
+  bounded wave, lease handoff, 개별 Cancel/Done 및 partial-error drain을 재사용한다. 예:
+  `root.DispatchProjectReady(ctx, flow.ProjectClaimCommand{Project: project, CommandID: waveID},
+  2, execute)`. 새로운 wave는 새 command identity를 사용한다. 개별 Run 정산 후 새 wave를
+  호출할 수 있으며 `batch.Wait()`나 형제 Run 전체 완료를 refill의 전제 조건으로 삼지 않는다.
+- `Root.QueryExecutionScopeProgress(ctx, project)`는 단일 read snapshot에서 `ScopeRevision`,
+  `Complete`, 미완료 membership `Remaining`, Goal별 전체/제외 잔여 Task 수와 파생 `State`,
+  범위 밖까지 포함하는 `ExistingRuns`를 반환한다. Initialize가 필요하며 쓰기는 없다.
+  새 업무를 selection으로 재계산하지 않는다. 누락 current member, failed/parked, 실행 중 또는
+  포함 Task의 quarantine이 있으면 완료가 아니다. 성공 evidence가 있어도 미정산 effect는 남는다.
+- 후보가 없고 검증된 scope 완료이면 `scope_complete`, 아니면 resource/integration/park/failure/
+  retry/dependency 또는 capacity/pause 이유를 반환한다. No-ready 자체는 성공이 아니다.
+  Scope 밖 미시작 Task/Node는 settle projection에서도 lifecycle을 보존하며, 범위 축소 전에
+  시작된 작업은 계속 정산한다. Scope 완료를 Goal 성공으로 기록하지 않는다.
+
+Focused 검증: `go test ./internal/flow -run TestProjectAdmission -count=1`.
+Priority/tie·공통 capacity 경합, resource omission/conflict, pause/policy/replay/reopen,
+새 Goal 제외, B/C 중 B만 완료된 뒤 D refill, exact integration confirmation 전후의 후속 admission,
+완료·제외 lifecycle 및 quarantine 보존을 검증한다. 고급 fairness, 자동 polling/refill loop와
+multi-project scheduler는 제공하지 않으며 UI adapter 연결은 후속 Bridge 작업 범위다.
 
 ## 8. 최소 acceptance
 

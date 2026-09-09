@@ -68,21 +68,32 @@ func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capa
 	if err != nil {
 		return err
 	}
+	scope, err := loadExecutionScope(ctx, tx, q.Project)
+	if err != nil {
+		return err
+	}
+	members := make(map[ScopeTaskRef]bool, len(scope.Members))
+	for _, ref := range scope.Members {
+		members[ref] = true
+	}
 	for _, t := range orderedTasks(s.Bundle) {
-		for _, n := range orderedNodes(t.Graph) {
-			v := d.Nodes[n.ID]
-			if s.Nodes[n.ID].State == v.State {
-				continue
-			}
-			_, err = tx.ExecContext(ctx, "UPDATE flow_nodes SET state=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", v.State, canonicalJSON(v.Reasons), q.Project, t.Graph.Revision.ID, t.Graph.Revision.Revision, n.ID)
-			if err != nil {
+		// Scope exclusion is not a lifecycle transition. Previously started work
+		// still drains even after approval shrinks or removes its membership.
+		if scope.Revision != 0 && !members[ScopeTaskRef{Goal: q.Goal, Task: t.ID}] && !taskStarted(t, s.Nodes) {
+			// Aggregate the lifecycle actually retained, not the hypothetical
+			// dependency skip proposed for an excluded Task by DecideFrontier.
+			var retained TaskState
+			if err = tx.QueryRowContext(ctx, "SELECT state FROM flow_tasks WHERE project=? AND id=?", q.Project, t.ID).Scan(&retained); err != nil {
 				return err
 			}
+			d.Tasks[t.ID] = retained
+			continue
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE flow_tasks SET state=? WHERE project=? AND id=?", d.Tasks[t.ID], q.Project, t.ID); err != nil {
+		if err = persistTaskProjection(ctx, tx, s, t, d); err != nil {
 			return err
 		}
 	}
+	d.Goal = completeGoal(d.Tasks)
 	if _, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state=? WHERE project=? AND id=?", d.Goal, q.Project, q.Goal); err != nil {
 		return err
 	}
@@ -91,6 +102,23 @@ func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capa
 	}
 	return persistIntegrationReady(ctx, tx, s)
 }
+
+// persistTaskProjection applies the Node and Task portion of an admitted
+// settlement projection together; callers decide which Tasks retain lifecycle.
+func persistTaskProjection(ctx context.Context, tx *sql.Tx, s DecisionSnapshot, t Task, d FrontierDecision) error {
+	for _, n := range orderedNodes(t.Graph) {
+		v := d.Nodes[n.ID]
+		if s.Nodes[n.ID].State == v.State {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", v.State, canonicalJSON(v.Reasons), s.Bundle.Project, t.Graph.Revision.ID, t.Graph.Revision.Revision, n.ID); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE flow_tasks SET state=? WHERE project=? AND id=?", d.Tasks[t.ID], s.Bundle.Project, t.ID)
+	return err
+}
+
 func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) error {
 	ids := make([]NodeID, 0, len(s.Nodes))
 	for id := range s.Nodes {

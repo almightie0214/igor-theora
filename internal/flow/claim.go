@@ -85,6 +85,15 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 	// Filesystem resolution can block; do not prevent existing claim renewals
 	// while preparing a sibling's physical scope. Authority is checked below.
 	scopes, scopeErr := normalizeExecutionResources(c.Resources)
+	return r.claimPrepared(ctx, c, digest, scopeErr, func(tx *sql.Tx, rt *runtimeState) (ExecutionRequest, string, error) {
+		return prepareClaim(ctx, tx, c, scopes, rt)
+	})
+}
+
+// Both Goal and Project admission persist through this single receipt/Run/slot
+// transaction. Candidate selection is never authority outside that transaction.
+func (r Root) claimPrepared(ctx context.Context, c ClaimCommand, digest [32]byte, scopeErr error, prepare func(*sql.Tx, *runtimeState) (ExecutionRequest, string, error)) (ClaimReceipt, error) {
+	var receipt ClaimReceipt
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	var deadline time.Time
@@ -104,7 +113,7 @@ func (r Root) Claim(ctx context.Context, c ClaimCommand) (ClaimReceipt, error) {
 		if scopeErr != nil {
 			return scopeErr
 		}
-		request, reason, err := prepareClaim(ctx, tx, c, scopes, rt)
+		request, reason, err := prepare(tx, rt)
 		if err != nil {
 			return err
 		}
