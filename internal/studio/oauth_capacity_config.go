@@ -6,17 +6,18 @@ import (
 	"encoding/json"
 )
 
-// ConfigureOAuthCapacity records an operator concurrency limit, not entitlement
-// or Flow availability. It cannot change auth, principal, models or credentials.
-func (s *Store) ConfigureOAuthCapacity(ctx context.Context, c OperatorAccountCommand, concurrency uint32) (out OperatorAccount, err error) {
-	if !validKey(c.Command) || concurrency == 0 || concurrency > 1000 {
+// ConfigureOAuthOperations changes only operator limits and ordering. Verified
+// group/auth/credential binding and existing invocation evidence remain immutable.
+func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountCommand, concurrency uint32, priority int) (out OperatorAccount, err error) {
+	if !validKey(c.Command) || concurrency == 0 || concurrency > 1000 || priority < -1000000 || priority > 1000000 {
 		return out, ErrConflict
 	}
 	raw, _ := json.Marshal(struct {
 		Kind        string
 		Command     OperatorAccountCommand
 		Concurrency uint32
-	}{"oauth-capacity-v1", c, concurrency})
+		Priority    int
+	}{"oauth-operations-v1", c, concurrency, priority})
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, found, e := accountReplay(ctx, tx, c.Command, raw)
 		if e != nil {
@@ -34,6 +35,7 @@ func (s *Store) ConfigureOAuthCapacity(ctx context.Context, c OperatorAccountCom
 			return ErrConflict
 		}
 		a.Spec.Concurrency = concurrency
+		a.Spec.Priority = priority
 		a.Revision++
 		a.ConfigurationRevision++
 		out = operatorAccount(a)

@@ -18,7 +18,7 @@ import (
 )
 
 type operatorAcquisition interface {
-	Begin(context.Context, studio.AccountID) (studio.OAuthLogin, error)
+	Begin(context.Context, studio.AccountID, uint64) (studio.OAuthLogin, error)
 	Status(string) studio.OAuthAttemptStatus
 	Cancel(string) studio.OAuthAttemptStatus
 	Close()
@@ -47,6 +47,7 @@ type operatorCommand struct {
 	Name        string
 	Attempt     string
 	Concurrency uint32
+	Priority    int
 }
 
 // NewOperatorCommands composes the verified Studio boundary. The caller owns

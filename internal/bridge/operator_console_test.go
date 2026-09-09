@@ -17,8 +17,8 @@ func TestOperatorConsoleOneTimeLoginAndSafeStatus(t *testing.T) {
 	}
 	defer h.Close()
 	input := strings.Join([]string{
-		`{"RequestID":"begin","Action":"begin","Account":"account"}`,
-		`{"RequestID":"begin","Action":"begin","Account":"account"}`,
+		`{"RequestID":"begin","Action":"begin","Account":"account","Revision":1}`,
+		`{"RequestID":"begin","Action":"begin","Account":"account","Revision":1}`,
 		`{"RequestID":"status","Action":"status","Attempt":"attempt"}`,
 		`{"RequestID":"cancel","Action":"cancel","Attempt":"attempt"}`,
 	}, "\n")

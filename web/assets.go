@@ -6,5 +6,5 @@ import "embed"
 
 // Assets contains only browser assets, never tests, host config or credentials.
 //
-//go:embed index.html main.js shell.js themes.css shell.css tasks.js tasks-model.js task-graph.js task-graph-model.js graph-viewport.js graph-fullscreen.js scope.js scope-model.js run-detail.js run-detail-model.js lane-messages.js lane-messages-model.js project-settings.js project-settings-model.js role-settings.js role-settings-model.js
+//go:embed index.html main.js shell.js themes.css shell.css tasks.js tasks-model.js task-graph.js task-graph-model.js graph-viewport.js graph-fullscreen.js scope.js scope-model.js run-detail.js run-detail-model.js lane-messages.js lane-messages-model.js project-settings.js project-settings-model.js role-settings.js role-settings-model.js account-settings.js account-settings-model.js
 var Assets embed.FS

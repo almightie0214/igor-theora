@@ -45,7 +45,7 @@ func fixtureOperatorAccount(t *testing.T, rt *bridgeRuntime, name string, capaci
 	var op studio.OperatorAccount
 	fixtureOperatorCall(t, h, token, operatorCommand{RequestID: "create", Action: "create", Name: name}, &op)
 	var login loginHandoff
-	fixtureOperatorCall(t, h, token, operatorCommand{RequestID: "begin", Action: "begin", Account: op.ID}, &login)
+	fixtureOperatorCall(t, h, token, operatorCommand{RequestID: "begin", Action: "begin", Account: op.ID, Revision: op.Revision}, &login)
 	u, err := url.Parse(login.URL)
 	if err != nil {
 		t.Fatal(err)

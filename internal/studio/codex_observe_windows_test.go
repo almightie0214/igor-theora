@@ -49,7 +49,7 @@ func observedAccount(t *testing.T, s *Store, name string) (AccountSnapshot, Code
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.ConfigureOAuthCapacity(ctx, OperatorAccountCommand{Command: "configure-" + name, ID: a.ID, ExpectedRevision: a.Revision}, 2)
+	_, err = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "configure-" + name, ID: a.ID, ExpectedRevision: a.Revision}, 2, a.Spec.Priority)
 	if err != nil {
 		t.Fatal(err)
 	}

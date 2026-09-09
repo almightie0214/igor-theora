@@ -61,10 +61,10 @@ joins all attempts before shutting down Store/DB.
 
 ```json
 {"RequestID":"create-1","Action":"create","Name":"account one"}
-{"RequestID":"login-1","Action":"begin","Account":"ACCOUNT_ID"}
+{"RequestID":"login-1","Action":"begin","Account":"ACCOUNT_ID","Revision":1}
 {"RequestID":"status-1","Action":"status","Attempt":"ATTEMPT_ID"}
 {"RequestID":"list-1","Action":"list"}
-{"RequestID":"capacity-1","Action":"configure","Account":"ACCOUNT_ID","Revision":2,"Concurrency":2}
+{"RequestID":"capacity-1","Action":"configure","Account":"ACCOUNT_ID","Revision":2,"Concurrency":2,"Priority":0}
 {"RequestID":"observe-1","Action":"observe","Account":"ACCOUNT_ID"}
 ```
 

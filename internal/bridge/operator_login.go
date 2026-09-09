@@ -32,7 +32,7 @@ func (h *OperatorCommands) loginCommand(ctx context.Context, c operatorCommand) 
 	}
 	switch c.Action {
 	case "begin":
-		login, err := h.acquisition.Begin(ctx, c.Account)
+		login, err := h.acquisition.Begin(ctx, c.Account, c.Revision)
 		if err != nil {
 			return nil, err
 		}

@@ -47,7 +47,7 @@ func TestSelectionLoweredCapRejectsConcurrentAdmissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Spec.Concurrency = 1
-	if _, err = s.ConfigureOAuthCapacity(ctx, OperatorAccountCommand{Command: "lower-cap", ID: a.ID, ExpectedRevision: a.Revision}, 1); err != nil {
+	if _, err = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "lower-cap", ID: a.ID, ExpectedRevision: a.Revision}, 1, a.Spec.Priority); err != nil {
 		t.Fatal(err)
 	}
 	assertConcurrentCapRejections(t, s, c, port)

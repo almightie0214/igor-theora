@@ -148,7 +148,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				_, _ = s.prepareGrant(ctx, c.Prepared, func(context.Context, []byte) (verifiedGrant, error) { return fixtureGrant("one"), nil })
 				c.Prepared, _ = s.Account(ctx, c.Prepared.ID)
 			case "configure":
-				_, _ = s.ConfigureOAuthCapacity(ctx, OperatorAccountCommand{Command: "config-race", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision}, 1)
+				_, _ = s.ConfigureOAuthOperations(ctx, OperatorAccountCommand{Command: "config-race", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision}, 1, c.Prepared.Spec.Priority)
 				c.Prepared, _ = s.Account(ctx, c.Prepared.ID)
 			case "disable":
 				_, _ = s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disable", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision, Action: "disable"})

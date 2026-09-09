@@ -14,7 +14,7 @@ type loginFixture struct {
 	cancels int
 }
 
-func (f *loginFixture) Begin(context.Context, studio.AccountID) (studio.OAuthLogin, error) {
+func (f *loginFixture) Begin(context.Context, studio.AccountID, uint64) (studio.OAuthLogin, error) {
 	f.begins++
 	return studio.OAuthLogin{ID: "attempt", URL: "https://auth.openai.com/oauth/authorize?state=private"}, nil
 }
@@ -43,7 +43,7 @@ func TestOperatorCommandSecurity(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	begin := `{"RequestID":"one","Action":"begin","Account":"account-1"}`
+	begin := `{"RequestID":"one","Action":"begin","Account":"account-1","Revision":1}`
 	t.Run("unauthorized", func(t *testing.T) {
 		for _, args := range [][3]string{{"wrong", "http://127.0.0.1:8000", ""}, {token, "https://evil.example", ""}, {token, "http://127.0.0.1:8000", "?token=secret"}} {
 			if w := call(begin, args[0], args[1], args[2]); w.Code < 400 {

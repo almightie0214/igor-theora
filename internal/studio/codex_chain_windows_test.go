@@ -97,7 +97,7 @@ func chainLogin(t *testing.T, s *Store, client *http.Client, subject string) Acc
 	probe.Close()
 	a.redirect = "http://" + a.address + "/auth/callback"
 	defer a.Close()
-	login, err := a.Begin(ctx, op.ID)
+	login, err := a.Begin(ctx, op.ID, op.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}

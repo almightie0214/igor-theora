@@ -59,7 +59,7 @@ func TestCodexAcquisitionTwoAccounts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		login, err := a.Begin(ctx, account.ID)
+		login, err := a.Begin(ctx, account.ID, account.Revision)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,13 +96,46 @@ func TestCodexAcquisitionTwoAccounts(t *testing.T) {
 		t.Fatal("account isolation/replay")
 	}
 	assertCodexReconnect(t, a, accounts[0], &challenge)
+	a.ttl = 5 * time.Second
+	assertCodexLifecycleAfterBegin(t, a, accounts[0].ID, &challenge)
+}
+
+func assertCodexLifecycleAfterBegin(t *testing.T, a *CodexAcquisition, id AccountID, challenge *string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, action := range []string{"disable", "disconnect"} {
+		old, err := a.store.Account(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		login, err := a.Begin(ctx, id, old.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, _ := url.Parse(login.URL)
+		*challenge = parsed.Query().Get("code_challenge")
+		changed, err := a.store.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "after-begin-" + action, ID: id, ExpectedRevision: old.Revision, Action: action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.Get(a.redirect + "?state=" + parsed.Query().Get("state") + "&code=one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		waitCodexAttempt(t, a, login.ID, "failed")
+		current, err := a.store.Account(ctx, id)
+		if err != nil || current.Spec.Active || current.Revision != changed.Revision || current.CredentialRevision != changed.CredentialRevision {
+			t.Fatal("stale activation rewrote lifecycle", err)
+		}
+	}
 }
 
 func assertCodexReconnect(t *testing.T, a *CodexAcquisition, old AccountSnapshot, challenge *string) {
 	ctx := context.Background()
 	s := a.store
 	for _, code := range []string{"failure", "different-principal"} {
-		login, err := a.Begin(ctx, old.ID)
+		login, err := a.Begin(ctx, old.ID, old.Revision)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +152,7 @@ func assertCodexReconnect(t *testing.T, a *CodexAcquisition, old AccountSnapshot
 			t.Fatal("failed reconnect replaced grant")
 		}
 	}
-	login, err := a.Begin(ctx, old.ID)
+	login, err := a.Begin(ctx, old.ID, old.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +160,7 @@ func assertCodexReconnect(t *testing.T, a *CodexAcquisition, old AccountSnapshot
 		t.Fatal("cancel")
 	}
 	a.ttl = time.Millisecond * 10
-	login, err = a.Begin(ctx, old.ID)
+	login, err = a.Begin(ctx, old.ID, old.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}

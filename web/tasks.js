@@ -2,6 +2,7 @@ import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
 import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
+import { mountAccountSettings } from './account-settings.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -40,6 +41,7 @@ export function mountTasks(shell) {
   let mode = 'list';
   const scope = mountScope(shell, root);
   const settings = mountProjectSettings(shell);
+  const accounts = mountAccountSettings(shell);
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
   const laneMessages = new Map();
@@ -123,6 +125,7 @@ export function mountTasks(shell) {
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
     scope.connect(project, (route, body) => api(route, body));
     settings.connect(project, (route, body) => api(route, body));
+    accounts.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '입력한 session으로 owner를 조회합니다. 권한 판정은 API가 수행합니다.';
     await model.refresh();

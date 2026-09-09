@@ -71,6 +71,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute)}
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
+	h.accountRoutes(rt.agents.store)
 	h.crewRoutes(rt.root.crew)
 	h.roleSettingsRoutes(rt.root.crew, rt.agents.store)
 	h.executionRoutes(rt)

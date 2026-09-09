@@ -70,7 +70,9 @@ func oauthRandom() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
-func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID) (OAuthLogin, error) {
+// Begin binds the operator-approved revision to the exact activation snapshot.
+// Later lifecycle writes remain fenced by activation's revision/generation CAS.
+func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID, expectedRevision uint64) (OAuthLogin, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed || len(a.attempts) >= 128 {
@@ -79,6 +81,9 @@ func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID) (OAuthL
 	old, err := a.store.Account(ctx, account)
 	if err != nil || old.Spec.Provider != "openai" {
 		return OAuthLogin{}, ErrUnavailable
+	}
+	if old.Revision != expectedRevision {
+		return OAuthLogin{}, ErrConflict
 	}
 	id, err := oauthRandom()
 	if err != nil {

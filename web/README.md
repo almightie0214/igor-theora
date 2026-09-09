@@ -97,6 +97,18 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 `test-project-settings.mjs`와 `test-settings-browser.mjs`는 budget 입력, 명시 위험 동의, stale·유실 응답·동일 retry·인증 갱신, exact receipt 조회, 320px 설정 화면을 검증한다. 실제 owner 재접속·중복 receipt·권한 context는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로 검증한다. Browser transport fixture는 실제 backend 전체 실행 acceptance를 대체하지 않는다.
 
+## 전역 account와 write-only credential
+
+[`mountAccountSettings`](account-settings.js)는 `global-settings` slot에서 전역 관리자 설정을 제공합니다. [현재 OAuth 정본](../docs/provider-accounts-and-rotation.md)에 따라 credential 교체는 API key 입력이 아니라 Studio의 자체 Codex OAuth 재연결입니다. 실제 provider 인증이나 secret 변경을 테스트 세션에서 수행하지 않습니다.
+
+- [`LocalAPI.accountRoutes`](../internal/bridge/local_api_accounts.go)의 `/api/studio/accounts/query`는 `OperatorAccounts`의 안전한 metadata와 mutation 허용 여부를 반환합니다. 모든 account route는 기존 session/Origin/Project 검사에 더해 `Administrator`를 요구하며 mutation에는 `Mutations`도 필요합니다.
+- `/api/studio/accounts/command`는 `{Project, Command, Action, Account, Revision, Name, Concurrency, Priority}` 중 해당 action의 입력을 받습니다. `create`는 비활성 OAuth target 등록, `rename`은 표시 이름 수정, `configure`는 검증된 활성 계정의 운영 상한/priority 설정, `disable`은 새 호출 제외, `disconnect`는 credential payload 폐기입니다. 응답 `{Project, Command, Action, Account}`는 Studio의 durable account revision receipt를 감쌉니다. 같은 Command와 owner payload는 같은 receipt이며 stale revision은 거부됩니다. 운영 설정은 `ConfigureOAuthOperations`의 `oauth-operations-v1` 단일 계약을 사용하며 concurrency와 priority를 함께 고정합니다. 이전 command 형식은 replay하지 않으며 기존 durable 자료를 자동 변환하거나 삭제하지 않습니다.
+- [`AccountSettingsController`](account-settings-model.js)는 pending/accepted/rejected와 stale 초안을 구분합니다. 응답 유실 후 새 command를 만들지 않고 원본만 재전송합니다. Snapshot 조회는 command 성공 증명이 아닙니다. 인증 갱신은 메모리의 원본을 보존하고, 페이지 종료 뒤 자동 복구/storage 저장은 하지 않습니다. Metadata command는 화면에서 보존할 수 있지만 OAuth handoff는 기록하지 않습니다.
+- `/api/studio/accounts/login/begin`은 `{Project, RequestID, Account, Revision}`을 받아 Studio acquisition의 activation snapshot 획득 시 exact revision을 검사합니다. 이후 disable/disconnect도 완료 시 revision/auth generation CAS로 차단됩니다. URL은 one-shot 응답에서 검증된 OpenAI 인증 창으로만 넘기며 receipt/DOM/storage/log에 보존하지 않습니다. `/login/status`, `/login/cancel`은 `{Project, RequestID, Attempt}`로 해당 session 소유 시도의 ID/state만 반환합니다. 새 session에서 소유하지 않은 attempt에는 원격 상태를 조회하거나 취소하지 않고 `untracked`를 반환합니다. UI는 이전 추적만 종료하며, 자동 begin/URL 재전송 없이 최신 account 조회 후 사용자가 새 OAuth를 시작할 수 있습니다. Begin은 자동 재전송하지 않습니다. 응답 유실로 ID가 없으면 시도 만료 후 새 연결이 필요하고, 서버 재시작 후 이전 code exchange를 복원하지 않습니다. 로그인 시도 취소는 실행 중 invocation 취소가 아닙니다.
+- Quota group은 검증된 workspace의 canonical identity이므로 읽기 전용입니다. Group 이동/hard delete/unknown effect 강제 해제는 제공하지 않습니다. 운영 상한 축소나 disable은 기존 Run binding·미정산 예약을 rewrite하지 않습니다. 원격 quota는 이 화면에서 관측하지 않아 `미보고`이며 Flow resource/rotation 상태 화면과 구분합니다. Credential revision은 opaque reference만 표시합니다.
+
+Focused 검증: `node web/test-account-settings.mjs`, 기존 `web/test-shell.mjs`의 account browser fixture, `go test ./internal/bridge -run TestLocalAPIAccount -count=1`, `go test ./internal/studio -run TestOAuthOperations -count=1`. Browser fixture는 registration·유실 응답/동일 retry·인증 갱신·OAuth URL 비보존·disable 확인·stale draft·320px를 검증합니다. Windows native owner fixture는 실제 DPAPI 저장을 사용하되 provider 통신은 fixture이며 reopen/replay·principal/group 고정·credential/history 보존을 검증합니다. 실제 backend 전체 UI acceptance는 별도 경계입니다.
+
 ## Project 역할 모델 설정
 
 [`mountRoleSettings`](role-settings.js)는 Project 실행 설정 아래에 Implementer / Reviewer / Fixer / Conductor route 편집을 제공합니다. 기존 Crew registry에 등록된 역할만 편집하며 registry·contracts·materials를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
