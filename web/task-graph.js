@@ -1,0 +1,134 @@
+import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons } from './task-graph-model.js';
+
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const svgElement = (tag, attributes) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+
+// Shares draft identities between list and Graph. All execution evidence is read
+// through the owner API; selection never publishes, previews or approves a scope.
+export function taskGraphView(shell, root, queryRuntime) {
+  const selected = new Set();
+  let snapshot, active, generation = 0;
+  const draft = element('p', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
+  draft.dataset.endpoints = '';
+  shell.slot('scope').prepend(draft);
+
+  function updateSelection() {
+    draft.textContent = `초안 종료점 ${selected.size}개: ${[...selected].map(id => JSON.parse(id).join(' / ')).join(', ') || '없음'} · 승인 범위와 별개`;
+    for (const button of root.querySelectorAll('[data-task]')) {
+      const chosen = selected.has(button.dataset.identity);
+      button.setAttribute('aria-pressed', String(chosen));
+      button.querySelector('[data-selected]').textContent = chosen ? '✓ 종료점' : '종료점 미선택';
+      const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
+      const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
+      button.querySelector('[data-relation]').textContent = !r ? '' : button.dataset.task === active.task ? '상세 기준 Task' : r.before.includes(button.dataset.task) ? '← 선행' : r.after.includes(button.dataset.task) ? '→ 후속' : '∥ 의존성상 병렬 가능';
+    }
+  }
+
+  async function detail(goal, task) {
+    const version = ++generation;
+    const container = shell.slot('detail');
+    const r = relations(goal.Bundle, task.ID);
+    const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Key || id).join(', ') || '없음';
+    container.replaceChildren(element('h3', task.Objective), element('p', `${task.Key} · ${task.ID} · 상태: ${goal.Tasks[task.ID] ?? '조회 불가'}`),
+      element('p', `선행: ${names(r.before)}`), element('p', `후속: ${names(r.after)}`), element('p', `의존성상 병렬 가능: ${names(r.parallel)}`),
+      element('p', '병렬 관계는 현재 시작 후보가 아닙니다. active scope·capacity·workspace/effect는 Flow admission에서 다시 판정합니다.', 'muted'),
+      element('p', 'Source overlap 위험: 미보고 · 같은 source path의 수정 예정은 통합 충돌 위험이며 물리 workspace/계정 대기나 영구 dependency가 아닙니다.'),
+      element('h3', 'Task 내부 Execution Graph / NodeRun'),
+      element('p', '아래 내부 Node는 Task Graph의 종료점이 아닙니다. 현재 시작 후보·과거 Run 상세는 별도 owner evidence로 확인합니다.', 'muted'));
+    const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
+    evidence.setAttribute('role', 'status');
+    container.append(evidence);
+    try {
+      const runtime = await queryRuntime(goal.Bundle.ID);
+      if (version !== generation) return;
+      const b = runtime?.Snapshot?.Bundle;
+      if (b?.Project !== snapshot.Project || b?.ID !== goal.Bundle.ID || b?.Graph.ID !== goal.Bundle.Graph.ID || b?.Graph.Revision !== goal.Bundle.Graph.Revision) throw new Error('stale');
+      evidence.replaceChildren();
+      const reasons = runtimeReasons(runtime, task.ID);
+      const physical = reasons.filter(code => ['capacity_wait', 'resource_wait', 'slot_quarantined'].includes(code));
+      evidence.append(element('p', `Flow 대기/판정 reason: ${reasons.join(', ') || '보고된 이유 없음'}`),
+        element('p', `물리 resource 대기: ${physical.join(', ') || '이 query에서 미보고'} · capacity / workspace / effect 대기는 source overlap과 다릅니다.`),
+        element('p', `통합 대기: ${reasons.includes('integration_wait') ? 'integration_wait' : '이 query에서 미보고'}`),
+        element('p', '계정별 호출 대기와 trusted workspace resource의 완전한 가용성은 이 runtime query만으로 확정할 수 없습니다.', 'muted'));
+      for (const node of task.Graph.Nodes) {
+        const state = runtime.Frontier?.Nodes?.[node.ID];
+        const run = runtime.Nodes?.[node.ID];
+        evidence.append(element('p', `${node.Key || node.ID} · ${state?.State || '상태 미보고'} · NodeRun ${run?.LatestRun || '없음'} · ${run?.RunState || '실행 상태 미보고'} · slot ${run?.SlotState || '미보고'}`));
+      }
+    } catch {
+      if (version === generation) evidence.textContent = '내부 단계·대기 이유 조회 실패 또는 Graph revision 불일치 · 목록을 새로고침하거나 Task를 다시 선택하세요. 대기 없음으로 해석하지 않습니다.';
+    }
+  }
+
+  function button(goal, task) {
+    const node = element('button', undefined, 'task-node');
+    node.type = 'button';
+    node.dataset.task = task.ID;
+    node.dataset.goal = goal.Bundle.ID;
+    node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
+    node.append(element('strong', task.Objective), element('span', `${task.Key} · ${goal.Tasks[task.ID] ?? '조회 불가'}`));
+    for (const name of ['selected', 'relation']) { const label = element('span'); label.dataset[name] = ''; node.append(label); }
+    const choose = event => {
+      selectEndpoint(selected, node.dataset.identity, event.shiftKey || event.ctrlKey || event.metaKey);
+      active = { goal: goal.Bundle.ID, task: task.ID };
+      updateSelection();
+      void detail(goal, task);
+      shell.openDetail(node);
+    };
+    node.addEventListener('click', choose);
+    node.addEventListener('keydown', event => {
+      if (!['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      if (!event.repeat) choose(event);
+    });
+    return node;
+  }
+
+  function graph(goal, tasks) {
+    const container = element('div', undefined, 'task-graph-scroll');
+    const { positions, routes, width, height } = graphLayout(goal.Bundle);
+    const svg = svgElement('svg', { width, height, 'aria-label': 'Task dependency Graph' });
+    const visible = new Set(tasks.map(t => t.ID));
+    for (const { edge, path } of routes) {
+      if (!visible.has(edge.From) || !visible.has(edge.To)) continue;
+      const line = svgElement('path', { d: path, class: 'task-edge' });
+      const title = svgElement('title', {});
+      title.textContent = `${edge.From} → ${edge.To} (${edge.Kind})`;
+      line.append(title);
+      svg.append(line);
+    }
+    for (const task of tasks) {
+      const p = positions.get(task.ID);
+      const box = svgElement('foreignObject', { x: p.x, y: p.y, width: 220, height: 160 });
+      box.append(button(goal, task)); svg.append(box);
+    }
+    const edges = element('p', `Task Edge (선행 → 후속): ${(goal.Bundle.Edges || []).map(e => `${e.From} → ${e.To} (${e.Kind})`).join('; ') || '없음'}`, 'muted');
+    container.append(svg, edges);
+    return container;
+  }
+
+  return {
+    button, graph, updateSelection,
+    replace(next) {
+      snapshot = next;
+      // Keep draft endpoints even when hidden or removed; never silently approve
+      // a different scope. A later preview validates their exact owner identities.
+      if (active) {
+        const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
+        const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
+        if (task) void detail(goal, task);
+        else { generation++; shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
+      }
+      updateSelection();
+    },
+  };
+}

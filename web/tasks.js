@@ -1,4 +1,5 @@
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
+import { taskGraphView } from './task-graph.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -26,12 +27,21 @@ export function mountTasks(shell) {
     <div class="command-status" role="status" aria-live="polite"><p data-command>등록 command 없음</p><button type="button" data-retry hidden>동일 command 재확인</button></div>
     <div class="task-toolbar"><div><label for="task-search">Goal / Task 검색</label><input id="task-search" type="search" placeholder="이름, stable key 또는 ID"></div><button type="button" data-refresh disabled>목록 새로고침</button></div>
     <p class="muted">검색·접기는 표시만 바꾸며 승인된 실행 범위에 영향을 주지 않습니다.</p>
+    <div class="task-toolbar" role="group" aria-label="Task 보기"><button type="button" data-mode="list" aria-pressed="true">목록</button><button type="button" data-mode="graph" aria-pressed="false">Task Graph</button></div>
+    <p class="muted">클릭 또는 Enter/Space: 종료점 선택 + 상세. Shift/Ctrl/Command 조합: 추가·해제. 선행/후속은 상세 기준 Task의 관계이며 열은 실행 배리어가 아닙니다.</p>
     <p data-list-status role="status">목록 조회 전</p><div data-goals></div>`;
   const find = selector => root.querySelector(selector);
   const collapsed = new Set();
   let model;
   let snapshot;
   let api;
+  let mode = 'list';
+  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }));
+  for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
+    mode = button.dataset.mode;
+    for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
+    renderList();
+  });
   function renderList() {
     const container = find('[data-goals]');
     // Native details.toggle is queued; capture current DOM state before a search
@@ -62,19 +72,18 @@ export function mountTasks(shell) {
       summary.textContent = `${b.Objective} · ${b.Key} · ${goal.State} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
       group.append(summary);
       const list = document.createElement('ul');
-      for (const task of tasks) {
+      for (const task of mode === 'list' ? tasks : []) {
         const row = document.createElement('li');
-        const title = document.createElement('strong');
-        title.textContent = task.Objective;
         const meta = document.createElement('p');
         meta.className = 'muted';
         meta.textContent = `${task.Key} · ${task.ID} · 상태: ${goal.Tasks[task.ID] ?? '조회 불가'} · priority ${task.Priority ?? 0}`;
-        row.append(title, meta);
+        row.append(graph.button(goal, task), meta);
         list.append(row);
       }
-      group.append(list);
+      group.append(mode === 'graph' ? graph.graph(goal, tasks) : list);
       container.append(group);
     }
+    graph.updateSelection();
     if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '이 Project에 등록된 Goal / Task가 없습니다.';
   }
   function render() {
@@ -89,7 +98,7 @@ export function mountTasks(shell) {
     const labels = { idle: '등록 command 없음', pending: '… pending · 결과 확인 중', accepted: '✓ accepted · Flow 등록 확인', rejected: '! rejected · 등록 거부' };
     find('[data-command]').textContent = `${labels[c.state]}${c.payload ? ` · ${c.payload.CommandID}` : ''}${c.reason ? ` · ${c.reason}` : ''}${c.receipt ? ` · Goal ${c.receipt.GoalID} · revision ${c.receipt.Graph.Revision}` : ''}`;
     find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `Flow owner 목록 · ${model.snapshot?.Goals.length ?? 0} Goal` }[model.freshness];
-    if (snapshot !== model.snapshot) { snapshot = model.snapshot; renderList(); }
+    if (snapshot !== model.snapshot) { snapshot = model.snapshot; graph.replace(snapshot); renderList(); }
   }
   find('[data-connect]').addEventListener('submit', async event => {
     event.preventDefault();

@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+
+export async function testGraphBrowser(evaluate, command) {
+  await evaluate(`(async () => {
+    const { mountShell } = await import('/shell.js');
+    const { mountTasks } = await import('/tasks.js');
+    mountTasks(mountShell(document.querySelector('#app')));
+    window.graphCalls = [];
+    window.runtimeFails = false;
+    window.graphBundle = { Project: 'p', ID: 'g', Key: 'goal', Objective: 'Graph fixture', Graph: { ID: 'graph', Revision: 1 },
+      Tasks: ['a','b','c','d'].map(ID => ({ ID, Key: ID, Objective: 'Task ' + ID, Graph: { Nodes: [{ ID: ID + '-implement', Key: 'Implement' }] } })),
+      Edges: [{ From: 'a', To: 'b', Kind: 'requires_success' }, { From: 'a', To: 'c', Kind: 'requires_success' }, { From: 'b', To: 'd', Kind: 'requires_success' }] };
+    window.savedFetch = fetch;
+    window.fetch = async (route, options) => {
+      graphCalls.push(route);
+      if (route.endsWith('/runtime/query')) {
+        if (window.pendingRuntime) return new Promise(resolve => pendingRuntime.push(resolve));
+        if (runtimeFails) throw new Error('offline');
+        return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
+          Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'capacity_wait' }] } } }, Nodes: {} }) };
+      }
+      return { ok: true, json: async () => ({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
+    };
+    document.querySelector('#task-project').value = 'p';
+    document.querySelector('#task-bearer').value = 'fixture';
+    document.querySelector('[data-connect]').requestSubmit();
+  })()`);
+  const wait = async expression => {
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(expression)) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail(expression);
+  };
+  await wait('document.querySelectorAll("[data-task]").length === 4');
+  await evaluate('document.querySelector("[data-mode=graph]").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".task-edge").length'), 3);
+  assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
+  await evaluate('document.querySelector("[data-task=b]").click()');
+  await wait('document.querySelector("[data-slot=detail]").textContent.includes("물리 resource 대기: capacity_wait")');
+  assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
+  assert.match(await evaluate('document.querySelector("[data-task=a]").textContent'), /선행/);
+  assert.match(await evaluate('document.querySelector("[data-task=c]").textContent'), /병렬 가능/);
+  assert.match(await evaluate('document.querySelector("[data-task=d]").textContent'), /후속/);
+  assert.match(await evaluate('document.querySelector("[data-slot=detail]").textContent'), /Source overlap 위험: 미보고/);
+  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-task=b]").click()');
+  assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1);
+  for (const modifier of ['shiftKey', 'ctrlKey', 'metaKey']) {
+    await evaluate(`document.querySelector('[data-task=c]').dispatchEvent(new MouseEvent('click', { bubbles: true, ${modifier}: true }))`);
+    assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 2);
+    await evaluate(`document.querySelector('[data-task=c]').dispatchEvent(new MouseEvent('click', { bubbles: true, ${modifier}: true }))`);
+    assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1);
+  }
+  for (const [key, code, vk] of [['Enter', 'Enter', 13], [' ', 'Space', 32]]) {
+    await evaluate('document.querySelector("[data-task=c]").focus()');
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, modifiers: 8 });
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers: 8 });
+  }
+  assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1, 'keyboard toggles once per activation');
+  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-task=b]").getAttribute("aria-pressed")'), 'true');
+  await evaluate('document.querySelector("#task-search").value = "Task c"; document.querySelector("#task-search").dispatchEvent(new Event("input"))');
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /g \/ b/);
+  await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); runtimeFails = true; document.querySelector("[data-task=b]").click()');
+  await wait('document.querySelector("[data-slot=detail]").textContent.includes("조회 실패")');
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query"].includes(r))'), true, 'selection never dispatches mutations or preview');
+  await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.querySelector("[data-mode=graph]").click()');
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  // Reject out-of-order reads and mismatched revisions rather than attaching
+  // evidence from the previously selected Task/Graph to the current detail.
+  await evaluate(`window.pendingRuntime = [];
+    document.querySelector('[data-task=b]').click();
+    document.querySelector('[data-task=c]').click();
+    pendingRuntime[1]({ ok: true, json: async () => ({ Snapshot: { Bundle: { ...graphBundle, Graph: { ID: 'graph', Revision: 2 } } } }) });`);
+  await wait('document.querySelector("[data-slot=detail]").textContent.includes("revision 불일치")');
+  await evaluate(`pendingRuntime[0]({ ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle }, Frontier: { Nodes: {} }, Nodes: {} }) });`);
+  assert.match(await evaluate('document.querySelector("[data-slot=detail]").textContent'), /Task c/);
+  assert.match(await evaluate('document.querySelector("[data-slot=detail]").textContent'), /revision 불일치/);
+  // A transitive dependency must not hide the direct A→C edge under B.
+  await evaluate(`delete window.pendingRuntime;
+    graphBundle = { ...graphBundle, Tasks: graphBundle.Tasks.slice(0, 3), Edges: [
+      { From: 'a', To: 'b', Kind: 'requires_success' },
+      { From: 'b', To: 'c', Kind: 'requires_success' },
+      { From: 'a', To: 'c', Kind: 'requires_success' }
+    ] };
+    document.querySelector('[data-refresh]').click();`);
+  await wait('document.querySelectorAll("foreignObject").length === 3');
+  const routing = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('foreignObject')].map(n => n.getBBox());
+    const paths = [...document.querySelectorAll('.task-edge')];
+    const samples = paths.map(path => {
+      const points = [];
+      for (let d = 1; d < path.getTotalLength(); d += 1) points.push(path.getPointAtLength(d));
+      return points;
+    });
+    return {
+      covered: samples.some(points => points.some(p => cards.some(b => p.x > b.x + 1 && p.x < b.x + b.width - 1 && p.y > b.y + 1 && p.y < b.y + b.height - 1))),
+      // The direct edge needs a visible segment not shared by either chain edge.
+      distinct: samples[2].some(p => samples.slice(0, 2).every(points => points.every(q => Math.hypot(p.x - q.x, p.y - q.y) > 6))),
+      arrowSeparation: Math.abs(paths[1].getPointAtLength(paths[1].getTotalLength()).y - paths[2].getPointAtLength(paths[2].getTotalLength()).y)
+    };
+  })()`);
+  assert.equal(routing.covered, false, 'Task Edge paths must stay outside card interiors');
+  assert.equal(routing.distinct, true, 'A→C must have its own visible route');
+  assert.ok(routing.arrowSeparation > 10, 'B→C and A→C arrowheads must be separated');
+  await evaluate('window.fetch = savedFetch');
+  console.log('PASS: Task Graph edges, relations, single/modifier/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');
+}

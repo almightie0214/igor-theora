@@ -77,6 +77,13 @@ summary { cursor: pointer; min-height: 2.75rem; padding: var(--space-2); font-we
 .goal-group { border: 1px solid var(--border); border-radius: var(--radius); }
 .goal-group ul { padding-inline: 2rem 1rem; }
 .goal-group li { margin-block: var(--space-2); }
+.task-node { display: grid; gap: 0.25rem; width: 100%; text-align: left; border-width: 2px; overflow-wrap: anywhere; }
+.task-node span { font-size: 0.85rem; }
+.task-node[aria-pressed="true"], [data-mode][aria-pressed="true"] { border-color: var(--accent); background: var(--selected); font-weight: 700; }
+.task-graph-scroll { overflow: auto; padding: var(--space-2); }
+.task-graph-scroll svg { display: block; }
+.task-graph-scroll .task-node { height: 150px; overflow: auto; }
+.task-edge { fill: none; stroke: var(--text); stroke-width: 2; }
 @media (forced-colors: active) {
   nav button[aria-current="page"] { border-color: Highlight; }
   :focus-visible { outline-color: Highlight; }

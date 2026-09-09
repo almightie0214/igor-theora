@@ -12,8 +12,9 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 	assets := map[string]string{
 		"/": "text/html; charset=utf-8", "/main.js": "text/javascript; charset=utf-8",
 		"/shell.js": "text/javascript; charset=utf-8", "/shell.css": "text/css; charset=utf-8",
-		"/themes.css": "text/css; charset=utf-8",
-		"/tasks.js":   "text/javascript; charset=utf-8", "/tasks-model.js": "text/javascript; charset=utf-8",
+		"/themes.css":    "text/css; charset=utf-8",
+		"/task-graph.js": "text/javascript; charset=utf-8", "/task-graph-model.js": "text/javascript; charset=utf-8",
+		"/tasks.js": "text/javascript; charset=utf-8", "/tasks-model.js": "text/javascript; charset=utf-8",
 	}
 	media, ok := assets[r.URL.Path]
 	if !ok || r.URL.RawQuery != "" {
