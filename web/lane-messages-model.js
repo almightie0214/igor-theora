@@ -9,18 +9,19 @@ export class LaneMessageController {
     if (!unresolved) {
       if (!this.body.trim() || new TextEncoder().encode(this.body).length > 16384) { this.error = '메시지는 1–16384 UTF-8 bytes여야 합니다.'; this.changed(); return; }
       this.command = { ...this.target, Command: this.commandID(), Kind: this.kind, Body: this.body };
+      this.receipt = undefined;
     }
     this.status = 'pending'; this.busy = true; this.error = ''; this.changed();
     const generation = this.generation;
     try {
       const receipt = await this.api('/api/run/messages/submit', structuredClone(this.command));
       if (generation !== this.generation) return;
-      if (receipt.Run !== this.target.Agent || receipt.Command !== this.command.Command || receipt.Body !== this.command.Body || receipt.Kind !== this.command.Kind || !['waiting', 'invocation_received', 'rejected'].includes(receipt.State)) throw Error('receipt identity 불일치');
-      this.receipt = receipt; this.status = 'accepted';
-      this.entries = [...new Map([...this.entries, receipt].map(e => [e.Sequence, e])).values()];
+      if (!this.matchesCommand(receipt)) throw Error('receipt identity 불일치');
+      this.mergeReceipts([receipt]);
     } catch (error) {
-      if (generation === this.generation) {
-        // A retry's HTTP rejection cannot disprove an earlier uncertain commit.
+      if (generation === this.generation && this.status !== 'accepted') {
+        // Query evidence survives a late failed submit/retry. A retry's HTTP
+        // rejection cannot disprove an earlier uncertain commit.
         this.status = unresolved || !error.definitive ? 'pending' : 'rejected';
         this.error = this.status === 'pending'
           ? `접수 미확정 · ${error.message} · 동일 command로 재확인하세요.`
@@ -28,6 +29,28 @@ export class LaneMessageController {
       }
     }
     finally { if (generation === this.generation) { this.busy = false; this.changed(); } }
+  }
+  matchesCommand(receipt) {
+    return this.command && receipt?.Run === this.target.Agent && receipt.Command === this.command.Command && receipt.Body === this.command.Body && receipt.Kind === this.command.Kind;
+  }
+  mergeReceipts(receipts) {
+    const entries = new Map(this.entries.map(e => [e.Sequence, e]));
+    const commands = new Map(this.entries.map(e => [e.Command, e.Sequence]));
+    for (const receipt of receipts) {
+      if (receipt?.Run !== this.target.Agent || !Number.isSafeInteger(receipt.Sequence) || receipt.Sequence < 1 || !['waiting', 'invocation_received', 'rejected'].includes(receipt.State)) throw Error('receipt identity 불일치');
+      if (receipt.Command === this.command?.Command && !this.matchesCommand(receipt)) throw Error('receipt identity 불일치');
+      const old = entries.get(receipt.Sequence);
+      if ((commands.has(receipt.Command) && commands.get(receipt.Command) !== receipt.Sequence) || (old && ['Run', 'Command', 'Kind', 'Body'].some(key => old[key] !== receipt[key]))) throw Error('receipt identity 불일치');
+      // Sequence identifies immutable journal data, not a delivery-change cursor.
+      // The owner only transitions waiting to one immutable delivery outcome.
+      if (!old || old.State === 'waiting') entries.set(receipt.Sequence, receipt);
+      commands.set(receipt.Command, receipt.Sequence);
+    }
+    // Validate the whole page before publishing any evidence. Reconnect reads
+    // from zero but absence from a page never deletes append-only journal data.
+    this.entries = [...entries.values()].sort((a, b) => a.Sequence - b.Sequence);
+    const current = this.entries.find(e => this.matchesCommand(e));
+    if (current) { this.receipt = current; this.status = 'accepted'; this.error = ''; }
   }
   async refresh(more = false) {
     if (this.loading) return;
@@ -37,7 +60,7 @@ export class LaneMessageController {
       const page = await this.api('/api/run/messages/query', { ...this.target, After: more ? this.next : 0, Limit: 100 });
       if (generation !== this.generation) return;
       if (page.Run !== this.target.Agent || !Array.isArray(page.Entries) || page.Entries.some(e => e.Run !== this.target.Agent)) throw Error('message Run identity 불일치');
-      this.entries = [...new Map([...(more ? this.entries : []), ...page.Entries].map(e => [e.Sequence, e])).values()];
+      this.mergeReceipts(page.Entries);
       this.next = page.Next; this.more = page.More;
     } catch (error) { if (generation === this.generation) this.error = `메시지 조회 실패 / stale · ${error.message}`; }
     finally { if (generation === this.generation) { this.loading = false; this.changed(); } }

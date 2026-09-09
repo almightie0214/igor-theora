@@ -63,4 +63,47 @@ export async function testLaneMessagesBrowser(evaluate) {
   assert.equal(result.delivery.status, 'accepted');
   assert.match(result.delivery.text, /전달 거부/);
   assert.equal(result.safe, true);
+
+  const reconciliation = await evaluate(`(async () => {
+    const { LaneMessageController } = await import('/lane-messages-model.js');
+    const { createLaneMessages } = await import('/lane-messages.js');
+    const results = [];
+    for (const state of ['invocation_received', 'rejected']) {
+      const panel = document.createElement('section'); document.querySelector('#app').append(panel);
+      let current, lost = false, mutations = 0;
+      const model = new LaneMessageController({ Agent: 'agent' }, async (route, q) => {
+        if (route.endsWith('/query')) return { Run: 'agent', Entries: [current], Next: current.Sequence, More: false };
+        mutations++; current = { Sequence: mutations + 6, Run: 'agent', Command: q.Command, Kind: q.Kind, Body: q.Body, State: 'waiting' };
+        if (lost) throw Error('lost response');
+        return structuredClone(current);
+      });
+      let view = createLaneMessages(model); view.mount(panel);
+      model.body = 'note'; await model.submit();
+      current = { ...current, State: state, Invocation: state === 'invocation_received' ? 'turn-2' : '', Reason: state === 'rejected' ? 'run_closed' : '' };
+      await model.refresh();
+      const snapshot = () => ({ status: model.status, locked: panel.querySelector('textarea').disabled, text: panel.querySelector('[role=status]').textContent, entries: [...panel.querySelectorAll('details summary')].slice(1).map(e => e.textContent), mutations });
+      const updated = snapshot();
+      current = { ...current, State: 'waiting', Invocation: '', Reason: '' }; await model.refresh();
+      const stale = snapshot();
+      // Detaching a Task/Run view preserves the uncertain command in its session controller.
+      lost = true; model.body = 'next note'; await model.submit();
+      view.dispose(); panel.replaceChildren(); view = createLaneMessages(model); view.mount(panel);
+      const pending = snapshot(); await model.refresh(); const recovered = snapshot();
+      view.dispose(); panel.remove(); results.push({ state, updated, stale, pending, recovered });
+    }
+    return results;
+  })()`);
+  for (const { state, updated, stale, pending, recovered } of reconciliation) {
+    const label = state === 'invocation_received' ? /로컬 invocation 수신.*원격 전달\/실행 성공은 미확정/ : /전달 거부.*run_closed/;
+    for (const snapshot of [updated, stale]) {
+      assert.equal(snapshot.status, 'accepted');
+      assert.match(snapshot.text, label);
+      assert.match(snapshot.entries[0], label);
+    }
+    assert.equal(pending.locked, true);
+    assert.equal(recovered.status, 'accepted');
+    assert.equal(recovered.locked, false);
+    assert.match(recovered.text, /journal 접수 · 전달 대기/);
+    assert.equal(recovered.mutations, 2, 'refresh recovery does not submit again');
+  }
 }
