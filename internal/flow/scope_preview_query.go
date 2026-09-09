@@ -11,8 +11,8 @@ import (
 // PreviewExecutionScope reads all admitted current Goals, Run/effect evidence and
 // shared capacity in one transaction. It never invokes Claim, reserves resources,
 // refreshes an integration queue or persists a receipt. The result grants no
-// execution authority. Scope revision zero denotes no durable approved scope;
-// the later approval owner must load its revision/membership in this same tx.
+// execution authority. Scope revision and membership come from durable approval
+// in the same transaction; revision zero denotes no approved scope.
 func (r Root) PreviewExecutionScope(ctx context.Context, request ScopePreviewRequest) (out ExecutionScopePreview, err error) {
 	if blank(request.Project) || !utf8.ValidString(string(request.Project)) {
 		return out, invalid(InvalidScope, "preview.project", "valid Project identity required")
@@ -80,6 +80,11 @@ func normalizePreviewResources(in map[GoalID]map[NodeID]ExecutionResources) (map
 
 func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *runtimeState) (scopePreviewSnapshot, error) {
 	s := scopePreviewSnapshot{Observation: DecisionObservation{Capacity: rt.policy.Capacity}}
+	active, err := loadExecutionScope(ctx, tx, project)
+	if err != nil {
+		return s, err
+	}
+	s.Revision, s.Members = active.Revision, active.Members
 	goals, err := loadScopeGoalIDs(ctx, tx, project)
 	if err != nil {
 		return s, err

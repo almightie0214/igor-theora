@@ -21,6 +21,9 @@ var executionResourceSchemaSQL string
 //go:embed integration_schema.sql
 var integrationSchemaSQL string
 
+//go:embed execution_scope_schema.sql
+var executionScopeSchemaSQL string
+
 const schemaVersion = 1
 
 var errUnsupportedSchema = errors.New("unsupported Flow schema")
@@ -51,7 +54,10 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if _, err := tx.Exec(executionResourceSchemaSQL); err != nil {
 			return err
 		}
-		_, err := tx.Exec(integrationSchemaSQL)
+		if _, err := tx.Exec(integrationSchemaSQL); err != nil {
+			return err
+		}
+		_, err := tx.Exec(executionScopeSchemaSQL)
 		return err
 	}); err != nil {
 		return nil, err

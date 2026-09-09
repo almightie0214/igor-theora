@@ -75,8 +75,8 @@ D와 E까지: 두 선행 집합을 합치되 A는 한 번만 실행
   계산한다. 공통 선행은 한 번 포함하며 독립 분기와 후속 Task는 포함하지 않는다.
 
 Focused 검증은 `go test ./internal/flow -run TestExecutionScope -count=1`이다.
-이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project 조회와 digest는
-아래 preview boundary가 제공하며 durable 승인과 production claim fence는 후속 Task 범위다.
+이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project 조회와 digest,
+durable 승인은 아래 owner boundary가 제공하며 production claim fence는 후속 Task 범위다.
 
 ## 4. Preview와 승인
 
@@ -120,15 +120,55 @@ ScopeThroughTasks, Endpoints: []ScopeTaskRef{{Goal: goalID, Task: taskD}}}}`로 
   revision/change·durable Node recovery/완료 evidence·Run identity·resource 선언을 고정한다.
   capacity, lease 점유와 retry 시간 경과는 제외한다. 따라서 의미 변경에는 새 digest가 생기고,
   단순 가용성 변화는 대기 이유/후보만 갱신한다. Project inventory 전체를 보수적으로 fence한다.
-- 현재 durable active scope owner는 아직 없으므로 public query의 `ScopeRevision`은 0,
-  `Change.Kind`는 `add`다. 내부 `scopePreviewSnapshot.Revision/Members`와
-  `scopeChange`는 `replace`의 Added/Removed/Retained 계산 경계다. 후속 승인 owner는 이 값을
-  caller가 아니라 **같은 transaction의 durable record**에서 읽도록 연결하고 expected
-  Graph/scope revision과 digest를 재검증해야 한다. 이 query 자체는 승인 receipt가 아니다.
+- `ScopeRevision`과 기존 membership은 **같은 transaction의 durable active scope record**에서
+  읽는다. 미승인 Project만 revision 0과 `Change.Kind: "add"`이며 이후는 `replace`다.
+  `scopeChange`가 Added/Removed/Retained를 계산한다. 이 query 자체는 승인 receipt가 아니며
+  다른 선택을 preview해도 active scope는 변경하지 않는다.
 
 Focused 검증: `go test ./internal/flow -run "TestScopePreview|TestExecutionScope" -count=1`.
 동시 publish 중 snapshot 일관성, 무쓰기, scope 교체 delta, digest semantic fence,
 failed/parked·범위 밖 quarantine, 복수 Goal의 공통 capacity/resource와 retry 경과를 검증한다.
+
+### Flow durable 승인 command/query boundary
+
+`Root.ApproveExecutionScope(ctx, ApproveExecutionScopeCommand)`는 최초 승인과 교체에 동일하게
+`ExecutionScopeReceipt`를 반환한다. 호출자는 trusted operator adapter이며 agent가 작성한
+권한 선언을 승인으로 취급하지 않는다. Bridge 인증·production claim 연결은 후속 구현 범위다.
+
+```go
+receipt, err := root.ApproveExecutionScope(ctx, flow.ApproveExecutionScopeCommand{
+    Project: request.Project, CommandID: commandID,
+    Selection: request.Selection, Resources: request.Resources,
+    ExpectedScopeRevision: preview.ScopeRevision,
+    ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest,
+})
+```
+
+- `scope_approval.go`는 admission→writer 순서와 `store.write`를 재사용한다. 동일 transaction의
+  Graph inventory·durable scope revision·semantic preview digest를 검증하고 shared
+  `flow_receipts`/`flow_events`와 `flow_execution_scopes`를 원자적으로 저장한다.
+  SQLite 저장 실패에는 부분 scope/receipt가 남지 않는다.
+- Command identity는 Project-scoped이며 다른 owner command와도 기존 receipt namespace를 공유한다.
+  동일 재전송은 이후 scope 교체·reopen 뒤에도 원래 receipt를 반환하고 revision을 증가시키지 않는다.
+  같은 identity에 다른 payload는 `ErrIdempotencyConflict`다. Selection과 Graph 목록 순서는 정규화한다.
+  Resources는 원래 선언을 command digest에 보존한다. Filesystem 정규화 전에 read-only receipt
+  조회로 replay를 반환한다. 신규 command만 owner lock 밖에서 정규화하고 최종 write transaction에서
+  receipt를 다시 조회하므로, 정규화 중 다른 전달이 완료되어도 중복 승인하지 않는다.
+- Expected Graph/scope revision 또는 preview digest 불일치는 `ErrScopePreviewStale`이며 새 preview가
+  필요하다. 단순 capacity 변동은 허용하지만 실제 예약·claim은 수행하지 않는다.
+- Receipt의 `Revision`은 새 active revision, `Graphs`와 `PreviewDigest`는 승인한 preview evidence,
+  `Members`는 승인 시 미완료 Task identity의 고정 집합이다. `Selection`을 나중에 재계산해 새 업무를
+  자동 추가하지 않는다. `Change`는 승인 전후의 Added/Removed/Retained다.
+- `Root.QueryExecutionScope(ctx, project)`는 현재 승인 receipt를 반환하며 미승인은 revision 0이다.
+  Runtime `Initialize` 전에도 query/기존 receipt replay가 가능하지만 신규 승인은 불가능하다.
+  Shutdown한 owner는 query와 replay도 거부한다. Preview는 계속 Initialize를 요구한다.
+- Scope 승인·축소는 기존 Run/Node lifecycle, slot, physical resource, retry·park·unknown effect를
+  변경하지 않는다. Reopen의 기존 recovery는 별도로 수행되며 approval을 rewrite하지 않는다.
+  Production claim의 scope membership fence는 M8-T04가 이 durable record를 소비해 연결한다.
+
+Focused 검증: `go test ./internal/flow -run "TestScopeApproval|TestScopePreview|TestExecutionScope" -count=1`.
+재전송·교체·Project 격리·stale Graph/scope/digest·capacity 변동·동시 승인·rollback 및 실행 중 Run과
+실제 recovery quarantine의 축소/reopen 보존을 검증한다.
 
 ## 5. 실행 범위는 claim 경계다
 

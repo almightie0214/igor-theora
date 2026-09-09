@@ -61,9 +61,8 @@ type ExecutionScopePreview struct {
 	Observation     DecisionObservation
 }
 
-// scopePreviewSnapshot is loaded under one owner read transaction. Active scope
-// persistence is deliberately not supplied by a caller: until its command owner
-// exists, the query has revision zero and no approved membership.
+// scopePreviewSnapshot is loaded under one owner transaction. Active scope
+// revision/membership come from durable approval, never from a caller.
 type scopePreviewSnapshot struct {
 	Goals       []RuntimeQuery
 	Observation DecisionObservation
