@@ -64,3 +64,47 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
   4. 기존 settlement event/receipt와 Run/unknown effect 보존을 확인한다. Query 전후 durable row·event 수는 같다.
   5. Bridge `/api/flow/scope/progress`, `/api/flow/runtime/query`, `/api/execution/query`를 동일 재현 상태에서 대조하고 재접속 때도 모순된 Goal terminal 표시가 없는지 검증한다.
 - Focused 검증: 새 progress lifecycle regression 및 `go test ./internal/flow -run "TestProjectAdmission|TestExecutionQuery|TestExecutionControl|TestScopeApproval" -count=1`, `go test ./internal/bridge -run "TestLocalAPI|TestExecutionProjection" -count=1`. 별도 독립 재검토와 fresh 구조 gate는 공통 완료 조건이다.
+
+## M8-T24 추가 후속 명세
+
+[운영 UI와 owner API 연결부 독립 검토](operating-ui-owner-api-review.md)에서 확인한 P2 finding 2건이다. 기존 T01/T02의 Flow policy/progress 수정과 중복되지 않으며 기존 ID·완료 상태를 변경하지 않는다. 아래는 **수정 명세 인계**이고 구현·지적 해소·큐 편성·통합 완료가 아니다.
+
+공통 exact 입력과 실행 경계:
+
+- 원 리뷰: M8-T24, base `d17d70cbc2f6ee0be2851fd5eae995a4304cf301` / tree `23f5e9581f4654211d134fa20895102a2801d7da`.
+- 검토 head `3b7664ee03cdc1259210794b1cccf038678fffa5` / tree `2d55a78ba9f9fe72e97c4c3cddf08866db3575b8`.
+- 원 PR·대응 Issue 번호는 이 attempt에 미제공, 외부 게시 미수행이다. Coordinator는 각 Task Issue와 T24 원 리뷰/수정 PR을 상호 연결하고 원 리뷰의 browser·owner integration·구조 gate 로그를 첨부한다.
+- 두 Task 모두 M8-T24의 검토·명세 인계 이후, M8-T21 이전에 수정·별도 독립 재검토·통합한다. 동일 controller를 다루므로 실제 solo 실행 순서는 T03 → T04이며 T24 자체의 finding 해소를 직접 선행으로 요구하지 않는다.
+- 수정 PR에 기대 동작 red→green, 영향 경계의 focused regression, 별도 독립 재검토, fresh 구조 report와 exact reviewed tree를 기록한다. Non-force 통합·target-ref 확인은 coordinator/AR 소유다. T18의 실제 backend 전체 UI acceptance는 유지한다.
+
+### M11-T03
+
+**Lane 메시지의 최초 확정 거부와 미확정 재전송 구분** `{solo}`
+
+- 원 finding: [M8-T24 F01](operating-ui-owner-api-review.md#f01--최초의-확정적-메시지-거부를-미확정으로-잠금), P2. 위 공통 exact 입력을 사용한다.
+- 담당 owner: Bridge UI. 직접 선행: M8-T24 검토·명세 인계. Flow·Studio의 authority·durable message 계약은 변경하지 않는다.
+- Exact source: `web/lane-messages-model.js`의 `LaneMessageController.submit`, `web/lane-messages.js`의 `createLaneMessages.render`; 대조는 `web/tasks-model.js`의 `createAPI`/`TaskController.send`, `web/scope-model.js`의 `ScopeController.send`, `internal/bridge/local_api.go`의 `LocalAPI.ServeHTTP`다.
+- 재현: 최초 제출을 mutation authority 403으로 거부한다. Transport의 definitive 오류임에도 UI `pending`, textarea disabled, 동일 command 재확인만 허용한다. Browser DOM 결과와 실제 authority 선행 거부 source는 원 리뷰에 있다.
+- 수정 경계: 기존 transport의 definitive 분류를 소비하여 이전 미확정 시도가 없는 최초 거부를 미접수/요청 거부로 표현하고 입력 수정·명시적 새 제출을 허용한다. HTTP 요청 거부와 journal에 저장된 `State: rejected` 전달 거부 receipt를 혼동하지 않는다. 새 공통 command framework나 owner API는 필요하지 않다.
+- 수용 조건:
+  1. 최초 403/확정 4xx 응답에서 pending이 아니고 안전한 오류·수정 가능한 입력이 표시되는 최소 model/browser 테스트를 먼저 red로 실행한 뒤 green으로 만든다. 자동 재전송/새 command 발급은 하지 않는다.
+  2. 최초 timeout/네트워크/5xx/receipt mismatch 뒤 재시도의 401/403/409는 계속 미확정이다. 동일 Project/Goal/NodeRun/AgentRun/Command/Kind/Body를 보존하고 입력 잠금을 유지한다. 같은 Project 인증 갱신 후 exact receipt로만 해결한다.
+  3. accepted 중복 클릭, 진행 중 중복 제출, Task/Run/탭 전환과 목록 새로고침의 pending 보존을 유지한다. 저장된 `waiting`/`invocation_received`/`rejected` receipt와 HTTP 거부 상태를 별도로 검증한다.
+  4. `Mutations: false`인 실제 LocalAPI와 올바른 bearer/Project/Run에서 403 및 journal 불변을 확인하고 이 응답을 browser transport 분류와 대조한다. Read-only authority를 UI 편집 가능 여부로 승격하지 않는다.
+- Focused 검증: `web`에서 `npm run check`, `npm run build`, `npm test`와 새 model/browser 회귀; `go test ./internal/bridge -run "TestLocalAPI" -count=1`. Browser scratch·fresh 구조 gate는 공통 경계를 따른다.
+
+### M11-T04
+
+**Lane 메시지 재조회와 현재 command·전달 receipt 정합화** `{solo}`
+
+- 원 finding: [M8-T24 F02](operating-ui-owner-api-review.md#f02--메시지-재조회가-제출-receipt와-전달-상태를-재대조하지-않음), P2. 위 공통 exact 입력을 사용한다.
+- 담당 owner: Bridge UI; Studio/Bridge는 기존 receipt 전이·HTTP 회귀를 제공한다. 직접 선행: M8-T24 검토·명세 인계와 동일 controller 수정의 직렬 통합을 위한 M11-T03.
+- Exact source: `web/lane-messages-model.js`의 `LaneMessageController.refresh`, `web/lane-messages.js`의 `createLaneMessages.render`; 대조는 `internal/studio/lane_messages.go`의 `QueryLaneMessages`/`bindLaneMessages`, `internal/studio/loop_store.go`의 `saveLoop`, `internal/bridge/local_api_messages.go`의 query route다.
+- 재현: waiting 접수 후 같은 command가 query에서 rejected/run_closed로 반환돼도 상단은 전달 대기, 목록은 전달 거부다. 응답 유실 후 query로 exact receipt를 찾아도 pending 잠금이 남는다. 원 리뷰의 별도 browser characterization으로 두 경우를 확인했다.
+- 수정 경계: 현재 command와 query receipt의 exact Run/Command/Kind/Body 및 Sequence identity를 대조해 접수 결과와 현재 전달 상태를 일관되게 갱신한다. 최초 접수 evidence를 따로 보존한다면 현재 상태와 명확히 구분한다. Owner 상태를 UI에서 추정하거나 수신/성공으로 승격하지 않는다.
+- 수용 조건:
+  1. waiting → invocation_received 및 waiting → rejected/run_closed query에서 상단과 목록이 같은 현재 receipt를 표시하는 최소 model/browser 테스트를 먼저 red로 실행하고 green으로 만든다. 로컬 invocation 수신은 원격 전달/실행 성공이 아니다.
+  2. Submit 응답 유실 뒤 첫/후속 page에서 exact receipt를 찾으면 새 mutation 없이 pending을 해소한다. Run/command/body/kind 불일치와 query 실패는 잠금을 해제하지 않는다. 첫 page에 없다는 사실만으로 미접수·거부를 확정하지 않는다.
+  3. Refresh와 submit/retry 응답 역전, 중복 page, 오래된 waiting 응답, Task/Run 전환을 검증한다. 이미 확인한 invocation/terminal 상태를 되돌리거나 다른 command의 receipt를 덮어쓰지 않는다. 재접속은 첫 page부터 상태를 대조하고 Sequence를 전달 변경 cursor로 사용하지 않는다.
+  4. `TestLaneMessagesReachNextInvocationOnly`의 실제 local HTTP invocation·terminal·reopen 결과와 UI 상태를 대조한다. 같은 command replay·빈 inbox 고정·최대 batch·다른 Run 격리와 원본 journal/manifest/unknown effect 보존을 유지한다.
+- Focused 검증: `web`에서 `npm run check`, `npm run build`, `npm test`와 새 model/browser 회귀; `go test ./internal/studio ./internal/bridge -run "TestLaneMessage|TestLocalAPILaneMessages" -count=1`. T03의 최초 거부/불확실 retry 회귀도 재실행한다. 별도 독립 재검토·fresh 구조 gate·통합 조건은 공통 계약이다.
