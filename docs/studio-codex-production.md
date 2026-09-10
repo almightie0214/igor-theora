@@ -87,7 +87,7 @@ returned by account listing. Observation outputs include safe opaque binding IDs
 ## Observation and exact route (T45)
 
 `Store.ObserveCodex(ctx, account)` prepares the grant, then GETs only
-`https://chatgpt.com/backend-api/codex/models?client_version=0.146.0` and
+`https://chatgpt.com/backend-api/codex/models?client_version=0.153.4` and
 `https://chatgpt.com/backend-api/wham/usage`. Each response is bounded at 1 MiB;
 the pair is bounded in time and stored atomically. Source, time, profile, provider,
 auth, endpoint, principal, account, generation, credential and configuration

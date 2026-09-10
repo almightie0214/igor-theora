@@ -16,6 +16,8 @@ T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한
 
 각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
 
+실제 계정 관측에서 확인한 Astra code_mode_only 연결부는 [M11-T10–T12](M9-CODE-MODE-READINESS.md)로 이어서 보완한다. 최신 종료 경계는 T12이며 이전 준비와 source 검증을 재사용한 뒤 실제 운영 입력을 확정한다.
+
 ## 설계 정본
 
 - [bootstrap-roadmap.md#첫-self-hosting-완료-조건](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)

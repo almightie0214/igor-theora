@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	codexModelsSource = "https://chatgpt.com/backend-api/codex/models?client_version=0.146.0"
+	codexModelsSource = "https://chatgpt.com/backend-api/codex/models?client_version=0.153.4"
 	codexQuotaSource  = "https://chatgpt.com/backend-api/wham/usage"
 	catalogMaxAge     = 15 * time.Minute
 )
