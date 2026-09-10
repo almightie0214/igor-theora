@@ -41,6 +41,7 @@ T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한
 ### M9-T02
 
 **UI로 설정·Task publish·범위 승인**
+현재 T02의 실제 운영 연결·위임 범위는 coordinator의 로컬 `C:/work/igor-theora/.relay/m6-coordinator/m9-t02-ui-access/access.json`을 먼저 읽는다. 정상 OAuth 로그인 및 사용자 승인한 초기 Crew 4역할/revision1은 등록·재조회 완료다. 해당 record의 기존 native browser page는 private session이 메모리에서 연결되어 있으므로 bearer를 prompt/file에서 요구하거나 추출하지 않는다. Worker는 위임된 정상 UI 조작과 자기 tmp의 evidence 기록을 수행하며 외부 DB 직접 접근·새 host 시작은 하지 않는다. 이는 준비 관측/접근 포인터이며 T02의 실제 설정·publish·scope receipt를 대신하지 않는다.
 
 - 담당: Bridge UI 실사용.
 - 선행: M9-T01.
