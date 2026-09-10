@@ -1,5 +1,7 @@
 package studio
 
+import "bytes"
+
 // AssembleInvocation validates a complete common transcript without I/O. Partial
 // deltas are observations only: only a matching complete content item is usable.
 // Neither a ready call nor a terminal grants Tool authority or Flow acceptance.
@@ -130,11 +132,7 @@ func (s *invocationAssembly) content(r InvocationRequest, c InvocationContent) e
 		s.calls[c.Call.ID] = true
 	}
 	if partial, ok := s.partial[c.ID]; ok {
-		complete := c.Text
-		if c.Call != nil {
-			complete = string(c.Call.Arguments)
-		}
-		if complete != partial {
+		if !matchesInvocationDelta(c, partial) {
 			return ErrConflict
 		}
 		delete(s.partial, c.ID)
@@ -142,4 +140,18 @@ func (s *invocationAssembly) content(r InvocationRequest, c InvocationContent) e
 	s.pending = ""
 	s.items[c.ID] = true
 	return nil
+}
+
+// JSON storage may escape argument characters without changing their values.
+// Compare Tool JSON using the existing canonical contract; text stays exact.
+func matchesInvocationDelta(c InvocationContent, partial string) bool {
+	if c.Call == nil {
+		return c.Text == partial
+	}
+	complete, err := canonicalJSONObject(c.Call.Arguments)
+	if err != nil {
+		return false
+	}
+	delta, err := canonicalJSONObject([]byte(partial))
+	return err == nil && bytes.Equal(complete, delta)
 }
