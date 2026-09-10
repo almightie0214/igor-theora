@@ -1,4 +1,5 @@
 import { ScopeController, endpointLabel, refLabel, scopeMark } from './scope-model.js';
+import { icon } from './lucide.js';
 
 const element = (tag, text) => {
   const node = document.createElement(tag);
@@ -33,33 +34,39 @@ export function mountScope(shell, taskRoot) {
   const root = shell.slot('scope');
   root.innerHTML = `
     <div class="scope-controls">
-      <label for="scope-mode">초안 선택 방식</label>
-      <select id="scope-mode"><option value="project">현재 Project 전체</option><option value="goals">선택한 Goal</option><option value="through_tasks" selected>선택한 Task까지</option></select>
+      <div class="scope-main-controls"><span class="scope-title">${icon('target')}실행 범위</span>
+      <div class="segmented" role="group" aria-label="실행 범위 선택">${[['project','전체 Project'],['goals','Goal 선택'],['through_tasks','Task까지']].map(([mode,label]) => `<button type="button" data-scope-mode="${mode}" aria-pressed="${mode === 'through_tasks'}">${label}</button>`).join('')}</div>
+      <label class="sr-only" for="scope-mode">초안 선택 방식</label><select id="scope-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="project">현재 Project 전체</option><option value="goals">선택한 Goal</option><option value="through_tasks" selected>선택한 Task까지</option></select>
+      <button type="button" class="iconbutton" data-scope-refresh disabled aria-label="승인 범위 / pause 조회" title="승인 범위 새로고침">${icon('refresh-cw')}</button>
+      <button type="button" class="primary" data-scope-preview disabled>${icon('play')}범위 미리보기</button></div>
+      <div class="scope-summary">${icon('git-branch')}<div data-endpoint-slot></div><details><summary>실행 관리</summary><div data-scope-management></div></details></div>
       <fieldset data-scope-goals hidden><legend>초안 Goal · 복수 선택</legend><div data-scope-goal-options></div></fieldset>
-      <p class="muted">현재 등록된 snapshot만 포함합니다. 검색·접기와 무관하며 이후 등록할 작업은 자동 포함하지 않습니다.</p>
-      <button type="button" data-scope-refresh disabled>승인 범위 / pause 조회</button>
-      <button type="button" data-scope-preview disabled>범위 미리보기</button>
-      <p data-scope-freshness role="status">Project 연결 후 owner를 조회하세요.</p>
-      <div data-scope-active></div>
+      <p data-scope-freshness role="status" hidden>Project 연결 후 owner를 조회하세요.</p>
+      <details class="scope-observation"><summary data-active-summary>승인된 범위와 실행 상태</summary>
+      <div data-scope-active></div></details>
       <p data-scope-preview-status role="status">미리보기 전 · 종료점 또는 Goal을 선택하세요.</p>
-      <div data-scope-preview-evidence></div>
+      <section class="scope-preview" data-preview-panel hidden aria-label="실행 범위 승인"><div data-scope-preview-evidence></div>
       <button type="button" data-scope-approve disabled>이 미리보기 범위 승인 / 교체</button>
-      <p class="muted">승인은 예약·Run 시작·성공이 아닙니다. 선행 조건을 무시하는 단독 실행은 제공하지 않습니다.</p>
+      <p class="muted">승인은 예약·Run 시작·성공이 아닙니다. 현재 등록된 snapshot만 포함하며 이후 등록할 작업은 자동 포함하지 않습니다.</p></section>
+      <details class="scope-pause-controls"><summary>실행 일시정지 / 재개</summary>
       <label for="scope-pause-reason">Pause / resume 사유</label><input id="scope-pause-reason" autocomplete="off">
       <button type="button" data-scope-pause disabled>새 admission 일시정지</button>
       <button type="button" data-scope-resume disabled>새 admission 재개</button>
-      <p class="muted">Pause는 기존 Run을 취소하지 않고 drain을 허용합니다. Resume는 예산 충전·Node park 해제·unknown effect 정산이 아닙니다. 승인·budget·dependency·park/effect·capacity 검사는 owner가 유지합니다.</p>
-      <p data-scope-command role="status">실행 command 없음</p>
+      <p class="muted">Pause는 기존 Run을 취소하지 않고 drain을 허용합니다. Resume는 예산 충전·Node park 해제·unknown effect 정산이 아닙니다. 승인·budget·dependency·park/effect·capacity 검사는 owner가 유지합니다.</p></details>
+      <p data-scope-command role="status" hidden>실행 command 없음</p>
       <button type="button" data-scope-retry hidden>원본 command 재확인</button>
       <details data-scope-command-record hidden><summary>Command / receipt 원본 · 새 화면을 열기 전에 미확인 command를 보존하세요</summary><pre data-scope-command-json></pre></details>
     </div>`;
   const find = selector => root.querySelector(selector);
+  find('.scope-summary').insertBefore(find('[data-scope-preview-status]'), find('.scope-summary details'));
+  for (const selector of ['.scope-observation', '.scope-pause-controls']) find('[data-scope-management]').append(find(selector));
   let model, endpoints = [], goals = new Set(), shownPreview;
   function selection() {
     const Mode = find('#scope-mode').value;
     return Mode === 'project' ? { Mode } : Mode === 'goals' ? { Mode, Goals: [...goals].sort() } : { Mode, Endpoints: endpoints };
   }
   function select() {
+    for (const button of root.querySelectorAll('[data-scope-mode]')) button.setAttribute('aria-pressed', String(button.dataset.scopeMode === find('#scope-mode').value));
     find('[data-scope-goals]').hidden = find('#scope-mode').value !== 'goals';
     model?.setSelection(selection());
     render();
@@ -83,6 +90,8 @@ export function mountScope(shell, taskRoot) {
     for (const name of ['pause', 'resume']) find(`[data-scope-${name}]`).disabled = !connected || model.locked || model.freshness !== 'current' || model.refreshing || !find('#scope-pause-reason').value.trim();
     if (!model) return;
     find('[data-scope-freshness]').textContent = { disconnected: '승인 범위 / pause 조회 전', loading: 'Owner 조회 중', error: 'Owner 조회 실패 · 인증을 확인하고 다시 조회하세요.', stale: '이전 owner 상태 · 갱신 필요 (조회 실패/미확인 command/revision 불일치 가능)', current: 'Owner 조회 snapshot · 각 query의 관측 시점은 다를 수 있습니다.' }[model.freshness];
+    find('[data-scope-freshness]').hidden = ['current', 'disconnected'].includes(model.freshness);
+    find('[data-active-summary]').textContent = !model.active ? '승인된 범위와 실행 상태' : `승인 범위 ${model.active.Members?.length || 0}개 · ${!model.active.Revision ? '미승인' : model.progress.Complete ? '✓ 선택 범위 완료' : '미완료'} · ${model.control.Control.Paused ? '새 실행 일시정지' : '새 실행 허용 여부는 admission에서 판정'}`;
     const active = find('[data-scope-active]');
     active.replaceChildren();
     if (model.active) {
@@ -100,6 +109,8 @@ export function mountScope(shell, taskRoot) {
       previewEvidence(container, model.preview);
     }
     const c = model.command;
+    find('[data-preview-panel]').hidden = !model.preview;
+    find('[data-scope-command]').hidden = c.state === 'idle';
     find('[data-scope-command]').textContent = `${{ idle: '실행 command 없음', pending: '… pending · 결과 미확인', accepted: '✓ accepted · owner receipt 수신 (Run 성공 아님)', rejected: '! rejected / conflict · owner 거부' }[c.state]} · ${c.payload?.CommandID || ''} ${c.reason || ''}${c.receipt ? ` · receipt revision ${c.receipt.Revision}` : ''}`;
     find('[data-scope-retry]').hidden = !c.retryable;
     find('[data-scope-retry]').disabled = model.busy;
@@ -108,6 +119,7 @@ export function mountScope(shell, taskRoot) {
     markGraph();
   }
   find('#scope-mode').addEventListener('change', select);
+  for (const button of root.querySelectorAll('[data-scope-mode]')) button.addEventListener('click', () => { find('#scope-mode').value = button.dataset.scopeMode; select(); });
   find('#scope-pause-reason').addEventListener('input', render);
   find('[data-scope-refresh]').addEventListener('click', () => model.refresh());
   find('[data-scope-preview]').addEventListener('click', () => model.loadPreview());

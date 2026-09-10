@@ -26,7 +26,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
       return { ok: true, json: async () => structuredClone(value) };
     };
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'session-memory';
-    document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-account-refresh]').click();
+    document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=accounts]').click();
   })()`);
   await waitFor('!document.querySelector("[data-account-create-fields]").disabled');
   await evaluate(`document.querySelector('#account-new-name').value = '<script>account</script>'; document.querySelector('[data-account-create]').requestSubmit()`);

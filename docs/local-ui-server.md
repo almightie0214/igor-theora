@@ -1,0 +1,48 @@
+# 로컬 운영 UI 서버
+
+## 임시 로컬 인증 우회
+
+사용자 요청으로 로컬 개발에서는 다음 명시적 실행 모드를 제공한다.
+
+```powershell
+theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.json> --capacity 3 --port 4173 --local-no-auth
+```
+
+이 모드는 bearer, 비공개 pipe, 브라우저별 로그인 없이 동작한다. `POST /api/local-session`이 비밀 없이 Project와 `local-bypass` 상태만 반환하고 UI가 자동으로 프로젝트를 조회하므로 새 브라우저·새 탭·새로고침에서도 다시 인증할 필요가 없다. 연결 버튼은 프로젝트 일반 설정으로 이동한다. 별도 cookie/localStorage/sessionStorage는 사용하지 않는다.
+
+서버는 여전히 IPv4 loopback에만 bind한다. 실제 peer가 loopback인지 확인하고 정확한 Host/Origin, cross-site 거부, Project fence, mutation/admin 권한과 owner CAS 검사를 유지한다. 이 모드는 다른 로컬 프로세스의 접근을 구분하지 않으므로 외부 공개·reverse proxy·SSH 포워딩에 사용하지 않는다. SSH/외부 챗봇의 인증은 별도 후속 설계다. 기본값은 우회 꺼짐이며 JSON 설정이나 HTTP 요청으로 우회를 켤 수 없다.
+
+개인용 `start-theora.bat`은 이 모드로 현재 프로젝트 서버를 build/실행한다. 배치파일은 `.gitignore`에 포함하고, 로컬 실행 바이너리·설정은 `%LOCALAPPDATA%/Theora/local-ui`에 둔다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
+
+`cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. 정적 preview 서버와 달리 조회·설정 저장·OAuth 시작을 지원한다. 이 entry point는 작업을 dispatch하지 않으며 기존 execution scope, parked Run, 외부 effect 상태를 변경하지 않는다. 실제 작업을 계속 실행하는 세션은 [개발 세션](development-session.md)을 사용한다.
+
+## 기본 인증 모드 실행
+
+```powershell
+go build -o <private-runtime>/theora-ui.exe ./cmd/theora-ui
+./scripts/start-local-ui.ps1 -Binary <private-runtime>/theora-ui.exe `
+  -DataDirectory <existing-data-directory> -APIConfig <trusted-api-config.json> `
+  -Capacity <existing-runtime-capacity> -StateFile <host-state.json>
+```
+
+PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, RoleAccounts, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. Capacity는 기존 Flow runtime과 일치하는 명시적 값이어야 한다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
+
+## 비공개 인증 전달
+
+서버는 session/종료용 anonymous pipe의 별도 inherited handle을 받는다. Bearer는 session pipe에만 전달하고 stdout에는 origin만 출력한다. 디스크 파일·stdin/stdout/stderr·console은 credential 전달 채널로 허용하지 않는다.
+
+Launcher의 StateFile에는 Origin, Project, PipeName, HostPID, ServerPID와 mode만 기록한다. Bearer는 기록하지 않는다. `PipeName`은 `PipeOptions.CurrentUserOnly`로 보호한 Windows named pipe로, 같은 OS 사용자의 신뢰된 desktop host가 읽는 인증 전달 경계다. Desktop host는 양방향 pipe에서 한 줄의 Origin/Project/Bearer JSON을 읽고 ACK byte `0x06`을 쓴 뒤 닫는다. 전체 전달/ACK 제한은 5초이며 읽지 않는 peer는 연결을 해제하고 다음 reader를 받는다. 기다리는 동안 서버 종료도 관찰한다. Desktop host는 해당 origin의 프로젝트 연결 양식에 값을 직접 전달하고 자신의 임시 값을 지운다. UI도 입력 직후 password field를 비우고 bearer를 메모리 closure에만 보관한다. 브라우저 storage, URL, 일반 로그, HTTP bootstrap route와 clipboard를 사용하지 않는다. 다른 사용자나 원격 웹사이트에 session을 전달하는 기능이 아니다.
+
+Launcher가 종료되면 lifetime pipe의 EOF로 서버가 HTTP 요청과 owner store/lease 종료를 join한다. 재시작에서는 새 bearer를 받으며 기존 업무·계정·설정 데이터는 그대로 남는다. 계정 OAuth는 사용자가 provider 인증 창에서 직접 수행한다. 이미 인증된 계정은 재로그인 없이 기존 owner metadata를 조회할 수 있다.
+
+## 화면 연결
+
+연결 후 역할별 모델·실행/예산·Provider 계정·Rotation 메뉴를 열면 해당 owner 설정을 조회한다. 저장 버튼은 인증뿐 아니라 조회 성공, revision 일치와 현재 mutation 권한을 충족해야 활성화된다. Draft와 pending 원본은 메뉴 이동·동일 Project 인증 갱신으로 삭제하지 않는다.
+
+역할 모델의 `계정의 최신 모델 목록 불러오기`는 입력한 account들의 Studio observation을 갱신하고 카탈로그 참조를 **초안에만** 반영한다. 공통 지원 모델을 입력 후보로 제공하며 검증/저장은 별도다. 실패 시 이전 초안이 유지되고 오류를 표시한다. 실시간 모델 호출·자동 fallback·role 저장은 수행하지 않는다. Rotation 카드 선택은 정책 초안만 바꾸고 `정책 저장`이 기존 CAS command를 제출한다.
+
+## 검증
+
+`go test ./cmd/theora-ui -count=1`은 private handoff, authenticated API, stdout 비밀 비노출, 종료 후 lease 반환, 일반 파일/표준 stream 거부와 config 형식을 검사한다. `web/test-shell.mjs`는 메뉴 진입 조회, 카탈로그의 초안 반영, Rotation 카드와 기존 exact retry를 검사한다. 실제 UI→owner persistence는 `web/run-backend-acceptance.mjs`로 검증한다.
+
+`scripts/test-local-ui.ps1 -Binary <binary> -Scratch <task-tmp>`는 별도 임시 DB로 상대 경로의 PowerShell/process cwd 불일치, 무응답 peer 이후 재접속, 전달 중 자식 종료를 검사한다. 실행 인자는 PowerShell의 현재 위치 기준 절대 경로로 고정하며 다른 working directory의 같은 이름 파일로 조용히 바뀌지 않는다.

@@ -9,7 +9,8 @@ export function mountGraphFullscreen(root) {
   function display(value) {
     expanded = value;
     app.classList.toggle('graph-fullscreen', value);
-    button.textContent = value ? '전체화면 복귀' : 'Graph 전체화면';
+    button.setAttribute('aria-label', value ? '전체화면 복귀' : 'Graph 전체화면');
+    button.title = button.getAttribute('aria-label');
     button.setAttribute('aria-pressed', String(value));
     if (!value) {
       status.textContent = '';

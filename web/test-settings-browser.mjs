@@ -39,7 +39,7 @@ export async function testSettingsBrowser(evaluate, command) {
     document.querySelector('#task-bearer').value = 'memory-only';
     document.querySelector('[data-connect]').requestSubmit();
     document.querySelector('[data-page=settings]').click();
-    document.querySelector('[data-settings-refresh]').click();
+    document.querySelector('[data-settings-tab=execution]').click();
   })()`);
   await waitFor('!document.querySelector("[data-policy-fields]").disabled');
   assert.match(await evaluate('document.querySelector("[data-settings-authority]").textContent'), /operator.*policy-v1/);

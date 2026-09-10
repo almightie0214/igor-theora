@@ -25,7 +25,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
       return { ok: true, json: async () => structuredClone(value) };
     };
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'token';
-    document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-rotation-refresh]').click();
+    document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=rotation]').click();
   })()`);
   await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-resource-more]").disabled');
   const guidance = await evaluate('document.querySelector("[data-rotation-form]").textContent');
@@ -35,7 +35,9 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.doesNotMatch(guidance, /새 invocation별 순차 선택/);
   assert.match(await evaluate('document.querySelector("[data-selection-list] summary").textContent'), /run_continuity/);
   assert.match(await evaluate('document.querySelector("[data-resource-list]").textContent'), /다른 Project 1.*quarantine 1/);
-  await evaluate(`document.querySelector('#rotation-mode').value = 'sequential'; document.querySelector('#rotation-mode').dispatchEvent(new Event('change')); document.querySelector('[data-rotation-form]').requestSubmit(); document.querySelector('[data-rotation-form]').requestSubmit()`);
+  await evaluate(`document.querySelector('[data-rotation-mode=sequential]').click()`);
+  assert.equal(await evaluate('document.querySelector("[data-rotation-mode=sequential]").getAttribute("aria-pressed")'), 'true');
+  await evaluate(`document.querySelector('[data-rotation-form]').requestSubmit(); document.querySelector('[data-rotation-form]').requestSubmit()`);
   await waitFor('!document.querySelector("[data-rotation-retry]").hidden');
   assert.equal(await evaluate('rotationCalls.filter(([r]) => r === "/api/studio/rotation").length'), 1);
   await evaluate(`document.querySelector('[data-page=work]').click(); document.querySelector('#task-bearer').value = 'renewed'; document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click()`);

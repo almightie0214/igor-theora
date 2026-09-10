@@ -10,11 +10,11 @@ const json = data => el('pre', JSON.stringify(data, null, 2));
 export function mountRunDetail(container, goal, task, api, previous, laneMessages) {
   const root = el('section'); root.className = 'run-detail';
   root.setAttribute('aria-label', 'NodeRun 이력과 evidence');
-  root.innerHTML = `<h3>현재 / 과거 NodeRun</h3><p>Implement → Prepare → Gate → Review → Publish · Fix/Review round는 같은 Node의 retry와 별개입니다.</p>
+  root.innerHTML = `<div data-tabs role="tablist" aria-label="Run evidence 탭"></div><details class="run-selection" open><summary>현재 / 과거 NodeRun</summary>
     <button type="button" data-refresh-runs>Run 이력 새로고침</button><p data-run-status role="status"></p>
     <label>NodeRun 선택<select data-run><option value="">Run을 선택하세요</option></select></label>
     <p data-run-identity></p><label>AgentRun / Lane 선택<select data-agent><option value="">AgentRun을 선택하세요</option></select></label>
-    <p data-studio-status></p><div data-tabs role="tablist" aria-label="Run evidence 탭"></div><div data-panel role="tabpanel" tabindex="0"></div>`;
+    <p data-studio-status></p></details><div data-panel role="tabpanel" tabindex="0"></div>`;
   container.append(root);
   const find = selector => root.querySelector(selector);
   const tabs = ['개요', '전체 로그', 'Agent Lane', 'checkpoint', 'manifest', '변경·검토'];

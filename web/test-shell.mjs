@@ -13,6 +13,9 @@ import { testSettingsBrowser } from './test-settings-browser.mjs';
 import { testRoleSettingsBrowser } from './test-role-settings-browser.mjs';
 import { testAccountSettingsBrowser } from './test-account-settings-browser.mjs';
 import { testRotationSettingsBrowser } from './test-rotation-settings-browser.mjs';
+import { testWorkspaceBrowser } from './test-workspace-browser.mjs';
+import { testLayoutBrowser } from './test-layout-browser.mjs';
+import { testActivityBrowser } from './test-activity-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -22,10 +25,15 @@ const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
 const allowed = new Set(['index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
+for (const asset of ['development-session.js', 'development-triage.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
   const name = req.url === '/' ? 'index.html' : req.url.slice(1);
+  if (name === 'reference.html' && process.env.THEORA_UI_REFERENCE) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(await readFile(process.env.THEORA_UI_REFERENCE)); return;
+  }
   if (!allowed.has(name)) { res.writeHead(404).end(); return; }
   res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html');
@@ -82,7 +90,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(await evaluate('document.querySelector("[aria-current=page]").dataset.page'), 'work');
-  assert.equal(await evaluate('document.querySelector(".scope-bar button").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("[data-scope-preview]").disabled'), true);
   assert.match(await evaluate('document.querySelector(".freshness").textContent'), /미연결/);
   // Real keyboard events: skip link, native navigation activation, focused title.
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -129,7 +137,7 @@ try {
   await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), true);
   assert.equal(await evaluate('document.activeElement.id'), 'fixture-task');
-  await evaluate('testShell.navigate("settings"); document.querySelector("#theme-choice").value="ocean"; document.querySelector("#theme-choice").dispatchEvent(new Event("change"))');
+  await evaluate('testShell.navigate("settings"); testShell.settings("theme"); document.querySelector("#theme-choice").value="ocean"; document.querySelector("#theme-choice").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.documentElement.dataset.theme'), 'ocean');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await evaluate('testShell.navigate("work")');
@@ -141,8 +149,9 @@ try {
   }
   await evaluate('testShell.setFreshness("current")');
   assert.equal(await evaluate('document.querySelector(".freshness").hidden'), true);
-  assert.equal(requests.some(url => url.startsWith('/api/')), false, 'Shell must never dispatch');
+  assert.equal(requests.some(url => url.startsWith('/api/') && url !== '/api/local-session'), false, 'Shell bootstrap must never dispatch owner commands');
   assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  await testWorkspaceBrowser(evaluate, command, scratch);
   await testTaskBrowser(evaluate, command);
   await testGraphBrowser(evaluate, command);
   await testScopeBrowser(evaluate, command);
@@ -152,6 +161,8 @@ try {
   await testRoleSettingsBrowser(evaluate, command);
   await testAccountSettingsBrowser(evaluate, command);
   await testRotationSettingsBrowser(evaluate, command);
+  await testActivityBrowser(evaluate);
+  await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

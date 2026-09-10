@@ -39,6 +39,7 @@ export async function testTaskBrowser(evaluate, command) {
     assert.fail(`Timed out: ${expression}`);
   };
   await waitFor('document.querySelector("[data-list-status]").textContent.includes("0 Goal")');
+  await evaluate('document.querySelector("[data-mode=list]").click()');
   assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
   assert.match(await evaluate('document.querySelector("[data-goals]").textContent'), /등록된 Goal \/ Task가 없습니다/);
   await evaluate(`document.querySelector('.task-intake').open = true;
@@ -79,7 +80,7 @@ export async function testTaskBrowser(evaluate, command) {
   assert.equal(await evaluate('taskCalls.every(([route]) => ["/api/flow/tasks/query", "/api/flow/publish"].includes(route))'), true);
   assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
-  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'intake/list usable at 320px');
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'intake/list usable at 320px: ' + JSON.stringify(await evaluate('[...document.querySelectorAll("body *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,8).map(el => [el.tagName,el.className,el.getBoundingClientRect().right])')));
   // A committed publish with a lost response stays locked through denied retries
   // and an explicit session renewal, even when list refresh already sees the Goal.
   await evaluate(`window.recoveryBodies = [];

@@ -1,15 +1,18 @@
 import { RotationSettingsController, rotationModes } from './rotation-settings-model.js';
+import { arrangeSettingsForm } from './settings-view.js';
+import { icon } from './lucide.js';
 
 export function mountRotationSettings(shell) {
   const root = document.createElement('section');
-  root.className = 'scope-controls';
-  shell.slot('global-settings').append(root);
+  root.className = 'settings-editor-body';
+  shell.slot('rotation-settings').append(root);
   root.innerHTML = `
     <h3>전역 Rotation 정책 · Studio</h3>
     <p>현재 활성 provider: OpenAI / Codex. 다른 provider/model fallback은 별도 승인 정책이며 account rotation이 아닙니다.</p>
     <button type="button" data-rotation-refresh disabled>정책 / resource 새로고침</button><p data-rotation-freshness role="status"></p>
     <form data-rotation-form class="task-form"><fieldset data-rotation-fields disabled><legend>OpenAI 선택 정책</legend>
-      <label for="rotation-mode">새 admission이 참조할 정책</label><select id="rotation-mode"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option><option value="headroom">여유 우선</option></select>
+      <div class="policy-choice-grid">${[['continuity','git-branch','연속성 우선','사용 가능한 직전 계정을 우선합니다.'],['sequential','rotate-cw','순차 분산','새 Run을 승인된 계정에 순서대로 배정합니다.'],['headroom','activity','여유 우선','예약 점유율이 낮은 계정을 우선합니다.']].map(([mode,glyph,label,description]) => `<button type="button" class="policy-choice" data-rotation-mode="${mode}" aria-pressed="${mode === 'continuity'}">${icon(glyph)}<strong>${label}</strong><span>${description}</span></button>`).join('')}</div>
+      <label class="sr-only" for="rotation-mode">새 admission이 참조할 정책</label><select id="rotation-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option><option value="headroom">여유 우선</option></select>
       <p>현재 Codex production의 rotation은 Run 사이의 최초 account 선택에 적용됩니다. 연속성 우선: 허용·가용한 직전 계정 유지. 순차 분산: Run 사이의 최초 account 선택을 순차 분산. 여유 우선: Flow의 현재 예약 점유율 기준이며 미보고 원격 quota를 추정하지 않습니다.</p>
       <p>Codex는 pool을 승인한 Run도 후속 invocation에서는 첫 account를 유지합니다. 이 선택 이유는 run_continuity이며 회전 횟수에서 제외됩니다. 다른 account/principal·catalog로 바꾸려면 새로 승인된 Run이 필요합니다.</p>
       <button type="submit">정책 저장</button>
@@ -26,7 +29,12 @@ export function mountRotationSettings(shell) {
     <h4>선택 / 전환 이유와 invocation 이력</h4><p>전역 이력을 오래된 순서로 조회합니다. 각 항목의 실제 policy·admission 제약·reservation identity를 대조하세요. Usage는 provider 보고값이며 Flow 정산·잔여 예산을 뜻하지 않습니다.</p>
     <div data-selection-list></div><button type="button" data-resource-more disabled>선택 이력 다음 50개</button>
     <p>Unknown effect/quarantine은 trusted reconciliation 전까지 보존됩니다. 강제 slot 해제·성공 처리·재호출 버튼은 제공하지 않습니다.</p>`;
+  arrangeSettingsForm(root);
   const find = s => root.querySelector(s);
+  for (const choice of root.querySelectorAll('[data-rotation-mode]')) choice.addEventListener('click', () => {
+    find('#rotation-mode').value = choice.dataset.rotationMode;
+    find('#rotation-mode').dispatchEvent(new Event('input', { bubbles: true }));
+  });
   let model, dirty = false, base = null, accepted;
   function reset() { base = model?.policy?.Revision ?? null; find('#rotation-mode').value = model?.policy?.Mode ?? 'continuity'; dirty = false; }
   function render() {
@@ -34,6 +42,7 @@ export function mountRotationSettings(shell) {
     const cmd = model.command;
     if (cmd.state === 'accepted' && accepted !== cmd.payload.Command) { accepted = cmd.payload.Command; dirty = false; }
     if (!dirty) reset();
+    for (const choice of root.querySelectorAll('[data-rotation-mode]')) choice.setAttribute('aria-pressed', String(choice.dataset.rotationMode === find('#rotation-mode').value));
     const conflict = base !== model.policy?.Revision;
     find('[data-rotation-fields]').disabled = !model.canMutate || conflict;
     find('[data-rotation-refresh]').disabled = model.busy || model.resourceBusy;
@@ -63,10 +72,12 @@ export function mountRotationSettings(shell) {
     find('[data-resource-more]').disabled = model.resourceBusy || !model.resources?.Studio.Data.More;
   }
   find('[data-rotation-refresh]').onclick = () => model?.refresh();
-  find('#rotation-mode').onchange = () => { dirty = true; };
+  const editPolicy = () => { dirty = true; render(); };
+  find('#rotation-mode').onchange = editPolicy;
+  find('#rotation-mode').oninput = editPolicy;
   find('[data-rotation-reset]').onclick = () => { reset(); render(); };
   find('[data-rotation-form]').onsubmit = async event => { event.preventDefault(); try { await model?.save(find('#rotation-mode').value, base); } catch (error) { model.error = error.message; render(); } };
   find('[data-rotation-retry]').onclick = () => model?.retry();
   find('[data-resource-more]').onclick = () => model?.loadResources(true);
-  return { connect(project, api) { if (!model) model = new RotationSettingsController(project, api, render); else void model.refresh(); render(); } };
+  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) model = new RotationSettingsController(project, api, render); else void model.refresh(); render(); } };
 }

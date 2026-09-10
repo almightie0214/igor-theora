@@ -1,8 +1,10 @@
 import { AccountSettingsController } from './account-settings-model.js';
+import { arrangeSettingsForm } from './settings-view.js';
+import { mountAccountTable } from './settings-summaries.js';
 
 export function mountAccountSettings(shell) {
   const root = shell.slot('global-settings');
-  root.classList.add('scope-controls');
+  root.classList.add('settings-editor-body');
   root.innerHTML = `
     <h3>전역 Provider account · Studio</h3>
     <p>현재 지원: Codex (OpenAI) 자체 OAuth. 다른 Project도 같은 account/group을 공유합니다. Secret은 provider 인증 창에서만 입력하며 서버 보안 저장소에 보관합니다. API key/token 입력·조회·복사는 제공하지 않습니다.</p>
@@ -28,7 +30,16 @@ export function mountAccountSettings(shell) {
     <p data-account-login-status role="status">OAuth 시도 없음</p><button type="button" data-account-status disabled>OAuth 상태 조회</button><button type="button" data-account-cancel disabled>OAuth 로그인 시도만 취소</button>
     <details><summary>마지막 카탈로그 / 사용량 관측</summary><p data-account-observation-status role="status">관측 없음</p><pre data-account-observation></pre></details>
     <p data-account-error role="status"></p>`;
+  arrangeSettingsForm(root);
   const find = selector => root.querySelector(selector);
+  const updateTable = mountAccountTable(root, id => {
+    find('#account-choice').value = id;
+    find('#account-choice').dispatchEvent(new Event('change'));
+    editPanel.open = true; find('#account-name').focus();
+  });
+  const editPanel = document.createElement('details'); editPanel.className = 'settings-disclosure';
+  const editTitle = document.createElement('summary'); editTitle.textContent = '선택한 계정 관리'; editPanel.append(editTitle);
+  find('[data-account-edit]').before(editPanel); editPanel.append(find('[data-account-edit]'));
   let model, draftRevision = null, dirty = false, accepted;
   const selected = () => model?.accounts.find(a => a.ID === find('#account-choice').value);
   function reset() {
@@ -47,6 +58,7 @@ export function mountAccountSettings(shell) {
     if (cmd.state === 'accepted' && accepted !== cmd.payload.Command) { accepted = cmd.payload.Command; dirty = false; }
     if (!dirty) reset();
     const a = selected(), conflict = a && draftRevision !== a.Revision;
+    updateTable(model.accounts, model.canMutate);
     const mutable = model.canMutate && !!a && !conflict;
     choice.disabled = model.busy || cmd.state === 'pending';
     find('[data-account-refresh]').disabled = model.busy;
@@ -102,5 +114,5 @@ export function mountAccountSettings(shell) {
   find('[data-account-retry]').onclick = () => model?.retry();
   find('[data-account-status]').onclick = () => model?.loginAction('status');
   find('[data-account-cancel]').onclick = () => model?.loginAction('cancel');
-  return { connect(project, api) { if (!model) model = new AccountSettingsController(project, api, render); else void model.refresh(); render(); } };
+  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) model = new AccountSettingsController(project, api, render); else void model.refresh(); render(); } };
 }

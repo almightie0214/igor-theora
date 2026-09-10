@@ -1,6 +1,7 @@
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
+import { icon } from './lucide.js';
 
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -25,7 +26,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   let snapshot, active, generation = 0;
   const draft = element('p', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
   draft.dataset.endpoints = '';
-  shell.slot('scope').prepend(draft);
+  shell.slot('scope').querySelector('[data-endpoint-slot]').append(draft);
 
   function updateSelection() {
     for (const viewport of viewports) viewport.updateSelection();
@@ -55,9 +56,17 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       element('p', 'Source overlap 위험: 미보고 · 같은 source path의 수정 예정은 통합 충돌 위험이며 물리 workspace/계정 대기나 영구 dependency가 아닙니다.'),
       element('h3', 'Task 내부 Execution Graph / NodeRun'),
       element('p', '아래 내부 Node는 Task Graph의 종료점이 아닙니다. 현재 시작 후보·과거 Run 상세는 별도 owner evidence로 확인합니다.', 'muted'));
+    const overview = element('div', undefined, 'task-overview');
+    const existing = [...container.children];
+    overview.append(...existing.slice(1, 5));
+    const explanation = element('details', undefined, 'inspector-explanation');
+    explanation.append(element('summary', '의존성과 자원 안내'), ...existing.slice(5, 7));
+    const execution = element('details', undefined, 'runtime-details');
+    execution.append(element('summary', 'Task 내부 단계와 대기 이유'), ...existing.slice(7));
+    container.append(overview, explanation, execution);
     const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
     evidence.setAttribute('role', 'status');
-    container.append(evidence);
+    execution.append(evidence);
     if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, queryEvidence, detailState, laneMessages);
     try {
       const runtime = await queryRuntime(goal.Bundle.ID);
@@ -87,7 +96,12 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     node.dataset.task = task.ID;
     node.dataset.goal = goal.Bundle.ID;
     node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
-    node.append(element('strong', task.Objective), element('span', `${task.Key} · ${goal.Tasks[task.ID] ?? '조회 불가'}`));
+    node.dataset.state = goal.Tasks[task.ID] ?? 'unknown';
+    const code = element('span', task.Key, 'node-code');
+    const state = goal.Tasks[task.ID] ?? '조회 불가';
+    const glyphs = { succeeded: 'circle-check', active: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
+    const stateBadge = element('span', undefined, 'node-state'); stateBadge.innerHTML = icon(glyphs[state] || 'info'); stateBadge.append(document.createTextNode(state));
+    node.append(code, element('strong', task.Objective), stateBadge);
     for (const name of ['selected', 'relation']) { const label = element('span'); label.dataset[name] = ''; node.append(label); }
     const choose = event => {
       selectEndpoint(selected, node.dataset.identity, event.shiftKey || event.ctrlKey || event.metaKey);

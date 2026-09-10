@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -33,6 +34,9 @@ func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 }
 
 func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig, development *DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
+	if apiConfig.ListenPort < 0 || apiConfig.ListenPort > 65535 {
+		return nil, "", errors.New("invalid loopback port")
+	}
 	rt, err := openRuntime(ctx, runtimeConfig)
 	if err != nil {
 		return nil, "", err
@@ -43,7 +47,7 @@ func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 			return nil, "", err
 		}
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(apiConfig.ListenPort)))
 	if err != nil {
 		_ = rt.Close()
 		return nil, "", err

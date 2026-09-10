@@ -1,11 +1,12 @@
 import { SettingsController, budgetFields, parseLimits } from './project-settings-model.js';
 import { mountRoleSettings } from './role-settings.js';
+import { arrangeSettingsForm } from './settings-view.js';
 
 const budgetLabels = { MaxSteps: '최대 steps', InputTokens: '입력 tokens', OutputTokens: '출력 tokens', ReasoningTokens: '추론 tokens', CostMicros: '비용 (micros)', WallMilliseconds: '시간 (milliseconds)' };
 export function mountProjectSettings(shell) {
   const root = shell.slot('project-settings');
   root.innerHTML = `
-    <div class="scope-controls">
+    <div class="settings-editor-body">
       <h3>Project 실행 설정</h3>
       <p>이후 새 admission에 적용합니다. 기존 Run snapshot·소비·미정산 usage와 예약은 보존하며 예산을 자동 충전하지 않습니다. 동시성 축소는 기존 Run을 취소하지 않습니다.</p>
       <button type="button" data-settings-refresh disabled>실행 설정 / 승인 상태 새로고침</button>
@@ -50,10 +51,10 @@ export function mountProjectSettings(shell) {
       </form>
       <p data-approval-status role="status">명시 승인 조회 전 · 실행 허가 없음</p>
       <details><summary>원본 승인 · 현재 만료 / stale / revocation evidence</summary><pre data-approval-evidence></pre></details>
-      <section data-role-settings aria-label="Project 역할별 모델"></section>
     </div>`;
   const find = selector => root.querySelector(selector);
-  const roleSettings = mountRoleSettings(find('[data-role-settings]'));
+  arrangeSettingsForm(root);
+  const roleSettings = mountRoleSettings(shell.slot('role-settings'));
   let model, shownProfiles = '', shownAuthority = '', draftRevision = null, draftDirty = false, acceptedPolicyCommand;
   function resetPolicyDraft() {
     const p = model.policy;
@@ -146,6 +147,8 @@ export function mountProjectSettings(shell) {
   find('[data-policy-query]').addEventListener('submit', event => { event.preventDefault(); void action(() => model.lookupPolicy(find('#settings-policy-revision').value)); });
   find('[data-approval-query]').addEventListener('submit', event => { event.preventDefault(); void model?.lookupApproval(find('#settings-approval-command').value.trim()); });
   return {
+    refresh: () => model?.refresh(),
+    refreshRoles: () => roleSettings.refresh(),
     connect(project, api) {
       roleSettings.connect(project, api);
       if (!model) model = new SettingsController(project, api, render);

@@ -1,0 +1,425 @@
+/* Nested settings navigation and one content column match the reference. */
+.settingslayout {
+  display: grid;
+  grid-template-columns: 173px minmax(0, 1050px);
+  gap: 26px;
+  max-width: 1320px;
+}
+.settingsnav {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  position: sticky;
+  top: 0;
+}
+.settingsnav .navsection {
+  padding: 10px 12px 5px;
+  letter-spacing: 1px;
+}
+.settingsnav .navsection:not(:first-child) {
+  margin-top: 8px;
+}
+.settingsnav button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  padding: 9px 12px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  gap: 8px;
+}
+.settingsnav .icon {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+}
+.settingsnav [aria-current="page"] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 600;
+}
+.settingscontent {
+  min-width: 0;
+}
+.settingscard {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.settingscard-head {
+  padding: 19px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.settingscard h3 {
+  font-size: 15px;
+  font-weight: 620;
+}
+.settingscard-head p {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.settingrow {
+  padding: 17px 22px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--border);
+  min-height: 55px;
+}
+.settingrow:last-child {
+  border-bottom: 0;
+}
+.settinglabel,
+.settingrow > label {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 550;
+}
+.settinglabel small,
+.settingrow > label small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 4px;
+}
+.settingvalue {
+  text-align: right;
+  font-size: 12px;
+}
+.settingrow input,
+.settingrow select,
+.settingrow textarea {
+  width: 210px;
+  font-size: 11px;
+}
+.settingsnote {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 4px;
+}
+.settings-editor {
+  min-width: 0;
+}
+.settings-editor > h3,
+.settings-editor-body > h3 {
+  font-size: 15px;
+  font-weight: 620;
+  margin-bottom: 6px;
+}
+.settings-editor > p,
+.settings-editor-body > p {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 7px 0;
+}
+.settings-editor > button,
+.settings-editor-body > button {
+  margin: 6px 6px 8px 0;
+  font-size: 11px;
+}
+.settings-editor > details,
+.settings-editor-body > details {
+  font-size: 11px;
+  padding: 10px 0;
+}
+.settings-editor .task-form {
+  gap: 8px;
+  margin: 16px 0;
+}
+.settings-editor fieldset {
+  padding: 0;
+  margin: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+.settings-editor legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 8px;
+  margin-left: 14px;
+}
+.settings-editor fieldset > p {
+  padding: 12px 22px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.settings-editor fieldset > label {
+  padding: 12px 22px;
+}
+.settings-editor fieldset > button {
+  margin: 14px 0 14px 22px;
+}
+.settings-editor [role="status"] {
+  overflow-wrap: anywhere;
+}
+.settings-editor form:not(:has(fieldset)) {
+  padding: 16px 22px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.settings-editor form:not(:has(fieldset)) > input {
+  width: min(100%, 400px);
+}
+.settings-editor .panel {
+  margin-top: 22px;
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.settings-editor .scope-controls {
+  display: block;
+}
+.settings-editor .task-form input[type="checkbox"] {
+  width: auto;
+}
+.themegrid {
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.themechoice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  padding: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 11px;
+}
+.themechoice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.theme-preview {
+  height: 70px;
+  display: grid;
+  grid-template-columns: 24% 1fr;
+  grid-template-rows: repeat(3, 1fr);
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+.theme-preview > span {
+  grid-row: 1/-1;
+  background: var(--surface-subtle);
+  border-radius: 3px;
+}
+.theme-preview > i {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.theme-preview > i:last-child {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+@media (min-width: 1700px) {
+  .settingslayout {
+    grid-template-columns: 190px minmax(0, 1150px);
+  }
+}
+@media (max-width: 1200px) {
+  .settingslayout {
+    grid-template-columns: 146px minmax(0, 1fr);
+    gap: 17px;
+  }
+  .themegrid {
+    gap: 8px;
+  }
+}
+@media (max-width: 700px) {
+  .settingslayout {
+    display: block;
+  }
+  .settingsnav {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 15px;
+    gap: 5px;
+  }
+  .settingsnav .navsection {
+    display: none;
+  }
+  .settingsnav button {
+    width: auto;
+    font-size: 10px;
+    padding: 7px;
+    margin: 0;
+  }
+  .settingscard-head {
+    padding: 17px 16px;
+  }
+  .settingrow {
+    padding: 14px;
+    gap: 9px;
+  }
+  .settingvalue {
+    max-width: 55%;
+    overflow-wrap: anywhere;
+  }
+  .settingrow input,
+  .settingrow select,
+  .settingrow textarea {
+    width: 130px;
+  }
+  .settinglabel,
+  .settingrow > label {
+    font-size: 11px;
+  }
+  .settingscard h3 {
+    font-size: 14px;
+  }
+  .themegrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px;
+  }
+  .settings-editor fieldset > p {
+    padding: 12px 14px;
+  }
+}
+.role-card {
+  padding: 19px 20px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  margin: 13px 0;
+}
+.role-card header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 13px;
+}
+.role-card header > .icon {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  padding: 7px;
+  background: var(--selected);
+  border-radius: 8px;
+  color: var(--accent);
+}
+.role-card header > div {
+  flex: 1;
+}
+.role-card header h3 {
+  font-size: 14px;
+}
+.role-card header p {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.role-card header button {
+  font-size: 10px;
+  min-height: 28px;
+}
+.role-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.3fr;
+  gap: 12px;
+}
+.role-fields small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.role-fields p {
+  font-size: 11px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+.settings-disclosure {
+  margin: 16px 0;
+}
+.settings-disclosure > summary {
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.account-table-scroll {
+  overflow: auto;
+}
+.account-table table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 500px;
+}
+.account-table th {
+  font-size: 10px;
+  font-weight: 550;
+  color: var(--muted);
+  text-align: left;
+  background: var(--surface-subtle);
+  padding: 11px 14px;
+}
+.account-table td {
+  font-size: 11px;
+  padding: 15px 14px;
+  border-top: 1px solid var(--border);
+}
+.account-table td button {
+  font-size: 10px;
+  min-height: 27px;
+}
+.policy-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  padding: 18px 20px;
+}
+.policy-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 15px 12px;
+  background: var(--bg);
+}
+.policy-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--accent);
+}
+.policy-choice strong {
+  font-size: 11px;
+  margin: 5px 0;
+}
+.policy-choice span:not(.icon) {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+@media (max-width: 700px) {
+  .role-fields {
+    grid-template-columns: 1fr;
+  }
+  .policy-choice-grid {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+  .role-card {
+    padding: 16px;
+  }
+}

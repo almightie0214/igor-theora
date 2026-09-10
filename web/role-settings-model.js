@@ -39,6 +39,20 @@ export class RoleSettingsController {
     this.validation = result;
     return result.Valid && result.Issues.length === 0;
   }
+  async observeAccounts(ids) {
+    if (!this.canMutate) throw new Error('현재 역할 설정과 권한을 먼저 조회하세요.');
+    if (!ids.length || ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) throw new Error('조회할 계정을 중복 없이 선택하세요.');
+    this.busy = true; this.error = ''; this.changed();
+    try {
+      const observations = [];
+      for (const id of ids) {
+        const result = await this.api('/api/studio/accounts/observe', { Project: this.project, Account: id });
+        if (result?.Project !== this.project || result.Account !== id || typeof result.Catalog?.Revision !== 'string' || !result.Catalog.Revision || !Array.isArray(result.Catalog.Models) || result.Catalog.Models.some(model => typeof model.ID !== 'string' || !model.ID)) throw new Error('계정 카탈로그 응답이 일치하지 않습니다.');
+        observations.push({ Account: id, Revision: result.Catalog.Revision, Models: result.Catalog.Models.map(model => ({ ID: model.ID, Efforts: model.Efforts, Tiers: model.Tiers })) });
+      }
+      return observations;
+    } finally { this.busy = false; this.changed(); }
+  }
   async check(route, baseRevision) {
     if (!this.canMutate) return;
     this.checkDraft(route, baseRevision);

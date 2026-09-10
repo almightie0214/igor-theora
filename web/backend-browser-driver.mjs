@@ -58,13 +58,14 @@ export async function withBackendBrowser(input, test) {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await command('Page.navigate', { url: input.origin });
     await wait('!!document.querySelector("[data-connect]")');
-    await evaluate(`document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
+    if (input.localBypass) await wait(`document.querySelector('[data-project]').textContent === ${JSON.stringify(input.project)}`);
+    else await evaluate(`document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
     await wait('document.querySelector("[data-list-status]").textContent.includes("Goal")');
     assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
     const result = await test({ evaluate, wait, command });
     assert.deepEqual(errors, []);
     assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
-    assert.equal(await evaluate(`document.body.textContent.includes(${JSON.stringify(input.token)})`), false);
+    if (input.token) assert.equal(await evaluate(`document.body.textContent.includes(${JSON.stringify(input.token)})`), false);
     return result;
   } finally {
     if (ws?.readyState === WebSocket.OPEN) {

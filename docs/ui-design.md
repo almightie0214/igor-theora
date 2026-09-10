@@ -31,6 +31,14 @@ Project / 업무 탐색
 
 목록/Graph는 동일한 selection, active scope와 owner projection을 사용한다. 보기 전환으로 종료점이 사라지거나 새 실행이 시작되지 않는다. 여러 Goal/Task를 동시에 펼쳐 볼 수 있다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸되 선택·실행 범위를 잃지 않는다.
 
+초기 보기는 Task Graph다. Sidebar와 작업 영역의 Goal 선택기는 동일한 표시 필터를 공유하고 좁은 화면에서도 전체 Goal로 복귀할 수 있다. 상단 수치와 진행률은 마지막 Flow 목록 snapshot의 Goal/Task 수, `active` Task 수, `succeeded` 비율만 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot과 freshness 경고를 함께 유지한다.
+
+프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Scope는 선택 방식과 미리보기를 우선 표시하며 승인 evidence를 받은 뒤 승인 버튼을 드러낸다. 현재 승인 범위와 pause/drain은 접을 수 있는 상세로 제공하되 미확인 command, 재확인 동작과 조회 실패는 숨기지 않는다. Paper의 보라색 accent와 점선 canvas, 어두운 Slate/Midnight/Graphite와 나머지 테마는 같은 presentation token을 사용한다.
+
+화면 틀은 목업처럼 sidebar·topbar·content·footer로 분리하고 전체 문서 대신 content가 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 역할별 모델, 실행·예산, Provider 계정, Rotation 정책, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
+
+아이콘은 직접 그리지 않고 무료 라이선스 asset을 사용한다. 현재 bundle은 Lucide이며 고정 source revision과 ISC/MIT 고지를 보존한다. 에이전트 페이지는 Crew의 등록 정보, 실행 기록 페이지는 선택 Goal의 Flow Run history를 명시적으로 조회한다. 표시용 예시 Agent나 실행 기록은 production에 삽입하지 않는다.
+
 ## 3. 클릭, 선택과 실행
 
 Task를 클릭하면 즉시 그 Task가 종료점으로 선택되고 상세 패널이 열린다. 패널 안에서 다시 선택하는 두 번째 단계를 요구하지 않는다. Shift/Ctrl/Command 클릭은 여러 종료점을 추가·해제한다. 키보드 Enter/Space도 같은 선택 동작을 제공한다.
@@ -111,6 +119,8 @@ Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연�
 색상은 token으로 분리한다. 승인된 예시는 Paper, Slate, Midnight, Graphite, Forest, Sand, Rose, Lavender, Ocean, Contrast다. 테마를 바꾸어도 상태/선택 의미는 텍스트·아이콘·선 모양으로 유지한다. 화면에 불필요한 `실시간 연결 중` 장식을 두지 않는다. 실제 stale/disconnected 상태는 데이터 freshness와 disabled mutation 이유로 표시한다.
 
 ## 9. API, 보안과 상태
+
+사용자가 허용한 임시 로컬 개발 모드는 `--local-no-auth`로 명시한다. 이 경우 모든 로컬 브라우저가 Project metadata를 조회해 자동 연결하며 bearer 입력·브라우저 저장은 사용하지 않는다. IPv4 loopback bind, loopback peer, 정확한 Host/Origin, cross-site 거부와 기존 owner authority/CAS는 유지한다. 기본 인증 모드와 외부 연결의 보안 정책을 자동 변경하지 않는다. SSH와 외부 챗봇 인증은 후속 설계로 남긴다.
 
 Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업무 정본이 되지 않는다. Flow가 Graph와 범위/ready, Crew가 role 설정, Studio가 account/Room/Lane, Maestro가 process/incident를 소유한다. 재접속은 event cursor와 snapshot revision을 재대조하며 보이지 않는 화면에서도 이미 승인된 scope를 임의로 바꾸지 않는다.
 

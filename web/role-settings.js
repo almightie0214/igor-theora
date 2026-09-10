@@ -1,4 +1,6 @@
 import { RoleSettingsController, roles, roleDraft } from './role-settings-model.js';
+import { arrangeSettingsForm } from './settings-view.js';
+import { mountRoleCards } from './settings-summaries.js';
 
 export function mountRoleSettings(root) {
   root.innerHTML = `
@@ -14,6 +16,7 @@ export function mountRoleSettings(root) {
         <label for="role-reserve">명시적 local reserve tokens</label><input id="role-reserve" type="number" min="1" max="9007199254740991" step="1" required>
         <label for="role-mode">계정 선택 방식</label><select id="role-mode"><option value="pool">승인 pool</option><option value="fixed">고정 account · rotation 없음</option></select>
         <label for="role-accounts">Account ID와 exact catalog revision (한 줄에 account=revision)</label><textarea id="role-accounts" rows="4" required spellcheck="false" aria-describedby="role-account-help"></textarea>
+        <button type="button" data-role-catalog>계정의 최신 모델 목록 불러오기</button><p data-role-catalog-status role="status"></p><datalist id="role-model-options"></datalist>
         <p id="role-account-help">고정 방식은 한 account만 입력하세요. Pool은 Project 승인 subset만 사용하며 전역 전체 계정을 허용하지 않습니다. 저장된 Studio 관측만 검증하고 미관측·stale catalog를 지원으로 간주하지 않습니다. Secret이나 credential을 입력하지 마세요.</p>
         <label for="role-policy">Studio route policy ID</label><input id="role-policy" required autocomplete="off">
         <label for="role-policy-revision">Route policy revision</label><input id="role-policy-revision" required autocomplete="off">
@@ -28,7 +31,19 @@ export function mountRoleSettings(root) {
     <form data-role-query class="task-form"><label for="role-history-revision">과거 Crew exact revision</label><input id="role-history-revision" type="number" min="1" max="9007199254740991" step="1" required><button type="submit" data-role-query-button disabled>과거 설정 조회</button></form>
     <details><summary>과거 Crew 설정 · 현재 Run과 별개</summary><pre data-role-history></pre></details>
     <p data-role-error role="status"></p>`;
+  arrangeSettingsForm(root);
   const find = selector => root.querySelector(selector);
+  find('#role-Model').setAttribute('list', 'role-model-options');
+  const updateCards = mountRoleCards(root, id => {
+    if (!model?.canMutate) return;
+    find('#role-choice').value = id;
+    find('#role-choice').dispatchEvent(new Event('change'));
+    editor.open = true;
+    find('#role-Provider').focus();
+  });
+  const editor = document.createElement('details'); editor.className = 'settings-disclosure';
+  const editorTitle = document.createElement('summary'); editorTitle.textContent = '역할 모델 편집'; editor.append(editorTitle);
+  find('[data-role-form]').before(editor); editor.append(find('[data-role-form]'));
   let model, draftRevision = null, dirty = false, acceptedCommand;
   const json = (selector, value) => { find(selector).textContent = value ? JSON.stringify(value, null, 2) : '조회 전'; };
   function reset() {
@@ -65,6 +80,7 @@ export function mountRoleSettings(root) {
   function render() {
     if (!model) return;
     const cmd = model.command, current = model.current;
+    updateCards(current, model.canMutate);
     if (cmd.state === 'accepted' && acceptedCommand !== cmd.payload.Command) { acceptedCommand = cmd.payload.Command; dirty = false; }
     if (current && !model.busy && cmd.state !== 'pending' && (!dirty || draftRevision === null)) reset();
     const conflict = current && draftRevision !== current.Revision;
@@ -95,7 +111,23 @@ export function mountRoleSettings(root) {
   find('#role-choice').addEventListener('change', () => { reset(); render(); });
   find('[data-role-form]').addEventListener('input', () => { dirty = true; if (model) model.validation = null; render(); });
   find('[data-role-check]').addEventListener('click', () => { dirty = true; void action(() => model.check(readDraft(), draftRevision)); });
+  find('[data-role-catalog]').addEventListener('click', () => {
+    dirty = true;
+    void action(async () => {
+      const ids = find('#role-accounts').value.split(/\r?\n/).map(line => line.trim().split('=')[0]).filter(Boolean);
+      find('[data-role-catalog-status]').textContent = '계정의 최신 모델 목록 조회 중';
+      let observed;
+      try { observed = await model.observeAccounts(ids); }
+      catch (error) { find('[data-role-catalog-status]').textContent = '조회 실패 · 기존 카탈로그 초안을 유지했습니다.'; throw error; }
+      find('#role-accounts').value = observed.map(value => `${value.Account}=${value.Revision}`).join('\n');
+      const models = observed[0].Models.filter(value => observed.every(account => account.Models.some(other => other.ID === value.ID)));
+      find('#role-model-options').replaceChildren(...models.map(value => new Option(value.ID, value.ID)));
+      model.validation = null;
+      find('[data-role-catalog-status]').textContent = `공통 지원 모델 ${models.length}개 · 최신 카탈로그를 초안에 반영했습니다. 저장 전 검증하세요.`;
+      render();
+    });
+  });
   find('[data-role-form]').addEventListener('submit', event => { event.preventDefault(); dirty = true; void action(() => model.save(readDraft(), draftRevision)); });
   find('[data-role-query]').addEventListener('submit', event => { event.preventDefault(); void action(() => model.lookup(find('#role-history-revision').value)); });
-  return { connect(project, api) { if (!model) model = new RoleSettingsController(project, api, render); else void model.refresh(); render(); } };
+  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) model = new RoleSettingsController(project, api, render); else void model.refresh(); render(); } };
 }

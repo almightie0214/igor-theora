@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -20,6 +21,9 @@ import (
 // ceilings and principal are fixed for the session; changing them requires a new
 // session. No bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
+	// Temporary, explicit host opt-in for local development. Never HTTP input.
+	LocalAuthBypass bool `json:"-"`
+	ListenPort      int  `json:"-"`
 	// MaestroQuery is a trusted read-only peer connection. Bridge never opens or
 	// migrates Maestro's database. A missing peer is explicitly unavailable.
 	MaestroQuery      func(context.Context, flow.ProjectKey) ([]MaestroObservation, error) `json:"-"`
@@ -58,6 +62,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 		return nil, "", errors.New("local API requires Project, principal and authority revision")
 	}
 	// Detach pointer-valued budgets from the host's configuration.
+	bypass, port := c.LocalAuthBypass, c.ListenPort
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return nil, "", err
@@ -65,6 +70,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	if err = json.Unmarshal(raw, &c); err != nil {
 		return nil, "", err
 	}
+	c.LocalAuthBypass, c.ListenPort = bypass, port
 	session, token, err := NewOperatorCommands(rt.agents.store, origin)
 	if err != nil {
 		return nil, "", err
@@ -102,18 +108,16 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.serveShell(w, r) {
 		return
 	}
-	if !h.session.authorized(r) {
-		http.Error(w, "unauthorized", 401)
-		return
-	}
-	if r.Host != h.session.host || r.Header.Get("Origin") != h.session.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		http.Error(w, "origin denied", 403)
+	if !h.allowLocalRequest(w, r) {
 		return
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if h.closed {
 		http.Error(w, "session closed", 410)
+		return
+	}
+	if h.serveLocalSession(w, r) {
 		return
 	}
 	route, ok := h.routes[r.URL.Path]
@@ -131,6 +135,27 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.serveCommand(w, r, route)
+}
+
+func (h *LocalAPI) allowLocalRequest(w http.ResponseWriter, r *http.Request) bool {
+	if !h.config.LocalAuthBypass && !h.session.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return false
+	}
+	if r.Host != h.session.host || r.Header.Get("Origin") != h.session.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "origin denied", http.StatusForbidden)
+		return false
+	}
+	if h.config.LocalAuthBypass && !loopbackPeer(r.RemoteAddr) {
+		http.Error(w, "loopback required", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func loopbackPeer(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	return err == nil && net.ParseIP(host).IsLoopback()
 }
 
 func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route localRoute) {

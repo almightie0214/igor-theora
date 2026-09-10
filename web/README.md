@@ -1,8 +1,26 @@
 # 운영 화면 shell
 
-이 디렉터리는 [운영 UI 화면 계약](../docs/ui-design.md#2-화면-구조)의 presentation owner다. 작업 데이터, command receipt, credential, scheduler를 소유하지 않는다. 승인 v2 HTML 본문은 저장소에 없으므로 [보존된 reference 계약](../docs/mockups/README.md)을 구현하며 pixel-identical 복제를 주장하지 않는다.
+이 디렉터리는 [운영 UI 화면 계약](../docs/ui-design.md#2-화면-구조)의 presentation owner다. 작업 데이터, command receipt, credential, scheduler를 소유하지 않는다. 이전 화면 틀과 CSS를 교체하고 [목업 reference](../docs/mockups/README.md)의 레이아웃·밀도·탐색 구조에 기존 owner API를 연결한다.
+
+화면은 고정 sidebar, topbar, 페이지별 content scroll과 footer로 구성한다. 설정은 `settings-view.js`의 일반·역할별 모델·실행/예산·Provider 계정·Rotation·테마 중 하나만 표시한다. 역할 카드와 계정 표는 `settings-summaries.js`가 현재 owner snapshot을 표시하고, 실제 편집은 기존 controller와 exact command 경계를 사용한다. `role-settings`, `rotation-settings` slot은 `project-settings`, `global-settings`와 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
+
+`activity-view.js`는 에이전트와 실행 기록의 read-only 페이지다. 사용자가 조회하면 Crew registry/routes 또는 선택 Goal의 Flow Run history를 표시한다. Project/Goal identity와 늦은 응답을 검사하며 조회 실패 시 이전 데이터임을 명시한다. 이 페이지는 역할·Agent를 만들거나 Run을 실행하지 않는다.
+
+아이콘은 직접 제작하지 않고 Lucide의 무료 SVG를 `lucide.js`에 원형 그대로 bundle했다. 고정 upstream revision과 출처는 해당 파일 상단, ISC/MIT 고지는 `LUCIDE-LICENSE.txt`에 보존한다. 런타임에 CDN·외부 폰트·아이콘 서버 요청은 없다.
+
+기본 보기는 Task Graph다. Sidebar Goal과 작업 영역의 Goal 선택기는 동일한 표시 필터이며, 검색·종료점·승인 scope와 구분한다. 좁은 화면에서도 선택기로 필터를 해제할 수 있다. Goal/Task 수, `active` Task 수와 `succeeded` 완료 비율은 마지막 Flow 목록 snapshot에서만 파생한다. active는 provider 호출 중이라는 뜻이 아니다. 조회 전에는 수치를 `—`로 표시하고, 조회 실패 시 기존 snapshot과 freshness 경고를 유지한다.
+
+상단의 프로젝트 연결·새 Goal은 별도의 연결 양식·PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며, draft나 pending 원본은 화면 이동으로 제거하지 않는다. 실행 범위 바는 세 가지 선택 버튼과 preview, 종료점 요약을 우선 표시하고 승인 evidence는 preview 수신 뒤 펼친다. 승인 scope와 pause/drain 상세는 실행 관리에서 열며 오류·pending command와 exact retry는 접힌 관리 영역 밖에 표시한다. 전체화면 버튼은 Task toolbar에 있다.
+
+`shell.setOverview(snapshot, filter)`는 수치와 Goal 탐색 projection만 표시하며, `onGoalSelect(callback)`은 Task view의 표시 필터에 연결한다. Shell은 선택·실행 command를 생성하지 않는다. `test-workspace-browser.mjs`가 신규 탐색·요약·focus·stale·320px 필터 복귀를 검증하고 scratch에 fixture 화면을 저장한다.
+
+`test-layout-browser.mjs`는 설정 메뉴의 단일 패널 표시·draft 보존·모바일 레이아웃을 검사하고 각 화면 PNG를 남긴다. 선택적으로 `THEORA_UI_REFERENCE`에 사용자 HTML의 절대 경로를 주면 테스트 서버에서만 reference를 열어 동일한 1920×946 viewport의 일반 설정 카드 위치·크기를 비교한다. Reference HTML은 제품 자산으로 embed하지 않는다. `test-activity-browser.mjs`는 새 읽기 화면의 owner identity·안전한 문자열·늦은 Goal 응답 거부와 mutation 부재를 확인한다.
 
 ## 제공과 소비
+
+사용자가 명시적으로 `--local-no-auth`로 실행한 loopback 서버에서는 `main.js`가 `/api/local-session`의 비밀 없는 Project metadata를 읽고 자동 연결한다. 새 브라우저와 새로고침에서도 토큰 입력이 필요 없다. 기본 인증 서버는 이 unauthenticated query를 거부하고 기존 연결 양식을 유지한다. 임시 우회는 Host/Origin/peer/Project와 owner 권한 검사를 해제하지 않는다.
+
+실제 데이터·설정 기능을 사용하려면 [로컬 운영 UI 서버](../docs/local-ui-server.md)를 실행한다. 단순 정적 preview 서버는 API를 제공하지 않는다. 연결 후 설정 메뉴를 열면 해당 owner query를 실행해 편집 가능 여부를 판정한다. 역할 모델은 최신 계정 카탈로그를 초안에 불러온 뒤 검증·저장할 수 있다.
 
 `bridge.StartLocalAPI`가 반환하는 loopback origin의 `/`에서 shell을 제공한다. `web.Assets`는 명시된 browser 자산만 Go binary에 embed한다. 별도 npm dependency, asset server, 외부 font/CDN은 없다. 정적 shell에는 Project identity나 bearer를 넣지 않는다. API의 POST/Origin/Host/session 검증은 그대로 유지한다. 화면은 `데이터 미연결`에서 시작하며, 사용자가 trusted local host로부터 받은 Project와 bearer를 연결 양식에 입력해야 owner 목록을 조회한다. Bearer는 입력 직후 필드에서 지우고 메모리 closure에만 보관한다. URL, browser storage, 로그로 전달하지 않는다. 페이지를 닫으면 인증 정보가 사라진다.
 
