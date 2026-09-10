@@ -28,6 +28,7 @@ M9-T01 준비 점검(#103)의 기준 `853aaefb3e25c16e262d293de23369ac10fc08db`�
 - 기존 ProcessApproval, 지원 platform/profile, 현재 operator authority, Crew allowlist, secret 비상속 및 cancel/Wait/drain/unknown 정산 경계를 통해 실제 native model loop에 연결한다. 승인된 scope 안의 모델 선택 명령마다 새로운 사용자 승인이나 read 의식을 요구하지 않는다. 필요한 정상 owner approval/binding은 production session과 Implement/Fix admission에도 연결하며 fixture 전용 활성화로 완료하지 않는다.
 - Process 지원은 trusted-local의 실제 보장 수준으로 표현한다. 일반 process의 간접 파일 접근을 patch path guard로 격리했다고 주장하지 않는다. 모델 요청·fixture·이번 개발 지시로 실제 운영 receipt를 합성하지 않는다. Reviewer는 read-only이고 process/patch 권한을 받지 않는다. Git 통합·게시와 runtime 정본 write는 기존 owner 전용이다.
 - 범용 patch는 한 호출에 여러 파일 및 파일별 여러 hunk의 생성·수정·삭제를 표현한다. 모델이 patch와 process 중 적절한 수단을 선택할 수 있다. 기존 파일 전체 내용을 다시 제출하거나 전체를 읽었다는 증명을 patch 선행으로 요구하지 않는다. Hunk와 필요한 문맥의 실제 일치를 검증하며 애매하거나 틀린 patch는 근거를 반환한다.
+- `workspace.patch`의 공개 JSON schema와 wire 검증은 연산별 필드를 동일하게 제한한다. `create`는 `path`, `operation`, `content`만, `update`는 `path`, `operation`, 비어 있지 않은 `hunks`만, `delete`는 `path`, `operation`만 받는다. Hunk는 비어 있지 않은 `old`와 명시적인 `new`를 요구한다. 빈 `content`와 빈 `new`는 허용하지만 누락·null 또는 다른 연산의 필드는 빈 값이어도 허용하지 않는다. 경로 안전성·중복 경로·byte 제한·실제 hunk 일치는 실행 검증에서 별도로 확인한다.
 - 새 파일 생성·전체 쓰기 등 기존 유효한 기본 연산은 필요에 따라 같은 현행 Tool 계약 안에서 유지하되 create-only 옛 경로를 위한 compatibility 분기를 추가하지 않는다. 결과·byte 제한은 명시하고 숨은 작은 step cap을 만들지 않는다.
 
 #### SHA와 캐시 — 하네스 내부의 파일 상태
