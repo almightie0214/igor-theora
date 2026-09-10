@@ -92,6 +92,19 @@ go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
 
 `[.exe]`는 Windows에서만 붙인다. Build가 성공한 경우에만 그 binary를 직접 실행하며 이전 binary로 fallback하지 않는다. Exit `0`은 exception되지 않은 hard violation 없음, `1`은 source/policy violation, `2`는 판정을 완료하지 못한 invocation·operational failure를 뜻한다. Canonical JSON stdout과 diagnostic stderr를 모두 보존한다. 자세한 report와 exception 계약은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md) 및 [문서 안내의 structural gate 절](docs/README.md#structural-complexity-gate)을 따른다.
 
+## 개발 작업의 상태 기록과 마감
+
+이 절은 저장소 개발 작업의 추적·마감 기록에 적용한다. 제품의 lifecycle 소유권과 README·docs의 설계 authority는 유지한다.
+
+- 작업의 진행·완료 상태는 해당 GitHub Issue에, 코드 변경·리뷰·검증·머지 근거는 해당 PR에 한 번 기록하고 서로 연결한다. 같은 완료 근거를 별도 인계 문서·대응표로 다시 작성하는 것을 기본 절차로 요구하지 않는다.
+- 현행 AR 실행에 필요한 `docs/handoff/TASKS.md`의 순서·체크는 기존 소유자가 반영한다. 이는 실행기에 필요한 최소 projection이며, 여러 진행률 문서를 함께 갱신할 의무를 뜻하지 않는다.
+- README, STATUS, CURRENT_STATE, 로드맵, 설계 문서, 상위 이슈와 GitHub milestone에 완료 개수·진행률·현재 commit·개별 완료 상태를 수동으로 중복 복제하거나 동기화하지 않는다. 필요한 현황은 정본 링크 또는 자동 파생값으로 제공한다. 자동 집계가 없으면 링크만 사용하고 집계 기능 구현을 일반 Task의 마감 범위에 추가하지 않는다.
+- 마일스톤·상위 체크리스트·중복 현황표의 갱신은 개발 완료 조건이 아니다. 기존 문서의 다중 표면 동기화·중복 마감 기록 요구는 이 절로 대체하며, 그 정리를 이유로 검증된 작업의 완료를 보류하지 않는다.
+- 완료 상태 기록과 링크 갱신만으로 이미 검증된 구현의 테스트·Pro 리뷰를 반복하지 않는다.
+- 이미 검증된 결과의 완료 개수·체크·다음 작업·근거 링크만 반영하는 행정적인 인계·상태 문서 변경에는 별도 독립 Reviewer 또는 Pro 리뷰를 요구하지 않는다. 작성자가 정본과 한 번 대조하면 충분하며, 이 기록을 위해 Bootstrap merge 정책의 independent Reviewer pass를 새로 요구하지 않는다.
+- 위 행정 기록 예외는 코드·설계·동작·수용 조건·실행 순서·의존성을 바꾸는 변경에는 적용하지 않는다. 그런 변경의 검증과 기존 merge admission 요건은 유지한다.
+- 사용자가 특정 보고서나 집계 갱신을 명시적으로 요청한 작업은 그 요청 범위만 수행한다. 일반 작업의 마감을 저장소 전체 상태 문서 정리로 확대하지 않는다.
+
 ## 금지하는 구조
 
 - 하나의 application/runtime manager가 Graph, Agent, Room, provider, Tool, Git과 process lifecycle을 모두 조정하는 구조
