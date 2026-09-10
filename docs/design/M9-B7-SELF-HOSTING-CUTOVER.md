@@ -12,7 +12,7 @@
 
 M9-T01 준비 점검에서 확인한 운영 연결부는 [M11-T05–T08 보완](M9-READINESS-FOLLOWUPS.md)으로 먼저 수정·검증한다. 해당 수정과 독립 연결부 검토 후 보존한 준비 초안을 현재 source/실제 운영 입력과 대조해 T01을 재개한다. 보완 Task의 선행은 준비 점검이며 T01 완료를 요구하지 않는다.
 
-T01 재점검에서 확인한 기존 파일 수정 Tool 누락은 [M11-T09](M9-WORKSPACE-EDIT-READINESS.md)로 보완한다. 완료된 host/object staging 검증을 재사용하고 T09에서 정지하여 source 결과와 실제 live 입력을 대조한 뒤 미완료 T01을 재개한다.
+T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한 [M11-T09의 범용 process·일괄 patch·내부 SHA/캐시](M9-WORKSPACE-EDIT-READINESS.md)로 보완한다. 완료된 host/object staging 검증을 재사용하고 T09에서 정지하여 source 결과와 실제 live 입력을 대조한 뒤 미완료 T01을 재개한다.
 
 각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
 
