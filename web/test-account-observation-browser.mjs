@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { withBackendBrowser } from './backend-browser-driver.mjs';
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const input = JSON.parse(raw);
+const result = await withBackendBrowser(input, async ({ evaluate, wait, command }) => {
+  await evaluate(`document.querySelector('[data-page=settings]').click(); document.querySelector('[data-account-refresh]').click()`);
+  await wait('!document.querySelector("#account-choice").disabled');
+  await evaluate(`document.querySelector('#account-choice').value = ${JSON.stringify(input.account)}; document.querySelector('#account-choice').dispatchEvent(new Event('change')); document.querySelector('#account-concurrency').value = '3'; document.querySelector('#account-priority').value = '0'; document.querySelector('[data-account-configure]').click()`);
+  await wait('document.querySelector("[data-account-command]").textContent.includes("accepted") && !document.querySelector("[data-account-observe]").disabled');
+  await evaluate(`document.querySelector('[data-account-observe]').click()`);
+  await wait('document.querySelector("[data-account-observation]").textContent.includes("Catalog")');
+  const observed = await evaluate('JSON.parse(document.querySelector("[data-account-observation]").textContent)');
+  assert.equal(observed.Account, input.account);
+  assert.notEqual(observed.Catalog.Revision, input.previous);
+  assert.equal(observed.Catalog.Models[0].ID, 'fixture-model');
+  assert.equal('Binding' in observed.Catalog, false);
+  const account = await evaluate('JSON.parse(document.querySelector("[data-account-metadata]").textContent)');
+  assert.equal(account.Concurrency, 3);
+  await evaluate('document.querySelector("[data-account-observation]").closest("details").open = true; document.querySelector("[data-account-observation-status]").scrollIntoView({block:"center"})');
+  const shot = await command('Page.captureScreenshot', { format: 'png' });
+  await writeFile(path.join(process.env.TASK_TMP, 'account-observation.png'), Buffer.from(shot.data, 'base64'));
+  return { observed, account };
+});
+process.stdout.write(JSON.stringify(result));

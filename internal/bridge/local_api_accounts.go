@@ -25,9 +25,23 @@ type localAccountReceipt struct {
 	Account studio.OperatorAccount
 }
 
+type localAccountObservationRequest struct {
+	Project flow.ProjectKey
+	Account studio.AccountID
+}
+
 // Global administration is gated separately from Project mutation authority.
 // No caller-supplied group, auth, grant or raw provider identity is accepted.
 func (h *LocalAPI) accountRoutes(owner *studio.Store) {
+	h.routes["/api/studio/accounts/observe"] = localRoute{admin: true, mutation: true, execute: localCommand(func(ctx context.Context, c localAccountObservationRequest) (any, error) {
+		observed, err := owner.ObserveCodex(ctx, c.Account)
+		return struct {
+			Project flow.ProjectKey
+			Account studio.AccountID
+			Catalog studio.CatalogObservation
+			Quota   studio.QuotaObservation
+		}{c.Project, c.Account, observed.Catalog, observed.Quota}, err
+	})}
 	h.routes["/api/studio/accounts/query"] = localRoute{admin: true, execute: localCommand(func(ctx context.Context, _ localQuery) (any, error) {
 		accounts, err := owner.OperatorAccounts(ctx)
 		return struct {
