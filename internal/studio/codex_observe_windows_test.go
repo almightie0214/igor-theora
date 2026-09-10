@@ -135,17 +135,16 @@ func TestCodexCatalogMetadataDoesNotDefault(t *testing.T) {
 	}
 }
 
-func TestCodexNativeCapabilityIntersectsModelMode(t *testing.T) {
+func TestCodexNativeCapabilityIgnoresModelToolMode(t *testing.T) {
 	for _, mode := range []string{"direct", "code_mode", "code_mode_only", "unknown"} {
 		m := CatalogModel{ToolMode: &mode}
 		caps := codexObservedCapabilities(m)
-		want := mode == "direct" || mode == "code_mode"
 		found := false
 		for _, cap := range caps {
 			found = found || cap == NativeTools
 		}
-		if found != want {
-			t.Fatal("unsupported native Tool mode", mode)
+		if !found {
+			t.Fatal("client Tool mode restricted native function support", mode)
 		}
 	}
 	if len(codexObservedCapabilities(CatalogModel{InputModalities: []string{"image"}})) != 0 {

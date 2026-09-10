@@ -117,11 +117,8 @@ func codexObservedCapabilities(m CatalogModel) []Capability {
 	if m.InputModalities != nil && !slices.Contains(m.InputModalities, "text") {
 		return nil
 	}
-	out := []Capability{Text}
-	if m.ToolMode == nil || *m.ToolMode == "direct" || *m.ToolMode == "code_mode" {
-		out = append(out, NativeTools)
-	}
-	return out
+	// ToolMode controls Codex client exposure, not this adapter's function calls.
+	return []Capability{Text, NativeTools}
 }
 
 func readCodexObservation(ctx context.Context, client *http.Client, endpoint, access, workspace string) ([]byte, error) {

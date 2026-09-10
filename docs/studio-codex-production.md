@@ -112,9 +112,10 @@ Selection pins catalog revision and options in its immutable receipt; account
 model aliases are admitted from the authenticated catalog, not static API-key
 `ResolveModel`. Supported capabilities are text and native function Tool calls,
 intersected with Theora's implemented schemas and Crew authority. Source-observed
-ordinary text/function support is narrowed by explicit input-modality/tool-mode
-metadata. `code_mode_only`, unknown tool modes and non-text-only models cannot
-gain unsupported native capability. Images, audio, parallel calls, server-enforced
+ordinary text/function support is narrowed by explicit input-modality metadata.
+`tool_mode` is retained as Codex client exposure metadata and does not restrict
+Theora's existing native function path. Non-text-only models are excluded.
+Images, audio, parallel calls, server-enforced
 structured output and other unsupported requirements are rejected.
 
 `ComposeCodexRequest` constructs common request scope/options from the immutable
