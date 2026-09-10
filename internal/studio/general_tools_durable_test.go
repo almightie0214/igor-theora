@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -69,7 +70,11 @@ func TestGeneralProcessReceiptReplayAndAuthority(t *testing.T) {
 	}
 	authority := &ProcessToolAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
 	result, err := s.dispatchTool(ctx, call, authority)
-	if err != nil || result.Status != ToolSucceeded {
+	want := ToolEffectUnknown
+	if runtime.GOOS == "windows" {
+		want = ToolSucceeded
+	}
+	if err != nil || result.Status != want {
 		t.Fatalf("native process: %+v %v", result, err)
 	}
 	again, err := s.dispatchTool(ctx, call, authority)
@@ -79,5 +84,37 @@ func TestGeneralProcessReceiptReplayAndAuthority(t *testing.T) {
 	call.Args = append(call.Args, "changed")
 	if _, err = s.dispatchTool(ctx, call, authority); err == nil {
 		t.Fatal("process payload conflict accepted")
+	}
+}
+
+func TestNativeProcessSettlementRequiresCompleteEffect(t *testing.T) {
+	for _, stop := range []string{"", "canceled", "timeout"} {
+		for _, code := range []int{0, 1} {
+			r := processReceipt{Status: ToolEffectUnknown, Activated: true, Exited: true, DrainComplete: true, DescendantsCleared: true, StopReason: stop, ExitCode: code}
+			settleNativeProcess(&r)
+			want := ToolEffectUnknown
+			if stop == "" {
+				want = ToolSucceeded
+				if code != 0 {
+					want = ToolFailed
+				}
+			}
+			if r.Status != want {
+				t.Fatalf("stop=%q exit=%d: got %s, want %s", stop, code, r.Status, want)
+			}
+		}
+	}
+	for _, incomplete := range []func(*processReceipt){
+		func(r *processReceipt) { r.DrainComplete = false },
+		func(r *processReceipt) { r.DescendantsCleared = false },
+		func(r *processReceipt) { r.WaitError = "wait unavailable" },
+		func(r *processReceipt) { r.SignalError = "signal unavailable" },
+	} {
+		r := processReceipt{Status: ToolEffectUnknown, Activated: true, Exited: true, DrainComplete: true, DescendantsCleared: true}
+		incomplete(&r)
+		settleNativeProcess(&r)
+		if r.Status != ToolEffectUnknown {
+			t.Fatalf("incomplete lifecycle promoted: %+v", r)
+		}
 	}
 }

@@ -72,6 +72,11 @@ func validateProcessDirectories(ctx context.Context, scope ExecutionScope, owned
 // Completion requires all lifecycle evidence; partial cleanup never promotes
 // an interrupted effect to success or confirmed no-effect.
 func settleNativeProcess(r *processReceipt) {
+	// Termination proves resource cleanup, not completion of an interrupted
+	// command's arbitrary effects. Preserve its unknown intent for reconciliation.
+	if r.StopReason != "" {
+		return
+	}
 	if !r.Activated || !r.Exited || !r.DrainComplete || !r.DescendantsCleared || r.WaitError != "" || r.SignalError != "" || r.DescendantError != "" {
 		return
 	}
@@ -80,7 +85,7 @@ func settleNativeProcess(r *processReceipt) {
 	}
 	r.Error = ""
 	r.Status = ToolSucceeded
-	if r.ExitCode != 0 || r.StopReason != "" {
+	if r.ExitCode != 0 {
 		r.Status = ToolFailed
 	}
 }

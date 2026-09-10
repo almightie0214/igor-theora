@@ -59,7 +59,11 @@ func TestProcessIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.PID == 0 || !r.Exited || r.ExitCode != 0 || r.Status != ToolSucceeded || len(r.Stdout) == 0 || string(r.Stderr) != "child-stderr" || r.Dispatch == "" || r.StdinID == r.StdoutID {
+	want := ToolEffectUnknown // Linux process groups cannot exclude escaped descendants.
+	if runtime.GOOS == "windows" {
+		want = ToolSucceeded
+	}
+	if r.PID == 0 || !r.Exited || r.ExitCode != 0 || r.Status != want || len(r.Stdout) == 0 || string(r.Stderr) != "child-stderr" || r.Dispatch == "" || r.StdinID == r.StdoutID {
 		t.Fatalf("receipt: %+v", r)
 	}
 	s.Shutdown()
