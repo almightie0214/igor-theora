@@ -128,6 +128,6 @@ Pause는 새 admission 중지와 현재 실행의 drain을 구분한다. Resume�
 6. NodeRun 이력·Agent 로그·checkpoint·review와 candidate/ref identity가 owner receipt와 일치한다.
 7. 역할 모델과 전역 계정/rotation 설정의 적용 revision, 사용 중 계정과 공유 group, credential 비노출을 확인한다.
 8. 메시지 접수와 실제 전달을 구분하고 UI disconnect/reconnect·중복 command가 중복 Run/Tool effect를 만들지 않는다.
-9. B7은 UI로 설정·등록·범위 승인·병렬 진행·독립 review·개별 통합과 다음 자기 Task 시작을 확인한다. 코드 작성 종료만으로 Task 완료를 표시하지 않는다.
+9. B7은 [현재 승인된 M9 범위](design/M9-B7-SELF-HOSTING-CUTOVER.md#목표와-완료-경계)에 따라 기존 UI 설정/acceptance와 실제 owner API 샘플의 등록·승인·병렬 진행·독립 review·개별 통합·D/E 후속 실행을 연결한다. UI에서 수행하지 않은 샘플 단계를 UI 실사용으로 기록하지 않으며 코드 작성 종료만으로 Task 완료를 표시하지 않는다.
 
 UI fixture와 실제 backend acceptance를 구분한다. 승인된 v2를 열 수 있다는 사실만으로 B6-UI나 B7 완료를 선언하지 않는다. Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 최소 UI의 완료 조건이 아니다.

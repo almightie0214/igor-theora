@@ -30,11 +30,11 @@ Auto Relay가 Igor Theora를 구현
 
 ## 첫 self-hosting 완료 조건
 
-다음 visible behavior가 실제 repository에서 한 번 연속으로 일어나야 한다.
+다음 visible behavior를 실제 repository의 실행과 해당 UI/owner 근거로 확인한다. M9의 현재 수용 범위는 [사용자 승인 샘플 시나리오](design/M9-B7-SELF-HOSTING-CUTOVER.md#목표와-완료-경계)다. 기존 UI 설정·M8 acceptance를 재사용하고, 샘플의 정상 owner API 실행을 UI 전체 연속 실행으로 표현하지 않는다.
 
 ```text
-1. 운영 UI에서 Project 역할별 모델과 전역 provider 계정/rotation을 설정한다.
-2. 독립 Task A/B/C와 후속 Task D를 UI의 Flow publish command로 등록한다.
+1. 기존 UI 설정 근거와 정상 owner receipt로 역할별 모델·provider 계정/rotation을 확인한다.
+2. 독립 샘플 A/B/C와 후속 D/E를 정상 Flow publish command로 등록한다.
 3. 전체 Project/선택 Goal/Task까지 중 실행 범위를 preview하고 승인한다.
 4. Flow가 capacity와 resource 조건을 확인해 복수 Implement NodeRun을 동시에 claim한다.
 5. Crew가 각 Run의 Implementer Agent와 권한을 resolve한다.
@@ -45,10 +45,10 @@ Auto Relay가 Igor Theora를 구현
 10. 통과한 exact commit을 non-force로 게시하고 target ref에서 확인한다.
 11. 나머지 독립 Task의 구현이 끝나지 않아도 준비된 Task를 개별 통합할 수 있다.
 12. 승인 범위에 포함된 D의 dependency가 통합 완료되면 D가 자동으로 시작한다.
-13. Task D는 Igor Theora 자체 source를 변경하는 작업이며 UI에서 진행·대기·이력을 확인한다.
+13. D가 선행 모듈을 조합하고 E가 최종 예제를 실행한다. 진행·대기·이력은 owner projection으로 대조한다.
 ```
 
-UI에서 DB 직접 수정 없이 설정·등록·범위 승인·관찰·필요한 판단 전달이 가능하고, 실제 NodeRun 실행 구간이 겹치는 병렬 동작과 개별 통합이 확인되며 Task D가 시작되면 첫 self-hosting cutover가 성립한다. 모든 Task를 모아 한 번에 merge하는 batch를 기본 완료 조건으로 두지 않는다. Conflict 경로의 최소 검증은 B6 acceptance에서 별도로 확인한다. 승인한 종료점의 후속 작업은 범위 밖이면 시작하지 않는다. Sub-agent 증원 evidence는 B7 완료 조건이 아니다.
+기존 UI acceptance와 직접 DB seed 없는 실제 설정·등록·범위 승인·관찰을 구분해 연결하고, 겹치는 NodeRun 병렬 동작·개별 통합·D/E 후속 실행을 독립 판정하면 승인된 M9 범위의 cutover가 성립한다. 원 미정산 실행의 격리 해제나 무인 복구 완전성을 뜻하지 않는다. 모든 Task를 모아 한 번에 merge하는 batch를 기본 완료 조건으로 두지 않는다. Conflict 경로의 최소 검증은 B6 acceptance에서 별도로 확인한다. 승인한 종료점의 후속 작업은 범위 밖이면 시작하지 않는다. Sub-agent 증원 evidence는 B7 완료 조건이 아니다.
 
 ## Bootstrap quality policy
 
@@ -330,14 +330,14 @@ Acceptance는 UI 설계의 fixture와 실제 owner API 연결을 확인한다. `
 
 상세 명세: [M9 / B7 Task 분해](design/M9-B7-SELF-HOSTING-CUTOVER.md) · [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md).
 
-- Auto Relay queue 대신 운영 UI에서 Igor Theora의 Goal/Task Graph에 자기 개선 Task 등록
+- Auto Relay queue 대신 정상 Flow owner command로 승인된 샘플 Goal/Task Graph 등록
 - 역할별 model·전역 account/rotation 설정과 실행 범위 승인
-- Igor Theora가 자기 repository worktree 수정
+- Igor Theora가 전용 샘플 repository의 Task별 worktree 수정
 - 복수 독립 Task가 서로 다른 worktree에서 실제 병렬로 실행됨
 - 독립 review/fix/structural gate/integration
 - 준비된 Task부터 최신 head와 합친 후보를 검토하고 개별 게시
-- UI에서 진행·대기·필요한 판단과 현재/과거 NodeRun을 확인
-- 승인 범위 안의 다음 자기 Task 자동 시작, 범위 밖 후속은 미실행
+- 기존 UI acceptance와 이번 owner projection의 진행·대기·현재/과거 NodeRun 근거를 구분해 확인
+- 승인된 D/E의 dependency 충족 후 자동 실행, 일반 scope 밖 admission 금지 유지
 - 기존 Auto Relay는 fallback 외부 harness로 유지
 
 위 첫 self-hosting 완료 조건과 B6-UI의 실제 사용 evidence를 충족하면 B7은 bootstrap critical path의 종료다. 독립 Reviewer는 정식 Review Node이며 sub-agent 증원·재위임은 B7 이후 별도 확장이다.

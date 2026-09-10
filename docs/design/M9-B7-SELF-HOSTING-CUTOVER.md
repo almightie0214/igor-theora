@@ -1,27 +1,30 @@
-# M9 — B7 운영 UI를 사용한 self-hosting cutover
+# M9 — B7 실제 파이프라인 cutover
 
-> 상태: 분해 완료 · 구현 대기. 선행: M8-T18 및 M8/B6-UI 독립 마감.
->
-> 실행 기준: [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md). 이 milestone의 5개 Task를 문서·큐에 적힌 순서대로 수행한다.
+실행 계약은 [공통 Task 계약](B3-B7-IMPLEMENTATION-PLAN.md), 진행·완료 상태는 [T02 #104](https://github.com/almightie0214/igor-theora/issues/104), [T03 #105](https://github.com/almightie0214/igor-theora/issues/105), [T04 #106](https://github.com/almightie0214/igor-theora/issues/106), [T05 #107](https://github.com/almightie0214/igor-theora/issues/107)를 따른다. 선행은 M8 운영 UI의 독립 마감이다.
 
 ## 목표와 완료 경계
 
-운영 UI로 등록·승인한 자기 repository Task A/B/C를 병렬 구현·개별 통합하고 승인 범위 안의 다음 자기 source Task D가 자동 시작함을 실제 evidence로 확인한다.
+사용자는 2026-09-10 정규 AR Task와 제품 개선을 반복 테스트베드로 사용하지 않고, 전용 repository/worktree에서 작은 샘플 A/B/C를 병렬 구현한 뒤 D 조합과 E 데모까지 실제 Theora 파이프라인으로 실행하도록 요청했다. 이어 이 범위의 검증을 T02–T04 완료 기준으로 채택하고 T05 독립 판정과 운영 인계를 진행하도록 승인했다.
 
-새 subsystem 구현을 섞지 않는 실제 사용 검증이다. 선행의 결함은 해당 owner의 작은 보완 Task로 돌린다. Native/live 미수행을 mock PASS로 대체하지 않으며 증원·재위임 evidence는 요구하지 않는다. Auto Relay는 외부 fallback으로 남긴다.
+이 승인에 따라 현재 M9는 **샘플 A/B/C → D → E 전체**를 대상으로 한다. 기존 자기 source D와 범위 밖 E를 요구하던 검증 시나리오는 이 범위로 대체한다. E의 실제 실행은 승인 범위 초과가 아니다. 일반적인 scope fence와 범위 밖 Task의 admission 금지 계약은 유지한다.
 
-M9-T01 준비 점검에서 확인한 운영 연결부는 [M11-T05–T08 보완](M9-READINESS-FOLLOWUPS.md)으로 먼저 수정·검증한다. 해당 수정과 독립 연결부 검토 후 보존한 준비 초안을 현재 source/실제 운영 입력과 대조해 T01을 재개한다. 보완 Task의 선행은 준비 점검이며 T01 완료를 요구하지 않는다.
+기존 UI 설정·등록 경험과 [M8 실제 backend UI acceptance](https://github.com/almightie0214/igor-theora/pull/177)를 재사용하고, 샘플의 설정·publish·scope·관측은 정상 owner API receipt로 검증한다. 이를 모든 단계를 UI에서 연속 수행한 실행으로 기록하지 않는다. UI 설정/관찰 근거와 이번 owner API 실행 근거를 구분하며, 완료 기록을 위해 검증된 설정·실행·source 테스트를 반복하지 않는다.
 
-T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한 [M11-T09의 범용 process·일괄 patch·내부 SHA/캐시](M9-WORKSPACE-EDIT-READINESS.md)로 보완한다. 완료된 host/object staging 검증을 재사용하고 T09에서 정지하여 source 결과와 실제 live 입력을 대조한 뒤 미완료 T01을 재개한다.
+실제 모델, 별도 worktree, owner 권한과 영속 receipt, candidate별 구조 검사·독립 Review, non-force 게시·exact ref 확인은 그대로 요구한다. Native/live 실행을 fixture로 대신하지 않는다. 선행 결함 수정은 해당 owner에 국한한다. Auto Relay는 외부 fallback이며 증원·재위임은 이번 완료 조건이 아니다.
 
-각 Task는 아래 자신의 완료 조건으로 검증한다. 마지막 Task는 앞선 산출물의 통합 evidence와 다음 milestone handoff를 제공한다. 구현 후 독립 마감 전까지 milestone 전체 완료로 표시하지 않는다.
+### 판정과 운영 활성화
 
+T05의 cutover 판정은 승인된 범위에서 정상 개발 파이프라인을 검증하고 운영 기준으로 인계하는 것이다. 이전 `effect_unknown` 실행의 복구, 무인 장애 복구의 완전성, 과거 자원의 이관·격리 해제를 뜻하지 않는다. 새 source의 검증 결과로 원 실행을 성공 처리하거나 원 자료를 초기화하지 않는다.
+
+새 실행 또는 fallback 이관은 해당 scope·target·자원의 정상 owner 상태와 기존 동의를 확인한다. Unknown 자원은 현재 lifecycle owner의 정산 전까지 격리하며, 두 scheduler가 같은 target/workspace를 쓰지 않는다. 이번 마감 자체로 정규 AR 또는 원 M9 실행을 자동 재개하지 않는다. [운영 준비와 인계 경계](self-hosting-cutover-preparation.md)를 따른다.
 
 ## 설계 정본
 
-- [bootstrap-roadmap.md#첫-self-hosting-완료-조건](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)
-- [bootstrap-roadmap.md#b7--self-hosting-cutover](../bootstrap-roadmap.md#b7--self-hosting-cutover)
-- [ui-design.md#10-b6-ui와-b7-acceptance](../ui-design.md#10-b6-ui와-b7-acceptance)
+- [로드맵의 13단계](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)
+- [UI acceptance](../ui-design.md#10-b6-ui와-b7-acceptance)
+- [실행 scope](../execution-scopes.md)
+- [실제 개발 session](../development-session.md)
+- [모델 작업 도구의 현재 계약](M9-WORKSPACE-EDIT-READINESS.md)
 
 ## Task별 완료 경계
 
@@ -29,56 +32,40 @@ T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한
 
 **Cutover 대상과 fallback 절차 준비**
 
-준비 입력과 fallback은 [self-hosting cutover 준비](self-hosting-cutover-preparation.md)에 둔다. 대상 선정과 준비 검증은 운영 승인 receipt나 실제 실행 완료를 대신하지 않는다.
-
-- 담당: 운영 검증 / Flow 입력.
-- 선행: M8-T18 및 M8/B6-UI 독립 마감.
-- 먼저 읽기: [정본 절](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 실제 가치가 있는 독립 자기 source Task A/B/C와 의존 후속 D, 범위 밖 후속 E를 정한다. Repository/target·시작 commit·모델/capacity·budget·profile 승인과 fallback checkpoint 절차를 문서화한다.
-- 완료 조건: A/B/C 독립성 및 D의 exact output 요구를 확인하고 사전 동의된 비용/권한을 사용한다. Fallback은 effect 정산과 exact ref 확인 후 소유권을 넘기며 동시 writer를 만들지 않는다.
-- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+- 담당: 운영 검증 / Flow 입력. 선행: M8 독립 마감.
+- 산출물: A/B/C 독립성과 D/E dependency, repository/target·시작 commit·모델/capacity·budget·profile 승인, fallback checkpoint 절차.
+- 완료 조건: 현재 승인된 샘플 범위와 exact output을 대조한다. 기존 준비 근거는 재사용하며 대상 변경만으로 과거 실행 상태를 수정하지 않는다. 준비 문서는 운영 승인·실행 receipt를 대신하지 않는다.
 
 ### M9-T02
 
-**UI로 설정·Task publish·범위 승인**
-현재 T02의 실제 운영 연결·위임 범위는 coordinator의 로컬 `C:/work/igor-theora/.relay/m6-coordinator/m9-t02-ui-access/access.json`을 먼저 읽는다. 정상 OAuth 로그인 및 사용자 승인한 초기 Crew 4역할/revision1은 등록·재조회 완료다. 해당 record의 기존 native browser page는 private session이 메모리에서 연결되어 있으므로 bearer를 prompt/file에서 요구하거나 추출하지 않는다. Worker는 위임된 정상 UI 조작과 자기 tmp의 evidence 기록을 수행하며 외부 DB 직접 접근·새 host 시작은 하지 않는다. 이는 준비 관측/접근 포인터이며 T02의 실제 설정·publish·scope receipt를 대신하지 않는다.
+**설정·Task publish·범위 승인**
 
-- 담당: Bridge UI 실사용.
-- 선행: M9-T01.
-- 먼저 읽기: [정본 절](../ui-design.md#10-b6-ui와-b7-acceptance)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: M8 화면에서 역할 모델·전역 account/rotation과 M8-T21의 실행 budget·concurrency·profile 승인을 설정하고 Goal/Task를 Flow publish한다. D까지 범위를 preview·승인한다.
-- 완료 조건: UI receipt와 Flow revision/digest·scope membership을 대조한다. 직접 DB seed·AR queue 입력 없이 처리하고 secret은 evidence에서 제외한다.
-- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+- 담당: Bridge 운영 / Crew·Flow·Studio owner 입력. 선행: M9-T01.
+- 산출물: 기존 UI 설정 근거와 샘플의 실제 역할 모델·account·budget·concurrency, Flow publish, E까지 preview·scope 승인 및 Run별 process/profile receipt.
+- 완료 조건: 적용한 Crew/Flow 설정과 revision/digest·scope membership을 정상 owner 응답으로 대조한다. UI에서 수행한 단계와 owner API에서 수행한 단계를 명시하며 직접 DB seed·AR queue 입력·secret 노출은 허용하지 않는다.
+- 과거 `m9-t02-ui-access/access.json`은 당시 UI 연결·설정의 근거다. 저장된 host PID/Origin이나 미설정 flag를 현재의 연결·완료 상태로 간주하거나 token을 복구하지 않는다.
 
 ### M9-T03
 
 **실제 병렬 실행과 개별 준비 evidence**
 
-- 담당: Flow / Studio 실사용.
-- 선행: M9-T02.
-- 먼저 읽기: [정본 절](../graph-execution.md#task-graph-병렬성)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 승인된 A/B/C를 Igor Theora에서 실행하고 겹치는 Run 시간·별도 worktree/Lane·account reservation과 준비 event 순서를 기록한다.
-- 완료 조건: 두 개 이상 Run의 실제 실행 중첩을 확인한다. 먼저 준비된 Task가 나머지 구현 종료를 기다리지 않고 검토/통합 경로로 진행하며 UI reason이 실제 receipt와 일치한다.
-- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+- 담당: Flow / Studio 실사용. 선행: M9-T02.
+- 산출물: A/B/C의 겹치는 Run 구간, 별도 worktree/Lane·account reservation, 준비 event 순서와 owner runtime projection.
+- 완료 조건: 두 개 이상 구현 Run의 실제 중첩과, 먼저 준비된 Task가 나머지 구현 종료를 기다리는 batch barrier 없이 준비·검토·통합 경로로 전진함을 확인한다. UI 관측과 API projection은 각 근거의 범위대로 표시한다.
 
 ### M9-T04
 
-**Exact integration과 다음 자기 Task 시작**
+**Exact integration과 후속 Task 실행**
 
-- 담당: Flow / Studio 실사용.
-- 선행: M9-T03.
-- 먼저 읽기: [정본 절](../graph-execution.md#b6-게시와-복구)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: Candidate별 C/H/M·구조 report·독립 verdict·non-force publish·exact target 확인을 수집한다. Dependency 충족 뒤 D의 자동 claim/실제 시작과 E 미시작을 확인한다.
-- 완료 조건: 코드 작성 종료를 Task 완료로 세지 않는다. Findings가 있으면 Fix 재검토 evidence를 보존하고 B6의 실제 conflict fixture 결과를 연결한다. D는 Igor Theora source 작업이며 승인 범위 밖 E는 claim되지 않는다.
-- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+- 담당: Flow / Studio 실사용. 선행: M9-T03.
+- 산출물: candidate별 C/H/M·tree·구조 report·독립 verdict·non-force publish·exact ref confirmation. A/B/C 통합 뒤 D, D 통합 뒤 E의 자동 claim/실행과 최종 테스트 결과.
+- 완료 조건: 코드 작성 종료를 Task 완료로 세지 않는다. 실제 findings가 있으면 Fix 재검토 근거를 보존한다. 이번 정상 샘플에 없는 conflict/fix 분기는 기존 B6와 도구 개발 fixture 근거를 구분해 재사용한다. 샘플에서 수행하지 않은 복구를 live 성공으로 표시하지 않는다.
 
 ### M9-T05
 
 **Cutover 독립 판정과 운영 인계**
 
-- 담당: 독립 Reviewer / 운영 검증.
-- 선행: M9-T04.
-- 먼저 읽기: [정본 절](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: B7 evidence manifest와 UI/Run/Artifact/ref lineage를 정리하고 누락·잔여 작업·재개/fallback 방법을 독립 검토한다.
-- 완료 조건: 로드맵의 13단계와 UI 설정/등록/승인/관찰을 evidence로 대조한다. M3–M8 구현 체크를 소급 조작하지 않는다. 모두 확인됐을 때만 cutover를 선언하며 미수행은 구체적으로 남긴다.
-- 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
+- 담당: 독립 Reviewer / 운영 검증. 선행: M9-T04.
+- 산출물: T02–T04의 owner 설정·Run·Artifact·ref lineage와 로드맵 13단계의 evidence manifest, source/target identity, 미정산 자원·재개/fallback 경계를 독립 검토한 판정.
+- 완료 조건: 현재 승인된 샘플 범위, 재사용한 UI/fixture 근거와 실제 live 근거가 일치해야 한다. 원 실패/격리 상태를 보존하고 알려진 운영 한계를 명시한다. M3–M8 완료를 소급 수정하거나 milestone 집계를 중복 관리하지 않는다.
+- 진행·완료는 해당 Issue, 코드·리뷰·검증·통합 근거는 PR에 기록한다. AR에 필요한 최소 TASKS projection만 기존 조율 소유자가 반영한다. 검증된 결과의 기록 변경으로 실행·테스트·독립 source 리뷰를 반복하지 않는다.
