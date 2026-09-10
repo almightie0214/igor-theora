@@ -1,0 +1,42 @@
+# Bridge 개발 stage 실행
+
+Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다. Flow가 Graph·claim·reservation·완료를, Crew가 역할·Tool 권한을, Studio가 model·Git 실행과 immutable evidence를 소유한다. 계속 실행되는 운영 UI/session loop와 자동 triage는 이 경계의 책임이 아니다.
+
+## 입력과 실행
+
+[`AgentBinding.Development`](../internal/bridge/development_dispatch.go)의 `DevelopmentBinding`은 trusted executor 설정이다. `Stage`는 현재 claim의 immutable development node binding과 같아야 한다. 일반 model output의 outcome 문자열을 개발 성공으로 바꾸지 않는다. `DispatchNext`와 `DispatchReady`는 기존 claim lease renewal 및 runtime stop/drain을 공유한다.
+
+- `Repository`는 승인된 physical source checkout, `Target`은 `PinIntegrationGitTarget`으로 고정한 별도 local bare target이다. `WorktreeRoot`는 Studio 전용 할당 공간이다. Flow resource claim은 해당 write path와 source object-store effect key인 `Repository`를 포함한다. Publish는 추가로 `Target.Key` effect key를 요구한다.
+- Implement는 `PrepareImplementationHead`로 실제 target head와 필요한 objects를 관측·import하고 독립 worktree를 할당한다. Source ref는 이동하지 않는다. 따라서 연속 Task의 base가 오래된 source main으로 돌아가지 않는다.
+- Implement/Fix의 모델은 Crew가 허용한 native Tool로 작업한다. 현재 `workspace.write`는 create-only이며 기존 파일 덮어쓰기나 process Tool 권한을 새로 열지 않는다. Model의 `LoopOutput.Reference`는 제출 envelope일 뿐 commit ID·경로 권한이 아니다. Model loop가 정산된 뒤 Studio `CommitImplementation`이 hooks/signing을 끈 local Git command로 commit하고 immutable implementation을 보존한다. Commit intent는 Run별 create-only이며 중단된 시도를 reset/replay하지 않는다.
+- Prepare는 claim의 `implementation` reference와 `target` key를 읽는다. `target` payload는 pinned `Target.Key`의 JSON string이다. 과거 H를 입력으로 재사용하지 않고 매번 실제 target H를 관측한다. T06의 object transport·candidate 검증·conflict evidence를 그대로 소비한다.
+- Gate는 trusted `Gate` command와 현재 operator 승인 callback `GateCurrent`를 요구한다. Candidate는 claim preparation과 같아야 하고 checkout·scratch는 현재 Gate claim의 lease로 검증한다. Prepare ownership provenance와 Gate의 active lease를 혼동하지 않는다. Studio가 fresh checker를 build/direct-run하며 exact report를 Flow `ReviewGateEvidence`로 전달한다.
+- Review는 `AdmitReviewer`로 별도 Lane을 만들고 exact C/H/M/tree, gate report, Task objective와 specification Artifact를 봉인한다. `SourcePaths`는 trusted 선택이며 workspace write/process를 허용하지 않는다. `LoopOutput`의 `pass`/`fail`은 `pass`/`changes_requested`로 변환하되 candidate binding은 model이 아닌 packet에서 얻는다. 각 finding string은 strict JSON `flow.ReviewFinding`이다. Duplicate/unknown fields, malformed/path-invalid findings를 permissive decode로 지우지 않는다.
+
+## Findings와 expansion
+
+`Assignment`는 기존 Graph 안의 **confirmed assignment producer NodeID**다. Bridge는 Flow `PlanDevelopment`가 만든 새 Node에만 기존 `Consumes` lineage를 연결하고 `SettleDevelopment`로 원자적으로 정산한다. `NewFixAssignment`의 confirmed classification은 별도 trusted triage owner가 생산한다. 자동 severity→권한 추론이나 Reviewer 자신의 assignment 승인은 없다. Gate violation만으로 Review-backed Fix assignment를 위조하지 않는다.
+
+Fix admission은 기존 `ReadFixAssignment`와 `AdmitFix`를 사용한다. `FixPreviousLane`은 trusted predecessor fence다. Local finding은 기존 Crew/Lane/workspace를 유지하고 `Workspace` ownership receipt를 현재 lease로 검증한다. Structural/context/repeated finding은 Fixer 역할과 새 독립 worktree/Lane을 사용한다. `CaptureFixImplementation`은 ownership receipt를 바꾸지 않고 새 Artifact의 provenance만 현재 admitted Fix Run에 묶는다. Budget account·unknown effect·private continuation 규칙은 기존 Fix owner가 유지한다. Isolated Fix의 재개·대체 시도는 Flow가 인증한 `ContinuationRun`/`ReplacedRuns` manifest와 supplied `Workspace` receipt로 이전 checkout을 선택하며 새 checkout을 할당하지 않는다. Studio는 모델 호출 전에 allocation receipt와 실제 Git registration을 다시 검증한다. Capture는 fixed implementation Artifact의 predecessor provenance/owner 및 commit ancestry를 확인하므로 최초 allocation Base로 되돌린 checkout을 새 Fix로 수락하지 않는다.
+
+Commit metadata는 checkout의 sibling slot에 기록된다. 현재 claim은 checkout뿐 아니라 그 allocation metadata 경로(예: `filepath.Dir(Workspace.Path)`)도 포함해야 한다. `CommitImplementation`은 첫 intent 생성 전에 metadata slot lease를 별도로 검증하며 checkout-only lease를 parent 쓰기 권한으로 확대하지 않는다.
+
+## Publish와 재개
+
+Review pass 수락 후 `ReadyIntegration`을 호출해 현재 Publish leaf만 활성화한다. 이 준비는 mutation 권한이 아니다. Publish는 새 `AdmitIntegration`의 capability를 한 번 소비하고 Studio `ExecuteIntegration`에서 object staging→expected-old non-force ref update를 수행한다. Target/tree/pin 불일치나 staging 실패를 성공으로 정산하지 않는다.
+
+Staging 중 H 변경은 아직 ref writer를 호출하지 않은 Studio executor의 `not_started` evidence로만 기존 head-changed expansion에 전달한다. 새 Prepare는 실제 target H를 다시 관측하고 새 Gate/Review를 거친다. Ref writer 호출 뒤 unknown/error는 head-changed로 추측하지 않는다.
+
+Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 응답 유실·reopen은 `ReconcileDevelopment(project, intent identity, pinned target)`으로 read-only reconciliation만 수행한다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review settlement 이후 readiness 호출 자체가 실패하면 Task는 준비 fence에 남고 오류를 반환한다. 운영 session은 정상 owner query/command로 readiness를 다시 확인해야 하며 모델 재실행으로 대체하지 않는다.
+
+## 검증
+
+Windows local HTTP model fixture와 실제 임시 Git을 사용하는 회귀:
+
+```text
+go test -tags theora_fixture ./internal/bridge -run TestDevelopment -count=1
+go test ./internal/bridge ./internal/flow ./internal/studio -count=1
+go vet -tags theora_fixture ./internal/bridge ./internal/flow ./internal/studio
+```
+
+전체 Task, local/isolated Fix와 재검토, stale checkout·scratch lease, 실제 target 외부 변경 후 재준비, lost publish response·reopen reconciliation, 서로 다른 source/target에서 연속 두 Task의 base/H lineage를 검증한다. Fixture는 정상 Publish/claim/settlement/approval API를 사용하며 DB seed·SQL lifecycle 활성화·prebuilt implementation success receipt를 사용하지 않는다. 이는 live provider/self-hosting PASS나 relay 소유 독립 review·Git 통합 완료를 뜻하지 않는다.

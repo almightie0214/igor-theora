@@ -11,7 +11,7 @@ Review claim의 `preparation`·`gate`는 이미 저장된 Flow Artifact binding�
 - 신뢰된 gate executor composition은 Studio의 exact gate receipt와 canonical report·exit consistency를 인증한 뒤 이 payload를 생산해야 한다. Flow는 Studio의 filesystem이나 table을 직접 조회하지 않는다. `operational_failure`를 successful gate evidence로 정규화할 수 없다.
 - Candidate reference는 preparation과 gate에서 같아야 한다. Head/commit/tree는 gate가 인증한 exact Git object ID이며 verdict와 바이트 단위로 같아야 한다. SHA-1·SHA-256 lowercase full object ID를 허용한다.
 
-`ReviewCandidateReference`와 `ReviewGateReference`는 Studio reference의 직렬화 형태를 소비하는 Flow-owned value다. 외부 reference를 Flow Artifact `Sources`로 쓰지 않는다. 이 작업은 Gate/Reviewer scheduler dispatch나 Studio manifest→Flow Artifact 자동 변환을 등록하지 않는다. 후속 trusted composition은 저장된 packet의 exact binding과 fixed Flow inputs가 같은지 확인하고 이 payload 계약을 사용해야 한다. 기존 opaque gate payload는 Review 수락에서 실패 폐쇄된다.
+`ReviewCandidateReference`와 `ReviewGateReference`는 Studio reference의 직렬화 형태를 소비하는 Flow-owned value다. 외부 reference를 Flow Artifact `Sources`로 쓰지 않는다. [Bridge 개발 executor](bridge-development-execution.md)는 Studio packet의 exact binding과 fixed Flow inputs를 대조한 뒤 이 payload 계약으로 정산한다. Flow 자체는 Gate/Reviewer를 dispatch하거나 Studio filesystem을 읽지 않는다. 기존 opaque gate payload는 Review 수락에서 실패 폐쇄된다.
 
 ## Structured output
 
@@ -39,7 +39,7 @@ flow.ReviewVerdict{
 
 검증은 result·Artifact·revision·completion·event·receipt의 기존 단일 transaction 안에서 어떤 success write보다 먼저 실행된다. Invalid verdict나 binding은 전체 rollback이며 Run과 slot을 남겨 오류를 정산할 수 있게 한다. Operational failure·cancel·unknown effect는 기존 failure owner를 거치고 Review pass로 변환하지 않는다.
 
-정상 verdict 수락은 Review NodeRun의 실행 성공이다. `changes_requested`는 기존 expansion을 요청하고 `pass`는 `publish_unavailable` park를 유지한다. 개발 Task와 후속 Task는 publish 확인 없이 완료·claim되지 않는다. 같은 accepted result는 restart/reopen 뒤에도 봉인 receipt를 반환하고, outcome·payload를 바꾸거나 새 result로 같은 terminal Run을 덮어쓰려 하면 기존 idempotency fence가 거부한다.
+정상 verdict 수락은 Review NodeRun의 실행 성공이다. `changes_requested`는 기존 expansion을 요청하고 `pass`는 `integration_readiness_required` park를 유지한다. Bridge가 retained candidate와 pinned target을 검증한 뒤 `ReadyIntegration`으로 Publish를 활성화한다. 개발 Task와 후속 Task는 publish 확인 없이 완료·claim되지 않는다. 같은 accepted result는 restart/reopen 뒤에도 봉인 receipt를 반환하고, outcome·payload를 바꾸거나 새 result로 같은 terminal Run을 덮어쓰려 하면 기존 idempotency fence가 거부한다.
 
 ## 검증
 

@@ -1,0 +1,246 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
+	stage := b.Development.Stage
+	if err := a.validateDevelopmentRole(ctx, b); err != nil {
+		return flow.SettleCommand{}, err
+	}
+	contract, _ := flow.DevelopmentContract(stage)
+	b.Output, b.Outcome = contract.Outputs[0], string(contract.Outcomes[0])
+	var m studio.RunManifest
+	var workspace studio.WorktreeReceipt
+	var err error
+	if stage == flow.DevelopmentReview {
+		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
+	} else {
+		workspace, err = a.developmentWorkspace(ctx, q, b, material)
+		if err == nil {
+			b.Execution.Workspace = workspace.Path
+			m, err = a.admit(ctx, q, b)
+		}
+	}
+	if err != nil {
+		return flow.SettleCommand{}, err
+	}
+	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress}, a.codex)
+	c, err := normalizeAgentResult(q, m, result, b, executeErr)
+	if err != nil || c.Class != "success" {
+		return c, errors.Join(err, executeErr)
+	}
+	if stage == flow.DevelopmentReview {
+		p := m.Admission.Review
+		binding := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}
+		verdict, err := developmentVerdict(result.Output, binding)
+		if err != nil {
+			return c, err
+		}
+		out, err := developmentSuccess(q, stage, verdict.Verdict, verdict)
+		c.Outcome, c.Outputs = out.Outcome, out.Outputs
+		return c, err
+	}
+	lease := a.developmentLease(q, workspace.Origin)
+	commit, err := studio.CommitImplementation(ctx, workspace, q.RunID, lease)
+	if err != nil {
+		return c, err
+	}
+	if stage == flow.DevelopmentFix {
+		ref, err := a.store.CaptureFixImplementation(ctx, m, workspace, commit, lease)
+		if err != nil {
+			return c, err
+		}
+		out, err := developmentSuccess(q, stage, flow.DevelopmentFixed, ref)
+		c.Outputs = out.Outputs
+		return c, err
+	}
+	output, err := CaptureImplementationArtifact(ctx, q, studio.ImplementationCommand{Worktree: workspace, Commit: commit}, lease)
+	if err != nil {
+		return c, err
+	}
+	c.Outputs = []flow.ArtifactOutput{output}
+	return c, nil
+}
+
+func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBinding) error {
+	if b.Development.Stage != flow.DevelopmentImplement {
+		return nil
+	}
+	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
+	if err != nil {
+		return err
+	}
+	if snapshot.Material().Role.ID != crew.RoleImplementer {
+		return studio.ErrConflict
+	}
+	return nil
+}
+
+func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
+	d := b.Development
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}}); err != nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	var base string
+	if d.Stage == flow.DevelopmentImplement {
+		if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{d.WorktreeRoot}}); err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		var err error
+		base, err = studio.PrepareImplementationHead(ctx, d.Repository, d.Target)
+		if err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+	}
+	if d.Stage == flow.DevelopmentFix {
+		assignment, err := a.root.flow.ReadFixAssignment(ctx, q)
+		if err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		workspace, err := a.developmentContinuationWorkspace(ctx, q, b, assignment)
+		if err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		if workspace.Path != "" {
+			return workspace, nil
+		}
+		var ref studio.ImplementationReference
+		if err := developmentInput(m, "implementation", &ref); err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		previous, err := studio.ReadImplementation(ctx, d.Repository, ref)
+		if err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		base = previous.Commit
+	}
+	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), Repository: d.Repository, Root: d.WorktreeRoot, Base: base}, a.developmentLease(q, developmentOrigin(q)))
+}
+
+func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, assignment flow.FixAssignment) (studio.WorktreeReceipt, error) {
+	d := b.Development
+	if b.FixPreviousLane == nil {
+		return studio.WorktreeReceipt{}, studio.ErrConflict
+	}
+	raw, err := json.Marshal(q)
+	if err != nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	var request studio.NodeRunRequest
+	if err = json.Unmarshal(raw, &request); err != nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	var implementation studio.AgentRunID
+	if assignment.Mode == "original_implementer_resume" {
+		implementation = studio.AgentRunID(assignment.Lineage.PreviousRun)
+	}
+	workspace, err := a.store.ResolveFixWorkspace(ctx, request, *b.FixPreviousLane, implementation, d.Workspace)
+	if err != nil || workspace == nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	if workspace.Repository != d.Repository {
+		return studio.WorktreeReceipt{}, studio.ErrConflict
+	}
+	if err = a.developmentLease(q, workspace.Origin).Validate(ctx, workspace.Origin, workspace.Path); err != nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	return *workspace, nil
+}
+
+func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, error) {
+	var prepared PreparationArtifact
+	var gate flow.ReviewGateEvidence
+	if err := developmentInput(material, "preparation", &prepared); err != nil {
+		return studio.RunManifest{}, err
+	}
+	if err := developmentInput(material, "gate", &gate); err != nil {
+		return studio.RunManifest{}, err
+	}
+	if prepared.Candidate == nil || prepared.Conflict != nil || flow.ReviewCandidateReference(*prepared.Candidate) != gate.Binding.Candidate {
+		return studio.RunManifest{}, studio.ErrConflict
+	}
+	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	raw, err := json.Marshal(snapshot.Material())
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	crew, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	raw, err = json.Marshal(q)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	var request studio.NodeRunRequest
+	if err = json.Unmarshal(raw, &request); err != nil {
+		return studio.RunManifest{}, err
+	}
+	var specification string
+	if err = developmentInput(material, "specification", &specification); err != nil {
+		return studio.RunManifest{}, err
+	}
+	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.Repository, Candidate: *prepared.Candidate, Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
+	if err != nil {
+		return m, err
+	}
+	return m, validateDevelopmentReviewPacket(ctx, b.Development.Repository, material, m.Admission.Review, gate.Binding)
+}
+
+func validateDevelopmentReviewPacket(ctx context.Context, repository string, material flow.ClaimMaterial, p *studio.ReviewerPacket, binding flow.ReviewBinding) error {
+	actual := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}
+	var implementation studio.ImplementationReference
+	if err := developmentInput(material, "implementation", &implementation); err != nil {
+		return err
+	}
+	candidate, err := studio.ReadCandidate(ctx, repository, p.Candidate)
+	if err != nil {
+		return err
+	}
+	if actual != binding || candidate.Implementation != implementation {
+		return studio.ErrConflict
+	}
+	return nil
+}
+
+// Findings strings contain JSON ReviewFinding records; they never select the
+// candidate binding or authorize triage. Flow validates the complete verdict.
+func developmentVerdict(output *studio.LoopOutput, binding flow.ReviewBinding) (flow.ReviewVerdict, error) {
+	v := flow.ReviewVerdict{Version: 1, Binding: binding, Findings: []flow.ReviewFinding{}}
+	if output == nil || output.Contract != "findings_and_verdict" {
+		return v, studio.ErrConflict
+	}
+	switch output.Verdict {
+	case "pass":
+		if len(output.Findings) != 0 {
+			return v, studio.ErrConflict
+		}
+		v.Verdict = flow.DevelopmentReviewPassed
+	case "fail":
+		if len(output.Findings) == 0 {
+			return v, studio.ErrConflict
+		}
+		v.Verdict = flow.DevelopmentChangesRequested
+		for _, raw := range output.Findings {
+			finding, err := flow.DecodeReviewFinding([]byte(raw))
+			if err != nil {
+				return v, err
+			}
+			v.Findings = append(v.Findings, finding)
+		}
+	default:
+		return v, studio.ErrConflict
+	}
+	return v, nil
+}

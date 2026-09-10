@@ -26,7 +26,7 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 
 같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 plan은 `ErrRevisionConflict`로 거부한다. 호출자는 현재 관측으로 순수 계획만 다시 계산하며 Agent/Tool을 재실행하지 않는다. Sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획한다.
 
-Review pass, conflict, round exhaustion과 Publish는 성공 completion이 아니다. Publish는 계속 parked이며 generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
+Review pass, conflict, round exhaustion과 Publish acknowledgement는 성공 completion이 아니다. Publish는 `ReadyIntegration`의 검증 전까지 parked이며 generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
 
 ## Sibling revision과 in-flight lineage
 
@@ -38,7 +38,7 @@ Unknown-effect sibling은 새 revision과 reopen 뒤에도 quarantine된다. 그
 
 ## 현재 연결 한계
 
-실제 candidate/Gate/Review payload 인증과 Fixer 배정은 후속 executor/evidence owner에 남는다. caller가 제공한 typed Artifact가 인증된 Git/verdict임을 이 transaction이 주장하지 않는다. 실제 Publish 활성화와 Task 성공은 exact-ref 검증을 연결할 때까지 금지한다.
+Candidate/Gate/Review payload 인증과 실행은 [Bridge 개발 stage composition](bridge-development-execution.md)이 기존 Studio executor를 연결한다. 이 transaction 자체는 caller가 제공한 typed Artifact의 Git/verdict 진실성을 주장하지 않는다. Publish 활성화는 `ReadyIntegration`, Task 성공은 exact-ref evidence를 검증하는 `ConfirmIntegration`만 수행한다. Confirmed Fix assignment는 별도 trusted producer가 공급하며 Bridge가 자동 triage 권한을 만들지 않는다.
 
 ## 검증
 

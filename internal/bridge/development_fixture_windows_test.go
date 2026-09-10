@@ -1,0 +1,230 @@
+//go:build theora_fixture && windows
+
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+type developmentWire struct {
+	bootstrap *productionWireFixture
+	client    *http.Client
+	url       string
+}
+
+func (w developmentWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.String() != studio.CodexProfile().Endpoint {
+		return w.bootstrap.RoundTrip(r)
+	}
+	next, err := http.NewRequestWithContext(r.Context(), r.Method, w.url, r.Body)
+	if err != nil {
+		return nil, err
+	}
+	next.Header = r.Header.Clone()
+	return w.client.Do(next)
+}
+
+func developmentStream(text, tool, arguments string) string {
+	item := map[string]any{"id": "item", "type": "message", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text}}}
+	added := map[string]any{"id": "item", "type": "message"}
+	if tool != "" {
+		item = map[string]any{"id": "item", "type": "function_call", "status": "completed", "call_id": "write-source", "name": tool, "arguments": arguments}
+		added = map[string]any{"id": "item", "type": "function_call", "call_id": "write-source", "name": tool, "arguments": ""}
+	}
+	events := []any{map[string]any{"type": "response.created", "response": map[string]any{"id": "response", "status": "in_progress"}}, map[string]any{"type": "response.output_item.added", "output_index": 0, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item}, map[string]any{"type": "response.completed", "response": map[string]any{"id": "response", "status": "completed", "output": []any{item}, "usage": map[string]int{"input_tokens": 3, "output_tokens": 7}}}}
+	var out strings.Builder
+	for _, event := range events {
+		raw, _ := json.Marshal(event)
+		fmt.Fprintf(&out, "data: %s\n\n", raw)
+	}
+	return out.String()
+}
+
+func developmentGit(t *testing.T, repo string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", repo, "-c", "core.hooksPath=", "-c", "user.name=fixture", "-c", "user.email=fixture@localhost"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %s: %v", args, out, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func developmentRepository(t *testing.T) (string, string, studio.IntegrationGitTarget) {
+	t.Helper()
+	repo := t.TempDir()
+	developmentGit(t, repo, "init", "-q", "-b", "main")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"cmd/structurecheck", "internal/structurecheck"} {
+		err = filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || strings.HasSuffix(path, "_test.go") || !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(repo, relative)
+			if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+				return err
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, raw, 0600)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n\ngo 1.26\n", "source.txt": "base\n"} {
+		if err = os.WriteFile(filepath.Join(repo, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	developmentGit(t, repo, "add", "-A")
+	developmentGit(t, repo, "commit", "-qm", "base")
+	base := developmentGit(t, repo, "rev-parse", "HEAD")
+	targetRepo := filepath.Join(t.TempDir(), "target.git")
+	developmentGit(t, repo, "clone", "--bare", "--no-local", repo, targetRepo)
+	target, err := studio.PinIntegrationGitTarget(context.Background(), "target", targetRepo, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo, base, target
+}
+
+func developmentBundle() flow.GoalBundle {
+	b := flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "develop and publish exact reviewed candidate", Graph: flow.GraphRevision{ID: "tasks", Revision: 1, SchemaVersion: 1}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "task-graph", Revision: 1, SchemaVersion: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationTarget: "target"}}
+	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
+	input := flow.Node{ID: "input", Key: "input", ExecutorKey: "input", Policy: policy, Outcomes: []string{"done"}}
+	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
+		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind, Version: 1})
+	}
+	g.Nodes = append(g.Nodes, input)
+	producers := map[string]flow.NodeID{"specification": "input", "workspace": "input", "target": "input"}
+	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
+	outcomes := []string{"implemented", "clean", "gate_passed", "pass"}
+	for i, stage := range stages {
+		contract, _ := flow.DevelopmentContract(stage)
+		n := flow.Node{ID: flow.NodeID(stage), Key: flow.NodeKey(stage), ExecutorKey: "test-script", Policy: policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
+		for _, outcome := range contract.Outcomes {
+			n.Outcomes = append(n.Outcomes, string(outcome))
+		}
+		for _, p := range n.Inputs {
+			g.Edges = append(g.Edges, flow.Edge{From: producers[p.Name], To: n.ID, Kind: flow.Consumes, Input: p.Name, Output: p.Name})
+		}
+		for _, p := range n.Outputs {
+			producers[p.Name] = n.ID
+		}
+		if i > 0 {
+			g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(stages[i-1]), To: n.ID, Kind: flow.OnOutcome, Outcome: outcomes[i-1]})
+		}
+		g.Nodes = append(g.Nodes, n)
+		g.Development.Nodes = append(g.Development.Nodes, flow.DevelopmentNodeBinding{ID: n.ID, Stage: stage, Round: 1, BranchID: "main"})
+		g.Development.Executors = append(g.Development.Executors, flow.DevelopmentExecutor{Stage: stage, ExecutorKey: n.ExecutorKey, Policy: *policy})
+	}
+	g.Development.Executors = append(g.Development.Executors, flow.DevelopmentExecutor{Stage: flow.DevelopmentFix, ExecutorKey: "test-script", Policy: *policy})
+	g.CompletionNodes = []flow.NodeID{flow.NodeID(flow.DevelopmentPublish)}
+	b.Tasks = []flow.Task{{ID: "task", Key: "task", Objective: "write source.txt and preserve all checker files", Graph: g}}
+	return b
+}
+
+func developmentRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding) {
+	return developmentRuntimeWithReview(t, nil)
+}
+
+func developmentRuntimeWithReview(t *testing.T, review func() string) (*bridgeRuntime, AgentBinding) {
+	t.Helper()
+	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	wire := newProductionWireFixture(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var request struct {
+			Tools []struct{ Name string }
+			Input []struct{ Type string }
+		}
+		if err := json.Unmarshal(raw, &request); err != nil {
+			t.Error(err)
+			http.Error(w, "bad request", 400)
+			return
+		}
+		write := false
+		for _, tool := range request.Tools {
+			if tool.Name == "workspace_write" {
+				write = true
+			}
+		}
+		done := false
+		for _, item := range request.Input {
+			if item.Type == "function_call_output" {
+				done = true
+			}
+		}
+		if write && !done {
+			arguments, _ := json.Marshal(map[string]string{"path": r.Header.Get("Session_ID") + ".txt", "content": "implemented\n"})
+			fmt.Fprint(w, developmentStream("", "workspace_write", string(arguments)))
+			return
+		}
+		output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
+		if write {
+			output = `{"contract":"implementation_result","summary":"source written","reference":"submission-not-authority"}`
+			if strings.Contains(string(raw), `revised_artifact`) {
+				output = strings.ReplaceAll(output, "implementation_result", "revised_artifact")
+			}
+		} else if review != nil {
+			output = review()
+		}
+		fmt.Fprint(w, developmentStream(output, "", ""))
+	}))
+	t.Cleanup(server.Close)
+	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{wire, server.Client(), server.URL}})
+	account, catalog := fixtureOperatorAccount(t, rt, "development")
+	b := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
+	current, err := rt.root.crew.Query(context.Background(), b.Crew.Project, b.Crew.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range current.Materials {
+		if current.Materials[i].Profile == crew.ProfileID(crew.RoleReviewer) {
+			continue
+		}
+		tools := []crew.ToolID{"workspace.read", "workspace.write"}
+		current.Materials[i].ToolCatalog = tools
+		current.Materials[i].Authority = crew.ToolAuthority{Agent: tools}
+		current.Materials[i].Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
+	}
+	revision, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "development-tools", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes, Materials: current.Materials})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Crew.Revision, b.Crew.ConfigDigest = revision.Revision, revision.Digest
+	b.Crew.Profile, b.Crew.Tools = crew.ProfileID(crew.RoleImplementer), []crew.ToolID{"workspace.read", "workspace.write"}
+	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	return rt, b
+}

@@ -36,5 +36,5 @@ func PublishAdmittedIntegration(ctx context.Context, admission *flow.Integration
 		Head:      binding.Head, Commit: binding.Commit, Tree: binding.Tree,
 		ImplementationCommit: candidate.ImplementationCommit, PrepareRun: candidate.PrepareRun,
 	}
-	return studio.PublishIntegration(ctx, studio.PublishIntegrationCommand{Repository: repository, Target: target, Admission: a})
+	return studio.ExecuteIntegration(ctx, studio.PublishIntegrationCommand{Repository: repository, Target: target, Admission: a})
 }

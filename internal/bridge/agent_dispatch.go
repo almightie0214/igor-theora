@@ -16,6 +16,7 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
+	Development     *DevelopmentBinding
 	FixPreviousLane *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
 	RepairWorkspace *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
 	ExecutorKey     string
@@ -93,6 +94,9 @@ func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand
 }
 
 func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, settlement *claimSettlement) (flow.SettleReceipt, error) {
+	if binding.Development != nil {
+		return a.executeDevelopment(ctx, q, binding, settlement)
+	}
 	m, err := a.admit(ctx, q, binding)
 	if err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)

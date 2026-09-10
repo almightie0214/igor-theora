@@ -57,6 +57,19 @@ type ReviewVerdict struct {
 	Findings []ReviewFinding
 }
 
+// DecodeReviewFinding preserves strict wire validation at executor composition;
+// decoding permissively and re-encoding must not erase duplicate/unknown fields.
+func DecodeReviewFinding(raw []byte) (ReviewFinding, error) {
+	var finding ReviewFinding
+	if err := decodeReviewJSON(raw, &finding); err != nil {
+		return finding, err
+	}
+	if !validReviewFinding(finding) {
+		return ReviewFinding{}, ErrInvalidResult
+	}
+	return finding, nil
+}
+
 func validateReviewVerdict(raw []byte, outcome string, gate ReviewGateEvidence) error {
 	var verdict ReviewVerdict
 	if err := decodeReviewJSON(raw, &verdict); err != nil {
