@@ -148,15 +148,8 @@ func requirePrivateHistoryItem(history []InvocationContent, want InvocationConte
 }
 
 func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, call InvocationToolCall) (out InvocationContent, err error) {
-	var raw []byte
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, run, call.ID).Scan(&raw)
-	})
+	result, err := s.nativeToolReceipt(ctx, run, ToolCall{ID: call.ID, Tool: call.Name})
 	if err != nil {
-		return out, err
-	}
-	var result ToolResult
-	if err = json.Unmarshal(raw, &result); err != nil {
 		return out, err
 	}
 	if result.Run != run || result.Call != call.ID || result.Invocation != call.Invocation || result.Status == ToolEffectUnknown {
@@ -166,6 +159,6 @@ func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, cal
 	if err != nil {
 		return out, err
 	}
-	value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(canonical))}
+	value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(canonical)), Size: uint64(result.Size), Truncated: result.Truncated}
 	return InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value}, nil
 }

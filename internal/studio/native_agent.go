@@ -77,6 +77,7 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 			err = nil
 		}
 	}()
+	ctx = withWorkspaceObservation(ctx)
 	err = e.runNativeTurns(ctx, c, input, dispatch, p, &r)
 	return r, err
 }
@@ -105,7 +106,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
 			return ErrConflict
 		}
-		turn, turnErr := e.store.ConsumeNativeTurn(ctx, c.Lane, c.Run, id)
+		turn, turnErr := e.store.consumeNativeTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
 		if turnErr != nil {
 			return turnErr
 		}
@@ -138,12 +139,8 @@ func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, tu
 		if err != nil {
 			return err
 		}
-		var raw []byte
-		if err = e.store.db.QueryRowContext(ctx, `SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, tool.ID).Scan(&raw); err != nil {
-			return err
-		}
-		var result ToolResult
-		if err = json.Unmarshal(raw, &result); err != nil {
+		result, err := e.store.nativeToolReceipt(ctx, c.Run, tool)
+		if err != nil {
 			return err
 		}
 		r.Calls = append(r.Calls, tool.ID)

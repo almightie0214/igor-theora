@@ -59,7 +59,7 @@ func TestProcessIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.PID == 0 || !r.Exited || r.ExitCode != 0 || r.Status != ToolEffectUnknown || len(r.Stdout) == 0 || string(r.Stderr) != "child-stderr" || r.Dispatch == "" || r.StdinID == r.StdoutID {
+	if r.PID == 0 || !r.Exited || r.ExitCode != 0 || r.Status != ToolSucceeded || len(r.Stdout) == 0 || string(r.Stderr) != "child-stderr" || r.Dispatch == "" || r.StdinID == r.StdoutID {
 		t.Fatalf("receipt: %+v", r)
 	}
 	s.Shutdown()

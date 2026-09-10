@@ -62,7 +62,7 @@ func TestProductionNodeRunCompactPrivateTerminal(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 
 	c.Crew.Routes[0].LocalReserveTokens = 16000
 
@@ -89,7 +89,7 @@ func TestProductionNodeRunPrivatePolicySettlement(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 
 	c.Crew.Routes[0].LocalReserveTokens = 16000
 

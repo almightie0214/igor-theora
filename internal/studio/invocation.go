@@ -38,6 +38,8 @@ type InvocationToolResult struct {
 	Output        string     `json:"output"`
 	Source        string     `json:"source"`
 	EffectReceipt string     `json:"effect_receipt"`
+	Size          uint64     `json:"size,omitempty"`
+	Truncated     bool       `json:"truncated,omitempty"`
 }
 
 // Content order is semantic. Private continuation is never a public content kind.

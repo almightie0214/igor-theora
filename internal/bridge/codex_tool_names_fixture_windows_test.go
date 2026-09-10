@@ -24,7 +24,7 @@ func TestProductionNodeRunNativeNamePolicy(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("native alias read"), 0600); err != nil {
 		t.Fatal(err)

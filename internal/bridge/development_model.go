@@ -20,19 +20,20 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	var m studio.RunManifest
 	var workspace studio.WorktreeReceipt
 	var err error
+	var processAuthority *studio.ProcessToolAuthority
 	if stage == flow.DevelopmentReview {
 		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
 	} else {
 		workspace, err = a.developmentWorkspace(ctx, q, b, material)
 		if err == nil {
 			b.Execution.Workspace = workspace.Path
-			m, err = a.admit(ctx, q, b)
+			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
 		}
 	}
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress}, a.codex)
+	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress, ProcessAuthority: processAuthority}, a.codex)
 	c, err := normalizeAgentResult(q, m, result, b, executeErr)
 	if err != nil || c.Class != "success" {
 		return c, errors.Join(err, executeErr)

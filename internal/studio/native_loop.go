@@ -21,6 +21,10 @@ type NativeTurn struct {
 // broker journal; replay reads receipts, and interrupted effects remain fenced.
 // Production selection/context composition is intentionally not installed here.
 func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (NativeTurn, error) {
+	return s.consumeNativeTurn(ctx, lane, run, dispatch, nil)
+}
+
+func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ProcessToolAuthority) (NativeTurn, error) {
 	var turn NativeTurn
 	common, assembled, err := s.nativeTurnEvidence(ctx, lane, run, dispatch)
 	if err != nil {
@@ -43,6 +47,11 @@ func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 	// Preflight every call before any operation, including hidden tools and bounds.
 	for i := range calls {
 		calls[i].Lane, calls[i].Run = lane, run
+		if calls[i].Tool == "process.run" {
+			if err = s.preflightProcessTool(ctx, calls[i], authority); err != nil {
+				return turn, err
+			}
+		}
 		if _, err = s.authorizeTool(ctx, calls[i]); err != nil {
 			return turn, err
 		}
@@ -52,7 +61,7 @@ func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 		if err = ctx.Err(); err != nil {
 			return turn, err
 		}
-		result, err := s.DispatchTool(ctx, call)
+		result, err := s.dispatchTool(ctx, call, authority)
 		if err != nil {
 			return turn, err
 		}
@@ -64,7 +73,7 @@ func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 			return turn, err
 		}
 		receipt := fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(raw))
-		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: receipt}
+		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: receipt, Size: uint64(result.Size), Truncated: result.Truncated}
 		turn.Content = append(turn.Content, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value})
 	}
 	turn.Output = output
@@ -138,8 +147,9 @@ func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run Ag
 	return nil
 }
 
-// NativeTools exposes only implemented broker schemas intersected with immutable
-// Crew authority; unsupported process/git tools never become native capabilities.
+// NativeTools intersects implemented broker schemas with immutable Crew authority.
+// Process dispatch additionally requires current operator authority; Git remains
+// an owner operation, never a native model Tool.
 func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) ([]InvocationToolDefinition, error) {
 	manifest, err := s.Manifest(ctx, lane, run)
 	if err != nil {

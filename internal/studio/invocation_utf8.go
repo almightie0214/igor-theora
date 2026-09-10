@@ -29,7 +29,7 @@ func validInvocationUTF8(v reflect.Value) bool {
 				return false
 			}
 		}
-	case reflect.Uint64:
+	case reflect.Uint64, reflect.Bool:
 		return true
 	default:
 		return false

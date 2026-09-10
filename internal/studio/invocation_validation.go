@@ -66,7 +66,7 @@ func validateInvocationToolResult(r InvocationToolResult) error {
 	if r.Call == "" || r.Invocation == "" || r.Source == "" || r.EffectReceipt == "" {
 		return ErrConflict
 	}
-	if len(r.Output) > MaxToolOutputBytes {
+	if len(r.Output) > MaxToolSourceBytes {
 		return ErrConflict
 	}
 	if !slices.Contains([]ToolStatus{ToolSucceeded, ToolFailed, ToolEffectUnknown}, r.Status) {

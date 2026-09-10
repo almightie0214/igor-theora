@@ -46,12 +46,12 @@ type processReceipt struct {
 	DescendantError                    string
 }
 
-// spawnProcess stays private until production effect reconciliation is wired.
-// Cleanup evidence alone does not release resources or activate the Tool.
+// spawnProcess is owned by the native Tool executor; lifecycle evidence alone
+// does not release Flow resources or confer operator authority.
 // currentAuthority must revalidate the Project operator's current policy/scope;
 // neither a model request nor a stored approval can supply that authority.
-func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error) (processReceipt, error) {
-	m, err := s.authorizeProcess(ctx, c, currentAuthority)
+func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error, owned ...*WorktreeReceipt) (processReceipt, error) {
+	m, err := s.authorizeProcess(ctx, c, currentAuthority, owned...)
 	if err != nil {
 		return processReceipt{}, err
 	}
@@ -60,6 +60,8 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return processReceipt{}, err
 	}
 	defer cancelBudget()
+	ctx, cancelApproval := context.WithDeadline(ctx, m.Admission.Approval.Payload.ExpiresAt)
+	defer cancelApproval()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return processReceipt{}, err
@@ -70,7 +72,7 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return r, err
 	}
 	// Recheck after durable intent, before any external effect.
-	if _, err = s.authorizeProcess(ctx, c, currentAuthority); err != nil {
+	if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"
 	} else if digest, e := processExecutable(c.Executable); e != nil {
@@ -82,6 +84,7 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 			executeProcess(ctx, c, &r)
 		}
 	}
+	settleNativeProcess(&r)
 	receipt, _ := json.Marshal(r)
 	err = s.transaction(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(context.WithoutCancel(ctx), `UPDATE studio_process_calls SET receipt=? WHERE run_id=? AND call_id=?`, receipt, c.Run, c.Call)
@@ -93,7 +96,7 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	return r, err
 }
 
-func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current func(context.Context, ProcessApproval) error) (RunManifest, error) {
+func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current func(context.Context, ProcessApproval) error, owned ...*WorktreeReceipt) (RunManifest, error) {
 	if current == nil || ctx.Err() != nil {
 		return RunManifest{}, errors.New("current process authority required")
 	}
@@ -130,12 +133,8 @@ func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current 
 	if err = current(ctx, *m.Admission.Approval); err != nil {
 		return m, err
 	}
-	for _, path := range []string{m.Admission.Execution.Workspace, m.Admission.Execution.Scratch} {
-		if err = processDirectory(path); err != nil {
-			return m, err
-		}
-	}
-	return m, nil
+	err = validateProcessDirectories(ctx, m.Admission.Execution, owned)
+	return m, err
 }
 
 func validateProcessRequest(c processRequest) error {

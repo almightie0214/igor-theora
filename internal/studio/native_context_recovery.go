@@ -104,7 +104,7 @@ func readNativeParkHistory(ctx context.Context, tx *sql.Tx, run AgentRunID, r *L
 	if err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT call_id FROM studio_tool_calls WHERE run_id=? ORDER BY rowid`, run)
+	rows, err = tx.QueryContext(ctx, `SELECT call_id FROM studio_tool_calls WHERE run_id=? UNION ALL SELECT call_id FROM studio_process_calls WHERE run_id=? ORDER BY call_id`, run, run)
 	if err != nil {
 		return err
 	}

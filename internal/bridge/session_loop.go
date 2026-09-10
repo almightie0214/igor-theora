@@ -52,6 +52,7 @@ type developmentSession struct {
 	mu          sync.Mutex
 	observation sessionObservation
 	gates       map[string]*sessionGate
+	processes   map[string]*sessionProcess
 	triages     map[string]*sessionTriage
 	done        chan struct{}
 	cancel      context.CancelFunc

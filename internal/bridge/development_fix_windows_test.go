@@ -16,11 +16,11 @@ import (
 
 func TestDevelopmentFindingsFixReview(t *testing.T) {
 	for _, kind := range []string{"local", "structural"} {
-		t.Run(kind, func(t *testing.T) { testDevelopmentFindingsFix(t, kind) })
+		t.Run(kind, func(t *testing.T) { testDevelopmentFindingsFix(t, kind, false) })
 	}
 }
 
-func testDevelopmentFindingsFix(t *testing.T, kind string) {
+func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	calls := 0
 	rt, b := developmentRuntimeWithReview(t, func() string {
 		calls++
@@ -31,21 +31,68 @@ func testDevelopmentFindingsFix(t *testing.T, kind string) {
 		raw, _ := json.Marshal(finding)
 		out, _ := json.Marshal(studio.LoopOutput{Contract: "findings_and_verdict", Summary: "changes needed", Verdict: "fail", Findings: []string{string(raw)}})
 		return string(out)
-	})
+	}, general)
 	repo, base, target := developmentRepository(t)
 	bundle := developmentBundle()
 	addDevelopmentTriage(&bundle)
 	publishDevelopmentBundleFixture(t, rt, target, bundle)
 	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement, Assignment: "triage"}
 	b.Development = d
+	if general {
+		b.Execution.Scratch = d.WorktreeRoot
+	}
 	if kind == "structural" {
 		b.Budget.MaxSteps = &studio.BudgetLimit{Value: 2, Source: "fixture", Principal: "fixture", Reason: "resume regression"}
 	}
 	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	if general {
+		b = generalProcessBinding(t, rt, q, b)
+	}
 	implemented := executeDevelopmentFixture(t, rt, q, b)
+	if general && len(implemented.Artifacts) == 0 {
+		diagnosticGeneralRun(t, rt, q.RunID)
+	}
 	workspace := readDevelopmentWorkspace(t, d.WorktreeRoot)
 	first := reviewDevelopmentFixture(t, rt, b, "first")
 	prior := developmentManifest(t, rt, q.RunID)
+	settleDevelopmentTriage(t, rt, kind, prior, implemented)
+	d.Stage, d.Workspace = flow.DevelopmentFix, &workspace
+	b.FixPreviousLane = &prior.Admission.Lane
+	b.Execution = prior.Admission.Execution
+	fixRoot := filepath.Dir(workspace.Path)
+	if general {
+		b.Execution.Scratch = fixRoot
+	}
+	if kind == "structural" {
+		d.WorktreeRoot = t.TempDir()
+		fixRoot = d.WorktreeRoot
+		b.Crew.Profile = crew.ProfileID(crew.RoleFixer)
+	}
+	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.Key)
+	q, b = claimDevelopmentFix(t, rt, kind, resources, b)
+	if kind == "local" && !general {
+		checkDevelopmentFixSafety(t, rt, q, b)
+	}
+	if general {
+		b = generalProcessBinding(t, rt, q, b)
+	}
+	executeDevelopmentFixture(t, rt, q, b)
+	fixed := developmentManifest(t, rt, q.RunID)
+	if (fixed.Admission.Lane == prior.Admission.Lane) != (kind == "local") || fixed.Admission.Fix == nil {
+		t.Fatal("Fix Lane isolation mismatch")
+	}
+	next := reviewDevelopmentFixture(t, rt, b, "second")
+	if next.Implementation == first.Implementation || next.Tree == first.Tree {
+		t.Fatal("Fix reused stale candidate")
+	}
+	d.Stage = flow.DevelopmentPublish
+	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
+	executeDevelopmentFixture(t, rt, q, b)
+	assertDevelopmentPublished(t, rt, repo, base, target, next)
+}
+
+func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior studio.RunManifest, implemented flow.SettleReceipt) {
+	t.Helper()
 	triage := developmentClaim(t, rt, "triage", nil)
 	material, err := rt.root.flow.ReadClaimMaterial(context.Background(), triage)
 	if err != nil {
@@ -70,42 +117,6 @@ func testDevelopmentFindingsFix(t *testing.T, kind string) {
 	if _, err = rt.root.flow.Settle(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	d.Stage, d.Workspace = flow.DevelopmentFix, &workspace
-	b.FixPreviousLane = &prior.Admission.Lane
-	b.Execution = prior.Admission.Execution
-	fixRoot := filepath.Dir(workspace.Path)
-	if kind == "structural" {
-		d.WorktreeRoot = t.TempDir()
-		fixRoot = d.WorktreeRoot
-		b.Crew.Profile = crew.ProfileID(crew.RoleFixer)
-	}
-	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.Key)
-	if kind == "structural" {
-		// This first Fix is deliberately budget-fenced before any model Tool.
-		r, err := rt.root.flow.Claim(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-fix", Resources: resources, ReplayClass: flow.ReplaySideEffectFree})
-		if err != nil || r.Request == nil {
-			t.Fatal(r, err)
-		}
-		q, b = resumeDevelopmentFixFixture(t, rt, *r.Request, b)
-	} else {
-		q = developmentClaim(t, rt, "fix", resources)
-	}
-	if kind == "local" {
-		checkDevelopmentFixSafety(t, rt, q, b)
-	}
-	executeDevelopmentFixture(t, rt, q, b)
-	fixed := developmentManifest(t, rt, q.RunID)
-	if (fixed.Admission.Lane == prior.Admission.Lane) != (kind == "local") || fixed.Admission.Fix == nil {
-		t.Fatal("Fix Lane isolation mismatch")
-	}
-	next := reviewDevelopmentFixture(t, rt, b, "second")
-	if next.Implementation == first.Implementation || next.Tree == first.Tree {
-		t.Fatal("Fix reused stale candidate")
-	}
-	d.Stage = flow.DevelopmentPublish
-	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
-	executeDevelopmentFixture(t, rt, q, b)
-	assertDevelopmentPublished(t, rt, repo, base, target, next)
 }
 
 func addDevelopmentTriage(b *flow.GoalBundle) {
@@ -136,4 +147,20 @@ func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio
 		t.Fatal(err)
 	}
 	return manifest
+}
+
+func claimDevelopmentFix(t *testing.T, rt *bridgeRuntime, kind string, resources map[flow.NodeID]flow.ExecutionResources, b AgentBinding) (flow.ExecutionRequest, AgentBinding) {
+	t.Helper()
+	var q flow.ExecutionRequest
+	if kind == "structural" {
+		// This first Fix is deliberately budget-fenced before any model Tool.
+		r, err := rt.root.flow.Claim(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-fix", Resources: resources, ReplayClass: flow.ReplaySideEffectFree})
+		if err != nil || r.Request == nil {
+			t.Fatal(r, err)
+		}
+		q, b = resumeDevelopmentFixFixture(t, rt, *r.Request, b)
+	} else {
+		q = developmentClaim(t, rt, "fix", resources)
+	}
+	return q, b
 }

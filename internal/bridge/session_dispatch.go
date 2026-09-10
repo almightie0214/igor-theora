@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
@@ -186,6 +187,11 @@ func sessionResources(b AgentBinding) flow.ExecutionResources {
 
 func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
 	b := node.binding
+	if b.ProcessTools {
+		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+			return s.bindProcess(ctx, q, w, scope)
+		}
+	}
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
 	}

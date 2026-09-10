@@ -155,7 +155,7 @@ func developmentRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding) {
 	return developmentRuntimeWithReview(t, nil)
 }
 
-func developmentRuntimeWithReview(t *testing.T, review func() string) (*bridgeRuntime, AgentBinding) {
+func developmentRuntimeWithReview(t *testing.T, review func() string, general ...bool) (*bridgeRuntime, AgentBinding) {
 	t.Helper()
 	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
@@ -173,6 +173,11 @@ func developmentRuntimeWithReview(t *testing.T, review func() string) (*bridgeRu
 			t.Error(err)
 			http.Error(w, "bad request", 400)
 			return
+		}
+		if len(general) > 0 && general[0] {
+			if serveGeneralDevelopment(t, w, raw) {
+				return
+			}
 		}
 		write := false
 		for _, tool := range request.Tools {
@@ -215,6 +220,9 @@ func developmentRuntimeWithReview(t *testing.T, review func() string) (*bridgeRu
 			continue
 		}
 		tools := []crew.ToolID{"workspace.read", "workspace.write"}
+		if len(general) > 0 && general[0] {
+			tools = append(tools, "workspace.patch", "process.run")
+		}
 		current.Materials[i].ToolCatalog = tools
 		current.Materials[i].Authority = crew.ToolAuthority{Agent: tools}
 		current.Materials[i].Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
@@ -225,6 +233,9 @@ func developmentRuntimeWithReview(t *testing.T, review func() string) (*bridgeRu
 	}
 	b.Crew.Revision, b.Crew.ConfigDigest = revision.Revision, revision.Digest
 	b.Crew.Profile, b.Crew.Tools = crew.ProfileID(crew.RoleImplementer), []crew.ToolID{"workspace.read", "workspace.write"}
+	if len(general) > 0 && general[0] {
+		b.Crew.Tools = append(b.Crew.Tools, "workspace.patch", "process.run")
+	}
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	return rt, b
 }

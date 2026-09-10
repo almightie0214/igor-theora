@@ -35,6 +35,9 @@ type ToolCall struct {
 	Source     string
 	Offset     int
 	Limit      int
+	Files      []PatchFile
+	Executable string
+	Args       []string
 }
 type ToolResult struct {
 	Run        AgentRunID
@@ -53,6 +56,16 @@ type ToolResult struct {
 // not authorize process execution. ReconcileToolEffects reports unknown receipts
 // through the trusted Flow quarantine port after executor admission stops.
 func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error) {
+	return s.dispatchTool(ctx, c, nil)
+}
+
+func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	if c.Tool == "process.run" {
+		if authority == nil {
+			return ToolResult{}, errors.New("Tool denied")
+		}
+		return s.dispatchProcessTool(ctx, c, *authority)
+	}
 	m, err := s.authorizeTool(ctx, c)
 	if err != nil {
 		return ToolResult{}, err
@@ -95,32 +108,8 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	if err != nil || !fresh {
 		return r, err
 	}
-	var source []byte
-	if c.Tool == "source.read" {
-		source, err = s.toolSource(ctx, c)
-	} else if err = ctx.Err(); err == nil {
-		if review := m.Admission.Review; review != nil {
-			source, err = reviewerToolSource(ctx, m.Admission.Execution.Workspace, review.Tree, c)
-		} else {
-			source, err = workspaceTool(m.Admission.Execution.Workspace, c)
-		}
-	}
-	r.Status = ToolSucceeded
-	if err != nil {
-		r.Status = ToolFailed
-		r.Error = "workspace/source operation denied or failed"
-		if c.Tool == "workspace.write" {
-			r.Status = ToolEffectUnknown
-		}
-		source = nil
-	}
-	r.Size = len(source)
-	r.Digest = sha256.Sum256(source)
-	r.Output = source
-	if len(r.Output) > MaxToolOutputBytes {
-		r.Output = r.Output[:MaxToolOutputBytes]
-		r.Truncated = true
-	}
+	source, err := s.executeFileTool(ctx, m, c)
+	source = fileToolResult(c, &r, source, err)
 	receipt, err := json.Marshal(r)
 	if err != nil {
 		return ToolResult{}, err
@@ -186,11 +175,42 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
 		return RunManifest{}, err
 	}
-	if !slices.Contains(crew.Tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "source.read"}, c.Tool) {
+	if !slices.Contains(crew.Tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read"}, c.Tool) {
 		return RunManifest{}, errors.New("Tool denied")
 	}
 	if !validKey(c.ID) || !validKey(c.Invocation) || len(c.Content) > MaxToolSourceBytes || c.Offset < 0 || c.Limit < 0 || c.Limit > MaxToolOutputBytes {
 		return RunManifest{}, errors.New("invalid Tool call bounds")
 	}
-	return m, nil
+	if c.Tool == "workspace.patch" {
+		err = validatePatch(c.Files)
+	}
+	if c.Tool == "process.run" {
+		err = validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
+	}
+	return m, err
+}
+
+func fileToolResult(c ToolCall, r *ToolResult, source []byte, err error) []byte {
+	r.Status = ToolSucceeded
+	if err != nil {
+		r.Status = ToolFailed
+		r.Error = err.Error()
+		if c.Tool == "workspace.write" || errors.Is(err, errPatchUnknown) {
+			r.Status = ToolEffectUnknown
+		}
+		if c.Tool != "workspace.patch" {
+			source = nil
+		}
+		if len(source) == 0 {
+			source = []byte(r.Error)
+		}
+	}
+	r.Size = len(source)
+	r.Digest = sha256.Sum256(source)
+	r.Output = source
+	if len(r.Output) > MaxToolOutputBytes && c.Tool != "workspace.patch" {
+		r.Output = r.Output[:MaxToolOutputBytes]
+		r.Truncated = true
+	}
+	return source
 }

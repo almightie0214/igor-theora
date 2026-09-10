@@ -17,6 +17,10 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 		switch name {
 		case "workspace.read":
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32768}},"required":["path"],"dependentRequired":{"offset":["limit"],"limit":["offset"]},"additionalProperties":false}`
+		case "workspace.patch":
+			schema = patchToolSchema
+		case "process.run":
+			schema = `{"type":"object","properties":{"executable":{"type":"string"},"args":{"type":"array","items":{"type":"string"},"maxItems":256}},"required":["executable","args"],"additionalProperties":false}`
 		case "workspace.write":
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`
 		case "source.read":
@@ -91,7 +95,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, err
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "workspace.read" && len(fields) > 1 {
 		keys = []string{"path", "offset", "limit"}
@@ -104,12 +108,20 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 			return out, ErrConflict
 		}
 	}
+	if call.Name == "workspace.patch" {
+		if err := validatePatchWire(fields["files"]); err != nil {
+			return out, err
+		}
+	}
 	var args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-		Source  string `json:"source"`
-		Offset  int    `json:"offset"`
-		Limit   int    `json:"limit"`
+		Path       string      `json:"path"`
+		Content    string      `json:"content"`
+		Source     string      `json:"source"`
+		Offset     int         `json:"offset"`
+		Limit      int         `json:"limit"`
+		Files      []PatchFile `json:"files"`
+		Executable string      `json:"executable"`
+		Args       []string    `json:"args"`
 	}
 	if err := strictNativeJSON(call.Arguments, &args); err != nil {
 		return out, err
@@ -120,10 +132,17 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		}
 	}
 	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
+	out.Files, out.Executable, out.Args = args.Files, args.Executable, args.Args
 	return out, validateNativeToolArguments(out, len(fields))
 }
 
 func validateNativeToolArguments(c ToolCall, fields int) error {
+	if c.Tool == "workspace.patch" {
+		return validatePatch(c.Files)
+	}
+	if c.Tool == "process.run" {
+		return validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
+	}
 	if c.Tool == "source.read" && c.Source == "" {
 		return ErrConflict
 	}

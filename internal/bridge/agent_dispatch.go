@@ -16,7 +16,9 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
-	ImplementationPrevious *studio.RunManifest `json:"-"`
+	ProcessTools           bool
+	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
+	ImplementationPrevious *studio.RunManifest                                                                                                               `json:"-"`
 	Development            *DevelopmentBinding
 	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
 	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.

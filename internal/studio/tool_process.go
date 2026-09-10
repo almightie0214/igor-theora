@@ -1,0 +1,99 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+)
+
+// ProcessToolAuthority is an in-process composition capability, never model JSON.
+// Current rechecks operator policy and the Flow lease on every dispatch. Worktree
+// permits only an allocator-owned Git checkout, not arbitrary Git directories.
+type ProcessToolAuthority struct {
+	Current  func(context.Context, ProcessApproval) error
+	Worktree *WorktreeReceipt
+}
+
+func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ProcessToolAuthority) error {
+	if a == nil {
+		return ErrProcessAuthority
+	}
+	_, err := s.authorizeProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+	return err
+}
+
+func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ProcessToolAuthority) (ToolResult, error) {
+	if _, err := s.authorizeTool(ctx, c); err != nil {
+		return ToolResult{}, err
+	}
+	invalidateWorkspaceObservation(ctx)
+	p, err := s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+	if err != nil {
+		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: p.Status}, err
+	}
+	return processToolResult(p), nil
+}
+
+func (s *Store) nativeToolReceipt(ctx context.Context, run AgentRunID, tool ToolCall) (ToolResult, error) {
+	table := "studio_tool_calls"
+	if tool.Tool == "process.run" {
+		table = "studio_process_calls"
+	}
+	var raw []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT receipt FROM `+table+` WHERE run_id=? AND call_id=?`, run, tool.ID).Scan(&raw); err != nil {
+		return ToolResult{}, err
+	}
+	if tool.Tool == "process.run" {
+		var p processReceipt
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return ToolResult{}, err
+		}
+		return processToolResult(p), nil
+	}
+	var result ToolResult
+	err := json.Unmarshal(raw, &result)
+	return result, err
+}
+
+func validateProcessDirectories(ctx context.Context, scope ExecutionScope, owned []*WorktreeReceipt) error {
+	if err := processDirectory(scope.Scratch); err != nil {
+		return err
+	}
+	if len(owned) == 0 || owned[0] == nil {
+		return processDirectory(scope.Workspace)
+	}
+	r := owned[0]
+	if r.Path != scope.Workspace {
+		return ErrConflict
+	}
+	return validateOwnedWorktree(ctx, *r)
+}
+
+// Completion requires all lifecycle evidence; partial cleanup never promotes
+// an interrupted effect to success or confirmed no-effect.
+func settleNativeProcess(r *processReceipt) {
+	if !r.Activated || !r.Exited || !r.DrainComplete || !r.DescendantsCleared || r.WaitError != "" || r.SignalError != "" || r.DescendantError != "" {
+		return
+	}
+	if r.Error != "" && r.Error != "production process reconciliation unavailable" {
+		return
+	}
+	r.Error = ""
+	r.Status = ToolSucceeded
+	if r.ExitCode != 0 || r.StopReason != "" {
+		r.Status = ToolFailed
+	}
+}
+
+func processToolResult(p processReceipt) ToolResult {
+	// Receipt metadata and bounded stdout/stderr remain distinguishable. Never
+	// return a truncated JSON document or echo environment/approval internals.
+	raw, _ := json.Marshal(struct {
+		ExitCode  int    `json:"exit_code"`
+		Stdout    string `json:"stdout"`
+		Stderr    string `json:"stderr"`
+		Truncated bool   `json:"truncated"`
+		Error     string `json:"error,omitempty"`
+	}{p.ExitCode, string(p.Stdout), string(p.Stderr), p.Truncated, p.Error})
+	return ToolResult{Run: p.Run, Invocation: p.Invocation, Call: p.Call, Status: p.Status, Output: raw, Size: len(raw), Digest: sha256.Sum256(raw), Truncated: p.Truncated, Error: p.Error}
+}

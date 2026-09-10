@@ -30,7 +30,7 @@ func TestProductionNodeRunLocalReserveWithoutPercent(t *testing.T) {
 		t.Fatal("missing provider metadata filled")
 	}
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("local reserve fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -27,7 +27,7 @@ func TestProductionNodeRunExample(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("example fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
-	c := productionExample(t, one, two, oc, tc)
+	c := productionExample(t, rt, one, two, oc, tc)
 	c.Binding.Budget.MaxSteps = &studio.BudgetLimit{Value: 0, Source: "request", Principal: "operator", Reason: "zero-step probe"}
 	r, err := rt.runNodeRun(ctx, c)
 	if err != nil {
@@ -83,7 +83,7 @@ func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
 	}
 }
 
-func productionExample(t *testing.T, one, two studio.AccountSnapshot, oc, tc studio.CodexObservations) NodeRunCommand {
+func productionExample(t *testing.T, rt *bridgeRuntime, one, two studio.AccountSnapshot, oc, tc studio.CodexObservations) NodeRunCommand {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "examples", "codex-noderun.json"))
 	if err != nil {
@@ -96,5 +96,10 @@ func productionExample(t *testing.T, one, two studio.AccountSnapshot, oc, tc stu
 	}
 	command.Binding.Execution.Workspace = t.TempDir()
 	command.Crew.Contracts[0].Repository = command.Binding.Execution.Workspace
+	// Graph publication precedes the exact execution-scope preview and approval.
+	if _, err = rt.root.flow.Publish(context.Background(), *command.Graph); err != nil {
+		t.Fatal(err)
+	}
+	approveFlowFixture(t, rt.root.flow, command.Graph.Project)
 	return command
 }

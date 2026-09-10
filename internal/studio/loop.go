@@ -9,6 +9,7 @@ type LoopCommand struct {
 	Run                 AgentRunID
 	MaxOutputTokens     int
 	Progress            ProgressPolicy
+	ProcessAuthority    *ProcessToolAuthority `json:"-"`
 }
 
 type AgentExecutor struct {
