@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+func TestNativeToolDefinitionsSurvivePersistence(t *testing.T) {
+	definitions := nativeToolDefinitions([]string{"workspace.read", "workspace.write", "workspace.patch", "source.read", "process.run"})
+	raw, err := json.Marshal(definitions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted []InvocationToolDefinition
+	if err := json.Unmarshal(raw, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	// Context and dispatch fences compare the protected request after loading it.
+	if !reflect.DeepEqual(definitions, persisted) {
+		t.Fatal("native Tool definitions change during protected request persistence")
+	}
+}
+
 func TestPatchSchemaOperationFields(t *testing.T) {
 	type objectSchema struct {
 		Type                 string
