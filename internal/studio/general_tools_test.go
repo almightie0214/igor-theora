@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -17,13 +19,18 @@ func TestPatchRejectsMissingOrNullReplacement(t *testing.T) {
 }
 
 func TestGeneralNativeToolsExposed(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	processArgs, _ := json.Marshal(map[string]any{"executable": executable, "args": []string{"--fixture"}})
 	definitions := nativeToolDefinitions([]string{"workspace.patch", "process.run"})
 	if len(definitions) != 2 {
 		t.Fatalf("general tools missing: %+v", definitions)
 	}
 	for _, c := range []InvocationToolCall{
 		{ID: "patch", Invocation: "inv", Name: "workspace.patch", Arguments: []byte(`{"files":[{"path":"a.txt","operation":"update","hunks":[{"old":"before","new":"after"}]}]}`)},
-		{ID: "process", Invocation: "inv", Name: "process.run", Arguments: []byte(`{"executable":"C:/Windows/System32/cmd.exe","args":["/d","/c","echo hello"]}`)},
+		{ID: "process", Invocation: "inv", Name: "process.run", Arguments: processArgs},
 	} {
 		if _, err := decodeNativeTool(c); err != nil {
 			t.Fatalf("%s: %v", c.Name, err)

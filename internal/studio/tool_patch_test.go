@@ -67,8 +67,13 @@ func TestPatchPreflightAndLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a"), []byte("same same"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "overlap"), []byte("ababa"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range []PatchFile{
 		{Path: "a", Operation: "update", Hunks: []PatchHunk{{Old: "same", New: "different"}}},
+		{Path: "overlap", Operation: "update", Hunks: []PatchHunk{{Old: "aba", New: "different"}}},
+		{Path: "overlap", Operation: "update", Hunks: []PatchHunk{{Old: "ababa", New: "aaaa"}, {Old: "aa", New: "different"}}},
 		{Path: "a", Operation: "update", Hunks: []PatchHunk{{Old: "missing", New: "different"}}},
 		{Path: "../outside", Operation: "create"},
 		{Path: ".git/config", Operation: "create"},
@@ -81,6 +86,10 @@ func TestPatchPreflightAndLinks(t *testing.T) {
 			t.Fatal("effect before complete preflight")
 		}
 	}
+	unchanged, err := os.ReadFile(filepath.Join(root, "overlap"))
+	if err != nil || string(unchanged) != "ababa" {
+		t.Fatalf("ambiguous preflight changed source: %q %v", unchanged, err)
+	}
 	outside := filepath.Join(t.TempDir(), "outside")
 	if err := os.WriteFile(outside, []byte("external"), 0600); err != nil {
 		t.Fatal(err)
@@ -88,7 +97,7 @@ func TestPatchPreflightAndLinks(t *testing.T) {
 	if err := os.Link(outside, filepath.Join(root, "hard")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := patchWorkspace(context.Background(), root, []PatchFile{{Path: "hard", Operation: "update", Hunks: []PatchHunk{{Old: "external", New: "internal"}}}})
+	_, err = patchWorkspace(context.Background(), root, []PatchFile{{Path: "hard", Operation: "update", Hunks: []PatchHunk{{Old: "external", New: "internal"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

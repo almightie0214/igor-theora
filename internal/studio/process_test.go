@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestProcessIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := s.spawnProcess(context.Background(), c, check)
-	if err != nil || again.Dispatch != r.Dispatch || again.PID != r.PID {
+	if err != nil || !reflect.DeepEqual(again, r) {
 		t.Fatalf("duplicate: %+v %v", again, err)
 	}
 }

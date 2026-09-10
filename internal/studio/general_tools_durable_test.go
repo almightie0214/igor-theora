@@ -78,7 +78,7 @@ func TestGeneralProcessReceiptReplayAndAuthority(t *testing.T) {
 		t.Fatalf("native process: %+v %v", result, err)
 	}
 	again, err := s.dispatchTool(ctx, call, authority)
-	if err != nil || again.Digest != result.Digest {
+	if err != nil || again.Digest != result.Digest || again.Status != want {
 		t.Fatalf("process replay: %+v %v", again, err)
 	}
 	call.Args = append(call.Args, "changed")

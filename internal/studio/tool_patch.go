@@ -147,7 +147,8 @@ func planPatchFile(workspace string, root *os.Root, f PatchFile) (patchPlan, err
 	p.after = bytes.Clone(p.before)
 	for i, h := range f.Hunks {
 		old := []byte(h.Old)
-		if bytes.Count(p.after, old) != 1 {
+		match := bytes.Index(p.after, old)
+		if match < 0 || bytes.Contains(p.after[match+1:], old) {
 			return p, fmt.Errorf("hunk %d: old context missing or ambiguous", i+1)
 		}
 		p.after = bytes.Replace(p.after, old, []byte(h.New), 1)
