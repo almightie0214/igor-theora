@@ -83,3 +83,14 @@ A/B/C write set은 교집합이 없고 서로 신규 export를 import하지 않�
 6. Checkpoint에 source baseline, 현재 target OID/tree, 모든 C/H/M·gate/review/publication reference, scope/control/policy/Crew/rotation/profile revision, Run/effect/hold 목록, 미완료 Task와 budget 잔액을 기록한다. Query별 owner/시점을 남기고 비원자 관측을 단일 원자 snapshot으로 위장하지 않는다. Secret/bearer/private context는 제외한다.
 7. Operator가 old host의 dispatch/재시작 차단과 owned process 종료·lease 해제를 확인한다. 작업 파일·Git objects·owner DB/history를 보존한다. AR은 exact ref/checkpoint를 재검증한 뒤 미완료 작업만 이어받으며 확인된 publication은 재실행하지 않는다. AR queue/commit/handoff mutation은 relay 소유다.
 8. AR에서 Theora로 돌아갈 때도 동일 순서를 적용한다. 두 scheduler가 같은 target/worktree를 동시에 쓰지 않는다. Unknown이 해결되지 않은 resource는 quarantine을 유지하고 이관하지 않는다. Gate 중단 뒤 재개는 현재 reservation 조회·정산·fresh Prepare round 및 새 candidate 승인 절차를 따른다.
+
+## Repair 대조와 focused 검증
+
+이번 문서 검증의 source는 `c45aab42968eb4378ee027f28588bb12b1ed6d26`, tree는 `96506d910a32ace451620823244475a132482d8e`다. 운영 source copies의 `74440db` baseline과 구분한다. 과거 salvage의 A/B/C/D/E·exact output·fallback 의도는 현재 문서에 반영되어 있다. 과거의 target 미할당·미로그인·운영 host 부재 진단은 위 coordinator 준비 관측과 [현재 운영 entry](../development-session.md)로 대체되었으므로 복원하지 않는다. 외부 운영 경로를 이번 worker가 재관측했다는 뜻은 아니다.
+
+- `node web/test-tasks.mjs`, `node web/test-task-graph.mjs`, `node web/test-run-detail.mjs`: Windows native PASS. 기존 model/controller 회귀이며 신규 A/B/C 구현이나 live acceptance의 증거는 아니다.
+- 현재 source에서 세 신규 export가 없고 A/B/C write set이 서로 겹치지 않음을 확인했다. 기존 `runtimeReasons`, Run의 `LatestRun` 비교, Task 검색과 Graph inline 분류를 exact output 요구와 대조했다.
+- Public boundary는 [DevelopmentSessionConfig](../../internal/bridge/session_config.go), [ReconcileIntegrationIntent](../../internal/bridge/integration_reconcile.go)와 기존 owner command/receipt다. 이번 변경은 준비 문서와 설계 연결 링크뿐이며 runtime/API/도구 권한을 변경하지 않는다.
+- 문서-only이므로 새 동작의 red/green 및 code/UI gate는 적용하지 않는다. 상대 링크·anchor, source/test 경로, UTF-8/no BOM/newline과 `git diff --check`를 검증한다. 검증 출력은 이번 relay `paths.tmp`의 `docs-check.txt`에 보존한다.
+
+T02 이후에는 coordinator가 위 운영 baseline/binary를 최종 통합 source와 대조하고 정상 owner 경로로 account/model/capacity·Crew/Flow budget·실제 Run별 profile approval과 publish/scope receipt를 고정한다. 이 미래 실행 receipt는 여기서 합성하지 않는다. 이번 worker는 live inference, 외부 data open/seed, target/ref mutation, profile 승인, owner 전환을 수행하지 않았다. 실제 병렬 실행·D 자동 시작·E 제외와 B7 판정은 후속 Task의 검증 경계로 남는다.

@@ -29,6 +29,8 @@ T01 재점검에서 확인한 모델 작업 도구 누락은 사용자 합의한
 
 **Cutover 대상과 fallback 절차 준비**
 
+준비 입력과 fallback은 [self-hosting cutover 준비](self-hosting-cutover-preparation.md)에 둔다. 대상 선정과 준비 검증은 운영 승인 receipt나 실제 실행 완료를 대신하지 않는다.
+
 - 담당: 운영 검증 / Flow 입력.
 - 선행: M8-T18 및 M8/B6-UI 독립 마감.
 - 먼저 읽기: [정본 절](../bootstrap-roadmap.md#첫-self-hosting-완료-조건)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
