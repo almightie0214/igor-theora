@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func processEnvironment() ([]string, error) { return []string{}, nil }
+
 func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	p, err := newProcessPipes(r)
 	if err != nil {

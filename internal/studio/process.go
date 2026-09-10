@@ -62,11 +62,15 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	defer cancelBudget()
 	ctx, cancelApproval := context.WithDeadline(ctx, m.Admission.Approval.Payload.ExpiresAt)
 	defer cancelApproval()
+	environment, err := processEnvironment()
+	if err != nil {
+		return processReceipt{}, err
+	}
 	data, err := json.Marshal(c)
 	if err != nil {
 		return processReceipt{}, err
 	}
-	r := processReceipt{Run: c.Run, Invocation: c.Invocation, Call: c.Call, RequestDigest: sha256.Sum256(data), Workspace: m.Admission.Execution.Workspace, Scratch: m.Admission.Execution.Scratch, Executable: c.Executable, Approval: *m.Admission.Approval, Environment: []string{}, Status: ToolEffectUnknown}
+	r := processReceipt{Run: c.Run, Invocation: c.Invocation, Call: c.Call, RequestDigest: sha256.Sum256(data), Workspace: m.Admission.Execution.Workspace, Scratch: m.Admission.Execution.Scratch, Executable: c.Executable, Approval: *m.Admission.Approval, Environment: environment, Status: ToolEffectUnknown}
 	fresh, err := s.processIntent(ctx, &r)
 	if err != nil || !fresh {
 		return r, err

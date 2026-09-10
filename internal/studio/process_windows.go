@@ -11,6 +11,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Windows crypto initialization needs the system directory. Resolve it from the
+// OS, not inherited environment values, and record it before dispatch intent.
+func processEnvironment() ([]string, error) {
+	root, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return nil, err
+	}
+	return []string{"SystemRoot=" + root}, nil
+}
+
 func executeProcess(ctx context.Context, c processRequest, r *processReceipt) {
 	executeProcessWithAssignment(ctx, c, r, func(job windows.Handle, pi windows.ProcessInformation, _ *processPipes) error {
 		return windows.AssignProcessToJobObject(job, pi.Process)

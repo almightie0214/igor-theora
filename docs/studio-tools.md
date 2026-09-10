@@ -14,6 +14,8 @@ Patch 입력 JSON과 batch의 보유 before/after bytes 및 path overhead는 각
 
 ## 관측과 실패
 
+Process 환경은 부모 환경을 일괄 상속하지 않는다. Windows에서는 Node/OpenSSL 초기화에 필요한 `SystemRoot`를 Windows API로 조회하여 dispatch intent에 기록하고 child에 전달한다. 부모의 같은 이름 값이나 임의 token/secret 환경 변수는 복사하지 않는다. 이 동작은 OS sandbox나 같은 사용자 credential 파일의 접근 차단을 뜻하지 않는다.
+
 한 native executor는 폐기 가능한 한 파일 관측을 보유한다. 정규화 workspace/path, SHA-256, bounded 전체 byte를 기록하고 read 요청마다 실제 bytes로 재검증한다. mtime/size로 동일성을 추정하지 않는다. 성공 patch 뒤 결과 bytes로 관측을 갱신하고 process 전에는 무효화한다. SHA는 동일성 검사이지 모델 기억·열람·권한 증거가 아니다. 내부 계산은 추가 모델 호출이나 unchanged 안내를 만들지 않는다. 디스크 read가 사라진다는 보장은 없다.
 
 Patch는 전체 batch 경로·구문·hunk를 effect 전에 검증한다. 이후 실패는 파일별 `applied`, `not_applied`, `effect_unknown`으로 구분한다. 전체 원자성이나 rollback을 주장하지 않는다. 같은 `(Run, call ID)`/payload는 durable receipt만 재생하며 다른 payload는 충돌이다. 중단 intent는 unknown을 보존한다. 재시도는 관련 결과를 확인한 뒤 새 patch를 구성해야 한다.

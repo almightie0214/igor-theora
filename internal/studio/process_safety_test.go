@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -41,8 +43,15 @@ func TestProcessDispatchFences(t *testing.T) {
 	if _, err = s.spawnProcess(context.Background(), c, check); !errors.Is(err, ErrConflict) {
 		t.Fatalf("conflict: %v", err)
 	}
-	if r.ExecutableDigest == ([32]byte{}) || len(r.Environment) != 0 {
-		t.Fatal("missing executable/environment identity")
+	if r.ExecutableDigest == ([32]byte{}) {
+		t.Fatal("missing executable identity")
+	}
+	if runtime.GOOS == "windows" {
+		if len(r.Environment) != 1 || !strings.HasPrefix(r.Environment[0], "SystemRoot=") || !filepath.IsAbs(strings.TrimPrefix(r.Environment[0], "SystemRoot=")) {
+			t.Fatalf("expected only the Windows system root: %v", r.Environment)
+		}
+	} else if len(r.Environment) != 0 {
+		t.Fatalf("unexpected inherited environment: %v", r.Environment)
 	}
 }
 
