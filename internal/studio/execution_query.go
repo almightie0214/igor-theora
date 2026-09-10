@@ -11,16 +11,19 @@ import (
 // ExecutionRun exposes immutable history identity without claim tokens, private
 // context, credentials or host filesystem paths from the admission manifest.
 type ExecutionRun struct {
-	ID             AgentRunID
-	NodeRun        string
-	Goal           string
-	Task           string
-	Node           string
-	Lane           LaneRef
-	ManifestDigest [32]byte
-	CrewDigest     [32]byte
-	Profile        string
-	ApprovalID     string
+	ID                 AgentRunID
+	NodeRun            string
+	Goal               string
+	Task               string
+	Node               string
+	Lane               LaneRef
+	ManifestDigest     [32]byte
+	CrewDigest         [32]byte
+	Profile            string
+	ApprovalID         string
+	Diagnostics        []RunDispatchObservation
+	PreparationReasons []string
+	SelectionFailures  []RunSelectionObservation
 }
 
 type ExecutionQuery struct {
@@ -44,6 +47,14 @@ func (s *Store) QueryExecution(ctx context.Context, project string, after int64,
 		if out.Runs, e = executionHistory(ctx, tx, project); e != nil {
 			return e
 		}
+		for i := range out.Runs {
+			if out.Runs[i].Diagnostics, e = executionDispatchObservations(ctx, tx, out.Runs[i].ID); e != nil {
+				return e
+			}
+			if out.Runs[i].SelectionFailures, e = executionSelectionObservations(ctx, tx, out.Runs[i].ID); e != nil {
+				return e
+			}
+		}
 		return executionEvents(ctx, tx, project, after, limit, &out)
 	})
 	if err != nil {
@@ -61,7 +72,7 @@ func (s *Store) QueryExecution(ctx context.Context, project string, after int64,
 }
 
 func executionHistory(ctx context.Context, tx *sql.Tx, project string) ([]ExecutionRun, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT run_id,node_run,admission FROM studio_runs WHERE project=? ORDER BY run_id", project)
+	rows, err := tx.QueryContext(ctx, `SELECT r.run_id,r.node_run,r.admission,v.evidence FROM studio_runs r LEFT JOIN studio_context_heads h ON h.run_id=r.run_id LEFT JOIN studio_context_views v ON v.run_id=h.run_id AND v.view_id=h.view_id WHERE r.project=? ORDER BY r.run_id`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +80,8 @@ func executionHistory(ctx context.Context, tx *sql.Tx, project string) ([]Execut
 	out := []ExecutionRun{}
 	for rows.Next() {
 		var item ExecutionRun
-		var raw []byte
-		if err := rows.Scan(&item.ID, &item.NodeRun, &raw); err != nil {
+		var raw, contextRaw []byte
+		if err := rows.Scan(&item.ID, &item.NodeRun, &raw, &contextRaw); err != nil {
 			return nil, err
 		}
 		var admission AdmissionSnapshot
@@ -85,6 +96,13 @@ func executionHistory(ctx context.Context, tx *sql.Tx, project string) ([]Execut
 		item.Lane, item.CrewDigest = admission.Lane, admission.CrewDigest
 		item.ManifestDigest = sha256.Sum256(raw)
 		item.Profile, item.ApprovalID = admission.Execution.Profile, admission.Execution.ApprovalID
+		if len(contextRaw) > 0 {
+			var view struct{ PreparationReasons []string }
+			if err := json.Unmarshal(contextRaw, &view); err != nil {
+				return nil, err
+			}
+			item.PreparationReasons = view.PreparationReasons
+		}
 		out = append(out, item)
 	}
 	return out, rows.Err()

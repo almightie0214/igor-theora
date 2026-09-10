@@ -65,6 +65,9 @@ func assertRunDetailRetryHistory(t *testing.T, r Root, b GoalBundle, q Execution
 	if err != nil || old.Run.Ordinal != 1 || old.Class != "retryable_failure" {
 		t.Fatal(old, err)
 	}
+	if old.Run.Result.DecisionReason != "retry_wait" {
+		t.Fatal("lost historical retry decision", old.Run.Result)
+	}
 	current, err := r.QueryRunDetail(ctx, b.Project, b.ID, next.Request.RunID)
 	if err != nil || current.Run.Ordinal != 2 || current.ResultID != "" || current.Run.Run == old.Run.Run {
 		t.Fatal(current, err)

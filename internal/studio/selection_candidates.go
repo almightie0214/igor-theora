@@ -26,6 +26,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 	}
 	out := make([]selectionCandidate, 0, len(ids))
 	seen := map[AccountID]bool{}
+	var unavailable []string
 	for _, id := range ids {
 		if seen[id] {
 			return nil, ErrConflict
@@ -34,11 +35,15 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 		candidate, err := s.selectionCandidate(ctx, c, id, route, port)
 		if err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
+				unavailable = append(unavailable, selectionFailureReasons(err)...)
 				continue
 			}
 			return nil, err
 		}
 		out = append(out, candidate)
+	}
+	if len(out) == 0 && len(unavailable) > 0 {
+		return nil, selectionFailure(ErrAccountUnavailable, uniqueSelectionReasons(unavailable)...)
 	}
 	return out, nil
 }
@@ -51,7 +56,7 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 		return out, err
 	}
 	if !accountEligible(a, route) {
-		return out, ErrAccountUnavailable
+		return out, unavailableAccount(a)
 	}
 	a, err = s.PrepareCodexGrant(ctx, a, false)
 	if err != nil {
@@ -74,16 +79,20 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	}
 	// Flow owns atomic capacity; mismatched registry metadata excludes a member.
 	if !candidateCapacityAvailable(a, capacity) {
-		return out, ErrAccountUnavailable
+		return out, selectionFailure(ErrAccountUnavailable, "capacity_wait")
 	}
 	return selectionCandidate{a, r, capacity, catalog}, nil
 }
 
 func codexCandidateError(route admittedRoute, err error) error {
-	if route.FixedAccount == "" && (errors.Is(err, ErrRefreshUnknown) || errors.Is(err, ErrUnavailable)) {
-		return ErrAccountUnavailable
+	reason := "account_credentials_unavailable"
+	if errors.Is(err, ErrRefreshUnknown) {
+		reason = "credential_refresh_unknown"
 	}
-	return err
+	if route.FixedAccount == "" && (errors.Is(err, ErrRefreshUnknown) || errors.Is(err, ErrUnavailable)) {
+		return selectionFailure(ErrAccountUnavailable, reason)
+	}
+	return selectionFailure(err, reason)
 }
 func candidateCapacityAvailable(a AccountSnapshot, capacity SelectionCapacity) bool {
 	return capacity.Capacity == uint64(a.Spec.Concurrency) && capacity.Available && capacity.Capacity > 0 && capacity.Used < capacity.Capacity

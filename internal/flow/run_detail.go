@@ -11,6 +11,7 @@ import (
 // settlement/claim documents contain authority and must never cross the API.
 type RunDetail struct {
 	RemainingWork                         string
+	Reason                                string
 	GateReport                            *ReviewGateEvidence `json:",omitempty"`
 	Project                               ProjectKey
 	Goal                                  GoalID
@@ -31,7 +32,7 @@ type RunArtifactDetail struct {
 
 func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalID, run string) (out RunDetail, err error) {
 	out.Project, out.Goal = project, goal
-	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx) error {
+	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, _ RuntimeQuery) error {
 		var definition, result []byte
 		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),g.definition,r.result
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
@@ -53,13 +54,15 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 			out.Stage, out.Round = binding.Stage, binding.Round
 		}
 		if len(result) > 0 {
-			var settled SettleCommand
+			var settled settledRunResult
 			if err = json.Unmarshal(result, &settled); err != nil {
 				return err
 			}
 			out.ResultID, out.Class, out.Outcome, out.EffectState = settled.ResultID, settled.Class, settled.Outcome, settled.EffectState
 			out.RemainingWork = settled.RemainingWork
-			out.GateReport = parkedGateReport(out.Stage, settled)
+			out.Reason = settled.Reason
+			out.Run.Result = &RunResultObservation{settled.Class, settled.Outcome, settled.EffectState, settled.Reason, settled.DecisionReason}
+			out.GateReport = parkedGateReport(out.Stage, settled.SettleCommand)
 		}
 		return readRunDetailArtifacts(ctx, tx, project, run, &out)
 	})

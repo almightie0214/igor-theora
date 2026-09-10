@@ -1,3 +1,4 @@
+import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
 
 const text = (tag, value, className = "") => {
@@ -105,14 +106,15 @@ export function mountActivity(shell) {
       container.replaceChildren();
       const table = document.createElement("table");
       table.innerHTML =
-        "<thead><tr><th>Task / Node</th><th>NodeRun</th><th>상태</th><th>시도</th></tr></thead>";
+        "<thead><tr><th>Task / Node</th><th>NodeRun</th><th>현재 Task 상태·이유</th><th>이 실행의 상태</th><th>시도</th></tr></thead>";
       const body = document.createElement("tbody");
       for (const run of projection.Flow.Data.Runs) {
         const row = document.createElement("tr");
         row.append(
           text("td", `${run.Task} / ${run.Node}`),
           text("td", run.Run, "mono"),
-          text("td", run.State),
+          text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 Task 상태 미확인'),
+          text("td", runStatus(run, run.Result, runDiagnostics(run, projection.Studio, goal))),
           text("td", String(run.Ordinal)),
         );
         body.append(row);

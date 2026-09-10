@@ -1,6 +1,8 @@
+import { runStatus, runDiagnostics } from './task-graph-model.js';
+
 export function runLabel(run, projection) {
   const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data.Runtime.Nodes?.[run.Node]?.LatestRun === run.Run;
-  return `${current ? '현재' : '과거'} NodeRun ${run.Run} · Node ${run.Node} · attempt ${run.Ordinal} (retry ${run.Ordinal - 1}) · Graph ${run.Graph}@${run.Revision} · ${run.State}`;
+  return `${current ? '현재' : '과거'} NodeRun ${run.Run} · Node ${run.Node} · attempt ${run.Ordinal} (retry ${run.Ordinal - 1}) · Graph ${run.Graph}@${run.Revision} · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
 }
 
 // Every asynchronous detail response is fenced by selection generation. Historical

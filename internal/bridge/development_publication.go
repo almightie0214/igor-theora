@@ -138,6 +138,7 @@ func (a *agentRuntime) finishPublishedDevelopment(ctx context.Context, q flow.Ex
 	c := agentResultCommand(q)
 	c.Class, c.EffectState = "parked", "settled"
 	c.RemainingWork = "confirm exact publication from drained Git executor"
+	c.Reason = "publication_confirmation_required"
 	if _, err = settlement.settle(ctx, a.root.flow, c); err != nil {
 		return flow.SettleReceipt{}, err
 	}

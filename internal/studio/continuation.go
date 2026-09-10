@@ -30,6 +30,7 @@ type ContextView struct {
 	State, Reason                       string
 	Resumable                           bool
 	RequiredChanges                     []string
+	PreparationReasons                  []string
 	EnvelopeDigest                      [32]byte
 	Observation                         ContextObservation
 	Effects                             []ToolEffect

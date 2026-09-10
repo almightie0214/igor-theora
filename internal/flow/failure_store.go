@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// The immutable executor payload retains its command digest. Flow records its
+// own settlement decision alongside it so history never uses a later Node reason.
+type settledRunResult struct {
+	SettleCommand
+	DecisionReason string
+}
+
 func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, n Node, digest [32]byte, payload SettleCommand) (failureDecision, error) {
 	var used int
 	err := tx.QueryRowContext(ctx, "SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&used)
@@ -20,7 +27,11 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 		return d, persistSuccess(ctx, tx, c, q, digest, payload)
 	}
 	payload.CommandID = c.CommandID
-	_, err = tx.ExecContext(ctx, "UPDATE flow_runs SET state=?,result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?", d.Run, c.ResultID, digest[:], canonicalJSON(payload), c.Checkpoint, c.Project, c.RunID)
+	reason := d.Reason
+	if c.Reason == "integration_conflict" && payload.Class == "success" {
+		reason = c.Reason
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE flow_runs SET state=?,result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?", d.Run, c.ResultID, digest[:], canonicalJSON(settledRunResult{payload, reason}), c.Checkpoint, c.Project, c.RunID)
 	if err != nil {
 		return d, err
 	}

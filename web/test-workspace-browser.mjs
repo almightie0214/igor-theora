@@ -47,7 +47,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b]").click()');
   await verifyPrimaryHover(evaluate, command);
-  await wait('document.querySelector("[data-slot=detail]").textContent.includes("Flow 대기/판정 reason")');
+  await wait('document.querySelector("[data-slot=detail]").textContent.includes("대기 이유:")');
   const endpoints = await evaluate('document.querySelector("[data-endpoints]").textContent');
   await evaluate('document.querySelectorAll(".goal-nav")[2].click()');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 1);

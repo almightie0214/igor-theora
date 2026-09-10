@@ -40,6 +40,7 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 		// Accept the business evidence without marking Prepare/Run successful.
 		// Keep the original command immutable for result-digest replay.
 		projection.Class = "parked"
+		projection.Reason = "integration_conflict"
 	}
 	if decision, err = persistResult(ctx, tx, projection, q, n, digest, canonicalResult(c)); err != nil {
 		return receipt, decision, err

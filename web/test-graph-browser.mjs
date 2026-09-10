@@ -14,6 +14,11 @@ export async function testGraphBrowser(evaluate, command) {
     window.savedFetch = fetch;
     window.fetch = async (route, options) => {
       graphCalls.push(route);
+      if (route === '/api/execution/query') return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
+        Runtime: { Snapshot: { Bundle: graphBundle }, Tasks: { a: 'succeeded', b: 'parked', c: 'active', d: 'pending' },
+          Frontier: { Nodes: { 'b-implement': { Task: 'b', Reasons: [{ Code: 'budget_exhausted' }] } } }, Nodes: {} },
+        Scope: { Revision: 1, Members: ['a','b','c','d'].map(Task => ({ Goal: 'g', Task })) }, Control: {}, Runs: []
+      } } }) };
       if (route.endsWith('/runtime/query')) {
         if (window.pendingRuntime) return new Promise(resolve => pendingRuntime.push(resolve));
         if (runtimeFails) throw new Error('offline');
@@ -37,6 +42,8 @@ export async function testGraphBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-mode=graph]").click()');
   assert.equal(await evaluate('document.querySelectorAll(".task-edge").length'), 3);
   assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
+  await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
   await evaluate('document.querySelector("[data-task=b]").click()');
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("물리 resource 대기: capacity_wait")');
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);

@@ -9,8 +9,9 @@ import (
 type EvidenceKind string
 
 const (
-	EvidenceInvocation EvidenceKind = "invocation"
-	EvidenceUsage      EvidenceKind = "usage"
+	EvidenceInvocation       EvidenceKind = "invocation"
+	EvidenceUsage            EvidenceKind = "usage"
+	EvidenceSelectionFailure EvidenceKind = "selection_failure"
 )
 
 // EvidenceCommand links exact durable invocation/usage material, never secret
@@ -39,7 +40,7 @@ func (s *Store) AppendEvidence(ctx context.Context, c EvidenceCommand) (out Exec
 	if !validKey(c.Command) || !validKey(c.Invocation) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
 		return out, errors.New("invalid evidence identity")
 	}
-	if c.Kind != EvidenceInvocation && c.Kind != EvidenceUsage {
+	if c.Kind != EvidenceInvocation && c.Kind != EvidenceUsage && c.Kind != EvidenceSelectionFailure {
 		return out, errors.New("unsupported evidence kind")
 	}
 	out = ExecutionEvidence{Run: c.Run, Command: c.Command, Kind: c.Kind, Invocation: c.Invocation, Reference: c.Reference, Digest: c.Digest}

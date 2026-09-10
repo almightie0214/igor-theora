@@ -192,6 +192,7 @@ func (a *agentRuntime) settleAdmissionFailure(ctx context.Context, q flow.Execut
 	c := agentResultCommand(q)
 	c.Class, c.EffectState = "parked", "settled"
 	c.RemainingWork = "repair admission configuration"
+	c.Reason = "admission_failed"
 	receipt, err := settlement.settle(persist, a.root.flow, c)
 	if err != nil {
 		return receipt, err

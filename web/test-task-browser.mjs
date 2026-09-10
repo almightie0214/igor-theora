@@ -25,7 +25,7 @@ export async function testTaskBrowser(evaluate, command) {
         resolve({ ok: true, json: async () => ({ GoalID: 'goal', Graph: taskDraft.Bundle.Graph }) });
       }; });
       if (taskQueryFails) throw new Error('offline');
-      return { ok: true, json: async () => ({ Project: 'project', Goals: taskPublished ? [{ Bundle: taskDraft.Bundle, State: 'active', Tasks: { 'task-a': 'pending', 'task-b': 'running' } }] : [] }) };
+      return { ok: true, json: async () => ({ Project: 'project', Goals: taskPublished ? [{ Bundle: taskDraft.Bundle, State: 'active', Tasks: { 'task-a': 'pending', 'task-b': 'active' } }] : [] }) };
     };
     document.querySelector('#task-project').value = 'project';
     document.querySelector('#task-bearer').value = 'test-memory-bearer';
@@ -57,7 +57,7 @@ export async function testTaskBrowser(evaluate, command) {
   await evaluate('acceptTask()');
   await waitFor('document.querySelector("[data-command]").textContent.includes("accepted") && document.querySelectorAll(".goal-group li").length === 2');
   assert.equal(await evaluate('document.querySelectorAll("[data-goals] img").length'), 0, 'owner text is not markup');
-  assert.match(await evaluate('document.querySelector(".goal-group").textContent'), /running/);
+  assert.match(await evaluate('document.querySelector(".goal-group").textContent'), /진행 중/);
   // Native keyboard collapse, then search and owner replacement must retain it.
   await evaluate('document.querySelector(".goal-group summary").focus()');
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
@@ -66,9 +66,9 @@ export async function testTaskBrowser(evaluate, command) {
   await evaluate('document.querySelector("#task-search").value = "beta"; document.querySelector("#task-search").dispatchEvent(new Event("input"))');
   assert.equal(await evaluate('document.querySelectorAll(".goal-group li").length'), 1);
   assert.equal(await evaluate('document.querySelector(".goal-group").open'), false);
-  assert.equal(await evaluate('taskCalls.length'), 3, 'filter/collapse do not dispatch');
+  assert.equal(await evaluate('taskCalls.length'), 4, 'filter/collapse do not dispatch; one read-only execution observation supplements the list');
   await evaluate('document.querySelector("[data-refresh]").click()');
-  await waitFor('taskCalls.length === 4 && !document.querySelector("[data-refresh]").disabled');
+  await waitFor('taskCalls.length === 6 && !document.querySelector("[data-refresh]").disabled');
   assert.equal(await evaluate('document.querySelector(".goal-group").open'), false);
   assert.equal(await evaluate('document.querySelectorAll(".goal-group li").length'), 1);
   await evaluate('taskQueryFails = true; document.querySelector("[data-refresh]").click()');
@@ -77,7 +77,7 @@ export async function testTaskBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-page=work]").click()');
   assert.equal(await evaluate('document.querySelector("#task-search").value'), 'beta');
   assert.equal(await evaluate('JSON.parse(document.querySelector("#task-draft").value).CommandID'), 'browser-command');
-  assert.equal(await evaluate('taskCalls.every(([route]) => ["/api/flow/tasks/query", "/api/flow/publish"].includes(route))'), true);
+  assert.equal(await evaluate('taskCalls.every(([route]) => ["/api/flow/tasks/query", "/api/flow/publish", "/api/execution/query"].includes(route))'), true);
   assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'intake/list usable at 320px: ' + JSON.stringify(await evaluate('[...document.querySelectorAll("body *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,8).map(el => [el.tagName,el.className,el.getBoundingClientRect().right])')));

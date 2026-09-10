@@ -1,3 +1,4 @@
+import { lifecycleLabel } from './task-graph-model.js';
 import { icon } from './lucide.js';
 import { mountActivity } from './activity-view.js';
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
@@ -101,7 +102,7 @@ export function mountTasks(shell) {
       });
       const summary = document.createElement('summary');
       const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
-      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = `${b.Key} · ${goal.State} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
+      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = `${b.Key} · ${lifecycleLabel(goal.State)} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
       summary.append(title, meta);
       group.append(summary);
       const list = document.createElement('ul');
@@ -109,7 +110,7 @@ export function mountTasks(shell) {
         const row = document.createElement('li');
         const meta = document.createElement('p');
         meta.className = 'muted';
-        meta.textContent = `${task.Key} · ${task.ID} · 상태: ${goal.Tasks[task.ID] ?? '조회 불가'} · priority ${task.Priority ?? 0}`;
+        meta.textContent = `${task.Key} · ${task.ID} · priority ${task.Priority ?? 0}`;
         row.append(graph.button(goal, task), meta);
         list.append(row);
       }

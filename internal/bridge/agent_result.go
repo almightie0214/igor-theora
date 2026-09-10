@@ -21,6 +21,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		return c, studio.ErrConflict
 	}
 	c.Class, c.EffectState = "parked", "settled"
+	c.Reason = r.Outcome
 	checkpoint, err := json.Marshal(agentWorkCheckpoint(r))
 	if err != nil {
 		return c, err

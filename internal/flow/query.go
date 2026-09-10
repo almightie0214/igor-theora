@@ -41,7 +41,7 @@ func (r Root) QueryRuntime(ctx context.Context, project ProjectKey, goal GoalID)
 	return r.queryRuntime(ctx, project, goal, nil)
 }
 
-func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID, read func(*sql.Tx) error) (out RuntimeQuery, err error) {
+func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID, read func(*sql.Tx, RuntimeQuery) error) (out RuntimeQuery, err error) {
 	if blank(project) || blank(goal) || !utf8.ValidString(string(project)) || !utf8.ValidString(string(goal)) {
 		return out, invalid(InvalidScope, "query", "project and goal require UTF-8 identity")
 	}
@@ -78,16 +78,16 @@ func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID,
 	if err = loadRuntimeEvidence(ctx, tx, &out); err != nil {
 		return RuntimeQuery{}, err
 	}
-	if read != nil {
-		if err = read(tx); err != nil {
-			return RuntimeQuery{}, err
-		}
-	}
 	s.runtime.observeRetries(&out.Snapshot)
 	out.RetryAfter = s.runtime.nextRetryDelay(out.Snapshot)
 	out.Frontier, err = DecideFrontier(project, goal, out.Snapshot, out.Observation)
 	if err != nil {
 		return RuntimeQuery{}, err
+	}
+	if read != nil {
+		if err = read(tx, out); err != nil {
+			return RuntimeQuery{}, err
+		}
 	}
 	return out, nil
 }

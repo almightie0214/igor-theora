@@ -10,7 +10,7 @@ CREATE TABLE studio_run_evidence (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
  run_id TEXT NOT NULL REFERENCES studio_runs(run_id),
  command TEXT NOT NULL,
- kind TEXT NOT NULL CHECK(kind IN ('invocation','usage')),
+ kind TEXT NOT NULL CHECK(kind IN ('invocation','usage','selection_failure')),
  invocation TEXT NOT NULL,
  reference TEXT NOT NULL,
  digest BLOB NOT NULL CHECK(length(digest)=32),

@@ -12,7 +12,7 @@ import (
 // malformed UTF-8 rather than reporting it as invalid executor evidence.
 func validateResultUTF8(c SettleCommand) error {
 	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
-		c.ResultID, c.Class, c.Outcome, c.EffectState, string(c.ReplayClass),
+		c.ResultID, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
 		c.RemainingWork, c.BudgetEvidence}
 	for _, a := range c.Outputs {
 		texts = append(texts, a.Port, a.Type)

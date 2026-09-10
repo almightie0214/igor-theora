@@ -1,3 +1,4 @@
+import { runStatus, runDiagnostics } from './task-graph-model.js';
 import { RunDetailController, runLabel } from './run-detail-model.js';
 import { createLaneMessages } from './lane-messages.js';
 import { LaneMessageController } from './lane-messages-model.js';
@@ -63,6 +64,7 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
     panel.append(el('p', `evidence owner: Flow · NodeRun ${model.selected}${model.agentID ? ` / Studio AgentRun ${model.agentID}` : ''}`));
     if (tab === 0) {
       const d = model.detail;
+      panel.append(el('p', runStatus(d.Run, d, runDiagnostics(d.Run, model.projection?.Studio, goal.Bundle.ID))));
       panel.append(el('p', `단계 ${d.Stage || d.Executor || '미보고'} · review round ${d.Round || '미보고'} · attempt ${d.Run.Ordinal} / retry ${d.Run.Ordinal - 1}`), json({ ResultID: d.ResultID, Class: d.Class, Outcome: d.Outcome, EffectState: d.EffectState, State: d.Run.State, SlotState: d.Run.SlotState }));
 	  if (d.RemainingWork) panel.append(el('p', d.RemainingWork));
 	  if (d.GateReport) panel.append(el('h4','실제 Gate 근거 · 운영자 repair 필요'),json(d.GateReport));

@@ -75,7 +75,7 @@ func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port 
 	return r, s.recordReservation(ctx, selected.ID, r)
 }
 
-func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort) (v ContextView, err error) {
+func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort, reasons []string) (v ContextView, err error) {
 	reservation, err := s.preparationReservation(ctx, c, port)
 	if err != nil {
 		return v, err
@@ -106,6 +106,7 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 		if v.State != "parked" {
 			parkContext(&v, "preparation_unavailable", "repair configuration or capacity and admit a new Run")
 		}
+		v.PreparationReasons = append([]string(nil), reasons...)
 		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation, Preparation: true}
 		if err = saveContextView(ctx, tx, &v); err != nil {
 			return err

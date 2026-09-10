@@ -30,6 +30,7 @@ type SettleCommand struct {
 	ClaimToken     string
 	ResultID       string
 	Class          string
+	Reason         string
 	Outcome        string
 	EffectState    string
 	ReplayClass    ReplayClass

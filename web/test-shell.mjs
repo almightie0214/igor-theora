@@ -16,6 +16,7 @@ import { testRotationSettingsBrowser } from './test-rotation-settings-browser.mj
 import { testWorkspaceBrowser } from './test-workspace-browser.mjs';
 import { testLayoutBrowser } from './test-layout-browser.mjs';
 import { testActivityBrowser } from './test-activity-browser.mjs';
+import { testStatusBrowser } from './test-status-browser.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -162,6 +163,7 @@ try {
   await testAccountSettingsBrowser(evaluate, command);
   await testRotationSettingsBrowser(evaluate, command);
   await testActivityBrowser(evaluate);
+  await testStatusBrowser(evaluate, command, scratch);
   await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.

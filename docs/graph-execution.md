@@ -13,6 +13,8 @@ Flow는 Igor Theora의 실행 정본이다. Graph는 단순한 시각화나 depe
 어느 지점부터 다시 시작해야 하는가?
 ```
 
+사용자 화면의 상태 이름·중단 이유·복구 안내는 [Task 상태 표시 계약](decisions/task-status-presentation.md)을 따른다. 내부 `parked`는 사용자 일시정지와 같지 않다.
+
 ## 두 수준의 Graph
 
 ### Task Graph

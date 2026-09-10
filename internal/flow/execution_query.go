@@ -26,6 +26,12 @@ type RunHistory struct {
 	Ordinal   int
 	State     string
 	SlotState string
+	Result    *RunResultObservation
+}
+
+// Public result facts only; claim authority and private checkpoints stay internal.
+type RunResultObservation struct {
+	Class, Outcome, EffectState, Reason, DecisionReason string
 }
 
 // ExecutionQuery couples the snapshot and event high-water in one owner read.
@@ -38,6 +44,7 @@ type ExecutionQuery struct {
 	Scope     ExecutionScopeReceipt
 	Policy    ExecutionPolicyReceipt
 	Control   ExecutionControlReceipt
+	Admission map[TaskID][]DecisionReason
 	Events    []ExecutionEvent
 	HighWater int64
 	Next      int64
@@ -50,7 +57,7 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 	if after < 0 || limit < 1 || limit > 500 {
 		return out, errors.New("invalid execution page bounds")
 	}
-	out.Runtime, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx) error {
+	out.Runtime, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		var e error
 		if out.Resources, e = executionCallResources(ctx, tx, project); e != nil {
 			return e
@@ -65,6 +72,9 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 			return e
 		}
 		if out.Control, e = loadExecutionControl(ctx, tx, project); e != nil && !errors.Is(e, ErrNotFound) {
+			return e
+		}
+		if out.Admission, e = executionAdmission(ctx, tx, runtime); e != nil {
 			return e
 		}
 		return executionEvents(ctx, tx, project, after, limit, &out)
@@ -87,7 +97,7 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 }
 
 func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) ([]RunHistory, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,'')
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND g.goal_id=? ORDER BY r.graph_id,r.graph_revision,r.node_id,r.ordinal`, project, goal)
@@ -98,8 +108,16 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	out := []RunHistory{}
 	for rows.Next() {
 		var item RunHistory
-		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState); err != nil {
+		var raw []byte
+		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw); err != nil {
 			return nil, err
+		}
+		if len(raw) > 0 {
+			var result settledRunResult
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return nil, err
+			}
+			item.Result = &RunResultObservation{result.Class, result.Outcome, result.EffectState, result.Reason, result.DecisionReason}
 		}
 		out = append(out, item)
 	}

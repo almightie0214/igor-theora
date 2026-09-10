@@ -33,11 +33,11 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	defer cancel()
 	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget))
 	if err != nil || view.State != "ready" {
-		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed())
+		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed(), err)
 	}
 	bound, err := e.store.bindCodexLoop(ctx, c, view)
 	if err != nil {
-		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed())
+		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed(), err)
 	}
 	r.ContextView = view.ID
 	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
@@ -45,7 +45,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 			return err
 		}
 		if len(r.Dispatches) == 0 && (r.Outcome == "interrupted" || r.Outcome == "cancelled" || r.Outcome == "budget_exhausted") {
-			closed, err := e.closeCodexPreparation(caller, c, http, *r, budget.elapsed())
+			closed, err := e.closeCodexPreparation(caller, c, http, *r, budget.elapsed(), nil)
 			*r = closed
 			return err
 		}
@@ -65,7 +65,7 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 		return ContextView{}, selected, err
 	}
 	if reservation.ReservationID == "" {
-		return ContextView{}, selected, ErrAccountUnavailable
+		return ContextView{}, selected, selectionFailure(ErrAccountUnavailable, "capacity_wait")
 	}
 	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}})
 	if err != nil {
@@ -93,12 +93,13 @@ func (e *AgentExecutor) codexDispatch(http *CodexExecutor, c LoopCommand, view s
 		if input.ID != first.Binding.Invocation {
 			var reservation ReservationResult
 			var err error
-			selected, reservation, err = e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}, e.reservations)
+			selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}
+			selected, reservation, err = e.store.SelectCall(ctx, selection, e.reservations)
 			if err != nil {
-				return "", err
+				return "", e.store.recordSelectionFailure(ctx, selection, err)
 			}
 			if reservation.ReservationID == "" {
-				return "", ErrAccountUnavailable
+				return "", e.store.recordSelectionFailure(ctx, selection, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
 			}
 		}
 		account, err := e.store.Account(ctx, AccountID(selected.Binding.Route.Account))
@@ -115,13 +116,13 @@ func (e *AgentExecutor) codexDispatch(http *CodexExecutor, c LoopCommand, view s
 
 // An error is never itself evidence. Store verifies that preparation still owns
 // the fence and no HTTP intent exists before issuing an immutable refusal.
-func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor, r LoopResult, elapsed uint64) (LoopResult, error) {
+func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor, r LoopResult, elapsed uint64, cause error) (LoopResult, error) {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := e.store.recordCodexElapsed(persist, c.Run, elapsed); err != nil {
 		return r, err
 	}
-	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations)
+	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, selectionFailureReasons(cause))
 	if err != nil {
 		return r, err
 	}
