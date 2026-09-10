@@ -13,7 +13,7 @@ export function loginDestination(value) {
 }
 export class AccountSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, accounts: [], freshness: 'disconnected', mutations: false, busy: false, command: { state: 'idle' }, login: null, error: '' });
+    Object.assign(this, { project, api, changed, commandID, accounts: [], freshness: 'disconnected', mutations: false, busy: false, command: { state: 'idle' }, login: null, observation: null, error: '' });
   }
   get canMutate() { return this.freshness === 'current' && this.mutations && !this.busy && this.command.state !== 'pending'; }
   async refresh() {
@@ -28,6 +28,23 @@ export class AccountSettingsController {
   }
   checkRevision(id, expected) {
     if (!revision(expected) || this.accounts.find(a => a.ID === id)?.Revision !== expected) throw new Error('초안 revision 충돌 · 최신 account를 다시 선택하세요.');
+  }
+  async observe(id) {
+    if (!this.canMutate) return;
+    const selected = this.accounts.find(a => a.ID === id);
+    if (!selected?.Active || selected.Auth !== 'ready') return;
+    this.busy = true; this.error = ''; this.observation = null; this.changed();
+    try {
+      const result = await this.api(`${base}/observe`, { Project: this.project, Account: id });
+      if (result?.Project !== this.project || result.Account !== id || !result.Catalog?.Revision || !result.Quota?.Revision || !Array.isArray(result.Catalog.Models) || (result.Quota.Windows !== null && !Array.isArray(result.Quota.Windows))) throw new Error('observation evidence');
+      const pick = (value, keys) => Object.fromEntries(keys.filter(k => value[k] !== undefined).map(k => [k, structuredClone(value[k])]));
+      this.observation = {
+        Account: id, AccountRevision: selected.Revision,
+        Catalog: { ...pick(result.Catalog, ['Revision', 'ObservedAt']), Models: result.Catalog.Models.map(m => pick(m, ['ID', 'Efforts', 'Tiers', 'Capabilities', 'ToolMode'])) },
+        Quota: { ...pick(result.Quota, ['Revision', 'ObservedAt']), Windows: (result.Quota.Windows ?? []).map(w => pick(w, ['Name', 'Duration', 'ResetAt', 'UsedPercent'])) },
+      };
+    } catch { this.error = '카탈로그 / 사용량 조회 실패 · 연결과 계정 상태를 확인하세요. 자동 재조회하지 않습니다.'; }
+    finally { this.busy = false; this.changed(); }
   }
   async submit(action, draft) {
     if (!this.canMutate) return;
