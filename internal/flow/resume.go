@@ -95,7 +95,10 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 	return q, rejectIntegrationCheckpointResume(ctx, tx, q)
 }
 func resumable(c SettleCommand, budget string) bool {
-	if c.EffectState != "settled" || c.ReplayClass != ReplaySideEffectFree || len(c.Checkpoint) == 0 {
+	// Explicit operator continuation is distinct from automatic crash replay.
+	// The latest suspended result must prove settled effects and retain its
+	// checkpoint. Integration stages still require fresh-round reentry below.
+	if c.EffectState != "settled" || len(c.Checkpoint) == 0 {
 		return false
 	}
 	switch c.Class {

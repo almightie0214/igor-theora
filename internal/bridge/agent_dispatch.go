@@ -16,18 +16,19 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
-	Development     *DevelopmentBinding
-	FixPreviousLane *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
-	RepairWorkspace *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
-	ExecutorKey     string
-	Crew            crew.ResolveRequest
-	Execution       studio.ExecutionScope
-	Budget          studio.BudgetSnapshot
-	ContextView     string
-	MaxOutputTokens int
-	Progress        studio.ProgressPolicy
-	Output          flow.Port
-	Outcome         string
+	ImplementationPrevious *studio.RunManifest `json:"-"`
+	Development            *DevelopmentBinding
+	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
+	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
+	ExecutorKey            string
+	Crew                   crew.ResolveRequest
+	Execution              studio.ExecutionScope
+	Budget                 studio.BudgetSnapshot
+	ContextView            string
+	MaxOutputTokens        int
+	Progress               studio.ProgressPolicy
+	Output                 flow.Port
+	Outcome                string
 }
 
 type agentRuntime struct {
@@ -162,8 +163,15 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err = json.Unmarshal(raw, request.Material); err != nil {
 		return studio.RunManifest{}, err
 	}
-	if _, fix := claimMaterial.Inputs["assignment"]; fix {
+	return a.admitOrigin(ctx, q, b, request, captured, material)
+}
+
+func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
+	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return a.admitFix(ctx, q, b, request, captured)
+	}
+	if binding := b.ImplementationPrevious; binding != nil {
+		return a.store.AdmitImplementationContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
 	}
 	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
 	if err != nil {

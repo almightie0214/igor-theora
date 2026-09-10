@@ -151,6 +151,9 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 			}
 		}
 		added := make(map[NodeID]bool)
+		if err := appendReviewTriage(next, g, a.Plan); err != nil {
+			return b, err
+		}
 		for _, node := range a.Plan.AddNodes {
 			added[node.ID] = true
 			definition := developmentNodeFor(g, node)
@@ -162,11 +165,8 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
 		}
 		next.Edges = append(next.Edges, a.Plan.AddEdges...)
-		for _, edge := range a.Bindings {
-			if edge.Kind != Consumes || !added[edge.To] {
-				return b, ErrDevelopmentExpansion
-			}
-			next.Edges = append(next.Edges, edge)
+		if err := appendDevelopmentInputs(next, a, added); err != nil {
+			return b, err
 		}
 	}
 	b.Graph.Revision++
@@ -178,4 +178,17 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 		return b, err
 	}
 	return b, nil
+}
+
+func appendDevelopmentInputs(next *ExecutionGraph, a DevelopmentExpansionApplication, added map[NodeID]bool) error {
+	for _, edge := range a.Bindings {
+		if a.Plan.Triage != "" && edge.Input == "assignment" && edge.From != a.Plan.Triage {
+			return ErrDevelopmentExpansion
+		}
+		if edge.Kind != Consumes || !added[edge.To] {
+			return ErrDevelopmentExpansion
+		}
+		next.Edges = append(next.Edges, edge)
+	}
+	return nil
 }

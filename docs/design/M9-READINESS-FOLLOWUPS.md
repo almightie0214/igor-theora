@@ -68,6 +68,8 @@ Flow만 Graph/Task/NodeRun/예약 lifecycle을, Crew만 역할·권한 정본을
 
 **운영 UI와 계속 실행되는 개발 세션의 단일 runtime 연결** `{solo}`
 
+운영 invocation·trusted 설정·candidate 승인과 재시작 경계는 [개발 세션](../development-session.md)을 따른다.
+
 대응 Issue: [#181](https://github.com/almightie0214/igor-theora/issues/181).
 
 - Owner: Bridge session/CLI composition와 Flow admission; Maestro lifecycle 경계 유지. 선행: M11-T07.

@@ -10,6 +10,8 @@ import (
 // RunDetail is exact historical evidence, not the current node's result. Raw
 // settlement/claim documents contain authority and must never cross the API.
 type RunDetail struct {
+	RemainingWork                         string
+	GateReport                            *ReviewGateEvidence `json:",omitempty"`
 	Project                               ProjectKey
 	Goal                                  GoalID
 	Run                                   RunHistory
@@ -56,6 +58,8 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 				return err
 			}
 			out.ResultID, out.Class, out.Outcome, out.EffectState = settled.ResultID, settled.Class, settled.Outcome, settled.EffectState
+			out.RemainingWork = settled.RemainingWork
+			out.GateReport = parkedGateReport(out.Stage, settled)
 		}
 		return readRunDetailArtifacts(ctx, tx, project, run, &out)
 	})

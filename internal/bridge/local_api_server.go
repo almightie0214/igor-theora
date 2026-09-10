@@ -13,24 +13,35 @@ import (
 // not claim/dispatch work. Embedders deliver its session bearer to the operator
 // through a trusted local channel; no unauthenticated bootstrap route exists.
 type LocalAPIServer struct {
-	Origin  string
-	server  *http.Server
-	handler *LocalAPI
-	runtime *bridgeRuntime
-	served  chan error
-	done    chan struct{}
-	watched chan struct{}
-	once    sync.Once
-	err     error
+	Origin      string
+	server      *http.Server
+	handler     *LocalAPI
+	runtime     *bridgeRuntime
+	served      chan error
+	done        chan struct{}
+	watched     chan struct{}
+	once        sync.Once
+	err         error
+	development *developmentSession
 }
 
 // StartLocalAPI binds an OS-selected port on IPv4 loopback only. External listen
 // interfaces are deliberately unsupported, rather than implicitly enabling a
 // remote control plane. Returned bearer is ephemeral and never persisted/logged.
 func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig) (*LocalAPIServer, string, error) {
+	return startLocalAPI(ctx, runtimeConfig, apiConfig, nil)
+}
+
+func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig, development *DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
 	rt, err := openRuntime(ctx, runtimeConfig)
 	if err != nil {
 		return nil, "", err
+	}
+	if development != nil {
+		if err = configureDevelopmentRuntime(ctx, rt, *development); err != nil {
+			_ = rt.Close()
+			return nil, "", err
+		}
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -45,6 +56,13 @@ func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 		return nil, "", err
 	}
 	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{})}
+	if development != nil {
+		execution, cancel := context.WithCancel(ctx)
+		s.development = &developmentSession{rt: rt, config: *development, gates: make(map[string]*sessionGate), triages: make(map[string]*sessionTriage), done: make(chan struct{}), cancel: cancel}
+		handler.changed = s.development.signal.wake
+		handler.developmentRoutes(s.development)
+		go s.development.run(execution)
+	}
 	s.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() { s.served <- s.server.Serve(listener) }()
@@ -69,6 +87,9 @@ func (s *LocalAPIServer) Close() error {
 
 func (s *LocalAPIServer) shutdown() {
 	s.once.Do(func() {
+		if s.development != nil {
+			s.development.cancel()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		shutdownErr := s.server.Shutdown(ctx)
@@ -80,6 +101,9 @@ func (s *LocalAPIServer) shutdown() {
 			serveErr = nil
 		}
 		s.handler.Close()
+		if s.development != nil {
+			<-s.development.done
+		}
 		s.err = errors.Join(shutdownErr, serveErr, s.runtime.Close())
 		close(s.done)
 	})

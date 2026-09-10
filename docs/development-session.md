@@ -1,0 +1,44 @@
+# 운영 개발 세션
+
+`cmd/bridge`의 foreground 개발 세션은 하나의 exclusive data lease와 같은 Flow/Crew/Studio runtime으로 local UI와 개발 stage를 실행한다. Maestro의 다른 process를 시작하거나 같은 data directory를 별도 UI process에서 열지 않는다.
+
+```text
+bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-config <trusted-json> --session-channel <inherited-private-pipe-handle>
+```
+
+호출자는 OS의 private pipe를 만들고 쓰기 handle을 자식에게 상속한다. Windows는 handle 값, Unix는 file descriptor 값이다. 세션은 그 pipe에 `Origin`과 ephemeral `Bearer` JSON 한 건을 전달하며 일반 stdout에는 loopback Origin만 출력한다. stdin/stdout/stderr, disk file 및 console handle은 bearer 전달에 사용할 수 없다. 운영자는 받은 bearer를 UI의 현재 Project 연결에 입력한다. Browser memory에서만 사용하며 URL, 일반 log, config file, browser storage에 저장하지 않는다. Library embedder는 `StartDevelopmentSession`의 반환값을 같은 신뢰 경계로 전달한다.
+
+## Trusted configuration
+
+정확한 JSON 형식은 `internal/bridge/session_config.go`의 `DevelopmentSessionConfig`다. Secret·OAuth token은 포함하지 않는다.
+
+- `API`: Project, principal, authority revision, mutation/admin 권한, Crew/Project 실행 상한과 허용된 계정 목록. UI는 이 권한을 바꿀 수 없다.
+- `Capacity`: 명시적인 Flow NodeRun 동시성. 모델 계정의 실제 call capacity와 별개다. `CallRoutes`는 운영자가 승인한 provider/group/account/model별 `flow.CallRoute` 및 `CallLimits`를 Flow 정상 설정 command로 적용한다. 비어 있으면 기존 owner 설정을 재사용하며 숨은 provider capacity를 만들지 않는다.
+- `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source repository, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
+- `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 명시적 continuation은 이전 manifest의 정확한 Crew·workspace·Lane와 누적 budget을 유지한다.
+- `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.
+- `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. UI 운영자는 해당 round의 exact Review findings를 검증하고 local/structural 분류를 확인한다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
+
+병렬 개발에는 같은 base에서 준비한 서로 다른 physical source repository와 Task별 root를 사용할 수 있다. 공통 bare target의 Prepare/Publish 순서는 Flow가 판정한다. 같은 source repository를 공유하면 기존 Git object-store effect lease 때문에 해당 실행은 직렬화된다. 이 자원 경계를 우회하지 않는다.
+
+## Admission, 승인, 종료
+
+등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
+
+각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. UI의 개발 세션 조회에서 exact commit/tree, 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate와 triage의 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
+
+실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
+
+Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
+
+Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
+
+- `/api/development/resume`: 최신 settled parked/budget checkpoint의 명시적 Flow continuation. 새 budget 근거는 누적 소비를 초기화하지 않는다. 자동 crash replay의 side-effect-free 조건은 별개로 유지한다.
+- Prepare/Gate/Review/Publish는 오래된 checkpoint로 resume하지 않는다. 승인 대기 중 정상 종료한 Gate도 `/api/development/integration/query`로 현재 reservation/revision을 조회하고, `integration/settle` 및 `integration/reenter`에 정확한 `SettleIntegrationReservationCommand`와 `ReenterIntegrationCommand`를 제출해 새 Prepare round로 들어간다. 새 candidate에 새로운 approval이 필요하다. Owner가 unknown을 발견하면 release/reentry를 거부한다.
+- `/api/development/reconcile`: 기존 intent와 configured target의 read-only ref 확인만 수행한다. mutation capability를 재발급하지 않는다. 정상 fresh Git executor가 종료·acknowledgement·exact ref를 확인한 경우에만 그 executor의 local resources를 settled로 정산하고 publication을 확인한다. 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다.
+
+## 검증 범위
+
+`TestSessionProductionRefill`은 production `StartDevelopmentSession` entry point, 정상 Flow/Crew/Studio API, local HTTP model fixture와 임시 Git을 사용한다. `THEORA_SESSION_BROWSER=1`, `BROWSER_PATH`, `TASK_TMP`를 지정하면 같은 흐름의 등록·scope·Gate 승인을 실제 native browser UI로 수행한다. Bearer는 browser driver stdin pipe로 전달하고 screenshot/evidence에는 기록하지 않는다. `TestDevelopmentSessionPrivateChannel`은 CLI adapter의 실제 pipe 전달, 중복 runtime 거부와 drain을 검사한다.
+
+이는 local source/연결부 acceptance다. 실제 provider 계정의 live 실행 또는 self-hosting 성공을 뜻하지 않는다. M9 실사용의 계정·capacity·source/target·비용 및 권한 승인은 별도로 구체화한다.

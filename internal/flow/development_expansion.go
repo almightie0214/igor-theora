@@ -36,6 +36,7 @@ type DevelopmentExpansionNode struct {
 // Edges are control dependencies, not Artifact input bindings. The transaction
 // owner must provide consistent ownership, state and effect observations.
 type DevelopmentExpansionSnapshot struct {
+	ReviewTriage    *DevelopmentTriagePolicy
 	Revision        GraphRevision
 	Template        DevelopmentTemplatePolicy
 	Nodes           []DevelopmentExpansionNode
@@ -57,6 +58,7 @@ type DevelopmentExpansionRequest struct {
 // Identity excludes the observed revision so unrelated sibling CAS replanning
 // preserves node IDs. SnapshotDigest includes policy, topology and observations.
 type DevelopmentExpansionPlan struct {
+	Triage           NodeID
 	Identity         string
 	Source           NodeID
 	ResultDigest     [32]byte
@@ -126,6 +128,9 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 	p.ReplaceNodes, p.ReplaceReason = replaced, "template_replaced"
 	p.TaskState, p.ParkReason = TaskActive, ""
 	p.AddNodes, p.AddEdges = developmentRepairRound(p.Identity, source)
+	if source.Stage == DevelopmentReview && r.Graph.ReviewTriage != nil {
+		p.Triage = NodeID(p.Identity + "/triage")
+	}
 	p.CompletionNodes = developmentCompletion(r.Graph.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateDevelopmentDelta(r.Graph, p); err != nil {
 		return DevelopmentExpansionPlan{}, err

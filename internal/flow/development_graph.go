@@ -6,6 +6,7 @@ import "reflect"
 // immutable graph. Ordinary nodes may supply context Artifacts. Retired nodes
 // remain defined for historical results but cannot become completion leaves.
 type DevelopmentGraphTemplate struct {
+	ReviewTriage *DevelopmentTriagePolicy `json:",omitempty"`
 	// IntegrationTarget is a trusted composition key for the physical repository/ref,
 	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
 	IntegrationTarget string                  `json:",omitempty"`
@@ -43,7 +44,12 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 		p.Allowed = sortValues(p.Allowed)
 		repair = &p
 	}
-	return &DevelopmentGraphTemplate{IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	var triage *DevelopmentTriagePolicy
+	if d.ReviewTriage != nil {
+		p := *d.ReviewTriage
+		triage = &p
+	}
+	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
@@ -99,6 +105,9 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 // Validate the same control-only view used at settlement before any execution
 // can start. Artifact edges must not hide non-Publish leaves from the planner.
 func validateDevelopmentGraphTopology(g ExecutionGraph) error {
+	if err := validateReviewTriageGraph(g); err != nil {
+		return err
+	}
 	if err := validateIntegrationTopology(g); err != nil {
 		return err
 	}

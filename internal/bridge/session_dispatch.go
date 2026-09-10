@@ -1,0 +1,205 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+)
+
+func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil, "", err
+	}
+	if err = json.Unmarshal(raw, &c); err != nil {
+		return nil, "", err
+	}
+	if err := validateSessionConfig(c); err != nil {
+		return nil, "", err
+	}
+	config.ExecutionCapacity = c.Capacity
+	return startLocalAPI(ctx, config, c.API, &c)
+}
+
+type sessionNode struct {
+	binding AgentBinding
+	task    DevelopmentTaskConfig
+}
+
+func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c DevelopmentSessionConfig) error {
+	for _, route := range c.CallRoutes {
+		if err := rt.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type sessionNodeKey struct {
+	goal flow.GoalID
+	node flow.NodeID
+}
+
+func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
+	if capacity <= 0 {
+		return nil, 0, nil
+	}
+	resources, bindings, delay, err := s.material(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: resources}
+	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
+		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+			node, ok := bindings[sessionNodeKey{q.Goal, q.Node}]
+			if !ok {
+				return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)
+			}
+			if q.Node == node.task.InputNode {
+				return s.executeSessionInput(ctx, q, node.task, settlement)
+			}
+			if node.binding.ExecutorKey == node.task.TriageExecutor && node.task.TriageExecutor != "" {
+				return s.executeSessionTriage(ctx, q, node.task, settlement)
+			}
+			binding, err := s.bindClaim(ctx, q, node)
+			if err != nil {
+				if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
+					return s.parkSessionInput(ctx, q, settlement, "gate_approval")
+				}
+				return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
+			}
+			return s.rt.agents.executeClaim(ctx, q, binding, settlement)
+		})
+	})
+	return batch, delay, err
+}
+
+// Refresh immutable graph/stage and Crew revisions before each admission. A
+// newly expanded node is bound only through its trusted Task/stage executor.
+func (s *developmentSession) material(ctx context.Context) (map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources, map[sessionNodeKey]sessionNode, time.Duration, error) {
+	resources := map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources{}
+	bindings := map[sessionNodeKey]sessionNode{}
+	progress, err := s.rt.root.flow.QueryExecutionScopeProgress(ctx, s.config.API.Project)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var delay time.Duration
+	for _, goal := range progress.Goals {
+		q, err := s.rt.root.flow.QueryRuntime(ctx, s.config.API.Project, goal.Goal)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		resources[goal.Goal] = map[flow.NodeID]flow.ExecutionResources{}
+		if err = s.bindBundle(ctx, q.Snapshot.Bundle, resources[goal.Goal], bindings); err != nil {
+			return nil, nil, 0, err
+		}
+		if q.RetryAfter > 0 && (delay == 0 || q.RetryAfter < delay) {
+			delay = q.RetryAfter
+		}
+	}
+	return resources, bindings, delay, nil
+}
+
+func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBundle, resources map[flow.NodeID]flow.ExecutionResources, bindings map[sessionNodeKey]sessionNode) error {
+	for _, task := range bundle.Tasks {
+		config, ok := s.taskConfig(bundle.ID, task.ID)
+		if !ok {
+			continue
+		}
+		for _, node := range task.Graph.Nodes {
+			if node.ReviewTriage != nil && config.TriageExecutor != "" && node.ExecutorKey == config.TriageExecutor {
+				resources[node.ID] = flow.ExecutionResources{}
+				bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{binding: AgentBinding{ExecutorKey: node.ExecutorKey}, task: config}
+				continue
+			}
+			if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
+				resources[node.ID] = flow.ExecutionResources{}
+				bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{task: config}
+				continue
+			}
+			binding, ok := configuredSessionBinding(config, task.Graph, node)
+			if !ok {
+				continue
+			}
+			if binding.Crew.Project != "" {
+				current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(bundle.Project))
+				if err != nil {
+					return err
+				}
+				binding.Crew.Revision, binding.Crew.ConfigDigest = current.Revision, current.Digest
+			}
+			resources[node.ID] = sessionResources(binding)
+			bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{binding, config}
+		}
+	}
+	return nil
+}
+
+func (s *developmentSession) taskConfig(goal flow.GoalID, task flow.TaskID) (DevelopmentTaskConfig, bool) {
+	for _, c := range s.config.Tasks {
+		if c.Goal == goal && c.Task == task {
+			return c, true
+		}
+	}
+	return DevelopmentTaskConfig{}, false
+}
+
+func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph, node flow.Node) (AgentBinding, bool) {
+	if graph.Development != nil {
+		for _, stage := range graph.Development.Nodes {
+			if stage.ID != node.ID || stage.Retired {
+				continue
+			}
+			b, ok := c.Stages[stage.Stage]
+			if !ok || b.ExecutorKey != node.ExecutorKey {
+				return AgentBinding{}, false
+			}
+			d := *b.Development
+			b.Development = &d
+			return b, true
+		}
+	}
+	b, ok := c.Nodes[node.ID]
+	return b, ok && b.Development == nil && b.ExecutorKey == node.ExecutorKey
+}
+
+func sessionResources(b AgentBinding) flow.ExecutionResources {
+	r := flow.ExecutionResources{WritePaths: []string{b.Execution.Scratch}}
+	if b.Development == nil {
+		r.WritePaths = append(r.WritePaths, b.Execution.Workspace)
+		return r
+	}
+	d := b.Development
+	r.WritePaths = append(r.WritePaths, d.WorktreeRoot)
+	if d.Stage != flow.DevelopmentReview {
+		r.EffectKeys = []string{d.Repository}
+	}
+	if d.Stage == flow.DevelopmentPublish {
+		r.EffectKeys = append(r.EffectKeys, d.Target.Key)
+	}
+	return r
+}
+
+func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
+	b := node.binding
+	if b.Development == nil {
+		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
+	}
+	if b.Development.Stage == flow.DevelopmentImplement && q.ContinuationRun != "" {
+		return s.bindImplementationContinuation(ctx, q, b)
+	}
+	if b.Development.Stage == flow.DevelopmentImplement || b.Development.Stage == flow.DevelopmentReview {
+		return s.claimScratch(ctx, q, b)
+	}
+	switch b.Development.Stage {
+	case flow.DevelopmentGate:
+		return s.bindGate(ctx, q, node)
+	case flow.DevelopmentFix:
+		return s.bindFix(ctx, q, b)
+	}
+	return b, nil
+}

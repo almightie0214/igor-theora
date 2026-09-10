@@ -20,7 +20,7 @@ type DevelopmentBinding struct {
 	Target       studio.IntegrationGitTarget
 	Workspace    *studio.WorktreeReceipt
 	Gate         studio.StructuralGateCommand
-	GateCurrent  func(context.Context, studio.ProcessApproval) error
+	GateCurrent  func(context.Context, studio.ProcessApproval) error `json:"-"`
 	SourcePaths  []string
 	Assignment   flow.NodeID
 }

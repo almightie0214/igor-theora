@@ -37,6 +37,9 @@ func (s *claimSettlement) settleDevelopment(ctx context.Context, root flow.Root,
 
 func developmentBindings(g flow.ExecutionGraph, source flow.NodeID, plan flow.DevelopmentExpansionPlan, assignment flow.NodeID) ([]flow.Edge, error) {
 	producers := map[string]flow.NodeID{"assignment": assignment}
+	if plan.Triage != "" {
+		producers["assignment"] = plan.Triage
+	}
 	for _, name := range []string{"specification", "target", "implementation"} {
 		producers[name] = developmentProducer(g, source, name, map[flow.NodeID]bool{})
 	}

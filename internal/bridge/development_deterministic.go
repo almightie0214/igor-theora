@@ -90,5 +90,11 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		outcome = flow.DevelopmentGateViolation
 	}
 	evidence := flow.ReviewGateEvidence{Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(gate.Candidate), Gate: flow.ReviewGateReference(ref), Head: gate.Head, Commit: gate.Commit, Tree: gate.Tree}, Outcome: string(gate.Outcome)}
+	if outcome == flow.DevelopmentGateViolation && b.Development.Assignment == "" {
+		c := agentResultCommand(q)
+		c.Class, c.EffectState, c.RemainingWork = "parked", "settled", flow.GateRepairRequired
+		c.Checkpoint, err = json.Marshal(flow.GateRepairCheckpoint{Reason: flow.GateRepairRequired, Gate: evidence})
+		return c, err
+	}
 	return developmentSuccess(q, flow.DevelopmentGate, outcome, evidence)
 }

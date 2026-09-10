@@ -64,6 +64,8 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
     if (tab === 0) {
       const d = model.detail;
       panel.append(el('p', `단계 ${d.Stage || d.Executor || '미보고'} · review round ${d.Round || '미보고'} · attempt ${d.Run.Ordinal} / retry ${d.Run.Ordinal - 1}`), json({ ResultID: d.ResultID, Class: d.Class, Outcome: d.Outcome, EffectState: d.EffectState, State: d.Run.State, SlotState: d.Run.SlotState }));
+	  if (d.RemainingWork) panel.append(el('p', d.RemainingWork));
+	  if (d.GateReport) panel.append(el('h4','실제 Gate 근거 · 운영자 repair 필요'),json(d.GateReport));
       panel.append(el('p', '현재 scope·대기 이유는 Task header와 승인 범위 영역의 별도 관측입니다. 과거 Run 결과가 현재 완료를 뜻하지 않습니다.'));
     } else if (tab === 5) {
       panel.append(el('h4', '원래 구현 C · 고정 head H · 후보 M / tree'));

@@ -1,0 +1,110 @@
+package bridge
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+type sessionGate struct {
+	Run                string
+	Goal               flow.GoalID
+	Task               flow.TaskID
+	Candidate          studio.CandidateReference
+	Head, Commit, Tree string
+	ScopeDigest        [32]byte
+	Profile            studio.ProcessProfile
+	ApprovalID         string
+	Scope              sessionGateScope
+	command            studio.StructuralGateCommand
+	finished           bool
+}
+
+type sessionGateScope struct {
+	Repository, Workspace, Scratch, GoExecutable string
+	Commands                                     []string
+}
+
+func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
+	b := node.binding
+	command, candidate, err := s.gateCommand(ctx, q, node)
+	if err != nil {
+		return b, err
+	}
+	g := &sessionGate{Run: q.RunID, Goal: q.Goal, Task: q.Task, Candidate: command.Candidate, Head: candidate.Head, Commit: candidate.Commit, Tree: candidate.Tree, ScopeDigest: command.Execution.ScopeDigest, command: command}
+	g.Scope = sessionGateScope{Repository: command.Workspace.Repository, Workspace: command.Workspace.Path, Scratch: command.Execution.Scratch, GoExecutable: command.GoExecutable, Commands: []string{"go build -mod=readonly -o <fresh scratch>/structural-gate/structurecheck[.exe] ./cmd/structurecheck", "<fresh binary> -root ."}}
+	for _, profile := range studio.ProcessProfiles() {
+		if profile.ID == command.Execution.Profile {
+			g.Profile = profile
+		}
+	}
+	s.mu.Lock()
+	s.gates[q.RunID] = g
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); g.finished = true; s.mu.Unlock() }()
+	for {
+		changed := s.signal.observe()
+		s.mu.Lock()
+		approval := g.ApprovalID
+		s.mu.Unlock()
+		if approval != "" {
+			command.Execution.ApprovalID = approval
+			b.Development.Gate = command
+			b.Development.GateCurrent = func(ctx context.Context, p studio.ProcessApproval) error {
+				if p.Payload.PolicyRevision != s.config.API.AuthorityRevision {
+					return studio.ErrConflict
+				}
+				return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{command.Workspace.Path, command.Execution.Scratch}})
+			}
+			return b, nil
+		}
+		select {
+		case <-ctx.Done():
+			return b, ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (studio.StructuralGateCommand, studio.CandidateArtifact, error) {
+	var command studio.StructuralGateCommand
+	var candidate studio.CandidateArtifact
+	m, err := s.rt.root.flow.ReadClaimMaterial(ctx, q)
+	if err != nil {
+		return command, candidate, err
+	}
+	var prepared PreparationArtifact
+	if err = developmentInput(m, "preparation", &prepared); err != nil {
+		return command, candidate, err
+	}
+	if prepared.Candidate == nil || prepared.Conflict != nil {
+		return command, candidate, flow.ErrInvalidResult
+	}
+	d := node.binding.Development
+	candidate, err = studio.ReadCandidate(ctx, d.Repository, *prepared.Candidate)
+	if err != nil {
+		return command, candidate, err
+	}
+	if candidate.Target != d.Target {
+		return command, candidate, studio.ErrConflict
+	}
+	workspace, err := studio.ReadPreparationWorkspace(ctx, d.WorktreeRoot, d.Repository, candidate.Preparation)
+	if err != nil {
+		return command, candidate, err
+	}
+	scratch := filepath.Join(node.binding.Execution.Scratch, sessionPath(q.RunID))
+	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{workspace.Path, scratch}}); err != nil {
+		return command, candidate, err
+	}
+	if err = os.Mkdir(scratch, 0700); err != nil {
+		return command, candidate, errors.New("Gate scratch exists or cannot be created; reconcile prior attempt")
+	}
+	command = studio.StructuralGateCommand{Candidate: *prepared.Candidate, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH, Revision: 1}}
+	command.Execution.ScopeDigest = studio.StructuralGateScopeDigest(command)
+	return command, candidate, nil
+}

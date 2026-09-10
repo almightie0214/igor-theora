@@ -63,3 +63,18 @@ func (rt *runtimeState) observeRetries(s *DecisionSnapshot) {
 		s.Nodes[id] = n
 	}
 }
+
+func (rt *runtimeState) nextRetryDelay(s DecisionSnapshot) time.Duration {
+	now := rt.policy.Now()
+	var next time.Duration
+	for _, node := range s.Nodes {
+		if node.State != NodePending || node.RetryNotBefore == 0 {
+			continue
+		}
+		remaining := rt.retries[node.retryRun].Sub(now)
+		if remaining > 0 && (next == 0 || remaining < next) {
+			next = remaining
+		}
+	}
+	return next
+}

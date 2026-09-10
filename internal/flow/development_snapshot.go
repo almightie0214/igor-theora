@@ -9,7 +9,7 @@ import (
 func validateDevelopmentInitial(b GoalBundle) error {
 	for _, task := range b.Tasks {
 		for _, node := range task.Graph.Nodes {
-			if node.ConflictAnalysis != nil || node.ConflictRepair != nil {
+			if node.ConflictAnalysis != nil || node.ConflictRepair != nil || node.ReviewTriage != nil {
 				return ErrConflictAnalysis
 			}
 		}
@@ -65,6 +65,7 @@ func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 		return s.Bundle, graph, snapshot, ErrDevelopmentExpansion
 	}
 	snapshot.Revision, snapshot.Template = graph.Revision, graph.Development.Policy
+	snapshot.ReviewTriage = graph.Development.ReviewTriage
 	snapshot.CompletionNodes = graph.CompletionNodes
 	for _, binding := range graph.Development.Nodes {
 		n, err := observeDevelopmentNode(ctx, tx, q.Project, graph, binding, s.Nodes[binding.ID])

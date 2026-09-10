@@ -24,6 +24,8 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	spawnID := flags.String("spawn-id", "", "Maestro spawn identity")
 	operatorConsole := flags.Bool("operator-console", false, "foreground local OAuth account command session")
 	nodeRunConfig := flags.String("node-run-config", "", "trusted local NodeRun JSON configuration")
+	developmentConfig := flags.String("development-session-config", "", "trusted local development session JSON configuration")
+	sessionChannel := flags.Uint64("session-channel", 0, "inherited private pipe handle for session bearer")
 	if err := flags.Parse(arguments); err != nil {
 		logFailure(newLogger(stderr, ""), "parse arguments", "invalid_argument", err)
 		return 2
@@ -41,6 +43,17 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	logger = newLogger(stderr, config.SpawnID)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *developmentConfig != "" || *sessionChannel != 0 {
+		if conflictingDevelopmentMode(*operatorConsole, *nodeRunConfig, *developmentConfig) {
+			logFailure(logger, "validate arguments", "conflicting_modes", errors.New("select one foreground mode with a private channel"))
+			return 2
+		}
+		if err := runDevelopmentSession(ctx, config, *developmentConfig, *sessionChannel, stdout); err != nil {
+			logFailure(logger, "development session", "development_session_failed", err)
+			return 1
+		}
+		return 0
+	}
 	if *nodeRunConfig != "" {
 		if *operatorConsole {
 			logFailure(logger, "validate arguments", "conflicting_modes", errors.New("select one foreground mode"))

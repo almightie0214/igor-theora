@@ -50,6 +50,7 @@ type LocalAPI struct {
 	session *OperatorCommands
 	config  LocalAPIConfig
 	routes  map[string]localRoute
+	changed func()
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
@@ -153,6 +154,9 @@ func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route lo
 		return
 	}
 	out, err := route.execute(r.Context(), raw)
+	if route.mutation && h.changed != nil {
+		h.changed()
+	}
 	if err != nil {
 		localAPIError(w, err, !route.mutation)
 		return

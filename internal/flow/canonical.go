@@ -38,6 +38,10 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 		g.Nodes = append([]Node{}, g.Nodes...)
 		for j := range g.Nodes {
 			n := &g.Nodes[j]
+			if n.ReviewTriage != nil {
+				m := *n.ReviewTriage
+				n.ReviewTriage = &m
+			}
 			if n.Policy != nil {
 				p := *n.Policy
 				n.Policy = &p

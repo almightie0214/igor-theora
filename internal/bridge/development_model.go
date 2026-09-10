@@ -62,6 +62,15 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c.Outputs = out.Outputs
 		return c, err
 	}
+	if b.ImplementationPrevious != nil {
+		ref, err := a.store.CaptureContinuedImplementation(ctx, m, workspace, commit, lease)
+		if err != nil {
+			return c, err
+		}
+		out, err := developmentSuccess(q, stage, flow.DevelopmentImplemented, ref)
+		c.Outputs = out.Outputs
+		return c, err
+	}
 	output, err := CaptureImplementationArtifact(ctx, q, studio.ImplementationCommand{Worktree: workspace, Commit: commit}, lease)
 	if err != nil {
 		return c, err
@@ -86,6 +95,9 @@ func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBindi
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	d := b.Development
+	if d.Stage == flow.DevelopmentImplement && q.ContinuationRun != "" {
+		return a.continuedImplementationWorkspace(ctx, q, b)
+	}
 	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}}); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}

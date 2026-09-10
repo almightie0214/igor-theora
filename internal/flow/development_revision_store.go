@@ -35,6 +35,11 @@ func persistDevelopmentRevision(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 			return err
 		}
 	}
+	if p.Triage != "" {
+		if err := persistReviewTriage(ctx, tx, q, g, p); err != nil {
+			return err
+		}
+	}
 	if err := retireDevelopmentNodes(ctx, tx, q.Project, g, p); err != nil {
 		return err
 	}
