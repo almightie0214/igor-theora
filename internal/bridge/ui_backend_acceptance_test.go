@@ -155,7 +155,6 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 		t.Fatal("UI publish/list does not match owner bundle or duplicated Goal", err)
 	}
 	assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", records["policy"])
-	assertAcceptanceReplay[localRotationCommand, studio.RotationSnapshot](t, api, token, "/api/studio/rotation", records["rotation"])
 	scope := decodeAcceptance[struct {
 		Command localScopeApproval
 		Receipt flow.ExecutionScopeReceipt

@@ -15,7 +15,7 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
   const shot = async (name, selector) => {
     if (selector) await evaluate(`document.querySelector('${selector}').scrollIntoView({block:'start',inline:'nearest'})`);
     await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
-    const clip = selector && await evaluate(`(() => { const b=document.querySelector('${selector}').getBoundingClientRect(); return {x:b.x+scrollX,y:b.y+scrollY,width:1100,height:420,scale:1}; })()`);
+    const clip = selector && await evaluate(`(() => { const b=document.querySelector('${selector}').getBoundingClientRect(); return {x:b.x+scrollX,y:b.y+scrollY,width:${selector === ".listarea" || selector === "[data-goals]" ? "b.width" : "1100"},height:${selector === ".listarea" || selector === "[data-goals]" ? 700 : 420},scale:1}; })()`);
     const result = await command('Page.captureScreenshot', clip ? { clip, captureBeyondViewport: true } : { captureBeyondViewport: false });
     await writeFile(path.join(scratch, name + '.png'), Buffer.from(result.data, 'base64'));
     captures.set(name, result.data);
@@ -26,7 +26,7 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
     await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     await command('Page.navigate', { url: origin + '/reference.html' });
     await wait('!!document.querySelector("#dataset-size")');
-    await evaluate(`s.large=${count === 28}; seedTasks(); s.filterGoal='all'; s.inspectOpen=false; s.selected='D'; s.endpoints=new Set(['D']); s.scopeHighlight=false; render()`);
+    await evaluate(`sessionStorage.clear(); s.view='graph'; s.large=${count === 28}; seedTasks(); s.filterGoal='all'; s.inspectOpen=false; s.selected='D'; s.endpoints=new Set(['D']); s.scopeHighlight=false; render()`);
     if (count === 'selfhost') await evaluate(`
       // Self-hosting Task dependency shape: unequal implementation branches,
       // integration joins and explicit long dependencies. No simulator execution.
@@ -39,12 +39,16 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
       render()`);
     const fixture = await evaluate(`({ Project:'p', Goals:s.goals.map(g=>({
       Bundle:{Project:'p',ID:g.id,Key:g.id,Objective:g.title,Graph:{ID:g.id+'-graph',Revision:1},
-        Tasks:s.tasks.filter(t=>t.goal===g.id).map(t=>({ID:t.id,Key:t.id,Objective:t.title,Graph:{Nodes:[]}})),
+        Tasks:s.tasks.filter(t=>t.goal===g.id).map(t=>({ID:t.id,Key:t.id,Objective:t.title,Graph:{Nodes:phases.map((ph,i)=>({ID:t.id+'-'+ph,Key:phaseTitle[ph]})),Edges:phases.slice(1).map((ph,i)=>({From:t.id+'-'+phases[i],To:t.id+'-'+ph}))}})),
         Edges:s.tasks.filter(t=>t.goal===g.id).flatMap(t=>t.deps.map(From=>({From,To:t.id,Kind:'requires_success'})))},
       State:'active',Tasks:Object.fromEntries(s.tasks.filter(t=>t.goal===g.id).map(t=>[t.id,done(t)?'succeeded':'pending']))}))})`);
     await writeFile(path.join(scratch, `fixture-${count}.json`), JSON.stringify(fixture, null, 2));
     await shot(`reference-${count}`);
     await shot(`reference-${count}-canvas`, '.canvasbox');
+    await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1600, deviceScaleFactor: 1, mobile: false });
+    await evaluate("s.view='list'; render()");
+    await shot(`reference-${count}-list`, '.listarea');
+    await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     await command('Page.navigate', { url: origin });
     await wait('!!document.querySelector("[data-connect]")');
     await evaluate(`window.visualFixture=${JSON.stringify(fixture)};
@@ -61,13 +65,19 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
       document.querySelector('#task-project').value='p'; document.querySelector('#task-bearer').value='fixture';
       document.querySelector('[data-connect]').requestSubmit()`);
     await wait(`document.querySelectorAll('[data-task]').length===${count === 'selfhost' ? 14 : count}`);
-    await evaluate(`document.querySelector('[data-task=D] [data-task-detail]').click();document.querySelector('[data-close-detail]').click()`);
+    await evaluate(`document.querySelector('[data-task=D] [data-endpoint-check]').click();document.querySelector('[data-task=D] [data-task-detail]').click();document.querySelector('[data-close-detail]').click()`);
     if (!process.env.GRAPH_BASELINE) {
       await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
       metrics.push({ dataset: count, ...await inspectGraph(evaluate) });
     }
     await shot(`actual-${count}`);
     await shot(`actual-${count}-canvas`, '.task-graph-scroll');
+    await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1600, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.querySelector('[data-mode=list]').click(); for(const id of ['B','C']) document.querySelector('[data-task='+id+'] [data-task-expand]').click()`);
+    assert.equal(await evaluate('document.querySelectorAll(".task-row").length'), count === 28 ? 28 : 14);
+    assert.equal(await evaluate('document.querySelectorAll(".task-list-table .graph-card").length'), 0);
+    await shot(`actual-${count}-list`, '[data-goals]');
+    await evaluate(`document.querySelector('[data-mode=graph]').click()`);
     if (!process.env.GRAPH_BASELINE) {
       await evaluate(`document.querySelector('[data-scope-preview]').click()`);
       await wait(`document.querySelector('[data-task=B]').dataset.scopeMembership==='자동 선행'`);
@@ -87,11 +97,13 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
   }
   await writeFile(path.join(scratch, 'graph-geometry.json'), JSON.stringify(metrics, null, 2));
   // A single side-by-side image per dataset can be embedded directly in the PR.
-  for (const count of [14, 28, 'selfhost']) {
+  for (const count of [14, 28, 'selfhost']) for (const surface of ['canvas','list']) {
+    await evaluate('window.previousComparison=true');
     await command('Page.navigate', { url: 'about:blank' });
-    await command('Emulation.setDeviceMetricsOverride', { width: 2200, height: 454, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`document.body.style.margin='0';document.body.innerHTML=${JSON.stringify(`<div style="display:flex;font:14px sans-serif;background:#fff">${['reference','actual'].map(kind=>`<div><div style="height:34px;line-height:34px;padding-left:16px">${kind === 'reference' ? 'Mockup reference' : 'Task graph implementation'} · ${count} · 100%</div><img width="1100" height="420" src="data:image/png;base64,${captures.get(`${kind}-${count}-canvas`)}"></div>`).join('')}</div>`)}; Promise.all([...document.images].map(i=>i.decode()))`);
-    await shot(`comparison-${count}`);
+    await wait('location.href==="about:blank" && !window.previousComparison');
+    await command('Emulation.setDeviceMetricsOverride', { width: 2200, height: surface === 'list' ? 734 : 454, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.body.style.margin='0';document.body.innerHTML=${JSON.stringify(`<div style="display:flex;font:14px sans-serif;background:#fff">${['reference','actual'].map(kind=>`<div><div style="height:34px;line-height:34px;padding-left:16px">${kind === 'reference' ? 'Mockup reference' : 'Implementation'} · ${count} · 100%</div><img style="object-fit:contain;object-position:top left" width="1100" height="${surface === 'list' ? 700 : 420}" src="data:image/png;base64,${captures.get(`${kind}-${count}-${surface}`)}"></div>`).join('')}</div>`)}; Promise.all([...document.images].map(i=>i.decode()))`);
+    await shot(`comparison-${count}-${surface}`);
   }
   console.log('PASS: identical reference/API datasets, long titles and edges, multi-Goal geometry, arrow markers; comparison captures');
 }
