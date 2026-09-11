@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko" data-theme="paper">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue 205 — 목록 검증 fixture</title>
+<link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
+<style>
+#checks { position: fixed; inset: 0 0 auto; z-index: 10000; background: white; color: #222; font-size: 11px; }
+.app-shell.graph-fullscreen { top: 36px; height: calc(100dvh - 36px); }
+</style>
+<script type="module" src="/test-list-page.js"></script>
+<div id="checks"><button id="run-checks">목록 회귀 검사</button> <a href="/test-list.html?narrow=1">320px 검증</a> <a href="/test-list.html">기본 화면</a> <output id="test-result">준비 중</output></div>
+<div id="app"></div>
+</html>

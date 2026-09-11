@@ -66,8 +66,21 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         }
       }
     }
+    for (const row of root.querySelectorAll('.task-row')) paintSteps(row);
     paintEdges();
     if (active) paintRecovery();
+  }
+  function paintSteps(row) {
+    const goal = snapshot?.Goals.find(g => g.Bundle.ID === row.dataset.goal);
+    const observation = observations.get(row.dataset.goal);
+    const runtime = observation?.Flow?.Status === 'ok' ? observation.Flow.Data?.Runtime : undefined;
+    const bundle = runtime?.Snapshot?.Bundle;
+    const current = goal && bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
+    for (const step of row.querySelectorAll('[data-task-step]')) {
+      const state = current ? runtime.Frontier?.Nodes?.[step.dataset.taskStep]?.State : undefined;
+      step.dataset.state = state || 'unknown';
+      step.setAttribute('aria-label', `${step.textContent}: ${lifecycleLabel(state)}. ${step.title}`);
+    }
   }
   async function refreshStatuses(next) {
     ++statusGeneration;
@@ -139,7 +152,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       const chosen = selected.has(button.dataset.identity);
       button.dataset.endpointSelected = String(chosen);
       button.querySelector('[data-endpoint-check]').checked = chosen;
-      button.querySelector('[data-selected]').textContent = chosen ? '✓ 종료점' : '종료점 미선택';
+      button.querySelector('[data-selected]').textContent = button.classList.contains('task-row') ? (chosen ? '선택한 종료점' : '') : chosen ? '✓ 종료점' : '종료점 미선택';
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
       const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
       button.querySelector('[data-relation]').textContent = !r ? '' : button.dataset.task === active.task ? '상세 기준 Task' : r.before.includes(button.dataset.task) ? '← 선행' : r.after.includes(button.dataset.task) ? '→ 후속' : '∥ 의존성상 병렬 가능';
@@ -217,18 +230,10 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const body = element('button', undefined, 'task-body');
     body.type = 'button'; body.dataset.taskDetail = '';
     body.setAttribute('aria-label', `${task.Objective} 상세 열기`);
-    node.dataset.task = task.ID;
-    node.dataset.goal = goal.Bundle.ID;
-    node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
-    node.dataset.state = status(goal, task.ID).state ?? 'unknown';
     const code = element('span', task.Key, 'node-code');
     const stateBadge = element('span', undefined, 'node-state');
     const stateIcon = element('span'); stateIcon.dataset.stateIcon = '';
-    stateIcon.innerHTML = icon(stateGlyphs[status(goal, task.ID).state] || 'info');
-    const stateText = element('span', status(goal, task.ID).summary);
-    stateText.dataset.compactStatus = ''; stateText.title = status(goal, task.ID).text;
-    stateText.setAttribute('aria-label', status(goal, task.ID).text);
-    stateText.dataset.taskStatus = task.ID; stateText.dataset.goal = goal.Bundle.ID;
+    const stateText = element('span'); stateText.dataset.taskStatus = '';
     stateBadge.append(stateIcon, stateText);
     body.append(code, element('strong', task.Objective), stateBadge);
     node.append(body);
@@ -236,20 +241,43 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const label = element('label', undefined, 'endpoint-check');
     const check = element('input'); check.type = 'checkbox'; check.dataset.endpointCheck = '';
     check.setAttribute('aria-label', `${goal.Bundle.Objective} / ${task.Objective} 종료점`);
-    check.addEventListener('change', () => { selectEndpoint(selected, node.dataset.identity); selectionEdited(); });
     label.append(check, document.createTextNode('종료점')); node.append(label);
-    body.addEventListener('keydown', event => {
-      if (!['Enter', ' '].includes(event.key)) return;
-      event.preventDefault();
-      if (!event.repeat) body.click();
-    });
-    body.addEventListener('click', () => {
-      active = { goal: goal.Bundle.ID, task: task.ID };
-      updateSelection();
-      void detail(goal, task);
-      shell.openDetail(body);
-    });
+    bindTask(node, goal, task);
     return node;
+  }
+
+  // Both presentations bind to one draft/detail owner, without sharing DOM.
+  function bindTask(node, goal, task) {
+    node.dataset.task = task.ID;
+    node.dataset.goal = goal.Bundle.ID;
+    node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
+    const value = status(goal, task.ID);
+    node.dataset.state = value.state || 'unknown';
+    node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
+    const stateText = node.querySelector('[data-task-status]');
+    stateText.dataset.taskStatus = task.ID;
+    stateText.dataset.goal = goal.Bundle.ID;
+    stateText.dataset.compactStatus = '';
+    stateText.textContent = value.summary;
+    stateText.title = value.text;
+    stateText.setAttribute('aria-label', value.text);
+    paintSteps(node);
+    node.querySelector('[data-endpoint-check]').addEventListener('change', () => {
+      selectEndpoint(selected, node.dataset.identity); selectionEdited();
+    });
+    for (const body of node.querySelectorAll('[data-task-detail]')) {
+      body.addEventListener('keydown', event => {
+        if (!['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        if (!event.repeat) body.click();
+      });
+      body.addEventListener('click', () => {
+        active = { goal: goal.Bundle.ID, task: task.ID };
+        updateSelection();
+        void detail(goal, task);
+        shell.openDetail(body);
+      });
+    }
   }
 
   function graph(goal, tasks) {
@@ -323,7 +351,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   }
 
   return {
-    button, graph, updateSelection, status,
+    button, graph, bindTask, updateSelection, status,
     beforeRender() {
       for (const viewport of viewports) viewport.dispose();
       viewports = [];

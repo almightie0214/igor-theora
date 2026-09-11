@@ -3,6 +3,7 @@ import { icon } from './lucide.js';
 import { mountActivity } from './activity-view.js';
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
+import { taskListView } from './task-list.js';
 import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
 import { mountAccountSettings } from './account-settings.js';
@@ -38,6 +39,7 @@ export function mountTasks(shell) {
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
   const collapsed = new Set();
+  const listPositions = new Map();
   let model;
   let snapshot;
   let api;
@@ -67,6 +69,7 @@ export function mountTasks(shell) {
   // closure follows same-Project authentication renewal without changing commands.
   const laneMessages = new Map();
   const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
+  const taskList = taskListView(graph);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
@@ -74,6 +77,13 @@ export function mountTasks(shell) {
   });
   function renderList() {
     const container = find('[data-goals]');
+    if (container.dataset.mode) listPositions.set(container.dataset.mode, container.scrollTop);
+    container.dataset.mode = mode;
+    const focused = document.activeElement;
+    const focusedRow = focused?.closest('.task-row');
+    const focusIdentity = focusedRow?.dataset.identity;
+    const focusIndex = focusedRow ? [...focusedRow.querySelectorAll('button, input')].indexOf(focused) : -1;
+    const scrollTop = listPositions.get(mode) || 0;
     // Native details.toggle is queued; capture current DOM state before a search
     // can replace it, and ignore late events from detached groups.
     for (const group of container.querySelectorAll('.goal-group')) {
@@ -93,7 +103,7 @@ export function mountTasks(shell) {
       if (!matches(b) && !tasks.length) continue;
       count++;
       const group = document.createElement('details');
-      group.className = 'goal-group';
+      group.className = mode === 'list' ? 'goal-group goal-list-group' : 'goal-group';
       group.dataset.goal = b.ID;
       group.open = !collapsed.has(b.ID);
       group.addEventListener('toggle', () => {
@@ -102,24 +112,21 @@ export function mountTasks(shell) {
       });
       const summary = document.createElement('summary');
       const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
-      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = `${b.Key} · ${lifecycleLabel(goal.State)} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
+      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = mode === 'list' ? `${tasks.length}` : `${b.Key} · ${lifecycleLabel(goal.State)} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
+      if (mode === 'list') meta.setAttribute('aria-label', `${tasks.length}/${b.Tasks.length} Task`);
       summary.append(title, meta);
       group.append(summary);
-      const list = document.createElement('ul');
-      for (const task of mode === 'list' ? tasks : []) {
-        const row = document.createElement('li');
-        const meta = document.createElement('p');
-        meta.className = 'muted';
-        meta.textContent = `${task.Key} · ${task.ID} · priority ${task.Priority ?? 0}`;
-        row.append(graph.button(goal, task), meta);
-        list.append(row);
-      }
-      group.append(mode === 'graph' ? graph.graph(goal, tasks) : list);
+      group.append(mode === 'graph' ? graph.graph(goal, tasks) : taskList.render(goal, tasks));
       container.append(group);
     }
     graph.updateSelection();
     graph.afterRender();
     scope.markGraph();
+    if (focusIdentity) {
+      const row = [...container.querySelectorAll('.task-row')].find(row => row.dataset.identity === focusIdentity);
+      row?.querySelectorAll('button, input')[focusIndex]?.focus({ preventScroll: true });
+    }
+    container.scrollTop = scrollTop;
     if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '이 Project에 등록된 Goal / Task가 없습니다.';
   }
   function render() {
