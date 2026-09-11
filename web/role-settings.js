@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { RoleSettingsController, roles, roleDraft } from './role-settings-model.js';
 import { arrangeSettingsForm } from './settings-view.js';
 import { mountRoleCards } from './settings-summaries.js';
@@ -22,13 +23,13 @@ export function mountRoleSettings(root) {
         <button type="button" data-role-check>지원 여부 확인</button><button type="submit" data-role-save>변경 저장</button>
       </fieldset>
     </form>
-    <p data-role-draft role="status"></p><button type="button" data-role-reset disabled>선택한 역할의 초안 버리기</button>
+    <p data-role-draft role="status"></p><p data-role-compare></p><button type="button" data-role-reapply hidden>내 모델 선택을 최신 설정에 다시 적용</button><button type="button" data-role-reset disabled>선택한 역할의 초안 버리기</button>
     <p data-role-validation role="status"></p>
     <p data-role-command role="status" aria-live="polite"></p><button type="button" data-role-retry hidden>저장 결과 다시 확인</button>
     <p data-role-error role="status"></p>`;
   arrangeSettingsForm(root);
   const find = selector => root.querySelector(selector);
-  let model, selected = '', acceptedCommand;
+  let model, selected = '', acceptedCommand, recovery;
   const drafts = new Map();
   const copyTargets = new Set();
   function entry() {
@@ -62,14 +63,19 @@ export function mountRoleSettings(root) {
     find('[data-role-check]').disabled = find('[data-role-save]').disabled;
     find('[data-role-requirements]').textContent = registered ? '' : '등록되지 않은 역할입니다. 프로젝트의 역할 등록을 확인하세요.';
     find('[data-role-options]').textContent = issues.join(' ');
-    find('[data-role-draft]').textContent = `${conflict ? '초안 충돌 · 최신 설정을 검토하고 초안을 다시 작성하세요. ' : ''}${draft.dirty ? '미저장 변경' : '저장된 설정'} · 다른 화면이나 역할로 이동해도 초안을 유지합니다.`;
+    find('[data-role-draft]').textContent = `${conflict ? '충돌 · 최신 설정과 내 변경을 비교하세요. ' : ''}${draft.dirty ? '수정 중 · 미저장 변경' : '저장된 설정'} · 다른 화면이나 역할로 이동해도 초안을 유지합니다.`;
+    find('[data-role-reapply]').hidden = !conflict;
+    find('[data-role-reapply]').disabled = !model.canMutate;
+    const latest = roleDraft(model.current, selected);
+    const describe = r => `${accounts.find(a => a.ID === r.FixedAccount)?.Name || '계정'} · ${r.Model || '모델 미선택'} · ${r.Effort || '기본 추론'} · ${r.Tier || '표준'}`;
+    find('[data-role-compare]').textContent = conflict ? `최신: ${describe(latest)} / 내 변경: ${describe(route)}` : '';
     find('[data-role-reset]').disabled = !model.canMutate;
     const targets = find('[data-role-copy]'); targets.replaceChildren();
     for (const [id, label] of roles.filter(([id]) => id !== selected)) {
       const row = document.createElement('label'), checkbox = document.createElement('input');
       checkbox.type = 'checkbox'; checkbox.dataset.copyRole = id; checkbox.checked = copyTargets.has(id);
       checkbox.disabled = !model.current.Registry.Roles.some(r => r.ID === id) || drafts.get(id)?.dirty === true;
-      checkbox.addEventListener('change', () => checkbox.checked ? copyTargets.add(id) : copyTargets.delete(id));
+      checkbox.addEventListener('change', () => { checkbox.checked ? copyTargets.add(id) : copyTargets.delete(id); render(); });
       row.append(checkbox, ` ${label}${drafts.get(id)?.dirty ? ' · 미저장 초안 있음' : ''}`); targets.append(row);
     }
   }
@@ -93,11 +99,11 @@ export function mountRoleSettings(root) {
     renderEditor();
     const v = model.validation;
     find('[data-role-validation]').textContent = v ? v.Valid ? '지원 여부 확인 완료' : '선택한 설정을 사용할 수 없습니다. 계정 목록을 새로고침하고 지원되는 옵션을 선택하세요.' : '';
-    const reason = cmd.reason?.includes('role_catalog_changed') ? '모델 지원 정보가 바뀌었습니다. 계정 목록을 새로고침하고 지원되는 옵션을 다시 선택하세요.' : cmd.reason;
-    find('[data-role-command]').textContent = ({ idle: '', pending: '저장 결과 미확인 · 원본을 보존했습니다.', accepted: '저장 완료', rejected: '저장 거부' }[cmd.state]) + (reason ? ` · ${reason}` : '');
+    find('[data-role-command]').textContent = commandStatus(model);
     find('[data-role-retry]').hidden = !cmd.retryable;
     find('[data-role-retry]').disabled = model.busy || model.refreshing;
     find('[data-role-error]').textContent = model.error;
+    try { recovery?.write({ selected, drafts:[...drafts], savedRoles:model.savedRoles, copyTargets:[...copyTargets] }); } catch { find('[data-role-error]').textContent = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
   }
   async function action(fn) { try { await fn(); } catch (error) { model.error = error.message; render(); } }
   async function refresh() {
@@ -128,10 +134,20 @@ export function mountRoleSettings(root) {
   find('[data-role-check]').addEventListener('click', () => void action(() => model.check(readRoutes()[0], entry().revision)));
   find('[data-role-refresh]').addEventListener('click', refresh);
   find('[data-role-reset]').addEventListener('click', () => { if (model.canMutate) { drafts.delete(selected); model.validation = null; render(); } });
+  find('[data-role-reapply]').onclick = () => {
+    if (!model.canMutate) return;
+    const draft = entry(), current = roleDraft(model.current, selected);
+    for (const key of ['FixedAccount','Provider','Model','Protocol','Effort','Tier']) current[key] = draft.route[key];
+    draft.route = current; draft.revision = model.current.Revision; draft.dirty = true; model.validation = null; render();
+  };
   find('[data-role-retry]').addEventListener('click', () => void model.retry());
   return { refresh, connect(project, api) {
     if (model && model.project !== project) throw new Error('다른 프로젝트는 새 화면에서 연결하세요. 이 화면의 초안은 원래 프로젝트에 보존됩니다.');
-    if (!model) model = new RoleSettingsController(project, api, render);
+    if (!model) {
+      model = new RoleSettingsController(project, api, render);
+      recovery = recoveryStore('role-drafts', project);
+      try { const saved = recovery.read(); if (saved) { selected = saved.selected; for (const [id, draft] of saved.drafts ?? []) if (roles.some(([role]) => role === id)) drafts.set(id,draft); model.savedRoles = saved.savedRoles; for (const id of saved.copyTargets ?? []) if (roles.some(([role]) => role === id)) copyTargets.add(id); } } catch { model.error = '저장한 초안을 읽지 못했습니다. 브라우저 저장 공간을 확인하세요.'; }
+    }
     else model.api = api;
     render();
   } };

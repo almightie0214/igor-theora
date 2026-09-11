@@ -19,7 +19,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
     await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
-    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장했습니다") && !document.querySelector("[data-policy-fields]").disabled');
+    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
     return { policy: await record('[data-settings-command-json]') };
   }
   if (input.phase === 'configure') {

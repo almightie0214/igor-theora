@@ -1,6 +1,22 @@
+import { recoveryStore, storageMessage } from './recovery-store.js';
 export class LaneMessageController {
   constructor(target, api, changed = () => {}, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { target: structuredClone(target), api, changed, commandID, entries: [], body: '', kind: 'note', status: 'idle', error: '', generation: 0 });
+    this.recovery = recoveryStore('message', JSON.stringify(target));
+    try {
+      const saved = this.recovery.read();
+      if (saved) {
+        this.body = typeof saved.body === 'string' ? saved.body : '';
+        this.kind = saved.kind || 'note';
+        if (saved.command && Object.keys(target).every(k => saved.command[k] === target[k])) {
+          this.command = saved.command; this.status = 'pending';
+        }
+      }
+    } catch { this.error = storageMessage; }
+  }
+  persist() {
+    try { this.recovery.write({ body:this.body, kind:this.kind, command:this.status === 'pending' ? this.command : null }); return true; }
+    catch { this.error = storageMessage; return false; }
   }
   dispose() { this.generation++; }
   async submit() {
@@ -11,7 +27,9 @@ export class LaneMessageController {
       this.command = { ...this.target, Command: this.commandID(), Kind: this.kind, Body: this.body };
       this.receipt = undefined;
     }
-    this.status = 'pending'; this.busy = true; this.error = ''; this.changed();
+    this.status = 'pending';
+    if (!this.persist()) { this.changed(); return; }
+    this.busy = true; this.error = ''; this.changed();
     const generation = this.generation;
     try {
       const receipt = await this.api('/api/run/messages/submit', structuredClone(this.command));
@@ -28,7 +46,7 @@ export class LaneMessageController {
           : `요청 거부 · ${error.message} · 입력을 수정하고 명시적으로 새 제출할 수 있습니다.`;
       }
     }
-    finally { if (generation === this.generation) { this.busy = false; this.changed(); } }
+    finally { if (generation === this.generation) { this.busy = false; this.persist(); this.changed(); } }
   }
   matchesCommand(receipt) {
     return this.command && receipt?.Run === this.target.Agent && receipt.Command === this.command.Command && receipt.Body === this.command.Body && receipt.Kind === this.command.Kind;
@@ -50,7 +68,7 @@ export class LaneMessageController {
     // from zero but absence from a page never deletes append-only journal data.
     this.entries = [...entries.values()].sort((a, b) => a.Sequence - b.Sequence);
     const current = this.entries.find(e => this.matchesCommand(e));
-    if (current) { this.receipt = current; this.status = 'accepted'; this.error = ''; }
+    if (current) { this.receipt = current; this.status = 'accepted'; this.error = ''; this.persist(); }
   }
   async refresh(more = false) {
     if (this.loading) return;

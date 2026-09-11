@@ -1,3 +1,4 @@
+import { recoverCommand } from './recovery-store.js';
 // Draft validation is an input aid; Flow remains the Graph and authority validator.
 export function parseDraft(raw, project) {
   const c = JSON.parse(raw);
@@ -31,7 +32,7 @@ export function createAPI(bearer, transport = fetch) {
     if (!response.ok) {
       // Never echo raw server/provider text. 5xx/transport failures may follow a
       // committed mutation, so only an exact replay may resolve their outcome.
-      let code = `HTTP ${response.status}`;
+      let code = `HTTP ${response.status} · ${response.status === 401 ? '인증이 만료되었습니다. 프로젝트 연결에서 인증을 갱신하세요.' : response.status === 403 ? '편집 권한이 없습니다. 프로젝트 관리자에게 권한을 요청하세요.' : '요청을 처리하지 못했습니다. 연결을 확인하고 다시 시도하세요.'}`;
       try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) code += ` · ${body.Error}`; } catch { /* Non-JSON authority response. */ }
       throw Object.assign(new Error(code), { status: response.status, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
     }
@@ -49,6 +50,7 @@ export class TaskController {
     this.command = { state: 'idle' };
     this.busy = false;
     this.refreshing = false;
+    recoverCommand(this, 'tasks');
   }
 
   async refresh() {
@@ -102,7 +104,7 @@ export class TaskController {
       const reason = unresolved
         ? '원본 응답 미확인 · 인증/연결을 확인한 뒤 같은 command로 재확인하세요.'
         : error.message;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason };
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved, reason };
     } finally {
       this.busy = false;
       this.changed();

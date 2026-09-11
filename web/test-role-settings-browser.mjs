@@ -68,7 +68,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   await evaluate(`document.querySelector('[data-page=work]').click(); document.querySelector('#task-bearer').value='renewed'; document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=agents]').click()`);
   await waitFor('!document.querySelector("[data-role-retry]").disabled');
   await evaluate(`roleLost=false; document.querySelector('[data-role-retry]').click()`);
-  await waitFor('document.querySelector("[data-role-command]").textContent.includes("저장 완료") && !document.querySelector("[data-role-fields]").disabled');
+  await waitFor('document.querySelector("[data-role-command]").textContent.includes("저장됨") && !document.querySelector("[data-role-fields]").disabled');
   assert.equal(await evaluate('JSON.stringify(roleCalls.filter(([r])=>r==="/api/crew/publish")[0][1])===JSON.stringify(roleCalls.filter(([r])=>r==="/api/crew/publish")[1][1])'), true);
   assert.deepEqual(await evaluate('roleConfig.Routes.filter(r=>r.Role!=="maestro-conductor").map(r=>[r.Role,r.Model,r.Effort,r.Tier])'), [['implementer','observed-model','high','priority'],['reviewer','observed-model','high','priority']]);
   assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="reviewer").RequiredCapabilities'), ['text']);

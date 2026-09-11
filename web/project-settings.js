@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { SettingsController } from './project-settings-model.js';
 import { arrangeSettingsForm } from './settings-view.js';
 import { policyDraft, defaultLimits, allowedConcurrency, timeLabel, limitsSummary, unsupportedSources } from './execution-settings.js';
@@ -23,7 +24,7 @@ export function mountProjectSettings(shell) {
         <button type="button" data-policy-default>동시 작업·시간 기본값</button>
       </fieldset>
     </form>
-    <p data-policy-draft-status role="status"></p><button type="button" data-policy-reset disabled>변경 취소</button>
+    <p data-policy-draft-status role="status"></p><p data-policy-compare></p><button type="button" data-policy-reapply hidden>내 입력을 최신 설정에 다시 적용</button><button type="button" data-policy-reset disabled>변경 취소</button>
     <p data-settings-validation role="alert"></p>
     <p data-settings-command role="status" aria-live="polite"></p>
     <button type="button" data-settings-retry hidden>저장 결과 다시 확인</button>
@@ -35,7 +36,7 @@ export function mountProjectSettings(shell) {
   </div>`;
   arrangeSettingsForm(root);
   const find = selector => root.querySelector(selector);
-  let model, draftRevision = null, dirty = false, accepted, useDefaults = false;
+  let model, draftRevision = null, dirty = false, accepted, useDefaults = false, recovery;
   const showJSON = (selector, value) => { find(selector).textContent = value ? JSON.stringify(value, null, 2) : ''; };
   function reset(defaults = false) {
     const current = model.policy.Revision ? model.policy.Limits : null;
@@ -63,7 +64,10 @@ export function mountProjectSettings(shell) {
     find('[data-policy-save]').disabled = !model.canMutate || conflict;
     find('[data-policy-reset]').disabled = !model.canMutate;
     find('[data-policy-default]').disabled = !model.canMutate;
-    find('[data-policy-draft-status]').textContent = conflict ? '다른 곳에서 설정이 변경되어 초안이 충돌합니다. 변경 취소 후 최신 설정에서 다시 작성하세요.' : dirty ? '저장하지 않은 변경이 있습니다.' : '';
+    find('[data-policy-draft-status]').textContent = conflict ? '충돌 · 최신 설정과 내 입력을 비교한 뒤 다시 적용하세요.' : dirty ? '수정 중 · 저장하지 않은 변경이 있습니다.' : '';
+    find('[data-policy-reapply]').hidden = !conflict;
+    find('[data-policy-reapply]').disabled = !model.canMutate;
+    find('[data-policy-compare]').textContent = conflict ? `최신: ${limitsSummary(p.Limits)} / 내 변경: 동시 ${find('#policy-concurrency').value}개 · 시간 ${find('#policy-time-mode').value === 'default' ? '기본값' : find('#policy-time-value').value + ' ' + find('#policy-time-unit').selectedOptions[0].text}` : '';
     find('[data-policy-current]').textContent = p?.Revision ? `현재 설정: ${limitsSummary(p.Limits)}` : c?.Defaults ? `시작 전 기본 설정을 저장하세요: ${limitsSummary(c.Defaults)}` : '';
     if (c?.Defaults) {
       find('[data-policy-defaults]').textContent = `적용할 설정: ${limitsSummary(defaultLimits(c, p?.Revision ? p.Limits : null))}. 기존 횟수·토큰·비용 제한은 유지됩니다.`;
@@ -78,13 +82,14 @@ export function mountProjectSettings(shell) {
     const custom = find('#policy-time-mode').value === 'custom';
     find('[data-policy-time]').hidden = !custom;
     find('#policy-time-value').required = custom;
-    find('[data-settings-command]').textContent = ({ idle: '', pending: '저장 결과를 확인하지 못했습니다. 저장 결과 다시 확인을 누르세요.', accepted: '저장했습니다.', rejected: '저장하지 못했습니다. 권한과 최신 설정을 확인하고 다시 시도하세요.' }[cmd.state]);
+    find('[data-settings-command]').textContent = commandStatus(model);
     find('[data-settings-retry]').hidden = !cmd.retryable;
     find('[data-settings-retry]').disabled = model.busy || model.refreshing || model.looking;
     for (const name of ['policy', 'approval']) find(`[data-${name}-query-button]`).disabled = model.busy || model.refreshing || model.looking;
     showJSON('[data-policy-evidence]', p); showJSON('[data-settings-ceilings]', c);
     showJSON('[data-settings-command-json]', cmd.payload && cmd);
     showJSON('[data-policy-history]', model.policyLookup); showJSON('[data-approval-evidence]', model.approval);
+    try { recovery?.write({ dirty, draftRevision, useDefaults, fields:Object.fromEntries(['Concurrency','TimeMode','TimeValue','TimeUnit'].map(name => [name, find(`[name="${name}"]`).value])) }); } catch { find('[data-settings-validation]').textContent = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
     const a = model.approval;
     find('[data-approval-status]').textContent = model.lookupError || (a ? a.Expired || a.PolicyStale || a.ProfileStale || a.Revocations?.length ? '이 승인은 만료되거나 설정이 변경되어 사용할 수 없습니다.' : '승인 기록을 확인했습니다.' : '');
   }
@@ -95,6 +100,7 @@ export function mountProjectSettings(shell) {
   find('[data-settings-refresh]').onclick = () => model?.refresh();
   find('[data-settings-retry]').onclick = () => model?.retry();
   find('[data-policy-form]').oninput = () => { dirty = true; useDefaults = false; render(); };
+  find('[data-policy-reapply]').onclick = () => { if (model.canMutate) { draftRevision = model.policy.Revision; dirty = true; render(); } };
   find('[data-policy-reset]').onclick = () => { if (model.canMutate) { reset(); render(); } };
   find('[data-policy-default]').onclick = () => { if (model.canMutate) { reset(true); render(); } };
   find('[data-policy-form]').onsubmit = event => {
@@ -106,7 +112,10 @@ export function mountProjectSettings(shell) {
   find('[data-policy-query]').onsubmit = event => { event.preventDefault(); void action(() => model.lookupPolicy(find('#settings-policy-revision').value)); };
   find('[data-approval-query]').onsubmit = event => { event.preventDefault(); void model?.lookupApproval(find('#settings-approval-command').value.trim()); };
   return { refresh: () => model?.refresh(), connect(project, api) {
-    if (!model) model = new SettingsController(project, api, render);
+    if (!model) {
+      model = new SettingsController(project, api, render); recovery = recoveryStore('policy-draft', project);
+      try { const saved = recovery.read(); if (saved?.dirty) { dirty = true; draftRevision = saved.draftRevision; useDefaults = saved.useDefaults; for (const name of ['Concurrency','TimeMode','TimeValue','TimeUnit']) find(`[name="${name}"]`).value = saved.fields[name]; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; }
+    }
     else { model.api = api; void model.refresh(); }
     render();
   } };

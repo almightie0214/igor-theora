@@ -71,11 +71,11 @@ export async function testScopeBrowser(evaluate, command) {
   await waitFor('!document.querySelector("[data-scope-approve]").disabled');
   await evaluate('scopeHold = true; document.querySelector("[data-scope-approve]").click(); document.querySelector("[data-scope-approve]").click()');
   await waitFor('typeof releaseScope === "function"');
-  assert.match(await evaluate('document.querySelector("[data-scope-command]").textContent'), /결과를 확인하지 못/);
+  assert.match(await evaluate('document.querySelector("[data-scope-command]").textContent'), /저장 중|결과 확인 필요/);
   assert.equal(await evaluate('scopeRevision'), 0);
   assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).length'), 1);
   await evaluate('scopeHold = false; releaseScope()');
-  await waitFor('document.querySelector("[data-scope-command]").textContent.includes("저장했습니다") && scopeRevision === 1');
+  await waitFor('document.querySelector("[data-scope-command]").textContent.includes("저장됨") && scopeRevision === 1');
   assert.match(await evaluate('document.querySelector("[data-scope-active]").textContent'), /범위 밖 1개/);
   await evaluate('scopeEndpointMode = "only"; document.querySelector("[data-scope-preview]").click()');
   await waitFor('document.querySelector("[data-scope-preview-evidence]").textContent.includes("D만 실행")');
@@ -96,9 +96,9 @@ export async function testScopeBrowser(evaluate, command) {
   await waitFor('document.querySelector("[data-scope-freshness]").hidden && !document.querySelector("[data-scope-refresh]").disabled');
   await evaluate('scopeFailure = "lost"; document.querySelector("[data-scope-resume]").click()');
   await waitFor('!document.querySelector("[data-scope-retry]").hidden');
-  assert.match(await evaluate('document.querySelector("[data-scope-command]").textContent'), /결과를 확인하지 못/);
+  assert.match(await evaluate('document.querySelector("[data-scope-command]").textContent'), /저장 중|결과 확인 필요/);
   await evaluate('scopeFailure = ""; document.querySelector("[data-scope-retry]").click()');
-  await waitFor('document.querySelector("[data-scope-command]").textContent.includes("저장했습니다")');
+  await waitFor('document.querySelector("[data-scope-command]").textContent.includes("저장됨")');
   assert.equal(await evaluate('JSON.stringify(scopeCalls.filter(([r]) => r.endsWith("/control")).at(-1)[1]) === JSON.stringify(scopeCalls.filter(([r]) => r.endsWith("/control")).at(-2)[1])'), true);
   for (const mode of ['project', 'goals']) {
     await evaluate(`document.querySelector('#scope-mode').value = '${mode}'; document.querySelector('#scope-mode').dispatchEvent(new Event('change'))`);
@@ -119,7 +119,7 @@ export async function testScopeBrowser(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'scope evidence fits narrow viewport');
   assert.equal(await evaluate('scopeCalls.some(([r]) => /claim|dispatch|settle|cancel/.test(r))'), false);
-  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: browser scope modes, Graph marks, owner preview/receipt, stale conflict, pause/drain/resume, exact retry, narrow layout');
 }

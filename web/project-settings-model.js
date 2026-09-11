@@ -1,14 +1,16 @@
+import { recoverCommand } from './recovery-store.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const revision = n => Number.isSafeInteger(n) && n >= 0;
 const digest = d => Array.isArray(d) && d.length === 32 && d.every(n => Number.isInteger(n) && n >= 0 && n <= 255) && d.some(n => n !== 0);
 const text = s => typeof s === 'string' && s.trim().length > 0;
 const equalFields = (a, b) => a && Object.keys(b).every(key => ['ApprovedAt', 'ExpiresAt'].includes(key) ? new Date(a[key]).getTime() === new Date(b[key]).getTime() : same(a[key], b[key]));
-// Memory-only drafts are not execution defaults. Owners retain CAS, authority,
+// Tab-local drafts are not execution defaults. Owners retain CAS, authority,
 // accounting and immutable approval evidence; a lost reply must replay exactly.
 export class SettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { project, api, changed, commandID, context: null, policy: null, profiles: [], approval: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, looking: false, lookupError: '' });
+    recoverCommand(this, 'policy');
   }
   get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
   async refresh() {
@@ -84,7 +86,7 @@ export class SettingsController {
       accepted = true;
     } catch (error) {
       const unresolved = this.command.unresolved || !error.definitive;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason: `${error.message} · ${unresolved ? '원본 command를 재확인하세요.' : 'owner를 새로 조회한 뒤 다시 제출하세요.'}` };
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved, reason: `${error.message} · ${unresolved ? '원본 command를 재확인하세요.' : 'owner를 새로 조회한 뒤 다시 제출하세요.'}` };
       this.freshness = 'stale';
     } finally { this.busy = false; this.changed(); }
     if (accepted) {

@@ -1,3 +1,4 @@
+import { recoveryStore } from './recovery-store.js';
 import { mountGraphFullscreen } from "./graph-fullscreen.js";
 import { mountPanelResize } from "./panel-resize.js";
 import { icon } from "./lucide.js";
@@ -64,15 +65,18 @@ export function mountShell(root) {
   slot("tasks").append(fullscreenControl);
   const fullscreen = mountGraphFullscreen(root);
   const panels = mountPanelResize(root);
+  const locationStore = recoveryStore('navigation', 'tab');
   let page = "work",
     detailTrigger,
     goalSelected = () => {};
   let viewChanged = () => {};
-  let localConnection = false;
-  settings.onSelect(section => section === 'roles' ? navigate('agents') : viewChanged('settings', section));
+  let localConnection = false, detailOpen = false;
+  const saveNavigation = () => { try { locationStore.write({ page, section:settings.current(), detailOpen }); } catch {} };
+  settings.onSelect(section => { saveNavigation(); section === 'roles' ? navigate('agents') : viewChanged('settings', section); });
   function navigate(next) {
     if (!pages[next]) throw new Error("Unknown shell page");
     page = next;
+    saveNavigation();
     app.dataset.pageCurrent = page;
     for (const view of root.querySelectorAll("[data-view]"))
       view.hidden = view.dataset.view !== page;
@@ -117,7 +121,7 @@ export function mountShell(root) {
   });
   const detail = root.querySelector(".detail-area");
   function closeDetail() {
-    detail.hidden = true;
+    detail.hidden = true; detailOpen = false; saveNavigation();
     panels.detailChanged(false);
     if (detailTrigger?.isConnected && detailTrigger.getClientRects().length)
       detailTrigger.focus({ preventScroll: true });
@@ -140,6 +144,7 @@ export function mountShell(root) {
       closeDetail();
     }
   });
+  try { const saved = locationStore.read(); if (saved && pages[saved.page]) { navigate(saved.page); if (saved.section) settings.select(saved.section, false); detailOpen = saved.detailOpen === true; saveNavigation(); } } catch {}
   return {
     useLocalConnection() {
       localConnection = true;
@@ -156,10 +161,11 @@ export function mountShell(root) {
     onGoalSelect(callback) {
       goalSelected = callback;
     },
+    restoreDetail() { if (detailOpen) { detail.hidden = false; panels.detailChanged(true); } },
     openDetail(trigger) {
       detailTrigger = trigger;
       if (page !== "work") navigate("work");
-      detail.hidden = false;
+      detail.hidden = false; detailOpen = true; saveNavigation();
       panels.detailChanged(true);
       const heading = root.querySelector("#detail-heading");
       heading.focus({ preventScroll: true });

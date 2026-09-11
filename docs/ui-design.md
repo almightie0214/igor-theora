@@ -148,7 +148,7 @@ Flow origin/resource lease, Studio의 dispatch 시점 검사는 그대로 유지
 
 Studio의 프로젝트 허용 계정 projection에서 서비스, 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. Provider/protocol/catalog revision/정책 식별자는 시스템이 연결한다. Fast는 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용하며 모델·effort와 독립이다. 미지원 이전 선택은 그대로 보여주고 명시적 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
 
-역할별 미저장 초안과 저장 결과는 메뉴·역할 이동과 동일 프로젝트 인증 갱신에도 메모리에 보존한다. 다른 프로젝트 연결은 새 화면으로 안내해 기존 초안/미확인 command를 섞지 않는다. 같은 설정 복사는 대상 역할을 직접 선택하고 각 역할의 기존 추가 capability를 유지하며, 모든 역할을 Studio로 검증한 후 단일 Crew CAS command로 저장한다. 다른 역할의 미저장 초안을 덮어쓰는 복사는 막는다. 계정 연결 해제·관측 만료·권한·revision 충돌을 표시하며 기존 Run binding은 변경하지 않는다.
+역할별 미저장 초안과 저장 결과는 메뉴·역할 이동과 동일 프로젝트 인증 갱신과 새로고침에도 프로젝트별 sessionStorage에서 복구한다. 다른 프로젝트 연결은 초안을 보관한 뒤 새 문서에서 재인증하여 기존 초안/미확인 command를 섞지 않는다. 같은 설정 복사는 대상 역할을 직접 선택하고 각 역할의 기존 추가 capability를 유지하며, 모든 역할을 Studio로 검증한 후 단일 Crew CAS command로 저장한다. 다른 역할의 미저장 초안을 덮어쓰는 복사는 막는다. 계정 연결 해제·관측 만료·권한·revision 충돌을 표시하며 기존 Run binding은 변경하지 않는다.
 
 작업 동시성·예산·실행 권한 프로필은 별도 설정이다. 역할에 모델을 배정했다고 Tool 권한이 늘어나거나 provider 호출 자원이 예약되지는 않는다.
 
@@ -204,3 +204,7 @@ Pause는 새 admission 중지와 현재 실행의 drain을 구분한다. Resume�
 9. B7은 [현재 승인된 M9 범위](design/M9-B7-SELF-HOSTING-CUTOVER.md#목표와-완료-경계)에 따라 기존 UI 설정/acceptance와 실제 owner API 샘플의 등록·승인·병렬 진행·독립 review·개별 통합·D/E 후속 실행을 연결한다. UI에서 수행하지 않은 샘플 단계를 UI 실사용으로 기록하지 않으며 코드 작성 종료만으로 Task 완료를 표시하지 않는다.
 
 UI fixture와 실제 backend acceptance를 구분한다. 승인된 v2를 열 수 있다는 사실만으로 B6-UI나 B7 완료를 선언하지 않는다. Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 최소 UI의 완료 조건이 아니다.
+
+### 저장·재접속 복구
+
+설정은 저장 중, 저장됨, 수정 중, 충돌, 결과 확인 필요를 구분한다. 미확정 요청은 비밀 없는 동일 원본을 전송 전에 탭 저장소에 보관하며 일치하는 owner receipt로만 확정한다. 새로고침/인증 갱신 후 결과 다시 확인을 제공하고 새 identity나 승인 기간을 자동 생성하지 않는다. 설정 충돌은 최신 값과 내 변경을 비교하고 명시적 다시 적용 후 별도 저장한다. 인증 만료는 프로젝트 연결에서 인증 갱신, 네트워크 오류는 연결 확인 후 재확인, 권한 부족은 관리자에게 편집 권한 요청으로 안내한다. 상세한 저장 경계와 검증은 [운영 화면 복구](../web/README.md#초안과-미확정-결과-복구)를 따른다.

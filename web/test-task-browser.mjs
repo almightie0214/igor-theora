@@ -51,11 +51,11 @@ export async function testTaskBrowser(evaluate, command) {
     document.querySelector('[data-publish]').requestSubmit();
     document.querySelector('[data-publish]').requestSubmit();`);
   assert.equal(await evaluate('taskCalls.length'), 2);
-  assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /결과를 확인하지 못/);
+  assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /저장 중|결과 확인 필요/);
   assert.equal(await evaluate('document.querySelector("#task-draft").readOnly'), true);
   assert.equal(await evaluate('document.querySelectorAll(".goal-group").length'), 0);
   await evaluate('acceptTask()');
-  await waitFor('document.querySelector("[data-command]").textContent.includes("등록했습니다") && document.querySelectorAll(".goal-group li").length === 2');
+  await waitFor('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll(".goal-group li").length === 2');
   assert.equal(await evaluate('document.querySelectorAll("[data-goals] img").length'), 0, 'owner text is not markup');
   assert.match(await evaluate('document.querySelector(".goal-group").textContent'), /진행 중/);
   // Native keyboard collapse, then search and owner replacement must retain it.
@@ -78,7 +78,7 @@ export async function testTaskBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("#task-search").value'), 'beta');
   assert.equal(await evaluate('JSON.parse(document.querySelector("#task-draft").value).CommandID'), 'browser-command');
   assert.equal(await evaluate('taskCalls.every(([route]) => ["/api/flow/tasks/query", "/api/flow/publish", "/api/execution/query"].includes(route))'), true);
-  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'intake/list usable at 320px: ' + JSON.stringify(await evaluate('[...document.querySelectorAll("body *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,8).map(el => [el.tagName,el.className,el.getBoundingClientRect().right])')));
   // A committed publish with a lost response stays locked through denied retries
@@ -104,7 +104,7 @@ export async function testTaskBrowser(evaluate, command) {
   for (const status of [401, 403]) {
     await evaluate(`recoveryStatus = ${status}; document.querySelector('[data-retry]').click()`);
     await waitFor('!document.querySelector("[data-retry]").disabled');
-    assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /결과를 확인하지 못/);
+    assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /저장 중|결과 확인 필요/);
     assert.equal(await evaluate('document.querySelector("[data-retry]").hidden'), false);
     assert.equal(await evaluate('document.querySelector("#task-draft").readOnly'), true);
     assert.equal(await evaluate('document.querySelector("[data-submit]").disabled'), true);
@@ -113,9 +113,9 @@ export async function testTaskBrowser(evaluate, command) {
     document.querySelector('#task-bearer').value = 'renewed-session';
     document.querySelector('[data-connect]').requestSubmit();`);
   await waitFor('!document.querySelector("[data-refresh]").disabled');
-  assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /결과를 확인하지 못/);
+  assert.match(await evaluate('document.querySelector("[data-command]").textContent'), /저장 중|결과 확인 필요/);
   await evaluate('document.querySelector("[data-retry]").click()');
-  await waitFor('document.querySelector("[data-command]").textContent.includes("등록했습니다")');
+  await waitFor('document.querySelector("[data-command]").textContent.includes("저장됨")');
   assert.equal(await evaluate('recoveryBodies.length === 4 && recoveryBodies.every(body => body === recoveryBodies[0])'), true);
   assert.equal(await evaluate('document.querySelector("#task-draft").readOnly'), false);
   assert.equal(await evaluate('document.querySelector("[data-retry]").hidden'), true);

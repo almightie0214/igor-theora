@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { lifecycleLabel } from './task-graph-model.js';
 import { readDisplayPreferences, saveDisplayPreferences } from './display-preferences.js';
 import { icon } from './lucide.js';
@@ -23,7 +24,7 @@ export function mountTasks(shell) {
       <label for="task-project">프로젝트</label><input id="task-project" required autocomplete="off">
       <label for="task-bearer">연결 인증키</label><input id="task-bearer" type="password" required autocomplete="off" spellcheck="false">
       <p class="muted">인증 정보는 현재 화면의 메모리에만 보관됩니다.</p><button type="submit" class="primary">연결 / 인증 갱신</button><p data-connect-status role="status"></p>
-      <button type="button" data-technical-import>개발 도구: JSON 가져오기</button>
+      <button type="button" data-switch-project hidden>초안을 보관하고 다른 프로젝트로 이동</button><button type="button" data-technical-import>개발 도구: JSON 가져오기</button>
     </form></details>
     <details class="task-intake"><summary>기술 도구: 작업 가져오기</summary><form data-publish class="task-form">
       <p>승인할 Goal과 Task 구성을 PublishCommand JSON으로 입력하세요.</p>
@@ -47,7 +48,9 @@ export function mountTasks(shell) {
   });
   const collapsed = new Set();
   const listPositions = new Map();
-  let model;
+  let model, recovery;
+  const locationStore = recoveryStore('location', 'tab');
+  try { find('#task-project').value = locationStore.read()?.project || ''; } catch {}
   let snapshot;
   let api;
   let mode = readDisplayPreferences().mode;
@@ -84,7 +87,13 @@ export function mountTasks(shell) {
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
     renderList();
   });
+  function savePosition() {
+    if (!recovery) return;
+    try { recovery.write({ goalFilter, search:find('#task-search').value, collapsed:[...collapsed], raw:find('#task-draft').value }); }
+    catch { find('[data-connect-status]').textContent = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
+  }
   function renderList() {
+    savePosition();
     const container = find('[data-goals]');
     if (container.dataset.mode) listPositions.set(container.dataset.mode, container.scrollTop);
     container.dataset.mode = mode;
@@ -117,7 +126,7 @@ export function mountTasks(shell) {
       group.open = !collapsed.has(b.ID);
       group.addEventListener('toggle', () => {
         if (!group.isConnected) return;
-        if (group.open) collapsed.delete(b.ID); else collapsed.add(b.ID);
+        if (group.open) collapsed.delete(b.ID); else collapsed.add(b.ID); savePosition();
       });
       const summary = document.createElement('summary');
       const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
@@ -149,7 +158,7 @@ export function mountTasks(shell) {
     const c = model.command;
     find('.command-status').hidden = c.state === 'idle';
     const labels = { idle: '', pending: '등록 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted: '등록했습니다.', rejected: '등록하지 못했습니다. 입력 내용과 권한을 확인하세요.' };
-    find('[data-command]').textContent = labels[c.state];
+    find('[data-command]').textContent = commandStatus(model);
     find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `목표 ${model.snapshot?.Goals.length ?? 0}개` }[model.freshness];
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
@@ -165,10 +174,18 @@ export function mountTasks(shell) {
   }
   async function connect(project, bearer) {
     if (model && model.project !== project) {
-      find('[data-connect-status]').textContent = '다른 Project는 새 화면에서 연결하세요. 미확인 command의 원본을 먼저 보존하세요.';
+      savePosition();
+      find('[data-connect-status]').textContent = '현재 프로젝트 초안은 보관됩니다. 이동 후 새 프로젝트의 인증 정보를 입력하세요.';
+      const switcher = find('[data-switch-project]'); switcher.hidden = false;
+      switcher.onclick = () => { try { locationStore.write({ project }); location.reload(); } catch { find('[data-connect-status]').textContent = '프로젝트 이동 정보를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'; } };
       return;
     }
     api = createAPI(bearer);
+    if (!model) {
+      recovery = recoveryStore('workspace', project);
+      try { const saved = recovery.read(); if (saved) { goalFilter = saved.goalFilter || ''; find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
+      graph.restore(project);
+    }
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
     authoring.connect(project, (route, body) => api(route, body));
     scope.connect(project, (route, body) => api(route, body));
@@ -202,6 +219,7 @@ export function mountTasks(shell) {
     try { validate(); find('#draft-validation').textContent = ''; await model.submit(find('#task-draft').value); }
     catch (error) { find('#draft-validation').textContent = `입력 오류: ${error.message}`; }
   });
+  find('#task-draft').addEventListener('input', savePosition);
   find('[data-retry]').addEventListener('click', () => model.retry());
   find('[data-refresh]').addEventListener('click', () => model.refresh());
   find('#task-search').addEventListener('input', renderList);

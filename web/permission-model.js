@@ -1,8 +1,18 @@
+import { recoveryStore, storageMessage } from './recovery-store.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export class PermissionController {
   constructor(project, api, changed) {
     Object.assign(this, { project, api, changed, targets: [], statuses: new Map(), preview: null, pending: null, busy: false, current: false, mutable: false, message: '', generation: 0 });
+    this.recovery = recoveryStore('permission', project);
+    try {
+      const saved = this.recovery.read();
+      if (saved?.pending?.body?.Project === project) this.pending = { ...saved.pending, uncertain: true };
+    } catch { this.message = storageMessage; }
+  }
+  persist() {
+    try { this.recovery.write({ pending: this.pending }); return true; }
+    catch { this.message = storageMessage; this.changed(); return false; }
   }
   reconnect(api) { this.api = api; this.generation++; this.preview = null; this.current = false; this.changed(); void this.refresh(); }
   async refresh() {
@@ -40,11 +50,12 @@ export class PermissionController {
   async approve(acknowledged) {
     if (this.busy || this.pending || !this.current || !this.mutable || !acknowledged || !this.preview) return;
     if (Date.parse(this.preview.ValidUntil) <= Date.now()) { this.preview = null; this.message = '미리보기가 만료되었습니다. 다시 확인하세요.'; this.changed(); return; }
-    this.pending = { preview:copy(this.preview), body:{ Project:this.project, Preview:this.preview.ID, Acknowledged:true } };
+    this.pending = { preview:{ ID:this.preview.ID, Approval:copy(this.preview.Approval) }, body:{ Project:this.project, Preview:this.preview.ID, Acknowledged:true } };
     await this.send();
   }
   async send() {
     if (this.busy || !this.pending) return;
+    if (!this.persist()) return;
     this.busy = true; this.changed();
     const pending = this.pending;
     try {
@@ -54,6 +65,7 @@ export class PermissionController {
       if (error.definitive && !pending.uncertain) { this.pending = null; this.preview = null; this.message = '승인 대상이 변경되었거나 만료되었습니다. 새로고침 후 다시 검토하세요.'; }
       else { pending.uncertain = true; this.message = '승인 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.'; }
     } finally { this.busy = false; this.changed(); }
+    this.persist();
     if (!this.pending) await this.refresh();
   }
   acceptReceipt(receipt, pending) {
@@ -69,6 +81,7 @@ export class PermissionController {
       this.acceptReceipt(status.Approval, this.pending);
     } catch { this.message = '원래 승인 결과를 확인 중입니다. 새 승인은 만들지 않습니다.'; }
     finally { this.busy = false; this.changed(); }
+    this.persist();
     if (this.pending) await this.send(); else await this.refresh();
   }
   async revoke(target) {

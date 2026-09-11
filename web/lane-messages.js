@@ -15,9 +15,9 @@ export function createLaneMessages(model) {
     const kindLabel = text('label', '메시지 종류');
     const kind = document.createElement('select'); kind.dataset.messageControl = 'kind';
     for (const [value, label] of [['note', '참고 메모'], ['goal_change', '목표 변경 · 별도 승인 필요'], ['input_change', '입력 변경 · 별도 승인 필요'], ['authority_change', '권한 변경 · 별도 승인 필요']]) kind.append(new Option(label, value));
-    kind.value = model.kind; kind.disabled = model.status === 'pending'; kind.addEventListener('change', () => { model.kind = kind.value; }); kindLabel.append(kind);
+    kind.value = model.kind; kind.disabled = model.status === 'pending'; kind.addEventListener('change', () => { model.kind = kind.value; model.persist(); }); kindLabel.append(kind);
     const label = text('label', '메시지 내용'); const body = document.createElement('textarea'); body.rows = 4; body.required = true; body.value = model.body; body.dataset.messageControl = 'body'; body.disabled = model.status === 'pending';
-    body.addEventListener('input', () => { model.body = body.value; }); label.append(body);
+    body.addEventListener('input', () => { model.body = body.value; model.persist(); }); label.append(body);
     const submit = text('button', model.status === 'pending' ? '접수 결과 다시 확인' : '메모 보내기'); submit.type = 'submit'; submit.dataset.messageControl = 'submit'; submit.disabled = model.busy;
     form.append(kindLabel, label, submit); form.addEventListener('submit', event => { event.preventDefault(); void model.submit(); }); host.append(form);
     if (model.command) {

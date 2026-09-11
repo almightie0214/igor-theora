@@ -13,7 +13,7 @@ export class GoalAuthoring {
       const saved = JSON.parse(storage.getItem(this.storageKey) || 'null');
       if (saved?.draft?.Project === project && Array.isArray(saved.draft.Tasks) && saved.draft.Tasks.length) {
         this.draft = saved.draft;
-        this.state = ['pending', 'accepted'].includes(saved.state) ? saved.state : 'editing';
+        this.state = ['pending', 'accepted'].includes(saved.state) ? 'pending' : 'editing';
         if (this.state === 'pending') this.message = '이전 등록 결과가 미확정입니다. 같은 등록의 결과를 확인하세요.';
       }
     } catch { this.message = '저장한 초안을 읽지 못했습니다. 이 화면을 닫기 전에 내용을 보관하세요.'; }

@@ -1,3 +1,4 @@
+import { recoverCommand } from './recovery-store.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const identity = ref => JSON.stringify([ref.Goal, ref.Task]);
@@ -20,6 +21,7 @@ export function scopeMark(preview, ref) {
 export class ScopeController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { project, api, changed, commandID, selection: { Mode: 'through_tasks', Endpoints: [] }, preview: null, active: null, control: null, progress: null, command: { state: 'idle' }, freshness: 'disconnected', previewStatus: '미리보기 전', generation: 0, busy: false, loading: false, refreshing: false });
+    recoverCommand(this, 'scope');
   }
   get locked() { return this.busy || this.command.state === 'pending'; }
   setSelection(selection) {
@@ -111,7 +113,7 @@ export class ScopeController {
       await this.refresh();
     } catch (error) {
       const unresolved = this.command.unresolved || !error.definitive;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved,
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved,
         reason: `${error.message}${unresolved ? ' · 원본 응답 미확인: 같은 command로 재확인하세요.' : ' · owner 재조회 / 새 미리보기 후 다시 승인하세요.'}` };
       this.freshness = this.active ? 'stale' : 'error';
     } finally { this.busy = false; this.changed(); }

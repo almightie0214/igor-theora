@@ -26,8 +26,9 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
     await shot('reference-settings-1920');
     reference = await evaluate('(() => { const r=document.querySelector(".settingscard").getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height}; })()');
   }
+  await evaluate('window.layoutPreviousDocument = true');
   await command('Page.navigate', { url: origin });
-  await wait('!!document.querySelector("[data-settings-tab]")');
+  await wait('!window.layoutPreviousDocument && !!document.querySelector("[data-settings-tab]")');
   await evaluate('document.querySelector("[data-page=settings]").click()');
   const actual = await evaluate('(() => { const r=document.querySelector(".settingscard").getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height}; })()');
   if (reference) {
