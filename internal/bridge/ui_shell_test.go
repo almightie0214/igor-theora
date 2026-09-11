@@ -9,7 +9,7 @@ import (
 
 func TestLocalAPIUIShell(t *testing.T) {
 	api, _, _ := localAPIFixture(t, false)
-	for _, path := range []string{"/", "/shell.js", "/main.js", "/shell.css", "/themes.css", "/tasks.js", "/tasks-model.js", "/task-graph.js", "/task-graph-model.js", "/graph-viewport.js", "/graph-fullscreen.js", "/scope.js", "/scope-model.js", "/rotation-settings.js", "/rotation-settings-model.js"} {
+	for _, path := range []string{"/", "/shell.js", "/main.js", "/shell.css", "/themes.css", "/tasks.js", "/task-list.js", "/tasks-model.js", "/task-graph.js", "/task-graph-model.js", "/graph-viewport.js", "/graph-fullscreen.js", "/scope.js", "/scope-model.js", "/rotation-settings.js", "/rotation-settings-model.js"} {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1456"+path, nil)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
@@ -51,6 +51,9 @@ func TestLocalAPIUIShellDoesNotBypassAuthority(t *testing.T) {
 		{"/", "127.0.0.1:1456", "cross-site", "GET"},
 		{"/shell.js", "127.0.0.1:1456", "", "POST"},
 		{"/package.json", "127.0.0.1:1456", "", "GET"},
+		{"/test-list.html", "127.0.0.1:1456", "", "GET"},
+		{"/test-list-page.js", "127.0.0.1:1456", "", "GET"},
+		{"/serve-list-test.mjs", "127.0.0.1:1456", "", "GET"},
 	} {
 		r := httptest.NewRequest(tc.method, "http://127.0.0.1:1456"+tc.path, nil)
 		r.Host = tc.host

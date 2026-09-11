@@ -29,6 +29,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/graph-viewport.js": "text/javascript; charset=utf-8", "/graph-fullscreen.js": "text/javascript; charset=utf-8",
 		"/task-graph.js": "text/javascript; charset=utf-8", "/task-graph-model.js": "text/javascript; charset=utf-8",
 		"/tasks.js": "text/javascript; charset=utf-8", "/tasks-model.js": "text/javascript; charset=utf-8",
+		"/task-list.js": "text/javascript; charset=utf-8",
 	}
 	media, ok := assets[r.URL.Path]
 	if !ok || r.URL.RawQuery != "" {
