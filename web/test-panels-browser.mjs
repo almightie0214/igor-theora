@@ -22,7 +22,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     testShell.openDetail(document.querySelector('[data-mode=graph]'));
     window.panelDraft = document.querySelector('#panel-draft');
   })()`);
-  for (const viewport of [1920, 1440, 1024, 1000, 900, 800, 320, 512]) {
+  for (const viewport of [1920, 1440, 1024, 1000, 960, 900, 800, 320, 512]) {
     await command('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, deviceScaleFactor: 1, mobile: false });
     await frame();
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `overflow ${viewport}`);
@@ -36,6 +36,22 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     const screenshot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
     await writeFile(path.join(scratch, `panels-${viewport}.png`), Buffer.from(screenshot.data, 'base64'));
   }
+  await command('Emulation.setDeviceMetricsOverride', { width: 960, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.querySelector(".app-shell").requestFullscreen = () => Promise.reject(Error("fixture"))');
+  for (const state of ['normal', 'collapsed', 'fullscreen']) {
+    if (state === 'collapsed') await click('[data-toggle-left]');
+    if (state === 'fullscreen') await click('[data-fullscreen]');
+    await frame();
+    const before = await evaluate(`(() => { const d=document.querySelector('.detail-area'), s=document.querySelector('.panel-separator-right'); d.scrollTop=100; return {height:d.clientHeight, width:d.clientWidth, scroll:d.scrollTop, direction:getComputedStyle(d.parentElement).flexDirection, disabled:s.getAttribute('aria-disabled'), handleWidth:s.clientWidth}; })()`);
+    assert.equal(before.direction, 'row', `${state} at 960px`);
+    assert.equal(before.disabled, 'false'); assert.equal(before.handleWidth, 12);
+    await key('right', 'ArrowLeft');
+    const after = await evaluate('(() => {const d=document.querySelector(".detail-area");return {height:d.clientHeight,width:d.clientWidth,scroll:d.scrollTop};})()');
+    assert.equal(after.width, before.width + 10);
+    assert.equal(after.height, before.height);
+    assert.equal(after.scroll, before.scroll);
+  }
+  await click('[data-fullscreen]'); await click('[data-toggle-left]'); await click('[data-reset-panels]');
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await frame();
   await key('left', 'End'); assert.equal(await width('left'), 360);
