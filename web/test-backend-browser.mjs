@@ -8,6 +8,20 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
   const record = selector => evaluate(`JSON.parse(document.querySelector(${JSON.stringify(selector)}).textContent)`);
+  if (input.phase === 'execution-defaults') {
+    await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
+    await wait('!document.querySelector("[data-settings-refresh]").disabled');
+    if (input.readOnly) {
+      await wait('document.querySelector("[data-settings-authority]").textContent.includes("읽기 전용")');
+      assert.equal(await evaluate('document.querySelector("[data-policy-fields]").disabled'), true);
+      return { policy: await record('[data-policy-evidence]') };
+    }
+    await wait('!document.querySelector("[data-policy-fields]").disabled');
+    assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
+    await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
+    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장했습니다") && !document.querySelector("[data-policy-fields]").disabled');
+    return { policy: await record('[data-settings-command-json]') };
+  }
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit(); document.querySelector('[data-publish]').requestSubmit()`);
     await wait('document.querySelector("[data-command]").textContent.includes("accepted") && document.querySelectorAll("[data-task]").length === 2');

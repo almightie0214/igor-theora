@@ -60,7 +60,7 @@ export async function withBackendBrowser(input, test) {
     await wait('!!document.querySelector("[data-connect]")');
     if (input.localBypass) await wait(`document.querySelector('[data-project]').textContent === ${JSON.stringify(input.project)}`);
     else await evaluate(`document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
-    await wait('document.querySelector("[data-list-status]").textContent.includes("Goal")');
+    await wait('document.querySelector("[data-list-status]").textContent.includes("목표")');
     assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
     const result = await test({ evaluate, wait, command });
     assert.deepEqual(errors, []);

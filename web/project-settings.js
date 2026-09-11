@@ -65,9 +65,12 @@ export function mountProjectSettings(shell) {
     find('[data-policy-draft-status]').textContent = conflict ? '다른 곳에서 설정이 변경되어 초안이 충돌합니다. 변경 취소 후 최신 설정에서 다시 작성하세요.' : dirty ? '저장하지 않은 변경이 있습니다.' : '';
     find('[data-policy-current]').textContent = p?.Revision ? `현재 설정: ${limitsSummary(p.Limits)}` : c?.Defaults ? `시작 전 기본 설정을 저장하세요: ${limitsSummary(c.Defaults)}` : '';
     if (c?.Defaults) {
-      find('[data-policy-defaults]').textContent = `기본값: ${limitsSummary(c.Defaults)}`;
+      find('[data-policy-defaults]').textContent = `적용할 기본값: ${limitsSummary(c.Defaults)}`;
+      find('[data-policy-defaults]').hidden = !useDefaults;
+      find('#policy-time-mode').options[0].textContent = `기본값 사용 (${timeLabel(c.Defaults.Budget.WallMilliseconds)})`;
       find('#policy-concurrency').max = allowedConcurrency(c);
-      find('[data-policy-ceiling]').textContent = `허용 동시 작업: 최대 ${allowedConcurrency(c)}개`;
+      const walls = [c.CrewCeiling.Budget?.WallMilliseconds, c.ProjectCeiling.Budget?.WallMilliseconds].filter(value => value != null);
+      find('[data-policy-ceiling]').textContent = `허용 동시 작업: 최대 ${allowedConcurrency(c)}개${walls.length ? ` · 시간 상한: ${timeLabel(Math.min(...walls))}` : ''}`;
     }
     const unsupported = unsupportedLimits(p?.Revision ? p.Limits : c?.Defaults);
     find('[data-policy-support]').textContent = unsupported.length ? `${unsupported.map(k => budgetLabels[k]).join('·')} 제한이 지정되어 Codex 실행이 차단됩니다. 프로젝트 관리자에게 제한 변경을 요청하세요.` : '';

@@ -54,6 +54,8 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await evaluate(`document.querySelector('#policy-time-mode').value='custom'; document.querySelector('#policy-time-mode').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#policy-time-value').value='1.25'; document.querySelector('#policy-time-unit').value='hours'; document.querySelector('[data-policy-form]').requestSubmit()`);
   await wait('settingsPolicy.Revision === 2 && !document.querySelector("[data-policy-fields]").disabled');
   assert.equal(await evaluate('settingsPolicy.Limits.Budget.WallMilliseconds'), 4500000);
+  assert.match(await evaluate('document.querySelector("#policy-time-mode").options[0].textContent'), /1시간/);
+  assert.match(await evaluate('document.querySelector("[data-policy-ceiling]").textContent'), /시간 상한: 2시간/);
   await evaluate(`document.querySelector('#policy-concurrency').value='2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input',{bubbles:true})); settingsPolicy={...settingsPolicy,Revision:3}; settingsView.refresh()`);
   await wait('document.querySelector("[data-policy-draft-status]").textContent.includes("충돌")');
   assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '2');
