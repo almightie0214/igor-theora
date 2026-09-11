@@ -18,12 +18,20 @@ const (
 type ObservationScope struct{ Provider, Auth, Endpoint, Principal string }
 type CatalogModel struct {
 	ID, Snapshot               string
+	DisplayName                string        `json:",omitempty"`
+	TierOptions                []CatalogTier `json:",omitempty"`
 	Efforts, Tiers             []string
 	Capabilities               []Capability
 	Context                    *CatalogContext `json:",omitempty"`
 	DefaultEffort, DefaultTier string          `json:",omitempty"`
 	ToolMode                   *string         `json:",omitempty"`
 	InputModalities            []string        `json:",omitempty"`
+}
+
+// CatalogTier preserves the provider's display metadata and exact wire ID.
+// A display name never grants a tier absent from the observed Tiers collection.
+type CatalogTier struct {
+	ID, Name, Description string
 }
 
 // Nil is unreported, never a copy of Codex's client-side defaults.

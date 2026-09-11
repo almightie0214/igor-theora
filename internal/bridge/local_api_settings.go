@@ -74,12 +74,9 @@ func (h *LocalAPI) studioRoutes(owner *studio.Store) {
 	})}
 }
 
-func (h *LocalAPI) crewRoutes(owner crew.Root) {
+func (h *LocalAPI) crewRoutes(owner crew.Root, runtime *studio.Store) {
 	h.routes["/api/crew/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c crew.PublishCommand) (any, error) {
-		if err := h.authorizeCrewAccounts(ctx, owner, c); err != nil {
-			return nil, err
-		}
-		return owner.Publish(ctx, c)
+		return h.publishRoleSettings(ctx, owner, runtime, c)
 	})}
 	h.routes["/api/crew/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.Query(ctx, crew.ProjectKey(c.Project), c.Revision)

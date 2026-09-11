@@ -11,6 +11,7 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 	var wire struct {
 		Models []struct {
 			Slug             string   `json:"slug"`
+			DisplayName      string   `json:"display_name"`
 			DefaultEffort    string   `json:"default_reasoning_level"`
 			DefaultTier      string   `json:"default_service_tier"`
 			Window           *int64   `json:"context_window"`
@@ -23,7 +24,9 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 				Effort string `json:"effort"`
 			} `json:"supported_reasoning_levels"`
 			Tiers []struct {
-				ID string `json:"id"`
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Description string `json:"description"`
 			} `json:"service_tiers"`
 		} `json:"models"`
 	}
@@ -33,6 +36,7 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 	out := CatalogObservation{Revision: revision, Profile: CodexProtocol, Scope: scope, Source: codexModelsSource, ObservedAt: observed}
 	for _, m := range wire.Models {
 		model := CatalogModel{ID: m.Slug, Capabilities: []Capability{Text}}
+		model.DisplayName = m.DisplayName
 		model.DefaultEffort, model.DefaultTier = m.DefaultEffort, m.DefaultTier
 		model.Context = &CatalogContext{m.Window, m.MaxWindow, m.EffectivePercent, m.AutoCompact}
 		model.ToolMode, model.InputModalities = m.ToolMode, m.InputModalities
@@ -44,6 +48,7 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 		model.Tiers = []string{""}
 		for _, tier := range m.Tiers {
 			model.Tiers = append(model.Tiers, tier.ID)
+			model.TierOptions = append(model.TierOptions, CatalogTier{tier.ID, tier.Name, tier.Description})
 		}
 		out.Models = append(out.Models, model)
 	}

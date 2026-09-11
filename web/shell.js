@@ -12,7 +12,7 @@ const pages = {
   work: ["작업 공간", "목표에서 실행까지, 흐름을 한눈에."],
   agents: ["에이전트", "역할은 분리하고, 작업의 흐름은 연결합니다."],
   history: ["실행 기록", "Task와 Agent의 실행 기록을 시간순으로 확인합니다."],
-  settings: ["설정", "역할별 모델, 전역 계정, 안전한 실행 정책."],
+  settings: ["설정", "AI 서비스 로그인, 표시 설정과 프로젝트 실행 정책."],
 };
 const navigation = [
   ["work", "layout-grid", "작업 공간"],
@@ -69,7 +69,7 @@ export function mountShell(root) {
     goalSelected = () => {};
   let viewChanged = () => {};
   let localConnection = false;
-  settings.onSelect(section => viewChanged('settings', section));
+  settings.onSelect(section => section === 'roles' ? navigate('agents') : viewChanged('settings', section));
   function navigate(next) {
     if (!pages[next]) throw new Error("Unknown shell page");
     page = next;

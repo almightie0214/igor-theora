@@ -81,7 +81,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
 	h.accountRoutes(rt.agents.store)
-	h.crewRoutes(rt.root.crew)
+	h.crewRoutes(rt.root.crew, rt.agents.store)
 	h.roleSettingsRoutes(rt.root.crew, rt.agents.store)
 	h.executionRoutes(rt)
 	h.resourceRoutes(rt)

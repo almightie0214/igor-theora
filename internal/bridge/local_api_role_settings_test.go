@@ -11,7 +11,10 @@ import (
 func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	c := crewRuntimeFixture(t)
-	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
+	first, err := rt.root.crew.Publish(context.Background(), c) // unobserved trusted seed for negative validation
+	if err != nil {
+		t.Fatal(err)
+	}
 	current := localResult[crew.ConfigRevision](t, api, token, "/api/crew/current", localQuery{Project: "project"})
 	if !reflect.DeepEqual(first, current) {
 		t.Fatal("current differs from owner")

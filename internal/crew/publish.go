@@ -36,13 +36,8 @@ func (s *Store) Publish(ctx context.Context, c PublishCommand) (ConfigRevision, 
 }
 
 func publishRevision(ctx context.Context, tx *sql.Tx, c PublishCommand, content []byte, digest, payload Digest) (uint64, error) {
-	var stored []byte
-	var revision uint64
-	err := tx.QueryRowContext(ctx, "SELECT payload_digest,revision FROM crew_receipts WHERE project=? AND command=?", c.Project, c.Command).Scan(&stored, &revision)
+	revision, err := publishReceiptRevision(ctx, tx, c, payload)
 	if err == nil {
-		if !bytes.Equal(stored, payload[:]) {
-			return 0, ErrCommandConflict
-		}
 		return revision, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -60,6 +55,38 @@ func publishRevision(ctx context.Context, tx *sql.Tx, c PublishCommand, content 
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO crew_receipts VALUES(?,?,?,?)", c.Project, c.Command, payload[:], revision)
 	return revision, err
+}
+
+func publishReceiptRevision(ctx context.Context, tx *sql.Tx, c PublishCommand, payload Digest) (uint64, error) {
+	var stored []byte
+	var revision uint64
+	err := tx.QueryRowContext(ctx, "SELECT payload_digest,revision FROM crew_receipts WHERE project=? AND command=?", c.Project, c.Command).Scan(&stored, &revision)
+	if err == nil && !bytes.Equal(stored, payload[:]) {
+		return 0, ErrCommandConflict
+	}
+	return revision, err
+}
+
+// PublishReceipt resolves only a previously accepted exact command. Callers can
+// return an ambiguous save's durable result before checking today's catalog.
+// Missing commands return sql.ErrNoRows; this query never admits a new write.
+func (r Root) PublishReceipt(ctx context.Context, c PublishCommand) (result ConfigRevision, err error) {
+	if r.store == nil {
+		return result, ErrRuntimeUnavailable
+	}
+	_, _, payload, err := preparePublish(c)
+	if err != nil {
+		return result, err
+	}
+	err = r.store.transaction(ctx, func(tx *sql.Tx) error {
+		revision, e := publishReceiptRevision(ctx, tx, c, payload)
+		if e != nil {
+			return e
+		}
+		result, e = queryRevision(ctx, tx, c.Project, revision)
+		return e
+	})
+	return
 }
 
 // Query reads an exact Project revision, never silently substitutes latest.

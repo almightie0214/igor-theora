@@ -22,7 +22,7 @@ Project / 업무 탐색
 │  └─ 선택 Task 상세
 ├─ Agent / 실행 이력
 └─ 설정
-   ├─ Project: 역할별 모델, 동시성·예산·실행 정책
+   ├─ Project: 동시성·예산·실행 정책
    ├─ 전역: Provider 계정, quota group, rotation
    └─ 표시: 테마
 ```
@@ -35,7 +35,7 @@ Project / 업무 탐색
 
 프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Scope는 선택 방식과 미리보기를 우선 표시하며 승인 evidence를 받은 뒤 승인 버튼을 드러낸다. 현재 승인 범위와 pause/drain은 접을 수 있는 상세로 제공하되 미확인 command, 재확인 동작과 조회 실패는 숨기지 않는다. Paper의 보라색 accent와 점선 canvas, 어두운 Slate/Midnight/Graphite와 나머지 테마는 같은 presentation token을 사용한다.
 
-화면 틀은 목업처럼 sidebar·topbar·content·footer로 분리하고 전체 문서 대신 content가 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 역할별 모델, 실행·예산, Provider 계정, Rotation 정책, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
+화면 틀은 목업처럼 sidebar·topbar·content·footer로 분리하고 전체 문서 대신 content가 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 실행·예산, Provider 계정, Rotation 정책, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
 
 아이콘은 직접 그리지 않고 무료 라이선스 asset을 사용한다. 현재 bundle은 Lucide이며 고정 source revision과 ISC/MIT 고지를 보존한다. 에이전트 페이지는 Crew의 등록 정보, 실행 기록 페이지는 선택 Goal의 Flow Run history를 명시적으로 조회한다. 표시용 예시 Agent나 실행 기록은 production에 삽입하지 않는다.
 
@@ -102,9 +102,13 @@ B6-UI의 최소 메시지 경로는 기존 NodeRun/Lane에 대한 journal 접수
 
 ## 8. 설정 페이지
 
-### Project — 역할별 모델
+### 에이전트 페이지 — Project 역할별 모델
 
-Implementer, 독립 Reviewer, Fixer와 최소 Maestro Conductor별로 provider, model ID, capability 요구와 계정 선택 방식을 설정한다. 자동 pool 또는 고정 계정을 고른다. 저장 시 검증 오류와 적용 revision을 보여주고 기본 적용 시점은 이후 새 NodeRun이다. 진행 중 호출의 route를 직접 교체하지 않는다.
+구현, 독립 검토, 수정, 예외 조정 역할의 모델·추론 수준·표준/Fast와 계정을 카드에서 비교하고, 카드를 한 번 선택하면 공통 편집기가 열린다. 설정 메뉴의 기존 역할 진입점은 이 에이전트 페이지로 연결하며 별도 역할 편집 화면이나 Crew 저장 경로를 두지 않는다.
+
+Studio의 프로젝트 허용 계정 projection에서 서비스, 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. Provider/protocol/catalog revision/정책 식별자는 시스템이 연결한다. Fast는 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용하며 모델·effort와 독립이다. 미지원 이전 선택은 그대로 보여주고 명시적 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
+
+역할별 미저장 초안과 저장 결과는 메뉴·역할 이동과 동일 프로젝트 인증 갱신에도 메모리에 보존한다. 다른 프로젝트 연결은 새 화면으로 안내해 기존 초안/미확인 command를 섞지 않는다. 같은 설정 복사는 대상 역할을 직접 선택하고 각 역할의 기존 추가 capability를 유지하며, 모든 역할을 Studio로 검증한 후 단일 Crew CAS command로 저장한다. 다른 역할의 미저장 초안을 덮어쓰는 복사는 막는다. 계정 연결 해제·관측 만료·권한·revision 충돌을 표시하며 기존 Run binding은 변경하지 않는다.
 
 작업 동시성·예산·실행 권한 프로필은 별도 설정이다. 역할에 모델을 배정했다고 Tool 권한이 늘어나거나 provider 호출 자원이 예약되지는 않는다.
 

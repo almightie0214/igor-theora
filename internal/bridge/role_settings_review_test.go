@@ -35,7 +35,10 @@ func TestRoleAccountPublishReplayAfterRemoval(t *testing.T) {
 	}
 	c.Command, c.ExpectedRevision = "edit-preexisting", first.Revision
 	c.Routes[0].Model = "edited-model"
-	accepted := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
+	accepted, err := rt.root.crew.Publish(context.Background(), c) // historical accepted command; replay must not revalidate catalog
+	if err != nil {
+		t.Fatal(err)
+	}
 	removed := c
 	removed.Command, removed.ExpectedRevision, removed.Routes = "remove-routes", accepted.Revision, nil
 	localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", removed)

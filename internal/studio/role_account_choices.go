@@ -13,6 +13,8 @@ import (
 type RoleAccountChoice struct {
 	ID              AccountID
 	Name            string
+	Provider        string
+	Protocol        string
 	CatalogRevision string
 	Models          []CatalogModel
 	Issue           string
@@ -45,6 +47,7 @@ func (s *Store) RoleAccounts(ctx context.Context, ids []AccountID) (out RoleAcco
 				return e
 			}
 			if !accountEligible(a, admittedRoute{Provider: "openai", Protocol: CodexProtocol}) {
+				out.Accounts = append(out.Accounts, RoleAccountChoice{ID: a.ID, Name: a.Spec.Name, Issue: "account_access_denied", Models: []CatalogModel{}})
 				continue
 			}
 			choice, e := storedRoleAccount(ctx, tx, a)
@@ -59,7 +62,7 @@ func (s *Store) RoleAccounts(ctx context.Context, ids []AccountID) (out RoleAcco
 }
 
 func storedRoleAccount(ctx context.Context, tx *sql.Tx, a AccountSnapshot) (RoleAccountChoice, error) {
-	out := RoleAccountChoice{ID: a.ID, Name: a.Spec.Name, Models: []CatalogModel{}, Issue: "catalog_refresh_required"}
+	out := RoleAccountChoice{ID: a.ID, Name: a.Spec.Name, Provider: "openai", Protocol: CodexProtocol, Models: []CatalogModel{}, Issue: "catalog_refresh_required"}
 	var revision string
 	err := tx.QueryRowContext(ctx, `SELECT revision FROM studio_observations WHERE kind='catalog' AND json_extract(CAST(evidence AS TEXT),'$.Binding.Grant.Account')=? ORDER BY rowid DESC LIMIT 1`, a.ID).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {

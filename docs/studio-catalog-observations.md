@@ -13,7 +13,7 @@ Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설�
 
 `codex_observation.go`는 bounded JSON decoder이며 네트워크를 호출하지 않는다. Source evidence는 Thrago revision `78d8d064ebd34e62e99d9e6adbe1a50cb385ca11`의 [chat_models.go](https://github.com/almightie0214/igor-thrago/blob/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/codex/chat_models.go), [usage_parse.go](https://github.com/almightie0214/igor-thrago/blob/78d8d064ebd34e62e99d9e6adbe1a50cb385ca11/internal/provider/codex/usage_parse.go)다. 2026-09-06 로컬 pinned Git object를 확인했다. 테스트의 model 이름과 wire는 합성 fixture이며 실제 계정 entitlement나 live 성공이 아니다.
 
-`/models?client_version=0.153.4`의 slug, supported_reasoning_levels, service_tiers를 읽는다. 기본 effort를 추정하지 않고 wire tier 생략은 pinned Responses profile의 standard 의미다. Fast UI alias와 unknown summary 지원을 추측하지 않는다. 실제 수집 경로는 text 입력 모델에 기존 native function 지원을 부여한다. `tool_mode`는 Codex 클라이언트의 도구 노출 metadata로 보존하며 Theora의 `tool_call` 분류 조건으로 사용하지 않는다. 명시적으로 text 입력이 없는 모델은 제외한다. Context metadata의 누락은 default로 채우지 않는다. Capacity admission은 관측 window에서 Studio의 시스템 여유분 `min(ceil(window/8), 16000)`를 뺀 값과 최종 envelope 추정을 비교한다. Effective input percentage는 관측 metadata이며 선택 정책이나 필수 reserve 근거가 아니다. 1 MiB, JSON depth 및 중복 key 검증은 기존 OAuth parser를 재사용한다. 다른 provider 경로를 등록하지 않는다.
+`/models?client_version=0.153.4`의 slug, supported_reasoning_levels, service_tiers를 읽는다. 기본 effort를 추정하지 않고 wire tier 생략은 pinned Responses profile의 standard 의미다. `display_name`과 `service_tiers`의 `id/name/description`을 함께 보존한다. Fast 표시는 관측 name이며 wire ID를 치환하지 않는다. Unknown summary 지원을 추측하지 않는다. 실제 수집 경로는 text 입력 모델에 기존 native function 지원을 부여한다. `tool_mode`는 Codex 클라이언트의 도구 노출 metadata로 보존하며 Theora의 `tool_call` 분류 조건으로 사용하지 않는다. 명시적으로 text 입력이 없는 모델은 제외한다. Context metadata의 누락은 default로 채우지 않는다. Capacity admission은 관측 window에서 Studio의 시스템 여유분 `min(ceil(window/8), 16000)`를 뺀 값과 최종 envelope 추정을 비교한다. Effective input percentage는 관측 metadata이며 선택 정책이나 필수 reserve 근거가 아니다. 1 MiB, JSON depth 및 중복 key 검증은 기존 OAuth parser를 재사용한다. 다른 provider 경로를 등록하지 않는다.
 
 ## Quota와 Flow 분리
 
@@ -26,3 +26,13 @@ Verified grant activation은 provider/issuer/workspace의 canonical hash를 quot
 ## 검증
 
 `go test ./internal/studio -run "TestCatalog|TestQuotaObservation|TestCodexObservation|TestVerifiedGrant|TestSelection" -count=1`로 unsupported 요구, scope/source, freshness, alias, immutable replay/reopen, 두 verified 계정의 shared workspace group, quota unknown 및 기존 Flow selection 경계를 확인한다. T45의 추가 HTTP 수집·binding race·exact wire fixture는 codex_observe_windows_test.go와 codex_route_windows_test.go에 있다. Production Run wiring은 T38이며 관측 fixture로 ready를 만들지 않는다.
+
+## 역할 모델 선택과 Fast
+
+공식 [Codex Fast 문서](https://learn.chatgpt.com/docs/agent-configuration/speed)를 2026-09-11 확인했다. Fast는 동일 모델의 처리 속도와 사용량을 바꾸며 effort나 Spark 같은 별도 모델과 독립이다. 문서의 config 값 `fast` 자체는 OAuth wire 증거로 사용하지 않는다. 같은 날 로컬 Codex OAuth 모델 캐시의 공개 모델 필드에서 `service_tiers: [{id: "priority", name: "Fast", ...}]`와 모델 표시 이름을 확인했다. 이는 형태 확인이며 Theora의 특정 계정 entitlement나 live 호출 성공을 증명하지 않는다.
+
+실제 선택은 Studio가 해당 계정의 현재 grant/configuration에 묶어 저장한 fresh observation으로 제한한다. RoleAccounts는 허용 계정, Provider/Protocol, 모델 표시 이름/effort/tier metadata와 정책 참조를 projection으로 반환하며 private principal/credential은 반환하지 않는다. 연결 해제 계정은 `account_access_denied`, 관측 만료는 `catalog_refresh_required`와 빈 모델 목록으로 표시한다. UI는 name이 Fast인 관측 tier의 정확한 ID를 선택하고 Crew route → 새 Run binding → codec의 `service_tier`에 그대로 전달한다. 표준은 기존 profile대로 tier 생략이다. 미지원 조합은 owner 검증/dispatch에서 거부하며 기존 Run은 소급 변경하지 않는다.
+
+`TestRoleFastProjectionBindingAndWire`와 `TestCodexProductionExactWireAndReopen`은 관측 metadata, 역할 검증, immutable Run 조립과 실제 encoded/HTTP tier를 합성 fixture로 검증한다. Browser acceptance는 역할 복사 대상별 검증, 지원되지 않는 effort/Fast 보존, 권한·프로젝트 분리와 정확한 command 재전송을 검사한다.
+
+Bridge의 Crew 저장 경로는 변경된 route(Registry 변경 시 전체 route)를 Studio에서 최종 검증한다. 미지원/만료 catalog는 409 `role_catalog_changed`로 거부한다. 기존 exact Crew command receipt는 재검증보다 먼저 조회하여 이후 catalog 변경에도 원래 저장 결과를 반환한다. 미변경 route의 관측을 갱신하거나 기존 Run을 재작성하지 않는다.

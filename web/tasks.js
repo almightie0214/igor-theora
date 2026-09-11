@@ -61,7 +61,7 @@ export function mountTasks(shell) {
   const activity = mountActivity(shell);
   shell.onViewChange((page, section) => {
     if (!model) return;
-    const queries = { roles: settings.refreshRoles, execution: settings.refresh, accounts: accounts.refresh };
+    const queries = { execution: settings.refresh, accounts: accounts.refresh };
     if (page === 'settings') void queries[section]?.();
     if (page === 'agents') void activity.refreshAgents();
   });
