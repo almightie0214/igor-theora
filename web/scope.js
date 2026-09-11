@@ -91,6 +91,10 @@ export function mountScope(shell, taskRoot) {
     find('[data-scope-refresh]').disabled = !connected || model.refreshing || model.busy;
     const s = selection();
     const valid = s.Mode === 'project' || (s.Goals || s.Endpoints).length > 0;
+    const summary = s.Mode === 'project' ? '전체 Project' : s.Mode === 'goals' ? `Goal ${s.Goals.length}개` : `종료점 ${s.Endpoints.length}개까지`;
+    find('[data-scope-preview]').textContent = `${summary} · 범위 미리보기`;
+    const d = model?.preview?.Decision;
+    find('[data-scope-approve]').textContent = d ? `미완료 ${d.Required?.length || 0}개 · 자동 선행 ${d.Required?.filter(task => task.Automatic).length || 0}개 포함 · 범위 승인 / 교체` : '미리보기 범위 승인 / 교체';
     find('[data-scope-preview]').disabled = !connected || !valid || model.locked || model.loading || model.refreshing;
     find('[data-scope-approve]').disabled = !model?.preview || model.locked || model.loading || model.refreshing;
     for (const name of ['pause', 'resume']) find(`[data-scope-${name}]`).disabled = !connected || model.locked || model.freshness !== 'current' || model.refreshing || !find('#scope-pause-reason').value.trim();

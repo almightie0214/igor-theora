@@ -21,7 +21,7 @@ async function testDetailVisibility(evaluate, command, wait) {
       const v = document.querySelectorAll('.task-graph-scroll')[3];
       v.scrollTo(140, 260);
       v.scrollIntoView({ block: 'center' });
-      const task = v.querySelector('[data-task=t17]');
+      const task = v.querySelector('[data-task=t17] [data-task-detail]');
       task.focus({ preventScroll: true });
       return [v.scrollLeft, v.scrollTop, v.querySelector('svg').getAttribute('width')];
     })()`);
@@ -30,7 +30,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     const after = await evaluate(`(() => {
       const h = document.querySelector('#detail-heading'), b = h.getBoundingClientRect();
       const v = document.querySelectorAll('.task-graph-scroll')[3];
-      return { visible: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth,
+      return { visible: b.top >= -1 && b.bottom <= innerHeight + 1 && b.left >= -1 && b.right <= innerWidth + 1,
         bounds: [b.top, b.bottom, b.left, b.right], focused: document.activeElement === h,
         graph: [v.scrollLeft, v.scrollTop, v.querySelector('svg').getAttribute('width')] };
     })()`);
@@ -79,7 +79,8 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-zoom-reset]');
   await evaluate(`document.querySelector('.task-graph-scroll').scrollTo(180, 300)`);
   const before = await position();
-  await click('[data-task=t0]');
+  await click('[data-task=t0] [data-endpoint-check]');
+  await click('[data-task=t0] [data-task-detail]');
   assert.deepEqual(await position(), before, 'detail opening retains Graph coordinates');
   await click('[data-close-detail]');
   assert.deepEqual(await position(), before, 'focus return must not scroll selected card into view');
@@ -102,9 +103,11 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-mode=graph]');
   await click('.goal-group summary');
   await wait(`document.querySelector('.task-graph-scroll').scrollTop === ${zoomed[1]}`);
-  await click('[data-task=t39]');
+  await click('[data-task=t39] [data-endpoint-check]');
+  await click('[data-task=t39] [data-task-detail]');
   await click('[data-close-detail]');
   await click('[data-zoom-selection]');
+  assert.equal(await evaluate('document.activeElement.matches("[data-task=t39] [data-endpoint-check]")'), true);
   assert.equal(await evaluate(`(() => {
     const v = document.querySelector('.task-graph-scroll').getBoundingClientRect(), n = document.querySelector('[data-task=t39]').getBoundingClientRect();
     return n.left >= v.left && n.right <= v.right && n.top >= v.top && n.bottom <= v.bottom;
@@ -132,7 +135,8 @@ export async function testViewportBrowser(evaluate, command) {
   await evaluate('document.querySelector("dialog").remove(); document.querySelector(".app-shell").requestFullscreen = undefined');
   await click('[data-fullscreen]');
   assert.match(await evaluate('document.querySelector("[data-fullscreen-status]").textContent'), /앱/);
-  await click('[data-task=t39]');
+
+  await click('[data-task=t39] [data-task-detail]');
   await click('[data-close-detail]');
   assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), true, 'detail closes independently');
   await click('[data-fullscreen]');

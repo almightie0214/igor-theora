@@ -83,7 +83,7 @@ export function graphViewport(svg, state, selectedTask) {
     scroll.scrollBy(card.left + card.width / 2 - viewport.left - scroll.clientWidth / 2,
       card.top + card.height / 2 - viewport.top - scroll.clientHeight / 2);
     rememberPosition();
-    task.focus({ preventScroll: true });
+    task.querySelector('[data-endpoint-check]').focus({ preventScroll: true });
   });
   scroll.addEventListener('scroll', save);
   const observer = new ResizeObserver(restore);

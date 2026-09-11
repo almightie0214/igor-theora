@@ -962,7 +962,7 @@ main {
   color: var(--accent);
   background: var(--selected);
 }
-.task-node[aria-pressed="true"] {
+.task-node[data-endpoint-selected="true"] {
   border: 2px solid var(--accent);
   box-shadow: 0 0 0 3px var(--selected);
 }
@@ -972,7 +972,7 @@ main {
   font-size: 9px;
   color: var(--muted);
 }
-.task-node[aria-pressed="true"] [data-selected] {
+.task-node[data-endpoint-selected="true"] [data-selected] {
   color: var(--accent);
 }
 .task-node span:empty {
@@ -1023,23 +1023,11 @@ main {
   max-width: 100%;
   line-height: 1.5;
 }
-.graph-card[aria-pressed="true"] {
+.graph-card[data-endpoint-selected="true"] {
   border-width: 1px;
   box-shadow: 0 0 0 2px var(--selected), 0 0 0 3px var(--accent);
 }
-.graph-card[aria-pressed="true"]::before {
-  content: '✓';
-  position: absolute;
-  right: 13px;
-  top: 13px;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  background: var(--accent);
-  color: var(--surface);
-  text-align: center;
-}
-.graph-card[data-relation="parallel"]:not([aria-pressed="true"]) {
+.graph-card[data-relation="parallel"]:not([data-endpoint-selected="true"]) {
   outline: 1.5px dashed var(--success);
   outline-offset: 4px;
 }
@@ -1509,7 +1497,7 @@ main {
     stroke: CanvasText;
   }
   [aria-current="page"],
-  .task-node[aria-pressed="true"] {
+  .task-node[data-endpoint-selected="true"] {
     border-color: Highlight;
   }
 }
@@ -1712,4 +1700,46 @@ main {
 }
 .scope-summary > details {
   margin-left: auto;
+}
+
+
+.task-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.endpoint-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.endpoint-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+[data-endpoints] {
+  overflow-wrap: anywhere;
+}
+[data-endpoints] button {
+  margin: 2px;
+  min-height: 44px;
+  white-space: normal;
+}
+.task-node[data-relation]:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
 }

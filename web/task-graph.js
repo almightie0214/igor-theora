@@ -107,16 +107,38 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       container.append(button);
     }
   }
-  const draft = element('p', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
+  const draft = element('div', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
   draft.dataset.endpoints = '';
+  draft.tabIndex = -1; draft.setAttribute('role', 'group'); draft.setAttribute('aria-label', '초안 종료점 선택');
   shell.slot('scope').querySelector('[data-endpoint-slot]').append(draft);
+
+  function selectionEdited() {
+    updateSelection();
+    selectionChanged([...selected].map(id => { const [Goal, Task] = JSON.parse(id); return { Goal, Task }; }));
+  }
 
   function updateSelection() {
     for (const viewport of viewports) viewport.updateSelection();
-    draft.textContent = `초안 종료점 ${selected.size}개: ${[...selected].map(id => JSON.parse(id).join(' / ')).join(', ') || '없음'} · 승인 범위와 별개`;
+    const visible = new Set([...root.querySelectorAll('[data-task]')].map(node => node.dataset.identity));
+    const hidden = [...selected].filter(id => !visible.has(id)).length;
+    draft.replaceChildren(element('p', `초안 종료점 ${selected.size}개 · 필터에 가려진 선택 ${hidden}개 · 선택은 실행 승인이 아닙니다.`));
+    const clear = element('button', '전체 선택 해제'); clear.type = 'button'; clear.dataset.clearEndpoints = '';
+    clear.disabled = !selected.size;
+    clear.addEventListener('click', () => { selected.clear(); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
+    draft.append(clear);
+    for (const id of selected) {
+      const [goalID, taskID] = JSON.parse(id);
+      const goal = snapshot?.Goals.find(g => g.Bundle.ID === goalID);
+      const task = goal?.Bundle.Tasks.find(t => t.ID === taskID);
+      const remove = element('button', `${goal?.Bundle.Objective || goalID} / ${task?.Objective || taskID} · ${goalID} / ${taskID}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
+      remove.type = 'button'; remove.dataset.removeEndpoint = id;
+      remove.addEventListener('click', () => { selected.delete(id); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
+      draft.append(remove);
+    }
     for (const button of root.querySelectorAll('[data-task]')) {
       const chosen = selected.has(button.dataset.identity);
-      button.setAttribute('aria-pressed', String(chosen));
+      button.dataset.endpointSelected = String(chosen);
+      button.querySelector('[data-endpoint-check]').checked = chosen;
       button.querySelector('[data-selected]').textContent = chosen ? '✓ 종료점' : '종료점 미선택';
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
       const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
@@ -191,8 +213,10 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   }
 
   function button(goal, task) {
-    const node = element('button', undefined, 'task-node');
-    node.type = 'button';
+    const node = element('div', undefined, 'task-node');
+    const body = element('button', undefined, 'task-body');
+    body.type = 'button'; body.dataset.taskDetail = '';
+    body.setAttribute('aria-label', `${task.Objective} 상세 열기`);
     node.dataset.task = task.ID;
     node.dataset.goal = goal.Bundle.ID;
     node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
@@ -206,21 +230,24 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     stateText.setAttribute('aria-label', status(goal, task.ID).text);
     stateText.dataset.taskStatus = task.ID; stateText.dataset.goal = goal.Bundle.ID;
     stateBadge.append(stateIcon, stateText);
-    node.append(code, element('strong', task.Objective), stateBadge);
+    body.append(code, element('strong', task.Objective), stateBadge);
+    node.append(body);
     for (const name of ['selected', 'relation']) { const label = element('span'); label.dataset[name] = ''; node.append(label); }
-    const choose = event => {
-      selectEndpoint(selected, node.dataset.identity, event.shiftKey || event.ctrlKey || event.metaKey);
-      active = { goal: goal.Bundle.ID, task: task.ID };
-      updateSelection();
-      selectionChanged([...selected].map(id => { const [Goal, Task] = JSON.parse(id); return { Goal, Task }; }));
-      void detail(goal, task);
-      shell.openDetail(node);
-    };
-    node.addEventListener('click', choose);
-    node.addEventListener('keydown', event => {
+    const label = element('label', undefined, 'endpoint-check');
+    const check = element('input'); check.type = 'checkbox'; check.dataset.endpointCheck = '';
+    check.setAttribute('aria-label', `${goal.Bundle.Objective} / ${task.Objective} 종료점`);
+    check.addEventListener('change', () => { selectEndpoint(selected, node.dataset.identity); selectionEdited(); });
+    label.append(check, document.createTextNode('종료점')); node.append(label);
+    body.addEventListener('keydown', event => {
       if (!['Enter', ' '].includes(event.key)) return;
       event.preventDefault();
-      if (!event.repeat) choose(event);
+      if (!event.repeat) body.click();
+    });
+    body.addEventListener('click', () => {
+      active = { goal: goal.Bundle.ID, task: task.ID };
+      updateSelection();
+      void detail(goal, task);
+      shell.openDetail(body);
     });
     return node;
   }

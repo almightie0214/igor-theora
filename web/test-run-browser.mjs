@@ -40,7 +40,7 @@ export async function testRunBrowser(evaluate, command) {
   })()`);
   const wait = async expression => { for (let i=0;i<100;i++) { if (await evaluate(expression)) return; await new Promise(r=>setTimeout(r,20)); } assert.fail(expression); };
   await wait('!!document.querySelector("[data-task=t]")');
-  await evaluate('document.querySelector("[data-task=t]").click()');
+  await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3');
   await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
   await wait('document.querySelector("[data-panel]").textContent.includes("review round 3")');
@@ -82,9 +82,9 @@ export async function testRunBrowser(evaluate, command) {
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("#run-tab-2").click()');
   assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '동일 command 재확인');
-  await evaluate('document.querySelector("[data-task=other]").click()');
+  await evaluate('document.querySelector("[data-task=other] [data-task-detail]").click()');
   await wait('!document.querySelector("[data-refresh-runs]").disabled');
-  await evaluate('document.querySelector("[data-task=t]").click()');
+  await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3 && !document.querySelector("[data-run]").disabled');
   await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
