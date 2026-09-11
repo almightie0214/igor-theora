@@ -23,9 +23,9 @@ await withBackendBrowser(input,async({evaluate,wait,command})=>{
  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await evaluate(`${form}.querySelector('input[type=checkbox]').click(); ${form}.requestSubmit()`);
- await wait(`${form}.innerText.includes('승인됨')`);
+ await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
- await wait(`${form}.innerText.includes('승인됨')`);
+ await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`${form}.querySelector('button').click()`);
  await wait(`${form}.innerText.includes('사용할 수 없는 승인')`);
  assert.equal(await evaluate(`${form}.querySelector('input[type=checkbox]')`),null);
