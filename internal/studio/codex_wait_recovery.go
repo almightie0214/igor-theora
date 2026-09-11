@@ -8,6 +8,7 @@ import (
 )
 
 var errRecoveredNoDispatch = errors.New("recovered settled no-dispatch attempt")
+var errRecoveredSettledFailure = errors.New("recovered independently settled quota failure")
 
 // Read the exact immutable request of a committed response. No remote replay,
 // account rebinding or reconstructed provider-private bytes are needed here.

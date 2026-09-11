@@ -144,7 +144,7 @@ func (s *Store) refreshWaitingBudget(ctx context.Context, c LoopCommand, r *Loop
 	if err := s.waitBudgetCheckpoint(ctx, c.Run, r, false); err != nil {
 		return err
 	}
-	stopped, err := s.nativeBudgetStop(ctx, c, r)
+	stopped, err := s.nativeTurnAdmission(ctx, c, r)
 	if errors.Is(err, ErrConflict) {
 		return ErrRunWaiting
 	}

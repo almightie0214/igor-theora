@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"reflect"
 )
 
@@ -66,6 +67,16 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 		p.mappings = append(p.mappings, out.OAuth.Mappings...)
 		if out.OAuth.NoDispatch {
 			return out.Dispatch, errRecoveredNoDispatch
+		}
+		if quotaDispatch(out) {
+			_, err := p.agent.store.quotaSettlement(ctx, p.command.Run, out.Dispatch)
+			if errors.Is(err, sql.ErrNoRows) {
+				return out.Dispatch, ErrRunWaiting
+			}
+			if err != nil {
+				return out.Dispatch, err
+			}
+			return out.Dispatch, errRecoveredSettledFailure
 		}
 		return out.Dispatch, nil
 	}

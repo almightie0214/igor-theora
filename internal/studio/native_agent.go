@@ -93,7 +93,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			r.Outcome = "cancelled"
 			return err
 		}
-		if stopped, stopErr := e.store.nativeBudgetStop(ctx, c, r); stopped || stopErr != nil {
+		if stopped, stopErr := e.store.nativeTurnAdmission(ctx, c, r); stopped || stopErr != nil {
 			return stopErr
 		}
 		r.InvocationOrdinal++
@@ -102,7 +102,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if id != "" {
 			r.Dispatches = append(r.Dispatches, id)
 		}
-		if errors.Is(callErr, errRecoveredNoDispatch) {
+		if errors.Is(callErr, errRecoveredNoDispatch) || errors.Is(callErr, errRecoveredSettledFailure) {
 			continue
 		}
 		if callErr != nil {

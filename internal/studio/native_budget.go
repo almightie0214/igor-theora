@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // A terminal local stop permits budget handoff only when no earlier effect or
@@ -52,4 +53,27 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 
 func (b BudgetSummary) cappedMeterUnknown() bool {
 	return (b.Limits.CostMicros != nil && b.CostMicros == nil) || (b.Limits.ReasoningTokens != nil && b.ReasoningTokens == nil)
+}
+
+// Step admission constrains another provider invocation, not consumption of an
+// already charged response. All effect/usage/settlement fences still run first.
+func (s *Store) nativeTurnAdmission(ctx context.Context, c LoopCommand, r *LoopResult) (bool, error) {
+	candidate := *r
+	stopped, err := s.nativeBudgetStop(ctx, c, &candidate)
+	if err != nil || !stopped {
+		return stopped, err
+	}
+	if c.CodexComposition && candidate.Budget.Reason == "step_limit" {
+		next := fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal+1)
+		var responses int
+		err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=?`, c.Run, next).Scan(&responses)
+		if err != nil {
+			return false, err
+		}
+		if responses == 1 {
+			return false, nil
+		}
+	}
+	*r = candidate
+	return true, nil
 }
