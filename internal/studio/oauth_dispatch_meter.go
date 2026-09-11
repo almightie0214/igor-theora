@@ -20,9 +20,13 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, recor
 	if err != nil {
 		return err
 	}
-	// Closed predecessor execution time is already in the inherited account.
-	// Keep late network latency on its original record instead of charging R2.
-	if head == run {
+	// Closed execution time is already settled, even before a successor claims.
+	// Retain late network latency on the original response without recharging it.
+	var closed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_loops WHERE run_id=? AND result IS NOT NULL)`, run).Scan(&closed); err != nil {
+		return err
+	}
+	if !closed {
 		summary.WallMilliseconds = saturatedAdd(summary.WallMilliseconds, out.OAuth.WallMilliseconds)
 	}
 	summary.appendSettlement(out, record, responseOutcome(out), reference, false)

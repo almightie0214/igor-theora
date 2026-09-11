@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func originalPendingHandoff(t *testing.T) (*Store, CodexDispatchCommand, DispatchEvidence, AgentRunID) {
+func originalPendingHandoff(t *testing.T, handoff bool) (*Store, CodexDispatchCommand, DispatchEvidence, AgentRunID) {
 	t.Helper()
 	s, c, _ := configuredProductionRoute(t, true, func(a *AdmissionCommand, _ *admittedRoute) {
 		a.Budget.MaxSteps = &BudgetLimit{Value: 1, Source: "bounded-probe", Principal: "fixture", Reason: "controlled handoff"}
@@ -40,6 +40,9 @@ func originalPendingHandoff(t *testing.T) (*Store, CodexDispatchCommand, Dispatc
 	if err := NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, &terminal); err != nil {
 		t.Fatal(err)
 	}
+	if !handoff {
+		return s, c, original, c.Run
+	}
 	next := nativeBudgetRun(t, s, c, 2, c.Run)
 	if _, fresh, err := s.beginLoop(ctx, LoopCommand{Lane: next.Lane, Run: next.Run}); err != nil || !fresh {
 		t.Fatal(fresh, err)
@@ -48,7 +51,7 @@ func originalPendingHandoff(t *testing.T) (*Store, CodexDispatchCommand, Dispatc
 }
 
 func TestOriginalResponseFollowsConfirmedBudgetHandoff(t *testing.T) {
-	s, c, original, next := originalPendingHandoff(t)
+	s, c, original, next := originalPendingHandoff(t, true)
 	ctx := context.Background()
 	var beforeOwner, afterOwner []byte
 	var beforeCursor, afterCursor int64
@@ -119,4 +122,29 @@ func assertOriginalHandoffAccounting(t *testing.T, s *Store, source CodexDispatc
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestOriginalResponseAfterTerminalBeforeHandoff(t *testing.T) {
+	s, c, original, head := originalPendingHandoff(t, false)
+	ctx := context.Background()
+	var wall uint64
+	if err := s.transaction(ctx, func(tx *sql.Tx) error {
+		_, b, err := loadCallBudget(ctx, tx, c.Run)
+		wall = b.WallMilliseconds
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeCodexInvocation(c.Request, []byte(nativeFinalStream()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := captureOAuthResponse(original.OAuth, decoded); err != nil {
+		t.Fatal(err)
+	}
+	original.Status, original.OAuth.WallMilliseconds = 200, 99
+	if err := s.saveDispatch(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	assertOriginalHandoffAccounting(t, s, c, head, wall)
 }
