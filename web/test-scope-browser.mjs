@@ -60,6 +60,10 @@ export async function testScopeBrowser(evaluate, command) {
   assert.match(evidence, /D까지 실행/);
   assert.match(evidence, /Goal \/ G.*실행 결과 확인 필요.*범위 밖/);
   assert.match(evidence, /자원 대기/);
+  assert.equal(await evaluate('document.querySelector("[data-preview-reasons]").open'), false);
+  assert.match(await evaluate('document.querySelector("[data-scope-preview-evidence]").innerText'), /Goal \/ G.*실행 결과 확인 필요.*범위 밖/);
+  await evaluate('document.querySelector("[data-preview-reasons] summary").click()');
+  assert.match(await evaluate('document.querySelector("[data-preview-reasons]").innerText'), /자원 대기/);
   assert.match(await evaluate('document.querySelector("[data-task=B] [data-scope-mark]").textContent'), /자동 선행/);
   assert.match(await evaluate('document.querySelector("[data-task=A] [data-scope-mark]").textContent'), /완료 재사용/);
   assert.match(await evaluate('document.querySelector("[data-task=G] [data-scope-mark]").textContent'), /범위 밖/);

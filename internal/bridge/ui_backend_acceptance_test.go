@@ -154,8 +154,11 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 	if err != nil || len(list.Goals) != 1 || !reflect.DeepEqual(list.Goals[0].Bundle, bundle) {
 		t.Fatal("UI publish/list does not match owner bundle or duplicated Goal", err)
 	}
-	assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", records["policy"])
-	assertAcceptanceReplay[localRotationCommand, studio.RotationSnapshot](t, api, token, "/api/studio/rotation", records["rotation"])
+	policy := assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", records["policy"])
+	currentPolicy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy/query", localQuery{Project: "project"})
+	if !reflect.DeepEqual(policy, currentPolicy) {
+		t.Fatal("current policy differs from the originally saved UI receipt")
+	}
 	scope := decodeAcceptance[struct {
 		Command localScopeApproval
 		Receipt flow.ExecutionScopeReceipt

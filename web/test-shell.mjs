@@ -89,7 +89,13 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
-  if (process.env.EXECUTION_UX_ONLY) {
+  if (process.env.SCOPE_UX_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await evaluate('window.originalFetch = window.fetch');
+    await testScopeBrowser(evaluate, command);
+    assert.deepEqual(errors, []);
+  } else if (process.env.EXECUTION_UX_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testSettingsBrowser(evaluate, command, scratch);
