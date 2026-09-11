@@ -37,13 +37,6 @@ export class SettingsController {
       const a = value?.Approval;
       if (!text(a?.ID) || !digest(a.Digest) || a.Payload?.Project !== this.project || a.Payload.Command !== command || !Array.isArray(value.Revocations) || !['Expired', 'PolicyStale', 'ProfileStale'].every(k => typeof value[k] === 'boolean')) throw new Error('승인 조회 evidence 불일치');
       if (this.approval?.Approval.Payload.Command === command && !same(this.approval.Approval, a)) throw new Error('원본 승인 receipt 불일치');
-      const pending = this.command;
-      if (pending.state === 'pending' && pending.route === '/api/studio/profile/approve' && pending.payload.Command === command) {
-        if (!equalFields(a.Payload, pending.payload)) throw new Error('미확인 원본 승인 payload 불일치');
-        // Outcome and current usability are separate: a stale/revoked approval
-        // still proves that this exact original submission committed.
-        this.command = { ...pending, state: 'accepted', receipt: a, retryable: false, unresolved: false, reason: '' };
-      }
       this.approval = value;
     } catch { this.lookupError = '승인 조회 실패 · 이전 evidence는 현재 실행 허가가 아닙니다. Command identity와 인증을 확인하세요.'; }
     finally { this.looking = false; this.changed(); }
@@ -68,20 +61,6 @@ export class SettingsController {
     if (!revision(baseRevision) || baseRevision !== this.policy.Revision) throw new Error('정책 초안 revision 충돌 · 최신 정책을 검토하고 초안을 다시 작성하세요.');
     if (!text(reason)) throw new Error('설정 변경 사유가 필요합니다.');
     await this.submit('/api/flow/policy', { Project: this.project, CommandID: this.commandID(), ExpectedRevision: baseRevision, Limits: copy(limits), Reason: reason.trim() });
-  }
-  async approveProfile(draft) {
-    if (!this.canMutate) return;
-    if (!draft.acknowledged) throw new Error('잔여 위험에 대한 명시 승인이 필요합니다.');
-    const p = this.profiles.find(p => p.ID === draft.profile);
-    if (!p) throw new Error('지원 profile을 명시적으로 선택하세요.');
-    if (!/^[a-fA-F0-9]{64}$/.test(draft.scope) || /^0+$/.test(draft.scope)) throw new Error('실행 binding의 nonzero SHA-256 scope digest가 필요합니다.');
-    const expires = new Date(draft.expires), now = new Date();
-    if (!Number.isFinite(expires.getTime()) || expires <= now) throw new Error('미래의 승인 만료 시각이 필요합니다.');
-    await this.submit('/api/studio/profile/approve', {
-      Project: this.project, Command: this.commandID(), Approver: this.context.Principal, PolicyRevision: this.context.AuthorityRevision,
-      Profile: p.ID, ProfileRevision: p.Revision, Platform: p.Platform, ScopeDigest: draft.scope.match(/../g).map(s => parseInt(s, 16)),
-      RiskRevision: p.RiskRevision, RiskDigest: copy(p.RiskDigest), ApprovedAt: now.toISOString(), ExpiresAt: expires.toISOString(),
-    });
   }
   async submit(route, payload) {
     this.command = { state: 'pending', route, payload: copy(payload), retryable: false };
@@ -110,11 +89,7 @@ export class SettingsController {
     } finally { this.busy = false; this.changed(); }
     if (accepted) {
       await this.refresh();
-      if (this.command.route === '/api/studio/profile/approve') {
-        // Establish immutable evidence first so the subsequent query must match it.
-        this.approval = { Approval: this.command.receipt };
-        await this.lookupApproval(this.command.payload.Command);
-      }
+
     }
   }
 }

@@ -117,22 +117,16 @@ func TestLocalAPICrewPublishAndQuery(t *testing.T) {
 }
 
 func TestLocalAPIStudioApprovalAndRotation(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t, true)
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: "project"})
 	p := profiles[0]
 	c := studio.ApprovalCommand{Project: "project", Command: "approve-profile", Approver: "operator", PolicyRevision: "policy-v1", Profile: p.ID, ProfileRevision: p.Revision, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskRevision: p.RiskRevision, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
-	first := localResult[studio.ProcessApproval](t, api, token, "/api/studio/profile/approve", c)
-	replay := localResult[studio.ProcessApproval](t, api, token, "/api/studio/profile/approve", c)
-	if !reflect.DeepEqual(first, replay) {
-		t.Fatal("approval replay changed")
+	first, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "operator", PolicyRevision: "policy-v1", Operator: true}, c)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.Command, c.Approver = "forged", "agent"
-	if w := localRequest(t, api, token, "/api/studio/profile/approve", c); w.Code != 403 {
-		t.Fatalf("forged approver: %d", w.Code)
-	}
-	c.Command, c.Approver, c.ProfileRevision = "stale", "operator", 999
-	if w := localRequest(t, api, token, "/api/studio/profile/approve", c); w.Code != 409 {
-		t.Fatalf("stale profile: %d", w.Code)
+	if w := localRequest(t, api, token, "/api/studio/profile/approve", c); w.Code != 404 {
+		t.Fatal("raw digest approval endpoint exposed")
 	}
 	revoked := localResult[studio.ProcessApprovalStatus](t, api, token, "/api/studio/profile/revoke", localRevocationCommand{Project: "project", Command: "revoke", ApprovalID: first.ID, ApprovalCommand: "approve-profile"})
 	if len(revoked.Revocations) != 1 || !reflect.DeepEqual(revoked.Approval, first) {

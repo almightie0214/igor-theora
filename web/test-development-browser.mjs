@@ -26,20 +26,20 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   }
   if (input.phase === 'gate' || input.phase === 'gate-proposal') {
     await click('[data-page=settings]'); await click('[data-session-refresh]');
-    const selector = `[data-gate-run="${input.run}"]`;
+    const selector = `[data-permission-run="${input.run}"]`;
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView()`);
     const proposed = await command('Page.captureScreenshot', { format:'png', captureBeyondViewport: false });
     await writeFile(path.join(process.env.TASK_TMP, 'session-gate-proposal.png'), Buffer.from(proposed.data,'base64'));
     if (input.phase === 'gate-proposal') return { proposalShown:true };
-    await evaluate(`{ const form=document.querySelector(${JSON.stringify(selector)}); form.querySelector('input[type=datetime-local]').value = '2099-01-01T00:00'; form.querySelector('input[type=checkbox]').click(); form.requestSubmit(); }`);
-    await wait('document.querySelector("[data-session-evidence]").textContent.includes("Payload")');
-    const receipt = await evaluate('JSON.parse(document.querySelector("[data-session-evidence]").textContent)');
-    assert.equal(receipt.Payload.Profile, 'trusted-local-windows');
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).querySelector('button').click()`);
+    await wait(`!!document.querySelector(${JSON.stringify(selector)}).querySelector('input[type=checkbox]')`);
+    await evaluate(`{ const form=document.querySelector(${JSON.stringify(selector)}); form.querySelector('input[type=checkbox]').click(); form.requestSubmit(); }`);
+    await wait(`document.querySelector(${JSON.stringify(selector)}).innerText.includes('승인됨')`);
     await evaluate('document.querySelector("[data-session-status]").scrollIntoView()');
     const screenshot = await command('Page.captureScreenshot', { format:'png', captureBeyondViewport: false });
     await writeFile(path.join(process.env.TASK_TMP, 'session-gate.png'), Buffer.from(screenshot.data,'base64'));
-    return { approval: receipt };
+    return { approved: true };
   }
   await click('[data-scope-refresh]');
   await wait('document.querySelector("[data-scope-freshness]").textContent.includes("Owner 조회 snapshot")');

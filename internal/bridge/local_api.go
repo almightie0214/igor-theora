@@ -50,6 +50,7 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
+	permissions      *sessionPermissions
 	accountAuthority crew.Root
 	mu               sync.RWMutex
 	closed           bool

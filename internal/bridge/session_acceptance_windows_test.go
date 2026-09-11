@@ -204,9 +204,9 @@ func (f *sessionFixture) approve(t *testing.T, gate sessionGate) {
 		f.browser(t, "gate", map[string]any{"run": gate.Run})
 		return
 	}
-	p := gate.Profile
-	c := studio.ApprovalCommand{Project: "project", Command: "approve-" + gate.Run, Approver: "operator", PolicyRevision: "session", Profile: p.ID, ProfileRevision: p.Revision, Platform: p.Platform, ScopeDigest: gate.ScopeDigest, RiskRevision: p.RiskRevision, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Second), ExpiresAt: time.Now().Add(5 * time.Minute)}
-	f.api(t, "/api/development/gate/approve", sessionApprovalCommand{Project: "project", Run: gate.Run, Approval: c}, nil)
+	var preview permissionPreview
+	f.api(t, "/api/development/permission/preview", permissionPreviewRequest{Project: "project", Kind: "gate", Run: gate.Run, Hours: 1}, &preview)
+	f.api(t, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: preview.ID, Acknowledged: true}, nil)
 }
 
 func TestSessionProductionRefill(t *testing.T) {

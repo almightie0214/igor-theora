@@ -20,6 +20,7 @@ type sessionGate struct {
 	ScopeDigest        [32]byte
 	Profile            studio.ProcessProfile
 	ApprovalID         string
+	ApprovalCommand    string
 	Scope              sessionGateScope
 	command            studio.StructuralGateCommand
 	finished           bool

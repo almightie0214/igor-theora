@@ -8,11 +8,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-type sessionApprovalCommand struct {
-	Project  flow.ProjectKey
-	Run      string
-	Approval studio.ApprovalCommand
-}
 type sessionReconcileCommand struct {
 	Project flow.ProjectKey
 	Goal    flow.GoalID
@@ -23,6 +18,7 @@ type sessionReconcileCommand struct {
 func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 	h.sessionRecoveryRoutes(s)
 	h.sessionProcessRoutes(s)
+	h.sessionPermissionRoutes(s)
 	h.routes["/api/development/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
 	h.routes["/api/development/wake"] = localRoute{mutation: true, execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
 	h.routes["/api/development/gates"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
@@ -45,7 +41,6 @@ func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 		})
 		return out, nil
 	})}
-	h.routes["/api/development/gate/approve"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionApprovalCommand) (any, error) { return s.approveGate(ctx, c) })}
 	h.routes["/api/development/resume"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ResumeParkedCommand) (any, error) {
 		return s.rt.root.flow.ResumeParked(ctx, c)
 	})}
@@ -109,23 +104,4 @@ func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
 	h.routes["/api/development/integration/reenter"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ReenterIntegrationCommand) (any, error) {
 		return s.rt.root.flow.ReenterIntegration(ctx, c)
 	})}
-}
-
-func (s *developmentSession) approveGate(ctx context.Context, c sessionApprovalCommand) (studio.ProcessApproval, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	g := s.gates[c.Run]
-	if g == nil || g.finished || c.Project != s.config.API.Project {
-		return studio.ProcessApproval{}, studio.ErrConflict
-	}
-	a := c.Approval
-	if a.ScopeDigest != g.ScopeDigest || a.Profile != g.Profile.ID || a.Platform != g.Profile.Platform || a.ProfileRevision != g.Profile.Revision {
-		return studio.ProcessApproval{}, studio.ErrConflict
-	}
-	caller := studio.ProcessCaller{Project: string(s.config.API.Project), Principal: s.config.API.Principal, PolicyRevision: s.config.API.AuthorityRevision, Operator: true}
-	approval, err := s.rt.agents.store.ApproveProcess(ctx, caller, a)
-	if err == nil {
-		g.ApprovalID = approval.ID
-	}
-	return approval, err
 }

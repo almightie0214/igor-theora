@@ -37,9 +37,6 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-reason').value = 'acceptance policy'; document.querySelector('[data-policy-form]').requestSubmit()`);
     await wait('document.querySelector("[data-policy-current]").textContent.includes("revision 1")');
     const policy = await record('[data-settings-command-json]');
-    await evaluate(`const select = document.querySelector('#settings-profile'); select.selectedIndex = 1; select.dispatchEvent(new Event('input')); document.querySelector('#settings-scope-digest').value = '01'.repeat(32); document.querySelector('#settings-expires').value = '2099-01-01T00:00'; document.querySelector('#settings-risk-ack').click(); document.querySelector('[data-profile-form]').requestSubmit()`);
-    await wait('document.querySelector("[data-approval-status]").textContent.includes("조회 시점 유효")');
-    const approval = await record('[data-settings-command-json]');
     await click('[data-rotation-refresh]');
     await wait('!document.querySelector("[data-rotation-fields]").disabled');
     await evaluate(`document.querySelector('#rotation-mode').value = 'sequential'; document.querySelector('#rotation-mode').dispatchEvent(new Event('change')); document.querySelector('[data-rotation-form]').requestSubmit(); document.querySelector('[data-rotation-form]').requestSubmit()`);
@@ -51,7 +48,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await click('[data-scope-approve]');
     await wait('document.querySelector("[data-scope-command]").textContent.includes("accepted") && document.querySelector("[data-scope-active]").textContent.includes("revision 1")');
     const scope = await record('[data-scope-command-json]');
-    return { policy, approval, rotation, scope };
+    return { policy, rotation, scope };
   }
   await wait('document.querySelectorAll("[data-task]").length === 2');
   await click('[data-task=A]');
@@ -79,8 +76,6 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   assert.match(await text('[data-scope-active]'), /quarantined/);
   await click('[data-page=settings]'); await click('[data-settings-refresh]');
   await wait('document.querySelector("[data-policy-current]").textContent.includes("revision 1")');
-  await evaluate(`document.querySelector('#settings-approval-command').value = ${JSON.stringify(input.approval)}; document.querySelector('[data-approval-query]').requestSubmit()`);
-  await wait('document.querySelector("[data-approval-status]").textContent.includes("조회 시점 유효")');
   await click('[data-rotation-refresh]');
   await wait('!document.querySelector("[data-rotation-fields]").disabled');
   assert.equal(await evaluate('document.querySelector("#rotation-mode").value'), 'sequential');

@@ -54,14 +54,9 @@ assert.equal(m.command.state, 'rejected');
 assert.equal(m.canMutate, false);
 failure = '';
 await m.refresh();
-const draft = { profile: profile.ID, scope: 'ab'.repeat(32), expires: '2099-01-01T00:00:00Z', acknowledged: false };
-await assert.rejects(() => m.approveProfile(draft), /명시/);
-await assert.rejects(() => m.approveProfile({ ...draft, acknowledged: true, scope: '00'.repeat(32) }), /digest/);
-await m.approveProfile({ ...draft, acknowledged: true });
-assert.equal(m.command.state, 'accepted');
-assert.equal(m.command.payload.Approver, 'operator');
-assert.deepEqual(m.command.payload.RiskDigest, digest);
-assert.deepEqual(m.approval.Approval, approval);
+approval = { ID:'approval-1', Digest:digest, Payload:{ Project:'p', Command:'server-issued' } };
+status = { Approval:approval, Revocations:[], Expired:false, PolicyStale:false, ProfileStale:false };
+await m.lookupApproval('server-issued');
 const approvalCommand = approval.Payload.Command;
 status.Revocations.push({ Command: 'revoke', ApprovalID: approval.ID });
 await m.lookupApproval(approvalCommand);
@@ -79,32 +74,6 @@ const beforeConflict = calls.length;
 await assert.rejects(() => m.savePolicy(limits, 'old form', baseRevision), /충돌/);
 assert.equal(calls.length, beforeConflict, 'stale draft must not submit a mutation');
 
-// Lost approval reply followed by changed authority: replay is denied, exact
-// query resolves the outcome without making the stale approval usable.
-failure = 'lost';
-await m.approveProfile({ ...draft, acknowledged: true });
-const pendingApproval = structuredClone(m.command.payload);
-context.AuthorityRevision = 'authority-2';
-status.PolicyStale = true;
-failure = 'denied';
-await m.refresh();
-await m.retry();
-assert.equal(m.command.state, 'pending');
-const exactStatus = structuredClone(status);
-for (const field of ['ScopeDigest', 'RiskDigest', 'Approver', 'PolicyRevision', 'Profile', 'ExpiresAt']) {
-  status = structuredClone(exactStatus);
-  status.Approval.Payload[field] = field.endsWith('Digest') ? Array(32).fill(9) : 'mismatch';
-  await m.lookupApproval(pendingApproval.Command);
-  assert.equal(m.command.state, 'pending', `${field} mismatch cannot resolve pending approval`);
-}
-status = exactStatus;
-await m.lookupApproval(pendingApproval.Command);
-assert.equal(m.command.state, 'accepted');
-assert.deepEqual(m.command.payload, pendingApproval, 'preserve original timestamps and authority');
-assert.equal(m.command.retryable, false);
-assert.equal(m.approval.PolicyStale, true);
-await m.refresh();
-assert.equal(m.canMutate, true, 'stale approval does not permanently lock new commands');
 context.Project = 'wrong';
 await m.refresh();
 assert.equal(m.canMutate, false);
