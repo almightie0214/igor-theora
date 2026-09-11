@@ -21,7 +21,7 @@ export function validateLimits(limits, context) {
     if (value !== null && (!Number.isSafeInteger(value) || value < 0)) throw Error(`${budgetLabels[key]} 값을 확인하세요.`);
     for (const ceiling of [context.CrewCeiling, context.ProjectCeiling]) {
       const cap = ceiling.Budget?.[key];
-      if (cap != null && (value == null || value > cap)) throw Error(`${budgetLabels[key]} 제한이 허용 범위를 넘습니다. 기본값을 선택하거나 더 낮은 제한을 입력하세요.`);
+      if (cap != null && (value == null || value > cap)) throw Error(`${budgetLabels[key]} 제한이 허용 범위를 넘습니다. ${key === 'WallMilliseconds' ? '기본값을 선택하거나 더 낮은 제한을 입력하세요.' : '프로젝트 관리자에게 해당 제한의 변경을 요청하세요.'}`);
     }
   }
   return limits;
@@ -44,8 +44,22 @@ export function timeLabel(value) {
   return `${value / 1000}초`;
 }
 
+// Reset only controls present in the ordinary editor. Unrepresented explicit
+// caps, including zero, are never removed by restoring concurrency/time.
+export function defaultLimits(context, current) {
+  const limits = structuredClone(current ?? context.Defaults);
+  limits.Concurrency = context.Defaults.Concurrency;
+  limits.Budget.WallMilliseconds = context.Defaults.Budget.WallMilliseconds;
+  return limits;
+}
+
 export function unsupportedLimits(limits) {
   return ['InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros'].filter(key => limits?.Budget?.[key] != null);
+}
+
+export function unsupportedSources(current, context) {
+  return [['저장된 설정', current], ['에이전트 권한 상한', context?.CrewCeiling], ['프로젝트 권한 상한', context?.ProjectCeiling]]
+    .flatMap(([source, limits]) => unsupportedLimits(limits).map(key => `${budgetLabels[key]} · ${source}`));
 }
 
 export function limitsSummary(limits) {

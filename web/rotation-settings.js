@@ -15,7 +15,8 @@ export function mountRotationSettings(shell) {
       <button type="submit">정책 저장</button>
     </fieldset></form>
     <p data-rotation-draft role="status"></p><button type="button" data-rotation-reset disabled>변경 취소</button>
-    <p>변경 후 시작하는 작업 단계부터 적용됩니다. 진행 중인 실행은 같은 계정을 사용합니다.</p>
+    <p data-rotation-application>저장만으로 역할의 계정 선택 방식이 바뀌지는 않습니다. 프로젝트 관리자가 자동 계정 선택을 사용하는 역할에 이 설정을 적용해야 새 작업 단계에서 사용됩니다.</p>
+    <button type="button" data-rotation-roles>역할별 계정 설정 확인</button>
     <p>고정 계정을 선택한 역할에는 자동 선택을 적용하지 않습니다.</p>
     <p data-rotation-command role="status" aria-live="polite"></p><button type="button" data-rotation-retry hidden>저장 결과 다시 확인</button>
     <details><summary>기술 진단</summary><pre data-rotation-receipt></pre></details>
@@ -27,6 +28,7 @@ export function mountRotationSettings(shell) {
 `;
   arrangeSettingsForm(root);
   const find = s => root.querySelector(s);
+  find('[data-rotation-roles]').onclick = () => shell.navigate('agents');
   for (const choice of root.querySelectorAll('[data-rotation-mode]')) choice.addEventListener('click', () => {
     find('#rotation-mode').value = choice.dataset.rotationMode;
     find('#rotation-mode').dispatchEvent(new Event('input', { bubbles: true }));

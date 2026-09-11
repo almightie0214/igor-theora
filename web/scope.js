@@ -126,13 +126,15 @@ export function mountScope(shell, taskRoot) {
     find('[data-scope-command]').hidden = c.state === 'idle';
     find('[data-scope-command]').textContent = ({ idle: '', pending: '저장 결과를 확인하지 못했습니다. 저장 결과 다시 확인을 누르세요.', accepted: '실행 설정을 저장했습니다.', rejected: '저장하지 못했습니다. 최신 상태를 불러오고 다시 시도하세요.' }[c.state]);
     if (c.state === 'rejected') {
-      if (c.reason?.includes('execution_resume_blocked')) find('[data-scope-command]').textContent = '재개할 수 없습니다. 중단된 작업의 예산과 실행 결과 확인을 먼저 마치세요.';
+      if (/HTTP 403|authority_required|authority_denied/.test(c.reason || '')) find('[data-scope-command]').textContent = '읽기 전용 · 실행 범위를 변경하거나 일시정지·재개할 권한이 없습니다. 프로젝트 관리자에게 권한을 요청하세요.';
+      else if (c.reason?.includes('HTTP 401')) find('[data-scope-command]').textContent = '인증이 만료되었거나 연결 정보가 올바르지 않습니다. 프로젝트 연결에서 인증을 갱신하세요.';
+      else if (c.reason?.includes('execution_resume_blocked')) find('[data-scope-command]').textContent = '재개할 수 없습니다. 중단된 작업의 예산과 실행 결과 확인을 먼저 마치세요.';
       else if (c.reason?.includes('stale')) find('[data-scope-command]').textContent = '실행 범위가 변경되어 저장하지 못했습니다. 미리보기를 다시 확인하세요.';
     }
     find('[data-scope-retry]').hidden = !c.retryable;
     find('[data-scope-retry]').disabled = model.busy;
     find('[data-scope-command-record]').hidden = !c.payload;
-    find('[data-scope-command-json]').textContent = c.payload ? JSON.stringify({ Route: c.route, Command: c.payload, Receipt: c.receipt }, null, 2) : '';
+    find('[data-scope-command-json]').textContent = c.payload ? JSON.stringify({ Route: c.route, Command: c.payload, Receipt: c.receipt, State: c.state, Reason: c.reason }, null, 2) : '';
     markGraph();
   }
   find('#scope-mode').addEventListener('change', select);

@@ -37,6 +37,7 @@ export async function testScopeBrowser(evaluate, command) {
       else if (route.endsWith('/control/query')) value = { Control: { Project: 'project', Revision: pauseRevision, Paused: paused }, ScopeRevision: scopeRevision, ExistingRuns: runs };
       else {
         if (scopeFailure === 'lost') throw new Error('response lost');
+        if (scopeFailure === 'forbidden') return { ok:false, status:403, json:async()=>{ throw Error('not JSON'); } };
         if (scopeFailure) return { ok: false, status: 409, json: async () => ({ Error: scopeFailure }) };
         if (route.endsWith('/approve')) {
           if (scopeHold) await new Promise(resolve => { window.releaseScope = resolve; });
@@ -105,6 +106,15 @@ export async function testScopeBrowser(evaluate, command) {
     await evaluate('document.querySelector("[data-scope-preview]").click()');
     await waitFor('!document.querySelector("[data-scope-approve]").disabled');
     assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/preview")).at(-1)[1].Selection.Mode'), mode);
+  }
+  for (const action of ['approve','pause','resume']) {
+    await evaluate('scopeFailure=""; document.querySelector("[data-scope-refresh]").click()');
+    await waitFor('document.querySelector("[data-scope-freshness]").hidden && !document.querySelector("[data-scope-refresh]").disabled');
+    if (action === 'approve') { await evaluate('document.querySelector("[data-scope-preview]").click()'); await waitFor('!document.querySelector("[data-scope-approve]").disabled'); }
+    await evaluate(`scopeFailure='forbidden'; document.querySelector('[data-scope-${action}]').click()`);
+    await waitFor('document.querySelector("[data-scope-command]").textContent.includes("권한이 없습니다")');
+    assert.doesNotMatch(await evaluate('document.querySelector("[data-scope-command]").textContent'), /새로|다시 시도/);
+    assert.match(await evaluate('JSON.parse(document.querySelector("[data-scope-command-json]").textContent).Reason'), /HTTP 403/);
   }
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'scope evidence fits narrow viewport');

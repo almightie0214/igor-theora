@@ -179,6 +179,7 @@ try {
   await testRoleSettingsBrowser(evaluate, command);
   await testAccountSettingsBrowser(evaluate, command);
   assert.equal(await evaluate('document.querySelector("[data-settings-tab=rotation]")'), null);
+  await testRotationSettingsBrowser(evaluate, command);
   await testActivityBrowser(evaluate);
   await testStatusBrowser(evaluate, command, scratch);
   await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);

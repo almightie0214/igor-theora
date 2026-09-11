@@ -119,7 +119,8 @@ JSON·revision·명령 식별자와 원본 receipt는 명시적으로 여는 기
 
 새 프로젝트는 서버가 반환한 기본값을 확인한 뒤 한 번 저장한다. 세부 예산 입력이나
 변경 사유 작성은 필요 없다. 기본값·직접 시간 제한·권한상 허용 동시 작업 수를
-구분하며 기본값으로 설정도 저장 전까지 초안이다. 정확한 한도·단위·미지원 제한과
+구분하며 동시 작업·시간 기본값도 저장 전까지 초안이다. 이 동작은 기존 횟수·토큰·비용
+한도를 제거하지 않는다. 정확한 한도·단위·미지원 제한과
 누적 소비 유지 계약은 [실행 예산](agent-run-budget.md#제품-실행-설정)을 따른다.
 이후 작업 단계부터의 적용 시점과 예산 소진 후 남은 작업은 사용자 언어로 표시한다.
 
@@ -140,6 +141,11 @@ Provider별 account 등록·수정·사용 중지, safe display name, priority, 
 Enabled/인증 필요/cooldown과 Flow의 사용 중 reservation/unknown effect를 구분한다. Provider가 보고하지 않은 quota는 `미보고`로 표시한다. 비밀은 write-only로 입력하고 조회·browser storage·일반 log에 남기지 않는다. 계정 disable과 진행 중 호출 cancel은 별도 동작이다.
 
 ### 전역 — Rotation 정책
+
+저장한 자동 선택 정책은 Crew 역할에 명시적으로 적용한 뒤의 새 admission에서
+사용한다. Studio 정책 저장만으로 기존 역할의 고정 policy reference를 바꾸지 않는다.
+화면은 이 적용 조건과 역할별 계정 설정 확인 동작을 제공하며 최신 revision으로
+암묵 교체하지 않는다.
 
 Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연속성 우선이 초기 기본이며 고정 계정은 rotation 대상이 아니다. 최근 선택 이유, 전환 이유, cooldown 범위와 대기 원인을 보여준다. 다른 provider/model fallback과 계정 rotation을 구분한다.
 

@@ -23,11 +23,12 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     window.settingsCalls = []; window.settingsFailure = ''; window.settingsMutable = true;
     window.settingsDefaults = { Concurrency: 1, Budget: { MaxSteps:null, InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null, WallMilliseconds:3600000 } };
     window.settingsPolicy = { Project:'project', Revision:0 };
+    window.settingsCrew = {Concurrency:3,Budget:{}}; window.settingsProject = {Concurrency:2,Budget:{WallMilliseconds:7200000}};
     const api = async (route, body) => {
       settingsCalls.push([route, structuredClone(body)]);
       if (route === '/api/settings/query') {
         if (settingsFailure === 'query') throw Error('offline');
-        return { Project:'project', Principal:'private-operator', AuthorityRevision:'authority-secret-id', Mutations:settingsMutable, Defaults:structuredClone(settingsDefaults), CrewCeiling:{Concurrency:3,Budget:{}}, ProjectCeiling:{Concurrency:2,Budget:{WallMilliseconds:7200000}} };
+        return { Project:'project', Principal:'private-operator', AuthorityRevision:'authority-secret-id', Mutations:settingsMutable, Defaults:structuredClone(settingsDefaults), CrewCeiling:structuredClone(settingsCrew), ProjectCeiling:structuredClone(settingsProject) };
       }
       if (route === '/api/flow/policy/query') return structuredClone(settingsPolicy);
       if (route === '/api/studio/profiles/query') return [];
@@ -82,6 +83,23 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await evaluate(`settingsFailure=''; settingsMutable=true; settingsPolicy.Limits.Budget.InputTokens=0; settingsView.refresh()`);
   await wait('document.querySelector("[data-policy-support]").textContent.includes("차단")');
   await shot('unsupported');
+  for (const value of [0, 7]) {
+    await evaluate(`settingsPolicy.Limits.Budget = {...settingsDefaults.Budget, MaxSteps:${value}, InputTokens:${value}, OutputTokens:${value}, ReasoningTokens:${value}, CostMicros:${value}}; settingsView.refresh()`);
+    await wait('!document.querySelector("[data-policy-fields]").disabled');
+    await evaluate('document.querySelector("[data-policy-default]").click()');
+    assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), false);
+    const revision = await evaluate('settingsPolicy.Revision');
+    await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
+    await wait(`settingsPolicy.Revision === ${revision + 1} && !document.querySelector("[data-policy-fields]").disabled`);
+    for (const key of ['MaxSteps','InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
+  }
+  for (const source of ['settingsCrew', 'settingsProject']) for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) for (const value of [0,7]) {
+    await evaluate(`settingsPolicy.Limits.Budget = structuredClone(settingsDefaults.Budget); settingsCrew.Budget={}; settingsProject.Budget={WallMilliseconds:7200000}; ${source}.Budget.${key}=${value}; settingsView.refresh()`);
+    await wait('!document.querySelector("[data-policy-fields]").disabled');
+    const warning = await evaluate('document.querySelector("[data-policy-support]").innerText');
+    assert.match(warning, /차단/); assert.match(warning, source === 'settingsCrew' ? /에이전트 권한 상한/ : /프로젝트 권한 상한/);
+  }
+  await shot('authority-cap');
   await command('Emulation.setDeviceMetricsOverride', { width:320,height:900,deviceScaleFactor:1,mobile:false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await shot('narrow');

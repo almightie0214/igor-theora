@@ -1,6 +1,6 @@
 import { SettingsController } from './project-settings-model.js';
 import { arrangeSettingsForm } from './settings-view.js';
-import { policyDraft, allowedConcurrency, timeLabel, limitsSummary, unsupportedLimits, budgetLabels } from './execution-settings.js';
+import { policyDraft, defaultLimits, allowedConcurrency, timeLabel, limitsSummary, unsupportedSources } from './execution-settings.js';
 
 export function mountProjectSettings(shell) {
   const root = shell.slot('project-settings');
@@ -20,7 +20,7 @@ export function mountProjectSettings(shell) {
         <p>시간이 소진되면 진행 상태와 남은 일을 보존합니다. 한도를 늘려도 이미 사용한 시간은 차감됩니다.</p>
         <p>현재 Codex는 비용·토큰별 제한을 지원하지 않습니다. 사용량은 AI 계정에서 확인하세요.</p>
         <button type="submit" data-policy-save>실행 설정 저장</button>
-        <button type="button" data-policy-default>기본값으로 설정</button>
+        <button type="button" data-policy-default>동시 작업·시간 기본값</button>
       </fieldset>
     </form>
     <p data-policy-draft-status role="status"></p><button type="button" data-policy-reset disabled>변경 취소</button>
@@ -38,7 +38,8 @@ export function mountProjectSettings(shell) {
   let model, draftRevision = null, dirty = false, accepted, useDefaults = false;
   const showJSON = (selector, value) => { find(selector).textContent = value ? JSON.stringify(value, null, 2) : ''; };
   function reset(defaults = false) {
-    const limits = defaults || !model.policy.Revision ? model.context.Defaults : model.policy.Limits;
+    const current = model.policy.Revision ? model.policy.Limits : null;
+    const limits = defaults ? defaultLimits(model.context, current) : current ?? model.context.Defaults;
     find('#policy-concurrency').value = limits.Concurrency;
     const wall = limits.Budget.WallMilliseconds;
     find('#policy-time-mode').value = defaults || !model.policy.Revision || wall === model.context.Defaults.Budget.WallMilliseconds ? 'default' : 'custom';
@@ -65,15 +66,15 @@ export function mountProjectSettings(shell) {
     find('[data-policy-draft-status]').textContent = conflict ? '다른 곳에서 설정이 변경되어 초안이 충돌합니다. 변경 취소 후 최신 설정에서 다시 작성하세요.' : dirty ? '저장하지 않은 변경이 있습니다.' : '';
     find('[data-policy-current]').textContent = p?.Revision ? `현재 설정: ${limitsSummary(p.Limits)}` : c?.Defaults ? `시작 전 기본 설정을 저장하세요: ${limitsSummary(c.Defaults)}` : '';
     if (c?.Defaults) {
-      find('[data-policy-defaults]').textContent = `적용할 기본값: ${limitsSummary(c.Defaults)}`;
+      find('[data-policy-defaults]').textContent = `적용할 설정: ${limitsSummary(defaultLimits(c, p?.Revision ? p.Limits : null))}. 기존 횟수·토큰·비용 제한은 유지됩니다.`;
       find('[data-policy-defaults]').hidden = !useDefaults;
       find('#policy-time-mode').options[0].textContent = `기본값 사용 (${timeLabel(c.Defaults.Budget.WallMilliseconds)})`;
       find('#policy-concurrency').max = allowedConcurrency(c);
       const walls = [c.CrewCeiling.Budget?.WallMilliseconds, c.ProjectCeiling.Budget?.WallMilliseconds].filter(value => value != null);
       find('[data-policy-ceiling]').textContent = `허용 동시 작업: 최대 ${allowedConcurrency(c)}개${walls.length ? ` · 시간 상한: ${timeLabel(Math.min(...walls))}` : ''}`;
     }
-    const unsupported = unsupportedLimits(p?.Revision ? p.Limits : c?.Defaults);
-    find('[data-policy-support]').textContent = unsupported.length ? `${unsupported.map(k => budgetLabels[k]).join('·')} 제한이 지정되어 Codex 실행이 차단됩니다. 프로젝트 관리자에게 제한 변경을 요청하세요.` : '';
+    const unsupported = unsupportedSources(p?.Revision ? p.Limits : null, c);
+    find('[data-policy-support]').textContent = unsupported.length ? `${unsupported.join(' / ')}: 현재 Codex가 지원하지 않는 제한으로 실행이 차단됩니다. 프로젝트 관리자에게 제한 변경을 요청하세요.` : '';
     const custom = find('#policy-time-mode').value === 'custom';
     find('[data-policy-time]').hidden = !custom;
     find('#policy-time-value').required = custom;
@@ -100,7 +101,7 @@ export function mountProjectSettings(shell) {
     event.preventDefault();
     if (!model?.canMutate) return;
     dirty = true;
-    void action(() => model.savePolicy(policyDraft(Object.fromEntries(new FormData(event.target)), model.context, !useDefaults && model.policy.Revision ? model.policy.Limits : null), '사용자가 실행 설정 저장', draftRevision));
+    void action(() => model.savePolicy(policyDraft(Object.fromEntries(new FormData(event.target)), model.context, model.policy.Revision ? model.policy.Limits : null), '사용자가 실행 설정 저장', draftRevision));
   };
   find('[data-policy-query]').onsubmit = event => { event.preventDefault(); void action(() => model.lookupPolicy(find('#settings-policy-revision').value)); };
   find('[data-approval-query]').onsubmit = event => { event.preventDefault(); void model?.lookupApproval(find('#settings-approval-command').value.trim()); };
