@@ -18,7 +18,8 @@
 @media (max-width: 700px) {
   .app-shell { display: block; }
   .app-shell .panel-separator-left { height: 24px; }
-  .app-shell .detail-area { max-height: 65dvh; }
-  .app-shell .task-area { min-height: 450px; }
+  .app-shell .work-layout { flex-direction: column-reverse; }
+  .app-shell .detail-area { width: 100%; flex: 0 0 auto; max-height: 65dvh; }
+  .app-shell .work-layout .task-area { flex: none; width: 100%; min-height: 450px; }
   .app-shell.graph-fullscreen { display: flex; }
 }

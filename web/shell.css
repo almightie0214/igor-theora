@@ -1414,27 +1414,6 @@ main {
     width: 85px;
   }
 }
-@media (max-width: 1000px) {
-  .work-layout:has(.detail-area:not([hidden])) {
-    flex-direction: column-reverse;
-    overflow: auto;
-  }
-  .detail-area {
-    width: 100%;
-    flex: 0 0 auto;
-    max-height: 55dvh;
-    border-left: 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .task-area {
-    min-height: 0;
-  }
-  .work-layout:has(.detail-area:not([hidden])) .task-area {
-    flex: none;
-    width: 100%;
-    min-height: 550px;
-  }
-}
 @media (max-width: 700px) {
   html,
   body,

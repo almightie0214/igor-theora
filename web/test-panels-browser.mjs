@@ -22,11 +22,14 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     testShell.openDetail(document.querySelector('[data-mode=graph]'));
     window.panelDraft = document.querySelector('#panel-draft');
   })()`);
-  for (const viewport of [1920, 1440, 1024, 320, 512]) {
+  for (const viewport of [1920, 1440, 1024, 1000, 900, 800, 320, 512]) {
     await command('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, deviceScaleFactor: 1, mobile: false });
     await frame();
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `overflow ${viewport}`);
     assert.ok(await evaluate('document.querySelector(".task-area").clientWidth') >= Math.min(300, viewport), `center ${viewport}`);
+    const arrangement = await evaluate(`({ stacked: document.querySelector('.app-shell').classList.contains('panels-stacked'), direction: getComputedStyle(document.querySelector('.work-layout')).flexDirection, disabled: document.querySelector('.panel-separator-right').getAttribute('aria-disabled') })`);
+    assert.equal(arrangement.direction, arrangement.stacked ? 'column-reverse' : 'row', `layout matches available space at ${viewport}`);
+    assert.equal(arrangement.disabled, String(arrangement.stacked));
     for (const side of ['left', 'right']) {
       assert.equal(await evaluate(`document.querySelector('.panel-separator-${side}').getClientRects().length > 0`), true);
     }
