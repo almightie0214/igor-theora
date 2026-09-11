@@ -45,8 +45,8 @@ export function mountPanelResize(root) {
     return [280, Math.max(280, Math.min(560, layout.clientWidth - 372))];
   }
   function refresh() {
-    const narrow = app.clientWidth <= 700;
-    const stacked = layout.clientWidth < 652;
+    const narrow = matchMedia('(max-width: 700px)').matches;
+    const stacked = narrow || layout.clientWidth < 652;
     app.classList.toggle('panels-stacked', stacked);
     app.classList.toggle('navigation-collapsed', prefs.leftCollapsed);
     sidebar.hidden = prefs.leftCollapsed;
