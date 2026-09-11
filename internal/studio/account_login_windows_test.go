@@ -26,6 +26,11 @@ func TestAccountLoginCreatesOnlyAfterVerification(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatal("cancel left account", rows, err)
 	}
+}
+
+func TestAccountLoginRejectsDuplicateIdentity(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "identity.sqlite"))
 	g := fixtureGrant("new-login")
 	g.name = "person@example.test"
 	account, err := s.activateVerifiedGrant(ctx, grantActivation{Command: "login"}, g)
@@ -38,9 +43,18 @@ func TestAccountLoginCreatesOnlyAfterVerification(t *testing.T) {
 	if _, err := s.activateVerifiedGrant(ctx, grantActivation{Command: "duplicate"}, fixtureGrant("new-login")); err == nil {
 		t.Fatal("duplicate identity accepted")
 	}
-	rows, err = s.OperatorAccounts(ctx)
+	rows, err := s.OperatorAccounts(ctx)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("duplicate left account", rows, err)
+	}
+}
+
+func TestAccountReloginRespectsLogoutFence(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "relogin.sqlite"))
+	account, err := s.activateVerifiedGrant(ctx, grantActivation{Command: "first"}, fixtureGrant("new-login"))
+	if err != nil {
+		t.Fatal(err)
 	}
 	disconnected, err := s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "logout", ID: account.ID, ExpectedRevision: 1, Action: "disconnect"})
 	if err != nil || disconnected.Active {
