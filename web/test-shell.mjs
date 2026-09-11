@@ -17,6 +17,7 @@ import { testWorkspaceBrowser } from './test-workspace-browser.mjs';
 import { testLayoutBrowser } from './test-layout-browser.mjs';
 import { testActivityBrowser } from './test-activity-browser.mjs';
 import { testStatusBrowser } from './test-status-browser.mjs';
+import { testGraphVisual } from './test-graph-visual.mjs';
 
 // Native browser acceptance without an npm/browser download. All runtime files
 // go to the caller's task scratch directory, never into the source tree.
@@ -84,6 +85,9 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
+  if (process.env.GRAPH_VISUAL_ONLY) {
+    await testGraphVisual(evaluate, command, scratch, origin);
+  } else {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await command('Page.navigate', { url: origin });
   for (let i = 0; i < 100; i++) {
@@ -179,6 +183,7 @@ try {
     await writeFile(path.join(scratch, `shell-${surface}-${width}.png`), Buffer.from(screenshot.data, 'base64'));
   }
   console.log('PASS: shell navigation, keyboard focus, detail retention, 320px layout, 10 theme contrasts, freshness, no dispatch/storage; 4 screenshots');
+  }
 } finally {
   if (ws?.readyState === WebSocket.OPEN) {
     await command('Browser.close').catch(() => {});

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { testViewportBrowser } from './test-viewport-browser.mjs';
+import { testGraphResize } from './test-graph-resize-browser.mjs';
 
 export async function testGraphBrowser(evaluate, command) {
   await evaluate(`(async () => {
@@ -112,6 +113,18 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(routing.covered, false, 'Task Edge paths must stay outside card interiors');
   assert.equal(routing.distinct, true, 'A→C must have its own visible route');
   assert.ok(routing.arrowSeparation > 10, 'B→C and A→C arrowheads must be separated');
+  await evaluate(`graphBundle.Tasks[1].Objective='긴 작업 제목 / very-long-unbroken-identity-'.repeat(16);
+    document.querySelector('[data-refresh]').click()`);
+  await wait(`document.querySelector('[data-task=b] strong').textContent.length > 400`);
+  await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  assert.equal(await evaluate(`(() => {
+    const card=document.querySelector('[data-task=b]'), box=card.parentElement.getBBox();
+    return box.height>160 && card.scrollHeight<=box.height+1 && card.scrollWidth<=box.width;
+  })()`), true, 'long titles grow the routed card rather than clipping or shrinking');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('foreignObject')).overflow`), 'visible', 'selection and parallel outlines extend beyond the card');
+  assert.equal(await evaluate(`document.querySelector('[data-goals]').innerText.includes('requires_success')`), false);
+  assert.match(await evaluate(`document.querySelector('[data-task=c]').textContent`), /선행 작업: 긴 작업 제목.*Task a/);
+  await testGraphResize(evaluate, command);
   await testViewportBrowser(evaluate, command);
   await evaluate('window.fetch = savedFetch');
   console.log('PASS: Task Graph edges, relations, single/modifier/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');

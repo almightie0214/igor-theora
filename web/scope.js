@@ -79,6 +79,12 @@ export function mountScope(shell, taskRoot) {
       label.textContent = mark ? `미리보기: ${mark}` : '';
       button.dataset.scopeMembership = mark;
     }
+    for (const canvas of taskRoot.querySelectorAll('[data-task-canvas]')) {
+      for (const edge of canvas.querySelectorAll('.task-edge')) {
+        const marks = [edge.dataset.from, edge.dataset.to].map(Task => scopeMark(model?.preview, { Goal: canvas.dataset.goal, Task }));
+        edge.dataset.scope = marks.includes('범위 밖') ? 'excluded' : marks.every(Boolean) ? 'included' : '';
+      }
+    }
   }
   function render() {
     const connected = !!model;

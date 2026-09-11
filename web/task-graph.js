@@ -15,6 +15,7 @@ const svgElement = (tag, attributes) => {
   return node;
 };
 const stateGlyphs = { succeeded: 'circle-check', active: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
+let canvasIdentity = 0;
 
 // Shares draft identities between list and Graph. All execution evidence is read
 // through the owner API; selection never publishes, previews or approves a scope.
@@ -65,6 +66,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         }
       }
     }
+    paintEdges();
     if (active) paintRecovery();
   }
   async function refreshStatuses(next) {
@@ -119,6 +121,19 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
       const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
       button.querySelector('[data-relation]').textContent = !r ? '' : button.dataset.task === active.task ? '상세 기준 Task' : r.before.includes(button.dataset.task) ? '← 선행' : r.after.includes(button.dataset.task) ? '→ 후속' : '∥ 의존성상 병렬 가능';
+      button.dataset.relation = !r ? '' : button.dataset.task === active.task ? 'current' : r.before.includes(button.dataset.task) ? 'before' : r.after.includes(button.dataset.task) ? 'after' : 'parallel';
+    }
+    paintEdges();
+  }
+
+  function paintEdges() {
+    for (const canvas of root.querySelectorAll('[data-task-canvas]')) {
+      const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
+      if (!goal) continue;
+      for (const line of canvas.querySelectorAll('.task-edge')) {
+        line.dataset.completed = String(status(goal, line.dataset.from).state === 'succeeded' && status(goal, line.dataset.to).state === 'succeeded');
+        line.dataset.related = String(active?.goal === goal.Bundle.ID && [line.dataset.from, line.dataset.to].includes(active.task));
+      }
     }
   }
 
@@ -130,7 +145,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     detailIdentity = identity;
     const container = shell.slot('detail');
     const r = relations(goal.Bundle, task.ID);
-    const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Key || id).join(', ') || '없음';
+    const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Objective || id).join(', ') || '없음';
     container.replaceChildren(element('h3', task.Objective), element('p', `${task.Key} · ${task.ID} · 상태: ${status(goal, task.ID).text}`),
       element('p', `선행: ${names(r.before)}`), element('p', `후속: ${names(r.after)}`), element('p', `의존성상 병렬 가능: ${names(r.parallel)}`),
       element('p', '병렬 관계는 현재 시작 후보가 아닙니다. active scope·capacity·workspace/effect는 Flow admission에서 다시 판정합니다.', 'muted'),
@@ -212,23 +227,42 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
 
   function graph(goal, tasks) {
     const container = element('div');
-    const { positions, routes, width, height } = graphLayout(goal.Bundle);
-    const svg = svgElement('svg', { width, height, 'aria-label': 'Task dependency Graph' });
+    const cards = new Map(tasks.map(task => {
+      const card = button(goal, task); card.classList.add('graph-card');
+      card.querySelector('[data-selected]').classList.add('sr-only');
+      card.querySelector('[data-relation]').classList.add('sr-only');
+      const incoming = (goal.Bundle.Edges || []).filter(e => e.To === task.ID);
+      const names = incoming.map(e => goal.Bundle.Tasks.find(t => t.ID === e.From)?.Objective || e.From);
+      card.append(element('span', names.length ? `선행 작업: ${names.join(', ')}. 완료 후 진행합니다.` : '선행 작업 없음.', 'sr-only'));
+      return [task.ID, card];
+    }));
+    const measure = element('div', undefined, 'graph-measure');
+    measure.setAttribute('aria-hidden', 'true');
+    measure.append(...cards.values()); root.append(measure);
+    const heights = new Map([...cards].map(([id, card]) => [id, Math.ceil(card.getBoundingClientRect().height)]));
+    measure.remove();
+    const { positions, routes, width, height } = graphLayout(goal.Bundle, heights);
+    const svg = svgElement('svg', { width, height, 'aria-label': '작업 의존성 그래프' });
+    svg.dataset.taskCanvas = ''; svg.dataset.goal = goal.Bundle.ID;
+    const complete = tasks.length === goal.Bundle.Tasks.length;
+    if (complete) { svg.dataset.layoutWidth = width; svg.dataset.layoutHeight = height; }
+    const markerID = `task-arrow-${++canvasIdentity}`;
+    const defs = svgElement('defs', {});
+    const marker = svgElement('marker', { id: markerID, markerWidth: 6, markerHeight: 6, refX: 5, refY: 3, orient: 'auto' });
+    marker.append(svgElement('path', { d: 'M 0 0 L 6 3 L 0 6 Z', fill: 'context-stroke' }));
+    defs.append(marker); svg.append(defs);
     const visible = new Set(tasks.map(t => t.ID));
     for (const { edge, path } of routes) {
       if (!visible.has(edge.From) || !visible.has(edge.To)) continue;
-      const line = svgElement('path', { d: path, class: 'task-edge' });
-      const title = svgElement('title', {});
-      title.textContent = `${edge.From} → ${edge.To} (${edge.Kind})`;
-      line.append(title);
+      const line = svgElement('path', { d: path, class: 'task-edge', 'marker-end': `url(#${markerID})`, 'aria-hidden': 'true' });
+      line.dataset.from = edge.From; line.dataset.to = edge.To;
       svg.append(line);
     }
     for (const task of tasks) {
       const p = positions.get(task.ID);
-      const box = svgElement('foreignObject', { x: p.x, y: p.y, width: 220, height: 160 });
-      box.append(button(goal, task)); svg.append(box);
+      const box = svgElement('foreignObject', { x: p.x, y: p.y, width: p.width, height: p.height });
+      box.append(cards.get(task.ID)); svg.append(box);
     }
-    const edges = element('p', `Task Edge (선행 → 후속): ${(goal.Bundle.Edges || []).map(e => `${e.From} → ${e.To} (${e.Kind})`).join('; ') || '없음'}`, 'muted');
     const identity = taskIdentity(goal.Bundle.Project, goal.Bundle.ID);
     if (!viewportStates.has(identity)) viewportStates.set(identity, { zoom: 1, left: 0, top: 0 });
     const viewport = graphViewport(svg, viewportStates.get(identity), canvas => {
@@ -236,8 +270,28 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       return nodes.find(node => selected.has(node.dataset.identity) && node.dataset.goal === active?.goal && node.dataset.task === active?.task)
         || nodes.find(node => selected.has(node.dataset.identity));
     });
-    viewports.push(viewport);
-    container.append(viewport.root, edges);
+    // Text wraps with the actual browser font. Re-route when owner status or
+    // scope labels change card height, preserving the user's viewport state.
+    const resize = new ResizeObserver(() => {
+      if (![...cards.values()].some(card => card.getBoundingClientRect().width)) return;
+      const measured = new Map([...cards].map(([id, card]) => [id, card.offsetHeight]));
+      const layout = graphLayout(goal.Bundle, measured);
+      if (complete) { svg.dataset.layoutWidth = layout.width; svg.dataset.layoutHeight = layout.height; }
+      for (const box of svg.querySelectorAll('foreignObject')) {
+        const p = layout.positions.get(box.firstElementChild.dataset.task);
+        for (const key of ['x', 'y', 'width', 'height']) box.setAttribute(key, p[key]);
+      }
+      const paths = [...svg.querySelectorAll('.task-edge')];
+      for (const route of layout.routes) {
+        const line = paths.find(p => p.dataset.from === route.edge.From && p.dataset.to === route.edge.To);
+        if (line) line.setAttribute('d', route.path);
+      }
+      viewport.remeasure();
+    });
+    for (const card of cards.values()) resize.observe(card, { box: 'border-box' });
+    viewports.push({ ...viewport, dispose() { resize.disconnect(); viewport.dispose(); } });
+    const legend = element('p', '✓ 선택 종료점 · 점선 외곽: 의존성상 병렬 가능 · 연결선: 선행 완료 후 진행', 'graph-legend');
+    container.append(viewport.root, legend);
     return container;
   }
 

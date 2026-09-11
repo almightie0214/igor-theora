@@ -986,21 +986,128 @@ main {
 }
 .task-graph-scroll {
   overflow: auto;
-  height: 350px;
+  height: 420px;
   max-height: 60dvh;
   overflow-anchor: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
 }
-.task-graph-scroll svg {
+.task-graph-scroll > svg {
   display: block;
 }
-.task-graph-scroll .task-node {
-  height: 150px;
-  overflow: auto;
+.task-graph-scroll foreignObject {
+  overflow: visible;
+}
+.graph-card {
+  position: relative;
+  width: 184px;
+  min-height: 124px;
+  height: auto;
+  justify-content: flex-start;
+  gap: 9px;
+  border-color: var(--border-strong, var(--border));
+}
+.graph-card strong {
+  font-size: 12px;
+  min-height: 22px;
+}
+.graph-card .node-code {
+  min-height: 19px;
+  padding-right: 24px;
+}
+.graph-card .node-code::before {
+  content: 'TASK ';
+}
+.graph-card .node-state {
+  max-width: 100%;
+  line-height: 1.5;
+}
+.graph-card[aria-pressed="true"] {
+  border-width: 1px;
+  box-shadow: 0 0 0 2px var(--selected), 0 0 0 3px var(--accent);
+}
+.graph-card[aria-pressed="true"]::before {
+  content: '✓';
+  position: absolute;
+  right: 13px;
+  top: 13px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--surface);
+  text-align: center;
+}
+.graph-card[data-relation="parallel"]:not([aria-pressed="true"]) {
+  outline: 1.5px dashed var(--success);
+  outline-offset: 4px;
+}
+.graph-card[data-relation]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+}
+.graph-card[data-state="succeeded"] {
+  background: color-mix(in srgb, var(--success-bg) 28%, var(--surface));
+}
+.graph-card[data-state="failed"] .node-state,
+.graph-card[data-state="parked"] .node-state {
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+.graph-card [data-scope-mark] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.graph-card[data-scope-membership]:not([data-scope-membership=""]) {
+  padding-bottom: 32px;
+}
+.graph-card[data-scope-membership]:not([data-scope-membership=""])::after {
+  content: attr(data-scope-membership);
+  position: absolute;
+  bottom: 9px;
+  right: 13px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.graph-card[data-scope-membership="범위 밖"] {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+}
+.graph-card[data-scope-membership="종료점"],
+.graph-card[data-scope-membership="포함 대상"] {
+  border-color: var(--accent);
+}
+.graph-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+.graph-legend {
+  padding: 8px 2px;
+  font-size: 10px;
+  color: var(--muted);
 }
 .task-edge {
   fill: none;
-  stroke: color-mix(in srgb, var(--accent) 35%, var(--muted));
+  stroke: color-mix(in srgb, var(--border) 70%, var(--muted));
   stroke-width: 1.7;
+}
+.task-edge[data-completed="true"] {
+  stroke: var(--success);
+}
+.task-edge[data-related="true"],
+.task-edge[data-scope="included"] {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.task-edge[data-scope="excluded"] {
+  stroke-dasharray: 4 4;
+  opacity: 0.45;
 }
 .graph-toolbar {
   display: flex;
@@ -1394,7 +1501,8 @@ main {
   }
 }
 @media (forced-colors: active) {
-  :focus-visible {
+  :focus-visible,
+  .graph-card[data-relation]:focus-visible {
     outline-color: Highlight;
   }
   .task-edge {

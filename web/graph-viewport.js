@@ -16,12 +16,19 @@ export function graphViewport(svg, state, selectedTask) {
   const level = document.createElement('output');
   level.dataset.zoomLevel = '';
   level.setAttribute('aria-label', 'Graph 확대 비율');
-  let bounds;
+  let bounds, restoredPosition;
   function visible() { return scroll.isConnected && scroll.clientWidth > 0 && scroll.clientHeight > 0; }
   function save() {
     if (!visible()) return;
+    // Browser clamping during a temporary smaller projection is not user input.
+    // Keep the requested position so a later owner status can restore it.
+    if (restoredPosition?.left === scroll.scrollLeft && restoredPosition?.top === scroll.scrollTop) return;
+    rememberPosition();
+  }
+  function rememberPosition() {
     state.left = scroll.scrollLeft;
     state.top = scroll.scrollTop;
+    restoredPosition = undefined;
   }
   function restore() {
     if (!visible()) return;
@@ -29,13 +36,18 @@ export function graphViewport(svg, state, selectedTask) {
       // Measure rendered nodes AND routed edges; layout estimates are not the
       // canvas authority. Include focus outlines and edge strokes in the margin.
       const box = svg.getBBox();
-      bounds = { x: box.x - 12, y: box.y - 12, width: Math.max(24, box.width + 24), height: Math.max(24, box.height + 24) };
+      const complete = svg.dataset.layoutWidth !== undefined;
+      const x = complete ? Math.min(0, box.x - 12) : box.x - 12;
+      const y = complete ? Math.min(0, box.y - 12) : box.y - 12;
+      bounds = { x, y, width: Math.max(Number(svg.dataset.layoutWidth) || 0, box.x + box.width + 12) - x,
+        height: Math.max(Number(svg.dataset.layoutHeight) || 0, box.y + box.height + 12) - y };
       svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
     }
     svg.setAttribute('width', bounds.width * state.zoom);
     svg.setAttribute('height', bounds.height * state.zoom);
     level.textContent = `${Math.round(state.zoom * 100)}%`;
     scroll.scrollTo(state.left, state.top);
+    restoredPosition = { left: scroll.scrollLeft, top: scroll.scrollTop };
   }
   function zoom(next, fit = false) {
     if (!visible()) return;
@@ -45,7 +57,7 @@ export function graphViewport(svg, state, selectedTask) {
     state.top = fit ? 0 : (scroll.scrollTop + scroll.clientHeight / 2) * ratio - scroll.clientHeight / 2;
     state.zoom = next;
     restore();
-    save();
+    rememberPosition();
   }
   function control(name, label, action) {
     const button = document.createElement('button');
@@ -70,7 +82,7 @@ export function graphViewport(svg, state, selectedTask) {
     const card = task.getBoundingClientRect(), viewport = scroll.getBoundingClientRect();
     scroll.scrollBy(card.left + card.width / 2 - viewport.left - scroll.clientWidth / 2,
       card.top + card.height / 2 - viewport.top - scroll.clientHeight / 2);
-    save();
+    rememberPosition();
     task.focus({ preventScroll: true });
   });
   scroll.addEventListener('scroll', save);
@@ -78,6 +90,7 @@ export function graphViewport(svg, state, selectedTask) {
   observer.observe(scroll);
   return {
     root, restore,
+    remeasure() { bounds = undefined; restore(); },
     updateSelection() { move.disabled = !selectedTask(svg); },
     dispose() { save(); observer.disconnect(); },
   };

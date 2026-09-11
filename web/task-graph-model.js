@@ -157,32 +157,60 @@ export function runStatus(run, detail = run.Result, diagnostics = []) {
 
 // Adjacent columns connect within their gap. Longer edges use separate lanes
 // above every card, with dedicated side channels and distinct destination ports.
-export function graphLayout(bundle) {
+export function graphLayout(bundle, heights = new Map()) {
   const layers = graphLayers(bundle), columns = new Map();
   layers.forEach((layer, col) => layer.forEach(task => columns.set(task.ID, col)));
   const edges = (bundle.Edges || []).filter(e => columns.has(e.From) && columns.has(e.To));
   const detours = edges.filter(e => columns.get(e.To) !== columns.get(e.From) + 1);
-  const gap = 40 + detours.length * 12, top = 16 + detours.length * 16;
+  const gap = 54 + detours.length * 12, top = 64 + detours.length * 16;
+  const cardHeight = task => Math.max(124, heights.get(task.ID) || 0);
+  const columnHeight = layer => layer.reduce((sum, task) => sum + cardHeight(task) + 46, -46);
+  const contentHeight = Math.max(294, ...layers.map(columnHeight));
   const positions = new Map();
-  layers.forEach((layer, col) => layer.forEach((task, row) => positions.set(task.ID, { x: col * (220 + gap) + 12, y: row * 180 + top })));
+  layers.forEach((layer, col) => {
+    const parentCenter = task => {
+      const parents = edges.filter(e => e.To === task.ID).map(e => positions.get(e.From)).filter(Boolean);
+      return parents.length ? parents.reduce((sum, p) => sum + p.y + p.height / 2, 0) / parents.length : 0;
+    };
+    layer.sort((a, b) => parentCenter(a) - parentCenter(b));
+    let y = top + (contentHeight - columnHeight(layer)) / 2;
+    for (const task of layer) {
+      const height = cardHeight(task);
+      positions.set(task.ID, { x: col * (184 + gap) + 25, y, width: 184, height });
+      y += height + 46;
+    }
+  });
   const port = (edge, key) => {
     const siblings = edges.filter(e => e[key] === edge[key]);
-    return 10 + 140 * (siblings.indexOf(edge) + 1) / (siblings.length + 1);
+    const height = positions.get(edge[key]).height;
+    return siblings.length === 1 ? height / 2 : 20 + (height - 40) * (siblings.indexOf(edge) + 1) / (siblings.length + 1);
   };
   const routes = edges.map(edge => {
     const from = positions.get(edge.From), to = positions.get(edge.To);
-    const start = { x: from.x + 220, y: from.y + port(edge, 'From') };
-    const end = { x: to.x - 4, y: to.y + port(edge, 'To') };
+    const start = { x: from.x + from.width, y: from.y + port(edge, 'From') };
+    const end = { x: to.x - 5, y: to.y + port(edge, 'To') };
     const lane = detours.indexOf(edge);
-    const points = lane < 0 ? [start, end] : [start,
+    const middle = (start.x + end.x) / 2;
+    if (lane < 0) return { edge, path: `M ${start.x} ${start.y} C ${middle} ${start.y} ${middle} ${end.y} ${end.x} ${end.y}` };
+    const points = [start,
       { x: start.x + 12 + lane * 6, y: start.y },
-      { x: start.x + 12 + lane * 6, y: 8 + lane * 16 },
-      { x: end.x - 12 - lane * 6, y: 8 + lane * 16 },
+      { x: start.x + 12 + lane * 6, y: 20 + lane * 16 },
+      { x: end.x - 12 - lane * 6, y: 20 + lane * 16 },
       { x: end.x - 12 - lane * 6, y: end.y }, end];
-    const path = points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
-    return { edge, path: `${path} m -8 -5 l 8 5 l -8 5` };
+    return { edge, path: roundedRoute(points) };
   });
-  return { positions, routes, width: Math.max(1, layers.length) * (220 + gap), height: top + Math.max(1, ...layers.map(l => l.length)) * 180 };
+  return { positions, routes, width: Math.max(1, layers.length) * (184 + gap), height: top + contentHeight + 40 };
+}
+
+function roundedRoute(points) {
+  const near = (a, b) => {
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    const ratio = distance ? Math.min(6, distance / 2) / distance : 0;
+    return `${a.x + (b.x - a.x) * ratio} ${a.y + (b.y - a.y) * ratio}`;
+  };
+  return `M ${points[0].x} ${points[0].y} ` + points.slice(1, -1).map((p, i) =>
+    `L ${near(p, points[i])} Q ${p.x} ${p.y} ${near(p, points[i + 2])}`).join(' ') +
+    ` L ${points.at(-1).x} ${points.at(-1).y}`;
 }
 
 export function graphLayers(bundle) {
