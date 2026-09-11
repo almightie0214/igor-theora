@@ -101,7 +101,9 @@ func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision
 		Routes        []RoleRoutePreference
 		Materials     []ProfileMaterial
 	}
-	if err := json.Unmarshal(content, &decoded); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
 		return ConfigRevision{}, err
 	}
 	if decoded.Project != project || decoded.SchemaVersion != result.SchemaVersion {

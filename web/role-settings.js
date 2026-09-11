@@ -13,7 +13,6 @@ export function mountRoleSettings(root) {
         <label for="role-choice">역할</label><select id="role-choice">${roles.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select>
         <p data-role-requirements></p>
         ${[['Provider', 'Provider'], ['Model', 'Model ID'], ['Protocol', '관측 protocol'], ['Effort', 'Reasoning effort'], ['Tier', 'Service tier (빈 값 허용)'], ['RequiredCapabilities', '추가 capability (쉼표 구분)']].map(([id, label]) => `<label for="role-${id}">${label}</label><input id="role-${id}" autocomplete="off" spellcheck="false" ${['Provider', 'Model', 'Protocol', 'Effort'].includes(id) ? 'required' : ''}>`).join('')}
-        <label for="role-reserve">명시적 local reserve tokens</label><input id="role-reserve" type="number" min="1" max="9007199254740991" step="1" required>
         <label for="role-accounts">로그인 계정</label><select id="role-accounts" required><option value="">계정 화면에서 로그인하세요</option></select>
         <button type="button" data-role-catalog>지원 모델 불러오기</button><p data-role-catalog-status role="status"></p><datalist id="role-model-options"></datalist>
         <p>선택한 계정만 사용합니다. 새 계정은 계정 화면에서 이 프로젝트에 연결하세요.</p>
@@ -49,7 +48,6 @@ export function mountRoleSettings(root) {
     const draft = roleDraft(model.current, find('#role-choice').value);
     for (const key of ['Provider', 'Model', 'Protocol', 'Effort', 'Tier']) find(`#role-${key}`).value = draft[key] ?? '';
     find('#role-RequiredCapabilities').value = (draft.RequiredCapabilities ?? []).join(', ');
-    find('#role-reserve').value = draft.LocalReserveTokens || '';
     find('#role-accounts').value = draft.FixedAccount || draft.ApprovedPool?.[0] || '';
     observedAccounts = [];
     draftRevision = model.current.Revision; dirty = false; model.validation = null;
@@ -61,8 +59,6 @@ export function mountRoleSettings(root) {
       if (value) route[key] = value;
     }
     route.RequiredCapabilities = find('#role-RequiredCapabilities').value.split(',').map(s => s.trim()).filter(Boolean);
-    route.LocalReserveTokens = Number(find('#role-reserve').value);
-    if (!Number.isSafeInteger(route.LocalReserveTokens) || route.LocalReserveTokens < 1) throw new Error('local reserve는 1 이상 안전한 정수여야 합니다.');
     const id = find('#role-accounts').value;
     const observation = observedAccounts.find(a => a.Account === id);
     if (!observation) throw new Error('계정을 선택하고 지원 모델 불러오기를 누르세요.');

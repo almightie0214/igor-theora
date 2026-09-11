@@ -20,7 +20,7 @@ func TestFlowInputProtectedUserWireOnResume(t *testing.T) {
 	if err := json.Unmarshal([]byte(c.Crew.content), &crew); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", LocalReserveTokens: 16000, FixedAccount: "account-a", CatalogRevisions: map[AccountID]string{"account-a": catalog}}
+	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", FixedAccount: "account-a", CatalogRevisions: map[AccountID]string{"account-a": catalog}}
 	route.Policy.ID, route.Policy.Revision = "openai", "1"
 	crew["Route"] = route
 	crew["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}

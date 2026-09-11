@@ -150,7 +150,7 @@ material과 T33/T37 accounting/private continuation을 보존한다.
 
 ## 현재 T44–T46 구현 계약
 
-현재 public API, 운영 command, exact observation/wire와 local estimate 지원 범위는 [production 계약](../studio-codex-production.md), token response source/retention 근거는 [client 계약](../studio-codex-client-contract.md)에 고정한다. T46은 별도 opt-in/ContextPolicy 경로가 아니다. 양수 local reserve와 명시적인 양수 wall allowance, 관측 window를 요구하며 percentage는 관측 metadata로만 남긴다. [보호 private reference](../studio-codex-private-continuation.md)는 정상 지원하지만 decoded contribution은 unknown이다. Envelope estimate는 원격 token/output/currency 보장이 아니며 해당 hard cap은 거부한다. 이 문서 수정은 queue 완료나 live acceptance를 대신하지 않는다.
+현재 public API, 운영 command, exact observation/wire와 local estimate 지원 범위는 [production 계약](../studio-codex-production.md), token response source/retention 근거는 [client 계약](../studio-codex-client-contract.md)에 고정한다. T46은 별도 opt-in/ContextPolicy 경로가 아니다. 관측 window 기반 시스템 reserve와 명시적인 양수 wall allowance를 요구하며 percentage는 관측 metadata로만 남긴다. [보호 private reference](../studio-codex-private-continuation.md)는 정상 지원하지만 decoded contribution은 unknown이다. Envelope estimate는 원격 token/output/currency 보장이 아니며 해당 hard cap은 거부한다. 이 문서 수정은 queue 완료나 live acceptance를 대신하지 않는다.
 
 ## T38/T39 재개와 정상 완료 경로
 

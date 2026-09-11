@@ -21,7 +21,7 @@ Flow-input wire-role coverage. Input exact-open authority and foreign Run/Lane
 rejection remain covered by `TestTaskMaterialExactOpenAndImmutableReopen`.
 
 The [Codex production contract](studio-codex-production.md) defines the final-wire
-estimate and explicit local reserve. The old Chat serialized-byte/output-reserve
+estimate and system-computed local reserve. The old Chat serialized-byte/output-reserve
 admission and parallel ComposeContext request path have been removed.
 
 The current context head is immutable. A resume must name that head and retain

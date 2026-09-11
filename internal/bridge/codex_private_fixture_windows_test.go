@@ -64,8 +64,6 @@ func TestProductionNodeRunCompactPrivateTerminal(t *testing.T) {
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	c := productionExample(t, rt, one, two, oc, tc)
 
-	c.Crew.Routes[0].LocalReserveTokens = 16000
-
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("private-policy-read-marker"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +88,6 @@ func TestProductionNodeRunPrivatePolicySettlement(t *testing.T) {
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	c := productionExample(t, rt, one, two, oc, tc)
-
-	c.Crew.Routes[0].LocalReserveTokens = 16000
 
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("private-policy-read-marker"), 0600); err != nil {
 		t.Fatal(err)

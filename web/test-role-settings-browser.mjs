@@ -34,12 +34,13 @@ export async function testRoleSettingsBrowser(evaluate, command) {
     document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=roles]').click();
   })()`);
   await waitFor('document.querySelector("#role-accounts").options.length === 2');
+  assert.equal(await evaluate('document.querySelector("#role-reserve")'), null);
   await evaluate(`document.querySelector('#role-accounts').value = 'account-a'; document.querySelector('[data-role-catalog]').click()`);
   await waitFor('document.querySelector("#role-model-options").options.length === 1');
   assert.equal(await evaluate('document.querySelector("#role-model-options option").value'), 'observed-model');
   assert.equal(await evaluate('roleCalls.some(([route]) => route === "/api/crew/publish")'), false, 'Refreshing catalog updates the draft without saving a role');
   await evaluate(`for (const [id, value] of Object.entries({ Provider: 'openai', Model: '<script>model</script>', Protocol: 'codex', Effort: 'high', RequiredCapabilities: 'text' })) { const el = document.querySelector('#role-' + id); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }
-    document.querySelector('#role-reserve').value = '16000'; document.querySelector('#role-accounts').value = 'account-a'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
+    document.querySelector('#role-accounts').value = 'account-a'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
   await waitFor('document.querySelector("[data-role-validation]").textContent.includes("unsupported_model")');
   assert.equal(await evaluate('roleCalls.some(([r]) => r === "/api/crew/publish")'), false);
   assert.equal(await evaluate('document.querySelector("[data-role-settings] script") !== null'), false);
@@ -56,6 +57,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   await waitFor('document.querySelector("[data-role-command]").textContent.includes("accepted") && !document.querySelector("[data-role-fields]").disabled');
   assert.equal(await evaluate('JSON.stringify(roleCalls.filter(([r]) => r === "/api/crew/publish")[0][1]) === JSON.stringify(roleCalls.filter(([r]) => r === "/api/crew/publish")[1][1])'), true);
   assert.match(await evaluate('document.querySelector("[data-role-command]").textContent'), /revision 2/);
+  assert.equal(await evaluate('roleCalls.filter(([r]) => r === "/api/crew/publish").some(([, b]) => b.Routes.some(r => "LocalReserveTokens" in r))'), false);
   await evaluate(`document.querySelector('#role-Model').value = 'edited'; document.querySelector('#role-Model').dispatchEvent(new Event('input', { bubbles: true })); roleConfig = { ...roleConfig, Revision: 3 }; document.querySelector('[data-role-refresh]').click()`);
   await waitFor('document.querySelector("[data-role-draft]").textContent.includes("충돌")');
   assert.equal(await evaluate('document.querySelector("#role-Model").value'), 'edited');

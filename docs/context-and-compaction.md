@@ -425,3 +425,36 @@ Model Invocation에는 input/cached tokens, cache boundary/key digest와 lineage
 ```
 
 Semantic summary는 선택적 index enrichment일 뿐 Model Invocation admission을 막는 critical path가 아니다.
+
+## System context headroom
+
+일반 역할 설정과 invocation 요청에는 수동 reserve 값이 없다. Crew는 모델·effort와
+계정별 catalog observation reference를 immutable route에 고정한다. Studio는 그 관측의
+`Window`를 사용하고, 그것이 없으면 관측된 `MaxWindow`를 사용한다. 둘 다 없으면 창을
+추정하지 않는다. 둘 다 있을 때 Window가 MaxWindow보다 크면 판정 불가다.
+
+현재 실행 정책은 `reserve = min(ceil(window / 8), 16000)`이다. 1/8은 입력 추정의
+불확실성과 다음 응답에 공간을 남기기 위한 로컬 정책 선택이며 provider의 보장이 아니다.
+작은 모델에서는 비례해서 줄여 고정 16000 때문에 실행이 막히는 것을 피한다. 128000
+이상 창에서는 기존 운영 여유분인 16000을 유지한다. 예를 들어 4096 창은 512를 남긴다.
+브라우저는 수동 입력이나 숨은 기본값을 보내지 않으며 별도 manager는 없다.
+
+지원 창은 2부터 2^31 tokens까지다. 2 창의 reserve는 1이며 실제 최소 envelope가
+입력 한도를 넘으면 context_capacity_exceeded가 된다. 창 누락·범위 밖·서로 모순되는
+관측은 unavailable(판정 불가)이고, 유효 창에서 최종 escaped JSON 추정치가
+`window-reserve`와 같으면 허용하며 크면 context_capacity_exceeded다. 기존 framing과
+wire byte 한도 검사는 유지한다. EffectiveInputPercent는 필수 근거가 아니며 누락을 채우지 않는다.
+
+Studio의 ContextObservation은 `Policy=codex-serialized-system-reserve`,
+`ReserveSource=system_window_eighth_capped_16000`, ContextTokens, ReserveTokens,
+EstimatedInputTokens와 EnvelopeBytes를 기존 실행 evidence 경로에 남긴다. 요청의
+RouteRevision이 원 catalog observation을 가리킨다. 이것은 원격 max output tokens,
+누적 token/cost budget, checkpoint 크기 또는 step cap이 아니다. Private decoded context는
+계속 unknown이며 strict budget 보장을 로컬 추정으로 대신하지 않는다.
+
+같은 Run은 고정된 catalog reference를 계속 사용하며 매 전송 전에 freshness·binding과
+최종 envelope를 다시 검사한다. 새 관측은 기존 Run의 창을 덮어쓰지 않는다. 만료되거나
+누락된 관측으로는 전송하지 않으며 새 설정/새 admission에서 새 관측을 선택해야 한다.
+정상 재개도 새 Flow claim/admission과 기존 budget/checkpoint/effect 정산 경계를 따른다.
+현재 route 형식 밖의 필드가 있는 실행 snapshot은 변환 없이 거절한다. 기존 admission,
+응답과 미정산 effect는 rewrite·초기화하지 않으며 과거 실행 증거는 당시 source와 함께 보존한다.

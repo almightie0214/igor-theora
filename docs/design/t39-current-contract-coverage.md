@@ -24,8 +24,7 @@ independent review acquisition/adjudication are retained in the task handoff.
 Current schema initialization, format validation, execution IDs, epochs,
 configuration CAS/digests, grant generations, external model/catalog identity and
 immutable command replay remain. Invalid or incomplete current lineage is rejected
-without rewriting stored data. The positive local reserve and wall allowance are
-explicit resource choices; neither is a hidden step cap or remote output guarantee.
+without rewriting stored data. The local reserve is system-computed and the wall allowance remains explicit; neither is a hidden step cap or remote output guarantee.
 
 ## Safety coverage retained under the current contract
 

@@ -3,7 +3,7 @@
 Private continuation and native function-name mapping are ordinary behavior of
 the single `codex-oauth` contract. There is no policy toggle, empty-policy path,
 legacy Body representation or alternate ordering rule. The route supplies a
-positive `LocalReserveTokens`; admission supplies an explicit positive wall
+server-computed context headroom; admission supplies an explicit positive wall
 allowance. Neither is a step ceiling or a remote output/token/cost guarantee.
 
 Studio captures reasoning material only from validated output_item.done frames.

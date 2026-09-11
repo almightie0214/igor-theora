@@ -9,7 +9,6 @@ import (
 
 func TestTerminalPrivateMirrorDoesNotReplaceDoneBytes(t *testing.T) {
 	r, _ := capacityFixture()
-	r.LocalReserveTokens = 16000
 
 	stream := reasoningSummaryStream(t, true)
 	original, err := DecodeCodexInvocation(r, []byte(stream))

@@ -9,7 +9,6 @@ import (
 
 func exactPrivateFixture() (InvocationRequest, []NativeCallMapping, []CodexPrivateMaterial) {
 	r, _ := capacityFixture()
-	r.LocalReserveTokens = 16000
 
 	source := "source-invocation"
 	call := InvocationToolCall{ID: "source-call", Invocation: source, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x"}`)}

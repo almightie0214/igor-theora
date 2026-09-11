@@ -9,7 +9,6 @@ func TestObservedRouteOptionsArePinnedAndDetached(t *testing.T) {
 	r.Protocol = "codex-oauth"
 	r.Effort = "high"
 	r.Tier = "priority"
-	r.LocalReserveTokens = 16000
 	r.CatalogRevisions = map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}
 	if err := validateRoute(r); err != nil {
 		t.Fatal(err)
@@ -19,13 +18,11 @@ func TestObservedRouteOptionsArePinnedAndDetached(t *testing.T) {
 	if canonical[0].CatalogRevisions["account-a"] != "catalog-a" {
 		t.Fatal("mutable catalog authority")
 	}
-	for _, field := range []string{"effort", "reserve", "protocol", "catalog"} {
+	for _, field := range []string{"effort", "protocol", "catalog"} {
 		candidate := canonical[0]
 		switch field {
 		case "effort":
 			candidate.Effort = ""
-		case "reserve":
-			candidate.LocalReserveTokens = 0
 		case "protocol":
 			candidate.Protocol = ""
 		case "catalog":

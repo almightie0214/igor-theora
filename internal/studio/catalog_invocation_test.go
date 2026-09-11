@@ -24,7 +24,7 @@ func TestCatalogInvocationIdentity(t *testing.T) {
 	r := invocationFixture()
 	r.Scope = InvocationScope{Provider: route.Scope.Provider, Principal: route.Scope.Principal, Model: route.Model, Protocol: route.Profile}
 	r.RouteRevision, r.CapabilityRevision = route.CatalogRevision, route.Profile
-	r.Effort, r.LocalReserveTokens = "high", 16000
+	r.Effort = "high"
 	before, digest, err := CanonicalInvocationRequest(r)
 	if err != nil {
 		t.Fatal(err)

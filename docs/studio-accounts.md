@@ -6,7 +6,7 @@ Flow owns provider/group/account/model capacity holds. Metadata and configured
 model names do not grant provider entitlement or execution permission.
 
 The current execution path requires OAuth acquisition, a current protected grant,
-an authenticated catalog, immutable Crew route, positive local reserve and wall
+an authenticated catalog, immutable Crew route, system context headroom and positive wall
 allowance. Operator create/login/status/observe/configure/refresh/disconnect
 commands are described in the [production contract](studio-codex-production.md).
 There is no API-key executor or static-model execution fallback.

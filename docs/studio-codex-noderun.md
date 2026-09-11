@@ -1,7 +1,7 @@
 # T38 production NodeRun composition
 
 Bridge calls AgentExecutor.ExecuteCodex with an immutable Crew `codex-oauth`
-route, a positive LocalReserveTokens value and an explicit positive wall budget.
+route and an explicit positive wall budget. Context headroom is computed by Studio.
 The current runtime has one native invocation path. The old text Tool loop and
 API-key HTTP executor have been removed.
 
@@ -135,7 +135,7 @@ native terminal, Tool receipt, known/unknown meters and Flow call settlement.
 Private output or unavailable live context/model metadata may produce a truthful
 park. Record that incompatibility rather than reporting live PASS.
 
-The local reserve is explicit operator configuration. Missing provider percent
+The local reserve is computed by Studio from the pinned model window. Missing provider percent
 stays missing and does not select another execution policy. After a fully settled
 no-send park, the optional Resume command uses Flow.ResumeParked and a new claim
 identity; it cannot authorize replay of an unknown effect or replace reconciliation.

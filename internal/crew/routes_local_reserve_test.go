@@ -1,19 +1,21 @@
 package crew
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
 )
 
-func TestRouteLocalReserveRevisionReopen(t *testing.T) {
+func TestRouteWithoutReserveRevisionReopen(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "reserve.sqlite")
+	path := filepath.Join(t.TempDir(), "route.sqlite")
 	db, store := openTestStore(t, path)
 	r := routeFixture()
 	r.Protocol, r.Effort = "codex-oauth", "low"
-	r.LocalReserveTokens = 16000
 
 	r.CatalogRevisions = map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}
 	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
@@ -21,21 +23,56 @@ func TestRouteLocalReserveRevisionReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Routes[0].LocalReserveTokens = 8000
+	c.Routes[0].Effort = "high"
 	if _, err = store.Publish(ctx, c); !errors.Is(err, ErrCommandConflict) {
-		t.Fatal("changed reserve replay accepted", err)
+		t.Fatal("changed route replay accepted", err)
 	}
 	c.Command, c.ExpectedRevision = "two", 1
 	second, err := store.Publish(ctx, c)
 	if err != nil || second.Digest == first.Digest {
-		t.Fatal("reserve not in immutable digest", err)
+		t.Fatal("route not in immutable digest", err)
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	_, reopened := openTestStore(t, path)
 	old, err := reopened.Query(ctx, "p", 1)
-	if err != nil || old.Routes[0].LocalReserveTokens != 16000 {
-		t.Fatal("old reserve lost", err)
+	if err != nil || old.Routes[0].Effort != "low" {
+		t.Fatal("old route lost", err)
+	}
+}
+
+func TestRouteUnknownStoredFieldsAreNotRewritten(t *testing.T) {
+	ctx := context.Background()
+	db, store := openTestStore(t, filepath.Join(t.TempDir(), "unknown.sqlite"))
+	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
+	if _, err := store.Publish(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := db.QueryRow("SELECT content FROM crew_revisions WHERE project='p' AND revision=1").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var content map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &content); err != nil {
+		t.Fatal(err)
+	}
+	var routes []map[string]json.RawMessage
+	if err := json.Unmarshal(content["Routes"], &routes); err != nil {
+		t.Fatal(err)
+	}
+	routes[0]["UnrecognizedPolicy"] = json.RawMessage(`16000`)
+	content["Routes"], _ = json.Marshal(routes)
+	raw, _ = json.Marshal(content)
+	digest := sha256.Sum256(raw)
+	if _, err := db.Exec("UPDATE crew_revisions SET content=?,digest=? WHERE project='p' AND revision=1", raw, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Query(ctx, "p", 1); err == nil {
+		t.Fatal("unknown stored policy accepted")
+	}
+	var after []byte
+	if err := db.QueryRow("SELECT content FROM crew_revisions WHERE project='p' AND revision=1").Scan(&after); err != nil || !bytes.Equal(raw, after) {
+		t.Fatal("stored evidence rewritten", err)
 	}
 }
