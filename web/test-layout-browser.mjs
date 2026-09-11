@@ -36,7 +36,7 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
   }
   await shot('rebuilt-settings-1920');
   assert.equal(await evaluate('document.querySelector(".head-metrics").getClientRects().length'), 0, 'Settings has no workspace counters');
-  for (const section of ['roles', 'execution', 'accounts', 'rotation', 'theme', 'general']) {
+  for (const section of ['roles', 'execution', 'accounts', 'theme', 'general']) {
     await evaluate(`document.querySelector('[data-settings-tab=${section}]').click()`);
     assert.equal(await evaluate('document.querySelectorAll("[data-settings-panel]:not([hidden])").length'), 1);
     assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), section);
@@ -48,11 +48,11 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
   await shot('rebuilt-workspace-empty-1920');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   await evaluate('document.querySelector("[data-page=settings]").click()');
-  for (const section of ['general', 'roles', 'execution', 'accounts', 'rotation', 'theme']) {
+  for (const section of ['general', 'roles', 'execution', 'accounts', 'theme']) {
     await evaluate(`document.querySelector('[data-settings-tab=${section}]').click()`);
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, '320px settings ' + section);
   }
   await evaluate('document.querySelector("[data-settings-tab=general]").click(); window.scrollTo(0,0)');
   await shot('rebuilt-settings-320');
-  console.log('PASS: reference settings geometry, six separate settings panels, preserved draft, workspace-only metrics, all settings at 320px; visual screenshots');
+  console.log('PASS: reference settings geometry, five separate settings panels, preserved draft, workspace-only metrics, all settings at 320px; visual screenshots');
 }

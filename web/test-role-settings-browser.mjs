@@ -6,7 +6,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
       if (await evaluate(expression)) return;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.fail(`Timed out: ${expression}`);
+    assert.fail(`Timed out: ${expression}: ${await evaluate('document.querySelector("[data-role-error]")?.textContent')} ${await evaluate('JSON.stringify(window.roleCalls)')}`);
   };
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js');
@@ -18,6 +18,9 @@ export async function testRoleSettingsBrowser(evaluate, command) {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
       else if (route === '/api/settings/query') value = { Project: 'project', Mutations: true };
+      else if (route === '/api/studio/accounts/query') value = { Project: 'project', Mutations: true, Accounts: [{ ID: 'account-a', Name: 'person@example.test', Active: true, Auth: 'ready' }] };
+      else if (route === '/api/studio/accounts/connections') value = ['account-a'];
+      else if (route === '/api/studio/rotation/query') value = { Provider: 'openai', Revision: 1 };
       else if (route === '/api/crew/current') value = roleConfig;
       else if (route === '/api/crew/query') value = roleReceipt;
       else if (route === '/api/studio/accounts/observe') value = { Project: b.Project, Account: b.Account, Catalog: { Revision: 'catalog-refreshed', Models: [{ ID: 'observed-model', Efforts: ['medium'], Tiers: [] }] } };
@@ -32,13 +35,13 @@ export async function testRoleSettingsBrowser(evaluate, command) {
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'memory-only';
     document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=roles]').click();
   })()`);
-  await waitFor('!document.querySelector("[data-role-fields]").disabled');
-  await evaluate(`document.querySelector('#role-accounts').value = 'account-a=old-catalog'; document.querySelector('[data-role-catalog]').click()`);
-  await waitFor('document.querySelector("#role-accounts").value === "account-a=catalog-refreshed"');
+  await waitFor('document.querySelector("#role-accounts").options.length === 2');
+  await evaluate(`document.querySelector('#role-accounts').value = 'account-a'; document.querySelector('[data-role-catalog]').click()`);
+  await waitFor('document.querySelector("#role-model-options").options.length === 1');
   assert.equal(await evaluate('document.querySelector("#role-model-options option").value'), 'observed-model');
   assert.equal(await evaluate('roleCalls.some(([route]) => route === "/api/crew/publish")'), false, 'Refreshing catalog updates the draft without saving a role');
   await evaluate(`for (const [id, value] of Object.entries({ Provider: 'openai', Model: '<script>model</script>', Protocol: 'codex', Effort: 'high', RequiredCapabilities: 'text' })) { const el = document.querySelector('#role-' + id); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }
-    document.querySelector('#role-reserve').value = '16000'; document.querySelector('#role-mode').value = 'fixed'; document.querySelector('#role-accounts').value = 'account-a=catalog-1'; document.querySelector('#role-policy').value = 'openai'; document.querySelector('#role-policy-revision').value = '1'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
+    document.querySelector('#role-reserve').value = '16000'; document.querySelector('#role-accounts').value = 'account-a'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
   await waitFor('document.querySelector("[data-role-validation]").textContent.includes("unsupported_model")');
   assert.equal(await evaluate('roleCalls.some(([r]) => r === "/api/crew/publish")'), false);
   assert.equal(await evaluate('document.querySelector("[data-role-settings] script") !== null'), false);
@@ -60,7 +63,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("#role-Model").value'), 'edited');
   assert.equal(await evaluate('document.querySelector("[data-role-save]").disabled'), true);
   await evaluate(`document.querySelector('[data-role-reset]').click(); document.querySelector('#role-history-revision').value = '2'; document.querySelector('[data-role-query]').requestSubmit()`);
-  await waitFor('document.querySelector("[data-role-history]").textContent.includes("observed-model")');
+  await waitFor('document.querySelector("[data-role-history]").textContent.includes("설정 기록")');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);

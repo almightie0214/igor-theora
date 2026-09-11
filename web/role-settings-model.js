@@ -39,6 +39,17 @@ export class RoleSettingsController {
     this.validation = result;
     return result.Valid && result.Issues.length === 0;
   }
+  async accountChoices() {
+    const [result, connections, policy] = await Promise.all([
+      this.api('/api/studio/accounts/query', { Project: this.project }),
+      this.api('/api/studio/accounts/connections', { Project: this.project }),
+      this.api('/api/studio/rotation/query', { Project: this.project, Provider: 'openai', Revision: 0 }),
+    ]);
+    if (result?.Project !== this.project || !Array.isArray(result.Accounts) || !Array.isArray(connections) || policy?.Provider !== 'openai') throw new Error('계정을 불러오지 못했습니다. 계정 화면에서 프로젝트 연결을 확인하세요.');
+    this.accounts = result.Accounts.filter(a => a.Active && a.Auth === 'ready' && connections.includes(a.ID)).map(a => ({ ID: a.ID, Name: a.Name }));
+    this.accountPolicy = { ID: 'openai', Revision: String(policy.Revision) };
+    return this.accounts;
+  }
   async observeAccounts(ids) {
     if (!this.canMutate) throw new Error('현재 역할 설정과 권한을 먼저 조회하세요.');
     if (!ids.length || ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) throw new Error('조회할 계정을 중복 없이 선택하세요.');

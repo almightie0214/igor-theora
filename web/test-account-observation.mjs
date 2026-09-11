@@ -10,6 +10,7 @@ const observation = {
 };
 const controller = new AccountSettingsController('project', async (route, body) => {
   requests.push({ route, body });
+  if (route.endsWith('/connections')) return [];
   if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: [account] };
   return new Promise(resolve => { release = () => resolve(observation); });
 }, () => {});

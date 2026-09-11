@@ -90,5 +90,5 @@ func codexTokenGrant(wire codexTokenResponse, refresh string, identity codexIden
 		clear(payload)
 		return verifiedGrant{}, ErrUnavailable
 	}
-	return verifiedGrant{provider: "openai", issuer: CodexProfile().Issuer, subject: identity.subject, workspace: identity.workspace, payload: &CredentialInput{value: payload}}, nil
+	return verifiedGrant{provider: "openai", issuer: CodexProfile().Issuer, subject: identity.subject, workspace: identity.workspace, name: identity.name, payload: &CredentialInput{value: payload}}, nil
 }

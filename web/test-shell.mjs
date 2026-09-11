@@ -86,7 +86,14 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
-  if (process.env.GRAPH_VISUAL_ONLY) {
+  if (process.env.ACCOUNT_LOGIN_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-account-login]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await evaluate('window.originalFetch = window.fetch');
+    await testAccountSettingsBrowser(evaluate, command);
+    await testRoleSettingsBrowser(evaluate, command);
+  } else if (process.env.GRAPH_VISUAL_ONLY) {
     await testGraphVisual(evaluate, command, scratch, origin);
   } else {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -166,7 +173,7 @@ try {
   await testSettingsBrowser(evaluate, command);
   await testRoleSettingsBrowser(evaluate, command);
   await testAccountSettingsBrowser(evaluate, command);
-  await testRotationSettingsBrowser(evaluate, command);
+  assert.equal(await evaluate('document.querySelector("[data-settings-tab=rotation]")'), null);
   await testActivityBrowser(evaluate);
   await testStatusBrowser(evaluate, command, scratch);
   await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);

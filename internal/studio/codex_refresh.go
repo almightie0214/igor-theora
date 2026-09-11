@@ -30,7 +30,7 @@ func (e codexExchange) refresh(ctx context.Context, payload []byte) (verifiedGra
 	if err != nil {
 		return verifiedGrant{}, err
 	}
-	identity := codexIdentity{old.Subject, old.Workspace}
+	identity := codexIdentity{subject: old.Subject, workspace: old.Workspace}
 	if wire.ID != nil {
 		identity, err = verifyCodexIdentity(*wire.ID, e.keys)
 		if err != nil {

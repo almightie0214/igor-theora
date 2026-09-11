@@ -8,7 +8,6 @@ import { taskListView } from './task-list.js';
 import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
 import { mountAccountSettings } from './account-settings.js';
-import { mountRotationSettings } from './rotation-settings.js';
 import { mountDevelopmentSession } from './development-session.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
@@ -58,12 +57,11 @@ export function mountTasks(shell) {
   const scope = mountScope(shell, root);
   const settings = mountProjectSettings(shell);
   const accounts = mountAccountSettings(shell);
-  const rotation = mountRotationSettings(shell);
   const development = mountDevelopmentSession(shell);
   const activity = mountActivity(shell);
   shell.onViewChange((page, section) => {
     if (!model) return;
-    const queries = { roles: settings.refreshRoles, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
+    const queries = { roles: settings.refreshRoles, execution: settings.refresh, accounts: accounts.refresh };
     if (page === 'settings') void queries[section]?.();
     if (page === 'agents') void activity.refreshAgents();
   });
@@ -166,7 +164,6 @@ export function mountTasks(shell) {
     scope.connect(project, (route, body) => api(route, body));
     settings.connect(project, (route, body) => api(route, body));
     accounts.connect(project, (route, body) => api(route, body));
-    rotation.connect(project, (route, body) => api(route, body));
     development.connect(project, (route, body) => api(route, body));
     activity.connect(project, (route, body) => api(route, body));
     shell.setProject(project);

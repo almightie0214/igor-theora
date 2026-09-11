@@ -14,6 +14,7 @@ import (
 // Payload is a provider-private envelope; persistence does not parse OAuth wire.
 type verifiedGrant struct {
 	provider, issuer, subject, workspace string
+	name                                 string
 	payload                              *CredentialInput
 }
 
@@ -51,7 +52,7 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		if _, found, e := accountReplay(ctx, tx, c.Command, request); e != nil || found {
 			return ErrConflict
 		}
-		old, e := accountAt(ctx, tx, c.Account)
+		old, e := activationAccount(ctx, tx, c)
 		if e != nil {
 			return e
 		}
@@ -75,6 +76,9 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		out.CredentialRevision = revision
 		out.Spec.Auth = AuthReady
 		out.Spec.Active = true // only a completed, explicit login/reconnect enables the grant
+		if g.name != "" {
+			out.Spec.Name = g.name
+		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO studio_credential_metadata VALUES(?,?,?,?,?)`, revision, old.ID, "oauth", principal, out.AuthGeneration); e != nil {
 			return ErrUnavailable
 		}
@@ -91,6 +95,19 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		return AccountSnapshot{}, err
 	}
 	return out, nil
+}
+
+// New login targets exist only in memory until verified activation commits.
+// A cancelled or failed login leaves no account row or credential metadata.
+func activationAccount(ctx context.Context, tx *sql.Tx, c grantActivation) (AccountSnapshot, error) {
+	if c.Account != "" {
+		return accountAt(ctx, tx, c.Account)
+	}
+	if c.ExpectedRevision != 0 || c.AuthGeneration != 0 || c.CredentialRevision != "" {
+		return AccountSnapshot{}, ErrConflict
+	}
+	id, err := newID("account-")
+	return AccountSnapshot{ID: AccountID(id), ConfigurationRevision: 1, Spec: AccountSpec{Provider: "openai", Name: "OpenAI 로그인 계정", Concurrency: 1}}, err
 }
 
 func bindGrantPrincipal(ctx context.Context, tx *sql.Tx, old AccountSnapshot, g verifiedGrant) (string, error) {
