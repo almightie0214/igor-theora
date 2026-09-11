@@ -29,7 +29,9 @@ export function graphViewport(svg, state, selectedTask) {
       // Measure rendered nodes AND routed edges; layout estimates are not the
       // canvas authority. Include focus outlines and edge strokes in the margin.
       const box = svg.getBBox();
-      bounds = { x: box.x - 12, y: box.y - 12, width: Math.max(24, box.width + 24), height: Math.max(24, box.height + 24) };
+      const x = Math.min(0, box.x - 12), y = Math.min(0, box.y - 12);
+      bounds = { x, y, width: Math.max(Number(svg.dataset.layoutWidth) || 0, box.x + box.width + 12) - x,
+        height: Math.max(Number(svg.dataset.layoutHeight) || 0, box.y + box.height + 12) - y };
       svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
     }
     svg.setAttribute('width', bounds.width * state.zoom);
@@ -78,6 +80,7 @@ export function graphViewport(svg, state, selectedTask) {
   observer.observe(scroll);
   return {
     root, restore,
+    remeasure() { bounds = undefined; restore(); },
     updateSelection() { move.disabled = !selectedTask(svg); },
     dispose() { save(); observer.disconnect(); },
   };
