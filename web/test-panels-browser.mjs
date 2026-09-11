@@ -22,7 +22,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     testShell.openDetail(document.querySelector('[data-mode=graph]'));
     window.panelDraft = document.querySelector('#panel-draft');
   })()`);
-  for (const viewport of [1920, 1440, 1024, 1000, 960, 900, 800, 701, 700, 690, 680, 660, 650, 320, 512]) {
+  for (const viewport of [1920, 1440, 1024, 1000, 960, 900, 800, 701, 700, 699, 690, 680, 660, 650, 320, 512]) {
     await command('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, deviceScaleFactor: 1, mobile: false });
     await frame();
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `overflow ${viewport}`);
@@ -31,6 +31,14 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     assert.equal(arrangement.direction, arrangement.stacked ? 'column-reverse' : 'row', `layout matches available space at ${viewport}`);
     assert.equal(arrangement.disabled, String(arrangement.stacked));
     assert.equal(await evaluate('document.querySelector(".panel-separator-left").getAttribute("aria-disabled")'), String(viewport <= 700));
+    if (viewport <= 700) {
+      const saved = await evaluate('localStorage.getItem("theora.display")');
+      await key('right', 'ArrowLeft');
+      await evaluate(`(() => { const h=document.querySelector('.panel-separator-right');
+        for (const type of ['pointerdown', 'pointermove', 'pointerup']) h.dispatchEvent(new PointerEvent(type, { bubbles:true, isPrimary:true, pointerId:7, button:0, clientX:type==='pointerdown'?200:230 }));
+      })()`);
+      assert.equal(await evaluate('localStorage.getItem("theora.display")'), saved, 'disabled mobile inputs preserve desktop preference');
+    }
     for (const side of ['left', 'right']) {
       assert.equal(await evaluate(`document.querySelector('.panel-separator-${side}').getClientRects().length > 0`), true);
     }
