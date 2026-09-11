@@ -60,3 +60,9 @@ Context의 미전송 거절은 실제 context 원본을 참조하는 action으�
 Loop 종료는 동일 Studio transaction에서 최신 계량·action 상태를 다시 읽고
 checkpoint/종료 메타데이터만 병합한다. 사후 확인은 원본 Run의 immutable budget
 identity를 따라 현재 누적 계정에 반영하며, 후속 Run의 head와 실행 권한을 바꾸지 않는다.
+
+후속 Run으로 head가 이동한 뒤 도착한 원본 응답도 원본 Run의 budget identity로
+현재 누적 계정에 반영한다. 원본 record/사용량의 동일 bytes replay는 계량과 action을
+반복하지 않으며, 닫힌 이전 실행의 네트워크 지연을 후속 실행 시간에 다시 합산하지 않는다.
+Tool intent 뒤 실행 전 claim이 회수되면 원래 Tool owner가 확인한 미실행 결과를
+실패 receipt로 저장한다. 실제 파일·프로세스 효과에 진입한 경우의 불확실성은 유지한다.

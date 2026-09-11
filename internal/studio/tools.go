@@ -111,11 +111,16 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	if err != nil || !fresh {
 		return r, err
 	}
-	if err := validateLoopEffect(ctx); err != nil {
-		return r, err
+	var source []byte
+	err = validateLoopEffect(ctx)
+	attempted := err == nil
+	if attempted {
+		source, err = s.executeFileTool(ctx, m, c)
 	}
-	source, err := s.executeFileTool(ctx, m, c)
 	source = fileToolResult(c, &r, source, err)
+	if !attempted {
+		r.Status = ToolFailed
+	} // This intent owner never entered the filesystem effect.
 	receipt, err := json.Marshal(r)
 	if err != nil {
 		return ToolResult{}, err

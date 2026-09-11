@@ -1,8 +1,10 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 
 	"database/sql"
 	"encoding/json"
@@ -26,6 +28,17 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		var old, digest []byte
+		err := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='response'`, out.Dispatch).Scan(&old, &digest)
+		if err == nil {
+			if !bytes.Equal(old, raw) || !bytes.Equal(digest, responseDigest(raw)) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		if err := validateOriginalCallFacts(ctx, tx, out); err != nil {
 			return err
 		}

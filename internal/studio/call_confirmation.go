@@ -181,6 +181,9 @@ func validateOriginalCallFacts(ctx context.Context, tx *sql.Tx, out DispatchEvid
 	for _, record := range records {
 		switch record.Effect {
 		case "not_dispatched":
+			if err := validateUnsentUsage(out.OAuth.Result.Usage); err != nil {
+				return err
+			}
 			if out.Status > 0 || original == "terminated" {
 				return ErrConflict
 			}

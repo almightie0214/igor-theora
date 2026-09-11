@@ -76,10 +76,10 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return r, err
 	}
 	// Recheck after durable intent, before any external effect.
-	if err := validateLoopEffect(ctx); err != nil {
-		return r, err
-	}
-	if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
+	if err = validateLoopEffect(ctx); err != nil {
+		r.Status = ToolFailed
+		r.Error = "process claim revoked before activation"
+	} else if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"
 	} else if digest, e := processExecutable(c.Executable); e != nil {
