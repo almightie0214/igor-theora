@@ -363,7 +363,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       void refreshStatuses(next);
       // Keep draft endpoints even when hidden or removed; never silently approve
       // a different scope. A later preview validates their exact owner identities.
-      if (active) {
+      if (active && next) {
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
         if (task) { void detail(goal, task); shell.restoreDetail?.(); }

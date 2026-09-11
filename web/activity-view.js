@@ -1,4 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
+import { runLabel } from './run-detail-model.js';
 import { stageLabel } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
@@ -56,7 +57,7 @@ export function mountActivity(shell) {
       container.replaceChildren();
       const table = document.createElement("table");
       table.innerHTML =
-        "<thead><tr><th>작업</th><th>단계</th><th>현재 작업 상태·이유</th><th>이 실행의 상태</th><th>시도</th></tr></thead>";
+        "<thead><tr><th>작업</th><th>단계</th><th>현재 작업 상태·이유</th><th>이 실행의 상태</th><th>시도 구분</th></tr></thead>";
       const body = document.createElement("tbody");
       for (const run of projection.Flow.Data.Runs) {
         const task = projection.Flow.Data.Runtime?.Snapshot?.Bundle?.Tasks?.find(t => t.ID === run.Task);
@@ -67,7 +68,7 @@ export function mountActivity(shell) {
           text('td', stageLabel(stage?.Key)),
           text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 작업 상태 미확인'),
           text("td", runStatus(run, run.Result, runDiagnostics(run, projection.Studio, goal))),
-          text("td", String(run.Ordinal)),
+          text("td", `${runLabel(run, projection)} · 시작 시각 미보고`),
         );
         body.append(row);
       }
