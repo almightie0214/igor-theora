@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-type codexIdentity struct{ subject, workspace string }
+type codexIdentity struct{ subject, workspace, name string }
 
 // strictOAuthJSON rejects duplicate members at every depth before typed decoding.
 func strictOAuthJSON(raw []byte, out any) error {
@@ -109,12 +109,14 @@ func verifyCodexIdentity(token string, keys map[string]*rsa.PublicKey) (codexIde
 
 func parseCodexIdentity(raw []byte, now time.Time) (codexIdentity, error) {
 	var c struct {
-		Iss  string          `json:"iss"`
-		Sub  string          `json:"sub"`
-		Aud  json.RawMessage `json:"aud"`
-		Azp  json.RawMessage `json:"azp"`
-		Exp  int64           `json:"exp"`
-		Auth struct {
+		Iss   string          `json:"iss"`
+		Sub   string          `json:"sub"`
+		Aud   json.RawMessage `json:"aud"`
+		Azp   json.RawMessage `json:"azp"`
+		Exp   int64           `json:"exp"`
+		Email string          `json:"email"`
+		Name  string          `json:"name"`
+		Auth  struct {
 			Workspace string `json:"chatgpt_account_id"`
 		} `json:"https://api.openai.com/auth"`
 	}
@@ -131,7 +133,14 @@ func parseCodexIdentity(raw []byte, now time.Time) (codexIdentity, error) {
 	if !codexAudience(c.Aud, c.Azp) {
 		return empty, ErrUnavailable
 	}
-	return codexIdentity{c.Sub, c.Auth.Workspace}, nil
+	name := c.Email
+	if name == "" {
+		name = c.Name
+	}
+	if name != "" && !validKey(name) {
+		return empty, ErrUnavailable
+	}
+	return codexIdentity{c.Sub, c.Auth.Workspace, name}, nil
 }
 
 func codexAudience(raw json.RawMessage, authorizedParty json.RawMessage) bool {

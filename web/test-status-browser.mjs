@@ -85,7 +85,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
   await evaluate('statusOffline=true; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-task-status=t]").title.includes("조회 실패")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task-status=t]").title'),/선행 대기/);
-  assert.equal(await evaluate('statusCalls.every(r=>["/api/flow/tasks/query","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/studio/accounts/query"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
+  assert.equal(await evaluate('statusCalls.every(r=>["/api/flow/tasks/query","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
   await evaluate('window.fetch=statusFetch');
   console.log('PASS: eleven stop scenarios share graph/list/detail/history state, historical cause isolation, auth effect fence, conditional navigation, failed-read invalidation; 3 screenshots');
 }

@@ -32,7 +32,7 @@ func TestVerifiedGrantIdentityAndDisposal(t *testing.T) {
 	command := activationFor(a, "activate-one")
 	g := fixtureGrant("subject-one")
 	a, err := s.activateVerifiedGrant(ctx, command, g)
-	if err != nil || a.PrincipalRef == "" || a.AuthGeneration != 1 || a.ConfigurationRevision != 1 || len(g.payload.value) != 0 {
+	if err != nil || a.PrincipalRef == "" || a.AuthGeneration != 1 || a.ConfigurationRevision != 2 || len(g.payload.value) != 0 {
 		t.Fatalf("activation: %+v %v", a, err)
 	}
 	if _, err = s.activateVerifiedGrant(ctx, command, fixtureGrant("subject-one")); !errors.Is(err, ErrConflict) {
@@ -59,8 +59,9 @@ func assertGrantReconnect(t *testing.T, db *sql.DB, s *Store, path string, a Acc
 	ctx := context.Background()
 	var err error
 	old := a.CredentialRevision
+	configuration := a.ConfigurationRevision
 	a, err = s.activateVerifiedGrant(ctx, activationFor(a, "reconnect"), fixtureGrant("subject-one"))
-	if err != nil || a.AuthGeneration != 2 || a.ConfigurationRevision != 1 {
+	if err != nil || a.AuthGeneration != 2 || a.ConfigurationRevision != configuration {
 		t.Fatalf("reconnect: %v", err)
 	}
 	var count int

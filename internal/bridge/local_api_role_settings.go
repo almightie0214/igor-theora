@@ -22,6 +22,9 @@ type localRoleValidationResult struct {
 }
 
 func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
+	h.routes["/api/studio/role/accounts"] = localRoute{execute: localCommand(func(ctx context.Context, _ localQuery) (any, error) {
+		return h.roleAccountChoices(ctx, owner, runtime)
+	})}
 	h.routes["/api/crew/current"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.QueryCurrent(ctx, crew.ProjectKey(c.Project))
 	})}
@@ -39,6 +42,9 @@ func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
 			return result, nil
 		}
 		check, issues := h.roleRouteCheck(config, c.Route)
+		if err := h.checkConnectedAccounts(ctx, &issues); err != nil {
+			return nil, err
+		}
 		if len(issues) > 0 {
 			result.Issues = issues
 			return result, nil
@@ -97,10 +103,27 @@ func (h *LocalAPI) authorizeCrewAccounts(ctx context.Context, owner crew.Root, c
 	}
 	for _, route := range c.Routes {
 		_, issues := h.roleRouteCheck(base, route)
+		if err := h.checkConnectedAccounts(ctx, &issues); err != nil {
+			return err
+		}
 		if len(issues) > 0 {
 			return studio.ErrPolicyAuthority
 		}
 	}
+	return nil
+}
+
+func (h *LocalAPI) checkConnectedAccounts(ctx context.Context, issues *[]studio.RoleRouteIssue) error {
+	if len(*issues) == 0 {
+		return nil
+	}
+	accounts, err := h.accountAuthority.ConnectedAccounts(ctx, crew.ProjectKey(h.config.Project))
+	if err != nil {
+		return err
+	}
+	*issues = slices.DeleteFunc(*issues, func(issue studio.RoleRouteIssue) bool {
+		return issue.Code == "account_not_allowed" && slices.Contains(accounts, crew.AccountID(issue.Account))
+	})
 	return nil
 }
 

@@ -14,3 +14,8 @@ CREATE TABLE crew_receipts (
  PRIMARY KEY(project,command),
  FOREIGN KEY(project,revision) REFERENCES crew_revisions(project,revision)
 );
+CREATE TABLE crew_account_connections (
+ project TEXT NOT NULL,
+ account TEXT NOT NULL,
+ PRIMARY KEY(project,account)
+);

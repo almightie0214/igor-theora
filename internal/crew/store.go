@@ -53,7 +53,11 @@ func checkSchema(ctx context.Context, tx *sql.Tx) error {
 	if version != ConfigSchemaVersion {
 		return fmt.Errorf("%w: %d", ErrUnsupportedSchema, version)
 	}
-	return nil
+	rows, err := tx.QueryContext(ctx, "SELECT project,account FROM crew_account_connections LIMIT 0")
+	if err != nil {
+		return fmt.Errorf("%w: account connections unavailable", ErrUnsupportedSchema)
+	}
+	return rows.Close()
 }
 
 // transaction serializes local access before snapshot acquisition. Every checked

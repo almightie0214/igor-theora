@@ -39,18 +39,25 @@ export class RoleSettingsController {
     this.validation = result;
     return result.Valid && result.Issues.length === 0;
   }
+  async accountChoices() {
+    const result = await this.api('/api/studio/role/accounts', { Project: this.project });
+    if (result?.Project !== this.project || !Array.isArray(result.Accounts) || !result.Policy) throw new Error('프로젝트 계정을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
+    this.accounts = result.Accounts.map(a => ({ ID: a.ID, Name: a.Name, CatalogRevision: a.CatalogRevision, Models: (a.Models ?? []).map(m => ({ ID: m.ID, Efforts: structuredClone(m.Efforts), Tiers: structuredClone(m.Tiers) })), Issue: a.Issue }));
+    this.accountPolicy = structuredClone(result.Policy);
+    return this.accounts;
+  }
   async observeAccounts(ids) {
     if (!this.canMutate) throw new Error('현재 역할 설정과 권한을 먼저 조회하세요.');
-    if (!ids.length || ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) throw new Error('조회할 계정을 중복 없이 선택하세요.');
+    if (!ids.length || new Set(ids).size !== ids.length) throw new Error('사용할 계정을 선택하세요.');
     this.busy = true; this.error = ''; this.changed();
     try {
-      const observations = [];
-      for (const id of ids) {
-        const result = await this.api('/api/studio/accounts/observe', { Project: this.project, Account: id });
-        if (result?.Project !== this.project || result.Account !== id || typeof result.Catalog?.Revision !== 'string' || !result.Catalog.Revision || !Array.isArray(result.Catalog.Models) || result.Catalog.Models.some(model => typeof model.ID !== 'string' || !model.ID)) throw new Error('계정 카탈로그 응답이 일치하지 않습니다.');
-        observations.push({ Account: id, Revision: result.Catalog.Revision, Models: result.Catalog.Models.map(model => ({ ID: model.ID, Efforts: model.Efforts, Tiers: model.Tiers })) });
-      }
-      return observations;
+      const accounts = await this.accountChoices();
+      return ids.map(id => {
+        const a = accounts.find(a => a.ID === id);
+        if (!a) throw new Error('이 프로젝트에서 사용할 수 없는 계정입니다. 관리자에게 계정 연결을 요청하세요.');
+        if (a.Issue || !a.CatalogRevision) throw new Error('저장된 모델 목록이 없거나 만료됐습니다. 관리자에게 AI 계정 화면에서 모델·사용량 새로고침을 요청하세요.');
+        return { Account: id, Revision: a.CatalogRevision, Models: a.Models };
+      });
     } finally { this.busy = false; this.changed(); }
   }
   async check(route, baseRevision) {

@@ -6,7 +6,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
       if (await evaluate(expression)) return;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.fail(`Timed out: ${expression}`);
+    assert.fail(`Timed out: ${expression}: ${await evaluate('document.querySelector("[data-role-error]")?.textContent')} ${await evaluate('JSON.stringify(window.roleCalls)')}`);
   };
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js');
@@ -18,9 +18,10 @@ export async function testRoleSettingsBrowser(evaluate, command) {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
       else if (route === '/api/settings/query') value = { Project: 'project', Mutations: true };
+      else if (route.startsWith('/api/studio/accounts/')) return { ok: false, status: 403, json: async () => ({ Error: 'authority_denied' }) };
+      else if (route === '/api/studio/role/accounts') value = { Project: 'project', Policy: { ID: 'openai', Revision: '1' }, Accounts: [{ ID: 'account-a', Name: 'person@example.test', CatalogRevision: 'catalog-refreshed', Models: [{ ID: 'observed-model', Efforts: ['medium'], Tiers: [] }] }] };
       else if (route === '/api/crew/current') value = roleConfig;
       else if (route === '/api/crew/query') value = roleReceipt;
-      else if (route === '/api/studio/accounts/observe') value = { Project: b.Project, Account: b.Account, Catalog: { Revision: 'catalog-refreshed', Models: [{ ID: 'observed-model', Efforts: ['medium'], Tiers: [] }] } };
       else if (route === '/api/studio/role/validate') value = { ...b, Valid: !roleInvalid, Issues: roleInvalid ? [{ Account: 'account-a', Code: roleInvalid }] : [], Catalogs: [] };
       else if (route === '/api/crew/publish') {
         value = roleReceipt ??= { Project: b.Project, Revision: b.ExpectedRevision + 1, SchemaVersion: b.SchemaVersion, Digest: Array(32).fill(2), Registry: b.Registry, Contracts: b.Contracts, Materials: b.Materials, Routes: b.Routes };
@@ -32,13 +33,13 @@ export async function testRoleSettingsBrowser(evaluate, command) {
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'memory-only';
     document.querySelector('[data-connect]').requestSubmit(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=roles]').click();
   })()`);
-  await waitFor('!document.querySelector("[data-role-fields]").disabled');
-  await evaluate(`document.querySelector('#role-accounts').value = 'account-a=old-catalog'; document.querySelector('[data-role-catalog]').click()`);
-  await waitFor('document.querySelector("#role-accounts").value === "account-a=catalog-refreshed"');
+  await waitFor('document.querySelector("#role-accounts").options.length === 2');
+  await evaluate(`document.querySelector('#role-accounts').value = 'account-a'; document.querySelector('[data-role-catalog]').click()`);
+  await waitFor('document.querySelector("#role-model-options").options.length === 1');
   assert.equal(await evaluate('document.querySelector("#role-model-options option").value'), 'observed-model');
   assert.equal(await evaluate('roleCalls.some(([route]) => route === "/api/crew/publish")'), false, 'Refreshing catalog updates the draft without saving a role');
   await evaluate(`for (const [id, value] of Object.entries({ Provider: 'openai', Model: '<script>model</script>', Protocol: 'codex', Effort: 'high', RequiredCapabilities: 'text' })) { const el = document.querySelector('#role-' + id); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }
-    document.querySelector('#role-reserve').value = '16000'; document.querySelector('#role-mode').value = 'fixed'; document.querySelector('#role-accounts').value = 'account-a=catalog-1'; document.querySelector('#role-policy').value = 'openai'; document.querySelector('#role-policy-revision').value = '1'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
+    document.querySelector('#role-reserve').value = '16000'; document.querySelector('#role-accounts').value = 'account-a'; roleInvalid = 'unsupported_model'; document.querySelector('[data-role-form]').requestSubmit()`);
   await waitFor('document.querySelector("[data-role-validation]").textContent.includes("unsupported_model")');
   assert.equal(await evaluate('roleCalls.some(([r]) => r === "/api/crew/publish")'), false);
   assert.equal(await evaluate('document.querySelector("[data-role-settings] script") !== null'), false);
@@ -60,11 +61,12 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("#role-Model").value'), 'edited');
   assert.equal(await evaluate('document.querySelector("[data-role-save]").disabled'), true);
   await evaluate(`document.querySelector('[data-role-reset]').click(); document.querySelector('#role-history-revision').value = '2'; document.querySelector('[data-role-query]').requestSubmit()`);
-  await waitFor('document.querySelector("[data-role-history]").textContent.includes("observed-model")');
+  await waitFor('document.querySelector("[data-role-history]").textContent.includes("설정 기록")');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('roleCalls.some(([r]) => /claim|dispatch|approve|settle/.test(r))'), false);
+  assert.equal(await evaluate('roleCalls.some(([route]) => route === "/api/studio/accounts/observe")'), false, 'Project editor never requests remote global observation');
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: role settings browser validation, fixed account, exact retry, stale draft, history and narrow layout');
 }

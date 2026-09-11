@@ -20,8 +20,9 @@ import (
 // OAuthAttemptStatus contains no login material. Unknown IDs (including attempts
 // lost on restart) are interrupted and can never resume a code exchange.
 type OAuthAttemptStatus struct {
-	ID    string
-	State string
+	ID      string
+	State   string
+	Account AccountID `json:",omitempty"`
 }
 
 // OAuthLogin is a one-time handoff, not a status/query or persistence DTO.
@@ -78,12 +79,9 @@ func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID, expecte
 	if a.closed || len(a.attempts) >= 128 {
 		return OAuthLogin{}, ErrUnavailable
 	}
-	old, err := a.store.Account(ctx, account)
-	if err != nil || old.Spec.Provider != "openai" {
-		return OAuthLogin{}, ErrUnavailable
-	}
-	if old.Revision != expectedRevision {
-		return OAuthLogin{}, ErrConflict
+	old, err := a.loginTarget(ctx, account, expectedRevision)
+	if err != nil {
+		return OAuthLogin{}, err
 	}
 	id, err := oauthRandom()
 	if err != nil {
@@ -102,7 +100,7 @@ func (a *CodexAcquisition) Begin(ctx context.Context, account AccountID, expecte
 		return OAuthLogin{}, ErrUnavailable
 	}
 	life, cancel := context.WithTimeout(context.Background(), a.ttl)
-	attempt := &codexAttempt{OAuthAttemptStatus{id, "waiting"}, cancel, make(chan struct{})}
+	attempt := &codexAttempt{OAuthAttemptStatus{ID: id, State: "waiting"}, cancel, make(chan struct{})}
 	a.attempts[id] = attempt
 	command := grantActivation{Command: "oauth-" + id, Account: account, ExpectedRevision: old.Revision, AuthGeneration: old.AuthGeneration, CredentialRevision: old.CredentialRevision}
 	go a.serve(life, attempt, listener, command, state, verifier)
@@ -117,7 +115,7 @@ func (a *CodexAcquisition) Status(id string) OAuthAttemptStatus {
 	if p := a.attempts[id]; p != nil {
 		return p.status
 	}
-	return OAuthAttemptStatus{id, "interrupted"}
+	return OAuthAttemptStatus{ID: id, State: "interrupted"}
 }
 
 func (a *CodexAcquisition) Cancel(id string) OAuthAttemptStatus {
@@ -181,9 +179,13 @@ func (a *CodexAcquisition) serve(ctx context.Context, p *codexAttempt, listener 
 		a.mu.Unlock()
 		grant, err := a.wire.exchange(ctx, code, verifier, a.redirect)
 		if err == nil {
-			_, err = a.store.activateVerifiedGrant(ctx, command, grant)
+			var activated AccountSnapshot
+			activated, err = a.store.activateVerifiedGrant(ctx, command, grant)
 			if err == nil {
 				stateResult = "activated"
+				a.mu.Lock()
+				p.status.Account = activated.ID
+				a.mu.Unlock()
 			}
 		}
 	case <-ctx.Done():
@@ -204,6 +206,20 @@ func (a *CodexAcquisition) serve(ctx context.Context, p *codexAttempt, listener 
 	a.mu.Lock()
 	p.status.State = stateResult
 	a.mu.Unlock()
+}
+
+func (a *CodexAcquisition) loginTarget(ctx context.Context, id AccountID, revision uint64) (AccountSnapshot, error) {
+	if id == "" && revision == 0 {
+		return AccountSnapshot{}, nil
+	}
+	old, err := a.store.Account(ctx, id)
+	if err != nil || old.Spec.Provider != "openai" {
+		return AccountSnapshot{}, ErrUnavailable
+	}
+	if old.Revision != revision {
+		return AccountSnapshot{}, ErrConflict
+	}
+	return old, nil
 }
 
 func codexCallback(r *http.Request, state, redirect string) (string, bool) {

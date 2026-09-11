@@ -4,7 +4,7 @@ const actions = ['create', 'rename', 'configure', 'disable', 'disconnect'];
 // Never retain arbitrary response fields or provider diagnostics in UI state.
 function account(value) {
   if (!value || !value.ID || !revision(value.Revision) || typeof value.Active !== 'boolean') throw new Error('account evidence');
-  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority', 'Concurrency', 'Workspace', 'QuotaGroup', 'CredentialRevision'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
+  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority', 'Concurrency', 'Connected'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
 }
 export function loginDestination(value) {
   const url = new URL(value);
@@ -20,14 +20,15 @@ export class AccountSettingsController {
     if (this.busy) return;
     this.busy = true; this.freshness = 'loading'; this.error = ''; this.changed();
     try {
-      const result = await this.api(`${base}/query`, { Project: this.project });
+      const [result, connections] = await Promise.all([this.api(`${base}/query`, { Project: this.project }), this.api(`${base}/connections`, { Project: this.project })]);
+      if (!Array.isArray(connections)) throw new Error('connections');
       if (result?.Project !== this.project || typeof result.Mutations !== 'boolean' || !Array.isArray(result.Accounts)) throw new Error('evidence');
-      this.accounts = result.Accounts.map(account); this.mutations = result.Mutations; this.freshness = 'current';
-    } catch { this.freshness = 'stale'; this.error = '전역 account 조회 실패 · 관리자 권한/연결을 확인하세요. 기존 표시는 이전 snapshot입니다.'; }
+      this.accounts = result.Accounts.map(account).map(a => ({ ...a, Connected: connections.includes(a.ID) })); this.mutations = result.Mutations; this.freshness = 'current';
+    } catch { this.freshness = 'stale'; this.error = '계정을 불러오지 못했습니다. 연결과 관리 권한을 확인한 뒤 새로고침하세요.'; }
     finally { this.busy = false; this.changed(); }
   }
   checkRevision(id, expected) {
-    if (!revision(expected) || this.accounts.find(a => a.ID === id)?.Revision !== expected) throw new Error('초안 revision 충돌 · 최신 account를 다시 선택하세요.');
+    if (!revision(expected) || this.accounts.find(a => a.ID === id)?.Revision !== expected) throw new Error('계정 상태가 변경되었습니다. 새로고침한 뒤 다시 선택하세요.');
   }
   async observe(id) {
     if (!this.canMutate) return;
@@ -78,16 +79,28 @@ export class AccountSettingsController {
   }
   async begin(id, expected, open) {
     if (!this.canMutate || ['waiting', 'verifying'].includes(this.login?.State)) return;
-    this.checkRevision(id, expected);
+    if (id) this.checkRevision(id, expected);
     this.busy = true; this.error = ''; this.changed();
     try {
       const result = await this.api(`${base}/login/begin`, { Project: this.project, RequestID: this.commandID(), Account: id, Revision: expected });
       if (!result?.ID) throw new Error('attempt');
-      this.login = { ID: result.ID, State: 'waiting' };
+      this.login = { ID: result.ID, State: 'waiting', Account: id };
       // One-shot handoff only: no URL in command receipt, DOM, storage or logs.
       open(loginDestination(result.URL).href);
-    } catch { this.error = 'OAuth 시작/창 열기 결과 미확인 · 자동 재전송하지 않습니다. 상태 조회 또는 시도 취소 후 다시 연결하세요. ID를 받지 못했다면 5분 만료 후 새로 시작하세요.'; }
+    } catch { this.error = '로그인 창을 열지 못했거나 응답을 확인하지 못했습니다. 상태 확인 또는 취소 후 다시 로그인하세요. 확인할 수 없으면 5분 뒤 다시 시도하세요.'; }
     finally { this.busy = false; this.changed(); }
+  }
+  async connect(id) {
+    if (!this.canMutate) return;
+    this.busy = true; this.error = ''; this.changed();
+    try {
+      const result = await this.api(`${base}/connect`, { Project: this.project, Account: id });
+      if (result?.Project !== this.project || result.Account !== id) throw new Error('connection');
+    } catch { this.error = '로그인은 완료됐지만 프로젝트 연결을 확인하지 못했습니다. 이 프로젝트에서 사용을 눌러 다시 연결하세요.'; }
+    finally { this.busy = false; this.changed(); }
+    if (this.error) return;
+    await this.refresh();
+    await this.observe(id);
   }
   async loginAction(action) {
     if (this.busy || !this.login?.ID || !['status', 'cancel'].includes(action) || (action === 'cancel' && !this.mutations)) return;
@@ -96,10 +109,14 @@ export class AccountSettingsController {
     try {
       const result = await this.api(`${base}/login/${action}`, { Project: this.project, RequestID: this.commandID(), Attempt: this.login.ID });
       if (result?.ID !== this.login.ID || !['waiting', 'verifying', 'activated', 'failed', 'cancelled', 'timed_out', 'interrupted', 'untracked'].includes(result.State)) throw new Error('attempt');
-      this.login = { ID: result.ID, State: result.State }; activated = result.State === 'activated';
-      if (result.State === 'untracked') this.error = '현재 session에서 이전 시도를 추적할 수 없어 화면 추적만 종료했습니다. 원격 취소/실패 증거가 아닙니다. Account를 새로고침한 뒤 명시적으로 새 OAuth를 시작하세요. 이전 시도가 남아 있으면 만료를 기다리세요.';
-    } catch { this.error = 'OAuth 상태 조회/취소 실패 · 성공으로 처리하지 않습니다. 서버 재시작 시 이전 시도는 복구되지 않습니다.'; }
+      this.login = { ID: result.ID, State: result.State, Account: result.Account || this.login.Account }; activated = result.State === 'activated' && this.completedLogin !== result.ID;
+      if (activated) this.completedLogin = result.ID;
+      if (result.State === 'untracked') this.error = '이전 로그인 상태를 확인할 수 없습니다. 계정을 새로고침하세요. 연결되지 않았다면 이전 로그인 창을 닫고 5분 뒤 다시 로그인하세요.';
+    } catch { this.error = '로그인 상태를 확인하지 못했습니다. 연결을 확인하고 다시 상태 확인을 누르세요.'; }
     finally { this.busy = false; this.changed(); }
-    if (activated) await this.refresh();
+    if (activated) {
+      await this.refresh();
+      if (this.login.Account && this.canMutate) await this.connect(this.login.Account);
+    }
   }
 }
