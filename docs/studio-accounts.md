@@ -76,7 +76,9 @@ through refresh and “이 프로젝트에서 사용”. Role validation and pub
 set in addition to host RoleAccounts and the immutable base's approved routes.
 Other Projects receive no authorization implicitly.
 
-New connections use operational concurrency 1 and priority 0. Studio initializes
+New connections use operational concurrency 1 and priority 0. Explicit verified
+login also enables an unconfigured zero-capacity target with concurrency 1 and
+advances its configuration revision; existing positive limits are preserved. Studio initializes
 an absent selection policy to continuity when a ready account is connected; an
 existing policy is preserved. The ordinary UI has no priority, rotation or call
 limit editor. Role selection uses a named account and authenticated catalog; it

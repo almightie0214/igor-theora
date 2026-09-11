@@ -76,6 +76,12 @@ func (s *Store) activateVerifiedGrant(ctx context.Context, c grantActivation, g 
 		out.CredentialRevision = revision
 		out.Spec.Auth = AuthReady
 		out.Spec.Active = true // only a completed, explicit login/reconnect enables the grant
+		// Login is the product's enable action. An unconfigured registration target
+		// must not require the removed manual capacity form after authentication.
+		if out.Spec.Concurrency == 0 {
+			out.Spec.Concurrency = 1
+			out.ConfigurationRevision++
+		}
 		if g.name != "" {
 			out.Spec.Name = g.name
 		}

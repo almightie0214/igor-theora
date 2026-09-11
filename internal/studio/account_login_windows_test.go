@@ -72,3 +72,29 @@ func TestAccountReloginRespectsLogoutFence(t *testing.T) {
 		t.Fatal(connected, err)
 	}
 }
+
+func TestAccountLoginEnablesUnconfiguredTarget(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "unconfigured.sqlite"))
+	created, err := s.CreateOAuthAccount(ctx, OperatorAccountCommand{Command: "register", Name: "unconfigured"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Account(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Spec.Concurrency != 0 {
+		t.Fatal("fixture must require configuration")
+	}
+	active, err := s.activateVerifiedGrant(ctx, activationFor(old, "login"), fixtureGrant("unconfigured"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.Spec.Concurrency != 1 || active.ConfigurationRevision != old.ConfigurationRevision+1 {
+		t.Fatal(active)
+	}
+	if !accountEligible(active, admittedRoute{Provider: "openai", Protocol: CodexProtocol}) {
+		t.Fatal("login still requires manual capacity")
+	}
+}
