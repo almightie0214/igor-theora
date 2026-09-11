@@ -61,7 +61,7 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
       document.querySelector('#task-project').value='p'; document.querySelector('#task-bearer').value='fixture';
       document.querySelector('[data-connect]').requestSubmit()`);
     await wait(`document.querySelectorAll('[data-task]').length===${count === 'selfhost' ? 14 : count}`);
-    await evaluate(`document.querySelector('[data-task=D]').click();document.querySelector('[data-close-detail]').click()`);
+    await evaluate(`document.querySelector('[data-task=D] [data-task-detail]').click();document.querySelector('[data-close-detail]').click()`);
     if (!process.env.GRAPH_BASELINE) {
       await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
       metrics.push({ dataset: count, ...await inspectGraph(evaluate) });

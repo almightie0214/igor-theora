@@ -45,15 +45,28 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 5, 'Graph is the default view');
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
-  await evaluate('document.querySelector("[data-task=b]").click()');
+  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
+  await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").click()');
   await verifyPrimaryHover(evaluate, command);
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("대기 이유:")');
   const endpoints = await evaluate('document.querySelector("[data-endpoints]").textContent');
   await evaluate('document.querySelectorAll(".goal-nav")[2].click()');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 1);
-  assert.equal(await evaluate('document.querySelector("[data-endpoints]").textContent'), endpoints);
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /필터에 가려진 선택 1개/);
   assert.equal(await evaluate('document.querySelector("#task-goal-filter").value'), 'g2');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.querySelector("[data-mode=list]").click(); document.querySelector("[data-task=e] [data-endpoint-check]").scrollIntoView({block:"center"})');
+  await command('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const touch = await evaluate('(() => {const r=document.querySelector("[data-task=e] [data-endpoint-check]").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
+  await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
+  await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await wait('document.querySelector("[data-task=e] [data-endpoint-check]").checked');
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /종료점 2개.*가려진 선택 1개/);
+  await evaluate('document.querySelector("[data-mode=graph]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-task=e] [data-endpoint-check]").checked'), true, 'cross-Goal touch selection survives view switch');
+  await evaluate('document.querySelector("[data-task=e] [data-endpoint-check]").click()');
+  await command('Emulation.setTouchEmulationEnabled', { enabled: false });
+
   await evaluate('document.querySelector("#task-goal-filter").value = ""; document.querySelector("#task-goal-filter").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 5, 'Narrow layouts can clear the sidebar filter');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
@@ -83,7 +96,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     await writeFile(path.join(scratch, `workspace-fixture-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
   }
   await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false });
-  await evaluate('document.querySelector("[data-task=b]").click(); document.querySelector("[data-zoom-fit]").click(); window.scrollTo(0, 0); document.activeElement.blur()');
+  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click(); document.querySelector("[data-zoom-fit]").click(); window.scrollTo(0, 0); document.activeElement.blur()');
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const detailShot = await command('Page.captureScreenshot', { captureBeyondViewport: false });
   await writeFile(path.join(scratch, 'workspace-fixture-detail.png'), Buffer.from(detailShot.data, 'base64'));

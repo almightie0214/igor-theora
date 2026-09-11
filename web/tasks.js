@@ -33,7 +33,7 @@ export function mountTasks(shell) {
       <div class="view-toggle" role="group" aria-label="Task 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
       <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
     </div>
-    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 Goal</label><select id="task-goal-filter"><option value="">모든 Goal</option></select><details class="workspace-help"><summary>선택 안내</summary><p>Task 클릭으로 종료점 선택과 상세 열기. Shift/Ctrl/Command 조합으로 복수 선택. 검색과 Goal 필터는 표시만 바꾸며 실행 범위에 영향을 주지 않습니다.</p></details><p data-list-status role="status">목록 조회 전</p></div>
+    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 Goal</label><select id="task-goal-filter"><option value="">모든 Goal</option></select><details class="workspace-help"><summary>선택 안내</summary><p>종료점 체크박스로 여러 작업을 추가·해제합니다. Task 본문은 상세를 엽니다. 체크박스는 Space 또는 터치로도 조작할 수 있습니다. 검색과 Goal 필터는 표시만 바꾸며 실행 범위에 영향을 주지 않습니다.</p></details><p data-list-status role="status">목록 조회 전</p></div>
     <div data-goals></div><div class="boardbottom">${icon("git-branch")}Task 간 의존성<span>선택한 종료점과 필요한 선행 작업을 확인하세요.</span></div>`;
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);

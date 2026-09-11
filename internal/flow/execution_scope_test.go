@@ -114,3 +114,31 @@ func TestExecutionScopeKeepsFailedAndParked(t *testing.T) {
 		}
 	}
 }
+
+// Issue #204: explicit endpoint selection permits both siblings and ancestors.
+func TestExecutionScopeCheckboxEndpoints(t *testing.T) {
+	s := scopeFixture()
+	s.Bundle.Edges = []TaskEdge{
+		{From: "a", To: "d", Kind: RequiresSuccess},
+		{From: "b", To: "d", Kind: RequiresSuccess},
+		{From: "c", To: "d", Kind: RequiresSuccess},
+		{From: "d", To: "e", Kind: RequiresSuccess},
+	}
+	s.Nodes["b"] = NodeSnapshot{State: NodeRunning, ActiveRun: "existing-b"}
+	for _, tc := range []struct {
+		endpoints []TaskID
+		want      []TaskID
+	}{
+		{[]TaskID{"a", "b", "c"}, []TaskID{"a", "b", "c"}},
+		{[]TaskID{"d"}, []TaskID{"a", "b", "c", "d"}},
+		{[]TaskID{"a", "d"}, []TaskID{"a", "b", "c", "d"}},
+	} {
+		d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, tc.endpoints...))
+		if err != nil || !reflect.DeepEqual(requiredScopeIDs(d), tc.want) {
+			t.Fatalf("endpoints %v: %+v, %v", tc.endpoints, d, err)
+		}
+		if len(d.Required[1].ActiveRuns) != 1 || d.Required[1].ActiveRuns[0].Run != "existing-b" {
+			t.Fatalf("running predecessor evidence lost: %+v", d.Required[1])
+		}
+	}
+}

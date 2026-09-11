@@ -45,32 +45,35 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
   await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
-  await evaluate('document.querySelector("[data-task=b]").click()');
+  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("물리 resource 대기: capacity_wait")');
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
   assert.match(await evaluate('document.querySelector("[data-task=a]").textContent'), /선행/);
   assert.match(await evaluate('document.querySelector("[data-task=c]").textContent'), /병렬 가능/);
   assert.match(await evaluate('document.querySelector("[data-task=d]").textContent'), /후속/);
   assert.match(await evaluate('document.querySelector("[data-slot=detail]").textContent'), /Source overlap 위험: 미보고/);
-  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-task=b]").click()');
-  assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1);
-  for (const modifier of ['shiftKey', 'ctrlKey', 'metaKey']) {
-    await evaluate(`document.querySelector('[data-task=c]').dispatchEvent(new MouseEvent('click', { bubbles: true, ${modifier}: true }))`);
-    assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 2);
-    await evaluate(`document.querySelector('[data-task=c]').dispatchEvent(new MouseEvent('click', { bubbles: true, ${modifier}: true }))`);
-    assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1);
-  }
-  for (const [key, code, vk] of [['Enter', 'Enter', 13], [' ', 'Space', 32]]) {
-    await evaluate('document.querySelector("[data-task=c]").focus()');
-    await command('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, modifiers: 8 });
-    await command('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers: 8 });
-  }
-  assert.equal(await evaluate('document.querySelectorAll("[data-task][aria-pressed=true]").length'), 1, 'keyboard toggles once per activation');
+  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-task=b] [data-task-detail]").click()');
+  assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check]:checked").length'), 0, 'detail leaves endpoints unchanged');
+  await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").click()');
+  for (const task of ['a', 'c']) await evaluate(`document.querySelector('[data-task=${task}] [data-endpoint-check]').click()`);
+  assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check]:checked").length'), 3, 'dependent endpoints coexist without modifiers');
+  await evaluate('document.querySelector("[data-task=a] [data-endpoint-check]").click()');
+  await evaluate('document.querySelector("[data-task=c] [data-endpoint-check]").focus()');
+  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await command('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check]:checked").length'), 1, 'native Space toggles once');
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-task=b]").getAttribute("aria-pressed")'), 'true');
+  assert.equal(await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").checked'), true);
   await evaluate('document.querySelector("#task-search").value = "Task c"; document.querySelector("#task-search").dispatchEvent(new Event("input"))');
   assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /g \/ b/);
-  await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); runtimeFails = true; document.querySelector("[data-task=b]").click()');
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /필터에 가려진 선택 1개/);
+  await evaluate('document.querySelector("[data-remove-endpoint]").click()');
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /종료점 0개/);
+  assert.equal(await evaluate('document.activeElement.matches("[data-endpoints]")'), true, 'last removal preserves focus on the selection group');
+  await evaluate('document.querySelector("[data-task=c] [data-endpoint-check]").click(); document.querySelector("[data-clear-endpoints]").click()');
+  assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check]:checked").length'), 0);
+
+  await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); runtimeFails = true; document.querySelector("[data-task=b] [data-task-detail]").click()');
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("조회 실패")');
   assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(r))'), true, 'selection never dispatches mutations or preview');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
@@ -79,8 +82,8 @@ export async function testGraphBrowser(evaluate, command) {
   // Reject out-of-order reads and mismatched revisions rather than attaching
   // evidence from the previously selected Task/Graph to the current detail.
   await evaluate(`window.pendingRuntime = [];
-    document.querySelector('[data-task=b]').click();
-    document.querySelector('[data-task=c]').click();
+    document.querySelector('[data-task=b] [data-task-detail]').click();
+    document.querySelector('[data-task=c] [data-task-detail]').click();
     pendingRuntime[1]({ ok: true, json: async () => ({ Snapshot: { Bundle: { ...graphBundle, Graph: { ID: 'graph', Revision: 2 } } } }) });`);
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("revision 불일치")');
   await evaluate(`pendingRuntime[0]({ ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle }, Frontier: { Nodes: {} }, Nodes: {} }) });`);
@@ -127,5 +130,5 @@ export async function testGraphBrowser(evaluate, command) {
   await testGraphResize(evaluate, command);
   await testViewportBrowser(evaluate, command);
   await evaluate('window.fetch = savedFetch');
-  console.log('PASS: Task Graph edges, relations, single/modifier/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');
+  console.log('PASS: Task Graph edges, relations, explicit checkbox/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');
 }

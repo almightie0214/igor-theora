@@ -17,8 +17,8 @@ export async function testGraphResize(evaluate, command) {
 
   await command('Input.dispatchKeyEvent', {type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
   await command('Input.dispatchKeyEvent', {type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
-  await evaluate(`const parallel=document.querySelector('[data-task=b]');parallel.dataset.relation='parallel';parallel.focus()`);
-  assert.deepEqual(await evaluate(`(() => {const n=document.querySelector('[data-task=b]');return [n.matches(':focus-visible'),getComputedStyle(n).outlineStyle];})()`), [true,'solid'], 'keyboard focus remains distinct from the dashed parallel relation');
+  await evaluate(`const parallel=document.querySelector('[data-task=b]');parallel.dataset.relation='parallel';parallel.querySelector('[data-task-detail]').focus()`);
+  assert.deepEqual(await evaluate(`(() => {const n=document.querySelector('[data-task=b]');return [n.matches(':focus-within'),getComputedStyle(n).outlineStyle];})()`), [true,'solid'], 'keyboard focus remains distinct from the dashed parallel relation');
   await command('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-task=b]')).outlineStyle`), 'solid');
   await command('Emulation.setEmulatedMedia',{features:[]});
@@ -54,7 +54,7 @@ export async function testGraphResize(evaluate, command) {
   const selectedPosition = await evaluate(`(() => {
     const scroll=resizeViewport.root.querySelector('.task-graph-scroll');
     // Supply a centered selection to exercise a deliberate zero-distance move.
-    resizeTarget={getBoundingClientRect(){const b=scroll.getBoundingClientRect();return {left:b.left+scroll.clientWidth/2,top:b.top+scroll.clientHeight/2,width:0,height:0};},focus(){}};
+    resizeTarget={getBoundingClientRect(){const b=scroll.getBoundingClientRect();return {left:b.left+scroll.clientWidth/2,top:b.top+scroll.clientHeight/2,width:0,height:0};},querySelector(){return {focus(){}};}};
     resizeViewport.root.querySelector('[data-zoom-selection]').click();return scroll.scrollTop;
   })()`);
   await evaluate(`resizeRect.setAttribute('height',1800);resizeViewport.remeasure()`);

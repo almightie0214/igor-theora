@@ -54,7 +54,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     const current = await evaluate('document.querySelector("[data-task-status=t]").title');
     if (scenario === 'budget') assert.doesNotMatch(current,/실패|컨텍스트/);
     if (scenario === 'auth') assert.match(current,/재실행하지/);
-    await evaluate('document.querySelector("[data-task=t]").click()');
+    await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
     await wait(`document.querySelector('[data-slot=detail] [data-task-status=t]').textContent.includes(${JSON.stringify(expected)})`);
     assert.equal(await evaluate('document.querySelector("[data-slot=detail] [data-task-status=t]").title'),current);
     if (action) assert.match(await evaluate('document.querySelector("[data-recovery]").textContent'),new RegExp(action));

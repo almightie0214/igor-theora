@@ -1,9 +1,8 @@
 // Presentation relations only. Neither layout nor reachability grants admission.
 export const taskIdentity = (goal, task) => JSON.stringify([goal, task]);
 
-export function selectEndpoint(selected, identity, multiple) {
-  if (!multiple) selected.clear();
-  if (multiple && selected.has(identity)) selected.delete(identity);
+export function selectEndpoint(selected, identity) {
+  if (selected.has(identity)) selected.delete(identity);
   else selected.add(identity);
 }
 

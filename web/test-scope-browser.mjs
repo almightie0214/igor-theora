@@ -51,7 +51,7 @@ export async function testScopeBrowser(evaluate, command) {
     document.querySelector('[data-connect]').requestSubmit();
   })()`);
   await waitFor('document.querySelectorAll("[data-task]").length === 4');
-  await evaluate('document.querySelector("[data-task=D]").click()');
+  await evaluate('document.querySelector("[data-task=D] [data-endpoint-check]").click()');
   assert.equal(await evaluate('scopeCalls.some(([route]) => route.includes("scope"))'), false, 'selection never previews/approves');
   await evaluate('document.querySelector("[data-scope-preview]").click()');
   await waitFor('!document.querySelector("[data-scope-approve]").disabled');
@@ -62,6 +62,12 @@ export async function testScopeBrowser(evaluate, command) {
   assert.match(await evaluate('document.querySelector("[data-task=B] [data-scope-mark]").textContent'), /자동 선행/);
   assert.match(await evaluate('document.querySelector("[data-task=A] [data-scope-mark]").textContent'), /완료 재사용/);
   assert.match(await evaluate('document.querySelector("[data-task=G] [data-scope-mark]").textContent'), /범위 밖/);
+  assert.match(await evaluate('document.querySelector("[data-scope-approve]").textContent'), /미완료 2개.*자동 선행 1개/);
+  await evaluate('document.querySelector("[data-task=B] [data-endpoint-check]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-scope-approve]").disabled'), true, 'endpoint editing invalidates preview');
+  assert.match(await evaluate('document.querySelector("[data-scope-preview]").textContent'), /종료점 2개까지/);
+  await evaluate('document.querySelector("[data-task=B] [data-endpoint-check]").click(); document.querySelector("[data-scope-preview]").click()');
+  await waitFor('!document.querySelector("[data-scope-approve]").disabled');
   await evaluate('scopeHold = true; document.querySelector("[data-scope-approve]").click(); document.querySelector("[data-scope-approve]").click()');
   await waitFor('typeof releaseScope === "function"');
   assert.match(await evaluate('document.querySelector("[data-scope-command]").textContent'), /pending/);
