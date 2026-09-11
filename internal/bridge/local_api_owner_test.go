@@ -103,6 +103,7 @@ func TestLocalAPIPauseResumeAndReopen(t *testing.T) {
 func TestLocalAPICrewPublishAndQuery(t *testing.T) {
 	api, token, _ := localAPIFixture(t, true)
 	command := crewRuntimeFixture(t)
+	command.Routes = nil // This test covers config receipts, not catalog admission.
 	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", command)
 	replay := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", command)
 	query := localResult[crew.ConfigRevision](t, api, token, "/api/crew/query", localQuery{Project: "project", Revision: first.Revision})

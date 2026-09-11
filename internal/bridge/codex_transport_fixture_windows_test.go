@@ -62,7 +62,7 @@ func (f *productionWireFixture) RoundTrip(r *http.Request) (*http.Response, erro
 		raw, _ := json.Marshal(map[string]any{"access_token": "synthetic-" + subject, "refresh_token": "synthetic-refresh-" + subject, "id_token": f.identity(subject)})
 		body = string(raw)
 	case "https://chatgpt.com/backend-api/codex/models?client_version=0.153.4":
-		body = `{"models":[{"slug":"fixture-model","supported_reasoning_levels":[{"effort":"high"}],"context_window":128000,"effective_context_window_percent":90}]}`
+		body = `{"models":[{"slug":"fixture-model","display_name":"Fixture Model","service_tiers":[{"id":"priority","name":"Fast"}],"supported_reasoning_levels":[{"effort":"high"}],"context_window":128000,"effective_context_window_percent":90}]}`
 		if f.omitPercent {
 			body = strings.Replace(body, `,"effective_context_window_percent":90`, "", 1)
 		}

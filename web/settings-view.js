@@ -68,7 +68,6 @@ export function settingsMarkup() {
             ),
         )}
       </section>
-      <section data-settings-panel="roles" aria-label="역할별 모델" hidden><div data-slot="role-settings" data-role-settings class="settings-editor"></div></section>
       <section data-settings-panel="execution" aria-label="실행과 예산" hidden><div data-slot="project-settings" class="settings-editor"></div></section>
       <section data-settings-panel="accounts" aria-label="전역 Provider 계정" hidden><div data-slot="global-settings" class="settings-editor"></div></section>
       <section data-settings-panel="theme" aria-label="테마" hidden>
@@ -85,6 +84,7 @@ export function mountSettingsNavigation(root) {
   function select(next, focus = true) {
     if (!sections.some(([id]) => id === next))
       throw new Error("Unknown settings section");
+    if (next === 'roles') { selected(next); return; }
     current = next;
     for (const panel of root.querySelectorAll("[data-settings-panel]"))
       panel.hidden = panel.dataset.settingsPanel !== current;

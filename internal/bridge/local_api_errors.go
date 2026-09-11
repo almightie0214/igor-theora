@@ -55,6 +55,8 @@ func localPersistenceError(err error) (int, string) {
 		return 409, string(validation.Code)
 	}
 	switch {
+	case errors.Is(err, errRoleCatalogChanged):
+		return 409, "role_catalog_changed"
 	case errors.Is(err, flow.ErrRuntimeUnavailable), errors.Is(err, crew.ErrRuntimeUnavailable), errors.Is(err, studio.ErrUnavailable):
 		return 503, "owner_unavailable"
 	case errors.Is(err, flow.ErrIdempotencyConflict), errors.Is(err, crew.ErrCommandConflict):

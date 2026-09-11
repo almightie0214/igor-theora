@@ -5,7 +5,7 @@ const digest = d => Array.isArray(d) && d.length === 32 && d.every(n => Number.i
 // Compare canonical owner collections without depending on JSON object key order.
 const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
 const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes', 'Materials'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
-export const roles = [['implementer', 'Implementer'], ['reviewer', 'Reviewer'], ['fixer', 'Fixer'], ['maestro-conductor', 'Conductor']];
+export const roles = [['implementer', '구현'], ['reviewer', '독립 검토'], ['fixer', '수정'], ['maestro-conductor', '예외 조정']];
 export function roleDraft(config, role) {
   return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {}, Policy: { ID: '', Revision: '' } });
 }
@@ -42,7 +42,7 @@ export class RoleSettingsController {
   async accountChoices() {
     const result = await this.api('/api/studio/role/accounts', { Project: this.project });
     if (result?.Project !== this.project || !Array.isArray(result.Accounts) || !result.Policy) throw new Error('프로젝트 계정을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
-    this.accounts = result.Accounts.map(a => ({ ID: a.ID, Name: a.Name, CatalogRevision: a.CatalogRevision, Models: (a.Models ?? []).map(m => ({ ID: m.ID, Efforts: structuredClone(m.Efforts), Tiers: structuredClone(m.Tiers) })), Issue: a.Issue }));
+    this.accounts = copy(result.Accounts);
     this.accountPolicy = structuredClone(result.Policy);
     return this.accounts;
   }
@@ -69,13 +69,22 @@ export class RoleSettingsController {
     finally { this.busy = false; this.changed(); }
   }
   async save(route, baseRevision) {
+    return this.saveRoutes([route], baseRevision);
+  }
+  async saveRoutes(routes, baseRevision) {
     if (!this.canMutate) return;
-    this.checkDraft(route, baseRevision);
+    if (!routes.length || new Set(routes.map(r => r.Role)).size !== routes.length) throw new Error('적용할 역할을 선택하세요.');
+    for (const route of routes) this.checkDraft(route, baseRevision);
     this.busy = true; this.validation = null; this.error = ''; this.changed();
     try {
-      if (!await this.validate(route, baseRevision)) return;
+      for (const route of routes) {
+        if (!await this.validate(route, baseRevision)) {
+          this.error = `${roles.find(([id]) => id === route.Role)?.[1]} 역할에서 지원하지 않는 설정입니다. 모델·계정과 요구사항을 확인하세요.`;
+          return;
+        }
+      }
       const config = this.current;
-      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, SchemaVersion: config.SchemaVersion, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Materials: copy(config.Materials ?? []), Routes: [...copy(config.Routes ?? []).filter(r => r.Role !== route.Role), copy(route)] };
+      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, SchemaVersion: config.SchemaVersion, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Materials: copy(config.Materials ?? []), Routes: [...copy(config.Routes ?? []).filter(r => !routes.some(next => next.Role === r.Role)), ...copy(routes)] };
       this.command = { state: 'pending', payload, retryable: false };
     } catch (error) { this.error = error.message; this.freshness = 'stale'; }
     finally { this.busy = false; this.changed(); }

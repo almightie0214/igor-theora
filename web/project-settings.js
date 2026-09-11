@@ -1,5 +1,4 @@
 import { SettingsController, budgetFields, parseLimits } from './project-settings-model.js';
-import { mountRoleSettings } from './role-settings.js';
 import { arrangeSettingsForm } from './settings-view.js';
 
 const budgetLabels = { MaxSteps: '최대 steps', InputTokens: '입력 tokens', OutputTokens: '출력 tokens', ReasoningTokens: '추론 tokens', CostMicros: '비용 (micros)', WallMilliseconds: '시간 (milliseconds)' };
@@ -54,7 +53,6 @@ export function mountProjectSettings(shell) {
     </div>`;
   const find = selector => root.querySelector(selector);
   arrangeSettingsForm(root);
-  const roleSettings = mountRoleSettings(shell.slot('role-settings'));
   let model, shownProfiles = '', shownAuthority = '', draftRevision = null, draftDirty = false, acceptedPolicyCommand;
   function resetPolicyDraft() {
     const p = model.policy;
@@ -148,9 +146,7 @@ export function mountProjectSettings(shell) {
   find('[data-approval-query]').addEventListener('submit', event => { event.preventDefault(); void model?.lookupApproval(find('#settings-approval-command').value.trim()); });
   return {
     refresh: () => model?.refresh(),
-    refreshRoles: () => roleSettings.refresh(),
     connect(project, api) {
-      roleSettings.connect(project, api);
       if (!model) model = new SettingsController(project, api, render);
       // Explicit settings queries avoid making hidden-page failures look like
       // Task projection failures. Authentication renewal rechecks known evidence.

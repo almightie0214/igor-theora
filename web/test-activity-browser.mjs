@@ -16,17 +16,19 @@ export async function testActivityBrowser(evaluate) {
     window.fetch = async (route, options) => {
       activityCalls.push(route); const q = JSON.parse(options.body);
       if (route === '/api/flow/tasks/query') return { ok:true, json:async()=>({ Project:'p', Goals:['g1','g2'].map(ID=>({ State:'pending', Tasks:{}, Bundle:{ Project:'p', ID, Key:ID, Objective:ID, Graph:{ID:'graph-'+ID,Revision:1}, Tasks:[], Edges:[] } })) }) };
-      if (route === '/api/crew/current') return { ok:true, json:async()=>({ Project:'p',Revision:1,Registry:{Agents:[{ID:'<img src=x>',Role:'implementer'}]},Routes:[{Role:'implementer',Provider:'openai',Model:'model',ApprovedPool:['a']}] }) };
+      if (route === '/api/settings/query') return {ok:true,json:async()=>({Project:'p',Mutations:false})};
+      if (route === '/api/studio/role/accounts') return {ok:true,json:async()=>({Project:'p',Policy:{},Accounts:[]})};
+      if (route === '/api/crew/current') return { ok:true, json:async()=>({ Project:'p',Revision:1,SchemaVersion:1,Digest:Array(32).fill(1),Registry:{Roles:[{ID:'implementer'}],Agents:[{ID:'<img src=x>',Role:'implementer'}]},Routes:[{Role:'implementer',Provider:'openai',Model:'model',ApprovedPool:['a']}] }) };
       if (route === '/api/execution/query') return new Promise(resolve => { historyPending = () => resolve({ok:true,json:async()=>({ Cursor:{Project:'p',Goal:q.Goal},Flow:{Status:'ok',Data:{Runs:[{Task:'t',Node:'implement',Run:'run-'+q.Goal,State:'succeeded',Ordinal:1}]}} })}); });
       throw Error('unexpected route');
     };
     document.querySelector('#task-project').value='p'; document.querySelector('#task-bearer').value='fixture'; document.querySelector('[data-connect]').requestSubmit();
   })()`);
   await wait('document.querySelector("[data-goal-count]").textContent === "2"');
-  await evaluate('document.querySelector("[data-page=agents]").click(); document.querySelector("[data-agents-refresh]").click()');
-  await wait('document.querySelectorAll(".agent-card").length === 1');
-  assert.equal(await evaluate('document.querySelectorAll(".agent-card img").length'), 0);
-  assert.match(await evaluate('document.querySelector(".agent-card").textContent'), /openai.*model/);
+  await evaluate('document.querySelector("[data-page=agents]").click(); document.querySelector("[data-role-refresh]").click()');
+  await wait('document.querySelector("[data-role-model]").textContent === "model"');
+  assert.equal(await evaluate('document.querySelectorAll(".role-card img").length'), 0);
+  assert.match(await evaluate('document.querySelector(".role-card").textContent'), /OpenAI.*model/);
   await evaluate('document.querySelector("[data-page=history]").click(); var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g1"; activityPicker.dispatchEvent(new Event("change")); document.querySelector("[data-history-refresh]").click()');
   await wait('historyPending !== null');
   await evaluate('var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g2"; activityPicker.dispatchEvent(new Event("change")); historyPending(); historyPending=null');
@@ -36,7 +38,7 @@ export async function testActivityBrowser(evaluate) {
   await wait('historyPending !== null');
   await evaluate('historyPending()');
   await wait('document.querySelector("[data-history-runs]").textContent.includes("run-g2")');
-  assert.equal(await evaluate('activityCalls.every(route => ["/api/flow/tasks/query","/api/crew/current","/api/execution/query"].includes(route))'), true);
+  assert.equal(await evaluate('activityCalls.every(route => ["/api/flow/tasks/query","/api/crew/current","/api/settings/query","/api/studio/role/accounts","/api/execution/query"].includes(route))'), true);
   await evaluate('window.fetch=activityFetch');
   console.log('PASS: read-only Agent and execution pages, owner identity, safe text, late Goal response rejection, no mutation');
 }
