@@ -37,7 +37,7 @@ export async function testActivityBrowser(evaluate) {
   await evaluate('document.querySelector("[data-history-refresh]").click()');
   await wait('historyPending !== null');
   await evaluate('historyPending()');
-  await wait('document.querySelector("[data-history-runs]").textContent.includes("run-g2")');
+  await wait('document.querySelectorAll("[data-history-runs] tbody tr").length === 1');
   assert.equal(await evaluate('activityCalls.every(route => ["/api/flow/tasks/query","/api/crew/current","/api/settings/query","/api/studio/role/accounts","/api/execution/query"].includes(route))'), true);
   await evaluate('window.fetch=activityFetch');
   console.log('PASS: read-only Agent and execution pages, owner identity, safe text, late Goal response rejection, no mutation');

@@ -64,7 +64,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
       await evaluate('document.querySelector("[data-page=work]").click()');
     }
     await evaluate('var select=document.querySelector("[data-run]"); select.value="current"; select.dispatchEvent(new Event("change"))');
-    await wait('document.querySelector("[data-panel]").textContent.includes("evidence owner")');
+    await wait('document.querySelector("[data-panel]").textContent.includes("번째 시도")');
     if (!['resource','pause','dependency'].includes(scenario)) assert.match(await evaluate('document.querySelector("[data-panel]").textContent'),new RegExp(expected));
     if (scenario === 'auth' || scenario === 'context') {
       const screenshot = await command('Page.captureScreenshot',{captureBeyondViewport:true});

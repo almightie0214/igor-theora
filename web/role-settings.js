@@ -7,7 +7,7 @@ export function mountRoleSettings(root) {
   root.className = 'activity-page settings-editor';
   root.innerHTML = `
     <div class="activity-toolbar"><div><h2>프로젝트 에이전트</h2><p data-role-project>프로젝트 연결 전</p></div><button type="button" data-role-refresh disabled>새로고침</button></div>
-    <p>역할별 모델을 비교하고 변경하세요. 저장한 설정은 이후 새 실행에 적용됩니다.</p>
+    <p>역할별 모델을 비교하고 변경하세요. 변경 후 시작하는 작업 단계부터 적용됩니다.</p>
     <p data-role-current role="status"></p>
     <form data-role-form class="task-form" hidden>
       <fieldset data-role-fields disabled><legend data-role-title></legend>
@@ -60,7 +60,7 @@ export function mountRoleSettings(root) {
     find('[data-role-fields]').disabled = !model.canMutate || !registered;
     find('[data-role-save]').disabled = !model.canMutate || conflict || !registered || issues.length > 0;
     find('[data-role-check]').disabled = find('[data-role-save]').disabled;
-    find('[data-role-requirements]').textContent = registered ? '역할과 도구의 기존 권한은 유지됩니다.' : '등록되지 않은 역할입니다. 프로젝트의 역할 등록을 확인하세요.';
+    find('[data-role-requirements]').textContent = registered ? '' : '등록되지 않은 역할입니다. 프로젝트의 역할 등록을 확인하세요.';
     find('[data-role-options]').textContent = issues.join(' ');
     find('[data-role-draft]').textContent = `${conflict ? '초안 충돌 · 최신 설정을 검토하고 초안을 다시 작성하세요. ' : ''}${draft.dirty ? '미저장 변경' : '저장된 설정'} · 다른 화면이나 역할로 이동해도 초안을 유지합니다.`;
     find('[data-role-reset]').disabled = !model.canMutate;
@@ -87,12 +87,12 @@ export function mountRoleSettings(root) {
     }
     for (const [id, draft] of drafts) if (!draft.dirty) drafts.delete(id);
     updateCards(model.current, !model.busy && model.command.state !== 'pending', model.accounts, drafts);
-    find('[data-role-project]').textContent = `프로젝트 · ${model.project}`;
+    find('[data-role-project]').textContent = '역할별 모델 설정';
     find('[data-role-refresh]').disabled = model.busy || model.refreshing || model.looking;
-    find('[data-role-current]').textContent = `${model.freshness === 'current' ? '현재 설정' : '설정 조회 필요 · 저장 잠김'} · ${model.context?.Mutations ? '편집 가능' : '읽기 전용'}${model.busy ? ' · 저장/검증 중' : ''}`;
+    find('[data-role-current]').textContent = model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : !model.context?.Mutations ? '읽기 전용 · 모델을 변경하려면 편집 권한이 필요합니다.' : model.busy ? '저장·확인 중입니다.' : '';
     renderEditor();
     const v = model.validation;
-    find('[data-role-validation]').textContent = v ? v.Valid ? '지원 여부 확인 완료' : `지원 여부 확인 실패 · ${v.Issues.map(i => i.Code).join(' / ')} · 계정 목록을 새로고침하고 지원되는 옵션을 선택하세요.` : '';
+    find('[data-role-validation]').textContent = v ? v.Valid ? '지원 여부 확인 완료' : '선택한 설정을 사용할 수 없습니다. 계정 목록을 새로고침하고 지원되는 옵션을 선택하세요.' : '';
     const reason = cmd.reason?.includes('role_catalog_changed') ? '모델 지원 정보가 바뀌었습니다. 계정 목록을 새로고침하고 지원되는 옵션을 다시 선택하세요.' : cmd.reason;
     find('[data-role-command]').textContent = ({ idle: '', pending: '저장 결과 미확인 · 원본을 보존했습니다.', accepted: '저장 완료', rejected: '저장 거부' }[cmd.state]) + (reason ? ` · ${reason}` : '');
     find('[data-role-retry]').hidden = !cmd.retryable;

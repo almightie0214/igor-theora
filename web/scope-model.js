@@ -38,14 +38,14 @@ export class ScopeController {
     const generation = ++this.generation;
     this.preview = null;
     this.loading = true;
-    this.previewStatus = 'Flow 미리보기 조회 중';
+    this.previewStatus = '실행 범위를 확인하는 중입니다.';
     this.changed();
     try {
       const p = await this.api('/api/flow/scope/preview', { Project: this.project, Selection: copy(this.selection) });
       if (generation !== this.generation) return;
       if (p?.Decision?.Project !== this.project || !p.Selection || !revision(p.ScopeRevision) || (p.Graphs !== null && !Array.isArray(p.Graphs)) || !Array.isArray(p.CandidateDigest) || p.CandidateDigest.length !== 32 || !p.CandidateDigest.every(n => Number.isInteger(n) && n >= 0 && n <= 255) || !['add', 'replace'].includes(p.Change?.Kind)) throw new Error('미리보기 evidence 불일치');
       this.preview = copy(p);
-      this.previewStatus = 'Flow snapshot · 미리보기는 예약이나 실행권이 아닙니다.';
+      this.previewStatus = '포함할 작업을 확인하고 실행 범위를 승인하세요.';
     } catch (error) {
       if (generation === this.generation) this.previewStatus = `미리보기 실패 · ${error.message} · 새 미리보기가 필요합니다.`;
     } finally { this.loading = false; this.changed(); }
@@ -54,7 +54,7 @@ export class ScopeController {
     if (this.refreshing) { this.refreshAgain = true; return; }
     this.refreshing = true;
     this.freshness = this.active ? 'stale' : 'loading';
-    this.invalidate('Owner 재조회 · 승인하려면 새 미리보기가 필요합니다.');
+    this.invalidate('실행 상태를 새로 불러왔습니다. 범위를 다시 확인하세요.');
     this.changed();
     try {
       const body = { Project: this.project };
@@ -89,7 +89,7 @@ export class ScopeController {
   }
   async submit(route, payload) {
     this.command = { state: 'pending', route, payload: copy(payload), retryable: false };
-    this.invalidate('Command 제출 · 새 미리보기가 필요합니다.');
+    this.invalidate('요청을 제출했습니다. 다른 범위를 승인하려면 미리보기를 다시 여세요.');
     await this.send();
   }
   async retry() {

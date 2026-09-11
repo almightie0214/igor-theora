@@ -423,3 +423,8 @@
     padding: 16px;
   }
 }
+
+.execution-time { padding: 16px 22px; display: grid; grid-template-columns: minmax(70px, 1fr) minmax(120px, 2fr); gap: 10px 16px; align-items: center; }
+.execution-time[hidden] { display: none; }
+.execution-time input, .execution-time select { width: 100%; min-width: 0; }
+.execution-time p { grid-column: 1 / -1; }

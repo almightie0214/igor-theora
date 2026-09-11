@@ -21,52 +21,19 @@ const sections = [
   ["theme", "sun", "테마"],
 ];
 const card = (title, description, body) =>
-  `<section class="settingscard"><header class="settingscard-head"><h3>${title}</h3><p>${description}</p></header>${body}</section>`;
+  `<section class="settingscard"><header class="settingscard-head"><h3>${title}</h3>${description ? `<p>${description}</p>` : ''}</header>${body}</section>`;
 const row = (label, value, description = "") =>
   `<div class="settingrow"><div class="settinglabel">${label}${description ? `<small>${description}</small>` : ""}</div><div class="settingvalue">${value}</div></div>`;
 
 export function settingsMarkup() {
   return `<div class="settingslayout">
     <nav class="settingsnav" aria-label="설정 세부 메뉴">
-      ${sections.map(([id, glyph, label], index) => `${index === 0 ? '<p class="navsection">PROJECT · <span data-settings-project>연결 전</span></p>' : index === 3 ? '<p class="navsection">GLOBAL · 모든 PROJECT</p>' : ""}<button type="button" data-settings-tab="${id}" ${index === 0 ? 'aria-current="page"' : ""}>${icon(glyph)}${label}</button>`).join("")}
+      ${sections.map(([id, glyph, label], index) => `${index === 0 ? '<p class="navsection">프로젝트 · <span data-settings-project>연결 전</span></p>' : index === 3 ? '<p class="navsection">전체 프로젝트</p>' : ""}<button type="button" data-settings-tab="${id}" ${index === 0 ? 'aria-current="page"' : ""}>${icon(glyph)}${label}</button>`).join("")}
     </nav>
     <div class="settingscontent">
       <section data-settings-panel="general" aria-label="프로젝트 일반 설정">
-        ${card(
-          "프로젝트",
-          "현재 선택한 Project의 기본 작업 환경입니다.",
-          row(
-            "Project 이름",
-            '<span class="mono" data-general-project>연결 전</span>',
-          ) +
-            row(
-              "Workspace",
-              '<span class="muted">연결 후 실행 상세에서 확인</span>',
-              "작업별 승인된 실행 경로를 사용합니다.",
-            ) +
-            row(
-              "Integration target",
-              '<span class="pill">Task별 실행 설정</span>',
-            ) +
-            row(
-              "UI 실행 모드",
-              '<span class="pill accent">Local workspace</span>',
-              "조회와 실행은 연결한 프로젝트의 권한을 따릅니다.",
-            ),
-        )}
-        ${card(
-          "실행 범위의 기본값",
-          "종료점을 선택하면 필요한 미완료 선행 작업을 자동 포함합니다.",
-          row("기본 실행 방식", '<span class="pill">선택한 Task까지</span>') +
-            row(
-              "선행 Task가 모두 완료된 경우",
-              '<span class="pill accent">해당 Task만 실행</span>',
-            ) +
-            row(
-              "검색·목록 필터",
-              '<span class="muted">실행 범위에 영향을 주지 않음</span>',
-            ),
-        )}
+        ${card("프로젝트", "", row("현재 프로젝트", '<span data-general-project>연결 전</span>'))}
+        <p>작업 목록에서 종료점을 선택하면 필요한 선행 작업을 함께 실행합니다.</p>
       </section>
       <section data-settings-panel="execution" aria-label="실행과 예산" hidden><div data-slot="project-settings" class="settings-editor"></div></section>
       <section data-settings-panel="accounts" aria-label="전역 Provider 계정" hidden><div data-slot="global-settings" class="settings-editor"></div></section>

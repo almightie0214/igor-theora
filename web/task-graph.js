@@ -1,3 +1,4 @@
+import { stageLabel } from './task-graph-model.js';
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons, taskStatus, reasonText, lifecycleLabel, runStatus } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
@@ -120,7 +121,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       container.append(button);
     }
   }
-  const draft = element('div', '초안 종료점: 없음 · 선택은 실행 승인이 아닙니다.');
+  const draft = element('div', '실행할 마지막 작업을 선택하세요.');
   draft.dataset.endpoints = '';
   draft.tabIndex = -1; draft.setAttribute('role', 'group'); draft.setAttribute('aria-label', '초안 종료점 선택');
   shell.slot('scope').querySelector('[data-endpoint-slot]').append(draft);
@@ -134,7 +135,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     for (const viewport of viewports) viewport.updateSelection();
     const visible = new Set([...root.querySelectorAll('[data-task]')].map(node => node.dataset.identity));
     const hidden = [...selected].filter(id => !visible.has(id)).length;
-    draft.replaceChildren(element('p', `초안 종료점 ${selected.size}개 · 필터에 가려진 선택 ${hidden}개 · 선택은 실행 승인이 아닙니다.`));
+    draft.replaceChildren(element('p', `선택한 종료점 ${selected.size}개${hidden ? ` · 필터에 가려진 선택 ${hidden}개` : ''}`));
     const clear = element('button', '전체 선택 해제'); clear.type = 'button'; clear.dataset.clearEndpoints = '';
     clear.disabled = !selected.size;
     clear.addEventListener('click', () => { selected.clear(); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
@@ -143,7 +144,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       const [goalID, taskID] = JSON.parse(id);
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === goalID);
       const task = goal?.Bundle.Tasks.find(t => t.ID === taskID);
-      const remove = element('button', `${goal?.Bundle.Objective || goalID} / ${task?.Objective || taskID} · ${goalID} / ${taskID}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
+      const remove = element('button', `${goal?.Bundle.Objective || '목록에 없는 목표'} / ${task?.Objective || '목록에 없는 작업'}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
       remove.type = 'button'; remove.dataset.removeEndpoint = id;
       remove.addEventListener('click', () => { selected.delete(id); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
       draft.append(remove);
@@ -181,22 +182,17 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const container = shell.slot('detail');
     const r = relations(goal.Bundle, task.ID);
     const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Objective || id).join(', ') || '없음';
-    container.replaceChildren(element('h3', task.Objective), element('p', `${task.Key} · ${task.ID} · 상태: ${status(goal, task.ID).text}`),
+    container.replaceChildren(element('h3', task.Objective), element('p', `상태: ${status(goal, task.ID).text}`),
       element('p', `선행: ${names(r.before)}`), element('p', `후속: ${names(r.after)}`), element('p', `의존성상 병렬 가능: ${names(r.parallel)}`),
-      element('p', '병렬 관계는 현재 시작 후보가 아닙니다. active scope·capacity·workspace/effect는 Flow admission에서 다시 판정합니다.', 'muted'),
-      element('p', 'Source overlap 위험: 미보고 · 같은 source path의 수정 예정은 통합 충돌 위험이며 물리 workspace/계정 대기나 영구 dependency가 아닙니다.'),
-      element('h3', 'Task 내부 Execution Graph / NodeRun'),
-      element('p', '아래 내부 Node는 Task Graph의 종료점이 아닙니다. 현재 시작 후보·과거 Run 상세는 별도 owner evidence로 확인합니다.', 'muted'));
+      element('h3', '작업 단계'));
     container.children[1].dataset.taskStatus = task.ID;
     container.children[1].dataset.goal = goal.Bundle.ID;
     const overview = element('div', undefined, 'task-overview');
     const existing = [...container.children];
     overview.append(...existing.slice(1, 5));
-    const explanation = element('details', undefined, 'inspector-explanation');
-    explanation.append(element('summary', '의존성과 자원 안내'), ...existing.slice(5, 7));
     const execution = element('details', undefined, 'runtime-details');
-    execution.append(element('summary', 'Task 내부 단계와 대기 이유'), ...existing.slice(7));
-    container.append(overview, explanation, execution);
+    execution.append(element('summary', '작업 단계와 대기 이유'), ...existing.slice(5));
+    container.append(overview, execution);
     const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
     evidence.setAttribute('role', 'status');
     execution.append(evidence);
@@ -210,18 +206,14 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       if (b?.Project !== snapshot.Project || b?.ID !== goal.Bundle.ID || b?.Graph.ID !== goal.Bundle.Graph.ID || b?.Graph.Revision !== goal.Bundle.Graph.Revision) throw new Error('stale');
       evidence.replaceChildren();
       const reasons = runtimeReasons(runtime, task.ID);
-      const physical = reasons.filter(code => ['capacity_wait', 'resource_wait', 'slot_quarantined'].includes(code));
-      evidence.append(element('p', `대기 이유: ${reasons.map(reasonText).join(' ') || '보고된 이유 없음'}`),
-        element('p', `물리 resource 대기: ${physical.join(', ') || '이 query에서 미보고'} · capacity / workspace / effect 대기는 source overlap과 다릅니다.`),
-        element('p', `통합 대기: ${reasons.includes('integration_wait') ? 'integration_wait' : '이 query에서 미보고'}`),
-        element('p', '계정별 호출 대기와 trusted workspace resource의 완전한 가용성은 이 runtime query만으로 확정할 수 없습니다.', 'muted'));
+      if (reasons.length) evidence.append(element('p', reasons.map(reasonText).join(' ')));
       for (const node of task.Graph.Nodes) {
         const state = runtime.Frontier?.Nodes?.[node.ID];
         const run = runtime.Nodes?.[node.ID];
-        evidence.append(element('p', `${node.Key || node.ID} · ${lifecycleLabel(state?.State)} · NodeRun ${run?.LatestRun || '없음'} · ${runStatus({ State: run?.RunState, SlotState: run?.SlotState })} · slot ${run?.SlotState || '미보고'}`));
+        evidence.append(element('p', `${stageLabel(node.Key)} · ${lifecycleLabel(state?.State)} · ${runStatus({ State: run?.RunState, SlotState: run?.SlotState })}`));
       }
     } catch {
-      if (version === generation) evidence.textContent = '내부 단계·대기 이유 조회 실패 또는 Graph revision 불일치 · 목록을 새로고침하거나 Task를 다시 선택하세요. 대기 없음으로 해석하지 않습니다.';
+      if (version === generation) evidence.textContent = '작업 단계와 대기 이유를 불러오지 못했습니다. 목록을 새로고침하고 작업을 다시 선택하세요.';
     }
   }
 

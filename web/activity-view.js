@@ -1,3 +1,4 @@
+import { stageLabel } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
 import { mountRoleSettings } from "./role-settings.js";
@@ -16,7 +17,7 @@ export function mountActivity(shell) {
   agents.className = "activity-page";
   history.className = "activity-page";
   const roleSettings = mountRoleSettings(agents);
-  history.innerHTML = `<div class="activity-toolbar"><label>Goal<select data-history-goal><option value="">Goal 선택</option></select></label><button type="button" data-history-refresh disabled>${icon("refresh-cw")}실행 기록 조회</button></div><p data-history-status role="status">프로젝트와 Goal을 선택하세요.</p><div data-history-runs class="history-list"></div>`;
+  history.innerHTML = `<div class="activity-toolbar"><label>목표<select data-history-goal><option value="">목표 선택</option></select></label><button type="button" data-history-refresh disabled>${icon("refresh-cw")}실행 기록 조회</button></div><p data-history-status role="status">프로젝트와 목표를 선택하세요.</p><div data-history-runs class="history-list"></div>`;
   let project,
     api,
     generation = 0,
@@ -53,14 +54,16 @@ export function mountActivity(shell) {
       container.replaceChildren();
       const table = document.createElement("table");
       table.innerHTML =
-        "<thead><tr><th>Task / Node</th><th>NodeRun</th><th>현재 Task 상태·이유</th><th>이 실행의 상태</th><th>시도</th></tr></thead>";
+        "<thead><tr><th>작업</th><th>단계</th><th>현재 작업 상태·이유</th><th>이 실행의 상태</th><th>시도</th></tr></thead>";
       const body = document.createElement("tbody");
       for (const run of projection.Flow.Data.Runs) {
+        const task = projection.Flow.Data.Runtime?.Snapshot?.Bundle?.Tasks?.find(t => t.ID === run.Task);
+        const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
         const row = document.createElement("tr");
         row.append(
-          text("td", `${run.Task} / ${run.Node}`),
-          text("td", run.Run, "mono"),
-          text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 Task 상태 미확인'),
+          text("td", task?.Objective || '작업 이름 확인 불가'),
+          text('td', stageLabel(stage?.Key)),
+          text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 작업 상태 미확인'),
           text("td", runStatus(run, run.Result, runDiagnostics(run, projection.Studio, goal))),
           text("td", String(run.Ordinal)),
         );
@@ -68,7 +71,7 @@ export function mountActivity(shell) {
       }
       table.append(body);
       container.append(table);
-      historyStatus.textContent = `조회 시각 ${projection.ObservedAt || "미보고"} · 실행 ${projection.Flow.Data.Runs.length}건${projection.Flow.Data.Runs.length ? "" : " · 이 Goal의 실행 기록이 없습니다."}`;
+      historyStatus.textContent = `조회 시각 ${projection.ObservedAt || "미보고"} · 실행 ${projection.Flow.Data.Runs.length}건${projection.Flow.Data.Runs.length ? "" : " · 이 목표의 실행 기록이 없습니다."}`;
     } catch {
       if (
         request === historyRequest &&
@@ -83,7 +86,7 @@ export function mountActivity(shell) {
   picker.addEventListener("change", () => {
     historyRequest++;
     history.querySelector("[data-history-runs]").replaceChildren();
-    historyStatus.textContent = "선택한 Goal의 실행 기록을 조회하세요.";
+    historyStatus.textContent = "선택한 목표의 실행 기록을 조회하세요.";
     historyButton.disabled = !api || !picker.value;
   });
   return {
@@ -97,14 +100,14 @@ export function mountActivity(shell) {
     },
     snapshot(snapshot) {
       const selected = picker.value;
-      picker.replaceChildren(new Option("Goal 선택", ""));
+      picker.replaceChildren(new Option("목표 선택", ""));
       for (const goal of snapshot?.Goals || [])
         picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
       picker.value = selected;
       if (!picker.value && selected) {
         historyRequest++;
         history.querySelector("[data-history-runs]").replaceChildren();
-        historyStatus.textContent = "선택한 Goal이 현재 목록에 없습니다.";
+        historyStatus.textContent = "선택한 목표이 현재 목록에 없습니다.";
       }
       historyButton.disabled = !api || !picker.value;
     },

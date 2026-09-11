@@ -41,7 +41,7 @@ export async function testLaneMessagesBrowser(evaluate) {
     assert.equal(state.kindLocked, false);
     assert.match(state.text, /요청 거부/);
     assert.doesNotMatch(state.text, /전달 거부|전달 대기/);
-    assert.equal(state.button, 'journal에 접수');
+    assert.equal(state.button, '메모 보내기');
   }
   assert.equal(result.first.calls, 1);
   assert.equal(result.first.ids, 1);
@@ -55,11 +55,11 @@ export async function testLaneMessagesBrowser(evaluate) {
     assert.equal(state.locked, true);
     assert.equal(state.kindLocked, true);
     assert.match(state.text, /접수 미확정/);
-    assert.equal(state.button, '동일 command 재확인');
+    assert.equal(state.button, '접수 결과 다시 확인');
   }
   for (const call of result.calls.slice(3, 7)) assert.deepEqual(call, result.calls[2]);
   assert.equal(result.resolved.locked, false);
-  assert.match(result.resolved.text, /로컬 invocation 수신/);
+  assert.match(result.resolved.text, /응답 준비에 반영됨/);
   assert.equal(result.delivery.status, 'accepted');
   assert.match(result.delivery.text, /전달 거부/);
   assert.equal(result.safe, true);
@@ -94,7 +94,7 @@ export async function testLaneMessagesBrowser(evaluate) {
     return results;
   })()`);
   for (const { state, updated, stale, pending, recovered } of reconciliation) {
-    const label = state === 'invocation_received' ? /로컬 invocation 수신.*원격 전달\/실행 성공은 미확정/ : /전달 거부.*run_closed/;
+    const label = state === 'invocation_received' ? /응답 준비에 반영됨.*원격 전달 결과는 미확인/ : /전달 거부.*이미 종료/;
     for (const snapshot of [updated, stale]) {
       assert.equal(snapshot.status, 'accepted');
       assert.match(snapshot.text, label);
@@ -103,7 +103,7 @@ export async function testLaneMessagesBrowser(evaluate) {
     assert.equal(pending.locked, true);
     assert.equal(recovered.status, 'accepted');
     assert.equal(recovered.locked, false);
-    assert.match(recovered.text, /journal 접수 · 전달 대기/);
+    assert.match(recovered.text, /메모 접수 · 전달 대기/);
     assert.equal(recovered.mutations, 2, 'refresh recovery does not submit again');
   }
 }

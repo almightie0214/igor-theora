@@ -4,9 +4,11 @@ import { renderDevelopmentTriages } from './development-triage.js';
 export function mountDevelopmentSession(shell) {
   const root = document.createElement('section');
   root.className = 'panel settings-body';
-  root.innerHTML = `<h3>개발 세션</h3><button type="button" data-session-refresh disabled>세션 / Gate 대기 새로고침</button><p data-session-status role="status">연결 전</p><pre data-session-evidence></pre><div data-session-gates></div><div data-session-triages></div>`;
+  root.innerHTML = `<h3>개발 세션</h3><button type="button" data-session-refresh disabled>세션 / Gate 대기 새로고침</button><p data-session-status role="status">연결 전</p><details><summary>기술 진단</summary><pre data-session-evidence></pre></details><div data-session-gates></div><div data-session-triages></div>`;
   shell.slot('project-settings').append(root);
   let project, api, authority, pending;
+  const names = new Map();
+  const taskName = (goal, task) => names.get(JSON.stringify([goal, task])) || '작업 이름 확인 불가';
   const find = selector => root.querySelector(selector);
   async function refresh() {
     try {
@@ -15,9 +17,9 @@ export function mountDevelopmentSession(shell) {
 		api('/api/development/triages', { Project:project }),
       ]);
       authority = current;
-      find('[data-session-status]').textContent = `활성 ${state.Active} · ${state.Reason}${state.LastError ? ` · 실행 오류: ${state.LastError}` : ''}${state.AdmissionError ? ` · admission 오류: ${state.AdmissionError}` : ''}`;
+      find('[data-session-status]').textContent = `활성 ${state.Active} · ${state.Reason}${state.LastError ? ` · 실행 오류: ${state.LastError}` : ''}${state.AdmissionError ? ` · 실행 조건 오류: ${state.AdmissionError}` : ''}`;
       if (!pending) renderGates(gates);
-	  renderDevelopmentTriages(find('[data-session-triages]'),triages,project,api,value => {find('[data-session-evidence]').textContent=JSON.stringify(value,null,2);},refresh);
+	  renderDevelopmentTriages(find('[data-session-triages]'),triages,project,api,value => {find('[data-session-evidence]').textContent=JSON.stringify(value,null,2);},refresh,taskName);
     } catch (error) { find('[data-session-status]').textContent = `세션 조회 실패: ${error.message}`; }
   }
   function renderGates(gates) {
@@ -28,26 +30,26 @@ export function mountDevelopmentSession(shell) {
 	  form.dataset.gateRun = gate.Run;
       form.className = 'task-form';
       const title = document.createElement('h4');
-      title.textContent = `${gate.Goal} / ${gate.Task} · 현재 candidate Gate 승인`;
+      title.textContent = `${taskName(gate.Goal, gate.Task)} · 검증 실행 승인`;
       const evidence = document.createElement('pre');
       evidence.textContent = JSON.stringify(gate, null, 2);
       form.append(title);
-      for (const [label, value] of Object.entries({ Head:gate.Head, Commit:gate.Commit, Tree:gate.Tree, Workspace:gate.Scope.Workspace, Scratch:gate.Scope.Scratch, Go:gate.Scope.GoExecutable, Scope:gate.ScopeDigest.map(n=>n.toString(16).padStart(2,'0')).join('') })) {
+      for (const [label, value] of Object.entries({ 작업경로:gate.Scope.Workspace, 임시경로:gate.Scope.Scratch, 실행프로그램:gate.Scope.GoExecutable })) {
         const line=document.createElement('p'); line.textContent=`${label}: ${value}`; line.style.overflowWrap='anywhere'; form.append(line);
       }
       for (const text of [gate.Profile.RiskNotice,gate.Profile.Limits,...gate.Scope.Commands]) {
         const line=document.createElement('p');line.textContent=text;form.append(line);
       }
-      const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='현재 Gate 원본 evidence';details.append(summary,evidence);form.append(details);
+      const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='기술 진단';details.append(summary,evidence);form.append(details);
       const expiryLabel = document.createElement('label');
-      expiryLabel.textContent = '이 candidate 승인 만료 시각';
+      expiryLabel.textContent = '승인 만료 시각';
       const expiry = document.createElement('input');
       expiry.type = 'datetime-local'; expiry.required = true;
       expiryLabel.append(expiry);
       const ackLabel = document.createElement('label');
       const ack = document.createElement('input'); ack.type = 'checkbox'; ack.required = true;
-      ackLabel.append(ack, document.createTextNode('표시된 candidate, scope, profile 위험 고지와 제한을 확인하고 승인합니다.'));
-      const button = document.createElement('button'); button.type = 'submit'; button.textContent = '현재 Gate만 승인'; button.disabled = !authority.Mutations;
+      ackLabel.append(ack, document.createTextNode('표시된 작업 경로·명령과 접근 권한을 확인하고 실행을 승인합니다.'));
+      const button = document.createElement('button'); button.type = 'submit'; button.textContent = '이 검증 실행 승인'; button.disabled = !authority.Mutations;
       form.append(expiryLabel, ackLabel, button);
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -65,13 +67,16 @@ export function mountDevelopmentSession(shell) {
           pending = null;
           await refresh();
         } catch (error) {
-          find('[data-session-status]').textContent = `승인 응답 미확인: ${error.message}. 동일 command 재확인 또는 설정의 승인 receipt 조회를 사용하세요.`;
-          button.textContent = '동일 승인 command 재확인'; button.disabled = false;
+          find('[data-session-status]').textContent = `승인 결과를 확인하지 못했습니다. 승인 결과 다시 확인을 누르세요.`;
+          button.textContent = '승인 결과 다시 확인'; button.disabled = false;
         }
       });
       list.append(form);
     }
   }
   find('[data-session-refresh]').addEventListener('click', refresh);
-  return { connect(next, call) { project = next; api = call; find('[data-session-refresh]').disabled = false; } };
+  return { snapshot(value) {
+    names.clear();
+    for (const goal of value?.Goals || []) for (const task of goal.Bundle.Tasks) names.set(JSON.stringify([goal.Bundle.ID, task.ID]), `${goal.Bundle.Objective} / ${task.Objective}`);
+  }, connect(next, call) { project = next; api = call; find('[data-session-refresh]').disabled = false; } };
 }

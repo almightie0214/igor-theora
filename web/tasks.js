@@ -19,23 +19,23 @@ export function mountTasks(shell) {
 
     <details class="connection-panel"><summary>프로젝트 연결</summary><form data-connect class="task-form" aria-label="로컬 API 연결">
       <p>로컬 서버에서 받은 프로젝트와 세션 정보를 입력하세요.</p>
-      <label for="task-project">Project</label><input id="task-project" required autocomplete="off">
-      <label for="task-bearer">Session bearer</label><input id="task-bearer" type="password" required autocomplete="off" spellcheck="false">
+      <label for="task-project">프로젝트</label><input id="task-project" required autocomplete="off">
+      <label for="task-bearer">연결 인증키</label><input id="task-bearer" type="password" required autocomplete="off" spellcheck="false">
       <p class="muted">인증 정보는 현재 화면의 메모리에만 보관됩니다.</p><button type="submit" class="primary">연결 / 인증 갱신</button><p data-connect-status role="status"></p>
     </form></details>
-    <details class="task-intake"><summary>새 Goal 등록</summary><form data-publish class="task-form">
+    <details class="task-intake"><summary>기술 도구: 작업 가져오기</summary><form data-publish class="task-form">
       <p>승인할 Goal과 Task 구성을 PublishCommand JSON으로 입력하세요.</p>
       <details><summary>입력 형식 안내</summary><p>Project, CommandID, ExpectedCurrentRevision과 완전한 Bundle이 필요합니다. 재전송 시 원본 CommandID와 내용을 유지하세요. 등록은 실행 승인이 아닙니다.</p></details>
       <label for="task-draft">PublishCommand JSON</label><textarea id="task-draft" rows="12" required spellcheck="false" aria-describedby="draft-validation"></textarea>
       <button type="button" data-validate>Draft 검증</button><button type="submit" data-submit disabled class="primary">Flow에 등록</button><p id="draft-validation" role="status"></p>
     </form></details>
-    <div class="command-status" role="status" aria-live="polite" hidden><p data-command>등록 command 없음</p><button type="button" data-retry hidden>동일 command 재확인</button></div>
-    <div class="boardtools"><h2>${icon("workflow")}Task 흐름</h2><div class="task-search">${icon("search")}<label class="sr-only" for="task-search">Goal / Task 검색</label><input id="task-search" type="search" placeholder="Task 검색"></div>
-      <div class="view-toggle" role="group" aria-label="Task 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
+    <div class="command-status" role="status" aria-live="polite" hidden><p data-command>등록 command 없음</p><button type="button" data-retry hidden>등록 결과 다시 확인</button></div>
+    <div class="boardtools"><h2>${icon("workflow")}작업 흐름</h2><div class="task-search">${icon("search")}<label class="sr-only" for="task-search">목표·작업 검색</label><input id="task-search" type="search" placeholder="작업 검색"></div>
+      <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
       <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
     </div>
-    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 Goal</label><select id="task-goal-filter"><option value="">모든 Goal</option></select><details class="workspace-help"><summary>선택 안내</summary><p>종료점 체크박스로 여러 작업을 추가·해제합니다. Task 본문은 상세를 엽니다. 체크박스는 Space 또는 터치로도 조작할 수 있습니다. 검색과 Goal 필터는 표시만 바꾸며 실행 범위에 영향을 주지 않습니다.</p></details><p data-list-status role="status">목록 조회 전</p></div>
-    <div data-goals></div><div class="boardbottom">${icon("git-branch")}Task 간 의존성<span>선택한 종료점과 필요한 선행 작업을 확인하세요.</span></div>`;
+    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"><option value="">모든 목표</option></select><details class="workspace-help"><summary>선택 안내</summary><p>종료점 체크박스로 여러 작업을 추가·해제합니다. 작업 이름은 상세를 엽니다. 체크박스는 Space 또는 터치로도 조작할 수 있습니다. 검색과 목표 필터는 표시만 바꾸며 실행 범위에 영향을 주지 않습니다.</p></details><p data-list-status role="status">목록 조회 전</p></div>
+    <div data-goals></div><div class="boardbottom">${icon("git-branch")}작업 간 선행 관계<span>선택한 종료점과 필요한 선행 작업을 확인하세요.</span></div>`;
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
   const collapsed = new Set();
@@ -113,7 +113,7 @@ export function mountTasks(shell) {
       });
       const summary = document.createElement('summary');
       const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
-      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = mode === 'list' ? `${tasks.length}` : `${b.Key} · ${lifecycleLabel(goal.State)} · ${tasks.length}/${b.Tasks.length} Task · revision ${b.Graph.Revision}`;
+      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = mode === 'list' ? `${tasks.length}` : `${lifecycleLabel(goal.State)} · 작업 ${tasks.length}/${b.Tasks.length}개`;
       if (mode === 'list') meta.setAttribute('aria-label', `${tasks.length}/${b.Tasks.length} Task`);
       summary.append(title, meta);
       group.append(summary);
@@ -128,11 +128,11 @@ export function mountTasks(shell) {
       row?.querySelectorAll('button, input')[focusIndex]?.focus({ preventScroll: true });
     }
     container.scrollTop = scrollTop;
-    if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '이 Project에 등록된 Goal / Task가 없습니다.';
+    if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '등록된 목표와 작업이 없습니다.';
   }
   function render() {
     if (!model) return;
-    shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : 'Flow 목록을 갱신하지 못했거나 조회 중입니다. 이전 목록은 실행 권한이 아닙니다.');
+    shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : '목록을 불러오는 중이거나 갱신하지 못했습니다. 연결 상태를 확인하고 새로고침하세요.');
     find('[data-submit]').disabled = model.busy || model.refreshing || model.command.state === 'pending';
     find('#task-draft').readOnly = model.command.state === 'pending';
     find('[data-refresh]').disabled = model.refreshing;
@@ -140,14 +140,15 @@ export function mountTasks(shell) {
     find('[data-retry]').disabled = model.busy;
     const c = model.command;
     find('.command-status').hidden = c.state === 'idle';
-    const labels = { idle: '등록 command 없음', pending: '… pending · 결과 확인 중', accepted: '✓ accepted · Flow 등록 확인', rejected: '! rejected · 등록 거부' };
-    find('[data-command]').textContent = `${labels[c.state]}${c.payload ? ` · ${c.payload.CommandID}` : ''}${c.reason ? ` · ${c.reason}` : ''}${c.receipt ? ` · Goal ${c.receipt.GoalID} · revision ${c.receipt.Graph.Revision}` : ''}`;
-    find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `Flow owner 목록 · ${model.snapshot?.Goals.length ?? 0} Goal` }[model.freshness];
+    const labels = { idle: '', pending: '등록 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted: '등록했습니다.', rejected: '등록하지 못했습니다. 입력 내용과 권한을 확인하세요.' };
+    find('[data-command]').textContent = labels[c.state];
+    find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `목표 ${model.snapshot?.Goals.length ?? 0}개` }[model.freshness];
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
+      development.snapshot(snapshot);
       const picker = find('#task-goal-filter');
-      picker.replaceChildren(new Option('모든 Goal', ''));
+      picker.replaceChildren(new Option('모든 목표', ''));
       for (const goal of snapshot?.Goals || []) picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
       if (goalFilter && ![...picker.options].some(option => option.value === goalFilter)) picker.append(new Option('현재 목록에 없는 Goal', goalFilter));
       picker.value = goalFilter;
@@ -167,7 +168,7 @@ export function mountTasks(shell) {
     development.connect(project, (route, body) => api(route, body));
     activity.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
-    find('[data-connect-status]').textContent = '입력한 session으로 owner를 조회합니다. 권한 판정은 API가 수행합니다.';
+    find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
     await model.refresh();
     shell.refreshView();
     if (model.freshness === 'current') find('.connection-panel').open = false;

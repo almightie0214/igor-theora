@@ -1,4 +1,6 @@
-import { ScopeController, endpointLabel, refLabel, scopeMark } from './scope-model.js';
+import { ScopeController, scopeMark } from './scope-model.js';
+import { lifecycleLabel, reasonText } from './task-graph-model.js';
+import { limitsSummary } from './execution-settings.js';
 import { icon } from './lucide.js';
 
 const element = (tag, text) => {
@@ -6,27 +8,26 @@ const element = (tag, text) => {
   node.textContent = text;
   return node;
 };
-const refs = values => (values || []).map(refLabel).join(', ') || '없음';
-function runs(container, values, label) {
-  container.append(element('h3', label));
-  if (!values?.length) container.append(element('p', '이 query에서 기존 Run 없음 · 범위/Goal 성공을 뜻하지 않습니다.'));
-  for (const run of values || []) container.append(element('p', `${run.Included ? '범위 내 기존 실행' : '범위 밖 기존 실행'} · ${refLabel(run.Ref)} · Node ${run.Node} · Run ${run.Run} · ${run.State} · slot ${run.SlotState} · Graph ${run.Graph?.ID ?? '미보고'} / ${run.Graph?.Revision ?? '미보고'}`));
+const refs = (values, label) => (values || []).map(label).join(', ') || '없음';
+function runs(container, values, title, label) {
+  if (!values?.length) return;
+  container.append(element('h3', title));
+  for (const run of values) container.append(element('p', `${label(run.Ref)} · ${run.SlotState === 'quarantined' || run.State === 'unknown_effect' ? '실행 결과 확인 필요 · 개발 세션에서 확인하세요.' : lifecycleLabel(run.State)}${run.Included ? '' : ' · 범위 밖'}`));
 }
-function previewEvidence(container, p) {
+function previewEvidence(container, p, label) {
   if (!p) return;
   const d = p.Decision;
-  container.append(element('h3', `${p.Change.Kind === 'add' ? '범위 추가' : '범위 교체'} 미리보기 · scope revision ${p.ScopeRevision}`),
-    element('p', `선택 대상 ${(d.Targets || []).length} · 실제 미완료 ${(d.Required || []).length} · 완료 재사용 ${(d.Reused || []).length} · 현재 시작 후보 ${(p.ClaimCandidates || []).length}`),
-    element('p', `추가: ${refs(p.Change.Added)} · 제외: ${refs(p.Change.Removed)} · 유지: ${refs(p.Change.Retained)}`));
-  for (const endpoint of d.Endpoints || []) container.append(element('p', endpointLabel(endpoint)));
-  for (const task of d.Required || []) container.append(element('p', `${task.Automatic ? '자동 선행' : '포함 대상'} · ${refLabel(task.Ref)} · ${task.State} · 기존 Run: ${(task.ActiveRuns || []).map(run => run.Run).join(', ') || '없음'}`));
-  for (const task of d.Reused || []) container.append(element('p', `✓ 완료 재사용 · ${refLabel(task.Ref)} · Graph ${task.Graph?.ID} / ${task.Graph?.Revision}`));
-  runs(container, p.ExistingRuns, 'Preview snapshot의 기존 실행 · 축소해도 자동 취소하지 않음');
-  container.append(element('h3', 'Flow 대기 / 시작 후보'), element('p', '이 local preview는 resource-free query입니다. 실제 workspace·provider/account 가용성이나 예약을 확정하지 않습니다.'));
-  for (const node of p.Nodes || []) container.append(element('p', `${refLabel(node.Ref)} / ${node.Node} · ${node.State} · ${(node.Reasons || []).map(reason => reason.Code).join(', ') || '보고된 이유 없음'}`));
-  for (const node of p.ClaimCandidates || []) container.append(element('p', `현재 시작 후보 · ${refLabel(node.Ref)} / ${node.Node}`));
+  container.append(element('p', p.Policy?.Revision ? `실행 설정: ${limitsSummary(p.Policy.Limits)}` : '실행·예산 설정에서 기본값을 저장한 뒤 시작할 수 있습니다.'));
+  container.append(element('h3', p.Change.Kind === 'add' ? '실행 범위 추가' : '실행 범위 변경'),
+    element('p', `선택 대상 ${(d.Targets || []).length}개 · 남은 작업 ${(d.Required || []).length}개 · 이미 완료 ${(d.Reused || []).length}개`),
+    element('p', `추가: ${refs(p.Change.Added, label)} · 제외: ${refs(p.Change.Removed, label)}`));
+  for (const endpoint of d.Endpoints || []) container.append(element('p', `${label(endpoint.Ref)}${({ until: '까지 실행', only: '만 실행', already_complete: ' · 이미 완료' })[endpoint.Mode] || ' · 범위 확인 필요'}`));
+  for (const task of d.Required || []) container.append(element('p', `${task.Automatic ? '필요한 선행 작업' : '포함 작업'} · ${label(task.Ref)} · ${lifecycleLabel(task.State)}`));
+  for (const task of d.Reused || []) container.append(element('p', `✓ 이미 완료 · ${label(task.Ref)}`));
+  runs(container, p.ExistingRuns, '진행 중인 실행 · 범위를 줄여도 계속됩니다', label);
+  for (const node of p.Nodes || []) if (node.Reasons?.length) container.append(element('p', `${label(node.Ref)} · ${node.Reasons.map(r => reasonText(r.Code)).join(' ')}`));
   const evidence = element('details', '');
-  evidence.append(element('summary', 'Graph revision · digest · 완료 evidence 원본'), element('pre', JSON.stringify(p, null, 2)));
+  evidence.append(element('summary', '기술 진단'), element('pre', JSON.stringify(p, null, 2)));
   container.append(evidence);
 }
 
@@ -35,32 +36,34 @@ export function mountScope(shell, taskRoot) {
   root.innerHTML = `
     <div class="scope-controls">
       <div class="scope-main-controls"><span class="scope-title">${icon('target')}실행 범위</span>
-      <div class="segmented" role="group" aria-label="실행 범위 선택">${[['project','전체 Project'],['goals','Goal 선택'],['through_tasks','Task까지']].map(([mode,label]) => `<button type="button" data-scope-mode="${mode}" aria-pressed="${mode === 'through_tasks'}">${label}</button>`).join('')}</div>
-      <label class="sr-only" for="scope-mode">초안 선택 방식</label><select id="scope-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="project">현재 Project 전체</option><option value="goals">선택한 Goal</option><option value="through_tasks" selected>선택한 Task까지</option></select>
+      <div class="segmented" role="group" aria-label="실행 범위 선택">${[['project','전체 프로젝트'],['goals','목표 선택'],['through_tasks','작업까지']].map(([mode,label]) => `<button type="button" data-scope-mode="${mode}" aria-pressed="${mode === 'through_tasks'}">${label}</button>`).join('')}</div>
+      <label class="sr-only" for="scope-mode">초안 선택 방식</label><select id="scope-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="project">현재 프로젝트 전체</option><option value="goals">선택한 목표</option><option value="through_tasks" selected>선택한 작업까지</option></select>
       <button type="button" class="iconbutton" data-scope-refresh disabled aria-label="승인 범위 / pause 조회" title="승인 범위 새로고침">${icon('refresh-cw')}</button>
       <button type="button" class="primary" data-scope-preview disabled>${icon('play')}범위 미리보기</button></div>
       <div class="scope-summary">${icon('git-branch')}<div data-endpoint-slot></div><details><summary>실행 관리</summary><div data-scope-management></div></details></div>
-      <fieldset data-scope-goals hidden><legend>초안 Goal · 복수 선택</legend><div data-scope-goal-options></div></fieldset>
+      <fieldset data-scope-goals hidden><legend>목표 선택 · 복수 선택</legend><div data-scope-goal-options></div></fieldset>
       <p data-scope-freshness role="status" hidden>Project 연결 후 owner를 조회하세요.</p>
       <details class="scope-observation"><summary data-active-summary>승인된 범위와 실행 상태</summary>
       <div data-scope-active></div></details>
       <p data-scope-preview-status role="status">미리보기 전 · 종료점 또는 Goal을 선택하세요.</p>
       <section class="scope-preview" data-preview-panel hidden aria-label="실행 범위 승인"><div data-scope-preview-evidence></div>
       <button type="button" data-scope-approve disabled>이 미리보기 범위 승인 / 교체</button>
-      <p class="muted">승인은 예약·Run 시작·성공이 아닙니다. 현재 등록된 snapshot만 포함하며 이후 등록할 작업은 자동 포함하지 않습니다.</p></section>
+      <p class="muted">승인한 작업은 실행 조건이 갖춰지면 시작됩니다. 나중에 등록한 작업은 포함되지 않습니다.</p></section>
       <details class="scope-pause-controls"><summary>실행 일시정지 / 재개</summary>
-      <label for="scope-pause-reason">Pause / resume 사유</label><input id="scope-pause-reason" autocomplete="off">
-      <button type="button" data-scope-pause disabled>새 admission 일시정지</button>
-      <button type="button" data-scope-resume disabled>새 admission 재개</button>
-      <p class="muted">Pause는 기존 Run을 취소하지 않고 drain을 허용합니다. Resume는 예산 충전·Node park 해제·unknown effect 정산이 아닙니다. 승인·budget·dependency·park/effect·capacity 검사는 owner가 유지합니다.</p></details>
+      <label for="scope-pause-reason">일시정지·재개 사유</label><input id="scope-pause-reason" autocomplete="off">
+      <button type="button" data-scope-pause disabled>새 작업 시작 일시정지</button>
+      <button type="button" data-scope-resume disabled>새 작업 시작 재개</button>
+      <p class="muted">진행 중인 작업은 계속됩니다. 재개해도 소진된 예산이나 별도로 중단된 작업은 복구되지 않습니다.</p></details>
       <p data-scope-command role="status" hidden>실행 command 없음</p>
-      <button type="button" data-scope-retry hidden>원본 command 재확인</button>
-      <details data-scope-command-record hidden><summary>Command / receipt 원본 · 새 화면을 열기 전에 미확인 command를 보존하세요</summary><pre data-scope-command-json></pre></details>
+      <button type="button" data-scope-retry hidden>저장 결과 다시 확인</button>
+      <details data-scope-command-record hidden><summary>기술 진단</summary><pre data-scope-command-json></pre></details>
     </div>`;
   const find = selector => root.querySelector(selector);
   find('.scope-summary').insertBefore(find('[data-scope-preview-status]'), find('.scope-summary details'));
   for (const selector of ['.scope-observation', '.scope-pause-controls']) find('[data-scope-management]').append(find(selector));
   let model, endpoints = [], goals = new Set(), shownPreview;
+  const names = new Map();
+  const label = ref => names.get(JSON.stringify([ref.Goal, ref.Task])) || '현재 목록에 없는 작업';
   function selection() {
     const Mode = find('#scope-mode').value;
     return Mode === 'project' ? { Mode } : Mode === 'goals' ? { Mode, Goals: [...goals].sort() } : { Mode, Endpoints: endpoints };
@@ -91,7 +94,7 @@ export function mountScope(shell, taskRoot) {
     find('[data-scope-refresh]').disabled = !connected || model.refreshing || model.busy;
     const s = selection();
     const valid = s.Mode === 'project' || (s.Goals || s.Endpoints).length > 0;
-    const summary = s.Mode === 'project' ? '전체 Project' : s.Mode === 'goals' ? `Goal ${s.Goals.length}개` : `종료점 ${s.Endpoints.length}개까지`;
+    const summary = s.Mode === 'project' ? '전체 프로젝트' : s.Mode === 'goals' ? `Goal ${s.Goals.length}개` : `종료점 ${s.Endpoints.length}개까지`;
     find('[data-scope-preview]').textContent = `${summary} · 범위 미리보기`;
     const d = model?.preview?.Decision;
     find('[data-scope-approve]').textContent = d ? `미완료 ${d.Required?.length || 0}개 · 자동 선행 ${d.Required?.filter(task => task.Automatic).length || 0}개 포함 · 범위 승인 / 교체` : '미리보기 범위 승인 / 교체';
@@ -99,29 +102,33 @@ export function mountScope(shell, taskRoot) {
     find('[data-scope-approve]').disabled = !model?.preview || model.locked || model.loading || model.refreshing;
     for (const name of ['pause', 'resume']) find(`[data-scope-${name}]`).disabled = !connected || model.locked || model.freshness !== 'current' || model.refreshing || !find('#scope-pause-reason').value.trim();
     if (!model) return;
-    find('[data-scope-freshness]').textContent = { disconnected: '승인 범위 / pause 조회 전', loading: 'Owner 조회 중', error: 'Owner 조회 실패 · 인증을 확인하고 다시 조회하세요.', stale: '이전 owner 상태 · 갱신 필요 (조회 실패/미확인 command/revision 불일치 가능)', current: 'Owner 조회 snapshot · 각 query의 관측 시점은 다를 수 있습니다.' }[model.freshness];
+    find('[data-scope-freshness]').textContent = model.freshness === 'loading' ? '실행 상태를 불러오는 중입니다.' : '실행 상태가 변경되었거나 조회에 실패했습니다. 저장 결과를 확인하고 새로고침하세요.';
     find('[data-scope-freshness]').hidden = ['current', 'disconnected'].includes(model.freshness);
-    find('[data-active-summary]').textContent = !model.active ? '승인된 범위와 실행 상태' : `승인 범위 ${model.active.Members?.length || 0}개 · ${!model.active.Revision ? '미승인' : model.progress.Complete ? '✓ 선택 범위 완료' : '미완료'} · ${model.control.Control.Paused ? '새 실행 일시정지' : '새 실행 허용 여부는 admission에서 판정'}`;
+    find('[data-active-summary]').textContent = !model.active ? '승인된 범위와 실행 상태' : `승인 범위 ${model.active.Members?.length || 0}개 · ${!model.active.Revision ? '미승인' : model.progress.Complete ? '✓ 선택 범위 완료' : '미완료'} · ${model.control.Control.Paused ? '새 실행 일시정지' : '실행 준비 중'}`;
     const active = find('[data-scope-active]');
     active.replaceChildren();
     if (model.active) {
-      active.append(element('h3', `승인된 범위: ${model.active.Revision ? `revision ${model.active.Revision} · ${model.active.CommandID}` : '미승인'}`), element('p', `고정 membership: ${refs(model.active.Members)}`));
-      active.append(element('p', `Pause owner: ${model.control.Control.Paused ? '일시정지 · 새 admission 차단' : 'Project pause fence 해제'} · revision ${model.control.Control.Revision} · ${model.control.Control.Reason || '기록된 사유 없음'}`));
-      runs(active, model.control.ExistingRuns, 'Control query의 drain / 미정산 실행');
-      active.append(element('p', `선택 범위: ${!model.active.Revision ? '미승인' : model.progress.Complete ? '✓ 선택 범위 완료' : '미완료'} · 남은 membership: ${refs(model.progress.Remaining)}`));
-      for (const goal of model.progress.Goals || []) active.append(element('p', `Goal ${goal.Goal} · ${goal.State} · 전체 잔여 ${goal.RemainingTasks} · 범위 밖 잔여 ${goal.ExcludedRemainingTasks}`));
+      active.append(element('h3', model.active.Revision ? '승인된 실행 범위' : '실행 범위 승인 필요'), element('p', refs(model.active.Members, label)));
+      if (model.control.Control.Paused) active.append(element('p', `새 작업 시작이 일시정지되었습니다. ${model.control.Control.Reason || ''}`));
+      runs(active, model.control.ExistingRuns, '진행 중이거나 결과 확인이 필요한 실행', label);
+      active.append(element('p', `선택 범위: ${!model.active.Revision ? '미승인' : model.progress.Complete ? '✓ 선택 범위 완료' : '미완료'} · 남은 작업: ${refs(model.progress.Remaining, label)}`));
+      for (const goal of model.progress.Goals || []) active.append(element('p', `${names.get(JSON.stringify([goal.Goal, null])) || '목표'} · ${lifecycleLabel(goal.State)} · 남은 작업 ${goal.RemainingTasks}개 · 범위 밖 ${goal.ExcludedRemainingTasks}개`));
     }
     find('[data-scope-preview-status]').textContent = model.previewStatus;
     if (shownPreview !== model.preview) {
       shownPreview = model.preview;
       const container = find('[data-scope-preview-evidence]');
       container.replaceChildren();
-      previewEvidence(container, model.preview);
+      previewEvidence(container, model.preview, label);
     }
     const c = model.command;
     find('[data-preview-panel]').hidden = !model.preview;
     find('[data-scope-command]').hidden = c.state === 'idle';
-    find('[data-scope-command]').textContent = `${{ idle: '실행 command 없음', pending: '… pending · 결과 미확인', accepted: '✓ accepted · owner receipt 수신 (Run 성공 아님)', rejected: '! rejected / conflict · owner 거부' }[c.state]} · ${c.payload?.CommandID || ''} ${c.reason || ''}${c.receipt ? ` · receipt revision ${c.receipt.Revision}` : ''}`;
+    find('[data-scope-command]').textContent = ({ idle: '', pending: '저장 결과를 확인하지 못했습니다. 저장 결과 다시 확인을 누르세요.', accepted: '실행 설정을 저장했습니다.', rejected: '저장하지 못했습니다. 최신 상태를 불러오고 다시 시도하세요.' }[c.state]);
+    if (c.state === 'rejected') {
+      if (c.reason?.includes('execution_resume_blocked')) find('[data-scope-command]').textContent = '재개할 수 없습니다. 중단된 작업의 예산과 실행 결과 확인을 먼저 마치세요.';
+      else if (c.reason?.includes('stale')) find('[data-scope-command]').textContent = '실행 범위가 변경되어 저장하지 못했습니다. 미리보기를 다시 확인하세요.';
+    }
     find('[data-scope-retry]').hidden = !c.retryable;
     find('[data-scope-retry]').disabled = model.busy;
     find('[data-scope-command-record]').hidden = !c.payload;
@@ -145,6 +152,11 @@ export function mountScope(shell, taskRoot) {
     },
     endpoints(next) { endpoints = next; select(); },
     snapshot(snapshot) {
+      names.clear();
+      for (const goal of snapshot?.Goals || []) {
+        names.set(JSON.stringify([goal.Bundle.ID, null]), goal.Bundle.Objective);
+        for (const task of goal.Bundle.Tasks) names.set(JSON.stringify([goal.Bundle.ID, task.ID]), `${goal.Bundle.Objective} / ${task.Objective}`);
+      }
       const container = find('[data-scope-goal-options]');
       container.replaceChildren();
       const available = new Map((snapshot?.Goals || []).map(g => [g.Bundle.ID, g.Bundle.Objective]));
@@ -154,9 +166,9 @@ export function mountScope(shell, taskRoot) {
         const input = document.createElement('input');
         input.type = 'checkbox'; input.value = id; input.checked = goals.has(id);
         input.addEventListener('change', () => { if (input.checked) goals.add(id); else goals.delete(id); select(); });
-        label.append(input, document.createTextNode(` ${title} · ${id}`)); container.append(label);
+        label.append(input, document.createTextNode(` ${title}`)); container.append(label);
       }
-      if (model) { model.invalidate('목록 snapshot 변경 · 새 미리보기가 필요합니다.'); render(); }
+      if (model) { model.invalidate('작업 목록이 변경되었습니다. 실행 범위를 다시 확인하세요.'); render(); }
     },
     markGraph,
   };

@@ -1,8 +1,12 @@
+import { stageLabel } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
 
 export function runLabel(run, projection) {
   const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data.Runtime.Nodes?.[run.Node]?.LatestRun === run.Run;
-  return `${current ? '현재' : '과거'} NodeRun ${run.Run} · Node ${run.Node} · attempt ${run.Ordinal} (retry ${run.Ordinal - 1}) · Graph ${run.Graph}@${run.Revision} · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
+  const tasks = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks || [];
+  const task = tasks.find(t => t.ID === run.Task);
+  const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
+  return `${current ? '현재' : '과거'} · ${stageLabel(stage?.Key)} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
 }
 
 // Every asynchronous detail response is fenced by selection generation. Historical
