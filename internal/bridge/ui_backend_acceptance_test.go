@@ -40,7 +40,7 @@ func TestUIBackendAcceptance(t *testing.T) {
 	}()
 	publish := flow.PublishCommand{Project: "project", CommandID: "ui-acceptance-publish", Bundle: harnessBundle()}
 	configured := acceptanceBrowser(t, s, token, map[string]any{"phase": "configure", "publish": publish})
-	approval := assertBrowserReceipts(t, s, configured, publish)
+	assertBrowserReceipts(t, s, configured, publish)
 	request := harnessClaim(t, s.runtime.root.flow, "ui-acceptance-claim")
 	manifest := admitDetailFixture(t, s.runtime, request)
 	message := acceptanceBrowser(t, s, token, map[string]any{"phase": "message", "run": request.RunID, "agent": manifest.ID})
@@ -62,7 +62,7 @@ func TestUIBackendAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acceptanceBrowser(t, s, token, map[string]any{"phase": "reconnect", "run": request.RunID, "agent": manifest.ID, "approval": approval.Payload.Command})
+	acceptanceBrowser(t, s, token, map[string]any{"phase": "reconnect", "run": request.RunID, "agent": manifest.ID})
 	api, bearer = acceptanceAPI(t, s)
 	after := localResult[flow.RunDetail](t, api, bearer, "/api/run/query", q)
 	afterAgent := localResult[studio.RunDetail](t, api, bearer, "/api/run/agent/query", q)
@@ -144,7 +144,7 @@ func decodeAcceptance[T any](t *testing.T, raw json.RawMessage) T {
 	return value
 }
 
-func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]json.RawMessage, publish flow.PublishCommand) studio.ProcessApproval {
+func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]json.RawMessage, publish flow.PublishCommand) {
 	t.Helper()
 	api, token := acceptanceAPI(t, s)
 	defer api.Close()
@@ -155,7 +155,6 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 		t.Fatal("UI publish/list does not match owner bundle or duplicated Goal", err)
 	}
 	assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", records["policy"])
-	approval := assertAcceptanceReplay[studio.ApprovalCommand, studio.ProcessApproval](t, api, token, "/api/studio/profile/approve", records["approval"])
 	assertAcceptanceReplay[localRotationCommand, studio.RotationSnapshot](t, api, token, "/api/studio/rotation", records["rotation"])
 	scope := decodeAcceptance[struct {
 		Command localScopeApproval
@@ -166,7 +165,6 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 	if !reflect.DeepEqual(scope.Receipt, got) || !reflect.DeepEqual(got, current) {
 		t.Fatal("UI scope receipt differs from replay/current scope")
 	}
-	return approval
 }
 
 func assertAcceptanceReplay[C, R any](t *testing.T, api *LocalAPI, token, route string, raw json.RawMessage) R {

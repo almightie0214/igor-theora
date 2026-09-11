@@ -15,7 +15,7 @@ Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다
 
 ## Coding process 승인
 
-Development session의 Implement/Fix `AgentBinding.ProcessTools=true`는 allocator worktree가 정해진 뒤 `/api/development/processes`에 exact Run/workspace/scratch/profile/scope를 표시한다. 인증된 operator는 `/api/development/process/approve`에 `sessionApprovalCommand`를 제출한다. 기존 Studio `ApproveProcess`가 현재 principal/policy revision, risk notice digest, 만료를 검증한다. 모델 요청이나 설정 bool만으로 승인 receipt를 합성하지 않는다. Candidate별 `/api/development/gate/approve`와 별개이며 후속 Gate 권한으로 확대되지 않는다. Continuation은 immutable scope를 유지하고 현재 승인 유효성·Flow lease를 재확인한다. Crew의 trusted ToolCatalog/Authority/Scopes와 ResolveRequest.Tools에도 `workspace.patch`/`process.run`이 명시돼야 한다.
+Development session의 Implement/Fix `AgentBinding.ProcessTools=true`는 allocator worktree가 정해진 뒤 `/api/development/permissions`에 실제 Run/workspace/scratch/profile의 실행 대상을 표시한다. 인증된 operator는 경로·허용 동작·기간을 `/api/development/permission/preview`로 확인하고, 발급된 preview identity와 명시 동의만 `/api/development/permission/approve`에 제출한다. 서버는 5분 preview와 현재 대상·물리 경로를 대조하며 Studio `ApproveProcess`가 principal/policy, risk notice, 만료를 검증한다. 브라우저나 모델이 digest 또는 승인 binding을 합성하지 않는다. Candidate별 Gate 승인은 같은 API에서 `Kind=gate`로 별도 발급하며 다른 후보나 코드 실행 권한으로 확대되지 않는다. Continuation은 immutable scope를 유지하고 현재 승인 유효성·Flow lease를 재확인한다. Crew의 trusted ToolCatalog/Authority/Scopes와 ResolveRequest.Tools에도 `workspace.patch`/`process.run`이 명시돼야 한다.
 
 ## Findings와 expansion
 

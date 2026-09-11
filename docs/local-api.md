@@ -44,7 +44,9 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 | `/api/flow/control` | `flow.SetExecutionPausedCommand` → `SetExecutionPaused` |
 | `/api/flow/control/query` | `QueryExecutionControl`, pause와 drain 상태 분리 |
 | `/api/studio/profiles/query` | `studio.ProcessProfiles`, exact notice/digest/제약 |
-| `/api/studio/profile/approve` | `studio.ApprovalCommand` → `ApproveProcess` |
+| `/api/development/permissions` | 현재 서버의 코드 실행·검증 대상과 승인 기록 |
+| `/api/development/permission/preview` | `Kind`, `Run`, `Hours` → 서버 발급 5분 preview와 binding |
+| `/api/development/permission/approve` | `Preview`, `Acknowledged` → 현재 대상 재검증 후 Studio `ApproveProcess` |
 | `/api/studio/profile/query` | `Command` → `ProcessApprovalByCommand` |
 | `/api/studio/profile/revoke` | `Command`, `ApprovalID`, 원본 `ApprovalCommand` → `RevokeProcess` 후 원본 approval+revocation 조회 |
 | `/api/studio/rotation` | `Command`, `Provider`, `ExpectedRevision`, `Mode` → `PublishRotation` |
@@ -58,7 +60,7 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 {"Project":"project","CommandID":"pause-1","ExpectedRevision":0,"ExpectedScopeRevision":1,"Paused":true,"Reason":"operator drain"}
 ```
 
-Studio approval의 `Approver`와 `PolicyRevision`은 expected identity다. 서버가 세션에서 만든 `ProcessCaller`와 다르면 owner가 거부한다. Payload가 operator/admin이라고 선언해도 권한은 생기지 않는다. Rotation query/update는 Project mutation 권한과 별도로 global `Administrator`가 필요하다.
+Studio approval의 `Approver`와 `PolicyRevision`은 서버 발급 preview의 expected identity다. 서버가 세션에서 만든 `ProcessCaller`와 다르면 owner가 거부한다. Payload가 operator/admin이라고 선언해도 권한은 생기지 않는다. Rotation query/update는 Project mutation 권한과 별도로 global `Administrator`가 필요하다.
 
 ## 보존 경계와 검증
 
