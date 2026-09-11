@@ -1,5 +1,5 @@
 import { icon } from "./lucide.js";
-import { fastOption, modelLabel } from './role-model-picker.js';
+import { routeSummary } from './role-model-picker.js';
 import { roles } from "./role-settings-model.js";
 
 export function mountRoleCards(root, select) {
@@ -21,10 +21,9 @@ export function mountRoleCards(root, select) {
       );
       card.querySelector("[data-role-provider]").textContent =
         route?.Provider === 'openai' ? 'OpenAI' : route?.Provider || (current ? "미배정" : "조회 전");
-      const account = accounts.find(a => a.ID === route?.FixedAccount);
-      const model = account?.Models?.find(m => m.ID === route?.Model);
-      card.querySelector("[data-role-model]").textContent = modelLabel(model || { ID: route?.Model });
-      card.querySelector("[data-role-options-summary]").textContent = route ? `${route.Effort || '미배정'} · ${!route.Tier ? '표준' : route.Tier === fastOption(model)?.ID ? 'Fast' : '처리 옵션 확인 필요'}${drafts.get(card.dataset.roleCard)?.dirty ? ' · 미저장 변경' : ''}` : '미배정';
+      const summary = routeSummary(route, accounts);
+      card.querySelector("[data-role-model]").textContent = summary.model;
+      card.querySelector("[data-role-options-summary]").textContent = route ? `${route.Effort || '미배정'} · ${summary.speed}${drafts.get(card.dataset.roleCard)?.dirty ? ' · 미저장 변경' : ''}` : '미배정';
       card.querySelector("[data-role-account]").textContent =
         (route?.FixedAccount ? (accounts.find(a => a.ID === route.FixedAccount)?.Name || '로그인 계정') : '') ||
         (route?.ApprovedPool?.length

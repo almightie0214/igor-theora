@@ -13,7 +13,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
     const { mountTasks } = await import('/tasks.js');
     mountTasks(mountShell(document.querySelector('#app')));
     window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = '';  window.roleReceipt = null;
-    window.roleConfig = { Project: 'project', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [], Profiles: [] }, Contracts: [], Materials: [], Routes: [{ Role: 'reviewer', RequiredCapabilities: ['text'] }] };
+    window.roleConfig = { Project: 'project', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [], Profiles: [] }, Contracts: [], Materials: [], Routes: [{ Role: 'reviewer', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Model: 'observed-model', Effort: 'high', Tier: 'priority', ApprovedPool: ['account-a', 'account-b'] }] };
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
@@ -28,6 +28,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
         roleConfig = value;
         if (roleLost) throw new Error('reply lost');
       } else throw new Error('unavailable fixture route');
+      if (route === '/api/studio/role/accounts') value.Accounts.push({ ...structuredClone(value.Accounts[0]), ID: 'account-b' });
       return { ok: true, json: async () => structuredClone(value) };
     };
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'memory-only';
@@ -38,8 +39,11 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("#role-choice")'), null);
   assert.equal(await evaluate('document.querySelector("#role-Provider")'), null);
   await evaluate('document.querySelector("[data-edit-role=implementer]").click()');
-  await waitFor('document.querySelector("#role-accounts").options.length === 2');
+  await waitFor('document.querySelector("#role-accounts").options.length === 3');
   const choose = async (id, value) => evaluate(`var c=document.querySelector('#role-${id}'); c.value=${JSON.stringify(value)}; c.dispatchEvent(new Event('change', {bubbles:true}))`);
+  assert.equal(await evaluate('document.querySelector("[data-role-card=maestro-conductor] [data-role-model]").textContent'), 'Observed Model');
+  assert.match(await evaluate('document.querySelector("[data-role-card=maestro-conductor] [data-role-options-summary]").textContent'), /high · Fast/);
+  assert.equal(await evaluate('roleCalls.some(([r])=>r==="/api/crew/publish")'), false, 'pool summary never publishes');
   await choose('accounts', 'account-a');
   await choose('Model', 'observed-model');
   await choose('Effort', 'high');
@@ -66,8 +70,9 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   await evaluate(`roleLost=false; document.querySelector('[data-role-retry]').click()`);
   await waitFor('document.querySelector("[data-role-command]").textContent.includes("저장 완료") && !document.querySelector("[data-role-fields]").disabled');
   assert.equal(await evaluate('JSON.stringify(roleCalls.filter(([r])=>r==="/api/crew/publish")[0][1])===JSON.stringify(roleCalls.filter(([r])=>r==="/api/crew/publish")[1][1])'), true);
-  assert.deepEqual(await evaluate('roleConfig.Routes.map(r=>[r.Role,r.Model,r.Effort,r.Tier])'), [['implementer','observed-model','high','priority'],['reviewer','observed-model','high','priority']]);
+  assert.deepEqual(await evaluate('roleConfig.Routes.filter(r=>r.Role!=="maestro-conductor").map(r=>[r.Role,r.Model,r.Effort,r.Tier])'), [['implementer','observed-model','high','priority'],['reviewer','observed-model','high','priority']]);
   assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="reviewer").RequiredCapabilities'), ['text']);
+  assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="maestro-conductor").ApprovedPool'), ['account-a','account-b']);
   assert.equal(await evaluate('roleCalls.filter(([r])=>r==="/api/studio/role/validate").some(([,b])=>b.Route.Role==="reviewer")'), true);
   await choose('Effort','medium');
   await evaluate('roleConfig={...roleConfig,Revision:3}; document.querySelector("[data-role-refresh]").click()');

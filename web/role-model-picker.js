@@ -1,6 +1,24 @@
 // Display metadata and wire choices come from the same Studio observation.
 export const fastOption = model => (model?.TierOptions ?? []).find(t => t.Name === 'Fast' && t.ID && model.Tiers?.includes(t.ID));
 export const modelLabel = model => model?.DisplayName || model?.ID || '미배정';
+
+// Summaries inspect every approved pool member without selecting an account or
+// changing the route. Agreement is required before labeling a pooled tier Fast.
+export function routeSummary(route, accounts) {
+  if (!route) return { model: '미배정', speed: '미배정' };
+  const ids = route.FixedAccount ? [route.FixedAccount] : route.ApprovedPool ?? [];
+  const models = ids.map(id => {
+    const account = accounts.find(a => a.ID === id);
+    return !account?.Issue && account?.CatalogRevision ? account.Models?.find(m => m.ID === route.Model) : undefined;
+  });
+  if (!models.length || models.some(m => !m)) {
+    return { model: route.Model || '미배정', speed: `${route.Tier ? '처리 옵션 확인 필요' : '표준'} · 계정의 모델 관측 없음/만료` };
+  }
+  const names = new Set(models.map(modelLabel));
+  const fast = models.map(m => fastOption(m)?.ID === route.Tier);
+  const speed = !route.Tier ? '표준' : fast.every(Boolean) ? 'Fast' : fast.some(Boolean) ? '계정별 Fast 지원 불일치' : '관측된 Fast 옵션과 불일치';
+  return { model: names.size === 1 ? modelLabel(models[0]) : '계정별 모델 표시 이름 불일치', speed };
+}
 export function selectionIssues(route, accounts) {
   const account = accounts.find(a => a.ID === route.FixedAccount);
   if (!account) return ['이 프로젝트에서 사용할 계정을 선택하세요. 계정이 없다면 설정 → AI 계정에서 프로젝트에 연결하세요.'];

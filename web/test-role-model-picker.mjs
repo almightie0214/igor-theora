@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fastOption, selectedRoute, selectionIssues } from './role-model-picker.js';
+import { fastOption, selectedRoute, selectionIssues, routeSummary } from './role-model-picker.js';
 import { RoleSettingsController } from './role-settings-model.js';
 
 const model = { ID: 'model', DisplayName: 'Model', Efforts: ['high'], Tiers: ['', 'priority'], TierOptions: [{ ID: 'priority', Name: 'Fast' }] };
@@ -15,6 +15,19 @@ assert.match(selectionIssues(draft, [{ ...account, Issue: 'account_access_denied
 assert.match(selectionIssues(draft, [{ ...account, Issue: 'catalog_refresh_required' }])[0], /만료/);
 assert.equal(selectionIssues({ ...draft, Effort: 'low', Tier: 'fast' }, [account]).length, 2);
 assert.equal(selectionIssues({ ...draft, Tier: '' }, [account]).length, 0);
+
+const pool = { ...draft, FixedAccount: '', ApprovedPool: ['a', 'b'] };
+const poolAccounts = [account, { ...structuredClone(account), ID: 'b' }];
+const unchanged = JSON.stringify([pool, poolAccounts]);
+assert.deepEqual(routeSummary(pool, poolAccounts), { model: 'Model', speed: 'Fast' });
+assert.equal(JSON.stringify([pool, poolAccounts]), unchanged, 'summarizing a pool never selects an account or changes its route');
+assert.match(routeSummary(pool, [account]).speed, /관측/);
+poolAccounts[1].Models[0].TierOptions = [];
+assert.match(routeSummary(pool, poolAccounts).speed, /불일치/);
+poolAccounts[1].Models[0].DisplayName = 'Different';
+assert.match(routeSummary(pool, poolAccounts).model, /불일치/);
+poolAccounts[1].Issue = 'catalog_refresh_required';
+assert.match(routeSummary(pool, poolAccounts).speed, /만료/);
 
 const config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }, { ID: 'reviewer' }] }, Routes: [] };
 const calls = [];
