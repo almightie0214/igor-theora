@@ -34,7 +34,8 @@ export async function testGraphResize(evaluate, command) {
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     const rect=document.createElementNS(svg.namespaceURI,'rect');rect.setAttribute('width',2000);rect.setAttribute('height',1800);svg.append(rect);
     window.resizeState={zoom:1.25,left:100,top:600};window.resizeRect=rect;
-    window.resizeViewport=graphViewport(svg,resizeState,()=>null);document.body.append(resizeViewport.root);resizeViewport.restore();
+    window.resizeTarget=null;
+    window.resizeViewport=graphViewport(svg,resizeState,()=>resizeTarget);document.body.append(resizeViewport.root);resizeViewport.restore();
   })()`);
   await frame();
   await evaluate(`resizeRect.setAttribute('height',200);resizeViewport.remeasure()`);
@@ -42,6 +43,23 @@ export async function testGraphResize(evaluate, command) {
   await evaluate(`resizeRect.setAttribute('height',1800);resizeViewport.remeasure()`);
   await frame();
   assert.equal(await evaluate(`resizeViewport.root.querySelector('.task-graph-scroll').scrollTop`), 600, 'temporary bounds clamping does not overwrite the saved user position');
-  await evaluate(`resizeViewport.dispose();resizeViewport.root.remove();delete window.resizeState;delete window.resizeRect;delete window.resizeViewport`);
+  await evaluate(`resizeRect.setAttribute('height',200);resizeViewport.remeasure()`);
+  await frame();
+  const clamped = await evaluate(`resizeViewport.root.querySelector('[data-zoom-in]').click();resizeViewport.root.querySelector('.task-graph-scroll').scrollTop`);
+  await evaluate(`resizeRect.setAttribute('height',1800);resizeViewport.remeasure()`);
+  await frame();
+  assert.equal(await evaluate(`resizeViewport.root.querySelector('.task-graph-scroll').scrollTop`), clamped, 'explicit zoom commits its clamped position instead of retaining a provisional target');
+  await evaluate(`resizeState.top=600;resizeRect.setAttribute('height',200);resizeViewport.remeasure()`);
+  await frame();
+  const selectedPosition = await evaluate(`(() => {
+    const scroll=resizeViewport.root.querySelector('.task-graph-scroll');
+    // Supply a centered selection to exercise a deliberate zero-distance move.
+    resizeTarget={getBoundingClientRect(){const b=scroll.getBoundingClientRect();return {left:b.left+scroll.clientWidth/2,top:b.top+scroll.clientHeight/2,width:0,height:0};},focus(){}};
+    resizeViewport.root.querySelector('[data-zoom-selection]').click();return scroll.scrollTop;
+  })()`);
+  await evaluate(`resizeRect.setAttribute('height',1800);resizeViewport.remeasure()`);
+  await frame();
+  assert.equal(await evaluate(`resizeViewport.root.querySelector('.task-graph-scroll').scrollTop`), selectedPosition, 'zero-distance selected-task navigation still commits explicit intent');
+  await evaluate(`resizeViewport.dispose();resizeViewport.root.remove();delete window.resizeState;delete window.resizeRect;delete window.resizeViewport;delete window.resizeTarget`);
   console.log('PASS: isolated scope border resize, parallel keyboard focus, filtered bounds, delayed-height scroll restoration');
 }

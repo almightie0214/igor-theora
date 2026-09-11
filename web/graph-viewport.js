@@ -23,6 +23,9 @@ export function graphViewport(svg, state, selectedTask) {
     // Browser clamping during a temporary smaller projection is not user input.
     // Keep the requested position so a later owner status can restore it.
     if (restoredPosition?.left === scroll.scrollLeft && restoredPosition?.top === scroll.scrollTop) return;
+    rememberPosition();
+  }
+  function rememberPosition() {
     state.left = scroll.scrollLeft;
     state.top = scroll.scrollTop;
     restoredPosition = undefined;
@@ -54,7 +57,7 @@ export function graphViewport(svg, state, selectedTask) {
     state.top = fit ? 0 : (scroll.scrollTop + scroll.clientHeight / 2) * ratio - scroll.clientHeight / 2;
     state.zoom = next;
     restore();
-    save();
+    rememberPosition();
   }
   function control(name, label, action) {
     const button = document.createElement('button');
@@ -79,7 +82,7 @@ export function graphViewport(svg, state, selectedTask) {
     const card = task.getBoundingClientRect(), viewport = scroll.getBoundingClientRect();
     scroll.scrollBy(card.left + card.width / 2 - viewport.left - scroll.clientWidth / 2,
       card.top + card.height / 2 - viewport.top - scroll.clientHeight / 2);
-    save();
+    rememberPosition();
     task.focus({ preventScroll: true });
   });
   scroll.addEventListener('scroll', save);
