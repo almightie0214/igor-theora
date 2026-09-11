@@ -200,7 +200,7 @@ try {
   await testRoleSettingsBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');
   await testAccountSettingsBrowser(evaluate, command);
-  assert.equal(await evaluate('document.querySelector("[data-settings-tab=rotation]")'), null);
+  assert.equal(await evaluate('document.querySelector("[data-settings-tab=rotation]") !== null'), true);
   await evaluate('sessionStorage.clear()');
   await testRotationSettingsBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');

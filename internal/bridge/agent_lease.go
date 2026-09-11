@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"sync"
@@ -39,6 +40,7 @@ func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval 
 	defer stop()
 	settlement := &claimSettlement{}
 	sequence := uint64(0)
+	leaseOwner := rand.Text()
 	refresh := func() error {
 		settlement.mu.Lock()
 		defer settlement.mu.Unlock()
@@ -48,7 +50,7 @@ func withAgentClaimLease(ctx context.Context, q flow.ExecutionRequest, interval 
 		sequence++
 		call, cancel := context.WithTimeout(lifetime, interval)
 		defer cancel()
-		_, err := renew(call, flow.RenewLeaseCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, CommandID: fmt.Sprintf("agent-lease-%s-%d", q.RunID, sequence)})
+		_, err := renew(call, flow.RenewLeaseCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, CommandID: fmt.Sprintf("agent-lease-%s-%s-%d", q.RunID, leaseOwner, sequence)})
 		return err
 	}
 	if err := refresh(); err != nil {

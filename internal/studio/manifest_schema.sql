@@ -38,3 +38,11 @@ CREATE TRIGGER studio_approvals_no_update BEFORE UPDATE ON studio_process_approv
 CREATE TRIGGER studio_approvals_no_delete BEFORE DELETE ON studio_process_approvals BEGIN SELECT RAISE(ABORT,'immutable approval'); END;
 CREATE TRIGGER studio_revocations_no_update BEFORE UPDATE ON studio_process_revocations BEGIN SELECT RAISE(ABORT,'append-only revocation'); END;
 CREATE TRIGGER studio_revocations_no_delete BEFORE DELETE ON studio_process_revocations BEGIN SELECT RAISE(ABORT,'append-only revocation'); END;
+
+CREATE TABLE studio_quota_settlements (
+ dispatch TEXT PRIMARY KEY REFERENCES studio_http_responses(dispatch),
+ run_id TEXT NOT NULL REFERENCES studio_runs(run_id),
+ observation BLOB NOT NULL
+);
+CREATE TRIGGER studio_quota_settlements_no_update BEFORE UPDATE ON studio_quota_settlements BEGIN SELECT RAISE(ABORT,'immutable quota settlement'); END;
+CREATE TRIGGER studio_quota_settlements_no_delete BEFORE DELETE ON studio_quota_settlements BEGIN SELECT RAISE(ABORT,'immutable quota settlement'); END;

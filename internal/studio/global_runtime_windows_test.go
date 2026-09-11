@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func automaticRuntime(t *testing.T) (*Store, LoopCommand, ReservationPort) {
+func automaticRuntime(t *testing.T, modes ...RotationMode) (*Store, LoopCommand, ReservationPort) {
 	t.Helper()
 	s, c, port := productionRouteSetup(t, false)
 	observedAccount(t, s, "two")
@@ -29,6 +29,11 @@ func automaticRuntime(t *testing.T) (*Store, LoopCommand, ReservationPort) {
 	captured, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(modes) > 0 {
+		if _, err := s.PublishRotation(context.Background(), PolicyCaller{"operator", true}, RotationCommand{Command: "test-mode", Provider: "openai", ExpectedRevision: 1, Mode: modes[0]}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	origin := m.Admission.Origin
 	origin.NodeRun.RunID += "-automatic"

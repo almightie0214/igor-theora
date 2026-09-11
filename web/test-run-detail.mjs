@@ -1,3 +1,4 @@
+import { eventLabel } from './run-evidence.js';
 import assert from 'node:assert/strict';
 import { RunDetailController, runLabel } from './run-detail-model.js';
 const run = (Run, Ordinal = 1) => ({ Run, Task: 't', Node: 'n', Graph: 'eg', Revision: 1, Ordinal, State: 'succeeded' });
@@ -60,3 +61,6 @@ assert.equal(initial.selected, 'waiting');
 await initial.select('done');
 await initial.refresh();
 assert.equal(initial.selected, 'done', 'explicit historical selection outranks automatic current selection');
+
+assert.equal(eventLabel({Kind:'constructor'}), '진행 기록');
+assert.equal(eventLabel({Kind:'unknown_diagnostic'}), '진행 기록');

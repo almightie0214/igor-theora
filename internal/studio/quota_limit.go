@@ -50,7 +50,7 @@ func unresolvedQuotaLimit(ctx context.Context, tx *sql.Tx, group string, observa
 }
 func quotaRecoveryObserved(limit quotaLimitObservation, observations []QuotaObservation, now time.Time) bool {
 	for _, q := range observations {
-		if !q.ObservedAt.After(limit.ObservedAt) || !freshObservation(q.ObservedAt, now) || len(q.Windows) == 0 {
+		if !q.ObservedAt.After(limit.ObservedAt) || len(q.Windows) == 0 {
 			continue
 		}
 		recovered := true

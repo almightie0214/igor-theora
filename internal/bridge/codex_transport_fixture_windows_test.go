@@ -22,6 +22,7 @@ import (
 )
 
 type productionWireFixture struct {
+	workspaces      map[string]string
 	t               *testing.T
 	key             *rsa.PrivateKey
 	mu              sync.Mutex
@@ -81,7 +82,7 @@ func (f *productionWireFixture) RoundTrip(r *http.Request) (*http.Response, erro
 }
 
 func (f *productionWireFixture) identity(subject string) string {
-	claims, _ := json.Marshal(map[string]any{"iss": studio.CodexProfile().Issuer, "aud": studio.CodexProfile().ClientID, "sub": subject, "exp": time.Now().Add(time.Hour).Unix(), "https://api.openai.com/auth": map[string]string{"chatgpt_account_id": "shared-workspace"}})
+	claims, _ := json.Marshal(map[string]any{"iss": studio.CodexProfile().Issuer, "aud": studio.CodexProfile().ClientID, "sub": subject, "exp": time.Now().Add(time.Hour).Unix(), "https://api.openai.com/auth": map[string]string{"chatgpt_account_id": f.fixtureWorkspace(subject)}})
 	text := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"fixture"}`)) + "." + base64.RawURLEncoding.EncodeToString(claims)
 	digest := sha256.Sum256([]byte(text))
 	signature, err := rsa.SignPKCS1v15(rand.Reader, f.key, crypto.SHA256, digest[:])
@@ -92,7 +93,7 @@ func (f *productionWireFixture) identity(subject string) string {
 }
 
 func (f *productionWireFixture) inference(r *http.Request) (string, error) {
-	if r.Method != "POST" || r.GetBody != nil || r.Header.Get("ChatGPT-Account-ID") != "shared-workspace" {
+	if r.Method != "POST" || r.GetBody != nil || r.Header.Get("ChatGPT-Account-ID") != f.fixtureWorkspace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer synthetic-")) {
 		return "", errors.New("invalid invocation headers")
 	}
 	raw, err := io.ReadAll(r.Body)
@@ -168,4 +169,11 @@ func fixtureHasToolResults(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+func (f *productionWireFixture) fixtureWorkspace(subject string) string {
+	if value := f.workspaces[subject]; value != "" {
+		return value
+	}
+	return "shared-workspace"
 }

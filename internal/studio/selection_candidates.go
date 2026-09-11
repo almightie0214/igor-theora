@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"sort"
 )
@@ -68,7 +69,7 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if !accountEligible(a, route) {
 		return out, unavailableAccount(a)
 	}
-	if err := s.quotaAvailable(ctx, a); err != nil {
+	if err := s.quotaAvailable(ctx, a, time.Now()); err != nil {
 		return out, err
 	}
 	a, err = s.PrepareCodexGrant(ctx, a, false)

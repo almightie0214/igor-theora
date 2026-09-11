@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -176,6 +177,13 @@ func (e *CodexExecutor) SettleDispatch(ctx context.Context, lane LaneRef, run Ag
 	}
 	if count != 1 {
 		return ErrConflict
+	}
+	observation, settlementErr := e.store.quotaSettlement(ctx, run, dispatch)
+	if settlementErr == nil {
+		return e.settleQuotaObservation(ctx, out.Reservation, observation)
+	}
+	if !errors.Is(settlementErr, sql.ErrNoRows) {
+		return settlementErr
 	}
 	return e.settle(ctx, out)
 }

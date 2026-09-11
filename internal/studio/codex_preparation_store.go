@@ -54,7 +54,7 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 // Reserve is reconciled idempotently; a missing reply remains fenced.
 func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port ReservationPort) (ReservationResult, error) {
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? AND invocation=?`, c.Run, fmt.Sprintf("%s-inv-1", c.Run)).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, c.Run).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return ReservationResult{}, nil
 	}

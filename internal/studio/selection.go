@@ -23,6 +23,7 @@ type ReservationResult struct {
 	Binding               CallBinding
 }
 type SelectionCommand struct {
+	Claim                *CallExecutionClaim `json:"-"`
 	Lane                 LaneRef
 	Run                  AgentRunID
 	Invocation, Dispatch string
@@ -180,11 +181,21 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		return out, err
 	}
 	origin := manifest.Admission.Origin.NodeRun
-	originBinding := CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch}
+	expected := originExecutionClaim(origin)
+	if c.Claim != nil {
+		expected = *c.Claim
+	}
+	if expected.Project != origin.Project || expected.RunID != origin.RunID {
+		return out, ErrConflict
+	}
+	originBinding := CallBinding{Project: expected.Project, RunID: expected.RunID, Epoch: expected.Epoch, ClaimToken: expected.ClaimToken}
 	if port.CurrentOrigin != nil {
-		originBinding, err = port.CurrentOrigin(ctx, *origin)
-		if err != nil {
-			return out, err
+		current, e := port.CurrentOrigin(ctx, *origin)
+		if e != nil {
+			return out, e
+		}
+		if bindingExecutionClaim(current) != expected {
+			return out, ErrConflict
 		}
 	}
 	candidates, err := s.selectionCandidates(ctx, c, route, port)

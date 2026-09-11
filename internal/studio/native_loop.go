@@ -161,3 +161,15 @@ func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) (
 	}
 	return nativeToolDefinitions(crew.Tools), nil
 }
+
+// Validate the exact loop request before any Tool effect is consumed or started.
+func (s *Store) consumeNativeResponse(ctx context.Context, c LoopCommand, input InvocationRequest, id string) (NativeTurn, error) {
+	evidence, err := s.DispatchEvidence(ctx, c.Lane, c.Run, id)
+	if err != nil {
+		return NativeTurn{}, err
+	}
+	if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
+		return NativeTurn{}, ErrConflict
+	}
+	return s.consumeNativeTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+}

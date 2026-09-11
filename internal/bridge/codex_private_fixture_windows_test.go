@@ -109,8 +109,15 @@ func assertPrivateFlowEvidence(t *testing.T, rt *bridgeRuntime, run string, wire
 	for i, item := range body.Input {
 		positions[item.Type] = i
 	}
-	if positions["reasoning"] >= positions["function_call"] || positions["function_call"] >= positions["function_call_output"] || !strings.Contains(string(wire), "private-policy-read-marker") {
+	if positions["function_call"] >= positions["function_call_output"] || !strings.Contains(string(wire), "private-policy-read-marker") {
 		t.Fatal("private/Tool order or actual read lost")
+	}
+	if _, present := positions["reasoning"]; present {
+		t.Fatal("previous principal private continuation crossed accounts")
+	}
+	var principals int
+	if err := rt.database.QueryRow(`SELECT count(DISTINCT json_extract(evidence,'$.OAuth.Grant.PrincipalRef')) FROM studio_http_responses`).Scan(&principals); err != nil || principals != 2 {
+		t.Fatal("principal rotation missing", principals, err)
 	}
 	var released, held, partial int
 	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_call_reservations r JOIN flow_call_states s ON s.reservation_id=r.id WHERE r.run_id=? AND s.state='released'`, run).Scan(&released); err != nil {
@@ -122,7 +129,7 @@ func assertPrivateFlowEvidence(t *testing.T, rt *bridgeRuntime, run string, wire
 	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE json_extract(evidence,'$.Context.PrivateContext')='unknown'`).Scan(&partial); err != nil {
 		t.Fatal(err)
 	}
-	if released != 2 || held != 0 || partial != 1 {
+	if released != 2 || held != 0 || partial != 0 {
 		t.Fatal("durable private meter/settlement", released, held, partial)
 	}
 }

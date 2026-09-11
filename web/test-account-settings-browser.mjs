@@ -10,14 +10,12 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js'); const { mountAccountSettings } = await import('/account-settings.js');
     const shell = mountShell(document.querySelector('#app')); window.accountView = mountAccountSettings(shell);
-    window.accountCalls = []; window.accountRows = []; window.connected = []; window.accountLost = true;
+    window.accountCalls = []; window.accountRows = []; window.accountLost = true;
     window.accountPopupURL = ''; window.originalOpen = window.open; window.loginState = 'waiting';
     window.open = () => ({ closed: false, opener: window, location: { replace: url => { accountPopupURL = url; } }, close() {} });
     const api = async (route, b) => {
       accountCalls.push([route, structuredClone(b)]);
       if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: structuredClone(accountRows) };
-      if (route.endsWith('/connections')) return [...connected];
-      if (route.endsWith('/connect')) { connected = [b.Account]; return { Project: b.Project, Account: b.Account }; }
       if (route.endsWith('/observe')) return { Project: b.Project, Account: b.Account, Catalog: { Revision: 'catalog-secret-id', Models: [{ ID: 'supported-model' }] }, Quota: { Revision: 'quota-id', ObservedAt: '2026-09-11T00:00:00Z', Windows: [{ Duration: 18000000000000, UsedPercent: null }] } };
       if (route.endsWith('/command')) {
         accountRows[0] = { ...accountRows[0], Revision: 2, Active: false, Auth: 'revoked' };
@@ -50,6 +48,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-account-windows]").textContent.includes("100%")'), false);
   assert.equal(await evaluate('["account-private-id", "attempt-private-id", "principal-private", "credential-private", "catalog-secret-id", "one-time-handoff"].some(value => document.body.textContent.includes(value))'), false);
   assert.equal(await evaluate('document.querySelector("[data-account-create]") !== null'), false);
+  assert.equal(await evaluate('accountCalls.some(([route]) => route.endsWith("/connect") || route.endsWith("/connections"))'), false);
   const shot = await command('Page.captureScreenshot', { format: 'png' });
   await writeFile(path.join(process.env.TASK_TMP, 'account-login.png'), Buffer.from(shot.data, 'base64'));
   await evaluate(`document.querySelector('#account-confirm').click(); document.querySelector('[data-account-disconnect]').click()`);
@@ -63,5 +62,5 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   await evaluate('window.open = originalOpen');
-  console.log('PASS: ID-free login, cancellation, project connection, models, unknown quota, exact logout retry and narrow layout');
+  console.log('PASS: ID-free login, cancellation, global availability, models, unknown quota, exact logout retry and narrow layout');
 }

@@ -186,6 +186,15 @@ func validateBudgetLineage(b BudgetSummary) error {
 			return ErrConflict
 		}
 	}
+	projected := BudgetSummary{InvocationMeters: b.InvocationMeters}
+	for _, settled := range b.InvocationSettlements {
+		if err := projected.settleInvocationMeter(settled); err != nil {
+			return err
+		}
+	}
+	if len(projected.InvocationSettlements) != len(b.InvocationSettlements) {
+		return ErrConflict
+	}
 	if b.Checkpoint.ContextView != "" && b.CheckpointRun == "" {
 		return ErrConflict
 	}

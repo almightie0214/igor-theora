@@ -9,30 +9,31 @@ import (
 // BudgetSummary retains immutable limits, charged usage and unresolved dispatches.
 // Resumable requires a new authorized Run; it never permits replay of this loop.
 type BudgetSummary struct {
-	InvocationMeters     []InvocationMeterReceipt `json:",omitempty"`
-	SettlementUnsettled  []string
-	CheckpointRun        AgentRunID
-	StartedAt            time.Time
-	CostNanoUSD          uint64
-	KnownReasoningTokens uint64
-	CostUnsettled        []string
-	ReasoningUnsettled   []string
-	ReasoningTokens      *uint64
-	CostMicros           *uint64
-	Identity             string
-	ApprovalReference    string
-	UnsettledEffects     []string
-	MeterStatus          string
-	Limits               BudgetSnapshot
-	Steps                uint64
-	InputTokens          uint64
-	OutputTokens         uint64
-	WallMilliseconds     uint64
-	Unsettled            []string
-	Reason               string
-	Resumable            bool
-	RemainingWork        string
-	Checkpoint           ProgressCheckpoint
+	InvocationSettlements []InvocationMeterReceipt `json:",omitempty"`
+	InvocationMeters      []InvocationMeterReceipt `json:",omitempty"`
+	SettlementUnsettled   []string
+	CheckpointRun         AgentRunID
+	StartedAt             time.Time
+	CostNanoUSD           uint64
+	KnownReasoningTokens  uint64
+	CostUnsettled         []string
+	ReasoningUnsettled    []string
+	ReasoningTokens       *uint64
+	CostMicros            *uint64
+	Identity              string
+	ApprovalReference     string
+	UnsettledEffects      []string
+	MeterStatus           string
+	Limits                BudgetSnapshot
+	Steps                 uint64
+	InputTokens           uint64
+	OutputTokens          uint64
+	WallMilliseconds      uint64
+	Unsettled             []string
+	Reason                string
+	Resumable             bool
+	RemainingWork         string
+	Checkpoint            ProgressCheckpoint
 }
 
 type loopBudget struct {

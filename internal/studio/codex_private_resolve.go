@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -107,6 +108,11 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 }
 
 func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, dispatch string, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
+	if _, err := s.quotaSettlement(ctx, c.Run, dispatch); err == nil {
+		return nil, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	common, result, err := s.nativeTurnEvidence(ctx, c.Lane, c.Run, dispatch)
 	if err != nil {
 		return nil, err

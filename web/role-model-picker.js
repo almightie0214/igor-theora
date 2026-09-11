@@ -6,7 +6,7 @@ export const modelLabel = model => model?.DisplayName || model?.ID || '미배정
 // changing the route. Agreement is required before labeling a pooled tier Fast.
 export function routeSummary(route, accounts) {
   if (!route) return { model: '미배정', speed: '미배정' };
-  const ids = route.FixedAccount ? [route.FixedAccount] : route.ApprovedPool ?? [];
+  const ids = route.FixedAccount ? [route.FixedAccount] : route.ApprovedPool?.length ? route.ApprovedPool : accounts.filter(a => !a.Issue && a.CatalogRevision && a.Provider === route.Provider && a.Protocol === route.Protocol && a.Models?.some(m => m.ID === route.Model && m.Efforts?.includes(route.Effort) && m.Tiers?.includes(route.Tier ?? ''))).map(a => a.ID);
   const models = ids.map(id => {
     const account = accounts.find(a => a.ID === id);
     return !account?.Issue && account?.CatalogRevision ? account.Models?.find(m => m.ID === route.Model) : undefined;

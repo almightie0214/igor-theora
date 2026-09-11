@@ -86,7 +86,7 @@ func (s BudgetSummary) InvocationMeterTotal(dimension string) InvocationMeterTot
 	}
 	inclusion := ""
 	for _, r := range s.InvocationMeters {
-		m := invocationMeasure(r.Usage, dimension)
+		m := invocationMeasure(s.settledInvocationUsage(r), dimension)
 		if m.Value == nil || m.Inclusion == "unknown" {
 			t.Unknown = append(t.Unknown, r.Invocation)
 			continue
@@ -134,4 +134,56 @@ func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 		return "step_limit"
 	}
 	return ""
+}
+
+// Original unknown measurements remain immutable. A separately recorded trusted
+// settlement contributes to the current projection without refilling any limit.
+func (s BudgetSummary) settledInvocationUsage(original InvocationMeterReceipt) InvocationUsage {
+	for _, settled := range s.InvocationSettlements {
+		if settled.Invocation == original.Invocation && settled.Scope == original.Scope {
+			return settled.Usage
+		}
+	}
+	return original.Usage
+}
+func (s *BudgetSummary) settleInvocationMeter(receipt InvocationMeterReceipt) error {
+	if receipt.Usage.Input.Value == nil || receipt.Usage.Output.Value == nil {
+		return ErrConflict
+	}
+	if err := validateInvocationUsage(receipt.Usage); err != nil {
+		return err
+	}
+	for _, old := range s.InvocationSettlements {
+		if old.Invocation != receipt.Invocation {
+			continue
+		}
+		if !reflect.DeepEqual(old, receipt) {
+			return ErrConflict
+		}
+		return nil
+	}
+	for _, original := range s.InvocationMeters {
+		if original.Invocation != receipt.Invocation {
+			continue
+		}
+		if original.Scope != receipt.Scope || !compatibleSettledUsage(original.Usage, receipt.Usage) {
+			return ErrConflict
+		}
+		receipt.Usage = cloneInvocationUsage(receipt.Usage)
+		s.InvocationSettlements = append(s.InvocationSettlements, receipt)
+		return nil
+	}
+	return ErrConflict
+}
+func compatibleSettledUsage(original, settled InvocationUsage) bool {
+	for _, dimension := range []string{"input", "output", "cache_read", "cache_write", "reasoning"} {
+		a, b := invocationMeasure(original, dimension), invocationMeasure(settled, dimension)
+		if a.Value == nil {
+			continue
+		}
+		if b.Value == nil || *a.Value != *b.Value || a.Unit != b.Unit || a.Inclusion != b.Inclusion {
+			return false
+		}
+	}
+	return true
 }

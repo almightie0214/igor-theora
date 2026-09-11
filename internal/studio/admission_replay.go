@@ -21,6 +21,13 @@ func replayAdmission(ctx context.Context, tx *sql.Tx, input AdmissionSnapshot, o
 	if err := decodeManifest(id, raw, out); err != nil {
 		return true, err
 	}
+	canonical, err := json.Marshal(out.Admission)
+	if err != nil {
+		return true, err
+	}
+	if !bytes.Equal(canonical, raw) {
+		return true, ErrConflict
+	}
 	old := out.Admission
 	old.SelectionPolicy, old.Approval = RotationSnapshot{}, nil
 	input.SelectionPolicy, input.Approval = RotationSnapshot{}, nil

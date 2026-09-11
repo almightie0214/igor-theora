@@ -41,7 +41,7 @@ export function mountRoleSettings(root) {
   }
   const updateCards = mountRoleCards(root, id => {
     selected = id; copyTargets.clear(); render();
-    find('#role-accounts').focus();
+    find('#role-mode').focus();
   });
   function renderEditor() {
     const draft = entry();
@@ -51,6 +51,7 @@ export function mountRoleSettings(root) {
     const mode = draft.mode ?? (route.FixedAccount ? 'fixed' : route.ApprovedPool?.length ? 'pool' : 'auto');
     find('#role-mode').value = mode;
     find('#role-accounts').hidden = mode !== 'fixed'; find('#role-pool').hidden = mode !== 'pool';
+    find('#role-accounts').closest('.settingrow').hidden = mode !== 'fixed'; find('#role-pool').closest('.settingrow').hidden = mode !== 'pool';
     find('#role-pool').replaceChildren(...accounts.map(a => { const option = new Option(a.Name || '로그인 계정', a.ID); option.selected = route.ApprovedPool?.includes(a.ID); return option; }));
     const models = routeModels(route, accounts);
     const choice = models.find(m => m.ID === route.Model);
@@ -127,10 +128,10 @@ export function mountRoleSettings(root) {
   }
   find('#role-mode').onchange = event => {
     const draft = entry(); draft.mode = event.target.value; draft.dirty = true;
-    delete draft.route.FixedAccount; delete draft.route.ApprovedPool; draft.route.CatalogRevisions = {}; render();
+    delete draft.route.FixedAccount; delete draft.route.ApprovedPool; draft.route.CatalogRevisions = {}; model.validation = null; render();
   };
   find('#role-pool').onchange = event => {
-    const draft = entry(); draft.route.ApprovedPool = [...event.target.selectedOptions].map(o => o.value); draft.dirty = true; render();
+    const draft = entry(); draft.route.ApprovedPool = [...event.target.selectedOptions].map(o => o.value); draft.dirty = true; model.validation = null; render();
   };
   function readRoutes() {
     const draft = entry();
@@ -150,7 +151,7 @@ export function mountRoleSettings(root) {
   find('[data-role-reapply]').onclick = () => {
     if (!model.canMutate) return;
     const draft = entry(), current = roleDraft(model.current, selected);
-    for (const key of ['FixedAccount','Provider','Model','Protocol','Effort','Tier']) current[key] = draft.route[key];
+    for (const key of ['FixedAccount','ApprovedPool','Provider','Model','Protocol','Effort','Tier']) current[key] = draft.route[key];
     draft.route = current; draft.revision = model.current.Revision; draft.dirty = true; model.validation = null; render();
   };
   find('[data-role-retry]').addEventListener('click', () => void model.retry());

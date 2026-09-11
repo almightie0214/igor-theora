@@ -27,8 +27,8 @@ export function mountRoleCards(root, select) {
       card.querySelector("[data-role-account]").textContent =
         (route?.FixedAccount ? (accounts.find(a => a.ID === route.FixedAccount)?.Name || '로그인 계정') : '') ||
         (route?.ApprovedPool?.length
-          ? `자동 선택 · ${route.ApprovedPool.length}개 계정`
-          : current
+          ? `pool · ${route.ApprovedPool.length}개 계정`
+          : route ? "자동 · 전역 로그인 계정" : current
             ? "미배정"
             : "조회 전");
       card.querySelector("button").disabled = !current || !editable;

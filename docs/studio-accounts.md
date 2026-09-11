@@ -106,3 +106,13 @@ owner transactions. Diagnostics never authorize execution or settlement.
 Existing data is never converted, reset, reapproved or marked successful by startup.
 The physical schema and serialized admissions must be checked separately before
 an operator-approved deployment; see the implementation evidence on Issue #229.
+
+A dispatched quota failure remains immutable failed-attempt evidence. Only an
+independently verified provider receipt containing confirmed termination and
+measured input/output usage may enter `CodexExecutor.ReconcileQuota`. This trusted
+server boundary is not exposed as a model Tool or a client-supplied Local API
+command. It records a separate immutable settlement, preserves the original unknown
+meter, and projects the resolved usage without resetting limits. Bridge invokes
+Flow's `ReconcileCall` on the original reservation; an unconfirmed Flow reply keeps
+Studio's pending-settlement fence. No HTTP status, quota reset, or diagnostic kind
+can manufacture this receipt. Without that proof, the same Run continues waiting.

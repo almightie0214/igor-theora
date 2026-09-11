@@ -1,12 +1,14 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 )
 
 type AgentRunID string
@@ -194,7 +196,15 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 func decodeManifest(id AgentRunID, data []byte, out *RunManifest) error {
 	out.ID = id
 	out.Digest = sha256.Sum256(data)
-	return json.Unmarshal(data, &out.Admission)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&out.Admission); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return ErrConflict
+	}
+	return nil
 }
 func checkRun(ctx context.Context, tx *sql.Tx, lane LaneRef, run AgentRunID) error {
 	if err := checkLane(ctx, tx, lane); err != nil {

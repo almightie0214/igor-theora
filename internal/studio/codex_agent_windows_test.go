@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,7 @@ func TestCodexAgentComposition(t *testing.T) {
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatalf("result=%+v calls=%d err=%v", result, calls, err)
 	}
-	if _, err = agent.ExecuteCodex(context.Background(), command, httpExecutor); err == nil || calls != 2 {
+	if replay, replayErr := agent.ExecuteCodex(context.Background(), command, httpExecutor); replayErr != nil || !reflect.DeepEqual(replay, result) || calls != 2 {
 		t.Fatalf("replay sent HTTP: calls=%d err=%v", calls, err)
 	}
 }

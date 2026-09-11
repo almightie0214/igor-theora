@@ -3,8 +3,8 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"reflect"
 	"time"
 )
 
@@ -64,10 +64,12 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 		p.checkpoint = r.Progress
 	}
 	defer func() {
-		if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
-			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
-			err = saveErr
-			return
+		if r.Outcome != "quota_wait" {
+			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
+				r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
+				err = saveErr
+				return
+			}
 		}
 		if saveErr := finish(caller, c, &r); saveErr != nil {
 			// No durable terminal means no complete receipt, even if all model
@@ -100,25 +102,20 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if id != "" {
 			r.Dispatches = append(r.Dispatches, id)
 		}
+		if errors.Is(callErr, errRecoveredNoDispatch) {
+			continue
+		}
 		if callErr != nil {
 			return e.nativeCallFailure(ctx, c, input, id, callErr, r)
 		}
-		evidence, readErr := e.store.DispatchEvidence(ctx, c.Lane, c.Run, id)
-		if readErr != nil {
-			return readErr
-		}
-		if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
-			return ErrConflict
-		}
-		turn, turnErr := e.store.consumeNativeTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+		turn, turnErr := e.store.consumeNativeResponse(ctx, c, input, id)
 		if turnErr != nil {
 			return turnErr
 		}
 		if err = e.observeNativeTurn(ctx, c, turn, p, r); err != nil {
 			return err
 		}
-		r.Progress = p.advance(r, input.ID)
-		if err = e.store.saveProgress(ctx, c.Lane, c.Run, r.Progress); err != nil {
+		if err = e.recordNativeProgress(ctx, c, input.ID, p, r); err != nil {
 			return err
 		}
 		if turn.Output != nil {
@@ -134,6 +131,13 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 }
 
 func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, turn NativeTurn, p *progressTracker, r *LoopResult) error {
+	if c.CodexComposition {
+		view, err := e.store.ContextHead(ctx, c.Lane, c.Run)
+		if err != nil {
+			return err
+		}
+		r.ContextView, p.checkpoint.ContextView = view.ID, view.ID
+	}
 	p.checkpoint.Signal = "no_new_material"
 	for _, item := range turn.Content {
 		if item.Call == nil {

@@ -21,6 +21,9 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	if m.Admission.Origin.Kind != OriginNodeRun || !validNativeProgress(c.Progress) {
 		return r, ErrConflict
 	}
+	if err := e.bindExecutionClaim(ctx, &c, m); err != nil {
+		return r, err
+	}
 	c.CodexComposition = true
 	if saved, found, err := e.resumeCodexWait(ctx, c, http, m); found || err != nil {
 		return saved, err
@@ -56,8 +59,10 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	r.ContextView = view.ID
 	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
-		if err := e.store.recordCodexElapsed(ctx, c.Run, budget.elapsed()); err != nil {
-			return err
+		if r.Outcome != "quota_wait" {
+			if err := e.store.recordCodexElapsed(ctx, c.Run, budget.elapsed()); err != nil {
+				return err
+			}
 		}
 		if len(r.Dispatches) == 0 && (r.Outcome == "interrupted" || r.Outcome == "cancelled" || r.Outcome == "budget_exhausted") {
 			closed, err := e.closeCodexPreparation(caller, c, http, *r, budget.elapsed(), nil)
@@ -76,7 +81,7 @@ func validNativeProgress(p ProgressPolicy) bool {
 
 func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
-	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http"}, e.reservations)
+	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}, e.reservations)
 	if err != nil {
 		return ContextView{}, selected, err
 	}

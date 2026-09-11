@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 )
 
 // FailureDisposition distinguishes operational scope from replay permission.
@@ -73,7 +74,7 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
 		request.UsageSettled = s.failureUsageSettled(ctx, c)
 		a, accountErr := s.Account(ctx, AccountID(candidate.Account))
-		request.QuotaAvailable = accountErr == nil && s.quotaAvailable(ctx, a) == nil
+		request.QuotaAvailable = accountErr == nil && s.quotaAvailable(ctx, a, time.Now()) == nil
 		if authorize == nil {
 			return ErrConflict
 		}

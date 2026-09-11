@@ -54,7 +54,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c.Outputs = out.Outputs
 		return c, err
 	}
-	if b.ImplementationPrevious != nil {
+	if b.ImplementationPrevious != nil || q.ContinuationRun != "" {
 		ref, err := a.store.CaptureContinuedImplementation(ctx, m, workspace, commit, lease)
 		if err != nil {
 			return c, err
@@ -63,7 +63,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c.Outputs = out.Outputs
 		return c, err
 	}
-	output, err := CaptureImplementationArtifact(ctx, q, studio.ImplementationCommand{Worktree: workspace, Commit: commit}, lease)
+	output, err := captureModelImplementation(ctx, q, m, workspace, commit, lease)
 	if err != nil {
 		return c, err
 	}
@@ -270,4 +270,17 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 		return m, workspace, processAuthority, err
 	}
 	return m, workspace, processAuthority, nil
+}
+
+// Same-Run claim transfer changes execution authority, not the allocation's
+// immutable ownership. Capture keeps the original provenance under the live lease.
+func captureModelImplementation(ctx context.Context, q flow.ExecutionRequest, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (flow.ArtifactOutput, error) {
+	if q.ResumeAgentRun != "" {
+		origin := m.Admission.Origin.NodeRun
+		if origin == nil || origin.RunID != q.RunID || string(m.ID) != q.ResumeAgentRun {
+			return flow.ArtifactOutput{}, studio.ErrConflict
+		}
+		q.Epoch, q.ClaimToken = origin.Epoch, origin.ClaimToken
+	}
+	return CaptureImplementationArtifact(ctx, q, studio.ImplementationCommand{Worktree: w, Commit: commit}, lease)
 }

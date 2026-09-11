@@ -76,7 +76,10 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := validateCredentialStorage(ctx, tx); err != nil {
 				return err
 			}
-			return validateLaneMessageStorage(ctx, tx)
+			if err := validateLaneMessageStorage(ctx, tx); err != nil {
+				return err
+			}
+			return validateRuntimeStorage(ctx, tx)
 		}
 		var partial int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'studio_*'`).Scan(&partial); err != nil {

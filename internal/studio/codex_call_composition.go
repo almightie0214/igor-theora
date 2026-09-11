@@ -9,20 +9,33 @@ import (
 // One call uses the same immutable selection for context, credentials and send.
 // Portable transcript and completed Tool receipts survive every principal change.
 type codexCallComposer struct {
-	agent    *AgentExecutor
-	http     *CodexExecutor
-	command  LoopCommand
-	view     ContextView
-	selected SelectionReceipt
-	mappings []NativeCallMapping
+	recovering bool
+	replay     *DispatchEvidence
+	agent      *AgentExecutor
+	http       *CodexExecutor
+	command    LoopCommand
+	view       ContextView
+	selected   SelectionReceipt
+	mappings   []NativeCallMapping
 }
 
 func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
+	p.replay = nil
+	if p.recovering {
+		replay, found, err := p.replayRequest(ctx, input)
+		if err != nil {
+			return err
+		}
+		if found {
+			p.replay = &replay
+			return nil
+		}
+	}
 	if input.ID == p.selected.Binding.Invocation {
 		return nil
 	}
 	c := p.command
-	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}
+	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
 	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
 	if err != nil {
 		return p.agent.store.recordSelectionFailure(ctx, selection, err)
@@ -48,6 +61,14 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	return nil
 }
 func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationRequest) (string, error) {
+	if p.replay != nil {
+		out := *p.replay
+		p.mappings = append(p.mappings, out.OAuth.Mappings...)
+		if out.OAuth.NoDispatch {
+			return out.Dispatch, errRecoveredNoDispatch
+		}
+		return out.Dispatch, nil
+	}
 	c := p.command
 	account, err := p.agent.store.Account(ctx, AccountID(p.selected.Binding.Route.Account))
 	if err != nil {
@@ -56,6 +77,9 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 	out, err := p.http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: p.selected.ID, Prepared: account, Request: input, Mappings: p.mappings, ContextView: p.view.ID})
 	if out.OAuth != nil {
 		p.mappings = append(p.mappings, out.OAuth.Mappings...)
+	}
+	if p.recovering && out.OAuth != nil && out.OAuth.NoDispatch && err != nil {
+		return out.Dispatch, errRecoveredNoDispatch
 	}
 	return out.Dispatch, err
 }

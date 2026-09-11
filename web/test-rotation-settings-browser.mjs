@@ -8,7 +8,6 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js'); const { mountRotationSettings } = await import('/rotation-settings.js'); const { createAPI } = await import('/tasks-model.js');
     const shell = mountShell(document.querySelector('#app'));
-    const slot = document.createElement('section'); slot.dataset.slot='rotation-settings'; shell.slot('global-settings').append(slot);
     window.rotationView = mountRotationSettings(shell);
     window.rotationCalls = []; window.rotationReceipts = {}; window.rotationLost = true; window.rotationStale = false;
     window.rotationPolicy = { Provider: 'openai', Revision: 0, Mode: 'continuity' };
@@ -26,7 +25,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
       else throw new Error('unavailable fixture');
       return { ok: true, json: async () => structuredClone(value) };
     };
-    rotationView.connect('project', createAPI('fixture')); shell.navigate('settings'); shell.settings('accounts'); await rotationView.refresh();
+    rotationView.connect('project', createAPI('fixture')); shell.navigate('settings'); shell.settings('rotation'); await rotationView.refresh();
   })()`);
   await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-resource-more]").disabled');
   const guidance = await evaluate('document.querySelector("[data-rotation-application]").textContent');

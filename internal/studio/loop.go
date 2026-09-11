@@ -3,8 +3,9 @@ package studio
 // LoopCommand is trusted NodeRun composition input. Context is rebuilt from the
 // immutable manifest; callers cannot replace Role authority or provider routes.
 type LoopCommand struct {
-	CodexComposition    bool   `json:",omitempty"`
-	NativeRequestDigest string `json:",omitempty"`
+	Claim               *CallExecutionClaim `json:"-"`
+	CodexComposition    bool                `json:",omitempty"`
+	NativeRequestDigest string              `json:",omitempty"`
 	Lane                LaneRef
 	Run                 AgentRunID
 	MaxOutputTokens     int

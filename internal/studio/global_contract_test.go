@@ -67,6 +67,14 @@ func TestEvidenceKindExtensionDoesNotChangeDDL(t *testing.T) {
 	if _, err := s.appendEvidence(context.Background(), event); !errors.Is(err, ErrConflict) {
 		t.Fatal("overwrite accepted", err)
 	}
+	reopened, err := OpenStore(context.Background(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := reopened.QueryEvidence(context.Background(), c.Lane, m.ID, 0, 10)
+	if err != nil || len(events) != 1 || events[0].Kind != "new_internal_diagnostic" || events[0].Sequence != first.Sequence {
+		t.Fatal("new kind reopen", events, err)
+	}
 	for _, kind := range []EvidenceKind{"", "Upper", "a-b", "a\x00", EvidenceKind(strings.Repeat("a", 65)), "한글"} {
 		event.Kind, event.Command = kind, "invalid"
 		if _, err := s.appendEvidence(context.Background(), event); err == nil {

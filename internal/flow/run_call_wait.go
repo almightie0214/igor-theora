@@ -88,7 +88,7 @@ func persistWaitingCallClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_slots SET epoch=?,claim_token=?,lease_duration_ns=?,lease_observed_utc=? WHERE project=? AND run_id=? AND state='active'`, q.Epoch, q.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano), q.Project, q.RunID); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE flow_run_call_waits SET state='executing' WHERE project=? AND run_id=?`, q.Project, q.RunID)
+	_, err = tx.ExecContext(ctx, `UPDATE flow_run_call_waits SET state='executing',request=? WHERE project=? AND run_id=?`, canonicalJSON(q), q.Project, q.RunID)
 	return err
 }
 

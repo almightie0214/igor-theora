@@ -34,6 +34,14 @@ func dispatchOutcome(e studio.DispatchEvidence) flow.CallOutcome {
 // Failure continuation consumes both Studio facts and Flow settlement authority.
 func agentDispatchPort(root flow.Root) studio.DispatchPort {
 	return studio.DispatchPort{
+		ReconcileQuota: func(ctx context.Context, reservation studio.ReservationResult, observation studio.QuotaSettlementObservation) error {
+			receipt, err := flowReservation(reservation)
+			if err != nil {
+				return err
+			}
+			_, err = root.ReconcileCall(ctx, flow.SettleCallCommand{CommandID: "quota-settle-" + observation.Dispatch, Reservation: receipt, Outcome: flow.CallTerminated, EvidenceRef: observation.EvidenceReference})
+			return err
+		},
 		AuthorizeFailure: callFailureAuthorizer(root),
 		Validate: func(ctx context.Context, r studio.ReservationResult) error {
 			receipt, err := flowReservation(r)

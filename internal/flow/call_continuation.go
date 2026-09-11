@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 // Only trusted composition supplies Studio meter facts. Flow independently
@@ -34,16 +35,38 @@ func (r Root) AuthorizeCallContinuation(ctx context.Context, c CallContinuationC
 		if state != CallReleased {
 			return ErrCallSettlement
 		}
-		unresolved, err := unresolvedCalls(ctx, tx, c.Current.Project, c.Current.RunID)
-		if err != nil {
+		if err := continuationCallsSettled(ctx, tx, c.Current); err != nil {
 			return err
-		}
-		if unresolved {
-			return ErrCallSettlement
 		}
 		if c.Current.AgentRun == c.Previous.Binding.AgentRun && c.Current.Invocation == c.Previous.Binding.Invocation {
 			return ErrCallSettlement
 		}
 		return nil
 	})
+}
+
+// Before Reserve there is no current hold. At dispatch revalidation, only the
+// exact current active reservation may remain; every earlier hold must be settled.
+func continuationCallsSettled(ctx context.Context, tx *sql.Tx, current ReserveCallCommand) error {
+	rows, err := tx.QueryContext(ctx, `SELECT r.binding,COALESCE(s.state,'active') FROM flow_call_reservations r LEFT JOIN flow_call_states s ON s.reservation_id=r.id WHERE r.project=? AND r.run_id=? AND EXISTS(SELECT 1 FROM flow_call_holds h WHERE h.reservation_id=r.id)`, current.Project, current.RunID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var state string
+		if err := rows.Scan(&raw, &state); err != nil {
+			return err
+		}
+		var binding ReserveCallCommand
+		if err := json.Unmarshal(raw, &binding); err != nil {
+			return err
+		}
+		binding.CommandID = current.CommandID
+		if binding != current || state != "active" {
+			return ErrCallSettlement
+		}
+	}
+	return rows.Err()
 }

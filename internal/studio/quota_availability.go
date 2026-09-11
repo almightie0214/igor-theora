@@ -8,13 +8,12 @@ import (
 )
 
 // Quota scope is global and survives account configuration or credential changes.
-func (s *Store) quotaAvailable(ctx context.Context, a AccountSnapshot) error {
+func (s *Store) quotaAvailable(ctx context.Context, a AccountSnapshot, now time.Time) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		observations, err := groupQuotaObservations(ctx, tx, a.Spec.QuotaGroup)
 		if err != nil {
 			return err
 		}
-		now := time.Now()
 		if !quotaWindowsAvailable(observations, now) {
 			return selectionFailure(ErrAccountUnavailable, "quota_wait")
 		}

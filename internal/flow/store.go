@@ -54,6 +54,14 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if err := initializeSchema(tx); err != nil {
 			return err
 		}
+		rows, err := tx.QueryContext(ctx, `SELECT project,run_id,agent_run,request,state FROM flow_run_call_waits LIMIT 0`)
+		if err != nil {
+			return fmt.Errorf("%w: call wait storage requires operator action", errUnsupportedSchema)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+
 		if _, err := tx.Exec(callSchemaSQL); err != nil {
 			return err
 		}
@@ -69,7 +77,7 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if _, err := tx.Exec(executionPolicySchemaSQL); err != nil {
 			return err
 		}
-		_, err := tx.Exec(executionControlSchemaSQL)
+		_, err = tx.Exec(executionControlSchemaSQL)
 		return err
 	}); err != nil {
 		return nil, err

@@ -153,3 +153,20 @@ Artifact and settlement owners. Current tests cover compact private terminals,
 two-turn read/final submission, shared capacity, grant refresh, cancellation,
 unknown holds, preparation/restart and exact no-send recovery. Fixtures do not
 establish a live provider result.
+
+## Waiting-owner transfer and settled failure history
+
+Each executor carries its own Flow claim through every new selection. A current
+owner lookup validates that fixed claim and never replaces it. Wait acquisition
+records the owner with the snapshot; an executing snapshot may be recovered after
+an authenticated new runtime epoch under the host's exclusive data-directory
+lease. Committed responses are read without HTTP retransmission, existing Tool
+receipts are consumed idempotently, and pending effects block further sends.
+A terminal loop is only replayed as its original immutable result.
+
+Verified quota termination/usage receipts are stored in `studio_quota_settlements`,
+separately from the original error response and generic diagnostics. The budget
+retains original meters and separate settlement measurements. Only after Flow
+reconciliation and Studio confirmation can history traversal omit the failed
+attempt as non-dialogue while retaining earlier successful Tool rounds. Unknown
+responses and unknown input/output usage remain fenced; no 429 becomes NoDispatch.

@@ -1,11 +1,13 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 )
 
 const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB);
@@ -41,7 +43,7 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 		var old, result []byte
 		e := tx.QueryRowContext(ctx, `SELECT request,result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&old, &result)
 		if e == nil {
-			if string(old) != string(raw) || len(result) == 0 {
+			if !sameLoopCaller(old, raw, c.CodexComposition) || len(result) == 0 {
 				return ErrConflict
 			}
 			return json.Unmarshal(result, &r)
@@ -90,4 +92,31 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) error {
 		_, e := tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
 		return e
 	})
+}
+
+func sameLoopCaller(old, raw []byte, codex bool) bool {
+	if !codex {
+		return string(old) == string(raw)
+	}
+	var previous, current LoopCommand
+	if decodeLoopCaller(old, &previous) != nil || decodeLoopCaller(raw, &current) != nil {
+		return false
+	}
+	canonical, _ := json.Marshal(previous)
+	if !bytes.Equal(canonical, old) {
+		return false
+	}
+	return sameWaitingCommand(previous, current)
+}
+
+func decodeLoopCaller(raw []byte, out *LoopCommand) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return ErrConflict
+	}
+	return nil
 }

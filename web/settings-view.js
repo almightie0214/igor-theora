@@ -18,6 +18,7 @@ const sections = [
   ["roles", "bot", "역할별 모델"],
   ["execution", "play", "실행·예산"],
   ["accounts", "key-round", "AI 계정"],
+  ["rotation", "rotate-cw", "계정 자동 선택"],
   ["theme", "sun", "테마"],
 ];
 const card = (title, description, body) =>
@@ -37,6 +38,7 @@ export function settingsMarkup() {
       </section>
       <section data-settings-panel="execution" aria-label="실행과 예산" hidden><div data-slot="project-settings" class="settings-editor"></div></section>
       <section data-settings-panel="accounts" aria-label="전역 Provider 계정" hidden><div data-slot="global-settings" class="settings-editor"></div></section>
+      <section data-settings-panel="rotation" aria-label="전역 계정 자동 선택" hidden><div data-slot="rotation-settings" class="settings-editor"></div></section>
       <section data-settings-panel="theme" aria-label="테마" hidden>
         ${card("작업 공간 테마", "목록, 그래프, 상세 화면까지 같은 색상으로 바뀝니다.", `<div class="themegrid">${themes.map((name) => `<button type="button" class="themechoice" data-theme-choice="${name.toLowerCase()}" aria-pressed="${name === "Paper"}"><span class="theme-preview" data-theme="${name.toLowerCase()}"><span></span><i></i><i></i><i></i></span><span>${name}</span></button>`).join("")}</div><div class="settingrow"><label for="theme-choice" class="settinglabel">화면 테마</label><select id="theme-choice">${themes.map((name) => `<option value="${name.toLowerCase()}">${name}</option>`).join("")}</select></div>`)}
         <p class="settingsnote">테마와 패널 폭, 선호 보기는 이 브라우저에 보관됩니다. 실행 설정과 계정에는 영향을 주지 않습니다.</p>
