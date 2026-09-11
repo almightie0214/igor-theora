@@ -43,8 +43,8 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3');
   await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
-  await wait('document.querySelector("[data-panel]").textContent.includes("review round 3")');
-  assert.match(await evaluate('document.querySelector("[data-run-identity]").textContent'), /과거.*old/);
+  await wait('document.querySelector("[data-panel]").textContent.includes("검토 3회")');
+  assert.match(await evaluate('document.querySelector("[data-run-identity]").textContent'), /과거/);
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("#run-tab-5").click()');
@@ -58,7 +58,7 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-panel] h4").textContent.includes("미확정")'), false);
   await evaluate('document.querySelector("#run-tab-3").click(); document.querySelector("[data-panel] button").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("suspend")');
-  await evaluate('[...document.querySelectorAll("[data-panel] button")].find(b => b.textContent === "다음 checkpoint").click()');
+  await evaluate('[...document.querySelectorAll("[data-panel] button")].find(b => b.textContent === "다음 기록").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("renew")');
   await evaluate('document.querySelector("#run-tab-3").focus()');
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
@@ -81,7 +81,7 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("#run-tab-2").click()');
-  assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '동일 command 재확인');
+  assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '접수 결과 다시 확인');
   await evaluate('document.querySelector("[data-task=other] [data-task-detail]").click()');
   await wait('!document.querySelector("[data-refresh-runs]").disabled');
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
@@ -91,7 +91,7 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("#run-tab-2").click()');
-  assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '동일 command 재확인');
+  assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '접수 결과 다시 확인');
   await evaluate('document.querySelector("[data-message-control=submit]").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("전달 거부")');
   assert.equal(await evaluate('JSON.stringify(detailCalls.filter(([r])=>r.endsWith("/submit"))[0][1]) === JSON.stringify(detailCalls.filter(([r])=>r.endsWith("/submit"))[1][1])'), true);

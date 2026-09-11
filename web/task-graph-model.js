@@ -38,6 +38,7 @@ function nodeReasons(runtime, id, node) {
 
 const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
+export const stageLabel = value => ({ implement: '구현', review: '독립 검토', fix: '수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', publish: '게시', integrate: '통합', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase()] || '작업 단계';
 
 const reasonLabels = {
   waiting_dependency: '선행 대기 · 선행 작업의 완료를 기다리세요.',
@@ -150,8 +151,8 @@ export function taskStatus(goal, task, data, studio) {
 
 export function runStatus(run, detail = run.Result, diagnostics = []) {
   const codes = uniqueReasons([...resultReasons(run, detail), ...diagnostics]);
-  const label = ({ running: '실행 중', claimed: '실행 준비 중', succeeded: '실행 완료', failed: '실행 실패 · Task 전체 실패와는 별개입니다.', suspended: '실행 중단', interrupted: '실행 끊김 · 효과 확인 전 재실행하지 마세요.' })[run.State] || '실행 상태 미확인';
-  return codes.length ? `${label} · ${codes.map(code => code === 'retry_wait' ? '이 시도는 안전한 재시도 대기로 정산됐습니다. 현재 재시도 여부는 Task 상태를 확인하세요.' : reasonText(code)).join(' ')}` : run.State === 'suspended' ? `${label} · 이유 미확인 · 상세에서 원본 근거와 재개 조건을 확인하세요.` : label;
+  const label = ({ running: '실행 중', claimed: '실행 준비 중', succeeded: '실행 완료', failed: '실행 실패 · 작업 상태와 복구 방법을 확인하세요.', suspended: '실행 중단', interrupted: '실행 끊김 · 효과 확인 전 재실행하지 마세요.' })[run.State] || '실행 상태 미확인';
+  return codes.length ? `${label} · ${codes.map(code => code === 'retry_wait' ? '이 시도는 안전한 재시도 대기로 정산됐습니다. 현재 재시도 여부는 작업 상태를 확인하세요.' : reasonText(code)).join(' ')}` : run.State === 'suspended' ? `${label} · 이유 미확인 · 상세에서 원본 근거와 재개 조건을 확인하세요.` : label;
 }
 
 // Adjacent columns connect within their gap. Longer edges use separate lanes

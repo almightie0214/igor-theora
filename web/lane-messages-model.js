@@ -68,6 +68,8 @@ export class LaneMessageController {
 }
 
 export function messageState(receipt) {
-  const labels = { waiting: 'journal 접수 · 전달 대기', invocation_received: '로컬 invocation 수신 · 원격 전달/실행 성공은 미확정', rejected: '전달 거부' };
-  return `${labels[receipt.State] || '상태 미확인'}${receipt.Invocation ? ` · ${receipt.Invocation}` : ''}${receipt.Reason ? ` · ${receipt.Reason}` : ''}`;
+  if (receipt.State === 'rejected' && receipt.Reason === 'run_closed') return '전달 거부 · 실행이 이미 종료되었습니다. 진행 중인 실행을 선택하세요.';
+  if (receipt.State === 'rejected' && receipt.Reason === 'flow_new_admission_required') return '전달 거부 · 목표·입력·권한 변경은 별도로 승인해야 합니다.';
+  const labels = { waiting: '메모 접수 · 전달 대기', invocation_received: '응답 준비에 반영됨 · 원격 전달 결과는 미확인', rejected: '전달 거부 · 실행 상태와 별도 승인 필요 여부를 확인하세요.' };
+  return labels[receipt.State] || '상태를 확인할 수 없습니다. 새로고침하세요.';
 }

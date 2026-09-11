@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { SettingsController, parseLimits } from './project-settings-model.js';
+import { SettingsController } from './project-settings-model.js';
 
 const digest = Array(32).fill(7);
 const limits = { Concurrency: 2, Budget: { MaxSteps: null, InputTokens: 0, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
@@ -27,8 +27,6 @@ const m = new SettingsController('p', api, () => {}, () => `command-${++serial}`
 assert.equal(m.canMutate, false);
 await m.refresh();
 assert.equal(m.canMutate, true);
-assert.deepEqual(parseLimits({ Concurrency: '2', MaxSteps: '', InputTokens: '0' }), limits);
-for (const value of ['-1', '1.5', '9007199254740993', '1e3']) assert.throws(() => parseLimits({ Concurrency: '2', MaxSteps: value }));
 await m.savePolicy(limits, 'new admissions', m.policy.Revision);
 assert.equal(m.command.state, 'accepted');
 assert.equal(m.policy.Revision, 1);

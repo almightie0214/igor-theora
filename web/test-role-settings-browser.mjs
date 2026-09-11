@@ -60,7 +60,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelectorAll("[data-view=agents] img").length'), 0);
   await choose('Model', 'observed-model');
   await evaluate(`roleInvalid='account_not_allowed'; document.querySelector('[data-role-form]').requestSubmit()`);
-  await waitFor('document.querySelector("[data-role-validation]").textContent.includes("account_not_allowed")');
+  await waitFor('document.querySelector("[data-role-validation]").textContent.includes("선택한 설정을 사용할 수 없습니다")');
   assert.equal(await evaluate('roleCalls.some(([r])=>r==="/api/crew/publish")'), false);
   await evaluate(`roleInvalid=''; roleLost=true; document.querySelector('[data-copy-role=reviewer]').click(); document.querySelector('[data-role-form]').requestSubmit()`);
   await waitFor('!document.querySelector("[data-role-retry]").hidden');
@@ -93,7 +93,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-role-fields]").disabled'), true);
   assert.match(await evaluate('document.querySelector("[data-role-requirements]").textContent'), /등록되지/);
   await evaluate('document.querySelector("[data-page=work]").click(); document.querySelector("#task-project").value="foreign"; document.querySelector("#task-bearer").value="fixture"; document.querySelector("[data-connect]").requestSubmit(); document.querySelector("[data-page=agents]").click()');
-  assert.match(await evaluate('document.querySelector("[data-role-project]").textContent'), /project/);
+  assert.equal(await evaluate('document.querySelector("[data-role-project]").textContent'), '역할별 모델 설정');
   assert.equal(await evaluate('roleCalls.some(([,b])=>b.Project==="foreign")'), false);
   await command('Emulation.setDeviceMetricsOverride', {width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);

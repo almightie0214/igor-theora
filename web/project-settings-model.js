@@ -1,22 +1,9 @@
-export const budgetFields = ['MaxSteps', 'InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros', 'WallMilliseconds'];
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const revision = n => Number.isSafeInteger(n) && n >= 0;
 const digest = d => Array.isArray(d) && d.length === 32 && d.every(n => Number.isInteger(n) && n >= 0 && n <= 255) && d.some(n => n !== 0);
 const text = s => typeof s === 'string' && s.trim().length > 0;
 const equalFields = (a, b) => a && Object.keys(b).every(key => ['ApprovedAt', 'ExpiresAt'].includes(key) ? new Date(a[key]).getTime() === new Date(b[key]).getTime() : same(a[key], b[key]));
-export function parseLimits(values) {
-  const number = (s, nullable = true) => {
-    s = String(s ?? '').trim();
-    if (!s && nullable) return null;
-    if (!/^\d+$/.test(s) || !revision(Number(s))) throw new Error('예산은 안전한 범위의 0 이상 정수 또는 빈 값이어야 합니다.');
-    return Number(s);
-  };
-  const Concurrency = number(values.Concurrency, false);
-  if (!Concurrency) throw new Error('동시성은 1 이상이어야 합니다.');
-  return { Concurrency, Budget: Object.fromEntries(budgetFields.map(key => [key, number(values[key])])) };
-}
-
 // Memory-only drafts are not execution defaults. Owners retain CAS, authority,
 // accounting and immutable approval evidence; a lost reply must replay exactly.
 export class SettingsController {

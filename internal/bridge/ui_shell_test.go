@@ -5,7 +5,27 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/web"
 )
+
+func TestLocalAPIAllEmbeddedBrowserModulesAreServed(t *testing.T) {
+	api, _, _ := localAPIFixture(t, false)
+	entries, err := web.Assets.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".js") && !strings.HasSuffix(entry.Name(), ".css") {
+			continue
+		}
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:1456/"+entry.Name(), nil))
+		if w.Code != http.StatusOK || w.Body.Len() == 0 {
+			t.Errorf("browser dependency %s: status %d", entry.Name(), w.Code)
+		}
+	}
+}
 
 func TestLocalAPIUIShell(t *testing.T) {
 	api, _, _ := localAPIFixture(t, false)
