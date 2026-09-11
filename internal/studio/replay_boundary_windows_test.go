@@ -76,7 +76,9 @@ func TestRecoveryConsumesFinalAtStepCap(t *testing.T) {
 		t.Fatal("charged final discarded", result.Outcome, err)
 	}
 	nextCall := result
-	stopped, stopErr := reopened.nativeTurnAdmission(context.Background(), c, &nextCall)
+	capCommand := c
+	capCommand.CodexComposition = true
+	stopped, stopErr := reopened.nativeTurnAdmission(context.Background(), capCommand, &nextCall)
 	if stopErr != nil || !stopped || nextCall.Budget.Reason != "step_limit" {
 		t.Fatal("new invocation bypassed cap", stopErr)
 	}
