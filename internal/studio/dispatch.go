@@ -8,5 +8,5 @@ import "context"
 type DispatchPort struct {
 	ApplyAction      func(context.Context, SettlementAction) (SettlementAck, error)
 	AuthorizeFailure func(context.Context, FailureAdmission) error
-	Validate         func(context.Context, ReservationResult) error
+	Validate         func(context.Context, ReservationResult, CallExecutionClaim) error
 }

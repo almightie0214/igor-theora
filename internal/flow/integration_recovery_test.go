@@ -104,7 +104,7 @@ func reserveUnresolvedIntegrationCall(t *testing.T, r Root, q ExecutionRequest) 
 	if err := r.ConfigureCallRoute(ctx, route, CallLimits{Provider: 4, Group: 4, Account: 4, Model: 4}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.ReserveCall(ctx, ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+	out, err := r.ReserveCall(ctx, ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
 	if err != nil || out.ReservationID == "" {
 		t.Fatal(out, err)
 	}

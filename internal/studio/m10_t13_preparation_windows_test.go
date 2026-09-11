@@ -23,8 +23,8 @@ func testM10T13PreparationCancellation(t *testing.T, stage string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	reserve, first := port.Reserve, true
-	port.Reserve = func(reserveCtx context.Context, binding CallBinding) (ReservationResult, error) {
-		r, err := reserve(context.WithoutCancel(reserveCtx), binding)
+	port.Reserve = func(reserveCtx context.Context, binding CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
+		r, err := reserve(context.WithoutCancel(reserveCtx), binding, claim)
 		if first && stage == "reserve" {
 			cancel()
 		}
@@ -56,7 +56,8 @@ func testM10T13PreparationCancellation(t *testing.T, stage string) {
 		t.Fatalf("caller fence lost: outcome=%s run=%s terminal=%d sends=%d settles=%d err=%v", r.Outcome, r.Run, len(terminal), sends, settles, err)
 	}
 	r, err = agent.ExecuteCodex(context.Background(), command, executor)
-	if sends != 0 || (err == nil && r.Outcome != "budget_exhausted") || (err != nil && !errors.Is(err, ErrRunWaiting)) {
+	want := map[string]string{"reserve": "preparation_unavailable", "no-dispatch-settlement": "budget_exhausted"}[stage]
+	if sends != 0 || (err == nil && r.Outcome != want) || (err != nil && !errors.Is(err, ErrRunWaiting)) {
 		t.Fatal("cancelled preparation became replayable", err)
 	}
 }

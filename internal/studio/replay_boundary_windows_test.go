@@ -26,6 +26,12 @@ func recoveryClaimFixture(t *testing.T, s *Store, c *LoopCommand, port *Reservat
 	port.CurrentOrigin = func(context.Context, NodeRunRequest) (CallBinding, error) {
 		return CallBinding{Project: current.Project, RunID: current.RunID, Epoch: current.Epoch, ClaimToken: current.ClaimToken}, nil
 	}
+	port.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
+		if claim != current {
+			return ErrConflict
+		}
+		return apply()
+	}
 	return &current
 }
 func nextRecoveryClaim(c *LoopCommand, current *CallExecutionClaim) {

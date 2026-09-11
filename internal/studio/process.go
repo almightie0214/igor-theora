@@ -204,7 +204,7 @@ func processDirectory(path string) error {
 }
 
 func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh bool, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := fenceToolExecutor(ctx, tx, r.Run, r.Call, true); e != nil {
 			return e
 		}

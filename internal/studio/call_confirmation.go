@@ -29,6 +29,7 @@ func (e *CodexExecutor) ConfirmCall(ctx context.Context, c CallConfirmation) err
 	if err := e.store.recordCallConfirmation(ctx, c); err != nil {
 		return err
 	}
+	defer e.store.signalAvailability()
 	return e.drainSettlement(ctx, c.Run, c.Dispatch)
 }
 
@@ -87,14 +88,18 @@ func confirmationTarget(ctx context.Context, tx *sql.Tx, c CallConfirmation) (ou
 }
 
 func projectCallConfirmation(ctx context.Context, tx *sql.Tx, c CallConfirmation, out DispatchEvidence) error {
-	b, err := loadRunBudget(ctx, tx, c.Run)
+	head, b, err := loadCallBudget(ctx, tx, c.Run)
 	if err != nil {
 		return err
 	}
 	if err := mergeConfirmedEffect(&b, out, c); err != nil {
 		return err
 	}
-	if responseOutcome(out) != "not_dispatched" && c.Effect != "not_dispatched" {
+	if b.callOutcome(out) == "not_dispatched" {
+		if err := validateUnsentUsage(c.Usage); err != nil {
+			return err
+		}
+	} else {
 		r := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
 		found := slices.ContainsFunc(b.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == r.Invocation })
 		if !found {
@@ -108,7 +113,7 @@ func projectCallConfirmation(ctx context.Context, tx *sql.Tx, c CallConfirmation
 			return err
 		}
 	}
-	return saveBudget(ctx, tx, c.Run, &b)
+	return saveBudget(ctx, tx, head, &b)
 }
 
 func mergeConfirmedEffect(b *BudgetSummary, out DispatchEvidence, c CallConfirmation) error {
@@ -133,7 +138,7 @@ func mergeConfirmedEffect(b *BudgetSummary, out DispatchEvidence, c CallConfirma
 	}
 	b.UnsettledEffects = slices.DeleteFunc(b.UnsettledEffects, func(id string) bool { return id == c.Dispatch })
 	if previous != next {
-		b.appendSettlement(out, c.RecordID, next, c.EvidenceReference)
+		b.appendSettlement(out, c.RecordID, next, c.EvidenceReference, true)
 	}
 	return nil
 }
@@ -160,4 +165,40 @@ func validateCallConfirmation(c CallConfirmation) error {
 		return ErrConflict
 	}
 	return validateInvocationUsage(c.Usage)
+}
+
+// A late transport result is another observed fact, not permission to overwrite
+// already verified no-send/termination evidence or charge a proven unsent call.
+func validateOriginalCallFacts(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error {
+	if out.OAuth == nil {
+		return nil
+	}
+	records, err := callRecords(ctx, tx, out.Dispatch)
+	if err != nil {
+		return err
+	}
+	original := responseOutcome(out)
+	for _, record := range records {
+		switch record.Effect {
+		case "not_dispatched":
+			if out.Status > 0 || original == "terminated" {
+				return ErrConflict
+			}
+		case "ended":
+			if original == "not_dispatched" {
+				return ErrConflict
+			}
+		}
+	}
+	return nil
+}
+
+func validateUnsentUsage(u InvocationUsage) error {
+	for _, dimension := range []string{"input", "output", "cache_read", "cache_write", "reasoning"} {
+		m := invocationMeasure(u, dimension)
+		if m.Value != nil && *m.Value != 0 {
+			return ErrConflict
+		}
+	}
+	return nil
 }

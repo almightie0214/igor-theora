@@ -88,7 +88,7 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 	if err != nil {
 		return "", err
 	}
-	out, err := p.http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: p.selected.ID, Prepared: account, Request: input, Mappings: p.mappings, ContextView: p.view.ID})
+	out, err := p.http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Claim: c.Claim, Selection: p.selected.ID, Prepared: account, Request: input, Mappings: p.mappings, ContextView: p.view.ID})
 	if out.OAuth != nil {
 		p.mappings = append(p.mappings, out.OAuth.Mappings...)
 	}
@@ -126,7 +126,7 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	next := old
 	next.Previous, next.ID = old.ID, ""
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		var raw []byte
 		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, selection.ID, c.Run).Scan(&raw); err != nil {
 			return err

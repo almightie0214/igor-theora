@@ -26,8 +26,8 @@ func testCodexPreparationBudget(t *testing.T, kind string) {
 	}
 	c := budgetRun(t, s, LoopCommand{Lane: base.Lane, Run: base.Run, Progress: ProgressPolicy{Revision: "probe", WindowSteps: 10}}, budget)
 	reserve, first := port.Reserve, true
-	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
-		r, err := reserve(context.WithoutCancel(ctx), b)
+	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
+		r, err := reserve(context.WithoutCancel(ctx), b, claim)
 		if kind == "time_limit" && first {
 			first = false
 			<-ctx.Done()

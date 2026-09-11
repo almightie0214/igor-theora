@@ -49,10 +49,11 @@ type SelectionCapacity struct {
 	Used, Capacity uint64
 }
 type ReservationPort struct {
+	Guard            func(context.Context, CallExecutionClaim, func() error) error
 	CurrentOrigin    func(context.Context, NodeRunRequest) (CallBinding, error)
 	AuthorizeFailure func(context.Context, FailureAdmission) error
 	Availability     func(context.Context, SelectionRoute) (SelectionCapacity, error)
-	Reserve          func(context.Context, CallBinding) (ReservationResult, error)
+	Reserve          func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error)
 }
 
 func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, request []byte) (out SelectionReceipt, found bool, err error) {
@@ -101,7 +102,7 @@ func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port Reserva
 	if err = s.checkFailureAdmission(ctx, c, out.Binding.Route, out.CredentialRevision, port.AuthorizeFailure); err != nil {
 		return
 	}
-	result, err = port.Reserve(ctx, out.Binding)
+	result, err = port.Reserve(ctx, out.Binding, selectedExecutionClaim(out.Binding, c.Claim))
 	if err != nil {
 		return
 	}

@@ -17,7 +17,7 @@ func TestConfirmationKeepsSuccessorUntilItsOwnAck(t *testing.T) {
 	ctx := context.Background()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, ApplyAction: func(context.Context, SettlementAction) (SettlementAck, error) {
+	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult, CallExecutionClaim) error { return nil }, ApplyAction: func(context.Context, SettlementAction) (SettlementAck, error) {
 		return SettlementAck{}, errors.New("lost ack")
 	}})
 	e.transport.endpoint = server.URL

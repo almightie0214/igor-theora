@@ -199,10 +199,10 @@ func assertParallelFailureIdentity(t *testing.T, rt *bridgeRuntime, dispatch str
 	}
 	b := evidence.Reservation.Binding
 	b.CommandID, b.Invocation, b.Dispatch = "replacement-"+dispatch, "replacement-"+dispatch, "replacement-"+dispatch
-	if _, err := selectionReservationPort(rt.root.flow).Reserve(ctx, b); err == nil {
+	if _, err := selectionReservationPort(rt.root.flow).Reserve(ctx, b, fixtureStudioClaim(b)); err == nil {
 		t.Fatal("unknown effect permitted replacement reservation")
 	}
-	if agentDispatchPort(rt.root.flow).Validate(ctx, evidence.Reservation) == nil {
+	if agentDispatchPort(rt.root.flow).Validate(ctx, evidence.Reservation, fixtureStudioClaim(evidence.Reservation.Binding)) == nil {
 		t.Fatal("quarantined reservation permitted dispatch")
 	}
 }

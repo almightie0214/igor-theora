@@ -10,6 +10,7 @@ import (
 // CodexDispatchCommand contains immutable invocation material, not an endpoint or
 // credential. Production composition remains separate from this executor.
 type CodexDispatchCommand struct {
+	Claim       *CallExecutionClaim `json:"-"`
 	Lane        LaneRef
 	Run         AgentRunID
 	Selection   string
@@ -151,10 +152,10 @@ func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvoca
 }
 
 func (e *CodexExecutor) authorize(ctx context.Context, c CodexDispatchCommand, selection SelectionReceipt, out DispatchEvidence) ([]byte, string, error) {
-	if err := e.port.Validate(ctx, out.Reservation); err != nil {
+	if err := e.port.Validate(ctx, out.Reservation, selectedExecutionClaim(out.Reservation.Binding, c.Claim)); err != nil {
 		return nil, "", err
 	}
-	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch}
+	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch, Claim: c.Claim}
 	if err := e.store.checkFailureAdmission(ctx, command, selection.Binding.Route, out.OAuth.Grant.CredentialRevision, e.port.AuthorizeFailure); err != nil {
 		return nil, "", err
 	}

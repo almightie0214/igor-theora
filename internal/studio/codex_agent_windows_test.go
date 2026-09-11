@@ -43,14 +43,14 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	reserve := port.Reserve
 	first := true
-	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
+	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		if first {
 			first = false
 			close(entered)
 			<-release
 			cancel()
 		}
-		return reserve(context.WithoutCancel(ctx), b)
+		return reserve(context.WithoutCancel(ctx), b, claim)
 	}
 	settles := 0
 	http := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error {

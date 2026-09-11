@@ -55,6 +55,13 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	if origin == nil {
 		return ErrConflict
 	}
+	current := originExecutionClaim(origin)
+	if c.Claim != nil {
+		current = *c.Claim
+	}
+	if current.Project != origin.Project || current.RunID != origin.RunID {
+		return ErrConflict
+	}
 	// Drain the reader under Store serialization so pooled SQLite readers cannot
 	// race a selection/reservation commit. Flow callbacks stay outside the lock.
 	var requests []FailureAdmission
@@ -71,7 +78,7 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 		return err
 	}
 	for _, request := range requests {
-		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
+		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: current.ClaimToken, Epoch: current.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
 		request.UsageSettled = s.failureUsageSettled(ctx, c)
 		a, accountErr := s.Account(ctx, AccountID(candidate.Account))
 		request.QuotaAvailable = accountErr == nil && s.quotaAvailable(ctx, a, time.Now()) == nil

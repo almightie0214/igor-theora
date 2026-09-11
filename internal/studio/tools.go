@@ -85,7 +85,7 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	digest := sha256.Sum256(data)
 	r := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}
 	fresh := false
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
 			return e
 		}

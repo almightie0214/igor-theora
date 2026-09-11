@@ -14,7 +14,7 @@ func (e *CodexExecutor) settle(ctx context.Context, out DispatchEvidence) error 
 
 // Canonical response and its common meter commit atomically. A missing response
 // remains an unknown intent and can never authorize replacement HTTP.
-func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error {
+func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, record, reference string) error {
 	var raw []byte
 	run := AgentRunID(out.Reservation.Binding.AgentRun)
 	if err := tx.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&raw); err != nil {
@@ -29,8 +29,8 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error
 	} else {
 		summary.WallMilliseconds += out.OAuth.WallMilliseconds
 	}
-	summary.appendSettlement(out, "response", responseOutcome(out), "studio-response:"+out.Dispatch+"/response")
-	if out.OAuth.NoDispatch {
+	summary.appendSettlement(out, record, responseOutcome(out), reference, false)
+	if summary.callOutcome(out) == "not_dispatched" {
 		return saveBudget(ctx, tx, run, &summary)
 	}
 	receipt := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
@@ -48,7 +48,7 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence) error
 	if !found {
 		summary.Steps++
 	}
-	if out.OAuth.Result.Terminal.Effect != "ended" && !found {
+	if summary.callOutcome(out) == "effect_unknown" && !found {
 		summary.UnsettledEffects = append(summary.UnsettledEffects, out.Dispatch)
 	}
 	if err := saveBudget(ctx, tx, run, &summary); err != nil {

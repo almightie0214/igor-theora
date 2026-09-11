@@ -49,7 +49,7 @@ func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, set
 	executor.transport.endpoint = endpoint
 	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
 	var mappings []NativeCallMapping

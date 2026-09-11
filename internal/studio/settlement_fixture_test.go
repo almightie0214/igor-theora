@@ -12,7 +12,12 @@ type fixtureDispatchPort struct {
 }
 
 func newTestCodexExecutor(s *Store, port fixtureDispatchPort) *CodexExecutor {
-	e := NewCodexExecutor(s, DispatchPort{Validate: port.Validate, AuthorizeFailure: port.AuthorizeFailure, ApplyAction: port.ApplyAction})
+	e := NewCodexExecutor(s, DispatchPort{Validate: func(ctx context.Context, r ReservationResult, _ CallExecutionClaim) error {
+		if port.Validate == nil {
+			return nil
+		}
+		return port.Validate(ctx, r)
+	}, AuthorizeFailure: port.AuthorizeFailure, ApplyAction: port.ApplyAction})
 	if e.port.ApplyAction == nil {
 		setTestSettlement(e, port.Settle)
 	}

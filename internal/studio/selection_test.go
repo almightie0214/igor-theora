@@ -54,7 +54,7 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 		Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 			return SelectionCapacity{true, 0, 2}, nil
 		},
-		Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			if old, ok := receipts[b.CommandID]; ok {
 				return old, nil
 			}
@@ -73,8 +73,8 @@ func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
 	c, port := selectionFixture(t, s, false)
 	reserve := port.Reserve
 	crash := errors.New("crash after Flow commit")
-	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
-		_, err := reserve(ctx, b)
+	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
+		_, err := reserve(ctx, b, claim)
 		if err != nil {
 			return ReservationResult{}, err
 		}
@@ -112,7 +112,7 @@ func TestSelectionBeforeReserveCrashAndFixedUnavailable(t *testing.T) {
 	db, s := openJournal(t, path)
 	c, port := selectionFixture(t, s, true)
 	reserve := port.Reserve
-	port.Reserve = func(context.Context, CallBinding) (ReservationResult, error) {
+	port.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{}, errors.New("before reserve")
 	}
 	first, _, err := s.SelectCall(ctx, c, port)

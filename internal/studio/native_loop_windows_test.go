@@ -78,7 +78,7 @@ func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
 	c.Mappings = first.OAuth.Mappings
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{Available: true, Capacity: 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "native-second-reservation", Binding: b}, nil
 	}}
 	selection, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: "native-second-dispatch"}, port)

@@ -45,7 +45,7 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 		return err
 	}
 	for _, id := range b.SettlementUnsettled {
-		if err := http.SettleDispatch(ctx, c.Lane, c.Run, id); err != nil {
+		if err := http.drainSettlement(ctx, c.Run, id); err != nil {
 			return err
 		}
 	}

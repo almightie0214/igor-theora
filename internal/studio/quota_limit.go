@@ -43,7 +43,7 @@ func unresolvedQuotaLimit(ctx context.Context, tx *sql.Tx, group string, observa
 			return err
 		}
 		if !quotaRecoveryObserved(limit, observations, now) {
-			return selectionFailure(ErrAccountUnavailable, "waiting")
+			return selectionFailure(ErrAccountUnavailable, "quota_unavailable")
 		}
 	}
 	return rows.Err()

@@ -41,7 +41,7 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 	if err != nil {
 		return r, false, err
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
@@ -89,21 +89,35 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
 		}
 		r.OutputDigest = sha256.Sum256(raw)
 	}
-	raw, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if e := checkContextLoopFence(ctx, tx, r.Run); e != nil {
+			return e
+		}
 		if e := checkLoopFence(ctx, tx, r.Run, r.owner, r.cursor); e != nil {
+			return e
+		}
+		if e := mergeTerminalBudget(ctx, tx, r); e != nil {
 			return e
 		}
 		if e := saveBudget(ctx, tx, r.Run, r.Budget); e != nil {
 			return e
 		}
-		if _, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase='terminal' WHERE run_id=? AND result IS NULL`, raw, r.Run); e != nil {
+		raw, e := json.Marshal(r)
+		if e != nil {
 			return e
 		}
-		_, e := tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
+		result, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase='terminal' WHERE run_id=? AND result IS NULL`, raw, r.Run)
+		if e != nil {
+			return e
+		}
+		count, e := result.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
 		return e
 	})
 }
@@ -140,4 +154,25 @@ func sameWaitingCommand(c, old LoopCommand) bool {
 	a, _ := json.Marshal(c)
 	b, _ := json.Marshal(old)
 	return bytes.Equal(a, b)
+}
+
+// Seal only execution metadata from the caller; accounting/actions are reread
+// under the same transaction as terminal persistence.
+func mergeTerminalBudget(ctx context.Context, tx *sql.Tx, r *LoopResult) error {
+	if r.Budget == nil {
+		return nil
+	}
+	current, err := loadRunBudget(ctx, tx, r.Run)
+	if err != nil {
+		return err
+	}
+	if current.Identity != r.Budget.Identity || !nativeBudgetSettled(current) {
+		return ErrConflict
+	}
+	current.WallMilliseconds = max(current.WallMilliseconds, r.Budget.WallMilliseconds)
+	current.Checkpoint, current.CheckpointRun = r.Budget.Checkpoint, r.Budget.CheckpointRun
+	current.Reason, current.Resumable = r.Budget.Reason, r.Budget.Resumable
+	current.RemainingWork = r.Budget.RemainingWork
+	r.Budget = &current
+	return nil
 }

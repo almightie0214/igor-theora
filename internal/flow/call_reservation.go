@@ -26,7 +26,7 @@ type CallReservationReceipt struct {
 	Replayed      bool
 }
 
-func (r Root) ReserveCall(ctx context.Context, c ReserveCallCommand) (CallReservationReceipt, error) {
+func (r Root) ReserveCall(ctx context.Context, c ReserveCallCommand, claim ExecutionClaim) (CallReservationReceipt, error) {
 	var out CallReservationReceipt
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
@@ -54,7 +54,10 @@ func (r Root) ReserveCall(ctx context.Context, c ReserveCallCommand) (CallReserv
 			out.Replayed = true
 			return nil
 		}
-		if err = r.store.validateCallOrigin(ctx, tx, c); err != nil {
+		if claim.Project != c.Project || claim.RunID != c.RunID {
+			return ErrStaleRun
+		}
+		if err = r.store.validateCallOrigin(ctx, tx, claim.callOrigin()); err != nil {
 			return err
 		}
 		available, err := callCapacity(ctx, tx, c)

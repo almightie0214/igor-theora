@@ -22,6 +22,12 @@ func TestRunningWaitRecoveryConsumesResponseWithoutResending(t *testing.T) {
 	port.CurrentOrigin = func(context.Context, NodeRunRequest) (CallBinding, error) {
 		return CallBinding{Project: current.Project, RunID: current.RunID, Epoch: current.Epoch, ClaimToken: current.ClaimToken}, nil
 	}
+	port.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
+		if claim != current {
+			return ErrConflict
+		}
+		return apply()
+	}
 	available := false
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{available, 0, 2}, nil

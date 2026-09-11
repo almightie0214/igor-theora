@@ -64,7 +64,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
 	if !compose {

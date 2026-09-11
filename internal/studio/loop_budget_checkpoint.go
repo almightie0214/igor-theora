@@ -11,7 +11,7 @@ import (
 var ErrRunWaiting = errors.New("execution awaits capacity or effect reconciliation")
 
 func (s *Store) waitBudgetCheckpoint(ctx context.Context, run AgentRunID, r *LoopResult, live bool) error {
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, run); err != nil {
 			return err
 		}

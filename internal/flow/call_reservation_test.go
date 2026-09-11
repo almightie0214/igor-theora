@@ -43,7 +43,10 @@ func TestCallReservationAtomicGlobal(t *testing.T) {
 	errs := make([]error, 2)
 	for i := range commands {
 		wg.Add(1)
-		go func(i int) { defer wg.Done(); results[i], errs[i] = r.ReserveCall(ctx, commands[i]) }(i)
+		go func(i int) {
+			defer wg.Done()
+			results[i], errs[i] = r.ReserveCall(ctx, commands[i], (commands[i]).ExecutionClaim())
+		}(i)
 	}
 	wg.Wait()
 	assertCallCompetition(t, r, commands, results, errs)
@@ -77,7 +80,7 @@ func assertCallCompetition(t *testing.T, r Root, commands []ReserveCallCommand, 
 		} else if got.Reason != "capacity_wait" {
 			t.Fatalf("receipt %+v", got)
 		}
-		replay, e := r.ReserveCall(ctx, commands[i])
+		replay, e := r.ReserveCall(ctx, commands[i], (commands[i]).ExecutionClaim())
 		if e != nil || !replay.Replayed || replay.ReservationID != got.ReservationID {
 			t.Fatalf("replay %+v %v", replay, e)
 		}
@@ -94,13 +97,13 @@ func assertCallRejections(t *testing.T, r Root, original ReserveCallCommand) {
 	c := original
 	c.Route.Account = "unregistered"
 	c.CommandID = "unknown-route"
-	if _, err = r.ReserveCall(ctx, c); !errors.Is(err, ErrCallRoute) {
+	if _, err = r.ReserveCall(ctx, c, (c).ExecutionClaim()); !errors.Is(err, ErrCallRoute) {
 		t.Fatalf("unknown route %v", err)
 	}
 	c = original
 	c.CommandID = "stale"
 	c.ClaimToken = "stale"
-	if _, err = r.ReserveCall(ctx, c); !errors.Is(err, ErrStaleRun) {
+	if _, err = r.ReserveCall(ctx, c, (c).ExecutionClaim()); !errors.Is(err, ErrStaleRun) {
 		t.Fatalf("stale %v", err)
 	}
 }
@@ -116,7 +119,7 @@ func assertCallAliasWait(t *testing.T, r Root, c ReserveCallCommand, route CallR
 	c.Invocation = "alias"
 	c.Dispatch = "alias"
 	c.Route = route
-	got, err := r.ReserveCall(ctx, c)
+	got, err := r.ReserveCall(ctx, c, (c).ExecutionClaim())
 	if err != nil || got.Reason != "capacity_wait" || got.ReservationID != "" {
 		t.Fatalf("alias bypass %+v %v", got, err)
 	}

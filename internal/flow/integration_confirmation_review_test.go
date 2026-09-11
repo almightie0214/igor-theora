@@ -40,7 +40,7 @@ func TestIntegrationConfirmationQuarantinesOutstandingCall(t *testing.T) {
 	if err := r.ConfigureCallRoute(ctx, route, CallLimits{Provider: 1, Group: 1, Account: 1, Model: 1}); err != nil {
 		t.Fatal(err)
 	}
-	call, err := r.ReserveCall(ctx, ReserveCallCommand{Project: c.Project, CommandID: "reserve-call", RunID: c.Evidence.RunID, Epoch: c.Evidence.Epoch, ClaimToken: c.Evidence.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+	call, err := r.ReserveCall(ctx, ReserveCallCommand{Project: c.Project, CommandID: "reserve-call", RunID: c.Evidence.RunID, Epoch: c.Evidence.Epoch, ClaimToken: c.Evidence.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (ReserveCallCommand{Project: c.Project, CommandID: "reserve-call", RunID: c.Evidence.RunID, Epoch: c.Evidence.Epoch, ClaimToken: c.Evidence.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
 	if err != nil || call.ReservationID == "" {
 		t.Fatal(call, err)
 	}

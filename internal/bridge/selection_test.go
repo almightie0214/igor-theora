@@ -28,11 +28,11 @@ func TestSelectionReservationPortUsesFlowCapacityAndReplay(t *testing.T) {
 		t.Fatalf("capacity: %+v %v", available, err)
 	}
 	b := studio.CallBinding{Project: string(q.Project), CommandID: "selection-1", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent-run", Invocation: "invocation", Dispatch: "dispatch", Route: route}
-	first, err := port.Reserve(ctx, b)
+	first, err := port.Reserve(ctx, b, fixtureStudioClaim(b))
 	if err != nil || first.ReservationID == "" || first.Binding != b {
 		t.Fatalf("reserve: %+v %v", first, err)
 	}
-	replay, err := port.Reserve(ctx, b)
+	replay, err := port.Reserve(ctx, b, fixtureStudioClaim(b))
 	if err != nil || replay != first {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
@@ -44,12 +44,12 @@ func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio
 	t.Helper()
 	ctx := context.Background()
 	port := agentDispatchPort(root)
-	if err := port.Validate(ctx, reservation); err != nil {
+	if err := port.Validate(ctx, reservation, fixtureStudioClaim(reservation.Binding)); err != nil {
 		t.Fatal(err)
 	}
 	forged := reservation
 	forged.Binding.ClaimToken = "stale"
-	if err := port.Validate(ctx, forged); err == nil {
+	if err := port.Validate(ctx, forged, fixtureStudioClaim(forged.Binding)); err == nil {
 		t.Fatal("forged reservation dispatched")
 	}
 	evidence := studio.DispatchEvidence{OAuth: &studio.OAuthDispatchEvidence{Result: studio.InvocationResult{Terminal: studio.InvocationTerminal{Effect: "ended"}}}}
@@ -59,7 +59,7 @@ func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio
 	if err := settleFixtureDispatch(ctx, port, reservation, evidence); err != nil {
 		t.Fatal("duplicate settlement", err)
 	}
-	if err := port.Validate(ctx, reservation); err == nil {
+	if err := port.Validate(ctx, reservation, fixtureStudioClaim(reservation.Binding)); err == nil {
 		t.Fatal("released reservation dispatched")
 	}
 }
@@ -74,7 +74,7 @@ func assertSelectionCapacityWait(t *testing.T, port studio.ReservationPort, b st
 	b.CommandID = "selection-2"
 	b.Invocation = "invocation-2"
 	b.Dispatch = "dispatch-2"
-	wait, err := port.Reserve(ctx, b)
+	wait, err := port.Reserve(ctx, b, fixtureStudioClaim(b))
 	if err != nil || wait.ReservationID != "" || wait.Reason != "capacity_wait" {
 		t.Fatalf("wait: %+v %v", wait, err)
 	}
@@ -83,4 +83,8 @@ func assertSelectionCapacityWait(t *testing.T, port studio.ReservationPort, b st
 func settleFixtureDispatch(ctx context.Context, port studio.DispatchPort, r studio.ReservationResult, e studio.DispatchEvidence) error {
 	_, err := port.ApplyAction(ctx, studio.SettlementAction{ID: "http-settle-" + r.Binding.Dispatch, RecordID: "response", Reservation: r, Outcome: string(dispatchOutcome(e)), EvidenceRef: "studio-dispatch:" + r.Binding.Dispatch})
 	return err
+}
+
+func fixtureStudioClaim(b studio.CallBinding) studio.CallExecutionClaim {
+	return studio.CallExecutionClaim{Project: b.Project, RunID: b.RunID, Epoch: b.Epoch, ClaimToken: b.ClaimToken}
 }

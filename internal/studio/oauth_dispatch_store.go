@@ -19,7 +19,7 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		return selection, out, err
 	}
 	var parked string
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := checkContextLoopFence(ctx, tx, c.Run); e != nil {
 			return e
 		}
@@ -149,7 +149,7 @@ func (s *Store) oauthDispatchCredential(ctx context.Context, selection Selection
 		return nil, "", ErrConflict
 	}
 	var protected []byte
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := oauthSelectionAuthority(ctx, tx, selection, binding); e != nil {
 			return e
 		}

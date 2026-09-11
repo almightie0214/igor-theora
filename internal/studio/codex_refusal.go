@@ -25,7 +25,7 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand) 
 	if err != nil {
 		return "", err
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		reservation, err := codexRefusalAuthority(ctx, tx, c)
 		if err != nil {
 			return err
@@ -49,7 +49,7 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand) 
 			return err
 		}
 		view = v.ID
-		return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v))
+		return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
 	})
 	return
 }

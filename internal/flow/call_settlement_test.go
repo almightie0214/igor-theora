@@ -31,7 +31,7 @@ func callSettlementFixture(t *testing.T) (Root, CallReservationReceipt) {
 		t.Fatal(err)
 	}
 	q := claim.Request
-	got, err := r.ReserveCall(ctx, ReserveCallCommand{Project: b.Project, CommandID: "reserve", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+	got, err := r.ReserveCall(ctx, ReserveCallCommand{Project: b.Project, CommandID: "reserve", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (ReserveCallCommand{Project: b.Project, CommandID: "reserve", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCallSettlementExactBindingAndDuplicate(t *testing.T) {
 	}
 	next := reservation.Binding
 	next.CommandID, next.Invocation, next.Dispatch = "next", "next", "next"
-	if _, err := r.ReserveCall(ctx, next); err != nil {
+	if _, err := r.ReserveCall(ctx, next, (next).ExecutionClaim()); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "duplicate-end"
@@ -147,7 +147,7 @@ func TestCallSettlementBlocksReplacement(t *testing.T) {
 	if err := r.ConfigureCallRoute(ctx, next.Route, CallLimits{2, 2, 2, 2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ReserveCall(ctx, next); !errors.Is(err, ErrCallSettlement) {
+	if _, err := r.ReserveCall(ctx, next, (next).ExecutionClaim()); !errors.Is(err, ErrCallSettlement) {
 		t.Fatalf("replacement %v", err)
 	}
 	assertCallHolds(t, r, 4)

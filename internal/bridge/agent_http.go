@@ -49,12 +49,12 @@ func agentDispatchPort(root flow.Root) studio.DispatchPort {
 			return studio.SettlementAck{ReservationID: ack.ReservationID, Outcome: string(ack.Outcome), EvidenceRef: ack.EvidenceRef, Reconciled: ack.Reconciled}, err
 		},
 		AuthorizeFailure: callFailureAuthorizer(root),
-		Validate: func(ctx context.Context, r studio.ReservationResult) error {
+		Validate: func(ctx context.Context, r studio.ReservationResult, claim studio.CallExecutionClaim) error {
 			receipt, err := flowReservation(r)
 			if err != nil {
 				return err
 			}
-			return root.ValidateCallDispatch(ctx, receipt)
+			return root.ValidateCallDispatch(ctx, receipt, flowExecutionClaim(claim))
 		},
 	}
 }

@@ -44,14 +44,14 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
 		selected, _, err := s.SelectCall(context.Background(), next, ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 			return SelectionCapacity{true, 0, 2}, nil
-		}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			return ReservationResult{ReservationID: "next-reservation", Binding: b}, nil
 		}})
 		if err != nil {
 			t.Fatal("next selection blocked", err)
 		}
 		c.Selection, c.Request.ID = selected.ID, next.Invocation
-		e.port.Validate = func(context.Context, ReservationResult) error { return nil }
+		e.port.Validate = func(context.Context, ReservationResult, CallExecutionClaim) error { return nil }
 		if _, err = e.Dispatch(context.Background(), c); err != nil {
 			t.Fatal("next dispatch blocked", err)
 		}

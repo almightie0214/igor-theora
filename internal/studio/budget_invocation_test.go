@@ -68,6 +68,9 @@ func TestInvocationMeterDurableSuccessor(t *testing.T) {
 	}
 	b.Steps++
 	b.CheckpointRun = c.Run
+	if err := s.recordBudget(ctx, c.Run, b); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.saveLoop(ctx, &LoopResult{Run: c.Run, Outcome: "completed", Budget: &b}); err != nil {
 		t.Fatal(err)
 	}

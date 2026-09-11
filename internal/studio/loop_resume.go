@@ -14,7 +14,7 @@ import (
 func canonicalLoopOwner(owner *CallExecutionClaim) []byte { raw, _ := json.Marshal(owner); return raw }
 
 func (s *Store) LoopCheckpoint(ctx context.Context, lane LaneRef, run AgentRunID) (raw []byte, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
@@ -57,7 +57,7 @@ func checkLoopFence(ctx context.Context, tx *sql.Tx, run AgentRunID, owner *Call
 // The state CAS excludes duplicate entries even under the same Flow token.
 func (s *Store) acquireLoop(ctx context.Context, c LoopCommand) (found bool, err error) {
 	var acquired int64
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		var request, result, owner []byte
 		var state, checkpoint string
 		var checkpointDigest []byte
@@ -110,7 +110,7 @@ func (s *Store) recordLoopBoundary(ctx context.Context, c LoopCommand, r *LoopRe
 	if c.Claim == nil {
 		return nil
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
 			return err
 		}
@@ -137,7 +137,7 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequ
 		return err
 	}
 	raw, _ := json.Marshal(r.WaitReasons)
-	err := s.transaction(persist, func(tx *sql.Tx) error {
+	err := s.loopTransaction(persist, func(tx *sql.Tx) error {
 		if err := checkLoopFence(persist, tx, c.Run, c.Claim, c.cursor); err != nil {
 			return err
 		}
@@ -175,12 +175,16 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	if err = e.store.waitBudgetCheckpoint(ctx, c.Run, &r, false); err != nil {
 		return r, true, err
 	}
-	view, err := e.store.initialLoopContext(ctx, c)
+	view, err := e.store.replayLoopContext(ctx, c)
 	if errors.Is(err, sql.ErrNoRows) {
 		r, err = e.executeCodexPrepared(ctx, c, m, http, r)
 		return r, true, err
 	}
 	if err != nil {
+		return r, true, err
+	}
+	if view.Rejected != nil {
+		r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 		return r, true, err
 	}
 	r.ContextView = view.ID
@@ -189,13 +193,23 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	return r, true, err
 }
 
-func (s *Store) initialLoopContext(ctx context.Context, c LoopCommand) (v ContextView, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+func (s *Store) replayLoopContext(ctx context.Context, c LoopCommand) (v ContextView, err error) {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		var id string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&id); err != nil {
+			return err
+		}
+		head, err := loadContextView(ctx, tx, c.Run, id)
+		if err != nil {
+			return err
+		}
+		if head.Rejected != nil {
+			v = head
+			return nil
+		}
 		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_views WHERE run_id=? ORDER BY rowid LIMIT 1`, c.Run).Scan(&id); err != nil {
 			return err
 		}
-		var err error
 		v, err = loadContextView(ctx, tx, c.Run, id)
 		if err == nil && (v.State != "ready" || v.Invocation == nil) {
 			return ErrConflict

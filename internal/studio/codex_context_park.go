@@ -53,7 +53,7 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 		return "", err
 	}
 	// Flow settlement is separate. Until it succeeds, the budget handoff is fenced.
-	if err = saveOAuthMeter(ctx, tx, contextRejectionEvidence(v)); err != nil {
+	if err = saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
 		return "", err
 	}
 	return v.ID, nil

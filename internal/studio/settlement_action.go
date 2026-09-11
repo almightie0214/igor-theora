@@ -39,7 +39,16 @@ func responseOutcome(out DispatchEvidence) string {
 	return "effect_unknown"
 }
 
-func (b *BudgetSummary) appendSettlement(out DispatchEvidence, record, outcome, evidence string) {
+func (b BudgetSummary) callOutcome(out DispatchEvidence) string {
+	for i := len(b.SettlementActions) - 1; i >= 0; i-- {
+		if b.SettlementActions[i].Reservation.ReservationID == out.Reservation.ReservationID {
+			return b.SettlementActions[i].Outcome
+		}
+	}
+	return responseOutcome(out)
+}
+
+func (b *BudgetSummary) appendSettlement(out DispatchEvidence, record, outcome, evidence string, reconcile bool) {
 	for i := len(b.SettlementActions) - 1; i >= 0; i-- {
 		a := b.SettlementActions[i]
 		if a.Reservation.ReservationID != out.Reservation.ReservationID {
@@ -49,7 +58,7 @@ func (b *BudgetSummary) appendSettlement(out DispatchEvidence, record, outcome, 
 			return
 		}
 	}
-	a := SettlementAction{ID: "http-settle/" + out.Dispatch + "/" + record, RecordID: record, Outcome: outcome, EvidenceRef: evidence, Reservation: out.Reservation, Reconcile: record != "response"}
+	a := SettlementAction{ID: "http-settle/" + out.Dispatch + "/" + record, RecordID: record, Outcome: outcome, EvidenceRef: evidence, Reservation: out.Reservation, Reconcile: reconcile}
 	a.Digest = a.payloadDigest()
 	b.SettlementActions = append(b.SettlementActions, a)
 	if !slices.Contains(b.SettlementUnsettled, out.Dispatch) {
@@ -68,7 +77,7 @@ func loadRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (b BudgetSum
 
 func (s *Store) pendingSettlement(ctx context.Context, run AgentRunID, dispatch string) (a SettlementAction, found bool, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		b, err := loadRunBudget(ctx, tx, run)
+		_, b, err := loadCallBudget(ctx, tx, run)
 		if err != nil {
 			return err
 		}
@@ -91,14 +100,14 @@ func (s *Store) acknowledgeSettlement(ctx context.Context, run AgentRunID, a Set
 		return ErrConflict
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
-		b, err := loadRunBudget(ctx, tx, run)
+		head, b, err := loadCallBudget(ctx, tx, run)
 		if err != nil {
 			return err
 		}
 		if err := b.acknowledgeAction(a); err != nil {
 			return err
 		}
-		return saveBudget(ctx, tx, run, &b)
+		return saveBudget(ctx, tx, head, &b)
 	})
 }
 
@@ -149,4 +158,26 @@ func (e *CodexExecutor) drainSettlement(ctx context.Context, run AgentRunID, dis
 		}
 		e.store.signalAvailability()
 	}
+}
+
+// Confirmation accounting follows the immutable source Run scope while the
+// execution head may already belong to an authorized successor.
+func loadCallBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (head AgentRunID, b BudgetSummary, err error) {
+	var raw []byte
+	if err = tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, run).Scan(&raw); err != nil {
+		return
+	}
+	var admission AdmissionSnapshot
+	if err = json.Unmarshal(raw, &admission); err != nil {
+		return
+	}
+	identity := budgetIdentity(admission)
+	err = tx.QueryRowContext(ctx, `SELECT head,summary FROM studio_budget_accounts WHERE identity=?`, identity).Scan(&head, &raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &b)
+	}
+	if err == nil && b.Identity != identity {
+		err = ErrConflict
+	}
+	return
 }

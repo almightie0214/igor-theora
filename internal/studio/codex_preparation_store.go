@@ -29,7 +29,7 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 	}
 	next.NativeRequestDigest = fmt.Sprintf("%x", *v.CommonDigest)
 	raw, _ := json.Marshal(next)
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port 
 	if err = json.Unmarshal(raw, &selected); err != nil {
 		return ReservationResult{}, err
 	}
-	r, err := port.Reserve(ctx, selected.Binding)
+	r, err := port.Reserve(ctx, selected.Binding, selectedExecutionClaim(selected.Binding, c.Claim))
 	if err != nil {
 		return r, err
 	}
@@ -88,7 +88,7 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 		return v, err
 	}
 	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Codex preparation refused before HTTP", RemainingWork: "repair preparation or context and admit a new Run"}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkCodexPreparation(ctx, tx, c); err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 			return err
 		}
 		if reservation.ReservationID != "" {
-			return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v))
+			return saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID)
 		}
 		return nil
 	})

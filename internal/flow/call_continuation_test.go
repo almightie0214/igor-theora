@@ -18,7 +18,7 @@ func TestContinuationAllowsOnlyItsOwnNewActiveReservation(t *testing.T) {
 	if err := r.AuthorizeCallContinuation(ctx, command); err != nil {
 		t.Fatal("before reserve", err)
 	}
-	reservation, err := r.ReserveCall(ctx, current)
+	reservation, err := r.ReserveCall(ctx, current, (current).ExecutionClaim())
 	if err != nil {
 		t.Fatal(err)
 	}

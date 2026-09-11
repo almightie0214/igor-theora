@@ -46,3 +46,17 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
 분기는 없다. 개발 DB 재생성은 승인된 환경의 일회성 설정 재입력 작업이다.
 계정·역할·credential 원본을 보존하며 실행·진단 이력을 현재 형식으로 변환하지 않는다.
+
+호출의 immutable reservation binding과 현재 실행 claim은 별도 인자로 전달한다.
+선택 저장 뒤 예약 저장 전에 중단돼도 현재 claim으로 원래 예약 명령을 완료하며,
+선택 identity·route·policy 및 원래 binding은 바꾸지 않는다. 전송 직전 검증도
+현재 claim을 명시적으로 받는다. Flow의 `WithExecutionClaim`은 기존 admission
+mutex로 짧은 Studio 상태/intent transaction과 takeover를 직렬화한다. 원래 응답과
+Tool 결과의 늦은 저장·정산은 이 실행 권한과 구분하며, 이전 실행자의 진행 cursor나
+terminal 저장을 허용하지 않는다.
+
+Context의 미전송 거절은 실제 context 원본을 참조하는 action으로 정산하고 공통
+재개가 기존 controlled park를 완료한다. HTTP intent나 응답을 꾸며내지 않는다.
+Loop 종료는 동일 Studio transaction에서 최신 계량·action 상태를 다시 읽고
+checkpoint/종료 메타데이터만 병합한다. 사후 확인은 원본 Run의 immutable budget
+identity를 따라 현재 누적 계정에 반영하며, 후속 Run의 head와 실행 권한을 바꾸지 않는다.

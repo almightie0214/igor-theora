@@ -26,6 +26,9 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := validateOriginalCallFacts(ctx, tx, out); err != nil {
+			return err
+		}
 		_, e := tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,?)`, out.Dispatch, raw, responseDigest(raw))
 		if e != nil {
 			return e
@@ -37,7 +40,7 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 			return e
 		}
 		if out.OAuth != nil {
-			return saveOAuthMeter(ctx, tx, out)
+			return saveOAuthMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response")
 		}
 		return nil
 	})

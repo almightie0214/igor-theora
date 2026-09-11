@@ -23,7 +23,7 @@ func TestSelectionLoweredCapRejectsConcurrentAdmissions(t *testing.T) {
 		defer mu.Unlock()
 		return SelectionCapacity{used < 2, used, 2}, nil
 	}
-	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	port.Reserve = func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if old, ok := receipts[b.CommandID]; ok {
