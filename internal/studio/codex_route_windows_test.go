@@ -107,7 +107,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 		w.Write([]byte(nativeFinalStream()))
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
 	if err != nil || out.Context.Policy != "codex-serialized-system-reserve" || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
@@ -166,7 +166,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				c.ContextView = ""
 			}
 			calls := 0
-			e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+			e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 			e.transport.client = &http.Client{Transport: codexKeysRoundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture forbids network") })}
 			if _, err := e.Dispatch(ctx, c); err == nil || calls != 0 {
 				t.Fatal("unadmitted request reached dispatch", err)
@@ -177,7 +177,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 
 func TestCodexRejectsRetiredContractsBeforeAnyTransport(t *testing.T) {
 	_, s, c := oauthDispatchFixture(t)
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("retired contract dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("retired contract dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		t.Fatal("retired contract settled")
 		return nil
 	}})

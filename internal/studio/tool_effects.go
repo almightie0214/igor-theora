@@ -105,6 +105,9 @@ func (s *Store) ReconcileToolEffects(ctx context.Context, lane LaneRef, run Agen
 
 // A provider ToolCall identity cannot move between file and process executors.
 func fenceToolExecutor(ctx context.Context, tx *sql.Tx, run AgentRunID, call string, process bool) error {
+	if err := checkContextLoopFence(ctx, tx, run); err != nil {
+		return err
+	}
 	table := "studio_process_calls"
 	if process {
 		table = "studio_tool_calls"

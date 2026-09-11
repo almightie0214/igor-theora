@@ -66,7 +66,7 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	return SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: "invocation-1", Dispatch: "dispatch-1"}, port
 }
 
-func TestSelectionCrashReplayAndPinnedPolicy(t *testing.T) {
+func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "selection.sqlite")
 	db, s := openJournal(t, path)
@@ -97,7 +97,7 @@ func TestSelectionCrashReplayAndPinnedPolicy(t *testing.T) {
 	c.Invocation = "invocation-2"
 	c.Dispatch = "dispatch-2"
 	next, _, err := s.SelectCall(ctx, c, port)
-	if err != nil || next.Cursor != 2 || next.Policy.Revision != 1 || next.Binding.Route.Account == first.Binding.Route.Account {
+	if err != nil || next.Cursor != 1 || next.Policy.Revision != 2 || next.Policy.Mode != RotationHeadroom {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	c.Dispatch = "changed"

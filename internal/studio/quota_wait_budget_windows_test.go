@@ -15,9 +15,9 @@ func TestWaitingWallBudgetSealsOnceWithoutRefill(t *testing.T) {
 	}
 	command := LoopCommand{Lane: initial.Lane, Run: initial.Run, Progress: ProgressPolicy{Revision: "wait-budget", WindowSteps: 10}}
 	executor := NewAgentExecutor(s, port)
-	http := NewCodexExecutor(s, DispatchPort{})
+	http := newTestCodexExecutor(s, fixtureDispatchPort{})
 	first, err := executor.ExecuteCodex(context.Background(), command, http)
-	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "quota_wait" {
+	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" {
 		t.Fatal(first.Outcome, err)
 	}
 	time.Sleep(450 * time.Millisecond)

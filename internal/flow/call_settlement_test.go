@@ -124,15 +124,12 @@ func TestCallSettlementRecoveryAndReopen(t *testing.T) {
 	}
 	assertCallHolds(t, r, 4)
 	c := SettleCallCommand{CommandID: "recovered", Reservation: reservation, Outcome: CallTerminated, EvidenceRef: "remote/termination"}
-	if _, err = r.SettleCall(ctx, c); !errors.Is(err, ErrCallSettlement) {
-		t.Fatalf("ordinary late settlement %v", err)
-	}
-	if _, err = r.ReconcileCall(ctx, c); err != nil {
-		t.Fatal(err)
+	if _, err = r.SettleCall(ctx, c); err != nil {
+		t.Fatal("original binding settlement", err)
 	}
 	assertCallHolds(t, r, 0)
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", reservation.Binding.RunID).Scan(&state); err != nil || state != "quarantined" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", reservation.Binding.RunID).Scan(&state); err != nil || state != "active" {
 		t.Fatalf("independent NodeRun fence %s %v", state, err)
 	}
 }

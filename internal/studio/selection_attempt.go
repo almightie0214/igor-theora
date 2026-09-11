@@ -26,7 +26,7 @@ func validateSelectionAttempt(ctx context.Context, tx *sql.Tx, c SelectionComman
 	if err = json.Unmarshal(request, &previous); err != nil {
 		return err
 	}
-	previous.Attempt = c.Attempt
+	previous.Attempt, previous.Claim = c.Attempt, c.Claim
 	if previous != c || c.Attempt == 0 || attempt != c.Attempt-1 || len(receipt) == 0 {
 		return ErrConflict
 	}
@@ -36,6 +36,33 @@ func validateSelectionAttempt(ctx context.Context, tx *sql.Tx, c SelectionComman
 	}
 	if result.ReservationID != "" || result.Reason != "capacity_wait" {
 		return ErrConflict
+	}
+	return nil
+}
+
+func (s *Store) nextSelectionAttempt(ctx context.Context, c *SelectionCommand) error {
+	var raw []byte
+	var attempt uint32
+	err := s.db.QueryRowContext(ctx, `SELECT s.attempt,r.receipt FROM studio_selections s LEFT JOIN studio_selection_reservations r ON r.selection=s.id WHERE s.run_id=? AND s.invocation=? ORDER BY s.attempt DESC LIMIT 1`, c.Run, c.Invocation).Scan(&attempt, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c.Attempt = attempt
+	if len(raw) == 0 {
+		return nil
+	}
+	var receipt ReservationResult
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		return err
+	}
+	if receipt.ReservationID == "" && receipt.Reason == "capacity_wait" {
+		if attempt == ^uint32(0) {
+			return ErrConflict
+		}
+		c.Attempt++
 	}
 	return nil
 }

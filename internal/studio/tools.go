@@ -60,6 +60,9 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 }
 
 func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	if err := validateLoopEffect(ctx); err != nil {
+		return ToolResult{}, err
+	}
 	if c.Tool == "process.run" {
 		if authority == nil {
 			return ToolResult{}, errors.New("Tool denied")
@@ -106,6 +109,9 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 		return e
 	})
 	if err != nil || !fresh {
+		return r, err
+	}
+	if err := validateLoopEffect(ctx); err != nil {
 		return r, err
 	}
 	source, err := s.executeFileTool(ctx, m, c)

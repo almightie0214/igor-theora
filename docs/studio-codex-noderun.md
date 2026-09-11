@@ -164,9 +164,9 @@ lease. Committed responses are read without HTTP retransmission, existing Tool
 receipts are consumed idempotently, and pending effects block further sends.
 A terminal loop is only replayed as its original immutable result.
 
-Verified quota termination/usage receipts are stored in `studio_quota_settlements`,
-separately from the original error response and generic diagnostics. The budget
-retains original meters and separate settlement measurements. Only after Flow
-reconciliation and Studio confirmation can history traversal omit the failed
-attempt as non-dialogue while retaining earlier successful Tool rounds. Unknown
-responses and unknown input/output usage remain fenced; no 429 becomes NoDispatch.
+Verified provider facts append to `studio_http_responses` with a stable record identity,
+sequence, kind and digest. The original response remains immutable. Usage dimensions
+merge only when previously unknown; conflicting known facts are rejected. Flow
+settlement uses ordered immutable actions in the existing budget projection. Each
+ack matches its exact action and cannot clear a successor. Usage-only confirmation
+creates no Flow action. See [common execution resume](execution-resume.md).

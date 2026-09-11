@@ -52,7 +52,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		w.Write([]byte(body))
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
 			return settlementError
 		}
@@ -143,7 +143,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	s.db.Close()
 	_, s = openJournal(t, path)
 	executor.store = s
-	executor.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+	setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 	if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(nativeFinalStream())) }))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
 		command := c

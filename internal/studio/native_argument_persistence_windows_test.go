@@ -31,7 +31,7 @@ func TestNativeArgumentsPersistAndReplay(t *testing.T) {
 		fmt.Fprint(w, strings.ReplaceAll(codecStream(), `\"x\"`, `\"x&y\"`))
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{
 		Validate: func(context.Context, ReservationResult) error { return nil },
 		Settle:   func(context.Context, ReservationResult, DispatchEvidence) error { return nil },
 	})

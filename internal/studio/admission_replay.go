@@ -29,8 +29,8 @@ func replayAdmission(ctx context.Context, tx *sql.Tx, input AdmissionSnapshot, o
 		return true, ErrConflict
 	}
 	old := out.Admission
-	old.SelectionPolicy, old.Approval = RotationSnapshot{}, nil
-	input.SelectionPolicy, input.Approval = RotationSnapshot{}, nil
+	old.Approval = nil
+	input.Approval = nil
 	a, err := json.Marshal(old)
 	if err != nil {
 		return true, err

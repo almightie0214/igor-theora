@@ -9,7 +9,7 @@ import (
 func TestOAuthDispatchRejectsMissingReservation(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "oauth.sqlite"))
 	c, _ := selectionFixture(t, s, true)
-	e := NewCodexExecutor(s, DispatchPort{
+	e := newTestCodexExecutor(s, fixtureDispatchPort{
 		Validate: func(context.Context, ReservationResult) error { t.Fatal("unreserved validation"); return nil },
 		Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 			t.Fatal("unreserved settlement")

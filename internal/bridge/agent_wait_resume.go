@@ -10,7 +10,7 @@ func (a *agentRuntime) resumedRunManifest(ctx context.Context, q flow.ExecutionR
 	if _, err := a.root.flow.ReadClaimMaterial(ctx, q); err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.RunManifest(ctx, string(q.Project), studio.AgentRunID(q.ResumeAgentRun))
+	m, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
 	if err != nil {
 		return m, err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strconv"
 )
 
 // SelectionObservation excludes claim tokens, credentials, private input and
@@ -17,7 +16,6 @@ type SelectionObservation struct {
 	Reason, ReservationID, ReservationReason        string
 	FixedAccount                                    AccountID
 	ApprovedPool                                    []AccountID
-	AdmittedPolicyRevision                          string
 	Effect                                          string
 	Usage                                           *InvocationUsage
 }
@@ -43,7 +41,7 @@ func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCall
  FROM studio_selections s JOIN studio_runs r ON r.run_id=s.run_id
  LEFT JOIN studio_selection_reservations b ON b.selection=s.id
  LEFT JOIN studio_http_intents i ON i.selection=s.id
- LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch
+ LEFT JOIN studio_http_responses h ON h.dispatch=i.dispatch AND h.kind='response'
  WHERE s.rowid>? ORDER BY s.rowid LIMIT ?`, after, limit+1)
 		if e != nil {
 			return e
@@ -61,6 +59,9 @@ func (s *Store) QueryRotationObservations(ctx context.Context, caller PolicyCall
 			}
 			item, e := selectionObservation(selected, admission, reservation, dispatch)
 			if e != nil {
+				return e
+			}
+			if e := applyCallConfirmations(ctx, tx, &item); e != nil {
 				return e
 			}
 			item.Sequence = seq
@@ -86,7 +87,7 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 		return
 	}
 	b, route := s.Binding, material.Route
-	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, FixedAccount: route.FixedAccount, ApprovedPool: route.ApprovedPool, AdmittedPolicyRevision: strconv.FormatUint(a.SelectionPolicy.Revision, 10), Effect: "no_dispatch_evidence"}
+	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, FixedAccount: route.FixedAccount, ApprovedPool: route.ApprovedPool, Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
 		var r ReservationResult
 		if err = json.Unmarshal(reservation, &r); err != nil {

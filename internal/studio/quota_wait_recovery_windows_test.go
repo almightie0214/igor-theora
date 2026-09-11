@@ -37,7 +37,7 @@ func TestRunningWaitRecoveryConsumesResponseWithoutResending(t *testing.T) {
 	}))
 	defer server.Close()
 	broken := true
-	http := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		if broken {
 			return errors.New("interrupted settlement")
 		}
@@ -57,7 +57,7 @@ func TestRunningWaitRecoveryConsumesResponseWithoutResending(t *testing.T) {
 func assertRecoveredWait(t *testing.T, s *Store, c LoopCommand, port ReservationPort, http *CodexExecutor, current *CallExecutionClaim, old CallExecutionClaim, broken *bool, calls *int) {
 	t.Helper()
 	var state string
-	if err := s.db.QueryRow(`SELECT state FROM studio_codex_waits WHERE run_id=?`, c.Run).Scan(&state); err != nil || state != "executing" {
+	if err := s.db.QueryRow(`SELECT state FROM studio_loops WHERE run_id=?`, c.Run).Scan(&state); err != nil || state != "waiting" {
 		t.Fatal("missing crash fence", state, err)
 	}
 	reopened, err := OpenStore(context.Background(), s.db)

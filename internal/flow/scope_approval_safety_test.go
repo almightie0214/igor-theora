@@ -84,7 +84,7 @@ func assertScopeUnknownEffect(t *testing.T, r Root, request ScopePreviewRequest,
 		t.Fatal(p.ExistingRuns)
 	}
 	existing := p.ExistingRuns[0]
-	if existing.Run != run || existing.Included || existing.SlotState != "quarantined" {
+	if existing.Run != run || existing.Included || existing.SlotState != "active" {
 		t.Fatal(existing)
 	}
 	var resources int

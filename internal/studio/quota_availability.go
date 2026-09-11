@@ -15,7 +15,7 @@ func (s *Store) quotaAvailable(ctx context.Context, a AccountSnapshot, now time.
 			return err
 		}
 		if !quotaWindowsAvailable(observations, now) {
-			return selectionFailure(ErrAccountUnavailable, "quota_wait")
+			return selectionFailure(ErrAccountUnavailable, "waiting")
 		}
 		return unresolvedQuotaLimit(ctx, tx, a.Spec.QuotaGroup, observations, now)
 	})

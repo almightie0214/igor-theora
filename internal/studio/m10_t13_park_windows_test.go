@@ -21,7 +21,7 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			setM10ParkBudget(t, s, c.Run, signal)
-			executor.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+			setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 			if err = executor.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
 				t.Fatal(err)
 			}

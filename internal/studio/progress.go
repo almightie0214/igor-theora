@@ -106,6 +106,9 @@ func (s *Store) saveProgress(ctx context.Context, lane LaneRef, run AgentRunID, 
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkContextLoopFence(ctx, tx, run); err != nil {
+			return err
+		}
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}

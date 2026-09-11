@@ -54,7 +54,7 @@ func TestCodexNativeLoopUsesExactProtectedRequest(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	var mappings []NativeCallMapping
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {

@@ -32,7 +32,7 @@ func TestExpirySettlementRace(t *testing.T) {
 		}
 		want := "succeeded"
 		if settleErr != nil {
-			want = "interrupted"
+			want = "running"
 		}
 		if state != want {
 			t.Fatal(state, want)
@@ -92,37 +92,26 @@ func TestRecoveryRollbackAndExhaustion(t *testing.T) {
 func assertRecoveryRollback(t *testing.T, r Root, q ExecutionRequest, policy RuntimePolicy, action ExhaustionAction) {
 	t.Helper()
 	ctx := context.Background()
-	db := r.store.db
-	var err error
-	if err = r.Initialize(ctx, policy); err == nil {
-		t.Fatal("recovery failure ignored")
-	}
-	var state string
-	var epochs int
-	if err = db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
-		t.Fatal(state, err)
-	}
-	if err = db.QueryRow("SELECT count(*) FROM flow_epochs").Scan(&epochs); err != nil || epochs != 1 || r.store.runtime.epoch != 0 {
-		t.Fatal(epochs, err)
-	}
-	if _, err = db.Exec("DROP TRIGGER reject_recovery"); err != nil {
+	if err := r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, policy); err != nil {
+	claim := ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "takeover"}
+	if _, err := r.Claim(ctx, claim); err == nil {
+		t.Fatal("takeover failure ignored")
+	}
+	var token string
+	if err := r.store.db.QueryRow("SELECT claim_token FROM flow_runs WHERE id=?", q.RunID).Scan(&token); err != nil || token != q.ClaimToken {
+		t.Fatal("partial takeover", err)
+	}
+	if _, err := r.store.db.Exec("DROP TRIGGER reject_recovery"); err != nil {
 		t.Fatal(err)
+	}
+	next, err := r.Claim(ctx, claim)
+	if err != nil || next.Request == nil || next.Request.RunID != q.RunID || next.Request.Ordinal != q.Ordinal {
+		t.Fatal(next, err)
 	}
 	var used int
-	if err = db.QueryRow("SELECT state,retry_count FROM flow_nodes WHERE id=?", q.Node).Scan(&state, &used); err != nil {
-		t.Fatal(err)
-	}
-	want := "parked"
-	if action == ExhaustedFail {
-		want = "failed"
-	}
-	if state != want || used != 0 {
-		t.Fatal(state, used)
-	}
-	if err = r.Recover(ctx); err != nil {
-		t.Fatal(err)
+	if err := r.store.db.QueryRow("SELECT retry_count FROM flow_nodes WHERE id=?", q.Node).Scan(&used); err != nil || used != 0 {
+		t.Fatal(used, err)
 	}
 }

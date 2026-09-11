@@ -37,7 +37,7 @@ func testCodexPreparationBudget(t *testing.T, kind string) {
 	sends, settles := 0, 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sends++ }))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, r ReservationResult, e DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, r ReservationResult, e DispatchEvidence) error {
 		if !e.OAuth.NoDispatch || r.Binding.Invocation != string(c.Run)+"-inv-1" {
 			t.Error("non-original no-send settlement")
 		}

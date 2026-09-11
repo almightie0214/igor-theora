@@ -133,7 +133,7 @@ func assertBusyFailoverAndLateRelease(t *testing.T, rt *bridgeRuntime, waiting s
 		t.Fatal("wait receipt authorized dispatch")
 	}
 	ended := studio.DispatchEvidence{OAuth: &studio.OAuthDispatchEvidence{Result: studio.InvocationResult{Terminal: studio.InvocationTerminal{Effect: "ended"}}}}
-	for _, err := range parallelCallActions(func(int) error { return dispatch.Settle(ctx, active, ended) }) {
+	for _, err := range parallelCallActions(func(int) error { return settleFixtureDispatch(ctx, dispatch, active, ended) }) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func assertOldCallCannotReleaseSuccessor(t *testing.T, rt *bridgeRuntime, old, n
 	t.Helper()
 	ctx := context.Background()
 	port := agentDispatchPort(rt.root.flow)
-	for _, err := range parallelCallActions(func(int) error { return port.Settle(ctx, old, ended) }) {
+	for _, err := range parallelCallActions(func(int) error { return settleFixtureDispatch(ctx, port, old, ended) }) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +167,7 @@ func assertOldCallCannotReleaseSuccessor(t *testing.T, rt *bridgeRuntime, old, n
 		} else {
 			forged.Binding.Route.Account = "foreign"
 		}
-		if port.Validate(ctx, forged) == nil || port.Settle(ctx, forged, ended) == nil {
+		if port.Validate(ctx, forged) == nil || settleFixtureDispatch(ctx, port, forged, ended) == nil {
 			t.Fatalf("%s mismatch accepted", field)
 		}
 	}

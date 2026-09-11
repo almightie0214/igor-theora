@@ -20,6 +20,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 	}
 	var parked string
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if e := checkContextLoopFence(ctx, tx, c.Run); e != nil {
+			return e
+		}
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
@@ -72,7 +75,7 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand, selected SelectionReceipt, wire CodexEncodedInvocation) (ContextObservation, error) {
 	o := ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.run_id=? AND r.dispatch IS NULL`, c.Run).Scan(&pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND r.dispatch IS NULL AND NOT EXISTS(SELECT 1 FROM studio_http_responses confirmation WHERE confirmation.dispatch=i.dispatch AND confirmation.kind='confirmation' AND json_extract(confirmation.evidence,'$.Effect') IN ('ended','not_dispatched'))`, c.Run).Scan(&pending); err != nil {
 		return o, err
 	}
 	if pending != 0 {

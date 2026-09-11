@@ -8,7 +8,7 @@ import (
 )
 
 var errRecoveredNoDispatch = errors.New("recovered settled no-dispatch attempt")
-var errRecoveredSettledFailure = errors.New("recovered independently settled quota failure")
+var errRecoveredSettledFailure = errors.New("recovered independently confirmed failed call")
 
 // Read the exact immutable request of a committed response. No remote replay,
 // account rebinding or reconstructed provider-private bytes are needed here.
@@ -21,7 +21,12 @@ func (p *codexCallComposer) replayRequest(ctx context.Context, input *Invocation
 	if err != nil {
 		return out, false, err
 	}
-	if !response || out.OAuth == nil {
+	if !response {
+		if _, err := p.agent.store.confirmedCall(ctx, c.Run, out.Dispatch); err != nil {
+			return out, false, ErrRunWaiting
+		}
+	}
+	if out.OAuth == nil {
 		return out, false, ErrRunWaiting
 	}
 	*input = out.OAuth.Request
@@ -47,38 +52,6 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 	return nil
 }
 
-// Preparation may have committed a protected context after the last wait. Read
-// that exact binding instead of trying to create a second initial context.
-func (s *Store) recoverWaitingPreparation(ctx context.Context, c LoopCommand, saved *codexWaitSnapshot) error {
-	if saved.Input.Version != "" {
-		return nil
-	}
-	view, err := s.ContextHead(ctx, c.Lane, c.Run)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if view.State != "ready" || view.Invocation == nil {
-		return ErrConflict
-	}
-	var raw []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT request FROM studio_loops WHERE run_id=?`, c.Run).Scan(&raw); err != nil {
-		return err
-	}
-	var command LoopCommand
-	if err := json.Unmarshal(raw, &command); err != nil {
-		return err
-	}
-	if !sameWaitingCommand(c, command) {
-		return ErrConflict
-	}
-	command.Claim, command.ProcessAuthority = c.Claim, c.ProcessAuthority
-	saved.Command, saved.Input = command, *view.Invocation
-	saved.Result.ContextView = view.ID
-	return nil
-}
 func (e *AgentExecutor) recordNativeProgress(ctx context.Context, c LoopCommand, invocation string, p *progressTracker, r *LoopResult) error {
 	var raw []byte
 	err := e.store.db.QueryRowContext(ctx, `SELECT checkpoint FROM studio_progress WHERE run_id=? AND json_extract(checkpoint,'$.Invocation')=? ORDER BY step DESC LIMIT 1`, c.Run, invocation).Scan(&raw)

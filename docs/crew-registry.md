@@ -170,20 +170,19 @@ allowed, err := crew.ResolveEffectiveTools(crew.RoleReviewer, registeredTools,
 
 ## Project 역할별 route 선호
 
-[`RoleRoutePreference`, `RoutePolicyReference`, `AccountID`, `ValidateRoutePreferences`](../internal/crew/routes.go)는 Project 역할별 provider/model, 추가 capability 요구, 승인 account pool 또는 고정 account, exact policy ID/revision을 표현한다. `PublishCommand.Routes`로 전체 설정을 publish하고 `ConfigRevision.Routes`로 exact revision을 재열람한다. policy/account는 Studio의 opaque reference이며 credential·실제 가용성·선택 cursor를 저장하지 않는다.
+[`RoleRoutePreference`, `AccountID`, `ValidateRoutePreferences`](../internal/crew/routes.go)는 Project 역할별 provider/model, 추가 capability 요구, 승인 account pool 또는 고정 account을 표현한다. `PublishCommand.Routes`로 전체 설정을 publish하고 `ConfigRevision.Routes`로 exact revision을 재열람한다. account는 Studio의 opaque reference이며 credential·실제 가용성·선택 cursor를 저장하지 않는다.
 
 ```go
 routes := []crew.RoleRoutePreference{{
     Role: crew.RoleReviewer, Provider: "provider-id", Model: "model-id",
     RequiredCapabilities: []crew.Capability{"tool_call"},
     ApprovedPool: []crew.AccountID{"approved-account-a", "approved-account-b"},
-    Policy: crew.RoutePolicyReference{ID: "selection-policy", Revision: "v1"},
 }}
 // 기존 PublishCommand의 Routes에 넣고 새 Command/ExpectedRevision으로 저장한다.
 // 고정 계정은 ApprovedPool을 비우고 FixedAccount를 지정한다.
 ```
 
-- Role당 하나만 허용하며 미등록 Role, 빈/invalid identity, 중복 capability/account, pool과 고정 account의 동시 지정 또는 둘 다 누락을 거부한다. 부분 설정을 위해 route 없는 Role은 허용하지만 소비자는 이를 암묵적 default/fallback으로 해석하지 않는다.
+- Role당 하나만 허용하며 미등록 Role, 빈/invalid identity, 중복 capability/account, pool과 고정 account의 동시 지정을 거부한다. 둘 다 없으면 전역 적격 계정에서 자동 선택한다. 부분 설정을 위해 route 없는 Role은 허용하지만 소비자는 이를 암묵적 default/fallback으로 해석하지 않는다.
 - 승인 pool은 신뢰한 Project 설정 writer가 제공하는 명시적 부분집합이다. 전역 account 전체를 뜻하는 wildcard는 없다. Studio는 M5·M8 소비 시 model/capability 지원, account/provider binding, 접근 권한 및 현재 회수 상태를 별도로 검증해야 한다. 로컬 형식 검증 성공은 catalog 지원 증명이 아니다.
 - capability는 Role/Profile 요구에 추가되며 권한을 부여하거나 기존 요구를 대체하지 않는다. 고정 account가 불가해도 이 설정은 pool/provider/model fallback을 허용하지 않는다.
 - Role·capability·pool은 detached copy로 정렬하고 content/receipt digest에 포함한다. 빈 `Routes`는 JSON에서 생략하여 기존 schema 1 digest를 유지한다. query도 route 유효성을 검사한다. 설정 수정은 새 revision이며 기존 반환값·저장 revision을 덮어쓰지 않는다. 통합 immutable admission resolve는 `M4-T07` 범위다.

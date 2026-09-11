@@ -45,7 +45,7 @@ func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, steps uint6
 }
 
 func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, settle func(context.Context, ReservationResult, DispatchEvidence) error) NativeInvocationDispatch {
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: settle})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: settle})
 	executor.transport.endpoint = endpoint
 	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil

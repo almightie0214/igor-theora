@@ -25,7 +25,15 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 		return r, err
 	}
 	c.CodexComposition = true
-	if saved, found, err := e.resumeCodexWait(ctx, c, http, m); found || err != nil {
+	c.cursor = new(int64)
+	ctx = e.loopContext(ctx, c)
+	defer func() { r.owner = nil; r.cursor = nil }()
+	defer func() {
+		if err != nil && r.owner != nil && !errors.Is(err, ErrRunWaiting) {
+			err = errors.Join(err, ErrRunWaiting, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
+		}
+	}()
+	if saved, found, err := e.resumeLoop(ctx, c, http, m); found || err != nil {
 		return saved, err
 	}
 	var fresh bool
@@ -37,6 +45,8 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 }
 func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand, m RunManifest, http *CodexExecutor, r LoopResult) (LoopResult, error) {
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
+	r.owner = c.Claim
+	r.cursor = c.cursor
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
@@ -48,7 +58,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				return r, saveErr
 			}
-			waitErr := e.store.saveCodexWait(caller, c, InvocationRequest{}, &r, err)
+			waitErr := e.store.suspendLoop(caller, c, InvocationRequest{}, &r, err)
 			return r, waitErr
 		}
 		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed(), err)
@@ -59,7 +69,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	r.ContextView = view.ID
 	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
-		if r.Outcome != "quota_wait" {
+		if r.Outcome != "waiting" {
 			if err := e.store.recordCodexElapsed(ctx, c.Run, budget.elapsed()); err != nil {
 				return err
 			}
@@ -81,7 +91,11 @@ func validNativeProgress(p ProgressPolicy) bool {
 
 func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
-	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}, e.reservations)
+	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}
+	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
+		return ContextView{}, SelectionReceipt{}, err
+	}
+	selected, reservation, err := e.store.SelectCall(ctx, selection, e.reservations)
 	if err != nil {
 		return ContextView{}, selected, err
 	}

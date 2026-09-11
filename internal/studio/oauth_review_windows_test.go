@@ -17,7 +17,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(codecStream())) }))
-		e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error {
+		e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
 			if abort {
 				return ErrConflict
 			}
@@ -78,7 +78,7 @@ func TestOAuthWallDeadlineAndReopen(t *testing.T) {
 		_, _ = w.Write([]byte(codecStream()))
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	started := time.Now()
 	out, err := e.Dispatch(ctx, c)

@@ -19,7 +19,7 @@ func TestCodexHTTPErrorDurableUnknownReopen(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"type":"invalid_request_error","code":"invalid_value","param":"tools[0].name"}}`)
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
 		settled++
 		if out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect != "" || out.OAuth.HTTPError == nil {
 			t.Error("diagnostic erased unknown effect")

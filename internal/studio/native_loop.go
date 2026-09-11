@@ -3,7 +3,9 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -61,7 +63,7 @@ func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 		if err = ctx.Err(); err != nil {
 			return turn, err
 		}
-		result, err := s.dispatchTool(ctx, call, authority)
+		result, err := s.consumeToolResult(ctx, run, call, authority)
 		if err != nil {
 			return turn, err
 		}
@@ -172,4 +174,12 @@ func (s *Store) consumeNativeResponse(ctx context.Context, c LoopCommand, input 
 		return NativeTurn{}, ErrConflict
 	}
 	return s.consumeNativeTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+}
+
+func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	result, err := s.nativeToolReceipt(ctx, run, call)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.dispatchTool(ctx, call, authority)
+	}
+	return result, err
 }

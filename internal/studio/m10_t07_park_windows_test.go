@@ -27,7 +27,7 @@ func TestM10T07ContextParkBudgetRecovery(t *testing.T) {
 			}
 			s = reopenM10ParkStore(t, s)
 			executor.store = s
-			executor.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+			setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 			if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 				t.Fatal(err)
 			}

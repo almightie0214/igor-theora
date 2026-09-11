@@ -35,7 +35,7 @@ func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResul
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	t.Cleanup(server.Close)
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "private-probe", WindowSteps: 10}}, executor)

@@ -84,13 +84,7 @@ func TestResourceSettlementAndReopen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "settled" {
-				if next.Request == nil {
-					t.Fatalf("settled resource not released %+v", next)
-				}
-			} else if next.Request != nil || next.Reason != "resource_wait" {
-				t.Fatalf("quarantine lost %+v", next)
-			}
+			assertResourceAdmissionAfterReopen(t, mode, q, next)
 			if err = reopened.ValidateExecutionResources(ctx, q, q.Resources); !errors.Is(err, ErrStaleRun) {
 				t.Fatalf("stale lease %v", err)
 			}
@@ -342,5 +336,21 @@ func TestExecutionResourceClaims(t *testing.T) {
 				t.Fatalf("independent worktree blocked: %+v", second)
 			}
 		})
+	}
+}
+
+func assertResourceAdmissionAfterReopen(t *testing.T, mode string, q ExecutionRequest, next ClaimReceipt) {
+	t.Helper()
+	switch mode {
+	case "settled":
+		if next.Request == nil {
+			t.Fatal("settled resource not released", next)
+		}
+	case "unknown":
+		if next.Request != nil || next.Reason != "resource_wait" {
+			t.Fatal("unknown effect lost", next)
+		}
+	default:
+		assertResumedIdentity(t, q, next, nil)
 	}
 }

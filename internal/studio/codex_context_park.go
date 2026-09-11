@@ -76,7 +76,7 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 // SettleContextPark replays only the immutable local no-send receipt, including
 // after a crash. It never dispatches, changes context, or erases prior unknowns.
 func (e *CodexExecutor) SettleContextPark(ctx context.Context, lane LaneRef, run AgentRunID, view string) error {
-	if e.port.Settle == nil {
+	if e.port.ApplyAction == nil {
 		return ErrUnavailable
 	}
 	v, err := e.store.ContextView(ctx, lane, run, view)

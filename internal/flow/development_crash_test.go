@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type developmentCrashInput struct {
@@ -85,6 +86,8 @@ func developmentCrashChild(t *testing.T, path string) {
 	// process. No new epoch/recovery is started while simulating the original write.
 	r.store.runtime.epoch = input.Result.Epoch
 	r.store.runtime.policy.Capacity = 1
+	r.store.runtime.policy.Now = time.Now
+	r.store.runtime.deadlines = map[string]time.Time{input.Result.RunID: time.Now().Add(time.Minute)}
 	conn, err := r.store.connection(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -51,13 +51,13 @@ func TestFixedQuotaWaitDoesNotExpandGlobalCandidates(t *testing.T) {
 	defer server.Close()
 	executor := quotaRotationExecutor(t, s, server.URL, &accounts)
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
-	if !errors.Is(err, ErrRunWaiting) || len(accounts) != 1 || result.Outcome != "quota_wait" || result.Budget.Steps != 1 {
+	if !errors.Is(err, ErrRunWaiting) || len(accounts) != 1 || result.Outcome != "waiting" || result.Budget.Steps != 1 {
 		t.Fatal("fixed scope expanded", result.Outcome, accounts, err)
 	}
 }
 func quotaRotationExecutor(t *testing.T, s *Store, url string, accounts *[]AccountID) *CodexExecutor {
 	t.Helper()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(ctx context.Context, _ ReservationResult, e DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(ctx context.Context, _ ReservationResult, e DispatchEvidence) error {
 		*accounts = append(*accounts, e.OAuth.Grant.Account)
 		if len(*accounts) != 1 {
 			return nil

@@ -1,0 +1,234 @@
+package studio
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+func canonicalLoopOwner(owner *CallExecutionClaim) []byte { raw, _ := json.Marshal(owner); return raw }
+
+func (s *Store) LoopCheckpoint(ctx context.Context, lane LaneRef, run AgentRunID) (raw []byte, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		var receipt struct {
+			Run               AgentRunID
+			Cursor            int64
+			Phase, Checkpoint string
+			Digest            []byte
+		}
+		receipt.Run = run
+		if err := tx.QueryRowContext(ctx, `SELECT cursor,phase,checkpoint,checkpoint_digest FROM studio_loops WHERE run_id=?`, run).Scan(&receipt.Cursor, &receipt.Phase, &receipt.Checkpoint, &receipt.Digest); err != nil {
+			return err
+		}
+		var err error
+		raw, err = json.Marshal(receipt)
+		return err
+	})
+	return
+}
+
+func checkLoopFence(ctx context.Context, tx *sql.Tx, run AgentRunID, owner *CallExecutionClaim, cursors ...*int64) error {
+	if owner == nil {
+		return nil
+	}
+	var raw []byte
+	var cursor int64
+	if err := tx.QueryRowContext(ctx, `SELECT owner,cursor FROM studio_loops WHERE run_id=? AND result IS NULL AND state='executing'`, run).Scan(&raw, &cursor); err != nil {
+		return err
+	}
+	if len(cursors) > 0 && cursors[0] != nil && cursor != *cursors[0] {
+		return ErrConflict
+	}
+	if !bytes.Equal(raw, canonicalLoopOwner(owner)) {
+		return ErrConflict
+	}
+	return nil
+}
+
+// Cursor records references to owner originals, not another transcript or meter.
+// The state CAS excludes duplicate entries even under the same Flow token.
+func (s *Store) acquireLoop(ctx context.Context, c LoopCommand) (found bool, err error) {
+	var acquired int64
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var request, result, owner []byte
+		var state, checkpoint string
+		var checkpointDigest []byte
+		var cursor int64
+		err := tx.QueryRowContext(ctx, `SELECT request,result,state,cursor,owner,checkpoint,checkpoint_digest FROM studio_loops WHERE run_id=?`, c.Run).Scan(&request, &result, &state, &cursor, &owner, &checkpoint, &checkpointDigest)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(result) != 0 {
+			return nil
+		}
+		found = true
+		if err := validateLoopCheckpoint(ctx, tx, c.Run, checkpoint, checkpointDigest); err != nil {
+			return err
+		}
+		var old LoopCommand
+		var claim CallExecutionClaim
+		if json.Unmarshal(request, &old) != nil || json.Unmarshal(owner, &claim) != nil {
+			return ErrConflict
+		}
+		if !validLoopTakeover(c, old, claim, state) {
+			return ErrConflict
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE studio_loops SET state='executing',owner=?,cursor=cursor+1 WHERE run_id=? AND cursor=? AND owner=? AND result IS NULL`, canonicalLoopOwner(c.Claim), c.Run, cursor, owner)
+		if err != nil {
+			return err
+		}
+		acquired = cursor + 1
+		n, err := res.RowsAffected()
+		if err == nil && n != 1 {
+			return ErrConflict
+		}
+		return err
+	})
+	if err == nil && found && c.cursor != nil {
+		*c.cursor = acquired
+	}
+	return
+}
+
+func (s *Store) recordLoopBoundary(ctx context.Context, c LoopCommand, r *LoopResult, phase string) (err error) {
+	defer func() {
+		if err == nil && c.cursor != nil {
+			*c.cursor++
+		}
+	}()
+	if c.Claim == nil {
+		return nil
+	}
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
+			return err
+		}
+		var ref string
+		var digest []byte
+		if r.Progress.Step != 0 {
+			raw, _ := json.Marshal(r.Progress)
+			ref = fmt.Sprintf("progress/%s/%d", c.Run, r.Progress.Step)
+			digest = responseDigest(raw)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE studio_loops SET phase=?,cursor=cursor+1,checkpoint=?,checkpoint_digest=? WHERE run_id=?`, phase, ref, digest, c.Run)
+		return err
+	})
+}
+
+func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequest, r *LoopResult, cause error) error {
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	r.Outcome, r.WaitReasons = "waiting", selectionFailureReasons(cause)
+	if len(r.WaitReasons) == 0 {
+		r.WaitReasons = []string{"execution_reconciliation_required"}
+	}
+	if err := s.waitBudgetCheckpoint(persist, c.Run, r, true); err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(r.WaitReasons)
+	err := s.transaction(persist, func(tx *sql.Tx) error {
+		if err := checkLoopFence(persist, tx, c.Run, c.Claim, c.cursor); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(persist, `UPDATE studio_loops SET state='waiting',reason=?,cursor=cursor+1 WHERE run_id=? AND result IS NULL`, raw, c.Run)
+		if err != nil {
+			return err
+		}
+		_, err = appendEvidenceTx(persist, tx, EvidenceCommand{Run: c.Run, Command: fmt.Sprintf("runtime-wait/%s/%d/%x", c.Run, r.InvocationOrdinal, sha256.Sum256(raw)), Kind: "runtime_wait", Reference: "loop:" + string(c.Run), Digest: sha256.Sum256(raw)})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if c.cursor != nil {
+		*c.cursor++
+	}
+	return ErrRunWaiting
+}
+
+func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest) (r LoopResult, found bool, err error) {
+	found, err = e.store.acquireLoop(ctx, c)
+	if err != nil || !found {
+		return
+	}
+	r.Run, r.ManifestDigest, r.owner = c.Run, m.Digest, c.Claim
+	r.cursor = c.cursor
+	defer func() {
+		if err != nil && !errors.Is(err, ErrRunWaiting) {
+			err = errors.Join(err, ErrRunWaiting, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
+		}
+	}()
+	if err = e.settleWaitingResponses(ctx, c, http); err != nil {
+		return r, true, err
+	}
+	if err = e.store.waitBudgetCheckpoint(ctx, c.Run, &r, false); err != nil {
+		return r, true, err
+	}
+	view, err := e.store.initialLoopContext(ctx, c)
+	if errors.Is(err, sql.ErrNoRows) {
+		r, err = e.executeCodexPrepared(ctx, c, m, http, r)
+		return r, true, err
+	}
+	if err != nil {
+		return r, true, err
+	}
+	r.ContextView = view.ID
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true}
+	r, err = e.executeNativeLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishNativeLoop, composer.prepare)
+	return r, true, err
+}
+
+func (s *Store) initialLoopContext(ctx context.Context, c LoopCommand) (v ContextView, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var id string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_views WHERE run_id=? ORDER BY rowid LIMIT 1`, c.Run).Scan(&id); err != nil {
+			return err
+		}
+		var err error
+		v, err = loadContextView(ctx, tx, c.Run, id)
+		if err == nil && (v.State != "ready" || v.Invocation == nil) {
+			return ErrConflict
+		}
+		return err
+	})
+	return
+}
+
+func validateLoopCheckpoint(ctx context.Context, tx *sql.Tx, run AgentRunID, reference string, digest []byte) error {
+	if reference == "" {
+		if len(digest) != 0 {
+			return ErrConflict
+		}
+		return nil
+	}
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT checkpoint FROM studio_progress WHERE run_id=? AND ('progress/'||run_id||'/'||step)=?`, run, reference).Scan(&raw)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(responseDigest(raw), digest) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validLoopTakeover(c, old LoopCommand, claim CallExecutionClaim, state string) bool {
+	if c.Claim == nil || !sameWaitingCommand(c, old) {
+		return false
+	}
+	if claim.Project != c.Claim.Project || claim.RunID != c.Claim.RunID || c.Claim.Epoch < claim.Epoch {
+		return false
+	}
+	return state != "executing" || claim != *c.Claim
+}

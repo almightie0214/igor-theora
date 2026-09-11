@@ -50,7 +50,7 @@ func TestCodexProgressGuidanceReachesWireAndRecovers(t *testing.T) {
 		fmt.Fprint(w, codecStream())
 	}))
 	defer server.Close()
-	httpExecutor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "wire-guidance", WindowSteps: 2}}
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, command, httpExecutor)

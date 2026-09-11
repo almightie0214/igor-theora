@@ -59,7 +59,7 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	// race a selection/reservation commit. Flow callbacks stay outside the lock.
 	var requests []FailureAdmission
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		rows, e := tx.QueryContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),s.receipt FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch JOIN studio_selections s ON s.id=i.selection ORDER BY i.rowid`)
+		rows, e := tx.QueryContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),s.receipt FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection ORDER BY i.rowid`)
 		if e != nil {
 			return e
 		}

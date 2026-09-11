@@ -53,10 +53,10 @@ func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio
 		t.Fatal("forged reservation dispatched")
 	}
 	evidence := studio.DispatchEvidence{OAuth: &studio.OAuthDispatchEvidence{Result: studio.InvocationResult{Terminal: studio.InvocationTerminal{Effect: "ended"}}}}
-	if err := port.Settle(ctx, reservation, evidence); err != nil {
+	if err := settleFixtureDispatch(ctx, port, reservation, evidence); err != nil {
 		t.Fatal(err)
 	}
-	if err := port.Settle(ctx, reservation, evidence); err != nil {
+	if err := settleFixtureDispatch(ctx, port, reservation, evidence); err != nil {
 		t.Fatal("duplicate settlement", err)
 	}
 	if err := port.Validate(ctx, reservation); err == nil {
@@ -78,4 +78,9 @@ func assertSelectionCapacityWait(t *testing.T, port studio.ReservationPort, b st
 	if err != nil || wait.ReservationID != "" || wait.Reason != "capacity_wait" {
 		t.Fatalf("wait: %+v %v", wait, err)
 	}
+}
+
+func settleFixtureDispatch(ctx context.Context, port studio.DispatchPort, r studio.ReservationResult, e studio.DispatchEvidence) error {
+	_, err := port.ApplyAction(ctx, studio.SettlementAction{ID: "http-settle-" + r.Binding.Dispatch, RecordID: "response", Reservation: r, Outcome: string(dispatchOutcome(e)), EvidenceRef: "studio-dispatch:" + r.Binding.Dispatch})
+	return err
 }

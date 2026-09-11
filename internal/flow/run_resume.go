@@ -1,0 +1,86 @@
+package flow
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"time"
+)
+
+// Transfer only an expired owner at the existing Project claim boundary. Original
+// policy, inputs, Node identity, resources and budget provenance remain intact.
+func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) (ExecutionRequest, bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
+	if err != nil {
+		return ExecutionRequest{}, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return ExecutionRequest{}, false, err
+		}
+		var receipt ClaimReceipt
+		if err := json.Unmarshal(raw, &receipt); err != nil {
+			return ExecutionRequest{}, false, err
+		}
+		if receipt.Request == nil {
+			return ExecutionRequest{}, false, ErrStaleRun
+		}
+		q := *receipt.Request
+		if c.Goal != "" && c.Goal != q.Goal {
+			continue
+		}
+		if q.Epoch == rt.epoch && rt.policy.Now().Before(rt.deadlines[q.RunID]) {
+			continue
+		}
+		if !slices.Contains(scope.Members, ScopeTaskRef{Goal: q.Goal, Task: q.Task}) {
+			continue
+		}
+		var entropy [32]byte
+		if _, err := rand.Read(entropy[:]); err != nil {
+			return q, false, err
+		}
+		q.ResumeExisting, q.Epoch, q.ClaimToken = true, rt.epoch, hex.EncodeToString(entropy[:])
+		return q, true, nil
+	}
+	return ExecutionRequest{}, false, rows.Err()
+}
+func persistResumedClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest, p RuntimePolicy, now time.Time) error {
+	result, err := tx.ExecContext(ctx, `UPDATE flow_runs SET epoch=?,claim_token=? WHERE project=? AND id=? AND state='running' `, q.Epoch, q.ClaimToken, q.Project, q.RunID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrStaleRun
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_slots SET epoch=?,claim_token=?,lease_duration_ns=?,lease_observed_utc=? WHERE project=? AND run_id=? AND state='active'`, q.Epoch, q.ClaimToken, int64(p.LeaseDuration), now.UTC().Format(time.RFC3339Nano), q.Project, q.RunID); err != nil {
+		return err
+	}
+	return nil
+}
+
+// CurrentCallOrigin is a trusted composition query. Only current Flow authority
+// supplies epoch/token for a new invocation; an old dispatch retains its binding.
+func (r Root) CurrentCallOrigin(ctx context.Context, project ProjectKey, run string) (out ReserveCallCommand, err error) {
+	if r.store == nil {
+		return out, ErrRuntimeUnavailable
+	}
+	out.Project, out.RunID = project, run
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT epoch,claim_token FROM flow_runs WHERE project=? AND id=? AND state='running'`, project, run).Scan(&out.Epoch, &out.ClaimToken); err != nil {
+			return err
+		}
+		return r.store.validateCallOrigin(ctx, tx, out)
+	})
+	return
+}

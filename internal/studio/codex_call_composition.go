@@ -37,6 +37,9 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	}
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
+	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
+		return err
+	}
 	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
 	if err != nil {
 		return p.agent.store.recordSelectionFailure(ctx, selection, err)
@@ -68,8 +71,8 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 		if out.OAuth.NoDispatch {
 			return out.Dispatch, errRecoveredNoDispatch
 		}
-		if quotaDispatch(out) {
-			_, err := p.agent.store.quotaSettlement(ctx, p.command.Run, out.Dispatch)
+		if out.OAuth.Result.Terminal.Effect != "ended" {
+			_, err := p.agent.store.confirmedCall(ctx, p.command.Run, out.Dispatch)
 			if errors.Is(err, sql.ErrNoRows) {
 				return out.Dispatch, ErrRunWaiting
 			}

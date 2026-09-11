@@ -103,9 +103,3 @@ CREATE TRIGGER flow_events_no_update BEFORE UPDATE ON flow_events BEGIN SELECT R
 CREATE TRIGGER flow_events_no_delete BEFORE DELETE ON flow_events BEGIN SELECT RAISE(ABORT,'append-only event'); END;
 CREATE TRIGGER flow_receipts_no_update BEFORE UPDATE ON flow_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
 CREATE TRIGGER flow_receipts_no_delete BEFORE DELETE ON flow_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
-
-CREATE TABLE flow_run_call_waits (
- project TEXT NOT NULL, run_id TEXT NOT NULL, agent_run TEXT NOT NULL,
- request BLOB NOT NULL, state TEXT NOT NULL CHECK(state IN ('waiting','executing')),
- PRIMARY KEY(project,run_id), FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
-);

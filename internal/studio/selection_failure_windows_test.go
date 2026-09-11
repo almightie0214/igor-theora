@@ -31,7 +31,7 @@ func assertLaterSelectionStop(t *testing.T, reason string) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++; fmt.Fprint(w, codecStream()) }))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		if reason == "account_authentication_required" {
 			_, err := s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disconnect-after-turn", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision, Action: "disconnect"})
 			return err
@@ -40,7 +40,7 @@ func assertLaterSelectionStop(t *testing.T, reason string) {
 	}})
 	executor.transport.endpoint = server.URL
 	r, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
-	if err == nil || r.Outcome != "interrupted" || calls != 1 {
+	if err == nil || r.Outcome != "waiting" || calls != 1 {
 		t.Fatal("later failure changed fence or sent again", r.Outcome, calls, err)
 	}
 	assertLaterSelectionObservation(t, s, c, reason)
@@ -77,7 +77,7 @@ func TestPreparationReasonFromActualAccountAndCapacity(t *testing.T) {
 					return SelectionCapacity{Available: false, Used: 2, Capacity: 2}, nil
 				}
 			}
-			http := NewCodexExecutor(s, DispatchPort{})
+			http := newTestCodexExecutor(s, fixtureDispatchPort{})
 			result, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
 			if err != nil || result.Outcome != "preparation_unavailable" {
 				t.Fatal(result, err)

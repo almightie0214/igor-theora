@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -49,7 +48,7 @@ func NewCodexExecutor(s *Store, port DispatchPort) *CodexExecutor {
 
 func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (out DispatchEvidence, err error) {
 	started := time.Now()
-	if e.port.Validate == nil || e.port.Settle == nil {
+	if e.port.Validate == nil || e.port.ApplyAction == nil {
 		return out, ErrUnavailable
 	}
 	if c.Request.Scope.Protocol != CodexProtocol {
@@ -164,26 +163,17 @@ func (e *CodexExecutor) authorize(ctx context.Context, c CodexDispatchCommand, s
 
 // SettleDispatch replays only a durable response, never an intent or HTTP call.
 func (e *CodexExecutor) SettleDispatch(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) error {
-	out, err := e.store.DispatchEvidence(ctx, lane, run, dispatch)
+	out, response, err := e.store.dispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return err
 	}
-	if out.OAuth == nil || e.port.Settle == nil {
+	if !response {
+		if _, err := e.store.confirmedCall(ctx, run, dispatch); err != nil {
+			return ErrConflict
+		}
+	}
+	if out.OAuth == nil || e.port.ApplyAction == nil {
 		return ErrConflict
 	}
-	var count int
-	if err = e.store.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses WHERE dispatch=?`, dispatch).Scan(&count); err != nil {
-		return err
-	}
-	if count != 1 {
-		return ErrConflict
-	}
-	observation, settlementErr := e.store.quotaSettlement(ctx, run, dispatch)
-	if settlementErr == nil {
-		return e.settleQuotaObservation(ctx, out.Reservation, observation)
-	}
-	if !errors.Is(settlementErr, sql.ErrNoRows) {
-		return settlementErr
-	}
-	return e.settle(ctx, out)
+	return e.drainSettlement(ctx, run, dispatch)
 }

@@ -104,6 +104,8 @@ func runParallelProviderFailure(t *testing.T, status int) {
 	}
 	groupReservations := captureParallelGroupReservations(t, rt, one.Spec.QuotaGroup)
 	close(wire.release)
+	awaitParallelWaiting(t, rt)
+	batch.Cancel()
 	waitParallelFailureSettlement(t, ctx, batch)
 	assertParallelGroupReservations(t, rt, one.Spec.QuotaGroup, groupReservations)
 	assertParallelFailureHolds(t, rt, accounts, wire)
@@ -126,7 +128,7 @@ func waitParallelFailureSettlement(t *testing.T, ctx context.Context, batch *flo
 	for _, run := range batch.Runs {
 		select {
 		case result := <-run.Done:
-			if result.Err != nil || len(result.Receipt.Artifacts) != 0 || result.Receipt.RunID != run.Request.RunID {
+			if !errors.Is(result.Err, studio.ErrRunWaiting) || len(result.Receipt.Artifacts) != 0 {
 				t.Fatalf("failure settlement: %+v", result)
 			}
 		case <-ctx.Done():
@@ -266,4 +268,20 @@ func assertFailureDiagnostic(t *testing.T, evidence studio.DispatchEvidence, sta
 	if evidence.OAuth.HTTPError == nil || evidence.OAuth.HTTPError.Code != want {
 		t.Fatalf("failure diagnostic lost: %+v", evidence.OAuth.HTTPError)
 	}
+}
+
+func awaitParallelWaiting(t *testing.T, rt *bridgeRuntime) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var count int
+		if err := rt.database.QueryRow("SELECT count(*) FROM studio_loops WHERE state='waiting'").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count == 2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("parallel executions did not reach common wait")
 }

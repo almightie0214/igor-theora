@@ -76,6 +76,9 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return r, err
 	}
 	// Recheck after durable intent, before any external effect.
+	if err := validateLoopEffect(ctx); err != nil {
+		return r, err
+	}
 	if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"

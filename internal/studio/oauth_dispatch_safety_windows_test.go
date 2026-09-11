@@ -23,7 +23,7 @@ func TestOAuthDispatchIdentityFences(t *testing.T) {
 			case "credential":
 				c.Prepared.CredentialRevision = "foreign"
 			}
-			e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error {
+			e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
 				t.Fatal("invalid request reached dispatch")
 				return nil
 			}, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
@@ -58,7 +58,7 @@ func TestOAuthIntentCrashKeepsOriginalGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, s = openJournal(t, path)
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("crashed intent replayed"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("crashed intent replayed"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		t.Fatal("intent is not terminal")
 		return nil
 	}})
@@ -81,7 +81,7 @@ func TestOAuthRefreshedGrantRequiresCurrentCatalogAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("stale catalog dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { t.Fatal("stale catalog dispatched"); return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	if _, err = e.Dispatch(context.Background(), c); err == nil {
 		t.Fatal("old observation survived refresh")
 	}

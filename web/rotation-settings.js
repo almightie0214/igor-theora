@@ -16,7 +16,7 @@ export function mountRotationSettings(shell) {
       <button type="submit">정책 저장</button>
     </fieldset></form>
     <p data-rotation-draft role="status"></p><button type="button" data-rotation-reapply hidden>내 선택을 최신 설정에 다시 적용</button><button type="button" data-rotation-reset disabled>변경 취소</button>
-    <p data-rotation-application>저장한 전역 정책은 다음 새 Run부터 적용됩니다. 실행 중인 Run은 시작할 때 확정한 정책을 유지합니다.</p>
+    <p data-rotation-application>저장한 전역 정책은 다음 새 호출 선택부터 적용됩니다. 이미 선택한 호출의 계정과 정책은 유지됩니다.</p>
     <button type="button" data-rotation-roles>역할별 계정 설정 확인</button>
     <p>고정 계정을 선택한 역할에는 자동 선택을 적용하지 않습니다.</p>
     <p data-rotation-command role="status" aria-live="polite"></p><button type="button" data-rotation-retry hidden>저장 결과 다시 확인</button>

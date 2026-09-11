@@ -5,6 +5,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -70,7 +71,7 @@ func TestProductionBridgeSharedQuotaStopAndOriginalReceipt(t *testing.T) {
 	if err = rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err = <-done; err != nil {
+	if err = <-done; err != nil && !errors.Is(err, studio.ErrRunWaiting) {
 		t.Fatal("stop settlement did not drain", err)
 	}
 	rt, err = openRuntime(ctx, config)

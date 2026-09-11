@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -192,8 +193,11 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 			return s.bindProcess(ctx, q, w, scope)
 		}
 	}
-	if q.ResumeAgentRun != "" {
-		return s.bindWaitingRun(ctx, q, b)
+	if q.ResumeExisting {
+		resumed, err := s.bindWaitingRun(ctx, q, b)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return resumed, err
+		}
 	}
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))

@@ -53,7 +53,7 @@ func TestScopePreviewProjectPolicyQuarantineAndShrink(t *testing.T) {
 		t.Fatal(err)
 	}
 	quarantined := assertPreviewPolicyWait(t, r, request, "capacity_wait")
-	if len(quarantined.ExistingRuns) != 1 || quarantined.ExistingRuns[0].SlotState != "quarantined" || active.Observation.ActiveSlots != 1 {
+	if len(quarantined.ExistingRuns) != 1 || quarantined.ExistingRuns[0].SlotState != "active" || active.Observation.ActiveSlots != 1 {
 		t.Fatal(quarantined)
 	}
 	owned := policyOwnedRows(t, r)

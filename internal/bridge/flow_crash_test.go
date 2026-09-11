@@ -188,7 +188,7 @@ func verifyCrashRecovery(t *testing.T, r flow.Root, stage string, evidence crash
 	q := harnessClaim(t, r, "next")
 	wantOrdinal := int64(1)
 	if stage == "claim/after" {
-		wantOrdinal = 2
+		wantOrdinal = 1
 	}
 	if q.Node != "produce" || q.Ordinal != wantOrdinal {
 		t.Fatalf("unexpected recovery: %+v", q)
@@ -203,7 +203,7 @@ func verifyCrashResult(t *testing.T, r flow.Root, stage string, old flow.Executi
 			t.Fatal(err)
 		}
 		q := harnessClaim(t, r, "replacement")
-		if q.Node != old.Node || q.Ordinal != 2 {
+		if q.Node != old.Node || q.Ordinal != old.Ordinal || q.RunID != old.RunID {
 			t.Fatal(q)
 		}
 		return
@@ -227,7 +227,7 @@ func verifyInterruptedBranch(t *testing.T, r flow.Root, evidence crashEvidence) 
 		t.Fatal(err)
 	}
 	q := harnessClaim(t, r, "retry-decide")
-	if q.Node != "decide" || q.Ordinal != 2 || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
+	if q.Node != "decide" || q.Ordinal != evidence.Request.Ordinal || q.RunID != evidence.Request.RunID || !reflect.DeepEqual(q.Inputs, evidence.Request.Inputs) {
 		t.Fatal(q)
 	}
 	if q.Inputs["in"].ProducerRun != evidence.Receipt.RunID {

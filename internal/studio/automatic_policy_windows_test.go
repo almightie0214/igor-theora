@@ -34,7 +34,7 @@ func verifyAutomaticPolicyCalls(t *testing.T, mode RotationMode) {
 		}
 	}))
 	defer server.Close()
-	http := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, r ReservationResult, _ DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, r ReservationResult, _ DispatchEvidence) error {
 		accounts = append(accounts, r.Binding.Route.Account)
 		return nil
 	}})

@@ -42,7 +42,7 @@ func TestCodexAgentOldPreparedRunCannotUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := NewAgentExecutor(s, port)
-	executor := NewCodexExecutor(s, DispatchPort{})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
 	_, err = agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
 	if err == nil {
 		t.Fatal("existing preparation executed twice")

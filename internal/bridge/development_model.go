@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -255,9 +256,13 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 	var workspace studio.WorktreeReceipt
 	var err error
 	var processAuthority *studio.ProcessToolAuthority
-	if q.ResumeAgentRun != "" {
+	if q.ResumeExisting {
 		m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
-	} else if stage == flow.DevelopmentReview {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return m, workspace, processAuthority, err
+		}
+	}
+	if stage == flow.DevelopmentReview {
 		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
 	} else {
 		workspace, err = a.developmentWorkspace(ctx, q, b, material)
@@ -275,9 +280,9 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 // Same-Run claim transfer changes execution authority, not the allocation's
 // immutable ownership. Capture keeps the original provenance under the live lease.
 func captureModelImplementation(ctx context.Context, q flow.ExecutionRequest, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (flow.ArtifactOutput, error) {
-	if q.ResumeAgentRun != "" {
+	if q.ResumeExisting {
 		origin := m.Admission.Origin.NodeRun
-		if origin == nil || origin.RunID != q.RunID || string(m.ID) != q.ResumeAgentRun {
+		if origin == nil || origin.RunID != q.RunID {
 			return flow.ArtifactOutput{}, studio.ErrConflict
 		}
 		q.Epoch, q.ClaimToken = origin.Epoch, origin.ClaimToken

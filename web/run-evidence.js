@@ -17,7 +17,7 @@ export function output(value, label = '전체 출력') {
     catch { copy.textContent = '복사하지 못했습니다. 텍스트를 선택해 복사하세요.'; }
   }); root.append(copy); return root;
 }
-const eventLabels = new Map([['invocation', '모델 호출 기록'], ['usage', '사용량 기록'], ['selection_failure', '호출 준비 실패'], ['runtime_wait', '같은 실행의 계정·정산 대기'], ['quota_settlement', '호출 정산 근거 기록']]);
+const eventLabels = new Map([['invocation', '모델 호출 기록'], ['usage', '사용량 기록'], ['selection_failure', '호출 준비 실패'], ['runtime_wait', '같은 실행의 계정·정산 대기'], ['call_confirmation', '호출 사후 확인 기록']]);
 export const eventLabel = event => eventLabels.get(event?.Kind) || '진행 기록';
 const outcomes = { pass: '검사 통과', fail: '검사 실패', review_passed: '독립 검토 통과', changes_requested: '수정 요청', published: '게시 완료', completed: '완료', success: '성공' };
 export const outcomeLabel = value => outcomes[value] || '판정 미보고';
@@ -69,6 +69,9 @@ export function renderLog(panel, log) {
     const partial = (log.Events || []).filter(e => e.kind === 'delta').map(e => e.delta).join('');
     panel.append(text('p', partial ? '수신 중인 일부 출력 · 완성된 응답이 아닙니다.' : '읽기용 응답 내용이 없습니다.'));
     if (partial) panel.append(output(partial));
+  }
+  for (const record of log.Records || []) {
+    if (record.Kind === 'confirmation') panel.append(text('p', `사후 확인 · ${record.Effect || '사용량 보완'} · ${record.EvidenceReference}`));
   }
   panel.append(technical(log));
 }

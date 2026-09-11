@@ -14,6 +14,9 @@ func (s *Store) recordCodexElapsed(ctx context.Context, run AgentRunID, elapsed 
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return s.transaction(persist, func(tx *sql.Tx) error {
+		if err := checkContextLoopFence(persist, tx, run); err != nil {
+			return err
+		}
 		var raw []byte
 		if err := tx.QueryRowContext(persist, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&raw); err != nil {
 			return err

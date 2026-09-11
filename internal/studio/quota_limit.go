@@ -43,7 +43,7 @@ func unresolvedQuotaLimit(ctx context.Context, tx *sql.Tx, group string, observa
 			return err
 		}
 		if !quotaRecoveryObserved(limit, observations, now) {
-			return selectionFailure(ErrAccountUnavailable, "quota_wait")
+			return selectionFailure(ErrAccountUnavailable, "waiting")
 		}
 	}
 	return rows.Err()
@@ -68,4 +68,15 @@ func quotaRecoveryObserved(limit quotaLimitObservation, observations []QuotaObse
 		}
 	}
 	return false
+}
+
+func quotaDispatch(e DispatchEvidence) bool {
+	if e.OAuth == nil {
+		return false
+	}
+	if e.Status == 429 {
+		return true
+	}
+	h := e.OAuth.HTTPError
+	return h != nil && (h.Code == "insufficient_quota" || h.Code == "rate_limit_exceeded")
 }

@@ -142,6 +142,9 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 }
 
 func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
+	if err := checkContextLoopFence(ctx, tx, v.Run); err != nil {
+		return err
+	}
 	raw, err := contextViewStorage(ctx, tx, v)
 	if err != nil {
 		return err

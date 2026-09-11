@@ -51,20 +51,24 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 // The caller owns the durable loop/budget fence and exact request binding.
 func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error, prepare func(context.Context, *InvocationRequest) error) (r LoopResult, err error) {
 	r = initial
+	ctx = e.loopContext(ctx, c)
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
-	ctx, cancel := budget.executionContext(ctx)
-	defer cancel()
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
+	r.owner = c.Claim
+	r.cursor = c.cursor
 	if r.ContextView == "" {
 		r.ContextView = m.Admission.ContextView
+	}
+	if err := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); err != nil {
+		return r, err
 	}
 	p := newProgressTracker(c.Progress, r.ContextView)
 	if r.Progress.Step != 0 {
 		p.checkpoint = r.Progress
 	}
 	defer func() {
-		if r.Outcome != "quota_wait" {
+		if r.Outcome != "waiting" {
 			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 				err = saveErr
@@ -96,6 +100,12 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if stopped, stopErr := e.store.nativeTurnAdmission(ctx, c, r); stopped || stopErr != nil {
 			return stopErr
 		}
+		if err = e.validateLoopExecution(ctx, c); err != nil {
+			return err
+		}
+		if err = e.store.recordLoopBoundary(ctx, c, r, "dispatch"); err != nil {
+			return err
+		}
 		r.InvocationOrdinal++
 		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal)
 		id, callErr := e.dispatchNativeInbox(ctx, c, &input, dispatch, prepare)
@@ -112,10 +122,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if turnErr != nil {
 			return turnErr
 		}
-		if err = e.observeNativeTurn(ctx, c, turn, p, r); err != nil {
-			return err
-		}
-		if err = e.recordNativeProgress(ctx, c, input.ID, p, r); err != nil {
+		if err = e.observeNativeTurn(ctx, c, input.ID, turn, p, r); err != nil {
 			return err
 		}
 		if turn.Output != nil {
@@ -130,7 +137,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 	}
 }
 
-func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, turn NativeTurn, p *progressTracker, r *LoopResult) error {
+func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, invocation string, turn NativeTurn, p *progressTracker, r *LoopResult) error {
 	if c.CodexComposition {
 		view, err := e.store.ContextHead(ctx, c.Lane, c.Run)
 		if err != nil {
@@ -154,7 +161,10 @@ func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, tu
 		r.Calls = append(r.Calls, tool.ID)
 		p.observe(&LoopTool{Name: tool.Tool}, result)
 	}
-	return nil
+	if err := e.recordNativeProgress(ctx, c, invocation, p, r); err != nil {
+		return err
+	}
+	return e.store.recordLoopBoundary(ctx, c, r, "consume")
 }
 
 // Re-read accounting written by dispatch settlement; never overwrite it with a
@@ -170,25 +180,8 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return err
 	}
-	// Caller cancellation is not permission to seal an execution. A local wall
-	// stop is controlled only after all durable dispatch/effect fences drain.
-	if ctx.Err() != nil {
-		r.Outcome = "interrupted"
-	} else if reached(budget.Limits.WallMilliseconds, budget.WallMilliseconds) {
-		if _, err := e.store.nativeBudgetStop(persist, c, r); err != nil {
-			return err
-		}
-	}
-	if r.Outcome == "budget_exhausted" {
-		if err := e.alignNativeParkCheckpoint(persist, c, r); err != nil {
-			return err
-		}
-		budget.Reason = r.Budget.Reason
-		budget.Resumable = nativeBudgetSettled(budget)
-	}
-	if r.Outcome == string(ContextCapacityExceeded) {
-		budget.Reason = r.Outcome
-		budget.Resumable = nativeBudgetSettled(budget)
+	if err := e.projectNativeStop(ctx, persist, c, r, &budget); err != nil {
+		return err
 	}
 	// A pre-dispatch stop has no work checkpoint of its own. Preserve both
 	// inherited material and its origin until this Run observes a completed step.
@@ -197,7 +190,9 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	}
 	r.Budget = &budget
 	switch r.Outcome {
-	case "interrupted", "cancelled", "quota_wait":
+	case "waiting":
+		return nil
+	case "interrupted", "cancelled":
 		return nil
 	}
 	if len(budget.Unsettled) != 0 || len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
@@ -209,8 +204,32 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 }
 
 func (e *AgentExecutor) nativeCallFailure(ctx context.Context, c LoopCommand, input InvocationRequest, id string, cause error, r *LoopResult) error {
-	if c.CodexComposition && e.store.isCallWait(ctx, c, id, cause) {
-		return e.store.saveCodexWait(ctx, c, input, r, cause)
+	if c.CodexComposition {
+		return e.store.suspendLoop(ctx, c, input, r, cause)
 	}
 	return e.parkNativeContext(ctx, c, input, cause, r)
+}
+
+func (e *AgentExecutor) projectNativeStop(ctx, persist context.Context, c LoopCommand, r *LoopResult, budget *BudgetSummary) error {
+	// Caller cancellation is not permission to seal an execution. A local wall
+	// stop is controlled only after all durable dispatch/effect fences drain.
+	if ctx.Err() != nil {
+		r.Outcome = "interrupted"
+	} else if r.Outcome != "completed" && reached(budget.Limits.WallMilliseconds, budget.WallMilliseconds) {
+		if _, err := e.store.nativeBudgetStop(persist, c, r); err != nil {
+			return err
+		}
+	}
+	if r.Outcome == "budget_exhausted" {
+		if err := e.alignNativeParkCheckpoint(persist, c, r); err != nil {
+			return err
+		}
+		budget.Reason = r.Budget.Reason
+		budget.Resumable = nativeBudgetSettled(*budget)
+	}
+	if r.Outcome == string(ContextCapacityExceeded) {
+		budget.Reason = r.Outcome
+		budget.Resumable = nativeBudgetSettled(*budget)
+	}
+	return nil
 }

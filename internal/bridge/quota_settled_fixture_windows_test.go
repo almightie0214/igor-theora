@@ -86,13 +86,13 @@ func settleProviderQuotaFixture(t *testing.T, rt *bridgeRuntime) []byte {
 	}
 	zero := uint64(0)
 	usage := studio.InvocationUsage{Input: studio.InvocationMeasure{Value: &zero, Unit: "tokens", Inclusion: "total", Source: "provider-receipt"}, Output: studio.InvocationMeasure{Value: &zero, Unit: "tokens", Inclusion: "total", Source: "provider-receipt"}}
-	observation := studio.QuotaSettlementObservation{Lane: m.Admission.Lane, Run: m.ID, Dispatch: e.Dispatch, RequestDigest: e.RequestDigest, EvidenceReference: "verified-provider-receipt", Source: "provider_receipt", ObservedAt: time.Now().UTC(), ReceiptDigest: sha256.Sum256([]byte("verified termination and measured zero usage fixture")), Effect: "ended", Usage: usage}
+	observation := studio.CallConfirmation{RecordID: "verified", Lane: m.Admission.Lane, Run: m.ID, Dispatch: e.Dispatch, RequestDigest: e.RequestDigest, EvidenceReference: "verified-provider-receipt", Source: "provider_receipt", ObservedAt: time.Now().UTC(), ReceiptDigest: sha256.Sum256([]byte("verified termination and measured zero usage fixture")), Effect: "ended", Usage: usage}
 	invalid := observation
-	invalid.Usage.Input.Value = nil
-	if err := rt.agents.codex.ReconcileQuota(context.Background(), invalid); !errors.Is(err, studio.ErrConflict) {
+	invalid.Source = "unverified_client"
+	if err := rt.agents.codex.ConfirmCall(context.Background(), invalid); !errors.Is(err, studio.ErrConflict) {
 		t.Fatal("unverified usage admitted", err)
 	}
-	if err := rt.agents.codex.ReconcileQuota(context.Background(), observation); err != nil {
+	if err := rt.agents.codex.ConfirmCall(context.Background(), observation); err != nil {
 		t.Fatal(err)
 	}
 	return raw
@@ -123,7 +123,7 @@ func assertSettledQuotaHistory(t *testing.T, rt *bridgeRuntime, run string, orig
 func assertSettledQuotaMeters(t *testing.T, rt *bridgeRuntime) {
 	t.Helper()
 	var count int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_quota_settlements`).Scan(&count); err != nil || count != 1 {
+	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='confirmation'`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("missing independent settlement", count, err)
 	}
 	var raw []byte

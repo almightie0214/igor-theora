@@ -70,10 +70,10 @@ func testReplacementContinuation(t *testing.T, path, safety string) {
 	assertContinuationBinding(t, *second.Request, "C", "W", "B1")
 	r = replaceContinuationRun(t, r, dbPath, policy, &now, path, claim, second)
 	assertContinuationReplays(t, r, claim, second, resume, resumed, result, settled)
-	assertReplacementAdmission(t, r, claim, second, safety)
+	assertReplacementAdmission(t, r, claim, second, safety, path)
 }
 
-func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second ClaimReceipt, safety string) {
+func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second ClaimReceipt, safety, path string) {
 	t.Helper()
 	ctx := context.Background()
 	claim.CommandID = "r3"
@@ -84,6 +84,14 @@ func assertReplacementAdmission(t *testing.T, r Root, claim ClaimCommand, second
 	var used int
 	if err = r.store.db.QueryRow("SELECT retry_count FROM flow_nodes WHERE id=?", second.Request.Node).Scan(&used); err != nil {
 		t.Fatal(err)
+	}
+	if path != "retryable" {
+		assertResumedIdentity(t, *second.Request, third, err)
+		if used != 0 {
+			t.Fatal("same execution continuation lost", third, used)
+		}
+		assertContinuationBinding(t, *third.Request, "C", "W", "B1")
+		return
 	}
 	if safety != "safe" {
 		if third.Request != nil || used != 0 {

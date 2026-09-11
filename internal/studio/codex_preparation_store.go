@@ -30,6 +30,9 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 	next.NativeRequestDigest = fmt.Sprintf("%x", *v.CommonDigest)
 	raw, _ := json.Marshal(next)
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
+			return err
+		}
 		var head string
 		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&head); err != nil {
 			return err

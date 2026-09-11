@@ -197,7 +197,7 @@ func assertControlReopenReceipt(t *testing.T, reopened Root, caller ExecutionPol
 		t.Fatal(q, err)
 	}
 	run := q.ExistingRuns[0]
-	if run.Run != runID || run.Included || run.SlotState != "quarantined" {
+	if run.Run != runID || run.Included || run.SlotState != "active" {
 		t.Fatal(run)
 	}
 	replay, err := reopened.SetExecutionPaused(ctx, caller, c)
