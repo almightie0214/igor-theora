@@ -88,9 +88,16 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     await evaluate('document.querySelector("[data-policy-default]").click()');
     assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), false);
+    if (value === 7) {
+      await evaluate('document.querySelector("#policy-concurrency").value="2"; document.querySelector("#policy-concurrency").dispatchEvent(new Event("input", {bubbles:true}))');
+      await evaluate('document.querySelector("#policy-time-mode").value="custom"; document.querySelector("#policy-time-mode").dispatchEvent(new Event("input", {bubbles:true})); document.querySelector("#policy-time-value").value="2"; document.querySelector("#policy-time-unit").value="hours"; document.querySelector("#policy-time-value").dispatchEvent(new Event("input", {bubbles:true}))');
+      assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), true, 'manual edits must not retain a stale proposed-default summary');
+    }
     const revision = await evaluate('settingsPolicy.Revision');
     await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
     await wait(`settingsPolicy.Revision === ${revision + 1} && !document.querySelector("[data-policy-fields]").disabled`);
+    assert.equal(await evaluate('settingsPolicy.Limits.Concurrency'), value === 7 ? 2 : 1);
+    assert.equal(await evaluate('settingsPolicy.Limits.Budget.WallMilliseconds'), value === 7 ? 7200000 : 3600000);
     for (const key of ['MaxSteps','InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
   }
   for (const source of ['settingsCrew', 'settingsProject']) for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) for (const value of [0,7]) {

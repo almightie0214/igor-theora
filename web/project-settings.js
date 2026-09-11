@@ -94,7 +94,7 @@ export function mountProjectSettings(shell) {
   }
   find('[data-settings-refresh]').onclick = () => model?.refresh();
   find('[data-settings-retry]').onclick = () => model?.retry();
-  find('[data-policy-form]').oninput = () => { dirty = true; render(); };
+  find('[data-policy-form]').oninput = () => { dirty = true; useDefaults = false; render(); };
   find('[data-policy-reset]').onclick = () => { if (model.canMutate) { reset(); render(); } };
   find('[data-policy-default]').onclick = () => { if (model.canMutate) { reset(true); render(); } };
   find('[data-policy-form]').onsubmit = event => {
