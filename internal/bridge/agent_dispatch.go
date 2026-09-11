@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -104,7 +105,10 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress}, a.codex)
+	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
+	if errors.Is(executeErr, studio.ErrRunWaiting) {
+		return flow.SettleReceipt{}, executeErr
+	}
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err == nil {
 		command, err = a.captureConflictResult(ctx, q, binding, m, command)
@@ -134,6 +138,9 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	}
 	if !validClaimAdmission(q) {
 		return studio.RunManifest{}, studio.ErrConflict
+	}
+	if q.ResumeAgentRun != "" {
+		return a.resumedRunManifest(ctx, q)
 	}
 	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)

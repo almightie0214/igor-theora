@@ -42,9 +42,6 @@ func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
 			return result, nil
 		}
 		check, issues := h.roleRouteCheck(config, c.Route)
-		if err := h.checkConnectedAccounts(ctx, &issues); err != nil {
-			return nil, err
-		}
 		if len(issues) > 0 {
 			result.Issues = issues
 			return result, nil
@@ -55,22 +52,10 @@ func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
 }
 
 func (h *LocalAPI) roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePreference) (studio.RoleRouteCheck, []studio.RoleRouteIssue) {
-	check := studio.RoleRouteCheck{Provider: r.Provider, Model: r.Model, Protocol: r.Protocol, Effort: r.Effort, Tier: r.Tier, Policy: studio.RolePolicyReference{ID: r.Policy.ID, Revision: r.Policy.Revision}, Accounts: map[studio.AccountID]string{}}
-	allowed := slices.Clone(h.config.RoleAccounts)
-	// Crew's already approved Project routes authorize only this explicit subset,
-	// never the global registry. New accounts require trusted host authorization.
-	for _, route := range config.Routes {
-		for _, id := range roleAccounts(route) {
-			allowed = append(allowed, studio.AccountID(id))
-		}
-	}
+	check := studio.RoleRouteCheck{Provider: r.Provider, Model: r.Model, Protocol: r.Protocol, Effort: r.Effort, Tier: r.Tier, Accounts: map[studio.AccountID]string{}}
 	var issues []studio.RoleRouteIssue
 	for _, id := range roleAccounts(r) {
-		account := studio.AccountID(id)
-		if !slices.Contains(allowed, account) {
-			issues = append(issues, studio.RoleRouteIssue{Account: account, Code: "account_not_allowed"})
-		}
-		check.Accounts[account] = r.CatalogRevisions[id]
+		check.Accounts[studio.AccountID(id)] = r.CatalogRevisions[id]
 	}
 	requirements := slices.Clone(r.RequiredCapabilities)
 	for _, role := range config.Registry.Roles {
@@ -88,43 +73,6 @@ func (h *LocalAPI) roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePr
 		check.Required = append(check.Required, studio.Capability(capability))
 	}
 	return check, issues
-}
-
-// Check the immutable CAS base, not latest state: later route removal must not
-// break an exact command replay. Crew still arbitrates replay and stale writes.
-func (h *LocalAPI) authorizeCrewAccounts(ctx context.Context, owner crew.Root, c crew.PublishCommand) error {
-	var base crew.ConfigRevision
-	if c.ExpectedRevision != 0 {
-		var err error
-		base, err = owner.Query(ctx, c.Project, c.ExpectedRevision)
-		if err != nil {
-			return err
-		}
-	}
-	for _, route := range c.Routes {
-		_, issues := h.roleRouteCheck(base, route)
-		if err := h.checkConnectedAccounts(ctx, &issues); err != nil {
-			return err
-		}
-		if len(issues) > 0 {
-			return studio.ErrPolicyAuthority
-		}
-	}
-	return nil
-}
-
-func (h *LocalAPI) checkConnectedAccounts(ctx context.Context, issues *[]studio.RoleRouteIssue) error {
-	if len(*issues) == 0 {
-		return nil
-	}
-	accounts, err := h.accountAuthority.ConnectedAccounts(ctx, crew.ProjectKey(h.config.Project))
-	if err != nil {
-		return err
-	}
-	*issues = slices.DeleteFunc(*issues, func(issue studio.RoleRouteIssue) bool {
-		return issue.Code == "account_not_allowed" && slices.Contains(accounts, crew.AccountID(issue.Account))
-	})
-	return nil
 }
 
 func roleAccounts(r crew.RoleRoutePreference) []crew.AccountID {

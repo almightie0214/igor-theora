@@ -11,6 +11,11 @@ import (
 // access to Flow tables. No HTTP transport or retry lifecycle is installed here.
 func selectionReservationPort(root flow.Root) studio.ReservationPort {
 	return studio.ReservationPort{
+		AuthorizeFailure: callFailureAuthorizer(root),
+		CurrentOrigin: func(ctx context.Context, n studio.NodeRunRequest) (studio.CallBinding, error) {
+			b, err := root.CurrentCallOrigin(ctx, flow.ProjectKey(n.Project), n.RunID)
+			return studio.CallBinding{Project: string(b.Project), RunID: b.RunID, ClaimToken: b.ClaimToken, Epoch: b.Epoch}, err
+		},
 		Availability: func(ctx context.Context, route studio.SelectionRoute) (studio.SelectionCapacity, error) {
 			out, err := root.CallAvailability(ctx, flow.CallRoute(route))
 			return studio.SelectionCapacity(out), err

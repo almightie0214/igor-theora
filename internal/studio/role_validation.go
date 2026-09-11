@@ -5,15 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
-	"strconv"
 )
 
-type RolePolicyReference struct{ ID, Revision string }
-
 // RoleRouteCheck is a read-only configuration check, not admission or capacity
-// evidence. Bridge supplies the Project-approved subset and Crew requirements.
+// evidence. Bridge supplies optional role constraints and Crew requirements.
 type RoleRouteCheck struct {
-	Policy                                  RolePolicyReference
 	Provider, Model, Protocol, Effort, Tier string
 	Required                                []Capability
 	Accounts                                map[AccountID]string
@@ -44,7 +40,7 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 		out.Issues = append(out.Issues, RoleRouteIssue{Code: "unsupported_provider_protocol_capability"})
 		return out, nil
 	}
-	if len(c.Accounts) == 0 || len(c.Accounts) > 100 {
+	if len(c.Accounts) > 100 {
 		return out, ErrConflict
 	}
 	ids := make([]AccountID, 0, len(c.Accounts))
@@ -53,18 +49,23 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 	}
 	slices.Sort(ids)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		code, err := checkRolePolicy(ctx, tx, c.Provider, c.Policy)
-		if err != nil {
-			return err
-		}
-		if code != "" {
-			out.Issues = append(out.Issues, RoleRouteIssue{Code: code})
-			return nil
+		automatic := len(ids) == 0
+		if automatic {
+			var e error
+			ids, e = globalAccountIDs(ctx, tx)
+			if e != nil {
+				return e
+			}
 		}
 		for _, id := range ids {
 			evidence, code, e := checkRoleAccount(ctx, tx, id, c)
 			if e != nil {
 				return e
+			}
+			if automatic && code == "" {
+				out.Issues = nil
+				out.Catalogs = []RoleCatalogEvidence{evidence}
+				return nil
 			}
 			if code != "" {
 				out.Issues = append(out.Issues, RoleRouteIssue{id, code})
@@ -73,23 +74,13 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 				out.Catalogs = append(out.Catalogs, evidence)
 			}
 		}
+		if automatic && len(out.Issues) == 0 {
+			out.Issues = append(out.Issues, RoleRouteIssue{Code: "catalog_unavailable"})
+		}
 		return nil
 	})
 	out.Valid = err == nil && len(out.Issues) == 0
 	return
-}
-
-// Mirror selectionMaterial's policy shape and prepareSelection's exact lookup;
-// revision zero must never silently select the latest policy here.
-func checkRolePolicy(ctx context.Context, tx *sql.Tx, provider string, policy RolePolicyReference) (string, error) {
-	revision, err := strconv.ParseUint(policy.Revision, 10, 64)
-	if err != nil || revision == 0 || policy.ID != provider {
-		return "invalid_route_policy", nil
-	}
-	if _, err = rotationAt(ctx, tx, provider, revision); errors.Is(err, sql.ErrNoRows) {
-		return "route_policy_not_found", nil
-	}
-	return "", err
 }
 
 func checkRoleAccount(ctx context.Context, tx *sql.Tx, id AccountID, c RoleRouteCheck) (out RoleCatalogEvidence, code string, err error) {
@@ -112,7 +103,15 @@ func checkRoleAccount(ctx context.Context, tx *sql.Tx, id AccountID, c RoleRoute
 // Catalog freshness and grant binding are distinct from account eligibility.
 func checkRoleCatalog(ctx context.Context, tx *sql.Tx, a AccountSnapshot, c RoleRouteCheck) (out RoleCatalogEvidence, code string, err error) {
 	id := a.ID
-	o, err := loadCodexCatalog(ctx, tx, c.Accounts[id])
+	revision := c.Accounts[id]
+	if revision == "" {
+		choice, e := storedRoleAccount(ctx, tx, a)
+		if e != nil {
+			return out, "", e
+		}
+		revision = choice.CatalogRevision
+	}
+	o, err := loadCodexCatalog(ctx, tx, revision)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) {
 		return out, "catalog_unavailable", nil
 	}

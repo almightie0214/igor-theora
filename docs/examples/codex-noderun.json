@@ -123,10 +123,6 @@
         "CatalogRevisions": {
           "ACCOUNT_1": "CATALOG_REVISION_1",
           "ACCOUNT_2": "CATALOG_REVISION_2"
-        },
-        "Policy": {
-          "ID": "openai",
-          "Revision": "1"
         }
       }
     ],

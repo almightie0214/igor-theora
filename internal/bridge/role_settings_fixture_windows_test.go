@@ -27,7 +27,7 @@ func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
 	for i := range c.Registry.Profiles {
 		c.Registry.Profiles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
-	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Model: observed.Catalog.Models[0].ID, Protocol: studio.CodexProtocol, Effort: observed.Catalog.Models[0].Efforts[0], RequiredCapabilities: []crew.Capability{"text", "tool_call"}, FixedAccount: crew.AccountID(account.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(account.ID): observed.Catalog.Revision}, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
+	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Model: observed.Catalog.Models[0].ID, Protocol: studio.CodexProtocol, Effort: observed.Catalog.Models[0].Efforts[0], RequiredCapabilities: []crew.Capability{"text", "tool_call"}, FixedAccount: crew.AccountID(account.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(account.ID): observed.Catalog.Revision}}
 	c.Routes = []crew.RoleRoutePreference{route}
 	first, err := rt.root.crew.Publish(ctx, c)
 	if err != nil {
@@ -38,9 +38,5 @@ func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
 	if !result.Valid || len(result.Catalogs) != 1 {
 		t.Fatalf("overlapping requirements rejected: %+v", result)
 	}
-	request.Route.Policy.ID = "bogus"
-	invalid := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", request)
-	if invalid.Valid || invalid.Issues[0].Code != "invalid_route_policy" {
-		t.Fatalf("policy dropped by Bridge: %+v", invalid)
-	}
+
 }

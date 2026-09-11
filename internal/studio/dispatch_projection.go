@@ -13,6 +13,6 @@ import (
 func recordDispatchProjection(ctx context.Context, tx *sql.Tx, binding CallBinding, phase string, kind EvidenceKind, raw []byte) error {
 	digest := sha256.Sum256(raw)
 	reference := "dispatch/" + binding.Dispatch + "/" + phase
-	_, err := tx.ExecContext(ctx, `INSERT INTO studio_run_evidence(run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?)`, binding.AgentRun, reference, kind, binding.Invocation, reference, digest[:])
+	_, err := appendEvidenceTx(ctx, tx, EvidenceCommand{Run: AgentRunID(binding.AgentRun), Command: reference, Kind: kind, Invocation: binding.Invocation, Reference: reference, Digest: digest})
 	return err
 }

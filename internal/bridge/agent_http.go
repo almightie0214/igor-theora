@@ -31,10 +31,10 @@ func dispatchOutcome(e studio.DispatchEvidence) flow.CallOutcome {
 	return flow.CallEffectUnknown
 }
 
-// Failure authorization stays nil (fail closed) until a trusted reconciliation
-// command proves cooldown, repaired credentials and cumulative usage clearance.
+// Failure continuation consumes both Studio facts and Flow settlement authority.
 func agentDispatchPort(root flow.Root) studio.DispatchPort {
 	return studio.DispatchPort{
+		AuthorizeFailure: callFailureAuthorizer(root),
 		Validate: func(ctx context.Context, r studio.ReservationResult) error {
 			receipt, err := flowReservation(r)
 			if err != nil {
@@ -51,5 +51,22 @@ func agentDispatchPort(root flow.Root) studio.DispatchPort {
 			_, err = root.SettleCall(ctx, flow.SettleCallCommand{CommandID: "http-settle-" + r.Binding.Dispatch, Reservation: receipt, Outcome: outcome, EvidenceRef: "studio-dispatch:" + r.Binding.Dispatch})
 			return err
 		},
+	}
+}
+
+func callFailureAuthorizer(root flow.Root) func(context.Context, studio.FailureAdmission) error {
+	return func(ctx context.Context, c studio.FailureAdmission) error {
+		previous, err := flowReservation(c.Previous.Reservation)
+		if err != nil {
+			return err
+		}
+		b := c.Current
+		origin, err := root.CurrentCallOrigin(ctx, flow.ProjectKey(b.Project), b.RunID)
+		if err != nil {
+			return err
+		}
+		b.Epoch, b.ClaimToken = origin.Epoch, origin.ClaimToken
+		current := flow.ReserveCallCommand{Project: flow.ProjectKey(b.Project), RunID: b.RunID, ClaimToken: b.ClaimToken, Epoch: b.Epoch, AgentRun: b.AgentRun, Invocation: b.Invocation, Dispatch: b.Dispatch, Route: flow.CallRoute(b.Route)}
+		return root.AuthorizeCallContinuation(ctx, flow.CallContinuationCommand{Current: current, Previous: previous, UsageSettled: c.UsageSettled, QuotaAvailable: c.QuotaAvailable})
 	}
 }

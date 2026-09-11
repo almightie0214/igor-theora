@@ -8,21 +8,25 @@ import (
 	"errors"
 )
 
-const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB);`
+const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB);
+CREATE TABLE studio_codex_waits(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), state TEXT NOT NULL CHECK(state IN ('waiting','executing')), snapshot BLOB NOT NULL);
+`
 
 // LoopResult preserves the exact submission and invocation references. An absent
 // durable result means interrupted execution, never permission to rerun effects.
 type LoopResult struct {
-	Run            AgentRunID
-	ManifestDigest [32]byte
-	Outcome        string
-	Output         *LoopOutput
-	OutputDigest   [32]byte
-	Dispatches     []string
-	Calls          []string
-	ContextView    string
-	Progress       ProgressCheckpoint
-	Budget         *BudgetSummary
+	InvocationOrdinal uint64
+	WaitReasons       []string `json:",omitempty"`
+	Run               AgentRunID
+	ManifestDigest    [32]byte
+	Outcome           string
+	Output            *LoopOutput
+	OutputDigest      [32]byte
+	Dispatches        []string
+	Calls             []string
+	ContextView       string
+	Progress          ProgressCheckpoint
+	Budget            *BudgetSummary
 }
 
 func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fresh bool, err error) {

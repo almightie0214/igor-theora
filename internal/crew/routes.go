@@ -9,15 +9,9 @@ import (
 // AccountID is an opaque Studio registry reference, never a credential.
 type AccountID string
 
-// RoutePolicyReference pins Studio policy configuration, not selection state.
-type RoutePolicyReference struct {
-	ID       string
-	Revision string
-}
-
 // RoleRoutePreference constrains future admission in its ConfigRevision.Project.
-// Exactly one of ApprovedPool (an explicit approved subset) or FixedAccount is
-// required. Capability requirements add to Role/Profile requirements, not replace
+// ApprovedPool and FixedAccount are optional, mutually exclusive constraints.
+// Neither means automatic selection from global login accounts. Capability requirements add to Role/Profile requirements, not replace
 // them. Studio must validate catalog access and current revocation at dispatch;
 // saving these references does not assert availability or authorize fallback.
 type RoleRoutePreference struct {
@@ -31,7 +25,6 @@ type RoleRoutePreference struct {
 	RequiredCapabilities []Capability
 	ApprovedPool         []AccountID `json:",omitempty"`
 	FixedAccount         AccountID   `json:",omitempty"`
-	Policy               RoutePolicyReference
 }
 
 // ValidateRoutePreferences validates local shape and references without I/O.
@@ -66,14 +59,13 @@ func validateRoute(r RoleRoutePreference) error {
 	}
 	for _, field := range []struct{ kind, value string }{
 		{"provider", r.Provider}, {"model", r.Model},
-		{"route policy", r.Policy.ID}, {"route policy revision", r.Policy.Revision},
 	} {
 		if err := addIdentity(map[string]struct{}{}, field.value, struct{}{}, field.kind); err != nil {
 			return err
 		}
 	}
-	if (len(r.ApprovedPool) > 0) == (r.FixedAccount != "") {
-		return fmt.Errorf("require exactly one approved pool or fixed account")
+	if len(r.ApprovedPool) > 0 && r.FixedAccount != "" {
+		return fmt.Errorf("fixed account and approved pool are mutually exclusive")
 	}
 	accounts := make(map[AccountID]struct{})
 	for _, account := range r.ApprovedPool {
@@ -117,7 +109,7 @@ func validateObservedRoute(r RoleRoutePreference) error {
 	if r.FixedAccount != "" {
 		ids = []AccountID{r.FixedAccount}
 	}
-	if len(ids) != len(r.CatalogRevisions) {
+	if len(ids) > 0 && len(ids) != len(r.CatalogRevisions) {
 		return fmt.Errorf("catalog required for each approved account")
 	}
 	for _, id := range ids {

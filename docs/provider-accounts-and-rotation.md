@@ -1,8 +1,8 @@
 # Provider 계정, 역할별 모델과 rotation
 
-현재 일반 사용자 계정 화면은 [로그인·프로젝트 연결 계약](studio-accounts.md#product-login-and-project-connection)을 따른다. 등록 폼·ID 입력·priority/rotation/호출 상한 편집 대신 로그인·다시 로그인·로그아웃을 제공하며, 아래 운영 정책은 시스템과 owner API의 책임이다.
+현재 일반 사용자 계정 화면은 [전역 로그인 계정 계약](studio-accounts.md#product-login-and-global-account-selection)을 따른다. 등록 폼·ID 입력·priority/rotation/호출 상한 편집 대신 로그인·다시 로그인·로그아웃을 제공하며, 아래 운영 정책은 시스템과 owner API의 책임이다.
 
-> 상태: 승인된 v2 설계. B4에서 직접 model runtime에 연결하고 B5에서 병렬 검증한다. 운영 설정 UI는 B6-UI이며 M2/M3 완료 조건은 유지한다.
+> 상태: 현재 설계. B4에서 직접 model runtime에 연결하고 B5에서 병렬 검증한다. 운영 설정 UI는 B6-UI이며 M2/M3 완료 조건은 유지한다.
 
 2026-09-06 방향 보완: provider 인증은 Studio가 직접 획득·보관·갱신하는 자체 OAuth 계정을 기준으로 한다. OpenAI, xAI, Anthropic과 이후 provider의 OAuth/HTTP 차이는 각각의 adapter가 처리하며 Studio는 Theora 공통 요청·응답·Tool 계약을 소비한다. Native CLI credential 파일·환경 변수 API key를 runtime fallback으로 읽지 않는다. 현재 구현과의 비교 및 M6 선행 보완은 [자체 OAuth 수정안](design/M5-STUDIO-OAUTH-REMEDIATION.md)을 따른다. OAuth 연결·갱신·최소 운영 command는 M6 전에, 전체 설정 화면은 M8에서 제공하는 방향이며 초기 실제 활성 provider는 Codex(OpenAI) 하나로 확정했고 세부 작업은 [M5-T26–T39](design/M5-STUDIO-OAUTH-TASKS.md)다. 다른 provider는 후속 활성화이며 현재 OAuth 구현 완료를 뜻하지 않는다. 아래의 소유권·공유 quota·rotation·effect safety 계약은 유지한다.
 
@@ -35,7 +35,7 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 ## 3. 역할별 모델 배정
 
-Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model ID, 필요한 capability와 계정 선택 방식을 편집한다. 역할별로 승인 pool 또는 고정 계정을 선택할 수 있다. 자동 pool은 Project가 허용한 전역 계정의 부분집합이지 전역의 모든 계정에 대한 권한이 아니다.
+Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model ID, 필요한 capability와 계정 선택 방식을 편집한다. 역할별로 승인 pool 또는 고정 계정을 선택할 수 있다. 고정 계정과 명시적 pool은 역할의 선택 제약이다. 둘 다 없으면 호출 시점의 전역 로그인 계정 중 역할 요구를 만족하는 후보를 선택한다. 프로젝트별 계정 연결은 없다.
 
 잘못된 model ID, capability 불충족, 접근 권한 없음과 비활성 계정을 검증 가능한 오류로 표시한다. 확인되지 않은 모델을 지원한다고 표시하지 않는다. Mock의 모델 이름은 예시이며 runtime catalog를 대신하지 않는다.
 
@@ -136,3 +136,15 @@ B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 
 승인된 v2는 외부 라이브러리·backend가 없는 시각/상호작용 reference다. 계정 등록·수정·사용 중지, 공유 group 동시성, 세 선택 policy와 정상 종료/429/인증 실패/응답 유실을 로컬로 시뮬레이션한다.
 
 실제 API key 저장, provider 호출, quota 동기화, token refresh, 원격 종료 확인과 Git publish를 구현한 것이 아니다. 모델 ID·계정·상태·호출 수는 예시다. 실제 adapter의 protocol과 지원 모델은 구현 시 provider의 공식 문서·catalog·응답 evidence로 확인한다. 목업의 통과 결과를 production effect safety 검증으로 사용하지 않는다.
+
+## 호출별 binding과 같은 Run의 대기
+
+통합 계약은 [전역 계정·실행 진단 설계](design/global-accounts-and-runtime-diagnostics.md)다.
+Crew에는 계정 선택 제약과 관측 모델 설정을 보존하며 과거 rotation reference를 저장하지 않는다.
+Studio가 새 Run admission에서 현재 전역 정책과 출처를 확정한다. 동일 caller 재전송은 저장된
+admission을 반환하며 catalog·계정·정책을 다시 해석하지 않는다. 정상 호출 사이에도 선택한
+정책을 적용하며, 바뀐 principal의 private continuation을 재사용하지 않는다.
+
+확인된 quota 제한은 관측 scope와 회복 근거를 유지한다. 429만으로 미실행 또는 사용량 0을
+주장하지 않는다. Flow는 자기 정산·claim과 Studio의 누적 budget 근거를 확인해야 후속 시도를
+허용한다. 대기 중 wall time도 누적하며, 저장된 대기는 terminal Run 재개와 구분한다.

@@ -8,7 +8,12 @@ import (
 	"slices"
 )
 
-func (e *CodexExecutor) settle(ctx context.Context, out DispatchEvidence) error {
+func (e *CodexExecutor) settle(ctx context.Context, out DispatchEvidence) (err error) {
+	defer func() {
+		if err == nil {
+			e.store.signalAvailability()
+		}
+	}()
 	if err := e.port.Settle(ctx, out.Reservation, out); err != nil {
 		return err
 	}

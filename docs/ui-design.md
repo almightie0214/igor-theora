@@ -151,7 +151,7 @@ Flow origin/resource lease, Studio의 dispatch 시점 검사는 그대로 유지
 
 구현, 독립 검토, 수정, 예외 조정 역할의 모델·추론 수준·표준/Fast와 계정을 카드에서 비교하고, 카드를 한 번 선택하면 공통 편집기가 열린다. 설정 메뉴의 기존 역할 진입점은 이 에이전트 페이지로 연결하며 별도 역할 편집 화면이나 Crew 저장 경로를 두지 않는다.
 
-Studio의 프로젝트 허용 계정 projection에서 서비스, 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. Provider/protocol/catalog revision/정책 식별자는 시스템이 연결한다. Fast는 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용하며 모델·effort와 독립이다. 미지원 이전 선택은 그대로 보여주고 명시적 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
+Studio의 전역 로그인 계정 projection에서 서비스, 모델 표시 이름, 지원 effort와 관측 tier metadata를 선택한다. Provider/protocol/catalog 관측은 시스템이 연결한다. 계정 자동·고정·pool을 구별하고 전역 정책은 새 Run admission에서 확정한다. Fast는 관측 `TierOptions`의 Fast 표시와 정확한 wire ID를 사용하며 모델·effort와 독립이다. 미지원 이전 선택은 그대로 보여주고 명시적 재선택 전 저장을 막는다. 알려지지 않은 가격·배수는 표시하지 않는다.
 
 역할별 미저장 초안과 저장 결과는 메뉴·역할 이동과 동일 프로젝트 인증 갱신과 새로고침에도 프로젝트별 sessionStorage에서 복구한다. 다른 프로젝트 연결은 초안을 보관한 뒤 새 문서에서 재인증하여 기존 초안/미확인 command를 섞지 않는다. 같은 설정 복사는 대상 역할을 직접 선택하고 각 역할의 기존 추가 capability를 유지하며, 모든 역할을 Studio로 검증한 후 단일 Crew CAS command로 저장한다. 다른 역할의 미저장 초안을 덮어쓰는 복사는 막는다. 계정 연결 해제·관측 만료·권한·revision 충돌을 표시하며 기존 Run binding은 변경하지 않는다.
 
@@ -165,10 +165,8 @@ Enabled/인증 필요/cooldown과 Flow의 사용 중 reservation/unknown effect�
 
 ### 전역 — Rotation 정책
 
-저장한 자동 선택 정책은 Crew 역할에 명시적으로 적용한 뒤의 새 admission에서
-사용한다. Studio 정책 저장만으로 기존 역할의 고정 policy reference를 바꾸지 않는다.
-화면은 이 적용 조건과 역할별 계정 설정 확인 동작을 제공하며 최신 revision으로
-암묵 교체하지 않는다.
+저장한 전역 정책은 역할을 다시 저장하지 않아도 다음 새 Run에 적용한다.
+진행 중인 Run과 그 재전송은 admission에 확정한 정책과 출처를 유지한다.
 
 Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연속성 우선이 초기 기본이며 고정 계정은 rotation 대상이 아니다. 최근 선택 이유, 전환 이유, cooldown 범위와 대기 원인을 보여준다. 다른 provider/model fallback과 계정 rotation을 구분한다.
 

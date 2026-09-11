@@ -71,6 +71,8 @@ const reasonLabels = {
   context_evidence_unavailable: '컨텍스트 근거 부족 · 모델과 컨텍스트 구성을 확인하세요. 같은 요청을 반복하지 마세요.',
   preparation_unavailable: '실행 준비 확인 필요 · 역할·모델과 개발 세션의 준비 오류를 확인하세요.',
   admission_failed: '실행 조건 확인 필요 · 실행 설정과 개발 세션의 승인·역할·경로 구성을 확인하세요.',
+  quota_wait: '같은 실행에서 계정 용량 대기 · 모델·사용량을 새로 확인하면 후보를 재평가합니다.',
+  quota_effect_reconciliation_required: '같은 실행에서 정산 대기 · 원격 효과와 사용량 확인 전에는 다시 보내지 않습니다.',
   rate_limited: '제공자 사용 한도 · 계정의 사용량과 복구 시각을 확인하세요. 효과 정산 여부는 별도로 확인해야 합니다.',
   provider_failure: '제공자 오류 관측 · 실행 상세에서 응답과 효과 정산을 확인하세요.',
   invalid_request: '모델 요청 확인 필요 · 역할·모델 설정과 실행 상세의 오류 근거를 확인하세요.',
@@ -92,7 +94,7 @@ export const reasonText = code => reasonLabels[code] || '미분류 이유 · 실
 export function runDiagnostics(run, studio, goal) {
   if (studio?.Status !== 'ok') return [];
   return (studio.Data?.Runs || []).filter(agent => agent.NodeRun === run.Run && agent.Goal === goal && agent.Task === run.Task && agent.Node === run.Node)
-    .flatMap(agent => [...(agent.PreparationReasons || []), ...(agent.SelectionFailures || []).map(d => d.Reason), ...(agent.Diagnostics || []).map(d => {
+    .flatMap(agent => [...(agent.WaitReasons || []), ...(agent.PreparationReasons || []), ...(agent.SelectionFailures || []).map(d => d.Reason), ...(agent.Diagnostics || []).map(d => {
       if (d.Status === 401 || d.ErrorType === 'authentication_error' || d.ErrorCode === 'invalid_api_key') return 'authentication_failed';
       if (d.ErrorCode === 'context_length_exceeded') return 'context_capacity_exceeded';
       if (d.Status === 429) return 'rate_limited';

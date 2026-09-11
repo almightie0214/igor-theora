@@ -80,6 +80,7 @@ func (s *Store) observeCodex(ctx context.Context, a AccountSnapshot, client *htt
 	if err != nil {
 		return CodexObservations{}, err
 	}
+	s.signalAvailability()
 	return out, nil
 }
 

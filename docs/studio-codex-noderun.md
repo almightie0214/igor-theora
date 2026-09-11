@@ -9,8 +9,8 @@ API-key HTTP executor have been removed.
 
 Studio acquires the existing durable loop and cumulative budget fence **before**
 grant preparation, selection or Flow reservation. The `CodexComposition` phase flag distinguishes automatic preparation from the
-current native port with an already prepared context. A pending loop is
-never rerun, including after restart. Pre-existing selections, context or HTTP
+current native port with an already prepared context. A pending loop cannot rerun effects. Only a durable account/quota wait boundary
+can resume the same Run, after checking canonical effects, meters and Flow claim authority. Pre-existing selections, context or HTTP
 intents without a loop row also prevent new composition; absence of that row
 does not authorize a new execution.
 
@@ -21,11 +21,13 @@ and publishes the exact ContextView. A compare-and-swap binds that view's common
 digest to the fenced loop. It then enters the same native turn engine used by
 `ExecuteNative`, reusing the first selection/reservation without selecting again.
 
-Later turns select and reserve separately, but retain the first account/principal
-and catalog. A different account/catalog requires a newly authorized Run.
-Sequential rotation counts actual account choices across Runs, excluding pinned
-continuations; the immutable selection journal cursor remains unique per call.
-No dispatch port rewrites the request or silently removes private references.
+Later turns resolve current candidates and reserve independently under the policy
+captured at Run admission. Fixed roles stay fixed; pools remain constrained;
+automatic roles use current global login accounts. Every principal/catalog change
+binds a new protected ContextView from canonical dialogue and Tool receipts.
+Private continuation from another account is excluded, including a later return
+to an earlier account. New attempts have increasing identities and a prior
+invocation reference; a replay of the same dispatch never selects another account.
 
 HTTP and Tool execution use the existing executors and effect journals. Live
 wall accounting includes preparation and Tools as well as HTTP, without charging

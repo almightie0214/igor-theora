@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -78,17 +77,18 @@ type AdmissionCommand struct {
 	Budget      BudgetSnapshot
 }
 type AdmissionSnapshot struct {
-	Fix         *FixAdmission   `json:",omitempty"`
-	Review      *ReviewerPacket `json:",omitempty"`
-	Version     int
-	Lane        LaneRef
-	Origin      ExecutionOrigin
-	Crew        json.RawMessage
-	CrewDigest  [32]byte
-	Execution   ExecutionScope
-	Approval    *ProcessApproval
-	ContextView string
-	Budget      BudgetSnapshot
+	Fix             *FixAdmission   `json:",omitempty"`
+	Review          *ReviewerPacket `json:",omitempty"`
+	Version         int
+	Lane            LaneRef
+	Origin          ExecutionOrigin
+	Crew            json.RawMessage
+	CrewDigest      [32]byte
+	Execution       ExecutionScope
+	SelectionPolicy RotationSnapshot
+	Approval        *ProcessApproval
+	ContextView     string
+	Budget          BudgetSnapshot
 }
 type RunManifest struct {
 	ID        AgentRunID
@@ -151,6 +151,18 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		if e := checkLane(ctx, tx, c.Lane); e != nil {
 			return e
 		}
+		replayed, e := replayAdmission(ctx, tx, a, &out)
+		if e != nil || replayed {
+			return e
+		}
+		var material struct{ Route struct{ Provider string } }
+		if e := json.Unmarshal(a.Crew, &material); e != nil {
+			return e
+		}
+		a.SelectionPolicy, e = resolveAccountPolicy(ctx, tx, material.Route.Provider)
+		if e != nil {
+			return e
+		}
 		approval, e := loadAdmissionApproval(ctx, tx, c.Lane.Room.Project, c.Execution)
 		if e != nil {
 			return e
@@ -162,17 +174,6 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		}
 		if len(data) > MaxManifestBytes {
 			return errors.New("manifest exceeds storage bound")
-		}
-		var old []byte
-		e = tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Lane.Room.Project, a.Origin.NodeRun.RunID).Scan(&out.ID, &old)
-		if e == nil {
-			if !bytes.Equal(old, data) {
-				return ErrConflict
-			}
-			return decodeManifest(out.ID, old, &out)
-		}
-		if !errors.Is(e, sql.ErrNoRows) {
-			return e
 		}
 		id, e := newID("run-")
 		if e != nil {

@@ -3,27 +3,27 @@ package studio
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 )
 
-// EnsureAccountSelectionPolicy initializes the current system policy once.
-// It never changes an existing policy or expands a role's approved account set.
-func (s *Store) EnsureAccountSelectionPolicy(ctx context.Context) error {
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		_, err := rotationAt(ctx, tx, "openai", 0)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		policy := RotationSnapshot{Provider: "openai", Revision: 1, Mode: RotationContinuity}
-		raw, err := json.Marshal(policy)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_rotation VALUES(?,?,?,?,?,?)`, "openai", 1, "system", "account-selection-default", []byte(`{"kind":"account-selection-default"}`), raw)
-		return err
-	})
+// Missing user configuration resolves without a write or a fabricated revision.
+func resolveAccountPolicy(ctx context.Context, tx *sql.Tx, provider string) (RotationSnapshot, error) {
+	policy, err := rotationAt(ctx, tx, provider, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RotationSnapshot{Provider: provider, Mode: RotationContinuity, Source: "system_default"}, nil
+	}
+	if err != nil {
+		return RotationSnapshot{}, err
+	}
+	policy.Source = "user"
+	return policy, nil
+}
+func validResolvedPolicy(p RotationSnapshot, provider string) bool {
+	if p.Provider != provider {
+		return false
+	}
+	if p.Mode != RotationContinuity && p.Mode != RotationSequential && p.Mode != RotationHeadroom {
+		return false
+	}
+	return p.Source == "system_default" && p.Revision == 0 && p.Mode == RotationContinuity || p.Source == "user" && p.Revision > 0
 }

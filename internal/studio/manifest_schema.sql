@@ -9,23 +9,23 @@ CREATE TABLE studio_runs (
 CREATE TABLE studio_run_evidence (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
  run_id TEXT NOT NULL REFERENCES studio_runs(run_id),
- command TEXT NOT NULL,
- kind TEXT NOT NULL CHECK(kind IN ('invocation','usage','selection_failure')),
- invocation TEXT NOT NULL,
- reference TEXT NOT NULL,
+ command TEXT NOT NULL CHECK(length(command)>0),
+ kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 64),
+ invocation TEXT NOT NULL CHECK(length(invocation)>0),
+ reference TEXT NOT NULL CHECK(length(reference)>0),
  digest BLOB NOT NULL CHECK(length(digest)=32),
  UNIQUE(run_id,command)
 );
 CREATE TABLE studio_process_approvals (
  id TEXT PRIMARY KEY,
  project TEXT NOT NULL,
- command TEXT NOT NULL,
+ command TEXT NOT NULL CHECK(length(command)>0),
  payload BLOB NOT NULL,
  UNIQUE(project,command)
 );
 CREATE TABLE studio_process_revocations (
  project TEXT NOT NULL,
- command TEXT NOT NULL,
+ command TEXT NOT NULL CHECK(length(command)>0),
  approval TEXT NOT NULL REFERENCES studio_process_approvals(id),
  approver TEXT NOT NULL,
  PRIMARY KEY(project,command)

@@ -40,10 +40,14 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 	}()
 	history := privateHistoryProof{mappings: map[string]NativeCallMapping{}}
 	privateBytes := 0
-	for _, dispatch := range dispatches {
-		material, e := s.privateReplaySource(ctx, c, grant, dispatch, &history)
+	for _, source := range dispatches {
+		material, e := s.privateReplaySource(ctx, c, grant, source.Dispatch, &history)
 		if e != nil {
 			return out, e
+		}
+		if !source.Private {
+			clearPrivateReplay(material)
+			material = nil
 		}
 		out = append(out, material...)
 		for _, p := range material {
@@ -53,13 +57,8 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 			return out, ErrContextCapacity
 		}
 	}
-	if len(out) != len(c.Request.Private) {
-		return out, ErrConflict
-	}
-	for i, p := range out {
-		if p.Ref != c.Request.Private[i] {
-			return out, ErrConflict
-		}
+	if err := validatePrivateRefs(out, c.Request.Private); err != nil {
+		return out, err
 	}
 	if err = history.requireMappings(c.Request, c.Mappings); err != nil {
 		return out, err
@@ -73,7 +72,12 @@ func clearPrivateReplay(material []CodexPrivateMaterial) {
 	}
 }
 
-func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchCommand) (out []string, err error) {
+type privateSource struct {
+	Dispatch string
+	Private  bool
+}
+
+func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchCommand) (out []privateSource, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, c.Lane, c.Run); err != nil {
 			return err
@@ -85,17 +89,17 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if err := oauthDispatchBudget(ctx, tx, c.Run, c.Request); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 ORDER BY s.rowid`, c.Run, cutoff)
+		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>?),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var dispatch string
-			if err := rows.Scan(&dispatch); err != nil {
+			var source privateSource
+			if err := rows.Scan(&source.Dispatch, &source.Private); err != nil {
 				return err
 			}
-			out = append(out, dispatch)
+			out = append(out, source)
 		}
 		return rows.Err()
 	})
@@ -106,12 +110,6 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	common, result, err := s.nativeTurnEvidence(ctx, c.Lane, c.Run, dispatch)
 	if err != nil {
 		return nil, err
-	}
-	if common.Request.Scope != c.Request.Scope {
-		return nil, ErrConflict
-	}
-	if common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration || common.Grant.PrincipalRef != grant.PrincipalRef {
-		return nil, ErrConflict
 	}
 	if result.Terminal.Effect != "ended" || result.Terminal.Reason != "tool_calls" {
 		return nil, ErrConflict
@@ -129,6 +127,9 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	}
 	if err = history.requireSource(c.Request, common, owned); err != nil {
 		return nil, err
+	}
+	if common.Request.Scope != c.Request.Scope || common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration {
+		return nil, nil
 	}
 	return codexContinuationMaterial(common, c.Request.Scope)
 }
@@ -161,4 +162,16 @@ func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, cal
 	}
 	value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(canonical)), Size: uint64(result.Size), Truncated: result.Truncated}
 	return InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value}, nil
+}
+
+func validatePrivateRefs(material []CodexPrivateMaterial, refs []InvocationPrivateRef) error {
+	if len(material) != len(refs) {
+		return ErrConflict
+	}
+	for i, p := range material {
+		if p.Ref != refs[i] {
+			return ErrConflict
+		}
+	}
+	return nil
 }

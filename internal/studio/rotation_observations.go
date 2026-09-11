@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 )
 
 // SelectionObservation excludes claim tokens, credentials, private input and
@@ -85,7 +86,7 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 		return
 	}
 	b, route := s.Binding, material.Route
-	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, FixedAccount: route.FixedAccount, ApprovedPool: route.ApprovedPool, AdmittedPolicyRevision: route.Policy.Revision, Effect: "no_dispatch_evidence"}
+	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, FixedAccount: route.FixedAccount, ApprovedPool: route.ApprovedPool, AdmittedPolicyRevision: strconv.FormatUint(a.SelectionPolicy.Revision, 10), Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
 		var r ReservationResult
 		if err = json.Unmarshal(reservation, &r); err != nil {

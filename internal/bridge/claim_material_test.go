@@ -34,8 +34,7 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 		publish.Routes[i].CatalogRevisions = map[crew.AccountID]string{"account-reference": "catalog"}
 		publish.Routes[i].Provider = "openai"
 		publish.Routes[i].Model = "gpt-4.1-2025-04-14"
-		publish.Routes[i].Policy.Revision = "1"
-		publish.Routes[i].Policy.ID = "openai"
+
 	}
 	revision, err := rt.root.crew.Publish(ctx, publish)
 	if err != nil {

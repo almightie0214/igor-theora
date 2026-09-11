@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"github.com/almightie0214/igor-theora/internal/crew"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -34,7 +33,6 @@ type localAccountObservationRequest struct {
 // Global administration is gated separately from Project mutation authority.
 // No caller-supplied group, auth, grant or raw provider identity is accepted.
 func (h *LocalAPI) accountRoutes(owner *studio.Store) {
-	h.accountConnectionRoutes(owner)
 	h.routes["/api/studio/accounts/observe"] = localRoute{admin: true, mutation: true, execute: localCommand(func(ctx context.Context, c localAccountObservationRequest) (any, error) {
 		observed, err := owner.ObserveCodex(ctx, c.Account)
 		return struct {
@@ -77,33 +75,6 @@ func (h *LocalAPI) accountRoutes(owner *studio.Store) {
 			return h.accountLogin(ctx, action, c)
 		})}
 	}
-}
-
-// Explicit selection connects just this account through Crew's authority. A
-// successful OAuth grant alone never authorizes the entire global registry.
-func (h *LocalAPI) accountConnectionRoutes(owner *studio.Store) {
-	h.routes["/api/studio/accounts/connections"] = localRoute{admin: true, execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
-		return h.accountAuthority.ConnectedAccounts(ctx, crew.ProjectKey(c.Project))
-	})}
-	h.routes["/api/studio/accounts/connect"] = localRoute{admin: true, mutation: true, execute: localCommand(func(ctx context.Context, c localAccountObservationRequest) (any, error) {
-		a, err := owner.Account(ctx, c.Account)
-		if err != nil {
-			return nil, err
-		}
-		if !a.Spec.Active || a.Spec.Auth != studio.AuthReady {
-			return nil, studio.ErrUnavailable
-		}
-		if err := owner.EnsureAccountSelectionPolicy(ctx); err != nil {
-			return nil, err
-		}
-		if err := h.accountAuthority.ConnectAccount(ctx, crew.ProjectKey(c.Project), crew.AccountID(c.Account)); err != nil {
-			return nil, err
-		}
-		return struct {
-			Project flow.ProjectKey
-			Account studio.AccountID
-		}{c.Project, c.Account}, nil
-	})}
 }
 
 type localLoginCommand struct {

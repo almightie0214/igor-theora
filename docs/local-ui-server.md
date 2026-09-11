@@ -25,7 +25,7 @@ go build -o <private-runtime>/theora-ui.exe ./cmd/theora-ui
   -Capacity <existing-runtime-capacity> -StateFile <host-state.json>
 ```
 
-PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, RoleAccounts, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. Capacity는 기존 Flow runtime과 일치하는 명시적 값이어야 한다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
+PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. Capacity는 기존 Flow runtime과 일치하는 명시적 값이어야 한다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
 
 ## 비공개 인증 전달
 

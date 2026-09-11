@@ -274,7 +274,7 @@ M11은 [리뷰 지적 보완 단계](M11-REVIEW-FOLLOWUPS.md)이며, 현재 큐�
 - 담당: Bridge UI / Studio command 소비.
 - 선행: M8-T15.
 - 먼저 읽기: [정본 절](../provider-accounts-and-rotation.md#7-credential와-실행-이력)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 현재 [계정 로그인 계약](../studio-accounts.md#product-login-and-project-connection)에 따라 로그인·다시 로그인·로그아웃과 명시적 프로젝트 연결을 제공한다.
+- 산출물: 현재 [계정 로그인 계약](../studio-accounts.md#product-login-and-global-account-selection)에 따라 로그인·다시 로그인·전역 로그아웃과 역할별 자동·고정·pool 선택을 제공한다.
 - 완료 조건: Secret이 read-back/browser storage/log에 남지 않는다. Disable과 cancel을 구분하고 미정산 account/group을 history 없이 삭제·이동하지 않는다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 

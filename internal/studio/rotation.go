@@ -33,6 +33,7 @@ type RotationSnapshot struct {
 	Provider string
 	Revision uint64
 	Mode     RotationMode
+	Source   string
 }
 
 func (c PolicyCaller) validate() error {
@@ -85,7 +86,7 @@ func (s *Store) PublishRotation(ctx context.Context, caller PolicyCaller, c Rota
 		if latest.Revision != c.ExpectedRevision {
 			return ErrConflict
 		}
-		out = RotationSnapshot{c.Provider, latest.Revision + 1, c.Mode}
+		out = RotationSnapshot{Provider: c.Provider, Revision: latest.Revision + 1, Mode: c.Mode, Source: "user"}
 		raw, _ = json.Marshal(out)
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_rotation VALUES(?,?,?,?,?,?)`, c.Provider, out.Revision, caller.Principal, c.Command, request, raw)
 		return e
@@ -109,7 +110,7 @@ func (s *Store) Rotation(ctx context.Context, caller PolicyCaller, provider stri
 		out, e = rotationAt(ctx, tx, provider, revision)
 		// Revision zero is an unconfigured default, not an admitted policy.
 		if revision == 0 && errors.Is(e, sql.ErrNoRows) {
-			out = RotationSnapshot{Provider: provider, Mode: RotationContinuity}
+			out = RotationSnapshot{Provider: provider, Mode: RotationContinuity, Source: "system_default"}
 			return nil
 		}
 		return e

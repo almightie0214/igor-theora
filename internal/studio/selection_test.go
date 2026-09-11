@@ -26,8 +26,7 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 		t.Fatal(err)
 	}
 	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", CatalogRevisions: catalogs, ApprovedPool: ids}
-	route.Policy.ID = "openai"
-	route.Policy.Revision = "1"
+
 	if fixed {
 		route.FixedAccount = ids[0]
 		route.ApprovedPool = nil
@@ -42,13 +41,14 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "policy", Provider: "openai", Mode: RotationSequential}); err != nil {
+		t.Fatal(err)
+	}
 	m, err := s.Admit(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "policy", Provider: "openai", Mode: RotationSequential}); err != nil {
-		t.Fatal(err)
-	}
+
 	receipts := map[string]ReservationResult{}
 	port := ReservationPort{
 		Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {

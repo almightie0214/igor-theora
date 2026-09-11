@@ -2,7 +2,7 @@ import { recoveryStore, commandStatus } from './recovery-store.js';
 import { RoleSettingsController, roles, roleDraft } from './role-settings-model.js';
 import { arrangeSettingsForm } from './settings-view.js';
 import { mountRoleCards } from './settings-summaries.js';
-import { fastOption, modelLabel, fillChoices, selectionIssues, selectedRoute } from './role-model-picker.js';
+import { fastOption, modelLabel, fillChoices, selectionIssues, selectedRoute, routeModels } from './role-model-picker.js';
 
 export function mountRoleSettings(root) {
   root.className = 'activity-page settings-editor';
@@ -13,7 +13,9 @@ export function mountRoleSettings(root) {
     <form data-role-form class="task-form" hidden>
       <fieldset data-role-fields disabled><legend data-role-title></legend>
         <p data-role-requirements></p>
-        <label for="role-accounts">AI 계정</label><select id="role-accounts" required></select>
+        <label for="role-mode">계정 선택</label><select id="role-mode"><option value="auto">자동 · 전역 로그인 계정</option><option value="fixed">고정 계정</option><option value="pool">계정 pool</option></select>
+        <label for="role-accounts">AI 계정</label><select id="role-accounts"></select>
+        <label for="role-pool">pool 계정 · 여러 개 선택</label><select id="role-pool" multiple></select>
         <label for="role-Model">서비스 · 모델</label><select id="role-Model" required></select>
         <label for="role-Effort">추론 수준</label><select id="role-Effort" required></select>
         <label for="role-Tier">처리 속도</label><select id="role-Tier"></select>
@@ -46,15 +48,19 @@ export function mountRoleSettings(root) {
     find('[data-role-form]').hidden = !draft;
     if (!draft) return;
     const route = draft.route, accounts = model.accounts ?? [];
-    const account = accounts.find(a => a.ID === route.FixedAccount);
-    const choice = account?.Models?.find(m => m.ID === route.Model);
+    const mode = draft.mode ?? (route.FixedAccount ? 'fixed' : route.ApprovedPool?.length ? 'pool' : 'auto');
+    find('#role-mode').value = mode;
+    find('#role-accounts').hidden = mode !== 'fixed'; find('#role-pool').hidden = mode !== 'pool';
+    find('#role-pool').replaceChildren(...accounts.map(a => { const option = new Option(a.Name || '로그인 계정', a.ID); option.selected = route.ApprovedPool?.includes(a.ID); return option; }));
+    const models = routeModels(route, accounts);
+    const choice = models.find(m => m.ID === route.Model);
     const fast = fastOption(choice);
     fillChoices(find('#role-accounts'), accounts.map(a => [a.ID, `${a.Name || '로그인 계정'}${a.Issue ? ' · 확인 필요' : ''}`]), route.FixedAccount, route.ApprovedPool?.length ? '기존 자동 계정 그룹 · 편집할 계정 선택' : '계정 선택');
-    fillChoices(find('#role-Model'), (account?.Models ?? []).map(m => [m.ID, `OpenAI · ${modelLabel(m)}`]), route.Model, '모델 선택');
+    fillChoices(find('#role-Model'), models.map(m => [m.ID, `OpenAI · ${modelLabel(m)}`]), route.Model, '모델 선택');
     fillChoices(find('#role-Effort'), (choice?.Efforts ?? []).map(e => [e, e]), route.Effort, '추론 수준 선택');
     fillChoices(find('#role-Tier'), [['', '표준'], ...(fast ? [[fast.ID, 'Fast']] : [])], route.Tier ?? '', '처리 속도 선택');
     find('[data-role-speed-note]').textContent = fast ? 'Fast · 같은 모델을 더 빠르게 처리하며 사용량이 증가합니다.' : 'Fast · 이 모델/계정의 현재 목록에서 지원이 확인되지 않았습니다.';
-    const issues = selectionIssues(route, accounts);
+    const issues = mode === 'fixed' && !route.FixedAccount || mode === 'pool' && !route.ApprovedPool?.length ? ['사용할 계정을 선택하세요.'] : selectionIssues(route, accounts);
     const conflict = draft.revision !== model.current.Revision;
     const registered = model.current.Registry.Roles.some(r => r.ID === selected);
     find('[data-role-title]').textContent = `${roles.find(([id]) => id === selected)[1]} · 모델 편집`;
@@ -119,9 +125,16 @@ export function mountRoleSettings(root) {
       model.validation = null; model.error = ''; render();
     });
   }
+  find('#role-mode').onchange = event => {
+    const draft = entry(); draft.mode = event.target.value; draft.dirty = true;
+    delete draft.route.FixedAccount; delete draft.route.ApprovedPool; draft.route.CatalogRevisions = {}; render();
+  };
+  find('#role-pool').onchange = event => {
+    const draft = entry(); draft.route.ApprovedPool = [...event.target.selectedOptions].map(o => o.value); draft.dirty = true; render();
+  };
   function readRoutes() {
     const draft = entry();
-    const route = selectedRoute(draft.route, model.accounts ?? [], model.accountPolicy);
+    const route = selectedRoute(draft.route, model.accounts ?? []);
     return [route, ...[...copyTargets].map(id => ({ ...structuredClone(route), Role: id, RequiredCapabilities: roleDraft(model.current, id).RequiredCapabilities ?? [] }))];
   }
   find('[data-role-form]').addEventListener('submit', event => {

@@ -42,7 +42,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 		t.Fatal(err)
 	}
 	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
-	route.Policy.ID, route.Policy.Revision = "openai", "1"
+
 	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded test"}
 	configure(&c, &route)
 	material["Route"], material["Tools"] = route, []string{"workspace.read"}
@@ -53,14 +53,15 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.Admit(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
 	_, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "policy", Provider: "openai", Mode: RotationSequential})
 	if err != nil {
 		t.Fatal(err)
 	}
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil
 	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {

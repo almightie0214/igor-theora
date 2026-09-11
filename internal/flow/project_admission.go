@@ -48,6 +48,9 @@ func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resour
 	if err != nil || reason != "" {
 		return empty, reason, err
 	}
+	if waiting, found, err := prepareWaitingCallClaim(ctx, tx, c, scope, rt); found || err != nil {
+		return waiting, "", err
+	}
 	// Freeze retry time across selection and the Goal claim's final revalidation.
 	clock := *rt
 	now := rt.policy.Now()

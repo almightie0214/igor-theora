@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
-	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func localAPIFixture(t *testing.T, mutate bool) (*LocalAPI, string, *bridgeRuntime) {
@@ -26,7 +25,7 @@ func localAPICapacityFixture(t *testing.T, mutate bool, capacity int) (*LocalAPI
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true, RoleAccounts: []studio.AccountID{"account"},
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}
 	api, token, err := rt.newLocalAPI(cfg, "http://127.0.0.1:1456")
 	if err != nil {

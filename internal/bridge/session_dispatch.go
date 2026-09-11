@@ -192,6 +192,9 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 			return s.bindProcess(ctx, q, w, scope)
 		}
 	}
+	if q.ResumeAgentRun != "" {
+		return s.bindWaitingRun(ctx, q, b)
+	}
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
 	}

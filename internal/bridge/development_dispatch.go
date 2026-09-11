@@ -72,6 +72,9 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		return a.publishDevelopment(ctx, q, b, material, settlement)
 	}
 	c, err := a.developmentResult(ctx, q, b, material)
+	if errors.Is(err, studio.ErrRunWaiting) {
+		return flow.SettleReceipt{}, err
+	}
 	if err != nil {
 		// A failed Git/process/model adapter is not evidence of no effects. Do not
 		// release its workspace or target reservation on a guessed parked result.

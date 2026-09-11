@@ -26,7 +26,7 @@ func TestM10T05OwnDeadlineIsNotCallerCancellation(t *testing.T) {
 	result, err := agent.executeNativeLoop(ctx, command, m, c.Request, func(context.Context, InvocationRequest) (string, error) {
 		t.Fatal("dispatch after deadline")
 		return "", ErrConflict
-	}, initial, agent.finishNativeLoop)
+	}, initial, agent.finishNativeLoop, nil)
 	if err != nil || result.Outcome != "budget_exhausted" || result.Budget.Reason != "time_limit" || !result.Budget.Resumable {
 		t.Fatalf("deadline: %+v %v", result, err)
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/studio"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,20 +18,16 @@ func TestRoleAccountChoicesNonAdmin(t *testing.T) {
 	ctx := context.Background()
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	a, observed := fixtureOperatorAccount(t, rt, "allowed", 1)
-	other, _ := fixtureOperatorAccount(t, rt, "outside", 1)
-	if err := rt.root.crew.ConnectAccount(ctx, "project", crew.AccountID(a.ID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.agents.store.EnsureAccountSelectionPolicy(ctx); err != nil {
-		t.Fatal(err)
-	}
-	api.config.Administrator, api.config.RoleAccounts = false, nil
+	_, _ = fixtureOperatorAccount(t, rt, "outside", 1)
+	api.config.Administrator = false
 	choices := localResult[studio.RoleAccountChoices](t, api, token, "/api/studio/role/accounts", localQuery{Project: "project"})
-	if len(choices.Accounts) != 1 || choices.Accounts[0].ID != a.ID || choices.Accounts[0].CatalogRevision != observed.Catalog.Revision {
+	if len(choices.Accounts) != 2 || !slices.ContainsFunc(choices.Accounts, func(c studio.RoleAccountChoice) bool {
+		return c.ID == a.ID && c.CatalogRevision == observed.Catalog.Revision
+	}) {
 		t.Fatal(choices)
 	}
 	raw, _ := json.Marshal(choices)
-	for _, private := range []string{string(other.ID), a.PrincipalRef, a.CredentialRevision, a.Spec.QuotaGroup} {
+	for _, private := range []string{a.PrincipalRef, a.CredentialRevision, a.Spec.QuotaGroup} {
 		if strings.Contains(string(raw), private) {
 			t.Fatal("private account evidence disclosed")
 		}
@@ -41,7 +38,9 @@ func TestRoleAccountChoicesNonAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := localResult[studio.RoleAccountChoices](t, api, token, "/api/studio/role/accounts", localQuery{Project: "project"})
-	if stale.Accounts[0].Issue != "catalog_refresh_required" || len(stale.Accounts[0].Models) != 0 {
+	if !slices.ContainsFunc(stale.Accounts, func(c studio.RoleAccountChoice) bool {
+		return c.ID == a.ID && c.Issue == "catalog_refresh_required" && len(c.Models) == 0
+	}) {
 		t.Fatal("stale catalog advertised", stale)
 	}
 }
@@ -60,7 +59,7 @@ func assertNonAdminRolePublish(t *testing.T, api *LocalAPI, token string, rt *br
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Model: observed.Catalog.Models[0].ID, Protocol: studio.CodexProtocol, Effort: observed.Catalog.Models[0].Efforts[0], Tier: "priority", FixedAccount: crew.AccountID(a.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(a.ID): observed.Catalog.Revision}, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
+	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Model: observed.Catalog.Models[0].ID, Protocol: studio.CodexProtocol, Effort: observed.Catalog.Models[0].Efforts[0], Tier: "priority", FixedAccount: crew.AccountID(a.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(a.ID): observed.Catalog.Revision}}
 	valid := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", localRoleValidation{Project: "project", Revision: first.Revision, Route: route})
 	if !valid.Valid {
 		t.Fatal(valid)
@@ -71,7 +70,7 @@ func assertNonAdminRolePublish(t *testing.T, api *LocalAPI, token string, rt *br
 
 func assertGlobalAccountCommandsDenied(t *testing.T, api *LocalAPI, token string, id studio.AccountID) {
 	t.Helper()
-	for _, path := range []string{"query", "connections", "connect", "observe", "login/begin", "command"} {
+	for _, path := range []string{"query", "observe", "login/begin", "command"} {
 		w := localRequest(t, api, token, "/api/studio/accounts/"+path, map[string]any{"Project": "project", "Account": id})
 		if w.Code != 403 {
 			t.Fatal("global account authority widened", path, w.Code)

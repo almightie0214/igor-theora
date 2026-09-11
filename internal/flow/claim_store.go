@@ -107,6 +107,9 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 }
 
 func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
+	if r.ResumeAgentRun != "" {
+		return persistWaitingCallClaim(ctx, tx, *r, p, now)
+	}
 	g := r.ExecutionGraph
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(ordinal),0)+1 FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision=? AND node_id=?`, r.Project, g.ID, g.Revision, r.Node).Scan(&r.Ordinal)
 	if err != nil {

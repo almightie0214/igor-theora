@@ -36,11 +36,11 @@ type ExecutionEvidence struct {
 	Digest     [32]byte
 }
 
-func (s *Store) AppendEvidence(ctx context.Context, c EvidenceCommand) (out ExecutionEvidence, err error) {
+func (s *Store) appendEvidence(ctx context.Context, c EvidenceCommand) (out ExecutionEvidence, err error) {
 	if !validKey(c.Command) || !validKey(c.Invocation) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
 		return out, errors.New("invalid evidence identity")
 	}
-	if c.Kind != EvidenceInvocation && c.Kind != EvidenceUsage && c.Kind != EvidenceSelectionFailure {
+	if !validEvidenceKind(c.Kind) {
 		return out, errors.New("unsupported evidence kind")
 	}
 	out = ExecutionEvidence{Run: c.Run, Command: c.Command, Kind: c.Kind, Invocation: c.Invocation, Reference: c.Reference, Digest: c.Digest}
@@ -48,24 +48,8 @@ func (s *Store) AppendEvidence(ctx context.Context, c EvidenceCommand) (out Exec
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
-		var old ExecutionEvidence
-		var digest []byte
-		e := tx.QueryRowContext(ctx, `SELECT sequence,kind,invocation,reference,digest FROM studio_run_evidence WHERE run_id=? AND command=?`, c.Run, c.Command).Scan(&old.Sequence, &old.Kind, &old.Invocation, &old.Reference, &digest)
-		if e == nil {
-			if old.Kind != c.Kind || old.Invocation != c.Invocation || old.Reference != c.Reference || string(digest) != string(c.Digest[:]) {
-				return ErrConflict
-			}
-			out.Sequence = old.Sequence
-			return nil
-		}
-		if !errors.Is(e, sql.ErrNoRows) {
-			return e
-		}
-		result, e := tx.ExecContext(ctx, `INSERT INTO studio_run_evidence(run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?)`, c.Run, c.Command, c.Kind, c.Invocation, c.Reference, c.Digest[:])
-		if e != nil {
-			return e
-		}
-		out.Sequence, e = result.LastInsertId()
+		var e error
+		out, e = appendEvidenceTx(ctx, tx, c)
 		return e
 	})
 	if err != nil {

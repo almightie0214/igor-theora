@@ -17,23 +17,14 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	}
 	contract, _ := flow.DevelopmentContract(stage)
 	b.Output, b.Outcome = contract.Outputs[0], string(contract.Outcomes[0])
-	var m studio.RunManifest
-	var workspace studio.WorktreeReceipt
-	var err error
-	var processAuthority *studio.ProcessToolAuthority
-	if stage == flow.DevelopmentReview {
-		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
-	} else {
-		workspace, err = a.developmentWorkspace(ctx, q, b, material)
-		if err == nil {
-			b.Execution.Workspace = workspace.Path
-			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
-		}
-	}
+	m, workspace, processAuthority, err := a.developmentModelScope(ctx, q, b, material)
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	result, executeErr := a.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress, ProcessAuthority: processAuthority}, a.codex)
+	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress, ProcessAuthority: processAuthority})
+	if errors.Is(executeErr, studio.ErrRunWaiting) {
+		return flow.SettleCommand{}, executeErr
+	}
 	c, err := normalizeAgentResult(q, m, result, b, executeErr)
 	if err != nil || c.Class != "success" {
 		return c, errors.Join(err, executeErr)
@@ -256,4 +247,27 @@ func developmentVerdict(output *studio.LoopOutput, binding flow.ReviewBinding) (
 		return v, studio.ErrConflict
 	}
 	return v, nil
+}
+
+func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ProcessToolAuthority, error) {
+	stage := b.Development.Stage
+	var m studio.RunManifest
+	var workspace studio.WorktreeReceipt
+	var err error
+	var processAuthority *studio.ProcessToolAuthority
+	if q.ResumeAgentRun != "" {
+		m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
+	} else if stage == flow.DevelopmentReview {
+		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
+	} else {
+		workspace, err = a.developmentWorkspace(ctx, q, b, material)
+		if err == nil {
+			b.Execution.Workspace = workspace.Path
+			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
+		}
+	}
+	if err != nil {
+		return m, workspace, processAuthority, err
+	}
+	return m, workspace, processAuthority, nil
 }

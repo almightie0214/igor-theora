@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
+
 	"time"
 )
 
@@ -22,21 +22,15 @@ type RoleAccountChoice struct {
 
 type RoleAccountChoices struct {
 	Accounts []RoleAccountChoice
-	Policy   RolePolicyReference
 }
 
-// RoleAccounts reads only the caller's explicit approved subset. Bridge derives
-// that subset from trusted host and Crew authority, never from client input.
-// No provider observation, refresh, configuration or authentication occurs here.
-func (s *Store) RoleAccounts(ctx context.Context, ids []AccountID) (out RoleAccountChoices, err error) {
+// RoleAccounts reads redacted global registry observations without network or writes.
+func (s *Store) RoleAccounts(ctx context.Context) (out RoleAccountChoices, err error) {
 	out.Accounts = []RoleAccountChoice{}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		policy, e := rotationAt(ctx, tx, "openai", 0)
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		ids, e := globalAccountIDs(ctx, tx)
+		if e != nil {
 			return e
-		}
-		if e == nil {
-			out.Policy = RolePolicyReference{ID: policy.Provider, Revision: strconv.FormatUint(policy.Revision, 10)}
 		}
 		for _, id := range ids {
 			a, e := accountAt(ctx, tx, id)

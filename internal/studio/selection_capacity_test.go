@@ -76,7 +76,7 @@ func assertConcurrentCapRejections(t *testing.T, s *Store, c SelectionCommand, p
 	}
 	wg.Wait()
 	for _, err := range errs {
-		if !errors.Is(err, ErrConflict) {
+		if !errors.Is(err, ErrAccountUnavailable) {
 			t.Errorf("cap mismatch must fail closed: %v", err)
 		}
 	}

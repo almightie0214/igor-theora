@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"sort"
@@ -21,7 +22,13 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 	if route.FixedAccount != "" {
 		ids = []AccountID{route.FixedAccount}
 	}
-	if len(ids) > 100 {
+	if len(ids) == 0 {
+		err := s.transaction(ctx, func(tx *sql.Tx) error { var e error; ids, e = globalAccountIDs(ctx, tx); return e })
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(route.ApprovedPool) > 100 {
 		return nil, ErrConflict
 	}
 	out := make([]selectionCandidate, 0, len(ids))
@@ -45,6 +52,9 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 	if len(out) == 0 && len(unavailable) > 0 {
 		return nil, selectionFailure(ErrAccountUnavailable, uniqueSelectionReasons(unavailable)...)
 	}
+	if len(out) == 0 {
+		return nil, selectionFailure(ErrAccountUnavailable, "account_authentication_required")
+	}
 	return out, nil
 }
 
@@ -58,13 +68,19 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if !accountEligible(a, route) {
 		return out, unavailableAccount(a)
 	}
+	if err := s.quotaAvailable(ctx, a); err != nil {
+		return out, err
+	}
 	a, err = s.PrepareCodexGrant(ctx, a, false)
 	if err != nil {
 		return out, codexCandidateError(route, err)
 	}
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
+	if errors.Is(err, ErrUnavailable) {
+		return out, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable")
+	}
 	if err != nil {
-		return out, err
+		return out, codexCandidateError(route, err)
 	}
 	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
 	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {

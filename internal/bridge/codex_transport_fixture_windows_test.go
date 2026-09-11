@@ -102,7 +102,6 @@ func (f *productionWireFixture) inference(r *http.Request) (string, error) {
 	account := r.Header.Get("Authorization")
 	f.mu.Lock()
 	f.sends[account]++
-	turn := f.sends[account]
 	f.bodies = append(f.bodies, raw)
 	f.mu.Unlock()
 	if f.block != nil {
@@ -113,7 +112,7 @@ func (f *productionWireFixture) inference(r *http.Request) (string, error) {
 		case <-f.block:
 		}
 	}
-	stream := productionStream(turn%2 == 1)
+	stream := productionStream(!fixtureHasToolResults(raw))
 	if f.privateReplay {
 		stream = productionPrivateStream(stream, f.compactTerminal)
 	}
@@ -156,4 +155,17 @@ func productionStream(tool bool) string {
 		fmt.Fprintf(&out, "data: %s\n\n", raw)
 	}
 	return out.String()
+}
+
+func fixtureHasToolResults(raw []byte) bool {
+	var request struct{ Input []struct{ Type string } }
+	if json.Unmarshal(raw, &request) != nil {
+		return false
+	}
+	for _, item := range request.Input {
+		if item.Type == "function_call_output" {
+			return true
+		}
+	}
+	return false
 }

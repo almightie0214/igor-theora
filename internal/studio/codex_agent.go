@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -21,18 +22,32 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 		return r, ErrConflict
 	}
 	c.CodexComposition = true
+	if saved, found, err := e.resumeCodexWait(ctx, c, http, m); found || err != nil {
+		return saved, err
+	}
 	var fresh bool
 	r, fresh, err = e.store.beginLoop(ctx, c)
 	if err != nil || !fresh {
 		return r, err
 	}
+	return e.executeCodexPrepared(ctx, c, m, http, r)
+}
+func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand, m RunManifest, http *CodexExecutor, r LoopResult) (LoopResult, error) {
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)
 	defer cancel()
-	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget))
+	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
 	if err != nil || view.State != "ready" {
+		if errors.Is(err, ErrAccountUnavailable) {
+			r.InvocationOrdinal++
+			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
+				return r, saveErr
+			}
+			waitErr := e.store.saveCodexWait(caller, c, InvocationRequest{}, &r, err)
+			return r, waitErr
+		}
 		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed(), err)
 	}
 	bound, err := e.store.bindCodexLoop(ctx, c, view)
@@ -51,15 +66,16 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 		}
 		return e.finishNativeLoop(caller, c, r)
 	}
-	return e.executeNativeLoop(ctx, bound, m, *view.Invocation, e.codexDispatch(http, c, view.ID, selected), r, finish)
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected}
+	return e.executeNativeLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
 }
 
 func validNativeProgress(p ProgressPolicy) bool {
 	return p.Revision != "" && p.WindowSteps > 0 && p.WindowSteps <= 1<<32
 }
 
-func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary) (ContextView, SelectionReceipt, error) {
-	first := fmt.Sprintf("%s-inv-1", c.Run)
+func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
+	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
 	selected, reservation, err := e.store.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http"}, e.reservations)
 	if err != nil {
 		return ContextView{}, selected, err
@@ -84,34 +100,6 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 	}
 	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork})
 	return view, selected, err
-}
-
-func (e *AgentExecutor) codexDispatch(http *CodexExecutor, c LoopCommand, view string, first SelectionReceipt) NativeInvocationDispatch {
-	var mappings []NativeCallMapping
-	return func(ctx context.Context, input InvocationRequest) (string, error) {
-		selected := first
-		if input.ID != first.Binding.Invocation {
-			var reservation ReservationResult
-			var err error
-			selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}
-			selected, reservation, err = e.store.SelectCall(ctx, selection, e.reservations)
-			if err != nil {
-				return "", e.store.recordSelectionFailure(ctx, selection, err)
-			}
-			if reservation.ReservationID == "" {
-				return "", e.store.recordSelectionFailure(ctx, selection, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
-			}
-		}
-		account, err := e.store.Account(ctx, AccountID(selected.Binding.Route.Account))
-		if err != nil {
-			return "", err
-		}
-		out, err := http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: input, Mappings: mappings, ContextView: view})
-		if out.OAuth != nil {
-			mappings = append(mappings, out.OAuth.Mappings...)
-		}
-		return out.Dispatch, err
-	}
 }
 
 // An error is never itself evidence. Store verifies that preparation still owns

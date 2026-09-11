@@ -19,26 +19,39 @@ export function routeSummary(route, accounts) {
   const speed = !route.Tier ? '표준' : fast.every(Boolean) ? 'Fast' : fast.some(Boolean) ? '계정별 Fast 지원 불일치' : '관측된 Fast 옵션과 불일치';
   return { model: names.size === 1 ? modelLabel(models[0]) : '계정별 모델 표시 이름 불일치', speed };
 }
-export function selectionIssues(route, accounts) {
-  const account = accounts.find(a => a.ID === route.FixedAccount);
-  if (!account) return ['이 프로젝트에서 사용할 계정을 선택하세요. 계정이 없다면 설정 → AI 계정에서 프로젝트에 연결하세요.'];
-  if (account.Issue === 'account_access_denied') return ['계정 연결이 해제되었거나 사용할 수 없습니다. 설정 → AI 계정에서 다시 로그인하세요.'];
-  if (account.Issue || !account.CatalogRevision) return ['모델 목록이 없거나 만료됐습니다. 설정 → AI 계정에서 모델·사용량을 새로고침한 뒤 이 화면을 새로고침하세요.'];
-  const model = account.Models?.find(m => m.ID === route.Model);
-  if (!model) return ['선택한 계정이 지원하는 모델을 다시 선택하세요.'];
-  const issues = [];
-  if (!model.Efforts?.includes(route.Effort)) issues.push('이전 추론 수준을 지원하지 않습니다. 지원되는 추론 수준을 선택하세요.');
-  if (!(route.Tier === '' || route.Tier == null) && route.Tier !== fastOption(model)?.ID) issues.push('이전 Fast/처리 옵션을 지원하지 않습니다. 표준 또는 지원되는 Fast를 직접 선택하세요.');
-  return issues;
+// Auto offers the union; explicit pools require a supported combination on every member.
+export function routeAccounts(route, accounts) {
+ const ids = route.FixedAccount ? [route.FixedAccount] : route.ApprovedPool ?? [];
+ return ids.length ? ids.map(id => accounts.find(a => a.ID === id)).filter(Boolean) : accounts;
 }
-export function selectedRoute(draft, accounts, policy) {
-  const issues = selectionIssues(draft, accounts);
-  if (issues.length) throw new Error(issues.join(' '));
-  const account = accounts.find(a => a.ID === draft.FixedAccount);
-  if (!account.Provider || !account.Protocol || !policy?.ID || !policy.Revision) throw new Error('서비스 연결 정보를 새로고침하세요.');
-  const route = { ...structuredClone(draft), Provider: account.Provider, Protocol: account.Protocol, CatalogRevisions: { [account.ID]: account.CatalogRevision }, Policy: structuredClone(policy) };
-  delete route.ApprovedPool;
-  return route;
+export function routeModels(route, accounts) {
+ const members = routeAccounts(route, accounts).filter(a => !a.Issue && a.CatalogRevision);
+ const models = new Map();
+ for (const a of members) for (const m of a.Models ?? []) {
+  const old = models.get(m.ID);
+  if (!old) models.set(m.ID, structuredClone(m));
+  else { old.Efforts = [...new Set([...old.Efforts, ...m.Efforts])]; old.Tiers = [...new Set([...old.Tiers, ...m.Tiers])]; old.TierOptions = [...(old.TierOptions ?? []), ...(m.TierOptions ?? [])]; }
+ }
+ return [...models.values()];
+}
+export function selectionIssues(route, accounts) {
+ const members = routeAccounts(route, accounts);
+ if (!members.length) return ['로그인 계정의 모델 관측이 없습니다. 설정 → AI 계정에서 로그인하고 모델을 새로고침하세요.'];
+ const supported = a => !a.Issue && a.CatalogRevision && a.Models?.some(m => m.ID === route.Model && m.Efforts?.includes(route.Effort) && m.Tiers?.includes(route.Tier ?? ''));
+ const explicit = route.FixedAccount || route.ApprovedPool?.length;
+ if ((explicit ? members.every(supported) : members.some(supported)) && (!explicit || members.length === (route.FixedAccount ? 1 : route.ApprovedPool.length))) return [];
+ return ['선택한 범위에서 모델·추론 수준·처리 속도의 지원이 확인되지 않았습니다. 모델 목록과 계정 상태를 확인하세요.'];
+}
+export function selectedRoute(draft, accounts) {
+ const issues = selectionIssues(draft, accounts);
+ if (issues.length) throw new Error(issues.join(' '));
+ const members = routeAccounts(draft, accounts);
+ const account = members.find(a => !a.Issue && a.Models?.some(m => m.ID === draft.Model && m.Efforts?.includes(draft.Effort) && m.Tiers?.includes(draft.Tier ?? '')));
+ const route = { ...structuredClone(draft), Provider: account.Provider, Protocol: account.Protocol, CatalogRevisions: {} };
+ if (route.FixedAccount) { delete route.ApprovedPool; route.CatalogRevisions[account.ID] = account.CatalogRevision; }
+ else if (route.ApprovedPool?.length) { for (const a of members) route.CatalogRevisions[a.ID] = a.CatalogRevision; }
+ else { delete route.FixedAccount; delete route.ApprovedPool; }
+ return route;
 }
 
 // Retain unsupported prior values visibly; changing a model never changes effort

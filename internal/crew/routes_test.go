@@ -10,7 +10,7 @@ import (
 )
 
 func routeFixture() RoleRoutePreference {
-	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}, Policy: RoutePolicyReference{ID: "rotation", Revision: "1"}}
+	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}}
 }
 
 func TestRouteRevisionReopen(t *testing.T) {
@@ -36,12 +36,11 @@ func TestRouteRevisionReopen(t *testing.T) {
 	c.Routes[0].ApprovedPool = nil
 	c.Routes[0].FixedAccount = "account-a"
 	c.Routes[0].CatalogRevisions = map[AccountID]string{"account-a": "catalog-a"}
-	c.Routes[0].Policy.Revision = "2"
 	second, err := store.Publish(ctx, c)
 	if err != nil || second.Revision != 2 || second.Digest == first.Digest {
 		t.Fatalf("new revision: %+v %v", second, err)
 	}
-	if first.Routes[0].Model != "model" || first.Routes[0].Policy.Revision != "1" {
+	if first.Routes[0].Model != "model" {
 		t.Fatal("old material changed")
 	}
 	second.Routes[0].FixedAccount = "caller-mutation"
@@ -71,15 +70,12 @@ func assertRouteHistory(t *testing.T, path string, first ConfigRevision) {
 func TestRouteRejectsInvalidWithoutWrite(t *testing.T) {
 	cases := map[string]func(*RoleRoutePreference){
 		"both":                 func(r *RoleRoutePreference) { r.FixedAccount = "account-a" },
-		"neither":              func(r *RoleRoutePreference) { r.ApprovedPool = nil },
 		"duplicate account":    func(r *RoleRoutePreference) { r.ApprovedPool = []AccountID{"a", "a"} },
 		"empty account":        func(r *RoleRoutePreference) { r.ApprovedPool = []AccountID{""} },
 		"invalid fixed":        func(r *RoleRoutePreference) { r.ApprovedPool = nil; r.FixedAccount = "bad account" },
 		"unknown role":         func(r *RoleRoutePreference) { r.Role = "missing" },
 		"empty provider":       func(r *RoleRoutePreference) { r.Provider = "" },
 		"invalid model":        func(r *RoleRoutePreference) { r.Model = string([]byte{0xff}) },
-		"empty policy":         func(r *RoleRoutePreference) { r.Policy.ID = "" },
-		"empty revision":       func(r *RoleRoutePreference) { r.Policy.Revision = "" },
 		"duplicate capability": func(r *RoleRoutePreference) { r.RequiredCapabilities = []Capability{"x", "x"} },
 	}
 	for name, change := range cases {

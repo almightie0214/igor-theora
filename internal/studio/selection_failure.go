@@ -54,7 +54,7 @@ func (s *Store) recordSelectionFailure(ctx context.Context, c SelectionCommand, 
 	defer cancel()
 	for _, reason := range selectionFailureReasons(cause) {
 		raw, _ := json.Marshal([]string{string(c.Run), c.Invocation, reason})
-		_, err := s.AppendEvidence(persist, EvidenceCommand{Lane: c.Lane, Run: c.Run, Command: "selection-failure/" + c.Invocation + "/" + reason, Kind: EvidenceSelectionFailure, Invocation: c.Invocation, Reference: reason, Digest: sha256.Sum256(raw)})
+		_, err := s.appendEvidence(persist, EvidenceCommand{Lane: c.Lane, Run: c.Run, Command: "selection-failure/" + c.Invocation + "/" + reason, Kind: EvidenceSelectionFailure, Invocation: c.Invocation, Reference: reason, Digest: sha256.Sum256(raw)})
 		if err != nil {
 			return errors.Join(cause, err)
 		}

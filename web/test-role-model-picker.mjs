@@ -10,10 +10,10 @@ assert.equal(fastOption(model).ID, 'priority');
 assert.equal(fastOption({ ...model, Tiers: [''] }), undefined, 'display metadata alone cannot grant Fast');
 assert.deepEqual(selectedRoute(draft, [account], policy).CatalogRevisions, { a: 'observed' });
 assert.equal(draft.Protocol, undefined, 'projection does not mutate the draft');
-assert.match(selectionIssues(draft, [])[0], /프로젝트/);
-assert.match(selectionIssues(draft, [{ ...account, Issue: 'account_access_denied' }])[0], /로그인/);
-assert.match(selectionIssues(draft, [{ ...account, Issue: 'catalog_refresh_required' }])[0], /만료/);
-assert.equal(selectionIssues({ ...draft, Effort: 'low', Tier: 'fast' }, [account]).length, 2);
+assert.match(selectionIssues(draft, [])[0], /로그인/);
+assert.match(selectionIssues(draft, [{ ...account, Issue: 'account_access_denied' }])[0], /지원/);
+assert.match(selectionIssues(draft, [{ ...account, Issue: 'catalog_refresh_required' }])[0], /지원/);
+assert.equal(selectionIssues({ ...draft, Effort: 'low', Tier: 'fast' }, [account]).length, 1);
 assert.equal(selectionIssues({ ...draft, Tier: '' }, [account]).length, 0);
 
 const pool = { ...draft, FixedAccount: '', ApprovedPool: ['a', 'b'] };

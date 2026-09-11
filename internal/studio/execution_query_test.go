@@ -19,11 +19,11 @@ func TestExecutionQueryHistoryEvidenceReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	evidence := EvidenceCommand{Lane: command.Lane, Run: manifest.ID, Command: "usage", Kind: EvidenceUsage, Invocation: "invocation", Reference: "usage/1", Digest: [32]byte{1}}
-	first, err := s.AppendEvidence(ctx, evidence)
+	first, err := s.appendEvidence(ctx, evidence)
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicate, err := s.AppendEvidence(ctx, evidence)
+	duplicate, err := s.appendEvidence(ctx, evidence)
 	if err != nil || duplicate != first {
 		t.Fatal("duplicate evidence", duplicate, err)
 	}

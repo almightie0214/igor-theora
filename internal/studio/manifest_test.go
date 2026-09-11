@@ -26,7 +26,7 @@ func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
 	c := crew.PublishCommand{Project: "p", Command: "config", SchemaVersion: crew.ConfigSchemaVersion,
 		Registry:  crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}, Profiles: []crew.AgentProfile{{ID: "profile", Agent: "a", Role: role, Output: crew.OutputReview, Tendency: crew.TendencyDeep}}},
 		Contracts: []crew.RoleContract{{Role: role, Repository: t.TempDir(), Path: "roles/reviewer/agent.md", Content: "review", Digest: sha256.Sum256([]byte("review"))}},
-		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[crew.AccountID]string{"account": "catalog"}, FixedAccount: "account", Policy: crew.RoutePolicyReference{ID: "policy", Revision: "1"}}},
+		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[crew.AccountID]string{"account": "catalog"}, FixedAccount: "account"}},
 		Materials: []crew.ProfileMaterial{{Profile: "profile"}}}
 	rev, err := cs.Publish(ctx, c)
 	if err != nil {
@@ -134,16 +134,16 @@ func TestManifestEvidenceSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := EvidenceCommand{Lane: c.Lane, Run: m.ID, Command: "usage", Kind: EvidenceUsage, Invocation: "invocation-1", Reference: "usage/1", Digest: sha256.Sum256([]byte("usage"))}
-	first, err := s.AppendEvidence(ctx, e)
+	first, err := s.appendEvidence(ctx, e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.AppendEvidence(ctx, e)
+	again, err := s.appendEvidence(ctx, e)
 	if err != nil || first != again {
 		t.Fatal("replay", err)
 	}
 	e.Reference = "changed"
-	if _, err = s.AppendEvidence(ctx, e); !errors.Is(err, ErrConflict) {
+	if _, err = s.appendEvidence(ctx, e); !errors.Is(err, ErrConflict) {
 		t.Fatal("conflict", err)
 	}
 	page, err := s.QueryEvidence(ctx, c.Lane, m.ID, 0, 10)

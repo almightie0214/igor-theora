@@ -8,7 +8,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, 
 const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes', 'Materials'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
 export const roles = [['implementer', '구현'], ['reviewer', '독립 검토'], ['fixer', '수정'], ['maestro-conductor', '예외 조정']];
 export function roleDraft(config, role) {
-  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {}, Policy: { ID: '', Revision: '' } });
+  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {} });
 }
 export class RoleSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
@@ -43,9 +43,8 @@ export class RoleSettingsController {
   }
   async accountChoices() {
     const result = await this.api('/api/studio/role/accounts', { Project: this.project });
-    if (result?.Project !== this.project || !Array.isArray(result.Accounts) || !result.Policy) throw new Error('프로젝트 계정을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
+    if (result?.Project !== this.project || !Array.isArray(result.Accounts)) throw new Error('로그인 계정을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
     this.accounts = copy(result.Accounts);
-    this.accountPolicy = structuredClone(result.Policy);
     return this.accounts;
   }
   async observeAccounts(ids) {
@@ -56,7 +55,7 @@ export class RoleSettingsController {
       const accounts = await this.accountChoices();
       return ids.map(id => {
         const a = accounts.find(a => a.ID === id);
-        if (!a) throw new Error('이 프로젝트에서 사용할 수 없는 계정입니다. 관리자에게 계정 연결을 요청하세요.');
+        if (!a) throw new Error('로그인 계정을 찾지 못했습니다. 계정 목록을 새로고침하세요.');
         if (a.Issue || !a.CatalogRevision) throw new Error('저장된 모델 목록이 없거나 만료됐습니다. 관리자에게 AI 계정 화면에서 모델·사용량 새로고침을 요청하세요.');
         return { Account: id, Revision: a.CatalogRevision, Models: a.Models };
       });

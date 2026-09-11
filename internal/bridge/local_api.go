@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/almightie0214/igor-theora/internal/crew"
 	"io"
 	"mime"
 	"net"
@@ -15,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
-	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 // LocalAPIConfig is trusted host configuration, never an HTTP command. Authority
@@ -33,9 +31,7 @@ type LocalAPIConfig struct {
 	AuthorityRevision string
 	Mutations         bool
 	Administrator     bool
-	// RoleAccounts is the trusted Project allowlist for newly selected accounts.
-	// Existing Crew-approved accounts remain selectable; empty never means all.
-	RoleAccounts   []studio.AccountID
+
 	CrewCeiling    flow.ExecutionLimits
 	ProjectCeiling flow.ExecutionLimits
 }
@@ -50,14 +46,13 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
-	permissions      *sessionPermissions
-	accountAuthority crew.Root
-	mu               sync.RWMutex
-	closed           bool
-	session          *OperatorCommands
-	config           LocalAPIConfig
-	routes           map[string]localRoute
-	changed          func()
+	permissions *sessionPermissions
+	mu          sync.RWMutex
+	closed      bool
+	session     *OperatorCommands
+	config      LocalAPIConfig
+	routes      map[string]localRoute
+	changed     func()
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
@@ -78,7 +73,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	if err != nil {
 		return nil, "", err
 	}
-	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute), accountAuthority: rt.root.crew}
+	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute)}
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
 	h.accountRoutes(rt.agents.store)

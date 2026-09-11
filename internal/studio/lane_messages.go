@@ -177,9 +177,14 @@ func (s *Store) bindLaneMessages(ctx context.Context, lane LaneRef, run AgentRun
 	return
 }
 
-func (e *AgentExecutor) dispatchNativeInbox(ctx context.Context, c LoopCommand, input *InvocationRequest, dispatch NativeInvocationDispatch) (string, error) {
+func (e *AgentExecutor) dispatchNativeInbox(ctx context.Context, c LoopCommand, input *InvocationRequest, dispatch NativeInvocationDispatch, prepare func(context.Context, *InvocationRequest) error) (string, error) {
 	if err := e.store.appendLaneMessageInput(ctx, c, input); err != nil {
 		return "", err
+	}
+	if prepare != nil {
+		if err := prepare(ctx, input); err != nil {
+			return "", err
+		}
 	}
 	return dispatch(ctx, *input)
 }

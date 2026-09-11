@@ -17,9 +17,6 @@ func (h *LocalAPI) publishRoleSettings(ctx context.Context, owner crew.Root, run
 	if receipt, err := owner.PublishReceipt(ctx, c); !errors.Is(err, sql.ErrNoRows) {
 		return receipt, err
 	}
-	if err := h.authorizeCrewAccounts(ctx, owner, c); err != nil {
-		return crew.ConfigRevision{}, err
-	}
 	base, err := owner.QueryCurrent(ctx, c.Project)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return base, err

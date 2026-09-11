@@ -5,7 +5,7 @@ const actions = ['create', 'rename', 'configure', 'disable', 'disconnect'];
 // Never retain arbitrary response fields or provider diagnostics in UI state.
 function account(value) {
   if (!value || !value.ID || !revision(value.Revision) || typeof value.Active !== 'boolean') throw new Error('account evidence');
-  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority', 'Concurrency', 'Connected'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
+  return Object.fromEntries(['ID', 'Revision', 'Name', 'Provider', 'Auth', 'Active', 'Priority', 'Concurrency'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
 }
 export function loginDestination(value) {
   const url = new URL(value);
@@ -24,10 +24,9 @@ export class AccountSettingsController {
     if (this.busy) return;
     this.busy = true; this.freshness = 'loading'; this.error = ''; this.changed();
     try {
-      const [result, connections] = await Promise.all([this.api(`${base}/query`, { Project: this.project }), this.api(`${base}/connections`, { Project: this.project })]);
-      if (!Array.isArray(connections)) throw new Error('connections');
+      const result = await this.api(`${base}/query`, { Project: this.project });
       if (result?.Project !== this.project || typeof result.Mutations !== 'boolean' || !Array.isArray(result.Accounts)) throw new Error('evidence');
-      this.accounts = result.Accounts.map(account).map(a => ({ ...a, Connected: connections.includes(a.ID) })); this.mutations = result.Mutations; this.freshness = 'current';
+      this.accounts = result.Accounts.map(account); this.mutations = result.Mutations; this.freshness = 'current';
     } catch { this.freshness = 'stale'; this.error = '계정을 불러오지 못했습니다. 연결과 관리 권한을 확인한 뒤 새로고침하세요.'; }
     finally { this.busy = false; this.changed(); }
   }
@@ -95,18 +94,6 @@ export class AccountSettingsController {
     } catch { this.error = '로그인 창을 열지 못했거나 응답을 확인하지 못했습니다. 상태 확인 또는 취소 후 다시 로그인하세요. 확인할 수 없으면 5분 뒤 다시 시도하세요.'; }
     finally { this.busy = false; this.changed(); }
   }
-  async connect(id) {
-    if (!this.canMutate) return;
-    this.busy = true; this.error = ''; this.changed();
-    try {
-      const result = await this.api(`${base}/connect`, { Project: this.project, Account: id });
-      if (result?.Project !== this.project || result.Account !== id) throw new Error('connection');
-    } catch { this.error = '로그인은 완료됐지만 프로젝트 연결을 확인하지 못했습니다. 이 프로젝트에서 사용을 눌러 다시 연결하세요.'; }
-    finally { this.busy = false; this.changed(); }
-    if (this.error) return;
-    await this.refresh();
-    await this.observe(id);
-  }
   async loginAction(action) {
     if (this.busy || !this.login?.ID || !['status', 'cancel'].includes(action) || (action === 'cancel' && !this.mutations)) return;
     this.busy = true; this.error = ''; this.changed();
@@ -121,7 +108,7 @@ export class AccountSettingsController {
     finally { this.busy = false; this.changed(); }
     if (activated) {
       await this.refresh();
-      if (this.login.Account && this.canMutate) await this.connect(this.login.Account);
+      if (this.login.Account && this.canMutate) await this.observe(this.login.Account);
     }
   }
 }

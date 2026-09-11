@@ -17,6 +17,9 @@ type FailureDisposition struct {
 }
 
 func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
+	if quotaDispatch(e) {
+		return FailureDisposition{Class: RateLimited, Scope: "group", Action: "wait", ReconciliationRequired: e.OAuth == nil || !e.OAuth.NoDispatch && e.OAuth.Result.Terminal.Effect != "ended"}
+	}
 	if e.OAuth != nil && (e.OAuth.NoDispatch || e.OAuth.Result.Terminal.Effect == "ended") {
 		return FailureDisposition{}
 	}
@@ -27,6 +30,9 @@ func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
 // read from the journal, never supplied by the model. Candidate remains pinned to
 // the admitted model/pool. CredentialRevision identifies a repaired auth failure.
 type FailureAdmission struct {
+	Current            CallBinding
+	UsageSettled       bool
+	QuotaAvailable     bool
 	Command            SelectionCommand
 	Candidate          SelectionRoute
 	CredentialRevision string
@@ -64,6 +70,10 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 		return err
 	}
 	for _, request := range requests {
+		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
+		request.UsageSettled = s.failureUsageSettled(ctx, c)
+		a, accountErr := s.Account(ctx, AccountID(candidate.Account))
+		request.QuotaAvailable = accountErr == nil && s.quotaAvailable(ctx, a) == nil
 		if authorize == nil {
 			return ErrConflict
 		}
@@ -100,7 +110,7 @@ func failureAdmissions(rows *sql.Rows, c SelectionCommand, candidate SelectionRo
 		previous := e.Reservation.Binding
 		sameScope := failureScopeMatches(d.Scope, selection, candidate, credential)
 		if previous.AgentRun == string(c.Run) || (previous.Project == project && previous.RunID == run) || sameScope {
-			requests = append(requests, FailureAdmission{c, candidate, credential, e, d})
+			requests = append(requests, FailureAdmission{Command: c, Candidate: candidate, CredentialRevision: credential, Previous: e, Disposition: d})
 		}
 	}
 	return requests, rows.Err()

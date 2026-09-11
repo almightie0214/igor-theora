@@ -13,7 +13,9 @@ import (
 func TestExecutionProjectionReconnect(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "publish", Bundle: harnessBundle()})
-	config := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", crewRuntimeFixture(t))
+	seed := crewRuntimeFixture(t)
+	seed.Routes = nil
+	config := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", seed)
 	request := ExecutionProjectionRequest{Project: "project", Goal: "goal", Limit: 1}
 	first := localResult[ExecutionProjection](t, api, token, "/api/execution/query", request)
 	if first.Flow.Status != "ok" || first.Crew.Data.Revision != config.Revision || first.Studio.Status != "ok" || first.Maestro.Status != "unavailable" {

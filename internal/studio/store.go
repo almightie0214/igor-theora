@@ -41,11 +41,13 @@ var ErrConflict = errors.New("Studio command identity conflict")
 // No raw journal or cross-agent query surface is exposed.
 type Store struct {
 	codexNetwork
-	db        *sql.DB
-	writer    sync.Mutex
-	closed    bool
-	refreshMu sync.Mutex
-	refreshes map[AccountID]*refreshFlight
+	db             *sql.DB
+	writer         sync.Mutex
+	closed         bool
+	refreshMu      sync.Mutex
+	refreshes      map[AccountID]*refreshFlight
+	availabilityMu sync.Mutex
+	availability   chan struct{}
 }
 
 //go:embed lane_messages_schema.sql

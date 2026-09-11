@@ -27,7 +27,7 @@ func TestRoleFastProjectionBindingAndWire(t *testing.T) {
 
 func roleFastChoice(t *testing.T, s *Store, id AccountID) (RoleAccountChoice, CatalogTier) {
 	t.Helper()
-	choices, err := s.RoleAccounts(context.Background(), []AccountID{id})
+	choices, err := s.RoleAccounts(context.Background())
 	if err != nil || len(choices.Accounts) != 1 {
 		t.Fatalf("choices: %+v %v", choices, err)
 	}
@@ -46,7 +46,7 @@ func roleFastChoice(t *testing.T, s *Store, id AccountID) (RoleAccountChoice, Ca
 func TestRoleFastExactValidationPreservesRun(t *testing.T) {
 	s, command, _ := productionRouteFixture(t)
 	a, fast := roleFastChoice(t, s, command.Prepared.ID)
-	check := RoleRouteCheck{Provider: a.Provider, Protocol: a.Protocol, Model: a.Models[0].ID, Effort: "high", Tier: fast.ID, Policy: RolePolicyReference{"openai", "1"}, Accounts: map[AccountID]string{a.ID: a.CatalogRevision}}
+	check := RoleRouteCheck{Provider: a.Provider, Protocol: a.Protocol, Model: a.Models[0].ID, Effort: "high", Tier: fast.ID, Accounts: map[AccountID]string{a.ID: a.CatalogRevision}}
 	valid, err := s.ValidateRoleRoute(context.Background(), check)
 	if err != nil || !valid.Valid {
 		t.Fatalf("observed Fast not selectable: %+v %v", valid, err)

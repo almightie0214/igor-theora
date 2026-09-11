@@ -16,10 +16,7 @@ func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	a, observed := fixtureOperatorAccount(t, rt, "save", 1)
-	api.config.RoleAccounts = []studio.AccountID{a.ID}
-	if err := rt.agents.store.EnsureAccountSelectionPolicy(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+
 	c := crewRuntimeFixture(t)
 	for i := range c.Registry.Roles {
 		c.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
@@ -29,7 +26,7 @@ func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
 	}
 	c.Routes = nil
 	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
-	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Protocol: studio.CodexProtocol, Model: observed.Catalog.Models[0].ID, Effort: "high", Tier: "priority", FixedAccount: crew.AccountID(a.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(a.ID): observed.Catalog.Revision}, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
+	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Protocol: studio.CodexProtocol, Model: observed.Catalog.Models[0].ID, Effort: "high", Tier: "priority", FixedAccount: crew.AccountID(a.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(a.ID): observed.Catalog.Revision}}
 	c.Command, c.ExpectedRevision, c.Routes = "save-fast", first.Revision, []crew.RoleRoutePreference{route}
 	c.Routes[0].Tier = "fast" // UI aliases cannot bypass final server validation.
 	if w := localRequest(t, api, token, "/api/crew/publish", c); w.Code != 409 {

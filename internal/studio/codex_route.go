@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 )
@@ -13,18 +12,6 @@ import (
 func validateCodexRoute(r admittedRoute) error {
 	if r.Provider != "openai" || r.Protocol != CodexProtocol || !validKey(r.Model) || !validKey(r.Effort) || !codexImplemented(r.RequiredCapabilities) {
 		return ErrUnavailable
-	}
-	ids := r.ApprovedPool
-	if r.FixedAccount != "" {
-		ids = []AccountID{r.FixedAccount}
-	}
-	if len(ids) != len(r.CatalogRevisions) {
-		return ErrConflict
-	}
-	for _, id := range ids {
-		if !validKey(r.CatalogRevisions[id]) {
-			return ErrConflict
-		}
 	}
 	return nil
 }
@@ -38,7 +25,14 @@ func (s *Store) selectCodexCatalog(ctx context.Context, a AccountSnapshot, route
 	}
 	var selected CatalogRoute
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		o, err := loadCodexCatalog(ctx, tx, route.CatalogRevisions[a.ID])
+		choice, err := storedRoleAccount(ctx, tx, a)
+		if err != nil {
+			return err
+		}
+		if choice.Issue != "" {
+			return selectionFailure(ErrAccountUnavailable, "catalog_refresh_required")
+		}
+		o, err := loadCodexCatalog(ctx, tx, choice.CatalogRevision)
 		if err != nil {
 			return err
 		}
@@ -151,12 +145,6 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 		return input, ErrConflict
 	}
 	c := selected.Catalog
-	if selected.Binding.Invocation != fmt.Sprintf("%s-inv-1", run) {
-		return input, ErrConflict
-	}
-	if route.CatalogRevisions[AccountID(selected.Binding.Route.Account)] != c.CatalogRevision {
-		return input, ErrConflict
-	}
 	input.Version, input.ID = InvocationVersion, selected.Binding.Invocation
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol

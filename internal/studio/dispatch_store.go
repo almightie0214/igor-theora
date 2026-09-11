@@ -32,6 +32,9 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		if e = recordDispatchProjection(ctx, tx, out.Reservation.Binding, "response", EvidenceInvocation, raw); e != nil {
 			return e
 		}
+		if e := recordQuotaLimit(ctx, tx, out); e != nil {
+			return e
+		}
 		if out.OAuth != nil {
 			return saveOAuthMeter(ctx, tx, out)
 		}

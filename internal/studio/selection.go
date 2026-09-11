@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strconv"
 )
 
 // CallBinding is an opaque Flow reservation request, translated by Bridge.
@@ -31,6 +30,7 @@ type SelectionCommand struct {
 	Attempt uint32
 }
 type SelectionReceipt struct {
+	PreviousInvocation string `json:",omitempty"`
 	ID                 string
 	Policy             RotationSnapshot
 	Cursor             uint64
@@ -48,6 +48,7 @@ type SelectionCapacity struct {
 	Used, Capacity uint64
 }
 type ReservationPort struct {
+	CurrentOrigin    func(context.Context, NodeRunRequest) (CallBinding, error)
 	AuthorizeFailure func(context.Context, FailureAdmission) error
 	Availability     func(context.Context, SelectionRoute) (SelectionCapacity, error)
 	Reserve          func(context.Context, CallBinding) (ReservationResult, error)
@@ -130,14 +131,12 @@ func (s *Store) recordReservation(ctx context.Context, id string, result Reserva
 }
 
 type admittedRoute struct {
-	continuation           bool
 	Provider, Model        string
 	Protocol, Effort, Tier string
 	CatalogRevisions       map[AccountID]string
 	RequiredCapabilities   []Capability
 	ApprovedPool           []AccountID
 	FixedAccount           AccountID
-	Policy                 struct{ ID, Revision string }
 }
 
 // Execution accepts only the current route shape. Unknown snapshot fields are
@@ -165,11 +164,8 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	}
 	route := material.Route
 	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
-	revision, e := strconv.ParseUint(route.Policy.Revision, 10, 64)
-	if err == nil {
-		err = e
-	}
-	if err == nil && (revision == 0 || route.Policy.ID != route.Provider || (len(route.ApprovedPool) == 0) == (route.FixedAccount == "")) {
+	revision := m.Admission.SelectionPolicy.Revision
+	if err == nil && (!validResolvedPolicy(m.Admission.SelectionPolicy, route.Provider) || len(route.ApprovedPool) > 0 && route.FixedAccount != "") {
 		err = ErrConflict
 	}
 	if err == nil {
@@ -183,9 +179,13 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	if err != nil {
 		return out, err
 	}
-	route, err = s.codexRunSelectionRoute(ctx, c, route)
-	if err != nil {
-		return out, err
+	origin := manifest.Admission.Origin.NodeRun
+	originBinding := CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch}
+	if port.CurrentOrigin != nil {
+		originBinding, err = port.CurrentOrigin(ctx, *origin)
+		if err != nil {
+			return out, err
+		}
 	}
 	candidates, err := s.selectionCandidates(ctx, c, route, port)
 	if err != nil {
@@ -200,10 +200,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 			out = replay
 			return nil
 		}
-		policy, e := rotationAt(ctx, tx, route.Provider, revision)
-		if e != nil {
-			return e
-		}
+		policy := manifest.Admission.SelectionPolicy
 		var cursor uint64
 		e = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(cursor),0) FROM studio_selections WHERE provider=? AND policy_revision=?`, route.Provider, revision).Scan(&cursor)
 		if e != nil {
@@ -213,11 +210,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		choiceCursor, e := codexSelectionCursor(ctx, tx, route, revision, cursor)
-		if e != nil {
-			return e
-		}
-		chosen, reason, e := chooseAccount(candidates, policy.Mode, choiceCursor, previous, route.FixedAccount)
+		chosen, reason, e := chooseAccount(candidates, policy.Mode, cursor, previous, route.FixedAccount)
 		if e != nil {
 			return e
 		}
@@ -232,12 +225,12 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		origin := manifest.Admission.Origin.NodeRun
-		if route.continuation {
-			reason = "run_continuity"
-		}
-		binding := CallBinding{Project: origin.Project, CommandID: id, RunID: origin.RunID, ClaimToken: origin.ClaimToken, Epoch: origin.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: chosen.route}
+		binding := CallBinding{Project: originBinding.Project, CommandID: id, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: chosen.route}
 		out = SelectionReceipt{ID: id, Policy: policy, Cursor: cursor + 1, AccountRevision: current.Revision, CredentialRevision: current.CredentialRevision, Reason: reason, Binding: binding}
+		out.PreviousInvocation, e = previousInvocation(ctx, tx, c.Run)
+		if e != nil {
+			return e
+		}
 		out.Catalog = chosen.catalog
 		raw, _ := json.Marshal(out)
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_selections VALUES(?,?,?,?,?,?,?,?,?,?)`, id, c.Run, c.Invocation, c.Dispatch, policy.Provider, revision, out.Cursor, request, raw, c.Attempt)
@@ -259,4 +252,13 @@ func previousAccount(ctx context.Context, tx *sql.Tx, run AgentRunID) (AccountID
 		return "", err
 	}
 	return AccountID(receipt.Binding.Route.Account), nil
+}
+
+func previousInvocation(ctx context.Context, tx *sql.Tx, run AgentRunID) (string, error) {
+	var invocation string
+	err := tx.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&invocation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return invocation, err
 }

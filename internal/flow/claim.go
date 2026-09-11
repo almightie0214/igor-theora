@@ -29,6 +29,7 @@ type ClaimCommand struct {
 	Resources map[NodeID]ExecutionResources `json:",omitzero"`
 }
 type ExecutionRequest struct {
+	ResumeAgentRun  string `json:",omitempty"`
 	Project         ProjectKey
 	Goal            GoalID
 	Task            TaskID
@@ -121,8 +122,10 @@ func (r Root) claimPrepared(ctx context.Context, c ClaimCommand, digest [32]byte
 			receipt.Reason = reason
 			return persistCommand(ctx, tx, c.Project, c.CommandID, string(c.Goal), "", digest, receipt)
 		}
-		if err = loadContinuation(ctx, tx, &request); err != nil {
-			return err
+		if request.ResumeAgentRun == "" {
+			if err = loadContinuation(ctx, tx, &request); err != nil {
+				return err
+			}
 		}
 		now := rt.policy.Now()
 		if err := persistClaim(ctx, tx, &request, rt.policy, now); err != nil {

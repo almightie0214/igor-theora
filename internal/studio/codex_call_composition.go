@@ -1,0 +1,115 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"reflect"
+)
+
+// One call uses the same immutable selection for context, credentials and send.
+// Portable transcript and completed Tool receipts survive every principal change.
+type codexCallComposer struct {
+	agent    *AgentExecutor
+	http     *CodexExecutor
+	command  LoopCommand
+	view     ContextView
+	selected SelectionReceipt
+	mappings []NativeCallMapping
+}
+
+func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
+	if input.ID == p.selected.Binding.Invocation {
+		return nil
+	}
+	c := p.command
+	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http"}
+	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
+	if err != nil {
+		return p.agent.store.recordSelectionFailure(ctx, selection, err)
+	}
+	if reservation.ReservationID == "" {
+		return p.agent.store.recordSelectionFailure(ctx, selection, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
+	}
+	next, err := p.agent.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: input.Instructions, Content: input.Content, Required: input.Required, Budget: input.Budget})
+	if err != nil {
+		return err
+	}
+	if next.Scope == input.Scope {
+		next.Private = input.Private
+	}
+	if next.Scope != input.Scope || next.RouteRevision != input.RouteRevision {
+		view, err := p.agent.store.bindCallContext(ctx, c, p.view, selected, next, p.mappings)
+		if err != nil {
+			return err
+		}
+		p.view = view
+	}
+	p.selected, *input = selected, next
+	return nil
+}
+func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationRequest) (string, error) {
+	c := p.command
+	account, err := p.agent.store.Account(ctx, AccountID(p.selected.Binding.Route.Account))
+	if err != nil {
+		return "", err
+	}
+	out, err := p.http.Dispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: p.selected.ID, Prepared: account, Request: input, Mappings: p.mappings, ContextView: p.view.ID})
+	if out.OAuth != nil {
+		p.mappings = append(p.mappings, out.OAuth.Mappings...)
+	}
+	return out.Dispatch, err
+}
+
+// This internal runtime boundary rebinds only an already protected transcript.
+// Public context editing still cannot change principal or execution authority.
+func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, mappings []NativeCallMapping) (ContextView, error) {
+	if old.Invocation == nil || !reflect.DeepEqual(old.Invocation.Instructions, request.Instructions) {
+		return ContextView{}, ErrConflict
+	}
+	if err := validateSelectedCodexRequest(selection, request); err != nil {
+		return ContextView{}, err
+	}
+	if len(request.Private) != 0 && request.Scope != old.Invocation.Scope {
+		return ContextView{}, ErrConflict
+	}
+	account, err := s.Account(ctx, AccountID(selection.Binding.Route.Account))
+	if err != nil {
+		return ContextView{}, err
+	}
+	private, err := s.resolvePrivateReplay(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selection.ID, Prepared: account, Request: request, Mappings: mappings})
+	if err != nil {
+		return ContextView{}, err
+	}
+	defer clearPrivateReplay(private)
+	wire, err := EncodeCodexInvocation(request, mappings, private)
+	if err != nil {
+		return ContextView{}, err
+	}
+	next := old
+	next.Previous, next.ID = old.ID, ""
+	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, selection.ID, c.Run).Scan(&raw); err != nil {
+			return err
+		}
+		var head string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, c.Run).Scan(&head); err != nil {
+			return err
+		}
+		if head != old.ID {
+			return ErrConflict
+		}
+		observation, err := admitCodexCapacity(ctx, tx, request, wire)
+		if err != nil {
+			return err
+		}
+		next.Observation = observation
+		if err := saveContextView(ctx, tx, &next); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next.ID, c.Run, old.ID)
+		return err
+	})
+	return next, err
+}

@@ -45,11 +45,11 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 	if err != nil || !fresh {
 		return r, err
 	}
-	return e.executeNativeLoop(ctx, c, m, input, dispatch, r, e.finishNativeLoop)
+	return e.executeNativeLoop(ctx, c, m, input, dispatch, r, e.finishNativeLoop, nil)
 }
 
 // The caller owns the durable loop/budget fence and exact request binding.
-func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error) (r LoopResult, err error) {
+func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error, prepare func(context.Context, *InvocationRequest) error) (r LoopResult, err error) {
 	r = initial
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
@@ -60,6 +60,9 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 		r.ContextView = m.Admission.ContextView
 	}
 	p := newProgressTracker(c.Progress, r.ContextView)
+	if r.Progress.Step != 0 {
+		p.checkpoint = r.Progress
+	}
 	defer func() {
 		if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
@@ -78,12 +81,12 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 		}
 	}()
 	ctx = withWorkspaceObservation(ctx)
-	err = e.runNativeTurns(ctx, c, input, dispatch, p, &r)
+	err = e.runNativeTurns(ctx, c, input, dispatch, p, &r, prepare)
 	return r, err
 }
 
-func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch NativeInvocationDispatch, p *progressTracker, r *LoopResult) (err error) {
-	for step := uint64(1); ; step++ {
+func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch NativeInvocationDispatch, p *progressTracker, r *LoopResult, prepare func(context.Context, *InvocationRequest) error) (err error) {
+	for {
 		if err = ctx.Err(); err != nil {
 			r.Outcome = "cancelled"
 			return err
@@ -91,13 +94,14 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if stopped, stopErr := e.store.nativeBudgetStop(ctx, c, r); stopped || stopErr != nil {
 			return stopErr
 		}
-		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, step)
-		id, callErr := e.dispatchNativeInbox(ctx, c, &input, dispatch)
+		r.InvocationOrdinal++
+		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal)
+		id, callErr := e.dispatchNativeInbox(ctx, c, &input, dispatch, prepare)
 		if id != "" {
 			r.Dispatches = append(r.Dispatches, id)
 		}
 		if callErr != nil {
-			return e.parkNativeContext(ctx, c, input, callErr, r)
+			return e.nativeCallFailure(ctx, c, input, id, callErr, r)
 		}
 		evidence, readErr := e.store.DispatchEvidence(ctx, c.Lane, c.Run, id)
 		if readErr != nil {
@@ -188,7 +192,8 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 		budget.Checkpoint, budget.CheckpointRun = r.Progress, c.Run
 	}
 	r.Budget = &budget
-	if r.Outcome == "interrupted" || r.Outcome == "cancelled" {
+	switch r.Outcome {
+	case "interrupted", "cancelled", "quota_wait":
 		return nil
 	}
 	if len(budget.Unsettled) != 0 || len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
@@ -197,4 +202,11 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 		return ErrConflict
 	}
 	return e.store.saveLoop(persist, r)
+}
+
+func (e *AgentExecutor) nativeCallFailure(ctx context.Context, c LoopCommand, input InvocationRequest, id string, cause error, r *LoopResult) error {
+	if c.CodexComposition && e.store.isCallWait(ctx, c, id, cause) {
+		return e.store.saveCodexWait(ctx, c, input, r, cause)
+	}
+	return e.parkNativeContext(ctx, c, input, cause, r)
 }

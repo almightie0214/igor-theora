@@ -31,8 +31,8 @@ func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
 	request.Route.FixedAccount = "not-approved"
 	request.Route.CatalogRevisions = map[crew.AccountID]string{"not-approved": "catalog"}
 	denied := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", request)
-	if denied.Valid || len(denied.Issues) != 1 || denied.Issues[0].Code != "account_not_allowed" {
-		t.Fatal("Project subset not enforced")
+	if denied.Valid || len(denied.Issues) != 1 || denied.Issues[0].Code != "unsupported_provider_protocol_capability" {
+		t.Fatal("unobserved route accepted")
 	}
 	request.Revision++
 	if w := localRequest(t, api, token, "/api/studio/role/validate", request); w.Code != 409 {

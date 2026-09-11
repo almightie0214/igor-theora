@@ -9,14 +9,13 @@ export function mountAccountSettings(shell) {
   const root = shell.slot('global-settings');
   root.classList.add('settings-editor-body');
   root.innerHTML = `<h3>AI 계정</h3>
-    <p>OpenAI에 로그인하면 이 프로젝트에서 사용할 모델을 불러옵니다.</p>
+    <p>OpenAI에 로그인하면 모든 프로젝트에서 사용할 모델을 불러옵니다.</p>
     <button type="button" data-account-login disabled>OpenAI 로그인</button>
     <button type="button" data-account-refresh disabled>새로고침</button>
     <p data-account-freshness role="status"></p>
     <label for="account-choice">연결 계정</label><select id="account-choice" disabled></select>
     <p data-account-current role="status"></p>
     <div class="settings-actions"><button type="button" data-account-relogin disabled>다시 로그인</button>
-    <button type="button" data-account-connect disabled>이 프로젝트에서 사용</button>
     <button type="button" data-account-observe disabled>모델·사용량 새로고침</button></div>
     <p>로그아웃하면 Theora가 보관한 연결을 해제합니다. 다른 프로젝트에서도 이 계정의 새 호출이 중지됩니다. OpenAI 웹사이트에서는 로그아웃되지 않습니다. 진행 중인 호출과 사용 이력은 보존됩니다.</p>
     <label><input id="account-confirm" type="checkbox">다른 프로젝트에도 연결 해제가 적용됨을 확인했습니다.</label>
@@ -45,11 +44,10 @@ export function mountAccountSettings(shell) {
     find('[data-account-refresh]').disabled = model.busy;
     find('[data-account-login]').disabled = !mutable || activeLogin();
     find('[data-account-relogin]').disabled = !mutable || !a || activeLogin();
-    find('[data-account-connect]').disabled = !mutable || !ready || a.Connected;
     find('[data-account-observe]').disabled = !mutable || !ready;
     find('[data-account-disconnect]').disabled = !mutable || !a || a.Auth === 'revoked' || !find('#account-confirm').checked;
     find('[data-account-freshness]').textContent = model.freshness === 'current' ? (model.mutations ? '계정 상태를 확인했습니다.' : '읽기 전용 · 계정 관리 권한이 필요합니다.') : '계정 상태를 확인하려면 새로고침하세요.';
-    find('[data-account-current]').textContent = a ? `${accountLabel(a)} · ${ready ? (a.Connected ? '이 프로젝트에서 사용 가능' : '프로젝트 연결 필요') : '다시 로그인 필요'}` : '로그인하여 계정을 연결하세요.';
+    find('[data-account-current]').textContent = a ? `${accountLabel(a)} · ${ready ? '모든 프로젝트에서 사용 가능' : '다시 로그인 필요'}` : '로그인하여 계정을 연결하세요.';
     find('[data-account-command]').textContent = commandStatus(model, '저장됨 · 로그아웃했습니다. 진행 중이던 호출 결과는 별도로 확인하세요.');
     find('[data-account-retry]').hidden = !model.command.retryable;
     find('[data-account-retry]').disabled = model.busy;
@@ -88,7 +86,6 @@ export function mountAccountSettings(shell) {
   find('[data-account-refresh]').onclick = () => model?.refresh();
   find('#account-choice').onchange = () => { find('#account-confirm').checked = false; render(); };
   find('#account-confirm').onchange = render;
-  find('[data-account-connect]').onclick = () => action(() => model.connect(selected().ID));
   find('[data-account-observe]').onclick = () => action(() => model.observe(selected().ID));
   find('[data-account-disconnect]').onclick = () => action(() => model.submit('disconnect', { Account: selected().ID, Revision: selected().Revision }));
   find('[data-account-retry]').onclick = () => model?.retry();

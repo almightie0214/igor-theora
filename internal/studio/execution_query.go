@@ -11,6 +11,7 @@ import (
 // ExecutionRun exposes immutable history identity without claim tokens, private
 // context, credentials or host filesystem paths from the admission manifest.
 type ExecutionRun struct {
+	WaitReasons        []string `json:",omitempty"`
 	ID                 AgentRunID
 	NodeRun            string
 	Goal               string
@@ -48,6 +49,9 @@ func (s *Store) QueryExecution(ctx context.Context, project string, after int64,
 			return e
 		}
 		for i := range out.Runs {
+			if out.Runs[i].WaitReasons, e = executionWaitReasons(ctx, tx, out.Runs[i].ID); e != nil {
+				return e
+			}
 			if out.Runs[i].Diagnostics, e = executionDispatchObservations(ctx, tx, out.Runs[i].ID); e != nil {
 				return e
 			}
@@ -139,4 +143,20 @@ func executionEvents(ctx context.Context, tx *sql.Tx, project string, after int6
 		out.Next = item.Sequence
 	}
 	return rows.Err()
+}
+
+func executionWaitReasons(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]string, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT w.snapshot FROM studio_codex_waits w JOIN studio_loops l ON l.run_id=w.run_id WHERE w.run_id=? AND w.state='waiting' AND l.result IS NULL`, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var saved codexWaitSnapshot
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil, err
+	}
+	return saved.Result.WaitReasons, nil
 }

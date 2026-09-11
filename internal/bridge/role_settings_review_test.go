@@ -56,15 +56,15 @@ func TestRoleAccountPublishReplayAfterRemoval(t *testing.T) {
 	}
 }
 
-func TestRoleAccountPublishEmptyAllowlist(t *testing.T) {
+func TestRoleAccountPublishNeedsObservedModel(t *testing.T) {
 	api, token, _ := localAPIFixture(t, true)
-	api.config.RoleAccounts = nil // trusted session configuration before any request
-	if w := localRequest(t, api, token, "/api/crew/publish", crewRuntimeFixture(t)); w.Code != 403 {
-		t.Fatal("empty allowlist admitted bootstrap accounts")
+
+	if w := localRequest(t, api, token, "/api/crew/publish", crewRuntimeFixture(t)); w.Code != 409 {
+		t.Fatal("unobserved model admitted")
 	}
 }
 
-func TestRoleAccountPublishCannotExpandApproval(t *testing.T) {
+func TestRoleAccountPublishRejectsUnobservedRoute(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	ctx := context.Background()
 	c := crewRuntimeFixture(t)
@@ -75,15 +75,15 @@ func TestRoleAccountPublishCannotExpandApproval(t *testing.T) {
 	c.Command, c.ExpectedRevision = "inject-account", first.Revision
 	c.Routes[0].FixedAccount = "outside"
 	c.Routes[0].CatalogRevisions = map[crew.AccountID]string{"outside": "catalog"}
-	if w := localRequest(t, api, token, "/api/crew/publish", c); w.Code != 403 {
-		t.Fatalf("allowlist bypass: %d %s", w.Code, w.Body.String())
+	if w := localRequest(t, api, token, "/api/crew/publish", c); w.Code != 409 {
+		t.Fatalf("unobserved model accepted: %d %s", w.Code, w.Body.String())
 	}
 	current := localResult[crew.ConfigRevision](t, api, token, "/api/crew/current", localQuery{Project: "project"})
 	if current.Revision != first.Revision {
 		t.Fatal("rejected publish advanced Crew")
 	}
 	result := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", localRoleValidation{Project: "project", Revision: current.Revision, Route: c.Routes[0]})
-	if len(result.Issues) != 1 || result.Issues[0].Code != "account_not_allowed" {
+	if len(result.Issues) != 1 || result.Issues[0].Code != "unsupported_provider_protocol_capability" {
 		t.Fatalf("injected account laundered: %+v", result)
 	}
 }

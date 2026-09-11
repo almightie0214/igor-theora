@@ -1,0 +1,68 @@
+package bridge
+
+import (
+	"context"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func (a *agentRuntime) resumedRunManifest(ctx context.Context, q flow.ExecutionRequest) (studio.RunManifest, error) {
+	if _, err := a.root.flow.ReadClaimMaterial(ctx, q); err != nil {
+		return studio.RunManifest{}, err
+	}
+	m, err := a.store.RunManifest(ctx, string(q.Project), studio.AgentRunID(q.ResumeAgentRun))
+	if err != nil {
+		return m, err
+	}
+	n := m.Admission.Origin.NodeRun
+	if n == nil || n.RunID != q.RunID || n.Project != string(q.Project) || n.Node != string(q.Node) || n.Task != string(q.Task) || n.Goal != string(q.Goal) || n.ExecutorKey != q.ExecutorKey {
+		return studio.RunManifest{}, studio.ErrConflict
+	}
+	return m, nil
+}
+func (s *developmentSession) bindWaitingRun(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
+	m, err := s.rt.agents.resumedRunManifest(ctx, q)
+	if err != nil {
+		return b, err
+	}
+	b.Execution = m.Admission.Execution
+	b.Crew, err = s.exactSessionCrew(ctx, m)
+	if err != nil {
+		return b, err
+	}
+	if b.Development != nil && b.Development.Stage != flow.DevelopmentReview {
+		w, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
+		if err != nil {
+			return b, err
+		}
+		if err := s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, EffectKeys: []string{w.Repository}}); err != nil {
+			return b, err
+		}
+		b.Development.Workspace = &w
+	}
+	return b, nil
+}
+func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, studio.WorktreeReceipt, *studio.ProcessToolAuthority, error) {
+	m, err := a.resumedRunManifest(ctx, q)
+	if err != nil {
+		return m, studio.WorktreeReceipt{}, nil, err
+	}
+	var w studio.WorktreeReceipt
+	var authority *studio.ProcessToolAuthority
+	if b.Development.Stage != flow.DevelopmentReview {
+		if b.Development.Workspace == nil {
+			return m, w, nil, studio.ErrConflict
+		}
+		w = *b.Development.Workspace
+		if err := studio.ValidateWorktreeReceipt(ctx, w); err != nil {
+			return m, w, nil, err
+		}
+		if b.ProcessTools {
+			if b.BindProcess == nil {
+				return m, w, nil, studio.ErrProcessAuthority
+			}
+			_, authority, err = b.BindProcess(ctx, w, m.Admission.Execution)
+		}
+	}
+	return m, w, authority, err
+}
