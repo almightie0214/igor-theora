@@ -33,7 +33,7 @@ export function createAPI(bearer, transport = fetch) {
       // committed mutation, so only an exact replay may resolve their outcome.
       let code = `HTTP ${response.status}`;
       try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) code += ` · ${body.Error}`; } catch { /* Non-JSON authority response. */ }
-      throw Object.assign(new Error(code), { definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
+      throw Object.assign(new Error(code), { status: response.status, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
     }
     return response.json();
   };

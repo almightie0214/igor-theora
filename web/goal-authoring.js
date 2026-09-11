@@ -13,7 +13,7 @@ export function mountGoalAuthoring(root, refreshed) {
       <p data-error="Description" class="field-error" id="error-Description"></p>
       <label for="goal-template">작업 방식</label><select id="goal-template" data-field="Template"></select>
       <p data-template-description class="muted"></p><p data-error="Template" class="field-error" id="error-Template"></p>
-      <div data-authoring-tasks></div><p data-error="Tasks" class="field-error" id="error-Tasks"></p>
+      <div data-authoring-tasks data-field="Tasks" tabindex="-1" aria-describedby="error-Tasks"></div><p data-error="Tasks" class="field-error" id="error-Tasks"></p>
       <button type="button" data-add-task>작업 추가</button>
     </fieldset><div class="authoring-actions"><button type="submit" data-preview-goal>등록 전 구성 확인</button>
     <button type="button" data-reload-templates>작업 방식 다시 불러오기</button></div></form>
@@ -70,6 +70,7 @@ export function mountGoalAuthoring(root, refreshed) {
         input.setAttribute('aria-describedby', error.id); card.append(label, input, error);
       }
       const predecessors = document.createElement('fieldset'); predecessors.dataset.field = `${prefix}.Predecessors`;
+      predecessors.tabIndex = -1;
       predecessors.append(textElement('legend', '먼저 완료해야 하는 작업 (선택)'));
       const checks = document.createElement('div'); checks.dataset.dependencies = index; checks.className = 'authoring-dependencies'; predecessors.append(checks);
       const error = textElement('p', ''); error.dataset.error = `${prefix}.Predecessors`; error.id = `error-${prefix}.Predecessors`; error.className = 'field-error';

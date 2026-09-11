@@ -1,4 +1,5 @@
 export const emptyTask = () => ({ Title: '', Content: '', Predecessors: [] });
+const sizeError = () => ({ Field: 'Tasks', Message: '전체 입력이 너무 큽니다. 작업 내용이나 작업 수를 줄인 뒤 다시 확인하세요.' });
 
 // Only user text and the exact registration retry are stored, never credentials.
 // The API closure follows authentication renewal for the same Project.
@@ -38,6 +39,11 @@ export class GoalAuthoring {
   }
   async preview() {
     if (this.locked) return;
+    // Match the server's raw JSON body ceiling before transport so the user can
+    // correct the draft even if a proxy returns a non-JSON 413 response.
+    if (new TextEncoder().encode(JSON.stringify(this.draft)).byteLength > 4 * 1024 * 1024) {
+      this.errors = [sizeError()]; this.state = 'editing'; this.message = ''; this.changed(); return;
+    }
     this.busy = true; this.errors = []; this.message = ''; this.changed();
     try {
       const result = await this.api('/api/authoring/preview', structuredClone(this.draft));
@@ -45,7 +51,10 @@ export class GoalAuthoring {
       this.errors = result.Errors || [];
       this.state = this.errors.length ? 'editing' : 'review';
       this.save();
-    } catch { this.message = '구성을 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요.'; }
+    } catch (error) {
+      if (error.status === 413) { this.errors = [sizeError()]; this.state = 'editing'; }
+      else this.message = '구성을 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요.';
+    }
     finally { this.busy = false; this.changed(); }
   }
   async publish() {
@@ -67,7 +76,9 @@ export class GoalAuthoring {
       this.save();
     } catch (error) {
       if (!wasPending && error.definitive) {
-        this.state = 'review'; this.message = '등록하지 못했습니다. 연결 권한을 확인하고 다시 등록하세요.';
+        this.state = error.status === 413 ? 'editing' : 'review';
+        if (error.status === 413) { this.errors = [sizeError()]; this.message = ''; }
+        else this.message = '등록하지 못했습니다. 연결 권한을 확인하고 다시 등록하세요.';
       } else this.message = '등록 결과가 미확정입니다. 연결 후 같은 등록의 결과를 확인하세요.';
       this.save();
     } finally { this.busy = false; this.changed(); }

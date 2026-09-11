@@ -39,3 +39,16 @@ const broken = new GoalAuthoring('p', api, () => {}, () => {}, { getItem: () => 
 broken.state = 'review';
 const before = calls.length; await broken.publish(); assert.equal(calls.length, before, 'persist before sending');
 console.log('PASS: authoring preview, persistence, unknown response/rejected retry, exact replay, duplicate suppression, storage failure');
+
+const large = new GoalAuthoring('large', api, () => {}, () => {}, storage);
+large.draft.Tasks = Array.from({ length: 75 }, () => ({ Title: '작업', Content: '가'.repeat(20000), Predecessors: [] }));
+const largeCalls = calls.length;
+await large.preview();
+assert.equal(calls.length, largeCalls, 'UTF-8 payload over 4 MiB is diagnosed before sending');
+assert.equal(large.errors[0].Field, 'Tasks'); assert.equal(large.state, 'editing');
+large.draft.Tasks = [ { Title: 'A', Content: 'body', Predecessors: [] } ];
+large.api = async () => { throw Object.assign(Error('413'), { status: 413, definitive: true }); };
+await large.preview(); assert.equal(large.errors[0].Field, 'Tasks', 'server 413 remains an input error');
+large.state = 'review'; await large.publish(); assert.equal(large.errors[0].Field, 'Tasks'); assert.equal(large.state, 'editing');
+large.state = 'pending'; await large.publish(); assert.equal(large.state, 'pending', '413 replay cannot settle a prior uncertain commit');
+console.log('PASS: aggregate UTF-8 request ceiling and server 413 field mapping');
