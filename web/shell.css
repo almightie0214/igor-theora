@@ -1043,6 +1043,10 @@ main {
   outline: 1.5px dashed var(--success);
   outline-offset: 4px;
 }
+.graph-card[data-relation]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+}
 .graph-card[data-state="succeeded"] {
   background: color-mix(in srgb, var(--success-bg) 28%, var(--surface));
 }
@@ -1497,7 +1501,8 @@ main {
   }
 }
 @media (forced-colors: active) {
-  :focus-visible {
+  :focus-visible,
+  .graph-card[data-relation]:focus-visible {
     outline-color: Highlight;
   }
   .task-edge {

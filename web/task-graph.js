@@ -244,7 +244,8 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const { positions, routes, width, height } = graphLayout(goal.Bundle, heights);
     const svg = svgElement('svg', { width, height, 'aria-label': '작업 의존성 그래프' });
     svg.dataset.taskCanvas = ''; svg.dataset.goal = goal.Bundle.ID;
-    svg.dataset.layoutWidth = width; svg.dataset.layoutHeight = height;
+    const complete = tasks.length === goal.Bundle.Tasks.length;
+    if (complete) { svg.dataset.layoutWidth = width; svg.dataset.layoutHeight = height; }
     const markerID = `task-arrow-${++canvasIdentity}`;
     const defs = svgElement('defs', {});
     const marker = svgElement('marker', { id: markerID, markerWidth: 6, markerHeight: 6, refX: 5, refY: 3, orient: 'auto' });
@@ -275,7 +276,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       if (![...cards.values()].some(card => card.getBoundingClientRect().width)) return;
       const measured = new Map([...cards].map(([id, card]) => [id, card.offsetHeight]));
       const layout = graphLayout(goal.Bundle, measured);
-      svg.dataset.layoutWidth = layout.width; svg.dataset.layoutHeight = layout.height;
+      if (complete) { svg.dataset.layoutWidth = layout.width; svg.dataset.layoutHeight = layout.height; }
       for (const box of svg.querySelectorAll('foreignObject')) {
         const p = layout.positions.get(box.firstElementChild.dataset.task);
         for (const key of ['x', 'y', 'width', 'height']) box.setAttribute(key, p[key]);
@@ -287,7 +288,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       }
       viewport.remeasure();
     });
-    for (const card of cards.values()) resize.observe(card);
+    for (const card of cards.values()) resize.observe(card, { box: 'border-box' });
     viewports.push({ ...viewport, dispose() { resize.disconnect(); viewport.dispose(); } });
     const legend = element('p', '✓ 선택 종료점 · 점선 외곽: 의존성상 병렬 가능 · 연결선: 선행 완료 후 진행', 'graph-legend');
     container.append(viewport.root, legend);

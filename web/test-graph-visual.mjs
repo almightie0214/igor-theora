@@ -13,6 +13,7 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
   };
   const captures = new Map();
   const shot = async (name, selector) => {
+    if (selector) await evaluate(`document.querySelector('${selector}').scrollIntoView({block:'start',inline:'nearest'})`);
     await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
     const clip = selector && await evaluate(`(() => { const b=document.querySelector('${selector}').getBoundingClientRect(); return {x:b.x+scrollX,y:b.y+scrollY,width:1100,height:420,scale:1}; })()`);
     const result = await command('Page.captureScreenshot', clip ? { clip, captureBeyondViewport: true } : { captureBeyondViewport: false });
@@ -22,6 +23,7 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
   await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
   const metrics = [];
   for (const count of [14, 28, 'selfhost']) {
+    await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     await command('Page.navigate', { url: origin + '/reference.html' });
     await wait('!!document.querySelector("#dataset-size")');
     await evaluate(`s.large=${count === 28}; seedTasks(); s.filterGoal='all'; s.inspectOpen=false; s.selected='D'; s.endpoints=new Set(['D']); s.scopeHighlight=false; render()`);
@@ -72,6 +74,14 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
       await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
       metrics.push({dataset:count,scope:'preview',...await inspectGraph(evaluate)});
       assert.ok(await evaluate(`document.querySelectorAll('.task-edge[data-scope=included]').length>0`));
+      // Expanded preview evidence occupies vertical space. Capture its graph in
+      // a taller viewport, and verify the crop is not hidden by an outer scroller.
+      await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1600, deviceScaleFactor: 1, mobile: false });
+      await evaluate(`document.querySelector('.task-graph-scroll').scrollIntoView({block:'start'})`);
+      await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+      const visible = await evaluate(`(() => {const c=document.querySelector('.task-graph-scroll').getBoundingClientRect(),p=document.querySelector('[data-goals]').getBoundingClientRect();return [c.top,p.top,c.top+420,p.bottom];})()`);
+      assert.ok(visible[0]>=visible[1]-1&&visible[2]<=visible[3]+1, 'scope capture is visible inside its outer scroll area: '+visible);
+      await evaluate(`document.querySelector('.task-graph-scroll').scrollTo(0,0)`);
       await shot(`actual-${count}-scope`, '.task-graph-scroll');
     }
   }

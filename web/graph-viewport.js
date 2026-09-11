@@ -16,12 +16,16 @@ export function graphViewport(svg, state, selectedTask) {
   const level = document.createElement('output');
   level.dataset.zoomLevel = '';
   level.setAttribute('aria-label', 'Graph 확대 비율');
-  let bounds;
+  let bounds, restoredPosition;
   function visible() { return scroll.isConnected && scroll.clientWidth > 0 && scroll.clientHeight > 0; }
   function save() {
     if (!visible()) return;
+    // Browser clamping during a temporary smaller projection is not user input.
+    // Keep the requested position so a later owner status can restore it.
+    if (restoredPosition?.left === scroll.scrollLeft && restoredPosition?.top === scroll.scrollTop) return;
     state.left = scroll.scrollLeft;
     state.top = scroll.scrollTop;
+    restoredPosition = undefined;
   }
   function restore() {
     if (!visible()) return;
@@ -29,7 +33,9 @@ export function graphViewport(svg, state, selectedTask) {
       // Measure rendered nodes AND routed edges; layout estimates are not the
       // canvas authority. Include focus outlines and edge strokes in the margin.
       const box = svg.getBBox();
-      const x = Math.min(0, box.x - 12), y = Math.min(0, box.y - 12);
+      const complete = svg.dataset.layoutWidth !== undefined;
+      const x = complete ? Math.min(0, box.x - 12) : box.x - 12;
+      const y = complete ? Math.min(0, box.y - 12) : box.y - 12;
       bounds = { x, y, width: Math.max(Number(svg.dataset.layoutWidth) || 0, box.x + box.width + 12) - x,
         height: Math.max(Number(svg.dataset.layoutHeight) || 0, box.y + box.height + 12) - y };
       svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
@@ -38,6 +44,7 @@ export function graphViewport(svg, state, selectedTask) {
     svg.setAttribute('height', bounds.height * state.zoom);
     level.textContent = `${Math.round(state.zoom * 100)}%`;
     scroll.scrollTo(state.left, state.top);
+    restoredPosition = { left: scroll.scrollLeft, top: scroll.scrollTop };
   }
   function zoom(next, fit = false) {
     if (!visible()) return;

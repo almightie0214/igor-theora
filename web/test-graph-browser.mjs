@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { testViewportBrowser } from './test-viewport-browser.mjs';
+import { testGraphResize } from './test-graph-resize-browser.mjs';
 
 export async function testGraphBrowser(evaluate, command) {
   await evaluate(`(async () => {
@@ -123,6 +124,7 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('foreignObject')).overflow`), 'visible', 'selection and parallel outlines extend beyond the card');
   assert.equal(await evaluate(`document.querySelector('[data-goals]').innerText.includes('requires_success')`), false);
   assert.match(await evaluate(`document.querySelector('[data-task=c]').textContent`), /선행 작업: 긴 작업 제목.*Task a/);
+  await testGraphResize(evaluate, command);
   await testViewportBrowser(evaluate, command);
   await evaluate('window.fetch = savedFetch');
   console.log('PASS: Task Graph edges, relations, single/modifier/native keyboard selection, shared list draft, details, resource reason/error, no execution, narrow layout');
