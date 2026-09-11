@@ -23,6 +23,7 @@ type localScopeApproval struct {
 }
 
 func (h *LocalAPI) flowRoutes(owner flow.Root) {
+	h.authoringRoutes(owner)
 	h.routes["/api/flow/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.PublishCommand) (any, error) {
 		return owner.Publish(ctx, c)
 	})}

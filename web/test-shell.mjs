@@ -1,3 +1,4 @@
+import { testGoalAuthoringBrowser } from './test-goal-authoring-browser.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -28,7 +29,7 @@ const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
 const allowed = new Set(['display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
-for (const asset of ['execution-settings.js', 'role-model-picker.js', 'development-session.js', 'development-triage.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
+for (const asset of ['goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'development-triage.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -171,6 +172,7 @@ try {
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   await testWorkspaceBrowser(evaluate, command, scratch);
   await testTaskBrowser(evaluate, command);
+
   await testGraphBrowser(evaluate, command);
   await testScopeBrowser(evaluate, command);
   await testRunBrowser(evaluate, command);
@@ -184,6 +186,7 @@ try {
   await testStatusBrowser(evaluate, command, scratch);
   await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);
   await testPanelsBrowser(evaluate, command, scratch);
+  await testGoalAuthoringBrowser(evaluate, command, scratch);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

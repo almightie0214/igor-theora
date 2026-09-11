@@ -70,13 +70,13 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector("#task-goal-filter").value = ""; document.querySelector("#task-goal-filter").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 5, 'Narrow layouts can clear the sidebar filter');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-new-goal]").click()');
+  await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-open-connect]").click(); document.querySelector("[data-technical-import]").click()');
   assert.equal(await evaluate('document.querySelector(".task-intake").open && document.activeElement.id === "task-draft"'), true);
   await evaluate('document.querySelector("#task-draft").value="preserve this draft"; document.querySelector("[data-open-connect]").click()');
   assert.equal(await evaluate('!document.querySelector(".task-intake").open && document.querySelector(".connection-panel").open && document.activeElement.id === "task-project"'), true, 'Connection must not open behind the draft');
   assert.equal(await evaluate('(() => {const input=document.querySelector("#task-project"),r=input.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===input;})()'), true, 'Focused authentication input is unobscured');
   assert.equal(await evaluate('document.querySelector("#task-draft").value'), 'preserve this draft');
-  await evaluate('document.querySelector("[data-new-goal]").click()');
+  await evaluate('document.querySelector("[data-open-connect]").click(); document.querySelector("[data-technical-import]").click()');
   assert.equal(await evaluate('!document.querySelector(".connection-panel").open && document.querySelector(".task-intake").open'), true, 'Draft must not overlap the connection form');
   await evaluate('document.querySelector(".task-intake").open = false; document.querySelector("[data-open-connect]").click()');
   assert.equal(await evaluate('document.querySelector(".connection-panel").open && document.activeElement.id === "task-project"'), true);

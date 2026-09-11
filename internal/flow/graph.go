@@ -26,21 +26,23 @@ type GraphRevision struct {
 // GoalBundle is a static publish candidate, not a mutable runtime projection.
 // Validation borrows this data read-only; the publish owner must snapshot it.
 type GoalBundle struct {
-	Project   ProjectKey
-	ID        GoalID
-	Key       GoalKey
-	Objective string
-	Graph     GraphRevision
-	Tasks     []Task
-	Edges     []TaskEdge
+	Description string `json:",omitempty"`
+	Project     ProjectKey
+	ID          GoalID
+	Key         GoalKey
+	Objective   string
+	Graph       GraphRevision
+	Tasks       []Task
+	Edges       []TaskEdge
 }
 
 type Task struct {
-	ID        TaskID
-	Key       TaskKey
-	Objective string
-	Priority  int
-	Graph     ExecutionGraph
+	Description string `json:",omitempty"`
+	ID          TaskID
+	Key         TaskKey
+	Objective   string
+	Priority    int
+	Graph       ExecutionGraph
 }
 
 type ExecutionGraph struct {
