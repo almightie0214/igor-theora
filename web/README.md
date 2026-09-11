@@ -34,7 +34,9 @@
 
 예를 들어 Task view는 `shell.slot('tasks')`에 owner projection을 표시하고 선택 이벤트에서 `shell.openDetail(taskButton)`을 호출한다. 닫거나 설정 화면으로 이동해도 view가 보유한 선택과 상세 DOM은 보존된다. 재연결에서는 [execution projection 계약](../docs/execution-projections.md)을 소비하며 이 shell이 cursor나 snapshot을 조작하지 않는다.
 
-`themes.css`는 배경·표면·텍스트·경계·선택·focus와 공통 간격 token을 소유한다. 10가지 테마는 현재 document에만 적용되며 local storage를 사용하지 않는다. 상태는 기호+텍스트, 현재 화면은 `aria-current`+`선택됨`+테두리로 구분한다. 테마 변경은 실행 설정 저장이 아니다.
+`themes.css`는 배경·표면·텍스트·경계·선택·focus와 공통 간격 token을 소유한다. 10가지 테마는 브라우저의 표시 설정으로 보관하고 새 화면에서 복원한다. 상태는 기호+텍스트, 현재 화면은 `aria-current`+`선택됨`+테두리로 구분한다. 테마 변경은 실행 설정 저장이 아니다.
+
+`panel-resize.js`와 `panels.css`는 양쪽 패널의 pointer/키보드 조절·초기화·접기와 반응형 배치를 소유한다. `display-preferences.js`는 `theora.display` 한 key에 비밀 없는 표시 필드만 보관한다. 자세한 폭과 좁은 화면 정책은 [UI 설계](../docs/ui-design.md#패널과-표시-설정)를 따른다. `test-panels-browser.mjs`는 기존 `test-shell.mjs`에서 실행하며 1920/1440/1024/320px와 확대 시의 축소 CSS viewport, 양쪽 drag commit/cancel, 키보드 범위, 초안 DOM 유지, 재마운트 복원과 storage 거부·손상·allowlist를 검사한다.
 
 ## Goal / Task 입력과 목록
 

@@ -109,7 +109,7 @@ export async function testScopeBrowser(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'scope evidence fits narrow viewport');
   assert.equal(await evaluate('scopeCalls.some(([r]) => /claim|dispatch|settle|cancel/.test(r))'), false);
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: browser scope modes, Graph marks, owner preview/receipt, stale conflict, pause/drain/resume, exact retry, narrow layout');
 }

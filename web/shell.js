@@ -1,4 +1,5 @@
 import { mountGraphFullscreen } from "./graph-fullscreen.js";
+import { mountPanelResize } from "./panel-resize.js";
 import { icon } from "./lucide.js";
 import {
   settingsMarkup,
@@ -62,6 +63,7 @@ export function mountShell(root) {
   fullscreenControl.innerHTML = `<button type="button" class="iconbutton" data-fullscreen aria-pressed="false" aria-label="Graph 전체화면">${icon("maximize")}</button><p data-fullscreen-status role="status"></p>`;
   slot("tasks").append(fullscreenControl);
   const fullscreen = mountGraphFullscreen(root);
+  const panels = mountPanelResize(root);
   let page = "work",
     detailTrigger,
     goalSelected = () => {};
@@ -116,6 +118,7 @@ export function mountShell(root) {
   const detail = root.querySelector(".detail-area");
   function closeDetail() {
     detail.hidden = true;
+    panels.detailChanged(false);
     if (detailTrigger?.isConnected && detailTrigger.getClientRects().length)
       detailTrigger.focus({ preventScroll: true });
     else
@@ -157,6 +160,7 @@ export function mountShell(root) {
       detailTrigger = trigger;
       if (page !== "work") navigate("work");
       detail.hidden = false;
+      panels.detailChanged(true);
       const heading = root.querySelector("#detail-heading");
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({

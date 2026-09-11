@@ -124,6 +124,14 @@ Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연�
 
 색상은 token으로 분리한다. 승인된 예시는 Paper, Slate, Midnight, Graphite, Forest, Sand, Rose, Lavender, Ocean, Contrast다. 테마를 바꾸어도 상태/선택 의미는 텍스트·아이콘·선 모양으로 유지한다. 화면에 불필요한 `실시간 연결 중` 장식을 두지 않는다. 실제 stale/disconnected 상태는 데이터 freshness와 disabled mutation 이유로 표시한다.
 
+### 패널과 표시 설정
+
+탐색은 180–360px(기본 210px), 상세는 280–560px(기본 328px) 범위에서 독립 조절한다. 화면 크기로 제한된 실제 폭과 사용자의 선호 폭은 구분한다. 중앙 작업 공간은 가로 분할에서 최소 360px을 확보하고, 작업 영역 전체가 652px 미만이면 상세를 위로 쌓는다. 700px 이하에서는 탐색도 상단으로 배치한다. 이때 전체 너비 패널의 손잡이는 조절 불가 상태를 알리며 접기/열기와 초기화 버튼은 유지한다.
+
+손잡이는 pointer capture로 마우스·펜·터치를 지원한다. 키보드는 좌우 방향키(10px, Shift 40px), Home/End, Enter 접기를 제공한다. Esc·pointer cancel·capture 상실·창 focus 상실은 진행 중 드래그를 취소하고 기존 폭과 텍스트 선택을 복구한다. 폭 초기화와 손잡이 두 번 클릭은 기본 폭으로 복귀한다. 패널 조작은 DOM을 다시 생성하거나 실행 command를 보내지 않는다. Graph는 기존 ResizeObserver로 viewport를 복구하고 상세의 내부 스크롤·초안은 같은 DOM에 유지한다.
+
+브라우저 localStorage의 `theora.display`는 폭·접힘·테마·목록/그래프 선호만 allowlist로 저장한다. 새 화면은 표시 선호를 복원하지만 선택한 Task identity나 상세 내용, 실행 상태는 저장하지 않는다. 상세가 없는 새 화면의 열기 버튼은 Task를 선택하기 전까지 비활성이고, 명시적인 Task 선택은 상세를 연다. 잘못된 저장값은 표시 기본값으로 처리하고 storage 접근이 거부돼도 현재 화면은 동작한다. 계정·credential·인증·실행 command·receipt·업무 초안은 이 저장소에 포함하지 않는다.
+
 ## 9. API, 보안과 상태
 
 사용자가 허용한 임시 로컬 개발 모드는 `--local-no-auth`로 명시한다. 이 경우 모든 로컬 브라우저가 Project metadata를 조회해 자동 연결하며 bearer 입력·브라우저 저장은 사용하지 않는다. IPv4 loopback bind, loopback peer, 정확한 Host/Origin, cross-site 거부와 기존 owner authority/CAS는 유지한다. 기본 인증 모드와 외부 연결의 보안 정책을 자동 변경하지 않는다. SSH와 외부 챗봇 인증은 후속 설계로 남긴다.

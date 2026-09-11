@@ -78,7 +78,7 @@ export async function testTaskBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("#task-search").value'), 'beta');
   assert.equal(await evaluate('JSON.parse(document.querySelector("#task-draft").value).CommandID'), 'browser-command');
   assert.equal(await evaluate('taskCalls.every(([route]) => ["/api/flow/tasks/query", "/api/flow/publish", "/api/execution/query"].includes(route))'), true);
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'intake/list usable at 320px: ' + JSON.stringify(await evaluate('[...document.querySelectorAll("body *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,8).map(el => [el.tagName,el.className,el.getBoundingClientRect().right])')));
   // A committed publish with a lost response stays locked through denied retries
