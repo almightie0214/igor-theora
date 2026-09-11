@@ -26,7 +26,20 @@ function previewEvidence(container, p, label) {
   for (const task of d.Required || []) container.append(element('p', `${task.Automatic ? '필요한 선행 작업' : '포함 작업'} · ${label(task.Ref)} · ${lifecycleLabel(task.State)}`));
   for (const task of d.Reused || []) container.append(element('p', `✓ 이미 완료 · ${label(task.Ref)}`));
   runs(container, p.ExistingRuns, '진행 중인 실행 · 범위를 줄여도 계속됩니다', label);
-  for (const node of p.Nodes || []) if (node.Reasons?.length) container.append(element('p', `${label(node.Ref)} · ${node.Reasons.map(r => reasonText(r.Code)).join(' ')}`));
+  const reasons = new Map();
+  for (const node of p.Nodes || []) {
+    if (!node.Reasons?.length) continue;
+    const key = JSON.stringify([node.Ref.Goal, node.Ref.Task]);
+    if (!reasons.has(key)) reasons.set(key, { ref: node.Ref, messages: new Set() });
+    for (const reason of node.Reasons) reasons.get(key).messages.add(reasonText(reason.Code));
+  }
+  if (reasons.size) {
+    const explanation = element('details', '');
+    explanation.dataset.previewReasons = '';
+    explanation.append(element('summary', `작업별 대기·확인 이유 (${reasons.size}개)`));
+    for (const { ref, messages } of reasons.values()) explanation.append(element('p', `${label(ref)} · ${[...messages].join(' ')}`));
+    container.append(explanation);
+  }
   const evidence = element('details', '');
   evidence.append(element('summary', '기술 진단'), element('pre', JSON.stringify(p, null, 2)));
   container.append(evidence);

@@ -43,6 +43,9 @@ export async function testJourneyBrowser({ evaluate, wait, command }) {
   await click('[data-scope-preview]');
   await wait('!document.querySelector("[data-scope-approve]").disabled');
   assert.match(await evaluate('document.querySelector("[data-scope-approve]").textContent'), /미완료 4개 · 자동 선행 2개/);
+  assert.equal(await evaluate('document.querySelector("[data-preview-reasons]").open'), false);
+  assert.equal(await evaluate('document.querySelectorAll("[data-preview-reasons] p").length'), 4);
+  assert.equal(await evaluate(`[...document.querySelectorAll('[data-preview-reasons] p')].every(p => p.textContent.split('선행 작업의 완료를 기다리세요.').length <= 2)`), true);
   await shot('scope-preview');
   await click('[data-scope-approve]');
   await wait('document.querySelector("[data-scope-command]").textContent.includes("저장됨") && !document.querySelector("[data-scope-refresh]").disabled');
