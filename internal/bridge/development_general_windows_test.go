@@ -164,8 +164,7 @@ func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequ
 				if p == nil {
 					continue
 				}
-				a := studio.ApprovalCommand{Project: "project", Command: "coding-" + q.RunID, Approver: "fixture", PolicyRevision: "fixture", Profile: copy.Profile.ID, ProfileRevision: copy.Profile.Revision, Platform: copy.Profile.Platform, ScopeDigest: copy.Execution.ScopeDigest, RiskRevision: copy.Profile.RiskRevision, RiskDigest: copy.Profile.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)}
-				err := approveGeneralProcess(ctx, s, a, q.RunID)
+				err := approveGeneralProcess(ctx, s, copy.Run)
 				done <- err
 				return
 			}
@@ -179,7 +178,7 @@ func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequ
 	return b
 }
 
-func approveGeneralProcess(ctx context.Context, s *developmentSession, approval studio.ApprovalCommand, run string) error {
+func approveGeneralProcess(ctx context.Context, s *developmentSession, run string) error {
 	config := s.config.API
 	config.Mutations = true
 	api, token, err := s.rt.newLocalAPI(config, "http://127.0.0.1:43123")
@@ -189,11 +188,15 @@ func approveGeneralProcess(ctx context.Context, s *developmentSession, approval 
 	defer api.Close()
 	api.developmentRoutes(s)
 	api.changed = s.signal.wake
-	raw, err := json.Marshal(sessionApprovalCommand{Project: config.Project, Run: run, Approval: approval})
+	preview, err := api.previewPermission(s, permissionPreviewRequest{Project: config.Project, Kind: "process", Run: run, Hours: 1})
 	if err != nil {
 		return err
 	}
-	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/api/development/process/approve", bytes.NewReader(raw)).WithContext(ctx)
+	raw, err := json.Marshal(permissionApproveRequest{Project: config.Project, Preview: preview.ID, Acknowledged: true})
+	if err != nil {
+		return err
+	}
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/api/development/permission/approve", bytes.NewReader(raw)).WithContext(ctx)
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Origin", "http://127.0.0.1:43123")
 	request.Header.Set("Content-Type", "application/json")

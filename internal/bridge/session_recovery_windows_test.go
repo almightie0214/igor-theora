@@ -96,8 +96,7 @@ func TestSessionGateShutdownFreshReentry(t *testing.T) {
 	if next.Run == old.Run || next.ScopeDigest == old.ScopeDigest || next.ApprovalID != "" {
 		t.Fatal("old capability restored")
 	}
-	p := next.Profile
-	_, err := f.server.development.approveGate(context.Background(), sessionApprovalCommand{Project: "project", Run: next.Run, Approval: studio.ApprovalCommand{Project: "project", Command: "wrong-scope", Approver: "operator", PolicyRevision: "session", Profile: p.ID, Platform: p.Platform, ProfileRevision: p.Revision, ScopeDigest: old.ScopeDigest, RiskRevision: p.RiskRevision, RiskDigest: p.RiskDigest, ApprovedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}})
+	_, err := f.server.handler.approvePermission(context.Background(), f.server.development, permissionApproveRequest{Project: "project", Preview: "old-session-preview", Acknowledged: true})
 	if err == nil {
 		t.Fatal("old candidate approval accepted")
 	}

@@ -45,11 +45,6 @@ func (h *LocalAPI) studioRoutes(owner *studio.Store) {
 	h.routes["/api/studio/profiles/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		return studio.ProcessProfiles(), nil
 	})}
-	h.routes["/api/studio/profile/approve"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c studio.ApprovalCommand) (any, error) {
-		// Approver/policy in the payload are expected identity, not caller authority.
-		// Studio rejects mismatches instead of silently rewriting a stale approval.
-		return owner.ApproveProcess(ctx, caller, c)
-	})}
 	h.routes["/api/studio/profile/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.ProcessApprovalByCommand(ctx, caller, string(c.Project), c.Command)
 	})}

@@ -27,13 +27,14 @@ func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.Executio
 }
 
 type sessionProcess struct {
-	Run        string
-	Goal       flow.GoalID
-	Task       flow.TaskID
-	Execution  studio.ExecutionScope
-	Profile    studio.ProcessProfile
-	ApprovalID string
-	finished   bool
+	Run             string
+	Goal            flow.GoalID
+	Task            flow.TaskID
+	Execution       studio.ExecutionScope
+	Profile         studio.ProcessProfile
+	ApprovalID      string
+	ApprovalCommand string
+	finished        bool
 }
 
 // Coding scope approval is separate from candidate-exact Gate approval. The
@@ -109,23 +110,5 @@ func (h *LocalAPI) sessionProcessRoutes(s *developmentSession) {
 			}
 		}
 		return out, nil
-	})}
-	h.routes["/api/development/process/approve"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionApprovalCommand) (any, error) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		p := s.processes[c.Run]
-		if p == nil || p.finished || c.Project != s.config.API.Project {
-			return nil, studio.ErrConflict
-		}
-		a := c.Approval
-		if a.ScopeDigest != p.Execution.ScopeDigest || a.Profile != p.Profile.ID || a.Platform != p.Profile.Platform || a.ProfileRevision != p.Profile.Revision {
-			return nil, studio.ErrConflict
-		}
-		caller := studio.ProcessCaller{Project: string(c.Project), Principal: s.config.API.Principal, PolicyRevision: s.config.API.AuthorityRevision, Operator: true}
-		approval, err := s.rt.agents.store.ApproveProcess(ctx, caller, a)
-		if err == nil {
-			p.ApprovalID = approval.ID
-		}
-		return approval, err
 	})}
 }
