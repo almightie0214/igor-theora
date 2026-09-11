@@ -45,6 +45,10 @@ export function taskListView(graph) {
     const toggle = element('button', undefined, 'task-row-toggle'); toggle.type = 'button'; toggle.dataset.taskExpand = '';
     const panel = expansion(task);
     panel.id = `task-expansion-${++expansionID}`;
+    hint.id = `${panel.id}-hint`;
+    for (const control of [body, panel.querySelector('[data-task-detail]')]) {
+      control.setAttribute('aria-describedby', hint.id);
+    }
     toggle.setAttribute('aria-controls', panel.id);
     const paintExpansion = () => {
       const open = expanded.has(identity);

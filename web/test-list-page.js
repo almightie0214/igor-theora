@@ -26,6 +26,12 @@ let observationMode = 'unavailable';
 window.fetch = async (route, options) => {
   const body = JSON.parse(options.body); calls.push([route, body]);
   const goal = fixture.Goals.find(g => g.Bundle.ID === body.Goal);
+  if (route === '/api/flow/scope/preview') return { ok: true, json: async () => ({
+    Decision: { Project: fixture.Project,
+      Required: [{ Ref: { Goal: 'g1', Task: 'C' }, Automatic: true }, ...body.Selection.Endpoints.filter(ref => ref.Task !== 'A').map(Ref => ({ Ref }))],
+      Reused: [{ Ref: { Goal: 'g1', Task: 'A' } }], Endpoints: body.Selection.Endpoints.map(Ref => ({ Ref, Mode: 'until' })),
+    }, Selection: body.Selection, Graphs: [], ScopeRevision: 0, CandidateDigest: Array(32).fill(1), Change: { Kind: 'add' },
+  }) };
   if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone(fixture) };
   if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
   if (route === '/api/execution/query') {
@@ -66,12 +72,14 @@ if (params.has('narrow')) {
   $('#test-result').textContent = '준비 완료 · 실행 API는 fixture로 대체됨';
   $('#run-checks').onclick = async () => {
     const results = [];
+    const runStart = calls.length;
     try {
       assert(!$('.task-list-table .task-node'), '그래프 카드 중첩'); results.push('전용 행');
       const endpoints = () => [...document.querySelectorAll('[data-endpoint-check]:checked')].map(input => input.closest('[data-task]').dataset.identity).sort().join();
       const selected = endpoints(), initialCalls = calls.length;
       row('B').querySelector('[data-task-expand]').click();
       assert(endpoints() === selected && calls.length === initialCalls && $('.detail-area').hidden, '펼침의 독립 동작');
+      assert(getComputedStyle(row('B').querySelector('.task-row-expansion')).display === 'none', '접힌 패널이 표시됨');
       row('B').querySelector('[data-task-expand]').click();
       row('C').querySelector('[data-endpoint-check]').click();
       assert($('.detail-area').hidden && row('C').querySelector('[data-task-expand]').getAttribute('aria-expanded') === 'true', '체크가 상세/펼침 변경');
@@ -106,7 +114,14 @@ if (params.has('narrow')) {
       // Asynchronous owner replacement while a row control has focus.
       click('[data-refresh]'); check.focus({ preventScroll: true }); await tick();
       assert(document.activeElement === row('B').querySelector('[data-endpoint-check]'), '갱신 후 키보드 위치 손실'); results.push('스크롤/포커스');
-      assert(calls.every(([route]) => !/approve|publish|claim|scope\/preview/.test(route)), '선택만으로 실행 요청');
+      assert(calls.slice(runStart).every(([route]) => !/approve|publish|claim|scope\/preview/.test(route)), '선택만으로 실행 요청');
+      click('[data-scope-preview]'); await tick();
+      for (const control of row('B').querySelectorAll('[data-task-detail]')) {
+        const hint = document.getElementById(control.getAttribute('aria-describedby'));
+        assert(hint?.textContent.includes('상세 기준 Task') && hint.textContent.includes('미리보기: 종료점'), '상세 버튼 설명 연결 누락');
+      }
+      const prerequisiteHint = document.getElementById(row('C').querySelector('[data-task-detail]').getAttribute('aria-describedby'));
+      assert(prerequisiteHint?.textContent.includes('자동 선행'), '자동 선행 설명 누락'); results.push('접힘/접근성 설명');
       $('#test-result').textContent = 'PASS: ' + results.join(' · ') + ` · viewport ${innerWidth}px`;
     } catch (error) { $('#test-result').textContent = 'FAIL: ' + error.message; }
   };
