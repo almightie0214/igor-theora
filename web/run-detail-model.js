@@ -3,11 +3,11 @@ import { stageLabel } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
 
 export function runLabel(run, projection) {
-  const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data.Runtime.Nodes?.[run.Node]?.LatestRun === run.Run;
+  const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data?.Runtime?.Nodes?.[run.Node]?.LatestRun === run.Run;
   const tasks = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks || [];
   const task = tasks.find(t => t.ID === run.Task);
   const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
-  return `${current ? '현재' : '과거'} · ${stageLabel(stage?.Key)} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
+  return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(stage?.Key)} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
 }
 
 // Every asynchronous detail response is fenced by selection generation. Historical
@@ -32,9 +32,14 @@ export class RunDetailController {
       this.projection = next;
       this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task);
       this.loading = false;
-      if (this.selected && this.runs.some(run => run.Run === this.selected)) await this.select(this.selected);
-      else { this.selected = ''; this.agents = []; }
-    } catch (error) { if (version === this.generation) { this.error = error.message; this.runs = []; this.agents = []; } }
+      if (!this.selected) {
+        const latest = this.runs.filter(run => next.Flow.Data.Runtime.Nodes?.[run.Node]?.LatestRun === run.Run);
+        const waiting = latest.find(run => ['parked', 'retry_wait', 'active'].includes(next.Flow.Data.Runtime.Frontier?.Nodes?.[run.Node]?.State));
+        this.selected = (latest.find(run => run.State === 'running') || waiting || latest.find(run => run.State === 'suspended') || latest.at(-1) || this.runs.at(-1))?.Run || '';
+      }
+      if (this.runs.some(run => run.Run === this.selected)) await this.select(this.selected);
+      else { this.agents = []; this.error = this.selected ? '선택한 실행이 이번 조회에 없습니다. 이력을 새로고침하거나 다른 시도를 선택하세요.' : ''; }
+    } catch (error) { if (version === this.generation) { this.error = error.message; this.agents = []; } }
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
   }
   async select(id) {
@@ -54,7 +59,10 @@ export class RunDetailController {
       this.detail = detail;
     } catch (error) { if (version === this.generation) this.error = error.message; }
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
-    if (version === this.generation && this.detail && priorAgent) await this.selectAgent(priorAgent);
+    if (version === this.generation && this.detail) {
+      const agent = priorAgent || this.agents.at(-1)?.ID;
+      if (agent) await this.selectAgent(agent);
+    }
   }
   async selectAgent(id) {
     if (!this.agents.some(a => a.ID === id)) return;

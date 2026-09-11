@@ -8,6 +8,26 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
   const record = selector => evaluate(`JSON.parse(document.querySelector(${JSON.stringify(selector)}).textContent)`);
+  if (input.phase === 'run-reader') {
+    await wait('!!document.querySelector("[data-task=A] [data-task-detail]")');
+    await click('[data-task=A] [data-task-detail]');
+    await wait(`document.querySelector('[data-agent]')?.value === ${JSON.stringify(input.agent)} && !document.querySelector('[data-agent]').disabled`);
+    assert.equal(await evaluate('document.querySelector("[data-run]").value'), input.run);
+    assert.match(await text('[data-current-summary]'), /현재 작업/);
+    await click('#run-tab-1');
+    await evaluate('var body=document.querySelector("[data-message-control=body]"); body.value="reader acceptance note"; body.dispatchEvent(new Event("input")); document.querySelector("[data-message-control=submit]").click()');
+    await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
+    await evaluate('window.readerOldDocument=true');
+    await command('Page.reload');
+    await wait('!!document.querySelector("[data-connect]") && !window.readerOldDocument');
+    await evaluate(`document.querySelector('#task-project').value='project'; document.querySelector('#task-bearer').value=${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
+    await wait(`document.querySelector('[data-agent]')?.value === ${JSON.stringify(input.agent)} && !document.querySelector('[data-agent]').disabled`);
+    await evaluate('[...document.querySelectorAll("[data-panel] button")].find(b=>b.textContent.startsWith("메시지 새로고침")).click()');
+    await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
+    assert.equal(await evaluate('document.querySelector("[data-run]").value'), input.run);
+    assert.doesNotMatch(await text('[data-panel]'), /전달 완료/);
+    return {};
+  }
   if (input.phase === 'execution-defaults') {
     await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
     await wait('!document.querySelector("[data-settings-refresh]").disabled');
@@ -57,9 +77,9 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate(`document.querySelector('[data-agent]').value = ${JSON.stringify(input.agent)}; document.querySelector('[data-agent]').dispatchEvent(new Event('change'))`);
   await wait('!document.querySelector("[data-agent]").disabled');
-  await click('#run-tab-4');
+  await click('#run-tab-3');
   await wait(`document.querySelector('[data-panel]').textContent.includes(${JSON.stringify(input.agent)})`);
-  await click('#run-tab-2');
+  await click('#run-tab-1');
   if (input.phase === 'message') {
     await evaluate(`const body = document.querySelector('[data-message-control=body]'); body.value = 'acceptance note'; body.dispatchEvent(new Event('input')); document.querySelector('[data-message-control=submit]').click()`);
     await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');

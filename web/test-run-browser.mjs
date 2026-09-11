@@ -16,9 +16,9 @@ export async function testRunBrowser(evaluate, command) {
       if (route === '/api/flow/tasks/query') return { Project: 'p', Goals: [{ Bundle: bundle, State: 'active', Tasks: { t: 'succeeded' } }] };
       if (route === '/api/flow/runtime/query') return { Snapshot: { Bundle: bundle }, Frontier: { Nodes: {} }, Nodes: {} };
       if (route === '/api/execution/query') return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs, Runtime: { Snapshot: { Bundle: bundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } } };
-      if (route === '/api/run/query') return { Project: 'p', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 3, Artifacts: [{ Binding: { ID: 'findings-'+q.Run, Type: 'review_result', ProducerRun: q.Run }, Evidence: { Findings: ['<img src=x onerror=alert(1)>'], Commit: 'M-'+q.Run } }] };
+      if (route === '/api/run/query') return { Project: 'p', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 3, Artifacts: [{ Binding: { ID: 'findings-'+q.Run, Type: 'flow.development.review_result', ProducerRun: q.Run }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '<img src=x onerror=alert(1)>', Path: 'web/example.js', StartLine: 2, EndLine: 3, Detail: 'Fix the missing result' }], Commit: 'M-'+q.Run } }] };
       if (route === '/api/run/agent/query') return { Manifest: { ID: q.Agent, NodeRun: q.Run, Goal: 'g', Task: 't', Node: 'review' }, Executor: 'reviewer', Ordinal: 1, Review: { ImplementationCommit: 'C-'+q.Run, Head: 'H-'+q.Run, Commit: 'M-'+q.Run }, Events: [{ Sequence: 1, Run: q.Agent, Kind: 'invocation', Invocation: 'dispatch-'+q.Run, Reference: 'dispatch/dispatch-'+q.Run+'/response' }], More: false, Next: 1 };
-      if (route === '/api/run/log/query') return { Run: q.Agent, Dispatch: q.Dispatch, Response: true, NoDispatch: window.detailNoDispatch || false, Result: window.detailNoDispatch ? null : { invocation: q.Dispatch }, Events: [{ id: 'event-old', role: 'assistant', text: '<script>private HTML is text</script>' }] };
+      if (route === '/api/run/log/query') return { Run: q.Agent, Dispatch: q.Dispatch, Response: true, NoDispatch: window.detailNoDispatch || false, Result: window.detailNoDispatch ? null : { invocation: q.Dispatch }, Events: [{ id: 'event-old', kind: 'content', content: { role: 'assistant', text: '<script>private HTML is text</script>' } }] };
       if (route === '/api/run/messages/submit') {
         const receipt = { Sequence: 1, Run: q.Agent, Command: q.Command, Kind: q.Kind, Body: q.Body, State: 'rejected', Reason: 'run_closed' };
         window.messageReceipt = receipt;
@@ -47,7 +47,7 @@ export async function testRunBrowser(evaluate, command) {
   assert.match(await evaluate('document.querySelector("[data-run-identity]").textContent'), /과거/);
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate('document.querySelector("#run-tab-5").click()');
+  await evaluate('document.querySelector("#run-tab-2").click()');
   assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /C-old/);
   assert.equal(await evaluate('document.querySelector("[data-panel] img") === null'), true);
   await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector("[data-panel] details button").click()');
@@ -62,7 +62,7 @@ export async function testRunBrowser(evaluate, command) {
   await wait('document.querySelector("[data-panel]").textContent.includes("renew")');
   await evaluate('document.querySelector("#run-tab-3").focus()');
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
-  assert.equal(await evaluate('document.activeElement.id'), 'run-tab-4');
+  assert.equal(await evaluate('document.activeElement.id'), 'run-tab-0');
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-selected")'), 'true');
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
@@ -73,14 +73,14 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('["/api/execution/query", "/api/run/query", "/api/run/agent/query", "/api/run/log/query", "/api/run/checkpoints/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate('document.querySelector("#run-tab-2").click(); const b=document.querySelector("[data-message-control=body]"); b.value="<img src=x onerror=alert(1)>"; b.dispatchEvent(new Event("input")); document.querySelector("[data-message-control=submit]").click()');
+  await evaluate('document.querySelector("#run-tab-1").click(); const b=document.querySelector("[data-message-control=body]"); b.value="<img src=x onerror=alert(1)>"; b.dispatchEvent(new Event("input")); document.querySelector("[data-message-control=submit]").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("접수 미확정") && !document.querySelector("[data-message-control=submit]").disabled');
   // Both graph.replace() and Task navigation destroy/remount the detail view.
   await evaluate('document.querySelector("[data-refresh]").click()');
   await wait('!document.querySelector("[data-refresh]").disabled && !document.querySelector("[data-run]").disabled');
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate('document.querySelector("#run-tab-2").click()');
+  await evaluate('document.querySelector("#run-tab-1").click()');
   assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '접수 결과 다시 확인');
   await evaluate('document.querySelector("[data-task=other] [data-task-detail]").click()');
   await wait('!document.querySelector("[data-refresh-runs]").disabled');
@@ -90,7 +90,7 @@ export async function testRunBrowser(evaluate, command) {
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate('document.querySelector("#run-tab-2").click()');
+  await evaluate('document.querySelector("#run-tab-1").click()');
   assert.equal(await evaluate('document.querySelector("[data-message-control=submit]").textContent'), '접수 결과 다시 확인');
   await evaluate('document.querySelector("[data-message-control=submit]").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("전달 거부")');
