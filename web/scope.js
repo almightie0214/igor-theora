@@ -23,7 +23,7 @@ function previewEvidence(container, p, label) {
     element('p', `선택 대상 ${(d.Targets || []).length}개 · 남은 작업 ${(d.Required || []).length}개 · 이미 완료 ${(d.Reused || []).length}개`),
     element('p', `추가: ${refs(p.Change.Added, label)} · 제외: ${refs(p.Change.Removed, label)}`));
   for (const endpoint of d.Endpoints || []) container.append(element('p', `${label(endpoint.Ref)}${({ until: '까지 실행', only: '만 실행', already_complete: ' · 이미 완료' })[endpoint.Mode] || ' · 범위 확인 필요'}`));
-  for (const task of d.Required || []) container.append(element('p', `${task.Automatic ? '필요한 선행 작업' : '포함 작업'} · ${label(task.Ref)} · ${lifecycleLabel(task.State)}`));
+  for (const task of d.Required || []) container.append(element('p', `${task.Automatic ? '필요한 선행 작업' : '포함 작업'} · ${label(task.Ref)}`));
   for (const task of d.Reused || []) container.append(element('p', `✓ 이미 완료 · ${label(task.Ref)}`));
   runs(container, p.ExistingRuns, '진행 중인 실행 · 범위를 줄여도 계속됩니다', label);
   const reasons = new Map();
