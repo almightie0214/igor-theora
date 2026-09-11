@@ -147,16 +147,16 @@ func executionEvents(ctx context.Context, tx *sql.Tx, project string, after int6
 
 func executionWaitReasons(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]string, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.snapshot FROM studio_codex_waits w JOIN studio_loops l ON l.run_id=w.run_id WHERE w.run_id=? AND w.state='waiting' AND l.result IS NULL`, run).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT reason FROM studio_loops WHERE run_id=? AND state='waiting' AND result IS NULL`, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var saved codexWaitSnapshot
-	if err := json.Unmarshal(raw, &saved); err != nil {
+	var reasons []string
+	if err := json.Unmarshal(raw, &reasons); err != nil {
 		return nil, err
 	}
-	return saved.Result.WaitReasons, nil
+	return reasons, nil
 }

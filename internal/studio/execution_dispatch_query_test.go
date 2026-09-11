@@ -22,7 +22,7 @@ func TestExecutionDispatchDiagnosticsExactIdentityAndPrivacy(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO studio_http_intents VALUES(?,?,?,?)`, evidence.Dispatch, m.ID, "private-selection", []byte("private-request")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO studio_http_responses VALUES(?,?)`, evidence.Dispatch, raw); err != nil {
+	if _, err = db.Exec(`INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,zeroblob(32))`, evidence.Dispatch, raw); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.QueryExecution(ctx, "p", 0, 100)

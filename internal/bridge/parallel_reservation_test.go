@@ -20,7 +20,7 @@ func TestParallelReservationLastSlotAcrossProjects(t *testing.T) {
 			var results [2]studio.ReservationResult
 			errs := parallelCallActions(func(i int) error {
 				var err error
-				results[i], err = port.Reserve(context.Background(), commands[i])
+				results[i], err = port.Reserve(context.Background(), commands[i], fixtureStudioClaim(commands[i]))
 				return err
 			})
 			winner := -1
@@ -106,7 +106,7 @@ func assertParallelCallReplay(t *testing.T, rt *bridgeRuntime, commands [2]studi
 	t.Helper()
 	port := selectionReservationPort(rt.root.flow)
 	errs := parallelCallActions(func(i int) error {
-		got, err := port.Reserve(context.Background(), commands[i])
+		got, err := port.Reserve(context.Background(), commands[i], fixtureStudioClaim(commands[i]))
 		if err == nil && got != want[i] {
 			return fmt.Errorf("reservation replay changed: %+v", got)
 		}
@@ -125,26 +125,26 @@ func assertBusyFailoverAndLateRelease(t *testing.T, rt *bridgeRuntime, waiting s
 	reserve, dispatch := selectionReservationPort(rt.root.flow), agentDispatchPort(rt.root.flow)
 	waiting.Route = active.Binding.Route
 	waiting.CommandID, waiting.Invocation, waiting.Dispatch = "failover", "failover", "failover"
-	wait, err := reserve.Reserve(ctx, waiting)
+	wait, err := reserve.Reserve(ctx, waiting, fixtureStudioClaim(waiting))
 	if err != nil || wait.Reason != "capacity_wait" || wait.ReservationID != "" {
 		t.Fatalf("busy account failover: %+v %v", wait, err)
 	}
-	if err = dispatch.Validate(ctx, wait); err == nil {
+	if err = dispatch.Validate(ctx, wait, fixtureStudioClaim(wait.Binding)); err == nil {
 		t.Fatal("wait receipt authorized dispatch")
 	}
 	ended := studio.DispatchEvidence{OAuth: &studio.OAuthDispatchEvidence{Result: studio.InvocationResult{Terminal: studio.InvocationTerminal{Effect: "ended"}}}}
-	for _, err := range parallelCallActions(func(int) error { return dispatch.Settle(ctx, active, ended) }) {
+	for _, err := range parallelCallActions(func(int) error { return settleFixtureDispatch(ctx, dispatch, active, ended) }) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A capacity_wait command stays immutable; only a fresh attempt can proceed.
-	replay, err := reserve.Reserve(ctx, waiting)
+	replay, err := reserve.Reserve(ctx, waiting, fixtureStudioClaim(waiting))
 	if err != nil || replay != wait {
 		t.Fatalf("wait replay changed: %+v %v", replay, err)
 	}
 	waiting.CommandID, waiting.Invocation, waiting.Dispatch = "after-end", "after-end", "after-end"
-	next, err := reserve.Reserve(ctx, waiting)
+	next, err := reserve.Reserve(ctx, waiting, fixtureStudioClaim(waiting))
 	if err != nil || next.ReservationID == "" || next.ReservationID == active.ReservationID {
 		t.Fatalf("failover after termination: %+v %v", next, err)
 	}
@@ -155,7 +155,7 @@ func assertOldCallCannotReleaseSuccessor(t *testing.T, rt *bridgeRuntime, old, n
 	t.Helper()
 	ctx := context.Background()
 	port := agentDispatchPort(rt.root.flow)
-	for _, err := range parallelCallActions(func(int) error { return port.Settle(ctx, old, ended) }) {
+	for _, err := range parallelCallActions(func(int) error { return settleFixtureDispatch(ctx, port, old, ended) }) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,11 +167,11 @@ func assertOldCallCannotReleaseSuccessor(t *testing.T, rt *bridgeRuntime, old, n
 		} else {
 			forged.Binding.Route.Account = "foreign"
 		}
-		if port.Validate(ctx, forged) == nil || port.Settle(ctx, forged, ended) == nil {
+		if port.Validate(ctx, forged, fixtureStudioClaim(forged.Binding)) == nil || settleFixtureDispatch(ctx, port, forged, ended) == nil {
 			t.Fatalf("%s mismatch accepted", field)
 		}
 	}
-	if port.Validate(ctx, old) == nil || port.Validate(ctx, next) != nil {
+	if port.Validate(ctx, old, fixtureStudioClaim(old.Binding)) == nil || port.Validate(ctx, next, fixtureStudioClaim(next.Binding)) != nil {
 		t.Fatal("late result released successor or revived old dispatch")
 	}
 	// A completed remote invocation can coexist with an unresolved local Tool:
@@ -185,7 +185,7 @@ func assertOldCallCannotReleaseSuccessor(t *testing.T, rt *bridgeRuntime, old, n
 	if err := rt.database.QueryRow(`SELECT state FROM flow_slots WHERE run_id=?`, b.RunID).Scan(&state); err != nil || state != "quarantined" {
 		t.Fatalf("local Tool effect lost: %s %v", state, err)
 	}
-	if err := port.Validate(ctx, next); err != nil {
+	if err := port.Validate(ctx, next, fixtureStudioClaim(next.Binding)); err != nil {
 		t.Fatal("sibling provider slot affected by local Tool", err)
 	}
 }

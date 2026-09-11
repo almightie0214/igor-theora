@@ -10,13 +10,18 @@ import (
 	"io"
 )
 
-const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB);
-CREATE TABLE studio_codex_waits(run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), state TEXT NOT NULL CHECK(state IN ('waiting','executing')), snapshot BLOB NOT NULL);
+const loopSchemaSQL = `CREATE TABLE IF NOT EXISTS studio_loops(
+ run_id TEXT PRIMARY KEY REFERENCES studio_runs(run_id), request BLOB NOT NULL, result BLOB,
+ state TEXT NOT NULL DEFAULT 'executing', phase TEXT NOT NULL DEFAULT 'prepare',
+ cursor INTEGER NOT NULL DEFAULT 0, owner BLOB, checkpoint TEXT NOT NULL DEFAULT '',
+ checkpoint_digest BLOB, reason BLOB);
 `
 
 // LoopResult preserves the exact submission and invocation references. An absent
 // durable result means interrupted execution, never permission to rerun effects.
 type LoopResult struct {
+	cursor            *int64
+	owner             *CallExecutionClaim
 	InvocationOrdinal uint64
 	WaitReasons       []string `json:",omitempty"`
 	Run               AgentRunID
@@ -36,7 +41,7 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 	if err != nil {
 		return r, false, err
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}
@@ -60,7 +65,7 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 		if e != nil {
 			return e
 		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_loops(run_id,request) VALUES(?,?)`, c.Run, raw)
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_loops(run_id,request,owner) VALUES(?,?,?)`, c.Run, raw, canonicalLoopOwner(c.Claim))
 		fresh = e == nil
 		return e
 	})
@@ -69,7 +74,13 @@ func (s *Store) beginLoop(ctx context.Context, c LoopCommand) (r LoopResult, fre
 
 // saveLoop seals the returned and durable result from the same canonical output
 // bytes. No output has no digest, including when settlement removed a submission.
-func (s *Store) saveLoop(ctx context.Context, r *LoopResult) error {
+func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
+	defer func() {
+		if err == nil {
+			r.owner = nil
+			r.cursor = nil
+		}
+	}()
 	r.OutputDigest = [32]byte{}
 	if r.Output != nil {
 		raw, err := json.Marshal(r.Output)
@@ -78,18 +89,35 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) error {
 		}
 		r.OutputDigest = sha256.Sum256(raw)
 	}
-	raw, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if e := checkContextLoopFence(ctx, tx, r.Run); e != nil {
+			return e
+		}
+		if e := checkLoopFence(ctx, tx, r.Run, r.owner, r.cursor); e != nil {
+			return e
+		}
+		if e := mergeTerminalBudget(ctx, tx, r); e != nil {
+			return e
+		}
 		if e := saveBudget(ctx, tx, r.Run, r.Budget); e != nil {
 			return e
 		}
-		if _, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=? WHERE run_id=? AND result IS NULL`, raw, r.Run); e != nil {
+		raw, e := json.Marshal(r)
+		if e != nil {
 			return e
 		}
-		_, e := tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
+		result, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase='terminal' WHERE run_id=? AND result IS NULL`, raw, r.Run)
+		if e != nil {
+			return e
+		}
+		count, e := result.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
 		return e
 	})
 }
@@ -118,5 +146,33 @@ func decodeLoopCaller(raw []byte, out *LoopCommand) error {
 	if decoder.Decode(new(any)) != io.EOF {
 		return ErrConflict
 	}
+	return nil
+}
+
+func sameWaitingCommand(c, old LoopCommand) bool {
+	c.NativeRequestDigest, old.NativeRequestDigest = "", ""
+	a, _ := json.Marshal(c)
+	b, _ := json.Marshal(old)
+	return bytes.Equal(a, b)
+}
+
+// Seal only execution metadata from the caller; accounting/actions are reread
+// under the same transaction as terminal persistence.
+func mergeTerminalBudget(ctx context.Context, tx *sql.Tx, r *LoopResult) error {
+	if r.Budget == nil {
+		return nil
+	}
+	current, err := loadRunBudget(ctx, tx, r.Run)
+	if err != nil {
+		return err
+	}
+	if current.Identity != r.Budget.Identity || !nativeBudgetSettled(current) {
+		return ErrConflict
+	}
+	current.WallMilliseconds = max(current.WallMilliseconds, r.Budget.WallMilliseconds)
+	current.Checkpoint, current.CheckpointRun = r.Budget.Checkpoint, r.Budget.CheckpointRun
+	current.Reason, current.Resumable = r.Budget.Reason, r.Budget.Resumable
+	current.RemainingWork = r.Budget.RemainingWork
+	r.Budget = &current
 	return nil
 }

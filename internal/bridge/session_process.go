@@ -40,7 +40,7 @@ type sessionProcess struct {
 // Coding scope approval is separate from candidate-exact Gate approval. The
 // operator approves this allocated Run scope once, not each model argv.
 func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-	if (q.ContinuationRun != "" || q.ResumeAgentRun != "") && scope.ApprovalID != "" {
+	if (q.ContinuationRun != "" || q.ResumeExisting) && scope.ApprovalID != "" {
 		a := &studio.ProcessToolAuthority{Worktree: &w, Current: func(ctx context.Context, p studio.ProcessApproval) error {
 			if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
 				return studio.ErrProcessAuthority

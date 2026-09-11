@@ -67,6 +67,14 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 	if err != nil || reason != "" {
 		return request, reason, err
 	}
+	if resumed, found, err := prepareResumedClaim(ctx, tx, c, scope, rt); found || err != nil {
+		return resumed, "", err
+	}
+	return prepareFreshClaim(ctx, tx, c, scopes, rt, s, o, scope, policy)
+}
+
+func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState, s DecisionSnapshot, o DecisionObservation, scope ExecutionScopeReceipt, policy ExecutionPolicyReceipt) (ExecutionRequest, string, error) {
+	var request ExecutionRequest
 	rt.observeRetries(&s)
 	d, err := DecideFrontier(c.Project, c.Goal, s, o)
 	if err != nil {
@@ -107,8 +115,8 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 }
 
 func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p RuntimePolicy, now time.Time) error {
-	if r.ResumeAgentRun != "" {
-		return persistWaitingCallClaim(ctx, tx, *r, p, now)
+	if r.ResumeExisting {
+		return persistResumedClaim(ctx, tx, *r, p, now)
 	}
 	g := r.ExecutionGraph
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(ordinal),0)+1 FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision=? AND node_id=?`, r.Project, g.ID, g.Revision, r.Node).Scan(&r.Ordinal)

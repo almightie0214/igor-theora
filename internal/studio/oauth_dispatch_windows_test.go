@@ -61,13 +61,13 @@ func TestOAuthDispatchDurability(t *testing.T) {
 			}))
 			defer server.Close()
 			crash := errors.New("settlement interrupted")
-			port := DispatchPort{Validate: func(context.Context, ReservationResult) error {
+			port := fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
 				if tc.noDispatch {
 					return ErrConflict
 				}
 				return nil
 			}, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { settlements++; return crash }}
-			e := NewCodexExecutor(s, port)
+			e := newTestCodexExecutor(s, port)
 			e.transport.endpoint = server.URL
 			out, err := e.Dispatch(ctx, c)
 			if !errors.Is(err, crash) {
@@ -92,7 +92,7 @@ func TestOAuthDispatchDurability(t *testing.T) {
 			if _, err = e.Dispatch(ctx, c); err == nil || calls != before {
 				t.Fatal("duplicate HTTP", err)
 			}
-			e.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+			setTestSettlement(e, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 			if err = e.SettleDispatch(ctx, c.Lane, c.Run, out.Dispatch); err != nil || calls != before {
 				t.Fatal("settlement replay", err)
 			}

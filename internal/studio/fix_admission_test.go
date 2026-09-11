@@ -46,6 +46,9 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 	result.Run, result.ManifestDigest, result.Outcome = old.ID, old.Digest, "submitted"
 	result.Progress = ProgressCheckpoint{Report: "private implementation context", ContextView: "private-view"}
 	result.Budget.InputTokens = 123
+	if err := s.recordBudget(ctx, old.ID, *result.Budget); err != nil {
+		t.Fatal(err)
+	}
 	result.Budget.Checkpoint, result.Budget.CheckpointRun = result.Progress, old.ID
 	if err = s.saveLoop(ctx, &result); err != nil {
 		t.Fatal(err)

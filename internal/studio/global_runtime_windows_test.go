@@ -55,7 +55,7 @@ func TestGlobalRuntimeRotatesWithCanonicalTools(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 || len(result.Calls) != 1 {
@@ -93,11 +93,11 @@ func TestSameRunWaitReopenPreservesToolsAndBudget(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	dispatch := DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }}
-	executor := NewCodexExecutor(s, dispatch)
+	dispatch := fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }}
+	executor := newTestCodexExecutor(s, dispatch)
 	executor.transport.endpoint = server.URL
 	first, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
-	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "quota_wait" || len(first.Calls) != 1 {
+	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" || len(first.Calls) != 1 {
 		t.Fatalf("wait=%s calls=%d err=%v", first.Outcome, len(first.Calls), err)
 	}
 	reopened, err := OpenStore(context.Background(), s.db)
@@ -105,7 +105,7 @@ func TestSameRunWaitReopenPreservesToolsAndBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	available = true
-	executor = NewCodexExecutor(reopened, dispatch)
+	executor = newTestCodexExecutor(reopened, dispatch)
 	executor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, executor)
 	if err != nil || result.Outcome != "completed" || calls != 2 || len(result.Calls) != 1 || result.Run != first.Run || result.Budget.Steps != 2 {

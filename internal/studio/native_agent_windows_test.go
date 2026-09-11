@@ -38,12 +38,12 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+			executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 			executor.transport.endpoint = server.URL
 			var mappings []NativeCallMapping
 			reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 				return SelectionCapacity{true, 0, 2}, nil
-			}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+			}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 				return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 			}}
 			dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {

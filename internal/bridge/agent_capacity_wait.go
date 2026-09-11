@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
-	"time"
 )
 
 // Bridge keeps the existing Flow claim lease while Studio is nonterminal.
@@ -15,18 +14,6 @@ func (a *agentRuntime) executeCodex(ctx context.Context, q flow.ExecutionRequest
 	var waiting *studio.LoopResult
 	for {
 		changed := a.store.AvailabilityChanges()
-		if err := a.root.flow.RegisterCallWait(ctx, q, string(c.Run)); err != nil {
-			if waiting != nil {
-				return *waiting, errors.Join(studio.ErrRunWaiting, err)
-			}
-			return studio.LoopResult{}, err
-		}
-		if err := a.root.flow.ContinueCallWait(ctx, q); err != nil {
-			if waiting != nil {
-				return *waiting, errors.Join(studio.ErrRunWaiting, err)
-			}
-			return studio.LoopResult{}, err
-		}
 		r, err := a.executor.ExecuteCodex(ctx, c, a.codex)
 		if !errors.Is(err, studio.ErrRunWaiting) {
 			if waiting != nil && ctx.Err() != nil {
@@ -35,11 +22,12 @@ func (a *agentRuntime) executeCodex(ctx context.Context, q flow.ExecutionRequest
 			return r, err
 		}
 		waiting = &r
-		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		registerErr := a.root.flow.RegisterCallWait(persist, q, string(c.Run))
-		cancel()
-		if registerErr != nil {
-			return r, registerErr
+		receipt, checkpointErr := a.store.LoopCheckpoint(ctx, c.Lane, c.Run)
+		if checkpointErr != nil {
+			return r, errors.Join(studio.ErrRunWaiting, checkpointErr)
+		}
+		if err := a.root.flow.RecordExecutionCheckpoint(ctx, q, receipt); err != nil {
+			return r, errors.Join(studio.ErrRunWaiting, err)
 		}
 		if err := a.store.WaitForCapacity(ctx, c.Run, changed); err != nil {
 			return r, errors.Join(studio.ErrRunWaiting, err)

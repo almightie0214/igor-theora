@@ -34,30 +34,27 @@ func dispatchOutcome(e studio.DispatchEvidence) flow.CallOutcome {
 // Failure continuation consumes both Studio facts and Flow settlement authority.
 func agentDispatchPort(root flow.Root) studio.DispatchPort {
 	return studio.DispatchPort{
-		ReconcileQuota: func(ctx context.Context, reservation studio.ReservationResult, observation studio.QuotaSettlementObservation) error {
-			receipt, err := flowReservation(reservation)
+		ApplyAction: func(ctx context.Context, action studio.SettlementAction) (studio.SettlementAck, error) {
+			receipt, err := flowReservation(action.Reservation)
 			if err != nil {
-				return err
+				return studio.SettlementAck{}, err
 			}
-			_, err = root.ReconcileCall(ctx, flow.SettleCallCommand{CommandID: "quota-settle-" + observation.Dispatch, Reservation: receipt, Outcome: flow.CallTerminated, EvidenceRef: observation.EvidenceReference})
-			return err
+			command := flow.SettleCallCommand{CommandID: action.ID, Reservation: receipt, Outcome: flow.CallOutcome(action.Outcome), EvidenceRef: action.EvidenceRef}
+			var ack flow.CallSettlementReceipt
+			if action.Reconcile {
+				ack, err = root.ReconcileCall(ctx, command)
+			} else {
+				ack, err = root.SettleCall(ctx, command)
+			}
+			return studio.SettlementAck{ReservationID: ack.ReservationID, Outcome: string(ack.Outcome), EvidenceRef: ack.EvidenceRef, Reconciled: ack.Reconciled}, err
 		},
 		AuthorizeFailure: callFailureAuthorizer(root),
-		Validate: func(ctx context.Context, r studio.ReservationResult) error {
+		Validate: func(ctx context.Context, r studio.ReservationResult, claim studio.CallExecutionClaim) error {
 			receipt, err := flowReservation(r)
 			if err != nil {
 				return err
 			}
-			return root.ValidateCallDispatch(ctx, receipt)
-		},
-		Settle: func(ctx context.Context, r studio.ReservationResult, e studio.DispatchEvidence) error {
-			receipt, err := flowReservation(r)
-			if err != nil {
-				return err
-			}
-			outcome := dispatchOutcome(e)
-			_, err = root.SettleCall(ctx, flow.SettleCallCommand{CommandID: "http-settle-" + r.Binding.Dispatch, Reservation: receipt, Outcome: outcome, EvidenceRef: "studio-dispatch:" + r.Binding.Dispatch})
-			return err
+			return root.ValidateCallDispatch(ctx, receipt, flowExecutionClaim(claim))
 		},
 	}
 }
@@ -73,7 +70,9 @@ func callFailureAuthorizer(root flow.Root) func(context.Context, studio.FailureA
 		if err != nil {
 			return err
 		}
-		b.Epoch, b.ClaimToken = origin.Epoch, origin.ClaimToken
+		if b.Epoch != origin.Epoch || b.ClaimToken != origin.ClaimToken {
+			return studio.ErrConflict
+		}
 		current := flow.ReserveCallCommand{Project: flow.ProjectKey(b.Project), RunID: b.RunID, ClaimToken: b.ClaimToken, Epoch: b.Epoch, AgentRun: b.AgentRun, Invocation: b.Invocation, Dispatch: b.Dispatch, Route: flow.CallRoute(b.Route)}
 		return root.AuthorizeCallContinuation(ctx, flow.CallContinuationCommand{Current: current, Previous: previous, UsageSettled: c.UsageSettled, QuotaAvailable: c.QuotaAvailable})
 	}

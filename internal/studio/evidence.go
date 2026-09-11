@@ -37,7 +37,7 @@ type ExecutionEvidence struct {
 }
 
 func (s *Store) appendEvidence(ctx context.Context, c EvidenceCommand) (out ExecutionEvidence, err error) {
-	if !validKey(c.Command) || !validKey(c.Invocation) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
+	if !validKey(c.Command) || (c.Invocation != "" && !validKey(c.Invocation)) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
 		return out, errors.New("invalid evidence identity")
 	}
 	if !validEvidenceKind(c.Kind) {

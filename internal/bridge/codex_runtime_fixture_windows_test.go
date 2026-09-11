@@ -5,6 +5,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -70,7 +71,7 @@ func TestProductionBridgeSharedQuotaStopAndOriginalReceipt(t *testing.T) {
 	if err = rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err = <-done; err != nil {
+	if err = <-done; err != nil && !errors.Is(err, studio.ErrRunWaiting) {
 		t.Fatal("stop settlement did not drain", err)
 	}
 	rt, err = openRuntime(ctx, config)
@@ -117,7 +118,7 @@ func assertSharedQuotaHeld(t *testing.T, rt *bridgeRuntime, admission studio.Adm
 		other = two
 	}
 	route := flow.CallRoute{Provider: "openai", Group: other.Spec.QuotaGroup, Account: string(other.ID), Model: "fixture-model"}
-	r, err := rt.root.flow.ReserveCall(ctx, flow.ReserveCallCommand{Project: flow.ProjectKey(q.Project), CommandID: "shared-probe", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "shared-probe", Invocation: "shared-inv", Dispatch: "shared-http", Route: route})
+	r, err := rt.root.flow.ReserveCall(ctx, flow.ReserveCallCommand{Project: flow.ProjectKey(q.Project), CommandID: "shared-probe", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "shared-probe", Invocation: "shared-inv", Dispatch: "shared-http", Route: route}, (flow.ReserveCallCommand{Project: flow.ProjectKey(q.Project), CommandID: "shared-probe", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "shared-probe", Invocation: "shared-inv", Dispatch: "shared-http", Route: route}).ExecutionClaim())
 	if err != nil || r.ReservationID == "" {
 		t.Fatal("second group slot", err)
 	}

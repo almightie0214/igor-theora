@@ -17,7 +17,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(codecStream())) }))
-		e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error {
+		e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error {
 			if abort {
 				return ErrConflict
 			}
@@ -44,14 +44,14 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
 		selected, _, err := s.SelectCall(context.Background(), next, ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 			return SelectionCapacity{true, 0, 2}, nil
-		}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			return ReservationResult{ReservationID: "next-reservation", Binding: b}, nil
 		}})
 		if err != nil {
 			t.Fatal("next selection blocked", err)
 		}
 		c.Selection, c.Request.ID = selected.ID, next.Invocation
-		e.port.Validate = func(context.Context, ReservationResult) error { return nil }
+		e.port.Validate = func(context.Context, ReservationResult, CallExecutionClaim) error { return nil }
 		if _, err = e.Dispatch(context.Background(), c); err != nil {
 			t.Fatal("next dispatch blocked", err)
 		}
@@ -78,7 +78,7 @@ func TestOAuthWallDeadlineAndReopen(t *testing.T) {
 		_, _ = w.Write([]byte(codecStream()))
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	started := time.Now()
 	out, err := e.Dispatch(ctx, c)

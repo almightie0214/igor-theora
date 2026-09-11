@@ -17,7 +17,7 @@ func TestCodexHTTP200StreamDiagnosticSurvivesReopen(t *testing.T) {
 		fmt.Fprint(w, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"status\":\"in_progress\"}}\n\ndata: {\"type\":\"unrecognized-private-event\"}\n\n")
 	}))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(context.Background(), c)
 	if err == nil || out.Status != 200 || out.OAuth.StreamFailure == nil || out.OAuth.NoDispatch {

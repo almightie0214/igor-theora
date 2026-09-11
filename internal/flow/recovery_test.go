@@ -58,14 +58,8 @@ func TestRecoveryReopenAndExpiry(t *testing.T) {
 					now = now.Add(time.Minute)
 				}
 				assertRecoveredToken(t, r, q)
-				c.CommandID = "waiting"
-				next, err := r.Claim(ctx, c)
-				if err != nil || next.Request != nil {
-					t.Fatal(next, err)
-				}
-				now = now.Add(time.Second)
 				c.CommandID = "next"
-				next, err = r.Claim(ctx, c)
+				next, err := r.Claim(ctx, c)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -94,7 +88,7 @@ func assertRecoveredToken(t *testing.T, r Root, q ExecutionRequest) {
 		t.Fatal(events, again, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "interrupted" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatal(state, err)
 	}
 	if _, err = r.Settle(ctx, successResult(q)); !errors.Is(err, ErrStaleRun) {
@@ -107,22 +101,14 @@ func assertRecoveredToken(t *testing.T, r Root, q ExecutionRequest) {
 
 func assertRecoveryAdmission(t *testing.T, r Root, q ExecutionRequest, replay ReplayClass, next ClaimReceipt) {
 	t.Helper()
-	ctx := context.Background()
-	var err error
-	if replay == ReplaySideEffectFree {
-		if next.Request == nil || next.Request.Ordinal != 2 || next.Request.ClaimToken == q.ClaimToken {
-			t.Fatal(next)
-		}
-	} else {
-		if next.Request != nil {
-			t.Fatal(next)
-		}
-		var slots int
-		if err = r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE state='quarantined'").Scan(&slots); err != nil || slots != 1 {
-			t.Fatal(slots, err)
-		}
-		if _, err = r.ResumeParked(ctx, ResumeParkedCommand{Project: q.Project, CommandID: "resume", ExpectedRun: q.RunID}); !errors.Is(err, ErrResumeDenied) {
-			t.Fatal(err)
-		}
+	if next.Request == nil || next.Request.RunID != q.RunID || next.Request.Ordinal != q.Ordinal || next.Request.ClaimToken == q.ClaimToken || !next.Request.ResumeExisting {
+		t.Fatal("identity not preserved", next)
+	}
+	if _, err := r.ResumeParked(context.Background(), ResumeParkedCommand{Project: q.Project, CommandID: "resume", ExpectedRun: q.RunID}); !errors.Is(err, ErrResumeDenied) {
+		t.Fatal(err)
+	}
+	duplicate, err := r.Claim(context.Background(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "duplicate"})
+	if err != nil || duplicate.Request != nil {
+		t.Fatal("live owner replaced", duplicate, err)
 	}
 }

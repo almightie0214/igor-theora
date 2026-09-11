@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,8 +140,11 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if !validClaimAdmission(q) {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	if q.ResumeAgentRun != "" {
-		return a.resumedRunManifest(ctx, q)
+	if q.ResumeExisting {
+		m, err := a.resumedRunManifest(ctx, q)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return m, err
+		}
 	}
 	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)

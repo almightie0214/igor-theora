@@ -1,7 +1,10 @@
 package studio
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"errors"
 
 	"database/sql"
 	"encoding/json"
@@ -25,7 +28,21 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
-		_, e := tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,evidence) VALUES(?,?)`, out.Dispatch, raw)
+		var old, digest []byte
+		err := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='response'`, out.Dispatch).Scan(&old, &digest)
+		if err == nil {
+			if !bytes.Equal(old, raw) || !bytes.Equal(digest, responseDigest(raw)) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := validateOriginalCallFacts(ctx, tx, out); err != nil {
+			return err
+		}
+		_, e := tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,?)`, out.Dispatch, raw, responseDigest(raw))
 		if e != nil {
 			return e
 		}
@@ -36,7 +53,7 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 			return e
 		}
 		if out.OAuth != nil {
-			return saveOAuthMeter(ctx, tx, out)
+			return saveOAuthMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response")
 		}
 		return nil
 	})
@@ -55,7 +72,7 @@ func (s *Store) dispatchEvidence(ctx context.Context, lane LaneRef, run AgentRun
 			return e
 		}
 		var raw []byte
-		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.dispatch=? AND i.run_id=?`, dispatch, run).Scan(&raw, &response); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT COALESCE(r.evidence,i.evidence),r.dispatch IS NOT NULL FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.dispatch=? AND i.run_id=?`, dispatch, run).Scan(&raw, &response); e != nil {
 			return e
 		}
 		return json.Unmarshal(raw, &out)
@@ -64,3 +81,5 @@ func (s *Store) dispatchEvidence(ctx context.Context, lane LaneRef, run AgentRun
 }
 
 // Credentials are resolved only inside the HTTP boundary after durable intent.
+
+func responseDigest(raw []byte) []byte { d := sha256.Sum256(raw); return d[:] }

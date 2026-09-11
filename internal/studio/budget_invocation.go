@@ -147,43 +147,49 @@ func (s BudgetSummary) settledInvocationUsage(original InvocationMeterReceipt) I
 	return original.Usage
 }
 func (s *BudgetSummary) settleInvocationMeter(receipt InvocationMeterReceipt) error {
-	if receipt.Usage.Input.Value == nil || receipt.Usage.Output.Value == nil {
-		return ErrConflict
-	}
 	if err := validateInvocationUsage(receipt.Usage); err != nil {
 		return err
-	}
-	for _, old := range s.InvocationSettlements {
-		if old.Invocation != receipt.Invocation {
-			continue
-		}
-		if !reflect.DeepEqual(old, receipt) {
-			return ErrConflict
-		}
-		return nil
 	}
 	for _, original := range s.InvocationMeters {
 		if original.Invocation != receipt.Invocation {
 			continue
 		}
-		if original.Scope != receipt.Scope || !compatibleSettledUsage(original.Usage, receipt.Usage) {
+		if original.Scope != receipt.Scope {
 			return ErrConflict
 		}
-		receipt.Usage = cloneInvocationUsage(receipt.Usage)
+		merged, err := mergeInvocationUsage(s.settledInvocationUsage(original), receipt.Usage)
+		if err != nil {
+			return err
+		}
+		receipt.Usage = merged
+		for i, old := range s.InvocationSettlements {
+			if old.Invocation == receipt.Invocation {
+				s.InvocationSettlements[i] = receipt
+				return nil
+			}
+		}
 		s.InvocationSettlements = append(s.InvocationSettlements, receipt)
 		return nil
 	}
 	return ErrConflict
 }
-func compatibleSettledUsage(original, settled InvocationUsage) bool {
-	for _, dimension := range []string{"input", "output", "cache_read", "cache_write", "reasoning"} {
-		a, b := invocationMeasure(original, dimension), invocationMeasure(settled, dimension)
-		if a.Value == nil {
+
+func mergeInvocationUsage(a, b InvocationUsage) (InvocationUsage, error) {
+	out := cloneInvocationUsage(a)
+	dst := []*InvocationMeasure{&out.Input, &out.Output, &out.CacheRead, &out.CacheWrite, &out.Reasoning}
+	src := []InvocationMeasure{b.Input, b.Output, b.CacheRead, b.CacheWrite, b.Reasoning}
+	for i, next := range src {
+		if next.Value == nil || next.Inclusion == "unknown" {
 			continue
 		}
-		if b.Value == nil || *a.Value != *b.Value || a.Unit != b.Unit || a.Inclusion != b.Inclusion {
-			return false
+		old := dst[i]
+		if old.Value != nil && old.Inclusion != "unknown" {
+			if *old.Value != *next.Value || old.Unit != next.Unit || old.Inclusion != next.Inclusion {
+				return out, ErrConflict
+			}
+			continue
 		}
+		*old = next
 	}
-	return true
+	return cloneInvocationUsage(out), validateInvocationUsage(out)
 }

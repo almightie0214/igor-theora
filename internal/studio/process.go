@@ -76,7 +76,10 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return r, err
 	}
 	// Recheck after durable intent, before any external effect.
-	if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
+	if err = validateLoopEffect(ctx); err != nil {
+		r.Status = ToolFailed
+		r.Error = "process claim revoked before activation"
+	} else if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"
 	} else if digest, e := processExecutable(c.Executable); e != nil {
@@ -201,7 +204,7 @@ func processDirectory(path string) error {
 }
 
 func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh bool, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := fenceToolExecutor(ctx, tx, r.Run, r.Call, true); e != nil {
 			return e
 		}

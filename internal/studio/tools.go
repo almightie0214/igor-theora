@@ -60,6 +60,9 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 }
 
 func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	if err := validateLoopEffect(ctx); err != nil {
+		return ToolResult{}, err
+	}
 	if c.Tool == "process.run" {
 		if authority == nil {
 			return ToolResult{}, errors.New("Tool denied")
@@ -82,7 +85,7 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	digest := sha256.Sum256(data)
 	r := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}
 	fresh := false
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
 			return e
 		}
@@ -108,8 +111,16 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	if err != nil || !fresh {
 		return r, err
 	}
-	source, err := s.executeFileTool(ctx, m, c)
+	var source []byte
+	err = validateLoopEffect(ctx)
+	attempted := err == nil
+	if attempted {
+		source, err = s.executeFileTool(ctx, m, c)
+	}
 	source = fileToolResult(c, &r, source, err)
+	if !attempted {
+		r.Status = ToolFailed
+	} // This intent owner never entered the filesystem effect.
 	receipt, err := json.Marshal(r)
 	if err != nil {
 		return ToolResult{}, err

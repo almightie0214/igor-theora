@@ -49,10 +49,11 @@ type SelectionCapacity struct {
 	Used, Capacity uint64
 }
 type ReservationPort struct {
+	Guard            func(context.Context, CallExecutionClaim, func() error) error
 	CurrentOrigin    func(context.Context, NodeRunRequest) (CallBinding, error)
 	AuthorizeFailure func(context.Context, FailureAdmission) error
 	Availability     func(context.Context, SelectionRoute) (SelectionCapacity, error)
-	Reserve          func(context.Context, CallBinding) (ReservationResult, error)
+	Reserve          func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error)
 }
 
 func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, request []byte) (out SelectionReceipt, found bool, err error) {
@@ -71,7 +72,7 @@ func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, reques
 	return out, true, err
 }
 
-// SelectCall pins the admitted Crew route and policy, not the latest UI settings.
+// SelectCall preserves the admitted Crew route and reads current global policy.
 // It records intent before calling Flow and is safe to retry across either commit.
 // A returned receipt is not dispatch permission: current credentials and durable
 // dispatch intent remain the HTTP executor's responsibility.
@@ -101,7 +102,7 @@ func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port Reserva
 	if err = s.checkFailureAdmission(ctx, c, out.Binding.Route, out.CredentialRevision, port.AuthorizeFailure); err != nil {
 		return
 	}
-	result, err = port.Reserve(ctx, out.Binding)
+	result, err = port.Reserve(ctx, out.Binding, selectedExecutionClaim(out.Binding, c.Claim))
 	if err != nil {
 		return
 	}
@@ -165,8 +166,8 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	}
 	route := material.Route
 	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
-	revision := m.Admission.SelectionPolicy.Revision
-	if err == nil && (!validResolvedPolicy(m.Admission.SelectionPolicy, route.Provider) || len(route.ApprovedPool) > 0 && route.FixedAccount != "") {
+	revision := uint64(0)
+	if err == nil && (len(route.ApprovedPool) > 0 && route.FixedAccount != "") {
 		err = ErrConflict
 	}
 	if err == nil {
@@ -211,7 +212,11 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 			out = replay
 			return nil
 		}
-		policy := manifest.Admission.SelectionPolicy
+		policy, e := resolveAccountPolicy(ctx, tx, route.Provider)
+		if e != nil {
+			return e
+		}
+		revision = policy.Revision
 		var cursor uint64
 		e = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(cursor),0) FROM studio_selections WHERE provider=? AND policy_revision=?`, route.Provider, revision).Scan(&cursor)
 		if e != nil {

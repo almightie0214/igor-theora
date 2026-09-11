@@ -106,7 +106,7 @@ Rotation은 승인된 자원의 선택이지 provider 이용 조건, 계정 정�
 
 실제품 credential은 서버 측 보안 저장소 또는 OS credential facility에 보관한다. 비밀 입력은 write-only로 교체하고 조회 응답·prompt·Skill·Room Journal·일반 log·browser storage에는 노출하지 않는다. 설정과 manifest에는 opaque reference/revision만 남긴다.
 
-Admission snapshot에는 허용 role route, pool/고정 account 제약과 policy revision을 기록한다. Invocation evidence에는 실제 account/model/resource key, reservation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
+Admission snapshot에는 허용 role route, pool/고정 account 제약을 기록한다. Invocation evidence에는 실제 account/model/resource key, reservation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
 
 미정산 호출이 있는 계정을 hard delete하거나 quota group을 즉시 옮기지 않는다. 먼저 새 호출 후보에서 제외하고 필요한 history/effect evidence를 보존한다. 현재 예약 이하로 capacity를 낮춰도 기존 호출이 사라졌다고 간주하지 않으며 추가 admission만 제한한다.
 
@@ -141,9 +141,9 @@ B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 
 
 통합 계약은 [전역 계정·실행 진단 설계](design/global-accounts-and-runtime-diagnostics.md)다.
 Crew에는 계정 선택 제약과 관측 모델 설정을 보존하며 과거 rotation reference를 저장하지 않는다.
-Studio가 새 Run admission에서 현재 전역 정책과 출처를 확정한다. 동일 caller 재전송은 저장된
-admission을 반환하며 catalog·계정·정책을 다시 해석하지 않는다. 정상 호출 사이에도 선택한
-정책을 적용하며, 바뀐 principal의 private continuation을 재사용하지 않는다.
+Studio는 새 호출 선택 transaction에서 현재 전역 정책과 출처를 읽고 cursor를 소비한다.
+이미 확정한 동일 호출의 재전송은 저장된 선택 receipt를 반환한다. Run admission에는
+로테이션 정책을 고정하지 않으며 바뀐 principal의 private continuation을 재사용하지 않는다.
 
 확인된 quota 제한은 관측 scope와 회복 근거를 유지한다. 429만으로 미실행 또는 사용량 0을
 주장하지 않는다. Flow는 자기 정산·claim과 Studio의 누적 budget 근거를 확인해야 후속 시도를

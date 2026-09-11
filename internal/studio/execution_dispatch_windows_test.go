@@ -23,7 +23,7 @@ func TestExecutionProjectionActualDispatch(t *testing.T) {
 		_, _ = w.Write([]byte(codecStream()))
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	out, err := executor.Dispatch(ctx, c)
 	if err != nil {
@@ -59,7 +59,7 @@ func TestExecutionProjectionResponseAtomicity(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(codecStream())) }))
 	defer server.Close()
 	settlements := 0
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { settlements++; return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { settlements++; return nil }})
 	executor.transport.endpoint = server.URL
 	if _, err := executor.Dispatch(ctx, c); err == nil {
 		t.Fatal("projection failure was ignored")

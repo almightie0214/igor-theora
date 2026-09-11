@@ -19,11 +19,11 @@ func TestCodexTerminalPersistenceFailureRemainsInterrupted(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, nativeFinalStream()) }))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
-	if err == nil || r.Outcome != "interrupted" || r.Output != nil {
+	if err == nil || r.Outcome != "waiting" || r.Output != nil {
 		t.Fatalf("unpersisted terminal exposed: outcome=%s output=%v err=%v", r.Outcome, r.Output != nil, err)
 	}
 }
@@ -34,10 +34,10 @@ func TestCodexPreparationPersistenceFailureRemainsInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	agent := NewAgentExecutor(s, port)
 	r, err := agent.ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
-	if err == nil || r.Outcome != "interrupted" || r.Output != nil {
+	if err == nil || r.Outcome != "waiting" || r.Output != nil {
 		t.Fatalf("unpersisted preparation park exposed: outcome=%s output=%v err=%v", r.Outcome, r.Output != nil, err)
 	}
 	var result []byte
@@ -54,9 +54,9 @@ func TestCodexBudgetPreparationRecoversCheckpointOnlyState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	r, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
-	if err == nil || r.Outcome != "interrupted" {
+	if err == nil || r.Outcome != "waiting" {
 		t.Fatal("fault did not interrupt", err)
 	}
 	assertPreparationCompletesAfterFault(t, s, c, "budget_exhausted")

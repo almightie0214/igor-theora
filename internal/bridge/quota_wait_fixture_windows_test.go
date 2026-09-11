@@ -79,7 +79,7 @@ func awaitQuotaWait(t *testing.T, rt *bridgeRuntime) string {
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		var run string
-		err := rt.database.QueryRow(`SELECT f.run_id FROM flow_run_call_waits f JOIN studio_codex_waits s ON s.run_id=f.agent_run WHERE f.state='waiting' AND s.state='waiting'`).Scan(&run)
+		err := rt.database.QueryRow(`SELECT r.node_run FROM studio_runs r JOIN studio_loops s ON s.run_id=r.run_id WHERE s.state='waiting'`).Scan(&run)
 		if err == nil {
 			return run
 		}

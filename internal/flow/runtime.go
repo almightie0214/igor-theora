@@ -59,7 +59,7 @@ func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 		if err != nil {
 			return err
 		}
-		_, err = recoverRuns(ctx, tx, runtimeState{epoch: epoch, policy: p})
+		err = validateRecoverableRuns(ctx, tx)
 		return err
 	})
 	if err != nil {

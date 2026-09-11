@@ -23,7 +23,7 @@ func TestCodexAgentComposition(t *testing.T) {
 		fmt.Fprint(w, nativeFinalStream())
 	}))
 	defer server.Close()
-	httpExecutor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, reserve)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production", WindowSteps: 10}}
@@ -43,17 +43,17 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	reserve := port.Reserve
 	first := true
-	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
+	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		if first {
 			first = false
 			close(entered)
 			<-release
 			cancel()
 		}
-		return reserve(context.WithoutCancel(ctx), b)
+		return reserve(context.WithoutCancel(ctx), b, claim)
 	}
 	settles := 0
-	http := NewCodexExecutor(s, DispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		settles++
 		return errors.New("fixture settlement interrupted")
 	}})
@@ -67,7 +67,7 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := NewAgentExecutor(reopened, port)
-	otherHTTP := NewCodexExecutor(reopened, DispatchPort{})
+	otherHTTP := newTestCodexExecutor(reopened, fixtureDispatchPort{})
 	if _, err = other.ExecuteCodex(context.Background(), command, otherHTTP); !errors.Is(err, ErrConflict) {
 		t.Fatalf("concurrent preparation acquired fence: %v", err)
 	}
@@ -82,12 +82,12 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	if _, err = other.CompleteContextPark(context.Background(), c.Lane, c.Run, view.ID); err == nil {
 		t.Fatal("pending settlement released")
 	}
-	otherHTTP.port.Settle = func(_ context.Context, r ReservationResult, e DispatchEvidence) error {
+	setTestSettlement(otherHTTP, func(_ context.Context, r ReservationResult, e DispatchEvidence) error {
 		if !e.OAuth.NoDispatch || r.Binding != view.Rejected.Reservation.Binding {
 			t.Error("original identity lost")
 		}
 		return nil
-	}
+	})
 	if err = otherHTTP.SettleContextPark(context.Background(), c.Lane, c.Run, view.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 func TestCodexPreparationCapacityNoSend(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false, strings.Repeat("large protected objective ", 12000))
 	settled := 0
-	http := NewCodexExecutor(s, DispatchPort{Settle: func(_ context.Context, _ ReservationResult, e DispatchEvidence) error {
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(_ context.Context, _ ReservationResult, e DispatchEvidence) error {
 		if !e.OAuth.NoDispatch || e.Context.EstimatedInputTokens <= e.Context.ContextTokens-e.Context.ReserveTokens {
 			t.Error("not exact capacity refusal")
 		}

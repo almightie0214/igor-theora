@@ -79,18 +79,17 @@ type AdmissionCommand struct {
 	Budget      BudgetSnapshot
 }
 type AdmissionSnapshot struct {
-	Fix             *FixAdmission   `json:",omitempty"`
-	Review          *ReviewerPacket `json:",omitempty"`
-	Version         int
-	Lane            LaneRef
-	Origin          ExecutionOrigin
-	Crew            json.RawMessage
-	CrewDigest      [32]byte
-	Execution       ExecutionScope
-	SelectionPolicy RotationSnapshot
-	Approval        *ProcessApproval
-	ContextView     string
-	Budget          BudgetSnapshot
+	Fix         *FixAdmission   `json:",omitempty"`
+	Review      *ReviewerPacket `json:",omitempty"`
+	Version     int
+	Lane        LaneRef
+	Origin      ExecutionOrigin
+	Crew        json.RawMessage
+	CrewDigest  [32]byte
+	Execution   ExecutionScope
+	Approval    *ProcessApproval
+	ContextView string
+	Budget      BudgetSnapshot
 }
 type RunManifest struct {
 	ID        AgentRunID
@@ -139,8 +138,8 @@ func validateBudget(b BudgetSnapshot) error {
 }
 
 // Admit stores detached, exact configuration bytes once per Project/NodeRun.
-// Epoch/token changes cannot silently replace an existing admission. Resume must
-// carry a new Flow NodeRun identity. No Flow store is read or written.
+// Claim takeover preserves admission and resolves its unique NodeRun identity.
+// No Flow store is read or written.
 func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest, err error) {
 	if err := requireFixAdmission(c); err != nil {
 		return out, err
@@ -153,20 +152,12 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		if e := checkLane(ctx, tx, c.Lane); e != nil {
 			return e
 		}
-		replayed, e := replayAdmission(ctx, tx, a, &out)
-		if e != nil || replayed {
-			return e
-		}
-		var material struct{ Route struct{ Provider string } }
-		if e := json.Unmarshal(a.Crew, &material); e != nil {
-			return e
-		}
-		a.SelectionPolicy, e = resolveAccountPolicy(ctx, tx, material.Route.Provider)
-		if e != nil {
-			return e
-		}
 		approval, e := loadAdmissionApproval(ctx, tx, c.Lane.Room.Project, c.Execution)
 		if e != nil {
+			return e
+		}
+		replayed, e := replayAdmission(ctx, tx, a, &out)
+		if e != nil || replayed {
 			return e
 		}
 		a.Approval = approval

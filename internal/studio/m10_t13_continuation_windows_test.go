@@ -39,7 +39,7 @@ func testM10T13CodexCheckpointChain(t *testing.T, work bool) {
 		}
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	c := LoopCommand{Lane: first.Lane, Run: first.Run, Progress: ProgressPolicy{Revision: "checkpoint-wire", WindowSteps: 2}}

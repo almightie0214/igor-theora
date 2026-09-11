@@ -54,7 +54,7 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 		Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 			return SelectionCapacity{true, 0, 2}, nil
 		},
-		Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+		Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			if old, ok := receipts[b.CommandID]; ok {
 				return old, nil
 			}
@@ -66,15 +66,15 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	return SelectionCommand{Lane: c.Lane, Run: m.ID, Invocation: "invocation-1", Dispatch: "dispatch-1"}, port
 }
 
-func TestSelectionCrashReplayAndPinnedPolicy(t *testing.T) {
+func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "selection.sqlite")
 	db, s := openJournal(t, path)
 	c, port := selectionFixture(t, s, false)
 	reserve := port.Reserve
 	crash := errors.New("crash after Flow commit")
-	port.Reserve = func(ctx context.Context, b CallBinding) (ReservationResult, error) {
-		_, err := reserve(ctx, b)
+	port.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
+		_, err := reserve(ctx, b, claim)
 		if err != nil {
 			return ReservationResult{}, err
 		}
@@ -97,7 +97,7 @@ func TestSelectionCrashReplayAndPinnedPolicy(t *testing.T) {
 	c.Invocation = "invocation-2"
 	c.Dispatch = "dispatch-2"
 	next, _, err := s.SelectCall(ctx, c, port)
-	if err != nil || next.Cursor != 2 || next.Policy.Revision != 1 || next.Binding.Route.Account == first.Binding.Route.Account {
+	if err != nil || next.Cursor != 1 || next.Policy.Revision != 2 || next.Policy.Mode != RotationHeadroom {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	c.Dispatch = "changed"
@@ -112,7 +112,7 @@ func TestSelectionBeforeReserveCrashAndFixedUnavailable(t *testing.T) {
 	db, s := openJournal(t, path)
 	c, port := selectionFixture(t, s, true)
 	reserve := port.Reserve
-	port.Reserve = func(context.Context, CallBinding) (ReservationResult, error) {
+	port.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{}, errors.New("before reserve")
 	}
 	first, _, err := s.SelectCall(ctx, c, port)

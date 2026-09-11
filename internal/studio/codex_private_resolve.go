@@ -90,7 +90,7 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if err := oauthDispatchBudget(ctx, tx, c.Run, c.Request); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>?),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
+		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>?),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
 		if err != nil {
 			return err
 		}
@@ -108,9 +108,7 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 }
 
 func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, dispatch string, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
-	if _, err := s.quotaSettlement(ctx, c.Run, dispatch); err == nil {
-		return nil, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	if skip, err := s.confirmedNonDialogue(ctx, c, dispatch); skip || err != nil {
 		return nil, err
 	}
 	common, result, err := s.nativeTurnEvidence(ctx, c.Lane, c.Run, dispatch)
@@ -180,4 +178,19 @@ func validatePrivateRefs(material []CodexPrivateMaterial, refs []InvocationPriva
 		}
 	}
 	return nil
+}
+
+func (s *Store) confirmedNonDialogue(ctx context.Context, c CodexDispatchCommand, dispatch string) (bool, error) {
+	evidence, err := s.DispatchEvidence(ctx, c.Lane, c.Run, dispatch)
+	if err != nil {
+		return false, err
+	}
+	if evidence.OAuth != nil && evidence.OAuth.Result.Terminal.Effect != "ended" {
+		if _, err := s.confirmedCall(ctx, c.Run, dispatch); err == nil {
+			return true, nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	return false, nil
 }

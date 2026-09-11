@@ -52,7 +52,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		w.Write([]byte(body))
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
 		if out.OAuth.NoDispatch {
 			return settlementError
 		}
@@ -143,7 +143,7 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	s.db.Close()
 	_, s = openJournal(t, path)
 	executor.store = s
-	executor.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+	setTestSettlement(executor, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 	if err = executor.SettleContextPark(ctx, c.Lane, c.Run, v.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 	}
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{true, 0, 2}, nil
-	}, Reserve: func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "res-" + b.Dispatch, Binding: b}, nil
 	}}
 	firstID := fmt.Sprintf("%s-inv-1", next.ID)
@@ -270,7 +270,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(nativeFinalStream())) }))
 	defer server.Close()
-	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	dispatch := func(ctx context.Context, input InvocationRequest) (string, error) {
 		command := c

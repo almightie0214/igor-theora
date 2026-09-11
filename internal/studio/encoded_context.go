@@ -65,7 +65,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 // separate from assembling protected material and computing the candidate wire.
 func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContextCommand, v *ContextView, wire CodexEncodedInvocation) error {
 	r := *v.Invocation
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, c.Lane, c.Run); e != nil {
 			return e
 		}

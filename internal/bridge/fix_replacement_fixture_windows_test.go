@@ -24,7 +24,7 @@ func crashFixBeforeFlowSettlement(t *testing.T, rt *bridgeRuntime, config Config
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := rt.agents.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, Progress: binding.Progress}, rt.agents.codex)
+	result, err := rt.agents.executor.ExecuteCodex(ctx, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, Progress: binding.Progress, Claim: &studio.CallExecutionClaim{Project: string(q.Project), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}}, rt.agents.codex)
 	if err != nil {
 		t.Fatal(err)
 	}

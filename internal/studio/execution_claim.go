@@ -1,6 +1,9 @@
 package studio
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 // Trusted Bridge execution authority, separate from immutable Run admission.
 // It is fixed for an executor lifetime and is never replaced by a latest-token lookup.
@@ -18,6 +21,9 @@ func bindingExecutionClaim(b CallBinding) CallExecutionClaim {
 	return CallExecutionClaim{b.Project, b.RunID, b.Epoch, b.ClaimToken}
 }
 func (e *AgentExecutor) bindExecutionClaim(ctx context.Context, c *LoopCommand, m RunManifest) error {
+	if e.reservations.CurrentOrigin != nil && e.reservations.Guard == nil {
+		return ErrUnavailable
+	}
 	original := originExecutionClaim(m.Admission.Origin.NodeRun)
 	if c.Claim == nil {
 		if e.reservations.CurrentOrigin != nil {
@@ -40,4 +46,65 @@ func (e *AgentExecutor) bindExecutionClaim(ctx context.Context, c *LoopCommand, 
 		return ErrConflict
 	}
 	return nil
+}
+
+func (e *AgentExecutor) validateLoopExecution(ctx context.Context, c LoopCommand) error {
+	if c.Claim == nil {
+		return nil
+	}
+	m, err := e.store.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return err
+	}
+	return e.bindExecutionClaim(ctx, &c, m)
+}
+
+type loopExecutionKey struct{}
+type loopExecutionContext struct {
+	claim    *CallExecutionClaim
+	cursor   *int64
+	validate func(context.Context) error
+	guard    func(context.Context, CallExecutionClaim, func() error) error
+}
+
+func (e *AgentExecutor) loopContext(ctx context.Context, c LoopCommand) context.Context {
+	if c.Claim == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, loopExecutionKey{}, loopExecutionContext{c.Claim, c.cursor, func(ctx context.Context) error { return e.validateLoopExecution(ctx, c) }, e.reservations.Guard})
+}
+func validateLoopEffect(ctx context.Context) error {
+	if fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext); ok {
+		return fence.validate(ctx)
+	}
+	return nil
+}
+func checkContextLoopFence(ctx context.Context, tx *sql.Tx, run AgentRunID) error {
+	if fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext); ok {
+		return checkLoopFence(ctx, tx, run, fence.claim, fence.cursor)
+	}
+	return nil
+}
+
+func selectedExecutionClaim(binding CallBinding, captured *CallExecutionClaim) CallExecutionClaim {
+	if captured != nil {
+		return *captured
+	}
+	return bindingExecutionClaim(binding)
+}
+
+// Flow admission exclusion is acquired before Studio serialization. Only short
+// execution-state/intent transactions use it; late source receipts do not.
+func (s *Store) loopTransaction(ctx context.Context, apply func(*sql.Tx) error) error {
+	fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext)
+	if !ok {
+		return s.transaction(ctx, apply)
+	}
+	if fence.guard == nil {
+		if err := fence.validate(ctx); err != nil {
+			return err
+		}
+		return s.transaction(ctx, apply)
+	}
+	return fence.guard(ctx, *fence.claim, func() error { return s.transaction(ctx, apply) })
 }

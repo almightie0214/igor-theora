@@ -35,7 +35,7 @@ allowed := snapshot.EffectiveTools()
 
 [`ResolveRequest`, `CrewSnapshot`, `SnapshotMaterial`](../internal/crew/snapshot.go)은 설정 revision/digest, Role/Agent/Profile, exact 계약·Skill metadata/body, Tool policy·authority digest, 축소된 Tool 목록, route 선호를 고정한다. `Material()`은 detached copy다. `Digest()`는 canonical material JSON의 SHA-256이며 execution evidence가 아니다. 설정 schema는 `crew.ConfigSchemaVersion=1`이다. snapshot은 별도 mutable latest reference를 사용하지 않는다.
 
-실행 가능한 fixture는 [`TestRuntimeCrewRoleSnapshotsReopen`](../internal/bridge/crew_runtime_test.go)이다. Project `project`, revision `1`, Profile `implementer`/`reviewer`/`fixer` 각각에 해당 Role 계약, `workspace.read`, 고정 account `account`, provider/model `provider`/`model`, policy `policy@v1`을 resolve한다. Skill 목록은 이 fixture에서 비어 있다. digest는 exact provenance의 임시 repository 경로도 포함하므로 hardcoded hex 대신 반환한 `ConfigRevision.Digest`를 그대로 전달한다. 계약·Skill 본문과 설정 변경 후 과거 내용 재현은 [`TestSnapshotReproduce`](../internal/crew/snapshot_test.go)가 검증한다.
+실행 가능한 fixture는 [`TestRuntimeCrewRoleSnapshotsReopen`](../internal/bridge/crew_runtime_test.go)이다. Project `project`, revision `1`, Profile `implementer`/`reviewer`/`fixer` 각각에 해당 Role 계약, `workspace.read`, 고정 account `account`, provider/model `provider`/`model`을 resolve한다. Skill 목록은 이 fixture에서 비어 있다. digest는 exact provenance의 임시 repository 경로도 포함하므로 hardcoded hex 대신 반환한 `ConfigRevision.Digest`를 그대로 전달한다. 계약·Skill 본문과 설정 변경 후 과거 내용 재현은 [`TestSnapshotReproduce`](../internal/crew/snapshot_test.go)가 검증한다.
 
 M5는 Project와 origin 인증, catalog capability/account 접근 검증, 승인 execution profile, Run Manifest 저장, broker 강제 및 실제 route/usage evidence를 별도로 구현해야 한다. 요청 Tool은 저장된 ceiling의 부분집합이며 빈 목록은 deny-all이다. Crew resolve를 OS 격리나 provider 가용성 증명으로 취급하지 않는다.
 

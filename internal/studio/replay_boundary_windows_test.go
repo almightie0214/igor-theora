@@ -26,6 +26,12 @@ func recoveryClaimFixture(t *testing.T, s *Store, c *LoopCommand, port *Reservat
 	port.CurrentOrigin = func(context.Context, NodeRunRequest) (CallBinding, error) {
 		return CallBinding{Project: current.Project, RunID: current.RunID, Epoch: current.Epoch, ClaimToken: current.ClaimToken}, nil
 	}
+	port.Guard = func(_ context.Context, claim CallExecutionClaim, apply func() error) error {
+		if claim != current {
+			return ErrConflict
+		}
+		return apply()
+	}
 	return &current
 }
 func nextRecoveryClaim(c *LoopCommand, current *CallExecutionClaim) {
@@ -49,7 +55,7 @@ func TestRecoveryConsumesFinalAtStepCap(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); fmt.Fprint(w, nativeFinalStream()) }))
 	defer server.Close()
 	broken := true
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		if broken {
 			return errors.New("crash before result consumption")
 		}
@@ -114,18 +120,18 @@ func TestRecoverySkipsSettledDispatchedQuotaFailure(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{AuthorizeFailure: authorize, Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{AuthorizeFailure: authorize, Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
 		if calls.Load() == 1 {
 			available = false
 		}
 		return nil
-	}, ReconcileQuota: func(context.Context, ReservationResult, QuotaSettlementObservation) error { return nil }})
+	}})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	if _, err := agent.ExecuteCodex(context.Background(), c, executor); !errors.Is(err, ErrRunWaiting) {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`CREATE TRIGGER crash_wait_refresh BEFORE UPDATE OF state ON studio_codex_waits WHEN NEW.state='waiting' BEGIN SELECT RAISE(ABORT,'crash before wait refresh'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER crash_wait_refresh BEFORE UPDATE OF state ON studio_loops WHEN NEW.state='waiting' BEGIN SELECT RAISE(ABORT,'crash before wait refresh'); END`); err != nil {
 		t.Fatal(err)
 	}
 	available = true
@@ -164,8 +170,8 @@ func settleReplayQuota(t *testing.T, s *Store, c LoopCommand, e *CodexExecutor) 
 	}
 	zero := uint64(0)
 	measure := InvocationMeasure{Value: &zero, Unit: "tokens", Inclusion: "total", Source: "provider-receipt"}
-	observation := QuotaSettlementObservation{Lane: c.Lane, Run: c.Run, Dispatch: out.Dispatch, RequestDigest: out.RequestDigest, EvidenceReference: "verified-recovery-receipt", Source: "provider_receipt", ObservedAt: time.Now(), ReceiptDigest: sha256.Sum256([]byte("verified receipt fixture")), Effect: "ended", Usage: InvocationUsage{Input: measure, Output: measure}}
-	if err := e.ReconcileQuota(context.Background(), observation); err != nil {
+	observation := CallConfirmation{RecordID: "verified", Lane: c.Lane, Run: c.Run, Dispatch: out.Dispatch, RequestDigest: out.RequestDigest, EvidenceReference: "verified-recovery-receipt", Source: "provider_receipt", ObservedAt: time.Now(), ReceiptDigest: sha256.Sum256([]byte("verified receipt fixture")), Effect: "ended", Usage: InvocationUsage{Input: measure, Output: measure}}
+	if err := e.ConfirmCall(context.Background(), observation); err != nil {
 		t.Fatal(err)
 	}
 	return raw

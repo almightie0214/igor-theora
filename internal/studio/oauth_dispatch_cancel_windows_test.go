@@ -22,7 +22,7 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 	cancel() // The durable intent exists, but transport has not been entered.
 	interrupted := errors.New("settlement interrupted")
 	settlements := 0
-	e := NewCodexExecutor(s, DispatchPort{
+	e := newTestCodexExecutor(s, fixtureDispatchPort{
 		Validate: func(context.Context, ReservationResult) error {
 			t.Fatal("authorization reached after cancellation")
 			return nil
@@ -51,7 +51,7 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 		t.Fatalf("durable no-dispatch missing: %v", err)
 	}
 	assertOAuthBudgetReceipt(t, s, c, false, true)
-	e.port.Settle = func(context.Context, ReservationResult, DispatchEvidence) error { return nil }
+	setTestSettlement(e, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 	if err = e.SettleDispatch(ctx, c.Lane, c.Run, intent.Dispatch); err != nil {
 		t.Fatal(err)
 	}

@@ -64,6 +64,7 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 }
 
 type RunLogDetail struct {
+	Records       []CallRecordDetail
 	Run           AgentRunID
 	Dispatch      string
 	Status        int
@@ -90,7 +91,8 @@ func (s *Store) QueryRunLog(ctx context.Context, lane LaneRef, run AgentRunID, d
 			out.Result = &d.OAuth.Result
 		}
 	}
-	return out, nil
+	out.Records, err = s.queryCallRecords(ctx, lane, run, dispatch)
+	return out, err
 }
 
 // Checkpoint pages expose observer counters and source identities, not private

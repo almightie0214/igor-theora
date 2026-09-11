@@ -10,7 +10,7 @@ import (
 
 // Reopen checks the current physical contract without DDL or data conversion.
 func validateRuntimeStorage(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT w.state,w.snapshot,q.observation FROM studio_codex_waits w LEFT JOIN studio_quota_settlements q ON q.run_id=w.run_id LIMIT 0`)
+	rows, err := tx.QueryContext(ctx, `SELECT l.state,l.cursor,l.owner,r.record_id,r.digest FROM studio_loops l LEFT JOIN studio_http_intents i ON i.run_id=l.run_id LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch LIMIT 0`)
 	if err != nil {
 		return fmt.Errorf("%w: runtime wait/settlement storage requires operator action", ErrUnavailable)
 	}

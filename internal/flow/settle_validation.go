@@ -122,6 +122,9 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 	if state != "running" || epoch != c.Epoch || token != c.ClaimToken {
 		return q, n, ErrStaleRun
 	}
+	if s.runtime.policy.Now == nil || !s.runtime.policy.Now().Before(s.runtime.deadlines[c.RunID]) {
+		return q, n, ErrStaleRun
+	}
 	q.Project, q.RunID = c.Project, c.RunID
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal}, s.runtime.policy.Capacity)
 	if err != nil {

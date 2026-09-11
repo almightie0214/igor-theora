@@ -13,7 +13,7 @@ func TestSelectionRaceWaitRefreshAndUnknownBlocks(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
 	c, port := selectionFixture(t, s, false)
 	reserve := port.Reserve
-	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	port.Reserve = func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{Binding: b, Reason: "capacity_wait"}, nil
 	}
 	first, _, err := s.SelectCall(ctx, c, port)
@@ -33,7 +33,7 @@ func TestSelectionRaceWaitRefreshAndUnknownBlocks(t *testing.T) {
 	c.Invocation = "unknown"
 	c.Dispatch = "unknown"
 	c.Attempt = 0
-	port.Reserve = func(context.Context, CallBinding) (ReservationResult, error) {
+	port.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{}, errors.New("unknown commit")
 	}
 	if _, _, err = s.SelectCall(ctx, c, port); err == nil {
@@ -49,7 +49,7 @@ func TestSelectionConcurrentReplayAdvancesOnce(t *testing.T) {
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
 	c, port := selectionFixture(t, s, false)
-	port.Reserve = func(_ context.Context, b CallBinding) (ReservationResult, error) {
+	port.Reserve = func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{Binding: b, ReservationID: "same"}, nil
 	}
 	var wg sync.WaitGroup

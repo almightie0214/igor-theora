@@ -20,7 +20,7 @@ func TestDiagnosticKindCannotSettleQuotaFailure(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"code":"insufficient_quota"}}`)
 	}))
 	defer server.Close()
-	executor := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	executor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, port)
 	result, err := agent.ExecuteCodex(context.Background(), c, executor)
@@ -35,7 +35,7 @@ func TestDiagnosticKindCannotSettleQuotaFailure(t *testing.T) {
 		t.Fatal("diagnostic authorized another send", calls, err)
 	}
 	var settlements int
-	if err := s.db.QueryRow(`SELECT count(*) FROM studio_quota_settlements`).Scan(&settlements); err != nil || settlements != 0 {
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='confirmation'`).Scan(&settlements); err != nil || settlements != 0 {
 		t.Fatal("diagnostic became canonical settlement", settlements, err)
 	}
 }

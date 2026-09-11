@@ -32,7 +32,7 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 	if _, err := reopened.ReadClaimMaterial(ctx, resumed); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.RegisterCallWait(ctx, q, "same-agent-run"); !errors.Is(err, ErrStaleRun) {
+	if _, err := reopened.ReadClaimMaterial(ctx, q); !errors.Is(err, ErrStaleRun) {
 		t.Fatal("old writer admitted", err)
 	}
 	var count int
@@ -63,15 +63,23 @@ func callWaitFixture(t *testing.T) (Root, ExecutionRequest, *sql.DB, RuntimePoli
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	if err := r.RegisterCallWait(ctx, q, "same-agent-run"); err != nil {
-		t.Fatal(err)
-	}
 	return r, q, db, policy
 }
 
 func assertTransferredClaim(t *testing.T, q, resumed ExecutionRequest) {
 	t.Helper()
-	if resumed.RunID != q.RunID || resumed.Ordinal != q.Ordinal || resumed.ResumeAgentRun != "same-agent-run" || resumed.ClaimToken == q.ClaimToken || resumed.Epoch == q.Epoch {
+	if resumed.RunID != q.RunID || resumed.Ordinal != q.Ordinal || !resumed.ResumeExisting || resumed.ClaimToken == q.ClaimToken || resumed.Epoch == q.Epoch {
 		t.Fatal("same Run transfer failed", resumed)
+	}
+}
+
+func assertResumedIdentity(t *testing.T, old ExecutionRequest, next ClaimReceipt, err error) {
+	t.Helper()
+	if err != nil || next.Request == nil {
+		t.Fatal(next, err)
+	}
+	q := next.Request
+	if q.RunID != old.RunID || q.Ordinal != old.Ordinal || q.ClaimToken == old.ClaimToken || !q.ResumeExisting {
+		t.Fatal("same execution identity lost", q)
 	}
 }

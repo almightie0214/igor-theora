@@ -142,6 +142,9 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 }
 
 func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
+	if err := checkContextLoopFence(ctx, tx, v.Run); err != nil {
+		return err
+	}
 	raw, err := contextViewStorage(ctx, tx, v)
 	if err != nil {
 		return err
@@ -167,7 +170,7 @@ func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string)
 
 // ContextView authenticates the same Lane/Run fence as Manifest on every reopen.
 func (s *Store) ContextView(ctx context.Context, lane LaneRef, run AgentRunID, id string) (v ContextView, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if e := checkRun(ctx, tx, lane, run); e != nil {
 			return e
 		}
@@ -181,7 +184,7 @@ func (s *Store) ContextView(ctx context.Context, lane LaneRef, run AgentRunID, i
 // ContextHead exposes the current immutable view through the same Lane/Run fence,
 // including the no-send receipt needed to reconcile a failed local park.
 func (s *Store) ContextHead(ctx context.Context, lane LaneRef, run AgentRunID) (v ContextView, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}

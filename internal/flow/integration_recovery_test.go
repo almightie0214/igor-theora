@@ -39,7 +39,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "seed-retry", ReplayClass: ReplaySideEffectFree})
-	if err != nil || retry.Request == nil || retry.Request.Ordinal != 2 {
+	if err != nil || retry.Request == nil || retry.Request.Ordinal != first.Request.Ordinal {
 		t.Fatal(retry, err)
 	}
 	settleRecoveredSeed(t, r, b, *retry.Request)
@@ -90,7 +90,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 				t.Fatal(err)
 			}
 			out, err := r.SettleIntegrationReservation(ctx, SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph})
-			if err != nil || out.Released || !out.TargetQuarantined || len(out.Quarantined) != 1 {
+			if err == nil || out.Released {
 				t.Fatal(out, err)
 			}
 		})
@@ -104,7 +104,7 @@ func reserveUnresolvedIntegrationCall(t *testing.T, r Root, q ExecutionRequest) 
 	if err := r.ConfigureCallRoute(ctx, route, CallLimits{Provider: 4, Group: 4, Account: 4, Model: 4}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.ReserveCall(ctx, ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route})
+	out, err := r.ReserveCall(ctx, ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}, (ReserveCallCommand{Project: q.Project, CommandID: "reserve", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}).ExecutionClaim())
 	if err != nil || out.ReservationID == "" {
 		t.Fatal(out, err)
 	}

@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -11,6 +10,7 @@ import (
 // CodexDispatchCommand contains immutable invocation material, not an endpoint or
 // credential. Production composition remains separate from this executor.
 type CodexDispatchCommand struct {
+	Claim       *CallExecutionClaim `json:"-"`
 	Lane        LaneRef
 	Run         AgentRunID
 	Selection   string
@@ -49,7 +49,7 @@ func NewCodexExecutor(s *Store, port DispatchPort) *CodexExecutor {
 
 func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (out DispatchEvidence, err error) {
 	started := time.Now()
-	if e.port.Validate == nil || e.port.Settle == nil {
+	if e.port.Validate == nil || e.port.ApplyAction == nil {
 		return out, ErrUnavailable
 	}
 	if c.Request.Scope.Protocol != CodexProtocol {
@@ -152,10 +152,10 @@ func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvoca
 }
 
 func (e *CodexExecutor) authorize(ctx context.Context, c CodexDispatchCommand, selection SelectionReceipt, out DispatchEvidence) ([]byte, string, error) {
-	if err := e.port.Validate(ctx, out.Reservation); err != nil {
+	if err := e.port.Validate(ctx, out.Reservation, selectedExecutionClaim(out.Reservation.Binding, c.Claim)); err != nil {
 		return nil, "", err
 	}
-	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch}
+	command := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: selection.Binding.Invocation, Dispatch: selection.Binding.Dispatch, Claim: c.Claim}
 	if err := e.store.checkFailureAdmission(ctx, command, selection.Binding.Route, out.OAuth.Grant.CredentialRevision, e.port.AuthorizeFailure); err != nil {
 		return nil, "", err
 	}
@@ -164,26 +164,17 @@ func (e *CodexExecutor) authorize(ctx context.Context, c CodexDispatchCommand, s
 
 // SettleDispatch replays only a durable response, never an intent or HTTP call.
 func (e *CodexExecutor) SettleDispatch(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) error {
-	out, err := e.store.DispatchEvidence(ctx, lane, run, dispatch)
+	out, response, err := e.store.dispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return err
 	}
-	if out.OAuth == nil || e.port.Settle == nil {
+	if !response {
+		if _, err := e.store.confirmedCall(ctx, run, dispatch); err != nil {
+			return ErrConflict
+		}
+	}
+	if out.OAuth == nil || e.port.ApplyAction == nil {
 		return ErrConflict
 	}
-	var count int
-	if err = e.store.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses WHERE dispatch=?`, dispatch).Scan(&count); err != nil {
-		return err
-	}
-	if count != 1 {
-		return ErrConflict
-	}
-	observation, settlementErr := e.store.quotaSettlement(ctx, run, dispatch)
-	if settlementErr == nil {
-		return e.settleQuotaObservation(ctx, out.Reservation, observation)
-	}
-	if !errors.Is(settlementErr, sql.ErrNoRows) {
-		return settlementErr
-	}
-	return e.settle(ctx, out)
+	return e.drainSettlement(ctx, run, dispatch)
 }

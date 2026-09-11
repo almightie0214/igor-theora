@@ -53,7 +53,7 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 		return "", err
 	}
 	// Flow settlement is separate. Until it succeeds, the budget handoff is fenced.
-	if err = saveOAuthMeter(ctx, tx, contextRejectionEvidence(v)); err != nil {
+	if err = saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
 		return "", err
 	}
 	return v.ID, nil
@@ -76,7 +76,7 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 // SettleContextPark replays only the immutable local no-send receipt, including
 // after a crash. It never dispatches, changes context, or erases prior unknowns.
 func (e *CodexExecutor) SettleContextPark(ctx context.Context, lane LaneRef, run AgentRunID, view string) error {
-	if e.port.Settle == nil {
+	if e.port.ApplyAction == nil {
 		return ErrUnavailable
 	}
 	v, err := e.store.ContextView(ctx, lane, run, view)

@@ -21,7 +21,7 @@ func validEvidenceKind(kind EvidenceKind) bool {
 }
 
 func appendEvidenceTx(ctx context.Context, tx *sql.Tx, c EvidenceCommand) (out ExecutionEvidence, err error) {
-	if !validEvidenceKind(c.Kind) || !validKey(c.Command) || !validKey(c.Invocation) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
+	if !validEvidenceKind(c.Kind) || !validKey(c.Command) || (c.Invocation != "" && !validKey(c.Invocation)) || !validKey(c.Reference) || c.Digest == ([32]byte{}) {
 		return out, errors.New("invalid evidence envelope")
 	}
 	out = ExecutionEvidence{Run: c.Run, Command: c.Command, Kind: c.Kind, Invocation: c.Invocation, Reference: c.Reference, Digest: c.Digest}

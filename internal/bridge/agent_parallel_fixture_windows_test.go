@@ -5,6 +5,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -76,7 +77,7 @@ func TestParallelStudioDispatchCancellationIsolation(t *testing.T) {
 	assertParallelManifests(t, rt, bindings)
 	batch.Runs[0].Cancel()
 	first := <-batch.Runs[0].Done
-	if first.Err != nil || first.Receipt.RunID != batch.Runs[0].Request.RunID {
+	if !errors.Is(first.Err, studio.ErrRunWaiting) {
 		t.Fatalf("cancel settlement: %+v", first)
 	}
 	select {

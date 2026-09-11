@@ -223,10 +223,10 @@ func TestDevelopmentSiblingRecoveryUsesCurrentProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state, slot string
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentReview))).Scan(&state); err != nil || state != "parked" {
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentReview))).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("projection %s %v", state, err)
 	}
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "quarantined" {
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {
 		t.Fatalf("effect fence %s %v", slot, err)
 	}
 	if _, err := reopened.SettleDevelopment(ctx, results[1], DevelopmentExpansionApplication{}); !errors.Is(err, ErrStaleRun) {

@@ -23,6 +23,7 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return false, err
 	}
+	budget.WallMilliseconds = max(budget.WallMilliseconds, newLoopBudget(budget).elapsed())
 	if !nativeBudgetSettled(budget) {
 		return false, ErrConflict
 	}
@@ -30,7 +31,7 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 		return false, err
 	}
 	var pending int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch WHERE i.run_id=? AND r.dispatch IS NULL`, c.Run).Scan(&pending); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND r.dispatch IS NULL AND NOT EXISTS(SELECT 1 FROM studio_http_responses confirmation WHERE confirmation.dispatch=i.dispatch AND confirmation.kind='confirmation' AND json_extract(confirmation.evidence,'$.Effect') IN ('ended','not_dispatched'))`, c.Run).Scan(&pending); err != nil {
 		return false, err
 	}
 	if pending != 0 {
@@ -63,10 +64,10 @@ func (s *Store) nativeTurnAdmission(ctx context.Context, c LoopCommand, r *LoopR
 	if err != nil || !stopped {
 		return stopped, err
 	}
-	if c.CodexComposition && candidate.Budget.Reason == "step_limit" {
+	if c.CodexComposition {
 		next := fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal+1)
 		var responses int
-		err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=?`, c.Run, next).Scan(&responses)
+		err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=?`, c.Run, next).Scan(&responses)
 		if err != nil {
 			return false, err
 		}

@@ -138,14 +138,11 @@ func TestConflictAnalysisConcurrentReplayAndBridgeRestart(t *testing.T) {
 	if err != nil || replay != first {
 		t.Fatal(replay, err)
 	}
-	// Zero retries in the pinned policy parks the interrupted analysis rather than
-	// inventing another diagnostic run or silently replenishing its budget.
+	// Process interruption preserves the same analysis independently of retry policy.
 	next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "after-restart"})
-	if err != nil || next.Request != nil {
-		t.Fatal(next, err)
-	}
+	assertResumedIdentity(t, *q.Request, next, err)
 	var active int
-	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_runs WHERE node_id=? AND state='running'", first.Node).Scan(&active); err != nil || active != 0 {
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_runs WHERE node_id=? AND state='running'", first.Node).Scan(&active); err != nil || active != 1 {
 		t.Fatal(active, err)
 	}
 	changed := c

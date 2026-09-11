@@ -52,7 +52,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 
 func assertRotationObservationBinding(t *testing.T, item SelectionObservation, selected SelectionReceipt, reserved ReservationResult) {
 	t.Helper()
-	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.FixedAccount != "account-a" || item.AdmittedPolicyRevision != "1" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
+	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.FixedAccount != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
 		t.Fatalf("lost binding: %+v", item)
 	}
 }
@@ -60,7 +60,7 @@ func assertRotationObservationBinding(t *testing.T, item SelectionObservation, s
 func assertRotationObservationPage(t *testing.T, s *Store, admin PolicyCaller, page RotationObservations, token string) {
 	t.Helper()
 	next, err := s.QueryRotationObservations(context.Background(), admin, page.Next, 1)
-	if err != nil || next.More || len(next.Entries) != 1 || next.Entries[0].Policy.Revision != 1 {
+	if err != nil || next.More || len(next.Entries) != 1 || next.Entries[0].Policy.Revision != 2 {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	raw, _ := json.Marshal(page)
