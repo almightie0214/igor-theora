@@ -71,12 +71,12 @@ func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 	if !equalDigest(digest, canonicalBundle(b).Graph.ContentDigest) || b.Project != q.Project || b.ID != q.Goal || b.Graph != q.TaskGraph {
 		return out, ErrStaleRun
 	}
-	out.GoalObjective = b.Objective
+	out.GoalObjective = objectiveMaterial(b.Objective, b.Description)
 	for _, task := range b.Tasks {
 		if task.ID != q.Task || task.Graph.Revision != q.ExecutionGraph {
 			continue
 		}
-		out.TaskObjective = task.Objective
+		out.TaskObjective = objectiveMaterial(task.Objective, task.Description)
 		for _, node := range task.Graph.Nodes {
 			if node.ID == q.Node {
 				out.Node = node
@@ -87,6 +87,15 @@ func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 		return ClaimMaterial{}, ErrStaleRun
 	}
 	return out, nil
+}
+
+// The display title remains separate; execution consumes the complete authored
+// instructions without trimming or dropping whitespace in either text field.
+func objectiveMaterial(title, description string) string {
+	if description == "" {
+		return title
+	}
+	return title + "\n\n" + description
 }
 
 func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out ClaimMaterial) (ClaimMaterial, error) {

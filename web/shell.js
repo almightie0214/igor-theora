@@ -31,14 +31,14 @@ export function mountShell(root) {
         <div class="projectbox"><span class="projectglyph">i</span><div><strong data-project>미지정</strong><small>Personal workspace</small></div>${icon("lock-keyhole")}</div>
         <p class="navsection">WORKSPACE</p>
         <nav class="primarynav" aria-label="주요 화면">${navigation.map(([id, glyph, title]) => `<button type="button" data-page="${id}" ${id === "work" ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${title}</span><small data-nav-count="${id}"></small></button>`).join("")}</nav>
-        <div class="goalnav-heading"><p class="navsection">목표</p><button class="iconbutton" type="button" data-add-goal aria-label="작업 가져오기">${icon("plus")}</button></div>
+        <div class="goalnav-heading"><p class="navsection">목표</p><button class="iconbutton" type="button" data-add-goal aria-label="새 목표 등록">${icon("plus")}</button></div>
         <div data-goal-nav><p class="sidebar-empty">프로젝트를 연결하면 목표가 표시됩니다.</p></div>
         <div class="sidebar-footer"><div class="project-progress"><p class="navsection">작업 진행</p><p data-progress-label>작업 조회 전</p><progress data-progress max="1" value="0" aria-label="완료 작업 비율"></progress></div>
           <div class="userrow"><span class="avatar">M</span><div><strong>My workspace</strong><small>Local workspace</small></div><button type="button" class="iconbutton" data-open-theme aria-label="테마 선택">${icon("sun")}</button></div>
         </div>
       </aside>
       <main id="workspace" tabindex="-1">
-        <header class="topbar"><div class="breadcrumb">${icon("folder")}<span>작업 공간</span>${icon("chevron-right")}<strong data-project-crumb>프로젝트 연결</strong></div><div class="topbar-actions"><button type="button" class="connection-button" data-open-connect>프로젝트 연결</button><button type="button" data-new-goal>${icon("plus")}작업 가져오기</button></div></header>
+        <header class="topbar"><div class="breadcrumb">${icon("folder")}<span>작업 공간</span>${icon("chevron-right")}<strong data-project-crumb>프로젝트 연결</strong></div><div class="topbar-actions"><button type="button" class="connection-button" data-open-connect>프로젝트 연결</button><button type="button" data-new-goal>${icon("plus")}새 목표 등록</button></div></header>
         <header class="page-header"><div><h1 tabindex="-1">작업 공간</h1><p data-description>${pages.work[1]}</p></div><div class="head-metrics" aria-label="프로젝트 작업 요약"><div><strong data-goal-count>—</strong><small>목표</small></div><div><strong data-task-count>—</strong><small>작업</small></div><div><strong data-running-count>—</strong><small>진행 중 작업</small></div></div></header>
         <div class="freshness" role="status" aria-live="polite"><strong data-freshness>데이터 미연결</strong><span data-freshness-reason>프로젝트 연결 후 작업을 조회할 수 있습니다.</span></div>
         <section data-view="work" class="work-page" aria-label="작업 공간">
@@ -109,7 +109,7 @@ export function mountShell(root) {
   for (const selector of ["[data-new-goal]", "[data-add-goal]"])
     root
       .querySelector(selector)
-      .addEventListener("click", () => openForm(".task-intake"));
+      .addEventListener("click", () => { navigate("work"); root.querySelector(".connection-panel").open = false; root.querySelector("[data-open-authoring]")?.click(); });
   root.querySelector("[data-open-theme]").addEventListener("click", () => {
     navigate("settings");
     settings.select("theme");

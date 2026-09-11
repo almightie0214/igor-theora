@@ -125,14 +125,14 @@ export async function testViewportBrowser(evaluate, command) {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   };
-  await evaluate(`const dialog = document.createElement('dialog'); dialog.innerHTML = '<button>Modal fixture</button>'; document.querySelector('.app-shell').append(dialog); dialog.showModal();`);
+  await evaluate(`const dialog = document.createElement('dialog'); dialog.id = 'viewport-modal-fixture'; dialog.innerHTML = '<button>Modal fixture</button>'; document.querySelector('.app-shell').append(dialog); dialog.showModal();`);
   await escape();
-  assert.equal(await evaluate('document.querySelector("dialog").open'), false, 'modal closes first');
+  assert.equal(await evaluate('document.querySelector("#viewport-modal-fixture").open'), false, 'modal closes first');
   assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), true);
   await escape();
   assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), false);
   assert.equal(await evaluate('document.activeElement.matches("[data-fullscreen]")'), true);
-  await evaluate('document.querySelector("dialog").remove(); document.querySelector(".app-shell").requestFullscreen = undefined');
+  await evaluate('document.querySelector("#viewport-modal-fixture").remove(); document.querySelector(".app-shell").requestFullscreen = undefined');
   await click('[data-fullscreen]');
   assert.match(await evaluate('document.querySelector("[data-fullscreen-status]").textContent'), /앱/);
 

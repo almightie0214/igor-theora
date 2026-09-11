@@ -1,0 +1,18 @@
+.goal-authoring { padding: 12px 18px; border-bottom: 1px solid var(--line, #ddd); }
+.goal-authoring [data-authoring-body] { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; overflow: auto; margin: auto; padding: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
+.goal-authoring dialog::backdrop { background: #18213b66; }
+.goal-authoring fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.goal-authoring label { display: block; margin: 10px 0 5px; font-weight: 600; }
+.goal-authoring input:not([type=checkbox]), .goal-authoring textarea, .goal-authoring select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--line, #ccc); border-radius: 7px; background: var(--surface, white); color: inherit; font: inherit; }
+.goal-authoring textarea { resize: vertical; }
+.goal-authoring .authoring-task { margin: 18px 0; padding: 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
+.goal-authoring legend { padding: 0 6px; font-weight: 600; }
+.goal-authoring .authoring-task fieldset { margin: 12px 0; }
+.authoring-dependencies { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.goal-authoring .authoring-dependencies label { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; font-weight: 400; }
+.goal-authoring .field-error { color: var(--danger, #ad2525); margin: 4px 0; }
+.goal-authoring [aria-invalid=true] { outline: 2px solid var(--danger, #ad2525); outline-offset: 2px; }
+.goal-authoring [data-review-content] p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.goal-authoring button { margin: 4px 4px 4px 0; }
+.goal-authoring [data-authoring-review] { padding: 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
+@media (max-width: 520px) { .goal-authoring { padding: 10px; } .goal-authoring .authoring-task { padding: 10px; } }

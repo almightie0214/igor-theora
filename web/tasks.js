@@ -9,6 +9,7 @@ import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
 import { mountAccountSettings } from './account-settings.js';
 import { mountDevelopmentSession } from './development-session.js';
+import { mountGoalAuthoring } from './goal-authoring.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -22,6 +23,7 @@ export function mountTasks(shell) {
       <label for="task-project">프로젝트</label><input id="task-project" required autocomplete="off">
       <label for="task-bearer">연결 인증키</label><input id="task-bearer" type="password" required autocomplete="off" spellcheck="false">
       <p class="muted">인증 정보는 현재 화면의 메모리에만 보관됩니다.</p><button type="submit" class="primary">연결 / 인증 갱신</button><p data-connect-status role="status"></p>
+      <button type="button" data-technical-import>개발 도구: JSON 가져오기</button>
     </form></details>
     <details class="task-intake"><summary>기술 도구: 작업 가져오기</summary><form data-publish class="task-form">
       <p>승인할 Goal과 Task 구성을 PublishCommand JSON으로 입력하세요.</p>
@@ -38,6 +40,11 @@ export function mountTasks(shell) {
     <div data-goals></div><div class="boardbottom">${icon("git-branch")}작업 간 선행 관계<span>선택한 종료점과 필요한 선행 작업을 확인하세요.</span></div>`;
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
+  find('[data-technical-import]').addEventListener('click', () => {
+    find('.connection-panel').open = false;
+    find('.task-intake').open = true;
+    find('#task-draft').focus();
+  });
   const collapsed = new Set();
   const listPositions = new Map();
   let model;
@@ -59,6 +66,7 @@ export function mountTasks(shell) {
   const accounts = mountAccountSettings(shell);
   const development = mountDevelopmentSession(shell);
   const activity = mountActivity(shell);
+  const authoring = mountGoalAuthoring(root, () => model.refresh());
   shell.onViewChange((page, section) => {
     if (!model) return;
     const queries = { execution: settings.refresh, accounts: accounts.refresh };
@@ -162,6 +170,7 @@ export function mountTasks(shell) {
     }
     api = createAPI(bearer);
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
+    authoring.connect(project, (route, body) => api(route, body));
     scope.connect(project, (route, body) => api(route, body));
     settings.connect(project, (route, body) => api(route, body));
     accounts.connect(project, (route, body) => api(route, body));
