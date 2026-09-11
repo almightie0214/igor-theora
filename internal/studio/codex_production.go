@@ -38,9 +38,6 @@ func codexRequestOptions(r InvocationRequest) error {
 	if r.CapabilityRevision != CodexProtocol || !validKey(r.Effort) || !codexImplemented(r.Required) {
 		return ErrUnavailable
 	}
-	if r.LocalReserveTokens == 0 {
-		return ErrUnavailable
-	}
 	if r.Tier == "default" {
 		return ErrUnavailable
 	} // use explicit empty tier for wire omission

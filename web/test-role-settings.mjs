@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { RoleSettingsController, roleDraft } from './role-settings-model.js';
-const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', LocalReserveTokens: 16000, FixedAccount: 'a', CatalogRevisions: { a: 'catalog-1' }, RequiredCapabilities: ['text'], Policy: { ID: 'rotation', Revision: '1' } };
+const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', FixedAccount: 'a', CatalogRevisions: { a: 'catalog-1' }, RequiredCapabilities: ['text'], Policy: { ID: 'rotation', Revision: '1' } };
 let config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Profiles: [], Agents: [] }, Routes: [route], Contracts: [{ Content: 'preserve' }], Materials: [{ Authority: 'preserve' }] };
 let lost = false, invalid = false, calls = [], receipt;
 const api = async (path, body) => {

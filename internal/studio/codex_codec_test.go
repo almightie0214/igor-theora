@@ -15,7 +15,6 @@ func codecRequest() InvocationRequest {
 	r.Scope.Protocol = CodexProtocol
 	r.CapabilityRevision = CodexProtocol
 	r.Effort = "high"
-	r.LocalReserveTokens = 16000
 	return r
 }
 func TestCodexCodecEncoding(t *testing.T) {

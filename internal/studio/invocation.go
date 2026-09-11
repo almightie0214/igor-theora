@@ -65,7 +65,6 @@ type InvocationRequest struct {
 	CapabilityRevision string                     `json:"capability_revision"`
 	Effort             string                     `json:"effort,omitempty"`
 	Tier               string                     `json:"tier,omitempty"`
-	LocalReserveTokens uint64                     `json:"local_reserve_tokens,omitempty"`
 	Required           []Capability               `json:"required"`
 	Instructions       []string                   `json:"instructions"`
 	Content            []InvocationContent        `json:"content"`

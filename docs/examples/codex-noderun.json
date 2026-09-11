@@ -127,8 +127,7 @@
         "Policy": {
           "ID": "openai",
           "Revision": "1"
-        },
-        "LocalReserveTokens": 16000
+        }
       }
     ],
     "Materials": [

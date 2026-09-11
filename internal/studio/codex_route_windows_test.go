@@ -41,7 +41,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", LocalReserveTokens: 16000, FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
+	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
 	route.Policy.ID, route.Policy.Revision = "openai", "1"
 	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded test"}
 	configure(&c, &route)
@@ -109,7 +109,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 	e := NewCodexExecutor(s, DispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
 	out, err := e.Dispatch(ctx, c)
-	if err != nil || out.Context.Policy != "codex-serialized-local-reserve" || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
+	if err != nil || out.Context.Policy != "codex-serialized-system-reserve" || out.Context.EstimatedInputTokens == out.Context.EnvelopeBytes {
 		t.Fatal("production dispatch/admission", err)
 	}
 	reopened, err := OpenStore(ctx, s.db)
@@ -127,7 +127,7 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 }
 
 func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
-	for _, mode := range []string{"effort", "tier", "required", "context-policy", "protected", "private", "refresh", "configure", "disable", "foreign-catalog", "stale-catalog", "missing-view"} {
+	for _, mode := range []string{"effort", "tier", "required", "protected", "private", "refresh", "configure", "disable", "foreign-catalog", "stale-catalog", "missing-view"} {
 		t.Run(mode, func(t *testing.T) {
 			s, c, _ := productionRouteFixture(t)
 			ctx := context.Background()
@@ -138,8 +138,6 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				c.Request.Tier = ""
 			case "required":
 				c.Request.Required = nil
-			case "context-policy":
-				c.Request.LocalReserveTokens = 0
 			case "protected":
 				c.Request.Instructions = nil
 			case "private":

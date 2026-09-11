@@ -10,7 +10,7 @@ import (
 )
 
 func routeFixture() RoleRoutePreference {
-	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}, Policy: RoutePolicyReference{ID: "rotation", Revision: "1"}}
+	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}, Policy: RoutePolicyReference{ID: "rotation", Revision: "1"}}
 }
 
 func TestRouteRevisionReopen(t *testing.T) {

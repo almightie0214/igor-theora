@@ -58,7 +58,7 @@ func assertLocalReserveEvidence(t *testing.T, rt *bridgeRuntime, run string) {
 		t.Fatal("settlement", settled.Class)
 	}
 	var count int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE json_extract(evidence,'$.OAuth.Request.local_reserve_tokens')=16000 AND json_extract(evidence,'$.Context.ReserveSource')='local_crew_policy'`).Scan(&count); err != nil || count != 2 {
+	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE json_extract(evidence,'$.OAuth.Request.local_reserve_tokens') IS NULL AND json_extract(evidence,'$.Context.ReserveTokens')=16000 AND json_extract(evidence,'$.Context.ReserveSource')='system_window_eighth_capped_16000'`).Scan(&count); err != nil || count != 2 {
 		t.Fatal("durable policy provenance", count, err)
 	}
 }

@@ -108,7 +108,7 @@ func fixtureProductionBinding(t *testing.T, rt *bridgeRuntime, accounts []studio
 		pub.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
 	for i := range pub.Routes {
-		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", ApprovedPool: pool, Protocol: studio.CodexProtocol, Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: revisions, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
+		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", ApprovedPool: pool, Protocol: studio.CodexProtocol, Effort: "high", CatalogRevisions: revisions, Policy: crew.RoutePolicyReference{ID: "openai", Revision: "1"}}
 	}
 	revision, err := rt.root.crew.Publish(ctx, pub)
 	if err != nil {

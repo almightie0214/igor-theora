@@ -329,8 +329,7 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.
 
 현재 Codex 실행은 common invocation의 실제 usage만 기록한다. 누락 차원, private context,
-비용과 미정산 효과의 불확실성을 로컬 estimate로 채우지 않는다. 입력 여유분은 명시적
-LocalReserveTokens이며 checkpoint 크기나 원격 출력 상한이 아니다. Strict token/cost
+비용과 미정산 효과의 불확실성을 로컬 estimate로 채우지 않는다. 입력 여유분은 Studio가 관측 창에서 계산하는 시스템 정책이며 checkpoint 크기나 원격 출력 상한이 아니다. Strict token/cost
 보장이 필요한 admission은 현재 adapter가 충족하지 못하면 실행 전 거부한다. 외부 가격
 관찰값의 source/snapshot과 내부 실행 계약 버전은 구분한다. Text adapter의 ChatUsage,
 4096 framing/output-reserve 및 별도 누적 Chat meter 실행 경로는 제거했다.

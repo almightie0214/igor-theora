@@ -6,13 +6,13 @@ import (
 	"unicode/utf8"
 )
 
-// measureCodexCapacity is an explicitly opted-in local estimate, not a token
-// count contract or remote output cap. Sir's full-envelope estimator is applied
+// measureCodexCapacity is a local estimate, not a token
+// count contract or remote output cap. The full-envelope estimator is applied
 // to final escaped JSON, including schemas/results, with a framing allowance.
-// Headroom is explicitly supplied by Crew; missing provider percent stays missing.
+// Studio derives headroom from the pinned observation; provider percent stays missing.
 func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
-	o := ContextObservation{Policy: "codex-serialized-local-reserve", EnvelopeBytes: len(wire.Body)}
-	if r.LocalReserveTokens == 0 || r.Scope.Protocol != CodexProtocol || model.Context == nil {
+	o := ContextObservation{Policy: "codex-serialized-system-reserve", EnvelopeBytes: len(wire.Body)}
+	if r.Scope.Protocol != CodexProtocol || model.Context == nil {
 		return o, ErrUnavailable
 	}
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil {
@@ -26,11 +26,14 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	if window == nil || !validCatalogContext(*c) {
 		return o, ErrUnavailable
 	}
+	if c.MaxWindow != nil && *window > *c.MaxWindow {
+		return o, ErrUnavailable
+	}
 	if *window > int64(^uint(0)>>1) {
 		return o, ErrUnavailable
 	}
 	// bounded metadata and wire make both the arithmetic and int conversion safe.
-	usable, source, err := codexUsableContext(r.LocalReserveTokens, *window)
+	usable, source, err := codexUsableContext(*window)
 	if err != nil {
 		return o, err
 	}
@@ -50,11 +53,14 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	return o, nil
 }
 
-func codexUsableContext(reserve uint64, window int64) (int64, string, error) {
-	if reserve == 0 || reserve >= uint64(window) {
+func codexUsableContext(window int64) (int64, string, error) {
+	if window < 2 || window > 1<<31 {
 		return 0, "", ErrUnavailable
 	}
-	return window - int64(reserve), "local_crew_policy", nil
+	// One eighth scales down for small models; the ceiling retains established
+	// 16k headroom for large models without consuming an unbounded input share.
+	reserve := min((window+7)/8, int64(16000))
+	return window - reserve, "system_window_eighth_capped_16000", nil
 }
 
 func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wire CodexEncodedInvocation) (ContextObservation, error) {

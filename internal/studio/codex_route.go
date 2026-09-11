@@ -11,7 +11,7 @@ import (
 )
 
 func validateCodexRoute(r admittedRoute) error {
-	if r.Provider != "openai" || r.Protocol != CodexProtocol || !validKey(r.Model) || !validKey(r.Effort) || r.LocalReserveTokens == 0 || !codexImplemented(r.RequiredCapabilities) {
+	if r.Provider != "openai" || r.Protocol != CodexProtocol || !validKey(r.Model) || !validKey(r.Effort) || !codexImplemented(r.RequiredCapabilities) {
 		return ErrUnavailable
 	}
 	ids := r.ApprovedPool
@@ -121,7 +121,7 @@ func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run Agent
 }
 
 func sameCodexRouteOptions(r InvocationRequest, route admittedRoute) bool {
-	return r.Effort == route.Effort && r.Tier == route.Tier && r.LocalReserveTokens == route.LocalReserveTokens
+	return r.Effort == route.Effort && r.Tier == route.Tier
 }
 
 func validateSelectedCodexRequest(selection SelectionReceipt, r InvocationRequest) error {
@@ -161,7 +161,6 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol
 	input.Effort, input.Tier = route.Effort, route.Tier
-	input.LocalReserveTokens = route.LocalReserveTokens
 	input.Required = mergeCodexRequirements(route.RequiredCapabilities, materialInput.Required)
 	if !codexImplemented(input.Required) {
 		return input, ErrUnavailable

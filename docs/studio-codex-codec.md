@@ -6,7 +6,7 @@ are rejected even by a local transport fixture; no old encoder, decoder or
 request-byte compatibility path exists. Model/catalog IDs remain external facts.
 
 `EncodeCodexInvocation` is pure encoding. Crew fixes the observed model, effort,
-tier, positive local reserve and Tool authority. Studio authorizes those values,
+tier and Tool authority. Studio computes context headroom from the observed window. Studio authorizes those values,
 catalog/grant freshness, protected context and budget before durable intent.
 Native function names always map canonical names such as `workspace.read` to
 `workspace_read`. Collisions, missing/foreign mappings and changed public history

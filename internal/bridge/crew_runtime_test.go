@@ -25,7 +25,7 @@ func crewRuntimeFixture(t *testing.T) crew.PublishCommand {
 		command.Contracts = append(command.Contracts, crew.RoleContract{Role: role.ID, Repository: t.TempDir(),
 			Path: "roles/" + id + "/agent.md", Content: content, Digest: sha256.Sum256([]byte(content))})
 		command.Routes = append(command.Routes, crew.RoleRoutePreference{Role: role.ID, Provider: "provider", Model: "model",
-			Protocol: "fixture-protocol", Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: map[crew.AccountID]string{"account": "catalog"}, FixedAccount: "account", Policy: crew.RoutePolicyReference{ID: "policy", Revision: "1"}})
+			Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[crew.AccountID]string{"account": "catalog"}, FixedAccount: "account", Policy: crew.RoutePolicyReference{ID: "policy", Revision: "1"}})
 		command.Materials = append(command.Materials, crew.ProfileMaterial{Profile: crew.ProfileID(id), ToolCatalog: tools,
 			Authority: crew.ToolAuthority{Agent: tools}, Scopes: crew.ToolScopes{
 				Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools,

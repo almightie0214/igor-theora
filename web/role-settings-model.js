@@ -7,7 +7,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, 
 const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes', 'Materials'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
 export const roles = [['implementer', 'Implementer'], ['reviewer', 'Reviewer'], ['fixer', 'Fixer'], ['maestro-conductor', 'Conductor']];
 export function roleDraft(config, role) {
-  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', LocalReserveTokens: 0, RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {}, Policy: { ID: '', Revision: '' } });
+  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {}, Policy: { ID: '', Revision: '' } });
 }
 export class RoleSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {

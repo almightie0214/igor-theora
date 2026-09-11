@@ -133,12 +133,25 @@ type admittedRoute struct {
 	continuation           bool
 	Provider, Model        string
 	Protocol, Effort, Tier string
-	LocalReserveTokens     uint64
 	CatalogRevisions       map[AccountID]string
 	RequiredCapabilities   []Capability
 	ApprovedPool           []AccountID
 	FixedAccount           AccountID
 	Policy                 struct{ ID, Revision string }
+}
+
+// Execution accepts only the current route shape. Unknown snapshot fields are
+// rejected without rewriting the stored admission or interpreting old policy.
+func (r *admittedRoute) UnmarshalJSON(data []byte) error {
+	type routeFields admittedRoute
+	var wire struct {
+		Role string
+		*routeFields
+	}
+	wire.routeFields = (*routeFields)(r)
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	return d.Decode(&wire)
 }
 
 func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {

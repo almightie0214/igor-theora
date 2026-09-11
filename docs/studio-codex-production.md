@@ -102,11 +102,11 @@ wire omission is selected with empty `Tier`; `default` is rejected as an explici
 wire value, and UI `fast` is never silently mapped to `priority`.
 
 New Crew `RoleRoutePreference` fields are `Protocol`, `Effort`, `Tier`,
-`LocalReserveTokens`, and `CatalogRevisions` keyed by every approved/fixed AccountID.
-Set Protocol to `codex-oauth` and supply a positive `LocalReserveTokens`. Account pool/fixed-account and rotation policy
+and `CatalogRevisions` keyed by every approved/fixed AccountID.
+Set Protocol to `codex-oauth`. Studio derives context headroom from the pinned model observation. Account pool/fixed-account and rotation policy
 remain existing Crew authority. Role, Profile and route requirements are merged;
 none is dropped. A new Crew revision is required after catalog expiry/refresh or
-changing the local reserve or other route requirements. Current observations expire after fifteen minutes.
+changing route requirements. Current observations expire after fifteen minutes.
 
 Selection pins catalog revision and options in its immutable receipt; account
 model aliases are admitted from the authenticated catalog, not static API-key
@@ -135,12 +135,12 @@ count-unbounded; none of the local capacity values below is a step ceiling.
 The current contract uses one empirical full-envelope estimator. It measures
 final escaped JSON, including Tool schemas and results, using the larger of
 ceil(bytes/3) and ceil(Unicode runes/2), plus 256 + 32*(content items + tools + 1).
-Admission compares this estimate against observed model window minus the explicit
-local reserve. Equality fits. Missing/invalid window, zero reserve, a reserve at
-least as large as the window, or overflow fails closed. Effective input percent
-remains observed metadata and is never fabricated or required by an alternate
-policy. The probe example uses 16000 tokens of local headroom; this is not a
-checkpoint size, step ceiling or output cap, and there is no default value.
+Admission compares this estimate against the observed model window minus system
+headroom: min(ceil(window/8), 16000). Equality fits. This scales down for small
+models and retains the established 16000 allowance for windows of 128000 and
+above. The one-eighth share is a local uncertainty/headroom policy, not a
+provider guarantee or a remote output limit. See [context policy](context-and-compaction.md#system-context-headroom).
+Effective input percent remains observed metadata and is never fabricated or required.
 
 Private continuation is part of the [current contract](studio-codex-private-continuation.md).
 Its decoded context contribution remains unknown and a positive explicit wall

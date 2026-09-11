@@ -25,7 +25,7 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", LocalReserveTokens: 16000, CatalogRevisions: catalogs, ApprovedPool: ids}
+	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", CatalogRevisions: catalogs, ApprovedPool: ids}
 	route.Policy.ID = "openai"
 	route.Policy.Revision = "1"
 	if fixed {

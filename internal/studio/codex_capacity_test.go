@@ -12,7 +12,6 @@ func capacityFixture() (InvocationRequest, CatalogModel) {
 	r.Scope.Protocol = CodexProtocol
 	r.CapabilityRevision = CodexProtocol
 	r.Effort = "high"
-	r.LocalReserveTokens = 16000
 	window, percent := int64(128000), int64(90)
 	return r, CatalogModel{ID: r.Scope.Model, Context: &CatalogContext{Window: &window, EffectiveInputPercent: &percent}}
 }
@@ -47,7 +46,7 @@ func TestCodexCapacityFinalEscapingSchemaAndOverflow(t *testing.T) {
 }
 
 func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
-	for _, mode := range []string{"missing-window", "private", "hard-output", "money", "legacy-policy", "overflow-metadata"} {
+	for _, mode := range []string{"missing-window", "private", "hard-output", "money", "overflow-metadata"} {
 		t.Run(mode, func(t *testing.T) {
 			r, m := capacityFixture()
 			var private []CodexPrivateMaterial
@@ -66,8 +65,6 @@ func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
 			case "money":
 				n := uint64(1)
 				r.Budget.MonetaryCap = &n
-			case "legacy-policy":
-				r.LocalReserveTokens = 0
 			}
 			w, err := EncodeCodexInvocation(r, nil, private)
 			if err == nil {
