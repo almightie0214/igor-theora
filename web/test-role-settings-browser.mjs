@@ -18,12 +18,10 @@ export async function testRoleSettingsBrowser(evaluate, command) {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
       else if (route === '/api/settings/query') value = { Project: 'project', Mutations: true };
-      else if (route === '/api/studio/accounts/query') value = { Project: 'project', Mutations: true, Accounts: [{ ID: 'account-a', Name: 'person@example.test', Active: true, Auth: 'ready' }] };
-      else if (route === '/api/studio/accounts/connections') value = ['account-a'];
-      else if (route === '/api/studio/rotation/query') value = { Provider: 'openai', Revision: 1 };
+      else if (route.startsWith('/api/studio/accounts/')) return { ok: false, status: 403, json: async () => ({ Error: 'authority_denied' }) };
+      else if (route === '/api/studio/role/accounts') value = { Project: 'project', Policy: { ID: 'openai', Revision: '1' }, Accounts: [{ ID: 'account-a', Name: 'person@example.test', CatalogRevision: 'catalog-refreshed', Models: [{ ID: 'observed-model', Efforts: ['medium'], Tiers: [] }] }] };
       else if (route === '/api/crew/current') value = roleConfig;
       else if (route === '/api/crew/query') value = roleReceipt;
-      else if (route === '/api/studio/accounts/observe') value = { Project: b.Project, Account: b.Account, Catalog: { Revision: 'catalog-refreshed', Models: [{ ID: 'observed-model', Efforts: ['medium'], Tiers: [] }] } };
       else if (route === '/api/studio/role/validate') value = { ...b, Valid: !roleInvalid, Issues: roleInvalid ? [{ Account: 'account-a', Code: roleInvalid }] : [], Catalogs: [] };
       else if (route === '/api/crew/publish') {
         value = roleReceipt ??= { Project: b.Project, Revision: b.ExpectedRevision + 1, SchemaVersion: b.SchemaVersion, Digest: Array(32).fill(2), Registry: b.Registry, Contracts: b.Contracts, Materials: b.Materials, Routes: b.Routes };
@@ -68,6 +66,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('roleCalls.some(([r]) => /claim|dispatch|approve|settle/.test(r))'), false);
+  assert.equal(await evaluate('roleCalls.some(([route]) => route === "/api/studio/accounts/observe")'), false, 'Project editor never requests remote global observation');
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: role settings browser validation, fixed account, exact retry, stale draft, history and narrow layout');
 }

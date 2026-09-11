@@ -99,3 +99,11 @@ The current Crew schema includes account connections at initialization. Existing
 incompatible storage fails closed without migration, reset or effect settlement.
 This is the current internal contract; no schema revision or compatibility path
 is introduced.
+
+Project role editors read `/api/studio/role/accounts`, a read-only redacted
+projection bounded by the union of host RoleAccounts, current Crew routes and
+Crew's explicit connections. It exposes human labels, current stored catalog
+models and the selection policy reference, not global account metadata. Missing
+or stale catalog evidence requires an administrator to refresh from AI accounts;
+the project reader never performs provider I/O or refreshes credentials. Global
+account list/login/logout/connect/observe commands remain administrator-only.

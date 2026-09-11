@@ -22,6 +22,9 @@ type localRoleValidationResult struct {
 }
 
 func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
+	h.routes["/api/studio/role/accounts"] = localRoute{execute: localCommand(func(ctx context.Context, _ localQuery) (any, error) {
+		return h.roleAccountChoices(ctx, owner, runtime)
+	})}
 	h.routes["/api/crew/current"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.QueryCurrent(ctx, crew.ProjectKey(c.Project))
 	})}
