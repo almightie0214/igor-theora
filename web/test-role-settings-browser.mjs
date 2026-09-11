@@ -63,7 +63,7 @@ export async function testRoleSettingsBrowser(evaluate, command) {
   await waitFor('document.querySelector("[data-role-history]").textContent.includes("observed-model")');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('roleCalls.some(([r]) => /claim|dispatch|approve|settle/.test(r))'), false);
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: role settings browser validation, fixed account, exact retry, stale draft, history and narrow layout');

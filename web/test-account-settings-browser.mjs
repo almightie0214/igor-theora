@@ -62,7 +62,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-slot=global-settings] script") !== null'), false);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('accountCalls.some(([r]) => /claim|dispatch|settle/.test(r))'), false);
   await evaluate('window.fetch = originalFetch; window.open = originalOpen');
   console.log('PASS: account browser registration, retry/reconnect, OAuth one-shot, disable confirmation, stale draft and narrow layout');

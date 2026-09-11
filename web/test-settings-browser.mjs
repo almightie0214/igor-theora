@@ -107,7 +107,7 @@ export async function testSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('settingsPolicy.Limits.Budget.InputTokens'), 700);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, 'settings fit narrow viewport');
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('settingsCalls.some(([r]) => /claim|dispatch|settle|cancel/.test(r))'), false);
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: settings browser input, explicit risk consent, pending/rejected/accepted, reconnect/exact retry, 320px layout');

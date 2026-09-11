@@ -1,4 +1,5 @@
 import { icon } from "./lucide.js";
+import { readDisplayPreferences, saveDisplayPreferences } from './display-preferences.js';
 
 export const themes = [
   "Paper",
@@ -74,7 +75,7 @@ export function settingsMarkup() {
       <section data-settings-panel="rotation" aria-label="전역 Rotation 정책" hidden><div data-slot="rotation-settings" class="settings-editor"></div></section>
       <section data-settings-panel="theme" aria-label="테마" hidden>
         ${card("작업 공간 테마", "목록, 그래프, 상세 화면까지 같은 색상으로 바뀝니다.", `<div class="themegrid">${themes.map((name) => `<button type="button" class="themechoice" data-theme-choice="${name.toLowerCase()}" aria-pressed="${name === "Paper"}"><span class="theme-preview" data-theme="${name.toLowerCase()}"><span></span><i></i><i></i><i></i></span><span>${name}</span></button>`).join("")}</div><div class="settingrow"><label for="theme-choice" class="settinglabel">화면 테마</label><select id="theme-choice">${themes.map((name) => `<option value="${name.toLowerCase()}">${name}</option>`).join("")}</select></div>`)}
-        <p class="settingsnote">테마는 현재 화면에 적용됩니다. 실행 설정과 계정에는 영향을 주지 않습니다.</p>
+        <p class="settingsnote">테마와 패널 폭, 선호 보기는 이 브라우저에 보관됩니다. 실행 설정과 계정에는 영향을 주지 않습니다.</p>
       </section>
     </div>
   </div>`;
@@ -103,9 +104,10 @@ export function mountSettingsNavigation(root) {
   }
   for (const button of root.querySelectorAll("[data-settings-tab]"))
     button.addEventListener("click", () => select(button.dataset.settingsTab));
-  function theme(value) {
+  function theme(value, persist = true) {
     if (!themes.some((name) => name.toLowerCase() === value)) return;
     document.documentElement.dataset.theme = value;
+    if (persist) saveDisplayPreferences({ theme: value });
     root.querySelector("#theme-choice").value = value;
     for (const choice of root.querySelectorAll("[data-theme-choice]"))
       choice.setAttribute(
@@ -118,7 +120,7 @@ export function mountSettingsNavigation(root) {
     .addEventListener("change", (event) => theme(event.target.value));
   for (const choice of root.querySelectorAll("[data-theme-choice]"))
     choice.addEventListener("click", () => theme(choice.dataset.themeChoice));
-  theme(document.documentElement.dataset.theme || "paper");
+  theme(readDisplayPreferences().theme, false);
   return { select, current: () => current, onSelect(callback) { selected = callback; } };
 }
 

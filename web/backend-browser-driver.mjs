@@ -64,7 +64,7 @@ export async function withBackendBrowser(input, test) {
     assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
     const result = await test({ evaluate, wait, command });
     assert.deepEqual(errors, []);
-    assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+    assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
     if (input.token) assert.equal(await evaluate(`document.body.textContent.includes(${JSON.stringify(input.token)})`), false);
     return result;
   } finally {

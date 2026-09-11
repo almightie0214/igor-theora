@@ -1,4 +1,5 @@
 import { lifecycleLabel } from './task-graph-model.js';
+import { readDisplayPreferences, saveDisplayPreferences } from './display-preferences.js';
 import { icon } from './lucide.js';
 import { mountActivity } from './activity-view.js';
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
@@ -43,7 +44,8 @@ export function mountTasks(shell) {
   let model;
   let snapshot;
   let api;
-  let mode = 'graph';
+  let mode = readDisplayPreferences().mode;
+  for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
   let goalFilter = '';
   function filterGoal(id) {
     goalFilter = id;
@@ -72,6 +74,7 @@ export function mountTasks(shell) {
   const taskList = taskListView(graph);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
+    saveDisplayPreferences({ mode });
     for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
     renderList();
   });

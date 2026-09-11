@@ -18,7 +18,7 @@ for (let profile = 0; profile < 2; profile++) {
     await evaluate('document.querySelector("[data-open-connect]").click()');
     assert.equal(await evaluate('document.querySelector("[data-settings-panel=general]").hidden'), false);
     assert.equal(await evaluate('document.querySelector(".connection-panel").open'), false);
-    assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+    assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   });
 }
 console.log('PASS: two fresh browser profiles and reload auto-connect without credentials; role settings load; no cookie/storage; no owner mutations.');

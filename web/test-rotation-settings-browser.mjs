@@ -60,7 +60,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.body.textContent.includes("private-diagnostic")'), false);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  assert.equal(await evaluate('localStorage.length + sessionStorage.length'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
   assert.equal(await evaluate('rotationCalls.some(([r]) => /claim|dispatch|settle|release/.test(r))'), false);
   await evaluate('window.fetch = originalFetch');
   console.log('PASS: rotation browser CAS, duplicate, retry/auth renewal, stale draft, resources/paging, XSS and 320px');
