@@ -1,3 +1,4 @@
+import { recoveryStore } from './recovery-store.js';
 import { stageLabel } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
@@ -18,6 +19,7 @@ export function mountActivity(shell) {
   history.className = "activity-page";
   const roleSettings = mountRoleSettings(agents);
   history.innerHTML = `<div class="activity-toolbar"><label>목표<select data-history-goal><option value="">목표 선택</option></select></label><button type="button" data-history-refresh disabled>${icon("refresh-cw")}실행 기록 조회</button></div><p data-history-status role="status">프로젝트와 목표를 선택하세요.</p><div data-history-runs class="history-list"></div>`;
+  let recovery, restoredGoal = '';
   let project,
     api,
     generation = 0,
@@ -84,6 +86,7 @@ export function mountActivity(shell) {
   }
   historyButton.addEventListener("click", refreshHistory);
   picker.addEventListener("change", () => {
+    try { recovery?.write({ goal:picker.value }); } catch {}
     historyRequest++;
     history.querySelector("[data-history-runs]").replaceChildren();
     historyStatus.textContent = "선택한 목표의 실행 기록을 조회하세요.";
@@ -92,6 +95,7 @@ export function mountActivity(shell) {
   return {
     refreshAgents: roleSettings.refresh,
     connect(nextProject, nextAPI) {
+      if (project !== nextProject) { recovery = recoveryStore('history-selection', nextProject); try { restoredGoal = recovery.read()?.goal || ''; } catch {} }
       project = nextProject;
       api = nextAPI;
       generation++;
@@ -99,7 +103,7 @@ export function mountActivity(shell) {
       historyButton.disabled = !picker.value;
     },
     snapshot(snapshot) {
-      const selected = picker.value;
+      const selected = picker.value || restoredGoal; restoredGoal = '';
       picker.replaceChildren(new Option("목표 선택", ""));
       for (const goal of snapshot?.Goals || [])
         picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));

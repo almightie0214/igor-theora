@@ -61,7 +61,7 @@ export async function testAccountSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-account-observe]").disabled'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   await evaluate('window.open = originalOpen');
   console.log('PASS: ID-free login, cancellation, project connection, models, unknown quota, exact logout retry and narrow layout');
 }

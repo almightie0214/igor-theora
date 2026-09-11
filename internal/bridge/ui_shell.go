@@ -17,6 +17,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/lucide.js":             "text/javascript; charset=utf-8", "/settings-view.js": "text/javascript; charset=utf-8",
 		"/settings.css": "text/css; charset=utf-8", "/LUCIDE-LICENSE.txt": "text/plain; charset=utf-8",
 		"/permissions.js":         "text/javascript; charset=utf-8",
+		"/recovery-store.js":      "text/javascript; charset=utf-8",
 		"/permission-model.js":    "text/javascript; charset=utf-8",
 		"/development-session.js": "text/javascript; charset=utf-8",
 		"/development-triage.js":  "text/javascript; charset=utf-8",

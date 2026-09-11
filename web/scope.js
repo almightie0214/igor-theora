@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { ScopeController, scopeMark } from './scope-model.js';
 import { lifecycleLabel, reasonText } from './task-graph-model.js';
 import { limitsSummary } from './execution-settings.js';
@@ -61,7 +62,7 @@ export function mountScope(shell, taskRoot) {
   const find = selector => root.querySelector(selector);
   find('.scope-summary').insertBefore(find('[data-scope-preview-status]'), find('.scope-summary details'));
   for (const selector of ['.scope-observation', '.scope-pause-controls']) find('[data-scope-management]').append(find(selector));
-  let model, endpoints = [], goals = new Set(), shownPreview;
+  let model, endpoints = [], goals = new Set(), shownPreview, recovery;
   const names = new Map();
   const label = ref => names.get(JSON.stringify([ref.Goal, ref.Task])) || '현재 목록에 없는 작업';
   function selection() {
@@ -72,6 +73,7 @@ export function mountScope(shell, taskRoot) {
     for (const button of root.querySelectorAll('[data-scope-mode]')) button.setAttribute('aria-pressed', String(button.dataset.scopeMode === find('#scope-mode').value));
     find('[data-scope-goals]').hidden = find('#scope-mode').value !== 'goals';
     model?.setSelection(selection());
+    try { recovery?.write({ mode:find('#scope-mode').value, goals:[...goals], reason:find('#scope-pause-reason').value }); } catch { model.recoveryError = '초안 복구 저장 실패'; }
     render();
   }
   function markGraph() {
@@ -124,7 +126,7 @@ export function mountScope(shell, taskRoot) {
     const c = model.command;
     find('[data-preview-panel]').hidden = !model.preview;
     find('[data-scope-command]').hidden = c.state === 'idle';
-    find('[data-scope-command]').textContent = ({ idle: '', pending: '저장 결과를 확인하지 못했습니다. 저장 결과 다시 확인을 누르세요.', accepted: '실행 설정을 저장했습니다.', rejected: '저장하지 못했습니다. 최신 상태를 불러오고 다시 시도하세요.' }[c.state]);
+    find('[data-scope-command]').textContent = commandStatus(model);
     if (c.state === 'rejected') {
       if (/HTTP 403|authority_required|authority_denied/.test(c.reason || '')) find('[data-scope-command]').textContent = '읽기 전용 · 실행 범위를 변경하거나 일시정지·재개할 권한이 없습니다. 프로젝트 관리자에게 권한을 요청하세요.';
       else if (c.reason?.includes('HTTP 401')) find('[data-scope-command]').textContent = '인증이 만료되었거나 연결 정보가 올바르지 않습니다. 프로젝트 연결에서 인증을 갱신하세요.';
@@ -139,7 +141,7 @@ export function mountScope(shell, taskRoot) {
   }
   find('#scope-mode').addEventListener('change', select);
   for (const button of root.querySelectorAll('[data-scope-mode]')) button.addEventListener('click', () => { find('#scope-mode').value = button.dataset.scopeMode; select(); });
-  find('#scope-pause-reason').addEventListener('input', render);
+  find('#scope-pause-reason').addEventListener('input', select);
   find('[data-scope-refresh]').addEventListener('click', () => model.refresh());
   find('[data-scope-preview]').addEventListener('click', () => model.loadPreview());
   find('[data-scope-approve]').addEventListener('click', () => model.approve());
@@ -148,7 +150,11 @@ export function mountScope(shell, taskRoot) {
   find('[data-scope-retry]').addEventListener('click', () => model.retry());
   return {
     connect(project, api) {
-      if (!model) { model = new ScopeController(project, api, render); model.setSelection(selection()); }
+      if (!model) {
+        model = new ScopeController(project, api, render); recovery = recoveryStore('scope-draft',project);
+        try { const saved = recovery.read(); if (saved) { find('#scope-mode').value = saved.mode; goals = new Set(saved.goals); find('#scope-pause-reason').value = saved.reason || ''; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; }
+        model.setSelection(selection());
+      }
       else { model.api = api; void model.refresh(); }
       render();
     },

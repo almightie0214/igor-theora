@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { AccountSettingsController } from './account-settings-model.js';
 
 const loginStates = { waiting: '로그인 창에서 계속하세요.', verifying: '로그인을 확인하고 있습니다.', activated: '로그인 완료', failed: '로그인하지 못했습니다. 이미 연결된 계정이라면 목록에서 다시 로그인을 선택하세요.', cancelled: '로그인을 취소했습니다. 다시 로그인할 수 있습니다.', timed_out: '로그인 시간이 만료되었습니다. 다시 로그인하세요.', interrupted: '로그인이 중단되었습니다. 계정을 확인한 뒤 다시 로그인하세요.', untracked: '이전 로그인 상태를 확인할 수 없습니다.' };
@@ -27,16 +28,18 @@ export function mountAccountSettings(shell) {
     <section><h4>구독 사용량</h4><p data-account-usage></p><ul data-account-windows></ul></section>
     <p data-account-error role="status"></p>`;
   const find = selector => root.querySelector(selector);
-  let model, popup, timer, selectedLogin;
+  let model, popup, timer, selectedLogin, recovery, selectedAccount = '';
   const selected = () => model?.accounts.find(a => a.ID === find('#account-choice').value);
   const activeLogin = () => ['waiting', 'verifying'].includes(model?.login?.State);
   function render() {
     if (!model) return;
-    const choice = find('#account-choice'), prior = choice.value;
+    const choice = find('#account-choice'), prior = choice.value || selectedAccount;
     const accounts = model.accounts.filter(a => a.Auth !== 'required' || a.Concurrency > 0);
     choice.replaceChildren(new Option('계정을 선택하세요', ''), ...accounts.map(a => new Option(accountLabel(a), a.ID)));
     choice.value = accounts.some(a => a.ID === prior) ? prior : model.login?.Account || accounts[0]?.ID || '';
     if (model.login?.State === 'activated' && selectedLogin !== model.login.ID && accounts.some(a => a.ID === model.login.Account)) { choice.value = model.login.Account; selectedLogin = model.login.ID; }
+    if (model.freshness === 'current') selectedAccount = choice.value;
+    try { recovery?.write({ selectedAccount }); } catch { model.recoveryError = '선택 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
     const a = selected(), mutable = model.canMutate, ready = a?.Active && a.Auth === 'ready';
     choice.disabled = model.busy;
     find('[data-account-refresh]').disabled = model.busy;
@@ -47,7 +50,7 @@ export function mountAccountSettings(shell) {
     find('[data-account-disconnect]').disabled = !mutable || !a || a.Auth === 'revoked' || !find('#account-confirm').checked;
     find('[data-account-freshness]').textContent = model.freshness === 'current' ? (model.mutations ? '계정 상태를 확인했습니다.' : '읽기 전용 · 계정 관리 권한이 필요합니다.') : '계정 상태를 확인하려면 새로고침하세요.';
     find('[data-account-current]').textContent = a ? `${accountLabel(a)} · ${ready ? (a.Connected ? '이 프로젝트에서 사용 가능' : '프로젝트 연결 필요') : '다시 로그인 필요'}` : '로그인하여 계정을 연결하세요.';
-    find('[data-account-command]').textContent = { idle: '', pending: '로그아웃 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted: '로그아웃했습니다. 진행 중이던 호출의 완료 여부는 별도로 확인하세요.', rejected: '계정 상태가 변경되었거나 권한이 없습니다. 새로고침 후 다시 시도하세요.' }[model.command.state];
+    find('[data-account-command]').textContent = commandStatus(model, '저장됨 · 로그아웃했습니다. 진행 중이던 호출 결과는 별도로 확인하세요.');
     find('[data-account-retry]').hidden = !model.command.retryable;
     find('[data-account-retry]').disabled = model.busy;
     find('[data-account-login-status]').textContent = loginStates[model.login?.State] || '';
@@ -91,5 +94,5 @@ export function mountAccountSettings(shell) {
   find('[data-account-retry]').onclick = () => model?.retry();
   find('[data-account-status]').onclick = () => model?.loginAction('status');
   find('[data-account-cancel]').onclick = () => model?.loginAction('cancel');
-  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) model = new AccountSettingsController(project, api, render); else void model.refresh(); render(); } };
+  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new AccountSettingsController(project, api, render); recovery = recoveryStore('account-selection', project); try { selectedAccount = recovery.read()?.selectedAccount || ''; } catch {} } else { model.api = api; void model.refresh(); } render(); } };
 }

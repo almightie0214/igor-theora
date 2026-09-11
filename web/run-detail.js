@@ -1,3 +1,4 @@
+import { recoveryStore } from './recovery-store.js';
 import { stageLabel } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
 import { RunDetailController, runLabel } from './run-detail-model.js';
@@ -21,9 +22,11 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
   const find = selector => root.querySelector(selector);
   const tabs = ['개요', '전체 로그', '에이전트 대화', '진행 저장 기록', '실행 설정', '변경·검토'];
   let tab = 0;
+  const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project,goal.Bundle.ID,task.ID]));
+  try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab; } catch {}
   const messageViews = new Map();
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render);
-  model.selected = previous?.selected || '';
+  model.selected = previous?.selected || model.selected;
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', 'run-evidence-panel');
@@ -59,6 +62,7 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
     button.addEventListener('click', handler); panel.append(button);
   }
   function renderPanel() {
+    try { recovery.write({ tab }); } catch {}
     tabButtons.forEach((button, index) => { button.setAttribute('aria-selected', String(tab === index)); button.tabIndex = tab === index ? 0 : -1; });
     const panel = find('[data-panel]'); panel.replaceChildren(); panel.setAttribute('aria-labelledby', `run-tab-${tab}`);
     if (!model.detail) { panel.append(el('p', '실행을 선택하세요. 조회에 실패했다면 새로고침하세요.')); return; }

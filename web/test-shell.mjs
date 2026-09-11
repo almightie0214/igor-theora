@@ -1,3 +1,4 @@
+import { testRecoveryBrowser } from './test-recovery-browser.mjs';
 import { testGoalAuthoringBrowser } from './test-goal-authoring-browser.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -28,7 +29,7 @@ assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
+const allowed = new Set(['recovery-store.js', 'display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
 for (const asset of ['permissions.js', 'permission-model.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'development-triage.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
@@ -91,6 +92,8 @@ try {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testSettingsBrowser(evaluate, command, scratch);
+    await evaluate('sessionStorage.clear()');
+    await testRecoveryBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.ACCOUNT_LOGIN_ONLY) {
     await command('Page.navigate', { url: origin });
@@ -169,24 +172,41 @@ try {
   await evaluate('testShell.setFreshness("current")');
   assert.equal(await evaluate('document.querySelector(".freshness").hidden'), true);
   assert.equal(requests.some(url => url.startsWith('/api/') && url !== '/api/local-session'), false, 'Shell bootstrap must never dispatch owner commands');
-  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
+  await evaluate('sessionStorage.clear()');
   await testWorkspaceBrowser(evaluate, command, scratch);
+  await evaluate('sessionStorage.clear()');
   await testTaskBrowser(evaluate, command);
 
+  await evaluate('sessionStorage.clear()');
   await testGraphBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testScopeBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testRunBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testLaneMessagesBrowser(evaluate);
+  await evaluate('sessionStorage.clear()');
   await testSettingsBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testRoleSettingsBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testAccountSettingsBrowser(evaluate, command);
   assert.equal(await evaluate('document.querySelector("[data-settings-tab=rotation]")'), null);
+  await evaluate('sessionStorage.clear()');
   await testRotationSettingsBrowser(evaluate, command);
+  await evaluate('sessionStorage.clear()');
   await testActivityBrowser(evaluate);
+  await evaluate('sessionStorage.clear()');
   await testStatusBrowser(evaluate, command, scratch);
+  await evaluate('sessionStorage.clear()');
   await testLayoutBrowser(evaluate, command, scratch, origin, !!process.env.THEORA_UI_REFERENCE);
+  await evaluate('sessionStorage.clear()');
   await testPanelsBrowser(evaluate, command, scratch);
+  await evaluate('sessionStorage.clear()');
   await testGoalAuthoringBrowser(evaluate, command, scratch);
+  await evaluate('sessionStorage.clear()');
+  await testRecoveryBrowser(evaluate, command, scratch);
   assert.deepEqual(errors, []);
   // Capture clean product surfaces, not the consumer fixture.
   await command('Page.reload');

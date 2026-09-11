@@ -1,3 +1,4 @@
+import { recoverCommand, recoveryStore } from './recovery-store.js';
 const base = '/api/studio/accounts';
 const revision = value => Number.isSafeInteger(value) && value > 0;
 const actions = ['create', 'rename', 'configure', 'disable', 'disconnect'];
@@ -14,6 +15,9 @@ export function loginDestination(value) {
 export class AccountSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { project, api, changed, commandID, accounts: [], freshness: 'disconnected', mutations: false, busy: false, command: { state: 'idle' }, login: null, observation: null, error: '' });
+    recoverCommand(this, 'accounts');
+    this.loginRecovery = recoveryStore('login-attempt', project);
+    try { const saved = this.loginRecovery.read(); if (saved?.ID) this.login = { ID:saved.ID, Account:saved.Account, State:'waiting' }; } catch {}
   }
   get canMutate() { return this.freshness === 'current' && this.mutations && !this.busy && this.command.state !== 'pending'; }
   async refresh() {
@@ -72,7 +76,7 @@ export class AccountSettingsController {
       this.command = { ...this.command, state: 'accepted', receipt: { Project: result.Project, Command: result.Command, Action: result.Action, Account: a } }; accepted = true;
     } catch (error) {
       const unresolved = this.command.unresolved || !error.definitive;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason: unresolved ? '응답 미확인 · 동일 원본만 재확인하세요.' : 'Owner 거부 · revision/입력/권한을 확인하고 새로고침하세요.' };
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved, reason: unresolved ? '응답 미확인 · 동일 원본만 재확인하세요.' : 'Owner 거부 · revision/입력/권한을 확인하고 새로고침하세요.' };
       this.freshness = 'stale';
     } finally { this.busy = false; this.changed(); }
     if (accepted) await this.refresh();
@@ -85,6 +89,7 @@ export class AccountSettingsController {
       const result = await this.api(`${base}/login/begin`, { Project: this.project, RequestID: this.commandID(), Account: id, Revision: expected });
       if (!result?.ID) throw new Error('attempt');
       this.login = { ID: result.ID, State: 'waiting', Account: id };
+      this.loginRecovery.write({ ID:result.ID, Account:id });
       // One-shot handoff only: no URL in command receipt, DOM, storage or logs.
       open(loginDestination(result.URL).href);
     } catch { this.error = '로그인 창을 열지 못했거나 응답을 확인하지 못했습니다. 상태 확인 또는 취소 후 다시 로그인하세요. 확인할 수 없으면 5분 뒤 다시 시도하세요.'; }

@@ -1,3 +1,4 @@
+import { recoverCommand } from './recovery-store.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const revision = n => Number.isSafeInteger(n) && n > 0;
@@ -12,6 +13,7 @@ export function roleDraft(config, role) {
 export class RoleSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { project, api, changed, commandID, current: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, looking: false, validation: null, error: '' });
+    recoverCommand(this, 'roles');
   }
   get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
   checkConfig(value) {
@@ -106,7 +108,7 @@ export class RoleSettingsController {
       this.command = { ...this.command, state: 'accepted', receipt, retryable: false }; accepted = true;
     } catch (error) {
       const unresolved = this.command.unresolved || !error.definitive;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason: error.message };
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved, reason: error.message };
       this.freshness = 'stale';
     } finally { this.busy = false; this.changed(); }
     if (accepted) await this.refresh();

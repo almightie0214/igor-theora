@@ -1,3 +1,4 @@
+import { recoveryStore, commandStatus } from './recovery-store.js';
 import { RotationSettingsController, rotationModes } from './rotation-settings-model.js';
 import { arrangeSettingsForm } from './settings-view.js';
 import { icon } from './lucide.js';
@@ -14,7 +15,7 @@ export function mountRotationSettings(shell) {
       <label class="sr-only" for="rotation-mode">계정 선택 방식</label><select id="rotation-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option><option value="headroom">여유 우선</option></select>
       <button type="submit">정책 저장</button>
     </fieldset></form>
-    <p data-rotation-draft role="status"></p><button type="button" data-rotation-reset disabled>변경 취소</button>
+    <p data-rotation-draft role="status"></p><button type="button" data-rotation-reapply hidden>내 선택을 최신 설정에 다시 적용</button><button type="button" data-rotation-reset disabled>변경 취소</button>
     <p data-rotation-application>저장만으로 역할의 계정 선택 방식이 바뀌지는 않습니다. 프로젝트 관리자가 자동 계정 선택을 사용하는 역할에 이 설정을 적용해야 새 작업 단계에서 사용됩니다.</p>
     <button type="button" data-rotation-roles>역할별 계정 설정 확인</button>
     <p>고정 계정을 선택한 역할에는 자동 선택을 적용하지 않습니다.</p>
@@ -33,7 +34,7 @@ export function mountRotationSettings(shell) {
     find('#rotation-mode').value = choice.dataset.rotationMode;
     find('#rotation-mode').dispatchEvent(new Event('input', { bubbles: true }));
   });
-  let model, dirty = false, base = null, accepted;
+  let model, dirty = false, base = null, accepted, recovery;
   function reset() { base = model?.policy?.Revision ?? null; find('#rotation-mode').value = model?.policy?.Mode ?? 'continuity'; dirty = false; }
   function render() {
     if (!model) return;
@@ -44,10 +45,13 @@ export function mountRotationSettings(shell) {
     const conflict = base !== model.policy?.Revision;
     find('[data-rotation-fields]').disabled = !model.canMutate || conflict;
     find('[data-rotation-refresh]').disabled = model.busy || model.resourceBusy;
+    find('[data-rotation-reapply]').hidden = !conflict;
+    find('[data-rotation-reapply]').disabled = !model.canMutate;
+    try { recovery?.write({ dirty, base, mode:find('#rotation-mode').value }); } catch { model.recoveryError = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
     find('[data-rotation-reset]').disabled = !model.canMutate;
     find('[data-rotation-freshness]').textContent = model.error || (model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : !model.context?.Mutations ? '읽기 전용 · 편집 권한이 필요합니다.' : '');
-    find('[data-rotation-draft]').textContent = conflict ? '다른 곳에서 설정이 변경되었습니다. 변경 취소 후 다시 작성하세요.' : dirty ? '저장하지 않은 변경이 있습니다.' : rotationModes[model.policy?.Mode] || '';
-    find('[data-rotation-command]').textContent = ({idle:'', pending:'저장 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted:'저장했습니다.', rejected:'저장하지 못했습니다. 권한과 최신 설정을 확인하세요.'}[cmd.state]);
+    find('[data-rotation-draft]').textContent = conflict ? `충돌 · 최신: ${rotationModes[model.policy?.Mode] || '조회 필요'} / 내 변경: ${rotationModes[find('#rotation-mode').value]}` : dirty ? '수정 중 · 저장하지 않은 변경이 있습니다.' : rotationModes[model.policy?.Mode] || '';
+    find('[data-rotation-command]').textContent = commandStatus(model);
     find('[data-rotation-receipt]').textContent = cmd.payload ? JSON.stringify(cmd, null, 2) : '';
     find('[data-rotation-retry]').hidden = !cmd.retryable;
     find('[data-rotation-retry]').disabled = model.busy;
@@ -73,9 +77,10 @@ export function mountRotationSettings(shell) {
   const editPolicy = () => { dirty = true; render(); };
   find('#rotation-mode').onchange = editPolicy;
   find('#rotation-mode').oninput = editPolicy;
+  find('[data-rotation-reapply]').onclick = () => { if (model.canMutate) { base = model.policy.Revision; dirty = true; render(); } };
   find('[data-rotation-reset]').onclick = () => { reset(); render(); };
   find('[data-rotation-form]').onsubmit = async event => { event.preventDefault(); try { await model?.save(find('#rotation-mode').value, base); } catch (error) { model.error = error.message; render(); } };
   find('[data-rotation-retry]').onclick = () => model?.retry();
   find('[data-resource-more]').onclick = () => model?.loadResources(true);
-  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) model = new RotationSettingsController(project, api, render); else void model.refresh(); render(); } };
+  return { refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new RotationSettingsController(project, api, render); recovery = recoveryStore('rotation-draft',project); try { const saved = recovery.read(); if (saved?.dirty) { dirty = true; base = saved.base; find('#rotation-mode').value = saved.mode; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; } } else { model.api = api; void model.refresh(); } render(); } };
 }

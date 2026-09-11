@@ -1,3 +1,4 @@
+import { recoveryStore } from './recovery-store.js';
 import { stageLabel } from './task-graph-model.js';
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons, taskStatus, reasonText, lifecycleLabel, runStatus } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
@@ -24,6 +25,8 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   let disposeDetail = () => {};
   let detailIdentity, detailState;
   const selected = new Set();
+  let recovery;
+  function persist() { try { recovery?.write({ selected:[...selected], active }); } catch {} }
   const viewportStates = new Map();
   let viewports = [];
   let snapshot, active, generation = 0, statusGeneration = 0;
@@ -127,6 +130,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   shell.slot('scope').querySelector('[data-endpoint-slot]').append(draft);
 
   function selectionEdited() {
+    persist();
     updateSelection();
     selectionChanged([...selected].map(id => { const [Goal, Task] = JSON.parse(id); return { Goal, Task }; }));
   }
@@ -264,7 +268,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         if (!event.repeat) body.click();
       });
       body.addEventListener('click', () => {
-        active = { goal: goal.Bundle.ID, task: task.ID };
+        active = { goal: goal.Bundle.ID, task: task.ID }; persist();
         updateSelection();
         void detail(goal, task);
         shell.openDetail(body);
@@ -344,6 +348,11 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
 
   return {
     button, graph, bindTask, updateSelection, status,
+    restore(project) {
+      recovery = recoveryStore('graph-selection',project);
+      try { const saved = recovery.read(); if (saved) { for (const id of saved.selected ?? []) selected.add(id); active = saved.active; } } catch {}
+      selectionEdited();
+    },
     beforeRender() {
       for (const viewport of viewports) viewport.dispose();
       viewports = [];
@@ -357,7 +366,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       if (active) {
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
-        if (task) void detail(goal, task);
+        if (task) { void detail(goal, task); shell.restoreDetail?.(); }
         else { generation++; disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();

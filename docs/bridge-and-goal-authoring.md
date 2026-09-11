@@ -302,7 +302,7 @@ UI 또는 명시적 자연어 승인 뒤 publish한다.
 
 제목은 Objective, 설명과 작업 본문은 Description으로 현재 Flow bundle에 보존한다. immutable bundle digest는 본문까지 포함하고 ClaimMaterial은 제목과 본문을 함께 실행 입력으로 전달한다. preview는 저장이나 dispatch 없이 길이/필수 입력, 유효한 선행 선택과 순환 여부를 검사하고 오류를 입력 위치에 반환한다. 게시 때 같은 검증과 Flow Publish의 canonical validation을 다시 적용한다.
 
-초안과 미확정 등록의 정확한 payload는 Project별 browser sessionStorage에 보존한다. 인증 정보는 저장하지 않는다. 취소는 폼을 닫고 초안을 보관하며, 응답 유실 때는 수정/새 등록을 막고 같은 payload로 Flow receipt를 재확인한다. 재시도에서 인증이 거절되어도 과거 commit 여부가 확정된 것은 아니다. storage 쓰기가 불가능하면 등록 전송을 막는다. 성공 후에만 다른 목표를 만들 수 있다. JSON 가져오기는 프로젝트 연결의 개발 도구에 남긴다. 전 화면 초안/재접속 복구는 #211 범위다.
+초안과 미확정 등록의 정확한 payload는 Project별 browser sessionStorage에 보존한다. 인증 정보는 저장하지 않는다. 취소는 폼을 닫고 초안을 보관하며, 응답 유실 때는 수정/새 등록을 막고 같은 payload로 Flow receipt를 재확인한다. 재시도에서 인증이 거절되어도 과거 commit 여부가 확정된 것은 아니다. storage 쓰기가 불가능하면 등록 전송을 막는다. 성공 후에만 다른 목표를 만들 수 있다. JSON 가져오기는 프로젝트 연결의 개발 도구에 남긴다. 다른 화면의 초안/재접속도 [운영 화면 복구](../web/README.md#초안과-미확정-결과-복구)의 동일한 비밀 제외·동일 identity 원칙을 따른다.
 
 Bootstrap 입력기, 사용자 CLI/API와 test fixture도 Flow의 canonical Goal/Task publish command로 수렴한다. 편의를 이유로 외부 producer가 Flow table에 Task를 직접 seed하는 예외는 두지 않는다.
 

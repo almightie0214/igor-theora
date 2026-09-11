@@ -44,12 +44,12 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('rotationCalls.filter(([r]) => r === "/api/studio/rotation").length'), 1);
   await evaluate(`document.querySelector('[data-page=work]').click(); rotationView.refresh(); document.querySelector('[data-page=settings]').click()`);
   await waitFor('!document.querySelector("[data-rotation-retry]").disabled');
-  assert.match(await evaluate('document.querySelector("[data-rotation-command]").textContent'), /저장 결과를 확인하지 못/);
+  assert.match(await evaluate('document.querySelector("[data-rotation-command]").textContent'), /결과 확인 필요/);
   await evaluate(`rotationLost = false; document.querySelector('[data-rotation-retry]').click()`);
-  await waitFor('document.querySelector("[data-rotation-command]").textContent.includes("저장했습니다") && !document.querySelector("[data-rotation-fields]").disabled');
+  await waitFor('document.querySelector("[data-rotation-command]").textContent.includes("저장됨") && !document.querySelector("[data-rotation-fields]").disabled');
   assert.equal(await evaluate('JSON.stringify(rotationCalls.filter(([r]) => r === "/api/studio/rotation")[0][1]) === JSON.stringify(rotationCalls.filter(([r]) => r === "/api/studio/rotation")[1][1])'), true);
   await evaluate(`document.querySelector('#rotation-mode').value = 'headroom'; document.querySelector('#rotation-mode').dispatchEvent(new Event('change')); rotationPolicy = { ...rotationPolicy, Revision: 2 }; document.querySelector('[data-rotation-refresh]').click()`);
-  await waitFor('document.querySelector("[data-rotation-draft]").textContent.includes("다른 곳에서")');
+  await waitFor('document.querySelector("[data-rotation-draft]").textContent.includes("충돌")');
   assert.equal(await evaluate('document.querySelector("#rotation-mode").value'), 'headroom');
   assert.equal(await evaluate('document.querySelector("[data-rotation-fields]").disabled'), true);
   await evaluate(`document.querySelector('[data-rotation-reset]').click(); rotationStale = true; document.querySelector('[data-rotation-form]').requestSubmit()`);
@@ -62,7 +62,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.body.textContent.includes("private-diagnostic")'), false);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + sessionStorage.length)'), 0);
+  assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   assert.equal(await evaluate('rotationCalls.some(([r]) => /claim|dispatch|settle|release/.test(r))'), false);
   assert.equal(await evaluate('rotationCalls.some(([r])=>r==="/api/crew/publish")'), false, 'saving rotation never silently rewrites pinned roles');
   await evaluate('window.fetch = originalFetch');

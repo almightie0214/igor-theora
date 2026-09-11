@@ -1,3 +1,4 @@
+import { recoveryStore } from './recovery-store.js';
 import { stageLabel } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
 
@@ -14,7 +15,10 @@ export function runLabel(run, projection) {
 export class RunDetailController {
   constructor(project, goal, task, graph, api, changed = () => {}) {
     Object.assign(this, { project, goal, task, graph, api, changed, runs: [], agents: [], selected: '', agentID: '', error: '', generation: 0 });
+    this.recovery = recoveryStore('run-selection', JSON.stringify([project,goal,task]));
+    try { const saved = this.recovery.read(); if (saved) { this.selected = saved.selected || ''; this.agentID = saved.agentID || ''; } } catch {}
   }
+  persistSelection() { try { this.recovery.write({ selected:this.selected, agentID:this.agentID }); } catch {} }
   dispose() { this.generation++; }
   query(route, extra = {}) { return this.api(route, { Project: this.project, Goal: this.goal, Run: this.selected, Agent: this.agentID, Limit: 100, ...extra }); }
   async refresh() {
@@ -37,7 +41,8 @@ export class RunDetailController {
     const run = this.runs.find(run => run.Run === id);
     if (!run) return;
     const version = ++this.generation;
-    this.selected = id; this.agentID = ''; this.detail = this.agent = this.log = this.checkpoints = null;
+    const priorAgent = this.selected === id ? this.agentID : '';
+    this.selected = id; this.agentID = priorAgent; this.persistSelection(); this.detail = this.agent = this.log = this.checkpoints = null;
     this.error = ''; this.loading = true;
     const studio = this.projection.Studio;
     this.agents = studio?.Status === 'ok' ? (studio.Data.Runs || []).filter(a => a.NodeRun === id && a.Goal === this.goal && a.Task === this.task && a.Node === run.Node) : [];
@@ -49,10 +54,12 @@ export class RunDetailController {
       this.detail = detail;
     } catch (error) { if (version === this.generation) this.error = error.message; }
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
+    if (version === this.generation && this.detail && priorAgent) await this.selectAgent(priorAgent);
   }
   async selectAgent(id) {
     if (!this.agents.some(a => a.ID === id)) return;
     this.generation++; this.agentID = id; this.agent = this.log = this.checkpoints = null;
+    this.persistSelection();
     await this.moreEvents();
   }
   async load(kind, route, extra, accept) {

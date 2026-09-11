@@ -1,12 +1,14 @@
+import { recoverCommand } from './recovery-store.js';
 export const rotationModes = { continuity: '연속성 우선', sequential: '순차 분산', headroom: '여유 우선' };
 const revision = n => Number.isSafeInteger(n) && n >= 0;
 const validPolicy = p => p?.Provider === 'openai' && revision(p.Revision) && Object.hasOwn(rotationModes, p.Mode);
 
-// Uncertain replies retain the original command in memory across auth renewal.
+// Uncertain replies retain the original command across reload and auth renewal.
 // A current snapshot alone cannot prove that our command was the writer.
 export class RotationSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
     Object.assign(this, { project, api, changed, commandID, policy: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, resources: null, resourceError: '', resourceBusy: false, error: '' });
+    recoverCommand(this, 'rotation');
   }
   get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && this.command.state !== 'pending'; }
   async refresh() {
@@ -41,7 +43,7 @@ export class RotationSettingsController {
       accepted = true;
     } catch (error) {
       const unresolved = this.command.unresolved || !error.definitive;
-      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', unresolved, retryable: unresolved, reason: unresolved ? '결과 미확인 · 동일 원본 command 재확인 필요' : 'Owner 거부 · stale revision/권한/validation을 확인하고 새로고침하세요.' };
+      this.command = { ...this.command, state: unresolved ? 'pending' : 'rejected', errorStatus:error.status, unresolved, retryable: unresolved, reason: unresolved ? '결과 미확인 · 동일 원본 command 재확인 필요' : 'Owner 거부 · stale revision/권한/validation을 확인하고 새로고침하세요.' };
       this.freshness = 'stale';
     } finally { this.busy = false; this.changed(); }
     if (accepted) await this.refresh();
