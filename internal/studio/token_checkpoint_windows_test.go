@@ -130,14 +130,12 @@ func TestTokenGrantRejectsChangedWorkDuringAssessment(t *testing.T) {
 
 func TestTokenActualUsageInclusionsAndSupervisorIsolation(t *testing.T) {
 	var b BudgetSummary
-	request, events := invocationFixture(), invocationEvents()
-	result, err := AssembleInvocation(request, events)
+	request := invocationFixture()
+	u, err := decodeCodexUsage(json.RawMessage(`{"input_tokens":100,"output_tokens":20,"input_tokens_details":{"cached_tokens":90},"output_tokens_details":{"reasoning_tokens":10}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := result.Usage
-	input, output, cache, reasoning := uint64(100), uint64(20), uint64(90), uint64(10)
-	u.Input.Value, u.Output.Value, u.CacheRead.Value, u.Reasoning.Value = &input, &output, &cache, &reasoning
+	output := uint64(20)
 	b.InvocationMeters = []InvocationMeterReceipt{{Invocation: "worker", Scope: request.Scope, Usage: u}, {Purpose: "token_supervision", Invocation: "supervisor", Scope: request.Scope, Usage: u}}
 	used, samples, err := tokenUsage(b)
 	if err != nil || *used != 120 || len(samples) != 1 {
@@ -147,5 +145,10 @@ func TestTokenActualUsageInclusionsAndSupervisorIsolation(t *testing.T) {
 	b.InvocationMeters[0].Usage.Output.Value = nil
 	if _, _, err := tokenUsage(b); !errors.Is(err, budgetplan.ErrUnknown) {
 		t.Fatal(err)
+	}
+	b.InvocationMeters[0].Usage.Output.Value = &output
+	b.InvocationMeters[0].Usage.Input.Inclusion = ""
+	if _, _, err := tokenUsage(b); !errors.Is(err, budgetplan.ErrUnknown) {
+		t.Fatal("missing inclusion semantics treated as exact usage", err)
 	}
 }

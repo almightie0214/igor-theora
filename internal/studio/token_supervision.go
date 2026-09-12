@@ -136,7 +136,7 @@ func tokenUsage(b BudgetSummary) (*uint64, []budgetplan.Sample, error) {
 			continue
 		}
 		u := b.settledInvocationUsage(meter)
-		if u.Input.Value == nil || u.Output.Value == nil || u.Input.Inclusion == "unknown" || u.Output.Inclusion == "unknown" {
+		if !knownTotalTokens(u.Input) || !knownTotalTokens(u.Output) {
 			return nil, samples, budgetplan.ErrUnknown
 		}
 		input, output := *u.Input.Value, *u.Output.Value
@@ -147,4 +147,8 @@ func tokenUsage(b BudgetSummary) (*uint64, []budgetplan.Sample, error) {
 		samples = append(samples, budgetplan.Sample{Invocation: meter.Invocation, Input: input, Output: output})
 	}
 	return &used, samples, nil
+}
+
+func knownTotalTokens(m InvocationMeasure) bool {
+	return m.Value != nil && m.Unit == "tokens" && m.Inclusion == "total" && m.Source != ""
 }
