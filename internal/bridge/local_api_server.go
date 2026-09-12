@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// LocalAPIServer owns the loopback listener and exclusive Bridge runtime. It does
-// not claim/dispatch work. Embedders deliver its session bearer to the operator
+// LocalAPIServer owns the loopback listener and exclusive Bridge runtime. It
+// dispatches only with explicit project/development configuration. Embedders
+// deliver its session bearer to the operator
 // through a trusted local channel; no unauthenticated bootstrap route exists.
 type LocalAPIServer struct {
 	Origin      string
@@ -30,6 +31,13 @@ type LocalAPIServer struct {
 // interfaces are deliberately unsupported, rather than implicitly enabling a
 // remote control plane. Returned bearer is ephemeral and never persisted/logged.
 func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig) (*LocalAPIServer, string, error) {
+	if apiConfig.Development != nil {
+		capacity := runtimeConfig.ExecutionCapacity
+		if capacity == 0 {
+			capacity = 1
+		}
+		return StartDevelopmentSession(ctx, runtimeConfig, DevelopmentSessionConfig{API: apiConfig, Capacity: capacity})
+	}
 	return startLocalAPI(ctx, runtimeConfig, apiConfig, nil)
 }
 

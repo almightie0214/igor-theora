@@ -1,0 +1,136 @@
+//go:build theora_fixture && windows
+
+package bridge
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func productPipelineFixture(t *testing.T) *sessionFixture {
+	t.Helper()
+	rt, _ := developmentRuntimeFixture(t)
+	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
+	config.ExecutionCapacity = 2
+	repo, _, target := developmentRepository(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
+		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
+		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f := &sessionFixture{config: config, target: target, release: make(chan struct{}), blocked: make(chan struct{}, 2)}
+	f.server, f.token, err = StartLocalAPI(context.Background(), config, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.server.development == nil || len(f.server.development.config.Tasks) != 0 {
+		t.Fatal("operating entry point did not start project execution")
+	}
+	f.session = f.server.development.config
+	model := httptest.NewServer(http.HandlerFunc(f.model))
+	t.Cleanup(func() { f.once.Do(func() { close(f.release) }); f.server.Close(); model.Close() })
+	wire := newProductionWireFixture(t)
+	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	return f
+}
+
+func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
+	f := productPipelineFixture(t)
+	if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
+		acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-register"})
+	} else {
+		draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ac", 32), Title: "Product pipeline", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
+		f.api(t, "/api/authoring/publish", draft, nil)
+		f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "product default"}, nil)
+		var preview flow.ExecutionScopePreview
+		f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
+		f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	}
+	var list flow.TaskListProjection
+	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
+	if len(list.Goals) != 1 || len(list.Goals[0].Bundle.Tasks) != 1 {
+		t.Fatal("ordinary registration did not create one Task")
+	}
+	bundle := list.Goals[0].Bundle
+	if bundle.Tasks[0].Graph.Development.IntegrationTarget != f.server.handler.config.Development.Target.Key {
+		t.Fatal("authored Graph did not bind the trusted integration target")
+	}
+	waitProductCompletion(t, f, bundle)
+}
+
+func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing.T) {
+	repo, _, target := developmentRepository(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}
+	if err := validateProjectDevelopment(&p); err != nil {
+		t.Fatal(err)
+	}
+	p.Target.Identity = "changed"
+	if err := validateProjectDevelopment(&p); err == nil {
+		t.Fatal("replacement target was silently re-pinned")
+	}
+	p.Target = target
+	c := DevelopmentSessionConfig{Capacity: 1, API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
+	if err := validateSessionConfig(c); err == nil {
+		t.Fatal("two authoritative binding sources accepted")
+	}
+}
+
+func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	approved := map[string]bool{}
+	for time.Now().Before(deadline) {
+		var gates []sessionGate
+		f.api(t, "/api/development/gates", localQuery{Project: "project"}, &gates)
+		for _, gate := range gates {
+			if approved[gate.Run] {
+				continue
+			}
+			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
+				acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-gate", "run": gate.Run})
+			} else {
+				f.approve(t, gate)
+			}
+			approved[gate.Run] = true
+		}
+		var state flow.RuntimeQuery
+		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
+		if state.Tasks[bundle.Tasks[0].ID] == flow.TaskSucceeded {
+			if len(approved) != 1 {
+				t.Fatal("completion bypassed exact candidate approval")
+			}
+			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
+				acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-complete"})
+			}
+			t.Log("ordinary authored Task -> production project execution -> structural Gate -> independent Review -> confirmed local publication")
+			return
+		}
+		var observation sessionObservation
+		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
+		if observation.LastError != "" || observation.AdmissionError != "" {
+			t.Fatal(observation)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("product pipeline did not finish")
+}

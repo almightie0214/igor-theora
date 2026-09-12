@@ -34,7 +34,7 @@ type AuthoringFieldError struct {
 	Message string
 }
 
-func authorGoal(c GoalDraft) (flow.PublishCommand, []AuthoringFieldError) {
+func authorGoal(c GoalDraft, target string) (flow.PublishCommand, []AuthoringFieldError) {
 	errors := validateGoalDraft(c)
 	if len(errors) != 0 {
 		return flow.PublishCommand{}, errors
@@ -45,7 +45,7 @@ func authorGoal(c GoalDraft) (flow.PublishCommand, []AuthoringFieldError) {
 		Graph: flow.GraphRevision{ID: flow.GraphID(prefix + "-tasks"), Revision: 1, SchemaVersion: 1}}
 	for i, task := range c.Tasks {
 		id := fmt.Sprintf("%s-task-%d", prefix, i+1)
-		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Graph: authoringDevelopmentGraph(id)})
+		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Graph: authoringDevelopmentGraph(id, target)})
 		for _, previous := range task.Predecessors {
 			b.Edges = append(b.Edges, flow.TaskEdge{From: flow.TaskID(fmt.Sprintf("%s-task-%d", prefix, previous+1)), To: flow.TaskID(id), Kind: flow.RequiresSuccess})
 		}

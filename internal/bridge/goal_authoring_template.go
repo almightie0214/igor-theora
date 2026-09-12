@@ -5,10 +5,11 @@ import "github.com/almightie0214/igor-theora/internal/flow"
 // The supported bootstrap development contract. This static definition grants
 // no workspace, Tool or publishing authority. Trusted session configuration must
 // bind its input/stage executors before the separately approved scope can run.
-func authoringDevelopmentGraph(id string) flow.ExecutionGraph {
+func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1, SchemaVersion: 1},
-		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}}
+		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationTarget: target}}
 	policy := flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
+	g.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: policy}
 	input := flow.Node{ID: flow.NodeID(id + "-input"), Key: "input", ExecutorKey: "development.input", Policy: &policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
 		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind, Version: 1})

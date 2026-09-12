@@ -12,6 +12,7 @@ import { mountRoleSettings } from './role-settings.js';
 import { mountAccountSettings } from './account-settings.js';
 import { mountRotationSettings } from './rotation-settings.js';
 import { mountGoalAuthoring } from './goal-authoring.js';
+import { mountDevelopmentSession } from './development-session.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -66,6 +67,7 @@ export function mountTasks(shell) {
   shell.onGoalSelect(filterGoal);
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const scope = mountScope(shell, root);
+  const execution = mountDevelopmentSession(shell.slot('execution-actions'));
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
   const accounts = mountAccountSettings(shell);
@@ -164,6 +166,7 @@ export function mountTasks(shell) {
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
+      execution.snapshot(snapshot);
       const picker = find('#task-goal-filter');
       picker.replaceChildren(new Option('모든 목표', ''));
       for (const goal of snapshot?.Goals || []) picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
@@ -194,6 +197,7 @@ export function mountTasks(shell) {
     accounts.connect(project, (route, body) => api(route, body));
     rotation.connect(project, (route, body) => api(route, body));
     activity.connect(project, (route, body) => api(route, body));
+    execution.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
     await model.refresh();

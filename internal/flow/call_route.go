@@ -62,3 +62,27 @@ func (r Root) ConfigureCallRoute(ctx context.Context, route CallRoute, limits Ca
 		return err
 	})
 }
+
+// EnsureCallRoute initializes missing resources for a newly usable model/account.
+// Existing capacities and reservations remain authoritative, including tighter
+// limits configured by another Project sharing this Bridge database.
+func (r Root) EnsureCallRoute(ctx context.Context, route CallRoute, defaults CallLimits) error {
+	if r.store == nil {
+		return ErrRuntimeUnavailable
+	}
+	if !route.valid() {
+		return ErrCallRoute
+	}
+	return r.store.write(ctx, func(tx *sql.Tx) error {
+		for _, resource := range route.resources(defaults) {
+			if resource.capacity == 0 {
+				return ErrCallRoute
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO flow_call_resources VALUES(?,?,?)", resource.kind, resource.key, resource.capacity); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO flow_call_routes VALUES(?)", canonicalJSON(route))
+		return err
+	})
+}

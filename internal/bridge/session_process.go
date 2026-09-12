@@ -21,6 +21,15 @@ func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.Executio
 		if err != nil {
 			return studio.RunManifest{}, nil, err
 		}
+	} else {
+		material, err := json.Marshal(struct {
+			Origin             studio.WorktreeOrigin
+			Workspace, Scratch string
+		}{w.Origin, w.Path, b.Execution.Scratch})
+		if err != nil {
+			return studio.RunManifest{}, nil, err
+		}
+		b.Execution.ScopeDigest = sha256.Sum256(material)
 	}
 	m, err := a.admit(ctx, q, b)
 	return m, authority, err

@@ -1,4 +1,4 @@
-// theora-ui serves the operating UI and owner APIs without dispatching work.
+// theora-ui serves the operating UI and its configured project execution.
 package main
 
 import (

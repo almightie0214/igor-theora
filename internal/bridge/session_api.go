@@ -45,11 +45,7 @@ func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 		return s.rt.root.flow.ResumeParked(ctx, c)
 	})}
 	h.routes["/api/development/reconcile"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionReconcileCommand) (any, error) {
-		task, ok := s.taskConfig(c.Goal, c.Task)
-		if !ok {
-			return nil, studio.ErrConflict
-		}
-		binding, ok := task.Stages[flow.DevelopmentPublish]
+		target, ok := s.integrationTarget(c.Goal, c.Task)
 		if !ok {
 			return nil, studio.ErrConflict
 		}
@@ -60,7 +56,7 @@ func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 		if intent.Request.Goal != c.Goal || intent.Request.Task != c.Task {
 			return nil, studio.ErrConflict
 		}
-		return s.rt.agents.ReconcileDevelopment(ctx, c.Project, c.Intent, binding.Development.Target)
+		return s.rt.agents.ReconcileDevelopment(ctx, c.Project, c.Intent, target)
 	})}
 }
 
@@ -78,15 +74,11 @@ func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
 	})}
 	h.routes["/api/development/triage/confirm"] = localRoute{mutation: true, execute: localCommand(func(_ context.Context, c sessionTriageCommand) (any, error) { return s.confirmTriage(c) })}
 	h.routes["/api/development/integration/query"] = localRoute{execute: localCommand(func(ctx context.Context, c sessionReconcileCommand) (any, error) {
-		task, ok := s.taskConfig(c.Goal, c.Task)
+		target, ok := s.integrationTarget(c.Goal, c.Task)
 		if !ok {
 			return nil, studio.ErrConflict
 		}
-		b, ok := task.Stages[flow.DevelopmentPublish]
-		if !ok {
-			return nil, studio.ErrConflict
-		}
-		queue, err := s.rt.root.flow.QueryIntegrationQueue(ctx, b.Development.Target.Key)
+		queue, err := s.rt.root.flow.QueryIntegrationQueue(ctx, target.Key)
 		if err != nil {
 			return nil, err
 		}

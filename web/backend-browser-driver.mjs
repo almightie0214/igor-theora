@@ -13,7 +13,7 @@ export async function mountDevelopmentFixture(evaluate, input) {
     document.querySelector('[data-page=settings]').click();
     const fixture = document.createElement('div');
     document.querySelector('[data-view=settings]').append(fixture);
-    window.developmentFixture = mountDevelopmentSession({ slot: () => fixture });
+    window.developmentFixture = mountDevelopmentSession(fixture);
     developmentFixture.connect(${JSON.stringify(input.project || 'project')}, createAPI(${JSON.stringify(input.token)}));
     document.querySelector('[data-session-refresh]').click();
   })()`);

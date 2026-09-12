@@ -30,7 +30,8 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
   await command('Page.navigate', { url: origin });
   await wait('!window.layoutPreviousDocument && !!document.querySelector("[data-settings-tab]")');
   await evaluate('document.querySelector("[data-page=settings]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-session-refresh], [data-session-gates], [data-session-triages]")'), null);
+  assert.equal(await evaluate('document.querySelector("[data-view=settings] [data-session-refresh], [data-view=settings] [data-session-gates], [data-view=settings] [data-session-triages]")'), null);
+  assert.equal(await evaluate('document.querySelectorAll("[data-slot=execution-actions] [data-session-refresh]").length'), 1);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /기술 진단|개발 세션/);
   const actual = await evaluate('(() => { const r=document.querySelector(".settingscard").getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height}; })()');
   if (reference) {

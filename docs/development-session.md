@@ -12,6 +12,10 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 정확한 JSON 형식은 `internal/bridge/session_config.go`의 `DevelopmentSessionConfig`다. Secret·OAuth token은 포함하지 않는다.
 
+일반 운영 UI의 프로젝트 실행은 `API.Development`에 source/root/target pin/toolchain을 한 번 설정한다. `theora-ui`와 `StartLocalAPI`가 이 설정을 기존 개발 세션에 연결하며, 이후 일반 등록된 Task의 입력과 stage binding을 현재 Crew profile에서 구성한다. 이 모드는 `Tasks`의 개별 binding과 함께 사용할 수 없다. 개별 executor를 명시적으로 구성하는 아래 `Tasks` 모드는 별도 host composition 용도이며, 두 binding 소스를 섞지 않는다.
+
+프로젝트 실행은 현재 사용 가능한 계정과 저장된 역할 모델의 호출 경로를 Flow의 `EnsureCallRoute`로 신규 초기화한다. 누락된 provider/group/model 자원의 기본 capacity는 host NodeRun capacity, account 자원은 Studio가 보유한 concurrency를 사용한다. 기존에 등록된 전역 capacity와 미정산 예약은 변경하지 않는다. 계정이나 모델을 선택하는 권한과 실제 호출 예약은 기존 owner에서 다시 검사한다.
+
 - `API`: Project, principal, authority revision, mutation/admin 권한, Crew/Project 실행 상한과 허용된 계정 목록. UI는 이 권한을 바꿀 수 없다.
 - `Capacity`: 명시적인 Flow NodeRun 동시성. 모델 계정의 실제 call capacity와 별개다. `CallRoutes`는 운영자가 승인한 provider/group/account/model별 `flow.CallRoute` 및 `CallLimits`를 Flow 정상 설정 command로 적용한다. 비어 있으면 기존 owner 설정을 재사용하며 숨은 provider capacity를 만들지 않는다.
 - `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source repository, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
@@ -25,7 +29,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
-각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. 신뢰된 운영자는 개발 세션 API의 exact commit/tree, 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. 운영 UI의 실행·예산에는 개발 세션 영역을 두지 않는다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate와 triage의 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
+각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. 신뢰된 운영자는 작업 공간의 실행 관리에서 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. exact commit/tree는 원 owner 근거와 기술 진단에 남긴다. 운영 UI의 실행·예산 설정에는 개발 세션 영역을 두지 않는다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate와 triage의 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
 
 실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 

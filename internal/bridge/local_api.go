@@ -20,6 +20,7 @@ import (
 // ceilings and principal are fixed for the session; changing them requires a new
 // session. No bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
+	Development *ProjectDevelopmentConfig
 	// Temporary, explicit host opt-in for local development. Never HTTP input.
 	LocalAuthBypass bool `json:"-"`
 	ListenPort      int  `json:"-"`

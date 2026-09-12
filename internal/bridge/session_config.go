@@ -66,6 +66,12 @@ func validateSessionConfig(c DevelopmentSessionConfig) error {
 	if c.Capacity < 1 || !localOwnerIdentity(string(c.API.Project)) {
 		return errors.New("explicit positive capacity and Project required")
 	}
+	if c.API.Development != nil {
+		if len(c.Tasks) != 0 {
+			return errors.New("select project execution or explicit Task bindings")
+		}
+		return validateProjectDevelopment(c.API.Development)
+	}
 	seen := map[flow.ScopeTaskRef]bool{}
 	for _, task := range c.Tasks {
 		ref := flow.ScopeTaskRef{Goal: task.Goal, Task: task.Task}

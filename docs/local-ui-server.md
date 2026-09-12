@@ -14,7 +14,21 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 개인용 `start-theora.bat`은 이 모드로 현재 프로젝트 서버를 build/실행한다. 배치파일은 `.gitignore`에 포함하고, 로컬 실행 바이너리·설정은 `%LOCALAPPDATA%/Theora/local-ui`에 둔다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
 
-`cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. 정적 preview 서버와 달리 조회·설정 저장·OAuth 시작을 지원한다. 이 entry point는 작업을 dispatch하지 않으며 기존 execution scope, parked Run, 외부 effect 상태를 변경하지 않는다. 실제 작업을 계속 실행하는 세션은 [개발 세션](development-session.md)을 사용한다.
+`cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. `APIConfig.Development`가 있으면 같은 exclusive runtime에서 기존 [개발 세션](development-session.md)을 시작한다. UI에서 일반 등록한 Task는 저장된 역할·모델 설정과 프로젝트 실행 경로를 사용하며, 실행 범위 승인 뒤 구현·구조 검사·독립 검토·통합으로 진행한다. `Development`가 없는 조회·설정 전용 host는 실행하지 않는다. 기존 scope·Run·미정산 effect를 삭제하거나 완료로 바꾸지 않는다.
+
+## 프로젝트 실행 연결
+
+`LocalAPIConfig.Development`는 신뢰된 host가 한 번 설정하는 `ProjectDevelopmentConfig`다.
+
+- `Repository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
+- `WorktreeRoot`, `ScratchRoot`: 기존 allocation/scratch 디렉터리. Task 실행의 실제 경로는 Studio가 만들고 Flow가 예약한다.
+- `Target`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 `IntegrationGitTarget`. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
+- `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
+- `ProcessTools`: 모델의 process 도구 사용 여부. 켜더라도 실제 할당 경로와 현재 권한에 대한 별도 승인이 필요하다.
+
+Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할별 단일 profile과 현재 모델은 Crew에서 읽는다. 같은 source/root를 공유하는 Task는 기존 자원 예약에 따라 직렬화될 수 있으며 이 경계를 우회하지 않는다.
+
+작업 공간 → 실행 관리에서 실행 상태와 실제 후보의 경로·허용 동작을 확인하고 필요한 권한을 승인한다. 설정 화면에 개발용 JSON 편집기를 다시 추가하지 않는다. 새 Goal의 통합 대상은 host의 pin에서 지정되며 Task 내용이나 HTTP 요청의 경로를 신뢰하지 않는다. 기존 미지정 Graph나 이전 실행의 설정을 자동 보정하지 않는다.
 
 ## 기본 인증 모드 실행
 

@@ -87,7 +87,7 @@ func TestGoalAuthoringFieldErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := authoringDraft()
 			tc.change(&c)
-			_, errors := authorGoal(c)
+			_, errors := authorGoal(c, "")
 			for _, e := range errors {
 				if e.Field == tc.field {
 					return
@@ -116,7 +116,7 @@ func TestGoalAuthoringAuthorityAndCatalog(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || len(catalog.RegistrationKey) != 64 || len(catalog.Templates) != 1 {
 		t.Fatal(w.Body.String())
 	}
-	if _, errors := authorGoal(GoalDraft{Project: "project", RegistrationKey: catalog.RegistrationKey, Template: catalog.Templates[0].ID, Title: "단일 작업", Tasks: []GoalDraftTask{{Title: "A", Content: "구현"}}}); len(errors) != 0 {
+	if _, errors := authorGoal(GoalDraft{Project: "project", RegistrationKey: catalog.RegistrationKey, Template: catalog.Templates[0].ID, Title: "단일 작업", Tasks: []GoalDraftTask{{Title: "A", Content: "구현"}}}, ""); len(errors) != 0 {
 		t.Fatal(errors)
 	}
 }

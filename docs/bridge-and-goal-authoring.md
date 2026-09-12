@@ -298,7 +298,7 @@ UI 또는 명시적 자연어 승인 뒤 publish한다.
 
 운영 UI의 `새 목표 등록`은 목표 제목/설명, Task 제목/내용과 선행 Task 체크박스를 받는다. `GoalDraft`와 `/api/authoring/templates`, `/preview`, `/publish`가 일반 입력과 향후 #10 Design Room이 공유하는 authoring seam이다. Browser는 내부 Graph를 만들거나 command identity/revision을 입력받지 않는다. 서버가 등록 재확인용 무작위 key를 제공하고 Project/key에서 Goal·Graph·Node·command identity를 결정적으로 구성한다. 이 key는 권한이 아니며 모든 요청에 기존 Project/session/mutation fence를 적용한다.
 
-현재 catalog는 `development` 한 가지다. Flow의 구현 → 통합 준비 → 구조 검사 → 독립 리뷰 → 통합 확인 단계 계약과 fix executor를 조립하며 각 Task의 `T1`, `T2` 등은 사람이 읽는 표시 key다. 기본 retry 1회·최대 개발 round 3회는 NodeRun/개발 수정 정책이고 Agent Step cap이 아니다. 이 등록 경로는 작업 환경·Crew·Tool authority나 실행 binding을 만들지 않는다. 실행에는 기존 trusted DevelopmentSessionConfig의 Task/input/stage binding과 별도 실행 범위 승인이 필요하다. IntegrationTarget을 추정하거나 외부 저장소 경로를 사용자 입력에서 신뢰하지 않는다.
+현재 catalog는 `development` 한 가지다. Flow의 구현 → 통합 준비 → 구조 검사 → 독립 리뷰 → 통합 확인 단계 계약과 fix/triage executor를 조립하며 각 Task의 `T1`, `T2` 등은 사람이 읽는 표시 key다. 기본 retry 1회·최대 개발 round 3회는 NodeRun/개발 수정 정책이고 Agent Step cap이 아니다. 등록은 작업 환경·Crew·Tool authority를 만들지 않는다. 신뢰된 host의 `LocalAPIConfig.Development`가 있으면 그 target pin의 key를 Graph에 고정하고 기존 세션이 Task 설명 및 현재 Crew profile에서 실행 binding을 구성한다. 실행에는 별도 scope 승인이 필요하다. Target을 추정하거나 외부 저장소 경로를 사용자 입력에서 신뢰하지 않으며 기존 Graph를 자동 보정하지 않는다.
 
 제목은 Objective, 설명과 작업 본문은 Description으로 현재 Flow bundle에 보존한다. immutable bundle digest는 본문까지 포함하고 ClaimMaterial은 제목과 본문을 함께 실행 입력으로 전달한다. preview는 저장이나 dispatch 없이 길이/필수 입력, 유효한 선행 선택과 순환 여부를 검사하고 오류를 입력 위치에 반환한다. 게시 때 같은 검증과 Flow Publish의 canonical validation을 다시 적용한다.
 

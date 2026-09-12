@@ -53,8 +53,9 @@ try {
     $accessPipe = [IO.Pipes.NamedPipeServerStream]::new($pipeName, [IO.Pipes.PipeDirection]::InOut, 1,
         [IO.Pipes.PipeTransmissionMode]::Byte, $options)
     # This is an OS-user-only handoff, never an HTTP bootstrap endpoint.
+    $executionMode = if ((Get-Content -LiteralPath $APIConfig -Raw | ConvertFrom-Json).Development) { 'project-execution' } else { 'owner-api-no-dispatch' }
     @{ Origin = $session.Origin; Project = $session.Project; PipeName = $pipeName;
-       HostPID = $PID; ServerPID = $child.Id; Mode = 'owner-api-no-dispatch' } |
+       HostPID = $PID; ServerPID = $child.Id; Mode = $executionMode } |
         ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding utf8
     Write-Output "Theora UI: $($session.Origin)"
     while (-not $child.HasExited) {

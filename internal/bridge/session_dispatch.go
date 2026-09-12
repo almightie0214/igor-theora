@@ -13,6 +13,7 @@ import (
 )
 
 func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
+	bypass, port := c.API.LocalAuthBypass, c.API.ListenPort
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return nil, "", err
@@ -20,6 +21,7 @@ func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSe
 	if err = json.Unmarshal(raw, &c); err != nil {
 		return nil, "", err
 	}
+	c.API.LocalAuthBypass, c.API.ListenPort = bypass, port
 	if err := validateSessionConfig(c); err != nil {
 		return nil, "", err
 	}
@@ -89,6 +91,11 @@ func (s *developmentSession) material(ctx context.Context) (map[flow.GoalID]map[
 	if err != nil {
 		return nil, nil, 0, err
 	}
+	if len(progress.Goals) > 0 {
+		if err := s.ensureProjectCallRoutes(ctx); err != nil {
+			return nil, nil, 0, err
+		}
+	}
 	var delay time.Duration
 	for _, goal := range progress.Goals {
 		q, err := s.rt.root.flow.QueryRuntime(ctx, s.config.API.Project, goal.Goal)
@@ -108,7 +115,10 @@ func (s *developmentSession) material(ctx context.Context) (map[flow.GoalID]map[
 
 func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBundle, resources map[flow.NodeID]flow.ExecutionResources, bindings map[sessionNodeKey]sessionNode) error {
 	for _, task := range bundle.Tasks {
-		config, ok := s.taskConfig(bundle.ID, task.ID)
+		config, ok, err := s.bundleTaskConfig(ctx, bundle, task)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			continue
 		}
@@ -141,13 +151,30 @@ func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBun
 	return nil
 }
 
-func (s *developmentSession) taskConfig(goal flow.GoalID, task flow.TaskID) (DevelopmentTaskConfig, bool) {
+func (s *developmentSession) bundleTaskConfig(ctx context.Context, bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
 	for _, c := range s.config.Tasks {
-		if c.Goal == goal && c.Task == task {
-			return c, true
+		if c.Goal == bundle.ID && c.Task == task.ID {
+			return c, true, nil
 		}
 	}
-	return DevelopmentTaskConfig{}, false
+	return s.projectTask(ctx, bundle, task)
+}
+
+// Reconciliation retains the configured target even when the Task no longer
+// appears in the current graph. The API still checks the original intent/queue.
+func (s *developmentSession) integrationTarget(goal flow.GoalID, task flow.TaskID) (studio.IntegrationGitTarget, bool) {
+	if s.config.API.Development != nil {
+		return s.config.API.Development.Target, true
+	}
+	for _, c := range s.config.Tasks {
+		if c.Goal == goal && c.Task == task {
+			binding, ok := c.Stages[flow.DevelopmentPublish]
+			if ok && binding.Development != nil {
+				return binding.Development.Target, true
+			}
+		}
+	}
+	return studio.IntegrationGitTarget{}, false
 }
 
 func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph, node flow.Node) (AgentBinding, bool) {

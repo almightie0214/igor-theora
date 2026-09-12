@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { withBackendBrowser } from './backend-browser-driver.mjs';
 import { testJourneyBrowser } from './test-journey-browser.mjs';
+import { testProductPipelineBrowser } from './test-product-pipeline-browser.mjs';
 
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const input = JSON.parse(raw);
 const result = await withBackendBrowser(input, async ({ evaluate, wait, command }) => {
+  if (input.phase.startsWith('product-')) return testProductPipelineBrowser(input, { evaluate, wait, command });
   if (input.phase === 'journey') return testJourneyBrowser({ evaluate, wait, command });
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
