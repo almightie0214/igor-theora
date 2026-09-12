@@ -119,3 +119,34 @@ INSERT INTO studio_token_checks VALUES('event','keep');`)
 		t.Fatal("unrelated journal evidence changed", body, err)
 	}
 }
+
+func TestTokenStorageMissingAssessmentCrewRollsBackInitialization(t *testing.T) {
+	ctx := context.Background()
+	s, c, _ := loopFixture(t)
+	if _, fresh, err := s.beginLoop(ctx, c); err != nil || !fresh {
+		t.Fatal("begin loop", fresh, err)
+	}
+	before := tokenStorageRunEvidence(t, s.db, c.Run)
+	_, err := s.db.Exec(`DROP TABLE studio_token_assessments; DROP TABLE studio_token_results;
+CREATE TABLE studio_token_assessments(event TEXT PRIMARY KEY, account TEXT NOT NULL,
+run_id TEXT NOT NULL, invocation TEXT UNIQUE NOT NULL, request BLOB NOT NULL);
+INSERT INTO studio_token_assessments VALUES('event','account','run','invocation','keep');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Shutdown()
+	if _, err := OpenStore(ctx, s.db); err == nil {
+		t.Fatal("missing crew column accepted before ordinary worker selection")
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='studio_token_results'`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("failed open committed partial initialization", count, err)
+	}
+	var request string
+	if err := s.db.QueryRow(`SELECT request FROM studio_token_assessments WHERE event='event'`).Scan(&request); err != nil || request != "keep" {
+		t.Fatal("existing assessment evidence changed", request, err)
+	}
+	if after := tokenStorageRunEvidence(t, s.db, c.Run); !reflect.DeepEqual(before, after) {
+		t.Fatal("failed initialization changed admitted run, budget or interrupted loop")
+	}
+}

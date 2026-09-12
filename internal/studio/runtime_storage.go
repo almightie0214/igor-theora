@@ -10,7 +10,12 @@ import (
 
 // Reopen checks the current physical contract without DDL or data conversion.
 func validateRuntimeStorage(ctx context.Context, tx *sql.Tx) error {
-	check, err := tx.QueryContext(ctx, `SELECT a.event,p.request,r.assessment,c.exceeded,s.receipt FROM studio_token_assessments a LEFT JOIN studio_token_requests p ON p.invocation=a.invocation LEFT JOIN studio_token_results r ON r.event=a.event LEFT JOIN studio_token_checks c ON c.event=a.event LEFT JOIN studio_token_continuations s ON s.event=a.event LIMIT 0`)
+	check, err := tx.QueryContext(ctx, `SELECT a.event,a.account,a.run_id,a.invocation,a.request,a.crew,
+ p.invocation,p.request,r.event,r.assessment,c.event,c.run_id,c.request,c.exceeded,
+ s.run_id,s.invocation,s.event,s.receipt
+ FROM studio_token_assessments a LEFT JOIN studio_token_requests p ON p.invocation=a.invocation
+ LEFT JOIN studio_token_results r ON r.event=a.event LEFT JOIN studio_token_checks c ON c.event=a.event
+ LEFT JOIN studio_token_continuations s ON s.event=a.event LIMIT 0`)
 	if err != nil {
 		return err
 	}
