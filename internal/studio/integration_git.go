@@ -49,7 +49,7 @@ func validateIntegrationRepository(ctx context.Context, target IntegrationGitTar
 
 func integrationDirectRef(ctx context.Context, target IntegrationGitTarget) error {
 	cmd := newWorktreeGitCommand(ctx, target.Repository, "symbolic-ref", "--quiet", "--no-recurse", target.Ref)
-	_, err := cmd.CombinedOutput()
+	_, err := runWorktreeGit(cmd)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return errors.New("integration target must be a direct branch")

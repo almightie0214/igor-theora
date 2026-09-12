@@ -59,7 +59,7 @@ func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, 
 // change a named strategy. A future policy may explicitly snapshot it.
 func rejectCandidateMergeConfig(ctx context.Context, repo string) error {
 	cmd := newWorktreeGitCommand(ctx, repo, "config", "--get-regexp", "^merge\\.")
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return nil

@@ -66,7 +66,7 @@ func implementationRef(ref ImplementationReference) string {
 // --no-deref on creation separately prevents mutation through a concurrent symref.
 func rejectSymbolicImplementationPin(ctx context.Context, repo string, ref ImplementationReference) error {
 	cmd := newWorktreeGitCommand(ctx, repo, "symbolic-ref", "--quiet", "--no-recurse", implementationRef(ref))
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err == nil {
 		return errors.New("symbolic implementation retention ref rejected")
 	}
@@ -99,7 +99,7 @@ func retainImplementation(ctx context.Context, repo string, a ImplementationArti
 	// transaction can substitute for a reachability root understood by Git GC.
 	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
 	cmd.Stdin = strings.NewReader(implementationTag(a, raw) + "\n")
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err != nil {
 		return ImplementationReference{}, fmt.Errorf("retain implementation tag: %w: %s", err, out)
 	}

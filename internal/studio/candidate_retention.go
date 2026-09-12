@@ -21,7 +21,7 @@ func candidateTag(a CandidateArtifact, raw []byte) string {
 
 func rejectSymbolicCandidatePin(ctx context.Context, repo string, ref CandidateReference) error {
 	cmd := newWorktreeGitCommand(ctx, repo, "symbolic-ref", "--quiet", "--no-recurse", candidateRef(ref))
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err == nil {
 		return errors.New("symbolic candidate retention ref rejected")
 	}
@@ -43,7 +43,7 @@ func retainCandidate(ctx context.Context, repo string, a CandidateArtifact) (Can
 	ref := CandidateReference{Digest: sha256.Sum256(raw)}
 	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
 	cmd.Stdin = strings.NewReader(candidateTag(a, raw) + "\n")
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err != nil {
 		return CandidateReference{}, fmt.Errorf("retain candidate tag: %w: %s", err, out)
 	}

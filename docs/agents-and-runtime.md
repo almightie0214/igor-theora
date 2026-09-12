@@ -179,6 +179,8 @@ task supersede/prerequisite는 일반 incident 확장 경계이며 bootstrap Age
 
 Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration Node를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
 
+Studio의 Git executor는 stdout만 상태·OID·경로·object payload로 해석한다. 성공한 명령의 stderr 경고도 `studio_git_diagnostic` 로그로 보존하며, 실패는 원래 exit error와 stdout/stderr 진단을 함께 반환한다. Bridge process에서는 같은 spawn identity를 가진 JSON 로그에 기록한다. 사용자 Git 설정의 경고를 숨기거나 경고를 dirty 상태로 취급하지 않는다.
+
 ### 실행 권한 경계
 
 Tool 노출, workspace 분리와 OS 권한 격리는 서로 다른 보장이다. `process.run`으로 실행한 shell, interpreter, Git, Skill script와 자식 프로세스도 같은 권한 검토 대상이다. Tool 목록에서 `git.merge`를 제외하거나 Task별 worktree를 만들었다는 이유만으로 integration ref와 runtime DB가 보호됐다고 판단하지 않는다.
