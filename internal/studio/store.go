@@ -76,7 +76,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := validateCredentialStorage(ctx, tx); err != nil {
 				return err
 			}
-			if err := validateLaneMessageStorage(ctx, tx); err != nil {
+			if err := initializeLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema); err != nil {

@@ -25,9 +25,12 @@ type LaneMessageReceipt struct {
 	Command, Kind, Body, State, Invocation, Reason string
 }
 
-// Reopen only validates the current inbox contract. Missing storage is never
-// migrated or reset: journal entries and unresolved effects must remain intact.
-func validateLaneMessageStorage(ctx context.Context, tx *sql.Tx) error {
+// Initialize independent inbox storage, then validate its current contract in
+// the opening transaction. Existing rows and unresolved effects are untouched.
+func initializeLaneMessageStorage(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, laneMessagesSchemaSQL); err != nil {
+		return err
+	}
 	var objects int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE
  (type='table' AND name IN ('studio_lane_messages','studio_message_boundaries')) OR
