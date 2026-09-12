@@ -60,8 +60,12 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input')); document.querySelector('[data-policy-form]').requestSubmit()`);
-    await wait('document.querySelector("[data-policy-current]").textContent.includes("현재 설정") && !document.querySelector("[data-policy-fields]").disabled');
-    const policy = await record('[data-settings-command-json]');
+    await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
+    const receipt = await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); return createAPI(${JSON.stringify(input.token)})('/api/flow/policy/query', {Project:'project'}); })()`);
+    assert.equal(receipt.Revision, 1);
+    assert.equal(receipt.Limits.Concurrency, 2);
+    const {Project, CommandID, Limits, Reason} = receipt;
+    const policy = {payload: {Project, CommandID, ExpectedRevision: 0, Limits, Reason}, receipt};
     await click('[data-page=work]'); await click('[data-task=A] [data-endpoint-check]'); await click('[data-scope-preview]');
     await wait('!document.querySelector("[data-scope-approve]").disabled');
     assert.match(await text('[data-scope-preview-evidence]'), /branch만 실행/);
