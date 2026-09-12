@@ -53,7 +53,7 @@ const reasonLabels = {
   execution_paused: '사용자 일시정지 · 승인 범위에서 재개할 수 있습니다. 진행 중인 실행은 즉시 취소되지 않습니다.',
   budget_exhausted: '예산 소진 · 실행 설정과 개발 세션의 예산·재개 승인을 확인하세요. 설정 저장만으로 충전되지 않습니다.',
   execution_budget_exhausted: '예산 제한 · 실행 설정을 확인하세요. 설정 저장만으로 기존 실행의 예산이 충전되지 않습니다.',
-  effect_unknown: '실행 효과 확인 필요 · 개발 세션에서 정산 근거를 확인하세요. 확인 전 재실행하지 마세요.',
+  effect_unknown: '실행 효과 확인 필요 · 작업 상세에서 종료 근거와 복구 동작을 확인하세요. 확인 전 재실행하지 마세요.',
   slot_quarantined: '실행 자원 확인 필요 · 개발 세션에서 정산 근거를 확인하세요. 확인 전 재실행하지 마세요.',
   replay_unsafe: '안전한 재실행 미확인 · 개발 세션에서 효과를 확인하세요. 확인 전 재실행하지 마세요.',
   retry_wait: '재시도 대기 · 안전성이 확인된 재시도 시간을 기다리세요.',
@@ -66,7 +66,7 @@ const reasonLabels = {
   execution_policy_required: '실행 설정 승인 필요 · 설정에서 실행 조건을 확인하세요.',
   integration_readiness_required: '통합 확인 필요 · 개발 세션에서 검토와 게시 준비 근거를 확인하세요.',
   integration_conflict: '통합 충돌 · 개발 세션에서 충돌 복구 결과를 확인하세요.',
-  gate_repair_required: '검증 수정 필요 · 개발 세션에서 검증 보고서와 수정 승인을 확인하세요.',
+  gate_repair_required: '검증 수정 필요 · 작업 상세에서 검증 보고서와 수정 승인을 확인하세요.',
   fatal_failure: '실행 실패 · 상세에서 실패 근거와 복구 계획을 확인하세요.',
   context_evidence_unavailable: '컨텍스트 근거 부족 · 모델과 컨텍스트 구성을 확인하세요. 같은 요청을 반복하지 마세요.',
   preparation_unavailable: '실행 준비 확인 필요 · 역할·모델과 개발 세션의 준비 오류를 확인하세요.',
@@ -86,7 +86,7 @@ const reasonLabels = {
   account_credentials_unavailable: '계정 연결 확인 필요 · 계정 설정에서 인증과 연결 오류를 확인하세요.',
   credential_refresh_unknown: '인증 갱신 결과 확인 필요 · 계정의 갱신 기록을 확인하세요. 확인 전 다시 실행하지 마세요.',
   active_run: '실행 중인 내부 단계가 있습니다.',
-  parked: '중단 이유 미확인 · 실행 상세와 개발 세션을 조회하세요. 재개 가능 여부를 추정하지 않습니다.',
+  parked: '중단 이유 미확인 · 작업 상세에서 원래 실행과 복구 가능 여부를 확인하세요.',
 };
 export const reasonText = code => reasonLabels[code] || '미분류 이유 · 실행 상세의 원본 근거를 확인하세요.';
 
