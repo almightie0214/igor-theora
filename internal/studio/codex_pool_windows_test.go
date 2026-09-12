@@ -13,7 +13,7 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 		t.Run(map[bool]string{false: "A-first", true: "A-last"}[reverse], func(t *testing.T) {
 			s, c, reserve := productionRouteFixture(t)
 			ctx := context.Background()
-			b, observed := observedAccount(t, s, "two")
+			b, _ := observedAccount(t, s, "two")
 			m, err := s.Manifest(ctx, c.Lane, c.Run)
 			if err != nil {
 				t.Fatal(err)
@@ -23,12 +23,6 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 			route := admittedRoute{}
 			raw, _ := json.Marshal(material["Route"])
 			json.Unmarshal(raw, &route)
-			route.FixedAccount = ""
-			route.ApprovedPool = []AccountID{c.Prepared.ID, b.ID}
-			if reverse {
-				route.ApprovedPool = []AccountID{b.ID, c.Prepared.ID}
-			}
-			route.CatalogRevisions[b.ID] = observed.Catalog.Revision
 			material["Route"] = route
 			raw, _ = json.Marshal(material)
 			captured, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
@@ -62,8 +56,8 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 			if _, err = s.BindPreparedGrant(ctx, c.Prepared); !errors.Is(err, ErrRefreshUnknown) {
 				t.Fatal("reopen cleared unknown", err)
 			}
-			if _, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "fixed-after-unknown", Dispatch: "fixed-unknown-dispatch"}, reserve); !errors.Is(err, ErrRefreshUnknown) {
-				t.Fatal("fixed unknown account selected", err)
+			if selected, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "after-unknown", Dispatch: "after-unknown-dispatch"}, reserve); err != nil || selected.Binding.Route.Account != string(b.ID) {
+				t.Fatal("healthy global account not selected", err)
 			}
 			reserve.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 				return SelectionCapacity{false, 2, 2}, nil

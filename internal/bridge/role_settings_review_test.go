@@ -15,8 +15,7 @@ func TestRoleRequirementsAreASet(t *testing.T) {
 	r.RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	c.Registry.Roles[0].RequiredCapabilities = []crew.Capability{"tool_call"}
 	c.Registry.Profiles[0].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
-	h := &LocalAPI{}
-	check, _ := h.roleRouteCheck(crew.ConfigRevision{Registry: c.Registry, Routes: c.Routes}, r)
+	check := roleRouteCheck(crew.ConfigRevision{Registry: c.Registry, Routes: c.Routes}, r)
 	if !reflect.DeepEqual(check.Required, []studio.Capability{"text", "tool_call"}) {
 		t.Fatalf("requirements not union: %v", check.Required)
 	}
@@ -25,10 +24,6 @@ func TestRoleRequirementsAreASet(t *testing.T) {
 func TestRoleAccountPublishReplayAfterRemoval(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	c := crewRuntimeFixture(t)
-	for i := range c.Routes {
-		c.Routes[i].FixedAccount = "preexisting"
-		c.Routes[i].CatalogRevisions = map[crew.AccountID]string{"preexisting": "catalog"}
-	}
 	first, err := rt.root.crew.Publish(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -72,9 +67,7 @@ func TestRoleAccountPublishRejectsUnobservedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Command, c.ExpectedRevision = "inject-account", first.Revision
-	c.Routes[0].FixedAccount = "outside"
-	c.Routes[0].CatalogRevisions = map[crew.AccountID]string{"outside": "catalog"}
+	c.Command, c.ExpectedRevision = "edit-unobserved", first.Revision
 	if w := localRequest(t, api, token, "/api/crew/publish", c); w.Code != 409 {
 		t.Fatalf("unobserved model accepted: %d %s", w.Code, w.Body.String())
 	}
@@ -84,6 +77,6 @@ func TestRoleAccountPublishRejectsUnobservedRoute(t *testing.T) {
 	}
 	result := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", localRoleValidation{Project: "project", Revision: current.Revision, Route: c.Routes[0]})
 	if len(result.Issues) != 1 || result.Issues[0].Code != "unsupported_provider_protocol_capability" {
-		t.Fatalf("injected account laundered: %+v", result)
+		t.Fatalf("unobserved model accepted: %+v", result)
 	}
 }

@@ -36,6 +36,7 @@ export function settingsMarkup() {
         ${card("프로젝트", "", row("현재 프로젝트", '<span data-general-project>연결 전</span>'))}
         <p>작업 목록에서 종료점을 선택하면 필요한 선행 작업을 함께 실행합니다.</p>
       </section>
+      <section data-settings-panel="roles" aria-label="역할별 모델" hidden><div data-slot="role-settings" class="settings-editor"></div></section>
       <section data-settings-panel="execution" aria-label="실행과 예산" hidden><div data-slot="project-settings" class="settings-editor"></div></section>
       <section data-settings-panel="accounts" aria-label="전역 Provider 계정" hidden><div data-slot="global-settings" class="settings-editor"></div></section>
       <section data-settings-panel="rotation" aria-label="전역 계정 자동 선택" hidden><div data-slot="rotation-settings" class="settings-editor"></div></section>
@@ -53,7 +54,6 @@ export function mountSettingsNavigation(root) {
   function select(next, focus = true) {
     if (!sections.some(([id]) => id === next))
       throw new Error("Unknown settings section");
-    if (next === 'roles') { selected(next); return; }
     current = next;
     for (const panel of root.querySelectorAll("[data-settings-panel]"))
       panel.hidden = panel.dataset.settingsPanel !== current;

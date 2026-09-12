@@ -12,11 +12,14 @@ import (
 	"time"
 )
 
-func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, ReservationPort) {
+func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionCommand, ReservationPort) {
 	t.Helper()
 	ctx := context.Background()
 	c := manifestFixture(t, s)
 	ids := []AccountID{"account-a", "account-b"}
+	if singleAccount {
+		ids = ids[:1]
+	}
 	catalogs := map[AccountID]string{}
 	for _, id := range ids {
 		catalogs[id] = seedSelectionAccount(t, s, id)
@@ -25,13 +28,8 @@ func selectionFixture(t *testing.T, s *Store, fixed bool) (SelectionCommand, Res
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", CatalogRevisions: catalogs, ApprovedPool: ids}
+	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high"}
 
-	if fixed {
-		route.FixedAccount = ids[0]
-		route.ApprovedPool = nil
-		route.CatalogRevisions = map[AccountID]string{ids[0]: catalogs[ids[0]]}
-	}
 	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded current fixture"}
 	material["Route"] = route
 	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
@@ -106,7 +104,7 @@ func TestSelectionCrashReplayAndCurrentPolicy(t *testing.T) {
 	}
 }
 
-func TestSelectionBeforeReserveCrashAndFixedUnavailable(t *testing.T) {
+func TestSelectionBeforeReserveCrashAndSingleAccountUnavailable(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "selection.sqlite")
 	db, s := openJournal(t, path)
@@ -132,7 +130,7 @@ func TestSelectionBeforeReserveCrashAndFixedUnavailable(t *testing.T) {
 	c.Invocation = "next"
 	c.Dispatch = "next"
 	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrAccountUnavailable) {
-		t.Fatalf("fixed fallback: %v", err)
+		t.Fatalf("single-account capacity bypass: %v", err)
 	}
 }
 
@@ -147,14 +145,14 @@ func TestSelectionPolicies(t *testing.T) {
 		want     AccountID
 	}{{RotationContinuity, "b", "b"}, {RotationHeadroom, "", "a"}, {RotationSequential, "", "a"}} {
 		t.Run(fmt.Sprint(test.mode), func(t *testing.T) {
-			got, _, err := chooseAccount(candidates, test.mode, 0, test.previous, "")
+			got, _, err := chooseAccount(candidates, test.mode, 0, test.previous)
 			if err != nil || got.account.ID != test.want {
 				t.Fatalf("choice: %+v %v", got, err)
 			}
 		})
 	}
 	candidates[0].capacity.Used = 0
-	got, _, err := chooseAccount(candidates, RotationHeadroom, 0, "", "")
+	got, _, err := chooseAccount(candidates, RotationHeadroom, 0, "")
 	if err != nil || got.capacity.Used != 0 {
 		t.Fatal("headroom", err)
 	}

@@ -21,7 +21,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
         value = rotationReceipts[b.Command] ??= { Provider: b.Provider, Revision: b.ExpectedRevision + 1, Mode: b.Mode };
         rotationPolicy = value;
         if (rotationLost) throw new Error('private-diagnostic');
-      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Flow: { Status: 'ok', Data: [{ Kind: 'group', Key: 'shared', Capacity: 3, Held: 2, ProjectHeld: 1, Quarantined: 1 }] }, Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, FixedAccount: '', ApprovedPool: ['a', 'b'], Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
+      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Flow: { Status: 'ok', Data: [{ Kind: 'group', Key: 'shared', Capacity: 3, Held: 2, ProjectHeld: 1, Quarantined: 1 }] }, Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
       else throw new Error('unavailable fixture');
       return { ok: true, json: async () => structuredClone(value) };
     };
@@ -29,11 +29,11 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   })()`);
   await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-resource-more]").disabled');
   const guidance = await evaluate('document.querySelector("[data-rotation-application]").textContent');
-  assert.match(guidance, /역할에 이 설정을 적용해야/);
+  assert.match(guidance, /다음 새 호출 선택부터 적용/);
   assert.doesNotMatch(guidance, /변경 후 시작하는 작업 단계부터 적용됩니다/);
   await evaluate('document.querySelector("[data-rotation-roles]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-view=agents]").hidden'), false);
-  await evaluate('document.querySelector("[data-page=settings]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-settings-panel=roles]").hidden'), false);
+  await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-settings-tab=rotation]").click()');
   assert.match(await evaluate('document.querySelector("[data-selection-list] summary").textContent'), /이전 계정 유지/);
   assert.match(await evaluate('document.querySelector("[data-resource-list]").textContent'), /결과 확인 필요 1/);
   await evaluate(`document.querySelector('[data-rotation-mode=sequential]').click()`);

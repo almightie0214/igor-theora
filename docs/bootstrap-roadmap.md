@@ -211,7 +211,7 @@ M3에서는 실제 SQLite와 test-only fake executor로 검증한다. 정적 DAG
 
 Reviewer에게 write Tool이 노출되지 않는 것을 machine policy로 보장한다. Process 실행을 통한 권한 우회와 호스트 격리 검증은 B4 실행 프로필의 책임이며 Tool 비노출만으로 검증 완료했다고 주장하지 않는다. Studio의 실제 invocation/usage evidence 기록을 Crew에 구현하지 않는다.
 
-역할별 provider/model 선호와 pool/고정 계정 제약은 설정 snapshot으로 전달한다. 실제 계정 가용성, route와 credential 처리는 B4 Studio의 책임이며 설정 화면은 B6-UI에서 연결한다.
+역할별 provider/model 선호은 설정 snapshot으로 전달한다. 실제 계정 가용성, route와 credential 처리는 B4 Studio의 책임이며 설정 화면은 B6-UI에서 연결한다.
 
 ### B4 — Studio model runtime
 
@@ -224,7 +224,7 @@ M6 진입 전 인증 방향을 [Studio 자체 OAuth 계정·공통 호출 계약
 - Room, Agent Lane와 Room Journal
 - direct HTTP Provider Adapter 최소 1개
 - Model Catalog와 전역 multi-account registry/credential reference
-- provider별 연속성 우선·순차 분산·여유 우선 선택 policy와 고정 계정
+- provider별 연속성 우선·순차 분산·여유 우선 선택 policy
 - 실제 route와 공유 quota group에 결합된 reserve/dispatch/settle
 - Model Invocation과 canonical streaming event
 - Tool-call loop
@@ -319,7 +319,7 @@ B6 완료 뒤 B6-UI를 연결하고 첫 self-hosting dogfood를 실행한다.
 - 선행·후속·병렬 관계 및 execution/account/integration 대기 원인
 - NodeRun 이력·전체 로그·checkpoint·Agent Lane·candidate/review/ref evidence
 - 기존 Lane의 메시지 접수와 안전한 경계의 전달 상태
-- 역할별 모델·pool/고정 계정과 전역 provider account/rotation 설정
+- 역할별 모델과 전역 provider account/rotation 설정
 - 테마 token과 반응형 작업 영역
 
 B6-UI는 UI 자체 scheduler, direct DB seed, 상태 직접 성공 처리와 unknown effect 강제 회수를 만들지 않는다. Scope 승인·계정 설정은 owner receipt로 확정한다. 최소 origin/session·권한 검증과 credential 비노출을 포함한다.

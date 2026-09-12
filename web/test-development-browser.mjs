@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { withBackendBrowser } from './backend-browser-driver.mjs';
+import { withBackendBrowser, mountDevelopmentFixture } from './backend-browser-driver.mjs';
 
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
@@ -25,7 +25,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     return { configured: true };
   }
   if (input.phase === 'gate' || input.phase === 'gate-proposal') {
-    await click('[data-page=settings]'); await click('[data-session-refresh]');
+    await mountDevelopmentFixture(evaluate, input);
     const selector = `[data-permission-run="${input.run}"]`;
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView()`);
@@ -49,7 +49,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     return { paused:true };
   }
   assert.match(await evaluate('document.querySelector("[data-scope-active]").textContent'), /일시정지/);
-  await click('[data-page=settings]'); await click('[data-session-refresh]');
+  await mountDevelopmentFixture(evaluate, input);
   await wait('!document.querySelector("[data-session-status]").textContent.includes("연결 전")');
   return { reconnected:true };
 });

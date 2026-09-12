@@ -17,7 +17,6 @@ func TestRouteWithoutReserveRevisionReopen(t *testing.T) {
 	r := routeFixture()
 	r.Protocol, r.Effort = "codex-oauth", "low"
 
-	r.CatalogRevisions = map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}
 	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
 	first, err := store.Publish(ctx, c)
 	if err != nil {
@@ -43,6 +42,13 @@ func TestRouteWithoutReserveRevisionReopen(t *testing.T) {
 }
 
 func TestRouteUnknownStoredFieldsAreNotRewritten(t *testing.T) {
+	for _, field := range []string{"FixedAccount", "ApprovedPool", "CatalogRevisions"} {
+		t.Run(field, func(t *testing.T) { assertUnknownRouteFieldRetained(t, field) })
+	}
+}
+
+func assertUnknownRouteFieldRetained(t *testing.T, field string) {
+	t.Helper()
 	ctx := context.Background()
 	db, store := openTestStore(t, filepath.Join(t.TempDir(), "unknown.sqlite"))
 	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
@@ -61,7 +67,7 @@ func TestRouteUnknownStoredFieldsAreNotRewritten(t *testing.T) {
 	if err := json.Unmarshal(content["Routes"], &routes); err != nil {
 		t.Fatal(err)
 	}
-	routes[0]["UnrecognizedPolicy"] = json.RawMessage(`16000`)
+	routes[0][field] = json.RawMessage(`null`)
 	content["Routes"], _ = json.Marshal(routes)
 	raw, _ = json.Marshal(content)
 	digest := sha256.Sum256(raw)

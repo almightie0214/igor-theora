@@ -14,7 +14,7 @@
 
 | 정본 | Owner |
 | --- | --- |
-| Agent/Role의 capability·권한·Profile과 Project별 역할 모델 선호/계정 선택 제약의 revision | Crew |
+| Agent/Role의 capability·권한·Profile과 Project별 역할 모델 선호의 revision | Crew |
 | Provider/model catalog, 전역 account registry, credential reference, rotation policy와 route resolution·상태 evidence | Studio |
 | Execution budget, retry/replay 결정, 공유 capacity/resource lease와 예약·해제 receipt | Flow |
 | 설정 편집·검증 요청·승인 전달과 read projection | Bridge |
@@ -35,11 +35,11 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 ## 3. 역할별 모델 배정
 
-Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model ID, 필요한 capability와 계정 선택 방식을 편집한다. 역할별로 승인 pool 또는 고정 계정을 선택할 수 있다. 고정 계정과 명시적 pool은 역할의 선택 제약이다. 둘 다 없으면 호출 시점의 전역 로그인 계정 중 역할 요구를 만족하는 후보를 선택한다. 프로젝트별 계정 연결은 없다.
+설정 → 역할별 모델에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model, 추론 수준과 속도를 직접 변경한다. 지원되는 조합은 검증 후 저장한다. 역할의 저장 계약에는 고정 계정·허용 계정 목록·계정별 catalog reference가 없다. 매 호출마다 전역 로그인 계정 중 모델·추론·속도·capability와 현재 인증·quota·용량 조건을 만족하는 후보를 Studio가 선택하고 전역 로테이션 정책을 적용한다. 프로젝트별 계정 연결도 없다.
 
 잘못된 model ID, capability 불충족, 접근 권한 없음과 비활성 계정을 검증 가능한 오류로 표시한다. 확인되지 않은 모델을 지원한다고 표시하지 않는다. Mock의 모델 이름은 예시이며 runtime catalog를 대신하지 않는다.
 
-설정 저장은 새 revision을 만든다. 역할/model/pool 정책 변경은 기본적으로 이후 새 NodeRun admission부터 적용하고 이미 실행 중인 Run의 snapshot을 덮어쓰지 않는다. 현재 Run의 model을 바꿔야 하면 Flow의 명시적 repair/resume와 새 admission을 거친다. 기존 policy가 허용한 pool 안의 account 선택은 매 호출마다 가능하며 그 사실을 invocation evidence에 남긴다.
+설정 저장은 새 revision을 만든다. 역할/model 정책 변경은 기본적으로 이후 새 NodeRun admission부터 적용하고 이미 실행 중인 Run의 snapshot을 덮어쓰지 않는다. 현재 Run의 model을 바꿔야 하면 Flow의 명시적 repair/resume와 새 admission을 거친다. 전역 적격 account 선택은 매 호출마다 가능하며 그 사실을 invocation evidence에 남긴다.
 
 계정 disable, credential 폐기나 권한 회수는 과거 snapshot이 허용했다는 이유로 무시하지 않는다. 새 dispatch 때 현재의 가용성·회수 상태를 다시 확인한다. 진행 중 호출의 identity와 사용량을 rewrite하지 않고 별도 cancel/reconciliation으로 처리한다.
 
@@ -47,7 +47,7 @@ Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conduct
 
 ### 연속성 우선
 
-초기 기본 정책이다. 같은 Agent Run/Lane의 직전 계정이 여전히 허용되고 가용하면 유지한다. 불가하면 승인 pool의 다른 후보를 선택한다. 계정 선호는 예약 보장이 아니며 매 호출마다 capacity를 확보한다.
+초기 기본 정책이다. 같은 Agent Run/Lane의 직전 계정이 여전히 허용되고 가용하면 유지한다. 불가하면 전역 적격 계정의 다른 후보를 선택한다. 계정 선호는 예약 보장이 아니며 매 호출마다 capacity를 확보한다.
 
 ### 순차 분산
 
@@ -59,9 +59,7 @@ Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conduct
 
 Flow의 신뢰 가능한 현재 예약/용량에서 점유율이 낮은 계정을 우선한다. 동률은 priority와 stable identity로 결정한다. 미보고 provider quota를 알고 있는 것처럼 점수화하지 않는다. Snapshot 이후 경쟁으로 자리가 사라지면 새 예약 없이 호출하지 않는다.
 
-### 고정 계정
-
-역할에 계정을 고정하면 pool rotation을 하지 않는다. 해당 계정이 불가하면 원인을 갖고 대기하거나 park한다. 다른 provider/model로의 fallback은 별도의 명시적인 허용 정책이다. 계정 rotation이라는 이유로 모델, 데이터 전송 범위, 권한 또는 비용 한도를 바꾸지 않는다.
+계정 rotation은 역할 모델·추론·속도·권한을 바꾸지 않는다. 적격 전역 계정이 없으면 실제 이유를 기록하고 대기한다. 다른 provider/model로의 fallback은 별도의 명시적 정책 없이는 수행하지 않는다.
 
 ## 5. 호출 admission과 정산
 
@@ -106,7 +104,7 @@ Rotation은 승인된 자원의 선택이지 provider 이용 조건, 계정 정�
 
 실제품 credential은 서버 측 보안 저장소 또는 OS credential facility에 보관한다. 비밀 입력은 write-only로 교체하고 조회 응답·prompt·Skill·Room Journal·일반 log·browser storage에는 노출하지 않는다. 설정과 manifest에는 opaque reference/revision만 남긴다.
 
-Admission snapshot에는 허용 role route, pool/고정 account 제약을 기록한다. Invocation evidence에는 실제 account/model/resource key, reservation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
+Admission snapshot에는 role의 모델·추론·속도·capability 요구를 기록한다. Invocation evidence에는 실제 account/model/resource key, reservation ID, 선택·전환 이유, error class, cooldown 관측과 continuation 처리 결과를 append한다. 이미 진행 중인 호출의 binding을 설정 화면에서 교체하지 않는다.
 
 미정산 호출이 있는 계정을 hard delete하거나 quota group을 즉시 옮기지 않는다. 먼저 새 호출 후보에서 제외하고 필요한 history/effect evidence를 보존한다. 현재 예약 이하로 capacity를 낮춰도 기존 호출이 사라졌다고 간주하지 않으며 추가 admission만 제한한다.
 
@@ -125,8 +123,8 @@ B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 
 5. 응답 유실은 다른 계정에서 blind replay되지 않고 restart 뒤에도 미정산 예약이 보존된다.
 6. 원격 종료 후 로컬 Tool 실행 중에는 provider slot이 반환된다.
 7. 계정 전환 때 다른 principal의 continuation을 재사용하지 않고 Tool effect를 중복 실행하지 않는다.
-8. Role/model/pool 변경과 disable/credential revision 변경의 기존 Run·새 dispatch 적용 경계를 검증한다.
-9. 고정 계정은 암묵적으로 pool/provider/model fallback하지 않는다.
+8. Role/model 변경과 disable/credential revision 변경의 기존 Run·새 dispatch 적용 경계를 검증한다.
+9. 적격 전역 계정이 없으면 대기하며 provider/model을 암묵적으로 변경하지 않는다.
 10. 모든 계정 unavailable, 인증 실패, provider-wide failure, budget exhaustion을 각각의 이유로 표시한다.
 11. 전역 registry/Flow lease/Studio selection을 reopen하고 dispatch 전후 crash를 identity 기반으로 정산한다.
 12. UI에서 secret이 read-back되거나 local storage/log에 남지 않으며 mock 예시와 운영 evidence를 구분한다.

@@ -19,18 +19,10 @@ type selectionCandidate struct {
 }
 
 func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
-	ids := route.ApprovedPool
-	if route.FixedAccount != "" {
-		ids = []AccountID{route.FixedAccount}
-	}
-	if len(ids) == 0 {
-		err := s.transaction(ctx, func(tx *sql.Tx) error { var e error; ids, e = globalAccountIDs(ctx, tx); return e })
-		if err != nil {
-			return nil, err
-		}
-	}
-	if len(route.ApprovedPool) > 100 {
-		return nil, ErrConflict
+	var ids []AccountID
+	err := s.transaction(ctx, func(tx *sql.Tx) error { var e error; ids, e = globalAccountIDs(ctx, tx); return e })
+	if err != nil {
+		return nil, err
 	}
 	out := make([]selectionCandidate, 0, len(ids))
 	seen := map[AccountID]bool{}
@@ -74,14 +66,14 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	}
 	a, err = s.PrepareCodexGrant(ctx, a, false)
 	if err != nil {
-		return out, codexCandidateError(route, err)
+		return out, codexCandidateError(err)
 	}
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
 	if errors.Is(err, ErrUnavailable) {
 		return out, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable")
 	}
 	if err != nil {
-		return out, codexCandidateError(route, err)
+		return out, codexCandidateError(err)
 	}
 	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
 	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
@@ -101,12 +93,12 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	return selectionCandidate{a, r, capacity, catalog}, nil
 }
 
-func codexCandidateError(route admittedRoute, err error) error {
+func codexCandidateError(err error) error {
 	reason := "account_credentials_unavailable"
 	if errors.Is(err, ErrRefreshUnknown) {
 		reason = "credential_refresh_unknown"
 	}
-	if route.FixedAccount == "" && (errors.Is(err, ErrRefreshUnknown) || errors.Is(err, ErrUnavailable)) {
+	if errors.Is(err, ErrRefreshUnknown) || errors.Is(err, ErrUnavailable) {
 		return selectionFailure(ErrAccountUnavailable, reason)
 	}
 	return selectionFailure(err, reason)
@@ -122,14 +114,11 @@ func accountEligible(a AccountSnapshot, route admittedRoute) bool {
 	return route.Protocol == CodexProtocol && a.PrincipalRef != ""
 }
 
-func chooseAccount(candidates []selectionCandidate, mode RotationMode, cursor uint64, previous, fixed AccountID) (selectionCandidate, string, error) {
+func chooseAccount(candidates []selectionCandidate, mode RotationMode, cursor uint64, previous AccountID) (selectionCandidate, string, error) {
 	if len(candidates) == 0 {
 		return selectionCandidate{}, "", ErrAccountUnavailable
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].account.ID < candidates[j].account.ID })
-	if fixed != "" {
-		return candidates[0], "fixed", nil
-	}
 	switch mode {
 	case RotationContinuity:
 		for _, c := range candidates {

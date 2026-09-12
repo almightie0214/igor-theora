@@ -2,9 +2,9 @@
 
 이 디렉터리는 [운영 UI 화면 계약](../docs/ui-design.md#2-화면-구조)의 presentation owner다. 작업 데이터, command receipt, credential, scheduler를 소유하지 않는다. 이전 화면 틀과 CSS를 교체하고 [목업 reference](../docs/mockups/README.md)의 레이아웃·밀도·탐색 구조에 기존 owner API를 연결한다.
 
-화면은 고정 sidebar, topbar, 페이지별 content scroll과 footer로 구성한다. 설정은 `settings-view.js`의 일반·역할별 모델·실행/예산·Provider 계정·Rotation·테마 중 하나만 표시한다. 역할 카드와 계정 표는 `settings-summaries.js`가 현재 owner snapshot을 표시하고, 실제 편집은 기존 controller와 exact command 경계를 사용한다. `role-settings`, `rotation-settings` slot은 `project-settings`, `global-settings`와 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
+화면은 고정 sidebar, topbar, 페이지별 content scroll과 footer로 구성한다. WORKSPACE 메뉴는 작업 공간·실행 기록·설정으로 구성한다. 에이전트 설정은 설정 → 역할별 모델 안에서 제공하며 별도 페이지로 이동하지 않는다. 설정은 `settings-view.js`의 일반·역할별 모델·실행/예산·Provider 계정·Rotation·테마 중 하나만 표시한다. 역할 카드는 `settings-summaries.js`의 프로바이더·모델·추론·속도 드롭다운에서 바로 편집하며 지원되는 조합은 기존 controller와 exact command 경계로 자동 저장한다. 계정은 전역 로그인 계정과 로테이션 정책을 사용한다. `role-settings`, `rotation-settings` slot은 `project-settings`, `global-settings`와 분리해 계속 mount하며 메뉴 이동으로 draft·receipt·pending 원본을 제거하지 않는다.
 
-`activity-view.js`는 에이전트와 실행 기록의 read-only 페이지다. 사용자가 조회하면 Crew registry/routes 또는 선택 Goal의 Flow Run history를 표시한다. Project/Goal identity와 늦은 응답을 검사하며 조회 실패 시 이전 데이터임을 명시한다. 이 페이지는 역할·Agent를 만들거나 Run을 실행하지 않는다.
+`activity-view.js`는 실행 기록의 read-only 페이지다. 사용자가 조회하면 선택 Goal의 Flow Run history를 표시한다. 역할 편집은 `tasks.js`가 설정 내 `role-settings` slot에 연결한 단일 Crew 설정 controller가 담당한다. Project/Goal identity와 늦은 응답을 검사하며 조회 실패 시 이전 데이터임을 명시한다. 이 페이지는 역할·Agent를 만들거나 Run을 실행하지 않는다.
 
 아이콘은 직접 제작하지 않고 Lucide의 무료 SVG를 `lucide.js`에 원형 그대로 bundle했다. 고정 upstream revision과 출처는 해당 파일 상단, ISC/MIT 고지는 `LUCIDE-LICENSE.txt`에 보존한다. 런타임에 CDN·외부 폰트·아이콘 서버 요청은 없다.
 
@@ -26,7 +26,7 @@
 
 `main.js`의 `mountShell(root)` 반환값을 소비해 owner view를 연결한다.
 
-- `slot(name)`: `scope`, `tasks`, `detail`, `history`, `project-settings`, `global-settings`의 DOM container. 해당 owner가 내용을 렌더링한다. 화면 이동은 container를 재생성하지 않는다.
+- `slot(name)`: `scope`, `tasks`, `detail`, `history`, `role-settings`, `project-settings`, `global-settings`, `rotation-settings`의 DOM container. 해당 owner가 내용을 렌더링한다. 화면 이동은 container를 재생성하지 않는다.
 - `setProject(identity)`: 현재 Project 표시만 변경한다. HTML로 해석하지 않는다.
 - `navigate('work' | 'history' | 'settings')`: 해당 영역을 보이고 제목으로 focus를 이동한다. scope/selection/Run을 변경하지 않는다.
 - `openDetail(trigger)` / `closeDetail()`: 상세 표시와 focus 복귀만 소유한다. 실제 선택은 Task view가 소유한다. 좁은 화면은 작업 영역 위의 비모달 상세로 전환한다. 닫기 버튼과 상세 내부 Escape를 제공하고 owner dialog/popover의 Escape는 가로채지 않는다.
@@ -36,7 +36,7 @@
 
 `themes.css`는 배경·표면·텍스트·경계·선택·focus와 공통 간격 token을 소유한다. 10가지 테마는 브라우저의 표시 설정으로 보관하고 새 화면에서 복원한다. 상태는 기호+텍스트, 현재 화면은 `aria-current`+`선택됨`+테두리로 구분한다. 테마 변경은 실행 설정 저장이 아니다.
 
-`panel-resize.js`와 `panels.css`는 양쪽 패널의 pointer/키보드 조절·초기화·접기와 반응형 배치를 소유한다. `display-preferences.js`는 `theora.display` 한 key에 비밀 없는 표시 필드만 보관한다. 자세한 폭과 좁은 화면 정책은 [UI 설계](../docs/ui-design.md#패널과-표시-설정)를 따른다. `test-panels-browser.mjs`는 기존 `test-shell.mjs`에서 실행하며 1920/1440/1024/320px와 확대 시의 축소 CSS viewport, 양쪽 drag commit/cancel, 키보드 범위, 초안 DOM 유지, 재마운트 복원과 storage 거부·손상·allowlist를 검사한다.
+`panel-resize.js`와 `panels.css`는 양쪽 패널의 pointer/키보드 너비 조절·손잡이 두 번 클릭 초기화와 반응형 배치를 소유한다. `display-preferences.js`는 `theora.display` 한 key에 비밀 없는 표시 필드만 보관한다. 자세한 폭과 좁은 화면 정책은 [UI 설계](../docs/ui-design.md#패널과-표시-설정)를 따른다. `test-panels-browser.mjs`는 기존 `test-shell.mjs`에서 실행하며 1920/1440/1024/320px와 확대 시의 축소 CSS viewport, 양쪽 drag commit/cancel, 키보드 범위, 초안 DOM 유지, 재마운트 복원과 storage 거부·손상·allowlist를 검사한다.
 
 ## Goal / Task 입력과 목록
 
@@ -105,17 +105,15 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 현재 schema의 신규 초기화에 inbox table을 포함하고 reopen은 현재 계약만 검증한다. Schema 불일치는 자동 migration·초기화·삭제 없이 거부하며 기존 journal·manifest·미정산 effect는 변경하지 않는다. `TestLaneMessageSchemaMismatchDoesNotMigrate`, `TestLaneMessageBoundaryReplay`, `TestLaneMessagesReachNextInvocationOnly`, `TestLocalAPILaneMessages`가 불일치 거부, 빈 경계 replay, 실제 HTTP의 다음 invocation 전달/종료 거부와 API authority를 검증한다. `test-lane-messages.mjs`와 `test-run-browser.mjs`는 미확정 retry, accepted 중복 클릭, 재접속 조회, 목록 새로고침·Task 전환 후 동일 command 재확인, 탭 전환·HTML escape·320px 표시를 검증한다.
 
-## Project 실행 설정과 프로필 승인
+## Project 실행 설정
 
-[`project-settings.js`](project-settings.js)의 `mountProjectSettings`는 별도 설정 화면의 Project slot을 연결한다. 작업 공간에서 인증한 뒤 `실행 설정 / 승인 상태 새로고침`으로 조회한다. [`SettingsController`](project-settings-model.js)는 인증 갱신 시 같은 command와 승인 evidence를 유지한다.
+[project-settings.js](project-settings.js)는 설정 → 실행·예산에서 동시 작업 수와 저장 상태를 표시한다. 기술 진단과 개발 세션 영역은 표시하지 않는다. 별도 진단 화면도 제공하지 않는다.
 
-- `POST /api/settings/query`는 trusted session의 Project·Principal·AuthorityRevision·mutation 가능 여부·Crew/Project 상한만 공개한다. Client가 caller authority를 지정하지 않으며 secret과 host 경로는 반환하지 않는다.
-- `/api/flow/policy/query`와 `/api/flow/policy`는 [`ExecutionPolicyReceipt`](../internal/flow/execution_policy.go)의 exact revision과 expected-revision CAS를 소비한다. 모든 budget 항목은 빈 값(null/unbounded 요청)과 0(소비 금지)을 구분한다. JavaScript에서 정확히 표현할 수 없는 정수는 입력 거부한다. 새 admission에만 적용하며 기존 Run snapshot·소비·미정산 예약은 변경하지 않는다. 재접속 시 과거 exact revision 조회와 현재 정책을 별도 표시한다. 폼의 draft revision은 최신 query revision과 별개다. 수정하지 않은 폼만 최신 값으로 갱신하며, 수정 중 revision이 달라지면 충돌을 표시하고 저장을 막는다. 현재 receipt를 검토한 뒤 `초안 변경을 버리고 최신 정책으로 다시 작성`을 선택해야 새 기준에서 편집할 수 있다.
-- [`permissions.js`](permissions.js)는 실제 개발 세션의 경로·허용 동작·적용 대상을 표시한다. 1/4/8시간 중 필요한 기간을 선택해 서버 preview를 발급받고 명시적으로 확인한다. 브라우저는 digest·revision을 입력받거나 승인 binding을 만들지 않는다. 5분 preview의 현재 대상 일치는 서버가 검증하며, 미확정 결과 조회와 회수는 Studio receipt를 사용한다. 상세 계약은 [실행 권한 UI](../docs/ui-design.md)와 [로컬 API](../docs/local-api.md)를 따른다.
-- [`ProcessApproval`](../internal/studio/approval.go)의 ID·digest·원본 payload와 `/api/studio/profile/query`의 만료·policy/profile stale·revocation을 구분한다. 새 페이지에서는 기존 승인 Command identity로 exact receipt를 조회한다. M9 실행 설정 소비자는 이 owner receipt와 exact binding을 새 manifest에 고정하고 dispatch에서 다시 검증해야 한다. 프로필 승인만으로 Tool 권한·integration 권한·fallback·scheduler를 활성화하지 않는다.
-- `pending/accepted/rejected`를 텍스트로 구분한다. 응답 유실 후 인증 거부는 원본 거부 증거가 아니므로 새 저장을 잠그고 같은 payload만 재전송한다. 승인 Command의 exact query가 원본 identity·전체 payload와 일치하면 timestamp 정규화를 고려해 `accepted`로 확정하고 잠금을 해제한다. 이때 원본 payload는 유지하며 만료·authority stale·revocation에 따른 현재 사용 불가 상태는 별도로 표시한다. Command 원본은 화면에서 복사할 수 있지만 browser storage에 저장하지 않는다. 페이지 종료 뒤 미확인 원본의 자동 import/replay는 제공하지 않는다.
+[SettingsController](project-settings-model.js)는 현재 설정과 권한 상한을 `/api/settings/query`, `/api/flow/policy/query`로 조회하고 기존 Flow CAS command로 저장한다. 편집 중인 초안의 revision 충돌을 표시하며, 응답 유실 시 원본 command를 보존하고 같은 payload로 결과를 다시 확인한다. 시간 제한 입력을 제거했으며 새 저장은 `WallMilliseconds: null`을 보낸다. 기존 Run의 예산 소비·미정산 상태는 바꾸지 않는다. 과거 설정·승인 진단 조회와 실행 권한 프로필 조회는 이 화면에서 요청하지 않는다.
 
-`test-project-settings.mjs`와 `test-settings-browser.mjs`는 budget 입력, stale·유실 응답·동일 retry·인증 갱신, exact receipt 조회, 320px 설정 화면을 검증한다. 실제 owner 재접속·중복 receipt·권한 context는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로 검증한다. `test-permissions.mjs`와 `TestUIPermissionAcceptance`는 서버 preview·명시 동의·유실 결과·실제 브라우저 인증 재연결·회수·320px 화면을 검증한다. Browser transport fixture는 실제 backend 전체 실행 acceptance를 대체하지 않는다.
+개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. `development-session.js`와 `permissions.js` 컴포넌트는 운영 shell에 mount하지 않으며, backend browser acceptance의 독립 fixture에서만 연결한다. 진단 영역 제거를 실행 허가나 기존 상태 정산으로 해석하지 않는다.
+
+`test-project-settings.mjs`와 `test-settings-browser.mjs`는 예산 입력, 충돌·유실 응답·동일 retry·인증 갱신과 320px 설정 화면을 검증한다. `test-layout-browser.mjs`는 실제 shell에서 제거한 영역이 다시 mount되지 않는지 확인한다. 실제 owner 경계는 `go test ./internal/bridge -run TestLocalAPIProjectSettings -count=1`로, 실행 권한은 `test-permissions.mjs`와 `TestUIPermissionAcceptance`의 독립 fixture로 검증한다.
 
 ## 전역 account와 write-only credential
 
@@ -131,15 +129,15 @@ Focused 검증: `node web/test-account-settings.mjs`, 기존 `web/test-shell.mjs
 
 ## Project 역할 모델 설정
 
-[`mountRoleSettings`](role-settings.js)는 Project 실행 설정 아래에 Implementer / Reviewer / Fixer / Conductor route 편집을 제공합니다. 기존 Crew registry에 등록된 역할만 편집하며 registry·contracts·materials를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
+[`mountRoleSettings`](role-settings.js)는 설정 → 역할별 모델의 Implementer / Reviewer / Fixer / Conductor 카드에서 네 드롭다운을 한 줄로 제공합니다. 별도 편집 폼 없이 유효한 선택을 자동 저장하며 좁은 화면은 세로로 배치합니다. 기존 Crew registry에 등록된 역할만 편집하며 registry·contracts·materials를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
 
 - `/api/crew/current`는 `crew.Root.QueryCurrent`의 최신 설정을 반환합니다. `/api/crew/query`는 계속 exact revision만 조회하며 과거 receipt를 현재 설정으로 대체하지 않습니다.
 - `/api/studio/role/validate`는 `{Project, Revision, Route}`를 받아 Crew의 현재 revision·route shape·Route/Role/Profile 요구사항의 합집합과 Studio의 저장된 account/catalog를 검증합니다. Route policy는 provider와 같은 ID·양의 정수 revision·해당 exact rotation policy의 존재를 확인하며, 잘못된 reference는 `invalid_route_policy` 또는 `route_policy_not_found`로 표시합니다. 응답은 같은 Project/revision/route와 `Valid`, allowlisted `Issues`, credential 없는 `Catalogs`입니다. 이 query는 네트워크 관측·credential refresh·capacity 예약·Run 생성을 하지 않습니다.
-- 역할 계정은 고정·명시적 pool·미지정 자동을 지원합니다. 자동 후보는 전역 로그인 계정이며 프로젝트 연결/허용 목록 API가 없습니다. 저장은 관측 모델·effort·tier·capability를 검증하고 새 Run에서 전역 정책을 확정합니다. 계정·catalog·credential은 호출별 immutable binding으로 기록합니다.
+- 에이전트 화면은 계정 선택을 노출하지 않으며 변경한 역할은 고정·명시적 pool 없이 전역 로그인 계정을 자동 선택합니다. 프로젝트 연결/허용 목록 API가 없습니다. 저장은 관측 모델·effort·tier·capability를 검증하고 새 Run에서 전역 정책을 확정합니다. 계정·catalog·credential은 호출별 immutable binding으로 기록합니다.
 - Studio validation은 저장 전 조회 시점의 evidence이지 dispatch 권한이 아닙니다. 기존 Crew publish의 command/revision CAS와 실행 직전 Studio의 현재 revocation/catalog 검증을 대체하지 않습니다. 기본 적용은 이후 새 NodeRun이며 기존 Run snapshot, 역할 Tool 권한, Flow budget/concurrency와 Studio 프로필 명시 승인은 변경하지 않습니다.
 - [`RoleSettingsController`](role-settings-model.js)는 수정 중 초안의 기준 revision을 유지합니다. 새로고침으로 revision이 달라지면 저장을 잠그고 최신 값과 내 변경을 비교합니다. 사용자가 내 입력을 최신 설정에 다시 적용한 뒤 별도로 저장해야 합니다. 응답 유실 후에는 같은 command/payload만 재전송하며 인증 갱신도 원본을 보존합니다. exact revision 조회는 설정 이력일 뿐 command identity 증명이 아니므로 미확인 publish를 자동 확정하지 않습니다.
 
-`test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할·pool/고정 선택, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
+`test-role-settings.mjs`, `test-role-settings-browser.mjs`, `TestLocalAPIRoleSettingsCurrentAndValidation`, `TestRoleRouteValidationStoredCatalog`, `TestRoleRouteValidationInactiveAccount`가 네 역할의 인라인 자동 저장·전역 계정 선택, provider별 모델 격리, 검증 오류, immutable config, 유실 응답·동일 replay·stale 초안, 과거 revision과 좁은 화면을 검증합니다. Studio의 OAuth/catalog fixture 검증은 Windows native이며 실제 provider 호출이 아닙니다. Browser transport fixture는 후속 실제 backend 전체 acceptance를 대체하지 않습니다.
 
 ## 실제 backend acceptance
 

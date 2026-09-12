@@ -18,7 +18,7 @@ func validateCodexRoute(r admittedRoute) error {
 
 func (s *Store) selectCodexCatalog(ctx context.Context, a AccountSnapshot, route admittedRoute) (*CatalogRoute, error) {
 	if _, err := s.BindPreparedGrant(ctx, a); err != nil {
-		if errors.Is(err, ErrRefreshUnknown) && route.FixedAccount == "" {
+		if errors.Is(err, ErrRefreshUnknown) {
 			return nil, ErrAccountUnavailable
 		}
 		return nil, err

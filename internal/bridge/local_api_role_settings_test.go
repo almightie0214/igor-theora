@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -28,12 +29,6 @@ func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, after) {
 		t.Fatal("validation mutated configuration")
 	}
-	request.Route.FixedAccount = "not-approved"
-	request.Route.CatalogRevisions = map[crew.AccountID]string{"not-approved": "catalog"}
-	denied := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", request)
-	if denied.Valid || len(denied.Issues) != 1 || denied.Issues[0].Code != "unsupported_provider_protocol_capability" {
-		t.Fatal("unobserved route accepted")
-	}
 	request.Revision++
 	if w := localRequest(t, api, token, "/api/studio/role/validate", request); w.Code != 409 {
 		t.Fatal("stale revision accepted")
@@ -41,5 +36,21 @@ func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
 	request.Project = "other"
 	if w := localRequest(t, api, token, "/api/studio/role/validate", request); w.Code != 403 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestRoleSettingsRejectAccountBindingFields(t *testing.T) {
+	api, token, _ := localAPIFixture(t, true)
+	c := crewRuntimeFixture(t)
+	raw, _ := json.Marshal(c)
+	var payload map[string]any
+	json.Unmarshal(raw, &payload)
+	route := payload["Routes"].([]any)[0].(map[string]any)
+	for _, field := range []string{"FixedAccount", "ApprovedPool", "CatalogRevisions"} {
+		route[field] = nil
+		if response := localRequest(t, api, token, "/api/crew/publish", payload); response.Code != 400 {
+			t.Fatalf("unknown account binding %s accepted: %d", field, response.Code)
+		}
+		delete(route, field)
 	}
 }

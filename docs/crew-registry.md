@@ -170,29 +170,19 @@ allowed, err := crew.ResolveEffectiveTools(crew.RoleReviewer, registeredTools,
 
 ## Project 역할별 route 선호
 
-[`RoleRoutePreference`, `AccountID`, `ValidateRoutePreferences`](../internal/crew/routes.go)는 Project 역할별 provider/model, 추가 capability 요구, 승인 account pool 또는 고정 account을 표현한다. `PublishCommand.Routes`로 전체 설정을 publish하고 `ConfigRevision.Routes`로 exact revision을 재열람한다. account는 Studio의 opaque reference이며 credential·실제 가용성·선택 cursor를 저장하지 않는다.
+[RoleRoutePreference와 ValidateRoutePreferences](../internal/crew/routes.go)는 Project 역할의 provider/model, protocol, effort, tier와 추가 capability만 저장한다. 계정 ID·허용 계정 목록·계정별 catalog reference는 역할 계약에 포함하지 않는다. Studio가 실제 호출마다 전역 적격 계정과 최신 관측을 확인하며 확정 계정·credential·catalog는 호출 기록에 남긴다.
 
-```go
-routes := []crew.RoleRoutePreference{{
-    Role: crew.RoleReviewer, Provider: "provider-id", Model: "model-id",
-    RequiredCapabilities: []crew.Capability{"tool_call"},
-    ApprovedPool: []crew.AccountID{"approved-account-a", "approved-account-b"},
-}}
-// 기존 PublishCommand의 Routes에 넣고 새 Command/ExpectedRevision으로 저장한다.
-// 고정 계정은 ApprovedPool을 비우고 FixedAccount를 지정한다.
-```
-
-- Role당 하나만 허용하며 미등록 Role, 빈/invalid identity, 중복 capability/account, pool과 고정 account의 동시 지정을 거부한다. 둘 다 없으면 전역 적격 계정에서 자동 선택한다. 부분 설정을 위해 route 없는 Role은 허용하지만 소비자는 이를 암묵적 default/fallback으로 해석하지 않는다.
-- 승인 pool은 신뢰한 Project 설정 writer가 제공하는 명시적 부분집합이다. 전역 account 전체를 뜻하는 wildcard는 없다. Studio는 M5·M8 소비 시 model/capability 지원, account/provider binding, 접근 권한 및 현재 회수 상태를 별도로 검증해야 한다. 로컬 형식 검증 성공은 catalog 지원 증명이 아니다.
-- capability는 Role/Profile 요구에 추가되며 권한을 부여하거나 기존 요구를 대체하지 않는다. 고정 account가 불가해도 이 설정은 pool/provider/model fallback을 허용하지 않는다.
-- Role·capability·pool은 detached copy로 정렬하고 content/receipt digest에 포함한다. 빈 `Routes`는 JSON에서 생략하여 기존 schema 1 digest를 유지한다. query도 route 유효성을 검사한다. 설정 수정은 새 revision이며 기존 반환값·저장 revision을 덮어쓰지 않는다. 통합 immutable admission resolve는 `M4-T07` 범위다.
+- Role당 하나만 허용하고 미등록 Role, 빈 identity와 중복 capability를 거부한다. route 없는 Role은 불완전 설정으로 허용하되 실행 default를 추정하지 않는다.
+- 역할의 모델 지원 검증은 전역 로그인 계정 중 적어도 하나의 유효한 관측을 요구한다. 실행 시 인증·quota·가용성을 다시 검사하며 저장 성공을 호출 예약으로 간주하지 않는다.
+- capability는 Role/Profile 요구에 추가되며 권한을 부여하거나 기존 요구를 대체하지 않는다. 적격 계정이 없어도 이 설정은 provider/model fallback을 허용하지 않는다.
+- Role·capability는 detached copy로 정렬하고 content/receipt digest에 포함한다. 빈 `Routes`는 JSON에서 생략하여 기존 schema 1 digest를 유지한다. query도 route 유효성을 검사한다. 설정 수정은 새 revision이며 기존 반환값·저장 revision을 덮어쓰지 않는다. 통합 immutable admission resolve는 `M4-T07` 범위다.
 
 ### Route 검증 evidence
 
 - Task `M4-T06`, base/head at implementation `33447b4bcffbb8dc9ae704c3594be4149b5cc5ce`; 최종 tree identity는 relay 소유다.
 - 변경: `internal/crew/{routes.go,routes_test.go,revision.go,publish.go}`, 이 문서.
 - Windows native RED: `go test ./internal/crew -run TestRoute` — 미정의 symbol로 exit 1. GREEN: focused test, `go test ./...`, `go vet ./...`, `gofmt -l internal/crew`, `git diff --check`.
-- Regression: pool→고정 account/model/policy 수정의 새 revision, 과거 material·file DB reopen·detached 값, canonical receipt replay, 같은 command/다른 payload 거부, invalid 설정의 revision/receipt 무기록, foreign Project 조회 거부, 빈 route 호환성.
+- Regression: model/effort/tier 수정의 새 revision, 과거 material·file DB reopen·detached 값, canonical receipt replay, 같은 command/다른 payload 거부, invalid 설정의 revision/receipt 무기록, foreign Project 조회 거부, 빈 route 호환성.
 - 구조 gate: build 및 `structurecheck.exe -root .` exit 0. report는 `C:/work/igor-theora/.relay/worker-sessions/M4-T06-33447b4bcffb/tmp/structure-report.json`, diagnostic은 같은 directory의 `structure-stderr.txt`. 다른 플랫폼 검증은 미수행이며 external effect·runtime dispatch는 활성화하지 않았다.
 
 ## Skill 검증 evidence

@@ -11,7 +11,7 @@ for (let profile = 0; profile < 2; profile++) {
     assert.equal(await evaluate('document.querySelector("#task-bearer").value'), '');
     assert.equal(await evaluate('document.cookie'), '');
     await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-settings-tab=roles]").click()');
-    await wait('!document.querySelector("[data-role-fields]").disabled');
+    await wait('!document.querySelector("#role-implementer-Provider").disabled');
     const before = await evaluate('performance.timeOrigin');
     await command('Page.reload');
     await wait(`performance.timeOrigin !== ${before} && document.querySelector('[data-project]')?.textContent === ${JSON.stringify(project)} && !document.querySelector('[data-refresh]').disabled`);

@@ -3,7 +3,6 @@ import { runLabel } from './run-detail-model.js';
 import { stageLabel } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
-import { mountRoleSettings } from "./role-settings.js";
 
 const text = (tag, value, className = "") => {
   const node = document.createElement(tag);
@@ -12,13 +11,10 @@ const text = (tag, value, className = "") => {
   return node;
 };
 
-// Role editing uses the single Crew settings controller; history is read-only.
+// Execution history is a read-only projection.
 export function mountActivity(shell) {
-  const agents = shell.slot("agents"),
-    history = shell.slot("history");
-  agents.className = "activity-page";
+  const history = shell.slot("history");
   history.className = "activity-page";
-  const roleSettings = mountRoleSettings(agents);
   history.innerHTML = `<div class="activity-toolbar"><label>목표<select data-history-goal><option value="">목표 선택</option></select></label><button type="button" data-history-refresh disabled>${icon("refresh-cw")}실행 기록 조회</button></div><p data-history-status role="status">프로젝트와 목표를 선택하세요.</p><div data-history-runs class="history-list"></div>`;
   let recovery, restoredGoal = '';
   let project,
@@ -94,13 +90,11 @@ export function mountActivity(shell) {
     historyButton.disabled = !api || !picker.value;
   });
   return {
-    refreshAgents: roleSettings.refresh,
     connect(nextProject, nextAPI) {
       if (project !== nextProject) { recovery = recoveryStore('history-selection', nextProject); try { restoredGoal = recovery.read()?.goal || ''; } catch {} }
       project = nextProject;
       api = nextAPI;
       generation++;
-      roleSettings.connect(project, api);
       historyButton.disabled = !picker.value;
     },
     snapshot(snapshot) {

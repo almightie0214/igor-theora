@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,26 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestCallHistoryDoesNotConsumeRoleConfiguration(t *testing.T) {
+	crew := json.RawMessage(`{"Route":{"FixedAccount":"past-account","ApprovedPool":null,"CatalogRevisions":null}}`)
+	admission, _ := json.Marshal(AdmissionSnapshot{Crew: crew})
+	before := bytes.Clone(admission)
+	selected, _ := json.Marshal(SelectionReceipt{ID: "selection", Binding: CallBinding{Route: SelectionRoute{Account: "actual-account"}}})
+	reserved, _ := json.Marshal(ReservationResult{ReservationID: "reservation"})
+	dispatch, _ := json.Marshal(DispatchEvidence{OAuth: &OAuthDispatchEvidence{NoDispatch: true}})
+	got, err := selectionObservation(selected, admission, reserved, dispatch)
+	if err != nil || got.Route.Account != "actual-account" || got.ReservationID != "reservation" || got.Effect != "not_dispatched" {
+		t.Fatalf("call provenance depends on obsolete role fields: %+v %v", got, err)
+	}
+	if !bytes.Equal(before, admission) {
+		t.Fatal("history read rewrote admission")
+	}
+	var executable struct{ Route admittedRoute }
+	if json.Unmarshal(crew, &executable) == nil {
+		t.Fatal("obsolete role fields accepted for execution")
+	}
+}
 
 func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 	ctx := context.Background()
@@ -52,7 +73,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 
 func assertRotationObservationBinding(t *testing.T, item SelectionObservation, selected SelectionReceipt, reserved ReservationResult) {
 	t.Helper()
-	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.FixedAccount != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
+	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.Route.Account != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
 		t.Fatalf("lost binding: %+v", item)
 	}
 }

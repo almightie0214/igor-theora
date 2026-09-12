@@ -6,25 +6,16 @@ import (
 	"slices"
 )
 
-// AccountID is an opaque Studio registry reference, never a credential.
-type AccountID string
-
-// RoleRoutePreference constrains future admission in its ConfigRevision.Project.
-// ApprovedPool and FixedAccount are optional, mutually exclusive constraints.
-// Neither means automatic selection from global login accounts. Capability requirements add to Role/Profile requirements, not replace
-// them. Studio must validate catalog access and current revocation at dispatch;
-// saving these references does not assert availability or authorize fallback.
+// RoleRoutePreference selects a model and capabilities. Studio chooses from
+// global login accounts at invocation time; roles never bind accounts.
 type RoleRoutePreference struct {
 	Role                 RoleID
 	Provider             string
 	Model                string
-	Protocol             string               `json:",omitempty"`
-	Effort               string               `json:",omitempty"`
-	Tier                 string               `json:",omitempty"`
-	CatalogRevisions     map[AccountID]string `json:",omitempty"`
+	Protocol             string `json:",omitempty"`
+	Effort               string `json:",omitempty"`
+	Tier                 string `json:",omitempty"`
 	RequiredCapabilities []Capability
-	ApprovedPool         []AccountID `json:",omitempty"`
-	FixedAccount         AccountID   `json:",omitempty"`
 }
 
 // ValidateRoutePreferences validates local shape and references without I/O.
@@ -64,20 +55,6 @@ func validateRoute(r RoleRoutePreference) error {
 			return err
 		}
 	}
-	if len(r.ApprovedPool) > 0 && r.FixedAccount != "" {
-		return fmt.Errorf("fixed account and approved pool are mutually exclusive")
-	}
-	accounts := make(map[AccountID]struct{})
-	for _, account := range r.ApprovedPool {
-		if err := addIdentity(accounts, account, struct{}{}, "approved account"); err != nil {
-			return err
-		}
-	}
-	if r.FixedAccount != "" {
-		if err := addIdentity(accounts, r.FixedAccount, struct{}{}, "fixed account"); err != nil {
-			return err
-		}
-	}
 	capabilities := make(map[Capability]struct{})
 	for _, capability := range r.RequiredCapabilities {
 		if err := addIdentity(capabilities, capability, struct{}{}, "route capability"); err != nil {
@@ -90,10 +67,7 @@ func validateRoute(r RoleRoutePreference) error {
 func canonicalRoutes(routes []RoleRoutePreference) []RoleRoutePreference {
 	routes = append([]RoleRoutePreference(nil), routes...)
 	for i := range routes {
-		routes[i].CatalogRevisions = cloneRouteCatalogs(routes[i].CatalogRevisions)
 		routes[i].RequiredCapabilities = canonicalCapabilities(routes[i].RequiredCapabilities)
-		routes[i].ApprovedPool = append([]AccountID(nil), routes[i].ApprovedPool...)
-		slices.Sort(routes[i].ApprovedPool)
 	}
 	slices.SortFunc(routes, func(a, b RoleRoutePreference) int { return cmp.Compare(a.Role, b.Role) })
 	return routes
@@ -105,28 +79,5 @@ func validateObservedRoute(r RoleRoutePreference) error {
 			return err
 		}
 	}
-	ids := r.ApprovedPool
-	if r.FixedAccount != "" {
-		ids = []AccountID{r.FixedAccount}
-	}
-	if len(ids) > 0 && len(ids) != len(r.CatalogRevisions) {
-		return fmt.Errorf("catalog required for each approved account")
-	}
-	for _, id := range ids {
-		if err := addIdentity(map[string]struct{}{}, r.CatalogRevisions[id], struct{}{}, "catalog revision"); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-func cloneRouteCatalogs(source map[AccountID]string) map[AccountID]string {
-	if source == nil {
-		return nil
-	}
-	out := make(map[AccountID]string, len(source))
-	for key, value := range source {
-		out[key] = value
-	}
-	return out
 }

@@ -11,13 +11,11 @@ export { themes };
 
 const pages = {
   work: ["작업 공간", "목표에서 실행까지, 흐름을 한눈에."],
-  agents: ["에이전트", "역할은 분리하고, 작업의 흐름은 연결합니다."],
   history: ["실행 기록", "작업과 에이전트의 실행 기록을 확인합니다."],
   settings: ["설정", "AI 서비스 로그인, 표시 설정과 프로젝트 실행 정책."],
 };
 const navigation = [
   ["work", "layout-grid", "작업 공간"],
-  ["agents", "bot", "에이전트"],
   ["history", "activity", "실행 기록"],
   ["settings", "settings-2", "설정"],
 ];
@@ -46,7 +44,6 @@ export function mountShell(root) {
           <section class="scope-bar" aria-label="실행 범위"><div data-slot="scope"></div></section>
           <div class="work-layout"><section class="task-area" aria-label="목표와 작업"><div data-slot="tasks"></div></section><section class="detail-area" aria-labelledby="detail-heading" hidden><header class="inspector-heading"><span class="eyebrow">TASK INSPECTOR</span><button class="iconbutton" data-close-detail type="button" aria-label="상세 닫기">${icon("x")}</button><h2 id="detail-heading" tabindex="-1">작업 상세</h2></header><div data-slot="detail"></div></section></div>
         </section>
-        <section data-view="agents" class="pagecontent" aria-label="에이전트" hidden><div data-slot="agents" class="empty-state">프로젝트 연결 후 에이전트 실행 기록을 조회할 수 있습니다.</div></section>
         <section data-view="history" class="pagecontent" aria-label="Agent 및 실행 이력" hidden><div data-slot="history" class="empty-state"><h2>실행 이력 조회 전</h2><p>프로젝트 연결 후 현재·과거 실행을 조회할 수 있습니다.</p></div></section>
         <section data-view="settings" class="pagecontent" aria-label="설정" hidden>${settingsMarkup()}</section>
         <footer class="app-footer"><span>LOCAL WORKSPACE</span><span>선택과 실행 승인은 구분됩니다.</span><button type="button" data-footer-connect>프로젝트 연결${icon("chevron-right")}</button></footer>
@@ -72,7 +69,7 @@ export function mountShell(root) {
   let viewChanged = () => {};
   let localConnection = false, detailOpen = false;
   const saveNavigation = () => { try { locationStore.write({ page, section:settings.current(), detailOpen }); } catch {} };
-  settings.onSelect(section => { saveNavigation(); section === 'roles' ? navigate('agents') : viewChanged('settings', section); });
+  settings.onSelect(section => { saveNavigation(); viewChanged('settings', section); });
   function navigate(next) {
     if (!pages[next]) throw new Error("Unknown shell page");
     page = next;

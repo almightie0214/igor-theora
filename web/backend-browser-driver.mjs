@@ -4,6 +4,21 @@ import { once } from 'node:events';
 import { readFile, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 
+// Standalone component fixture for backend approval acceptance. The operating
+// settings page no longer mounts development-session controls.
+export async function mountDevelopmentFixture(evaluate, input) {
+  await evaluate(`(async () => {
+    const { mountDevelopmentSession } = await import('/development-session.js');
+    const { createAPI } = await import('/tasks-model.js');
+    document.querySelector('[data-page=settings]').click();
+    const fixture = document.createElement('div');
+    document.querySelector('[data-view=settings]').append(fixture);
+    window.developmentFixture = mountDevelopmentSession({ slot: () => fixture });
+    developmentFixture.connect(${JSON.stringify(input.project || 'project')}, createAPI(${JSON.stringify(input.token)}));
+    document.querySelector('[data-session-refresh]').click();
+  })()`);
+}
+
 // No transport interception: this driver only controls a native browser. The
 // caller supplies the real loopback origin and keeps credentials off disk/argv.
 export async function withBackendBrowser(input, test) {

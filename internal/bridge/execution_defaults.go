@@ -5,8 +5,7 @@ import "github.com/almightie0214/igor-theora/internal/flow"
 // Defaults are a proposal for an explicit policy save, never an approval or a
 // refill. Resolve both trusted ceilings before presenting the product defaults.
 func executionDefaults(crew, project flow.ExecutionLimits) flow.ExecutionLimits {
-	wall := uint64(3600000)
-	limits := flow.ExecutionLimits{Concurrency: 1, Budget: flow.ExecutionBudget{WallMilliseconds: &wall}}
+	limits := flow.ExecutionLimits{Concurrency: 1}
 	limits.Concurrency = min(limits.Concurrency, crew.Concurrency, project.Concurrency)
 	for _, ceiling := range []flow.ExecutionBudget{crew.Budget, project.Budget} {
 		values := []*uint64{ceiling.MaxSteps, ceiling.InputTokens, ceiling.OutputTokens, ceiling.ReasoningTokens, ceiling.CostMicros, ceiling.WallMilliseconds}

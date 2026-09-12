@@ -37,8 +37,7 @@ registry := crew.Registry{
 }
 route := crew.RoleRoutePreference{
     Role: crew.RoleConductor, Provider: "configured-provider", Model: "configured-model",
-    FixedAccount: "approved-account",
-    Policy: crew.RoutePolicyReference{ID: "configured-policy", Revision: "exact-revision"},
+    Protocol: "codex-oauth", Effort: "high",
 }
 ```
 

@@ -40,7 +40,6 @@ func TestSnapshotReproduce(t *testing.T) {
 		t.Fatal("missing material")
 	}
 	material.Skills.Catalog[0].Description = "mutated"
-	material.Route.ApprovedPool[0] = "mutated"
 	if reflect.DeepEqual(material, snapshot.Material()) {
 		t.Fatal("mutable snapshot")
 	}

@@ -8,7 +8,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, 
 const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes', 'Materials'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
 export const roles = [['implementer', '구현'], ['reviewer', '독립 검토'], ['fixer', '수정'], ['maestro-conductor', '예외 조정']];
 export function roleDraft(config, role) {
-  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [], ApprovedPool: [], CatalogRevisions: {} });
+  return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [] });
 }
 export class RoleSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
@@ -46,20 +46,6 @@ export class RoleSettingsController {
     if (result?.Project !== this.project || !Array.isArray(result.Accounts)) throw new Error('로그인 계정을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
     this.accounts = copy(result.Accounts);
     return this.accounts;
-  }
-  async observeAccounts(ids) {
-    if (!this.canMutate) throw new Error('현재 역할 설정과 권한을 먼저 조회하세요.');
-    if (!ids.length || new Set(ids).size !== ids.length) throw new Error('사용할 계정을 선택하세요.');
-    this.busy = true; this.error = ''; this.changed();
-    try {
-      const accounts = await this.accountChoices();
-      return ids.map(id => {
-        const a = accounts.find(a => a.ID === id);
-        if (!a) throw new Error('로그인 계정을 찾지 못했습니다. 계정 목록을 새로고침하세요.');
-        if (a.Issue || !a.CatalogRevision) throw new Error('저장된 모델 목록이 없거나 만료됐습니다. 관리자에게 AI 계정 화면에서 모델·사용량 새로고침을 요청하세요.');
-        return { Account: id, Revision: a.CatalogRevision, Models: a.Models };
-      });
-    } finally { this.busy = false; this.changed(); }
   }
   async check(route, baseRevision) {
     if (!this.canMutate) return;

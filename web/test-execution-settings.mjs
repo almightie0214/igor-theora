@@ -1,27 +1,19 @@
 import assert from 'node:assert/strict';
-import { serverUnits, policyDraft, defaultLimits, unsupportedLimits, unsupportedSources, limitsSummary } from './execution-settings.js';
-const defaults = { Concurrency: 1, Budget: { MaxSteps: null, InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: 3600000 } };
-const context = { Defaults: defaults, CrewCeiling: { Concurrency: 4, Budget: {} }, ProjectCeiling: { Concurrency: 2, Budget: { WallMilliseconds: 7200000 } } };
-const values = { Concurrency: '1', TimeMode: 'default' };
+import { policyDraft, defaultLimits, unsupportedLimits, unsupportedSources, limitsSummary } from './execution-settings.js';
+const defaults = { Concurrency: 1, Budget: { MaxSteps: null, InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
+const context = { Defaults: defaults, CrewCeiling: { Concurrency: 4, Budget: {} }, ProjectCeiling: { Concurrency: 2, Budget: {} } };
+const values = { Concurrency: '1' };
 assert.deepEqual(policyDraft(values, context), defaults);
-assert.equal(serverUnits('1.25', 'hours'), 4500000);
-assert.equal(serverUnits('0.001', 'seconds'), 1);
-assert.equal(serverUnits('0.000001', 'USD'), 1);
-assert.equal(serverUnits('1.234567', 'USD'), 1234567);
-assert.equal(serverUnits('0', 'minutes'), 0);
-for (const value of ['', '-1', '1e3', 'Infinity', '0.0001', '9007199254740993']) assert.throws(() => serverUnits(value, 'seconds'));
 assert.throws(() => policyDraft({ ...values, Concurrency: '' }, context));
 assert.throws(() => policyDraft({ ...values, Concurrency: '3' }, context));
-assert.throws(() => policyDraft({ ...values, TimeMode: 'custom', TimeValue: '' }, context));
-assert.throws(() => policyDraft({ ...values, TimeMode: 'custom', TimeValue: '3', TimeUnit: 'hours' }, context));
-const stopped = policyDraft({ ...values, TimeMode: 'custom', TimeValue: '0', TimeUnit: 'seconds' }, context);
-assert.equal(stopped.Budget.WallMilliseconds, 0);
-assert.match(limitsSummary(stopped), /실행 금지/);
+const bounded = structuredClone(defaults); bounded.Budget.WallMilliseconds = 1800000;
+assert.equal(policyDraft(values, context, bounded).Budget.WallMilliseconds, null, 'time limit is explicitly removed on save');
+assert.equal(bounded.Budget.WallMilliseconds, 1800000, 'editing does not mutate the current receipt');
 const current = structuredClone(defaults); current.Budget.InputTokens = 0;
 assert.deepEqual(unsupportedLimits(current), ['InputTokens']);
 assert.equal(policyDraft(values, context, current).Budget.InputTokens, 0, 'ordinary edit cannot silently discard another explicit limit');
 assert.deepEqual(current.Budget, { ...defaults.Budget, InputTokens: 0 });
-console.log('PASS: product defaults, exact time/currency conversion, empty/zero, both ceilings and unsupported limit preservation');
+console.log('PASS: unlimited product time, both ceilings and other resource limit preservation');
 
 for (const key of ['MaxSteps', 'InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros']) {
   for (const value of [0, 7]) {

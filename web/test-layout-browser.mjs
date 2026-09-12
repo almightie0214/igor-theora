@@ -30,6 +30,8 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
   await command('Page.navigate', { url: origin });
   await wait('!window.layoutPreviousDocument && !!document.querySelector("[data-settings-tab]")');
   await evaluate('document.querySelector("[data-page=settings]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-session-refresh], [data-session-gates], [data-session-triages]")'), null);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=execution]").textContent'), /기술 진단|개발 세션/);
   const actual = await evaluate('(() => { const r=document.querySelector(".settingscard").getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height}; })()');
   if (reference) {
     for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(reference[key] - actual[key]) <= 8, `${key}: reference ${reference[key]}, actual ${actual[key]}`);
@@ -37,23 +39,23 @@ export async function testLayoutBrowser(evaluate, command, scratch, origin, hasR
   }
   await shot('rebuilt-settings-1920');
   assert.equal(await evaluate('document.querySelector(".head-metrics").getClientRects().length'), 0, 'Settings has no workspace counters');
-  for (const section of ['execution', 'accounts', 'theme', 'general']) {
+  for (const section of ['roles', 'execution', 'accounts', 'rotation', 'theme', 'general']) {
     await evaluate(`document.querySelector('[data-settings-tab=${section}]').click()`);
     assert.equal(await evaluate('document.querySelectorAll("[data-settings-panel]:not([hidden])").length'), 1);
     assert.equal(await evaluate('document.querySelector("[data-settings-panel]:not([hidden])").dataset.settingsPanel'), section);
     await shot('rebuilt-settings-' + section);
   }
-  await evaluate(`document.querySelector('[data-settings-tab=execution]').click(); document.querySelector('#policy-concurrency').value='2'; document.querySelector('[data-settings-tab=roles]').click(); document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=execution]').click()`);
+  await evaluate(`document.querySelector('[data-settings-tab=execution]').click(); document.querySelector('#policy-concurrency').value='2'; document.querySelector('[data-settings-tab=roles]').click(); document.querySelector('[data-settings-tab=execution]').click()`);
   assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '2');
   await evaluate('document.querySelector("[data-page=work]").click()');
   await shot('rebuilt-workspace-empty-1920');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   await evaluate('document.querySelector("[data-page=settings]").click()');
-  for (const section of ['general', 'execution', 'accounts', 'theme']) {
+  for (const section of ['general', 'roles', 'execution', 'accounts', 'rotation', 'theme']) {
     await evaluate(`document.querySelector('[data-settings-tab=${section}]').click()`);
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, '320px settings ' + section);
   }
   await evaluate('document.querySelector("[data-settings-tab=general]").click(); window.scrollTo(0,0)');
   await shot('rebuilt-settings-320');
-  console.log('PASS: reference settings geometry, five separate settings panels, preserved draft, workspace-only metrics, all settings at 320px; visual screenshots');
+  console.log('PASS: reference settings geometry, six separate settings panels, preserved draft, workspace-only metrics, all settings at 320px; visual screenshots');
 }

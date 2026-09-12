@@ -82,7 +82,7 @@ Crew만 설정을 쓴다. Provider 호출·실제 route/usage·Room·process 실
 - 담당: Crew.
 - 선행: M4-T05.
 - 먼저 읽기: [정본 절](../provider-accounts-and-rotation.md#3-역할별-모델-배정)와 [공통 실행·구조 계약](B3-B7-IMPLEMENTATION-PLAN.md#task-실행-경계).
-- 산출물: 역할의 provider/model/capability, 승인 pool 또는 고정 account reference와 policy revision을 저장한다. 실제 가용성은 저장하지 않는다.
+- 산출물: 역할의 provider/model/protocol/effort/tier/capability를 저장한다. 계정은 호출 시점에 전역 적격 계정에서 선택한다. 실제 가용성은 저장하지 않는다.
 - 완료 조건: 설정 수정은 새 revision이다. 상충하는 pool/고정 제약을 거부하고 기존 admission material은 유지한다. Catalog 접근 검증 연결은 M5·M8에서 소비한다.
 - 인계: 위 산출물의 실제 public boundary·identity와 focused 검증 결과를 다음 Task에 연결한다. [인계 형식](B3-B7-IMPLEMENTATION-PLAN.md#worker가-남길-인계)을 따른다.
 
