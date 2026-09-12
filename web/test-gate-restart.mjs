@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { GateRestartController } from './gate-restart.js';
 import { stageLabel } from './task-graph-model.js';
+import { createAPI } from './tasks-model.js';
 
 const data = new Map();
 globalThis.sessionStorage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
@@ -16,11 +17,12 @@ const api = async (route, body) => {
   if (route.endsWith('/reenter')) { if (lose) { lose = false; throw Error('response lost'); } return { Reservation: 'reservation', Prepare: 'fresh-prepare' }; }
   throw Error(`unexpected route ${route}`);
 };
-const first = new GateRestartController('p', 'g', 'task', 'run', api);
+const productionAPI = createAPI('', async (route, options) => Response.json(await api(route, JSON.parse(options.body))));
+const first = new GateRestartController('p', 'g', 'task', 'run', productionAPI);
 await first.restart(detail);
 assert.ok(first.pending?.released);
 const original = calls.find(([route]) => route.endsWith('/reenter'))[1];
-const reopened = new GateRestartController('p', 'g', 'task', 'run', api);
+const reopened = new GateRestartController('p', 'g', 'task', 'run', productionAPI);
 await reopened.restart(detail);
 assert.equal(reopened.complete, true);
 assert.deepEqual(calls.filter(([r]) => r.endsWith('/reenter')).map(([,b]) => b), [original, original]);
