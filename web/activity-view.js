@@ -1,6 +1,6 @@
 import { recoveryStore } from './recovery-store.js';
 import { runLabel } from './run-detail-model.js';
-import { stageLabel } from './task-graph-model.js';
+import { stageLabel, nodeStage } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
 
@@ -61,7 +61,7 @@ export function mountActivity(shell) {
         const row = document.createElement("tr");
         row.append(
           text("td", task?.Objective || '작업 이름 확인 불가'),
-          text('td', stageLabel(stage?.Key)),
+          text('td', stageLabel(nodeStage(task?.Graph, stage))),
           text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 작업 상태 미확인'),
           text("td", runStatus(run, run.Result, runDiagnostics(run, projection.Studio, goal))),
           text("td", `${runLabel(run, projection)} · 시작 시각 미보고`),

@@ -4,9 +4,10 @@ export function mountPermissions(root, taskName, { compact = false } = {}) {
   let model;
   const line = (parent, text) => { const p = document.createElement('p'); p.textContent = text; p.style.overflowWrap = 'anywhere'; parent.append(p); };
   function render() {
+    const approvedOpen = root.querySelector('[data-approved-permissions]')?.open || false;
     root.replaceChildren();
     if (!model) return;
-    const targets = compact ? model.targets.filter(t => !t.Finished) : model.targets;
+    const targets = compact ? model.targets.filter(t => !t.Finished || t.ApprovalID) : model.targets;
     root.hidden = compact && !targets.length && !model.pending && !model.message;
     const disabled = model.busy || !model.current || !model.mutable || !!model.pending;
     if (!compact) { const refresh = document.createElement('button'); refresh.type = 'button'; refresh.textContent = '실행 권한 새로고침'; refresh.disabled = model.busy; refresh.onclick = () => model.refresh(); root.append(refresh); }
@@ -15,6 +16,11 @@ export function mountPermissions(root, taskName, { compact = false } = {}) {
       const retry = document.createElement('button'); retry.textContent = '승인 결과 다시 확인'; retry.disabled = model.busy; retry.onclick = () => model.reconcile(); root.append(retry);
     }
     if (!compact && !model.targets.length && model.current) line(root, '추가 실행 권한을 기다리는 작업이 없습니다. 기존 도구 권한 안의 기본 작업은 별도 프로필 승인 없이 진행합니다. 모델 선택은 실행 권한을 늘리지 않습니다.');
+    let approved;
+    if (compact && targets.some(t => t.ApprovalID)) {
+      approved = document.createElement('details'); approved.dataset.approvedPermissions = ''; approved.open = approvedOpen;
+      const summary = document.createElement('summary'); summary.textContent = '허용한 실행 권한'; approved.append(summary);
+    }
     for (const target of targets) {
       const form = document.createElement('form'); form.className = 'task-form'; form.dataset.permissionRun = target.Run;
       const title = document.createElement('h4'); title.textContent = `${taskName(target.Goal,target.Task)} · ${target.Kind === 'gate' ? '구조 검증' : '코드·명령 실행'}`; form.append(title);
@@ -29,8 +35,9 @@ export function mountPermissions(root, taskName, { compact = false } = {}) {
         line(form, '회수하면 새 명령 실행을 차단합니다. 이미 시작한 명령의 종료나 자원 해제를 뜻하지 않습니다.');
       } else if (target.Finished) line(form, '종료된 실행입니다. 새 실행의 권한 요청을 확인하세요.');
       else renderApproval(form, target, disabled);
-      root.append(form);
+      (approved && target.ApprovalID ? approved : root).append(form);
     }
+    if (approved) root.append(approved);
   }
   function renderApproval(form, target, disabled) {
     const preview = model.preview?.Target.Run === target.Run && model.preview.Target.Kind === target.Kind ? model.preview : null;

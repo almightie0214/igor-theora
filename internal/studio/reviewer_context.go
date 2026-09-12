@@ -37,6 +37,6 @@ func reviewerContext(p *ReviewerPacket) ([]byte, error) {
 		Report  reviewerReportContext
 	}{p, reviewerEvidenceText(p.Diff), sources, reviewerReportContext{
 		ReviewerGateReport: p.Report,
-		Stdout:             reviewerEvidenceText(p.Report.Stdout), Stderr: reviewerEvidenceText(p.Report.Stderr),
+		Stdout:             reviewerReportEvidence(p.Report.Stdout), Stderr: reviewerEvidenceText(p.Report.Stderr),
 	}})
 }

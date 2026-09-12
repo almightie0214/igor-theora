@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { stageLabel } from './task-graph-model.js';
+import { stageLabel, nodeStage } from './task-graph-model.js';
 import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons, taskStatus, reasonText, lifecycleLabel, runStatus } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
@@ -217,7 +217,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       for (const node of task.Graph.Nodes) {
         const state = runtime.Frontier?.Nodes?.[node.ID];
         const run = runtime.Nodes?.[node.ID];
-        evidence.append(element('p', `${stageLabel(node.Key)} · ${lifecycleLabel(state?.State)} · ${runStatus({ State: run?.RunState, SlotState: run?.SlotState })}`));
+        evidence.append(element('p', `${stageLabel(nodeStage(task.Graph, node))} · ${lifecycleLabel(state?.State)} · ${runStatus({ State: run?.RunState, SlotState: run?.SlotState })}`));
       }
     } catch {
       if (version === generation) evidence.textContent = '작업 단계와 대기 이유를 불러오지 못했습니다. 목록을 새로고침하고 작업을 다시 선택하세요.';

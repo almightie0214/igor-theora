@@ -17,7 +17,8 @@ export class GateRestartController {
     ]);
     const task = state.Snapshot?.Bundle?.Tasks?.find(t => t.ID === this.task);
     const binding = task?.Graph?.Development?.Nodes?.find(n => n.ID === detail.Run.Node && !n.Retired);
-    if (!binding || binding.Stage !== 'structural_gate' || state.Nodes?.[binding.ID]?.LatestRun !== this.run) throw Error('현재 중단된 검사부터 다시 확인하세요.');
+    if (!binding || !['prepare_integration', 'structural_gate', 'review', 'publish_integration'].includes(binding.Stage) || state.Nodes?.[binding.ID]?.LatestRun !== this.run) throw Error('현재 중단된 통합 단계부터 다시 확인하세요.');
+    if (detail.EffectState !== 'settled' && binding.Stage !== 'structural_gate') throw Error('이 단계의 미정산 효과는 원 실행 담당자의 확인이 필요합니다.');
     const reservation = queue.find(e => e.Round === binding.Round && e.BranchID === binding.BranchID);
     const rounds = task.Graph.Development.Policy.MaxRounds;
     if (!reservation || binding.Round >= rounds) throw Error('허용된 재시도 범위를 확인해야 합니다. 실행·예산 설정과 작업 상세를 확인하세요.');

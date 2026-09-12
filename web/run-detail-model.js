@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { stageLabel } from './task-graph-model.js';
+import { stageLabel, nodeStage } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
 
 export function runLabel(run, projection) {
@@ -7,7 +7,7 @@ export function runLabel(run, projection) {
   const tasks = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks || [];
   const task = tasks.find(t => t.ID === run.Task);
   const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
-  return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(stage?.Key)} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
+  return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(nodeStage(task?.Graph, stage))} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
 }
 
 // Every asynchronous detail response is fenced by selection generation. Historical
