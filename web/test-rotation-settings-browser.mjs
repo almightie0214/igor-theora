@@ -21,7 +21,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
         value = rotationReceipts[b.Command] ??= { Provider: b.Provider, Revision: b.ExpectedRevision + 1, Mode: b.Mode };
         rotationPolicy = value;
         if (rotationLost) throw new Error('private-diagnostic');
-      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Flow: { Status: 'ok', Data: [{ Kind: 'group', Key: 'shared', Capacity: 3, Held: 2, ProjectHeld: 1, Quarantined: 1 }] }, Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, FixedAccount: '', ApprovedPool: ['a', 'b'], Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
+      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Flow: { Status: 'ok', Data: [{ Kind: 'group', Key: 'shared', Capacity: 3, Held: 2, ProjectHeld: 1, Quarantined: 1 }] }, Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
       else throw new Error('unavailable fixture');
       return { ok: true, json: async () => structuredClone(value) };
     };

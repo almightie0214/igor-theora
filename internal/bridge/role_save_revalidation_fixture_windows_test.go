@@ -26,7 +26,7 @@ func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
 	}
 	c.Routes = nil
 	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
-	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Protocol: studio.CodexProtocol, Model: observed.Catalog.Models[0].ID, Effort: "high", Tier: "priority", FixedAccount: crew.AccountID(a.ID), CatalogRevisions: map[crew.AccountID]string{crew.AccountID(a.ID): observed.Catalog.Revision}}
+	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Protocol: studio.CodexProtocol, Model: observed.Catalog.Models[0].ID, Effort: "high", Tier: "priority"}
 	c.Command, c.ExpectedRevision, c.Routes = "save-fast", first.Revision, []crew.RoleRoutePreference{route}
 	c.Routes[0].Tier = "fast" // UI aliases cannot bypass final server validation.
 	if w := localRequest(t, api, token, "/api/crew/publish", c); w.Code != 409 {

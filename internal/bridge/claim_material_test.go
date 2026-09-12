@@ -30,8 +30,6 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 	q := harnessClaim(t, rt.root.flow, "consumer")
 	publish := crewRuntimeFixture(t)
 	for i := range publish.Routes {
-		publish.Routes[i].FixedAccount = crew.AccountID("account-reference")
-		publish.Routes[i].CatalogRevisions = map[crew.AccountID]string{"account-reference": "catalog"}
 		publish.Routes[i].Provider = "openai"
 		publish.Routes[i].Model = "gpt-4.1-2025-04-14"
 

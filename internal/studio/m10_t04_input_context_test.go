@@ -15,12 +15,12 @@ func TestFlowInputProtectedUserWireOnResume(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "input.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	catalog := seedSelectionAccount(t, s, "account-a")
+	seedSelectionAccount(t, s, "account-a")
 	var crew map[string]any
 	if err := json.Unmarshal([]byte(c.Crew.content), &crew); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high", FixedAccount: "account-a", CatalogRevisions: map[AccountID]string{"account-a": catalog}}
+	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high"}
 
 	crew["Route"] = route
 	crew["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}

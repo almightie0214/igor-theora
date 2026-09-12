@@ -28,7 +28,7 @@ func (h *LocalAPI) publishRoleSettings(ctx context.Context, owner crew.Root, run
 		if reflect.DeepEqual(base.Registry, c.Registry) && slices.ContainsFunc(base.Routes, func(old crew.RoleRoutePreference) bool { return reflect.DeepEqual(old, route) }) {
 			continue
 		}
-		check, _ := h.roleRouteCheck(crew.ConfigRevision{Registry: c.Registry}, route)
+		check := roleRouteCheck(crew.ConfigRevision{Registry: c.Registry}, route)
 		validation, err := runtime.ValidateRoleRoute(ctx, check)
 		if err != nil {
 			return crew.ConfigRevision{}, err

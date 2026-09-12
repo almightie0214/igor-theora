@@ -53,7 +53,7 @@ Bridge restart
 stuck/exhausted 상태
 provider/model/account usage
 resource와 integration queue
-Project 역할별 model / pool 또는 고정 account 설정
+Project 역할별 model·추론·속도 설정
 전역 provider account / 공유 quota group / rotation 설정
 ```
 

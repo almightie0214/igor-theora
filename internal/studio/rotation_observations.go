@@ -14,8 +14,6 @@ type SelectionObservation struct {
 	Policy                                          RotationSnapshot
 	Route                                           SelectionRoute
 	Reason, ReservationID, ReservationReason        string
-	FixedAccount                                    AccountID
-	ApprovedPool                                    []AccountID
 	Effect                                          string
 	Usage                                           *InvocationUsage
 }
@@ -86,8 +84,8 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 	if err = json.Unmarshal(a.Crew, &material); err != nil {
 		return
 	}
-	b, route := s.Binding, material.Route
-	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, FixedAccount: route.FixedAccount, ApprovedPool: route.ApprovedPool, Effect: "no_dispatch_evidence"}
+	b := s.Binding
+	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
 		var r ReservationResult
 		if err = json.Unmarshal(reservation, &r); err != nil {

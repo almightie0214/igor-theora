@@ -1,7 +1,7 @@
 import { recoveryStore, commandStatus } from './recovery-store.js';
 import { RoleSettingsController, roles, roleDraft } from './role-settings-model.js';
 import { mountRoleCards } from './settings-summaries.js';
-import { globalRoleRoute, selectedRoute, selectionIssues } from './role-model-picker.js';
+import { selectedRoute, selectionIssues } from './role-model-picker.js';
 
 export function mountRoleSettings(root) {
   root.className = 'settings-editor';
@@ -18,13 +18,13 @@ export function mountRoleSettings(root) {
   let model, acceptedCommand, recovery;
   const drafts = new Map();
   function entry(id) {
-    if (!drafts.has(id)) drafts.set(id, { route: globalRoleRoute(roleDraft(model.current, id)), revision: model.current.Revision, dirty: true });
+    if (!drafts.has(id)) drafts.set(id, { route: roleDraft(model.current, id), revision: model.current.Revision, dirty: true });
     return drafts.get(id);
   }
   async function save(id) {
     const draft = drafts.get(id);
     if (!model.canMutate || !draft || draft.revision !== model.current.Revision) return;
-    const route = globalRoleRoute(draft.route);
+    const route = draft.route;
     if (!route.Provider || selectionIssues(route, model.accounts ?? []).length) return;
     model.savedRoles = [id];
     await model.save(selectedRoute(route, model.accounts ?? []), draft.revision);
@@ -33,7 +33,7 @@ export function mountRoleSettings(root) {
   const updateCards = mountRoleCards(root, (id, key, value) => {
     if (!model.canMutate || !model.current.Registry.Roles.some(r => r.ID === id)) return;
     const draft = entry(id);
-    draft.route = globalRoleRoute(draft.route); draft.route[key] = value; draft.dirty = true;
+    draft.route[key] = value; draft.dirty = true;
     // Re-observe protocol after a provider change; unsupported choices stay
     // visible until the user explicitly resolves the combination.
     if (key === 'Provider') draft.route.Protocol = '';
@@ -44,7 +44,7 @@ export function mountRoleSettings(root) {
     if (name === 'save') { void action(() => save(id)); return; }
     if (name === 'reset') drafts.delete(id);
     if (name === 'reapply') {
-      const draft = entry(id), current = globalRoleRoute(roleDraft(model.current, id));
+      const draft = entry(id), current = roleDraft(model.current, id);
       for (const key of ['Provider', 'Model', 'Protocol', 'Effort', 'Tier']) current[key] = draft.route[key];
       draft.route = current; draft.revision = model.current.Revision; draft.dirty = true;
     }

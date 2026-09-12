@@ -28,7 +28,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "production.sqlite"))
 	ctx := context.Background()
-	a, observed := observedAccount(t, s, "one")
+	a, _ := observedAccount(t, s, "one")
 	c := manifestFixture(t, s)
 	if !compose && len(history) > 0 {
 		c.Origin.NodeRun.Material.TaskObjective = history[0]
@@ -41,7 +41,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
 		t.Fatal(err)
 	}
-	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", FixedAccount: a.ID, CatalogRevisions: map[AccountID]string{a.ID: observed.Catalog.Revision}, RequiredCapabilities: []Capability{Text, NativeTools}}
+	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", RequiredCapabilities: []Capability{Text, NativeTools}}
 
 	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded test"}
 	configure(&c, &route)

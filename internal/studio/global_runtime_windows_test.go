@@ -23,8 +23,6 @@ func automaticRuntime(t *testing.T, modes ...RotationMode) (*Store, LoopCommand,
 	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
 		t.Fatal(err)
 	}
-	route := material["Route"].(map[string]any)
-	route["FixedAccount"], route["ApprovedPool"], route["CatalogRevisions"] = "", nil, nil
 	raw, _ := json.Marshal(material)
 	captured, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
 	if err != nil {

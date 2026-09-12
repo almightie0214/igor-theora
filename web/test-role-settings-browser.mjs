@@ -16,7 +16,7 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
     const { mountTasks } = await import('/tasks.js');
     mountTasks(mountShell(document.querySelector('#app')));
     window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = ''; window.roleReceipts = {};
-    window.roleConfig = { Project: 'project', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [], Profiles: [] }, Contracts: [], Materials: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', FixedAccount: 'missing-account', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', ApprovedPool: ['missing-account', 'account-b'] }] };
+    window.roleConfig = { Project: 'project', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [], Profiles: [] }, Contracts: [], Materials: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority' }] };
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
@@ -55,11 +55,7 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll(".role-fields select").length'), 16);
   assert.equal(await evaluate(`${field('maestro-conductor', 'Model')}.selectedOptions[0].textContent`), 'Observed Model');
   assert.equal(await publications(), 0, 'rendering never publishes');
-  for (const role of ['reviewer', 'maestro-conductor']) {
-    assert.notEqual(await evaluate(`${card(role)}.querySelector('[data-role-options]').textContent`), '', 'healthy global accounts must not mask broken saved bindings');
-  }
-  assert.equal(await evaluate('roleConfig.Routes.find(r=>r.Role==="reviewer").FixedAccount'), 'missing-account');
-  assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="maestro-conductor").ApprovedPool'), ['missing-account', 'account-b']);
+  assert.equal(await evaluate('document.querySelector("[data-role-card=maestro-conductor] [data-role-options]").textContent'), '', 'supported global account makes the model available');
   await choose('implementer', 'Provider', 'openai');
   assert.equal(await evaluate(`${field('implementer', 'Model')}.querySelector('option[value="foreign-model"]')`), null, 'provider choices isolate models');
   await choose('implementer', 'Model', 'observed-model');
@@ -68,10 +64,9 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   await choose('implementer', 'Effort', 'high');
   await ready();
   assert.equal(await publications(), 1, 'valid dropdown change auto-saves');
-  assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="implementer")'), { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex-oauth', Effort: 'high', Tier: 'priority', RequiredCapabilities: [], CatalogRevisions: {} });
+  assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="implementer")'), { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex-oauth', Effort: 'high', Tier: 'priority', RequiredCapabilities: [] });
   await choose('maestro-conductor', 'Effort', 'medium');
   await ready();
-  assert.equal(await evaluate('roleConfig.Routes.find(r=>r.Role==="maestro-conductor").ApprovedPool'), undefined, 'edited routes use global rotation');
   assert.equal(await evaluate(`${card('maestro-conductor')}.querySelector('[data-role-options]').textContent`), '', 'explicit edit saves the supported global route');
   await choose('implementer', 'Model', 'other');
   assert.equal(await publications(), 2, 'unsupported effort and Fast cannot silently change');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { RoleSettingsController, roleDraft } from './role-settings-model.js';
-const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', FixedAccount: 'a', CatalogRevisions: { a: 'catalog-1' }, RequiredCapabilities: ['text'], Policy: { ID: 'rotation', Revision: '1' } };
+const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', RequiredCapabilities: ['text'] };
 let config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Profiles: [], Agents: [] }, Routes: [route], Contracts: [{ Content: 'preserve' }], Materials: [{ Authority: 'preserve' }] };
 let lost = false, invalid = false, calls = [], receipt;
 const api = async (path, body) => {
@@ -45,18 +45,17 @@ await c.lookup(2);
 assert.equal(c.history.Revision, 2);
 assert.equal(route.Model, 'observed-model');
 assert.equal(calls.some(([p]) => /claim|approve|policy$|dispatch/.test(p)), false);
-// Pool changes and all four public role IDs keep unrelated routes and authority.
+// Model changes across all role IDs preserve unrelated authority.
 for (const role of ['implementer', 'reviewer', 'fixer', 'maestro-conductor']) {
   config = { ...config, Revision: 10, Registry: { ...config.Registry, Roles: [{ ID: role }] }, Routes: [{ ...route, Role: role }] };
   receipt = null;
   const pool = new RoleSettingsController('p', api, () => {}, () => `pool-${role}`);
   await pool.refresh();
   const selected = roleDraft(config, role);
-  delete selected.FixedAccount;
-  selected.ApprovedPool = ['b', 'a']; selected.CatalogRevisions = { a: 'catalog-1', b: 'catalog-2' };
+  selected.Model = 'another-model';
   await pool.save(selected, 10);
   assert.equal(pool.command.state, 'accepted');
-  assert.deepEqual(pool.command.payload.Routes[0].ApprovedPool, ['b', 'a']);
+  assert.equal(pool.command.payload.Routes[0].Model, 'another-model');
 }
 // A plausible revision with different content is not an accepted receipt.
 const mismatch = new RoleSettingsController('p', async (path, body) => {
@@ -68,4 +67,4 @@ receipt = null;
 await mismatch.refresh();
 await mismatch.save(roleDraft(config, 'maestro-conductor'), config.Revision);
 assert.equal(mismatch.command.state, 'pending');
-console.log('PASS: role validation, four roles/pool/fixed, immutable config, exact retry, stale draft and receipt mismatch');
+console.log('PASS: role validation, four model-only roles, immutable config, exact retry, stale draft and receipt mismatch');

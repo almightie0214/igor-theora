@@ -57,7 +57,7 @@ Thrago의 [live fixture closure](https://github.com/almightie0214/igor-thrago/bl
 | secret | opaque byte buffer를 Bearer 값으로 사용 | provider별 보호 OAuth grant, token 기한·갱신 provenance |
 | identity | local AccountID·수동 QuotaGroup | local ID, 검증된 remote identity, auth generation, credential revision 분리 |
 | 인증 상태 | required/ready/revoked; metadata command로 ready 설정 가능 | trusted acquisition/refresh evidence만 ready 전이 |
-| 복수 계정 | pool/고정 계정과 세 rotation 정책 구현 | 재사용. 각각 자체 OAuth grant로 호출 |
+| 복수 계정 | 전역 적격 계정과 세 rotation 정책 구현 | 재사용. 각각 자체 OAuth grant로 호출 |
 | refresh | 없음 | 계정별 single-flight·durable claim·CAS·rotation 원자 저장 |
 | native file | 현재도 읽지 않음 | 이 성질을 유지하며 자체 acquisition 추가 |
 | 공통 요청 | `ChatInput`, `EncodeChat`에 context/budget 결합 | Theora InvocationRequest와 adapter별 실제 wire admission |

@@ -41,22 +41,14 @@ func (h *LocalAPI) roleSettingsRoutes(owner crew.Root, runtime *studio.Store) {
 			result.Issues = []studio.RoleRouteIssue{{Code: "invalid_role_route"}}
 			return result, nil
 		}
-		check, issues := h.roleRouteCheck(config, c.Route)
-		if len(issues) > 0 {
-			result.Issues = issues
-			return result, nil
-		}
+		check := roleRouteCheck(config, c.Route)
 		result.RoleRouteValidation, err = runtime.ValidateRoleRoute(ctx, check)
 		return result, err
 	})}
 }
 
-func (h *LocalAPI) roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePreference) (studio.RoleRouteCheck, []studio.RoleRouteIssue) {
-	check := studio.RoleRouteCheck{Provider: r.Provider, Model: r.Model, Protocol: r.Protocol, Effort: r.Effort, Tier: r.Tier, Accounts: map[studio.AccountID]string{}}
-	var issues []studio.RoleRouteIssue
-	for _, id := range roleAccounts(r) {
-		check.Accounts[studio.AccountID(id)] = r.CatalogRevisions[id]
-	}
+func roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePreference) studio.RoleRouteCheck {
+	check := studio.RoleRouteCheck{Provider: r.Provider, Model: r.Model, Protocol: r.Protocol, Effort: r.Effort, Tier: r.Tier}
 	requirements := slices.Clone(r.RequiredCapabilities)
 	for _, role := range config.Registry.Roles {
 		if role.ID == r.Role {
@@ -72,12 +64,5 @@ func (h *LocalAPI) roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePr
 	for _, capability := range slices.Compact(requirements) {
 		check.Required = append(check.Required, studio.Capability(capability))
 	}
-	return check, issues
-}
-
-func roleAccounts(r crew.RoleRoutePreference) []crew.AccountID {
-	if r.FixedAccount != "" {
-		return []crew.AccountID{r.FixedAccount}
-	}
-	return r.ApprovedPool
+	return check
 }

@@ -70,13 +70,12 @@ command, Crew connection table or host RoleAccounts allowlist. Login creates no
 selection and does not publish a role. Role editors read redacted global catalog
 observations while credential management remains administrator-only.
 
-Roles may specify one fixed account, an explicit pool, or neither for automatic
-selection. Model, effort, tier and capability constraints remain mandatory. Studio
-resolves the current global rotation policy at Run admission (system continuity
-with no stored revision if unset, otherwise the selected user policy). The original
-Crew bytes keep automatic selection unspecified. Each actual call resolves current
-accounts, credentials and catalog and records its own immutable binding. A change
-of principal rebuilds the portable transcript and drops old private continuation.
+Roles contain model, protocol, effort, tier and capability preferences only.
+Studio selects from eligible global login accounts using the current rotation
+policy for each new call. Crew routes do not contain account IDs or account-scoped
+catalog references. Each actual call records its selected account, credential and
+catalog in an immutable binding. A principal change rebuilds the portable transcript
+and drops the prior private continuation. Replaying a call retains its original binding.
 
 Logout is a global Studio disconnect: it discards the protected connection and
 fences new calls across Projects. The UI requires acknowledgement of this shared

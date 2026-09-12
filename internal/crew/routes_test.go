@@ -10,7 +10,7 @@ import (
 )
 
 func routeFixture() RoleRoutePreference {
-	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", CatalogRevisions: map[AccountID]string{"account-a": "catalog-a", "account-b": "catalog-b"}, RequiredCapabilities: []Capability{"tool_call", "structured_output"}, ApprovedPool: []AccountID{"account-b", "account-a"}}
+	return RoleRoutePreference{Role: RoleReviewer, Provider: "provider", Model: "model", Protocol: "fixture-protocol", Effort: "high", RequiredCapabilities: []Capability{"tool_call", "structured_output"}}
 }
 
 func TestRouteRevisionReopen(t *testing.T) {
@@ -22,7 +22,6 @@ func TestRouteRevisionReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Routes[0].ApprovedPool[0], c.Routes[0].ApprovedPool[1] = c.Routes[0].ApprovedPool[1], c.Routes[0].ApprovedPool[0]
 	c.Routes[0].RequiredCapabilities[0], c.Routes[0].RequiredCapabilities[1] = c.Routes[0].RequiredCapabilities[1], c.Routes[0].RequiredCapabilities[0]
 	replay, err := store.Publish(ctx, c)
 	if err != nil || !reflect.DeepEqual(first, replay) {
@@ -33,9 +32,7 @@ func TestRouteRevisionReopen(t *testing.T) {
 		t.Fatalf("conflict: %v", err)
 	}
 	c.Command, c.ExpectedRevision = "two", 1
-	c.Routes[0].ApprovedPool = nil
-	c.Routes[0].FixedAccount = "account-a"
-	c.Routes[0].CatalogRevisions = map[AccountID]string{"account-a": "catalog-a"}
+	c.Routes[0].Effort = "low"
 	second, err := store.Publish(ctx, c)
 	if err != nil || second.Revision != 2 || second.Digest == first.Digest {
 		t.Fatalf("new revision: %+v %v", second, err)
@@ -43,7 +40,7 @@ func TestRouteRevisionReopen(t *testing.T) {
 	if first.Routes[0].Model != "model" {
 		t.Fatal("old material changed")
 	}
-	second.Routes[0].FixedAccount = "caller-mutation"
+	second.Routes[0].Effort = "caller-mutation"
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +56,7 @@ func assertRouteHistory(t *testing.T, path string, first ConfigRevision) {
 		t.Fatalf("history: %+v %v", old, err)
 	}
 	current, err := store.Query(ctx, "p", 2)
-	if err != nil || current.Routes[0].FixedAccount != "account-a" {
+	if err != nil || current.Routes[0].Effort != "low" {
 		t.Fatalf("detached: %+v %v", current, err)
 	}
 	if _, err := store.Query(ctx, "foreign", 1); !errors.Is(err, sql.ErrNoRows) {
@@ -69,10 +66,6 @@ func assertRouteHistory(t *testing.T, path string, first ConfigRevision) {
 
 func TestRouteRejectsInvalidWithoutWrite(t *testing.T) {
 	cases := map[string]func(*RoleRoutePreference){
-		"both":                 func(r *RoleRoutePreference) { r.FixedAccount = "account-a" },
-		"duplicate account":    func(r *RoleRoutePreference) { r.ApprovedPool = []AccountID{"a", "a"} },
-		"empty account":        func(r *RoleRoutePreference) { r.ApprovedPool = []AccountID{""} },
-		"invalid fixed":        func(r *RoleRoutePreference) { r.ApprovedPool = nil; r.FixedAccount = "bad account" },
 		"unknown role":         func(r *RoleRoutePreference) { r.Role = "missing" },
 		"empty provider":       func(r *RoleRoutePreference) { r.Provider = "" },
 		"invalid model":        func(r *RoleRoutePreference) { r.Model = string([]byte{0xff}) },
@@ -108,7 +101,6 @@ func TestRouteCanonicalAndValidation(t *testing.T) {
 	if !reflect.DeepEqual(r, before) {
 		t.Fatal("input mutated")
 	}
-	canonical[0].ApprovedPool[0] = "changed"
 	canonical[0].RequiredCapabilities[0] = "changed"
 	if !reflect.DeepEqual(r, before) {
 		t.Fatal("slice alias")

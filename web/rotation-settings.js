@@ -11,14 +11,13 @@ export function mountRotationSettings(shell) {
     <h3>계정 자동 선택</h3>
     <button type="button" data-rotation-refresh disabled>새로고침</button><p data-rotation-freshness role="status"></p>
     <form data-rotation-form class="task-form"><fieldset data-rotation-fields disabled><legend>OpenAI 선택 정책</legend>
-      <div class="policy-choice-grid">${[['continuity','git-branch','연속성 우선','사용 가능한 직전 계정을 우선합니다.'],['sequential','rotate-cw','순차 분산','모델 호출을 역할의 후보 계정에 순서대로 배정합니다.'],['headroom','activity','여유 우선','예약 점유율이 낮은 계정을 우선합니다.']].map(([mode,glyph,label,description]) => `<button type="button" class="policy-choice" data-rotation-mode="${mode}" aria-pressed="${mode === 'continuity'}">${icon(glyph)}<strong>${label}</strong><span>${description}</span></button>`).join('')}</div>
+      <div class="policy-choice-grid">${[['continuity','git-branch','연속성 우선','사용 가능한 직전 계정을 우선합니다.'],['sequential','rotate-cw','순차 분산','모델 호출을 사용 가능한 로그인 계정에 순서대로 배정합니다.'],['headroom','activity','여유 우선','예약 점유율이 낮은 계정을 우선합니다.']].map(([mode,glyph,label,description]) => `<button type="button" class="policy-choice" data-rotation-mode="${mode}" aria-pressed="${mode === 'continuity'}">${icon(glyph)}<strong>${label}</strong><span>${description}</span></button>`).join('')}</div>
       <label class="sr-only" for="rotation-mode">계정 선택 방식</label><select id="rotation-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option><option value="headroom">여유 우선</option></select>
       <button type="submit">정책 저장</button>
     </fieldset></form>
     <p data-rotation-draft role="status"></p><button type="button" data-rotation-reapply hidden>내 선택을 최신 설정에 다시 적용</button><button type="button" data-rotation-reset disabled>변경 취소</button>
     <p data-rotation-application>저장한 전역 정책은 다음 새 호출 선택부터 적용됩니다. 이미 선택한 호출의 계정과 정책은 유지됩니다.</p>
-    <button type="button" data-rotation-roles>역할별 계정 설정 확인</button>
-    <p>고정 계정을 선택한 역할에는 자동 선택을 적용하지 않습니다.</p>
+    <button type="button" data-rotation-roles>역할별 모델 설정</button>
     <p data-rotation-command role="status" aria-live="polite"></p><button type="button" data-rotation-retry hidden>저장 결과 다시 확인</button>
     <details><summary>기술 진단</summary><pre data-rotation-receipt></pre></details>
     <h4>작업 사용 현황</h4>

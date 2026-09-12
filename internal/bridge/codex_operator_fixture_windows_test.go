@@ -92,11 +92,7 @@ func fixtureProductionBinding(t *testing.T, rt *bridgeRuntime, accounts []studio
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := []crew.AccountID{}
-	revisions := map[crew.AccountID]string{}
-	for i, a := range accounts {
-		pool = append(pool, crew.AccountID(a.ID))
-		revisions[crew.AccountID(a.ID)] = catalogs[i].Catalog.Revision
+	for _, a := range accounts {
 		if err = rt.root.flow.ConfigureCallRoute(ctx, flow.CallRoute{Provider: "openai", Group: a.Spec.QuotaGroup, Account: string(a.ID), Model: "fixture-model"}, flow.CallLimits{Provider: 2, Group: 2, Account: 2, Model: 2}); err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +104,7 @@ func fixtureProductionBinding(t *testing.T, rt *bridgeRuntime, accounts []studio
 		pub.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
 	for i := range pub.Routes {
-		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", ApprovedPool: pool, Protocol: studio.CodexProtocol, Effort: "high", CatalogRevisions: revisions}
+		pub.Routes[i] = crew.RoleRoutePreference{Role: pub.Routes[i].Role, Provider: "openai", Model: "fixture-model", Protocol: studio.CodexProtocol, Effort: "high"}
 	}
 	revision, err := rt.root.crew.Publish(ctx, pub)
 	if err != nil {

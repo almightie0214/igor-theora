@@ -4,15 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 )
 
 // RoleRouteCheck is a read-only configuration check, not admission or capacity
-// evidence. Bridge supplies optional role constraints and Crew requirements.
+// evidence. Bridge supplies model preferences and Crew requirements.
 type RoleRouteCheck struct {
 	Provider, Model, Protocol, Effort, Tier string
 	Required                                []Capability
-	Accounts                                map[AccountID]string
 }
 
 type RoleRouteIssue struct {
@@ -40,29 +38,17 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 		out.Issues = append(out.Issues, RoleRouteIssue{Code: "unsupported_provider_protocol_capability"})
 		return out, nil
 	}
-	if len(c.Accounts) > 100 {
-		return out, ErrConflict
-	}
-	ids := make([]AccountID, 0, len(c.Accounts))
-	for id := range c.Accounts {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		automatic := len(ids) == 0
-		if automatic {
-			var e error
-			ids, e = globalAccountIDs(ctx, tx)
-			if e != nil {
-				return e
-			}
+		ids, e := globalAccountIDs(ctx, tx)
+		if e != nil {
+			return e
 		}
 		for _, id := range ids {
 			evidence, code, e := checkRoleAccount(ctx, tx, id, c)
 			if e != nil {
 				return e
 			}
-			if automatic && code == "" {
+			if code == "" {
 				out.Issues = nil
 				out.Catalogs = []RoleCatalogEvidence{evidence}
 				return nil
@@ -74,7 +60,7 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 				out.Catalogs = append(out.Catalogs, evidence)
 			}
 		}
-		if automatic && len(out.Issues) == 0 {
+		if len(out.Issues) == 0 {
 			out.Issues = append(out.Issues, RoleRouteIssue{Code: "catalog_unavailable"})
 		}
 		return nil
@@ -103,14 +89,11 @@ func checkRoleAccount(ctx context.Context, tx *sql.Tx, id AccountID, c RoleRoute
 // Catalog freshness and grant binding are distinct from account eligibility.
 func checkRoleCatalog(ctx context.Context, tx *sql.Tx, a AccountSnapshot, c RoleRouteCheck) (out RoleCatalogEvidence, code string, err error) {
 	id := a.ID
-	revision := c.Accounts[id]
-	if revision == "" {
-		choice, e := storedRoleAccount(ctx, tx, a)
-		if e != nil {
-			return out, "", e
-		}
-		revision = choice.CatalogRevision
+	choice, e := storedRoleAccount(ctx, tx, a)
+	if e != nil {
+		return out, "", e
 	}
+	revision := choice.CatalogRevision
 	o, err := loadCodexCatalog(ctx, tx, revision)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) {
 		return out, "catalog_unavailable", nil

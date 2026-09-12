@@ -20,7 +20,7 @@ func TestAutomaticAdmissionCapturesDefaultBeforeAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	route := material["Route"].(map[string]any)
-	route["Provider"], route["Protocol"], route["FixedAccount"], route["ApprovedPool"], route["CatalogRevisions"] = "openai", CodexProtocol, "", nil, nil
+	route["Provider"], route["Protocol"] = "openai", CodexProtocol
 	raw, _ := json.Marshal(material)
 	captured, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
 	if err != nil {

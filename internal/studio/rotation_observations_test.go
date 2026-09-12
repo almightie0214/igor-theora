@@ -52,7 +52,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 
 func assertRotationObservationBinding(t *testing.T, item SelectionObservation, selected SelectionReceipt, reserved ReservationResult) {
 	t.Helper()
-	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.FixedAccount != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
+	if item.ID != selected.ID || item.ReservationID != reserved.ReservationID || item.Route.Account != "account-a" || item.Policy.Revision != 1 || item.Effect != "no_dispatch_evidence" {
 		t.Fatalf("lost binding: %+v", item)
 	}
 }

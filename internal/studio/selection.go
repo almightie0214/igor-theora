@@ -135,10 +135,7 @@ func (s *Store) recordReservation(ctx context.Context, id string, result Reserva
 type admittedRoute struct {
 	Provider, Model        string
 	Protocol, Effort, Tier string
-	CatalogRevisions       map[AccountID]string
 	RequiredCapabilities   []Capability
-	ApprovedPool           []AccountID
-	FixedAccount           AccountID
 }
 
 // Execution accepts only the current route shape. Unknown snapshot fields are
@@ -167,9 +164,6 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 	route := material.Route
 	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
 	revision := uint64(0)
-	if err == nil && (len(route.ApprovedPool) > 0 && route.FixedAccount != "") {
-		err = ErrConflict
-	}
 	if err == nil {
 		err = validateCodexRoute(route)
 	}
@@ -226,7 +220,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		chosen, reason, e := chooseAccount(candidates, policy.Mode, cursor, previous, route.FixedAccount)
+		chosen, reason, e := chooseAccount(candidates, policy.Mode, cursor, previous)
 		if e != nil {
 			return e
 		}
