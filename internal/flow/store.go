@@ -69,7 +69,7 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if _, err := tx.Exec(executionPolicySchemaSQL); err != nil {
 			return err
 		}
-		_, err := tx.Exec(executionControlSchemaSQL + tokenAllocationSchema)
+		_, err := tx.Exec(executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema)
 		return err
 	}); err != nil {
 		return nil, err

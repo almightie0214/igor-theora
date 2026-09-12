@@ -43,7 +43,11 @@ func (s *Store) resumeFix(ctx context.Context, c FixCommand, a FixAssignmentMate
 		c.Request.Checkpoint = prior.Admission.Origin.NodeRun.Checkpoint
 	}
 	c.Budget.PreviousRun = prior.ID
-	return s.admitFixReplacement(ctx, AdmissionCommand{fix: &evidence, Lane: prior.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: prior.Admission.ContextView})
+	next := AdmissionCommand{fix: &evidence, Lane: prior.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &c.Request}, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, ContextView: prior.Admission.ContextView}
+	if err := s.recoverWorkLane(ctx, &next, prior); err != nil {
+		return RunManifest{}, err
+	}
+	return s.admitFixReplacement(ctx, next)
 }
 
 func validateFixResume(c FixCommand, implementation, prior RunManifest) error {

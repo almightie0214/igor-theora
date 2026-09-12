@@ -151,7 +151,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err := a.bindBudgetConductor(ctx, &b); err != nil {
 		return studio.RunManifest{}, err
 	}
-	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
+	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
 	if err != nil {
 		return studio.RunManifest{}, err
 	}

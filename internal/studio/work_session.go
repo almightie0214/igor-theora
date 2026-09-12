@@ -1,0 +1,99 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"reflect"
+)
+
+// WorkSession selects only predecessor identities sealed in a Flow request.
+// It is also a read-only planning port: the returned execution scope lets Flow
+// reserve the actual prior workspace/scratch before a continuation is claimed.
+// Callers authenticate the Flow request; Studio validates its own lineage/effects.
+func (s *Store) WorkSession(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
+	ids, assignment, err := workSessionSources(q)
+	if err != nil {
+		return RunManifest{}, err
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		m, err := s.NodeRunManifest(ctx, q.Project, ids[i])
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return m, err
+		}
+		if err = validateWorkSession(q, m, assignment); err != nil {
+			return RunManifest{}, err
+		}
+		_, err = s.workSessionResult(ctx, m)
+		return m, err
+	}
+	return RunManifest{}, sql.ErrNoRows
+}
+
+func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, error) {
+	var assignment *FixAssignmentMaterial
+	var ids []string
+	if q.Material != nil {
+		if _, ok := q.Material.Inputs["assignment"]; ok {
+			a, err := fixAssignment(q)
+			if err != nil {
+				return nil, nil, err
+			}
+			assignment = &a
+			ids = append(ids, a.Lineage.PreviousNodeRun)
+		}
+	}
+	if q.ContinuationRun != "" {
+		ids = append(ids, q.ContinuationRun)
+	}
+	ids = append(ids, q.ReplacedRuns...)
+	return ids, assignment, nil
+}
+
+func validateWorkSession(q NodeRunRequest, m RunManifest, a *FixAssignmentMaterial) error {
+	p := m.Admission.Origin.NodeRun
+	if p == nil || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.RunID == q.RunID {
+		return ErrConflict
+	}
+	if p.Node != q.Node {
+		return validateImplementationSession(m, a)
+	}
+	if p.ExecutorKey != q.ExecutorKey {
+		return ErrConflict
+	}
+	if m.Admission.Review == nil && !reflect.DeepEqual(p.Inputs, q.Inputs) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateImplementationSession(m RunManifest, a *FixAssignmentMaterial) error {
+	if a == nil || m.Admission.Origin.NodeRun.RunID != a.Lineage.PreviousNodeRun || m.ID != AgentRunID(a.Lineage.PreviousRun) || m.Admission.Review != nil {
+		return ErrConflict
+	}
+	return nil
+}
+
+// WorkSessionWorkspace reopens Studio allocation evidence and actual Git
+// registration. A caller cannot replace the retained checkout with a new path.
+func (s *Store) WorkSessionWorkspace(ctx context.Context, m RunManifest) (WorktreeReceipt, error) {
+	stored, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
+	if err != nil {
+		return WorktreeReceipt{}, err
+	}
+	if stored.Digest != m.Digest || stored.Admission.Review != nil {
+		return WorktreeReceipt{}, ErrConflict
+	}
+	w, err := ReadWorktreeReceipt(ctx, stored.Admission.Execution.Workspace)
+	if err != nil {
+		return w, err
+	}
+	q := stored.Admission.Origin.NodeRun
+	if q == nil || w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task {
+		return WorktreeReceipt{}, ErrConflict
+	}
+	return w, ValidateWorktreeReceipt(ctx, w)
+}

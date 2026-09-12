@@ -78,7 +78,7 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 }
 
 func TestFixAdmissionRoutesAndCumulativeBudget(t *testing.T) {
-	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
+	for _, mode := range []string{"original_implementer_resume"} {
 		t.Run(mode, func(t *testing.T) {
 			s, c, old, terminal := fixFixture(t, mode)
 			ctx := context.Background()
@@ -118,7 +118,7 @@ func TestFixAdmissionRejectsReviewerAndUnknownEffect(t *testing.T) {
 	if _, err := s.AdmitFix(context.Background(), c); err == nil {
 		t.Fatal("reviewer fixes")
 	}
-	s, c, old, result := fixFixture(t, "isolated_fixer")
+	s, c, old, result := fixFixture(t, "original_implementer_resume")
 	result.Budget.UnsettledEffects = []string{"unknown"}
 	raw, _ := json.Marshal(result)
 	if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {

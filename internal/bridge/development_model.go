@@ -88,7 +88,7 @@ func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBindi
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	d := b.Development
-	if d.Stage == flow.DevelopmentImplement && q.ContinuationRun != "" {
+	if d.Stage == flow.DevelopmentImplement && b.ImplementationPrevious != nil {
 		return a.continuedImplementationWorkspace(ctx, q, b)
 	}
 	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}}); err != nil {
@@ -175,7 +175,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if prepared.Candidate == nil || prepared.Conflict != nil || flow.ReviewCandidateReference(*prepared.Candidate) != gate.Binding.Candidate {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
+	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
 	if err != nil {
 		return studio.RunManifest{}, err
 	}

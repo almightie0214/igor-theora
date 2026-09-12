@@ -419,28 +419,25 @@ B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 can
 
 ## Fix 경로
 
-두 경로를 모두 지원한다.
+리뷰 지적 수정은 현재 implementation 작성자의 업무 연속이다. 모든 지적 종류는
+원 작성자의 exact Agent·Role·Skill·Lane·workspace로 연결한다. Reviewer는 별도 직원의
+독립 업무이며 구현자의 private session을 넘겨받거나 직접 수정하지 않는다.
 
-### 원 Implementer가 수정
+Studio WorkSession은 Flow가 봉인한 이전 Run·continuation/replacement 및 implementation
+lineage를 조회하고 자신의 terminal/effect 근거를 검증한다. WorkSessionWorkspace가 실제
+allocation receipt와 Git 등록을 다시 확인한다. Bridge는 이 owner 결과를 연결한다.
+같은 검토 업무의 재시도는 같은 Reviewer Lane과 exact packet을 사용한다. 새로운 candidate나
+변경된 수용 조건에 이전 검토 문맥·pass를 재사용하지 않는다.
 
-```text
-Review Findings
-→ 기존 Implementer Agent Lane resume
-```
+Flow AssignWorkAgent는 Graph/Node 업무의 Agent·Role과 source Run을 영속 기록한다.
+같은 업무의 재시도·재접속에서 현재 설정의 다른 Agent로 교체하지 않는다. 독립 Reviewer는
+같은 Task 구현에 참여한 Agent와 분리한다. 새 table은 기존 DB에도 멱등 생성하며 기존
+실행·미정산 자료를 변환하거나 과거 배정을 만들어 채우지 않는다.
 
-작은 국소 finding과 구현 문맥이 유용한 경우에 적합하다.
-
-### 독립 Fixer가 수정
-
-```text
-Review Findings
-→ isolated Fix Room
-→ Fixer Agent
-```
-
-구조적 결함, 반복 실패, 오염된 context 또는 다른 관점이 필요한 경우에 적합하다.
-
-Reviewer가 직접 수정하는 경로는 두지 않는다.
+배정 초과·반복 지적만으로 새 세션을 만들지 않는다. Studio가 정산한 감독 복구 근거와
+Flow의 검증된 recovery continuation이 함께 있을 때만 새 Lane을 만들고 같은 Agent·Role·
+Skill·코드·workspace·checkpoint·누적 사용량·교정 계획을 보존한다. unknown effect는 거부한다.
+Maestro conflict에서 승인한 독립 Fixer의 별도 문맥 경계는 유지한다.
 
 ## Run Manifest
 

@@ -8,7 +8,7 @@ import (
 )
 
 func TestFixReplacementAfterTerminalBeforeFlowSettlement(t *testing.T) {
-	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
+	for _, mode := range []string{"original_implementer_resume"} {
 		for _, resumed := range []bool{false, true} {
 			t.Run(mode+map[bool]string{false: "/initial", true: "/resumed"}[resumed], func(t *testing.T) {
 				s, c, _, _ := fixFixture(t, mode)
@@ -66,6 +66,9 @@ func finishReplacementAttempt(t *testing.T, s *Store, c FixCommand, outcome stri
 	}
 	r.Run, r.ManifestDigest, r.Outcome = m.ID, m.Digest, outcome
 	r.Budget.InputTokens += 7
+	if err = s.recordBudget(ctx, m.ID, *r.Budget); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.saveLoop(ctx, &r); err != nil {
 		t.Fatal(err)
 	}

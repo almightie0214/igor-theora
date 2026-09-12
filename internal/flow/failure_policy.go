@@ -43,22 +43,29 @@ func decideFailure(c SettleCommand, p RetryPolicy, used int) (failureDecision, e
 	case "parked", "budget_exhausted":
 		d.Reason = c.Class
 	case "retryable_failure":
-		if c.ReplayClass != ReplaySideEffectFree {
-			d.Reason = "replay_unsafe"
-			return d, nil
-		}
-		d.Run = "failed"
-		if used < p.MaxRetries {
-			d.Node = NodePending
-			d.RetryCount++
-			d.Delay = p.RetryDelay
-			d.Reason = "retry_wait"
-			return d, nil
-		}
-		d.Reason = "retry_exhausted"
-		if p.OnExhausted == ExhaustedFail {
-			d.Node = NodeFailed
-		}
+		return decideWorkRetry(c, p, used)
+	}
+	return d, nil
+}
+
+// Retry permission is distinct from effect settlement and semantic outcome.
+func decideWorkRetry(c SettleCommand, p RetryPolicy, used int) (failureDecision, error) {
+	d := failureDecision{Run: "suspended", Node: NodeParked, RetryCount: used}
+	if c.ReplayClass != ReplaySideEffectFree && !c.workContinuation {
+		d.Reason = "replay_unsafe"
+		return d, nil
+	}
+	d.Run = "failed"
+	if used < p.MaxRetries {
+		d.Node = NodePending
+		d.RetryCount++
+		d.Delay = p.RetryDelay
+		d.Reason = "retry_wait"
+		return d, nil
+	}
+	d.Reason = "retry_exhausted"
+	if p.OnExhausted == ExhaustedFail {
+		d.Node = NodeFailed
 	}
 	return d, nil
 }

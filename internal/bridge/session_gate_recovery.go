@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -35,7 +34,10 @@ func (s *developmentSession) confirmGateStopped(ctx context.Context, c sessionGa
 	if preparation.Candidate == nil || preparation.Conflict != nil {
 		return studio.ErrConflict
 	}
-	scratch := filepath.Join(b.Execution.Scratch, sessionPath(q.RunID))
+	scratch, err := studio.PlanScratch(b.Execution.Scratch, q.RunID)
+	if err != nil {
+		return err
+	}
 	ref, err := studio.ConfirmStructuralGateStopped(ctx, scratch, b.Development.Repository, *preparation.Candidate)
 	if err != nil {
 		return err

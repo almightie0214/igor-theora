@@ -26,7 +26,7 @@ func (s *developmentSession) bindWaitingRun(ctx context.Context, q flow.Executio
 		return b, err
 	}
 	b.Execution = m.Admission.Execution
-	b.Crew, err = s.exactSessionCrew(ctx, m)
+	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
 	if err != nil {
 		return b, err
 	}
