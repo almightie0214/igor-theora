@@ -43,47 +43,6 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	return flow.IntegrationCandidateEvidence{Binding: gate.Binding, Target: d.Target.Key, TargetRef: d.Target.Ref, ImplementationCommit: implementation.Commit, PrepareRun: candidate.Preparation.RunID}, nil
 }
 
-func (a *agentRuntime) readyDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) error {
-	candidate, err := developmentCandidate(ctx, b.Development, m)
-	if err != nil {
-		return err
-	}
-	bundle, err := a.root.flow.QueryBundle(ctx, q.Project, q.Goal, 0)
-	if err != nil {
-		return err
-	}
-	queue, err := a.root.flow.QueryIntegrationQueue(ctx, b.Development.Target.Key)
-	if err != nil {
-		return err
-	}
-	command, err := developmentReadinessCommand(bundle, queue, q, candidate)
-	if err != nil {
-		return err
-	}
-	_, err = a.root.flow.ReadyIntegration(ctx, command)
-	return err
-}
-
-func developmentReadinessCommand(bundle flow.GoalBundle, queue []flow.IntegrationEntry, q flow.ExecutionRequest, candidate flow.IntegrationCandidateEvidence) (flow.ReadyIntegrationCommand, error) {
-	for _, task := range bundle.Tasks {
-		if task.ID != q.Task || task.Graph.Development == nil {
-			continue
-		}
-		for _, node := range task.Graph.Development.Nodes {
-			if node.Stage != flow.DevelopmentPublish || node.Retired {
-				continue
-			}
-			for _, entry := range queue {
-				if entry.Project != q.Project || entry.Task != q.Task || entry.Graph != task.Graph.Revision.ID || entry.Round != node.Round || entry.BranchID != node.BranchID {
-					continue
-				}
-				return flow.ReadyIntegrationCommand{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: node.ID, CommandID: "development-ready-" + q.RunID, ExpectedRevision: task.Graph.Revision, Reservation: entry.Identity, Candidate: candidate}, nil
-			}
-		}
-	}
-	return flow.ReadyIntegrationCommand{}, flow.ErrInvalidResult
-}
-
 func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial, settlement *claimSettlement) (flow.SettleReceipt, error) {
 	candidate, err := developmentCandidate(ctx, b.Development, m)
 	if err != nil {

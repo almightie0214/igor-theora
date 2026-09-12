@@ -2,52 +2,61 @@ package flow
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 )
 
-func TestIntegrationReadinessReceiptFailureRollsBackLeaf(t *testing.T) {
-	r, c := integrationReadinessFixture(t, 3, reviewFixtureBinding())
-	ctx := context.Background()
-	// Fault injection only: lifecycle activation still uses the owner command.
-	if _, err := r.store.db.Exec(`CREATE TRIGGER readiness_fail BEFORE INSERT ON flow_receipts WHEN NEW.command_id='ready-publish' BEGIN SELECT RAISE(ABORT,'receipt failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.ReadyIntegration(ctx, c); err == nil {
-		t.Fatal("receipt fault ignored")
-	}
-	assertIntegrationReadinessParked(t, r)
-	if _, err := r.store.db.Exec("DROP TRIGGER readiness_fail"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.ReadyIntegration(ctx, c); err != nil {
-		t.Fatal(err)
+func TestIntegrationReadinessReceiptFailureRollsBackReview(t *testing.T) {
+	for _, phase := range []string{"readiness", "result", "projection"} {
+		t.Run(phase, func(t *testing.T) {
+			r, c := integrationReviewFixture(t)
+			ctx := context.Background()
+			a := developmentApplication(t, r, c)
+			before := developmentCounts(t, r)
+			statement := "CREATE TRIGGER readiness_fail BEFORE INSERT ON flow_receipts WHEN NEW.command_id='development-ready-" + c.RunID + "' BEGIN SELECT RAISE(ABORT,'receipt failure'); END"
+			if phase == "result" {
+				statement = "CREATE TRIGGER readiness_fail BEFORE INSERT ON flow_receipts WHEN NEW.command_id='" + c.CommandID + "' BEGIN SELECT RAISE(ABORT,'result failure'); END"
+			}
+			if phase == "projection" {
+				statement = "CREATE TRIGGER readiness_fail BEFORE UPDATE ON flow_goals WHEN EXISTS(SELECT 1 FROM flow_receipts WHERE command_id='development-ready-" + c.RunID + "') BEGIN SELECT RAISE(ABORT,'projection failure'); END"
+			}
+			if _, err := r.store.db.Exec(statement); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.SettleDevelopment(ctx, c, a); err == nil {
+				t.Fatal("receipt fault ignored")
+			}
+			assertReviewReadinessUnsettled(t, r, c)
+			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
+				t.Fatal("partial transaction writes")
+			}
+			if _, err := r.store.db.Exec("DROP TRIGGER readiness_fail"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.SettleDevelopment(ctx, c, a); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
-func TestIntegrationReadinessMissingPinnedTargetStaysParked(t *testing.T) {
-	r, result := developmentSettlementFixture(t)
-	result.Outcome = string(DevelopmentReviewPassed)
-	setReviewFixtureVerdict(&result)
-	if _, err := r.SettleDevelopment(context.Background(), result, developmentApplication(t, r, result)); err != nil {
-		t.Fatal(err)
+func TestIntegrationReadinessRequiresTrustedEvidence(t *testing.T) {
+	r, c := integrationReviewFixture(t)
+	c.ReviewIntegration = nil
+	if _, err := r.SettleDevelopment(context.Background(), c, developmentApplication(t, r, c)); err == nil {
+		t.Fatal("missing external evidence accepted")
 	}
-	b, err := r.QueryBundle(context.Background(), result.Project, "goal-id", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := ReadyIntegrationCommand{Project: result.Project, Goal: b.ID, Task: b.Tasks[0].ID, Node: NodeID(DevelopmentPublish), CommandID: "unpin", ExpectedRevision: b.Tasks[0].Graph.Revision, Reservation: "invented", Candidate: IntegrationCandidateEvidence{Binding: reviewFixtureBinding()}}
-	if _, err := r.ReadyIntegration(context.Background(), c); err == nil {
-		t.Fatal("unpinned target opened")
-	}
-	s, err := r.QueryRuntime(context.Background(), result.Project, b.ID)
-	if err != nil || s.Tasks[c.Task] != TaskParked {
-		t.Fatal(s, err)
+	assertReviewReadinessUnsettled(t, r, c)
+	targetless, result := developmentSettlementFixture(t)
+	result.ReviewIntegration = &IntegrationCandidateEvidence{Binding: reviewFixtureBinding()}
+	if _, err := targetless.SettleDevelopment(context.Background(), result, developmentApplication(t, targetless, result)); err == nil {
+		t.Fatal("evidence on unrelated result accepted")
 	}
 }
 
 func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
-	r, c := integrationReadinessFixture(t, 3, reviewFixtureBinding())
+	r, c := integrationReviewFixture(t)
 	ctx := context.Background()
 	limits := ExecutionLimits{Concurrency: 1024}
 	caller := ExecutionPolicyCaller{Project: c.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}
@@ -55,10 +64,11 @@ func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ReadyIntegration(ctx, c); err != nil {
-		t.Fatal(err)
+	receipt, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c))
+	if err != nil || receipt.Readiness == nil {
+		t.Fatal(receipt, err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "paused-publish"})
+	claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "paused-publish"})
 	if err != nil || claim.Request != nil || claim.Reason != "execution_paused" {
 		t.Fatal(claim, err)
 	}
@@ -66,16 +76,15 @@ func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
 		t.Fatal(err)
 	}
-	claim, err = r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "resumed-publish"})
-	if err != nil || claim.Request == nil || claim.Request.Node != c.Node {
+	claim, err = r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "resumed-publish"})
+	if err != nil || claim.Request == nil || claim.Request.Node != receipt.Readiness.Command.Node {
 		t.Fatal(claim, err)
 	}
 }
 
-func settleReadinessReprepareRound(t *testing.T, r Root, binding ReviewBinding) string {
+func settleReadinessReprepareRound(t *testing.T, r Root, binding ReviewBinding) (SettleCommand, DevelopmentExpansionApplication) {
 	t.Helper()
 	ctx := context.Background()
-	var prepareRun string
 	for i, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "round2-" + string(stage)})
 		if err != nil || claim.Request == nil {
@@ -86,18 +95,20 @@ func settleReadinessReprepareRound(t *testing.T, r Root, binding ReviewBinding) 
 		result := developmentStageResult(q, stage, outcomes[i], "round2-result-"+string(stage))
 		switch stage {
 		case DevelopmentPrepare:
-			prepareRun = q.RunID
 			setRoundPayload(t, &result, struct{ Candidate ReviewCandidateReference }{binding.Candidate})
 		case DevelopmentGate:
 			setRoundPayload(t, &result, ReviewGateEvidence{Binding: binding, Outcome: "pass"})
 		case DevelopmentReview:
 			setRoundPayload(t, &result, ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
+			result.ReviewIntegration = reviewIntegrationFixture(q, binding)
+			return result, developmentApplication(t, r, result)
 		}
 		if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return prepareRun
+	t.Fatal("missing review")
+	return SettleCommand{}, DevelopmentExpansionApplication{}
 }
 
 func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
@@ -114,27 +125,17 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 	binding.Candidate.Digest[0]++
 	binding.Gate.Digest[0]++
 	binding.Tree, binding.Commit = binding.Commit, binding.Tree
-	prepareRun := settleReadinessReprepareRound(t, r, binding)
-	b, err := r.QueryBundle(ctx, "p", "goal-id", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue, err := r.QueryIntegrationQueue(ctx, "repo/main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := ReadyIntegrationCommand{Project: "p", Goal: "goal-id", Task: "task-id", Node: plan.AddNodes[3].ID, CommandID: "round2-ready", ExpectedRevision: lineageTask(b, "task-id").Graph.Revision, Candidate: intent.Candidate}
-	for _, e := range queue {
-		if e.Round == 2 {
-			c.Reservation = e.Identity
-		}
-	}
-	if _, err := r.ReadyIntegration(ctx, c); err == nil {
+	c, a := settleReadinessReprepareRound(t, r, binding)
+	fresh := c.ReviewIntegration
+	old := intent.Candidate
+	c.ReviewIntegration = &old
+	if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err == nil {
 		t.Fatal("previous round candidate accepted")
 	}
-	c.Candidate.Binding, c.Candidate.PrepareRun = binding, prepareRun
-	if _, err := r.ReadyIntegration(ctx, c); err != nil {
-		t.Fatal(err)
+	c.ReviewIntegration = fresh
+	receipt, err := r.SettleDevelopment(ctx, c, a)
+	if err != nil || receipt.Readiness == nil || receipt.Readiness.Command.Node != plan.AddNodes[3].ID {
+		t.Fatal(receipt, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
 	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
@@ -144,7 +145,7 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "round2-intent", Request: *claim.Request, Candidate: c.Candidate})
+	admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "round2-intent", Request: *claim.Request, Candidate: *fresh})
 	if err != nil || !admission.MutationAllowed {
 		t.Fatal(admission, err)
 	}

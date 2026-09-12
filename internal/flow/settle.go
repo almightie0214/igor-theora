@@ -23,24 +23,26 @@ type ArtifactOutput struct {
 // SettleCommand carries normalized trusted executor evidence. The Flow boundary
 // computes the versioned canonical digest rather than trusting caller encoding.
 type SettleCommand struct {
-	TokenAssessment string `json:",omitempty"`
-	Project         ProjectKey
-	CommandID       string
-	RunID           string
-	Epoch           int64
-	ClaimToken      string
-	ResultID        string
-	Class           string
-	Reason          string
-	Outcome         string
-	EffectState     string
-	ReplayClass     ReplayClass
-	Outputs         []ArtifactOutput
-	Checkpoint      []byte
-	RemainingWork   string
-	BudgetEvidence  string
+	ReviewIntegration *IntegrationCandidateEvidence `json:",omitempty"`
+	TokenAssessment   string                        `json:",omitempty"`
+	Project           ProjectKey
+	CommandID         string
+	RunID             string
+	Epoch             int64
+	ClaimToken        string
+	ResultID          string
+	Class             string
+	Reason            string
+	Outcome           string
+	EffectState       string
+	ReplayClass       ReplayClass
+	Outputs           []ArtifactOutput
+	Checkpoint        []byte
+	RemainingWork     string
+	BudgetEvidence    string
 }
 type SettleReceipt struct {
+	Readiness *IntegrationReadinessReceipt `json:",omitempty"`
 	RunID     string
 	ResultID  string
 	Artifacts map[string]ArtifactBinding

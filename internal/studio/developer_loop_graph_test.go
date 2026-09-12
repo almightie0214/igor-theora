@@ -81,13 +81,14 @@ func developerLoopResult(t *testing.T, q flow.ExecutionRequest, outcome string, 
 	return flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: outcome, EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outputs: []flow.ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: raw, Digest: sha256.Sum256(raw)}}}
 }
 
-func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, outcome string, value any) (flow.SettleCommand, flow.DevelopmentExpansionApplication, flow.SettleReceipt) {
+func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, outcome string, value any, integration *flow.IntegrationCandidateEvidence) (flow.SettleCommand, flow.DevelopmentExpansionApplication, flow.SettleReceipt) {
 	t.Helper()
 	m, err := r.ReadClaimMaterial(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := developerLoopResult(t, q, outcome, m.Node.Outputs[0], value)
+	c.ReviewIntegration = integration
 	plan, err := r.PlanDevelopment(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

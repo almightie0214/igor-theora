@@ -8,9 +8,9 @@ import (
 	"slices"
 )
 
-// ReadyIntegrationCommand is trusted composition evidence after authenticating
-// Studio's retained candidate and operator-pinned target. It is not a model Tool.
-// Readiness only opens a leaf; it never grants Git mutation authority.
+// ReadyIntegrationCommand records Flow's selected successor and authenticated
+// Studio evidence in the Review settlement transaction. It is not an external
+// command or a Git mutation capability.
 type ReadyIntegrationCommand struct {
 	Project                ProjectKey
 	Goal                   GoalID
@@ -26,60 +26,36 @@ type IntegrationReadinessReceipt struct {
 	Inputs  map[string]ArtifactBinding
 }
 
-// ReadyIntegration atomically validates the current parked completion leaf and
-// seals its evidence before exposing it to ordinary scope/capacity-aware Claim.
-// Replay returns evidence only and never reopens a consumed or retired leaf.
-func (r Root) ReadyIntegration(ctx context.Context, c ReadyIntegrationCommand) (IntegrationReadinessReceipt, error) {
+// persistReviewReadiness uses the result owner's transaction: there is no
+// separately callable transition after Review acceptance.
+func persistReviewReadiness(ctx context.Context, tx *sql.Tx, c ReadyIntegrationCommand, reviewRun string, capacity int) (IntegrationReadinessReceipt, error) {
 	var out IntegrationReadinessReceipt
-	if r.store == nil {
-		return out, ErrRuntimeUnavailable
-	}
-	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+	q, task, err := integrationReadinessRequest(ctx, tx, c, capacity)
+	if err != nil {
 		return out, err
 	}
-	digest := commandDigest("integration_readiness", c)
-	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
-	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &out)
-		if err != nil || found {
-			return err
-		}
-		if r.store.runtime.epoch == 0 {
-			return ErrRuntimeUnavailable
-		}
-		q, task, err := integrationReadinessRequest(ctx, tx, c, r.store.runtime.policy.Capacity)
-		if err != nil {
-			return err
-		}
-		material, err := readClaimDefinition(ctx, tx, q)
-		if err != nil {
-			return err
-		}
-		material, err = readClaimInputs(ctx, tx, q, material)
-		if err != nil {
-			return err
-		}
-		if err := validateIntegrationEvidence(c.Candidate, *q.Integration, material.Inputs); err != nil {
-			return err
-		}
-		if err := validateIntegrationProducers(ctx, tx, q, task, material.Inputs); err != nil {
-			return err
-		}
-		out = IntegrationReadinessReceipt{Command: c, Inputs: q.Inputs}
-		if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", integrationReadyReason(), c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, c.Node); err != nil {
-			return err
-		}
-		q.RunID = c.Candidate.PrepareRun // Projection audit refers to accepted provenance, not a new Run.
-		if err := settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
-			return err
-		}
-		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Reservation, "", digest, out)
-	})
-	if err != nil {
-		return IntegrationReadinessReceipt{}, err
+	if q.Inputs["review"].ProducerRun != reviewRun {
+		return out, ErrInvalidResult
 	}
-	return out, nil
+	material, err := readClaimDefinition(ctx, tx, q)
+	if err != nil {
+		return out, err
+	}
+	material, err = readClaimInputs(ctx, tx, q, material)
+	if err != nil {
+		return out, err
+	}
+	if err := validateIntegrationEvidence(c.Candidate, *q.Integration, material.Inputs); err != nil {
+		return out, err
+	}
+	if err := validateIntegrationProducers(ctx, tx, q, task, material.Inputs); err != nil {
+		return out, err
+	}
+	out = IntegrationReadinessReceipt{Command: c, Inputs: q.Inputs}
+	if _, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", integrationReadyReason(), c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, c.Node); err != nil {
+		return out, err
+	}
+	return out, persistCommand(ctx, tx, c.Project, c.CommandID, c.Reservation, "", commandDigest("integration_readiness", c), out)
 }
 
 func integrationReadyReason() []byte {

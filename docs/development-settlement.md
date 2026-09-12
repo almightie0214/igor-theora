@@ -9,6 +9,7 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 - `Root.PlanDevelopment(ctx, result)`: 현재 DB의 Graph·Node·Run/effect 관측으로 T06 planner를 호출한다. caller가 안전하다고 주장한 snapshot을 신뢰하지 않는다. plan 자체는 쓰기 권한이 아니다.
 - `Root.SettleDevelopment(ctx, result, DevelopmentExpansionApplication{Plan, Bindings})`: T06 계획을 기존 `Root.Settle` transaction owner에 전달한다. `Bindings`는 새 Node에만 향하는 `Consumes` Edge다. 모든 필수 input은 정확히 하나의 같은 Graph producer와 type/version으로 연결되어야 한다. executor/policy와 기존 Node 정의·binding은 caller가 변경할 수 없다.
 - `SettleReceipt.Expansion`: 수락된 plan과 identity/result digest/expected revision/snapshot digest를 보존한다. 기존 command/result receipt와 append-only expansion event가 같은 commit에 들어간다.
+- `SettleCommand.ReviewIntegration` / `SettleReceipt.Readiness`: target이 고정된 Graph의 Review pass는 검증된 외부 candidate 근거를 필수로 전달한다. Flow가 같은 branch/round의 후속 Publish를 결정하고 readiness를 결과와 같은 transaction에 기록한다. 별도 readiness 호출은 없다.
 
 호출 예시는 `internal/flow/development_settle_test.go`의 `developmentApplication`과 `TestDevelopmentSettlementAtomicRound`다. seed producer는 fixture의 context/assignment Artifact 공급자일 뿐 실제 Reviewer 인증이나 Fixer 배정 구현이 아니다. 제품 호출자는 승인된 executor에서 정규화한 `fix_assignment`와 그 source evidence를 공급해야 한다.
 
@@ -20,13 +21,14 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 2. 현재 snapshot으로 plan 재계산, expected revision/snapshot digest 및 전체 plan 일치 검증.
 3. 기존 Artifact 검증·저장, source Run/result/checkpoint와 slot 정산.
 4. 새 execution 및 task Graph revision 게시. source 정산 이후 projection을 새 revision으로 복사하고 새 Node, `skipped(template_replaced)`, 새 completion을 설치.
-5. park/skip/Task·Goal/frontier 판정, event와 command/result/expansion receipt 저장.
+5. Review pass의 candidate·producer·예약 binding 검증과 Publish readiness 저장. 외부 조회는 transaction 전에 완료되어야 한다.
+6. park/skip/Task·Goal/frontier 판정, event와 command/result/expansion/readiness receipt 저장.
 
 오류는 모든 쓰기를 rollback한다. 외부 effect callback은 없다. Reader와 Claim은 commit 전 또는 이후 snapshot만 읽는다. 과거 Graph·Run revision/fixed input/policy/result를 수정하지 않으며 retired Node 정의도 삭제하지 않는다. 순수 planner가 보지 않는 `Consumes`와 일반 Node를 경유하는 control Edge도 실제 Graph에서 검사한다. Replacement 밖으로 나가는 모든 dependency와 source 외부에서 들어오는 control dependency를 거부하여 다른 branch를 generic skip propagation으로 제거하지 않는다. 외부 Artifact context producer의 기존 binding 계약은 유지한다.
 
 같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 plan은 `ErrRevisionConflict`로 거부한다. 호출자는 현재 관측으로 순수 계획만 다시 계산하며 Agent/Tool을 재실행하지 않는다. Sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획한다.
 
-Review pass, conflict, round exhaustion과 Publish acknowledgement는 성공 completion이 아니다. Publish는 `ReadyIntegration`의 검증 전까지 parked이며 generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
+Review pass, conflict, round exhaustion과 Publish acknowledgement는 성공 completion이 아니다. Publish는 readiness 검증 전까지 parked이며 Review 정산 transaction 안에서만 준비 대기를 해제한다. Generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
 
 ## Sibling revision과 in-flight lineage
 
@@ -38,7 +40,7 @@ Unknown-effect sibling은 새 revision과 reopen 뒤에도 quarantine된다. 그
 
 ## 현재 연결 한계
 
-Candidate/Gate/Review payload 인증과 실행은 [Bridge 개발 stage composition](bridge-development-execution.md)이 기존 Studio executor를 연결한다. 이 transaction 자체는 caller가 제공한 typed Artifact의 Git/verdict 진실성을 주장하지 않는다. Publish 활성화는 `ReadyIntegration`, Task 성공은 exact-ref evidence를 검증하는 `ConfirmIntegration`만 수행한다. Confirmed Fix assignment는 별도 trusted producer가 공급하며 Bridge가 자동 triage 권한을 만들지 않는다.
+Candidate/Gate/Review payload 인증과 실행은 [Bridge 개발 stage composition](bridge-development-execution.md)이 기존 Studio executor를 연결한다. Flow는 외부 Git 사실을 직접 조회하지 않으며 검증된 외부 근거와 고정된 producer 입력을 대조한다. Publish 활성화는 Review의 `SettleDevelopment` transaction, Task 성공은 exact-ref evidence를 검증하는 `ConfirmIntegration`만 수행한다. Confirmed Fix assignment는 별도 trusted producer가 공급하며 Bridge가 자동 triage 권한을 만들지 않는다.
 
 ## 검증
 

@@ -55,9 +55,6 @@ func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
 			now := time.Now()
 			r.store.runtime.policy.Now = func() time.Time { return now }
 			r, ready := integrationReadinessBundleFixture(t, r, readinessRetryBundle(), reviewFixtureBinding())
-			if _, err := r.ReadyIntegration(ctx, ready); err != nil {
-				t.Fatal(err)
-			}
 			q := readinessRetryClaim(t, r, "publish-first", NodeID(DevelopmentPublish))
 			failed := SettleCommand{Project: q.Project, CommandID: "safe-failure", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "safe-failure", Class: "retryable_failure", EffectState: effect, ReplayClass: ReplaySideEffectFree}
 			if _, err := r.Settle(ctx, failed); err != nil {

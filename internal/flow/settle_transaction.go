@@ -45,7 +45,7 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if decision, err = persistResult(ctx, tx, projection, q, n, digest, canonicalResult(c)); err != nil {
 		return receipt, decision, err
 	}
-	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt); err != nil {
+	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt, s.runtime.policy.Capacity); err != nil {
 		return receipt, decision, err
 	}
 	if err = persistIntegrationConflict(ctx, tx, conflict, next); err != nil {
@@ -58,8 +58,11 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	return receipt, decision, err
 }
 
-func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt) error {
+func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt, capacity int) error {
 	if next == nil {
+		if c.ReviewIntegration != nil {
+			return ErrInvalidResult
+		}
 		return nil
 	}
 	if err := persistDevelopmentRevision(ctx, tx, q, *next, expansion.Plan); err != nil {
@@ -72,5 +75,7 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return err
 	}
 	receipt.Expansion = &expansion.Plan
-	return nil
+	var err error
+	receipt.Readiness, err = settleReviewReadiness(ctx, tx, q, c, *next, capacity)
+	return err
 }

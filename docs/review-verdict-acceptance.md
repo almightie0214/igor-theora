@@ -39,7 +39,7 @@ flow.ReviewVerdict{
 
 검증은 result·Artifact·revision·completion·event·receipt의 기존 단일 transaction 안에서 어떤 success write보다 먼저 실행된다. Invalid verdict나 binding은 전체 rollback이며 Run과 slot을 남겨 오류를 정산할 수 있게 한다. Operational failure·cancel·unknown effect는 기존 failure owner를 거치고 Review pass로 변환하지 않는다.
 
-정상 verdict 수락은 Review NodeRun의 실행 성공이다. `changes_requested`는 기존 expansion을 요청하고 `pass`는 `integration_readiness_required` park를 유지한다. Bridge가 retained candidate와 pinned target을 검증한 뒤 `ReadyIntegration`으로 Publish를 활성화한다. 개발 Task와 후속 Task는 publish 확인 없이 완료·claim되지 않는다. 같은 accepted result는 restart/reopen 뒤에도 봉인 receipt를 반환하고, outcome·payload를 바꾸거나 새 result로 같은 terminal Run을 덮어쓰려 하면 기존 idempotency fence가 거부한다.
+정상 verdict 수락은 Review NodeRun의 실행 성공이다. `changes_requested`는 기존 expansion을 요청한다. Target이 고정된 Graph의 `pass`는 Bridge가 먼저 검증한 retained candidate·gate·implementation과 pinned target 근거를 함께 요구한다. Flow가 Review 결과와 Publish readiness를 한 transaction에 기록하며 별도 후속 callback은 없다. 개발 Task와 후속 Task는 publish 확인 없이 완료·claim되지 않는다. 같은 accepted result는 restart/reopen 뒤에도 readiness를 포함한 봉인 receipt를 반환하고, outcome·payload·candidate 근거를 바꾸거나 새 result로 같은 terminal Run을 덮어쓰려 하면 기존 idempotency fence가 거부한다.
 
 ## 검증
 

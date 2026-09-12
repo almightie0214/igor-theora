@@ -351,6 +351,7 @@ structural gate가 검사한 M의 tree
 
 M을 만들 때 3-way merge를 사용해도 target ref의 H → M 갱신은 ancestry를 보존하는 **non-force fast-forward**다. B6는 gate와 독립 review를 통과한 exact M만 게시하며 publish 단계에서 다른 merge 결과를 다시 계산하지 않는다.
 
+- Trusted composition이 외부 candidate·gate·implementation 근거를 먼저 확보한 뒤 Flow가 Review pass 정산과 해당 branch/round의 Publish readiness를 같은 transaction에 기록한다. Commit 뒤 응답 유실·재시작에도 일반 admission이 게시를 이어가며 Review 재실행이나 별도 성공 callback을 요구하지 않는다. 실패하면 두 상태 모두 rollback하고 Git 효과는 transaction 밖에서 실행한다. 상세 계약은 [Flow Publish readiness](integration-publish.md#flow-publish-readiness)를 따른다.
 - 새 mutation 전 durable integration intent에 candidate identity, target ref, expected old head H, M의 commit/tree와 review/gate reference를 저장한다.
 - Expected old head 조건을 실제 ref 갱신 경계에서 검증한다. 별도의 head read 뒤 무조건 push하는 구현이나 internal queue lock만으로 외부 writer와의 경쟁을 막았다고 판단하지 않는다.
 - 아직 게시하지 않은 candidate의 H가 달라졌으면 `head_changed`로 반환하고 새 H를 기준으로 새 Prepare/Gate/Review round를 만든다. 미정산 dispatch가 있으면 head 변경을 새 mutation의 허가로 삼지 않고 effect reconciliation을 먼저 수행한다. Bootstrap에서는 결과 tree가 우연히 같아도 새 preparation의 review/gate binding을 다시 확인한다. 반복 변경이 policy를 소진하면 park한다.

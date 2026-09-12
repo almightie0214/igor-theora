@@ -72,6 +72,16 @@ func developmentStageResult(q ExecutionRequest, stage DevelopmentStage, outcome 
 	}
 	if stage == DevelopmentReview {
 		setReviewFixtureVerdict(&c)
+		if outcome == DevelopmentReviewPassed {
+			c.ReviewIntegration = reviewIntegrationFixture(q, reviewFixtureBinding())
+		}
 	}
 	return c
+}
+
+func reviewIntegrationFixture(q ExecutionRequest, binding ReviewBinding) *IntegrationCandidateEvidence {
+	if q.Integration == nil {
+		return nil
+	}
+	return &IntegrationCandidateEvidence{Binding: binding, Target: q.Integration.Target, TargetRef: "refs/heads/main", ImplementationCommit: binding.Commit, PrepareRun: q.Inputs["preparation"].ProducerRun}
 }

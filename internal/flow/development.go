@@ -87,8 +87,8 @@ func developmentPort(name, kind string) Port {
 }
 
 // DevelopmentDecision describes a semantic successor, not scheduler admission.
-// Next is diagnostic while parked. Review pass awaits ReadyIntegration's trusted
-// evidence check; only ConfirmIntegration can accept exact-ref publication.
+// Next is diagnostic while parked. Review settlement atomically applies trusted
+// readiness; only ConfirmIntegration can accept exact-ref publication.
 // Generic ref_confirmed assertions remain parked in this pure decision.
 type DevelopmentDecision struct {
 	Next       DevelopmentStage

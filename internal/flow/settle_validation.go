@@ -14,6 +14,9 @@ func validateResultUTF8(c SettleCommand) error {
 	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
 		c.ResultID, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
 		c.RemainingWork, c.BudgetEvidence, c.TokenAssessment}
+	if v := c.ReviewIntegration; v != nil {
+		texts = append(texts, v.Target, v.TargetRef, v.ImplementationCommit, v.PrepareRun, v.Binding.Candidate.Object, v.Binding.Gate.Path, v.Binding.Head, v.Binding.Commit, v.Binding.Tree)
+	}
 	for _, a := range c.Outputs {
 		texts = append(texts, a.Port, a.Type)
 		texts = append(texts, a.Sources...)
