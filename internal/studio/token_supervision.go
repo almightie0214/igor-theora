@@ -69,7 +69,7 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 	}
 	// Supervisor calls consume the explicit Run resource budget too. Stop at
 	// this settled boundary before reserving another call when that cap is spent.
-	if stopped, err := e.store.nativeBudgetStop(ctx, c, r); stopped || err != nil {
+	if stopped, err := e.admitTokenAssessment(ctx, c, r, request.ID); stopped || err != nil {
 		return stopped, err
 	}
 	detailed, err := e.store.tokenObservation(ctx, c, r, true)

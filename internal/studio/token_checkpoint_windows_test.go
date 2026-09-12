@@ -35,6 +35,8 @@ func TestTokenCheckpointBoundaries(t *testing.T) {
 		{"submitted-repeated-error-reopen", 10, false, "repeated_error", 3, 2},
 		{"unknown-before-next-call", 8, true, "", 1, 1},
 		{"step-cap-at-final", 10, false, "", 2, 1},
+		{"cached-assessment-at-step-cap-reopen", 10, false, "complete", 2, 2},
+		{"cached-response-at-step-cap-reopen", 10, false, "complete", 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testTokenCheckpoint(t, tc) })
 	}
@@ -47,32 +49,21 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		if tc.name == "step-cap-at-final" {
 			c.Budget.MaxSteps = &BudgetLimit{Value: 3, Source: "fixture", Principal: "operator", Reason: "bounded call probe"}
 		}
+		if strings.HasPrefix(tc.name, "cached-") {
+			c.Budget.MaxSteps = &BudgetLimit{Value: 4, Source: "fixture", Principal: "operator", Reason: "bounded cached assessment probe"}
+		}
 	})
-	var allocation budgetplan.Allocation
-	var grants []budgetplan.Grant
+	ledger := tokenCheckpointLedger{fault: tokenCheckpointFault(tc.name)}
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}, AllocationPort: &TokenAllocationPort{
-		Read: func(_ context.Context, _ string, p budgetplan.Policy) (budgetplan.Allocation, error) {
-			allocation.Policy = p
-			return allocation, nil
-		},
-		Grant: func(_ context.Context, r budgetplan.Request, a budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
-			var g budgetplan.Grant
-			err := guard(func() error { var err error; g, err = budgetplan.Decide(r, a); return err })
-			if err == nil {
-				allocation = g.Allocation
-				grants = append(grants, g)
-				if len(grants) == 2 && strings.HasSuffix(tc.name, "reopen") {
-					return budgetplan.Grant{}, errors.New("fixture: allocation committed before connection loss")
-				}
-			}
-			return g, err
-		},
+		Read: ledger.read, Grant: ledger.grant,
 	}}
 	workers, assessments := 0, 0
+	originalStore := s
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request, supervisor := readTokenRequest(r)
 		if supervisor {
 			assessments++
+			injectTokenResponseFault(t, originalStore, tc.name, assessments)
 			a := checkpointAssessment(request, tc, assessments)
 			fmt.Fprint(w, tokenAssessmentStream(a))
 			return
@@ -95,6 +86,11 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		if !errors.Is(err, ErrRunWaiting) {
 			t.Fatal("expected lost grant response", err)
 		}
+		if tc.name == "cached-response-at-step-cap-reopen" {
+			if _, err := s.db.Exec(`DROP TRIGGER fixture_token_result_fault`); err != nil {
+				t.Fatal(err)
+			}
+		}
 		s, err = OpenStore(context.Background(), s.db)
 		if err != nil {
 			t.Fatal(err)
@@ -102,9 +98,67 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		httpExecutor.store = s
 		result, err = NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
 	}
-	assertTokenCheckpointOutcome(t, tc, result, err, workers, assessments, grants)
+	assertTokenCheckpointOutcome(t, tc, result, err, workers, assessments, ledger.grants)
+	if strings.HasPrefix(tc.name, "cached-") && result.Outcome != "completed" {
+		t.Fatal("cached assessment blocked", result.Outcome)
+	}
 	if tc.workers == 3 {
 		assertTokenSubmissionContinuation(t, s, c, tc)
+	}
+}
+
+type tokenCheckpointLedger struct {
+	allocation budgetplan.Allocation
+	grants     []budgetplan.Grant
+	fault      string
+	faulted    bool
+}
+
+func tokenCheckpointFault(name string) string {
+	if name == "cached-assessment-at-step-cap-reopen" {
+		return "before"
+	}
+	if name == "cached-response-at-step-cap-reopen" {
+		return ""
+	}
+	if strings.HasSuffix(name, "reopen") {
+		return "after"
+	}
+	return ""
+}
+
+func (l *tokenCheckpointLedger) read(_ context.Context, _ string, policy budgetplan.Policy) (budgetplan.Allocation, error) {
+	l.allocation.Policy = policy
+	return l.allocation, nil
+}
+
+func (l *tokenCheckpointLedger) grant(_ context.Context, request budgetplan.Request, assessment budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
+	if l.fault == "before" && len(l.grants) == 1 && !l.faulted {
+		l.faulted = true
+		return budgetplan.Grant{}, errors.New("fixture: interruption before Flow grant")
+	}
+	var out budgetplan.Grant
+	err := guard(func() error { var err error; out, err = budgetplan.Decide(request, assessment); return err })
+	if err != nil {
+		return out, err
+	}
+	l.allocation = out.Allocation
+	l.grants = append(l.grants, out)
+	if l.fault == "after" && len(l.grants) == 2 && !l.faulted {
+		l.faulted = true
+		return budgetplan.Grant{}, errors.New("fixture: Flow grant reply lost")
+	}
+	return out, nil
+}
+
+func injectTokenResponseFault(t *testing.T, s *Store, name string, ordinal int) {
+	t.Helper()
+	if name != "cached-response-at-step-cap-reopen" || ordinal != 2 {
+		return
+	}
+	_, err := s.db.Exec(`CREATE TRIGGER fixture_token_result_fault BEFORE INSERT ON studio_token_results BEGIN SELECT RAISE(ABORT,'fixture response persisted before assessment interruption'); END`)
+	if err != nil {
+		t.Error(err)
 	}
 }
 
@@ -117,8 +171,8 @@ func assertTokenCheckpointOutcome(t *testing.T, tc tokenCheckpointCase, result L
 	} else if err != nil {
 		t.Fatal(result.Outcome, err)
 	}
-	if workers != tc.workers || assessments != tc.assessments {
-		t.Fatal(workers, assessments, result.Outcome)
+	if workers != tc.workers || assessments != tc.assessments || len(grants) != tc.assessments {
+		t.Fatal(workers, assessments, len(grants), result.Outcome)
 	}
 	if len(grants) > 1 && (tc.state == "complete" || tc.state == "recovery_required") && grants[1].Added != 0 {
 		t.Fatal("terminal decision allocated execution tokens", grants[1])
