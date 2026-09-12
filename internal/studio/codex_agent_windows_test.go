@@ -36,6 +36,29 @@ func TestCodexAgentComposition(t *testing.T) {
 	}
 }
 
+func TestCodexAgentWithoutWallBudget(t *testing.T) {
+	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {
+		c.Budget.WallMilliseconds = nil
+	})
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, nativeFinalStream())
+	}))
+	defer server.Close()
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor.transport.endpoint = server.URL
+	agent := NewAgentExecutor(s, reserve)
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production", WindowSteps: 10}}
+	result, err := agent.ExecuteCodex(context.Background(), command, httpExecutor)
+	if err != nil || result.Outcome != "completed" || calls != 1 {
+		t.Fatalf("default budget failed before dispatch: outcome=%s calls=%d err=%v", result.Outcome, calls, err)
+	}
+	if result.Budget == nil || result.Budget.Limits.WallMilliseconds != nil {
+		t.Fatal("implicit wall limit added")
+	}
+}
+
 func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -143,8 +143,8 @@ provider guarantee or a remote output limit. See [context policy](context-and-co
 Effective input percent remains observed metadata and is never fabricated or required.
 
 Private continuation is part of the [current contract](studio-codex-private-continuation.md).
-Its decoded context contribution remains unknown and a positive explicit wall
-allowance is required. Strict input/output/reasoning-token and money guarantees
+Its decoded context contribution remains unknown. A wall allowance is optional;
+any explicitly configured allowance is still enforced. Strict input/output/reasoning-token and money guarantees
 are still unavailable; no option is dropped to make a request admissible.
 
 `ComposeInvocationContext` projects protected task objectives/input/authority and

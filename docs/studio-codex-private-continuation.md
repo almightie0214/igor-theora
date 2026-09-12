@@ -3,8 +3,9 @@
 Private continuation and native function-name mapping are ordinary behavior of
 the single `codex-oauth` contract. There is no policy toggle, empty-policy path,
 legacy Body representation or alternate ordering rule. The route supplies a
-server-computed context headroom; admission supplies an explicit positive wall
-allowance. Neither is a step ceiling or a remote output/token/cost guarantee.
+server-computed context headroom. Admission may omit a wall allowance and still
+enforces any explicitly configured limit. Headroom and elapsed time are neither
+a step ceiling nor a remote output/token/cost guarantee.
 
 Studio captures reasoning material only from validated output_item.done frames.
 The original bytes are kept as ExactBody with source invocation and output index

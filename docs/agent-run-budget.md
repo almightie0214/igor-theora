@@ -144,7 +144,8 @@ immutable receipt를 기록한다. 기존 프로젝트의 저장값은 기본값
 
 UI는 동시 작업 수를 설정하며 시간 제한 입력을 제공하지 않는다. 사용자의 시간 제한 제거 요청에 따라 새 설정 저장은 `WallMilliseconds: null`을 보낸다. 다른 토큰·비용 한도와 기존 소비·checkpoint·미정산 effect는 보존한다. 저장된 설정과 trusted ceiling의 변경은 각각 현재 owner command와 host 설정으로 수행하며 자료를 자동 변환하지 않는다. 명시적 host ceiling이나 bounded probe의 별도 시간 제한을 조용히 우회하지 않는다. 변경은 새 admission에 적용하며 기존 실행 manifest는 수정하지 않는다. 네트워크·process 호출의 개별 timeout은 전체 작업의 시간 예산과 구분한다.
 
-현재 Codex OAuth adapter는 명시적인 시간 한도를 집행한다. 비용과
+현재 Codex OAuth adapter는 시간 한도 미지정을 허용하며, 별도로 명시한 시간 한도는 집행한다.
+Private continuation의 불투명한 내용도 필수 시간 한도나 숨은 기본값을 추가하는 근거가 아니다. 비용과
 입력·출력·추론 token 한도는 `InvocationBudgetStop`에서 전송을 차단하므로
 지원되는 사용자 제한으로 제공하지 않는다. 권한 또는 저장된 설정에 이 차원의
 한도가 있으면 UI는 저장된 설정·에이전트 권한 상한·프로젝트 권한 상한을 각각

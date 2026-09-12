@@ -224,7 +224,7 @@ Token/time/Tool/process budget은 유지한다. 현재 `max_completion_tokens`�
 
 ### T46의 현재 local estimate 지원 subset
 
-[현재 production 계약](../studio-codex-production.md)은 `codex-oauth` / `studio-invocation` 단일 경로다. 제거된 `ContextPolicy`, version별 profile/policy, opt-in 또는 percentage 선택 경로는 없다. Studio가 관측 창에서 `min(ceil(window/8), 16000)` 여유분을 계산하며 명시적인 양수 wall allowance가 필요하다. 최종 encoded JSON의 schema/escaping/framing을 포함한 empirical estimate를 관측 window − local reserve와 비교하며 equality는 허용한다. Missing/invalid window, 2 미만 또는 2^31 초과 창과 overflow는 실패 폐쇄한다. Percentage 누락은 default로 채우지 않으며 admission의 필수 근거도 아니다.
+[현재 production 계약](../studio-codex-production.md)은 `codex-oauth` / `studio-invocation` 단일 경로다. 제거된 `ContextPolicy`, version별 profile/policy, opt-in 또는 percentage 선택 경로는 없다. Studio가 관측 창에서 `min(ceil(window/8), 16000)` 여유분을 계산한다. 시간 한도는 미지정할 수 있으며 별도로 명시한 한도는 집행한다. 최종 encoded JSON의 schema/escaping/framing을 포함한 empirical estimate를 관측 window − local reserve와 비교하며 equality는 허용한다. Missing/invalid window, 2 미만 또는 2^31 초과 창과 overflow는 실패 폐쇄한다. Percentage 누락은 default로 채우지 않으며 admission의 필수 근거도 아니다.
 
 보호된 private reference는 정상 지원한다. Opaque bytes도 envelope 추정에는 포함하지만 decoded contribution은 `PrivateContext: unknown`, `EstimateScope: encoded_envelope_only`로 남긴다. Local estimate/reserve/wall은 원격 context 수용·token/output/reasoning 상한·actual currency 보장이 아니다. 해당 hard cap 요구는 삭제하지 않고 거부하며 provider reject·stream loss의 unknown usage/effect/settlement를 보존한다. 구현 근거는 [capacity](../../internal/studio/codex_capacity.go), [reserve fixture](../../internal/studio/codex_local_reserve_test.go), [private fixture](../../internal/studio/codex_private_encode_test.go)다. Private reference만 있고 owner-held body가 없는 음성 fixture의 거부를 private 지원 전체의 거부로 해석하지 않는다.
 

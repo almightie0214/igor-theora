@@ -96,15 +96,12 @@ func matchCodexCatalog(o CatalogObservation, r InvocationRequest) (CatalogModel,
 // intent. A caller cannot downgrade effort, omit a required feature, or change
 // policy merely because the model exists in the current catalog.
 func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run AgentRunID, r InvocationRequest) error {
-	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run, Invocation: r.ID})
+	_, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run, Invocation: r.ID})
 	if err != nil {
 		return err
 	}
 	if route.Protocol != CodexProtocol || r.Scope.Protocol != route.Protocol || r.Scope.Provider != route.Provider || r.Scope.Model != route.Model || !sameCodexRouteOptions(r, route) {
 		return ErrConflict
-	}
-	if err := codexPrivateWallAdmission(m.Admission.Budget); err != nil {
-		return err
 	}
 	for _, required := range route.RequiredCapabilities {
 		if !slices.Contains(r.Required, required) {

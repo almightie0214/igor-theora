@@ -148,11 +148,8 @@ func TestCodexPrivateResolutionRejectsForeignProvenance(t *testing.T) {
 	}
 }
 
-func TestCodexPrivatePolicyRejectsUnknownAndUnboundedBudget(t *testing.T) {
+func TestCodexPrivatePolicyPreservesUnknownAndExplicitBudget(t *testing.T) {
 	r, _, _ := exactPrivateFixture()
-	if codexPrivateWallAdmission(BudgetSnapshot{}) == nil {
-		t.Fatal("implicit unbounded wall accepted")
-	}
 	limit := &BudgetLimit{Value: 1000000}
 	for _, b := range []BudgetSummary{{Unsettled: []string{"unknown"}}, {UnsettledEffects: []string{"unknown"}}, {SettlementUnsettled: []string{"unknown"}}, {Limits: BudgetSnapshot{InputTokens: limit}}, {Limits: BudgetSnapshot{OutputTokens: limit}}, {Limits: BudgetSnapshot{ReasoningTokens: limit}}, {Limits: BudgetSnapshot{CostMicros: limit}}} {
 		if b.InvocationBudgetStop(r) == "" {
