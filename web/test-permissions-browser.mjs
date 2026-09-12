@@ -24,7 +24,7 @@ await withBackendBrowser(input,async({evaluate,wait,command})=>{
  await evaluate(`${form}.querySelector('input[type=checkbox]').click(); ${form}.requestSubmit()`);
  await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
- await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); developmentFixture.connect('project', createAPI(${JSON.stringify(input.token)})); document.querySelector('[data-session-refresh]').click(); })()`);
+ await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); developmentFixture.connect('project', createAPI(${JSON.stringify(input.token)})); await developmentFixture.refresh(); })()`);
  await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`${form}.querySelector('button').click()`);
  await wait(`${form}.innerText.includes('사용할 수 없는 승인')`);

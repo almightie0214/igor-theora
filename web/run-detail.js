@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { stageLabel, taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
+import { stageLabel, nodeStage, taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { RunDetailController, runLabel } from './run-detail-model.js';
 import { createLaneMessages } from './lane-messages.js';
 import { LaneMessageController } from './lane-messages-model.js';
@@ -56,8 +56,10 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
     if (model.error || model.loading) { header.append(el('p', '현재 상태 확인 중 · 선택한 시도의 기록과 구분해 확인하세요.')); return; }
     const data = model.projection?.Flow?.Data;
     const status = taskStatus(goal, task.ID, data, model.projection?.Studio);
-    const nodes = task.Graph.Nodes.filter(n => ['running', 'active', 'parked', 'retry_wait'].includes(data?.Runtime?.Frontier?.Nodes?.[n.ID]?.State));
-    header.append(el('p', status.text), el('p', `현재 단계: ${nodes.length ? nodes.map(n => stageLabel(n.Key)).join(' · ') : status.state === 'succeeded' ? '작업 완료' : '진행 단계 미보고'}`));
+    const currentNodes = task.Graph.Nodes.filter(n => !task.Graph.Development?.Nodes?.find(b => b.ID === n.ID)?.Retired && data?.Runtime?.Nodes?.[n.ID]?.LatestRun);
+    const running = currentNodes.filter(n => data.Runtime.Nodes[n.ID].RunState === 'running');
+    const nodes = running.length ? running : currentNodes.filter(n => ['parked', 'retry_wait'].includes(data?.Runtime?.Frontier?.Nodes?.[n.ID]?.State));
+    header.append(el('p', status.text), el('p', `현재 단계: ${nodes.length ? nodes.map(n => stageLabel(nodeStage(task.Graph, n))).join(' · ') : status.state === 'succeeded' ? '작업 완료' : '진행 단계 미보고'}`));
     const scope = data?.Scope;
     header.append(el('p', scope?.Revision ? ((scope.Members || []).some(ref => ref.Goal === goal.Bundle.ID && ref.Task === task.ID) ? '현재 승인 범위 포함' : '현재 승인 범위 밖') : '현재 승인 범위 미보고'));
   }
@@ -80,11 +82,13 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
       panel.append(el('p', `최근 진행: ${recent ? eventLabel(recent) + ' · 기록 ' + recent.Sequence : '기록 미보고'}`));
       if (d.RemainingWork) panel.append(el('h4', '남은 작업'), el('p', d.RemainingWork));
       if (d.GateReport) panel.append(el('p', '검증 결과 확인 필요 · 변경·검토 탭에서 확인하세요.'));
-      if (d.Stage === 'structural_gate' && d.Run.State === 'suspended' && d.Reason !== 'gate_repair_required') {
+      const restartableStage = ['prepare_integration', 'structural_gate', 'review', 'publish_integration'].includes(d.Stage);
+      const currentBinding = task.Graph.Development?.Nodes?.find(b => b.ID === d.Run.Node && !b.Retired);
+      if (restartableStage && currentBinding && d.Run.State === 'suspended' && d.Reason !== 'gate_repair_required') {
         if (!gateRestarts.has(d.Run.Run)) gateRestarts.set(d.Run.Run, new GateRestartController(model.project, model.goal, task.ID, d.Run.Run, api, renderPanel));
         const restart = gateRestarts.get(d.Run.Run);
         panel.append(el('p', '완료된 구현은 보존됩니다. 이전 실행의 종료를 확인한 뒤 통합 준비·검사·검토를 다시 진행합니다.'));
-        action(panel, restart.pending ? '다시 시작 결과 확인' : '실패한 검사 다시 시작', async () => {
+        action(panel, restart.pending ? '다시 시작 결과 확인' : d.Stage === 'structural_gate' ? '실패한 검사 다시 시작' : '중단된 통합 단계 다시 시작', async () => {
           await restart.restart(d);
           if (restart.complete) window.dispatchEvent(new Event('theora-owner-change'));
         }, restart.busy || restart.complete);

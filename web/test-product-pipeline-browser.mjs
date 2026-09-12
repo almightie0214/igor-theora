@@ -32,8 +32,6 @@ export async function testProductPipelineBrowser(input, { evaluate, wait, comman
     return { registered: true };
   }
   if (input.phase === 'product-gate') {
-    await evaluate('document.querySelector("[data-slot=execution-actions]").closest("details").open=true');
-    await click('[data-session-refresh]');
     const selector = `[data-permission-run="${input.run}"]`;
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     assert.equal(await evaluate('document.querySelector("[data-settings-panel=execution] [data-session-refresh]") === null'), true);

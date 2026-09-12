@@ -32,6 +32,8 @@ Literal byte 검사는 Git object format에 맞는 blob header와 파일 bytes�
 
 M6-T12의 Reviewer packet은 반환된 reference를 보존하고 `ReadStructuralGate` 결과의 candidate/tree와 Review 대상을 일치시킨 뒤 `Check.Stdout` 전체를 입력으로 전달한다. 실행 오류 receipt도 버리지 않는다. Gate 실행 성공은 개발 Task 완료가 아니며 publish는 아직 연결하지 않는다.
 
+원 `ReviewerPacket.Report.Stdout`은 byte 단위로 그대로 보존한다. 모델 컨텍스트에서는 전체 보고서의 반복되는 파일·함수 metric field 이름을 column 목록으로 한 번 표현하고 각 값을 배열로 전달한다. 모든 파일, 함수, position, metric, finding, exception과 추가 field를 유지하는 무손실 표현이며 크기가 줄지 않으면 원 표현을 쓴다. 추가 field가 있는 metric record는 named object로 그대로 전달한다. 고정 컨텍스트에 반복 field 이름을 중복 주입해 작은 변경의 Review를 막는 문제를 해결하며 context limit·모델·역할·도구 권한을 변경하지 않는다.
+
 M6-T11 base는 `da7812e3a68f1c90c09faba128143e1256e4e9b2`다. 최종 head/tree와 독립 review·통합 receipt는 relay가 소유한다.
 
 Windows/amd64 native 검증:

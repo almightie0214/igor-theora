@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { GateRestartController } from './gate-restart.js';
-import { stageLabel } from './task-graph-model.js';
+import { stageLabel, nodeStage } from './task-graph-model.js';
 import { createAPI } from './tasks-model.js';
 
 const data = new Map();
@@ -65,4 +65,17 @@ for (const released of [false, true]) {
   if (!released) assert.notEqual(releases[0], releases[1]);
 }
 for (const [stage, label] of [['structural_gate','구조 검사'],['prepare_integration','통합 준비'],['publish_integration','통합 게시'],['development.structural_gate','구조 검사']]) assert.equal(stageLabel(stage), label);
+const generated = { ID: 'fresh-round/review', Key: 'fresh-round/review' };
+assert.equal(stageLabel(nodeStage({ Development: { Nodes: [{ ID: generated.ID, Stage: 'review' }] } }, generated)), '독립 검토');
+data.clear(); calls = [];
+state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes[0].Stage = 'review';
+const reviewRestart = new GateRestartController('p','g','task','run',productionAPI);
+await reviewRestart.restart({ ...detail, Stage: 'review', EffectState: 'settled' });
+assert.equal(reviewRestart.complete, true);
+assert.equal(calls.some(([r]) => r.endsWith('/confirm-stopped')), false, 'settled Review reuses existing release/reentry without gate confirmation');
+data.clear(); calls = [];
+const unknownReview = new GateRestartController('p','g','task','run',productionAPI);
+await unknownReview.restart({ ...detail, Stage: 'review', EffectState: 'unknown' });
+assert.equal(unknownReview.complete, undefined);
+assert.equal(calls.some(([r]) => r.endsWith('/settle') || r.endsWith('/confirm-stopped')), false);
 console.log('PASS: Gate recovery owner ordering, retained commands after response loss, unknown fence, original round budget and stage labels');
