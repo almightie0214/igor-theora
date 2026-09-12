@@ -29,6 +29,7 @@ type ImplementationProvenance struct {
 type ImplementationArtifact struct {
 	Commit, Tree, Base string
 	Provenance         ImplementationProvenance
+	Corrections        *CorrectionEvidence `json:",omitempty"`
 }
 
 // ImplementationReference is the small Flow Artifact payload, not a Flow Source.

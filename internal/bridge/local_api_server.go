@@ -70,7 +70,7 @@ func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{})}
 	if development != nil {
 		execution, cancel := context.WithCancel(ctx)
-		s.development = &developmentSession{rt: rt, config: *development, gates: make(map[string]*sessionGate), triages: make(map[string]*sessionTriage), done: make(chan struct{}), cancel: cancel}
+		s.development = &developmentSession{rt: rt, config: *development, gates: make(map[string]*sessionGate), done: make(chan struct{}), cancel: cancel}
 		handler.changed = s.development.signal.wake
 		handler.developmentRoutes(s.development)
 		go s.development.run(execution)

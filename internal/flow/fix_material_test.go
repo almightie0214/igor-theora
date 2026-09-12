@@ -54,7 +54,7 @@ func TestFixClaimAuthenticatesAcceptedReviewAndNewRound(t *testing.T) {
 	if err := json.Unmarshal(c.Outputs[0].Payload, &v); err != nil {
 		t.Fatal(err)
 	}
-	assignment, err := NewFixAssignment(v, []ConfirmedFinding{{ID: v.Findings[0].ID, Kind: "local"}}, FixLineage{Project: string(c.Project), Goal: string(b.ID), Task: string(b.Tasks[0].ID), SourceRun: c.RunID, PreviousRun: "studio-implementer", PreviousNodeRun: seedProducer(t, r, c.Project), ImplementationDigest: sha256.Sum256([]byte("implementation"))}, 2)
+	assignment, err := NewFixAssignment(v, FixLineage{Project: string(c.Project), Goal: string(b.ID), Task: string(b.Tasks[0].ID), SourceRun: c.RunID, PreviousRun: "studio-implementer", PreviousNodeRun: seedProducer(t, r, c.Project), ImplementationDigest: sha256.Sum256([]byte("implementation"))}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

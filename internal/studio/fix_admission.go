@@ -19,8 +19,8 @@ type FixAssignmentMaterial struct {
 		Project, Goal, Task, SourceRun, PreviousRun, PreviousNodeRun string
 		ImplementationDigest                                         [32]byte
 	}
-	Review    json.RawMessage
-	Confirmed json.RawMessage
+	Review       json.RawMessage
+	Verification string
 }
 
 type FixCommand struct {
@@ -52,7 +52,7 @@ func (s *Store) AdmitFix(ctx context.Context, c FixCommand) (RunManifest, error)
 	if err != nil {
 		return RunManifest{}, err
 	}
-	return s.admitAssignedFix(ctx, c, assignment, c.Request.Material.Inputs["assignment"].Digest, "address confirmed review findings")
+	return s.admitAssignedFix(ctx, c, assignment, c.Request.Material.Inputs["assignment"].Digest, "Verify every source review finding against current code and acceptance; apply only justified corrections. Submit one disposition per finding: finding, status (applied/rejected/unresolved), and concrete evidence. Preserve completed work. Unresolved findings are remaining work, not completion.")
 }
 
 func (s *Store) admitAssignedFix(ctx context.Context, c FixCommand, assignment FixAssignmentMaterial, digest [32]byte, remaining string) (RunManifest, error) {
@@ -101,7 +101,7 @@ func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 		return a, ErrConflict
 	}
 	input, ok := r.Material.Inputs["assignment"]
-	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Version != 1 || a.Round < 2 {
+	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Version != 1 || a.Round < 2 || a.Verification != "required" {
 		return a, ErrConflict
 	}
 	switch a.Mode {
@@ -109,11 +109,26 @@ func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 	default:
 		return a, ErrConflict
 	}
-	l := a.Lineage
-	if l.Project != r.Project || l.Goal != r.Goal || l.Task != r.Task || !validKey(l.SourceRun) || !validKey(l.PreviousRun) || l.ImplementationDigest == [32]byte{} || l.ImplementationDigest != r.Material.Inputs["implementation"].Digest {
+	if err := validateFixInputLineage(r, a); err != nil {
 		return a, ErrConflict
 	}
 	return a, nil
+}
+
+// Input lineage binds the assignment to this exact work and implementation;
+// validating its wire shape or mode alone does not establish that authority.
+func validateFixInputLineage(r NodeRunRequest, a FixAssignmentMaterial) error {
+	l := a.Lineage
+	if l.Project != r.Project || l.Goal != r.Goal || l.Task != r.Task {
+		return ErrConflict
+	}
+	if !validKey(l.SourceRun) || !validKey(l.PreviousRun) {
+		return ErrConflict
+	}
+	if l.ImplementationDigest == [32]byte{} || l.ImplementationDigest != r.Material.Inputs["implementation"].Digest {
+		return ErrConflict
+	}
+	return nil
 }
 
 func validateReviewFixMaterial(r NodeRunRequest) error {

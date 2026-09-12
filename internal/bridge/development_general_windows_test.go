@@ -105,7 +105,7 @@ func serveGeneralDevelopment(t *testing.T, w http.ResponseWriter, raw []byte) bo
 		if strings.Contains(string(raw), "revised_artifact") {
 			contract = "revised_artifact"
 		}
-		fmt.Fprint(w, developmentStream(fmt.Sprintf(`{"contract":%q,"summary":"batch and process complete","reference":"submission"}`, contract), "", ""))
+		fmt.Fprint(w, developmentStream(fmt.Sprintf(`{"contract":%q,"summary":"batch and process complete","reference":"submission","dispositions":[{"finding":"f","status":"applied","evidence":"verified source and repair record"}]}`, contract), "", ""))
 		t.Logf("native scenario %s: 5 Tool calls (2 batch patch, 1 process, 2 explicit range reads), 6 model turns; request bytes=%d; fixture usage=3 input/7 output tokens per turn (not a performance claim)", suffix, len(raw))
 		return true
 	}

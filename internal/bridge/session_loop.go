@@ -53,7 +53,6 @@ type developmentSession struct {
 	observation sessionObservation
 	gates       map[string]*sessionGate
 	processes   map[string]*sessionProcess
-	triages     map[string]*sessionTriage
 	done        chan struct{}
 	cancel      context.CancelFunc
 }

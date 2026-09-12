@@ -81,7 +81,7 @@ func TestFixSubsequentRoundKeepsImplementationAuthor(t *testing.T) {
 	}
 	a.Lineage.PreviousRun = string(first.ID)
 	a.Lineage.PreviousNodeRun = c.Request.RunID
-	a, err = flow.NewFixAssignment(a.Review, []flow.ConfirmedFinding{{ID: "f", Kind: "local"}}, a.Lineage, a.Round+1)
+	a, err = flow.NewFixAssignment(a.Review, a.Lineage, a.Round+1)
 	if err != nil {
 		t.Fatal(err)
 	}

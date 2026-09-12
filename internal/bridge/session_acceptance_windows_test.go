@@ -149,7 +149,7 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 	}
 	output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 	if write {
-		output = `{"contract":"implementation_result","summary":"source written","reference":"not-authority"}`
+		output = `{"contract":"implementation_result","summary":"source written","reference":"not-authority","dispositions":[{"finding":"finding","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
 		if strings.Contains(string(raw), "revised_artifact") {
 			output = strings.ReplaceAll(output, "implementation_result", "revised_artifact")
 		}
