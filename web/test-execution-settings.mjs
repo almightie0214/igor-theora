@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { policyDraft, defaultLimits, unsupportedLimits, unsupportedSources, limitsSummary } from './execution-settings.js';
-const defaults = { Concurrency: 1, Budget: { MaxSteps: null, InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
+const defaults = { Concurrency: 1, Budget: { InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
 const context = { Defaults: defaults, CrewCeiling: { Concurrency: 4, Budget: {} }, ProjectCeiling: { Concurrency: 2, Budget: {} } };
 const values = { Concurrency: '1' };
 assert.deepEqual(policyDraft(values, context), defaults);
@@ -15,7 +15,7 @@ assert.equal(policyDraft(values, context, current).Budget.InputTokens, 0, 'ordin
 assert.deepEqual(current.Budget, { ...defaults.Budget, InputTokens: 0 });
 console.log('PASS: unlimited product time, both ceilings and other resource limit preservation');
 
-for (const key of ['MaxSteps', 'InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros']) {
+for (const key of ['InputTokens', 'OutputTokens', 'ReasoningTokens', 'CostMicros']) {
   for (const value of [0, 7]) {
     const existing = structuredClone(defaults); existing.Budget[key] = value;
     const reset = defaultLimits(context, existing);

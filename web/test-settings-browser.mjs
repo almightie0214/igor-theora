@@ -21,7 +21,7 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     const shell = mountShell(document.querySelector('#app'));
     shell.navigate('settings'); shell.settings('execution');
     window.settingsCalls = []; window.settingsFailure = ''; window.settingsMutable = true;
-    window.settingsDefaults = { Concurrency: 1, Budget: { MaxSteps:null, InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null, WallMilliseconds:null } };
+    window.settingsDefaults = { Concurrency: 1, Budget: {  InputTokens:null, OutputTokens:null, ReasoningTokens:null, CostMicros:null, WallMilliseconds:null } };
     window.settingsPolicy = { Project:'project', Revision:0 };
     window.settingsCrew = {Concurrency:3,Budget:{}}; window.settingsProject = {Concurrency:2,Budget:{}};
     const api = async (route, body) => {
@@ -51,7 +51,6 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await shot('normal');
   await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
   await wait('settingsPolicy.Revision === 1 && !document.querySelector("[data-policy-fields]").disabled');
-  assert.equal(await evaluate('settingsPolicy.Limits.Budget.MaxSteps'), null);
   assert.equal(await evaluate('settingsPolicy.Limits.Budget.WallMilliseconds'), null);
   await evaluate(`document.querySelector('#policy-concurrency').value='2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input',{bubbles:true})); settingsPolicy={...settingsPolicy,Revision:3}; settingsView.refresh()`);
   await wait('document.querySelector("[data-policy-draft-status]").textContent.includes("충돌")');
@@ -80,7 +79,7 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
   await wait('document.querySelector("[data-policy-support]").textContent.includes("차단")');
   await shot('unsupported');
   for (const value of [0, 7]) {
-    await evaluate(`settingsPolicy.Limits.Budget = {...settingsDefaults.Budget, MaxSteps:${value}, InputTokens:${value}, OutputTokens:${value}, ReasoningTokens:${value}, CostMicros:${value}}; settingsView.refresh()`);
+    await evaluate(`settingsPolicy.Limits.Budget = {...settingsDefaults.Budget, InputTokens:${value}, OutputTokens:${value}, ReasoningTokens:${value}, CostMicros:${value}}; settingsView.refresh()`);
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     await evaluate('document.querySelector("[data-policy-default]").click()');
     assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), false);
@@ -93,7 +92,7 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     await wait(`settingsPolicy.Revision === ${revision + 1} && !document.querySelector("[data-policy-fields]").disabled`);
     assert.equal(await evaluate('settingsPolicy.Limits.Concurrency'), value === 7 ? 2 : 1);
     assert.equal(await evaluate('settingsPolicy.Limits.Budget.WallMilliseconds'), null);
-    for (const key of ['MaxSteps','InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
+    for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) assert.equal(await evaluate(`settingsPolicy.Limits.Budget.${key}`), value);
   }
   for (const source of ['settingsCrew', 'settingsProject']) for (const key of ['InputTokens','OutputTokens','ReasoningTokens','CostMicros']) for (const value of [0,7]) {
     await evaluate(`settingsPolicy.Limits.Budget = structuredClone(settingsDefaults.Budget); settingsCrew.Budget={}; settingsProject.Budget={WallMilliseconds:7200000}; ${source}.Budget.${key}=${value}; settingsView.refresh()`);

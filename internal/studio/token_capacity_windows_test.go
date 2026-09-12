@@ -110,20 +110,3 @@ func TestTokenConductorRetainsUnansweredHTTPIntent(t *testing.T) {
 		t.Fatal(selections, err)
 	}
 }
-
-func TestTokenSupervisionHonorsZeroStepCapBeforeReservation(t *testing.T) {
-	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, route *admittedRoute) {
-		tokenPolicyFixture(t, c, route)
-		c.Budget.MaxSteps = &BudgetLimit{Value: 0, Source: "operator", Principal: "operator", Reason: "zero-call probe"}
-	})
-	reserve.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
-		t.Fatal("reserved beyond explicit step cap")
-		return ReservationResult{}, nil
-	}
-	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
-	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}}
-	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
-	if err != nil || result.Outcome != "budget_exhausted" || result.Budget.Reason != "step_limit" {
-		t.Fatal(result.Outcome, result.Budget, err)
-	}
-}

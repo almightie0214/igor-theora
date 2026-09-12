@@ -25,8 +25,8 @@
 
 ## Budget·capacity 보존
 
-`ExecutionBudget`의 여섯 차원은 Studio `BudgetSnapshot`의 ceiling에 대응한다. `nil`은 미지정이고
-`MaxSteps`도 숨은 기본값 없이 count-unbounded다. 명시적 0은 해당 자원 사용을 허용하지 않는다.
+`ExecutionBudget`의 다섯 자원 차원은 Studio `BudgetSnapshot`의 ceiling에 대응한다. `nil`은 미지정이고
+명시적 0은 해당 자원 사용을 허용하지 않는다. 스텝 수는 계량값이며 예산 설정·차단 조건에 포함하지 않는다.
 유한한 Crew 또는 Project 상한이 있으면 그 차원을 미지정으로 우회할 수 없다.
 
 설정은 새 admission에 사용할 policy이며 balance나 충전 command가 아니다. Studio의 기존

@@ -34,9 +34,8 @@ func TestTokenCheckpointBoundaries(t *testing.T) {
 		{"submitted-repeated-error", 10, false, "repeated_error", 3, 2},
 		{"submitted-repeated-error-reopen", 10, false, "repeated_error", 3, 2},
 		{"unknown-before-next-call", 8, true, "", 1, 1},
-		{"step-cap-at-final", 10, false, "", 2, 1},
-		{"cached-assessment-at-step-cap-reopen", 10, false, "complete", 2, 2},
-		{"cached-response-at-step-cap-reopen", 10, false, "complete", 2, 2},
+		{"cached-assessment-reopen", 10, false, "complete", 2, 2},
+		{"cached-response-reopen", 10, false, "complete", 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testTokenCheckpoint(t, tc) })
 	}
@@ -46,12 +45,6 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 	t.Helper()
 	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) {
 		tokenPolicyFixture(t, c, r)
-		if tc.name == "step-cap-at-final" {
-			c.Budget.MaxSteps = &BudgetLimit{Value: 3, Source: "fixture", Principal: "operator", Reason: "bounded call probe"}
-		}
-		if strings.HasPrefix(tc.name, "cached-") {
-			c.Budget.MaxSteps = &BudgetLimit{Value: 4, Source: "fixture", Principal: "operator", Reason: "bounded cached assessment probe"}
-		}
 	})
 	ledger := tokenCheckpointLedger{fault: tokenCheckpointFault(tc.name)}
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}, AllocationPort: &TokenAllocationPort{
@@ -86,7 +79,7 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		if !errors.Is(err, ErrRunWaiting) {
 			t.Fatal("expected lost grant response", err)
 		}
-		if tc.name == "cached-response-at-step-cap-reopen" {
+		if tc.name == "cached-response-reopen" {
 			if _, err := s.db.Exec(`DROP TRIGGER fixture_token_result_fault`); err != nil {
 				t.Fatal(err)
 			}
@@ -115,10 +108,10 @@ type tokenCheckpointLedger struct {
 }
 
 func tokenCheckpointFault(name string) string {
-	if name == "cached-assessment-at-step-cap-reopen" {
+	if name == "cached-assessment-reopen" {
 		return "before"
 	}
-	if name == "cached-response-at-step-cap-reopen" {
+	if name == "cached-response-reopen" {
 		return ""
 	}
 	if strings.HasSuffix(name, "reopen") {
@@ -153,7 +146,7 @@ func (l *tokenCheckpointLedger) grant(_ context.Context, request budgetplan.Requ
 
 func injectTokenResponseFault(t *testing.T, s *Store, name string, ordinal int) {
 	t.Helper()
-	if name != "cached-response-at-step-cap-reopen" || ordinal != 2 {
+	if name != "cached-response-reopen" || ordinal != 2 {
 		return
 	}
 	_, err := s.db.Exec(`CREATE TRIGGER fixture_token_result_fault BEFORE INSERT ON studio_token_results BEGIN SELECT RAISE(ABORT,'fixture response persisted before assessment interruption'); END`)
@@ -179,9 +172,6 @@ func assertTokenCheckpointOutcome(t *testing.T, tc tokenCheckpointCase, result L
 	}
 	if tc.state == "recovery_required" {
 		assertTokenStop(t, result, "token_supervision_recovery_required")
-	}
-	if tc.name == "step-cap-at-final" {
-		assertTokenStop(t, result, "step_limit")
 	}
 }
 

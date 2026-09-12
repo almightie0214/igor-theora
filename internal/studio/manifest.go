@@ -52,7 +52,6 @@ type BudgetSnapshot struct {
 	// cumulative ceilings; it never erases consumption.
 	PreviousRun      AgentRunID
 	Source           string
-	MaxSteps         *BudgetLimit
 	InputTokens      *BudgetLimit
 	OutputTokens     *BudgetLimit
 	ReasoningTokens  *BudgetLimit
@@ -133,7 +132,7 @@ func validateBudget(b BudgetSnapshot) error {
 	if err := validatePricing(b.Pricing); err != nil {
 		return err
 	}
-	for _, limit := range []*BudgetLimit{b.MaxSteps, b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
+	for _, limit := range []*BudgetLimit{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
 		if limit == nil {
 			continue
 		}

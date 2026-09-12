@@ -131,9 +131,6 @@ func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 	if reached(s.Limits.WallMilliseconds, s.WallMilliseconds) {
 		return "time_limit"
 	}
-	if reached(s.Limits.MaxSteps, s.Steps) {
-		return "step_limit"
-	}
 	return ""
 }
 

@@ -26,7 +26,6 @@ func claimBudget(policy flow.ExecutionPolicyReceipt, budget studio.BudgetSnapsho
 		return &studio.BudgetLimit{Value: *ceiling, Source: source, Principal: "Flow", Reason: "approved execution budget ceiling"}
 	}
 	b := policy.Limits.Budget
-	budget.MaxSteps = capLimit(budget.MaxSteps, b.MaxSteps)
 	budget.InputTokens = capLimit(budget.InputTokens, b.InputTokens)
 	budget.OutputTokens = capLimit(budget.OutputTokens, b.OutputTokens)
 	budget.ReasoningTokens = capLimit(budget.ReasoningTokens, b.ReasoningTokens)

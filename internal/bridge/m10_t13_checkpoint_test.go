@@ -22,7 +22,7 @@ func TestM10T13InheritedCheckpointReachesFlowSuccessor(t *testing.T) {
 	want := studio.ProgressCheckpoint{Step: 3, Invocation: "run-a-inv-3", ContextView: "run-a-view", Signal: "new_normalized_tool_material"}
 	m := studio.RunManifest{ID: "run-b", Digest: [32]byte{1}}
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "budget_exhausted",
-		Budget: &studio.BudgetSummary{Reason: "step_limit", Resumable: true, Checkpoint: want, CheckpointRun: "run-a", RemainingWork: "finish admitted work"}}
+		Budget: &studio.BudgetSummary{Reason: "token_limit", Resumable: true, Checkpoint: want, CheckpointRun: "run-a", RemainingWork: "finish admitted work"}}
 	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil)
 	if err != nil {
 		t.Fatal(err)

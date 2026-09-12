@@ -12,11 +12,10 @@ var ErrExecutionPolicyAuthority = errors.New("execution_policy_authority_require
 var ErrExecutionPolicyStale = errors.New("execution_policy_stale: query current revision")
 
 // ExecutionBudget defines new admission ceilings, not a balance or a refill.
-// Nil is explicitly unbounded (including MaxSteps); a pointer to zero denies
+// Nil is explicitly unbounded; a pointer to zero denies
 // consumption. Composition maps these ceilings to Studio's metered snapshot,
 // preserving provenance and its cumulative accounting/unknown-effect fences.
 type ExecutionBudget struct {
-	MaxSteps         *uint64
 	InputTokens      *uint64
 	OutputTokens     *uint64
 	ReasoningTokens  *uint64
@@ -88,7 +87,7 @@ func validateExecutionLimits(limits, ceiling ExecutionLimits) error {
 }
 
 func (b ExecutionBudget) values() []*uint64 {
-	return []*uint64{b.MaxSteps, b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds}
+	return []*uint64{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds}
 }
 
 // detached preserves unset and explicit zero without sharing pointers with the
@@ -103,7 +102,7 @@ func (l ExecutionLimits) detached() ExecutionLimits {
 	}
 	b := l.Budget
 	l.Budget = ExecutionBudget{
-		MaxSteps: copyValue(b.MaxSteps), InputTokens: copyValue(b.InputTokens),
+		InputTokens:  copyValue(b.InputTokens),
 		OutputTokens: copyValue(b.OutputTokens), ReasoningTokens: copyValue(b.ReasoningTokens),
 		CostMicros: copyValue(b.CostMicros), WallMilliseconds: copyValue(b.WallMilliseconds),
 	}

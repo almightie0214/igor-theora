@@ -58,7 +58,7 @@ func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	c := productionExample(t, rt, one, two, oc, tc)
-	c.Binding.Budget.MaxSteps = &studio.BudgetLimit{Value: 0, Source: "request", Principal: "operator", Reason: "zero-step probe"}
+	c.Binding.Budget.WallMilliseconds = &studio.BudgetLimit{Value: 0, Source: "request", Principal: "operator", Reason: "zero-time probe"}
 	r, err := rt.runNodeRun(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestProductionNodeRunBudgetStopClassification(t *testing.T) {
 	if err = json.Unmarshal([]byte(settled.BudgetEvidence), &budget); err != nil {
 		t.Fatal(err)
 	}
-	if budget.Reason != "step_limit" || !budget.Resumable {
+	if budget.Reason != "time_limit" || !budget.Resumable {
 		t.Fatal("Flow lost budget suspension", budget.Reason)
 	}
 }

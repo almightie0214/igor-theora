@@ -8,8 +8,8 @@ func executionDefaults(crew, project flow.ExecutionLimits) flow.ExecutionLimits 
 	limits := flow.ExecutionLimits{Concurrency: 1}
 	limits.Concurrency = min(limits.Concurrency, crew.Concurrency, project.Concurrency)
 	for _, ceiling := range []flow.ExecutionBudget{crew.Budget, project.Budget} {
-		values := []*uint64{ceiling.MaxSteps, ceiling.InputTokens, ceiling.OutputTokens, ceiling.ReasoningTokens, ceiling.CostMicros, ceiling.WallMilliseconds}
-		targets := []**uint64{&limits.Budget.MaxSteps, &limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros, &limits.Budget.WallMilliseconds}
+		values := []*uint64{ceiling.InputTokens, ceiling.OutputTokens, ceiling.ReasoningTokens, ceiling.CostMicros, ceiling.WallMilliseconds}
+		targets := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros, &limits.Budget.WallMilliseconds}
 		for i, value := range values {
 			if value != nil && (*targets[i] == nil || *value < **targets[i]) {
 				copy := *value

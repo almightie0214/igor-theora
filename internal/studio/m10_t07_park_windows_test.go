@@ -9,7 +9,7 @@ import (
 )
 
 func TestM10T07ContextParkBudgetRecovery(t *testing.T) {
-	for _, reason := range []string{"time_limit", "step_limit", string(ContextCapacityExceeded)} {
+	for _, reason := range []string{"time_limit", string(ContextCapacityExceeded)} {
 		t.Run(reason, func(t *testing.T) {
 			ctx := context.Background()
 			failed := errors.New("settlement response lost")
@@ -51,8 +51,6 @@ func setM10ParkBudget(t *testing.T, s *Store, run AgentRunID, reason string) {
 	case "time_limit":
 		b.Limits.WallMilliseconds = &BudgetLimit{Value: 1000}
 		b.WallMilliseconds = 1112
-	case "step_limit":
-		b.Limits.MaxSteps = &BudgetLimit{Value: b.Steps}
 	}
 	raw, err = json.Marshal(b)
 	if err != nil {

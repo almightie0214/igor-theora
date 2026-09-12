@@ -9,7 +9,7 @@ import (
 )
 
 func TestCodexPreparationPreservesBudgetStop(t *testing.T) {
-	for _, kind := range []string{"step_limit", "time_limit"} {
+	for _, kind := range []string{"time_limit"} {
 		t.Run(kind, func(t *testing.T) { testCodexPreparationBudget(t, kind) })
 	}
 }
@@ -18,10 +18,9 @@ func testCodexPreparationBudget(t *testing.T, kind string) {
 	t.Helper()
 	s, base, port := productionRouteSetup(t, false)
 	limit := &BudgetLimit{Source: "request", Principal: "operator", Reason: "explicit probe"}
-	budget := BudgetSnapshot{Source: "request", MaxSteps: limit}
+	budget := BudgetSnapshot{Source: "request", WallMilliseconds: limit}
 	if kind == "time_limit" {
 		limit.Value = 1000
-		budget.MaxSteps = nil
 		budget.WallMilliseconds = limit
 	}
 	c := budgetRun(t, s, LoopCommand{Lane: base.Lane, Run: base.Run, Progress: ProgressPolicy{Revision: "probe", WindowSteps: 10}}, budget)

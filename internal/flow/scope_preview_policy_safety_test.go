@@ -88,7 +88,7 @@ func TestScopePreviewProjectPolicyPreservesOtherReasons(t *testing.T) {
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	previewPolicy(t, r, ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{MaxSteps: policyValue(0)}})
+	previewPolicy(t, r, ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{InputTokens: policyValue(0)}})
 	caller, _ := policyFixture()
 	if _, err = r.SetExecutionPaused(context.Background(), caller, SetExecutionPausedCommand{Project: b.Project, CommandID: "pause", ExpectedScopeRevision: 1, Paused: true, Reason: "drain"}); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestScopeApprovalProjectPolicySemanticFenceAndReplay(t *testing.T) {
 			command := scopeApprovalDraft(t, r, request, "old-preview")
 			limits := ExecutionLimits{Concurrency: 1}
 			if change == "budget" {
-				limits.Budget.MaxSteps = policyValue(0)
+				limits.Budget.InputTokens = policyValue(0)
 			}
 			previewPolicy(t, r, limits)
 			_, err := r.ApproveExecutionScope(ctx, command)
@@ -165,7 +165,7 @@ func TestScopeApprovalProjectPolicySemanticFenceAndReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			previewPolicy(t, r, ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{MaxSteps: policyValue(20)}})
+			previewPolicy(t, r, ExecutionLimits{Concurrency: 2, Budget: ExecutionBudget{InputTokens: policyValue(20)}})
 			assertScopeApprovalReplay(t, r, fresh, receipt)
 		})
 	}

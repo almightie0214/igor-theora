@@ -129,8 +129,8 @@ rechecks selected options, catalog, current binding and context before HTTP.
 
 There is no alternate strict or opt-in policy path. Remote hard output/reasoning/token caps and actual
 monetary caps remain unavailable. Stream close never proves remote termination,
-and unknown meters/effects/settlement holds survive. Unset max_steps remains
-count-unbounded; none of the local capacity values below is a step ceiling.
+and unknown meters/effects/settlement holds survive. Step counts are telemetry;
+there is no step ceiling in configuration, admission or execution.
 
 The current contract uses one empirical full-envelope estimator. It measures
 final escaped JSON, including Tool schemas and results, using the larger of

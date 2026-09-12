@@ -140,7 +140,7 @@ func TestScopeClaimPolicySnapshotAndZeroBudget(t *testing.T) {
 	}
 	policy := first.Request.ExecutionPolicy
 	limits := policy.Limits.detached()
-	limits.Budget.MaxSteps = policyValue(0)
+	limits.Budget.InputTokens = policyValue(0)
 	_, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "zero", ExpectedRevision: 1, Limits: limits, Reason: "stop consumption"})
 	if err != nil {
 		t.Fatal(err)

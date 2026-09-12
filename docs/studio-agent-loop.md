@@ -29,7 +29,7 @@ Base `d9a95851345b3b63fc9f2c5653d4f358b36a9f61`, 작업 M5-T17. 변경 source는
 
 ## Progress checkpoint와 lease
 
-`LoopCommand.Progress = ProgressPolicy{Revision, WindowSteps}`는 trusted Role/request composition이 명시하며 loop request에 불변 저장된다. 미지정/0 interval은 HTTP 전에 거부한다. Interval은 총 step cap이 아니다. `max_steps` unset 실행은 진전이 계속되면 횟수만으로 멈추지 않는다.
+`LoopCommand.Progress = ProgressPolicy{Revision, WindowSteps}`는 trusted Role/request composition이 명시하며 loop request에 불변 저장된다. 미지정/0 interval은 HTTP 전에 거부한다. Interval은 총 step cap이 아니다. 스텝 수는 실행 상한으로 사용하지 않는다.
 
 `LoopResult.Progress`와 `Store.ProgressCheckpoint(ctx, lane, run, step)`는 Step/Invocation/ToolCall 수, exact invocation/call 및 context view, generation, 관찰 구간, no-progress action과 Agent report를 제공한다. 각 정상 행동 주기의 checkpoint는 `studio_progress`에 append-only로 저장한 뒤 다음 호출을 허용한다. 중단된 주기의 HTTP/Tool evidence는 기존 dispatch journal에 남으며 checkpoint가 없어도 blind replay하지 않는다.
 

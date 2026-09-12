@@ -30,7 +30,7 @@ unchanged, stale-ancestor or foreign requests fail. Unknown effects remain parke
 and retain their source/receipt identities. Context decisions do not release Flow
 holds or change lifecycle owners. After no-send settlement, context park recovery
 preserves an independently exhausted lifetime budget (`budget_exhausted` with
-`time_limit` or `step_limit`) and the same suspend checkpoint signal. Only a
+`time_limit`) and the same suspend checkpoint signal. Only a
 non-exhausted budget terminates as `context_capacity_exceeded`. Active recovery
 and terminal replay preserve the original dispatch, meter and Tool history;
 unresolved usage, effects or settlement still fence completion. The regression

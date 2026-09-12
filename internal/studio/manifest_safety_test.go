@@ -76,7 +76,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 		func(c *AdmissionCommand) { c.Origin.Kind = OriginRoom },
 		func(c *AdmissionCommand) { c.Origin.Room = &RoomRequestOrigin{RequestID: "room"} },
 		func(c *AdmissionCommand) { c.Crew = CrewMaterial{} },
-		func(c *AdmissionCommand) { c.Budget.MaxSteps = &BudgetLimit{Value: 50} },
+		func(c *AdmissionCommand) { c.Budget.InputTokens = &BudgetLimit{Value: 50} },
 		func(c *AdmissionCommand) { c.Execution.ScopeDigest = [32]byte{} },
 	} {
 		bad := c
@@ -85,7 +85,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 			t.Fatal("accepted invalid admission")
 		}
 	}
-	c.Budget.MaxSteps = &BudgetLimit{Value: 0, Source: "policy", Principal: "operator", Reason: "probe"}
+	c.Budget.InputTokens = &BudgetLimit{Value: 0, Source: "policy", Principal: "operator", Reason: "probe"}
 	m, err := s.Admit(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Manifest(ctx, c.Lane, m.ID)
-	if err != nil || !reflect.DeepEqual(m, got) || got.Admission.Budget.MaxSteps.Value != 0 {
+	if err != nil || !reflect.DeepEqual(m, got) || got.Admission.Budget.InputTokens.Value != 0 {
 		t.Fatal("config drift", err)
 	}
 }

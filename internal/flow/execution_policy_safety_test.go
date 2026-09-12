@@ -198,7 +198,7 @@ func TestExecutionPolicyRevocationAndDetachedQuery(t *testing.T) {
 	}
 	*first.Limits.Budget.InputTokens = 999
 	active, err := r.QueryExecutionPolicy(ctx, caller, c.Project, 0)
-	if err != nil || *active.Limits.Budget.InputTokens != 50 || active.Limits.Budget.MaxSteps != nil {
+	if err != nil || *active.Limits.Budget.InputTokens != 50 || active.Limits.Budget.OutputTokens != nil {
 		t.Fatal(active, err)
 	}
 	r.Shutdown()

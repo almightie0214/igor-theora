@@ -526,7 +526,7 @@ B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run iden
 
 ## Agent Run과 행동 예산
 
-관리형 Implementer, Reviewer와 Fixer에는 작은 전역 `max_steps` 기본값을 두지 않는다. 미지정 step ceiling은 count-unbounded를 의미하며, Studio나 Provider Adapter가 임의로 `20`, `50` 같은 값으로 바꾸지 않는다.
+관리형 Implementer, Reviewer와 Fixer의 스텝 수는 telemetry이며 실행 상한이 아니다. `max_steps` 설정과 실행 차단 경로는 없으며 Studio나 Provider Adapter가 횟수 상한을 추가하지 않는다.
 
 Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 이어간다. 명시적인 token·비용·시간·step 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
 

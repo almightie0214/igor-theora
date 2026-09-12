@@ -64,8 +64,8 @@ effect history and refuses unresolved effects/settlements. Capacity refusals are
 resumable only under the existing budget rules. Other configuration/private
 refusals require correction and a new admission. A completed park is idempotent.
 
-An independently exhausted step or wall allowance remains `budget_exhausted`
-through this cleanup, with its `step_limit`/`time_limit` checkpoint and budget
+An independently exhausted wall allowance remains `budget_exhausted`
+through this cleanup, with its `time_limit` checkpoint and budget
 resumability. The context refusal still records why no wire was dispatched; it
 does not replace the budget outcome. Recovery returns the same saved budget
 result. Failure to persist any terminal or recovered park instead returns

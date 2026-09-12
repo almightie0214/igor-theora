@@ -40,8 +40,6 @@ func (s *Store) nativeBudgetStop(ctx context.Context, c LoopCommand, r *LoopResu
 	reason := ""
 	if reached(budget.Limits.WallMilliseconds, budget.WallMilliseconds) {
 		reason = "time_limit"
-	} else if reached(budget.Limits.MaxSteps, budget.Steps) {
-		reason = "step_limit"
 	}
 	if reason == "" {
 		return false, nil
@@ -56,7 +54,7 @@ func (b BudgetSummary) cappedMeterUnknown() bool {
 	return (b.Limits.CostMicros != nil && b.CostMicros == nil) || (b.Limits.ReasoningTokens != nil && b.ReasoningTokens == nil)
 }
 
-// Step admission constrains another provider invocation, not consumption of an
+// Resource admission constrains another provider invocation, not consumption of an
 // already charged response. All effect/usage/settlement fences still run first.
 func (s *Store) nativeTurnAdmission(ctx context.Context, c LoopCommand, r *LoopResult) (bool, error) {
 	candidate := *r

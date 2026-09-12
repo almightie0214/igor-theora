@@ -14,11 +14,11 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (f *sessionFixture) startOnly(t *testing.T, steps *uint64) {
+func (f *sessionFixture) startOnly(t *testing.T) {
 	f.bundle.Tasks = f.bundle.Tasks[:1]
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "one-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{Concurrency: 2, Budget: flow.ExecutionBudget{MaxSteps: steps}}, Reason: "fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
 	var p flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &p)
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "one-scope", Selection: p.Selection, ExpectedGraphs: p.Graphs, PreviewDigest: p.CandidateDigest}, nil)
@@ -60,7 +60,7 @@ func (f *sessionFixture) reopen(t *testing.T) {
 
 func TestSessionGateShutdownFreshReentry(t *testing.T) {
 	f := newSessionFixture(t)
-	f.startOnly(t, nil)
+	f.startOnly(t)
 	old := f.waitGate(t)
 	if os.Getenv("THEORA_SESSION_BROWSER") == "1" {
 		f.browser(t, "gate-proposal", map[string]any{"run": old.Run})
@@ -101,47 +101,6 @@ func TestSessionGateShutdownFreshReentry(t *testing.T) {
 		t.Fatal("old candidate approval accepted")
 	}
 	t.Log("Gate wait drained; pause persisted; old Gate resume denied; fresh owner reentry generated new approval scope")
-}
-
-func TestSessionImplementationBudgetContinuation(t *testing.T) {
-	f := newSessionFixture(t)
-	limit := uint64(1)
-	f.startOnly(t, &limit)
-	deadline := time.Now().Add(30 * time.Second)
-	var first string
-	for time.Now().Before(deadline) {
-		var q flow.RuntimeQuery
-		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &q)
-		n := q.Nodes["A-implement"]
-		if n.RunState == "suspended" {
-			first = n.LatestRun
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if first == "" {
-		t.Fatal("budget park absent")
-	}
-	prior := developmentManifest(t, f.server.runtime, first)
-	limit = 4
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "more-budget", ExpectedRevision: 1, Limits: flow.ExecutionLimits{Concurrency: 2, Budget: flow.ExecutionBudget{MaxSteps: &limit}}, Reason: "explicit remaining work"}, nil)
-	f.api(t, "/api/development/resume", flow.ResumeParkedCommand{Project: "project", CommandID: "continue", ExpectedRun: first, BudgetReference: "remaining-work-budget"}, nil)
-	gate := f.waitGate(t)
-	if gate.Run == "" {
-		t.Fatal("continued implementation did not prepare")
-	}
-	q, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", "goal")
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := developmentManifest(t, f.server.runtime, q.Nodes["A-implement"].LatestRun)
-	if next.ID == prior.ID || next.Admission.Lane != prior.Admission.Lane || next.Admission.Execution.Workspace != prior.Admission.Execution.Workspace || next.Admission.CrewDigest != prior.Admission.CrewDigest || next.Admission.Budget.PreviousRun != prior.ID {
-		t.Fatal("continuation replaced exact ownership")
-	}
-	if prior.Admission.Budget.MaxSteps.Value != 1 || next.Admission.Budget.MaxSteps.Value != 4 {
-		t.Fatal("budget snapshot mutation")
-	}
-	t.Log("settled ReplayUnknown checkpoint explicitly resumed with exact workspace/Lane/Crew and cumulative budget predecessor")
 }
 
 func TestSessionShutdownUnknownPreserved(t *testing.T) {
