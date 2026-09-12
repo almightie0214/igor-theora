@@ -23,7 +23,7 @@ export function mountRoleCards(root, change, action) {
     const providers = [...new Set(accounts.filter(a => !a.Issue && a.CatalogRevision).map(a => a.Provider))];
     for (const card of cards.children) {
       const id = card.dataset.roleCard, draft = drafts.get(id);
-      const route = globalRoleRoute(draft?.route ?? roleDraft(current ?? {}, id));
+      const route = draft ? globalRoleRoute(draft.route) : roleDraft(current ?? {}, id);
       const registered = current?.Registry.Roles.some(r => r.ID === id);
       const models = route.Provider ? routeModels(route, accounts) : [];
       const choice = models.find(m => m.ID === route.Model), fast = fastOption(choice);
