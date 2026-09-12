@@ -10,21 +10,21 @@ import (
 )
 
 const tokenSupervisionSchema = `
-CREATE TABLE studio_token_checks (event TEXT PRIMARY KEY, run_id TEXT NOT NULL, request BLOB NOT NULL, exceeded INTEGER NOT NULL);
-CREATE TABLE studio_token_assessments (event TEXT PRIMARY KEY, account TEXT NOT NULL, run_id TEXT NOT NULL, invocation TEXT UNIQUE NOT NULL, request BLOB NOT NULL, crew BLOB NOT NULL);
-CREATE TABLE studio_token_requests (invocation TEXT PRIMARY KEY, request BLOB NOT NULL);
-CREATE TABLE studio_token_results (event TEXT PRIMARY KEY, assessment BLOB NOT NULL);
-CREATE TABLE studio_token_continuations (run_id TEXT NOT NULL, invocation TEXT NOT NULL, event TEXT NOT NULL, receipt BLOB NOT NULL, PRIMARY KEY(run_id,invocation));
-CREATE TRIGGER studio_token_continuations_no_update BEFORE UPDATE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
-CREATE TRIGGER studio_token_continuations_no_delete BEFORE DELETE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
-CREATE TRIGGER studio_token_checks_no_update BEFORE UPDATE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
-CREATE TRIGGER studio_token_checks_no_delete BEFORE DELETE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
-CREATE TRIGGER studio_token_assessments_no_update BEFORE UPDATE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
-CREATE TRIGGER studio_token_assessments_no_delete BEFORE DELETE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
-CREATE TRIGGER studio_token_requests_no_update BEFORE UPDATE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
-CREATE TRIGGER studio_token_requests_no_delete BEFORE DELETE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
-CREATE TRIGGER studio_token_results_no_update BEFORE UPDATE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
-CREATE TRIGGER studio_token_results_no_delete BEFORE DELETE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
+CREATE TABLE IF NOT EXISTS studio_token_checks (event TEXT PRIMARY KEY, run_id TEXT NOT NULL, request BLOB NOT NULL, exceeded INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS studio_token_assessments (event TEXT PRIMARY KEY, account TEXT NOT NULL, run_id TEXT NOT NULL, invocation TEXT UNIQUE NOT NULL, request BLOB NOT NULL, crew BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS studio_token_requests (invocation TEXT PRIMARY KEY, request BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS studio_token_results (event TEXT PRIMARY KEY, assessment BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS studio_token_continuations (run_id TEXT NOT NULL, invocation TEXT NOT NULL, event TEXT NOT NULL, receipt BLOB NOT NULL, PRIMARY KEY(run_id,invocation));
+CREATE TRIGGER IF NOT EXISTS studio_token_continuations_no_update BEFORE UPDATE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_continuations_no_delete BEFORE DELETE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_checks_no_update BEFORE UPDATE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_checks_no_delete BEFORE DELETE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_assessments_no_update BEFORE UPDATE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_assessments_no_delete BEFORE DELETE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_requests_no_update BEFORE UPDATE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_requests_no_delete BEFORE DELETE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_results_no_update BEFORE UPDATE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_results_no_delete BEFORE DELETE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
 `
 
 func (s *Store) recordTokenCheck(ctx context.Context, c LoopCommand, request budgetplan.Request, exceeded bool) error {

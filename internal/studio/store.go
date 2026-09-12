@@ -79,6 +79,9 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := validateLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema); err != nil {
+				return err
+			}
 			return validateRuntimeStorage(ctx, tx)
 		}
 		var partial int
