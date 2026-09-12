@@ -161,6 +161,9 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 }
 
 func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, error) {
+	if err := a.bindBudgetConductor(ctx, &b); err != nil {
+		return studio.RunManifest{}, err
+	}
 	var prepared PreparationArtifact
 	var gate flow.ReviewGateEvidence
 	if err := developmentInput(material, "preparation", &prepared); err != nil {

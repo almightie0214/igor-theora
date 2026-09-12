@@ -9,10 +9,13 @@ import (
 )
 
 type tokenWorkEvidence struct {
+	Admission     string
+	Review        *ReviewerPacket
+	Fix           *FixAdmission
 	ContextHead   string
 	Submission    *LoopOutput
-	ToolResults   []ToolResult
-	Task          *TaskMaterial
+	ToolResults   []tokenToolEvidence
+	Task          *tokenTaskEvidence
 	Checkpoint    ProgressCheckpoint
 	CheckpointRun AgentRunID
 	RemainingWork string
@@ -21,16 +24,16 @@ type tokenWorkEvidence struct {
 	Results []InvocationResult
 }
 
-func (s *Store) tokenObservation(ctx context.Context, c LoopCommand, r *LoopResult) (out budgetplan.Observation, err error) {
+func (s *Store) tokenObservation(ctx context.Context, c LoopCommand, r *LoopResult, detailed bool) (out budgetplan.Observation, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
-		out, err = tokenObservationTx(ctx, tx, c, r)
+		out, err = tokenObservationTx(ctx, tx, c, r, detailed)
 		return err
 	})
 	return
 }
 
-func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopResult) (out budgetplan.Observation, err error) {
+func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopResult, detailed bool) (out budgetplan.Observation, err error) {
 	if err = checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
 		return
 	}
@@ -53,7 +56,7 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if err != nil {
 		return
 	}
-	work := tokenWorkEvidence{Task: a.Origin.NodeRun.Material, Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
+	work := tokenWorkEvidence{Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
 	work.Submission = r.Output
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT view_id FROM studio_context_heads WHERE run_id=?),'')`, c.Run).Scan(&work.ContextHead)
 	if err != nil {
@@ -62,6 +65,12 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if r.Progress.Step != 0 {
 		work.Checkpoint, work.CheckpointRun = r.Progress, c.Run
 	}
+	out.Meter, out.Work = budgetplan.Digest(out.Samples), budgetplan.Digest(work)
+	if !detailed {
+		return
+	}
+	work.Task = tokenTaskContext(a.Origin.NodeRun.Material)
+	work.Review, work.Fix = a.Review, a.Fix
 	if work.Task == nil {
 		return out, ErrConflict
 	}
@@ -83,9 +92,7 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 			return
 		}
 	}
-	out.Meter = budgetplan.Digest(out.Samples)
 	out.Evidence, err = json.Marshal(work)
-	out.Work = budgetplan.Digest(work)
 	return
 }
 
@@ -105,9 +112,22 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		if result.Status == ToolEffectUnknown {
 			return budgetplan.ErrUnknown
 		}
-		work.ToolResults = append(work.ToolResults, result)
+		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: string(result.Output), Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error})
 	}
 	return nil
+}
+
+// Text is a readable projection; the exact bytes and digest remain in the
+// original Tool receipt. JSON's implicit base64 encoding is not model context.
+type tokenToolEvidence struct {
+	Run              AgentRunID
+	Invocation, Call string
+	Status           ToolStatus
+	Text             string
+	Digest           [32]byte
+	Size             int
+	Truncated        bool
+	Error            string
 }
 
 // No Studio writer can change settled usage/work between the final comparison
@@ -129,7 +149,7 @@ func (s *Store) guardTokenObservation(ctx context.Context, c LoopCommand, r *Loo
 	if err != nil {
 		return err
 	}
-	current, err := tokenObservationTx(ctx, tx, c, r)
+	current, err := tokenObservationTx(ctx, tx, c, r, false)
 	closeErr := tx.Rollback()
 	if err != nil {
 		return err

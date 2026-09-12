@@ -25,6 +25,9 @@ CREATE TRIGGER studio_token_results_no_delete BEFORE DELETE ON studio_token_resu
 `
 
 func (s *Store) recordTokenCheck(ctx context.Context, c LoopCommand, request budgetplan.Request, exceeded bool) error {
+	// Normal checkpoints retain counters and immutable references, not another
+	// copy of all historical consumption and work material.
+	request.Observation.Samples, request.Observation.Evidence = nil, nil
 	raw, _ := json.Marshal(request)
 	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {

@@ -57,6 +57,9 @@ func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand
 	}
 	id := "supervisor-" + request.ID
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http", Claim: c.Claim}
+	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
+		return out, err
+	}
 	selected, reserved, err := e.store.SelectCall(ctx, selection, e.reservations)
 	if err != nil {
 		return out, err

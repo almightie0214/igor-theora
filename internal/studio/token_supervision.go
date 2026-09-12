@@ -28,7 +28,7 @@ func (e *AgentExecutor) superviseTokens(ctx context.Context, c LoopCommand, inpu
 	if !validSupervisionPorts(c) {
 		return false, ErrUnavailable
 	}
-	observation, err := e.store.tokenObservation(ctx, c, r)
+	observation, err := e.store.tokenObservation(ctx, c, r, false)
 	if err != nil {
 		return false, err
 	}
@@ -57,13 +57,21 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 	if err != nil {
 		return false, err
 	}
-	if err := e.store.recordTokenCheck(ctx, c, request, needed); err != nil {
+	if err := e.store.recordTokenCheck(ctx, c, request, *request.Observation.Used > request.Allocation.Total); err != nil {
 		return false, err
 	}
 	if !needed {
 		appendBudgetCorrection(input, request.Allocation)
 		return false, nil
 	}
+	detailed, err := e.store.tokenObservation(ctx, c, r, true)
+	if err != nil {
+		return false, err
+	}
+	if detailed.Meter != request.Observation.Meter || detailed.Work != request.Observation.Work {
+		return false, budgetplan.ErrStale
+	}
+	request.Observation = detailed
 	request, err = e.store.prepareTokenAssessment(ctx, c, request)
 	if err != nil {
 		return false, err

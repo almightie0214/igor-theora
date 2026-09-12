@@ -52,7 +52,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	r.owner = c.Claim
 	r.cursor = c.cursor
 	if m.Admission.Budget.Allocation != nil {
-		if stopped, err := e.currentTokenAssessment(ctx, c, &InvocationRequest{}, &r); stopped || err != nil {
+		if stopped, err := e.admitWorkerTurn(ctx, c, &InvocationRequest{}, &r); stopped || err != nil {
 			if stopped {
 				err = e.finishNativeLoop(ctx, c, &r)
 			}
