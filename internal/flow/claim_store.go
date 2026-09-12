@@ -64,11 +64,15 @@ func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[No
 		return request, "", err
 	}
 	scope, policy, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
-	if err != nil || reason != "" {
+	if err != nil || reason != "" && reason != "capacity_wait" {
 		return request, reason, err
 	}
+	// Transferring an expired owner reuses its existing slot and policy.
 	if resumed, found, err := prepareResumedClaim(ctx, tx, c, scope, rt); found || err != nil {
 		return resumed, "", err
+	}
+	if reason != "" {
+		return request, reason, nil
 	}
 	return prepareFreshClaim(ctx, tx, c, scopes, rt, s, o, scope, policy)
 }

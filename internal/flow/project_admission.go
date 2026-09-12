@@ -45,12 +45,22 @@ func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resour
 		return empty, reason, err
 	}
 	scope, _, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
-	if err != nil || reason != "" {
+	if err != nil || reason != "" && reason != "capacity_wait" {
 		return empty, reason, err
 	}
+	// A full Project may still transfer ownership of a slot it already holds.
 	if waiting, found, err := prepareResumedClaim(ctx, tx, c, scope, rt); found || err != nil {
 		return waiting, "", err
 	}
+	if reason != "" {
+		return empty, reason, nil
+	}
+	return prepareFreshProjectClaim(ctx, tx, c, resources, rt, scope)
+}
+
+// Fresh candidate selection is separate from transferring existing ownership.
+func prepareFreshProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resources map[GoalID]map[NodeID]ExecutionResources, rt *runtimeState, scope ExecutionScopeReceipt) (ExecutionRequest, string, error) {
+	var empty ExecutionRequest
 	// Freeze retry time across selection and the Goal claim's final revalidation.
 	clock := *rt
 	now := rt.policy.Now()

@@ -4,9 +4,54 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestCallWaitRestartAtProjectCapacity(t *testing.T) {
+	for _, projectClaim := range []bool{false, true} {
+		t.Run(map[bool]string{false: "goal", true: "project"}[projectClaim], func(t *testing.T) {
+			ctx := context.Background()
+			r, original, db, runtime := callWaitFixture(t)
+			limits := ExecutionLimits{Concurrency: 1}
+			caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit", CrewCeiling: limits, ProjectCeiling: limits}
+			if _, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: original.Project, CommandID: "limit-to-occupancy", ExpectedRevision: 1, Limits: limits, Reason: "one existing slot"}); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := Open(ctx, db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := reopened.Initialize(ctx, runtime); err != nil {
+				t.Fatal(err)
+			}
+			claim := func(command string) (ClaimReceipt, error) {
+				if projectClaim {
+					return reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: command})
+				}
+				return reopened.Claim(ctx, ClaimCommand{Project: original.Project, Goal: original.Goal, CommandID: command})
+			}
+			resumed, err := claim("resume-at-capacity")
+			assertResumedIdentity(t, original, resumed, err)
+			assertTransferredClaim(t, original, *resumed.Request)
+			if !reflect.DeepEqual(original.ExecutionPolicy, resumed.Request.ExecutionPolicy) || !reflect.DeepEqual(original.Resources, resumed.Request.Resources) {
+				t.Fatal("transfer replaced the original policy or resources")
+			}
+			if _, err := reopened.ReadClaimMaterial(ctx, original); !errors.Is(err, ErrStaleRun) {
+				t.Fatal("old writer admitted", err)
+			}
+			next, err := claim("fresh-at-capacity")
+			if err != nil || next.Request != nil || next.Reason != "capacity_wait" {
+				t.Fatal("capacity fence for fresh claims lost", next, err)
+			}
+			var runs, slots int
+			if err := db.QueryRow(`SELECT (SELECT count(*) FROM flow_runs), (SELECT count(*) FROM flow_slots)`).Scan(&runs, &slots); err != nil || runs != 1 || slots != 1 {
+				t.Fatal("transfer added a Run or slot", runs, slots, err)
+			}
+		})
+	}
+}
 
 func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 	ctx := context.Background()
@@ -38,6 +83,49 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 	var count int
 	if err := db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=?`, b.Project).Scan(&count); err != nil || count != 1 {
 		t.Fatal("created replacement Run", count, err)
+	}
+}
+
+func TestCallWaitFullCapacityHonorsStopConditions(t *testing.T) {
+	for _, name := range []string{"goal-paused", "project-paused", "goal-zero-budget", "project-zero-budget"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			r, original, db, runtime := callWaitFixture(t)
+			limits := ExecutionLimits{Concurrency: 1}
+			paused := name == "goal-paused" || name == "project-paused"
+			if !paused {
+				limits.Budget.InputTokens = policyValue(0)
+			}
+			caller := ExecutionPolicyCaller{Project: original.Project, Principal: "operator", Operator: true, AuthorityRevision: "limit", CrewCeiling: limits, ProjectCeiling: limits}
+			_, err := r.UpdateExecutionPolicy(ctx, caller, UpdateExecutionPolicyCommand{Project: original.Project, CommandID: "limit", ExpectedRevision: 1, Limits: limits, Reason: "stop condition"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "execution_budget_exhausted"
+			if paused {
+				want = "execution_paused"
+				_, err = r.SetExecutionPaused(ctx, caller, SetExecutionPausedCommand{Project: original.Project, CommandID: "pause", ExpectedScopeRevision: original.ScopeRevision, Paused: true, Reason: "user pause"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			reopened, err := Open(ctx, db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = reopened.Initialize(ctx, runtime); err != nil {
+				t.Fatal(err)
+			}
+			var next ClaimReceipt
+			if name == "project-paused" || name == "project-zero-budget" {
+				next, err = reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "blocked-transfer"})
+			} else {
+				next, err = reopened.Claim(ctx, ClaimCommand{Project: original.Project, Goal: original.Goal, CommandID: "blocked-transfer"})
+			}
+			if err != nil || next.Request != nil || next.Reason != want {
+				t.Fatal("stop condition bypassed", next, err)
+			}
+		})
 	}
 }
 

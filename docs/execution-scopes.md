@@ -266,6 +266,10 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
   쓰고 Run/slot을 만들지 않는다. 먼저 claim된 Run은 계속 drain할 수 있으며 lease/settle은 막지 않는다.
   Claim receipt replay는 기존 실행 evidence만 반환한다. Pause 때 거부된 claim은 resume 뒤에도 같은
   receipt를 반환하므로 새 admission 시도에는 새 command identity를 쓴다.
+- 재시작 뒤 만료된 owner를 같은 Run으로 이어받는 claim은 기존 slot을 재사용하므로 Project
+  동시성 한도가 이미 차 있어도 허용한다. pause·현재 scope membership·정책 승인·명시적 zero
+  budget 검사는 유지한다. 원 Run의 policy·resource·사용량과 미정산 effect는 변경하지 않으며,
+  새 Run을 만드는 claim은 계속 현재 동시성 한도를 적용한다.
 - `QueryExecutionControl`은 Initialize 전에도 pause receipt, 현재 scope revision과 Project의 모든
   running/quarantined `ExistingRuns`를 단일 read transaction에서 반환한다. 범위 밖 Run도 남고
   `Included`는 현재 승인 membership 기준이다. Run 목록이 비었다는 사실은 scope/Goal 성공이 아니다.
