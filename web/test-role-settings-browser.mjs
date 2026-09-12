@@ -31,6 +31,9 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
         if (roleLost) throw new Error('reply lost');
       } else throw new Error('unavailable fixture route');
       if (route === '/api/studio/role/accounts') value.Accounts.push({ ...structuredClone(value.Accounts[0]), ID: 'account-b' }, { ID: 'foreign', Provider: 'another-provider', Protocol: 'another-protocol', CatalogRevision: 'other-catalog', Models: [{ ID: 'foreign-model', Efforts: ['low'], Tiers: [''] }] });
+      if (route === '/api/studio/role/validate' && value.Route.Tier === '') {
+        value = structuredClone(value); delete value.Route.Tier;
+      }
       return { ok: true, json: async () => structuredClone(value) };
     };
     document.querySelector('#task-project').value = 'project'; document.querySelector('#task-bearer').value = 'memory-only';
@@ -111,6 +114,16 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   await ready();
   assert.equal(await evaluate(`${field('fixer', 'Provider')}.disabled`), true);
   assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="reviewer").RequiredCapabilities'), ['text']);
+  const beforeStandard = await publications();
+  await evaluate('roleLost = true');
+  await choose('maestro-conductor', 'Tier', '');
+  await waitFor('!document.querySelector("[data-role-retry]").hidden');
+  const standardCommand = await evaluate('roleCalls.filter(([r])=>r==="/api/crew/publish").at(-1)[1]');
+  await evaluate('roleLost = false; document.querySelector("[data-role-retry]").click()');
+  await ready();
+  assert.equal(await publications(), beforeStandard + 2, 'Fast to Standard saves and retries with owner JSON serialization');
+  assert.deepEqual(await evaluate('roleCalls.filter(([r])=>r==="/api/crew/publish").at(-1)[1]'), standardCommand);
+  assert.equal(await evaluate('Object.hasOwn(roleConfig.Routes.find(r=>r.Role==="maestro-conductor"), "Tier")'), false);
   await command('Emulation.setDeviceMetricsOverride', { width:1440, height:1000, deviceScaleFactor:1, mobile:false });
   assert.equal(await evaluate(`new Set([...${card('implementer')}.querySelectorAll('select')].map(s=>s.getBoundingClientRect().top)).size`), 1, 'four controls share one desktop row');
   if (scratch) {

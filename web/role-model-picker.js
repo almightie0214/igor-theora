@@ -28,7 +28,10 @@ export function selectedRoute(draft, accounts) {
  if (issues.length) throw new Error(issues.join(' '));
  const members = routeAccounts(draft, accounts);
  const account = members.find(a => !a.Issue && a.CatalogRevision && a.Models?.some(m => m.ID === draft.Model && m.Efforts?.includes(draft.Effort) && m.Tiers?.includes(draft.Tier ?? '')));
- return { ...structuredClone(draft), Provider: account.Provider, Protocol: account.Protocol };
+ const route = { ...structuredClone(draft), Provider: account.Provider, Protocol: account.Protocol };
+ // The owner omits the optional standard tier in its JSON representation.
+ if (route.Tier === '') delete route.Tier;
+ return route;
 }
 
 // Retain unsupported prior values visibly; changing a model never changes effort

@@ -80,10 +80,6 @@ func selectionObservation(selected, admission, reservation, dispatch []byte) (ou
 	if err = json.Unmarshal(admission, &a); err != nil {
 		return
 	}
-	var material struct{ Route admittedRoute }
-	if err = json.Unmarshal(a.Crew, &material); err != nil {
-		return
-	}
 	b := s.Binding
 	out = SelectionObservation{ID: s.ID, Project: b.Project, Run: b.AgentRun, NodeRun: b.RunID, Invocation: b.Invocation, Dispatch: b.Dispatch, Policy: s.Policy, Route: b.Route, Reason: s.Reason, Effect: "no_dispatch_evidence"}
 	if len(reservation) > 0 {
