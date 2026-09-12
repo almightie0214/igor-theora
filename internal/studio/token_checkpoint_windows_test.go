@@ -34,6 +34,7 @@ func TestTokenCheckpointBoundaries(t *testing.T) {
 		{"submitted-repeated-error", 10, false, "repeated_error", 3, 2},
 		{"submitted-repeated-error-reopen", 10, false, "repeated_error", 3, 2},
 		{"unknown-before-next-call", 8, true, "", 1, 1},
+		{"step-cap-at-final", 10, false, "", 2, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testTokenCheckpoint(t, tc) })
 	}
@@ -41,7 +42,12 @@ func TestTokenCheckpointBoundaries(t *testing.T) {
 
 func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 	t.Helper()
-	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) { tokenPolicyFixture(t, c, r) })
+	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) {
+		tokenPolicyFixture(t, c, r)
+		if tc.name == "step-cap-at-final" {
+			c.Budget.MaxSteps = &BudgetLimit{Value: 3, Source: "fixture", Principal: "operator", Reason: "bounded call probe"}
+		}
+	})
 	var allocation budgetplan.Allocation
 	var grants []budgetplan.Grant
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}, AllocationPort: &TokenAllocationPort{
@@ -117,7 +123,17 @@ func assertTokenCheckpointOutcome(t *testing.T, tc tokenCheckpointCase, result L
 	if len(grants) > 1 && (tc.state == "complete" || tc.state == "recovery_required") && grants[1].Added != 0 {
 		t.Fatal("terminal decision allocated execution tokens", grants[1])
 	}
-	if tc.state == "recovery_required" && (result.Budget.Reason != "token_supervision_recovery_required" || result.Output != nil || result.Outcome != "budget_exhausted") {
+	if tc.state == "recovery_required" {
+		assertTokenStop(t, result, "token_supervision_recovery_required")
+	}
+	if tc.name == "step-cap-at-final" {
+		assertTokenStop(t, result, "step_limit")
+	}
+}
+
+func assertTokenStop(t *testing.T, result LoopResult, reason string) {
+	t.Helper()
+	if result.Budget.Reason != reason || result.Output != nil || result.Outcome != "budget_exhausted" {
 		t.Fatal(result.Outcome, result.Budget.Reason, result.Output)
 	}
 }
