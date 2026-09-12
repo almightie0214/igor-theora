@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fastOption, selectedRoute, selectionIssues, routeSummary } from './role-model-picker.js';
+import { fastOption, selectedRoute, selectionIssues, routeSummary, routeModels, globalRoleRoute } from './role-model-picker.js';
 import { RoleSettingsController } from './role-settings-model.js';
 
 const model = { ID: 'model', DisplayName: 'Model', Efforts: ['high'], Tiers: ['', 'priority'], TierOptions: [{ ID: 'priority', Name: 'Fast' }] };
@@ -15,6 +15,15 @@ assert.match(selectionIssues(draft, [{ ...account, Issue: 'account_access_denied
 assert.match(selectionIssues(draft, [{ ...account, Issue: 'catalog_refresh_required' }])[0], /지원/);
 assert.equal(selectionIssues({ ...draft, Effort: 'low', Tier: 'fast' }, [account]).length, 1);
 assert.equal(selectionIssues({ ...draft, Tier: '' }, [account]).length, 0);
+
+const global = globalRoleRoute({ ...draft, Provider: 'openai', Protocol: 'codex-oauth', ApprovedPool: ['a'], CatalogRevisions: { a: 'old' } });
+assert.equal(global.FixedAccount, undefined);
+assert.equal(global.ApprovedPool, undefined);
+assert.deepEqual(global.CatalogRevisions, {});
+const foreign = { ...account, ID: 'foreign', Provider: 'other', Protocol: 'other-protocol', Models: [{ ...model, Efforts: ['low'] }] };
+assert.deepEqual(routeModels(global, [foreign, account])[0].Efforts, ['high']);
+assert.equal(selectionIssues({ ...global, Effort: 'low' }, [foreign, account]).length, 1, 'same model ID from another provider cannot grant support');
+assert.equal(selectedRoute(global, [foreign, { ...account, CatalogRevision: '' }, account]).Provider, 'openai');
 
 const pool = { ...draft, FixedAccount: '', ApprovedPool: ['a', 'b'] };
 const poolAccounts = [account, { ...structuredClone(account), ID: 'b' }];

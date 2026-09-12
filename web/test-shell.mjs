@@ -102,6 +102,12 @@ try {
     await evaluate('sessionStorage.clear()');
     await testRecoveryBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
+  } else if (process.env.ROLE_SETTINGS_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await evaluate('window.originalFetch = window.fetch');
+    await testRoleSettingsBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
   } else if (process.env.ACCOUNT_LOGIN_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-account-login]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }

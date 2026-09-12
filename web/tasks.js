@@ -8,9 +8,9 @@ import { taskGraphView } from './task-graph.js';
 import { taskListView } from './task-list.js';
 import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
+import { mountRoleSettings } from './role-settings.js';
 import { mountAccountSettings } from './account-settings.js';
 import { mountRotationSettings } from './rotation-settings.js';
-import { mountDevelopmentSession } from './development-session.js';
 import { mountGoalAuthoring } from './goal-authoring.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
@@ -67,16 +67,15 @@ export function mountTasks(shell) {
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const scope = mountScope(shell, root);
   const settings = mountProjectSettings(shell);
+  const roles = mountRoleSettings(shell.slot('role-settings'));
   const accounts = mountAccountSettings(shell);
   const rotation = mountRotationSettings(shell);
-  const development = mountDevelopmentSession(shell);
   const activity = mountActivity(shell);
   const authoring = mountGoalAuthoring(root, () => model.refresh());
   shell.onViewChange((page, section) => {
     if (!model) return;
-    const queries = { execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
+    const queries = { roles: roles.refresh, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
-    if (page === 'agents') void activity.refreshAgents();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
@@ -165,7 +164,6 @@ export function mountTasks(shell) {
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
-      development.snapshot(snapshot);
       const picker = find('#task-goal-filter');
       picker.replaceChildren(new Option('모든 목표', ''));
       for (const goal of snapshot?.Goals || []) picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
@@ -192,9 +190,9 @@ export function mountTasks(shell) {
     authoring.connect(project, (route, body) => api(route, body));
     scope.connect(project, (route, body) => api(route, body));
     settings.connect(project, (route, body) => api(route, body));
+    roles.connect(project, (route, body) => api(route, body));
     accounts.connect(project, (route, body) => api(route, body));
     rotation.connect(project, (route, body) => api(route, body));
-    development.connect(project, (route, body) => api(route, body));
     activity.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';

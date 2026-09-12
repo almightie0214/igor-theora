@@ -5,6 +5,8 @@ import path from 'node:path';
 export async function testPanelsBrowser(evaluate, command, scratch) {
   const frame = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const click = selector => evaluate(`document.querySelector('${selector}').click()`);
+  const resetWidths = () => evaluate(`document.querySelectorAll('.panel-separator').forEach(handle => handle.dispatchEvent(new MouseEvent('dblclick')))`);
+  const reopenDetail = () => evaluate(`testShell.openDetail(document.querySelector('[data-mode=graph]'))`);
   const width = side => evaluate(`Number(document.querySelector('.panel-separator-${side}').getAttribute('aria-valuenow'))`);
   const key = async (side, value) => {
     await evaluate(`document.querySelector('.panel-separator-${side}').focus()`);
@@ -14,6 +16,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   };
   await evaluate(`(async () => {
     localStorage.clear();
+    localStorage.setItem('theora.display', JSON.stringify({ leftCollapsed: true, rightCollapsed: true }));
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
     window.testShell = mountShell(document.querySelector('#app'));
@@ -22,6 +25,9 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     testShell.openDetail(document.querySelector('[data-mode=graph]'));
     window.panelDraft = document.querySelector('#panel-draft');
   })()`);
+  assert.equal(await evaluate(`document.querySelector('.panel-controls, [data-toggle-left], [data-toggle-right], [data-reset-panels]') === null`), true);
+  assert.equal(await evaluate(`document.querySelector('main').firstElementChild.classList.contains('topbar')`), true, 'topbar starts the workspace without a controls row');
+  assert.equal(await evaluate('document.querySelector(".sidebar").hidden'), false);
   for (const viewport of [1920, 1440, 1024, 1000, 960, 900, 800, 701, 700, 699, 690, 680, 660, 650, 320, 512]) {
     await command('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, deviceScaleFactor: 1, mobile: false });
     await frame();
@@ -47,8 +53,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   }
   await command('Emulation.setDeviceMetricsOverride', { width: 960, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate('document.querySelector(".app-shell").requestFullscreen = () => Promise.reject(Error("fixture"))');
-  for (const state of ['normal', 'collapsed', 'fullscreen']) {
-    if (state === 'collapsed') await click('[data-toggle-left]');
+  for (const state of ['normal', 'fullscreen']) {
     if (state === 'fullscreen') await click('[data-fullscreen]');
     await frame();
     const before = await evaluate(`(() => { const d=document.querySelector('.detail-area'), s=document.querySelector('.panel-separator-right'); d.scrollTop=100; return {height:d.clientHeight, width:d.clientWidth, scroll:d.scrollTop, direction:getComputedStyle(d.parentElement).flexDirection, disabled:s.getAttribute('aria-disabled'), handleWidth:s.clientWidth}; })()`);
@@ -60,7 +65,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     assert.equal(after.height, before.height);
     assert.equal(after.scroll, before.scroll);
   }
-  await click('[data-fullscreen]'); await click('[data-toggle-left]'); await click('[data-reset-panels]');
+  await click('[data-fullscreen]'); await resetWidths();
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await frame();
   await key('left', 'End'); assert.equal(await width('left'), 360);
@@ -68,7 +73,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   await key('right', 'End'); assert.equal(await width('right'), 560);
   await key('right', 'Home'); assert.equal(await width('right'), 280);
   await key('right', 'ArrowLeft'); assert.equal(await width('right'), 290);
-  await click('[data-reset-panels]'); await frame();
+  await resetWidths(); await frame();
   assert.equal(await width('left'), 210); assert.equal(await width('right'), 328);
   for (const side of ['left', 'right']) {
     const point = await evaluate(`(() => { const r = document.querySelector('.panel-separator-${side}').getBoundingClientRect(); return {x:r.x+6,y:r.y+50}; })()`);
@@ -85,8 +90,8 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 25, y: point.y, button: 'left', clickCount: 1 });
     assert.equal(await width(side), initial + (side === 'left' ? 25 : -25));
   }
-  await click('[data-toggle-right]'); assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), true);
-  await click('[data-toggle-right]');
+  await click('[data-close-detail]'); assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), true);
+  await reopenDetail();
   assert.equal(await evaluate('document.querySelector("#panel-draft") === panelDraft && panelDraft.value === "keep draft"'), true);
   // Touch uses the same capture path; cancellation restores the preference.
   const touch = await evaluate('(() => {const r=document.querySelector(".panel-separator-right").getBoundingClientRect();return {x:r.x+6,y:r.y+50};})()');
@@ -97,21 +102,20 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("resizing-panels")'), false);
   await evaluate('document.querySelector(".app-shell").requestFullscreen = () => Promise.reject(Error("fixture"))');
   await click('[data-fullscreen]'); await frame();
-  await click('[data-toggle-right]'); await click('[data-toggle-right]');
+  await click('[data-close-detail]'); await reopenDetail();
   assert.equal(await evaluate('document.querySelector("#panel-draft") === panelDraft'), true);
   await click('[data-fullscreen]');
   await click('[data-page=settings]'); await click('[data-page=work]');
   assert.equal(await evaluate('document.querySelector("#panel-draft") === panelDraft'), true);
   await click('[data-mode=list]');
   await evaluate('testShell.navigate("settings");testShell.settings("theme");document.querySelector("[data-theme-choice=ocean]").click()');
-  await click('[data-toggle-left]');
   assert.equal(await evaluate('JSON.parse(localStorage.getItem("theora.display")).theme'), 'ocean');
   await evaluate(`(async () => { const {mountShell}=await import('/shell.js'); const {mountTasks}=await import('/tasks.js'); mountTasks(mountShell(document.querySelector('#app'))); })()`);
-  assert.equal(await evaluate('document.querySelector(".sidebar").hidden'), true);
+  assert.equal(await evaluate('document.querySelector(".sidebar").hidden'), false);
   assert.equal(await evaluate('document.documentElement.dataset.theme'), 'ocean');
   assert.equal(await evaluate('document.querySelector("[data-mode=list]").getAttribute("aria-pressed")'), 'true');
   const saved = await evaluate('JSON.parse(localStorage.getItem("theora.display"))');
-  assert.deepEqual(Object.keys(saved).sort(), ['leftCollapsed', 'leftWidth', 'mode', 'rightCollapsed', 'rightWidth', 'theme']);
+  assert.deepEqual(Object.keys(saved).sort(), ['leftWidth', 'mode', 'rightWidth', 'theme']);
   assert.equal(saved.leftWidth, 235); assert.equal(saved.rightWidth, 303);
   await evaluate(`(async () => {
     const {readDisplayPreferences,saveDisplayPreferences}=await import('/display-preferences.js');

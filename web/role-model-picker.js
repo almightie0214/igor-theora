@@ -22,7 +22,15 @@ export function routeSummary(route, accounts) {
 // Auto offers the union; explicit pools require a supported combination on every member.
 export function routeAccounts(route, accounts) {
  const ids = route.FixedAccount ? [route.FixedAccount] : route.ApprovedPool ?? [];
- return ids.length ? ids.map(id => accounts.find(a => a.ID === id)).filter(Boolean) : accounts;
+ return (ids.length ? ids.map(id => accounts.find(a => a.ID === id)).filter(Boolean) : accounts)
+  .filter(a => (!route.Provider || a.Provider === route.Provider) && (!route.Protocol || a.Protocol === route.Protocol));
+}
+// Rendering never changes saved bindings. A user edit uses the global pool.
+export function globalRoleRoute(route) {
+ const next = structuredClone(route);
+ delete next.FixedAccount; delete next.ApprovedPool;
+ next.CatalogRevisions = {};
+ return next;
 }
 export function routeModels(route, accounts) {
  const members = routeAccounts(route, accounts).filter(a => !a.Issue && a.CatalogRevision);
@@ -46,7 +54,7 @@ export function selectedRoute(draft, accounts) {
  const issues = selectionIssues(draft, accounts);
  if (issues.length) throw new Error(issues.join(' '));
  const members = routeAccounts(draft, accounts);
- const account = members.find(a => !a.Issue && a.Models?.some(m => m.ID === draft.Model && m.Efforts?.includes(draft.Effort) && m.Tiers?.includes(draft.Tier ?? '')));
+ const account = members.find(a => !a.Issue && a.CatalogRevision && a.Models?.some(m => m.ID === draft.Model && m.Efforts?.includes(draft.Effort) && m.Tiers?.includes(draft.Tier ?? '')));
  const route = { ...structuredClone(draft), Provider: account.Provider, Protocol: account.Protocol, CatalogRevisions: {} };
  if (route.FixedAccount) { delete route.ApprovedPool; route.CatalogRevisions[account.ID] = account.CatalogRevision; }
  else if (route.ApprovedPool?.length) { for (const a of members) route.CatalogRevisions[a.ID] = a.CatalogRevision; }

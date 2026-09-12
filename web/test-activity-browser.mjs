@@ -25,10 +25,11 @@ export async function testActivityBrowser(evaluate) {
     document.querySelector('#task-project').value='p'; document.querySelector('#task-bearer').value='fixture'; document.querySelector('[data-connect]').requestSubmit();
   })()`);
   await wait('document.querySelector("[data-goal-count]").textContent === "2"');
-  await evaluate('document.querySelector("[data-page=agents]").click(); document.querySelector("[data-role-refresh]").click()');
-  await wait('document.querySelector("[data-role-model]").textContent === "model"');
+  await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-settings-tab=roles]").click(); document.querySelector("[data-role-refresh]").click()');
+  await wait('document.querySelector("#role-implementer-Model").value === "model"');
   assert.equal(await evaluate('document.querySelectorAll(".role-card img").length'), 0);
-  assert.match(await evaluate('document.querySelector(".role-card").textContent'), /OpenAI.*model/);
+  assert.equal(await evaluate('document.querySelector("#role-implementer-Provider").value'), 'openai');
+  assert.equal(await evaluate('document.querySelector("#role-implementer-Model").disabled'), true);
   await evaluate('document.querySelector("[data-page=history]").click(); var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g1"; activityPicker.dispatchEvent(new Event("change")); document.querySelector("[data-history-refresh]").click()');
   await wait('historyPending !== null');
   await evaluate('var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g2"; activityPicker.dispatchEvent(new Event("change")); historyPending(); historyPending=null');
@@ -40,5 +41,5 @@ export async function testActivityBrowser(evaluate) {
   await wait('document.querySelectorAll("[data-history-runs] tbody tr").length === 1');
   assert.equal(await evaluate('activityCalls.every(route => ["/api/flow/tasks/query","/api/crew/current","/api/settings/query","/api/studio/role/accounts","/api/execution/query"].includes(route))'), true);
   await evaluate('window.fetch=activityFetch');
-  console.log('PASS: read-only Agent and execution pages, owner identity, safe text, late Goal response rejection, no mutation');
+  console.log('PASS: read-only role settings and execution history, owner identity, safe text, late Goal response rejection, no mutation');
 }

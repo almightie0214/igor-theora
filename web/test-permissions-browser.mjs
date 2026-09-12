@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {withBackendBrowser} from './backend-browser-driver.mjs';
+import {withBackendBrowser, mountDevelopmentFixture} from './backend-browser-driver.mjs';
 let raw='';for await(const chunk of process.stdin)raw+=chunk;
 const input=JSON.parse(raw);
 await withBackendBrowser(input,async({evaluate,wait,command})=>{
- await evaluate(`document.querySelector('[data-page=settings]').click(); document.querySelector('[data-settings-tab=execution]')?.click()`);
- await evaluate(`document.querySelector('[data-session-refresh]').click()`);
+ await mountDevelopmentFixture(evaluate, input);
  await wait(`!!document.querySelector('[data-permission-run=run]')`);
  const form=`document.querySelector('[data-permission-run=run]')`;
  assert.match(await evaluate(`${form}.innerText`),/코드·명령 실행/);
@@ -25,6 +24,7 @@ await withBackendBrowser(input,async({evaluate,wait,command})=>{
  await evaluate(`${form}.querySelector('input[type=checkbox]').click(); ${form}.requestSubmit()`);
  await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`document.querySelector('#task-bearer').value = ${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
+ await evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); developmentFixture.connect('project', createAPI(${JSON.stringify(input.token)})); document.querySelector('[data-session-refresh]').click(); })()`);
  await wait(`${form}.innerText.includes('승인됨') && !${form}.querySelector('button').disabled`);
  await evaluate(`${form}.querySelector('button').click()`);
  await wait(`${form}.innerText.includes('사용할 수 없는 승인')`);

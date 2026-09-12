@@ -29,11 +29,11 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   })()`);
   await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-resource-more]").disabled');
   const guidance = await evaluate('document.querySelector("[data-rotation-application]").textContent');
-  assert.match(guidance, /역할에 이 설정을 적용해야/);
+  assert.match(guidance, /다음 새 호출 선택부터 적용/);
   assert.doesNotMatch(guidance, /변경 후 시작하는 작업 단계부터 적용됩니다/);
   await evaluate('document.querySelector("[data-rotation-roles]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-view=agents]").hidden'), false);
-  await evaluate('document.querySelector("[data-page=settings]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-settings-panel=roles]").hidden'), false);
+  await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-settings-tab=rotation]").click()');
   assert.match(await evaluate('document.querySelector("[data-selection-list] summary").textContent'), /이전 계정 유지/);
   assert.match(await evaluate('document.querySelector("[data-resource-list]").textContent'), /결과 확인 필요 1/);
   await evaluate(`document.querySelector('[data-rotation-mode=sequential]').click()`);

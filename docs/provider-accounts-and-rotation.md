@@ -35,7 +35,7 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 ## 3. 역할별 모델 배정
 
-Project 설정에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model ID, 필요한 capability와 계정 선택 방식을 편집한다. 역할별로 승인 pool 또는 고정 계정을 선택할 수 있다. 고정 계정과 명시적 pool은 역할의 선택 제약이다. 둘 다 없으면 호출 시점의 전역 로그인 계정 중 역할 요구를 만족하는 후보를 선택한다. 프로젝트별 계정 연결은 없다.
+에이전트 화면에서 Implementer, 독립 Reviewer, Fixer, 최소 Maestro Conductor의 provider, model, 추론 수준과 속도를 카드의 드롭다운으로 직접 변경한다. 지원되는 조합은 즉시 검증·저장한다. 계정은 이 화면에서 별도로 설정하지 않으며 변경한 역할에는 고정 계정이나 명시적 pool을 저장하지 않는다. 호출 시점의 전역 로그인 계정 중 역할 요구를 만족하는 후보에 전역 로테이션 정책을 적용한다. Owner API의 고정 계정과 명시적 pool은 별도의 route 제약이며 일반 에이전트 화면에는 노출하지 않는다. 프로젝트별 계정 연결은 없다.
 
 잘못된 model ID, capability 불충족, 접근 권한 없음과 비활성 계정을 검증 가능한 오류로 표시한다. 확인되지 않은 모델을 지원한다고 표시하지 않는다. Mock의 모델 이름은 예시이며 runtime catalog를 대신하지 않는다.
 

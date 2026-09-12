@@ -59,8 +59,9 @@ export async function testJourneyBrowser({ evaluate, wait, command }) {
     // 720 CSS pixels models reflow at 200% of a 1440px browser; not a claim
     // that the browser's native zoom menu or an assistive reader was exercised.
     await command('Emulation.setDeviceMetricsOverride', {width,height:1000,deviceScaleFactor:scale,mobile:false});
-    for (const page of ['work','agents','settings']) {
+    for (const page of ['work','settings']) {
       await click(`[data-page=${page}]`);
+      if (page === 'settings') await click('[data-settings-tab=roles]');
       assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `${page} ${width}px overflow`);
       const tree = await command('Accessibility.getFullAXTree');
       const unnamed = tree.nodes.filter(n => !n.ignored && ['button','checkbox','combobox','textbox'].includes(n.role?.value) && !n.name?.value?.trim());

@@ -31,18 +31,21 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     return {};
   }
   if (input.phase === 'execution-defaults') {
+    const policy = () => evaluate(`(async () => { const {createAPI} = await import('/tasks-model.js'); return createAPI(${JSON.stringify(input.token)})('/api/flow/policy/query', {Project:'project'}); })()`);
     await click('[data-page=settings]'); await click('[data-settings-tab=execution]');
     await wait('!document.querySelector("[data-settings-refresh]").disabled');
     if (input.readOnly) {
       await wait('document.querySelector("[data-settings-authority]").textContent.includes("읽기 전용")');
       assert.equal(await evaluate('document.querySelector("[data-policy-fields]").disabled'), true);
-      return { policy: await record('[data-policy-evidence]') };
+      return { policy: await policy() };
     }
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'), '1');
     await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
     await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
-    return { policy: await record('[data-settings-command-json]') };
+    const receipt = await policy();
+    const {Project, CommandID, Limits, Reason} = receipt;
+    return { policy: {payload:{Project, CommandID, ExpectedRevision:receipt.Revision-1, Limits, Reason}, receipt} };
   }
   if (input.phase === 'configure') {
     await evaluate(`document.querySelector('.task-intake').open = true; document.querySelector('#task-draft').value = ${JSON.stringify(JSON.stringify(input.publish))}; document.querySelector('[data-publish]').requestSubmit(); document.querySelector('[data-publish]').requestSubmit()`);

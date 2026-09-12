@@ -9,10 +9,10 @@ const equalFields = (a, b) => a && Object.keys(b).every(key => ['ApprovedAt', 'E
 // accounting and immutable approval evidence; a lost reply must replay exactly.
 export class SettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, context: null, policy: null, profiles: [], approval: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, looking: false, lookupError: '' });
+    Object.assign(this, { project, api, changed, commandID, context: null, policy: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false });
     recoverCommand(this, 'policy');
   }
-  get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
+  get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && this.command.state !== 'pending'; }
   async refresh() {
     if (this.refreshing || this.busy) return;
     this.refreshing = true;
@@ -20,43 +20,13 @@ export class SettingsController {
     this.changed();
     try {
       const body = { Project: this.project };
-      const [context, policy, profiles] = await Promise.all([
-        this.api('/api/settings/query', body), this.api('/api/flow/policy/query', body), this.api('/api/studio/profiles/query', body),
+      const [context, policy] = await Promise.all([
+        this.api('/api/settings/query', body), this.api('/api/flow/policy/query', body),
       ]);
-      if (context?.Project !== this.project || !text(context.Principal) || !text(context.AuthorityRevision) || typeof context.Mutations !== 'boolean' || !context.CrewCeiling || !context.ProjectCeiling || policy?.Project !== this.project || !revision(policy.Revision) || (policy.Revision > 0 && (!text(policy.CommandID) || !digest(policy.Digest))) || !Array.isArray(profiles) || !profiles.every(p => text(p.ID) && text(p.Platform) && revision(p.Revision) && p.Revision > 0 && text(p.RiskRevision) && digest(p.RiskDigest) && text(p.RiskNotice) && text(p.Limits) && text(p.Activation))) throw new Error('설정 owner evidence 불일치');
-      Object.assign(this, { context, policy, profiles, freshness: 'current' });
-      if (this.approval) await this.lookupApproval(this.approval.Approval.Payload.Command);
+      if (context?.Project !== this.project || !text(context.Principal) || !text(context.AuthorityRevision) || typeof context.Mutations !== 'boolean' || !context.CrewCeiling || !context.ProjectCeiling || policy?.Project !== this.project || !revision(policy.Revision) || (policy.Revision > 0 && (!text(policy.CommandID) || !digest(policy.Digest)))) throw new Error('설정 owner evidence 불일치');
+      Object.assign(this, { context, policy, freshness: 'current' });
     } catch { this.freshness = 'stale'; }
     finally { this.refreshing = false; this.changed(); }
-  }
-  async lookupApproval(command) {
-    if (this.looking || this.busy || !text(command)) return;
-    this.looking = true;
-    this.lookupError = '';
-    this.changed();
-    try {
-      const value = await this.api('/api/studio/profile/query', { Project: this.project, Command: command });
-      const a = value?.Approval;
-      if (!text(a?.ID) || !digest(a.Digest) || a.Payload?.Project !== this.project || a.Payload.Command !== command || !Array.isArray(value.Revocations) || !['Expired', 'PolicyStale', 'ProfileStale'].every(k => typeof value[k] === 'boolean')) throw new Error('승인 조회 evidence 불일치');
-      if (this.approval?.Approval.Payload.Command === command && !same(this.approval.Approval, a)) throw new Error('원본 승인 receipt 불일치');
-      this.approval = value;
-    } catch { this.lookupError = '승인 조회 실패 · 이전 evidence는 현재 실행 허가가 아닙니다. Command identity와 인증을 확인하세요.'; }
-    finally { this.looking = false; this.changed(); }
-  }
-  async lookupPolicy(value) {
-    if (this.looking || this.busy || this.refreshing) return;
-    const requested = Number(value);
-    if (!/^\d+$/.test(value) || !revision(requested) || requested === 0) throw new Error('조회할 exact revision은 1 이상 정수여야 합니다.');
-    this.looking = true;
-    this.policyLookup = null;
-    this.changed();
-    try {
-      const receipt = await this.api('/api/flow/policy/query', { Project: this.project, Revision: requested });
-      if (receipt?.Project !== this.project || receipt.Revision !== requested || !text(receipt.CommandID) || !digest(receipt.Digest)) throw new Error('정책 revision evidence 불일치');
-      const prior = this.command.route === '/api/flow/policy' && this.command.receipt;
-      if (prior?.Revision === requested && !same(prior, receipt)) throw new Error('원본 정책 receipt 불일치');
-      this.policyLookup = receipt;
-    } finally { this.looking = false; this.changed(); }
   }
   async savePolicy(limits, reason, baseRevision) {
     if (!this.canMutate) return;
@@ -69,7 +39,7 @@ export class SettingsController {
     await this.send();
   }
   async retry() {
-    if (!this.busy && !this.refreshing && !this.looking && this.command.state === 'pending' && this.command.retryable) await this.send();
+    if (!this.busy && !this.refreshing && this.command.state === 'pending' && this.command.retryable) await this.send();
   }
   async send() {
     this.busy = true;

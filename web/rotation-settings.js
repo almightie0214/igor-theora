@@ -29,7 +29,7 @@ export function mountRotationSettings(shell) {
 `;
   arrangeSettingsForm(root);
   const find = s => root.querySelector(s);
-  find('[data-rotation-roles]').onclick = () => shell.navigate('agents');
+  find('[data-rotation-roles]').onclick = () => shell.settings('roles');
   for (const choice of root.querySelectorAll('[data-rotation-mode]')) choice.addEventListener('click', () => {
     find('#rotation-mode').value = choice.dataset.rotationMode;
     find('#rotation-mode').dispatchEvent(new Event('input', { bubbles: true }));
