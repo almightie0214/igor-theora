@@ -121,6 +121,7 @@ func freshReentryStageResult(q ExecutionRequest, stage DevelopmentStage, binding
 		result.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
 	case DevelopmentReview:
 		result.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
+		result.ReviewIntegration = reviewIntegrationFixture(q, binding)
 	}
 	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 	return result

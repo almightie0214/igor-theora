@@ -91,11 +91,14 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		r, settleErr := settlement.settle(persist, a.root.flow, c)
 		return r, errors.Join(err, settleErr)
 	}
-	r, err := settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
-	if err == nil && c.Outcome == string(flow.DevelopmentReviewPassed) {
-		err = a.readyDevelopment(persist, q, b, material)
+	if b.Development.Stage == flow.DevelopmentReview && c.Outcome == string(flow.DevelopmentReviewPassed) {
+		candidate, err := developmentCandidate(persist, b.Development, material)
+		if err != nil {
+			return flow.SettleReceipt{}, err
+		}
+		c.ReviewIntegration = &candidate
 	}
-	return r, err
+	return settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
 }
 
 func (a *agentRuntime) developmentResult(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {

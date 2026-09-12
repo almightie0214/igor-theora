@@ -25,9 +25,6 @@ func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding Revie
 	t.Helper()
 	r, ready := integrationReadinessFixture(t, rounds, binding)
 	ctx := context.Background()
-	if _, err := r.ReadyIntegration(ctx, ready); err != nil {
-		t.Fatal(err)
-	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -44,6 +41,21 @@ func integrationReadinessFixture(t *testing.T, rounds uint32, binding ReviewBind
 }
 
 func integrationReadinessBundleFixture(t *testing.T, r Root, b GoalBundle, binding ReviewBinding) (Root, ReadyIntegrationCommand) {
+	t.Helper()
+	r, c := integrationReviewBundleFixture(t, r, b, binding)
+	receipt, err := r.SettleDevelopment(context.Background(), c, developmentApplication(t, r, c))
+	if err != nil || receipt.Readiness == nil {
+		t.Fatal(receipt, err)
+	}
+	return r, receipt.Readiness.Command
+}
+
+func integrationReviewFixture(t *testing.T) (Root, SettleCommand) {
+	t.Helper()
+	return integrationReviewBundleFixture(t, integrationRoot(t), integrationBundle("p", "repo/main", 0), reviewFixtureBinding())
+}
+
+func integrationReviewBundleFixture(t *testing.T, r Root, b GoalBundle, binding ReviewBinding) (Root, SettleCommand) {
 	t.Helper()
 	ctx := context.Background()
 	downstream := validBundle().Tasks[0]
@@ -69,22 +81,16 @@ func integrationReadinessBundleFixture(t *testing.T, r Root, b GoalBundle, bindi
 			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		}
 		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
+		if stage == DevelopmentReview {
+			c.ReviewIntegration = &IntegrationCandidateEvidence{Binding: binding, Target: b.Tasks[0].Graph.Development.IntegrationTarget, TargetRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40), PrepareRun: prepareRun}
+			return r, c
+		}
 		if _, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b, err := r.QueryBundle(ctx, "p", "goal-id", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue, err := r.QueryIntegrationQueue(ctx, "repo/main")
-	if err != nil || len(queue) != 1 {
-		t.Fatal(queue, err)
-	}
-	candidate := IntegrationCandidateEvidence{Binding: binding, Target: "repo/main", TargetRef: "refs/heads/main", ImplementationCommit: strings.Repeat("d", 40)}
-	candidate.PrepareRun = prepareRun
-	ready := ReadyIntegrationCommand{Project: "p", Goal: "goal-id", Task: "task-id", Node: NodeID(DevelopmentPublish), CommandID: "ready-publish", ExpectedRevision: lineageTask(b, "task-id").Graph.Revision, Reservation: queue[0].Identity, Candidate: candidate}
-	return r, ready
+	t.Fatal("review claim missing")
+	return r, SettleCommand{}
 }
 
 func TestIntegrationIntentDurableAndReplayCannotMutate(t *testing.T) {

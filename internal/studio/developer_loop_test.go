@@ -160,7 +160,7 @@ func retainDeveloperImplementations(t *testing.T, r flow.Root, executions []deve
 			t.Fatal(err)
 		}
 		refs[e.request.Task] = ref
-		developerLoopSettle(t, r, e.request, "implemented", ref)
+		developerLoopSettle(t, r, e.request, "implemented", ref, nil)
 	}
 	if len(refs) != 2 || refs["A"] == refs["B"] {
 		t.Fatal("mixed implementation identity")

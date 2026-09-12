@@ -27,11 +27,11 @@ Commit metadata는 checkout의 sibling slot에 기록된다. 현재 claim은 che
 
 ## Publish와 재개
 
-Review pass 수락 후 `ReadyIntegration`을 호출해 현재 Publish leaf만 활성화한다. 이 준비는 mutation 권한이 아니다. Publish는 새 `AdmitIntegration`의 capability를 한 번 소비하고 Studio `ExecuteIntegration`에서 object staging→expected-old non-force ref update를 수행한다. Target/tree/pin 불일치나 staging 실패를 성공으로 정산하지 않는다.
+Review pass 정산 전에 Studio candidate·gate·implementation과 configured target 근거를 확보하고 `SettleCommand.ReviewIntegration`으로 전달한다. Flow가 같은 branch/round의 Publish leaf와 reservation을 선택·검증하고 Review 결과와 readiness를 한 transaction에 기록한다. 정산 이후 별도의 Graph·queue 조회나 readiness callback은 없다. 이 준비는 mutation 권한이 아니다. Publish는 새 `AdmitIntegration`의 capability를 한 번 소비하고 Studio `ExecuteIntegration`에서 object staging→expected-old non-force ref update를 수행한다. Target/tree/pin 불일치나 staging 실패를 성공으로 정산하지 않는다.
 
 Staging 중 H 변경은 아직 ref writer를 호출하지 않은 Studio executor의 `not_started` evidence로만 기존 head-changed expansion에 전달한다. 새 Prepare는 실제 target H를 다시 관측하고 새 Gate/Review를 거친다. Ref writer 호출 뒤 unknown/error는 head-changed로 추측하지 않는다.
 
-Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 응답 유실·reopen은 `ReconcileDevelopment(project, intent identity, pinned target)`으로 read-only reconciliation만 수행한다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review settlement 이후 readiness 호출 자체가 실패하면 Task는 준비 fence에 남고 오류를 반환한다. 운영 session은 정상 owner query/command로 readiness를 다시 확인해야 하며 모델 재실행으로 대체하지 않는다.
+Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 게시 intent의 응답 유실·reopen은 `ReconcileDevelopment(project, intent identity, pinned target)`으로 read-only reconciliation만 수행한다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review의 외부 근거 조회 실패는 성공 정산 전에 반환하며 readiness 저장 실패는 Review 정산까지 rollback한다. Review commit 이후에는 재시작한 session의 기존 admission loop가 준비된 Publish를 이어받고 Review를 다시 실행하지 않는다. 미정산 실행 복구를 이 readiness로 우회하지 않는다.
 
 ## 검증
 

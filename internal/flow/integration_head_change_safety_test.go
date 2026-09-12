@@ -165,6 +165,7 @@ func setNewHeadReviewPayload(t *testing.T, r Root, c *SettleCommand, stage Devel
 		}
 		verdict.Binding = binding
 		c.Outputs[0].Payload = canonicalJSON(verdict)
+		c.ReviewIntegration.Binding = binding
 	}
 	c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 }

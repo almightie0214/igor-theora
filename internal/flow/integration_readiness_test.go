@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,40 +12,37 @@ import (
 func TestIntegrationReadinessRejectsUnboundEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(*ReadyIntegrationCommand)
+		change func(*IntegrationCandidateEvidence)
 	}{
-		{"task", func(c *ReadyIntegrationCommand) { c.Task = "downstream" }},
-		{"node", func(c *ReadyIntegrationCommand) { c.Node = NodeID(DevelopmentReview) }},
-		{"revision", func(c *ReadyIntegrationCommand) { c.ExpectedRevision.Revision-- }},
-		{"reservation", func(c *ReadyIntegrationCommand) { c.Reservation = "other-round" }},
-		{"target", func(c *ReadyIntegrationCommand) { c.Candidate.Target = "other-target" }},
-		{"missing-target", func(c *ReadyIntegrationCommand) { c.Candidate.Target = "" }},
-		{"tree", func(c *ReadyIntegrationCommand) { c.Candidate.Binding.Tree = strings.Repeat("e", 40) }},
-		{"candidate", func(c *ReadyIntegrationCommand) { c.Candidate.Binding.Candidate.Digest[0]++ }},
-		{"gate", func(c *ReadyIntegrationCommand) { c.Candidate.Binding.Gate.Digest[0]++ }},
-		{"prepare", func(c *ReadyIntegrationCommand) { c.Candidate.PrepareRun = "other-run" }},
+		{"target", func(c *IntegrationCandidateEvidence) { c.Target = "other-target" }},
+		{"missing-target", func(c *IntegrationCandidateEvidence) { c.Target = "" }},
+		{"ref", func(c *IntegrationCandidateEvidence) { c.TargetRef = "HEAD" }},
+		{"tree", func(c *IntegrationCandidateEvidence) { c.Binding.Tree = strings.Repeat("e", 40) }},
+		{"head", func(c *IntegrationCandidateEvidence) { c.Binding.Head = strings.Repeat("e", 40) }},
+		{"candidate", func(c *IntegrationCandidateEvidence) { c.Binding.Candidate.Digest[0]++ }},
+		{"gate", func(c *IntegrationCandidateEvidence) { c.Binding.Gate.Digest[0]++ }},
+		{"prepare", func(c *IntegrationCandidateEvidence) { c.PrepareRun = "other-run" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, c := integrationReadinessFixture(t, 3, reviewFixtureBinding())
-			tc.change(&c)
-			if _, err := r.ReadyIntegration(context.Background(), c); err == nil {
+			r, c := integrationReviewFixture(t)
+			tc.change(c.ReviewIntegration)
+			if _, err := r.SettleDevelopment(context.Background(), c, developmentApplication(t, r, c)); err == nil {
 				t.Fatal("invalid readiness accepted")
 			}
-			assertIntegrationReadinessParked(t, r)
+			assertReviewReadinessUnsettled(t, r, c)
 		})
 	}
 }
 
-func assertIntegrationReadinessParked(t *testing.T, r Root) {
+func assertReviewReadinessUnsettled(t *testing.T, r Root, c SettleCommand) {
 	t.Helper()
-	ctx := context.Background()
-	s, err := r.QueryRuntime(ctx, "p", "goal-id")
-	if err != nil || s.Tasks["task-id"] != TaskParked || s.Tasks["downstream"] != TaskPending {
+	s, err := r.QueryRuntime(context.Background(), c.Project, "goal-id")
+	if err != nil || s.Nodes[NodeID(DevelopmentReview)].RunState != "running" || s.Snapshot.Nodes[NodeID(DevelopmentPublish)].State != NodeParked || s.Tasks["downstream"] != TaskPending {
 		t.Fatal(s, err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "parked-claim"})
-	if err != nil || claim.Request != nil {
-		t.Fatal(claim, err)
+	var count int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_receipts WHERE command_id=?", "development-ready-"+c.RunID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("partial readiness receipt", count, err)
 	}
 }
 
@@ -63,36 +61,40 @@ func assertReadinessCandidateSealed(t *testing.T, r Root, q ExecutionRequest, ca
 }
 
 func TestIntegrationReadinessReplayReopenAndCandidateSeal(t *testing.T) {
-	r, c := integrationReadinessFixture(t, 3, reviewFixtureBinding())
+	r, c := integrationReviewFixture(t)
 	ctx := context.Background()
-	assertIntegrationReadinessParked(t, r)
-	first, err := r.ReadyIntegration(ctx, c)
-	if err != nil {
-		t.Fatal(err)
+	a := developmentApplication(t, r, c)
+	first, err := r.SettleDevelopment(ctx, c, a)
+	if err != nil || first.Readiness == nil {
+		t.Fatal(first, err)
 	}
+	before := developmentCounts(t, r)
 	r = reopenDevelopmentDatabase(t, r)
+	replay, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{})
+	if err != nil || !reflect.DeepEqual(first, replay) || !reflect.DeepEqual(before, developmentCounts(t, r)) {
+		t.Fatal("replay before runtime initialization", replay, err)
+	}
+	changed := c
+	evidence := *c.ReviewIntegration
+	evidence.TargetRef = "refs/heads/other"
+	changed.ReviewIntegration = &evidence
+	if _, err := r.SettleDevelopment(ctx, changed, a); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatal("replay changed candidate", err)
+	}
 	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	replay, err := r.ReadyIntegration(ctx, c)
-	if err != nil || !reflect.DeepEqual(first, replay) {
-		t.Fatal(replay, err)
-	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
-	if err != nil || claim.Request == nil || claim.Request.Node != c.Node {
+	if err != nil || claim.Request == nil || claim.Request.Node != first.Readiness.Command.Node {
 		t.Fatal(claim, err)
 	}
 	q := *claim.Request
-	assertReadinessCandidateSealed(t, r, q, c.Candidate)
-	if _, err := r.ReadyIntegration(ctx, c); err != nil {
-		t.Fatal(err)
+	assertReadinessCandidateSealed(t, r, q, *c.ReviewIntegration)
+	c.CommandID = "different-result-command"
+	if receipt, err := r.SettleDevelopment(ctx, c, a); err != nil || !reflect.DeepEqual(first, receipt) {
+		t.Fatal("accepted result replay", receipt, err)
 	}
-	duplicate := c
-	duplicate.CommandID = "different-ready"
-	if _, err := r.ReadyIntegration(ctx, duplicate); err == nil {
-		t.Fatal("running leaf reopened")
-	}
-	admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "intent", Request: q, Candidate: c.Candidate})
+	admission, err := r.AdmitIntegration(ctx, AdmitIntegrationCommand{CommandID: "intent", Request: q, Candidate: *c.ReviewIntegration})
 	if err != nil || !admission.MutationAllowed {
 		t.Fatal(admission, err)
 	}

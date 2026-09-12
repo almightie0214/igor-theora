@@ -47,7 +47,7 @@ func prepareDeveloperLoop(t *testing.T, r flow.Root, repo, head string, refs map
 			t.Fatal(err)
 		}
 		gate = StructuralGateCommand{Candidate: ref, Workspace: w}
-		developerLoopSettle(t, r, q, "clean", struct{ Candidate CandidateReference }{ref})
+		developerLoopSettle(t, r, q, "clean", struct{ Candidate CandidateReference }{ref}, nil)
 	}
 	return gate
 }
@@ -63,7 +63,7 @@ func assertDeveloperConflict(t *testing.T, r flow.Root, q flow.ExecutionRequest,
 	}
 	// Merge completion is observed locally, but its workspace stays quarantined
 	// by Studio. This fixture does not authorize reuse or infer remote termination.
-	_, _, receipt := developerLoopSettle(t, r, q, "conflict", struct{ Conflict PreparationFailureReference }{failure.Reference})
+	_, _, receipt := developerLoopSettle(t, r, q, "conflict", struct{ Conflict PreparationFailureReference }{failure.Reference}, nil)
 	if receipt.Expansion.ParkReason != "integration_conflict" {
 		t.Fatal("conflict not parked")
 	}
@@ -104,7 +104,7 @@ func captureDeveloperFix(t *testing.T, r flow.Root, repo, base, root string, q f
 	if err != nil {
 		t.Fatal(err)
 	}
-	developerLoopSettle(t, r, q, "fixed", ref)
+	developerLoopSettle(t, r, q, "fixed", ref, nil)
 	return ref
 }
 
@@ -127,7 +127,7 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 		t.Fatal("fresh structural gate", err, evidence.Error)
 	}
 	binding := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(g.Candidate), Head: evidence.Head, Commit: evidence.Commit, Tree: evidence.Tree, Gate: flow.ReviewGateReference(ref)}
-	developerLoopSettle(t, r, q, "gate_passed", flow.ReviewGateEvidence{Binding: binding, Outcome: "pass"})
+	developerLoopSettle(t, r, q, "gate_passed", flow.ReviewGateEvidence{Binding: binding, Outcome: "pass"}, nil)
 	q = developerLoopClaim(t, r, "review-"+ref.Path)
 	material, err := r.ReadClaimMaterial(ctx, q)
 	if err != nil {
@@ -152,7 +152,15 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 	if outcome == flow.DevelopmentChangesRequested {
 		verdict.Findings = []flow.ReviewFinding{{ID: "fix", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "Add repair evidence", Detail: "Add fixed.txt without losing the sibling content"}}
 	}
-	c, a, receipt := developerLoopSettle(t, r, q, string(outcome), verdict)
+	var integration *flow.IntegrationCandidateEvidence
+	if outcome == flow.DevelopmentReviewPassed && q.Integration != nil {
+		candidate, err := ReadCandidate(ctx, g.Workspace.Repository, p.Candidate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		integration = &flow.IntegrationCandidateEvidence{Binding: binding, Target: candidate.Target.Key, TargetRef: candidate.Target.Ref, ImplementationCommit: p.Implementation.Commit, PrepareRun: candidate.Preparation.RunID}
+	}
+	c, a, receipt := developerLoopSettle(t, r, q, string(outcome), verdict, integration)
 	if outcome == flow.DevelopmentReviewPassed && receipt.Expansion.ParkReason != "integration_readiness_required" {
 		t.Fatal("review pass escaped publish fence")
 	}

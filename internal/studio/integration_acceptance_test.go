@@ -48,7 +48,10 @@ func TestIntegrationAcceptanceReviewedTreeAfterLostResult(t *testing.T) {
 	}
 	gate := prepareDeveloperLoop(t, r, repo, head, implementations, true)
 	review := reviewDeveloperLoop(t, s, r, gate, manifestFixture(t, s), flow.DevelopmentReviewPassed)
-	assertDeveloperPublishFence(t, r)
+	state, err := r.QueryRuntime(ctx, "p", "g")
+	if err != nil || state.Tasks["A"] != flow.TaskParked || state.Tasks["B"] == flow.TaskSucceeded || state.Tasks["D"] != flow.TaskPending || review.receipt.Readiness == nil {
+		t.Fatal("review readiness bypassed publication confirmation", state.Tasks, err)
+	}
 	admission := admitAcceptancePublish(t, r, repo, review)
 	candidate, err := ReadCandidate(ctx, repo, gate.Candidate)
 	if err != nil {
@@ -87,22 +90,8 @@ func admitAcceptancePublish(t *testing.T, r flow.Root, repo string, review devel
 		Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree},
 		Target:  "local-target", TargetRef: a.TargetRef, ImplementationCommit: p.Implementation.Commit, PrepareRun: a.Preparation.RunID,
 	}}
-	bundle, err := r.QueryBundle(context.Background(), "p", "g", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue, err := r.QueryIntegrationQueue(context.Background(), "local-target")
-	if err != nil || len(queue) != 1 {
-		t.Fatal(queue, err)
-	}
-	ready := flow.ReadyIntegrationCommand{Project: "p", Goal: "g", Task: "B", Node: "B-" + flow.NodeID(flow.DevelopmentPublish), CommandID: "ready-publish", Reservation: queue[0].Identity, Candidate: c.Candidate}
-	for _, task := range bundle.Tasks {
-		if task.ID == "B" {
-			ready.ExpectedRevision = task.Graph.Revision
-		}
-	}
-	if _, err := r.ReadyIntegration(context.Background(), ready); err != nil {
-		t.Fatal(err)
+	if review.receipt.Readiness == nil || review.receipt.Readiness.Command.Candidate != c.Candidate {
+		t.Fatal("publication differs from atomically settled review")
 	}
 	claim, err := r.Claim(context.Background(), flow.ClaimCommand{Project: "p", Goal: "g", CommandID: "publish-claim"})
 	if err != nil || claim.Request == nil {

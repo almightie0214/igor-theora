@@ -31,7 +31,7 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 
 - conflict는 `integration_conflict` park다.
 - Gate violation, changes_requested, Fix 결과, head_changed는 후속 round가 아직 연결되지 않았으므로 `expansion_unavailable` park다.
-- Review pass와 주장된 `ref_confirmed`도 `publish_unavailable` park다. fake Publish success는 없다.
+- 순수 Review pass 결정은 `integration_readiness_required`로 Publish 준비를 요구한다. Target이 고정된 Graph의 실제 정산은 외부 candidate 근거를 검증하고 같은 transaction에서 readiness를 기록한다. 주장된 `ref_confirmed`는 exact-ref 확인을 대체하지 않으며 fake Publish success는 없다.
 - Implement/clean/Gate pass의 `TaskActive`는 순수 계약의 중간 판정일 뿐 실행 가능성이나 Task 성공을 선언하지 않는다.
 - 이 API는 payload의 Git identity, gate report, reviewer verdict를 인증하지 않는다. 개발 Graph는 `DevelopmentGraphTemplate`으로 소유권과 executor를 고정하고 `Root.SettleDevelopment`로 성공 결과를 정산한다. 일반 `Root.Settle`은 해당 stage의 성공 결과를 거부하며 operational failure는 기존 failure 경계에 남긴다. 일반 B2 Graph 동작은 유지한다.
 
@@ -48,7 +48,7 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 - source의 전체 downstream closure가 같은 BranchID·round의 settled pending/parked branch일 때만 `ReplaceNodes`와 `ReplaceReason: template_replaced`를 낸다. Running, unknown/missing effect, terminal history, 다른 branch 소유권, sibling에서 들어오는 공유 AND dependency는 거부한다. 과거 NodeRun/result와 독립 sibling completion leaf를 유지한다.
 - 생성된 round의 Fix `fixed` 결과는 동일 BranchID·round의 pending/settled Prepare로 향하는 typed `fixed` Edge가 있으면 추가 expansion 없이 `TaskActive`를 반환한다. 유효한 후속이 없으면 `expansion_unavailable` park를 유지한다. 다른 incoming AND dependency의 admission 판정은 바꾸지 않으며 독립 `DecideDevelopmentResult`도 기존 fail-closed 동작을 유지한다.
 - source는 해당 Run의 running 또는 동일 digest가 봉인된 succeeded 상태여야 한다. outcome/output/type/version/digest, identity, topology/cycle, completion leaf와 생성 ID 충돌을 검사한다. 실패 시 부분 plan 없이 error를 반환한다. 실제 Run claim·권한·payload evidence 인증은 수행하지 않는다.
-- Round exhaustion은 `round_exhausted`, merge conflict는 `integration_conflict`, Review pass는 `publish_unavailable` park다. 모두 source와 result digest로 findings/checkpoint evidence를 가리키며 기존 completion을 보존한다. 새 round의 Publish도 parked leaf다. Task success나 fake publication을 만들지 않는다.
+- Round exhaustion은 `round_exhausted`, merge conflict는 `integration_conflict`, 순수 Review pass 계획은 `integration_readiness_required`를 남긴다. 모두 source와 result digest로 findings/checkpoint evidence를 가리키며 기존 completion을 보존한다. 새 round의 Publish는 parked leaf로 설치한 뒤 동일한 Review 정산 transaction의 readiness 검증으로 준비를 해제한다. 계획 자체가 Task success나 publication 권한을 만들지 않는다.
 
 소비 예시는 `internal/flow/development_expansion_test.go`의 `expansionFixture`와 `TestDevelopmentExpansionDeterministicRound`다. 결과의 `ExpectedRevision`·`SnapshotDigest`는 transaction 재검증 입력이고 `NextRevision`은 게시할 revision 번호다. `Root.SettleDevelopment`는 source result/Artifact·evidence, stage input binding, Graph revision, replacement skip, completion/frontier, event/receipt를 **한 transaction**에 반영한다. 순수 `DevelopmentDecision`의 기존 `expansion_unavailable` fail-closed 동작은 유지한다. CAS 충돌은 계획 재계산 사유이지 Agent/Tool 재실행 사유가 아니다.
 
