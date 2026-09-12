@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -32,20 +31,8 @@ func (s *developmentSession) workSession(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	raw, err := json.Marshal(q)
+	request, err := studioClaimRequest(q, material)
 	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	var request studio.NodeRunRequest
-	if err = json.Unmarshal(raw, &request); err != nil {
-		return studio.RunManifest{}, err
-	}
-	raw, err = json.Marshal(material)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	request.Material = &studio.TaskMaterial{}
-	if err = json.Unmarshal(raw, request.Material); err != nil {
 		return studio.RunManifest{}, err
 	}
 	return s.rt.agents.store.WorkSession(ctx, request)

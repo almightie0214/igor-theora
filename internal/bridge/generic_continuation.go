@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
+func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
 	if q.ContinuationRun == "" && len(q.ReplacedRuns) == 0 {
 		return studio.RunManifest{}, false, nil
 	}
@@ -45,6 +45,6 @@ func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return studio.RunManifest{}, true, err
 	}
-	m, err := a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: prior.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: prior.Execution, ContextView: prior.ContextView, Budget: b.Budget})
+	m, err := a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: prior.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: prior.Execution, ContextView: prior.ContextView, Budget: claimBudget(q.ExecutionPolicy, prior.Budget)})
 	return m, true, err
 }

@@ -147,6 +147,16 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 			return m, err
 		}
 	}
+	request, err := studioClaimRequest(q, claimMaterial)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	if b.Development == nil {
+		m, handled, err := a.continueAgentWork(ctx, q, request)
+		if handled || err != nil {
+			return m, err
+		}
+	}
 	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
 	if err := a.bindBudgetConductor(ctx, &b); err != nil {
 		return studio.RunManifest{}, err
@@ -164,37 +174,15 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	raw, err = json.Marshal(q)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	var request studio.NodeRunRequest
-	if err = json.Unmarshal(raw, &request); err != nil {
-		return studio.RunManifest{}, err
-	}
-	raw, err = json.Marshal(claimMaterial)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	request.Material = &studio.TaskMaterial{}
-	if err = json.Unmarshal(raw, request.Material); err != nil {
-		return studio.RunManifest{}, err
-	}
 	return a.admitOrigin(ctx, q, b, request, captured, material)
 }
 
-func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
+func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return a.admitFix(ctx, q, b, request, captured)
 	}
 	if binding := b.ImplementationPrevious; binding != nil {
 		return a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
-	}
-	if b.Development == nil {
-		m, handled, err := a.continueAgentWork(ctx, q, b, request)
-		if handled || err != nil {
-			return m, err
-		}
 	}
 	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
 	if err != nil {

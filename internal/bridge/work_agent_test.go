@@ -75,6 +75,9 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	}
 	c.Command, c.ExpectedRevision = "new-model", r.Revision
 	c.Routes[0].Model = "new-model"
+	c.Registry.Agents = c.Registry.Agents[1:]
+	c.Registry.Agents = append(c.Registry.Agents, crew.Agent{ID: "new-choice", Role: crew.RoleImplementer})
+	b.Crew.Agent = "new-choice"
 	r, err = rt.root.crew.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
