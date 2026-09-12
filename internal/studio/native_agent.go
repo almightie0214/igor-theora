@@ -122,16 +122,23 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if err = e.observeNativeTurn(ctx, c, input.ID, turn, p, r); err != nil {
 			return err
 		}
-		if turn.Output != nil {
-			r.Output, r.Outcome = turn.Output, "completed"
-			return e.checkSubmittedTokens(ctx, c, &input, r)
-		}
-		input.Content = append(input.Content, turn.Content...)
-		input.Private = append(input.Private, turn.Private...)
-		if r.Progress.Guidance != "" {
-			input.Content = append(input.Content, InvocationContent{ID: input.ID + "-progress-guidance", Kind: "text", Role: "user", Text: r.Progress.Guidance})
+		if finished, err := e.advanceNativeInput(ctx, c, &input, turn, r); finished || err != nil {
+			return err
 		}
 	}
+}
+
+func (e *AgentExecutor) advanceNativeInput(ctx context.Context, c LoopCommand, input *InvocationRequest, turn NativeTurn, r *LoopResult) (bool, error) {
+	input.Content = append(input.Content, turn.Content...)
+	input.Private = append(input.Private, turn.Private...)
+	if turn.Output != nil {
+		r.Output, r.Outcome = turn.Output, "completed"
+		return e.checkSubmittedTokens(ctx, c, input, r)
+	}
+	if r.Progress.Guidance != "" {
+		input.Content = append(input.Content, InvocationContent{ID: input.ID + "-progress-guidance", Kind: "text", Role: "user", Text: r.Progress.Guidance})
+	}
+	return false, nil
 }
 
 func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, invocation string, turn NativeTurn, p *progressTracker, r *LoopResult) error {

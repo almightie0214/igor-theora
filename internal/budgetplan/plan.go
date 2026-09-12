@@ -31,6 +31,7 @@ func (p Policy) Validate() error {
 }
 
 type Allocation struct {
+	Submission string
 	Event      string
 	SourceRun  string
 	Position   uint64
@@ -133,7 +134,15 @@ func Decide(r Request, a Assessment) (Grant, error) {
 	}
 	g.Allocation.SourceRun = r.Observation.Run
 	g.Allocation.Event = r.ID
-	if r.Observation.Submitted || a.State == "complete" || a.State == "recovery_required" {
+	if r.Observation.Submitted {
+		if len(r.Observation.Samples) == 0 {
+			return g, ErrInvalid
+		}
+		g.Allocation.Submission = r.Observation.Samples[len(r.Observation.Samples)-1].Invocation
+	} else {
+		g.Allocation.Submission = ""
+	}
+	if a.State == "complete" || a.State == "recovery_required" {
 		return g, nil
 	}
 	g.Remaining, err = Estimate(a, r.Observation.Samples)

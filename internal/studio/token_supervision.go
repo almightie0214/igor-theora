@@ -39,6 +39,9 @@ func (e *AgentExecutor) superviseTokens(ctx context.Context, c LoopCommand, inpu
 	if terminalAllocation(allocation, c.Run) {
 		return e.supervisionStop(ctx, c, r, allocation)
 	}
+	if err := e.store.recordTokenContinuation(ctx, c, r, allocation); err != nil {
+		return false, err
+	}
 	request := budgetplan.Request{Allocation: allocation, Observation: observation}
 	request.ID = request.Identity()
 	return e.applyTokenCheck(ctx, c, input, r, request)
@@ -86,6 +89,9 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 	}
 	if grant.Allocation.Decision == "complete" || grant.Allocation.Decision == "recovery_required" {
 		return e.supervisionStop(ctx, c, r, grant.Allocation)
+	}
+	if err := e.store.recordTokenContinuation(ctx, c, r, grant.Allocation); err != nil {
+		return false, err
 	}
 	appendBudgetCorrection(input, grant.Allocation)
 	return false, nil

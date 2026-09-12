@@ -27,6 +27,12 @@ func TestTokenCheckpointBoundaries(t *testing.T) {
 		{"equal", 20, false, "", 2, 1},
 		{"complete-after-overrun", 10, false, "complete", 2, 2},
 		{"recovery-before-next-call", 8, false, "recovery_required", 1, 2},
+		{"submitted-recovery", 10, false, "recovery_required", 2, 2},
+		{"submitted-recovery-reopen", 10, false, "recovery_required", 2, 2},
+		{"submitted-complete-reopen", 10, false, "complete", 2, 2},
+		{"submitted-advancing", 10, false, "advancing", 3, 2},
+		{"submitted-repeated-error", 10, false, "repeated_error", 3, 2},
+		{"submitted-repeated-error-reopen", 10, false, "repeated_error", 3, 2},
 		{"unknown-before-next-call", 8, true, "", 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testTokenCheckpoint(t, tc) })
@@ -49,6 +55,9 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 			if err == nil {
 				allocation = g.Allocation
 				grants = append(grants, g)
+				if len(grants) == 2 && strings.HasSuffix(tc.name, "reopen") {
+					return budgetplan.Grant{}, errors.New("fixture: allocation committed before connection loss")
+				}
 			}
 			return g, err
 		},
@@ -76,6 +85,25 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
+	if strings.HasSuffix(tc.name, "reopen") {
+		if !errors.Is(err, ErrRunWaiting) {
+			t.Fatal("expected lost grant response", err)
+		}
+		s, err = OpenStore(context.Background(), s.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		httpExecutor.store = s
+		result, err = NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
+	}
+	assertTokenCheckpointOutcome(t, tc, result, err, workers, assessments, grants)
+	if tc.workers == 3 {
+		assertTokenSubmissionContinuation(t, s, c, tc)
+	}
+}
+
+func assertTokenCheckpointOutcome(t *testing.T, tc tokenCheckpointCase, result LoopResult, err error, workers, assessments int, grants []budgetplan.Grant) {
+	t.Helper()
 	if tc.unknown {
 		if !errors.Is(err, ErrRunWaiting) || result.Outcome != "waiting" {
 			t.Fatal(result.Outcome, err)
@@ -86,18 +114,42 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 	if workers != tc.workers || assessments != tc.assessments {
 		t.Fatal(workers, assessments, result.Outcome)
 	}
-	if len(grants) > 1 && grants[1].Added != 0 {
+	if len(grants) > 1 && (tc.state == "complete" || tc.state == "recovery_required") && grants[1].Added != 0 {
 		t.Fatal("terminal decision allocated execution tokens", grants[1])
 	}
-	if tc.state == "recovery_required" && result.Budget.Reason != "token_supervision_recovery_required" {
-		t.Fatal(result.Budget)
+	if tc.state == "recovery_required" && (result.Budget.Reason != "token_supervision_recovery_required" || result.Output != nil || result.Outcome != "budget_exhausted") {
+		t.Fatal(result.Outcome, result.Budget.Reason, result.Output)
+	}
+}
+
+func assertTokenSubmissionContinuation(t *testing.T, s *Store, c CodexDispatchCommand, tc tokenCheckpointCase) {
+	t.Helper()
+	evidence, err := s.DispatchEvidence(context.Background(), c.Lane, c.Run, string(c.Run)+"-inv-3-http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(evidence.OAuth.Request)
+	if !strings.Contains(string(raw), "remaining verification") {
+		t.Fatal("unfinished-work plan absent from next worker request")
+	}
+	if tc.state == "repeated_error" && !strings.Contains(string(raw), "inspect the failing assertion") {
+		t.Fatal("correction absent from continuation")
 	}
 }
 
 func checkpointAssessment(r budgetplan.Request, tc tokenCheckpointCase, ordinal int) budgetplan.Assessment {
 	a := budgetplan.Assessment{Request: r.ID, State: "advancing", Evidence: []string{"task"}, Plan: "review", Remaining: []budgetplan.WorkEstimate{{Work: "review", Basis: "review fixture", Calls: 1, InputPerCall: tc.initial}}, MarginBasis: "no extra margin", Assumptions: "fixture", Confidence: "medium"}
 	if ordinal > 1 {
-		a.State, a.Remaining, a.Recovery = tc.state, nil, "reconstruct damaged context from checkpoint and persisted source"
+		a.State = tc.state
+		if tc.state == "complete" || tc.state == "recovery_required" {
+			a.Remaining, a.Recovery = nil, "reconstruct damaged context from checkpoint and persisted source"
+		} else {
+			a.Plan = "remaining verification"
+			a.Remaining = []budgetplan.WorkEstimate{{Work: "verify", Basis: "unfinished assertions", Calls: 1, InputPerCall: 100}}
+			if tc.state == "repeated_error" {
+				a.Correction = "inspect the failing assertion instead of resubmitting the same result"
+			}
+		}
 	}
 	return a
 }

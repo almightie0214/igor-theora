@@ -46,13 +46,3 @@ func (e *AgentExecutor) currentTokenAssessment(ctx context.Context, c LoopComman
 		}
 	}
 }
-
-func (e *AgentExecutor) checkSubmittedTokens(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult) error {
-	_, err := e.currentTokenAssessment(ctx, c, input, r)
-	if err == nil {
-		r.Outcome = "completed"
-	} else {
-		r.Outcome = "interrupted"
-	}
-	return err
-}

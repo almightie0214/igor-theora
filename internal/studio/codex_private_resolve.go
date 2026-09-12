@@ -118,8 +118,8 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err != nil {
 		return nil, err
 	}
-	if result.Terminal.Effect != "ended" || result.Terminal.Reason != "tool_calls" {
-		return nil, ErrConflict
+	if err := s.authorizeDialogueContinuation(ctx, c.Run, common.Request.ID, result.Terminal); err != nil {
+		return nil, err
 	}
 	owned := append([]InvocationContent(nil), result.Content...)
 	for _, item := range result.Content {
