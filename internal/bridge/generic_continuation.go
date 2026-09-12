@@ -11,6 +11,9 @@ import (
 )
 
 func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRequest, request studio.NodeRunRequest) (studio.RunManifest, bool, error) {
+	if _, fix := request.Material.Inputs["assignment"]; fix {
+		return studio.RunManifest{}, false, nil
+	}
 	if q.ContinuationRun == "" && len(q.ReplacedRuns) == 0 {
 		return studio.RunManifest{}, false, nil
 	}

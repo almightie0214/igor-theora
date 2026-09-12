@@ -67,18 +67,6 @@ func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
 		}
 		return struct{ Confirmed bool }{true}, nil
 	})}
-	h.routes["/api/development/triages"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		out := []sessionTriage{}
-		for _, t := range s.triages {
-			if !t.finished {
-				out = append(out, *t)
-			}
-		}
-		return out, nil
-	})}
-	h.routes["/api/development/triage/confirm"] = localRoute{mutation: true, execute: localCommand(func(_ context.Context, c sessionTriageCommand) (any, error) { return s.confirmTriage(c) })}
 	h.routes["/api/development/integration/query"] = localRoute{execute: localCommand(func(ctx context.Context, c sessionReconcileCommand) (any, error) {
 		target, ok := s.integrationTarget(c.Goal, c.Task)
 		if !ok {

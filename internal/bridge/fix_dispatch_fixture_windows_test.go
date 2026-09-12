@@ -130,7 +130,7 @@ func dispatchFixReview(t *testing.T, rt *bridgeRuntime, previous studio.RunManif
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := flow.NewFixAssignment(v, []flow.ConfirmedFinding{{ID: "f", Kind: "local"}}, flow.FixLineage{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), SourceRun: q.RunID, PreviousRun: string(previous.ID), PreviousNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
+	a, err := flow.NewFixAssignment(v, flow.FixLineage{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), SourceRun: q.RunID, PreviousRun: string(previous.ID), PreviousNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"reflect"
 )
 
-// ReviewTriage is a pinned ordinary operator executor, separate from the model
+// ReviewTriage is a pinned automatic assignment executor, separate from the model
 // Reviewer. Flow generates one instance per source Review failure; accepted
 // assignments and earlier round inputs are never rebound or reused.
 type DevelopmentTriagePolicy struct {
@@ -19,7 +19,7 @@ type ReviewTriageMaterial struct {
 }
 
 func reviewTriageNode(id NodeID, p DevelopmentTriagePolicy, m ReviewTriageMaterial) Node {
-	return Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Policy, ReviewTriage: &m, Outcomes: []string{"confirmed"}, Inputs: []Port{developmentPort("review", "review_result"), developmentPort("implementation", "implementation")}, Outputs: []Port{developmentPort("assignment", "fix_assignment")}}
+	return Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Policy, ReviewTriage: &m, Outcomes: []string{"assigned"}, Inputs: []Port{developmentPort("review", "review_result"), developmentPort("implementation", "implementation")}, Outputs: []Port{developmentPort("assignment", "fix_assignment")}}
 }
 
 func validateReviewTriageGraph(g ExecutionGraph) error {
@@ -81,6 +81,6 @@ func appendReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p Develop
 }
 
 func persistReviewTriage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, p DevelopmentExpansionPlan) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES(?,?,?,?,?,?,'pending',?)`, q.Project, g.Revision.ID, g.Revision.Revision, p.Triage, p.Triage, q.Task, canonicalJSON([]DecisionReason{{Code: "operator_review_triage", SourceNode: p.Source}}))
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES(?,?,?,?,?,?,'pending',?)`, q.Project, g.Revision.ID, g.Revision.Revision, p.Triage, p.Triage, q.Task, canonicalJSON([]DecisionReason{{Code: "review_corrections_assignment", SourceNode: p.Source}}))
 	return err
 }

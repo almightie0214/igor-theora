@@ -20,7 +20,7 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 	var preview flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "triage-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
-	approved, confirmed := map[string]bool{}, map[string]uint32{}
+	approved := map[string]bool{}
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		var gates []sessionGate
@@ -30,21 +30,6 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 				f.approve(t, g)
 				approved[g.Run] = true
 			}
-		}
-		var triages []sessionTriage
-		f.api(t, "/api/development/triages", localQuery{Project: "project"}, &triages)
-		for _, triage := range triages {
-			if confirmed[triage.Run] != 0 {
-				continue
-			}
-			kind := "local"
-			if triage.Round == 3 {
-				kind = "structural"
-			}
-			c := sessionTriageCommand{Project: "project", Run: triage.Run, ReviewDigest: triage.ReviewDigest, Confirmed: []flow.ConfirmedFinding{{ID: "finding", Kind: kind}}}
-			f.api(t, "/api/development/triage/confirm", c, nil)
-			confirmed[triage.Run] = triage.Round
-			t.Logf("confirmed fresh triage round %d mode %s", triage.Round, kind)
 		}
 		var observation sessionObservation
 		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
@@ -56,13 +41,41 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 			t.Fatal(err)
 		}
 		if state.Tasks["A"] == flow.TaskSucceeded {
-			if len(confirmed) != 2 || len(approved) != 3 {
-				t.Fatal("round counts", confirmed, approved)
+			if len(approved) != 3 {
+				t.Fatal("round counts", approved)
 			}
-			t.Log("two distinct source Review/triage/Fix rounds, original Crew resume and isolated Fixer, exact publication")
+			assertAutomaticCorrectionEvidence(t, f)
+			t.Log("two automatic correction rounds with durable finding evidence and independent review")
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("triage fixture timeout")
+}
+
+func assertAutomaticCorrectionEvidence(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	store := f.server.runtime.agents.store
+	history, err := store.QueryExecution(context.Background(), "project", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, run := range history.Runs {
+		m, err := store.Manifest(context.Background(), run.Lane, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Admission.Review == nil || m.Admission.Review.Implementation.Corrections == nil {
+			continue
+		}
+		evidence := m.Admission.Review.Implementation.Corrections
+		if evidence.SourceReview == "" || len(evidence.Dispositions) != 1 || evidence.Dispositions[0].Finding != "finding" || evidence.Dispositions[0].Evidence == "" {
+			t.Fatal("missing reviewer evidence", evidence)
+		}
+		seen++
+	}
+	if seen != 2 {
+		t.Fatal("correction Reviewer count", seen)
+	}
 }

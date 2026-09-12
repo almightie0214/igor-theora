@@ -96,7 +96,7 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 	implementation := implemented.Artifacts["implementation"]
 	// The operator-confirmed producer supplies classification; the Reviewer does
 	// not grant its own write authority or fabricate assignment lineage.
-	assignment, err := flow.NewFixAssignment(verdict, []flow.ConfirmedFinding{{ID: "f", Kind: kind}}, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
+	assignment, err := flow.NewFixAssignment(verdict, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

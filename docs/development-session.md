@@ -21,7 +21,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 - `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source repository, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
 - `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 동일 업무의 continuation/retry는 Flow 배정과 Studio WorkSession에서 이전 manifest의 정확한 Crew·workspace·Lane 및 누적 budget을 유지한다.
 - `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.
-- `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. 현재 triage 입력은 해당 round의 exact Review findings를 검증한다. 지적 분류와 무관하게 원 구현자 수정으로 연결하며, Gate/triage 자동 판단·위임 연결은 #252의 별도 변경이다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
+- `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. Flow가 해당 round의 exact Review provenance와 입력을 인증하고 원 구현자에게 지적 검증·수정을 자동 배정한다. 지적별 처리 근거는 다음 독립 Reviewer에게 전달한다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
 
 병렬 개발에는 같은 base에서 준비한 서로 다른 physical source repository와 Task별 root를 사용할 수 있다. 공통 bare target의 Prepare/Publish 순서는 Flow가 판정한다. 같은 source repository를 공유하면 기존 Git object-store effect lease 때문에 해당 실행은 직렬화된다. 이 자원 경계를 우회하지 않는다.
 
@@ -29,7 +29,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
-각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. 필요한 실행 권한은 작업 공간에 자동으로 나타나며 신뢰된 운영자는 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. 승인 이후 build/check와 결과 전달은 자동 진행하며 수동 새로고침이나 단계별 재승인은 필요하지 않다. exact commit/tree는 원 owner 근거에 남긴다. 일반 화면에는 개발 세션 상태·원시 JSON 패널을 두지 않는다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate와 triage의 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
+각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. 필요한 실행 권한은 작업 공간에 자동으로 나타나며 신뢰된 운영자는 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. 승인 이후 build/check와 결과 전달은 자동 진행하며 수동 새로고침이나 단계별 재승인은 필요하지 않다. exact commit/tree는 원 owner 근거에 남긴다. 일반 화면에는 개발 세션 상태·원시 JSON 패널을 두지 않는다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate의 권한 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
 
 실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 

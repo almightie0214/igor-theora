@@ -39,6 +39,10 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 		return ImplementationReference{}, err
 	}
 	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner}
+	artifact.Corrections, err = s.correctionEvidence(ctx, current, assignment)
+	if err != nil {
+		return ImplementationReference{}, err
+	}
 	return retainImplementation(ctx, workspace.Repository, artifact)
 }
 

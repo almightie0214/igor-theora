@@ -419,7 +419,7 @@ B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 can
 
 ## Fix 경로
 
-리뷰 지적 수정은 현재 implementation 작성자의 업무 연속이다. 모든 지적 종류는
+리뷰 지적 검증·수정은 현재 implementation 작성자의 업무 연속이다. Flow가 검토 근거를 인증해 자동 배정하며 지적별 처리와 근거는 다음 독립 Reviewer에게 전달한다. 모든 지적 종류는
 원 작성자의 exact Agent·Role·Skill·Lane·workspace로 연결한다. Reviewer는 별도 직원의
 독립 업무이며 구현자의 private session을 넘겨받거나 직접 수정하지 않는다.
 

@@ -1,12 +1,12 @@
 # Fix assignment 실행 경계
 
-이 문서는 Flow가 확인된 review finding을 Fix에 전달하고 Studio가 새 Run을 admission하는 현재 public 계약을 설명한다. 역할 선택의 정본은 [Fix 경로](agents-and-runtime.md#fix-경로)다. Publish, Task 완료, 자동 finding 확인은 이 경계의 권한이 아니다.
+이 문서는 Flow가 검토가 필요한 review finding을 Fix에 전달하고 Studio가 새 Run을 admission하는 현재 public 계약을 설명한다. 역할 선택의 정본은 [Fix 경로](agents-and-runtime.md#fix-경로)다. Publish·Task 완료와 finding의 사실 판정은 이 배정 경계의 권한이 아니다.
 
 ## Flow: 확인과 고정 입력
 
-- `flow.NewFixAssignment`는 accepted `ReviewVerdict`, trusted `ConfirmedFinding`, `FixLineage`, 다음 round를 받아 version-1 `flow.development.fix_assignment` payload를 만든다. 모든 unresolved finding을 한 번씩 확인해야 한다. Reviewer output 자체에는 배정 권한이 없다.
-- `local`·`structural`·`repeated`·`context` 모두 `original_implementer_resume`로 현재 구현 작성자에게 돌아간다. 지적 종류나 반복 횟수는 직원을 교체하는 권한이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
-- Assignment producer는 기존 Flow Artifact result API로 payload를 봉인한다. Template composition은 그 producer의 `assignment` output을 새 Fix의 required input에 연결한다. Confirmed triage가 없거나 선행 Artifact가 없으면 Fix를 dispatch하지 않는다.
+- `flow.NewFixAssignment`는 accepted `ReviewVerdict`, `FixLineage`, 다음 round를 받아 version-1 `flow.development.fix_assignment` payload를 만든다. Verification은 required이며 원 구현자가 각 지적을 검증할 업무를 배정한다. Reviewer output 자체에는 배정 권한이 없다.
+- 모든 지적은 `original_implementer_resume`로 현재 구현 작성자에게 돌아간다. 지적 종류나 반복 횟수는 직원을 교체하는 권한이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
+- Assignment producer는 기존 Flow Artifact result API로 payload를 봉인한다. Template composition은 그 producer의 `assignment` output을 새 Fix의 required input에 연결한다. 선행 Artifact가 없으면 Fix를 dispatch하지 않는다.
 - `Root.ReadFixAssignment`는 active claim, source Review의 accepted result, 같은 branch의 다음 round, Review와 Fix가 소비하는 동일 implementation Artifact, Project/Goal/Task를 확인한다. `PreviousNodeRun`은 그 implementation의 Flow producer이고 `PreviousRun`은 대응하는 Studio Run이다. 이름이 비슷한 다른 Run을 선택할 수 없다.
 - Bridge의 Fix success는 claim lease lock 안에서 `PlanDevelopment`/`SettleDevelopment`로 정산하고 성공한 뒤에만 renewal을 완료 처리한다. Park/unknown effect는 기존 일반 정산 경로를 유지한다.
 - 기존 `PlanDevelopment`/`SettleDevelopment`가 새 Fix → Prepare → Gate → Review → parked Publish를 atomic expansion한다. Fix의 새 implementation output이 새 Prepare/Review 입력이어야 한다. 이전 verdict를 새 candidate의 pass로 재사용하지 않는다.
@@ -26,6 +26,25 @@
 
 `internal/flow/fix_*_test.go`와 `internal/studio/fix_*_test.go`는 원 작성자 배정, accepted source/input fence, replay/reopen, terminal 보존, 누적/unknown usage, private checkpoint 격리를 검증한다. `TestDevelopmentSettlementRoundsAndDownstreamFence`는 새 Fix output 이후 Prepare/Gate/Review와 publish 전 downstream fence를 검증한다. `TestFixRoundExhaustionPreservesCheckpointAndFindings`는 명시 round 소진이 새 Run 재개가 아니라 checkpoint·finding·remaining work를 보존한 park임을 검증한다.
 
-`AdmitFix`는 structured Review에 대한 confirmed assignment만 admission한다. Conflict는
+`AdmitFix`는 structured Review에 대한 검증 필요 assignment만 admission한다. Conflict는
 [별도 `AdmitConflictFix` consumer](conflict-fix-execution.md)가 동일 Run/Lane·회계 경계를 재사용한다.
-Gate violation만 있는 입력이나 자동 triage는 일반 assignment로 추측하지 않고 실패 폐쇄한다. Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git commit이나 target ref를 게시하지 않는다.
+Gate violation만 있는 입력을 일반 Review assignment로 추측하지 않는다. Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git commit이나 target ref를 게시하지 않는다.
+
+## 자동 배정과 지적별 검증 근거
+
+Flow.PrepareReviewCorrections는 현재 triage claim의 accepted Review·implementation·round를
+인증하고 Verification=required인 원 작성자 배정을 만든다. Bridge는 Studio의 exact producer
+Run을 연결하고 assigned 결과를 정산한다. 사람의 분류·확인 대기나 Reviewer의 권한 승인은 없다.
+
+원 작성자는 각 source finding ID의 코드·수용 조건을 검증하고 타당한 수정만 수행한다.
+최종 implementation_result의 dispositions에는 finding, status(applied/rejected), evidence를
+하나씩 제출한다. 누락·중복·알 수 없는 ID·빈 근거·unresolved는 완료가 아니다. Studio는
+원격 응답을 journal에 보존하고 같은 Run의 다음 요청에 교정을 전달한다. 스텝 상한이나
+새 직원·세션으로 강제 전환하지 않으며 기존 budget·effect 정책을 유지한다.
+
+성공한 Fix의 immutable ImplementationArtifact.Corrections에는 원 Review, assignment digest,
+source Review Run과 지적별 처리 근거를 보존한다. 다음 ReviewerPacket에 그대로 포함하며
+worker 주장을 독립 검토의 근거로 사용한다. 이 필드는 Reviewer pass 자체가 아니다.
+다음 candidate의 Gate·독립 Reviewer·exact tree·게시 확인은 그대로 필요하다.
+
+Gate 실행의 권한 위임과 Maestro의 범위/권한 조정은 #252의 별도 남은 구현 범위다.

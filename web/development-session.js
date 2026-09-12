@@ -1,13 +1,12 @@
 // Gate proposals come from the running trusted host after Prepare has produced
 // an exact candidate. No future-candidate approval or browser-stored bearer.
 import { mountPermissions } from './permissions.js';
-import { renderDevelopmentTriages } from './development-triage.js';
 export function mountDevelopmentSession(container, ownerChanged = () => {}) {
   const root = document.createElement('section');
   root.className = 'execution-attention';
-  root.innerHTML = `<div data-session-gates></div><div data-session-triages></div><p data-session-status role="status" hidden></p>`;
+  root.innerHTML = `<div data-session-gates></div><p data-session-status role="status" hidden></p>`;
   container.append(root);
-  let project, api, busy = false, observation = '', triageSnapshot = '', timer;
+  let project, api, busy = false, observation = '', timer;
   const names = new Map();
   const taskName = (goal, task) => names.get(JSON.stringify([goal, task])) || '작업 이름 확인 불가';
   const permissions = mountPermissions(root.querySelector('[data-session-gates]'), taskName, { compact: true });
@@ -16,17 +15,10 @@ export function mountDevelopmentSession(container, ownerChanged = () => {}) {
     if (!api || busy) return;
     busy = true;
     try {
-      const [state, triages] = await Promise.all([
-        api('/api/development/query', { Project: project }),
-		api('/api/development/triages', { Project:project }),
-      ]);
+      const state = await api('/api/development/query', { Project:project });
       const next = JSON.stringify(state);
       if (next !== observation) { observation = next; ownerChanged(); }
       await permissions.refresh(true);
-      if (JSON.stringify(triages) !== triageSnapshot) {
-        triageSnapshot = JSON.stringify(triages);
-        renderDevelopmentTriages(find('[data-session-triages]'),triages,project,api,() => {},refresh,taskName);
-      }
       find('[data-session-status]').hidden = true;
     } catch (error) {
       find('[data-session-status]').hidden = false;

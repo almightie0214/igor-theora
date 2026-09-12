@@ -35,7 +35,7 @@ func (f implementWireFixture) RoundTrip(r *http.Request) (*http.Response, error)
 		return nil, err
 	}
 	body := strings.ReplaceAll(string(raw), `findings_and_verdict`, `implementation_result`)
-	body = strings.ReplaceAll(body, `\"verdict\":\"pass\",\"findings\":[]`, `\"reference\":\"artifact:implementation\"`)
+	body = strings.ReplaceAll(body, `\"verdict\":\"pass\",\"findings\":[]`, `\"reference\":\"artifact:implementation\",\"dispositions\":[{\"finding\":\"f\",\"status\":\"applied\",\"evidence\":\"verified fixture correction\"}]`)
 	response.Body = io.NopCloser(strings.NewReader(body))
 	return response, nil
 }

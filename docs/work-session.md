@@ -25,3 +25,5 @@ Studio 감독이 실제 문맥 복구를 요구하고 Flow가 ledger를 검증�
 동일 Lane/감독 복구 Lane·checkpoint·누적 소비·unknown effect 거부, Reviewer exact packet
 continuation, 일반 등록 및 여러 review/fix round를 포함한다. #248의 정식 Maestro 개발
 세션 연결과 #249의 일반 Task 감독 binding은 별도 제품 연결 범위다.
+
+Review triage는 Flow가 근거를 인증해 원 작성자의 검증·수정 업무로 자동 배정한다. 사람의 분류 확인을 기다리지 않는다. 지적별 처리 근거와 제출 coverage는 [Fix assignment](fix-assignment.md)의 현행 계약을 따른다.

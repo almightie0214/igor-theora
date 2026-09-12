@@ -79,7 +79,8 @@ func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 		turn.Content = append(turn.Content, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value})
 	}
 	turn.Output = output
-	return turn, nil
+	err = s.verifyCorrectionSubmission(ctx, lane, run, dispatch, &turn)
+	return turn, err
 }
 
 func (s *Store) nativeTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
