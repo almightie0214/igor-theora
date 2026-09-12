@@ -7,7 +7,7 @@ import (
 // Explicit Flow continuation preserves the same implementation workspace/Lane
 // and cumulative budget. It does not authorize replay of a crashed or unknown
 // effect. The budget terminal fence is checked before admission and dispatch.
-func (s *Store) AdmitImplementationContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
+func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
 	q := c.Origin.NodeRun
 	if q == nil || (q.ContinuationRun == "" && len(q.ReplacedRuns) == 0) {
 		return RunManifest{}, ErrConflict

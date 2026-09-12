@@ -25,7 +25,7 @@ func TestWorkSessionResumesEmployeeAndPreservesBudget(t *testing.T) {
 			q.Checkpoint, _ = json.Marshal(terminal.Progress)
 			q.RemainingWork = "preserve source and apply the correction"
 			c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
-			next, err := s.AdmitImplementationContinuation(ctx, c)
+			next, err := s.AdmitWorkContinuation(ctx, c)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,6 +74,7 @@ func TestWorkSessionSelectsOnlySafeRecordedPredecessors(t *testing.T) {
 func TestReviewerContinuationKeepsIndependentReviewSession(t *testing.T) {
 	s, c := reviewerFixture(t)
 	ctx := context.Background()
+	c.Request.ReplacedRuns = []string{"never-admitted"}
 	old, err := s.AdmitReviewer(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +89,7 @@ func TestReviewerContinuationKeepsIndependentReviewSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Request.RunID, c.Request.ContinuationRun = "review-continued", c.Request.RunID
+	c.Request.ReplacedRuns = nil
 	next, err := s.AdmitReviewer(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -99,5 +101,52 @@ func TestReviewerContinuationKeepsIndependentReviewSession(t *testing.T) {
 	c.Acceptance = "changed acceptance"
 	if _, err = s.AdmitReviewer(ctx, c); err == nil {
 		t.Fatal("changed candidate work reused old review")
+	}
+}
+
+func TestFixSupervisedRecoveryCanContinueAgain(t *testing.T) {
+	s, c, source, _ := fixFixture(t, "original_implementer_resume")
+	ctx := context.Background()
+	first, err := s.AdmitFix(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := s.beginLoop(ctx, LoopCommand{Run: first.ID, Lane: first.Admission.Lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Run, r.ManifestDigest, r.Outcome = first.ID, first.Digest, "budget_exhausted"
+	r.Budget.Reason, r.Budget.TokenAssessment = "token_supervision_recovery_required", "validated-assessment"
+	if err = s.recordBudget(ctx, first.ID, *r.Budget); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.saveLoop(ctx, &r); err != nil {
+		t.Fatal(err)
+	}
+	c.Request.RunID, c.Request.ContinuationRun = "recovered-fix", c.Request.RunID
+	recovered, err := s.AdmitFix(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Admission.Lane == source.Admission.Lane {
+		t.Fatal("supervised recovery did not create a Lane")
+	}
+	r, _, err = s.beginLoop(ctx, LoopCommand{Run: recovered.ID, Lane: recovered.Admission.Lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Run, r.ManifestDigest, r.Outcome = recovered.ID, recovered.Digest, "budget_exhausted"
+	if err = s.saveLoop(ctx, &r); err != nil {
+		t.Fatal(err)
+	}
+	c.Request.RunID, c.Request.ContinuationRun = "continue-recovered-fix", c.Request.RunID
+	// The assignment source remains in its original Lane; only current work moved.
+	c.PreviousLane = source.Admission.Lane
+	next, err := s.AdmitFix(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Admission.Lane != recovered.Admission.Lane || next.Admission.Fix.PreviousRun != recovered.ID {
+		t.Fatal("lost recovered session")
 	}
 }

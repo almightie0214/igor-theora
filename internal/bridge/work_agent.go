@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -21,5 +22,13 @@ func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest
 		return snapshot, nil
 	}
 	request.Agent = crew.AgentID(assigned.Agent)
-	return a.root.crew.Resolve(ctx, request)
+	snapshot, err = a.root.crew.Resolve(ctx, request)
+	if err != nil {
+		return snapshot, err
+	}
+	m = snapshot.Material()
+	if string(m.Agent.ID) != assigned.Agent || string(m.Role.ID) != assigned.Role {
+		return crew.CrewSnapshot{}, fmt.Errorf("Crew identity does not match recorded work assignment")
+	}
+	return snapshot, nil
 }

@@ -8,14 +8,22 @@ import (
 )
 
 func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
-	if _, err := s.rt.root.flow.ReadFixAssignment(ctx, q); err != nil {
+	assignment, err := s.rt.root.flow.ReadFixAssignment(ctx, q)
+	if err != nil {
 		return b, err
+	}
+	source, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), assignment.Lineage.PreviousNodeRun)
+	if err != nil {
+		return b, err
+	}
+	if string(source.ID) != assignment.Lineage.PreviousRun {
+		return b, studio.ErrConflict
 	}
 	m, err := s.workSession(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	b.FixPreviousLane = &m.Admission.Lane
+	b.FixPreviousLane = &source.Admission.Lane
 	return s.bindWorkSession(ctx, q, b, m)
 }
 

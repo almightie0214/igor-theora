@@ -188,7 +188,13 @@ func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest,
 		return a.admitFix(ctx, q, b, request, captured)
 	}
 	if binding := b.ImplementationPrevious; binding != nil {
-		return a.store.AdmitImplementationContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
+		return a.store.AdmitWorkContinuation(ctx, studio.AdmissionCommand{Lane: binding.Admission.Lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: binding.Admission.ContextView, Budget: b.Budget})
+	}
+	if b.Development == nil {
+		m, handled, err := a.continueAgentWork(ctx, q, b, request)
+		if handled || err != nil {
+			return m, err
+		}
 	}
 	room, err := a.store.CreateRoom(ctx, string(q.Project), "flow-room-"+string(q.Goal))
 	if err != nil {

@@ -3,7 +3,9 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -14,6 +16,14 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 		return s.Admit(ctx, c)
 	}
 	previous, err := s.WorkSession(ctx, request)
+	if errors.Is(err, sql.ErrNoRows) && request.ContinuationRun == "" {
+		request.ReplacedRuns = nil
+		c.Lane, err = s.reviewerWorkLane(ctx, ReviewerCommand{Request: request, Crew: c.Crew})
+		if err != nil {
+			return RunManifest{}, err
+		}
+		return s.Admit(ctx, c)
+	}
 	if err != nil {
 		return RunManifest{}, err
 	}
