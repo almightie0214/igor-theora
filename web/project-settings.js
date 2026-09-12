@@ -55,7 +55,7 @@ export function mountProjectSettings(shell) {
     find('[data-policy-compare]').textContent = conflict ? `최신: ${limitsSummary(p.Limits)} / 내 변경: 동시 ${find('#policy-concurrency').value}개` : '';
     find('[data-policy-current]').textContent = p?.Revision ? `현재 설정: ${limitsSummary(p.Limits)}` : c?.Defaults ? `시작 전 기본 설정을 저장하세요: ${limitsSummary(c.Defaults)}` : '';
     if (c?.Defaults) {
-      find('[data-policy-defaults]').textContent = `적용할 설정: ${limitsSummary(defaultLimits(c, p?.Revision ? p.Limits : null))}. 기존 횟수·토큰·비용 제한은 유지됩니다.`;
+      find('[data-policy-defaults]').textContent = `적용할 설정: ${limitsSummary(defaultLimits(c, p?.Revision ? p.Limits : null))}. 기존 토큰·비용 제한은 유지됩니다.`;
       find('[data-policy-defaults]').hidden = !useDefaults;
       find('#policy-concurrency').max = allowedConcurrency(c);
       find('[data-policy-ceiling]').textContent = `허용 동시 작업: 최대 ${allowedConcurrency(c)}개`;

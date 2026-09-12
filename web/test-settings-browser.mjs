@@ -83,6 +83,9 @@ export async function testSettingsBrowser(evaluate, command, scratch = process.e
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     await evaluate('document.querySelector("[data-policy-default]").click()');
     assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), false);
+    const defaultMessage = await evaluate('document.querySelector("[data-policy-defaults]").textContent');
+    assert.doesNotMatch(defaultMessage, /횟수|스텝/);
+    assert.match(defaultMessage, /기존 토큰·비용 제한은 유지됩니다/);
     if (value === 7) {
       await evaluate('document.querySelector("#policy-concurrency").value="2"; document.querySelector("#policy-concurrency").dispatchEvent(new Event("input", {bubbles:true}))');
       assert.equal(await evaluate('document.querySelector("[data-policy-defaults]").hidden'), true, 'manual edits must not retain a stale proposed-default summary');
