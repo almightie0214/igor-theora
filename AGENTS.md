@@ -112,6 +112,6 @@ go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
 - 모든 대화, Tool call과 로그를 Graph Node로 만드는 구조
 - 역할별 계약과 Skill을 무시하고 거대한 공통 prompt를 모든 Agent에게 주입하는 구조
 - 내부 service와 adapter를 Plugin이라고 부르는 구조
-- 관리형 Agent Run에 작은 숨은 step cap을 넣어 긴 작업을 조기 종료하는 구조
+- 관리형 Agent Run의 스텝 수로 실행을 제한하거나 조기 종료하는 구조
 
 작은 파일 자체가 목표는 아니다. **한 책임이 이해 가능한 크기로 유지되고, 실패와 변경의 영향 범위가 좁게 남는 것**이 목표다.

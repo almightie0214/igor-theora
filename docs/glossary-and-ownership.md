@@ -153,7 +153,7 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 8. 하나의 사실에 writer를 둘 이상 두지 않는다.
 9. subsystem 간 호출은 초기에는 in-process일 수 있지만 stable domain contract를 통해서만 수행한다.
 10. 내부 package 이름이나 persistence가 바뀌어도 외부 domain verb와 identity는 보존할 수 있게 한다.
-11. 작은 전역 step cap을 숨은 기본값으로 두지 않으며, 명시적인 cap의 값과 출처는 Run Manifest에 남긴다.
+11. Agent Step 수는 telemetry이며 실행 상한으로 사용하지 않는다. 명시적인 토큰·비용·시간 자원 예산과 출처는 Run Manifest에 남긴다.
 
 용어가 후속 milestone의 구현 범위를 앞당기지는 않는다. M3/B2는 정적 Graph와 NodeRun output Artifact 계약을 유지하고, B4는 NodeRun 기반 Agent loop부터 구현하며, Room Request dispatch와 draft publish 연결은 C3에서 추가한다.
 

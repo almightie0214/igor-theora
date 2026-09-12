@@ -71,7 +71,7 @@ A → B 진행 중 누락된 선행 작업 발견
 9. **자가개선 담당은 제작자가 아니다.** 반복되는 유용한 패턴과 실패·낭비를 관찰하고 Improvement Proposal, Goal·Task draft 또는 GitHub Issue로 올린다.
 10. **Plugin은 외부 확장만 뜻한다.** 내부 provider adapter, Git service, SQLite store와 scheduler를 Plugin이라고 부르지 않는다.
 11. **복잡도는 bootstrap부터 제한한다.** lifecycle writer를 중복시키지 않고, 파일·함수·분기 상한과 책임 단위 분리를 구조 gate로 강제한다.
-12. **긴 Agent 작업을 작은 step cap으로 자르지 않는다.** 미지정 step budget은 count-unbounded이며, Progress Lease와 기계적인 진전 관찰로 장기 실행과 무한 반복을 구분한다.
+12. **Agent 작업을 스텝 수로 제한하지 않는다.** 스텝 수는 telemetry이며, 토큰 예산과 Progress Lease의 기계적인 진전 관찰로 장기 실행을 관리한다.
 
 ## 초기 self-hosting 목표
 

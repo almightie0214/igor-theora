@@ -468,7 +468,7 @@ Room / Agent Lane
 초기 provider route와 허용 routing policy
 초기 Context View와 input references
 execution tendency와 resolved budget source
-step cap의 명시값 또는 unset
+명시적인 자원 예산과 정책 출처
 ```
 
 ### Append-only execution evidence

@@ -14,7 +14,7 @@ Studio의 `AgentExecutor.Execute`는 admitted NodeRun 하나를 직접 HTTP와 w
 
 `studio_loops`의 Run primary key가 HTTP 이전에 실행을 fence한다. 동일 완료 요청은 저장 결과를 반환하며 실행 중 또는 crash로 결과가 없는 Run은 재실행하지 않는다. 다른 Store 인스턴스에서도 fence가 유지된다. DB transaction lock은 HTTP나 workspace I/O 동안 유지하지 않는다. Caller context의 cancel은 해당 Run에만 적용되며 결과 저장은 bounded detached context로 수행한다.
 
-Unknown HTTP/Tool effect는 성공으로 바꾸지 않는다. 재시작 reconciliation은 기존 dispatch/Tool effect journal을 사용한다. 자동 resume, process Tool routing과 명시 예산 집행은 활성화하지 않는다. 명시 예산 admission은 집행 경계가 연결될 때까지 거부한다. 미지정 step cap에 숨은 기본값을 두지 않으며 context overflow는 같은 envelope 재전송 없이 종료한다. 실행 중 history 증가는 bounded provider envelope로 검사하되 자동 compaction하지 않는다. 기존 continuation head가 있는 Run은 자동으로 덮어쓰지 않는다.
+Unknown HTTP/Tool effect는 성공으로 바꾸지 않는다. 재시작 reconciliation은 기존 dispatch/Tool effect journal을 사용한다. 자동 resume, process Tool routing과 명시 예산 집행은 활성화하지 않는다. 명시 예산 admission은 집행 경계가 연결될 때까지 거부한다. 스텝 수는 실행 상한이 아니며 context overflow는 같은 envelope 재전송 없이 종료한다. 실행 중 history 증가는 bounded provider envelope로 검사하되 자동 compaction하지 않는다. 기존 continuation head가 있는 Run은 자동으로 덮어쓰지 않는다.
 
 ## 검증 evidence
 
