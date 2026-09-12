@@ -1,9 +1,11 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,11 +16,26 @@ import (
 // index or object overrides. Hooks cannot turn allocation into arbitrary effects.
 func worktreeCommand(ctx context.Context, repo string, args ...string) (string, error) {
 	cmd := newWorktreeGitCommand(ctx, repo, args...)
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err != nil {
-		return "", fmt.Errorf("worktree Git %s failed: %w: %s", args[0], err, out)
+		return "", fmt.Errorf("worktree Git %s failed: %w", args[0], err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// Machine-readable output never includes diagnostics. Log diagnostics even on
+// success; callers may deliberately replace a Git error with a domain error.
+func runWorktreeGit(cmd *exec.Cmd) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if stderr.Len() > 0 {
+		slog.Warn("Git diagnostic", "event", "studio_git_diagnostic", "diagnostic", stderr.String(), "error", err)
+	}
+	if err != nil {
+		return stdout.Bytes(), fmt.Errorf("%w; stdout: %s; stderr: %s", err, stdout.Bytes(), stderr.Bytes())
+	}
+	return stdout.Bytes(), nil
 }
 
 func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *exec.Cmd {

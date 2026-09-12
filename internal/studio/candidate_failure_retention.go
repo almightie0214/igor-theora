@@ -34,7 +34,7 @@ func retainPreparationFailure(ctx context.Context, repo, slot string, e Preparat
 	ref.Digest = sha256.Sum256(raw)
 	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
 	cmd.Stdin = strings.NewReader(candidateTag(CandidateArtifact{Commit: commit}, raw) + "\n")
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err != nil {
 		return ref, fmt.Errorf("retain diagnostic tag: %w: %s", err, out)
 	}
@@ -68,7 +68,7 @@ func retainFailureGraph(ctx context.Context, repo string, e PreparationFailureEv
 		}
 		cmd := newWorktreeGitCommand(ctx, repo, "mktree", "-z")
 		cmd.Stdin = strings.NewReader(objects.String())
-		out, err := cmd.CombinedOutput()
+		out, err := runWorktreeGit(cmd)
 		if err != nil {
 			return "", fmt.Errorf("retain conflict stages: %w: %s", err, out)
 		}
@@ -77,7 +77,7 @@ func retainFailureGraph(ctx context.Context, repo string, e PreparationFailureEv
 	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", e.Head, "-p", e.ImplementationCommit)
 	cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
 	cmd.Stdin = strings.NewReader("Studio quarantined preparation evidence\n")
-	out, err := cmd.CombinedOutput()
+	out, err := runWorktreeGit(cmd)
 	if err != nil {
 		return "", fmt.Errorf("retain diagnostic graph: %w: %s", err, out)
 	}

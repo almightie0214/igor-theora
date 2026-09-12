@@ -41,6 +41,9 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 		return 2
 	}
 	logger = newLogger(stderr, config.SpawnID)
+	previousLogger := slog.Default()
+	slog.SetDefault(logger)
+	defer slog.SetDefault(previousLogger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *developmentConfig != "" || *sessionChannel != 0 {
