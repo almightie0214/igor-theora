@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+
 	"testing"
 )
 
-func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, steps uint64, previous AgentRunID) CodexDispatchCommand {
+func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uint64, previous AgentRunID) CodexDispatchCommand {
 	t.Helper()
 	ctx := context.Background()
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -18,10 +18,9 @@ func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, steps uint6
 		t.Fatal(err)
 	}
 	a := m.Admission
-	a.Origin.NodeRun.RunID = fmt.Sprintf("budget-run-%d", steps)
-	a.Origin.NodeRun.BudgetReference = fmt.Sprintf("approval-%d", steps)
+	a.Origin.NodeRun.RunID = fmt.Sprintf("budget-run-%d", attempt)
+	a.Origin.NodeRun.BudgetReference = fmt.Sprintf("approval-%d", attempt)
 	a.Origin.NodeRun.RemainingWork = "finish native review"
-	a.Budget.MaxSteps = &BudgetLimit{Value: steps, Source: "user", Principal: "operator", Reason: "approved test allowance"}
 	a.Budget.PreviousRun = previous
 	crew, err := CaptureCrewMaterial(a.Crew, sha256.Sum256(a.Crew))
 	if err != nil {
@@ -70,46 +69,6 @@ func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, set
 	}
 }
 
-func TestNativeBudgetExhaustionAndApprovedSuccessor(t *testing.T) {
-	s, c := nativeHTTPFixture(t)
-	c = nativeBudgetRun(t, s, c, 1, "")
-	count := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count++
-		if count == 1 {
-			fmt.Fprint(w, codecStream())
-		} else {
-			fmt.Fprint(w, nativeFinalStream())
-		}
-	}))
-	defer server.Close()
-	ctx := context.Background()
-	dispatch := nativeBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
-	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-budget", WindowSteps: 2}}
-	result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertNativeBudgetExhausted(t, result, count)
-	reopened, err := OpenStore(ctx, s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replay, err := NewAgentExecutor(reopened, ReservationPort{}).ExecuteNative(ctx, command, c.Request, dispatch)
-	if err != nil || !reflect.DeepEqual(result, replay) || count != 1 {
-		t.Fatal("durable exhausted replay", err)
-	}
-	next := nativeBudgetRun(t, reopened, c, 2, c.Run)
-	command.Run = next.Run
-	completed, err := NewAgentExecutor(reopened, ReservationPort{}).ExecuteNative(ctx, command, next.Request, nativeBudgetDispatch(reopened, next, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil }))
-	if err != nil || completed.Outcome != "completed" || completed.Budget.Steps != 2 || count != 2 {
-		t.Fatalf("successor %+v %v count=%d", completed, err, count)
-	}
-	if len(completed.Budget.InvocationMeters) != 2 {
-		t.Fatal("lost inherited meters")
-	}
-}
-
 func TestNativeBudgetSettlementFailureKeepsFence(t *testing.T) {
 	s, c := nativeHTTPFixture(t)
 	c = nativeBudgetRun(t, s, c, 1, "")
@@ -135,19 +94,5 @@ func TestNativeBudgetSettlementFailureKeepsFence(t *testing.T) {
 	command.Run = next.Run
 	if _, err = agent.ExecuteNative(ctx, command, next.Request, dispatch); err == nil || count != 1 {
 		t.Fatal("unsettled successor", err)
-	}
-}
-
-func assertNativeBudgetExhausted(t *testing.T, r LoopResult, count int) {
-	t.Helper()
-	if r.Outcome != "budget_exhausted" || count != 1 || len(r.Calls) != 1 {
-		t.Fatalf("%+v count=%d", r, count)
-	}
-	b := r.Budget
-	if b == nil || b.Reason != "step_limit" || !b.Resumable || b.RemainingWork != "finish native review" {
-		t.Fatalf("budget %+v", b)
-	}
-	if b.Checkpoint != r.Progress || b.CheckpointRun != r.Run || r.Progress.Step != 1 {
-		t.Fatal("missing checkpoint")
 	}
 }

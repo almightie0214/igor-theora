@@ -14,7 +14,7 @@ import (
 func TestSessionGateViolationParksWithRealEvidence(t *testing.T) {
 	f := newSessionFixture(t)
 	f.hardViolation.Store(true)
-	f.startOnly(t, nil)
+	f.startOnly(t)
 	gate := f.waitGate(t)
 	f.approve(t, gate)
 	deadline := time.Now().Add(2 * time.Minute)

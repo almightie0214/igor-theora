@@ -18,6 +18,7 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
+	BudgetConductor        *crew.ResolveRequest
 	ProcessTools           bool
 	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
 	ImplementationPrevious *studio.RunManifest                                                                                                               `json:"-"`
@@ -147,6 +148,9 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 		}
 	}
 	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
+	if err := a.bindBudgetConductor(ctx, &b); err != nil {
+		return studio.RunManifest{}, err
+	}
 	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
 	if err != nil {
 		return studio.RunManifest{}, err

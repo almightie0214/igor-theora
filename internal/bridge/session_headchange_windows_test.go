@@ -11,7 +11,7 @@ import (
 
 func TestSessionHeadChangeDynamicBinding(t *testing.T) {
 	f := newSessionFixture(t)
-	f.startOnly(t, nil)
+	f.startOnly(t)
 	first := f.waitGate(t)
 	competitor := filepath.Join(t.TempDir(), "competitor")
 	developmentGit(t, f.target.Repository, "clone", f.target.Repository, competitor)

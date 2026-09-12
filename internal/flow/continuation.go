@@ -19,7 +19,7 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	if err != nil {
 		return err
 	}
-	var result SettleCommand
+	var result settledRunResult
 	if len(data) != 0 {
 		if err = json.Unmarshal(data, &result); err != nil {
 			return err
@@ -31,6 +31,11 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	q.ContinuationRun = run
 	q.Checkpoint = result.Checkpoint
 	q.RemainingWork = result.RemainingWork
+	if result.TokenAssessment != "" && result.DecisionReason == "retry_wait" {
+		// A validated supervisory recovery uses the existing policy and allowance.
+		// It neither requires nor manufactures an approval for strict ceilings.
+		return nil
+	}
 	err = tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Resumed')=1 ORDER BY sequence DESC LIMIT 1`, q.Project, run).Scan(&data)
 	if err != nil {
 		return err

@@ -41,9 +41,6 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	if general {
 		b.Execution.Scratch = d.WorktreeRoot
 	}
-	if kind == "structural" {
-		b.Budget.MaxSteps = &studio.BudgetLimit{Value: 2, Source: "fixture", Principal: "fixture", Reason: "resume regression"}
-	}
 	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
 	if general {
 		b = generalProcessBinding(t, rt, q, b)
@@ -151,16 +148,6 @@ func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio
 
 func claimDevelopmentFix(t *testing.T, rt *bridgeRuntime, kind string, resources map[flow.NodeID]flow.ExecutionResources, b AgentBinding) (flow.ExecutionRequest, AgentBinding) {
 	t.Helper()
-	var q flow.ExecutionRequest
-	if kind == "structural" {
-		// This first Fix is deliberately budget-fenced before any model Tool.
-		r, err := rt.root.flow.Claim(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-fix", Resources: resources, ReplayClass: flow.ReplaySideEffectFree})
-		if err != nil || r.Request == nil {
-			t.Fatal(r, err)
-		}
-		q, b = resumeDevelopmentFixFixture(t, rt, *r.Request, b)
-	} else {
-		q = developmentClaim(t, rt, "fix", resources)
-	}
+	q := developmentClaim(t, rt, "fix", resources)
 	return q, b
 }

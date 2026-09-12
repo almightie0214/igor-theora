@@ -106,12 +106,9 @@ func assertGuidanceWire(t *testing.T, wire guidanceWire, guidance string) {
 }
 
 func TestNativeProgressGuidancePreservesStopControls(t *testing.T) {
-	for _, stop := range []string{"budget", "cancel"} {
+	for _, stop := range []string{"cancel"} {
 		t.Run(stop, func(t *testing.T) {
 			s, c := nativeHTTPFixture(t)
-			if stop == "budget" {
-				c = nativeBudgetRun(t, s, c, 10, "")
-			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			count := 0
@@ -132,9 +129,6 @@ func TestNativeProgressGuidancePreservesStopControls(t *testing.T) {
 			result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, command, c.Request, controlled)
 			if count != 10 {
 				t.Fatalf("stopped at %d instead of explicit control: %v", count, err)
-			}
-			if stop == "budget" && (err != nil || result.Outcome != "budget_exhausted" || result.Budget.Reason != "step_limit") {
-				t.Fatalf("explicit budget lost: %+v %v", result, err)
 			}
 			if stop == "cancel" && (err == nil || result.Outcome != "interrupted") {
 				t.Fatalf("caller cancellation ignored: %+v %v", result, err)

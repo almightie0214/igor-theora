@@ -113,7 +113,7 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - 새로운 subsystem owner를 추가하기 전에 기존 Flow, Crew, Studio, Maestro, Bridge 또는 Plugin Manager에 귀속할 수 없는지 먼저 확인한다.
 - 동일한 lifecycle을 여러 subsystem이 동시에 소유하지 않는다.
 - source 구조는 [`code-structure-policy.md`](code-structure-policy.md)의 파일·함수·복잡도 budget과 owner 규칙을 bootstrap부터 따른다.
-- managed Agent Run의 미지정 step budget은 count-unbounded다. 작은 숨은 `max_steps` 기본값을 도입하지 않는다.
+- managed Agent Run에는 스텝 상한이 없다. 스텝 수는 계량과 진행 관찰에만 사용한다.
 - legacy 이름인 Auto Relay, AR, Igor-sir, Igor-Thrago, ActorSession과 Attempt는 역사적 비교나 migration 설명에서만 사용한다.
 - 내부 source는 Plugin이라고 부르지 않는다. Plugin은 외부에서 설치되는 확장만 의미한다.
 - 계약 변경은 용어 정의, owner 문서와 로드맵의 관련 참조를 같은 변경에서 맞춘다.

@@ -88,6 +88,7 @@ func TestOAuthBudgetPreservesHoldsAndHardCaps(t *testing.T) {
 		summary BudgetSummary
 		stop    string
 	}{
+		{"step count is telemetry", BudgetSummary{Steps: 1000000}, ""},
 		{"dispatch", BudgetSummary{Unsettled: []string{"dispatch"}}, "usage_unsettled"},
 		{"effect", BudgetSummary{UnsettledEffects: []string{"effect"}}, "usage_unsettled"},
 		{"settlement", BudgetSummary{SettlementUnsettled: []string{"settlement"}}, "usage_unsettled"},
@@ -95,7 +96,6 @@ func TestOAuthBudgetPreservesHoldsAndHardCaps(t *testing.T) {
 		{"input", BudgetSummary{Limits: BudgetSnapshot{InputTokens: cap}}, "token_limit"},
 		{"output", BudgetSummary{Limits: BudgetSnapshot{OutputTokens: cap}}, "token_limit"},
 		{"reasoning", BudgetSummary{Limits: BudgetSnapshot{ReasoningTokens: cap}}, "token_limit"},
-		{"steps", BudgetSummary{Limits: BudgetSnapshot{MaxSteps: cap}, Steps: 10}, "step_limit"},
 		{"wall", BudgetSummary{Limits: BudgetSnapshot{WallMilliseconds: cap}, WallMilliseconds: 10}, "time_limit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

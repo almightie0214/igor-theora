@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func TestM10T13PreparationCallerCancellationStaysFenced(t *testing.T) {
 func testM10T13PreparationCancellation(t *testing.T, stage string) {
 	s, c, port := configuredProductionRoute(t, false, func(a *AdmissionCommand, _ *admittedRoute) {
 		if stage == "no-dispatch-settlement" {
-			a.Budget.MaxSteps = &BudgetLimit{Value: 0, Source: "fixture", Principal: "operator", Reason: "no-dispatch stop"}
+			a.Origin.NodeRun.Material.TaskObjective = strings.Repeat("large protected objective ", 12000)
 		}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -56,7 +57,7 @@ func testM10T13PreparationCancellation(t *testing.T, stage string) {
 		t.Fatalf("caller fence lost: outcome=%s run=%s terminal=%d sends=%d settles=%d err=%v", r.Outcome, r.Run, len(terminal), sends, settles, err)
 	}
 	r, err = agent.ExecuteCodex(context.Background(), command, executor)
-	want := map[string]string{"reserve": "preparation_unavailable", "no-dispatch-settlement": "budget_exhausted"}[stage]
+	want := map[string]string{"reserve": "preparation_unavailable", "no-dispatch-settlement": string(ContextCapacityExceeded)}[stage]
 	if sends != 0 || (err == nil && r.Outcome != want) || (err != nil && !errors.Is(err, ErrRunWaiting)) {
 		t.Fatal("cancelled preparation became replayable", err)
 	}

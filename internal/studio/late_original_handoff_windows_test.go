@@ -13,7 +13,7 @@ import (
 func originalPendingHandoff(t *testing.T, handoff bool) (*Store, CodexDispatchCommand, DispatchEvidence, AgentRunID) {
 	t.Helper()
 	s, c, _ := configuredProductionRoute(t, true, func(a *AdmissionCommand, _ *admittedRoute) {
-		a.Budget.MaxSteps = &BudgetLimit{Value: 1, Source: "bounded-probe", Principal: "fixture", Reason: "controlled handoff"}
+		a.Budget.WallMilliseconds = &BudgetLimit{Value: 1000, Source: "bounded-probe", Principal: "fixture", Reason: "controlled handoff"}
 	})
 	ctx := context.Background()
 	wire, err := EncodeCodexInvocation(c.Request, nil, nil)
@@ -33,6 +33,7 @@ func originalPendingHandoff(t *testing.T, handoff bool) (*Store, CodexDispatchCo
 	if err := newTestCodexExecutor(s, fixtureDispatchPort{}).ConfirmCall(ctx, confirmation); err != nil {
 		t.Fatal(err)
 	}
+	setM10ParkBudget(t, s, c.Run, "time_limit")
 	terminal := LoopResult{Run: c.Run}
 	if stopped, err := s.nativeBudgetStop(ctx, command, &terminal); err != nil || !stopped {
 		t.Fatal(stopped, err)

@@ -46,6 +46,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 	switch r.Outcome {
 	case "budget_exhausted":
 		c.Class = "budget_exhausted"
+		c.TokenAssessment = r.Budget.TokenAssessment
 	case "completed":
 		return agentSuccessResult(c, q, r, b)
 	}

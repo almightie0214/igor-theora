@@ -8,7 +8,8 @@ import (
 )
 
 func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
-	for _, signal := range []string{string(ContextCapacityExceeded), "step_limit"} {
+	for _, failTerminal := range []bool{false, true} {
+		signal := string(ContextCapacityExceeded)
 		t.Run(signal, func(t *testing.T) {
 			ctx := context.Background()
 			lost := errors.New("settlement response lost")
@@ -34,7 +35,7 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			original := active.Progress
-			s = finishM10T13ParkAfterWall(t, s, command, &active, signal == "step_limit")
+			s = finishM10T13ParkAfterWall(t, s, command, &active, failTerminal)
 			replay, err := NewAgentExecutor(s, ReservationPort{}).CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 			if err != nil || !reflect.DeepEqual(active, replay) {
 				t.Fatalf("wall reaccounting broke park replay: outcome=%s budget=%s signal=%s err=%v", active.Outcome, active.Budget.Reason, active.Progress.Signal, err)

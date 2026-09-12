@@ -23,7 +23,7 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 	records := acceptanceBrowser(t, s, token, map[string]any{"phase": "execution-defaults"})
 	api, bearer := acceptanceAPI(t, s)
 	saved := assertAcceptanceReplay[flow.UpdateExecutionPolicyCommand, flow.ExecutionPolicyReceipt](t, api, bearer, "/api/flow/policy", records["policy"])
-	if saved.Limits.Concurrency != 1 || saved.Limits.Budget.MaxSteps != nil || saved.Limits.Budget.WallMilliseconds != nil {
+	if saved.Limits.Concurrency != 1 || saved.Limits.Budget.WallMilliseconds != nil {
 		t.Fatal("browser defaults differ from owner policy", saved)
 	}
 	api.Close()

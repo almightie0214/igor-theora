@@ -3,8 +3,18 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"testing"
 )
+
+func TestInvocationStepCountIsTelemetry(t *testing.T) {
+	request := InvocationRequest{Scope: InvocationScope{Provider: "openai", Principal: "principal", Model: "model", Protocol: CodexProtocol}}
+	for _, steps := range []uint64{0, 1, 1000, math.MaxUint64} {
+		if reason := (BudgetSummary{Steps: steps}).InvocationBudgetStop(request); reason != "" {
+			t.Fatalf("telemetry count %d stopped execution: %s", steps, reason)
+		}
+	}
+}
 
 // Synthetic historical namespaces remain reducer evidence, not OAuth admission.
 // Preserve these scopes rather than migrating stored receipts to an active route.

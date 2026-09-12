@@ -9,6 +9,7 @@ import (
 // retains scope and each measure's semantics rather than flattening providers.
 // Subscription quota is owned by quota observations, not a currency conversion.
 type InvocationMeterReceipt struct {
+	Purpose    string          `json:"purpose,omitempty"`
 	Invocation string          `json:"invocation"`
 	Scope      InvocationScope `json:"scope"`
 	Usage      InvocationUsage `json:"usage"`
@@ -129,9 +130,6 @@ func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 	}
 	if reached(s.Limits.WallMilliseconds, s.WallMilliseconds) {
 		return "time_limit"
-	}
-	if reached(s.Limits.MaxSteps, s.Steps) {
-		return "step_limit"
 	}
 	return ""
 }

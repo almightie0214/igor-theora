@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,58 +41,7 @@ func nextRecoveryClaim(c *LoopCommand, current *CallExecutionClaim) {
 	*current = next
 	c.Claim = &next
 }
-func TestRecoveryConsumesFinalAtStepCap(t *testing.T) {
-	s, initial, port := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {
-		c.Budget.MaxSteps = &BudgetLimit{Value: 1, Source: "bounded-probe", Principal: "fixture", Reason: "last permitted invocation"}
-	})
-	c := LoopCommand{Lane: initial.Lane, Run: initial.Run, Progress: ProgressPolicy{Revision: "step-cap-recovery", WindowSteps: 10}}
-	current := recoveryClaimFixture(t, s, &c, &port)
-	available := false
-	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{available, 0, 2}, nil
-	}
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); fmt.Fprint(w, nativeFinalStream()) }))
-	defer server.Close()
-	broken := true
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
-		if broken {
-			return errors.New("crash before result consumption")
-		}
-		return nil
-	}})
-	executor.transport.endpoint = server.URL
-	agent := NewAgentExecutor(s, port)
-	if _, err := agent.ExecuteCodex(context.Background(), c, executor); !errors.Is(err, ErrRunWaiting) {
-		t.Fatal(err)
-	}
-	available = true
-	if _, err := agent.ExecuteCodex(context.Background(), c, executor); err == nil {
-		t.Fatal("missing interruption")
-	}
-	broken = false
-	nextRecoveryClaim(&c, current)
-	reopened, err := OpenStore(context.Background(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executor.store = reopened
-	result, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, executor)
-	if err != nil || result.Outcome != "completed" || result.Output == nil || result.Budget.Steps != 1 || calls.Load() != 1 {
-		t.Fatal("charged final discarded", result.Outcome, err)
-	}
-	nextCall := result
-	capCommand := c
-	capCommand.CodexComposition = true
-	stopped, stopErr := reopened.nativeTurnAdmission(context.Background(), capCommand, &nextCall)
-	if stopErr != nil || !stopped || nextCall.Budget.Reason != "step_limit" {
-		t.Fatal("new invocation bypassed cap", stopErr)
-	}
-	replay, err := NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, executor)
-	if err != nil || !reflect.DeepEqual(result, replay) || calls.Load() != 1 {
-		t.Fatal("terminal replay changed", err)
-	}
-}
+
 func TestRecoverySkipsSettledDispatchedQuotaFailure(t *testing.T) {
 	s, c, port := automaticRuntime(t, RotationContinuity)
 	current := recoveryClaimFixture(t, s, &c, &port)

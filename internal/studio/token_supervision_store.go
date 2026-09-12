@@ -1,0 +1,112 @@
+package studio
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
+)
+
+const tokenSupervisionSchema = `
+CREATE TABLE studio_token_checks (event TEXT PRIMARY KEY, run_id TEXT NOT NULL, request BLOB NOT NULL, exceeded INTEGER NOT NULL);
+CREATE TABLE studio_token_assessments (event TEXT PRIMARY KEY, account TEXT NOT NULL, run_id TEXT NOT NULL, invocation TEXT UNIQUE NOT NULL, request BLOB NOT NULL, crew BLOB NOT NULL);
+CREATE TABLE studio_token_requests (invocation TEXT PRIMARY KEY, request BLOB NOT NULL);
+CREATE TABLE studio_token_results (event TEXT PRIMARY KEY, assessment BLOB NOT NULL);
+CREATE TABLE studio_token_continuations (run_id TEXT NOT NULL, invocation TEXT NOT NULL, event TEXT NOT NULL, receipt BLOB NOT NULL, PRIMARY KEY(run_id,invocation));
+CREATE TRIGGER studio_token_continuations_no_update BEFORE UPDATE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
+CREATE TRIGGER studio_token_continuations_no_delete BEFORE DELETE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
+CREATE TRIGGER studio_token_checks_no_update BEFORE UPDATE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
+CREATE TRIGGER studio_token_checks_no_delete BEFORE DELETE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
+CREATE TRIGGER studio_token_assessments_no_update BEFORE UPDATE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
+CREATE TRIGGER studio_token_assessments_no_delete BEFORE DELETE ON studio_token_assessments BEGIN SELECT RAISE(ABORT,'immutable token assessment'); END;
+CREATE TRIGGER studio_token_requests_no_update BEFORE UPDATE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
+CREATE TRIGGER studio_token_requests_no_delete BEFORE DELETE ON studio_token_requests BEGIN SELECT RAISE(ABORT,'immutable supervisor request'); END;
+CREATE TRIGGER studio_token_results_no_update BEFORE UPDATE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
+CREATE TRIGGER studio_token_results_no_delete BEFORE DELETE ON studio_token_results BEGIN SELECT RAISE(ABORT,'immutable supervisor result'); END;
+`
+
+func (s *Store) recordTokenCheck(ctx context.Context, c LoopCommand, request budgetplan.Request, exceeded bool) error {
+	// Normal checkpoints retain counters and immutable references, not another
+	// copy of all historical consumption and work material.
+	request.Observation.Samples, request.Observation.Evidence = nil, nil
+	raw, _ := json.Marshal(request)
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO studio_token_checks VALUES(?,?,?,?) ON CONFLICT(event) DO NOTHING`, request.ID, c.Run, raw, exceeded)
+		return err
+	})
+}
+
+func (s *Store) prepareTokenAssessment(ctx context.Context, c LoopCommand, request budgetplan.Request) (out budgetplan.Request, err error) {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
+			return err
+		}
+		var raw []byte
+		err := tx.QueryRowContext(ctx, `SELECT request FROM studio_token_assessments WHERE event=?`, request.ID).Scan(&raw)
+		if err == nil {
+			return json.Unmarshal(raw, &out)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT r.assessment FROM studio_token_results r JOIN studio_token_assessments a ON a.event=r.event WHERE a.account=? ORDER BY a.rowid`, request.Observation.Account)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var a budgetplan.Assessment
+			if err := rows.Scan(&raw); err != nil {
+				rows.Close()
+				return err
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				rows.Close()
+				return err
+			}
+			request.History = append(request.History, a)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, c.Run).Scan(&raw); err != nil {
+			return err
+		}
+		var admission AdmissionSnapshot
+		if err := json.Unmarshal(raw, &admission); err != nil {
+			return err
+		}
+		raw, _ = json.Marshal(request)
+		_, err = tx.ExecContext(ctx, `INSERT INTO studio_token_assessments VALUES(?,?,?,?,?,?)`, request.ID, request.Observation.Account, c.Run, "supervisor-"+request.ID, raw, admission.Budget.Supervisor)
+		out = request
+		return err
+	})
+	return
+}
+
+func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation string) (raw []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_assessments WHERE invocation=? AND run_id=?`, invocation, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return
+}
+
+func validateTokenRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_token_assessments a ON a.invocation=p.invocation WHERE a.run_id=? AND p.invocation=?`, c.Run, c.Request.ID).Scan(&raw); err != nil {
+		return err
+	}
+	expected, _ := json.Marshal(c.Request)
+	if string(raw) != string(expected) {
+		return ErrConflict
+	}
+	return nil
+}

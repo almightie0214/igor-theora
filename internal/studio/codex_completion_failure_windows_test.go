@@ -47,21 +47,6 @@ func TestCodexPreparationPersistenceFailureRemainsInterrupted(t *testing.T) {
 	assertPreparationCompletesAfterFault(t, s, LoopCommand{Lane: c.Lane, Run: c.Run}, string(ContextCapacityExceeded))
 }
 
-func TestCodexBudgetPreparationRecoversCheckpointOnlyState(t *testing.T) {
-	s, base, port := productionRouteSetup(t, false)
-	c := budgetRun(t, s, LoopCommand{Lane: base.Lane, Run: base.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, BudgetSnapshot{Source: "probe", MaxSteps: &BudgetLimit{Value: 0, Source: "probe", Principal: "operator", Reason: "zero-step probe"}})
-	_, err := s.db.Exec(`CREATE TRIGGER fixture_reject_terminal BEFORE UPDATE OF result ON studio_loops BEGIN SELECT RAISE(FAIL,'fixture terminal persistence unavailable'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executor := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
-	r, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
-	if err == nil || r.Outcome != "waiting" {
-		t.Fatal("fault did not interrupt", err)
-	}
-	assertPreparationCompletesAfterFault(t, s, c, "budget_exhausted")
-}
-
 func assertPreparationCompletesAfterFault(t *testing.T, s *Store, c LoopCommand, outcome string) {
 	t.Helper()
 	ctx := context.Background()

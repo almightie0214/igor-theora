@@ -87,7 +87,7 @@ func TestManifestImmutableReopen(t *testing.T) {
 	}
 	_, s = openJournal(t, path)
 	got, err := s.Manifest(ctx, c.Lane, first.ID)
-	if err != nil || got.Admission.Budget.Source != "project-policy/1" || got.Admission.Origin.NodeRun.ClaimToken != "claim" || got.Admission.Budget.MaxSteps != nil {
+	if err != nil || got.Admission.Budget.Source != "project-policy/1" || got.Admission.Origin.NodeRun.ClaimToken != "claim" {
 		t.Fatal("immutable reopen", got, err)
 	}
 	bad := c.Lane

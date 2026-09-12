@@ -241,7 +241,7 @@ func TestContextRefusalTakeoverReplaysOriginalAction(t *testing.T) {
 func testContextRefusalTakeover(t *testing.T, afterAck bool) {
 	t.Helper()
 	rt, binding, now, wire, _ := takeoverRuntime(t)
-	binding.Budget.MaxSteps = &studio.BudgetLimit{Value: 0, Source: "bounded-probe", Principal: "fixture", Reason: "prove no-send recovery"}
+	binding.Budget.InputTokens = &studio.BudgetLimit{Value: 0, Source: "bounded-probe", Principal: "fixture", Reason: "prove no-send recovery"}
 	q, _, c := admitTakeoverRun(t, rt, binding)
 	port := agentDispatchPort(rt.root.flow)
 	apply, blocked := port.ApplyAction, true
@@ -269,7 +269,7 @@ func testContextRefusalTakeover(t *testing.T, afterAck bool) {
 	transferTakeoverRun(t, rt, now, q, &c)
 	blocked = false
 	r, err := rt.agents.executor.ExecuteCodex(context.Background(), c, httpExecutor)
-	if err != nil || r.Outcome != "budget_exhausted" || wire.calls.Load() != 0 {
+	if err != nil || r.Outcome != "invocation_unavailable" || wire.calls.Load() != 0 {
 		t.Fatal("controlled park lost", r.Outcome, err)
 	}
 	var holds int

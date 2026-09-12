@@ -1,4 +1,4 @@
-export const budgetLabels = { MaxSteps: '행동 횟수', InputTokens: '입력 토큰', OutputTokens: '출력 토큰', ReasoningTokens: '추론 토큰', CostMicros: '비용 (USD)', WallMilliseconds: '누적 실행 시간' };
+export const budgetLabels = { InputTokens: '입력 토큰', OutputTokens: '출력 토큰', ReasoningTokens: '추론 토큰', CostMicros: '비용 (USD)', WallMilliseconds: '누적 실행 시간' };
 export function allowedConcurrency(context) {
   return Math.min(context.CrewCeiling.Concurrency, context.ProjectCeiling.Concurrency);
 }
@@ -49,5 +49,5 @@ export function unsupportedSources(current, context) {
 
 export function limitsSummary(limits) {
   if (!limits) return '실행 설정 조회 필요';
-  return `동시 작업 ${limits.Concurrency}개 · 작업 단계별 ${timeLabel(limits.Budget.WallMilliseconds)} · ${limits.Budget.MaxSteps == null ? '횟수 제한 없음' : `최대 ${limits.Budget.MaxSteps}회 (지정된 제한)`}`;
+  return `동시 작업 ${limits.Concurrency}개 · 작업 단계별 ${timeLabel(limits.Budget.WallMilliseconds)}`;
 }

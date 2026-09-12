@@ -97,11 +97,8 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			r.Outcome = "cancelled"
 			return err
 		}
-		if stopped, stopErr := e.store.nativeTurnAdmission(ctx, c, r); stopped || stopErr != nil {
+		if stopped, stopErr := e.admitWorkerTurn(ctx, c, &input, r); stopped || stopErr != nil {
 			return stopErr
-		}
-		if err = e.validateLoopExecution(ctx, c); err != nil {
-			return err
 		}
 		if err = e.store.recordLoopBoundary(ctx, c, r, "dispatch"); err != nil {
 			return err
@@ -125,16 +122,23 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		if err = e.observeNativeTurn(ctx, c, input.ID, turn, p, r); err != nil {
 			return err
 		}
-		if turn.Output != nil {
-			r.Output, r.Outcome = turn.Output, "completed"
-			return nil
-		}
-		input.Content = append(input.Content, turn.Content...)
-		input.Private = append(input.Private, turn.Private...)
-		if r.Progress.Guidance != "" {
-			input.Content = append(input.Content, InvocationContent{ID: input.ID + "-progress-guidance", Kind: "text", Role: "user", Text: r.Progress.Guidance})
+		if finished, err := e.advanceNativeInput(ctx, c, &input, turn, r); finished || err != nil {
+			return err
 		}
 	}
+}
+
+func (e *AgentExecutor) advanceNativeInput(ctx context.Context, c LoopCommand, input *InvocationRequest, turn NativeTurn, r *LoopResult) (bool, error) {
+	input.Content = append(input.Content, turn.Content...)
+	input.Private = append(input.Private, turn.Private...)
+	if turn.Output != nil {
+		r.Output, r.Outcome = turn.Output, "completed"
+		return e.checkSubmittedTokens(ctx, c, input, r)
+	}
+	if r.Progress.Guidance != "" {
+		input.Content = append(input.Content, InvocationContent{ID: input.ID + "-progress-guidance", Kind: "text", Role: "user", Text: r.Progress.Guidance})
+	}
+	return false, nil
 }
 
 func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, invocation string, turn NativeTurn, p *progressTracker, r *LoopResult) error {
@@ -225,6 +229,8 @@ func (e *AgentExecutor) projectNativeStop(ctx, persist context.Context, c LoopCo
 			return err
 		}
 		budget.Reason = r.Budget.Reason
+		budget.TokenAssessment = r.Budget.TokenAssessment
+		budget.RemainingWork = r.Budget.RemainingWork
 		budget.Resumable = nativeBudgetSettled(*budget)
 	}
 	if r.Outcome == string(ContextCapacityExceeded) {

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 type AgentRunID string
@@ -42,13 +44,14 @@ type BudgetLimit struct {
 	Reason    string
 }
 type BudgetSnapshot struct {
-	Pricing *PricingSnapshot
+	Allocation *budgetplan.Policy `json:",omitempty"`
+	Supervisor json.RawMessage    `json:",omitempty"`
+	Pricing    *PricingSnapshot
 	// PreviousRun is an optional consistency hint; Studio derives accounting identity
 	// from the immutable Flow origin. A new Flow BudgetReference approves changed
 	// cumulative ceilings; it never erases consumption.
 	PreviousRun      AgentRunID
 	Source           string
-	MaxSteps         *BudgetLimit
 	InputTokens      *BudgetLimit
 	OutputTokens     *BudgetLimit
 	ReasoningTokens  *BudgetLimit
@@ -123,10 +126,13 @@ func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
 	return a, validateTaskMaterial(r)
 }
 func validateBudget(b BudgetSnapshot) error {
+	if err := validateSupervisorPolicy(b); err != nil {
+		return err
+	}
 	if err := validatePricing(b.Pricing); err != nil {
 		return err
 	}
-	for _, limit := range []*BudgetLimit{b.MaxSteps, b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
+	for _, limit := range []*BudgetLimit{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
 		if limit == nil {
 			continue
 		}

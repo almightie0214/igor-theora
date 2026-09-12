@@ -19,7 +19,11 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err != nil {
 		return failureDecision{}, err
 	}
-	d, err := decideFailure(c, *n.Policy, used)
+	projection, err := tokenRecoveryProjection(ctx, tx, c)
+	if err != nil {
+		return failureDecision{}, err
+	}
+	d, err := decideFailure(projection, *n.Policy, used)
 	if err != nil {
 		return d, err
 	}

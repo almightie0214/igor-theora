@@ -6,7 +6,7 @@
 
 핵심 원칙은 다음과 같다.
 
-> **관리형 Agent Run에는 작은 전역 기본 step cap을 두지 않는다.**
+> **관리형 Agent Run은 스텝 수로 실행을 제한하지 않는다.**
 >
 > 작업은 행동 횟수나 무진전 관찰 구간 횟수가 많다는 이유로 중단하지 않는다. 무진전 관찰은 자연어 교정 내용으로 모델에 전달하고 같은 Run을 계속한다. 명시적인 자원이 소진되거나, 사용자가 취소하거나, 안전하게 계속할 수 없는 경우에는 해당 독립적인 조건에 따라 suspend 또는 종료한다.
 
@@ -34,42 +34,13 @@
 
 병렬 또는 async ToolCall 여러 개가 하나의 Agent Step 안에 존재할 수 있다. ToolCall 개수와 Agent Step 개수는 같은 값이 아니다.
 
-## 2. 기본 step 정책
+## 2. 스텝 수는 실행 상한이 아니다
 
-### 2.1 미지정은 count-unbounded다
+`MaxSteps` / `max_steps`와 동등한 실행 횟수 상한은 설정·admission·runtime 계약에서 제거한다. Studio, Provider Adapter, CLI와 Agent loop는 스텝 수 때문에 작업을 중단하거나 Tool을 제거하지 않는다.
 
-관리형 Agent Run에서 `max_steps` 또는 동등한 count ceiling을 명시하지 않았다면 다음을 의미한다.
+스텝 수는 진행 표시·계량·무진전 관찰을 위한 telemetry로만 보존한다. 토큰 예산을 초과하면 감독 평가·교정·재배정을 수행하며, 사용자 취소·미정산 effect·별도로 명시한 자원 제약은 각자의 독립 조건으로 처리한다.
 
-```text
-count 기반 hard stop 없음
-```
-
-다음을 의미하지 않는다.
-
-```text
-기본 20 step
-기본 50 step
-adapter 내부의 임의 clamp
-provider별 숨은 제한
-```
-
-Studio, Provider Adapter, CLI와 Agent loop 어느 층도 상위 정책에 없는 작은 기본값을 만들어서는 안 된다.
-
-### 2.2 hard step cap은 opt-in이다
-
-고정된 step cap은 bounded probe, 실험, 짧은 진단 또는 사용자가 명시한 작업처럼 횟수 제한 자체가 요구사항인 경우에만 사용한다.
-
-명시적인 cap에는 반드시 다음 provenance가 남아야 한다.
-
-```text
-값
-정책 출처
-적용 대상 Agent Run
-설정한 주체
-설정 이유
-```
-
-Run Manifest의 admission snapshot에는 resolved cap과 출처를 기록한다. `unset`도 의미 있는 값으로 기록해 숨은 default가 없음을 확인할 수 있어야 한다.
+bounded probe를 이유로 일반 Run에 스텝 상한을 다시 추가하지 않는다. 진단은 필요한 요청과 자원 예산, 명시적인 취소 조건으로 한정한다.
 
 ## 3. Step은 관측값이다
 
@@ -164,16 +135,16 @@ NodeRun의 재시도·Agent 교체가 별도로 필요한 경우에는 Flow가 �
 
 ### 제품 실행 설정
 
-새 프로젝트의 실행 설정 초안은 동시 작업 1개이며 작업 단계의 시간 제한을 기본으로 두지 않는다. `max_steps`와 토큰·비용 한도는 미지정이다.
+새 프로젝트의 실행 설정 초안은 동시 작업 1개이며 작업 단계의 시간 제한을 기본으로 두지 않는다. 토큰·비용 한도는 미지정이며 스텝 상한 설정은 없다.
 Bridge의 `/api/settings/query`는 두 trusted Crew/Project ceiling과의 교집합을
-`Defaults`로 반환한다. 상한의 명시적 0이나 횟수 제한도 그대로 반영하며 작은
-숨은 step cap을 만들지 않는다. 조회는 승인이나 저장을 수행하지 않는다.
+`Defaults`로 반환한다. 자원 상한의 명시적 0도 그대로 반영한다.
+조회는 승인이나 저장을 수행하지 않는다.
 사용자가 기본값을 확인하고 저장하면 기존 Flow policy command가 provenance와
 immutable receipt를 기록한다. 기존 프로젝트의 저장값은 기본값으로 덮어쓰지 않는다.
 
-UI는 동시 작업 수를 설정하며 시간 제한 입력을 제공하지 않는다. 사용자의 시간 제한 제거 요청에 따라 새 설정 저장은 `WallMilliseconds: null`을 보낸다. 다른 횟수·토큰·비용 한도와 기존 소비·checkpoint·미정산 effect는 보존한다. 저장된 설정과 trusted ceiling의 변경은 각각 현재 owner command와 host 설정으로 수행하며 자료를 자동 변환하지 않는다. 명시적 host ceiling이나 bounded probe의 별도 시간 제한을 조용히 우회하지 않는다. 변경은 새 admission에 적용하며 기존 실행 manifest는 수정하지 않는다. 네트워크·process 호출의 개별 timeout은 전체 작업의 시간 예산과 구분한다.
+UI는 동시 작업 수를 설정하며 시간 제한 입력을 제공하지 않는다. 사용자의 시간 제한 제거 요청에 따라 새 설정 저장은 `WallMilliseconds: null`을 보낸다. 다른 토큰·비용 한도와 기존 소비·checkpoint·미정산 effect는 보존한다. 저장된 설정과 trusted ceiling의 변경은 각각 현재 owner command와 host 설정으로 수행하며 자료를 자동 변환하지 않는다. 명시적 host ceiling이나 bounded probe의 별도 시간 제한을 조용히 우회하지 않는다. 변경은 새 admission에 적용하며 기존 실행 manifest는 수정하지 않는다. 네트워크·process 호출의 개별 timeout은 전체 작업의 시간 예산과 구분한다.
 
-현재 Codex OAuth adapter는 시간·명시적 횟수 한도만 집행한다. 비용과
+현재 Codex OAuth adapter는 명시적인 시간 한도를 집행한다. 비용과
 입력·출력·추론 token 한도는 `InvocationBudgetStop`에서 전송을 차단하므로
 지원되는 사용자 제한으로 제공하지 않는다. 권한 또는 저장된 설정에 이 차원의
 한도가 있으면 UI는 저장된 설정·에이전트 권한 상한·프로젝트 권한 상한을 각각
@@ -200,13 +171,13 @@ Context window의 수용 한도는 누적 token·비용 budget과 다른 제약�
 
 ## 8. 예산 소진의 의미
 
-Step, token, 비용 또는 시간 예산이 소진됐다는 사실은 곧바로 의미적 작업 실패가 아니다.
+Token, 비용 또는 시간 예산이 소진됐다는 사실은 곧바로 의미적 작업 실패가 아니다.
 
 가능한 결과는 다음과 같다.
 
 ```text
 budget_exhausted
-reason: step_limit | token_limit | cost_limit | time_limit
+reason: token_limit | cost_limit | time_limit
 resumable: true | false
 checkpoint: 현재 진행 상태
 remaining_work: 남은 작업
@@ -288,7 +259,6 @@ Agent와 Role
 execution origin과 scope
 execution tendency
 resolved budget 값과 출처
-step cap이 unset인지 여부
 Agent Step 수
 Model Invocation 수
 ToolCall 수
@@ -306,9 +276,9 @@ resumability
 
 첫 Studio Agent loop부터 다음을 만족해야 한다.
 
-- 관리형 Implementer, Reviewer와 Fixer의 `max_steps` 미지정은 count-unbounded로 해석한다.
-- Studio와 Provider Adapter에 작은 전역 기본 step cap을 넣지 않는다.
-- 명시적 cap과 출처를 Run Manifest에 기록한다.
+- 관리형 Implementer, Reviewer와 Fixer는 스텝 수로 실행을 제한하지 않는다.
+- Studio와 Provider Adapter에 스텝 상한을 넣지 않는다.
+- 명시적인 자원 예산과 출처를 Run Manifest에 기록한다.
 - Agent Step 수를 telemetry로 남긴다.
 - budget exhaustion을 의미적 `failed`와 구분한다.
 - 최소한의 durable progress checkpoint와 resume seam을 둔다.
@@ -354,11 +324,11 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 관찰값의 source/snapshot과 내부 실행 계약 버전은 구분한다. Text adapter의 ChatUsage,
 4096 framing/output-reserve 및 별도 누적 Chat meter 실행 경로는 제거했다.
 
-## 13. 토큰 기반 진행 점검과 자동 예산 배분 — 후속 구현 설계안
+## 13. 토큰 기반 진행 점검과 자동 예산 배분
 
-후속 구현 이슈: [#233](https://github.com/almightie0214/igor-theora/issues/233).
+구현·검증 추적: [#233](https://github.com/almightie0214/igor-theora/issues/233).
 
-이 절은 사용자가 요청한 설계안이며 현재 runtime에 구현된 기능이 아니다. 현재 Codex는 실제 invocation usage를 기록하고 무진전 관찰을 다음 요청의 교정 문구로 전달하지만, 목표 달성에 필요한 토큰 추산·자동 배분·복구 결정을 수행하지 않는다. 현행 strict token/cost admission 제한은 이 설계안으로 해제하지 않는다.
+자동 배분은 trusted `AgentBinding.Budget.Allocation` 정책과 별도로 등록한 `BudgetConductor` Crew resolve 설정으로 활성화한다. 정책·감독 snapshot은 immutable admission에 보존하고, 실행 중 배정은 Flow의 append-only 원장으로 관리한다. 정책이 없는 admission은 기존 명시 예산 계약을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
 
 ### 예산과 점검 단위
 
@@ -403,6 +373,16 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 
 일상적인 초과 평가를 매번 Maestro incident로 만들지 않는다. 기존 Maestro Conductor의 예외 계약과 감독 요청의 Role/Executor 연결은 구현 시 분명히 구분하고, 정상 교정·복구로 진행할 수 없는 경우에만 Maestro의 예외 조정으로 연결한다. Studio나 Conductor가 Flow의 NodeRun을 직접 새로 만들거나 terminal 처리하지 않는다. 현재 자동 갱신 가능한 Progress Lease와 자원 한도 증가도 구분한다. 감독 평가 자체의 모델 사용량은 워커 사용량과 별도로 계량하고 감독 정책에 귀속시켜 자기 예산 초과 평가를 재귀적으로 호출하지 않는다.
 
-잔여 작업을 위한 토큰 배정은 사전 승인된 Flow 정책 아래 현재 예산 owner가 발행한다. 배정 총량과 운영자가 명시한 별도 총자원 상한은 구분하며, 잔여 필요량 추정만으로 외부 상한이나 Tool 권한을 늘리지 않는다. 권한 근거가 없다면 자동으로 권한을 만들어내지 않는다. 현행 immutable admission 및 예산 ledger와의 연결 방식은 구현 시 정한다.
+잔여 작업을 위한 토큰 배정은 사전 승인된 Flow 정책 아래 현재 예산 owner가 발행한다. 배정 총량과 운영자가 명시한 별도 총자원 상한은 구분하며, 잔여 필요량 추정만으로 외부 상한이나 Tool 권한을 늘리지 않는다. 권한 근거가 없다면 자동으로 권한을 만들어내지 않는다. `BudgetSnapshot.Allocation`은 정책 reference·감독 계약 digest·선택적인 누적 자동 배정 상한을 고정한다. `flow_token_allocations`는 배정 위치·평가 입력·판정·추가량·누적 총량·원 NodeRun을 보존하며 admission이나 strict limit을 수정하지 않는다.
 
 각 checkpoint에는 계량 위치·누적 실사용량·배정 총량·비교 결과를 기록한다. 초과 평가에는 별도로 점검 identity, 목표·완료 조건, 마지막 checkpoint와 이후 완료·잔여 작업, 초과분, 진전 근거, 반복 오류·과거 교정, 변경된 접근법, 잔여 필요량의 추정 근거·불확실성, 산출된 추가량·정책 근거와 원본 실행을 남긴다. 워커는 사용량 비교·초과 판정·증액 결정을 맡지 않는다. 이 설계에 별도 진단 화면은 포함하지 않는다.
+
+### 런타임 연결과 정산 경계
+
+- Crew의 `budget-conductor` / `token_assessment`는 Maestro의 `maestro-conductor`와 별도 역할이다. 명시적 역할 route와 contract snapshot을 사용하고, broad grant가 있어도 Tool은 0개다. Bridge는 해당 snapshot을 캡처하고 Studio에 Flow의 `TokenAllocation` / `AllocateTokens` command port만 연결한다.
+- Studio는 첫 워커 reservation 전에 최초 추산을 실행한다. 이후 정산된 워커 호출의 input+output만 합산한다. 감독 호출은 `purpose=token_supervision`으로 같은 원본 usage journal에 별도 표시하고 워커 allowance에서 제외한다. 감독은 워커 loop에 진입하지 않으므로 재귀 평가가 없다. 명시된 time/strict 자원 정책과 계정 quota·권한 검사는 감독 호출에도 적용된다.
+- `studio_token_checks`는 비교를, `studio_token_assessments`는 고정된 작업·계량 입력과 과거 교정을, `studio_token_requests` / `studio_token_results`는 별도의 감독 요청과 결과를 보존한다. 감독 호출도 기존 selection·HTTP intent·response·effect settlement를 사용한다. 원격 effect가 불명인 intent를 재전송하지 않는다. 감독 응답이나 private continuation은 워커 대화에 들어가지 않는다.
+- 감독의 잔여 작업별 예상 호출 수와 input/output 크기를 사용한다. 인용한 비교 가능한 실제 invocation들의 차원별 평균을 호출당 추정의 하한으로 적용하고, 모델 추정과 큰 쪽을 선택한다. 없는 sample ID·중복 sample·완료 작업과 같은 ID의 잔여 작업·산술 overflow는 거절한다. 고정 보정 계수나 모든 작업에 같은 토큰량은 없다. 비교 가능한 sample이 없으면 계획 기반 추정과 명시한 가정·불확실성만 기록한다. 테스트 fixture의 계량으로 산식과 포함 관계를 검증하며 미래 소비의 정확도를 보장하지 않는다.
+- 평가 중에는 기존 effect 정산을 계속한다. 지급 직전에 Studio writer fence 아래 작업·계량 digest를 다시 읽고, read transaction을 닫은 다음 Flow가 살아 있는 claim과 원장 위치를 확인해 기록한다. 변경된 입력은 새 사건으로 재평가한다. 같은 사건의 결과 유실에는 기존 배정을 재사용한다. 사용량 미보고·overflow·미정산 effect는 비교 성공으로 처리하지 않고 정산 대기로 남는다.
+- Role submission은 완료 판단의 입력이며 그 자체로 감독 판단을 덮지 않는다. 초과 평가가 `complete`이면 추가 실행 토큰 없이 제출을 반환한다. `advancing` / `repeated_error`이면 남은 작업을 재배정하고, Flow receipt에 묶인 `studio_token_continuations`를 보존한 뒤 같은 Run의 다음 워커 요청에 계획·교정을 전달한다. 이 receipt가 없는 임의의 완료 응답은 재개할 수 없다. `recovery_required`이면 제출을 성공으로 반환하지 않고 checkpoint·복구 설명·교정을 Flow에 전달한다. 감독의 완료 판단만 있고 Role submission은 없으면 Flow에 검증 필요 상태로 반환하며 산출물을 만들어내지 않는다. Flow는 자신의 배정 원장으로 복구 제안을 검증한 뒤 기존 retry/replay/effect 정책 안에서 새 NodeRun을 결정한다. strict limit을 충전하거나 실패 이력을 지우지 않으며 정상 복구 정책 소진만 기존 예외 경로에 연결한다.
+- 재시작 시 현재 저장 계약을 검증한다. 과거 개발 DB의 자동 migration·사용량 0 보정·미정산 자료 삭제는 하지 않는다.

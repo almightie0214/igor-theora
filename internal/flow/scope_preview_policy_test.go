@@ -81,11 +81,11 @@ func TestScopePreviewProjectPolicyConcurrency(t *testing.T) {
 }
 
 func TestScopePreviewProjectPolicyZeroBudgets(t *testing.T) {
-	for dimension, name := range []string{"steps", "input", "output", "reasoning", "cost", "wall"} {
+	for dimension, name := range []string{"input", "output", "reasoning", "cost", "wall"} {
 		t.Run(name, func(t *testing.T) {
 			r, b, _ := projectTwoGoals(t)
 			limits := ExecutionLimits{Concurrency: 2}
-			fields := []**uint64{&limits.Budget.MaxSteps, &limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros, &limits.Budget.WallMilliseconds}
+			fields := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros, &limits.Budget.WallMilliseconds}
 			*fields[dimension] = policyValue(0)
 			previewPolicy(t, r, limits)
 			request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}

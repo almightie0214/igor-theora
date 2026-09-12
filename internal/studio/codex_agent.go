@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"time"
 )
 
@@ -27,6 +28,9 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	c.CodexComposition = true
 	c.cursor = new(int64)
 	ctx = e.loopContext(ctx, c)
+	c.conductor = func(ctx context.Context, request budgetplan.Request) (budgetplan.Assessment, error) {
+		return e.executeTokenConductor(ctx, c, http, request)
+	}
 	defer func() { r.owner = nil; r.cursor = nil }()
 	defer func() {
 		if err != nil && r.owner != nil && !errors.Is(err, ErrRunWaiting) {
@@ -47,6 +51,14 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
 	r.owner = c.Claim
 	r.cursor = c.cursor
+	if m.Admission.Budget.Allocation != nil {
+		if stopped, err := e.admitWorkerTurn(ctx, c, &InvocationRequest{}, &r); stopped || err != nil {
+			if stopped {
+				err = e.finishNativeLoop(ctx, c, &r)
+			}
+			return r, err
+		}
+	}
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
 	ctx, cancel := budget.executionContext(ctx)

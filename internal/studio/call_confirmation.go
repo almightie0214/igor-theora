@@ -101,6 +101,9 @@ func projectCallConfirmation(ctx context.Context, tx *sql.Tx, c CallConfirmation
 		}
 	} else {
 		r := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
+		if out.OAuth.Request.OutputContract == "token_assessment" {
+			r.Purpose = "token_supervision"
+		}
 		found := slices.ContainsFunc(b.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == r.Invocation })
 		if !found {
 			if err := b.ObserveInvocationMeter(r); err != nil {

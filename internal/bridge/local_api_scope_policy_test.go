@@ -21,7 +21,7 @@ func TestLocalAPIScopePreviewPolicyMatchesAdmission(t *testing.T) {
 				limits := flow.ExecutionLimits{Concurrency: 1}
 				if blocked == "execution_budget_exhausted" {
 					zero := uint64(0)
-					limits.Concurrency, limits.Budget.MaxSteps = 2, &zero
+					limits.Concurrency, limits.Budget.InputTokens = 2, &zero
 				}
 				policy = localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: limits, Reason: "operator limit"})
 			}

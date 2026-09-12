@@ -67,16 +67,20 @@ func TestRegistryRejectsInvalidIdentityAndReferences(t *testing.T) {
 
 func TestDefaultRoleContracts(t *testing.T) {
 	roles := DefaultRoles()
-	if len(roles) != 4 {
+	if len(roles) != 5 {
 		t.Fatalf("roles: %v", roles)
 	}
-	outputs := []OutputContract{OutputImplementation, OutputReview, OutputRevisedArtifact, OutputRepairProposal}
-	tendencies := []ExecutionTendency{TendencyContinuous, TendencyDeep, TendencyContinuous, TendencyDeep}
+	outputs := []OutputContract{OutputImplementation, OutputReview, OutputRevisedArtifact, OutputRepairProposal, OutputTokenAssessment}
+	tendencies := []ExecutionTendency{TendencyContinuous, TendencyDeep, TendencyContinuous, TendencyDeep, TendencyDeep}
 	for i, role := range roles {
 		if role.Output != outputs[i] || role.Tendency != tendencies[i] {
 			t.Fatalf("contract: %+v", role)
 		}
-		if !reflect.DeepEqual(role.RequiredCapabilities, []Capability{"tool_call", "structured_output"}) {
+		expected := []Capability{"tool_call", "structured_output"}
+		if role.ID == RoleBudgetConductor {
+			expected = []Capability{"structured_output"}
+		}
+		if !reflect.DeepEqual(role.RequiredCapabilities, expected) {
 			t.Fatalf("capabilities: %+v", role)
 		}
 	}

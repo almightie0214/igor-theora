@@ -3,12 +3,13 @@ package studio
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
 func TestCommonResumeNoSendContext(t *testing.T) {
 	s, c, port := configuredProductionRoute(t, false, func(a *AdmissionCommand, _ *admittedRoute) {
-		a.Budget.MaxSteps = &BudgetLimit{Value: 0, Source: "fixture", Principal: "fixture", Reason: "no-send probe"}
+		a.Origin.NodeRun.Material.TaskObjective = strings.Repeat("large protected objective ", 12000)
 	})
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "no-send-recovery", WindowSteps: 10}}
 	e := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(context.Context, ReservationResult, DispatchEvidence) error {
@@ -19,7 +20,7 @@ func TestCommonResumeNoSendContext(t *testing.T) {
 	}
 	setTestSettlement(e, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 	r, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), command, e)
-	if err != nil || r.Outcome != "budget_exhausted" {
+	if err != nil || r.Outcome != string(ContextCapacityExceeded) {
 		t.Fatal("common resume did not consume no-send result", r.Outcome, err)
 	}
 }
