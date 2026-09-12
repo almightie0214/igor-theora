@@ -270,6 +270,8 @@ receipt, err := root.SetExecutionPaused(ctx, caller, flow.SetExecutionPausedComm
   동시성 한도가 이미 차 있어도 허용한다. pause·현재 scope membership·정책 승인·명시적 zero
   budget 검사는 유지한다. 원 Run의 policy·resource·사용량과 미정산 effect는 변경하지 않으며,
   새 Run을 만드는 claim은 계속 현재 동시성 한도를 적용한다.
+  Dispatch의 lease 갱신 command identity도 새 owner마다 분리한다. 같은 Run ID를 이어받아도
+  이전 epoch/token의 갱신 receipt와 충돌하거나 과거 receipt를 새 갱신으로 재사용하지 않는다.
 - `QueryExecutionControl`은 Initialize 전에도 pause receipt, 현재 scope revision과 Project의 모든
   running/quarantined `ExistingRuns`를 단일 read transaction에서 반환한다. 범위 밖 Run도 남고
   `Included`는 현재 승인 membership 기준이다. Run 목록이 비었다는 사실은 scope/Goal 성공이 아니다.

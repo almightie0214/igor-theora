@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"time"
@@ -17,6 +18,8 @@ func (r Root) holdDispatchLease(q ExecutionRequest) func() error {
 	r.store.writer.Unlock()
 	stop := make(chan struct{})
 	finished := make(chan error, 1)
+	// A resumed Run keeps its ID but has a new epoch/token and renewal owner.
+	leaseOwner := rand.Text()
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -25,7 +28,7 @@ func (r Root) holdDispatchLease(q ExecutionRequest) func() error {
 			sequence++
 			ctx, cancel := context.WithTimeout(context.Background(), interval)
 			defer cancel()
-			_, err := r.RenewLease(ctx, RenewLeaseCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, CommandID: fmt.Sprintf("dispatch-lease-%s-%d", q.RunID, sequence)})
+			_, err := r.RenewLease(ctx, RenewLeaseCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, CommandID: fmt.Sprintf("dispatch-lease-%s-%s-%d", q.RunID, leaseOwner, sequence)})
 			return err
 		}
 		for {

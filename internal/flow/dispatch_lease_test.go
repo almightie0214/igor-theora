@@ -8,6 +8,37 @@ import (
 	"time"
 )
 
+func TestDispatchLeaseRestartKeepsResumedExecutorLive(t *testing.T) {
+	ctx := context.Background()
+	r, original, db, policy := callWaitFixture(t)
+	// The old wave renews once before its executor waits for an account.
+	if err := r.holdDispatchLease(original)(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Initialize(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := reopened.DispatchProjectReady(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "resume-wave"}, 1, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
+		if err := ctx.Err(); err != nil {
+			return SettleReceipt{}, err
+		}
+		assertTransferredClaim(t, original, q)
+		return reopened.Settle(ctx, successResult(q))
+	})
+	if err != nil || len(batch.Runs) != 1 {
+		t.Fatal("missing resumed dispatch", batch, err)
+	}
+	batch.Wait()
+	result := <-batch.Runs[0].Done
+	if result.Err != nil || result.Receipt.RunID != original.RunID {
+		t.Fatal("resumed lease collided with the old owner's renewal", result)
+	}
+}
+
 func TestDispatchLeaseFailureCancelsAndDrainsExecutor(t *testing.T) {
 	r, b := resourceRuntime(t)
 	if _, err := r.store.db.Exec(`CREATE TRIGGER reject_dispatch_lease BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'dispatch-lease-%' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
