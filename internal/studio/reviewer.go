@@ -63,12 +63,7 @@ func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManife
 	if !validKey(r.RunID) || r.RunID == p.Implementation.Provenance.RunID {
 		return RunManifest{}, ErrConflict
 	}
-	key := sha256.Sum256([]byte(r.Project + "\x00" + r.RunID))
-	room, err := s.CreateRoom(ctx, r.Project, fmt.Sprintf("review-%x", key))
-	if err != nil {
-		return RunManifest{}, err
-	}
-	lane, err := s.CreateLane(ctx, room, c.Crew.agent, fmt.Sprintf("%x", c.Crew.contractDigest), "reviewer")
+	lane, err := s.reviewerWorkLane(ctx, c)
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -78,7 +73,7 @@ func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManife
 	clean.Material = &TaskMaterial{GoalObjective: c.Specification, TaskObjective: c.Specification, Node: node, Inputs: map[string]InputMaterial{}}
 	raw, _ := json.Marshal(p)
 	scope := ExecutionScope{Workspace: c.Repository, Scratch: c.Scratch, ScopeDigest: sha256.Sum256(raw)}
-	return s.Admit(ctx, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p})
+	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p})
 }
 
 func prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPacket, error) {

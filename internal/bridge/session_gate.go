@@ -2,9 +2,6 @@ package bridge
 
 import (
 	"context"
-	"errors"
-	"os"
-	"path/filepath"
 	"runtime"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -98,12 +95,11 @@ func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return command, candidate, err
 	}
-	scratch := filepath.Join(node.binding.Execution.Scratch, sessionPath(q.RunID))
-	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{workspace.Path, scratch}}); err != nil {
+	scratch, err := studio.AllocateScratch(ctx, node.binding.Execution.Scratch, q.RunID, func(ctx context.Context, path string) error {
+		return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{workspace.Path, path}})
+	})
+	if err != nil {
 		return command, candidate, err
-	}
-	if err = os.Mkdir(scratch, 0700); err != nil {
-		return command, candidate, errors.New("Gate scratch exists or cannot be created; reconcile prior attempt")
 	}
 	command = studio.StructuralGateCommand{Candidate: *prepared.Candidate, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH, Revision: 1}}
 	command.Execution.ScopeDigest = studio.StructuralGateScopeDigest(command)

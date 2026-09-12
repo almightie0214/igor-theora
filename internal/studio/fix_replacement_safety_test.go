@@ -9,7 +9,7 @@ import (
 func TestFixReplacementRejectsUnsafeAccountingPredecessors(t *testing.T) {
 	for _, mutation := range []string{"unknown-effect", "unsettled-usage", "nonterminal", "other-node", "other-assignment", "missing-chain", "reordered-chain"} {
 		t.Run(mutation, func(t *testing.T) {
-			s, c, _, _ := fixFixture(t, "isolated_fixer")
+			s, c, _, _ := fixFixture(t, "original_implementer_resume")
 			ctx := context.Background()
 			prior := finishReplacementAttempt(t, s, c, "completed")
 			c.Request.ReplacedRuns = []string{c.Request.RunID}

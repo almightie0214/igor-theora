@@ -16,7 +16,7 @@ func TestTokenRecoveryUsesFlowRetryAndPreservesCheckpoint(t *testing.T) {
 		t.Fatal(grant, err)
 	}
 	c := successResult(q)
-	c.ReplayClass = ReplaySideEffectFree
+	c.ReplayClass = ReplayUnknown
 	c.Class, c.Outputs, c.Outcome = "budget_exhausted", nil, ""
 	c.TokenAssessment, c.Checkpoint, c.RemainingWork = r.ID, []byte("preserved checkpoint"), a.Recovery
 	if _, err := root.Settle(context.Background(), c); err != nil {

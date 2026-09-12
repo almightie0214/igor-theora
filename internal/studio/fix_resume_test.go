@@ -10,7 +10,7 @@ import (
 )
 
 func TestFixResumeUsesParkedRunBudgetAndCheckpoint(t *testing.T) {
-	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
+	for _, mode := range []string{"original_implementer_resume"} {
 		t.Run(mode, func(t *testing.T) {
 			s, c, _, _ := fixFixture(t, mode)
 			ctx := context.Background()
@@ -58,8 +58,8 @@ func TestFixResumeUsesParkedRunBudgetAndCheckpoint(t *testing.T) {
 	}
 }
 
-func TestFixLocalAfterIsolatedKeepsImplementationAuthor(t *testing.T) {
-	s, c, _, _ := fixFixture(t, "isolated_fixer")
+func TestFixSubsequentRoundKeepsImplementationAuthor(t *testing.T) {
+	s, c, _, _ := fixFixture(t, "original_implementer_resume")
 	ctx := context.Background()
 	first, err := s.AdmitFix(ctx, c)
 	if err != nil {

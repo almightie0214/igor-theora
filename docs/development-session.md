@@ -19,9 +19,9 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 - `API`: Project, principal, authority revision, mutation/admin 권한, Crew/Project 실행 상한과 허용된 계정 목록. UI는 이 권한을 바꿀 수 없다.
 - `Capacity`: 명시적인 Flow NodeRun 동시성. 모델 계정의 실제 call capacity와 별개다. `CallRoutes`는 운영자가 승인한 provider/group/account/model별 `flow.CallRoute` 및 `CallLimits`를 Flow 정상 설정 command로 적용한다. 비어 있으면 기존 owner 설정을 재사용하며 숨은 provider capacity를 만들지 않는다.
 - `Tasks`: 정확한 Goal/Task마다 stage별 `AgentBinding`, 절대 physical source repository, Studio allocation root, 별도 scratch root, pinned `IntegrationGitTarget`, Go executable을 고정한다. Target pin은 `studio.PinIntegrationGitTarget`의 결과를 사용하며 시작할 때 현재 directory identity와 다시 대조한다. 대상 repository를 자동 생성하거나 교체된 pin을 자동 수선하지 않는다.
-- `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 명시적 continuation은 이전 manifest의 정확한 Crew·workspace·Lane와 누적 budget을 유지한다.
+- `Stages`: Implement/Prepare/Gate/Review/Fix/Publish를 해당 Flow stage와 executor key에 명시적으로 연결한다. 한 Task의 stages는 같은 source/root/scratch/target을 사용한다. Crew는 새 admission마다 현재 revision/digest를 고정한다. 동일 업무의 continuation/retry는 Flow 배정과 Studio WorkSession에서 이전 manifest의 정확한 Crew·workspace·Lane 및 누적 budget을 유지한다.
 - `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.
-- `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. UI 운영자는 해당 round의 exact Review findings를 검증하고 local/structural 분류를 확인한다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
+- `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. 현재 triage 입력은 해당 round의 exact Review findings를 검증한다. 지적 분류와 무관하게 원 구현자 수정으로 연결하며, Gate/triage 자동 판단·위임 연결은 #252의 별도 변경이다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
 
 병렬 개발에는 같은 base에서 준비한 서로 다른 physical source repository와 Task별 root를 사용할 수 있다. 공통 bare target의 Prepare/Publish 순서는 Flow가 판정한다. 같은 source repository를 공유하면 기존 Git object-store effect lease 때문에 해당 실행은 직렬화된다. 이 자원 경계를 우회하지 않는다.
 

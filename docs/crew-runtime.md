@@ -31,3 +31,5 @@ Crew resolve는 provider 가용성, OS 격리, process 승인 또는 Flow 실행
 
 검증은 Crew snapshot/reopen·Role별 동일 Skill·Agent별 권한 검사와 Bridge의
 TestRuntimeCrewRoleSnapshotsReopen 및 Studio admission 회귀로 수행한다.
+
+Crew RestoreRequest는 Studio가 보존한 exact snapshot을 설정 이력과 대조하고 원 Agent resolve 요청을 재구성한다. snapshot digest가 다르면 원본 자료를 변환하지 않고 거부한다.

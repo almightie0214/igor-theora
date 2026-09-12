@@ -42,7 +42,7 @@ func TestFixCannotBypassAdmissionOrResetUnknownUsage(t *testing.T) {
 }
 
 func TestFixRejectsNonImplementationPredecessor(t *testing.T) {
-	_, c, old, _ := fixFixture(t, "isolated_fixer")
+	_, c, old, _ := fixFixture(t, "original_implementer_resume")
 	previous := old
 	var crew map[string]any
 	if err := json.Unmarshal(previous.Admission.Crew, &crew); err != nil {
@@ -60,7 +60,7 @@ func TestFixRejectsNonImplementationPredecessor(t *testing.T) {
 }
 
 func TestFixChangedAssignmentAndCrewReplayRejected(t *testing.T) {
-	s, c, _, _ := fixFixture(t, "isolated_fixer")
+	s, c, _, _ := fixFixture(t, "original_implementer_resume")
 	ctx := context.Background()
 	if _, err := s.AdmitFix(ctx, c); err != nil {
 		t.Fatal(err)

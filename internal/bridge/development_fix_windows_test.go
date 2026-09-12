@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -60,11 +59,6 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	if general {
 		b.Execution.Scratch = fixRoot
 	}
-	if kind == "structural" {
-		d.WorktreeRoot = t.TempDir()
-		fixRoot = d.WorktreeRoot
-		b.Crew.Agent = crew.AgentID(crew.RoleFixer)
-	}
 	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.Key)
 	q, b = claimDevelopmentFix(t, rt, kind, resources, b)
 	if kind == "local" && !general {
@@ -75,7 +69,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	}
 	executeDevelopmentFixture(t, rt, q, b)
 	fixed := developmentManifest(t, rt, q.RunID)
-	if (fixed.Admission.Lane == prior.Admission.Lane) != (kind == "local") || fixed.Admission.Fix == nil {
+	if fixed.Admission.Lane != prior.Admission.Lane || fixed.Admission.Fix == nil {
 		t.Fatal("Fix Lane isolation mismatch")
 	}
 	next := reviewDevelopmentFixture(t, rt, b, "second")

@@ -229,8 +229,11 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
 	}
-	if b.Development.Stage == flow.DevelopmentImplement && q.ContinuationRun != "" {
-		return s.bindImplementationContinuation(ctx, q, b)
+	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 {
+		continued, found, err := s.bindContinuation(ctx, q, b)
+		if err != nil || found {
+			return continued, err
+		}
 	}
 	if b.Development.Stage == flow.DevelopmentImplement || b.Development.Stage == flow.DevelopmentReview {
 		return s.claimScratch(ctx, q, b)

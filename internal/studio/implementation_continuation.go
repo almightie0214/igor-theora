@@ -2,16 +2,14 @@ package studio
 
 import (
 	"context"
-	"database/sql"
-	"reflect"
 )
 
 // Explicit Flow continuation preserves the same implementation workspace/Lane
 // and cumulative budget. It does not authorize replay of a crashed or unknown
 // effect. The budget terminal fence is checked before admission and dispatch.
-func (s *Store) AdmitImplementationContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
+func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (RunManifest, error) {
 	q := c.Origin.NodeRun
-	if q == nil || q.ContinuationRun == "" {
+	if q == nil || (q.ContinuationRun == "" && len(q.ReplacedRuns) == 0) {
 		return RunManifest{}, ErrConflict
 	}
 	previous, err := s.implementationPredecessor(ctx, *q)
@@ -21,27 +19,25 @@ func (s *Store) AdmitImplementationContinuation(ctx context.Context, c Admission
 	if c.Lane != previous.Admission.Lane || c.Execution != previous.Admission.Execution || c.Crew.digest != previous.Admission.CrewDigest {
 		return RunManifest{}, ErrConflict
 	}
+	result, err := s.workSessionResult(ctx, previous)
+	if err != nil {
+		return RunManifest{}, err
+	}
 	c.Budget.PreviousRun = previous.ID
+	if result.Run == "" {
+		c.Budget.PreviousRun = previous.Admission.Budget.PreviousRun
+	}
+	if err := s.recoverWorkLane(ctx, &c, previous); err != nil {
+		return RunManifest{}, err
+	}
 	return s.Admit(ctx, c)
 }
 
 func (s *Store) implementationPredecessor(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
-	var m RunManifest
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		var err error
-		m, err = replacementManifest(ctx, tx, q.Project, q.ContinuationRun)
-		if err != nil {
-			return err
-		}
-		p := m.Admission.Origin.NodeRun
-		if p == nil || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.ExecutorKey != q.ExecutorKey {
-			return ErrConflict
-		}
-		if m.Admission.Fix != nil || m.Admission.Review != nil || !reflect.DeepEqual(p.Inputs, q.Inputs) {
-			return ErrConflict
-		}
-		return priorBudgetTerminal(ctx, tx, m.ID)
-	})
+	m, err := s.WorkSession(ctx, q)
+	if err == nil && (m.Admission.Fix != nil || m.Admission.Review != nil) {
+		return RunManifest{}, ErrConflict
+	}
 	return m, err
 }
 

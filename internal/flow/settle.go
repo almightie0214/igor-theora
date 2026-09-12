@@ -23,6 +23,7 @@ type ArtifactOutput struct {
 // SettleCommand carries normalized trusted executor evidence. The Flow boundary
 // computes the versioned canonical digest rather than trusting caller encoding.
 type SettleCommand struct {
+	workContinuation  bool                          // Set only by Flow after validating its supervisory ledger.
 	ReviewIntegration *IntegrationCandidateEvidence `json:",omitempty"`
 	TokenAssessment   string                        `json:",omitempty"`
 	Project           ProjectKey

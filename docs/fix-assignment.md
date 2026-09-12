@@ -5,7 +5,7 @@
 ## Flow: 확인과 고정 입력
 
 - `flow.NewFixAssignment`는 accepted `ReviewVerdict`, trusted `ConfirmedFinding`, `FixLineage`, 다음 round를 받아 version-1 `flow.development.fix_assignment` payload를 만든다. 모든 unresolved finding을 한 번씩 확인해야 한다. Reviewer output 자체에는 배정 권한이 없다.
-- `local`만 있으면 `original_implementer_resume`, `structural`·`repeated`·`context`가 있으면 `isolated_fixer`다. Severity는 배정 기준이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
+- `local`·`structural`·`repeated`·`context` 모두 `original_implementer_resume`로 현재 구현 작성자에게 돌아간다. 지적 종류나 반복 횟수는 직원을 교체하는 권한이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
 - Assignment producer는 기존 Flow Artifact result API로 payload를 봉인한다. Template composition은 그 producer의 `assignment` output을 새 Fix의 required input에 연결한다. Confirmed triage가 없거나 선행 Artifact가 없으면 Fix를 dispatch하지 않는다.
 - `Root.ReadFixAssignment`는 active claim, source Review의 accepted result, 같은 branch의 다음 round, Review와 Fix가 소비하는 동일 implementation Artifact, Project/Goal/Task를 확인한다. `PreviousNodeRun`은 그 implementation의 Flow producer이고 `PreviousRun`은 대응하는 Studio Run이다. 이름이 비슷한 다른 Run을 선택할 수 없다.
 - Bridge의 Fix success는 claim lease lock 안에서 `PlanDevelopment`/`SettleDevelopment`로 정산하고 성공한 뒤에만 renewal을 완료 처리한다. Park/unknown effect는 기존 일반 정산 경로를 유지한다.
@@ -17,14 +17,14 @@
 
 - `original_implementer_resume`는 검토된 implementation 작성자의 exact Crew snapshot과 기존 workspace·Lane을 유지한다. isolated Fixer가 새 implementation을 작성한 뒤 local finding만 남으면 그 Fixer가 해당 implementation의 작성자로서 이어서 수정한다. 최초 Implementer로 돌아가 stale checkpoint를 사용하지 않는다. 이 규칙은 [Fix continuation ADR](adr/fix-continuation-lineage.md)에 고정한다.
 - 같은 Fix Node의 park 재개는 assignment의 implementation lineage와 별개다. Flow가 봉인한 `ContinuationRun`으로 직전 Fix Run을 찾고 assignment digest·scope·Crew·workspace·terminal/effect를 검증한다. 직전 Fix의 Lane과 인증된 checkpoint를 유지한다. Flow settlement 전 중단·replacement가 있으면 별도로 봉인된 `ReplacedRuns`의 Studio terminal/effect와 predecessor chain을 검증하여 `Budget.PreviousRun`만 전진시킨다. 그렇지 않으면 park Run에 고정한다. 실제 loop claim은 account head와 새 `BudgetReference`를 다시 검사한다.
-- 독립 Fixer 경로는 Crew의 `fixer` role을 요구하고 새 Run별 deterministic Room/Lane을 만든다. 원 Lane의 private context/checkpoint를 복사하지 않는다. 회계에 남은 checkpoint도 최초 provider context에서는 제외한다.
+- Maestro conflict의 독립 Fixer 경로는 Crew의 `fixer` role을 요구하고 새 Run별 deterministic Room/Lane을 만든다. 원 Lane의 private context/checkpoint를 복사하지 않는다. 회계에 남은 checkpoint도 최초 provider context에서는 제외한다.
 - Reviewer role은 어느 경로에서도 수정하지 않는다. Crew의 Tool ceiling과 execution profile/approval 검증은 기존 admission·dispatch 경계를 그대로 따른다. Lane 격리는 OS sandbox 보장이 아니다.
 - `FixAdmission`은 predecessor manifest digest와 budget account identity를 봉인한다. 새 Fix Node라도 기존 account의 소비·미정산 usage를 유지한다. Terminal/effect 정산은 admission과 loop claim에서 재검증한다. Unknown effect를 버리거나 0으로 환산하지 않는다. 새 budget ceiling은 기존 trusted `BudgetReference` 승인 규칙을 따른다.
 - 동일 admission replay/reopen은 동일 manifest이며 변경된 claim/assignment/Crew는 conflict다. 과거 Run·loop result는 수정하지 않는다.
 
 ## 검증과 비활성 경계
 
-`internal/flow/fix_*_test.go`와 `internal/studio/fix_*_test.go`는 두 배정, accepted source/input fence, replay/reopen, terminal 보존, 누적/unknown usage, private checkpoint 격리를 검증한다. `TestDevelopmentSettlementRoundsAndDownstreamFence`는 새 Fix output 이후 Prepare/Gate/Review와 publish 전 downstream fence를 검증한다. `TestFixRoundExhaustionPreservesCheckpointAndFindings`는 명시 round 소진이 새 Run 재개가 아니라 checkpoint·finding·remaining work를 보존한 park임을 검증한다.
+`internal/flow/fix_*_test.go`와 `internal/studio/fix_*_test.go`는 원 작성자 배정, accepted source/input fence, replay/reopen, terminal 보존, 누적/unknown usage, private checkpoint 격리를 검증한다. `TestDevelopmentSettlementRoundsAndDownstreamFence`는 새 Fix output 이후 Prepare/Gate/Review와 publish 전 downstream fence를 검증한다. `TestFixRoundExhaustionPreservesCheckpointAndFindings`는 명시 round 소진이 새 Run 재개가 아니라 checkpoint·finding·remaining work를 보존한 park임을 검증한다.
 
 `AdmitFix`는 structured Review에 대한 confirmed assignment만 admission한다. Conflict는
 [별도 `AdmitConflictFix` consumer](conflict-fix-execution.md)가 동일 Run/Lane·회계 경계를 재사용한다.

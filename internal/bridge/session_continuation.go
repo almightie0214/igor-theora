@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -22,28 +24,46 @@ func (a *agentRuntime) continuedImplementationWorkspace(ctx context.Context, q f
 }
 
 func (s *developmentSession) bindImplementationContinuation(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
-	history, err := s.rt.agents.store.QueryExecution(ctx, string(q.Project), 0, 1)
+	m, err := s.workSession(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	m, err := s.sessionContinuation(ctx, q, history.Runs, studio.RunManifest{})
+	b, err = s.bindWorkSession(ctx, q, b, m)
+	if err == nil {
+		b.ImplementationPrevious = &m
+	}
+	return b, err
+}
+
+func (s *developmentSession) bindReviewSession(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
+	m, err := s.workSession(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	workspace, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
-	if err != nil {
-		return b, err
-	}
-	if workspace.Repository != b.Development.Repository {
+	if m.Admission.Review == nil {
 		return b, studio.ErrConflict
 	}
-	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{workspace.Path, m.Admission.Execution.Scratch}, EffectKeys: []string{workspace.Repository}}); err != nil {
+	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{m.Admission.Execution.Scratch}}); err != nil {
 		return b, err
 	}
-	b.Crew, err = s.exactSessionCrew(ctx, m)
-	if err != nil {
-		return b, err
+	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
+	b.Execution = m.Admission.Execution
+	return b, err
+}
+
+func (s *developmentSession) bindContinuation(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, bool, error) {
+	var next AgentBinding
+	var err error
+	switch b.Development.Stage {
+	case flow.DevelopmentImplement:
+		next, err = s.bindImplementationContinuation(ctx, q, b)
+	case flow.DevelopmentReview:
+		next, err = s.bindReviewSession(ctx, q, b)
+	default:
+		return b, false, nil
 	}
-	b.Execution, b.ImplementationPrevious, b.Development.Workspace = m.Admission.Execution, &m, &workspace
-	return b, nil
+	if errors.Is(err, sql.ErrNoRows) && q.ContinuationRun == "" {
+		return b, false, nil
+	}
+	return next, true, err
 }

@@ -29,6 +29,7 @@ func tokenRecoveryProjection(ctx context.Context, tx *sql.Tx, c SettleCommand) (
 	}
 	if grant.Assessment.State == "recovery_required" {
 		c.Class, c.Reason = "retryable_failure", "token_supervision_recovery_required"
+		c.workContinuation = true
 	}
 	return c, nil
 }

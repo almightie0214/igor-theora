@@ -2,103 +2,67 @@ package bridge
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-
-	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
-
-func sessionPath(id string) string { return fmt.Sprintf("run-%x", sha256.Sum256([]byte(id))) }
 
 func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
 	assignment, err := s.rt.root.flow.ReadFixAssignment(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	history, err := s.rt.agents.store.QueryExecution(ctx, string(q.Project), 0, 1)
+	source, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), assignment.Lineage.PreviousNodeRun)
 	if err != nil {
 		return b, err
 	}
-	prior := sessionPredecessor(q, assignment, history.Runs)
-	if prior.ID == "" {
+	if string(source.ID) != assignment.Lineage.PreviousRun {
 		return b, studio.ErrConflict
 	}
-	b.FixPreviousLane = &prior.Lane
-	m, err := s.rt.agents.store.Manifest(ctx, prior.Lane, prior.ID)
+	m, err := s.workSession(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	m, err = s.sessionContinuation(ctx, q, history.Runs, m)
+	b.FixPreviousLane = &source.Admission.Lane
+	return s.bindWorkSession(ctx, q, b, m)
+}
+
+func (s *developmentSession) workSession(ctx context.Context, q flow.ExecutionRequest) (studio.RunManifest, error) {
+	material, err := s.rt.root.flow.ReadClaimMaterial(ctx, q)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	request, err := studioClaimRequest(q, material)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	return s.rt.agents.store.WorkSession(ctx, request)
+}
+
+func (s *developmentSession) bindWorkSession(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m studio.RunManifest) (AgentBinding, error) {
+	w, err := s.rt.agents.store.WorkSessionWorkspace(ctx, m)
 	if err != nil {
 		return b, err
 	}
-	if assignment.Mode == "original_implementer_resume" || q.ContinuationRun != "" {
-		workspace, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
-		if err != nil {
-			return b, err
-		}
-		b.Development.Workspace = &workspace
-		b.Execution = m.Admission.Execution
+	if w.Repository != b.Development.Repository {
+		return b, studio.ErrConflict
 	}
-	if assignment.Mode == "original_implementer_resume" || q.ContinuationRun != "" {
-		b.Crew, err = s.exactSessionCrew(ctx, m)
-		if err != nil {
-			return b, err
-		}
-	} else if q.ContinuationRun == "" {
-		return s.claimScratch(ctx, q, b)
+	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, EffectKeys: []string{w.Repository}}); err != nil {
+		return b, err
 	}
+	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
+	if err != nil {
+		return b, err
+	}
+	b.Development.Workspace = &w
+	b.Execution = m.Admission.Execution
 	return b, nil
 }
 
-func sessionPredecessor(q flow.ExecutionRequest, assignment flow.FixAssignment, runs []studio.ExecutionRun) studio.ExecutionRun {
-	for _, run := range runs {
-		if string(run.ID) == assignment.Lineage.PreviousRun && run.NodeRun == assignment.Lineage.PreviousNodeRun && run.Goal == string(q.Goal) && run.Task == string(q.Task) {
-			return run
-		}
-	}
-	return studio.ExecutionRun{}
-}
-
-func (s *developmentSession) sessionContinuation(ctx context.Context, q flow.ExecutionRequest, runs []studio.ExecutionRun, previous studio.RunManifest) (studio.RunManifest, error) {
-	if q.ContinuationRun == "" {
-		return previous, nil
-	}
-	for _, run := range runs {
-		if run.NodeRun == q.ContinuationRun && run.Node == string(q.Node) && run.Task == string(q.Task) && run.Goal == string(q.Goal) {
-			return s.rt.agents.store.Manifest(ctx, run.Lane, run.ID)
-		}
-	}
-	return studio.RunManifest{}, studio.ErrConflict
-}
-
-func (s *developmentSession) exactSessionCrew(ctx context.Context, m studio.RunManifest) (crew.ResolveRequest, error) {
-	var material crew.SnapshotMaterial
-	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
-		return crew.ResolveRequest{}, err
-	}
-	q := crew.ResolveRequest{Project: material.Project, Revision: material.ConfigRevision, ConfigDigest: material.ConfigDigest, Agent: material.Agent.ID, Tools: material.Tools}
-	snapshot, err := s.rt.root.crew.Resolve(ctx, q)
-	if err != nil {
-		return q, err
-	}
-	if snapshot.Digest() != m.Admission.CrewDigest {
-		return q, studio.ErrConflict
-	}
-	return q, nil
-}
-
 func (s *developmentSession) claimScratch(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
-	path := filepath.Join(b.Execution.Scratch, sessionPath(q.RunID))
-	if err := s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}}); err != nil {
-		return b, err
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
+	path, err := studio.AllocateScratch(ctx, b.Execution.Scratch, q.RunID, func(ctx context.Context, path string) error {
+		return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
+	})
+	if err != nil {
 		return b, err
 	}
 	b.Execution.Scratch = path

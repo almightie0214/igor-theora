@@ -10,8 +10,8 @@ const (
 )
 
 // ConfirmedFinding is trusted triage, not a reviewer-controlled role selection.
-// Every unresolved finding must be confirmed. Structural/repeated/context findings
-// require an independent perspective; severity alone does not determine routing.
+// Every unresolved finding must be confirmed. Review corrections continue the
+// implementation employee's work; finding kinds never select another employee.
 type ConfirmedFinding struct{ ID, Kind string }
 
 type FixLineage struct {
@@ -82,9 +82,7 @@ func confirmedFixMode(findings []ReviewFinding, confirmed []ConfirmedFinding) (F
 		}
 		delete(ids, c.ID)
 		switch c.Kind {
-		case "local":
-		case "structural", "repeated", "context":
-			mode = IsolatedFixer
+		case "local", "structural", "repeated", "context":
 		default:
 			return "", ErrInvalidResult
 		}

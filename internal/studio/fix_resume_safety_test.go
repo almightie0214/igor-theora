@@ -16,9 +16,9 @@ func assertFixResumeRejected(t *testing.T, s *Store, c FixCommand) {
 }
 
 func TestIsolatedFixZeroStepResumeDoesNotImportAccountingContext(t *testing.T) {
-	s, c, _, _ := fixFixture(t, "isolated_fixer")
+	s, c, _ := conflictFixFixture(t, "isolated_fixer")
 	ctx := context.Background()
-	first, err := s.AdmitFix(ctx, c)
+	first, err := admitConflictContextFixture(t, s, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestIsolatedFixZeroStepResumeDoesNotImportAccountingContext(t *testing.T) {
 	c.Request.RunID = "zero-step-resume"
 	c.Request.Checkpoint, _ = json.Marshal(result.Budget.Checkpoint)
 	c.Request.BudgetReference = "resume-approval"
-	resumed, err := s.AdmitFix(ctx, c)
+	resumed, err := admitConflictContextFixture(t, s, c)
 	if err != nil {
 		t.Fatal(err)
 	}
