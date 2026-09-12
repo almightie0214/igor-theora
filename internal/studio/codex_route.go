@@ -96,7 +96,7 @@ func matchCodexCatalog(o CatalogObservation, r InvocationRequest) (CatalogModel,
 // intent. A caller cannot downgrade effort, omit a required feature, or change
 // policy merely because the model exists in the current catalog.
 func (s *Store) authorizeCodexRoute(ctx context.Context, lane LaneRef, run AgentRunID, r InvocationRequest) error {
-	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run})
+	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run, Invocation: r.ID})
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ type CodexRequestInput struct {
 
 func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run AgentRunID, selected SelectionReceipt, materialInput CodexRequestInput) (InvocationRequest, error) {
 	input := InvocationRequest{Instructions: materialInput.Instructions, Content: materialInput.Content, Budget: materialInput.Budget}
-	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run})
+	m, route, _, err := s.selectionMaterial(ctx, SelectionCommand{Lane: lane, Run: run, Invocation: selected.Binding.Invocation})
 	if err != nil {
 		return input, err
 	}
@@ -158,7 +158,9 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 		return input, err
 	}
 	input.OutputContract = material.Profile.Output
-	input.Tools, err = s.NativeTools(ctx, lane, run)
+	if input.OutputContract != "token_assessment" {
+		input.Tools, err = s.NativeTools(ctx, lane, run)
+	}
 	if err != nil {
 		return input, err
 	}

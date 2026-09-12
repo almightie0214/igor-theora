@@ -354,11 +354,11 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 관찰값의 source/snapshot과 내부 실행 계약 버전은 구분한다. Text adapter의 ChatUsage,
 4096 framing/output-reserve 및 별도 누적 Chat meter 실행 경로는 제거했다.
 
-## 13. 토큰 기반 진행 점검과 자동 예산 배분 — 후속 구현 설계안
+## 13. 토큰 기반 진행 점검과 자동 예산 배분
 
-후속 구현 이슈: [#233](https://github.com/almightie0214/igor-theora/issues/233).
+구현·검증 추적: [#233](https://github.com/almightie0214/igor-theora/issues/233).
 
-이 절은 사용자가 요청한 설계안이며 현재 runtime에 구현된 기능이 아니다. 현재 Codex는 실제 invocation usage를 기록하고 무진전 관찰을 다음 요청의 교정 문구로 전달하지만, 목표 달성에 필요한 토큰 추산·자동 배분·복구 결정을 수행하지 않는다. 현행 strict token/cost admission 제한은 이 설계안으로 해제하지 않는다.
+자동 배분은 trusted `AgentBinding.Budget.Allocation` 정책과 별도로 등록한 `BudgetConductor` Crew resolve 설정으로 활성화한다. 정책·감독 snapshot은 immutable admission에 보존하고, 실행 중 배정은 Flow의 append-only 원장으로 관리한다. 정책이 없는 admission은 기존 명시 예산 계약을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
 
 ### 예산과 점검 단위
 
@@ -403,6 +403,16 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 
 일상적인 초과 평가를 매번 Maestro incident로 만들지 않는다. 기존 Maestro Conductor의 예외 계약과 감독 요청의 Role/Executor 연결은 구현 시 분명히 구분하고, 정상 교정·복구로 진행할 수 없는 경우에만 Maestro의 예외 조정으로 연결한다. Studio나 Conductor가 Flow의 NodeRun을 직접 새로 만들거나 terminal 처리하지 않는다. 현재 자동 갱신 가능한 Progress Lease와 자원 한도 증가도 구분한다. 감독 평가 자체의 모델 사용량은 워커 사용량과 별도로 계량하고 감독 정책에 귀속시켜 자기 예산 초과 평가를 재귀적으로 호출하지 않는다.
 
-잔여 작업을 위한 토큰 배정은 사전 승인된 Flow 정책 아래 현재 예산 owner가 발행한다. 배정 총량과 운영자가 명시한 별도 총자원 상한은 구분하며, 잔여 필요량 추정만으로 외부 상한이나 Tool 권한을 늘리지 않는다. 권한 근거가 없다면 자동으로 권한을 만들어내지 않는다. 현행 immutable admission 및 예산 ledger와의 연결 방식은 구현 시 정한다.
+잔여 작업을 위한 토큰 배정은 사전 승인된 Flow 정책 아래 현재 예산 owner가 발행한다. 배정 총량과 운영자가 명시한 별도 총자원 상한은 구분하며, 잔여 필요량 추정만으로 외부 상한이나 Tool 권한을 늘리지 않는다. 권한 근거가 없다면 자동으로 권한을 만들어내지 않는다. `BudgetSnapshot.Allocation`은 정책 reference·감독 계약 digest·선택적인 누적 자동 배정 상한을 고정한다. `flow_token_allocations`는 배정 위치·평가 입력·판정·추가량·누적 총량·원 NodeRun을 보존하며 admission이나 strict limit을 수정하지 않는다.
 
 각 checkpoint에는 계량 위치·누적 실사용량·배정 총량·비교 결과를 기록한다. 초과 평가에는 별도로 점검 identity, 목표·완료 조건, 마지막 checkpoint와 이후 완료·잔여 작업, 초과분, 진전 근거, 반복 오류·과거 교정, 변경된 접근법, 잔여 필요량의 추정 근거·불확실성, 산출된 추가량·정책 근거와 원본 실행을 남긴다. 워커는 사용량 비교·초과 판정·증액 결정을 맡지 않는다. 이 설계에 별도 진단 화면은 포함하지 않는다.
+
+### 런타임 연결과 정산 경계
+
+- Crew의 `budget-conductor` / `token_assessment`는 Maestro의 `maestro-conductor`와 별도 역할이다. 명시적 역할 route와 contract snapshot을 사용하고, broad grant가 있어도 Tool은 0개다. Bridge는 해당 snapshot을 캡처하고 Studio에 Flow의 `TokenAllocation` / `AllocateTokens` command port만 연결한다.
+- Studio는 첫 워커 reservation 전에 최초 추산을 실행한다. 이후 정산된 워커 호출의 input+output만 합산한다. 감독 호출은 `purpose=token_supervision`으로 같은 원본 usage journal에 별도 표시하고 워커 allowance에서 제외한다. 감독은 워커 loop에 진입하지 않으므로 재귀 평가가 없다. 명시된 전체 step/time/strict 자원 정책과 계정 quota·권한 검사는 감독 호출에도 적용된다.
+- `studio_token_checks`는 비교를, `studio_token_assessments`는 고정된 작업·계량 입력과 과거 교정을, `studio_token_requests` / `studio_token_results`는 별도의 감독 요청과 결과를 보존한다. 감독 호출도 기존 selection·HTTP intent·response·effect settlement를 사용한다. 원격 effect가 불명인 intent를 재전송하지 않는다. 감독 응답이나 private continuation은 워커 대화에 들어가지 않는다.
+- 감독의 잔여 작업별 예상 호출 수와 input/output 크기를 사용한다. 인용한 비교 가능한 실제 invocation들의 차원별 평균을 호출당 추정의 하한으로 적용하고, 모델 추정과 큰 쪽을 선택한다. 없는 sample ID·중복 sample·완료 작업과 같은 ID의 잔여 작업·산술 overflow는 거절한다. 고정 보정 계수나 모든 작업에 같은 토큰량은 없다. 비교 가능한 sample이 없으면 계획 기반 추정과 명시한 가정·불확실성만 기록한다. 테스트 fixture의 계량으로 산식과 포함 관계를 검증하며 미래 소비의 정확도를 보장하지 않는다.
+- 평가 중에는 기존 effect 정산을 계속한다. 지급 직전에 Studio writer fence 아래 작업·계량 digest를 다시 읽고, read transaction을 닫은 다음 Flow가 살아 있는 claim과 원장 위치를 확인해 기록한다. 변경된 입력은 새 사건으로 재평가한다. 같은 사건의 결과 유실에는 기존 배정을 재사용한다. 사용량 미보고·overflow·미정산 effect는 비교 성공으로 처리하지 않고 정산 대기로 남는다.
+- 완성된 Role submission 뒤에는 추가 실행 토큰을 지급하지 않는다. 감독의 완료 판단만 있고 Role submission은 없으면 Flow에 검증 필요 상태로 반환하며 산출물을 만들어내지 않는다. 문맥 복구 제안은 checkpoint·복구 설명·교정과 함께 Flow에 전달한다. Flow는 자신의 배정 원장으로 제안을 검증한 뒤 기존 retry/replay/effect 정책 안에서 새 NodeRun을 결정한다. strict limit을 충전하거나 실패 이력을 지우지 않으며 정상 복구 정책 소진만 기존 예외 경로에 연결한다.
+- 재시작 시 현재 저장 계약을 검증한다. 과거 개발 DB의 자동 migration·사용량 0 보정·미정산 자료 삭제는 하지 않는다.

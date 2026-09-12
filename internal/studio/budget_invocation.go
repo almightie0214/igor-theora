@@ -9,6 +9,7 @@ import (
 // retains scope and each measure's semantics rather than flattening providers.
 // Subscription quota is owned by quota observations, not a currency conversion.
 type InvocationMeterReceipt struct {
+	Purpose    string          `json:"purpose,omitempty"`
 	Invocation string          `json:"invocation"`
 	Scope      InvocationScope `json:"scope"`
 	Usage      InvocationUsage `json:"usage"`

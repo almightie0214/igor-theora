@@ -51,11 +51,14 @@ func TestRuntimeCrewRoleSnapshotsReopen(t *testing.T) {
 		t.Run(string(role.ID), func(t *testing.T) {
 			req := crew.ResolveRequest{Project: command.Project, Revision: revision.Revision,
 				ConfigDigest: revision.Digest, Profile: crew.ProfileID(role.ID), Tools: []crew.ToolID{"workspace.read"}}
+			if role.ID == crew.RoleBudgetConductor {
+				req.Tools = nil
+			}
 			before, err := rt.root.crew.Resolve(ctx, req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if before.Material().Role.ID != role.ID || !before.EffectiveTools().Allows("workspace.read") {
+			if before.Material().Role.ID != role.ID || before.EffectiveTools().Allows("workspace.read") != (role.ID != crew.RoleBudgetConductor) {
 				t.Fatal("missing role material")
 			}
 			if err := rt.Close(); err != nil {

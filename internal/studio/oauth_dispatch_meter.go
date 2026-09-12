@@ -34,6 +34,9 @@ func saveOAuthMeter(ctx context.Context, tx *sql.Tx, out DispatchEvidence, recor
 		return saveBudget(ctx, tx, head, &summary)
 	}
 	receipt := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope, Usage: out.OAuth.Result.Usage}
+	if out.OAuth.Request.OutputContract == "token_assessment" {
+		receipt.Purpose = "token_supervision"
+	}
 	found := slices.ContainsFunc(summary.InvocationMeters, func(m InvocationMeterReceipt) bool { return m.Invocation == receipt.Invocation })
 	if found {
 		if err := summary.settleInvocationMeter(receipt); err != nil {

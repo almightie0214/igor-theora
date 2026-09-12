@@ -1,0 +1,151 @@
+package studio
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
+)
+
+type tokenCheckpointCase struct {
+	name                 string
+	initial              uint64
+	unknown              bool
+	state                string
+	workers, assessments int
+}
+
+func TestTokenCheckpointBoundaries(t *testing.T) {
+	for _, tc := range []tokenCheckpointCase{
+		{"below", 30, false, "", 2, 1},
+		{"equal", 20, false, "", 2, 1},
+		{"complete-after-overrun", 10, false, "complete", 2, 2},
+		{"recovery-before-next-call", 8, false, "recovery_required", 1, 2},
+		{"unknown-before-next-call", 8, true, "", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testTokenCheckpoint(t, tc) })
+	}
+}
+
+func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
+	t.Helper()
+	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) { tokenPolicyFixture(t, c, r) })
+	var allocation budgetplan.Allocation
+	var grants []budgetplan.Grant
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}, AllocationPort: &TokenAllocationPort{
+		Read: func(_ context.Context, _ string, p budgetplan.Policy) (budgetplan.Allocation, error) {
+			allocation.Policy = p
+			return allocation, nil
+		},
+		Grant: func(_ context.Context, r budgetplan.Request, a budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
+			var g budgetplan.Grant
+			err := guard(func() error { var err error; g, err = budgetplan.Decide(r, a); return err })
+			if err == nil {
+				allocation = g.Allocation
+				grants = append(grants, g)
+			}
+			return g, err
+		},
+	}}
+	workers, assessments := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, supervisor := readTokenRequest(r)
+		if supervisor {
+			assessments++
+			a := checkpointAssessment(request, tc, assessments)
+			fmt.Fprint(w, tokenAssessmentStream(a))
+			return
+		}
+		workers++
+		stream := nativeFinalStream()
+		if workers == 1 {
+			stream = codecStream()
+		}
+		if tc.unknown {
+			stream = strings.ReplaceAll(stream, `"input_tokens":3,`, "")
+		}
+		fmt.Fprint(w, stream)
+	}))
+	defer server.Close()
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor.transport.endpoint = server.URL
+	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
+	if tc.unknown {
+		if !errors.Is(err, ErrRunWaiting) || result.Outcome != "waiting" {
+			t.Fatal(result.Outcome, err)
+		}
+	} else if err != nil {
+		t.Fatal(result.Outcome, err)
+	}
+	if workers != tc.workers || assessments != tc.assessments {
+		t.Fatal(workers, assessments, result.Outcome)
+	}
+	if len(grants) > 1 && grants[1].Added != 0 {
+		t.Fatal("terminal decision allocated execution tokens", grants[1])
+	}
+	if tc.state == "recovery_required" && result.Budget.Reason != "token_supervision_recovery_required" {
+		t.Fatal(result.Budget)
+	}
+}
+
+func checkpointAssessment(r budgetplan.Request, tc tokenCheckpointCase, ordinal int) budgetplan.Assessment {
+	a := budgetplan.Assessment{Request: r.ID, State: "advancing", Evidence: []string{"task"}, Plan: "review", Remaining: []budgetplan.WorkEstimate{{Work: "review", Basis: "review fixture", Calls: 1, InputPerCall: tc.initial}}, MarginBasis: "no extra margin", Assumptions: "fixture", Confidence: "medium"}
+	if ordinal > 1 {
+		a.State, a.Remaining, a.Recovery = tc.state, nil, "reconstruct damaged context from checkpoint and persisted source"
+	}
+	return a
+}
+
+func TestTokenGrantRejectsChangedWorkDuringAssessment(t *testing.T) {
+	s, dispatch, _ := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) { tokenPolicyFixture(t, c, r) })
+	c := LoopCommand{Lane: dispatch.Lane, Run: dispatch.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}}
+	r, fresh, err := s.beginLoop(context.Background(), c)
+	if err != nil || !fresh {
+		t.Fatal(err)
+	}
+	grants := 0
+	c.AllocationPort = &TokenAllocationPort{
+		Read: func(_ context.Context, _ string, p budgetplan.Policy) (budgetplan.Allocation, error) {
+			return budgetplan.Allocation{Policy: p}, nil
+		},
+		Grant: func(_ context.Context, _ budgetplan.Request, _ budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
+			return budgetplan.Grant{}, guard(func() error { grants++; return nil })
+		},
+	}
+	c.conductor = func(_ context.Context, request budgetplan.Request) (budgetplan.Assessment, error) {
+		r.Progress = ProgressCheckpoint{Step: 1, Report: "new evidence while assessment was running"}
+		return checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1), nil
+	}
+	_, err = NewAgentExecutor(s, ReservationPort{}).superviseTokens(context.Background(), c, &InvocationRequest{}, &r)
+	if !errors.Is(err, budgetplan.ErrStale) || grants != 0 {
+		t.Fatal(grants, err)
+	}
+}
+
+func TestTokenActualUsageInclusionsAndSupervisorIsolation(t *testing.T) {
+	var b BudgetSummary
+	request, events := invocationFixture(), invocationEvents()
+	result, err := AssembleInvocation(request, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := result.Usage
+	input, output, cache, reasoning := uint64(100), uint64(20), uint64(90), uint64(10)
+	u.Input.Value, u.Output.Value, u.CacheRead.Value, u.Reasoning.Value = &input, &output, &cache, &reasoning
+	b.InvocationMeters = []InvocationMeterReceipt{{Invocation: "worker", Scope: request.Scope, Usage: u}, {Purpose: "token_supervision", Invocation: "supervisor", Scope: request.Scope, Usage: u}}
+	used, samples, err := tokenUsage(b)
+	if err != nil || *used != 120 || len(samples) != 1 {
+		raw, _ := json.Marshal(u)
+		t.Fatal(string(raw), used, err)
+	}
+	b.InvocationMeters[0].Usage.Output.Value = nil
+	if _, _, err := tokenUsage(b); !errors.Is(err, budgetplan.ErrUnknown) {
+		t.Fatal(err)
+	}
+}

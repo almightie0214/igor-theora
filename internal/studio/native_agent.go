@@ -97,11 +97,8 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			r.Outcome = "cancelled"
 			return err
 		}
-		if stopped, stopErr := e.store.nativeTurnAdmission(ctx, c, r); stopped || stopErr != nil {
+		if stopped, stopErr := e.admitWorkerTurn(ctx, c, &input, r); stopped || stopErr != nil {
 			return stopErr
-		}
-		if err = e.validateLoopExecution(ctx, c); err != nil {
-			return err
 		}
 		if err = e.store.recordLoopBoundary(ctx, c, r, "dispatch"); err != nil {
 			return err
@@ -127,7 +124,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		}
 		if turn.Output != nil {
 			r.Output, r.Outcome = turn.Output, "completed"
-			return nil
+			return e.checkSubmittedTokens(ctx, c, &input, r)
 		}
 		input.Content = append(input.Content, turn.Content...)
 		input.Private = append(input.Private, turn.Private...)
@@ -225,6 +222,8 @@ func (e *AgentExecutor) projectNativeStop(ctx, persist context.Context, c LoopCo
 			return err
 		}
 		budget.Reason = r.Budget.Reason
+		budget.TokenAssessment = r.Budget.TokenAssessment
+		budget.RemainingWork = r.Budget.RemainingWork
 		budget.Resumable = nativeBudgetSettled(*budget)
 	}
 	if r.Outcome == string(ContextCapacityExceeded) {

@@ -67,6 +67,11 @@ func allowedBootstrapImport(owner, target string) bool {
 	if owner == target {
 		return true
 	}
+	// Budget advice/receipts and checked arithmetic have no lifecycle or store.
+	// Owners exchange this domain contract; no owner imports another's storage.
+	if target == "budgetplan" {
+		return owner == "bridge" || owner == "flow" || owner == "studio"
+	}
 	switch owner {
 	case "maestro":
 		return target == "bridgewire"

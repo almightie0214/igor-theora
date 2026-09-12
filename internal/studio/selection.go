@@ -154,6 +154,13 @@ func (r *admittedRoute) UnmarshalJSON(data []byte) error {
 
 func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunManifest, admittedRoute, uint64, error) {
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err == nil && c.Invocation != "" {
+		var supervisor []byte
+		supervisor, err = s.supervisorCrew(ctx, c.Run, c.Invocation)
+		if supervisor != nil {
+			m.Admission.Crew = supervisor
+		}
+	}
 	var material struct {
 		Route         admittedRoute
 		Role, Profile struct{ RequiredCapabilities []Capability }

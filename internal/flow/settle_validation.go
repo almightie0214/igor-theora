@@ -13,7 +13,7 @@ import (
 func validateResultUTF8(c SettleCommand) error {
 	texts := []string{string(c.Project), c.CommandID, c.RunID, c.ClaimToken,
 		c.ResultID, c.Class, c.Reason, c.Outcome, c.EffectState, string(c.ReplayClass),
-		c.RemainingWork, c.BudgetEvidence}
+		c.RemainingWork, c.BudgetEvidence, c.TokenAssessment}
 	for _, a := range c.Outputs {
 		texts = append(texts, a.Port, a.Type)
 		texts = append(texts, a.Sources...)

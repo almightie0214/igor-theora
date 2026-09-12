@@ -120,6 +120,11 @@ func (s *Store) nativeTurnEvidence(ctx context.Context, lane LaneRef, run AgentR
 }
 
 func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) error {
+	if request.OutputContract == "token_assessment" {
+		return s.transaction(ctx, func(tx *sql.Tx) error {
+			return validateTokenRequest(ctx, tx, CodexDispatchCommand{Run: run, Request: request})
+		})
+	}
 	manifest, err := s.Manifest(ctx, lane, run)
 	if err != nil {
 		return err

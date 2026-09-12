@@ -190,6 +190,10 @@ Maestro는 Bridge database가 잠기거나 손상되어도 restart 결정을 내
 
 한 database를 공유해도 다른 module의 table을 직접 update하지 않는다.
 
+`internal/budgetplan`은 토큰 감독 요청·조언·배정 receipt와 overflow를 검사하는 순수
+산식만 공유한다. Flow와 Studio는 이 계약을 command port로 교환하며 이 package에는
+lifecycle, 저장소, provider 실행이나 권한 발급이 없다. Bridge는 port 연결만 수행한다.
+
 ## Interface boundary
 
 초기에는 in-process interface를 사용한다.

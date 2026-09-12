@@ -9,6 +9,9 @@ import (
 // The initial protected projection is prepared before ExecuteNative. Later
 // loop turns may append history; the dispatch port may never rewrite the request.
 func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
+	if c.Request.OutputContract == "token_assessment" {
+		return validateTokenRequest(ctx, tx, c)
+	}
 	var terminal int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_loops WHERE run_id=? AND result IS NOT NULL`, c.Run).Scan(&terminal); err != nil {
 		return err

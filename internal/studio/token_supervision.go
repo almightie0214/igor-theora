@@ -1,0 +1,142 @@
+package studio
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
+)
+
+// TokenAllocationPort is installed by Bridge with authenticated Flow commands.
+// Grant acquires Flow admission before entering the supplied Studio evidence
+// guard, preserving the same Flow -> Studio lock order as execution admission.
+type TokenAllocationPort struct {
+	Read  func(context.Context, string, budgetplan.Policy) (budgetplan.Allocation, error)
+	Grant func(context.Context, budgetplan.Request, budgetplan.Assessment, func(func() error) error) (budgetplan.Grant, error)
+}
+
+func (e *AgentExecutor) superviseTokens(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult) (bool, error) {
+	m, err := e.store.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return false, err
+	}
+	policy := m.Admission.Budget.Allocation
+	if policy == nil {
+		return false, nil
+	}
+	if !validSupervisionPorts(c) {
+		return false, ErrUnavailable
+	}
+	observation, err := e.store.tokenObservation(ctx, c, r)
+	if err != nil {
+		return false, err
+	}
+	allocation, err := c.AllocationPort.Read(ctx, observation.Account, *policy)
+	if err != nil {
+		return false, err
+	}
+	if terminalAllocation(allocation, c.Run) {
+		return e.supervisionStop(ctx, c, r, allocation)
+	}
+	request := budgetplan.Request{Allocation: allocation, Observation: observation}
+	request.ID = request.Identity()
+	return e.applyTokenCheck(ctx, c, input, r, request)
+}
+
+func validSupervisionPorts(c LoopCommand) bool {
+	return c.AllocationPort != nil && c.AllocationPort.Read != nil && c.AllocationPort.Grant != nil && c.conductor != nil
+}
+
+func terminalAllocation(a budgetplan.Allocation, run AgentRunID) bool {
+	return a.SourceRun == string(run) && (a.Decision == "complete" || a.Decision == "recovery_required")
+}
+
+func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult, request budgetplan.Request) (bool, error) {
+	needed, err := request.NeedsAssessment()
+	if err != nil {
+		return false, err
+	}
+	if err := e.store.recordTokenCheck(ctx, c, request, needed); err != nil {
+		return false, err
+	}
+	if !needed {
+		appendBudgetCorrection(input, request.Allocation)
+		return false, nil
+	}
+	request, err = e.store.prepareTokenAssessment(ctx, c, request)
+	if err != nil {
+		return false, err
+	}
+	assessment, err := c.conductor(ctx, request)
+	if err != nil {
+		return false, err
+	}
+	grant, err := e.store.grantTokens(ctx, c, r, request, assessment)
+	if err != nil {
+		return false, err
+	}
+	if grant.Allocation.Decision == "complete" || grant.Allocation.Decision == "recovery_required" {
+		return e.supervisionStop(ctx, c, r, grant.Allocation)
+	}
+	appendBudgetCorrection(input, grant.Allocation)
+	return false, nil
+}
+
+func appendBudgetCorrection(input *InvocationRequest, a budgetplan.Allocation) {
+	if a.Correction == "" && a.Plan == "" {
+		return
+	}
+	id := "budget-correction-" + budgetplan.Digest(a)
+	for _, item := range input.Content {
+		if item.ID == id {
+			return
+		}
+	}
+	input.Content = append(input.Content, InvocationContent{ID: id, Kind: "text", Role: "user", Text: "Supervisory plan for the remaining work: " + a.Plan + "\nApproach correction: " + a.Correction})
+}
+
+// A supervisor cannot manufacture a worker Role result. Flow receives a park
+// with evidence and decides completion validation or a new execution for recovery.
+func (e *AgentExecutor) supervisionStop(ctx context.Context, c LoopCommand, r *LoopResult, allocation budgetplan.Allocation) (bool, error) {
+	var raw []byte
+	if err := e.store.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&raw); err != nil {
+		return false, err
+	}
+	var b BudgetSummary
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return false, err
+	}
+	b.Reason = "token_supervision_" + allocation.Decision
+	b.TokenAssessment = allocation.Event
+	if allocation.Recovery != "" {
+		b.RemainingWork = allocation.Recovery + "\n" + allocation.Plan + "\n" + allocation.Correction
+	}
+	b.Resumable = nativeBudgetSettled(b)
+	r.Budget, r.Outcome = &b, "budget_exhausted"
+	return true, nil
+}
+
+func tokenUsage(b BudgetSummary) (*uint64, []budgetplan.Sample, error) {
+	if !nativeBudgetSettled(b) {
+		return nil, nil, budgetplan.ErrUnknown
+	}
+	var used uint64
+	var samples []budgetplan.Sample
+	for _, meter := range b.InvocationMeters {
+		if meter.Purpose == "token_supervision" {
+			continue
+		}
+		u := b.settledInvocationUsage(meter)
+		if u.Input.Value == nil || u.Output.Value == nil || u.Input.Inclusion == "unknown" || u.Output.Inclusion == "unknown" {
+			return nil, samples, budgetplan.ErrUnknown
+		}
+		input, output := *u.Input.Value, *u.Output.Value
+		if math.MaxUint64-input < output || math.MaxUint64-used < input+output {
+			return nil, samples, budgetplan.ErrUnknown
+		}
+		used += input + output
+		samples = append(samples, budgetplan.Sample{Invocation: meter.Invocation, Input: input, Output: output})
+	}
+	return &used, samples, nil
+}

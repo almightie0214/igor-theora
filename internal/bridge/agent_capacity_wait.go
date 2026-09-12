@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -10,6 +11,14 @@ import (
 // Bridge keeps the existing Flow claim lease while Studio is nonterminal.
 // Availability wakes rerun owner validation, never manufacture a settlement.
 func (a *agentRuntime) executeCodex(ctx context.Context, q flow.ExecutionRequest, c studio.LoopCommand) (studio.LoopResult, error) {
+	c.AllocationPort = &studio.TokenAllocationPort{
+		Read: func(ctx context.Context, account string, p budgetplan.Policy) (budgetplan.Allocation, error) {
+			return a.root.flow.TokenAllocation(ctx, q, account, p)
+		},
+		Grant: func(ctx context.Context, r budgetplan.Request, assessment budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
+			return a.root.flow.AllocateTokens(ctx, q, r, assessment, guard)
+		},
+	}
 	c.Claim = &studio.CallExecutionClaim{Project: string(q.Project), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
 	var waiting *studio.LoopResult
 	for {
