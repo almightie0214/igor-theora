@@ -215,24 +215,24 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range current.Materials {
-		if current.Materials[i].Profile == crew.ProfileID(crew.RoleReviewer) {
+	for i := range current.Registry.Agents {
+		if current.Registry.Agents[i].ID == crew.AgentID(crew.RoleReviewer) {
 			continue
 		}
 		tools := []crew.ToolID{"workspace.read", "workspace.write"}
 		if len(general) > 0 && general[0] {
 			tools = append(tools, "workspace.patch", "process.run")
 		}
-		current.Materials[i].ToolCatalog = tools
-		current.Materials[i].Authority = crew.ToolAuthority{Agent: tools}
-		current.Materials[i].Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
+		current.Registry.Agents[i].Tools.ToolCatalog = tools
+		current.Registry.Agents[i].Tools.Authority = crew.ToolAuthority{Agent: tools}
+		current.Registry.Agents[i].Tools.Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
 	}
-	revision, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "development-tools", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes, Materials: current.Materials})
+	revision, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "development-tools", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.Crew.Revision, b.Crew.ConfigDigest = revision.Revision, revision.Digest
-	b.Crew.Profile, b.Crew.Tools = crew.ProfileID(crew.RoleImplementer), []crew.ToolID{"workspace.read", "workspace.write"}
+	b.Crew.Agent, b.Crew.Tools = crew.AgentID(crew.RoleImplementer), []crew.ToolID{"workspace.read", "workspace.write"}
 	if len(general) > 0 && general[0] {
 		b.Crew.Tools = append(b.Crew.Tools, "workspace.patch", "process.run")
 	}

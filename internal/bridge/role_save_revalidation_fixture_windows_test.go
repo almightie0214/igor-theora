@@ -21,9 +21,6 @@ func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
 	for i := range c.Registry.Roles {
 		c.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
-	for i := range c.Registry.Profiles {
-		c.Registry.Profiles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
-	}
 	c.Routes = nil
 	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)
 	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Protocol: studio.CodexProtocol, Model: observed.Catalog.Models[0].ID, Effort: "high", Tier: "priority"}

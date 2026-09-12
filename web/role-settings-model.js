@@ -5,7 +5,7 @@ const revision = n => Number.isSafeInteger(n) && n > 0;
 const digest = d => Array.isArray(d) && d.length === 32 && d.every(n => Number.isInteger(n) && n >= 0 && n <= 255) && d.some(n => n !== 0);
 // Compare canonical owner collections without depending on JSON object key order.
 const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
-const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes', 'Materials'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
+const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
 export const roles = [['implementer', '구현'], ['reviewer', '독립 검토'], ['fixer', '수정'], ['maestro-conductor', '예외 조정']];
 export function roleDraft(config, role) {
   return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [] });
@@ -71,7 +71,7 @@ export class RoleSettingsController {
         }
       }
       const config = this.current;
-      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, SchemaVersion: config.SchemaVersion, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Materials: copy(config.Materials ?? []), Routes: [...copy(config.Routes ?? []).filter(r => !routes.some(next => next.Role === r.Role)), ...copy(routes)] };
+      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, SchemaVersion: config.SchemaVersion, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Routes: [...copy(config.Routes ?? []).filter(r => !routes.some(next => next.Role === r.Role)), ...copy(routes)] };
       this.command = { state: 'pending', payload, retryable: false };
     } catch (error) { this.error = error.message; this.freshness = 'stale'; }
     finally { this.busy = false; this.changed(); }

@@ -19,7 +19,7 @@ func admitDetailFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(publish.Registry.Roles[0].ID)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
+	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(publish.Registry.Roles[0].ID)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
 	m, err := rt.agents.admit(ctx, q, b)
 	if err != nil {
 		t.Fatal(err)

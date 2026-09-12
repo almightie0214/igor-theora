@@ -23,7 +23,7 @@ func TestParallelSelectionReceiptUsesOneFlowReservation(t *testing.T) {
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: wire})
 	account, catalog := fixtureOperatorAccount(t, rt, "selection")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
-	binding.Crew.Profile = crew.ProfileID(crew.RoleImplementer)
+	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
 	publishProductionNodes(t, rt)
 	claim, err := rt.root.flow.Claim(ctx, flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "claim-selection"})
 	if err != nil || claim.Request == nil {

@@ -54,7 +54,7 @@ func TestParallelStudioDispatchCancellationIsolation(t *testing.T) {
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: implementWireFixture{f}})
 	account, catalog := fixtureOperatorAccount(t, rt, "parallel")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
-	binding.Crew.Profile = crew.ProfileID(crew.RoleImplementer)
+	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	publishProductionNodes(t, rt)
 	bindings, resources := parallelWorkspaceBindings(t, binding)

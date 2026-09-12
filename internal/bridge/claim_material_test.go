@@ -38,7 +38,7 @@ func TestClaimObjectiveContextCanary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(crew.RoleReviewer)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}}
+	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(crew.RoleReviewer)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}}
 	m, err := rt.agents.admit(ctx, q, b)
 	if err != nil {
 		t.Fatal(err)

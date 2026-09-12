@@ -26,7 +26,6 @@ func tokenPolicyFixture(t *testing.T, c *AdmissionCommand, route *admittedRoute)
 	digest := sha256.Sum256([]byte(contract))
 	material["Contract"] = map[string]any{"Digest": digest, "Content": contract}
 	material["Role"] = map[string]any{"ID": "budget-conductor", "Output": "token_assessment"}
-	material["Profile"] = map[string]any{"Output": "token_assessment"}
 	material["Agent"] = map[string]any{"ID": "supervisor"}
 	material["Route"], material["Tools"] = route, []string{}
 	raw, _ := json.Marshal(material)

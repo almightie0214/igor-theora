@@ -24,7 +24,7 @@ B4의 공통 실행·usage·checkpoint, B5의 병렬 실행과 atomic expansion,
 | 비용·자원 견적, Run·Lane·문맥·Tool/workspace 실행과 usage evidence | Studio |
 | 정상 정책으로 전진할 수 없는 incident의 복구 지휘 | Maestro |
 
-승인된 후임 업무는 Flow의 별도 Node/NodeRun으로 실행하고, Studio는 기존 Agent Run loop를 사용한다. 후임의 execution origin은 자기 NodeRun이며 선임 Agent Run의 자식 실행으로 합성하지 않는다. 모든 Agent는 Crew에 등록된 역할과 권한으로 실행한다. 요청마다 임의 Agent Profile을 만들어 권한을 추가하지 않는다.
+승인된 후임 업무는 Flow의 별도 Node/NodeRun으로 실행하고, Studio는 기존 Agent Run loop를 사용한다. 후임의 execution origin은 자기 NodeRun이며 선임 Agent Run의 자식 실행으로 합성하지 않는다. 모든 Agent는 Crew에 등록된 역할과 권한으로 실행한다. 요청이 Agent 정체성·Role Skill 또는 Tool 권한을 새로 만들지 않는다.
 
 Flow의 위임 관계 record는 root work, 요청한 work, 수행할 work, depth, 기본 보고 대상과 승인·예산 reference를 묶는다. 실제 실행 상태는 Node/NodeRun이 정본이며 위임 record에 별도 중복 실행 lifecycle을 만들지 않는다. 보고선은 dependency Edge와 구분한다.
 

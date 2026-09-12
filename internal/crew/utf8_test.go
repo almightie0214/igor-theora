@@ -11,9 +11,8 @@ func unicodeCommand() PublishCommand {
 	return PublishCommand{
 		Project: "프로젝트", Command: "설정", SchemaVersion: ConfigSchemaVersion,
 		Registry: Registry{
-			Roles:    []Role{{ID: "검토자", Output: OutputReview, Tendency: TendencyDeep, RequiredCapabilities: []Capability{"분석"}}},
-			Agents:   []Agent{{ID: "직원", Role: "검토자"}},
-			Profiles: []AgentProfile{{ID: "프로필", Agent: "직원", Role: "검토자", Output: OutputReview, Tendency: TendencyDeep, RequiredCapabilities: []Capability{"추론"}}},
+			Roles:  []Role{{ID: "검토자", Output: OutputReview, RequiredCapabilities: []Capability{"분석"}}},
+			Agents: []Agent{{ID: "직원", Role: "검토자"}},
 		},
 	}
 }
@@ -25,18 +24,12 @@ func TestPublishRejectsInvalidUTF8WithoutReceipt(t *testing.T) {
 		"role": func(c *PublishCommand, s string) {
 			c.Registry.Roles[0].ID = RoleID(s)
 			c.Registry.Agents[0].Role = RoleID(s)
-			c.Registry.Profiles[0].Role = RoleID(s)
 		},
 		"agent": func(c *PublishCommand, s string) {
 			c.Registry.Agents[0].ID = AgentID(s)
-			c.Registry.Profiles[0].Agent = AgentID(s)
 		},
-		"profile":                 func(c *PublishCommand, s string) { c.Registry.Profiles[0].ID = ProfileID(s) },
-		"agent role reference":    func(c *PublishCommand, s string) { c.Registry.Agents[0].Role = RoleID(s) },
-		"profile role reference":  func(c *PublishCommand, s string) { c.Registry.Profiles[0].Role = RoleID(s) },
-		"profile agent reference": func(c *PublishCommand, s string) { c.Registry.Profiles[0].Agent = AgentID(s) },
-		"role capability":         func(c *PublishCommand, s string) { c.Registry.Roles[0].RequiredCapabilities[0] = Capability(s) },
-		"profile capability":      func(c *PublishCommand, s string) { c.Registry.Profiles[0].RequiredCapabilities[0] = Capability(s) },
+		"agent role reference": func(c *PublishCommand, s string) { c.Registry.Agents[0].Role = RoleID(s) },
+		"role capability":      func(c *PublishCommand, s string) { c.Registry.Roles[0].RequiredCapabilities[0] = Capability(s) },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -68,7 +61,7 @@ func TestPublishUnicodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Project != c.Project || !reflect.DeepEqual(first.Registry, c.Registry) {
+	if first.Project != c.Project || !reflect.DeepEqual(first.Registry, canonicalRegistry(c.Registry)) {
 		t.Fatalf("changed Unicode: %+v", first)
 	}
 	if err := db.Close(); err != nil {

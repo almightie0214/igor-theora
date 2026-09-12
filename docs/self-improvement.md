@@ -31,7 +31,7 @@ Graph Revision
 Role Contract revision
 Skill 조합
 Tool Authority
-Agent Profile
+Agent 설정
 ```
 
 ### Studio evidence
@@ -192,7 +192,7 @@ code-review@1
 
 ## 계약과 routing 개선
 
-Role Contract, Agent Profile, model routing과 Context policy도 새 revision으로 배포한다.
+Role Contract, Agent 설정, model routing과 Context policy도 새 revision으로 배포한다.
 
 ```text
 proposal

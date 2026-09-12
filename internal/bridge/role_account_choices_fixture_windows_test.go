@@ -51,9 +51,6 @@ func assertNonAdminRolePublish(t *testing.T, api *LocalAPI, token string, rt *br
 	for i := range c.Registry.Roles {
 		c.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	}
-	for i := range c.Registry.Profiles {
-		c.Registry.Profiles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
-	}
 	c.Routes = nil
 	first, err := rt.root.crew.Publish(context.Background(), c)
 	if err != nil {

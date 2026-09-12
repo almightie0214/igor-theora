@@ -7,8 +7,8 @@ Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책�
 ## Public boundary
 
 - [`DefaultRoles`](../internal/crew/registry.go)는 `RoleConductor = "maestro-conductor"`,
-  `OutputRepairProposal = "repair_proposal"`, `TendencyDeep`과
-  `tool_call`/`structured_output` 요구를 제공한다. Agent/Profile은 caller가 명시적으로 등록한다.
+  `OutputRepairProposal = "repair_proposal"`과
+  `tool_call`/`structured_output` 요구를 제공한다. Agent는 caller가 명시적으로 등록한다.
 - [`roles/maestro-conductor/agent.md`](../roles/maestro-conductor/agent.md)는 선택 Role loader로만
   로드한다. 공통 prompt나 Coordinator/staffing 역할을 추가하지 않는다.
 - [`ResolveEffectiveTools`](../internal/crew/tools.go)는 설정 grant가 넓어도 Conductor를
@@ -30,10 +30,6 @@ Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책�
 registry := crew.Registry{
     Roles: crew.DefaultRoles(),
     Agents: []crew.Agent{{ID: "conflict-analyst", Role: crew.RoleConductor}},
-    Profiles: []crew.AgentProfile{{
-        ID: "conflict-analysis", Agent: "conflict-analyst", Role: crew.RoleConductor,
-        Output: crew.OutputRepairProposal, Tendency: crew.TendencyDeep,
-    }},
 }
 route := crew.RoleRoutePreference{
     Role: crew.RoleConductor, Provider: "configured-provider", Model: "configured-model",
@@ -42,11 +38,11 @@ route := crew.RoleRoutePreference{
 ```
 
 Provider/model/account 값은 설정 예시이며 실제 model 선택이나 가용성 보장이 아니다.
-신뢰한 caller가 contract, route, ProfileMaterial을 기존 `PublishCommand`에 넣고 저장한 뒤
-Project/revision/config digest/profile과 요청 Tool 부분집합으로 resolve한다.
+신뢰한 caller가 contract, route와 Agent의 ToolPolicy를 기존 `PublishCommand`에 넣고 저장한 뒤
+Project/revision/config digest/Agent와 요청 Tool 부분집합으로 resolve한다.
 `CrewSnapshot.Material()`은 exact 계약 digest, 역할 모델 및 policy reference를 보존한다.
 역할 route가 없으면 resolve가 실패하며 다른 역할의 모델로 fallback하지 않는다.
-실행 성향은 숫자 step cap을 생성하지 않는다.
+Role 계약은 숫자 step cap을 생성하지 않는다.
 
 ## 소비와 검증 경계
 

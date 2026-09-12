@@ -70,12 +70,11 @@ Crew는 직원과 역량의 owner다.
 Agent
 Role
 Role Contract / agent.md
-Agent Profile
 Skill
 Tool Authority
 ```
 
-Crew는 실제 provider/model/account를 선택하거나 Model Invocation을 실행하지 않는다. Agent Profile에는 필요한 model capability와 선호 정책을 둘 수 있지만 실제 route는 Studio가 resolve한다.
+Crew는 실제 provider/model/account를 선택하거나 Model Invocation을 실행하지 않는다. Role이 필요한 model capability·출력 계약·동일 Skill을 소유하고 Agent가 자신의 Tool 정책을 가진다. 실제 route는 Studio가 resolve한다.
 
 ### Studio
 

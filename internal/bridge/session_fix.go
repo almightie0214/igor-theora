@@ -82,7 +82,7 @@ func (s *developmentSession) exactSessionCrew(ctx context.Context, m studio.RunM
 	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
 		return crew.ResolveRequest{}, err
 	}
-	q := crew.ResolveRequest{Project: material.Project, Revision: material.ConfigRevision, ConfigDigest: material.ConfigDigest, Profile: material.Profile.ID, Tools: material.Tools}
+	q := crew.ResolveRequest{Project: material.Project, Revision: material.ConfigRevision, ConfigDigest: material.ConfigDigest, Agent: material.Agent.ID, Tools: material.Tools}
 	snapshot, err := s.rt.root.crew.Resolve(ctx, q)
 	if err != nil {
 		return q, err

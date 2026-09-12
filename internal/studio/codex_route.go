@@ -150,11 +150,11 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	if !codexImplemented(input.Required) {
 		return input, ErrUnavailable
 	}
-	var material struct{ Profile struct{ Output string } }
+	var material struct{ Role struct{ Output string } }
 	if err = json.Unmarshal(m.Admission.Crew, &material); err != nil {
 		return input, err
 	}
-	input.OutputContract = material.Profile.Output
+	input.OutputContract = material.Role.Output
 	if input.OutputContract != "token_assessment" {
 		input.Tools, err = s.NativeTools(ctx, lane, run)
 	}

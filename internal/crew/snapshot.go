@@ -14,22 +14,19 @@ type ResolveRequest struct {
 	Project      ProjectKey
 	Revision     uint64
 	ConfigDigest Digest
-	Profile      ProfileID
+	Agent        AgentID
 	Tools        []ToolID
 }
 
 // SnapshotMaterial is detached admission material, not execution evidence.
-// ConfigRevision/ConfigDigest pin every selected Role, Agent and Profile field.
+// ConfigRevision/ConfigDigest pin the selected Role, its Skills and Agent policy.
 type SnapshotMaterial struct {
 	Project         ProjectKey
 	ConfigRevision  uint64
 	ConfigDigest    Digest
 	Role            Role
 	Agent           Agent
-	Profile         AgentProfile
 	Contract        RoleContract
-	Skills          SkillResolution
-	ToolPolicy      ProfileMaterial
 	AuthorityDigest Digest
 	Tools           []ToolID
 	Route           RoleRoutePreference
@@ -66,11 +63,11 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) (CrewSnapshot, 
 	if r.Digest != req.ConfigDigest {
 		return CrewSnapshot{}, fmt.Errorf("Crew resolve configuration digest mismatch")
 	}
-	m, err := selectSnapshotMaterial(r, req.Profile)
+	m, err := selectSnapshotMaterial(r, req.Agent)
 	if err != nil {
 		return CrewSnapshot{}, err
 	}
-	policy := m.ToolPolicy
+	policy := m.Agent.Tools
 	ceiling, err := ResolveEffectiveTools(m.Role.ID, policy.ToolCatalog, policy.Authority, policy.Scopes)
 	if err != nil {
 		return CrewSnapshot{}, err
@@ -97,33 +94,21 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) (CrewSnapshot, 
 	return CrewSnapshot{content: string(content), digest: sha256.Sum256(content)}, nil
 }
 
-func profileIdentities(r Registry, p AgentProfile) (Role, Agent) {
-	var role Role
-	var agent Agent
-	for _, candidate := range r.Roles {
-		if candidate.ID == p.Role {
-			role = candidate
-		}
-	}
-	for _, candidate := range r.Agents {
-		if candidate.ID == p.Agent {
-			agent = candidate
-		}
-	}
-	return role, agent
-}
-
-func selectSnapshotMaterial(r ConfigRevision, profile ProfileID) (SnapshotMaterial, error) {
+func selectSnapshotMaterial(r ConfigRevision, agent AgentID) (SnapshotMaterial, error) {
 	m := SnapshotMaterial{Project: r.Project, ConfigRevision: r.Revision, ConfigDigest: r.Digest}
-	for _, p := range r.Registry.Profiles {
-		if p.ID == profile {
-			m.Profile = p
+	for _, a := range r.Registry.Agents {
+		if a.ID == agent {
+			m.Agent = a
 		}
 	}
-	if m.Profile.ID == "" {
-		return SnapshotMaterial{}, fmt.Errorf("Crew missing profile %q", profile)
+	if m.Agent.ID == "" {
+		return SnapshotMaterial{}, fmt.Errorf("Crew missing agent %q", agent)
 	}
-	m.Role, m.Agent = profileIdentities(r.Registry, m.Profile)
+	for _, role := range r.Registry.Roles {
+		if role.ID == m.Agent.Role {
+			m.Role = role
+		}
+	}
 	for _, c := range r.Contracts {
 		if c.Role == m.Role.ID {
 			m.Contract = c
@@ -134,14 +119,27 @@ func selectSnapshotMaterial(r ConfigRevision, profile ProfileID) (SnapshotMateri
 			m.Route = route
 		}
 	}
-	for _, policy := range canonicalMaterials(r.Materials) {
-		if policy.Profile == profile {
-			m.ToolPolicy = policy
-			m.Skills = policy.Skills
-		}
-	}
-	if m.Contract.Role == "" || m.Route.Role == "" || m.ToolPolicy.Profile == "" {
-		return SnapshotMaterial{}, fmt.Errorf("Crew incomplete profile material %q", profile)
+	if m.Role.ID == "" || m.Contract.Role == "" || m.Route.Role == "" {
+		return SnapshotMaterial{}, fmt.Errorf("Crew incomplete agent material %q", agent)
 	}
 	return m, nil
+}
+
+// SelectRoleAgent chooses the first identity in canonical order for a new work
+// assignment. Existing work uses its recorded Agent, never a fresh selection.
+// It does not allocate staff, dispatch work or alter any lifecycle.
+func SelectRoleAgent(r Registry, role RoleID) (Agent, error) {
+	if err := ValidateRegistry(r); err != nil {
+		return Agent{}, err
+	}
+	var selected Agent
+	for _, a := range r.Agents {
+		if a.Role == role && (selected.ID == "" || a.ID < selected.ID) {
+			selected = a
+		}
+	}
+	if selected.ID == "" {
+		return Agent{}, fmt.Errorf("Crew role %q has no Agent", role)
+	}
+	return selected, nil
 }

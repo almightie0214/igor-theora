@@ -166,7 +166,7 @@ func testFixDispatchReplacement(t *testing.T, resumed bool) {
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: implementWireFixture{wire}})
 	account, catalog := fixtureOperatorAccount(t, rt, "fix")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
-	binding.Crew.Profile = crew.ProfileID(crew.RoleImplementer)
+	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
 	binding.Output = flow.Port{Name: "implementation", Type: "flow.development.implementation", Version: 1}
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	b := fixDispatchBundle()

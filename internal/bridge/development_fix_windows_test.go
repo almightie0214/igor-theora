@@ -63,7 +63,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	if kind == "structural" {
 		d.WorktreeRoot = t.TempDir()
 		fixRoot = d.WorktreeRoot
-		b.Crew.Profile = crew.ProfileID(crew.RoleFixer)
+		b.Crew.Agent = crew.AgentID(crew.RoleFixer)
 	}
 	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.Key)
 	q, b = claimDevelopmentFix(t, rt, kind, resources, b)

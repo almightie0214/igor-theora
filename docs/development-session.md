@@ -12,7 +12,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 정확한 JSON 형식은 `internal/bridge/session_config.go`의 `DevelopmentSessionConfig`다. Secret·OAuth token은 포함하지 않는다.
 
-일반 운영 UI의 프로젝트 실행은 `API.Development`에 source/root/target pin/toolchain을 한 번 설정한다. `theora-ui`와 `StartLocalAPI`가 이 설정을 기존 개발 세션에 연결하며, 이후 일반 등록된 Task의 입력과 stage binding을 현재 Crew profile에서 구성한다. 이 모드는 `Tasks`의 개별 binding과 함께 사용할 수 없다. 개별 executor를 명시적으로 구성하는 아래 `Tasks` 모드는 별도 host composition 용도이며, 두 binding 소스를 섞지 않는다.
+일반 운영 UI의 프로젝트 실행은 `API.Development`에 source/root/target pin/toolchain을 한 번 설정한다. `theora-ui`와 `StartLocalAPI`가 이 설정을 기존 개발 세션에 연결하며, 이후 일반 등록된 Task의 입력과 stage binding을 현재 Crew Agent/Role에서 구성한다. 이 모드는 `Tasks`의 개별 binding과 함께 사용할 수 없다. 개별 executor를 명시적으로 구성하는 아래 `Tasks` 모드는 별도 host composition 용도이며, 두 binding 소스를 섞지 않는다.
 
 프로젝트 실행은 현재 사용 가능한 계정과 저장된 역할 모델의 호출 경로를 Flow의 `EnsureCallRoute`로 신규 초기화한다. 누락된 provider/group/model 자원의 기본 capacity는 host NodeRun capacity, account 자원은 Studio가 보유한 concurrency를 사용한다. 기존에 등록된 전역 capacity와 미정산 예약은 변경하지 않는다. 계정이나 모델을 선택하는 권한과 실제 호출 예약은 기존 owner에서 다시 검사한다.
 

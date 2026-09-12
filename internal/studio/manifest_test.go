@@ -24,15 +24,14 @@ func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
 	}
 	role := crew.RoleReviewer
 	c := crew.PublishCommand{Project: "p", Command: "config", SchemaVersion: crew.ConfigSchemaVersion,
-		Registry:  crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}, Profiles: []crew.AgentProfile{{ID: "profile", Agent: "a", Role: role, Output: crew.OutputReview, Tendency: crew.TendencyDeep}}},
+		Registry:  crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}},
 		Contracts: []crew.RoleContract{{Role: role, Repository: t.TempDir(), Path: "roles/reviewer/agent.md", Content: "review", Digest: sha256.Sum256([]byte("review"))}},
-		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high"}},
-		Materials: []crew.ProfileMaterial{{Profile: "profile"}}}
+		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high"}}}
 	rev, err := cs.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := cs.Resolve(ctx, crew.ResolveRequest{Project: "p", Revision: rev.Revision, ConfigDigest: rev.Digest, Profile: "profile"})
+	snap, err := cs.Resolve(ctx, crew.ResolveRequest{Project: "p", Revision: rev.Revision, ConfigDigest: rev.Digest, Agent: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}

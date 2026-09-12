@@ -14,7 +14,6 @@ func TestRoleRequirementsAreASet(t *testing.T) {
 	r := c.Routes[0]
 	r.RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	c.Registry.Roles[0].RequiredCapabilities = []crew.Capability{"tool_call"}
-	c.Registry.Profiles[0].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
 	check := roleRouteCheck(crew.ConfigRevision{Registry: c.Registry, Routes: c.Routes}, r)
 	if !reflect.DeepEqual(check.Required, []studio.Capability{"text", "tool_call"}) {
 		t.Fatalf("requirements not union: %v", check.Required)

@@ -22,9 +22,9 @@ func TestBudgetConductorBindingUsesDedicatedCrewSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := crew.ResolveRequest{Project: config.Project, Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: "reviewer"}
+	worker := crew.ResolveRequest{Project: config.Project, Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: "reviewer"}
 	supervisor := worker
-	supervisor.Profile = crew.ProfileID(crew.RoleBudgetConductor)
+	supervisor.Agent = crew.AgentID(crew.RoleBudgetConductor)
 	b := AgentBinding{Crew: worker, BudgetConductor: &supervisor, Budget: studio.BudgetSnapshot{Source: "flow", Allocation: &budgetplan.Policy{Reference: "approved-automatic-policy"}}}
 	a := &agentRuntime{root: rt.root}
 	if err := a.bindBudgetConductor(ctx, &b); err != nil {
