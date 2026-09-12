@@ -14,7 +14,7 @@ import (
 func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
-	account, observed := fixtureOperatorAccount(t, rt, "one", 1)
+	_, observed := fixtureOperatorAccount(t, rt, "one", 1)
 	ctx := context.Background()
 	_, err := rt.agents.store.PublishRotation(ctx, studio.PolicyCaller{Principal: "operator", Administrator: true}, studio.RotationCommand{Command: "policy", Provider: "openai", Mode: studio.RotationContinuity})
 	if err != nil {
@@ -35,7 +35,7 @@ func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
 	}
 	request := localRoleValidation{Project: "project", Revision: first.Revision, Route: route}
 	result := localResult[localRoleValidationResult](t, api, token, "/api/studio/role/validate", request)
-	if !result.Valid || len(result.Catalogs) != 1 {
+	if !result.Valid || len(result.Catalogs) != 1 || result.Issues == nil {
 		t.Fatalf("overlapping requirements rejected: %+v", result)
 	}
 

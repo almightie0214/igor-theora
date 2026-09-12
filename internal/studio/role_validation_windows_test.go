@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 )
@@ -14,6 +15,11 @@ func TestRoleRouteValidationStoredCatalog(t *testing.T) {
 	result, err := s.ValidateRoleRoute(ctx, c)
 	if err != nil || !result.Valid || len(result.Catalogs) != 1 {
 		t.Fatalf("valid route: %+v %v", result, err)
+	}
+	wire, err := json.Marshal(result)
+	var decoded struct{ Issues []RoleRouteIssue }
+	if err != nil || json.Unmarshal(wire, &decoded) != nil || decoded.Issues == nil {
+		t.Fatalf("successful browser validation requires an issues array: %s", wire)
 	}
 	before, err := s.Account(ctx, a.ID)
 	if err != nil {

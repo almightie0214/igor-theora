@@ -49,7 +49,7 @@ func (s *Store) ValidateRoleRoute(ctx context.Context, c RoleRouteCheck) (out Ro
 				return e
 			}
 			if code == "" {
-				out.Issues = nil
+				out.Issues = []RoleRouteIssue{}
 				out.Catalogs = []RoleCatalogEvidence{evidence}
 				return nil
 			}
