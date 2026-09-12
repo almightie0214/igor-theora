@@ -177,7 +177,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	return a.admitOrigin(ctx, q, b, request, captured, material)
 }
 
-func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
+func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest, captured studio.CrewMaterial, material crew.SnapshotMaterial) (studio.RunManifest, error) {
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return a.admitFix(ctx, q, b, request, captured)
 	}
