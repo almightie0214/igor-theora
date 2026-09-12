@@ -83,7 +83,7 @@ func runParallelProviderFailure(t *testing.T, status int) {
 	two, tc := fixtureOperatorAccount(t, rt, "failure-two")
 	accounts := []studio.AccountSnapshot{one, two}
 	binding := fixtureProductionBinding(t, rt, accounts, []studio.CodexObservations{oc, tc})
-	binding.Crew.Profile = crew.ProfileID(crew.RoleImplementer)
+	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
 	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
 	publishProductionNodes(t, rt)
 	bindings, resources := parallelWorkspaceBindings(t, binding)

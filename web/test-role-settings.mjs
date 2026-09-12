@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoleSettingsController, roleDraft } from './role-settings-model.js';
 const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', RequiredCapabilities: ['text'] };
-let config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Profiles: [], Agents: [] }, Routes: [route], Contracts: [{ Content: 'preserve' }], Materials: [{ Authority: 'preserve' }] };
+let config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Agents: [{ ID: 'employee', Role: 'implementer', Tools: { Authority: 'preserve' } }] }, Routes: [route], Contracts: [{ Content: 'preserve' }] };
 let lost = false, invalid = false, calls = [], receipt;
 const api = async (path, body) => {
   calls.push([path, structuredClone(body)]);
@@ -30,7 +30,8 @@ await c.save(draft, 1);
 assert.equal(c.command.state, 'pending');
 assert.equal(c.canMutate, false);
 const original = structuredClone(c.command.payload);
-assert.deepEqual(original.Materials, [{ Authority: 'preserve' }]);
+assert.deepEqual(original.Registry.Agents[0].Tools, { Authority: 'preserve' });
+assert.equal(Object.hasOwn(original, 'Materials'), false);
 assert.deepEqual(original.Contracts, [{ Content: 'preserve' }]);
 await c.refresh();
 await c.save({ ...draft, Model: 'must-not-send' }, 2);
@@ -60,7 +61,7 @@ for (const role of ['implementer', 'reviewer', 'fixer', 'maestro-conductor']) {
 // A plausible revision with different content is not an accepted receipt.
 const mismatch = new RoleSettingsController('p', async (path, body) => {
   const value = await api(path, body);
-  if (path === '/api/crew/publish') value.Registry = { Roles: [], Profiles: [], Agents: [] };
+  if (path === '/api/crew/publish') value.Registry = { Roles: [], Agents: [] };
   return value;
 }, () => {}, () => 'mismatch');
 receipt = null;

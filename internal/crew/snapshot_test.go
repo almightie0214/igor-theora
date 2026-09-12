@@ -15,10 +15,12 @@ func snapshotFixture(t *testing.T) PublishCommand {
 	body := "inert skill\n"
 	ref := SkillReference{ID: "review", Revision: "v1"}
 	tools := []ToolID{"workspace.read"}
+	roles := DefaultRoles()
+	roles[1].Skills = SkillResolution{Catalog: []SkillMetadata{{Reference: ref, Description: "review", Path: "skills/review.md", BodyDigest: sha256.Sum256([]byte(body))}}, Bodies: []SkillBody{{Reference: ref, Repository: repository, Path: "skills/review.md", Content: body, Digest: sha256.Sum256([]byte(body))}}}
 	return PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion,
-		Registry:  Registry{Roles: DefaultRoles(), Agents: []Agent{{ID: "a", Role: RoleReviewer}}, Profiles: []AgentProfile{{ID: "profile", Agent: "a", Role: RoleReviewer, Output: OutputReview, Tendency: TendencyDeep}}},
-		Contracts: []RoleContract{{Role: RoleReviewer, Repository: repository, Path: "roles/reviewer/agent.md", Content: content, Digest: sha256.Sum256([]byte(content))}}, Routes: []RoleRoutePreference{routeFixture()},
-		Materials: []ProfileMaterial{{Profile: "profile", Skills: SkillResolution{Catalog: []SkillMetadata{{Reference: ref, Description: "review", Path: "skills/review.md", BodyDigest: sha256.Sum256([]byte(body))}}, Bodies: []SkillBody{{Reference: ref, Repository: repository, Path: "skills/review.md", Content: body, Digest: sha256.Sum256([]byte(body))}}}, ToolCatalog: tools, Authority: ToolAuthority{Agent: tools}, Scopes: ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}}}
+		Registry:  Registry{Roles: roles, Agents: []Agent{{ID: "a", Role: RoleReviewer, Tools: ToolPolicy{ToolCatalog: tools, Authority: ToolAuthority{Agent: tools}, Scopes: ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}}}},
+		Contracts: []RoleContract{{Role: RoleReviewer, Repository: repository, Path: "roles/reviewer/agent.md", Content: content, Digest: sha256.Sum256([]byte(content))}}, Routes: []RoleRoutePreference{routeFixture()}}
+
 }
 
 func TestSnapshotReproduce(t *testing.T) {
@@ -30,22 +32,22 @@ func TestSnapshotReproduce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := ResolveRequest{Project: "p", Revision: first.Revision, ConfigDigest: first.Digest, Profile: "profile", Tools: []ToolID{"workspace.read"}}
+	req := ResolveRequest{Project: "p", Revision: first.Revision, ConfigDigest: first.Digest, Agent: "a", Tools: []ToolID{"workspace.read"}}
 	snapshot, err := store.Resolve(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	material := snapshot.Material()
-	if material.Contract.Content != c.Contracts[0].Content || material.Skills.Bodies[0].Content != "inert skill\n" || !snapshot.EffectiveTools().Allows("workspace.read") {
+	if material.Contract.Content != c.Contracts[0].Content || material.Role.Skills.Bodies[0].Content != "inert skill\n" || !snapshot.EffectiveTools().Allows("workspace.read") {
 		t.Fatal("missing material")
 	}
-	material.Skills.Catalog[0].Description = "mutated"
+	material.Role.Skills.Catalog[0].Description = "mutated"
 	if reflect.DeepEqual(material, snapshot.Material()) {
 		t.Fatal("mutable snapshot")
 	}
 	c.Command, c.ExpectedRevision = "two", 1
 	c.Routes[0].Model = "new-model"
-	c.Materials[0].Authority.Agent = nil
+	c.Registry.Agents[0].Tools.Authority.Agent = nil
 	if _, err := store.Publish(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +62,7 @@ func TestSnapshotReproduce(t *testing.T) {
 	for _, change := range []func(*ResolveRequest){
 		func(r *ResolveRequest) { r.Project = "foreign" },
 		func(r *ResolveRequest) { r.ConfigDigest = Digest{} },
-		func(r *ResolveRequest) { r.Profile = "missing" },
+		func(r *ResolveRequest) { r.Agent = "missing" },
 		func(r *ResolveRequest) { r.Tools = []ToolID{"workspace.write"} },
 	} {
 		bad := req
@@ -79,7 +81,7 @@ func TestSnapshotBindingAndCanonicalRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := ResolveRequest{Project: "p", Revision: 1, ConfigDigest: r.Digest, Profile: "profile", Tools: []ToolID{"workspace.read"}}
+	req := ResolveRequest{Project: "p", Revision: 1, ConfigDigest: r.Digest, Agent: "a", Tools: []ToolID{"workspace.read"}}
 	first, err := store.Resolve(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -116,10 +118,10 @@ func TestSnapshotBindingAndCanonicalRequest(t *testing.T) {
 
 func TestSnapshotRejectsInvalidMaterial(t *testing.T) {
 	for name, change := range map[string]func(*PublishCommand){
-		"profile":   func(c *PublishCommand) { c.Materials[0].Profile = "missing" },
-		"duplicate": func(c *PublishCommand) { c.Materials = append(c.Materials, c.Materials[0]) },
-		"body":      func(c *PublishCommand) { c.Materials[0].Skills.Bodies[0].Content = "changed" },
-		"reference": func(c *PublishCommand) { c.Materials[0].Skills.Bodies[0].Reference.Revision = "v2" },
+		"role":      func(c *PublishCommand) { c.Registry.Agents[0].Role = "missing" },
+		"duplicate": func(c *PublishCommand) { c.Registry.Agents = append(c.Registry.Agents, c.Registry.Agents[0]) },
+		"body":      func(c *PublishCommand) { c.Registry.Roles[1].Skills.Bodies[0].Content = "changed" },
+		"reference": func(c *PublishCommand) { c.Registry.Roles[1].Skills.Bodies[0].Reference.Revision = "v2" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, store := openTestStore(t, filepath.Join(t.TempDir(), "reject.sqlite"))

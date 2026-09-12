@@ -87,8 +87,6 @@ func TestConductorSnapshot(t *testing.T) {
 	db, store := openTestStore(t, path)
 	c := snapshotFixture(t)
 	c.Registry.Agents[0].Role = "maestro-conductor"
-	c.Registry.Profiles[0].Role = "maestro-conductor"
-	c.Registry.Profiles[0].Output = "repair_proposal"
 	contracts, err := LoadRoleContracts(filepath.Join("..", ".."), []RoleID{"maestro-conductor"})
 	if err != nil {
 		t.Fatal(err)
@@ -97,18 +95,18 @@ func TestConductorSnapshot(t *testing.T) {
 	c.Routes[0].Role = "maestro-conductor"
 	tools := conductorTools()
 	all := append(append([]ToolID{}, tools...), "workspace.write", "graph.apply", "process.run")
-	c.Materials[0] = ProfileMaterial{Profile: "profile", ToolCatalog: all, Authority: ToolAuthority{Agent: all}, Scopes: ToolScopes{all, all, all, all, nil}}
+	c.Registry.Agents[0].Tools = ToolPolicy{ToolCatalog: all, Authority: ToolAuthority{Agent: all}, Scopes: ToolScopes{all, all, all, all, nil}}
 	r, err := store.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := ResolveRequest{Project: c.Project, Revision: r.Revision, ConfigDigest: r.Digest, Profile: "profile", Tools: tools}
+	req := ResolveRequest{Project: c.Project, Revision: r.Revision, ConfigDigest: r.Digest, Agent: "a", Tools: tools}
 	snapshot, err := store.Resolve(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := snapshot.Material()
-	if m.Role.ID != "maestro-conductor" || m.Profile.Output != "repair_proposal" || m.Contract.Digest != contracts[0].Digest || !reflect.DeepEqual(m.Route, r.Routes[0]) {
+	if m.Role.ID != "maestro-conductor" || m.Role.Output != "repair_proposal" || m.Contract.Digest != contracts[0].Digest || !reflect.DeepEqual(m.Route, r.Routes[0]) {
 		t.Fatal("lost role/contract/model reference")
 	}
 	if err := db.Close(); err != nil {

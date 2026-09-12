@@ -24,7 +24,6 @@ func validateSupervisorPolicy(b BudgetSnapshot) error {
 	}
 	var m struct {
 		Role     struct{ ID, Output string }
-		Profile  struct{ Output string }
 		Contract struct {
 			Digest  [32]byte
 			Content string
@@ -34,7 +33,7 @@ func validateSupervisorPolicy(b BudgetSnapshot) error {
 	if err := json.Unmarshal(b.Supervisor, &m); err != nil {
 		return err
 	}
-	if m.Role.ID != "budget-conductor" || m.Profile.Output != "token_assessment" || len(m.Tools) != 0 || fmt.Sprintf("%x", m.Contract.Digest) != b.Allocation.Supervisor {
+	if m.Role.ID != "budget-conductor" || m.Role.Output != "token_assessment" || len(m.Tools) != 0 || fmt.Sprintf("%x", m.Contract.Digest) != b.Allocation.Supervisor {
 		return ErrConflict
 	}
 	if m.Contract.Content == "" || sha256.Sum256([]byte(m.Contract.Content)) != m.Contract.Digest {

@@ -126,7 +126,6 @@ func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision
 		Registry      Registry
 		Contracts     []RoleContract
 		Routes        []RoleRoutePreference
-		Materials     []ProfileMaterial
 	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.DisallowUnknownFields()
@@ -145,10 +144,6 @@ func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision
 	if err := ValidateRoutePreferences(decoded.Routes, decoded.Registry); err != nil {
 		return ConfigRevision{}, fmt.Errorf("Crew stored routes: %w", err)
 	}
-	if err := validateMaterials(decoded.Materials, decoded.Registry); err != nil {
-		return ConfigRevision{}, fmt.Errorf("Crew stored materials: %w", err)
-	}
-	result.Materials = decoded.Materials
 	result.Routes = decoded.Routes
 	result.Contracts = decoded.Contracts
 	result.Registry = decoded.Registry

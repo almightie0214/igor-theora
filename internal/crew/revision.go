@@ -31,7 +31,6 @@ type PublishCommand struct {
 	Registry         Registry
 	Contracts        []RoleContract        `json:",omitempty"`
 	Routes           []RoleRoutePreference `json:",omitempty"`
-	Materials        []ProfileMaterial     `json:",omitempty"`
 }
 
 // ConfigRevision is a detached value: modifying it never updates persisted state.
@@ -43,22 +42,20 @@ type ConfigRevision struct {
 	Registry      Registry
 	Contracts     []RoleContract
 	Routes        []RoleRoutePreference
-	Materials     []ProfileMaterial
 }
 
 func canonicalRegistry(r Registry) Registry {
 	r.Roles = append([]Role{}, r.Roles...)
 	r.Agents = append([]Agent{}, r.Agents...)
-	r.Profiles = append([]AgentProfile{}, r.Profiles...)
 	for i := range r.Roles {
 		r.Roles[i].RequiredCapabilities = canonicalCapabilities(r.Roles[i].RequiredCapabilities)
+		r.Roles[i].Skills = canonicalSkills(r.Roles[i].Skills)
 	}
-	for i := range r.Profiles {
-		r.Profiles[i].RequiredCapabilities = canonicalCapabilities(r.Profiles[i].RequiredCapabilities)
+	for i := range r.Agents {
+		r.Agents[i].Tools = canonicalToolPolicy(r.Agents[i].Tools)
 	}
 	slices.SortFunc(r.Roles, func(a, b Role) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(r.Agents, func(a, b Agent) int { return cmp.Compare(a.ID, b.ID) })
-	slices.SortFunc(r.Profiles, func(a, b AgentProfile) int { return cmp.Compare(a.ID, b.ID) })
 	return r
 }
 
@@ -93,10 +90,6 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 		return nil, Digest{}, Digest{}, err
 	}
 	c.Routes = canonicalRoutes(c.Routes)
-	if err := validateMaterials(c.Materials, c.Registry); err != nil {
-		return nil, Digest{}, Digest{}, err
-	}
-	c.Materials = canonicalMaterials(c.Materials)
 	c.Registry = canonicalRegistry(c.Registry)
 	// Version and Project bind content identity; command/revision are not content.
 	content, err := json.Marshal(struct {
@@ -105,8 +98,7 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 		Registry      Registry
 		Contracts     []RoleContract        `json:",omitempty"`
 		Routes        []RoleRoutePreference `json:",omitempty"`
-		Materials     []ProfileMaterial     `json:",omitempty"`
-	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes, c.Materials})
+	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes})
 	if err != nil {
 		return nil, Digest{}, Digest{}, err
 	}

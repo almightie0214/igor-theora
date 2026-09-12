@@ -162,14 +162,14 @@ func (s *Store) selectionMaterial(ctx context.Context, c SelectionCommand) (RunM
 		}
 	}
 	var material struct {
-		Route         admittedRoute
-		Role, Profile struct{ RequiredCapabilities []Capability }
+		Route admittedRoute
+		Role  struct{ RequiredCapabilities []Capability }
 	}
 	if err == nil {
 		err = json.Unmarshal(m.Admission.Crew, &material)
 	}
 	route := material.Route
-	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities, material.Profile.RequiredCapabilities)
+	route.RequiredCapabilities = mergeCodexRequirements(route.RequiredCapabilities, material.Role.RequiredCapabilities)
 	revision := uint64(0)
 	if err == nil {
 		err = validateCodexRoute(route)

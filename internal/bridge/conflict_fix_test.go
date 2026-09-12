@@ -20,7 +20,7 @@ func conflictResultManifest(t *testing.T, rt *bridgeRuntime, q flow.ExecutionReq
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := rt.root.crew.Resolve(ctx, crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Profile: crew.ProfileID(publish.Registry.Roles[0].ID)})
+	snapshot, err := rt.root.crew.Resolve(ctx, crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(publish.Registry.Roles[0].ID)})
 	if err != nil {
 		t.Fatal(err)
 	}

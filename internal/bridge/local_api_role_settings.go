@@ -55,11 +55,6 @@ func roleRouteCheck(config crew.ConfigRevision, r crew.RoleRoutePreference) stud
 			requirements = append(requirements, role.RequiredCapabilities...)
 		}
 	}
-	for _, profile := range config.Registry.Profiles {
-		if profile.Role == r.Role {
-			requirements = append(requirements, profile.RequiredCapabilities...)
-		}
-	}
 	slices.Sort(requirements)
 	for _, capability := range slices.Compact(requirements) {
 		check.Required = append(check.Required, studio.Capability(capability))

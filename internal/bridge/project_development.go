@@ -67,13 +67,13 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 		} else if stage == flow.DevelopmentFix {
 			role = crew.RoleFixer
 		}
-		profile, tools, err := projectRole(current, role, p.ProcessTools)
+		agent, tools, err := projectRole(current, role, p.ProcessTools)
 		if err != nil {
 			return out, false, err
 		}
 		coding := stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix
 		out.Stages[stage] = AgentBinding{ExecutorKey: "development." + string(stage), ProcessTools: coding && p.ProcessTools,
-			Crew:      crew.ResolveRequest{Project: current.Project, Profile: profile, Tools: tools},
+			Crew:      crew.ResolveRequest{Project: current.Project, Agent: agent, Tools: tools},
 			Execution: studio.ExecutionScope{Scratch: p.ScratchRoot}, ContextView: "project-task", Budget: studio.BudgetSnapshot{Source: "project-execution"},
 			Progress:    studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
 			Development: &DevelopmentBinding{Stage: stage, Repository: p.Repository, WorktreeRoot: p.WorktreeRoot, Target: p.Target}}
@@ -81,39 +81,26 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 	return out, true, nil
 }
 
-func projectRole(current crew.ConfigRevision, role crew.RoleID, process bool) (crew.ProfileID, []crew.ToolID, error) {
-	var profile crew.ProfileID
-	for _, p := range current.Registry.Profiles {
-		if p.Role != role {
-			continue
-		}
-		if profile != "" {
-			return "", nil, errors.New("project execution requires one profile per developer role")
-		}
-		profile = p.ID
+func projectRole(current crew.ConfigRevision, role crew.RoleID, process bool) (crew.AgentID, []crew.ToolID, error) {
+	agent, err := crew.SelectRoleAgent(current.Registry, role)
+	if err != nil {
+		return "", nil, err
 	}
-	if profile == "" {
-		return "", nil, errors.New("project developer role is not configured")
+	p := agent.Tools
+	effective, err := crew.ResolveEffectiveTools(role, p.ToolCatalog, p.Authority, p.Scopes)
+	if err != nil {
+		return "", nil, err
 	}
 	var tools []crew.ToolID
-	for _, material := range current.Materials {
-		if material.Profile != profile {
-			continue
-		}
-		effective, err := crew.ResolveEffectiveTools(role, material.ToolCatalog, material.Authority, material.Scopes)
-		if err != nil {
-			return "", nil, err
-		}
-		for _, tool := range effective.Tools() {
-			switch tool {
-			case "workspace.read", "source.read", "workspace.write", "workspace.patch":
+	for _, tool := range effective.Tools() {
+		switch tool {
+		case "workspace.read", "source.read", "workspace.write", "workspace.patch":
+			tools = append(tools, tool)
+		case "process.run":
+			if process {
 				tools = append(tools, tool)
-			case "process.run":
-				if process {
-					tools = append(tools, tool)
-				}
 			}
 		}
 	}
-	return profile, tools, nil
+	return agent.ID, tools, nil
 }

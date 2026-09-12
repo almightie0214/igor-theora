@@ -130,13 +130,13 @@ func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run Ag
 		return err
 	}
 	var crew struct {
-		Tools   []string
-		Profile struct{ Output string }
+		Tools []string
+		Role  struct{ Output string }
 	}
 	if err = json.Unmarshal(manifest.Admission.Crew, &crew); err != nil {
 		return err
 	}
-	if request.OutputContract != crew.Profile.Output {
+	if request.OutputContract != crew.Role.Output {
 		return ErrConflict
 	}
 	allowed := nativeToolDefinitions(crew.Tools)

@@ -16,7 +16,7 @@ func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
 				role = crew.RoleReviewer
 			}
 			all := []crew.ToolID{"workspace.read", "source.read", "workspace.write", "workspace.patch", "process.run"}
-			m := crew.ProfileMaterial{Profile: "profile", ToolCatalog: all, Authority: crew.ToolAuthority{Agent: all}, Scopes: crew.ToolScopes{Project: all, RoomVisibility: all, Origin: all, ActiveCapabilities: all}}
+			m := crew.ToolPolicy{ToolCatalog: all, Authority: crew.ToolAuthority{Agent: all}, Scopes: crew.ToolScopes{Project: all, RoomVisibility: all, Origin: all, ActiveCapabilities: all}}
 			want := []crew.ToolID{"process.run", "source.read", "workspace.patch", "workspace.read", "workspace.write"}
 			switch name {
 			case "reviewer":
@@ -31,10 +31,10 @@ func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
 			case "process-disabled":
 				want = []crew.ToolID{"source.read", "workspace.patch", "workspace.read", "workspace.write"}
 			}
-			current := crew.ConfigRevision{Registry: crew.Registry{Profiles: []crew.AgentProfile{{ID: "profile", Role: role}}}, Materials: []crew.ProfileMaterial{m}}
+			current := crew.ConfigRevision{Registry: crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "agent", Role: role, Tools: m}}}}
 			profile, got, err := projectRole(current, role, name != "process-disabled")
 			slices.Sort(got)
-			if err != nil || profile != "profile" || !reflect.DeepEqual(got, want) {
+			if err != nil || profile != "agent" || !reflect.DeepEqual(got, want) {
 				t.Fatal("effective authority changed", profile, got, want, err)
 			}
 		})

@@ -25,7 +25,7 @@ func skillFixture(t *testing.T) (string, []SkillMetadata) {
 func TestSkillResolveOrderAndLazyBody(t *testing.T) {
 	root, catalog := skillFixture(t)
 	a, b := catalog[0].Reference, catalog[1].Reference
-	refs := SkillReferences{Common: []SkillReference{a}, Role: []SkillReference{b, a}, Agent: []SkillReference{a}, Project: []SkillReference{b}}
+	refs := SkillReferences{Common: []SkillReference{a}, Role: []SkillReference{b, a}, Project: []SkillReference{b}}
 	got, err := ResolveSkills(root, catalog, refs, []SkillReference{a})
 	if err != nil {
 		t.Fatal(err)
@@ -62,13 +62,13 @@ func TestSkillAllScopeOrder(t *testing.T) {
 	_, fixture := skillFixture(t)
 	var catalog []SkillMetadata
 	var refs []SkillReference
-	for _, id := range []SkillID{"common", "role", "agent", "project"} {
+	for _, id := range []SkillID{"common", "role", "project"} {
 		m := fixture[0]
 		m.Reference.ID = id
 		catalog = append(catalog, m)
 		refs = append(refs, m.Reference)
 	}
-	got, err := ResolveSkills("", catalog, SkillReferences{refs[:1], refs[1:2], refs[2:3], refs[3:]}, nil)
+	got, err := ResolveSkills("", catalog, SkillReferences{refs[:1], refs[1:2], refs[2:]}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

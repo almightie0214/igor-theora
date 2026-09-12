@@ -31,12 +31,11 @@ type SkillMetadata struct {
 }
 
 // SkillReferences contains the applicable scopes selected by the trusted caller.
-// Resolution orders Common, Role, Agent, Project, preserving order within each.
+// Resolution orders Common, Role, Project, preserving order within each.
 // Repeated exact references collapse at their first position; revisions conflict.
 type SkillReferences struct {
 	Common  []SkillReference
 	Role    []SkillReference
-	Agent   []SkillReference
 	Project []SkillReference
 }
 
@@ -129,7 +128,7 @@ func validateSkillPath(path string) error {
 func resolveSkillReferences(index map[SkillReference]SkillMetadata, refs SkillReferences) ([]SkillMetadata, error) {
 	result := make([]SkillMetadata, 0)
 	seen := make(map[SkillID]SkillReference)
-	for _, scope := range [][]SkillReference{refs.Common, refs.Role, refs.Agent, refs.Project} {
+	for _, scope := range [][]SkillReference{refs.Common, refs.Role, refs.Project} {
 		for _, ref := range scope {
 			m, ok := index[ref]
 			if !ok {

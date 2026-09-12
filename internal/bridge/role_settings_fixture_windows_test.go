@@ -24,9 +24,6 @@ func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
 	for i := range c.Registry.Roles {
 		c.Registry.Roles[i].RequiredCapabilities = []crew.Capability{"tool_call"}
 	}
-	for i := range c.Registry.Profiles {
-		c.Registry.Profiles[i].RequiredCapabilities = []crew.Capability{"text", "tool_call"}
-	}
 	route := crew.RoleRoutePreference{Role: crew.RoleImplementer, Provider: "openai", Model: observed.Catalog.Models[0].ID, Protocol: studio.CodexProtocol, Effort: observed.Catalog.Models[0].Efforts[0], RequiredCapabilities: []crew.Capability{"text", "tool_call"}}
 	c.Routes = []crew.RoleRoutePreference{route}
 	first, err := rt.root.crew.Publish(ctx, c)

@@ -99,7 +99,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Routes[0].Model = "new-model"
-	_, err = cs.Publish(ctx, crew.PublishCommand{Project: "p", Command: "new-config", ExpectedRevision: 1, SchemaVersion: crew.ConfigSchemaVersion, Registry: old.Registry, Contracts: old.Contracts, Routes: old.Routes, Materials: old.Materials})
+	_, err = cs.Publish(ctx, crew.PublishCommand{Project: "p", Command: "new-config", ExpectedRevision: 1, SchemaVersion: crew.ConfigSchemaVersion, Registry: old.Registry, Contracts: old.Contracts, Routes: old.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,6 @@ Crew는 다음 정본을 소유한다.
 Agent
 Role
 Role Contract / agent.md
-Agent Profile
 Skill
 Tool Authority
 ```
@@ -49,7 +48,7 @@ Agents:
 - security-reviewer
 ```
 
-같은 Role의 Agent라도 고유 Skill, Tool Authority, model requirement와 context policy가 다를 수 있다.
+같은 Role의 Agent는 같은 Skill과 직무 출력 계약을 사용한다. Agent는 지속적인 정체성이며 Tool Authority는 Agent별로 좁힐 수 있다. 모델·추론 설정이나 세션 변경은 Agent 정체성을 바꾸지 않는다.
 
 초기 Role 후보:
 
@@ -122,21 +121,16 @@ Studio가 실제로 강제하는 권한과 input/output 경계다.
 
 자연어 계약을 모델이 무시해도 Machine policy가 실제 write를 막아야 한다. 이 보장은 Tool 이름 필터만으로 성립하지 않으며 아래 실행 권한 경계에서 지원 프로필과 실제 강제 범위를 함께 정한다.
 
-## Agent Profile
+## Agent와 Role 설정
 
-Agent Profile은 다음을 묶는다.
+별도 Profile 계층은 없다. Role은 출력 계약·model capability 요구·Skill을 소유하고,
+Agent는 ID·Role reference·Tool 정책을 가진다. 이번 목표·입력·수용 조건은 Flow 업무에 둔다.
+Role의 Skill catalog와 선택된 body는 Crew 설정에서 한 번 고정한다. 같은 Role의 Agent별
+Skill 변형은 없으며, Common/Project Skill도 Role에 적용한 같은 resolution을 공유한다.
 
-```text
-Role와 Role Contract
-공통·Role·Agent 고유 Skill
-Tool Authority
-model capability requirement와 선호
-context policy
-budget policy
-output contract
-```
-
-Profile은 영속 설정이고 NodeRun마다 다시 만들어지는 lifecycle 객체가 아니다. 특정 실행에서 사용한 exact revision은 Run Manifest의 admission snapshot에, 실제 route와 사용 이력은 append-only execution evidence에 기록한다. Flow는 자기 NodeRun에서 해당 manifest를 참조한다.
+Studio admission은 exact Agent·Role·Skill·권한·모델 설정의 Crew snapshot을 보존한다.
+실제 route와 사용 이력은 append-only evidence다. 설정 변경은 과거 snapshot을 다시 쓰지 않는다.
+사용되지 않던 Tendency enum은 제거했으며 실행 budget·Progress Lease의 독립 정책은 유지한다.
 
 ## Tool Authority
 
@@ -223,9 +217,6 @@ Role Skill
 - implementer/go-implementation
 - reviewer/code-review
 - planner/graph-decomposition
-
-Agent-specific Skill
-- 특정 Agent에게만 부여한 전문 절차
 
 Project Skill
 - 특정 repository에서만 유효한 지식과 방식
@@ -461,7 +452,7 @@ Agent 실행 admission 전에 고정하며 이후 덮어쓰지 않는다.
 
 ```text
 Agent Run identity와 execution origin
-Agent와 Agent Profile revision
+Agent와 Role 설정 revision
 Role Contract digest
 허용 Skill catalog/revision과 초기 선택
 Effective Tool Set와 authority digest
@@ -469,7 +460,7 @@ execution profile, scope와 승인 reference
 Room / Agent Lane
 초기 provider route와 허용 routing policy
 초기 Context View와 input references
-execution tendency와 resolved budget source
+resolved budget source
 명시적인 자원 예산과 정책 출처
 ```
 

@@ -57,7 +57,6 @@ Agent Run의 출처는 NodeRun 또는 승인된 Room 요청 중 하나다. 위 �
 | **Role** | Agent의 직종과 책임. Implementer, Reviewer, Challenger 등이 있다. |
 | **Role Contract** | 해당 Role이 지켜야 하는 자연어·기계 정책. 본문 파일 이름은 `agent.md`다. |
 | **Agent** | 하나의 Role, Skill, Tool authority와 model 요구 정책을 가진 실제 직원 |
-| **Agent Profile** | 특정 Agent의 영속 설정 |
 | **Skill** | 모델이 특정 일을 수행하는 방법·지식·절차·참고 자료 묶음 |
 | **Tool** | 모델이 호출할 수 있는 구조화된 기능 |
 | **Tool Authority** | Agent가 원칙적으로 사용할 수 있는 최대 Tool 범위. 실제 프로세스 격리 보장과는 구분한다. |
@@ -127,7 +126,7 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 | ready frontier, Node execution budget, retry/resume와 integration policy | Flow |
 | 병렬 Task claim, target ref별 통합 예약과 candidate/review/gate/publish binding | Flow |
 | NodeRun output의 Artifact 수락과 command/result receipt | Flow |
-| Agent, Role, Role Contract와 Agent Profile | Crew |
+| Agent, Role, Role Contract와 Role Skill | Crew |
 | Skill, Agent Tool Authority와 기본 실행 성향 | Crew |
 | Room, Room Request, Agent Lane, Room draft와 Room Journal | Studio |
 | provider/model/account와 Model Invocation | Studio |

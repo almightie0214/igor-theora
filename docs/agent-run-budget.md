@@ -198,25 +198,17 @@ Node를 park
 
 예산 소진 시 Tool을 강제로 제거하고 미완성 상태에서 best-effort final answer만 작성하게 하는 것을 기본 동작으로 사용하지 않는다.
 
-## 9. Role별 기본 성향
+## 9. Role과 실행 정책
 
-Crew의 Agent Profile은 숫자 cap보다 작업 성향을 정의한다.
-
-| Role 성향 | 기본 의미 |
-| --- | --- |
-| **interactive** | 한 응답 또는 사용자 turn을 단위로 대기한다. Facilitator, Challenger에 적합하다. |
-| **deep** | 충분한 조사와 검토를 허용하되 progress lease로 무진전을 감시한다. Reviewer에 적합하다. |
-| **continuous** | 장기 구현과 반복 Tool 사용을 허용한다. Implementer, Fixer에 적합하다. |
-| **bounded** | 명시적인 작은 probe·진단·실험에 사용한다. hard cap의 근거가 필요하다. |
-
-이 성향은 정책 입력이며 숨은 step 숫자로 변환되어서는 안 된다.
+Crew Role은 직무 계약·Skill·출력과 필요한 model capability를 정의한다. 사용되지 않던
+Tendency enum과 별도 Agent Profile은 없다. Flow의 업무 실행 정책과 Studio의
+명시적 budget·Progress Lease가 실제 실행을 제어하며 숨은 step cap을 만들지 않는다.
 
 ## 10. 소유권
 
 ### Crew
 
 ```text
-Agent Profile의 기본 실행 성향
 Role별 budget preference
 Agent가 허용받을 수 있는 최대 자원 정책
 ```
@@ -258,7 +250,6 @@ Integration conflict는 의미적 판단이 필요한 별도 incident class이�
 ```text
 Agent와 Role
 execution origin과 scope
-execution tendency
 resolved budget 값과 출처
 Agent Step 수
 Model Invocation 수
