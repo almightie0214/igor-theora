@@ -191,6 +191,8 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 Pause는 새 admission 중지와 현재 실행의 drain을 구분한다. Resume는 현재 park 이유와 승인 budget/effect 조건을 다시 검사한다. 상태 직접 편집, 임의 success, blind replay와 unknown 자원 강제 회수는 제공하지 않는다. 상세 오류는 빈 화면 대신 재시도 가능한 조회 오류와 action 불가 이유로 표현한다.
 
+일반 작업 공간은 개발 세션 상태·원시 JSON·수동 갱신 패널 대신 필요한 권한과 검토 동작을 자동으로 관측해 표시한다. 승인 범위와 일시정지는 별도 접기 영역에 유지한다. 구조 검사가 중단되면 작업 상세에서 완료된 구현을 보존하고 실패한 검사부터 다시 시작할 수 있다. 화면은 종료 근거 확인→예약 정산→새 Prepare/Gate/Review/게시를 기존 owner API로 연결하고 hash·revision·JSON 입력을 요구하지 않는다. 미확정 요청은 같은 command로 결과를 확인하며 기존 round 한도·예산·역할·모델을 변경하지 않는다.
+
 ## 10. B6-UI와 B7 acceptance
 
 1. 실제 Flow command로 Goal/Task를 등록하고 목록과 Task Graph에서 같은 projection을 확인한다.

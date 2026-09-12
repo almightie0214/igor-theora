@@ -68,15 +68,18 @@ func StructuralGateScopeDigest(c StructuralGateCommand) [32]byte {
 // Trusted-local is NOT hostile-code filesystem isolation. The lease/operator must
 // prevent concurrent mutation, and approve repository code and the local toolchain.
 func (s *Store) ExecuteStructuralGate(ctx context.Context, c StructuralGateCommand, authority StructuralGateAuthority) (StructuralGateReference, error) {
+	slot := filepath.Join(c.Execution.Scratch, "structural-gate")
+	if _, err := os.Lstat(slot); !os.IsNotExist(err) {
+		return StructuralGateReference{}, errors.New("gate slot unavailable; existing attempts require reconciliation")
+	}
 	a, err := ReadCandidate(ctx, c.Workspace.Repository, c.Candidate)
 	if err != nil {
-		return StructuralGateReference{}, err
+		return StructuralGateReference{}, &GateNotStartedError{err}
 	}
 	approval, err := s.authorizeStructuralGate(ctx, c, a, authority)
 	if err != nil {
-		return StructuralGateReference{}, err
+		return StructuralGateReference{}, &GateNotStartedError{err}
 	}
-	slot := filepath.Join(c.Execution.Scratch, "structural-gate")
 	if err = os.Mkdir(slot, 0700); err != nil {
 		return StructuralGateReference{}, errors.New("gate slot unavailable; existing attempts require reconciliation")
 	}

@@ -5,6 +5,7 @@ import { createLaneMessages } from './lane-messages.js';
 import { LaneMessageController } from './lane-messages-model.js';
 import { text as el, technical as json, eventLabel, renderResults } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
+import { GateRestartController } from './gate-restart.js';
 
 export function mountRunDetail(container, goal, task, api, previous, laneMessages = new Map()) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
@@ -19,7 +20,7 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
   let tab = 0;
   const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project, goal.Bundle.ID, task.ID]));
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab; } catch {}
-  const messageViews = new Map(), progressViews = new Map();
+  const messageViews = new Map(), progressViews = new Map(), gateRestarts = new Map();
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render);
   model.selected = previous?.selected || model.selected;
   const tabButtons = tabs.map((name, index) => {
@@ -79,6 +80,16 @@ export function mountRunDetail(container, goal, task, api, previous, laneMessage
       panel.append(el('p', `최근 진행: ${recent ? eventLabel(recent) + ' · 기록 ' + recent.Sequence : '기록 미보고'}`));
       if (d.RemainingWork) panel.append(el('h4', '남은 작업'), el('p', d.RemainingWork));
       if (d.GateReport) panel.append(el('p', '검증 결과 확인 필요 · 변경·검토 탭에서 확인하세요.'));
+      if (d.Stage === 'structural_gate' && d.Run.State === 'suspended' && d.Reason !== 'gate_repair_required') {
+        if (!gateRestarts.has(d.Run.Run)) gateRestarts.set(d.Run.Run, new GateRestartController(model.project, model.goal, task.ID, d.Run.Run, api, renderPanel));
+        const restart = gateRestarts.get(d.Run.Run);
+        panel.append(el('p', '완료된 구현은 보존됩니다. 이전 실행의 종료를 확인한 뒤 통합 준비·검사·검토를 다시 진행합니다.'));
+        action(panel, restart.pending ? '다시 시작 결과 확인' : '실패한 검사 다시 시작', async () => {
+          await restart.restart(d);
+          if (restart.complete) window.dispatchEvent(new Event('theora-owner-change'));
+        }, restart.busy || restart.complete);
+        const message = el('p', restart.message); message.setAttribute('role', 'status'); panel.append(message);
+      }
       action(panel, '변경·검토 결과 보기', () => { tab = 2; renderPanel(); });
     } else if (tab === 2) renderResults(panel, d, model.agent);
     else if (tab === 3) {

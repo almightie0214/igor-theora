@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -76,6 +77,12 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	}
 	ref, err := a.store.ExecuteStructuralGate(ctx, command, studio.StructuralGateAuthority{Lease: a.developmentLease(q, command.Workspace.Origin), Current: b.Development.GateCurrent})
 	if err != nil {
+		var notStarted *studio.GateNotStartedError
+		if errors.As(err, &notStarted) {
+			c := agentResultCommand(q)
+			c.Class, c.EffectState, c.RemainingWork = "parked", "settled", "structural gate did not start: "+err.Error()
+			return c, err
+		}
 		return flow.SettleCommand{}, err
 	}
 	gate, err := studio.ReadStructuralGate(ref)
@@ -84,7 +91,14 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	}
 	outcome := flow.DevelopmentGatePassed
 	if gate.Outcome == studio.StructuralGateOperationalFailure {
-		return flow.SettleCommand{}, studio.ErrConflict
+		c := agentResultCommand(q)
+		c.Class, c.EffectState = "effect_unknown", "unknown"
+		if studio.StructuralGateEffectsSettled(gate) {
+			c.Class, c.EffectState = "parked", "settled"
+		}
+		c.Reason, c.RemainingWork = "structural_gate_operational_failure", "restart structural gate: "+gate.Error
+		c.Checkpoint, err = json.Marshal(ref)
+		return c, err
 	}
 	if gate.Outcome == studio.StructuralGateViolation {
 		outcome = flow.DevelopmentGateViolation

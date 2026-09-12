@@ -114,6 +114,7 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	// Include all history and ordinary descendants, not just managed template Nodes.
 	// An active descendant must stop first; a terminal unknown keeps its exact leases.
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,x.resources,
+ EXISTS(SELECT 1 FROM flow_gate_confirmations c WHERE c.project=r.project AND c.run_id=r.id AND c.result_digest=r.result_digest),
  (r.state='interrupted' AND r.replay_class=? AND x.run_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM flow_slots s WHERE s.project=r.project AND s.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM flow_call_reservations c JOIN flow_call_holds h ON h.reservation_id=c.id WHERE c.project=r.project AND c.run_id=r.id))
@@ -126,8 +127,8 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	for rows.Next() {
 		var id, state string
 		var result, resources []byte
-		var recoveredSafe bool
-		if err := rows.Scan(&id, &state, &result, &resources, &recoveredSafe); err != nil {
+		var recoveredSafe, confirmed bool
+		if err := rows.Scan(&id, &state, &result, &resources, &confirmed, &recoveredSafe); err != nil {
 			return out, err
 		}
 		if state == "running" {
@@ -139,20 +140,12 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 		if len(result) == 0 && recoveredSafe {
 			continue
 		}
-		var c SettleCommand
-		if len(result) > 0 {
-			if err := json.Unmarshal(result, &c); err != nil {
-				return out, err
-			}
+		scope, settled, err := integrationRunEffectScope(result, resources, confirmed)
+		if err != nil {
+			return out, err
 		}
-		if c.EffectState == "settled" {
+		if settled {
 			continue
-		}
-		var scope ExecutionResources
-		if len(resources) > 0 {
-			if err := json.Unmarshal(resources, &scope); err != nil {
-				return out, err
-			}
 		}
 		out.Quarantined = append(out.Quarantined, IntegrationResourceEvidence{RunID: id, Resources: scope})
 		// Missing scope is not proof that the target was untouched.
@@ -162,4 +155,28 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	}
 	out.Released = !out.TargetQuarantined
 	return out, rows.Err()
+}
+
+// Interpret original result and any separately confirmed Gate stop without
+// modifying historical result bytes. Unknown effects retain their declared scope.
+func integrationRunEffectScope(result, resources []byte, confirmed bool) (ExecutionResources, bool, error) {
+	var scope ExecutionResources
+	if confirmed {
+		return scope, true, nil
+	}
+	var c SettleCommand
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &c); err != nil {
+			return scope, false, err
+		}
+	}
+	if c.EffectState == "settled" {
+		return scope, true, nil
+	}
+	if len(resources) > 0 {
+		if err := json.Unmarshal(resources, &scope); err != nil {
+			return scope, false, err
+		}
+	}
+	return scope, false, nil
 }

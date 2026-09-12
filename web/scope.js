@@ -54,7 +54,8 @@ export function mountScope(shell, taskRoot) {
       <label class="sr-only" for="scope-mode">초안 선택 방식</label><select id="scope-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="project">현재 프로젝트 전체</option><option value="goals">선택한 목표</option><option value="through_tasks" selected>선택한 작업까지</option></select>
       <button type="button" class="iconbutton" data-scope-refresh disabled aria-label="승인 범위 / pause 조회" title="승인 범위 새로고침">${icon('refresh-cw')}</button>
       <button type="button" class="primary" data-scope-preview disabled>${icon('play')}범위 미리보기</button></div>
-      <div class="scope-summary">${icon('git-branch')}<div data-endpoint-slot></div><details><summary>실행 관리</summary><div data-scope-management><div data-slot="execution-actions"></div></div></details></div>
+      <div class="scope-summary">${icon('git-branch')}<div data-endpoint-slot></div><details><summary>승인 범위·일시정지</summary><div data-scope-management></div></details></div>
+      <div data-slot="execution-actions"></div>
       <fieldset data-scope-goals hidden><legend>목표 선택 · 복수 선택</legend><div data-scope-goal-options></div></fieldset>
       <p data-scope-freshness role="status" hidden>Project 연결 후 owner를 조회하세요.</p>
       <details class="scope-observation"><summary data-active-summary>승인된 범위와 실행 상태</summary>

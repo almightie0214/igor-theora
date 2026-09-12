@@ -39,6 +39,8 @@ intent를 과거 conflict의 effect로 오인하지 않으며 자신의 source i
 
 ## Park와 budget 재진입
 
+구조 검사 owner가 확인한 종료는 `ConfirmGateStopped`로 원 Run result digest에 묶인 별도 정산 receipt에 기록한다. 원 result는 보존하고 unknown의 종료 확인 projection만 추가한다. 현재 Gate의 최신 suspended Run, 원 preparation candidate, 미정산 호출 부재와 retained resource의 정확한 범위를 검사한다. 다른 자원이나 원래 범위가 확인되지 않으면 slot을 해제하지 않는다. 정산된 Gate는 아래 기존 fresh-round 경로로 들어가며 검사 성공·review pass·Task 완료로 바뀌지 않는다.
+
 Integration stage의 `ResumeParked`는 이전 checkpoint와 candidate binding으로 직접 재개하지 않는다.
 먼저 예약을 정산하고 trusted operator가 `Root.ReenterIntegration(ReenterIntegrationCommand)`을 호출한다.
 Command는 release identity/source Run, current graph revision, 새 `BudgetReference`와 승인된 총

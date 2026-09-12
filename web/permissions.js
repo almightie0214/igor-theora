@@ -1,19 +1,21 @@
 import { PermissionController } from './permission-model.js';
 
-export function mountPermissions(root, taskName) {
+export function mountPermissions(root, taskName, { compact = false } = {}) {
   let model;
   const line = (parent, text) => { const p = document.createElement('p'); p.textContent = text; p.style.overflowWrap = 'anywhere'; parent.append(p); };
   function render() {
     root.replaceChildren();
     if (!model) return;
+    const targets = compact ? model.targets.filter(t => !t.Finished) : model.targets;
+    root.hidden = compact && !targets.length && !model.pending && !model.message;
     const disabled = model.busy || !model.current || !model.mutable || !!model.pending;
-    const refresh = document.createElement('button'); refresh.type = 'button'; refresh.textContent = '실행 권한 새로고침'; refresh.disabled = model.busy; refresh.onclick = () => model.refresh(); root.append(refresh);
+    if (!compact) { const refresh = document.createElement('button'); refresh.type = 'button'; refresh.textContent = '실행 권한 새로고침'; refresh.disabled = model.busy; refresh.onclick = () => model.refresh(); root.append(refresh); }
     line(root, model.message);
     if (model.pending) {
       const retry = document.createElement('button'); retry.textContent = '승인 결과 다시 확인'; retry.disabled = model.busy; retry.onclick = () => model.reconcile(); root.append(retry);
     }
-    if (!model.targets.length && model.current) line(root, '추가 실행 권한을 기다리는 작업이 없습니다. 기존 도구 권한 안의 기본 작업은 별도 프로필 승인 없이 진행합니다. 모델 선택은 실행 권한을 늘리지 않습니다.');
-    for (const target of model.targets) {
+    if (!compact && !model.targets.length && model.current) line(root, '추가 실행 권한을 기다리는 작업이 없습니다. 기존 도구 권한 안의 기본 작업은 별도 프로필 승인 없이 진행합니다. 모델 선택은 실행 권한을 늘리지 않습니다.');
+    for (const target of targets) {
       const form = document.createElement('form'); form.className = 'task-form'; form.dataset.permissionRun = target.Run;
       const title = document.createElement('h4'); title.textContent = `${taskName(target.Goal,target.Task)} · ${target.Kind === 'gate' ? '구조 검증' : '코드·명령 실행'}`; form.append(title);
       line(form, `작업 경로: ${target.Workspace}`); line(form, `임시 파일 경로: ${target.Scratch}`);
@@ -46,7 +48,7 @@ export function mountPermissions(root, taskName) {
     const approve = document.createElement('button'); approve.type = 'submit'; approve.textContent = '이 범위의 실행 허용'; approve.disabled = disabled; form.append(approve);
     form.onsubmit = event => { event.preventDefault(); void model.approve(ack.checked); };
   }
-  return { refresh: () => model?.refresh(), connect(project, api) {
+  return { refresh: silent => model?.refresh(silent), connect(project, api) {
     if (!model || model.project !== project) model = new PermissionController(project,api,render);
     else model.reconnect(api);
     render();

@@ -95,6 +95,13 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 	if err := json.Unmarshal(data, &result); err != nil {
 		return q, b, g, s, err
 	}
+	confirmed, err := gateStopConfirmed(ctx, tx, c.Project, c.SourceRun)
+	if err != nil {
+		return q, b, g, s, err
+	}
+	if confirmed {
+		result.Class, result.EffectState = "parked", "settled"
+	}
 	return q, b, g, s, validateIntegrationReentry(result, s, q, c)
 }
 

@@ -24,7 +24,9 @@
 
 Checker JSON은 전체 깊이에서 중복 key와 malformed UTF-8을 거부하고, schema의 lowercase ASCII field name만 허용하여 decoder의 case/Unicode alias가 finding을 덮어쓰지 못하게 한다. 검증은 원본 stdout을 변경하지 않으며 추가 report detail과 soft finding은 그대로 보존한다.
 
-Exit 0/1은 완전한 report와 blocking finding 수가 일치해야 각각 pass/violation이 된다. Exit 2·잘못된 JSON·summary 모순·출력 truncation·cleanup 불확실성·candidate 변경은 operational failure다. Gate report에는 각 stream당 32 MiB의 별도 bounded cap을 적용하며 기존 Tool의 32 KiB 제한은 바꾸지 않는다. 불완전한 실행을 Task 성공이나 자원 해제로 정산하지 않는다. Receipt 저장 실패 또는 intent만 남은 crash는 reconciliation 대상이다.
+Exit 0/1은 완전한 report와 blocking finding 수가 일치해야 각각 pass/violation이 된다. Exit 2·잘못된 JSON·summary 모순·출력 truncation·cleanup 불확실성·candidate 변경은 operational failure다. Gate report에는 각 stream당 32 MiB의 별도 bounded cap을 적용하며 기존 Tool의 32 KiB 제한은 바꾸지 않는다. 불완전한 검사를 Task 성공으로 정산하지 않는다. Effect 정산은 별도로 판단한다. 미기동(PID 없음), 또는 종료·후손 정리·drain이 확인된 process만 정산하며 취소나 report 오류는 성공 판정 없이 새 시도를 허용하는 중단 근거다. Receipt 저장 실패 또는 intent만 남은 crash와 cleanup 미확인은 reconciliation 대상이다.
+
+Literal byte 검사는 Git object format에 맞는 blob header와 파일 bytes를 직접 hash한다. `ls-tree`로 얻은 exact object ID와 비교하며 파일마다 Git subprocess를 만들지 않는다. SHA-1/SHA-256, regular file·physical parent 확인을 유지하고 context 취소를 byte 불일치로 표시하지 않는다. `ConfirmStructuralGateStopped`는 configured scratch의 봉인 receipt와 intent·candidate·approval binding을 읽으며 과거 결과를 재실행하거나 수정하지 않는다.
 
 ## 소비 예와 검증 근거
 
