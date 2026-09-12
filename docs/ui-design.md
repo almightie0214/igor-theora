@@ -105,6 +105,8 @@ Agent Lane에서는 어떤 Agent가 무엇을 해왔고 현재 무엇을 기다�
 
 B6-UI의 최소 메시지 경로는 기존 NodeRun/Lane에 대한 journal 접수와 허용된 안전한 invocation 경계의 전달이다. 별도 Room Request 실행이나 mid-turn steering을 선행 구현하지 않는다. Fixed input·권한·작업 목표를 바꾸는 요청은 단순 메시지로 반영하지 않고 Flow의 명시적인 새 admission 경계를 거친다. Reviewer의 봉인된 verdict가 사후 메시지로 바뀌지 않는다.
 
+Studio는 기존 DB에도 독립 Lane 메시지 table과 trigger를 기동 transaction에서 멱등 생성한다. 메시지 저장소가 없거나 비어 있는 것은 정상 초기화 대상이다. 기존 journal·Run·예산·미정산 호출 및 메시지 receipt를 변환하거나 초기화하지 않는다. 기존 table에 필요한 column이 없거나 나머지 현재 저장 계약 검증이 실패하면 초기화 transaction 전체를 rollback한다.
+
 ## 8. 설정 페이지
 
 기본 제품 문구는 프로젝트·목표·작업·작업 단계·실행, 구현·독립 검토·수정·예외
