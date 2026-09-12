@@ -15,10 +15,11 @@ export class PermissionController {
     catch { this.message = storageMessage; this.changed(); return false; }
   }
   reconnect(api) { this.api = api; this.generation++; this.preview = null; this.current = false; this.changed(); void this.refresh(); }
-  async refresh() {
+  async refresh(silent = false) {
     if (this.busy) return;
     const generation = this.generation;
-    this.busy = true; this.current = false; this.changed();
+    const before = JSON.stringify([this.targets, [...this.statuses], this.current, this.mutable, this.message]);
+    this.busy = true; this.current = false; if (!silent) this.changed();
     try {
       const [targets, authority] = await Promise.all([this.api('/api/development/permissions', { Project:this.project }), this.api('/api/settings/query', { Project:this.project })]);
       if (!Array.isArray(targets) || authority.Project !== this.project) throw new Error('권한 조회 불일치');
@@ -33,7 +34,11 @@ export class PermissionController {
       if (this.preview && !targets.some(t => same(t, this.preview.Target))) this.preview = null;
       this.message = '';
     } catch { this.message = '실행 권한을 확인하지 못했습니다. 다시 불러오세요.'; }
-    finally { this.busy = false; this.changed(); if (generation !== this.generation) void this.refresh(); }
+    finally {
+      this.busy = false;
+      if (!silent || before !== JSON.stringify([this.targets, [...this.statuses], this.current, this.mutable, this.message])) this.changed();
+      if (generation !== this.generation) void this.refresh();
+    }
   }
   async inspect(target, hours) {
     if (this.busy || this.pending || !this.current) return;

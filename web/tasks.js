@@ -67,7 +67,8 @@ export function mountTasks(shell) {
   shell.onGoalSelect(filterGoal);
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const scope = mountScope(shell, root);
-  const execution = mountDevelopmentSession(shell.slot('execution-actions'));
+  const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
+  window.addEventListener('theora-owner-change', () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
   const accounts = mountAccountSettings(shell);

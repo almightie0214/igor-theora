@@ -65,3 +65,7 @@ CREATE TABLE IF NOT EXISTS flow_integration_intents (
  UNIQUE(project,run_id),
  FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
 );
+CREATE TABLE IF NOT EXISTS flow_gate_confirmations (
+ project TEXT NOT NULL, run_id TEXT NOT NULL, result_digest BLOB NOT NULL, evidence BLOB NOT NULL,
+ PRIMARY KEY(project,run_id), FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
+);
