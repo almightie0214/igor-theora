@@ -37,7 +37,7 @@ Remote transport, 자동 target 초기화, credential 선택은 지원하지 않
 5. 전송은 `pack-objects --stdout --revs`와 `index-pack --stdin --strict --keep` 사이의 local OS pipe만 사용한다. Remote protocol·fetch·refspec·credential 경로가 없고 어느 ref도 이동하지 않는다. Shallow/promisor/alternate object store와 object/pack directory alias를 거부한다. Fsynced kept pack은 checkout/ref 생성 전 GC에서도 객체를 보존한다. 자동 keep 삭제·GC cleanup API는 없다.
 6. 중단·부분 pack·재실행은 객체만 남길 수 있다. Staging 성공·객체 존재는 Flow success, publication, `MutationAllowed` 또는 unknown fence 해제의 근거가 아니다. Publish는 별도 fresh admission의 기존 expected-old transaction만 사용하고, 응답 유실은 read-only reconciliation으로 처리한다. Staging도 기존 unknown `worktrees` fence를 우회하지 않는다.
 
-이 API는 trusted local executor 경계이며 운영 dispatcher의 자동 연결은 별도다. Filesystem identity와 전후 관측은 교체·변경을 검출하지만 privileged raw filesystem writer를 막는 sandbox나 외부 writer에 대한 영구 lock은 아니다. Ref publication의 최종 경합은 아래 Git CAS가 처리한다.
+이 API는 trusted local executor 경계이며 object transport 자체는 Flow admission이나 완료 판정을 수행하지 않는다. Filesystem identity와 전후 관측은 교체·변경을 검출하지만 privileged raw filesystem writer를 막는 sandbox나 외부 writer에 대한 영구 lock은 아니다. Ref publication의 최종 경합은 아래 Git CAS가 처리한다.
 
 ## 실제 ref transaction
 
@@ -57,7 +57,7 @@ Git ref lock을 준수하는 외부 writer를 대상으로 한다. 임의의 raw
 - Ref transaction dispatch 후 오류: `unknown / unknown`. 자동 재시도하지 않는다.
 - Commit 응답 수신: `update_acknowledged / unknown`, `RefConfirmed=false`.
 
-성공 응답도 exact target ref 확인의 대체가 아니다. 아래 reconciliation으로 원래 intent와 실제 ref를 대조하며, Flow settlement 전에는 Task 완료·dependent admission·reservation release를 하지 않는다. 현재 Bridge dispatcher에는 이 helper를 자동 활성화하지 않는다.
+성공 응답도 exact target ref 확인의 대체가 아니다. 아래 reconciliation으로 원래 intent와 실제 ref를 대조하며, Flow settlement 전에는 Task 완료·dependent admission·reservation release를 하지 않는다.
 
 ## 응답 유실과 read-only reconciliation
 
