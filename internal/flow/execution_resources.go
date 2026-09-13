@@ -22,6 +22,9 @@ import (
 type ExecutionResources struct {
 	WritePaths []string
 	EffectKeys []string
+	// OperationKeys authorize separately reserved effects, without holding them
+	// for the lifetime of the model Run. They grant no immediate write authority.
+	OperationKeys []string `json:",omitempty"`
 }
 
 func normalizeExecutionResources(in map[NodeID]ExecutionResources) (map[NodeID]ExecutionResources, error) {
@@ -59,6 +62,13 @@ func normalizeResourceScope(in ExecutionResources) (ExecutionResources, error) {
 	}
 	out.WritePaths = sortedResourceSet(out.WritePaths)
 	out.EffectKeys = sortedResourceSet(out.EffectKeys)
+	for _, key := range in.OperationKeys {
+		if blank(key) || !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
+			return out, invalid(InvalidScope, "operation_key", "required UTF-8 physical resource identity")
+		}
+		out.OperationKeys = append(out.OperationKeys, key)
+	}
+	out.OperationKeys = sortedResourceSet(out.OperationKeys)
 	return out, nil
 }
 
@@ -156,7 +166,8 @@ func pathContains(parent, child string) bool {
 }
 
 func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT resources FROM flow_execution_resources")
+	rows, err := tx.QueryContext(ctx, `SELECT resources FROM flow_execution_resources
+ UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)) FROM flow_execution_operations WHERE state!='settled'`)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +246,11 @@ func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest
 }
 
 func validateResourceCoverage(held, scope ExecutionResources) error {
+	for _, key := range scope.OperationKeys {
+		if !sortContains(held.OperationKeys, key) && !sortContains(held.EffectKeys, key) {
+			return invalid(InvalidScope, "operation_key", "operation outside claimed authority")
+		}
+	}
 	for _, path := range scope.WritePaths {
 		covered := false
 		for _, parent := range held.WritePaths {

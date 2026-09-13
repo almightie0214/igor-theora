@@ -53,22 +53,22 @@ type processReceipt struct {
 func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAuthority func(context.Context, ProcessApproval) error, owned ...*WorktreeReceipt) (processReceipt, error) {
 	m, err := s.authorizeProcess(ctx, c, currentAuthority, owned...)
 	if err != nil {
-		return processReceipt{}, err
+		return processReceipt{Status: ToolFailed}, err
 	}
 	ctx, cancelBudget, err := s.budgetEffectContext(ctx, m)
 	if err != nil {
-		return processReceipt{}, err
+		return processReceipt{Status: ToolFailed}, err
 	}
 	defer cancelBudget()
 	ctx, cancelApproval := context.WithDeadline(ctx, m.Admission.Approval.Payload.ExpiresAt)
 	defer cancelApproval()
 	environment, err := processEnvironment()
 	if err != nil {
-		return processReceipt{}, err
+		return processReceipt{Status: ToolFailed}, err
 	}
 	data, err := json.Marshal(c)
 	if err != nil {
-		return processReceipt{}, err
+		return processReceipt{Status: ToolFailed}, err
 	}
 	r := processReceipt{Run: c.Run, Invocation: c.Invocation, Call: c.Call, RequestDigest: sha256.Sum256(data), Workspace: m.Admission.Execution.Workspace, Scratch: m.Admission.Execution.Scratch, Executable: c.Executable, Approval: *m.Admission.Approval, Environment: environment, Status: ToolEffectUnknown}
 	fresh, err := s.processIntent(ctx, &r)

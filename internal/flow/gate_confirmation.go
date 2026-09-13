@@ -152,6 +152,9 @@ func (r Root) ConfirmGateStopped(ctx context.Context, c ConfirmGateStoppedComman
 		if err = validateGateStoppedResources(ctx, tx, src.Request, scope); err != nil {
 			return err
 		}
+		if err = confirmGateExecutionOperation(ctx, tx, src.Request); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO flow_gate_confirmations(project,run_id,result_digest,evidence) VALUES(?,?,?,?)", c.Project, c.Run, c.ResultDigest[:], canonicalJSON(c)); err != nil {
 			return err
 		}

@@ -17,7 +17,7 @@ func (a *agentRuntime) continuedImplementationWorkspace(ctx context.Context, q f
 	if err := studio.ValidateWorktreeReceipt(ctx, *d.Workspace); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}, WritePaths: []string{d.Workspace.Path}}); err != nil {
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}, WritePaths: []string{d.Workspace.Path}}); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	return *d.Workspace, nil

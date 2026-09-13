@@ -20,8 +20,12 @@ import (
 )
 
 func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
+	return newProductPipelineFixture(t, false, assess)
+}
+
+func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
 	t.Helper()
-	rt, _ := developmentRuntimeFixture(t)
+	rt, _ := developmentRuntimeWithReview(t, nil, process)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
 	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
@@ -31,7 +35,8 @@ func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) bud
 	}
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
-		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+	api.Development.ProcessTools = process
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +55,23 @@ func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) bud
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
 	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
 	return f
+}
+
+// Git for Windows bounds its linked-worktree gitdir even with core.longpaths.
+// Keep the host root independent of long Go subtest names, as the Studio Git
+// fixtures do; this changes only test configuration, not allocation semantics.
+func projectWorktreeRoot(t *testing.T) string {
+	t.Helper()
+	path, err := os.MkdirTemp("", "project-work-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(path); err != nil {
+			t.Error(err)
+		}
+	})
+	return path
 }
 
 func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
