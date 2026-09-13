@@ -58,7 +58,7 @@ func observeWorkspace(ctx context.Context, workspace, path string, data []byte) 
 
 func observedWorkspaceTool(ctx context.Context, workspace string, c ToolCall) ([]byte, error) {
 	if c.Tool != "workspace.read" {
-		data, err := workspaceTool(ctx, workspace, c)
+		data, err := workspaceTool(workspace, c)
 		if err == nil {
 			observeWorkspace(ctx, workspace, c.Path, data)
 		} else {
@@ -68,7 +68,7 @@ func observedWorkspaceTool(ctx context.Context, workspace string, c ToolCall) ([
 	}
 	full := c
 	full.Offset, full.Limit = 0, 0
-	data, err := workspaceTool(ctx, workspace, full)
+	data, err := workspaceTool(workspace, full)
 	if err != nil {
 		invalidateWorkspaceObservation(ctx)
 		return nil, err

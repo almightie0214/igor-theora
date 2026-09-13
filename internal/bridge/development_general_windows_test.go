@@ -44,30 +44,6 @@ func TestDevelopmentGeneralToolsFindingsFixPublication(t *testing.T) {
 	testDevelopmentFindingsFix(t, "local", true)
 }
 
-func TestDevelopmentNestedParents(t *testing.T) {
-	rt, b := developmentRuntimeWithReview(t, nil, true)
-	repo, _, target := developmentRepository(t)
-	bundle := developmentBundle()
-	publishDevelopmentBundleFixture(t, rt, target, bundle)
-	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement, Assignment: "triage"}
-	b.Development, b.Execution.Scratch = d, d.WorktreeRoot
-	q := developmentClaim(t, rt, "nested-implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
-	b = generalProcessBinding(t, rt, q, b)
-	result := executeDevelopmentFixture(t, rt, q, b)
-	if len(result.Artifacts) == 0 {
-		diagnosticGeneralRun(t, rt, q.RunID)
-	}
-	m := developmentManifest(t, rt, q.RunID)
-	var count int
-	if err := rt.database.QueryRow(`SELECT COUNT(*) FROM studio_file_boundaries WHERE run_id=? AND phase='directory_created'`, m.ID).Scan(&count); err != nil || count != 2 {
-		t.Fatalf("normal executor directory evidence: %d %v", count, err)
-	}
-	if _, err := os.Stat(filepath.Join(m.Admission.Execution.Workspace, "nested/parents")); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("normal Implement owner completed with two retained parent creation boundaries, AgentRun=%s", m.ID)
-}
-
 func serveGeneralDevelopment(t *testing.T, w http.ResponseWriter, raw []byte) bool {
 	t.Helper()
 	var request struct {
@@ -95,7 +71,6 @@ func serveGeneralDevelopment(t *testing.T, w http.ResponseWriter, raw []byte) bo
 		suffix = "fixed"
 		old = "implemented"
 	}
-	created := "nested/parents/" + suffix + ".txt"
 	tool := ""
 	var args any
 	switch step {
@@ -103,12 +78,12 @@ func serveGeneralDevelopment(t *testing.T, w http.ResponseWriter, raw []byte) bo
 		tool = "workspace_patch"
 		args = map[string]any{"files": []studio.PatchFile{
 			{Path: "source.txt", Operation: "update", Hunks: []studio.PatchHunk{{Old: old, New: suffix}, {Old: suffix, New: suffix + "-batch"}}},
-			{Path: created, Operation: "create", Content: "temporary"},
+			{Path: suffix + ".txt", Operation: "create", Content: "temporary"},
 		}}
 	case 1:
 		tool = "process_run"
 		exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
-		script := "echo process-state>process.txt & echo changed>>" + filepath.FromSlash(created) + " & del " + filepath.FromSlash(created)
+		script := "echo process-state>process.txt & echo changed>>" + suffix + ".txt & del " + suffix + ".txt"
 		args = map[string]any{"executable": exe, "args": []string{"/d", "/c", script}}
 	case 2, 3:
 		tool = "workspace_read"

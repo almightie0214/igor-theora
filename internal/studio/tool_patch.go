@@ -25,11 +25,9 @@ type PatchFile struct {
 	Hunks     []PatchHunk `json:"hunks,omitempty"`
 }
 type PatchEffect struct {
-	Path           string   `json:"path"`
-	Status         string   `json:"status"`
-	Error          string   `json:"error,omitempty"`
-	Directories    []string `json:"directories,omitempty"`
-	ErrorTruncated bool     `json:"error_truncated,omitempty"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
 }
 type patchPlan struct {
 	file          PatchFile
@@ -87,9 +85,6 @@ func validatePatchHunks(hunks []PatchHunk) error {
 // executor; Root confines paths but is not hostile-writer isolation or batch CAS.
 func patchWorkspace(ctx context.Context, workspace string, files []PatchFile) ([]byte, error) {
 	if err := validatePatch(files); err != nil {
-		return nil, err
-	}
-	if err := validatePatchOutputBudget(files); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(workspace)
@@ -167,7 +162,7 @@ func planPatchFile(workspace string, root *os.Root, f PatchFile) (patchPlan, err
 func patchPath(root *os.Root, name string, create bool) error {
 	parts := strings.Split(name, "/")
 	prefix := ""
-	for i, part := range parts {
+	for _, part := range parts {
 		prefix = filepath.Join(prefix, part)
 		info, err := root.Lstat(prefix)
 		if create && os.IsNotExist(err) {
@@ -175,9 +170,6 @@ func patchPath(root *os.Root, name string, create bool) error {
 		}
 		if err != nil {
 			return err
-		}
-		if i < len(parts)-1 && !info.IsDir() {
-			return errors.New("parent must be a directory")
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return errors.New("link/reparse path denied")
@@ -193,26 +185,18 @@ func applyPatchPlans(ctx context.Context, root *os.Root, plans []patchPlan) ([]b
 	}
 	var resultErr error
 	for i, p := range plans {
-		before := 0
-		if trace := fileTrace(ctx); trace != nil {
-			before = len(trace.effect.Directories)
-		}
 		unknown, err := applyPatchFile(ctx, root, p)
-		if trace := fileTrace(ctx); trace != nil {
-			effects[i].Directories = append([]string(nil), trace.effect.Directories[before:]...)
-		}
 		if err != nil {
-			effects[i].Error, effects[i].ErrorTruncated = patchErrorText(err)
+			effects[i].Error = err.Error()
 			if unknown {
 				effects[i].Status = "effect_unknown"
-				resultErr = errors.Join(errPatchUnknown, err)
+				resultErr = errPatchUnknown
 			} else {
 				resultErr = err
 			}
 			break
 		}
 		effects[i].Status = "applied"
-		fileChanged(ctx, "files", "")
 	}
 	raw, _ := json.Marshal(effects)
 	return raw, resultErr
@@ -235,17 +219,11 @@ func applyPatchFile(ctx context.Context, root *os.Root, p patchPlan) (bool, erro
 		}
 	}
 	if p.file.Operation == "delete" {
-		if err := fileBoundary(ctx, "delete_started", p.file.Path); err != nil {
-			return false, err
-		}
 		return false, root.Remove(p.file.Path)
 	}
 	if p.file.Operation == "create" {
-		if err := createWorkspaceParents(ctx, root, p.file.Path); err != nil {
-			return errors.Is(err, errFileUnknown), err
-		}
-		_, err := createWorkspaceFile(ctx, root, ToolCall{Path: p.file.Path, Content: p.after})
-		return errors.Is(err, errFileUnknown), err
+		_, err := createWorkspaceFile(root, ToolCall{Path: p.file.Path, Content: p.after})
+		return errors.Is(err, errFileWriteUnknown), err
 	}
 	// Replace the directory entry, never truncate a potentially externally linked
 	// inode. Sync and close the replacement before rename; no multi-file rollback.
@@ -255,16 +233,13 @@ func applyPatchFile(ctx context.Context, root *os.Root, p patchPlan) (bool, erro
 	}
 	temp := filepath.Join(filepath.Dir(p.file.Path), id)
 	defer root.Remove(temp)
-	if _, err = createWorkspaceFile(ctx, root, ToolCall{Path: temp, Content: p.after}); err != nil {
-		return errors.Is(err, errFileUnknown), err
+	if _, err = createWorkspaceFile(root, ToolCall{Path: temp, Content: p.after}); err != nil {
+		return false, err
 	}
 	if err = root.Chmod(temp, p.mode); err != nil {
 		return false, err
 	}
 	if err = ctx.Err(); err != nil {
-		return false, err
-	}
-	if err := fileBoundary(ctx, "rename_started", p.file.Path); err != nil {
 		return false, err
 	}
 	err = root.Rename(temp, p.file.Path)

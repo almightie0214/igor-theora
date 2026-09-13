@@ -26,7 +26,7 @@ func TestToolBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "write", Tool: "workspace.write", Path: "new.txt", Content: []byte("hello")}
+	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "write", Tool: "workspace.write", Path: "nested/parents/new.txt", Content: []byte("hello")}
 	r, err := s.DispatchTool(ctx, call)
 	if err != nil || r.Status != ToolSucceeded {
 		t.Fatalf("write: %+v %v", r, err)

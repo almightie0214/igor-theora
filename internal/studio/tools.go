@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 const MaxToolOutputBytes = 32 * 1024
@@ -48,7 +49,6 @@ type ToolResult struct {
 	Size       int
 	Truncated  bool
 	Error      string
-	FileEffect *FileEffect `json:",omitempty"`
 }
 
 // DispatchTool checks the immutable Crew allowlist even for direct calls. Durable
@@ -95,7 +95,7 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 			if string(old) != string(digest[:]) {
 				return ErrConflict
 			}
-			return decodeConfirmedFileResult(ctx, tx, c.Run, c.ID, receipt, &r)
+			return json.Unmarshal(receipt, &r)
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
@@ -114,22 +114,23 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	var source []byte
 	err = validateLoopEffect(ctx)
 	attempted := err == nil
-	returned := false
 	if attempted {
-		ctx, err = s.fileExecutionContext(ctx, m, c, data)
-		if err == nil {
-			source, err = s.executeFileTool(ctx, m, c)
-			returned = true
-		}
-	}
-	if trace := fileTrace(ctx); trace != nil {
-		r.FileEffect = &trace.effect
+		source, err = s.executeFileTool(ctx, m, c)
 	}
 	source = fileToolResult(c, &r, source, err)
 	if !attempted {
 		r.Status = ToolFailed
 	} // This intent owner never entered the filesystem effect.
-	err = s.persistFileResult(ctx, c, r, source, returned)
+	receipt, err := json.Marshal(r)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	err = s.transaction(persist, func(tx *sql.Tx) error {
+		_, e := tx.ExecContext(persist, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
+		return e
+	})
 	if err != nil {
 		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, err
 	}
@@ -205,20 +206,11 @@ func fileToolResult(c ToolCall, r *ToolResult, source []byte, err error) []byte 
 	if err != nil {
 		r.Status = ToolFailed
 		r.Error = err.Error()
-		if errors.Is(err, errFileUnknown) || errors.Is(err, errPatchUnknown) {
+		if c.Tool == "workspace.write" && errors.Is(err, errFileWriteUnknown) || errors.Is(err, errPatchUnknown) {
 			r.Status = ToolEffectUnknown
-			if r.FileEffect != nil {
-				r.FileEffect.State = "unknown"
-			}
 		}
 		if c.Tool != "workspace.patch" {
 			source = nil
-		}
-		if c.Tool == "workspace.write" && r.FileEffect != nil {
-			source, _ = json.Marshal(struct {
-				Error  string
-				Effect *FileEffect
-			}{r.Error, r.FileEffect})
 		}
 		if len(source) == 0 {
 			source = []byte(r.Error)

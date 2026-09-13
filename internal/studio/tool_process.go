@@ -65,7 +65,7 @@ func (s *Store) nativeToolReceipt(ctx context.Context, run AgentRunID, tool Tool
 		return processToolResult(p), nil
 	}
 	var result ToolResult
-	err := decodeConfirmedFileResult(ctx, s.db, run, tool.ID, raw, &result)
+	err := json.Unmarshal(raw, &result)
 	return result, err
 }
 

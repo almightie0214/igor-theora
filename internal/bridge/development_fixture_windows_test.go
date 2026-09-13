@@ -192,7 +192,7 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 			}
 		}
 		if write && !done {
-			arguments, _ := json.Marshal(map[string]string{"path": r.Header.Get("Session_ID") + ".txt", "content": "implemented\n"})
+			arguments, _ := json.Marshal(map[string]string{"path": "nested/parents/" + r.Header.Get("Session_ID") + ".txt", "content": "implemented\n"})
 			fmt.Fprint(w, developmentStream("", "workspace_write", string(arguments)))
 			return
 		}

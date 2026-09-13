@@ -50,13 +50,6 @@ func (s *Store) ToolEffects(ctx context.Context, lane LaneRef, run AgentRunID, a
 			if e = decodeToolEffect(&r, raw, digest); e != nil {
 				return e
 			}
-			if r.Kind == "file" {
-				var projected ToolResult
-				if e = decodeConfirmedFileResult(ctx, tx, run, r.Call, raw, &projected); e != nil {
-					return e
-				}
-				r.Status = projected.Status
-			}
 			out = append(out, r)
 		}
 		return rows.Err()

@@ -106,7 +106,7 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 			return err
 		}
 		var result ToolResult
-		if err := decodeConfirmedFileResult(ctx, tx, AgentRunID(dispatch.Reservation.Binding.AgentRun), item.Call.ID, raw, &result); err != nil {
+		if err := json.Unmarshal(raw, &result); err != nil {
 			return err
 		}
 		if result.Status == ToolEffectUnknown {

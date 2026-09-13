@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -13,23 +12,32 @@ import (
 // workspaceTool uses handle-relative traversal, not a check-then-open absolute
 // path. The trusted allocator must keep runtime stores, secrets and mounts out of
 // this tree. Create-only writes cannot mutate pre-existing hardlink targets.
-func workspaceTool(ctx context.Context, workspace string, c ToolCall) ([]byte, error) {
+func workspaceTool(workspace string, c ToolCall) ([]byte, error) {
 	if err := validateWorkspacePath(workspace, c.Path); err != nil {
 		return nil, err
 	}
+	parts := strings.Split(c.Path, "/")
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	if c.Tool == "workspace.write" {
-		if err := createWorkspaceParents(ctx, root, c.Path); err != nil {
-			return nil, err
+	prefix := ""
+	for _, part := range parts {
+		prefix = filepath.Join(prefix, part)
+		info, e := root.Lstat(prefix)
+		if os.IsNotExist(e) && c.Tool == "workspace.write" {
+			break
 		}
-		return createWorkspaceFile(ctx, root, c)
+		if e != nil {
+			return nil, e
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, errors.New("symlink denied")
+		}
 	}
-	if err := patchPath(root, c.Path, false); err != nil {
-		return nil, err
+	if c.Tool == "workspace.write" {
+		return createWorkspaceFile(root, c)
 	}
 	return readWorkspaceFile(root, c)
 }
@@ -62,20 +70,26 @@ func readWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
 	return data[c.Offset : c.Offset+min(c.Limit, len(data)-c.Offset)], nil
 }
 
-func createWorkspaceFile(ctx context.Context, root *os.Root, c ToolCall) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := fileBoundary(ctx, "file_started", c.Path); err != nil {
+var errFileWriteUnknown = errors.New("file write effect unknown")
+
+var errParentsCreated = errors.New("parent directories were created")
+
+func createWorkspaceFile(root *os.Root, c ToolCall) (data []byte, err error) {
+	parents, err := createWorkspaceParents(root, c.Path)
+	defer func() {
+		if parents && err != nil {
+			err = errors.Join(errParentsCreated, err)
+		}
+	}()
+	if err != nil {
 		return nil, err
 	}
 	f, err := root.OpenFile(c.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}
-	fileChanged(ctx, "files", "")
 	if err = finishCreatedFile(f, c.Content); err != nil {
-		return nil, errors.Join(errFileUnknown, err)
+		return nil, err
 	}
 	return c.Content, nil
 }
@@ -86,7 +100,7 @@ type createdFileWriter interface {
 	Close() error
 }
 
-// Sync and close are independent evidence; both are attempted after short writes.
+// Once open succeeded, write/sync/close failures cannot prove no file effect.
 func finishCreatedFile(f createdFileWriter, content []byte) error {
 	n, writeErr := f.Write(content)
 	if writeErr == nil && n != len(content) {
@@ -94,7 +108,30 @@ func finishCreatedFile(f createdFileWriter, content []byte) error {
 	}
 	syncErr := f.Sync()
 	closeErr := f.Close()
-	return errors.Join(writeErr, syncErr, closeErr)
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		return errors.Join(errFileWriteUnknown, err)
+	}
+	return nil
+}
+
+// Callers validate existing path components before this sequential creation.
+func createWorkspaceParents(root *os.Root, name string) (created bool, err error) {
+	parts := strings.Split(filepath.ToSlash(name), "/")
+	prefix := ""
+	for _, part := range parts[:len(parts)-1] {
+		prefix = filepath.Join(prefix, part)
+		if _, err = root.Lstat(prefix); err == nil {
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return created, err
+		}
+		if err = root.Mkdir(prefix, 0700); err != nil {
+			return created, err
+		}
+		created = true
+	}
+	return created, nil
 }
 
 func validateWorkspacePath(workspace, name string) error {

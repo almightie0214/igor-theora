@@ -48,7 +48,7 @@ func (s *Store) ToolContextMessage(ctx context.Context, lane LaneRef, run AgentR
 		if err := tx.QueryRowContext(ctx, `SELECT receipt,source FROM studio_tool_calls WHERE run_id=? AND call_id=?`, run, call).Scan(&raw, &source); err != nil {
 			return err
 		}
-		if err := decodeConfirmedFileResult(ctx, tx, run, call, raw, &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			return err
 		}
 		if r.Run != run || r.Call != call {

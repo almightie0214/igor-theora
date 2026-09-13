@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func admitDetailFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, tools ...crew.ToolID) studio.RunManifest {
+func admitDetailFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest) studio.RunManifest {
 	t.Helper()
 	ctx := context.Background()
 	publish := crewRuntimeFixture(t)
@@ -19,7 +19,7 @@ func admitDetailFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(publish.Registry.Roles[0].ID), Tools: tools}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
+	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: "project", Revision: revision.Revision, ConfigDigest: revision.Digest, Agent: crew.AgentID(publish.Registry.Roles[0].ID)}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "initial", Budget: studio.BudgetSnapshot{Source: "project"}, Output: flow.Port{Name: "out", Type: "text", Version: 1}, Outcome: "done"}
 	m, err := rt.agents.admit(ctx, q, b)
 	if err != nil {
 		t.Fatal(err)

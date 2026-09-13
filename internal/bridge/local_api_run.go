@@ -20,7 +20,6 @@ type localRunQuery struct {
 
 func (h *LocalAPI) runRoutes(rt *bridgeRuntime) {
 	h.messageRoutes(rt)
-	h.fileToolRecoveryRoutes(rt)
 	h.routes["/api/run/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localRunQuery) (any, error) {
 		return rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.Run)
 	})}
