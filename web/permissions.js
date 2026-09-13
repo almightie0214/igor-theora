@@ -55,6 +55,11 @@ export function mountPermissions(root, taskName, { compact = false, recoveryKey 
     line(form, `승인할 작업 경로 범위: ${preview.Approval.Scope.WorktreeRoot}`);
     line(form, `승인할 임시 경로 범위: ${preview.Approval.Scope.ScratchRoot}`);
     line(form, `허용 동작: ${preview.Approval.Scope.Kinds.map(kind => kind === 'gate' ? '구조 검증' : '코드·명령 실행').join(', ')}`);
+    if (preview.Approval.Scope.Repair) {
+      const repair = preview.Approval.Scope.Repair;
+      const actions = {reprepare:'새 통합 후보 준비',original_implementer_resume:'기존 구현자가 충돌 수정',isolated_fixer:'독립 Fixer가 충돌 수정'};
+      line(form, `통합 충돌 자동 복구: ${repair.Allowed.map(action => actions[action] || action).join(', ')} · 최대 ${repair.MaxRepairs}회. 기존 작업 범위와 누적 예산 안에서 검증·독립 리뷰를 거쳐 진행합니다.`);
+    }
     line(form, `권한 만료: ${new Date(preview.Approval.ExpiresAt).toLocaleString()} · 이 확인 화면은 ${new Date(preview.ValidUntil).toLocaleTimeString()}까지 유효합니다.`);
     const details = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = '실행 환경의 제한'; details.append(summary); line(details,target.Profile.Limits); line(details,target.Profile.RiskNotice); form.append(details);
     const label = document.createElement('label'), ack = document.createElement('input'); ack.type = 'checkbox'; ack.required = true; ack.disabled = disabled; label.append(ack,document.createTextNode('경로·허용 동작·유효 기간과 접근 위험을 확인했습니다.')); form.append(label);

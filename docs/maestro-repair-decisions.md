@@ -24,6 +24,8 @@ command, err := incidents.DecideRepair(ctx, peer, project, notification, assessm
 기존 policy/scope/authority/budget reference, 남은 repair 횟수, 허용 action과 구현 lineage를
 받는다. 현재 head는 Studio의 Git 관측으로 얻어야 하며 conflict 당시 H로 추측하지 않는다.
 Flow budget과 Studio 누적 usage를 확인한 trusted composition만 이 입력을 구성한다.
+`BudgetAvailable`은 현재 Studio accounting head·누적 사용량과 Flow ceiling을 읽은 결과다.
+조회/전송 실패나 손상된 owner evidence를 false 또는 빈 reference로 대신하지 않는다.
 `RemainingRepairs`는 명시적인 repair admission 예산이며 Agent step cap이나 예산 충전이 아니다.
 현재 revision과 accepted analysis revision이 다르면 `ErrRevisionConflict`로 실패 폐쇄한다.
 후속 적용 시점의 경합은 Flow가 다시 검증해야 한다.
@@ -88,10 +90,33 @@ head/revision/권한으로 새 결정을 만들지 않고 원 command만 재전�
 
 이 receipt는 제한된 Graph 복구 명령의 적용 근거이며 incident 해결·Task 성공이나 Git 게시 근거가 아니다.
 `park`/`user_decision`도 한 source의 봉인된 결정이므로 이후 관측 변화만으로 자동 재결정하지 않는다.
-새 의미적 결정을 기존 delivery replay에 섞지 않는다. Production process peer는 notification/분석
-요청과 관측을 연결한다. 일반 Task의 Conductor binding, accepted 분석 뒤 owner assessment를
-구성해 `DeliverRepair`를 자동 호출하는 controller와 repair dispatch는 별도 연결 범위로
-[#248](https://github.com/almightie0214/igor-theora/issues/248)에 남는다.
+새 의미적 결정을 기존 delivery replay에 섞지 않는다. Production process peer의 `ReconcileRepairs`는
+저장된 command를 먼저 찾아 fresh assessment 없이 정확히 재전송한다. 아직 command가 없을 때만
+accepted 분석을 확인하고 private Bridge `repair/assessment`를 읽어 `DeliverRepair`를 호출한다.
+조회/전송 오류는 재시도할 관측 실패이며 영구 park를 만들지 않는다. 실패한 incident가 다른
+incident의 전달을 막지 않는다. `DecisionState=applied`는 결정 적용이며 Fix 완료·incident 해결이 아니다.
+
+Bridge는 Flow read snapshot의 현재 source·Graph·scope membership·repair/round 예산·실제 구현
+input을 읽고 Studio의 원 구현 manifest·현재 accounting head·Tool/HTTP 종료 evidence를 대조한다.
+원 Prepare intent와 retained failure에서 target의 Key/Ref 및 물리 repository/identity 전체를
+확인한다. 같은 별칭의 다른 bare target에 예전 분석을 적용하지 않는다. 현재 head는 이 pin의
+Studio 관측으로 얻는다. 원 구현자의 정확한 Crew identity/도구를 현재 권한과 대조하며, isolated
+Fixer도 실제 dispatch가 선택하는 동일 Agent의 권한만 사용한다. private checkpoint는 전달하지 않는다.
+
+실제 자동 적용에는 최초 Task 위임에 봉인된 `Repair` policy와 현재 host authority가 필요하다.
+정책 reference 자체나 Conductor 제안은 승인 evidence가 아니다. Repair 없는 Task는 nil을 생략하는
+canonical 표현을 유지하며 기존 Graph에 정책을 자동 추가하지 않는다. 새 정책·범위 변경은 위임
+digest를 바꾸므로 기존 grant로 실행할 수 없다. 신규 일반 Task의 정책 공급과 실제 Fix/workspace
+실행은 [#248](https://github.com/almightie0214/igor-theora/issues/248)의 연결을 따른다.
+
+Private `repair/apply`는 Flow의 기존 exact receipt를 먼저 회수한다. Fresh 적용만 현재 owner proof를
+재검사하며 Flow transaction도 현재 scope membership·Graph·정책·효과·budget을 검사한다.
+assessment 뒤 Task가 scope에서 제외되면 Graph delta를 거부한다. 이미 적용한 명령은 그 뒤의
+scope/위임/target 변경으로 receipt 복구가 막히지 않는다.
+
+이 의미 판단은 최초 위임 안의 bootstrap conflict에 한정된다. 목표·추가 권한·integration policy
+변경은 typed `user_decision`, 일반 Graph redesign은 `graph_redesign_unsupported`로 남긴다.
+#252의 일반 Maestro 재설계 방향이나 #11의 범용 판단·적용 전체를 완료한 것은 아니다.
 
 ## 검증 evidence
 

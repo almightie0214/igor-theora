@@ -11,12 +11,15 @@ import (
 // Observation is presentation evidence, not supervisor health or repair authority.
 // Commands/claim tokens remain in the private durable incident record.
 type Observation struct {
-	Identity     string
-	Source       string
-	Goal         flow.GoalID
-	Task         flow.TaskID
-	State        IncidentState
-	AnalysisNode flow.NodeID
+	Identity       string
+	Source         string
+	Goal           flow.GoalID
+	Task           flow.TaskID
+	State          IncidentState
+	AnalysisNode   flow.NodeID
+	DecisionAction flow.ConflictRepairAction `json:",omitempty"`
+	DecisionState  string                    `json:",omitempty"`
+	DecisionReason string                    `json:",omitempty"`
 }
 
 func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.ProjectKey) ([]Observation, error) {
@@ -25,15 +28,15 @@ func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.Proje
 	}
 	s.writer.Lock()
 	defer s.writer.Unlock()
-	rows, err := s.db.QueryContext(ctx, "SELECT evidence FROM maestro_conflict_incidents WHERE project=? ORDER BY identity", project)
+	rows, err := s.db.QueryContext(ctx, `SELECT i.evidence,r.command,r.receipt FROM maestro_conflict_incidents i LEFT JOIN maestro_conflict_repairs r ON r.project=i.project AND r.source=i.source WHERE i.project=? ORDER BY i.identity`, project)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Observation{}
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		var raw, command, receipt []byte
+		if err := rows.Scan(&raw, &command, &receipt); err != nil {
 			return nil, err
 		}
 		var item ConflictIncident
@@ -43,6 +46,16 @@ func (s *ConflictIncidents) QueryProject(ctx context.Context, project flow.Proje
 		observation := Observation{Identity: item.Identity, Source: item.Source.Identity, Goal: item.Source.Goal, Task: item.Source.Task, State: item.State}
 		if item.Analysis != nil {
 			observation.AnalysisNode = item.Analysis.Node
+		}
+		if command != nil {
+			delivery, err := decodeRepairDelivery(project, item.Source.Identity, command, receipt)
+			if err != nil {
+				return nil, err
+			}
+			observation.DecisionAction, observation.DecisionReason, observation.DecisionState = delivery.Command.Action, delivery.Command.Reason, "pending_delivery"
+			if delivery.Receipt != nil {
+				observation.DecisionState = "applied"
+			}
 		}
 		out = append(out, observation)
 	}

@@ -25,6 +25,7 @@ type RepairAssessment struct {
 	Revision                                                             flow.GraphRevision
 	Target, Head                                                         string
 	EffectsSettled                                                       bool
+	BudgetAvailable                                                      bool
 	PolicyReference, ScopeReference, AuthorityReference, BudgetReference string
 	RemainingRepairs                                                     uint32
 	WithinScope                                                          bool
@@ -145,6 +146,9 @@ func repairPolicyBlock(a RepairAssessment) (flow.ConflictRepairAction, string) {
 	}
 	if a.RemainingRepairs == 0 {
 		return flow.ConflictPark, "repair_budget_exhausted"
+	}
+	if !a.BudgetAvailable {
+		return flow.ConflictPark, "resource_budget_exhausted"
 	}
 	if !repairHeadKnown(a.Head) {
 		return flow.ConflictPark, "current_head_unavailable"

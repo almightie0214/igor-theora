@@ -23,6 +23,7 @@ func repairFixture(t *testing.T) (*ConflictIncidents, *conflictPeer, RepairAsses
 	}
 	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "local conflict", SourceNotification: "source", ExpectedRevision: 2, Target: peer.n.Target, Head: peer.n.Evidence.Head, Implementation: peer.n.Evidence.ImplementationCommit, MergeBases: peer.n.Evidence.MergeBases, EvidenceReference: "conflict-object", EffectState: "ended", Action: crew.RepairOriginalImplementer, Rationale: "preserve existing behavior"}
 	a := RepairAssessment{Project: "p", Goal: "g", Task: "t", Notification: "source", Revision: peer.revision, Target: peer.n.Target, Head: peer.n.Evidence.Head, EffectsSettled: true, PolicyReference: "repair-policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", RemainingRepairs: 2, WithinScope: true, Allowed: []flow.ConflictRepairAction{flow.ConflictReprepare, flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}, Lineage: flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "analysis-run", PreviousRun: "studio-implementation", PreviousNodeRun: "flow-implementation", ImplementationDigest: sha256.Sum256([]byte("implementation"))}}
+	a.BudgetAvailable = true
 	setRepairProposal(t, peer, p)
 	return s, peer, a, p
 }

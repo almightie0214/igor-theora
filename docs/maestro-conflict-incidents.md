@@ -2,7 +2,8 @@
 
 이 문서는 Maestro의 durable conflict incident와 Flow 진단 command/query 연결을 설명한다.
 설계 권한은 [Maestro bootstrap conflict 복구](maestro.md#bootstrap-integration-conflict-복구)에 있다.
-Repair 결정·적용, provider 실행, process control transport와 supervisor health는 이 owner의 책임이 아니다.
+제한된 repair 결정과 영속 전달은 같은 incident owner가 담당한다. 실제 Graph 적용은 Flow,
+provider/Fix 실행은 Studio가 담당하며 semantic 오류를 supervisor health 실패로 해석하지 않는다.
 
 ## Public boundary와 저장
 
@@ -68,13 +69,16 @@ loopback HTTP로 연결한다. Watchdog는 semantic DB·Flow·Crew에 의존하�
 분석 command를 봉인·전송한다. 오류는 semantic 관측이며 Bridge health 실패로 올리지 않는다.
 Maestro의 읽기 관측은 private peer로 Bridge의 UI projection에 전달하며 5초간 갱신되지 않으면
 stale/query failure로 표시한다. 원본 incident와 command는 Maestro에만 저장된다.
+accepted 분석 뒤에는 현재 owner assessment를 읽고 제한된 repair 결정을 봉인·전달한다.
+봉인된 명령은 새 head/Crew/assessment 조회보다 replay가 우선이며 조회 실패를 영구 park로 바꾸지 않는다.
+`DecisionState=pending_delivery/applied`와 action/reason은 결정 전달의 관측이며 Task 성공이 아니다.
 
 `TestMaestroProcessPeerConsumesConflictAndReplaysAfterCrash`는 격리된 기존 owner conflict fixture를
 실제 Maestro/Bridge CLI가 소비해 단일 analysis를 만들고 child crash 뒤 재사용하는 것을 확인한다.
 fixture의 사전 conflict 상태는 실제 모델/merge 성공 근거가 아니다. integration target이 설정된
 새 일반 Task는 분석 policy를 포함하고 owner가 만든 분석 Node를 canonical Conductor의 기존
 dispatch에 연결한다. 기존 Graph의 policy를 자동 변환하지 않는다. 실제 분석 실행 검증과 owner
-관측을 모으는 자동 repair assessment/delivery는 후속 연결 범위다.
+현재 owner 관측을 모으는 자동 assessment/delivery는 아래의 제한된 결정·영속 전달 경계를 소비한다.
 기존 Flow claim이 분석 Node를 실행하는 유일한 경계이며 별도 runner는 없다.
 [`DecideRepair`의 제한된 repair 결정](maestro-repair-decisions.md)은 `Query`의 source/command/receipt와
 `ObserveAnalysis`의 accepted proposal을 소비한다. 새로운 revision으로 재결정하는 정책은 이

@@ -27,6 +27,10 @@ func (s *LocalAPIServer) connectMaestro(c LocalAPIConfig) error {
 	projection := &maestroProjection{project: c.Project}
 	s.handler.config.MaestroQuery = projection.query
 	peer.maestroRoutes(s.runtime.root.flow, projection)
+	peer.routes["/internal/maestro/repair/assessment"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) { return s.assessConflictRepair(ctx, q) })}
+	peer.routes["/internal/maestro/repair/apply"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ConflictRepairCommand) (any, error) {
+		return s.applyMaestroRepair(ctx, c)
+	})}
 	peer.changed = func() {
 		if s.development != nil {
 			s.development.signal.wake()
@@ -55,7 +59,9 @@ func (h *LocalAPI) maestroRoutes(owner flow.Root, projection *maestroProjection)
 	h.routes["/internal/maestro/conflicts"] = localRoute{execute: localCommand(func(ctx context.Context, q struct {
 		Project        flow.ProjectKey
 		Unacknowledged bool
-	}) (any, error) { return owner.QueryIntegrationConflicts(ctx, q.Project, q.Unacknowledged) })}
+	}) (any, error) {
+		return owner.QueryIntegrationConflicts(ctx, q.Project, q.Unacknowledged)
+	})}
 	h.routes["/internal/maestro/bundle"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
 		return owner.QueryBundle(ctx, q.Project, q.Goal, q.Revision)
 	})}
@@ -64,9 +70,6 @@ func (h *LocalAPI) maestroRoutes(owner flow.Root, projection *maestroProjection)
 	})}
 	h.routes["/internal/maestro/analysis/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
 		return owner.QueryConflictAnalysis(ctx, q.Project, q.Command)
-	})}
-	h.routes["/internal/maestro/repair/apply"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ConflictRepairCommand) (any, error) {
-		return owner.ApplyConflictRepair(ctx, c)
 	})}
 	h.routes["/internal/maestro/observations"] = localRoute{execute: localCommand(func(_ context.Context, c struct {
 		Project flow.ProjectKey
