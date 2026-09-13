@@ -78,35 +78,28 @@ func (s *Store) TemporaryToolAdmissions(ctx context.Context, m RunManifest) (out
 	return
 }
 
-func (s *Store) admitTemporaryTool(ctx context.Context, m RunManifest, d TemporaryToolDecision) error {
-	if s.temporaryTools == nil || s.temporaryTools.Use == nil || d.Grant == "" || d.Status != "granted" {
-		return ErrConflict
+func insertTemporaryAdmission(ctx context.Context, tx *sql.Tx, a *TemporaryToolAdmission) error {
+	if a == nil {
+		return nil
 	}
-	a := TemporaryToolAdmission{m.ID, m.Digest, d}
+	var old []byte
+	err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_temporary_tool_admissions WHERE run_id=? AND grant_id=?`, a.Run, a.Decision.Grant).Scan(&old)
+	if err == nil {
+		var prior TemporaryToolAdmission
+		if json.Unmarshal(old, &prior) != nil || prior.Manifest != a.Manifest || prior.Run != a.Run || prior.Decision.Tool != a.Decision.Tool {
+			return ErrConflict
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return err
 	}
-	return s.temporaryTools.Use(ctx, m, d.Grant, func() error {
-		return s.loopTransaction(ctx, func(tx *sql.Tx) error {
-			var old []byte
-			err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_temporary_tool_admissions WHERE run_id=? AND grant_id=?`, m.ID, d.Grant).Scan(&old)
-			if err == nil {
-				// Distinct request receipts may reference the same grant. Keep the
-				// first exact admission; only identity and Tool are authoritative.
-				var prior TemporaryToolAdmission
-				if json.Unmarshal(old, &prior) != nil || prior.Manifest != m.Digest || prior.Decision.Tool != d.Tool {
-					return ErrConflict
-				}
-				return nil
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO studio_temporary_tool_admissions VALUES(?,?,?)`, m.ID, d.Grant, raw)
-			return err
-		})
-	})
+	_, err = tx.ExecContext(ctx, `INSERT INTO studio_temporary_tool_admissions VALUES(?,?,?)`, a.Run, a.Decision.Grant, raw)
+	return err
 }
 
 func (s *Store) admittedToolNames(ctx context.Context, m RunManifest, current bool) ([]string, error) {
@@ -155,12 +148,22 @@ func (s *Store) temporaryToolUse(ctx context.Context, m RunManifest, tool string
 	if err != nil {
 		return err
 	}
+	denied := errors.New("Tool denied")
 	for _, a := range admissions {
-		if a.Decision.Tool == tool {
-			return s.temporaryTools.Use(ctx, m, a.Decision.Grant, apply)
+		if a.Decision.Tool != tool {
+			continue
 		}
+		entered := false
+		err := s.temporaryTools.Use(ctx, m, a.Decision.Grant, func() error { entered = true; return apply() })
+		if entered {
+			return err
+		}
+		if err == nil {
+			return ErrConflict
+		}
+		denied = err
 	}
-	return errors.New("Tool denied")
+	return denied
 }
 
 func (s *Store) dispatchTemporaryRequest(ctx context.Context, c ToolCall, m RunManifest) (out ToolResult, err error) {
@@ -171,18 +174,40 @@ func (s *Store) dispatchTemporaryRequest(ctx context.Context, c ToolCall, m RunM
 	if err != nil {
 		return out, err
 	}
+	if d.Tool != c.RequestedTool {
+		return out, ErrConflict
+	}
+	if d.Status == "denied" {
+		return s.recordTemporaryResponse(ctx, c, d, nil, "")
+	}
+	if d.Status != "granted" || d.Grant == "" || s.temporaryTools.Use == nil {
+		return out, ErrConflict
+	}
+	entered := false
+	err = s.temporaryTools.Use(ctx, m, d.Grant, func() error {
+		entered = true
+		var e error
+		out, e = s.recordTemporaryResponse(ctx, c, d, &TemporaryToolAdmission{m.ID, m.Digest, d}, "")
+		return e
+	})
+	if entered {
+		return out, err
+	}
+	if err == nil {
+		return out, ErrConflict
+	}
+	return s.recordTemporaryResponse(ctx, c, d, nil, err.Error())
+}
+
+// The application and this exact command's receipt commit together. Response
+// loss can replay that receipt without consulting present authority. A different
+// request sharing a grant still goes through Crew.Use before writing its result.
+func (s *Store) recordTemporaryResponse(ctx context.Context, c ToolCall, d TemporaryToolDecision, admission *TemporaryToolAdmission, cause string) (out ToolResult, err error) {
 	response := struct {
 		Decision TemporaryToolDecision
 		Applied  bool
 		Error    string
-	}{Decision: d}
-	if d.Status == "granted" {
-		if err := s.admitTemporaryTool(ctx, m, d); err != nil {
-			response.Error = err.Error()
-		} else {
-			response.Applied = true
-		}
-	}
+	}{Decision: d, Applied: admission != nil, Error: cause}
 	raw, err := json.Marshal(response)
 	if err != nil {
 		return out, err
@@ -204,6 +229,9 @@ func (s *Store) dispatchTemporaryRequest(ctx context.Context, c ToolCall, m RunM
 			return json.Unmarshal(stored, &out)
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		if e := insertTemporaryAdmission(ctx, tx, admission); e != nil {
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt,source) VALUES(?,?,?,?,?)`, c.Run, c.ID, digest[:], receipt, raw)

@@ -157,7 +157,7 @@ func TestTemporaryToolApplicationSurvivesLostResponse(t *testing.T) {
 		Use: func(_ context.Context, _ RunManifest, _ string, apply func() error) error {
 			err := apply()
 			cancel()
-			return err
+			return errors.Join(err, context.Canceled)
 		},
 	}
 	s.BindTemporaryTools(port)

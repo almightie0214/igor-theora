@@ -69,8 +69,11 @@ Crew 판단만 요청하며, 실행 적용은 Studio의 native 요청 처리 경
 요청한다. 회수와 원 receipt는 한 transaction에서 보존한다.
 
 Studio는 Crew의 유효성 검사 아래 `studio_temporary_tool_admissions`에 추가 Tool admission을
-append-only로 저장한다. 같은 grant의 재적용은 첫 admission을 재사용한다. 모델 요청마다
-유효한 Tool 집합을 계산하고 목록이 달라지면 기존 보호 문맥을 새 호출에 다시 연결한다.
+append-only로 저장한다. 같은 grant의 재적용은 첫 admission을 재사용한다.
+각 요청의 정확한 payload에 묶인 결과 receipt는 해당 admission과 같은 transaction에서 저장한다.
+응답 유실 뒤에는 현재 권한과 독립적으로 이 receipt를 반환하며 다른 요청의 성공을 대신 사용하지 않는다.
+실제 사용은 현재 유효한 grant를 선택하되 효과가 시작된 뒤의 오류를 다른 grant로 재시도하지 않는다.
+모델 요청마다 유효한 Tool 집합을 계산하고 목록이 달라지면 기존 보호 문맥을 새 호출에 다시 연결한다.
 원 admission snapshot, Run, Agent Lane, workspace, 대화와 누적 사용량은 그대로 보존한다.
 원 설정의 authority digest를 덮어쓰거나 Agent 권한을 영구 변경하지 않는다.
 `/api/run/agent/query`는 이 추가 admission과 원 Crew 판단 evidence를 함께 제공한다.
