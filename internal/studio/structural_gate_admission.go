@@ -37,6 +37,9 @@ func (s *Store) authorizeStructuralGate(ctx context.Context, c StructuralGateCom
 		if p == nil {
 			return errors.New("explicit gate process approval required")
 		}
+		if err := validateGateDelegatedApproval(ctx, tx, *p, c); err != nil {
+			return err
+		}
 		approval = *p
 		return validateApproval(p.Payload)
 	})

@@ -14,6 +14,8 @@ const ProcessRiskRevision = "studio-process-profiles/v1"
 // ApprovalCommand is supplied only by an authenticated Project operator, never
 // by the Agent or model. No public HTTP approval endpoint is exposed here.
 type ApprovalCommand struct {
+	DelegationID    string                  `json:",omitempty"`
+	Binding         DelegatedProcessBinding `json:",omitzero"`
 	Project         string
 	Command         string
 	Approver        string
@@ -34,6 +36,9 @@ type ProcessApproval struct {
 }
 
 func validateApproval(c ApprovalCommand) error {
+	if (c.DelegationID == "") != (c.Binding == (DelegatedProcessBinding{})) {
+		return ErrProcessAuthority
+	}
 	for _, key := range []string{c.Project, c.Command, c.Approver, c.PolicyRevision} {
 		if !validKey(key) {
 			return errors.New("invalid approval identity")
@@ -52,6 +57,9 @@ func validateApproval(c ApprovalCommand) error {
 // ApproveProcess atomically selects the exact profile and explicitly approves its
 // notice/scope. No separate mutable default can silently broaden this approval.
 func (s *Store) ApproveProcess(ctx context.Context, caller ProcessCaller, c ApprovalCommand) (out ProcessApproval, err error) {
+	if c.DelegationID != "" || c.Binding != (DelegatedProcessBinding{}) {
+		return out, ErrProcessAuthority
+	}
 	if err = caller.validate(c.Project); err != nil {
 		return out, err
 	}
@@ -146,12 +154,26 @@ func loadAdmissionApproval(ctx context.Context, tx *sql.Tx, project string, scop
 		return nil, e
 	}
 	a.Digest = sha256.Sum256(data)
-	c := a.Payload
-	if e = validateApproval(c); e != nil {
+	if e = validateExecutionApproval(ctx, tx, a.Payload, project, scope); e != nil {
 		return nil, e
 	}
-	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
-		return nil, errors.New("approval binding or lifetime mismatch")
-	}
 	return &a, nil
+}
+
+func validateExecutionApproval(ctx context.Context, tx *sql.Tx, c ApprovalCommand, project string, scope ExecutionScope) error {
+	if c.DelegationID != "" {
+		if err := validateApprovalDelegation(ctx, tx, c); err != nil {
+			return err
+		}
+	}
+	if c.DelegationID != "" && (c.Binding.Workspace != scope.Workspace || c.Binding.Scratch != scope.Scratch) {
+		return ErrProcessAuthority
+	}
+	if err := validateApproval(c); err != nil {
+		return err
+	}
+	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
+		return errors.New("approval binding or lifetime mismatch")
+	}
+	return nil
 }
