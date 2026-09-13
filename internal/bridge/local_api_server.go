@@ -27,6 +27,7 @@ type LocalAPIServer struct {
 	development  *developmentSession
 	closeRuntime func() error
 	failed       chan error
+	maestro      *LocalAPI
 }
 
 // StartLocalAPI binds an OS-selected port on IPv4 loopback only. External listen
@@ -80,6 +81,11 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		return nil, "", err
 	}
 	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{}), closeRuntime: closeRuntime, failed: make(chan error, 1)}
+	if err := s.connectMaestro(apiConfig); err != nil {
+		listener.Close()
+		handler.Close()
+		return nil, "", err
+	}
 	if development != nil {
 		execution, cancel := context.WithCancel(ctx)
 		s.development = &developmentSession{rt: rt, config: *development, gates: make(map[string]*sessionGate), done: make(chan struct{}), cancel: cancel}
@@ -87,7 +93,7 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		handler.developmentRoutes(s.development)
 		go s.development.run(execution)
 	}
-	s.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
+	s.server = &http.Server{Handler: http.HandlerFunc(s.serveHTTP), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		err := s.server.Serve(listener)
@@ -131,6 +137,9 @@ func (s *LocalAPIServer) shutdown() {
 			serveErr = nil
 		}
 		s.handler.Close()
+		if s.maestro != nil {
+			s.maestro.Close()
+		}
 		if s.development != nil {
 			<-s.development.done
 		}

@@ -53,13 +53,27 @@ Source의 H는 conflict 당시 관측일 뿐 현재 Git head 확인이 아니다
 
 ## Process 경계와 후속 소비
 
-기존 `internal/maestro` supervisor와 `cmd/maestro`의 database-free 의존성 경계는 유지한다.
+기존 `internal/maestro` watchdog의 database-free 의존성 경계는 유지한다.
 의미적 기능은 `internal/maestro/incident`에 분리하며 import gate는 이 owner의 Flow typed dependency만
 허용한다. 기존 `bridgewire` lifecycle frame에 의미적 payload를 섞지 않는다.
 
-현재 제공하는 것은 in-process typed composition boundary이며 production process 간 RPC/polling이나
-Conductor provider dispatch를 활성화하지 않는다. 기존 Flow claim이 분석 Node를 실행하는 유일한
-경계다. 후속 composition의 remote adapter는 동일 command/receipt identity와 scope를 보존해야 한다.
+`cmd/maestro`는 API 기동 시 별도 `data-dir/maestro`의 OS exclusive lease와 Maestro DB를 열고
+`RunProcessPeer`를 실행한다. Bridge는 별도 상속 pipe에 process peer의 origin/project/bearer를
+전달한다. UI bearer와 peer bearer는 서로 다른 route에 적용되며 local-no-auth도 private peer
+인증을 해제하지 않는다. Bridge DB를 다른 process에서 열지 않고 기존 Flow typed command/query를
+loopback HTTP로 연결한다. Watchdog는 semantic DB·Flow·Crew에 의존하지 않는다.
+
+실제 process peer는 Bridge 세대가 바뀌면 새 endpoint로 재연결하며 주기적으로 `Reconcile`을
+호출한다. 저장된 notification을 수집하고, graph에 기존 ConflictAnalysis policy가 있으면 exact
+분석 command를 봉인·전송한다. 오류는 semantic 관측이며 Bridge health 실패로 올리지 않는다.
+Maestro의 읽기 관측은 private peer로 Bridge의 UI projection에 전달하며 5초간 갱신되지 않으면
+stale/query failure로 표시한다. 원본 incident와 command는 Maestro에만 저장된다.
+
+`TestMaestroProcessPeerConsumesConflictAndReplaysAfterCrash`는 격리된 기존 owner conflict fixture를
+실제 Maestro/Bridge CLI가 소비해 단일 analysis를 만들고 child crash 뒤 재사용하는 것을 확인한다.
+fixture의 사전 conflict 상태는 실제 모델/merge 성공 근거가 아니다. 일반 Task Conductor binding,
+실제 분석 실행과 owner 관측을 모으는 자동 repair assessment/delivery는 후속 연결 범위다.
+기존 Flow claim이 분석 Node를 실행하는 유일한 경계이며 별도 runner는 없다.
 [`DecideRepair`의 제한된 repair 결정](maestro-repair-decisions.md)은 `Query`의 source/command/receipt와
 `ObserveAnalysis`의 accepted proposal을 소비한다. 새로운 revision으로 재결정하는 정책은 이
 소비자의 자동 replay에 넣지 않는다.

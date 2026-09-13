@@ -21,6 +21,8 @@ import (
 // session. No bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
 	Development *ProjectDevelopmentConfig
+	// MaestroSession is a private process pipe, never JSON or an HTTP grant.
+	MaestroSession io.Writer `json:"-"`
 	// Temporary, explicit host opt-in for local development. Never HTTP input.
 	LocalAuthBypass bool `json:"-"`
 	ListenPort      int  `json:"-"`

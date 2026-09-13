@@ -15,6 +15,7 @@ type APIConfig struct {
 	Port        int
 	LocalNoAuth bool
 	Session     *os.File
+	PeerSession *os.File
 }
 
 func ResolveAPIConfig(path string, capacity, port int, bypass bool, handle uint64) (*APIConfig, error) {
@@ -72,6 +73,10 @@ func configureAPIChild(command *exec.Cmd, c *APIConfig) error {
 	} else {
 		handle := inheritAPISession(command, c.Session)
 		command.Args = append(command.Args, "--session-channel", strconv.FormatUint(uint64(handle), 10))
+	}
+	if c.PeerSession != nil {
+		handle := inheritAPISession(command, c.PeerSession)
+		command.Args = append(command.Args, "--maestro-channel", strconv.FormatUint(uint64(handle), 10))
 	}
 	return nil
 }

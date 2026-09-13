@@ -113,6 +113,9 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	}
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err == nil {
+		command, err = a.captureConflictAnalysis(ctx, q, m, command)
+	}
+	if err == nil {
 		command, err = a.captureConflictResult(ctx, q, binding, m, command)
 	}
 	if err != nil {
