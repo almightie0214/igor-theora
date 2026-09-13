@@ -31,18 +31,27 @@ func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.Goa
 		if b.Development == nil {
 			return studio.ProcessDelegationScope{}, studio.ErrConflict
 		}
-		intent, err := s.rt.root.flow.TaskIntentDigest(ctx, bundle.Project, goal, task)
-		if err != nil {
-			return studio.ProcessDelegationScope{}, err
-		}
+		intent := flow.TaskIntentDigest(bundle, t)
 		kinds := []string{"gate"}
 		if b.ProcessTools || config.Stages[flow.DevelopmentFix].ProcessTools {
 			kinds = append(kinds, "process")
 		}
 		d := b.Development
-		return studio.ProcessDelegationScope{Goal: string(goal), Task: string(task), IntentDigest: intent, Repository: d.Repository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, Target: d.Target, Kinds: kinds}, nil
+		return studio.ProcessDelegationScope{Repair: delegationRepairPolicy(t.Graph), Goal: string(goal), Task: string(task), IntentDigest: intent, Repository: d.Repository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, Target: d.Target, Kinds: kinds}, nil
 	}
 	return studio.ProcessDelegationScope{}, sql.ErrNoRows
+}
+
+func delegationRepairPolicy(g flow.ExecutionGraph) *studio.DelegatedRepairPolicy {
+	if g.Development == nil || g.Development.ConflictRepair == nil {
+		return nil
+	}
+	p := g.Development.ConflictRepair
+	out := &studio.DelegatedRepairPolicy{PolicyReference: p.PolicyReference, ScopeReference: p.ScopeReference, AuthorityReference: p.AuthorityReference, BudgetReference: p.BudgetReference, MaxRepairs: p.MaxRepairs}
+	for _, action := range p.Allowed {
+		out.Allowed = append(out.Allowed, string(action))
+	}
+	return out
 }
 
 func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.ExecutionRequest, req crew.ResolveRequest, kind string, execution studio.ExecutionScope, gate *studio.StructuralGateCommand) (studio.ProcessApproval, studio.ProcessDelegation, error) {

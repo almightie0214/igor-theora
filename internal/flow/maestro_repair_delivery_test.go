@@ -36,6 +36,7 @@ func TestMaestroRepairDeliveryActualFlowReopen(t *testing.T) {
 	a := maestro.RepairAssessment{Project: n.Project, Goal: n.Goal, Task: n.Task, Notification: n.Identity, Revision: analysis.Revision,
 		Target: n.Target, Head: n.Evidence.Head, EffectsSettled: true, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget",
 		RemainingRepairs: 2, WithinScope: true, Allowed: []flow.ConflictRepairAction{flow.ConflictReprepare}}
+	a.BudgetAvailable = true
 	peer := &lostRepairResponse{Root: r}
 	if _, err := s.DeliverRepair(ctx, peer, n.Project, n.Identity, a); err == nil {
 		t.Fatal("response loss hidden")

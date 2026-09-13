@@ -23,7 +23,7 @@ func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) bud
 	return newProductPipelineFixture(t, false, assess)
 }
 
-func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
+func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetplan.Request) budgetplan.Assessment, configure ...func(*LocalAPIConfig)) *sessionFixture {
 	t.Helper()
 	rt, _ := developmentRuntimeWithReview(t, nil, process)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
@@ -37,6 +37,9 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
 		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
 	api.Development.ProcessTools = process
+	for _, set := range configure {
+		set(&api)
+	}
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
