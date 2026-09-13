@@ -64,14 +64,14 @@ func planNativeTurn(request InvocationRequest, events []InvocationEvent) ([]Tool
 	if result.Terminal.Reason != "completed" {
 		return nil, nil, ErrConflict
 	}
-	var output LoopOutput
-	if err := strictNativeJSON(text.Bytes(), &output); err != nil {
+	output, err := decodeRoleSubmission(text.Bytes(), request.OutputContract)
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := validateLoopOutput(&output, request.OutputContract); err != nil {
+	if err := validateLoopOutput(output, request.OutputContract); err != nil {
 		return nil, nil, err
 	}
-	return nil, &output, nil
+	return nil, output, nil
 }
 
 func strictNativeJSON(raw []byte, target any) error {
