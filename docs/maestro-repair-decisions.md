@@ -118,6 +118,13 @@ scope/위임/target 변경으로 receipt 복구가 막히지 않는다.
 변경은 typed `user_decision`, 일반 Graph redesign은 `graph_redesign_unsupported`로 남긴다.
 #252의 일반 Maestro 재설계 방향이나 #11의 범용 판단·적용 전체를 완료한 것은 아니다.
 
+후속 branch의 실제 `ConfirmIntegration`이 완료될 때, Flow는 같은 branch로 이어지는 영속 repair
+receipt와 원 conflict source를 대조해 정산된 과거 Prepare의 현재 node projection만
+`conflict_repair_completed`로 skip한다. 원 Run/result/Artifact와 Graph 정의는 수정하지 않는다.
+수정 실행 중에는 원 source가 parked인 상태를 유지하므로 Fix claim과 reservation release의 검증은
+유지된다. 미정산·실행 중인 source, 다른 Run/branch/target에는 이 projection 마감을 적용하지 않는다.
+일반 Task의 all-terminal 완료 조건은 그대로 유지한다.
+
 ## 검증 evidence
 
 M7-T09 base는 `55e8e81b97e96dd1e1a89537a7848cb075f92576`이다. Worker는 commit/head를 만들지

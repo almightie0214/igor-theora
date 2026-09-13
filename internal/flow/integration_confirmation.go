@@ -67,6 +67,9 @@ func (r Root) ConfirmIntegration(ctx context.Context, c ConfirmIntegrationComman
 			if err != nil {
 				return err
 			}
+			if err = completeConfirmedConflictSources(ctx, tx, q); err != nil {
+				return err
+			}
 			if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
 				return err
 			}
