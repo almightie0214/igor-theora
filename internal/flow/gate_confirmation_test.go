@@ -37,6 +37,12 @@ func confirmationGateFixture(t *testing.T) (Root, ExecutionRequest, ReviewCandid
 func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 	ctx := context.Background()
 	r, q, candidate := confirmationGateFixture(t)
+	if ok, err := r.ReserveExecutionOperation(ctx, q, "gate", "gate-repository"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := r.SettleExecutionOperation(ctx, q, "gate", false); err != nil {
+		t.Fatal(err)
+	}
 	result := successResult(q)
 	result.CommandID, result.ResultID = "stopped-gate", "stopped-gate"
 	result.Class, result.EffectState, result.Outputs = "effect_unknown", "unknown", nil

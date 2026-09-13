@@ -41,17 +41,26 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c.Outcome, c.Outputs = out.Outcome, out.Outputs
 		return c, err
 	}
+	err = a.withDevelopmentEffect(ctx, q, b.Development.Repository, "capture", func() (bool, error) {
+		var captureErr error
+		c, captureErr = a.captureDevelopmentModel(ctx, q, b, m, workspace, c)
+		return captureErr == nil, captureErr
+	})
+	return c, err
+}
+
+func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m studio.RunManifest, workspace studio.WorktreeReceipt, c flow.SettleCommand) (flow.SettleCommand, error) {
 	lease := a.developmentLease(q, workspace.Origin)
 	commit, err := studio.CommitImplementation(ctx, workspace, q.RunID, lease)
 	if err != nil {
 		return c, err
 	}
-	if stage == flow.DevelopmentFix {
+	if b.Development.Stage == flow.DevelopmentFix {
 		ref, err := a.store.CaptureFixImplementation(ctx, m, workspace, commit, lease)
 		if err != nil {
 			return c, err
 		}
-		out, err := developmentSuccess(q, stage, flow.DevelopmentFixed, ref)
+		out, err := developmentSuccess(q, b.Development.Stage, flow.DevelopmentFixed, ref)
 		c.Outputs = out.Outputs
 		return c, err
 	}
@@ -60,7 +69,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		if err != nil {
 			return c, err
 		}
-		out, err := developmentSuccess(q, stage, flow.DevelopmentImplemented, ref)
+		out, err := developmentSuccess(q, b.Development.Stage, flow.DevelopmentImplemented, ref)
 		c.Outputs = out.Outputs
 		return c, err
 	}
@@ -87,11 +96,21 @@ func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBindi
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
+	var workspace studio.WorktreeReceipt
+	err := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "workspace", func() (bool, error) {
+		var err error
+		workspace, err = a.prepareDevelopmentWorkspace(ctx, q, b, m)
+		return err == nil, err
+	})
+	return workspace, err
+}
+
+func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	d := b.Development
 	if d.Stage == flow.DevelopmentImplement && b.ImplementationPrevious != nil {
 		return a.continuedImplementationWorkspace(ctx, q, b)
 	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}}); err != nil {
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}}); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	var base string

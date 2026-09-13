@@ -46,7 +46,7 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 	if err := developmentInput(m, "target", &key); err != nil || key != d.Target.Key {
 		return flow.SettleCommand{}, flow.ErrInvalidResult
 	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{EffectKeys: []string{d.Repository}}); err != nil {
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}}); err != nil {
 		return flow.SettleCommand{}, err
 	}
 	head, err := studio.ObserveIntegrationHead(ctx, d.Target)
@@ -54,7 +54,13 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 		return flow.SettleCommand{}, err
 	}
 	command := studio.CandidateCommand{Workspace: studio.WorktreeCommand{Origin: developmentOrigin(q), Repository: d.Repository, Root: d.WorktreeRoot, Base: head}, Target: d.Target, TargetRef: d.Target.Ref, Strategy: studio.CandidateStrategy, Implementation: implementation}
-	outcome, output, err := PrepareIntegrationArtifact(ctx, q, command, a.developmentLease(q, command.Workspace.Origin))
+	var outcome flow.DevelopmentOutcome
+	var output flow.ArtifactOutput
+	err = a.withDevelopmentEffect(ctx, q, d.Repository, "prepare", func() (bool, error) {
+		var err error
+		outcome, output, err = PrepareIntegrationArtifact(ctx, q, command, a.developmentLease(q, command.Workspace.Origin))
+		return err == nil, err
+	})
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
@@ -75,7 +81,12 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	if command.Candidate != *prepared.Candidate || command.Workspace.Repository != b.Development.Repository {
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
-	ref, err := a.store.ExecuteStructuralGate(ctx, command, studio.StructuralGateAuthority{Lease: a.developmentLease(q, command.Workspace.Origin), Current: b.Development.GateCurrent})
+	var ref studio.StructuralGateReference
+	err := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "gate", func() (bool, error) {
+		var err error
+		ref, err = a.store.ExecuteStructuralGate(ctx, command, studio.StructuralGateAuthority{Lease: a.developmentLease(q, command.Workspace.Origin), Current: b.Development.GateCurrent})
+		return structuralGateOperationSettled(ref, err), err
+	})
 	if err != nil {
 		var notStarted *studio.GateNotStartedError
 		if errors.As(err, &notStarted) {

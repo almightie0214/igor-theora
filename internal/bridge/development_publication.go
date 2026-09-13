@@ -48,7 +48,7 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	if err != nil {
 		return flow.SettleReceipt{}, err
 	}
-	wanted := flow.ExecutionResources{EffectKeys: []string{b.Development.Repository, b.Development.Target.Key}}
+	wanted := flow.ExecutionResources{OperationKeys: []string{b.Development.Repository}, EffectKeys: []string{b.Development.Target.Key}}
 	if err = a.root.flow.ValidateExecutionResources(ctx, q, wanted); err != nil {
 		return flow.SettleReceipt{}, err
 	}
@@ -58,7 +58,12 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	}
 	acknowledged := false
 	if admission.MutationAllowed {
-		evidence, publishErr := PublishAdmittedIntegration(ctx, &admission, b.Development.Repository, b.Development.Target)
+		var evidence studio.IntegrationPublishEvidence
+		publishErr := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "publish", func() (bool, error) {
+			var err error
+			evidence, err = PublishAdmittedIntegration(ctx, &admission, b.Development.Repository, b.Development.Target)
+			return evidence.EffectState == "not_started" || err == nil && evidence.Outcome == "update_acknowledged", err
+		})
 		if evidence.Outcome == "head_changed" && evidence.EffectState == "not_started" {
 			return a.settleDevelopmentHeadChange(ctx, q, admission.Intent, evidence, settlement)
 		}
