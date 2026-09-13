@@ -445,8 +445,17 @@ func assertSessionAccounting(t *testing.T, f *sessionFixture, old, fixed studio.
 		t.Fatal("repair reset prior accounting")
 	}
 	before, after := sessionRecordedBudget(t, f, old.ID), sessionRecordedBudget(t, f, fixed.ID)
-	if before.Identity == "" || before.Identity != after.Identity || after.InputTokens <= before.InputTokens || after.OutputTokens < before.OutputTokens {
-		t.Fatal("repair did not retain and extend actual cumulative usage")
+	if before.Identity == "" || before.Identity != after.Identity || len(after.InvocationMeters) <= len(before.InvocationMeters) {
+		t.Fatal("repair did not extend the original accounting ledger")
+	}
+	if !reflect.DeepEqual(before.InvocationMeters, after.InvocationMeters[:len(before.InvocationMeters)]) {
+		t.Fatal("repair changed prior invocation receipts")
+	}
+	for _, dimension := range []string{"input", "output"} {
+		prior, current := before.InvocationMeterTotal(dimension), after.InvocationMeterTotal(dimension)
+		if prior.Value == nil || current.Value == nil || *current.Value <= *prior.Value {
+			t.Fatal("repair did not retain and extend reported usage", dimension, prior, current)
+		}
 	}
 }
 
