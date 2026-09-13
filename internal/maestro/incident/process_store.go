@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -38,13 +39,22 @@ func OpenProcessStore(ctx context.Context, directory string) (out *ProcessStore,
 	if err = lockProcessStore(out.lease); err != nil {
 		return out, err
 	}
-	out.db, err = sql.Open("sqlite", filepath.Join(directory, "maestro.sqlite3"))
+	out.db, err = sql.Open("sqlite", processDatabaseDSN(filepath.Join(directory, "maestro.sqlite3")))
 	if err != nil {
 		return out, err
 	}
 	out.db.SetMaxOpenConns(1)
 	out.Incidents, err = OpenConflictIncidents(ctx, out.db)
 	return out, err
+}
+
+func processDatabaseDSN(path string) string {
+	volume := filepath.VolumeName(path)
+	path = filepath.ToSlash(path)
+	if len(volume) == 2 && volume[1] == ':' {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
 func (s *ProcessStore) Close() error {

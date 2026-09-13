@@ -13,6 +13,27 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
+// A misconfigured analysis binding must be rejected before any model or Tool
+// executes. Result validation alone would be too late to enforce the Role.
+func validateAnalysisRole(m studio.RunManifest) error {
+	r := m.Admission.Origin.NodeRun
+	if r == nil || r.Material == nil {
+		return nil
+	}
+	var node flow.Node
+	if json.Unmarshal(r.Material.Node, &node) != nil {
+		return studio.ErrConflict
+	}
+	if node.ConflictAnalysis == nil {
+		return nil
+	}
+	var snapshot crew.SnapshotMaterial
+	if json.Unmarshal(m.Admission.Crew, &snapshot) != nil || snapshot.Role.ID != crew.RoleConductor || snapshot.Role.Output != crew.OutputRepairProposal {
+		return studio.ErrConflict
+	}
+	return nil
+}
+
 func (a *agentRuntime) captureConflictAnalysis(ctx context.Context, q flow.ExecutionRequest, m studio.RunManifest, c flow.SettleCommand) (flow.SettleCommand, error) {
 	if c.Class != "success" {
 		return c, nil

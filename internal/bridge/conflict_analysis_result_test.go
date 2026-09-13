@@ -80,3 +80,16 @@ func TestConflictProposalResultRejectsEnvelopeCorruption(t *testing.T) {
 		t.Fatal("changed result digest accepted")
 	}
 }
+
+func TestConflictAnalysisRoleRejectedBeforeExecution(t *testing.T) {
+	_, material := proposalResultFixture(t)
+	node, _ := json.Marshal(flow.Node{ID: "analysis", ConflictAnalysis: &material})
+	m := studio.RunManifest{Admission: studio.AdmissionSnapshot{Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &studio.NodeRunRequest{Material: &studio.TaskMaterial{Node: node}}}}}
+	for _, role := range []string{"implementer", "maestro-conductor"} {
+		m.Admission.Crew = []byte(`{"Role":{"ID":"` + role + `","Output":"repair_proposal"}}`)
+		err := validateAnalysisRole(m)
+		if (err == nil) != (role == "maestro-conductor") {
+			t.Fatal("analysis Role guard", role, err)
+		}
+	}
+}

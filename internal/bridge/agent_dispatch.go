@@ -107,6 +107,9 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)
 	}
+	if err := validateAnalysisRole(m); err != nil {
+		return a.settleAdmissionFailure(ctx, q, err, settlement)
+	}
 	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleReceipt{}, executeErr
