@@ -11,12 +11,13 @@ import (
 )
 
 // WorkspaceRecoverySource binds a stopped pre-admission Implement allocation.
-// Its unknown workspace operation and quarantined slot remain held during Git
+// Its workspace operation and quarantined slot remain held during Git
 // reconciliation. It is not an execution claim and cannot authorize model work.
 type WorkspaceRecoverySource struct {
-	Request      ExecutionRequest
-	ResultDigest [32]byte
-	Repository   string
+	Request       ExecutionRequest
+	ResultDigest  [32]byte
+	Repository    string
+	AllocationRun string
 }
 
 func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
@@ -36,7 +37,7 @@ func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project Projec
 	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest FROM flow_execution_operations o
  JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
  JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
- WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state='unknown'
+ WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state IN ('unknown','settled')
  AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest)
 	if err != nil {
 		return out, err
@@ -55,6 +56,12 @@ func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project Projec
 	if err = validateWorkspaceRecoveryEffects(ctx, tx, q); err != nil {
 		return out, err
 	}
+	previous, err := readRecoveredWorkspace(ctx, tx, q)
+	if err == nil {
+		out.AllocationRun = previous.Source.Request.RunID
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -68,7 +75,7 @@ func validateWorkspaceRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionR
 		return err
 	}
 	binding, ok := developmentBinding(graph, q.Node)
-	if !ok || binding.Stage != DevelopmentImplement || binding.Retired {
+	if !ok || binding.Stage != DevelopmentImplement || binding.Retired || graph.Revision != q.ExecutionGraph {
 		return ErrResumeDenied
 	}
 	latest := false
@@ -194,29 +201,29 @@ func (r Root) RecoveredWorkspace(ctx context.Context, q ExecutionRequest) (out W
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}
-		for _, run := range q.ReplacedRuns {
-			var raw, digest []byte
-			err := tx.QueryRowContext(ctx, `SELECT r.result_identity,c.receipt_digest FROM flow_receipts r
- JOIN flow_execution_operation_confirmations c ON c.project=r.project AND c.run_id=? AND c.operation_id='workspace'
- WHERE r.project=? AND r.command_id=?`, run, q.Project, "workspace-recovered-"+run).Scan(&raw, &digest)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if json.Unmarshal(raw, &out) != nil || !bytes.Equal(out.Digest[:], digest) {
-				return ErrInvalidResult
-			}
-			p := out.Source.Request
-			if p.RunID != run || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.ExecutorKey != q.ExecutorKey {
-				return ErrStaleRun
-			}
-			return nil
-		}
-		return sql.ErrNoRows
+		var e error
+		out, e = readRecoveredWorkspace(ctx, tx, q)
+		return e
 	})
 	return out, err
+}
+
+func readRecoveredWorkspace(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (WorkspaceRecoveryReceipt, error) {
+	for _, run := range q.ReplacedRuns {
+		out, err := readWorkspaceRecovery(ctx, tx, q.Project, run)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		p := out.Source.Request
+		if p.RunID != run || p.Project != q.Project || p.Goal != q.Goal || p.Task != q.Task || p.Node != q.Node || p.ExecutorKey != q.ExecutorKey {
+			return out, ErrStaleRun
+		}
+		return out, nil
+	}
+	return WorkspaceRecoveryReceipt{}, sql.ErrNoRows
 }
 
 // WorkspaceRecovery reads the existing immutable command receipt for safe API
@@ -226,11 +233,37 @@ func (r Root) WorkspaceRecovery(ctx context.Context, project ProjectKey, run str
 		return out, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT result_identity FROM flow_receipts WHERE project=? AND command_id=?`, project, "workspace-recovered-"+run).Scan(&raw); err != nil {
-			return err
-		}
-		return json.Unmarshal(raw, &out)
+		var e error
+		out, e = readWorkspaceRecovery(ctx, tx, project, run)
+		return e
 	})
 	return out, err
+}
+
+func readWorkspaceRecovery(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (out WorkspaceRecoveryReceipt, err error) {
+	var raw, digest, claim []byte
+	err = tx.QueryRowContext(ctx, `SELECT r.result_identity,c.receipt_digest,c.current_claim FROM flow_receipts r
+ JOIN flow_execution_operation_confirmations c ON c.project=r.project AND c.run_id=? AND c.operation_id='workspace'
+ JOIN flow_execution_operations o ON o.project=c.project AND o.run_id=c.run_id AND o.operation_id=c.operation_id AND o.state='settled'
+ WHERE r.project=? AND r.command_id=?`, run, project, "workspace-recovered-"+run).Scan(&raw, &digest, &claim)
+	if err != nil {
+		return out, err
+	}
+	if json.Unmarshal(raw, &out) != nil || !bytes.Equal(out.Digest[:], digest) || !bytes.Equal(canonicalJSON(out.Source.Request), claim) || out.Path == "" || out.Source.Request.Project != project || out.Source.Request.RunID != run {
+		return out, ErrInvalidResult
+	}
+	return out, nil
+}
+
+// Historical results remain immutable. Readers use the exact owner confirmation
+// when interpreting their effects, never the absence of a released slot/scope.
+func workspaceRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, digest []byte) (bool, error) {
+	receipt, err := readWorkspaceRecovery(ctx, tx, project, run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return equalDigest(digest, receipt.Source.ResultDigest), nil
 }

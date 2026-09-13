@@ -34,7 +34,7 @@ receipt·Flow 예약의 절대 물리 경로, Task/Run identity와 branch는 바
 상대 경로도 한계를 넘으면 intent·branch 생성 전에 명시적으로 거부한다.
 
 `POST /api/development/workspace/recover`는 인증된 operator의 `Project`와 원 `Run`만
-받는다. Bridge는 Flow의 최신 suspended Implement·quarantined slot·원래 unknown
+받는다. Bridge는 Flow의 최신 suspended Implement·quarantined slot·원래
 `workspace` operation과 Studio의 admission 부재를 확인한다. 원 intent에 기록된
 base/branch/path, configured source와 실제 Git 등록을 대조한다. Branch만 있으면
 그 branch가 원 base를 가리키고 다른 checkout에 사용되지 않을 때 같은 위치에서
@@ -48,9 +48,15 @@ Git 복구 중에는 기존 Task 자원과 source operation 예약을 유지한�
 덮어쓰거나 no-effect로 바꾸지 않는다. 다음 claim의 `ReplacedRuns`로 원 receipt를
 찾아 같은 workspace를 사용하며, 새 model admission과 구현 산출물은 새 claim에
 귀속한다. 최초 model admission 전 실패였으므로 이전 Lane이나 호출을 만들지 않는다.
+후속 claim이 원 workspace를 여는 중 또는 admission 전에 다시 실패해도 원 allocation과
+현재 정산할 operation의 Run을 구분한다. 봉인된 predecessor와 기존 확인 receipt로 원
+workspace를 확인하며 새 할당을 만들지 않는다. 당시 workspace operation이 이미 settled여도
+현재 Run의 quarantine과 admission 부재를 확인한 뒤에만 정산한다.
 Pause·scope·budget·target 통합 fence는 계속 적용된다. 응답 유실은 같은 API 요청으로
 기존 receipt를 확인하며, Git 완료 후 Flow commit 실패도 기존 reservation을 남긴 채
 같은 receipt로 재시도한다. 별도 복구 DB, clone, migration이나 일반 Tool 복구는 없다.
+이후 Graph effect 조회와 통합 자원 정산도 원 result digest에 일치하는 확인 receipt를
+참조한다. 정산된 과거 할당을 다시 unknown으로 누적하거나 빈 자원을 no-effect로 추정하지 않는다.
 
 ## Publish와 재개
 

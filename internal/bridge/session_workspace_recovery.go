@@ -43,17 +43,7 @@ func (s *developmentSession) recoverWorkspace(ctx context.Context, c sessionWork
 	if !ok || b.Development == nil || b.Development.Repository != source.Repository {
 		return "", studio.ErrConflict
 	}
-	intent, err := studio.ReadWorktreeIntent(ctx, source.Repository, b.Development.WorktreeRoot, developmentOrigin(q))
-	if err != nil {
-		return "", err
-	}
-	port := studio.WorktreeLeasePort{Validate: func(ctx context.Context, origin studio.WorktreeOrigin, path string) error {
-		if origin != intent.Origin || path != intent.Path {
-			return studio.ErrConflict
-		}
-		return s.rt.root.flow.ValidateWorkspaceRecovery(ctx, source, path)
-	}}
-	w, err := studio.RecoverWorktreeAllocation(ctx, intent, port)
+	w, err := s.restoreStoppedWorkspace(ctx, source, b.Development)
 	if err != nil {
 		return "", err
 	}
@@ -65,11 +55,47 @@ func (s *developmentSession) recoverWorkspace(ctx context.Context, c sessionWork
 	return w.Path, err
 }
 
+func (s *developmentSession) restoreStoppedWorkspace(ctx context.Context, source flow.WorkspaceRecoverySource, d *DevelopmentBinding) (studio.WorktreeReceipt, error) {
+	if source.AllocationRun != "" {
+		previous, err := s.rt.root.flow.WorkspaceRecovery(ctx, source.Request.Project, source.AllocationRun)
+		if err != nil {
+			return studio.WorktreeReceipt{}, err
+		}
+		w, err := readConfirmedDevelopmentWorkspace(ctx, previous, d)
+		if err != nil {
+			return w, err
+		}
+		if err = studio.ValidateWorktreeAllocation(ctx, w); err != nil {
+			return w, err
+		}
+		return w, s.rt.root.flow.ValidateWorkspaceRecovery(ctx, source, w.Path)
+	}
+	intent, err := studio.ReadWorktreeIntent(ctx, source.Repository, d.WorktreeRoot, developmentOrigin(source.Request))
+	if err != nil {
+		return studio.WorktreeReceipt{}, err
+	}
+	port := studio.WorktreeLeasePort{Validate: func(ctx context.Context, origin studio.WorktreeOrigin, path string) error {
+		if origin != intent.Origin || path != intent.Path {
+			return studio.ErrConflict
+		}
+		return s.rt.root.flow.ValidateWorkspaceRecovery(ctx, source, path)
+	}}
+	return studio.RecoverWorktreeAllocation(ctx, intent, port)
+}
+
 func (a *agentRuntime) recoveredDevelopmentWorkspace(ctx context.Context, q flow.ExecutionRequest, d *DevelopmentBinding) (studio.WorktreeReceipt, error) {
 	recovery, err := a.root.flow.RecoveredWorkspace(ctx, q)
 	if err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
+	w, err := readConfirmedDevelopmentWorkspace(ctx, recovery, d)
+	if err != nil {
+		return w, err
+	}
+	return w, a.developmentLease(q, w.Origin).Validate(ctx, w.Origin, w.Path)
+}
+
+func readConfirmedDevelopmentWorkspace(ctx context.Context, recovery flow.WorkspaceRecoveryReceipt, d *DevelopmentBinding) (studio.WorktreeReceipt, error) {
 	w, err := studio.ReadWorktreeReceipt(ctx, recovery.Path)
 	if err != nil {
 		return studio.WorktreeReceipt{}, err
@@ -81,8 +107,7 @@ func (a *agentRuntime) recoveredDevelopmentWorkspace(ctx context.Context, q flow
 	if sha256.Sum256(raw) != recovery.Digest || w.Origin != developmentOrigin(recovery.Source.Request) || w.Repository != d.Repository || filepath.Dir(filepath.Dir(w.Path)) != d.WorktreeRoot {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
-	err = a.developmentLease(q, w.Origin).Validate(ctx, w.Origin, w.Path)
-	return w, err
+	return w, nil
 }
 
 func (a *agentRuntime) retainedImplementationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.WorktreeReceipt, error) {

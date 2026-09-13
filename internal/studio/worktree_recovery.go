@@ -69,7 +69,11 @@ func RecoverWorktreeAllocation(ctx context.Context, intent WorktreeReceipt, port
 	}
 	slot := filepath.Dir(r.Path)
 	if _, err = os.Lstat(filepath.Join(slot, "receipt.json")); err == nil {
-		return reopenWorktree(ctx, slot, r)
+		owned, err := reopenWorktree(ctx, slot, r)
+		if err != nil {
+			return owned, err
+		}
+		return owned, ValidateWorktreeAllocation(ctx, owned)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return WorktreeReceipt{}, err
 	}
@@ -92,10 +96,7 @@ func sealWorktreeAllocation(ctx context.Context, r WorktreeReceipt, port Worktre
 	if err = validateOwnedWorktree(ctx, r); err != nil {
 		return WorktreeReceipt{}, err
 	}
-	if _, err = os.Stat(filepath.Join(r.GitDir, "index")); err != nil {
-		return WorktreeReceipt{}, err
-	}
-	if _, err = worktreeCommand(ctx, r.Path, "ls-files", "--stage"); err != nil {
+	if err = ValidateWorktreeAllocation(ctx, r); err != nil {
 		return WorktreeReceipt{}, err
 	}
 	if err = port.Validate(ctx, r.Origin, r.Path); err != nil {
@@ -105,6 +106,16 @@ func sealWorktreeAllocation(ctx context.Context, r WorktreeReceipt, port Worktre
 		return WorktreeReceipt{}, err
 	}
 	return r, nil
+}
+
+// ValidateWorktreeAllocation checks a previously authenticated allocation's
+// checkout index without modifying staged, dirty or untracked files.
+func ValidateWorktreeAllocation(ctx context.Context, r WorktreeReceipt) error {
+	if _, err := os.Stat(filepath.Join(r.GitDir, "index")); err != nil {
+		return err
+	}
+	_, err := worktreeCommand(ctx, r.Path, "ls-files", "--stage")
+	return err
 }
 
 func completeUnregisteredWorktree(ctx context.Context, r WorktreeReceipt) error {
