@@ -75,7 +75,8 @@ func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 			return turn, err
 		}
 		receipt := fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(raw))
-		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: receipt, Size: uint64(result.Size), Truncated: result.Truncated}
+		output, encoding := toolResultText(result.Output)
+		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: output, OutputEncoding: encoding, Source: call.ID, EffectReceipt: receipt, Size: uint64(result.Size), Truncated: result.Truncated}
 		turn.Content = append(turn.Content, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value})
 	}
 	turn.Output = output

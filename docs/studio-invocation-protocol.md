@@ -35,4 +35,17 @@ v1 serialization은 Go JSON string escaping, lexical object-key ordering, 공백
 
 ## 검증
 
+### Tool 결과의 바이트와 텍스트
+
+Tool receipt는 원 출력 바이트와 그 size/digest를 보존한다. Common `InvocationToolResult`의
+`output`은 UTF-8 텍스트이며, 원 바이트가 유효한 UTF-8이면 `output_encoding`을 생략한다.
+바이트 범위가 문자의 중간에서 끝나거나 일반 binary인 경우에는 원 바이트를 canonical base64로
+담고 `output_encoding: "base64"`를 명시한다. 출력 길이 한도는 인코딩 전 원 바이트에 적용한다.
+허용되지 않은 encoding, 잘못된 base64와 한도를 넘는 출력은 거절한다.
+
+이는 원 파일·read 범위·Tool receipt의 보정이 아니다. 문자를 버리거나 대체하지 않으며,
+native 결과 소비와 저장된 결과 재개/private-history 검증은 같은 원 바이트에서 같은 표현을
+재구성한다. 토큰 감독의 Tool evidence도 인코딩을 명시하여 무효 UTF-8이 조용히 대체문자로
+바뀌지 않게 한다. 모델은 필요하면 적절한 범위로 텍스트를 다시 읽을 수 있다.
+
 `go test ./internal/studio -run TestInvocation -count=1`은 canonical JSON, unsafe order/identity/effect, partial arguments, scoped private continuation 및 source conformance를 검증한다. 기존 상태 보존은 `go test ./internal/studio`, static 검사는 `go vet ./internal/studio`로 확인한다. Exact-tree `structurecheck` stdout/stderr/exit는 relay `paths.tmp`에 보존한다. 새 persistence writer나 production wiring은 없으며 T34–T38이 이 typed boundary를 소비한다.

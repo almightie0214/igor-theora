@@ -167,7 +167,8 @@ func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, cal
 	if err != nil {
 		return out, err
 	}
-	value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(canonical)), Size: uint64(result.Size), Truncated: result.Truncated}
+	output, encoding := toolResultText(result.Output)
+	value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: output, OutputEncoding: encoding, Source: call.ID, EffectReceipt: fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(canonical)), Size: uint64(result.Size), Truncated: result.Truncated}
 	return InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value}, nil
 }
 
