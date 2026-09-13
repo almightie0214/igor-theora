@@ -18,6 +18,9 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
+	// A failed host binding still declares its execution scope for Flow coverage.
+	// Fresh admission rejects it before budget, Crew assignment or model effects.
+	AdmissionError         error `json:"-"`
 	BudgetConductor        *crew.ResolveRequest
 	ProcessTools           bool
 	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
@@ -162,6 +165,15 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 		if handled || err != nil {
 			return m, err
 		}
+	}
+	return a.admitFresh(ctx, q, b, request)
+}
+
+// A resumed work session is authenticated above from retained owner evidence.
+// Fresh admission instead requires the current binding, budget and Crew snapshot.
+func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, error) {
+	if b.AdmissionError != nil {
+		return studio.RunManifest{}, b.AdmissionError
 	}
 	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
 		return studio.RunManifest{}, err

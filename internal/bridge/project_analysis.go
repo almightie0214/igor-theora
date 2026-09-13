@@ -20,12 +20,7 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 		if policy == nil || node.ExecutorKey != policy.ExecutorKey || material.Source.Project != flow.ProjectKey(current.Project) || material.Source.Task != task.ID || material.Source.Goal != out.Goal || material.BudgetReference != policy.BudgetReference {
 			return out, flow.ErrConflictAnalysis
 		}
-		agent, err := crew.SelectRoleAgent(current.Registry, crew.RoleConductor)
-		if err != nil {
-			// Leave only this executor unconfigured. The ordinary dispatch path
-			// records its admission failure without blocking independent Tasks.
-			continue
-		}
+		agent, admissionErr := crew.SelectRoleAgent(current.Registry, crew.RoleConductor)
 		paths, err := studio.PlanTaskPaths(p.WorktreeRoot, p.ScratchRoot, string(current.Project), string(out.Goal), string(task.ID))
 		if err != nil {
 			return out, err
@@ -33,7 +28,9 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 		if out.Nodes == nil {
 			out.Nodes = map[flow.NodeID]AgentBinding{}
 		}
-		out.Nodes[node.ID] = AgentBinding{ExecutorKey: node.ExecutorKey,
+		// Scope coverage precedes executor admission. Keep the precise Task scope
+		// even when no Conductor exists, then fail only the fresh claimed Run.
+		out.Nodes[node.ID] = AgentBinding{ExecutorKey: node.ExecutorKey, AdmissionError: admissionErr,
 			Crew:      crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest, Agent: agent.ID, Tools: []crew.ToolID{}},
 			Execution: studio.ExecutionScope{Workspace: paths.Scratch, Scratch: paths.Scratch}, ContextView: "conflict-analysis",
 			Budget:          studio.BudgetSnapshot{Source: material.BudgetReference, Allocation: &budgetplan.Policy{Reference: material.BudgetReference}},
