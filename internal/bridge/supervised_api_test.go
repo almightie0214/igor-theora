@@ -1,0 +1,93 @@
+package bridge
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/bridgewire"
+)
+
+func TestSupervisedAPIListenerFailureStopsRuntime(t *testing.T) {
+	config := resolvedTestConfig(t, t.TempDir())
+	config.ExecutionCapacity = 1
+	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true}
+	input, control := io.Pipe()
+	defer control.Close()
+	output := newLockedBuffer()
+	opened := make(chan *bridgeRuntime, 1)
+	result := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	open := func(ctx context.Context, c Config) (*bridgeRuntime, error) {
+		rt, err := openAPIRuntime(ctx, c, api, newTestLogger(io.Discard), nil)
+		if err == nil {
+			opened <- rt
+		}
+		return rt, err
+	}
+	go func() {
+		result <- runLifecycle(ctx, config, newTestLogger(io.Discard), input, output, 5*time.Millisecond, open)
+	}()
+	decoder := bridgewire.NewEventDecoder(output)
+	decodeEvent(t, decoder, time.Second)
+	rt := <-opened
+	if rt.api.runtime != rt || rt.api.closeRuntime != nil {
+		t.Fatal("API acquired a second runtime owner")
+	}
+	decodeEvent(t, decoder, time.Second)
+	wanted := errors.New("listener failure")
+	rt.api.failed <- wanted
+	select {
+	case err := <-result:
+		if !errors.Is(err, wanted) {
+			t.Fatal("listener failure was hidden", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("health remained alive after API failure")
+	}
+	assertLeaseReleased(t, config)
+}
+
+func TestSupervisedAPIPreReadyFailureReleasesRuntime(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	number, _ := strconv.Atoi(port)
+	for _, mode := range []string{"port_in_use", "private_delivery"} {
+		t.Run(mode, func(t *testing.T) {
+			config := resolvedTestConfig(t, t.TempDir())
+			config.ExecutionCapacity = 1
+			api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy"}
+			var private io.Writer = failingSessionWriter{}
+			if mode == "port_in_use" {
+				api.LocalAuthBypass, api.ListenPort, private = true, number, nil
+			}
+			input, control := io.Pipe()
+			defer control.Close()
+			var output bytes.Buffer
+			err := RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, &output, private)
+			if err == nil {
+				t.Fatal("startup failure accepted")
+			}
+			for _, event := range decodeAllEvents(t, output.Bytes()) {
+				if event.Type == bridgewire.EventReady {
+					t.Fatal("failed API announced ready")
+				}
+			}
+			assertLeaseReleased(t, config)
+		})
+	}
+}
+
+type failingSessionWriter struct{}
+
+func (failingSessionWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

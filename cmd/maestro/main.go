@@ -31,6 +31,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 	flags.SetOutput(io.Discard)
 	bridgeBin := flags.String("bridge-bin", "", "exact Bridge binary path")
 	dataDir := flags.String("data-dir", "", "Bridge data directory")
+	api := bindAPIOptions(flags)
 	if err := flags.Parse(arguments); err != nil {
 		logFailure(logger, "maestro_invocation_failed", "parse arguments", "invalid_argument", err)
 		return 2
@@ -51,6 +52,14 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 	if err != nil {
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2
+	}
+	config.API, err = maestro.ResolveAPIConfig(api.path, api.capacity, api.port, api.bypass, api.channel)
+	if err != nil {
+		logFailure(logger, "maestro_configuration_failed", "resolve API configuration", "invalid_configuration", err)
+		return 2
+	}
+	if config.API != nil && config.API.Session != nil {
+		defer config.API.Session.Close()
 	}
 	if err := maestro.Run(ctx, config, baseLogger, stderrSink); err != nil {
 		logFailure(logger, "maestro_failed", "run supervisor", "internal_failure", err)

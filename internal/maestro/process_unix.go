@@ -2,8 +2,17 @@
 
 package maestro
 
-import "syscall"
+import (
+	"os"
+	"os/exec"
+	"syscall"
+)
 
 // Keep the pipe-controlled Bridge out of Maestro's foreground process group.
 // This changes signal delivery only; stop/kill/Wait still target the exact child.
 var bridgeProcessAttributes = &syscall.SysProcAttr{Setpgid: true}
+
+func inheritAPISession(command *exec.Cmd, channel *os.File) uintptr {
+	command.ExtraFiles = []*os.File{channel}
+	return 3
+}

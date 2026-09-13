@@ -1,5 +1,9 @@
 # 운영 개발 세션
 
+정식 운영 기동은 [Maestro supervised runtime](supervised-development-runtime.md)이다.
+같은 개발 loop를 Maestro가 감시하는 Bridge의 기존 owner runtime에 연결한다.
+아래 foreground 및 library entry point는 독립 host composition을 위한 경계다.
+
 `cmd/bridge`의 foreground 개발 세션은 하나의 exclusive data lease와 같은 Flow/Crew/Studio runtime으로 local UI와 개발 stage를 실행한다. Maestro의 다른 process를 시작하거나 같은 data directory를 별도 UI process에서 열지 않는다.
 
 ```text
