@@ -69,9 +69,29 @@ conflict C와 source Artifact/producer를 인증해야 한다. 기존 Review용 
 process restart, Graph write 또는 repair dispatch를 추가하지 않는다.
 [Flow 적용](flow-conflict-repair.md)의 `Root.ApplyConflictRepair`는
 source/revision/scope/budget/배정/digest를 재검증하고 atomic receipt를 저장한다.
-전송 경로를 활성화하기 전 sender는 exact command를 durable하게 봉인하고 응답 유실 시 그것만
-재전송해야 한다. M7-T11의 실행 연결은 기존 Run/Lane·authority/usage fence와 새 후보의
+`ConflictIncidents.DeliverRepair`는 아래의 영속 전송 경계를 제공한다.
+실행 연결은 기존 Run/Lane·authority/usage fence와 새 후보의
 Prepare/Gate/독립 Review를 보존해야 한다. Maestro 결정은 Reviewer pass나 publish 허가가 아니다.
+
+## 영속 전송과 receipt
+
+`DeliverRepair(ctx, peer, project, source, assessment)`는 최초 `DecideRepair` 결과를 Maestro의
+`maestro_conflict_repairs`에 저장한 뒤 `RepairFlow.ApplyConflictRepair`를 호출한다. 이 독립 table은
+Maestro owner가 신규/기존 DB 모두에 멱등적으로 생성하며 기존 incident·실행·소비를 변환하지 않는다.
+Peer 호출 동안 Maestro writer/DB transaction을 유지하지 않는다.
+
+`QueryRepair`는 봉인된 command와 선택적인 Flow receipt를 반환한다. command의 digest와 scope,
+receipt의 source/action/graph 전환을 대조한다. 응답 유실이나 로컬 receipt 저장 실패 뒤에는 현재
+head/revision/권한으로 새 결정을 만들지 않고 원 command만 재전송한다. Flow가 이미 적용한 경우에는
+동일 receipt를 반환한다. 로컬 receipt 저장 뒤 반복 조회/요청은 peer를 다시 호출하지 않는다.
+동시 최초 요청도 source별 첫 봉인 command를 공유한다.
+
+이 receipt는 제한된 Graph 복구 명령의 적용 근거이며 incident 해결·Task 성공이나 Git 게시 근거가 아니다.
+`park`/`user_decision`도 한 source의 봉인된 결정이므로 이후 관측 변화만으로 자동 재결정하지 않는다.
+새 의미적 결정을 기존 delivery replay에 섞지 않는다. Production process peer는 notification/분석
+요청과 관측을 연결한다. 일반 Task의 Conductor binding, accepted 분석 뒤 owner assessment를
+구성해 `DeliverRepair`를 자동 호출하는 controller와 repair dispatch는 별도 연결 범위로
+[#248](https://github.com/almightie0214/igor-theora/issues/248)에 남는다.
 
 ## 검증 evidence
 

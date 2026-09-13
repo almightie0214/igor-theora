@@ -49,9 +49,13 @@ Role 계약은 숫자 step cap을 생성하지 않는다.
 - Flow의 [`IntegrationConflictNotification`](../internal/flow/integration_conflict.go)은 입력 source다.
   Crew는 Flow 타입·table에 의존하지 않고 supplied opaque reference만 output 계약에 담는다.
   후속 Flow/Maestro 소비자는 모든 binding을 trusted source와 대조한다.
-- Studio invocation/output validator는 아직 `repair_proposal` dispatch를 허용하지 않는다.
-  신규 Tool broker나 별도 model loop를 조기 활성화하지 않았다. 후속 분석 Node 연결에서 기존
-  Studio loop의 output 검증과 읽기 evidence 전달을 이 계약에 맞춰 연결해야 한다.
+- Studio의 기존 native invocation/loop는 `repair_proposal`을 받으며 Crew 정의의 top-level JSON을
+  loop result의 `Submission`에 보존한다. Bridge는 실제 ConflictAnalysis claim, Conductor Role,
+  Crew 형식과 source/revision/H/C/merge-base/evidence/effect를 대조한 뒤 원 proposal payload를
+  Flow에 정산한다. 잘못된 제안은 정산된 교정 대기이며 새 unknown effect로 만들지 않는다.
+  별도 model loop나 write Tool은 추가하지 않는다. Maestro process peer는 분석 요청을 전달하지만
+  일반 프로젝트의 Conductor binding·실제 분석 dispatch는 별도 작업이므로 출력 지원을 자동 conflict 실행 성공으로
+  해석하지 않는다.
 - [`conductor_test.go`](../internal/crew/conductor_test.go)는 실제 역할 파일·JSON 예시,
   snapshot publish/resolve/reopen, 명시적 route 누락 거부와 broad grant의 write/Graph 차단을 검증한다.
   [`repair_proposal_test.go`](../internal/crew/repair_proposal_test.go)는 다섯 action의 round trip과

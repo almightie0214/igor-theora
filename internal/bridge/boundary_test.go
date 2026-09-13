@@ -86,8 +86,8 @@ func allowedBootstrapImport(owner, target string) bool {
 	}
 }
 
-func TestMaestroDependencyClosureExcludesDomainAndSQLite(t *testing.T) {
-	command := exec.Command("go", "list", "-deps", "../../cmd/maestro")
+func TestMaestroWatchdogDependencyClosureExcludesDomainAndSQLite(t *testing.T) {
+	command := exec.Command("go", "list", "-deps", "../maestro")
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("list Maestro production dependencies: %v\n%s", err, output)
