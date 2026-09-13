@@ -41,7 +41,8 @@ func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction)
 	var session bytes.Buffer
 	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
 	installConflictModel(t, f, mode)
-	incidents := startProductMaestroPeer(t, session.Bytes())
+	failedApply := make(repairFailureLog, 1)
+	incidents := startProductMaestroPeer(t, session.Bytes(), failedApply)
 	if mode == flow.ConflictOriginalImplementer {
 		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER reject_fixture_repair BEFORE INSERT ON flow_conflict_repairs BEGIN SELECT RAISE(ABORT,'fixture crash after reservation release'); END`); err != nil {
 			t.Fatal(err)
@@ -51,6 +52,11 @@ func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction)
 	n := waitSessionConflict(t, f)
 	if mode == flow.ConflictOriginalImplementer {
 		waitReleasedConflict(t, f, n)
+		select {
+		case <-failedApply:
+		case <-time.After(10 * time.Second):
+			t.Fatal("injected apply failure was not observed before recovery")
+		}
 		if _, err := f.server.runtime.database.Exec(`DROP TRIGGER reject_fixture_repair`); err != nil {
 			t.Fatal(err)
 		}
@@ -70,6 +76,18 @@ func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction)
 	waitConflictPublication(t, f, n)
 	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, mode)
 	t.Log("automatic private Maestro assessment/delivery and ordinary authoring policy used throughout; no manual analysis, repair, or reservation release")
+}
+
+type repairFailureLog chan struct{}
+
+func (c repairFailureLog) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "rejected repair/apply: HTTP") {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+	return len(p), nil
 }
 
 func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.IntegrationConflictNotification) {
