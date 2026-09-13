@@ -144,7 +144,10 @@ func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBun
 				}
 				binding.Crew.Revision, binding.Crew.ConfigDigest = current.Revision, current.Digest
 			}
-			resources[node.ID] = sessionResources(binding)
+			resources[node.ID], err = s.plannedSessionResources(ctx, bundle, node, binding)
+			if err != nil {
+				return err
+			}
 			bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{binding, config}
 		}
 	}
@@ -154,10 +157,16 @@ func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBun
 func (s *developmentSession) bundleTaskConfig(ctx context.Context, bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
 	for _, c := range s.config.Tasks {
 		if c.Goal == bundle.ID && c.Task == task.ID {
-			return c, true, nil
+			planned, err := planSessionTask(bundle.Project, c)
+			return planned, true, err
 		}
 	}
-	return s.projectTask(ctx, bundle, task)
+	c, found, err := s.projectTask(ctx, bundle, task)
+	if err != nil || !found {
+		return c, found, err
+	}
+	c, err = planSessionTask(bundle.Project, c)
+	return c, found, err
 }
 
 // Reconciliation retains the configured target even when the Task no longer
@@ -204,9 +213,7 @@ func sessionResources(b AgentBinding) flow.ExecutionResources {
 	}
 	d := b.Development
 	r.WritePaths = append(r.WritePaths, d.WorktreeRoot)
-	if d.Stage != flow.DevelopmentReview {
-		r.EffectKeys = []string{d.Repository}
-	}
+	r.OperationKeys = []string{d.Repository}
 	if d.Stage == flow.DevelopmentPublish {
 		r.EffectKeys = append(r.EffectKeys, d.Target.Key)
 	}
@@ -217,7 +224,13 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 	b := node.binding
 	if b.ProcessTools {
 		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-			return s.bindProcess(ctx, q, w, scope)
+			next, authority, err := s.bindProcess(ctx, q, w, scope)
+			if err == nil && authority != nil {
+				authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
+					return s.rt.agents.withDevelopmentEffect(ctx, q, w.Repository, "process-"+id, execute)
+				}
+			}
+			return next, authority, err
 		}
 	}
 	if q.ResumeExisting {
@@ -228,6 +241,9 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 	}
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
+	}
+	if err := s.allocateTaskPaths(ctx, q, b); err != nil {
+		return b, err
 	}
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 {
 		continued, found, err := s.bindContinuation(ctx, q, b)

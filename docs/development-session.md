@@ -27,7 +27,9 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 - `InputNode`, `InputExecutor`, `Specification`: 운영자가 제공한 개발 입력 producer다. 정확한 specification/workspace/target output 계약만 지원한다. 구현·검토·Gate·게시 evidence를 입력 설정으로 공급할 수 없다.
 - `TriageExecutor`: Flow graph의 `Development.ReviewTriage`에 고정한 운영자 executor와 일치한다. Flow는 Review 실패마다 새 ordinary triage Node를 생성한다. Flow가 해당 round의 exact Review provenance와 입력을 인증하고 원 구현자에게 지적 검증·수정을 자동 배정한다. 지적별 처리 근거는 다음 독립 Reviewer에게 전달한다. Lineage·implementation digest·round는 owner 자료로 구성한다. 모델 Reviewer가 자신의 write 권한을 승인하지 않는다.
 
-병렬 개발에는 같은 base에서 준비한 서로 다른 physical source repository와 Task별 root를 사용할 수 있다. 공통 bare target의 Prepare/Publish 순서는 Flow가 판정한다. 같은 source repository를 공유하면 기존 Git object-store effect lease 때문에 해당 실행은 직렬화된다. 이 자원 경계를 우회하지 않는다.
+독립 Task는 같은 physical source repository와 host roots를 공유하고 Studio가 계획한 Task별 하위 worktree/scratch 영역에서 병렬 실행한다. Task별 clone은 필요하지 않다. Flow는 생성 전에 이 독립 영역을 예약하며 Studio는 해당 예약을 검증한 뒤 컨테이너와 Run별 할당을 생성한다. 같은 업무의 resume/Fix는 Studio WorkSession이 확인한 기존 workspace allocation과 scratch를 예약에 포함해 수정 파일을 보존한다.
+
+공유 Git 효과는 `ExecutionResources.OperationKeys`에 허용 범위를 고정하고, 실제 workspace 준비·commit/capture·candidate 준비·검사·게시 구간마다 Flow가 별도로 예약·정산한다. 이 목록은 즉시 쓰기 권한이나 Crew 권한 확대가 아니다. 임의 명령을 허용하는 trusted-local `process.run`도 실제 process 전체 수명 동안 repository 예약을 유지한다. 모델 호출이나 승인 대기는 repository를 점유하지 않는다. 실행 전 실패는 no-effect 근거로 정산하며, 실제 미정산 효과는 재시작 뒤에도 보존한다. 원 native receipt가 완료를 증명하면 같은 Run의 승계 claim이 그 digest로 Flow 정산을 이어간다. Gate 중단 확인은 기존 Studio sealed cleanup 근거에 해당 Gate operation만 함께 정산하며 다른 효과는 해제하지 않는다. Target별 Prepare/Gate/Review/Publish 순차 예약과 exact candidate 조건은 그대로 유지한다.
 
 ## Admission, 승인, 종료
 

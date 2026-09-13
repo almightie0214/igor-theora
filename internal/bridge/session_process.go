@@ -54,7 +54,7 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 			if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
 				return studio.ErrProcessAuthority
 			}
-			return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, EffectKeys: []string{w.Repository}})
+			return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, OperationKeys: []string{w.Repository}})
 		}}
 		return scope, a, nil
 	}
@@ -96,7 +96,7 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 				if a.ID != id || a.Payload.PolicyRevision != s.config.API.AuthorityRevision || a.Payload.Approver != s.config.API.Principal {
 					return studio.ErrProcessAuthority
 				}
-				return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, EffectKeys: []string{w.Repository}})
+				return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, OperationKeys: []string{w.Repository}})
 			}}
 			return scope, authority, nil
 		}

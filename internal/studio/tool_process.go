@@ -12,6 +12,9 @@ import (
 type ProcessToolAuthority struct {
 	Current  func(context.Context, ProcessApproval) error
 	Worktree *WorktreeReceipt
+	// WithEffect reserves shared effects for the entire native process lifetime.
+	// The callback reports true only with settled native execution evidence.
+	WithEffect func(context.Context, string, func() (bool, error)) error
 }
 
 func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ProcessToolAuthority) error {
@@ -27,7 +30,18 @@ func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ProcessTo
 		return ToolResult{}, err
 	}
 	invalidateWorkspaceObservation(ctx)
-	p, err := s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+	var p processReceipt
+	execute := func() (bool, error) {
+		var err error
+		p, err = s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+		return p.Status == ToolSucceeded || p.Status == ToolFailed, err
+	}
+	var err error
+	if a.WithEffect != nil {
+		err = a.WithEffect(ctx, string(c.Run)+"-"+c.ID, execute)
+	} else {
+		_, err = execute()
+	}
 	if err != nil {
 		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: p.Status}, err
 	}
