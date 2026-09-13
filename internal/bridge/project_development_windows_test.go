@@ -35,7 +35,7 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	}
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
-		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
 	api.Development.ProcessTools = process
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
@@ -55,6 +55,23 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
 	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
 	return f
+}
+
+// Git for Windows bounds its linked-worktree gitdir even with core.longpaths.
+// Keep the host root independent of long Go subtest names, as the Studio Git
+// fixtures do; this changes only test configuration, not allocation semantics.
+func projectWorktreeRoot(t *testing.T) string {
+	t.Helper()
+	path, err := os.MkdirTemp("", "project-work-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(path); err != nil {
+			t.Error(err)
+		}
+	})
+	return path
 }
 
 func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
