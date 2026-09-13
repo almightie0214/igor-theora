@@ -84,8 +84,15 @@ func assertTemporaryPipelineUsage(t *testing.T, f *sessionFixture, m studio.RunM
 	if result.Budget == nil || len(result.Dispatches) != 4 || result.Progress.ToolCalls != 3 {
 		t.Fatal("work consumption reset", result)
 	}
-	input := result.Budget.InvocationMeterTotal("input")
-	output := result.Budget.InvocationMeterTotal("output")
+	workers := *result.Budget
+	workers.InvocationMeters = nil
+	for _, meter := range result.Budget.InvocationMeters {
+		if meter.Purpose != "token_supervision" {
+			workers.InvocationMeters = append(workers.InvocationMeters, meter)
+		}
+	}
+	input := workers.InvocationMeterTotal("input")
+	output := workers.InvocationMeterTotal("output")
 	if input.Known != 12 || output.Known != 28 {
 		t.Fatal("cumulative provider usage reset", input, output)
 	}
