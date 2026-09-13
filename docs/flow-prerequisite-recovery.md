@@ -32,6 +32,8 @@ B의 일부 작업 → 정산된 중단 보고 → Flow의 B 차단 완료
   확인한 `RedesignRun`만 관측하고, Maestro의 좁은 재설계 명령이 기존 resume projection으로
   다음 분석 Run을 자동 준비한다. 기존 Lane·누적 계량은 이어가며 거절된 초안을 완료 설계로
   사용하지 않는다. 실행 중·미정산·자원 예산 park 또는 이미 완료된 설계는 이 권한으로 재개하지 않는다.
+  최초 분석 등록 receipt는 보존한다. 완료 설계의 revision은 Flow가 accepted Run의 고정 admission에서
+  조회한 값과 대조하며, 적용 시점의 현재 Graph revision 검사는 별도로 유지한다.
 - **변경 적용 완료:** Flow는 exact command receipt를 먼저 조회한다. 신규 적용만 현재
   Graph revision, 원 업무 intent·위임 policy·scope, accepted Conductor 결과와 정확한 설계,
   B 및 변경 의존성 범위의 실행·효과를 검사한다. C와 연결 수정, Graph/Node projection,

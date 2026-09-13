@@ -144,7 +144,19 @@ func prerequisiteDesignResponse(t *testing.T, f *sessionFixture, invalid bool) [
 		return nil
 	}
 	n := items[0]
-	design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: n.Analysis.Revision, After: n.Source.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
+	state, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", n.Source.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", state.Nodes[n.Analysis.Node].LatestRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admission flow.GraphRevision
+	if err = json.Unmarshal(manifest.Admission.Origin.NodeRun.ExecutionGraph, &admission); err != nil {
+		t.Fatal(err)
+	}
+	design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: admission, After: n.Source.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
 	if invalid {
 		design.Before = "wrong-node"
 	}

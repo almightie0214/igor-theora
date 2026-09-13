@@ -66,13 +66,14 @@ type PrerequisiteReceipt struct {
 }
 
 type PrerequisiteQuery struct {
-	RedesignRun string
-	Source      PrerequisiteSource
-	Analysis    *PrerequisiteReceipt
-	AcceptedRun string
-	Proposal    *ClaimArtifact
-	Applied     *PrerequisiteReceipt
-	Released    bool
+	AcceptedRevision GraphRevision
+	RedesignRun      string
+	Source           PrerequisiteSource
+	Analysis         *PrerequisiteReceipt
+	AcceptedRun      string
+	Proposal         *ClaimArtifact
+	Applied          *PrerequisiteReceipt
+	Released         bool
 }
 
 type PrerequisiteAnalysisMaterial struct {

@@ -76,6 +76,22 @@ func readPrerequisiteProposal(ctx context.Context, tx *sql.Tx, out *Prerequisite
 		return err
 	}
 	out.Proposal = &a
+	return readPrerequisiteAdmission(ctx, tx, out)
+}
+
+// Registration history is immutable. A redesigned accepted Run can have a newer
+// admission; expose that exact historical definition, never an arbitrary latest.
+func readPrerequisiteAdmission(ctx context.Context, tx *sql.Tx, out *PrerequisiteQuery) error {
+	n := out.Source
+	var digest []byte
+	err := tx.QueryRowContext(ctx, `SELECT r.graph_id,r.graph_revision,g.schema_version,g.content_digest FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision WHERE r.project=? AND r.id=? AND r.node_id=? AND r.state='succeeded' AND g.goal_id=? AND g.task_id=?`, n.Project, out.AcceptedRun, out.Analysis.Node, n.Goal, n.Task).Scan(&out.AcceptedRevision.ID, &out.AcceptedRevision.Revision, &out.AcceptedRevision.SchemaVersion, &digest)
+	if err != nil {
+		return err
+	}
+	if len(digest) != 32 {
+		return ErrPrerequisite
+	}
+	copy(out.AcceptedRevision.ContentDigest[:], digest)
 	return nil
 }
 

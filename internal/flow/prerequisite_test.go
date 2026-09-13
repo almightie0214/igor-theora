@@ -196,3 +196,23 @@ func assertPrerequisiteOriginalResult(t *testing.T, r Root, blocked SettleComman
 		t.Fatal("original result overwritten")
 	}
 }
+
+func TestPrerequisiteAcceptedRevisionRemainsAdmissionAfterGraphAdvance(t *testing.T) {
+	r, blocked := prerequisiteBlocked(t)
+	c := acceptPrerequisiteDesign(t, r, blocked)
+	ctx := context.Background()
+	applied, err := r.ApplyPrerequisite(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := r.QueryPrerequisites(ctx, c.Project)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	if items[0].AcceptedRevision != c.Design.ExpectedRevision || items[0].AcceptedRevision == applied.Revision {
+		t.Fatal("latest graph replaced immutable admission", items[0])
+	}
+	if _, err = r.ApplyPrerequisite(ctx, c); err != nil {
+		t.Fatal("sealed command replay changed", err)
+	}
+}

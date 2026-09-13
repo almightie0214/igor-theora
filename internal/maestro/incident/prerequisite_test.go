@@ -64,7 +64,7 @@ func prerequisitePeerFixture(t *testing.T, s *ConflictIncidents) *prerequisitePe
 	revision := flow.GraphRevision{ID: "graph", Revision: 2, SchemaVersion: 1, ContentDigest: sha256.Sum256([]byte("graph"))}
 	d := flow.PrerequisiteDesign{Source: "B-run", ExpectedRevision: revision, After: "A", Before: "B", Reason: "needed for original goal", Work: "derive missing input", Result: "derived result", Role: "implementer", Input: "specification", Output: "implementation"}
 	raw, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "same-goal prerequisite", "action": "insert_prerequisite", "prerequisite": d})
-	return &prerequisitePeer{store: s, item: flow.PrerequisiteQuery{Source: flow.PrerequisiteSource{Project: "p", Goal: "g", Task: "t", Run: "B-run", Node: "B", After: "A"}, Analysis: &flow.PrerequisiteReceipt{Node: "analysis", Revision: revision}, AcceptedRun: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal"}, Payload: raw, Digest: sha256.Sum256(raw)}}}
+	return &prerequisitePeer{store: s, item: flow.PrerequisiteQuery{Source: flow.PrerequisiteSource{Project: "p", Goal: "g", Task: "t", Run: "B-run", Node: "B", After: "A"}, Analysis: &flow.PrerequisiteReceipt{Node: "analysis", Revision: revision}, AcceptedRun: "analysis-run", AcceptedRevision: revision, Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal"}, Payload: raw, Digest: sha256.Sum256(raw)}}}
 }
 
 func TestPrerequisiteSealedDesignLostResponseReopen(t *testing.T) {
@@ -118,5 +118,31 @@ func TestPrerequisiteDesignPersistenceAndReceiptFences(t *testing.T) {
 	peer.corrupt = false
 	if err := s.ReconcilePrerequisites(ctx, peer, "p"); err != nil || peer.applications != 1 || peer.releases != 1 {
 		t.Fatal("recovery", err)
+	}
+}
+
+func TestPrerequisiteDesignUsesAcceptedAdmissionNotRegistration(t *testing.T) {
+	s, _, _ := incidentFixture(t)
+	p := prerequisitePeerFixture(t, s)
+	registration := p.item.Analysis.Revision
+	p.item.AcceptedRevision.Revision++
+	p.item.AcceptedRevision.ContentDigest = sha256.Sum256([]byte("new admission"))
+	var proposal map[string]json.RawMessage
+	if err := json.Unmarshal(p.item.Proposal.Payload, &proposal); err != nil {
+		t.Fatal(err)
+	}
+	var design flow.PrerequisiteDesign
+	if err := json.Unmarshal(proposal["prerequisite"], &design); err != nil {
+		t.Fatal(err)
+	}
+	design.ExpectedRevision = p.item.AcceptedRevision
+	proposal["prerequisite"], _ = json.Marshal(design)
+	p.item.Proposal.Payload, _ = json.Marshal(proposal)
+	p.item.Proposal.Digest = sha256.Sum256(p.item.Proposal.Payload)
+	if err := s.ReconcilePrerequisites(context.Background(), p, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if p.command.Design.ExpectedRevision != p.item.AcceptedRevision || p.item.Analysis.Revision != registration {
+		t.Fatal("admission binding or registration history lost")
 	}
 }
