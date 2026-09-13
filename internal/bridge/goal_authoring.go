@@ -34,7 +34,7 @@ type AuthoringFieldError struct {
 	Message string
 }
 
-func authorGoal(c GoalDraft, target string) (flow.PublishCommand, []AuthoringFieldError) {
+func authorGoal(c GoalDraft, target, authority string) (flow.PublishCommand, []AuthoringFieldError) {
 	errors := validateGoalDraft(c)
 	if len(errors) != 0 {
 		return flow.PublishCommand{}, errors
@@ -48,6 +48,14 @@ func authorGoal(c GoalDraft, target string) (flow.PublishCommand, []AuthoringFie
 		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Graph: authoringDevelopmentGraph(id, target)})
 		for _, previous := range task.Predecessors {
 			b.Edges = append(b.Edges, flow.TaskEdge{From: flow.TaskID(fmt.Sprintf("%s-task-%d", prefix, previous+1)), To: flow.TaskID(id), Kind: flow.RequiresSuccess})
+		}
+	}
+	if target != "" {
+		if authority == "" {
+			return flow.PublishCommand{}, []AuthoringFieldError{{"Template", "Project execution authority is not configured."}}
+		}
+		for i := range b.Tasks {
+			b.Tasks[i].Graph.Development.ConflictRepair = authorRepairPolicy(b, b.Tasks[i], authority)
 		}
 	}
 	if err := flow.ValidateBundle(c.Project, b); err != nil {

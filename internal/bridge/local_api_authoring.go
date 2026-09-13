@@ -30,11 +30,11 @@ func (h *LocalAPI) authoringRoutes(owner flow.Root) {
 		}{hex.EncodeToString(key[:]), []struct{ ID, Label, Description string }{{"development", "개발 작업", "구현 → 통합 준비 → 구조 검사 → 독립 리뷰 → 통합 확인. 실행 환경 설정과 실행 승인은 별도로 필요합니다."}}}, nil
 	})}
 	h.routes["/api/authoring/preview"] = localRoute{execute: localCommand(func(ctx context.Context, c GoalDraft) (any, error) {
-		_, fields := authorGoal(c, target)
+		_, fields := authorGoal(c, target, h.config.AuthorityRevision)
 		return authoringResult{RegistrationKey: c.RegistrationKey, Errors: fields}, nil
 	})}
 	h.routes["/api/authoring/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c GoalDraft) (any, error) {
-		command, fields := authorGoal(c, target)
+		command, fields := authorGoal(c, target, h.config.AuthorityRevision)
 		if len(fields) > 0 {
 			return authoringResult{RegistrationKey: c.RegistrationKey, Errors: fields}, nil
 		}

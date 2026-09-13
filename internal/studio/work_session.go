@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"reflect"
 )
@@ -38,12 +39,14 @@ func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, err
 	var ids []string
 	if q.Material != nil {
 		if _, ok := q.Material.Inputs["assignment"]; ok {
-			a, err := fixAssignment(q)
+			a, err := workSessionAssignment(q)
 			if err != nil {
 				return nil, nil, err
 			}
 			assignment = &a
-			ids = append(ids, a.Lineage.PreviousNodeRun)
+			if a.Mode == "original_implementer_resume" {
+				ids = append(ids, a.Lineage.PreviousNodeRun)
+			}
 		}
 	}
 	if q.ContinuationRun != "" {
@@ -51,6 +54,18 @@ func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, err
 	}
 	ids = append(ids, q.ReplacedRuns...)
 	return ids, assignment, nil
+}
+
+func workSessionAssignment(q NodeRunRequest) (FixAssignmentMaterial, error) {
+	var node struct{ ConflictRepair json.RawMessage }
+	if json.Unmarshal(q.Material.Node, &node) != nil {
+		return FixAssignmentMaterial{}, ErrConflict
+	}
+	if len(node.ConflictRepair) != 0 {
+		a, _, err := conflictFixAssignment(q)
+		return a, err
+	}
+	return fixAssignment(q)
 }
 
 func validateWorkSession(q NodeRunRequest, m RunManifest, a *FixAssignmentMaterial) error {

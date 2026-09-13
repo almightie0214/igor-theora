@@ -17,7 +17,7 @@ func TestRepairAssessmentRejectsSameAliasDifferentPhysicalTarget(t *testing.T) {
 	assessment := repairAssessmentFacts(facts, flow.ConflictAnalysisQuery{AcceptedRun: "analysis"}, proof, scope, w, original)
 	assessment.Head = "observed-head"
 	assessment.Allowed = []flow.ConflictRepairAction{flow.ConflictOriginalImplementer}
-	command := flow.ConflictRepairCommand{Project: assessment.Project, Goal: assessment.Goal, Task: assessment.Task, Notification: assessment.Notification, ExpectedRevision: assessment.Revision, Target: assessment.Target, ExpectedHead: assessment.Head, AnalysisRun: "analysis", Action: flow.ConflictOriginalImplementer, Assignment: &flow.ConflictFixAssignment{Lineage: assessment.Lineage}}
+	command := flow.ConflictRepairCommand{Project: assessment.Project, Goal: assessment.Goal, Task: assessment.Task, Notification: assessment.Notification, ExpectedRevision: assessment.Revision, Target: assessment.Target, ExpectedHead: assessment.Head, AnalysisRun: "analysis", Action: flow.ConflictOriginalImplementer, Assignment: &flow.ConflictFixAssignment{Mode: flow.OriginalImplementerResume, Lineage: assessment.Lineage}}
 	if err := validateCurrentRepair(command, assessment); err != nil {
 		t.Fatal("matching target rejected", err)
 	}

@@ -56,7 +56,7 @@ func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.Execu
 		return c, err
 	}
 	if b.Development.Stage == flow.DevelopmentFix {
-		ref, err := a.store.CaptureFixImplementation(ctx, m, workspace, commit, lease)
+		ref, err := a.captureDevelopmentFix(ctx, m, workspace, commit, lease)
 		if err != nil {
 			return c, err
 		}
@@ -125,6 +125,9 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 		}
 	}
 	if d.Stage == flow.DevelopmentFix {
+		if m.Node.ConflictRepair != nil {
+			return a.conflictDevelopmentWorkspace(ctx, q, b, m)
+		}
 		assignment, err := a.root.flow.ReadFixAssignment(ctx, q)
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
@@ -286,6 +289,9 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 		workspace, err = a.developmentWorkspace(ctx, q, b, material)
 		if err == nil {
 			b.Execution.Workspace = workspace.Path
+			if material.Node.ConflictRepair != nil {
+				b.RepairWorkspace = &workspace
+			}
 			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
 		}
 	}
@@ -293,6 +299,17 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 		return m, workspace, processAuthority, err
 	}
 	return m, workspace, processAuthority, nil
+}
+
+func (a *agentRuntime) captureDevelopmentFix(ctx context.Context, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
+	var node flow.Node
+	if m.Admission.Origin.NodeRun == nil || m.Admission.Origin.NodeRun.Material == nil || json.Unmarshal(m.Admission.Origin.NodeRun.Material.Node, &node) != nil {
+		return studio.ImplementationReference{}, studio.ErrConflict
+	}
+	if node.ConflictRepair != nil {
+		return a.store.CaptureAdmittedConflictImplementation(ctx, m, w, commit, lease)
+	}
+	return a.store.CaptureFixImplementation(ctx, m, w, commit, lease)
 }
 
 // Same-Run claim transfer changes execution authority, not the allocation's

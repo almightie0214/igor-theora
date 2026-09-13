@@ -296,6 +296,12 @@ UI 또는 명시적 자연어 승인 뒤 publish한다.
 
 ## 기존 Task 직접 입력
 
+Target이 설정된 신규 development Task에는 현재 Task intent digest와 host authority에 묶인
+conflict repair policy를 고정한다. 기본 action은 `original_implementer_resume`와 `reprepare`,
+Task 전체 repair 한도는 개발 round 한도에서 최초 round를 뺀 값이다. Policy의 canonical digest와
+budget reference는 승인 그 자체가 아니다. 실제 복구는 현재 Flow scope와 해당 policy를 포함한
+초기 Task delegation의 승인을 별도로 확인한다. 기존 Graph에는 정책을 소급해서 추가하지 않는다.
+
 운영 UI의 `새 목표 등록`은 목표 제목/설명, Task 제목/내용과 선행 Task 체크박스를 받는다. `GoalDraft`와 `/api/authoring/templates`, `/preview`, `/publish`가 일반 입력과 향후 #10 Design Room이 공유하는 authoring seam이다. Browser는 내부 Graph를 만들거나 command identity/revision을 입력받지 않는다. 서버가 등록 재확인용 무작위 key를 제공하고 Project/key에서 Goal·Graph·Node·command identity를 결정적으로 구성한다. 이 key는 권한이 아니며 모든 요청에 기존 Project/session/mutation fence를 적용한다.
 
 현재 catalog는 `development` 한 가지다. Flow의 구현 → 통합 준비 → 구조 검사 → 독립 리뷰 → 통합 확인 단계 계약과 fix/triage executor를 조립하며 각 Task의 `T1`, `T2` 등은 사람이 읽는 표시 key다. 기본 retry 1회·최대 개발 round 3회는 NodeRun/개발 수정 정책이고 Agent Step cap이 아니다. 등록은 작업 환경·Crew·Tool authority를 만들지 않는다. 신뢰된 host의 `LocalAPIConfig.Development`가 있으면 그 target pin의 key를 Graph에 고정하고 기존 세션이 Task 설명 및 현재 Crew Agent/Role에서 실행 binding을 구성한다. 실행에는 별도 scope 승인이 필요하다. Target을 추정하거나 외부 저장소 경로를 사용자 입력에서 신뢰하지 않으며 기존 Graph를 자동 보정하지 않는다.

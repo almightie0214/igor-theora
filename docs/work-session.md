@@ -20,7 +20,8 @@ Studio.PlanScratch는 root/identity에서 정확한 경로를 계획하고 Alloc
 동안에는 형제 Task의 컨테이너나 repository 전체를 점유하지 않는다.
 
 일반 리뷰 지적 수정은 원 작성자의 Crew·Lane·workspace·누적 budget을 유지한다.
-Maestro conflict의 독립 Fixer와 그 private context 격리는 별도 현행 경로다.
+Maestro conflict는 봉인된 conflict assignment로 같은 세션 계획 경계를 사용한다. 신규 독립
+Fixer는 원 작성자의 private 세션을 선택하지 않으며, 이후 동일 Fix 재개는 자신의 세션을 유지한다.
 같은 Review의 retry는 동일 Reviewer·exact candidate packet을 유지한다.
 Studio 감독이 실제 문맥 복구를 요구하고 Flow가 ledger를 검증한 continuation에서만
 새 Lane을 만들며 직원·Role·Skill·코드·소비·실패/교정 근거를 유지한다.

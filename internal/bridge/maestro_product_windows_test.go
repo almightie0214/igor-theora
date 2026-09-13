@@ -50,7 +50,7 @@ func TestMaestroProductAcceptedAssessmentDelivery(t *testing.T) {
 	t.Log("normal Task scope/delegation -> real native file edit -> actual Git conflict -> registered Conductor -> private Maestro HTTP current-owner assessment -> sealed decision and Flow delta; model transport is a fixture, new Fix dispatch intentionally paused")
 }
 
-func startProductMaestroPeer(t *testing.T, session []byte) *maestro.ConflictIncidents {
+func startProductMaestroPeer(t *testing.T, session []byte, observed ...io.Writer) *maestro.ConflictIncidents {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	store, err := maestro.OpenProcessStore(ctx, t.TempDir())
@@ -59,8 +59,12 @@ func startProductMaestroPeer(t *testing.T, session []byte) *maestro.ConflictInci
 	}
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
+	logOutput := io.Discard
+	if len(observed) != 0 {
+		logOutput = observed[0]
+	}
 	go func() {
-		done <- store.Incidents.RunProcessPeer(ctx, reader, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		done <- store.Incidents.RunProcessPeer(ctx, reader, slog.New(slog.NewTextHandler(logOutput, nil)))
 	}()
 	if _, err = writer.Write(session); err != nil {
 		t.Fatal(err)
@@ -72,7 +76,7 @@ func startProductMaestroPeer(t *testing.T, session []byte) *maestro.ConflictInci
 func publishConflictProductTask(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("e7", 32), Title: "bounded conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "repair source", Content: "modify source.txt and preserve the checker"}}}
-	c, fields := authorGoal(draft, f.target.Key)
+	c, fields := authorGoal(draft, f.target.Key, f.session.API.AuthorityRevision)
 	if len(fields) != 0 {
 		t.Fatal(fields)
 	}
