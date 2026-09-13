@@ -64,7 +64,7 @@ func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.Execu
 		c.Outputs = out.Outputs
 		return c, err
 	}
-	if b.ImplementationPrevious != nil || q.ContinuationRun != "" {
+	if b.ImplementationPrevious != nil || q.ContinuationRun != "" || workspace.Origin.RunID != q.RunID {
 		ref, err := a.store.CaptureContinuedImplementation(ctx, m, workspace, commit, lease)
 		if err != nil {
 			return c, err
@@ -107,8 +107,11 @@ func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.Executio
 
 func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	d := b.Development
-	if d.Stage == flow.DevelopmentImplement && b.ImplementationPrevious != nil {
-		return a.continuedImplementationWorkspace(ctx, q, b)
+	if d.Stage == flow.DevelopmentImplement {
+		workspace, err := a.retainedImplementationWorkspace(ctx, q, b)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return workspace, err
+		}
 	}
 	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}}); err != nil {
 		return studio.WorktreeReceipt{}, err
