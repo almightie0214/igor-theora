@@ -16,7 +16,7 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if c.Lane != previous.Admission.Lane || c.Execution != previous.Admission.Execution || c.Crew.digest != previous.Admission.CrewDigest {
+	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) || c.Crew.digest != previous.Admission.CrewDigest {
 		return RunManifest{}, ErrConflict
 	}
 	result, err := s.workSessionResult(ctx, previous)
@@ -54,7 +54,7 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	if previous.Admission.Execution.Workspace != w.Path || m.Admission.Execution != previous.Admission.Execution || m.Admission.CrewDigest != previous.Admission.CrewDigest {
+	if previous.Admission.Execution.Workspace != w.Path || !sameContinuationExecution(m.Admission.Execution, previous.Admission.Execution) || m.Admission.CrewDigest != previous.Admission.CrewDigest {
 		return ImplementationReference{}, ErrConflict
 	}
 	if w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task || w.Origin.Node != q.Node {
@@ -70,4 +70,18 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	}
 	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner}
 	return retainImplementation(ctx, w.Repository, artifact)
+}
+
+// A new Flow Run needs a new exact process receipt. The workspace, scratch and
+// execution profile stay fixed; Admit validates the new receipt's Run and Crew.
+func sameContinuationExecution(next, previous ExecutionScope) bool {
+	if next == previous {
+		return true
+	}
+	if next.Profile == "" || previous.Profile == "" {
+		return false
+	}
+	next.ApprovalID, previous.ApprovalID = "", ""
+	next.ScopeDigest, previous.ScopeDigest = [32]byte{}, [32]byte{}
+	return next == previous
 }

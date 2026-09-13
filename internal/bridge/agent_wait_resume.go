@@ -61,7 +61,7 @@ func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRe
 			if b.BindProcess == nil {
 				return m, w, nil, studio.ErrProcessAuthority
 			}
-			_, authority, err = b.BindProcess(ctx, w, m.Admission.Execution)
+			_, authority, err = b.BindProcess(ctx, w, m.Admission.Execution, b.Crew)
 		}
 	}
 	return m, w, authority, err

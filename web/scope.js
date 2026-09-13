@@ -3,6 +3,7 @@ import { ScopeController, scopeMark } from './scope-model.js';
 import { lifecycleLabel, reasonText } from './task-graph-model.js';
 import { limitsSummary } from './execution-settings.js';
 import { icon } from './lucide.js';
+import { mountPermissions } from './permissions.js';
 
 const element = (tag, text) => {
   const node = document.createElement(tag);
@@ -61,7 +62,7 @@ export function mountScope(shell, taskRoot) {
       <details class="scope-observation"><summary data-active-summary>승인된 범위와 실행 상태</summary>
       <div data-scope-active></div></details>
       <p data-scope-preview-status role="status">미리보기 전 · 종료점 또는 Goal을 선택하세요.</p>
-      <section class="scope-preview" data-preview-panel hidden aria-label="실행 범위 승인"><div data-scope-preview-evidence></div>
+      <section class="scope-preview" data-preview-panel hidden aria-label="실행 범위 승인"><div data-scope-preview-evidence></div><div data-task-delegations></div>
       <button type="button" data-scope-approve disabled>이 미리보기 범위 승인 / 교체</button>
       <p class="muted">승인한 작업은 실행 조건이 갖춰지면 시작됩니다. 나중에 등록한 작업은 포함되지 않습니다.</p></section>
       <details class="scope-pause-controls"><summary>실행 일시정지 / 재개</summary>
@@ -79,6 +80,7 @@ export function mountScope(shell, taskRoot) {
   let model, endpoints = [], goals = new Set(), shownPreview, recovery;
   const names = new Map();
   const label = ref => names.get(JSON.stringify([ref.Goal, ref.Task])) || '현재 목록에 없는 작업';
+  const permissions = mountPermissions(find('[data-task-delegations]'), (Goal,Task) => label({Goal,Task}), {compact:true,recoveryKey:'permission-initial'});
   function selection() {
     const Mode = find('#scope-mode').value;
     return Mode === 'project' ? { Mode } : Mode === 'goals' ? { Mode, Goals: [...goals].sort() } : { Mode, Endpoints: endpoints };
@@ -136,6 +138,7 @@ export function mountScope(shell, taskRoot) {
       const container = find('[data-scope-preview-evidence]');
       container.replaceChildren();
       previewEvidence(container, model.preview, label);
+      permissions.tasks((model.preview?.Decision.Required || []).map(task => task.Ref));
     }
     const c = model.command;
     find('[data-preview-panel]').hidden = !model.preview;
@@ -164,6 +167,7 @@ export function mountScope(shell, taskRoot) {
   find('[data-scope-retry]').addEventListener('click', () => model.retry());
   return {
     connect(project, api) {
+      permissions.connect(project, api);
       if (!model) {
         model = new ScopeController(project, api, render); recovery = recoveryStore('scope-draft',project);
         try { const saved = recovery.read(); if (saved) { find('#scope-mode').value = saved.mode; goals = new Set(saved.goals); find('#scope-pause-reason').value = saved.reason || ''; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; }

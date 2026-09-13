@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"runtime"
 
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -17,7 +18,7 @@ func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.Executio
 			return studio.RunManifest{}, nil, studio.ErrProcessAuthority
 		}
 		var err error
-		b.Execution, authority, err = b.BindProcess(ctx, w, b.Execution)
+		b.Execution, authority, err = b.BindProcess(ctx, w, b.Execution, b.Crew)
 		if err != nil {
 			return studio.RunManifest{}, nil, err
 		}
@@ -36,48 +37,28 @@ func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.Executio
 }
 
 type sessionProcess struct {
-	Run             string
-	Goal            flow.GoalID
-	Task            flow.TaskID
-	Execution       studio.ExecutionScope
-	Profile         studio.ProcessProfile
-	ApprovalID      string
-	ApprovalCommand string
-	finished        bool
+	Run                             string
+	Goal                            flow.GoalID
+	Task                            flow.TaskID
+	Execution                       studio.ExecutionScope
+	Profile                         studio.ProcessProfile
+	ApprovalID                      string
+	ApprovalCommand                 string
+	DelegationID, DelegationCommand string
+	finished                        bool
 }
 
-// Coding scope approval is separate from candidate-exact Gate approval. The
-// operator approves this allocated Run scope once, not each model argv.
-func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-	if (q.ContinuationRun != "" || q.ResumeExisting) && scope.ApprovalID != "" {
-		a := &studio.ProcessToolAuthority{Worktree: &w, Current: func(ctx context.Context, p studio.ProcessApproval) error {
-			if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
-				return studio.ErrProcessAuthority
-			}
-			return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, OperationKeys: []string{w.Repository}})
-		}}
-		return scope, a, nil
+// Coding and Gate derive separate exact receipts from the same Task grant.
+// A new Run binds a new receipt; resuming the same manifest retains its receipt.
+func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+	if q.ResumeExisting && scope.ApprovalID != "" {
+		return scope, s.processAuthority(q, w, scope), nil
 	}
-	scope.Profile, scope.Platform, scope.Revision = "trusted-local-"+runtime.GOOS, runtime.GOOS+"/"+runtime.GOARCH, 1
-	scope.ApprovalID, scope.ScopeDigest = "", [32]byte{}
-	raw, err := json.Marshal(struct {
-		Run       string
-		Worktree  studio.WorktreeReceipt
-		Execution studio.ExecutionScope
-	}{q.RunID, w, scope})
+	p, err := prepareSessionProcess(q, w, scope)
 	if err != nil {
 		return scope, nil, err
 	}
-	scope.ScopeDigest = sha256.Sum256(raw)
-	p := &sessionProcess{Run: q.RunID, Goal: q.Goal, Task: q.Task, Execution: scope}
-	for _, profile := range studio.ProcessProfiles() {
-		if profile.ID == scope.Profile && profile.Platform == scope.Platform {
-			p.Profile = profile
-		}
-	}
-	if p.Profile.ID == "" {
-		return scope, nil, studio.ErrProcessProfileStale
-	}
+	scope = p.Execution
 	s.mu.Lock()
 	if s.processes == nil {
 		s.processes = map[string]*sessionProcess{}
@@ -87,18 +68,20 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 	defer func() { s.mu.Lock(); p.finished = true; s.mu.Unlock() }()
 	for {
 		changed := s.signal.observe()
+		approved, delegation, err := s.delegatedApproval(ctx, q, req, "process", scope, nil)
+		if err != nil && !delegationPending(err) {
+			return scope, nil, err
+		}
 		s.mu.Lock()
+		if err == nil {
+			p.ApprovalID, p.ApprovalCommand = approved.ID, approved.Payload.Command
+			p.DelegationID, p.DelegationCommand = delegation.ID, delegation.Payload.Command
+		}
 		id := p.ApprovalID
 		s.mu.Unlock()
 		if id != "" {
 			scope.ApprovalID = id
-			authority := &studio.ProcessToolAuthority{Worktree: &w, Current: func(ctx context.Context, a studio.ProcessApproval) error {
-				if a.ID != id || a.Payload.PolicyRevision != s.config.API.AuthorityRevision || a.Payload.Approver != s.config.API.Principal {
-					return studio.ErrProcessAuthority
-				}
-				return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, scope.Scratch}, OperationKeys: []string{w.Repository}})
-			}}
-			return scope, authority, nil
+			return scope, s.processAuthority(q, w, scope), nil
 		}
 		select {
 		case <-ctx.Done():
@@ -106,6 +89,39 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 		case <-changed:
 		}
 	}
+}
+
+func prepareSessionProcess(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) (*sessionProcess, error) {
+	scope.Profile, scope.Platform, scope.Revision = "trusted-local-"+runtime.GOOS, runtime.GOOS+"/"+runtime.GOARCH, 1
+	scope.ApprovalID, scope.ScopeDigest = "", [32]byte{}
+	raw, err := json.Marshal(struct {
+		Run       string
+		Worktree  studio.WorktreeReceipt
+		Execution studio.ExecutionScope
+	}{q.RunID, w, scope})
+	if err != nil {
+		return nil, err
+	}
+	scope.ScopeDigest = sha256.Sum256(raw)
+	p := &sessionProcess{Run: q.RunID, Goal: q.Goal, Task: q.Task, Execution: scope}
+	for _, profile := range studio.ProcessProfiles() {
+		if profile.ID == scope.Profile && profile.Platform == scope.Platform {
+			p.Profile = profile
+		}
+	}
+	if p.Profile.ID == "" {
+		return nil, studio.ErrProcessProfileStale
+	}
+	return p, nil
+}
+
+func (s *developmentSession) processAuthority(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) *studio.ProcessToolAuthority {
+	return &studio.ProcessToolAuthority{Worktree: &w, Current: func(ctx context.Context, p studio.ProcessApproval) error {
+		if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
+			return studio.ErrProcessAuthority
+		}
+		return s.validateProcessResources(ctx, q, w.Repository, "process", scope)
+	}}
 }
 
 func (h *LocalAPI) sessionProcessRoutes(s *developmentSession) {

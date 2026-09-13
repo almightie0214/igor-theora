@@ -3,10 +3,12 @@ package bridge
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
@@ -15,7 +17,12 @@ func permissionFixture(t *testing.T) (*LocalAPI, string, *developmentSession) {
 	api, token, rt := localAPIFixture(t, true)
 	p := studio.ProcessProfiles()[0]
 	w, scratch := t.TempDir(), t.TempDir()
-	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}, processes: map[string]*sessionProcess{"run": {Run: "run", Goal: "goal", Task: "task", Execution: studio.ExecutionScope{Workspace: w, Scratch: scratch, ScopeDigest: [32]byte{1}, Profile: p.ID, Platform: p.Platform, Revision: p.Revision}, Profile: p}}, gates: map[string]*sessionGate{}}
+	bundle := harnessBundle()
+	if _, err := rt.root.flow.Publish(context.Background(), flow.PublishCommand{Project: "project", CommandID: "permission-fixture", Bundle: bundle}); err != nil {
+		t.Fatal(err)
+	}
+	config := DevelopmentTaskConfig{Goal: "goal", Task: "A", GoExecutable: filepath.Join(w, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: {ProcessTools: true, Execution: studio.ExecutionScope{Scratch: scratch}, Development: &DevelopmentBinding{Repository: w, WorktreeRoot: w, Target: studio.IntegrationGitTarget{Key: "target", Identity: "fixture"}}}}}
+	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config, Tasks: []DevelopmentTaskConfig{config}}, processes: map[string]*sessionProcess{"run": {Run: "run", Goal: "goal", Task: "A", Execution: studio.ExecutionScope{Workspace: w, Scratch: scratch, ScopeDigest: [32]byte{1}, Profile: p.ID, Platform: p.Platform, Revision: p.Revision}, Profile: p}}, gates: map[string]*sessionGate{}}
 	api.developmentRoutes(s)
 	return api, token, s
 }
@@ -25,22 +32,23 @@ func permissionProposal(t *testing.T, api *LocalAPI, token string) permissionPre
 func TestPermissionPreviewApprovalAndRevocation(t *testing.T) {
 	api, token, s := permissionFixture(t)
 	p := permissionProposal(t, api, token)
-	if p.Approval.ScopeDigest != s.processes["run"].Execution.ScopeDigest || p.Target.Workspace == "" || p.Approval.Approver != api.config.Principal {
+	if p.Approval.ScopeDigest != studio.ProcessDelegationScopeDigest(p.Approval.Scope) || p.Target.Workspace == "" || p.Approval.Approver != api.config.Principal {
 		t.Fatal("not bound to trusted target")
 	}
 	command := permissionApproveRequest{Project: "project", Preview: p.ID, Acknowledged: true}
-	first := localResult[studio.ProcessApproval](t, api, token, "/api/development/permission/approve", command)
-	if s.processes["run"].ApprovalID != first.ID {
-		t.Fatal("not bound to execution")
+	first := localResult[studio.ProcessDelegation](t, api, token, "/api/development/permission/approve", command)
+	current, err := s.rt.agents.store.CurrentProcessDelegation(context.Background(), "project", "goal", "A")
+	if err != nil || current.ID != first.ID {
+		t.Fatal("not bound to Task", err)
 	}
 	s.processes["run"].finished = true
-	replay := localResult[studio.ProcessApproval](t, api, token, "/api/development/permission/approve", command)
+	replay := localResult[studio.ProcessDelegation](t, api, token, "/api/development/permission/approve", command)
 	if !reflect.DeepEqual(first, replay) {
 		t.Fatal("finished replay changed approval")
 	}
-	localResult[studio.ProcessApprovalStatus](t, api, token, "/api/studio/profile/revoke", localRevocationCommand{Project: "project", Command: "revoke", ApprovalID: first.ID, ApprovalCommand: first.Payload.Command})
-	replay = localResult[studio.ProcessApproval](t, api, token, "/api/development/permission/approve", command)
-	status := localResult[studio.ProcessApprovalStatus](t, api, token, "/api/studio/profile/query", localQuery{Project: "project", Command: first.Payload.Command})
+	localResult[studio.ProcessDelegationStatus](t, api, token, "/api/development/delegation/revoke", delegationRevokeRequest{Project: "project", Command: "revoke", DelegationID: first.ID, DelegationCommand: first.Payload.Command})
+	replay = localResult[studio.ProcessDelegation](t, api, token, "/api/development/permission/approve", command)
+	status := localResult[studio.ProcessDelegationStatus](t, api, token, "/api/development/delegation/query", localQuery{Project: "project", Command: first.Payload.Command})
 	if !reflect.DeepEqual(first, replay) || len(status.Revocations) != 1 {
 		t.Fatal("replay renewed revoked approval")
 	}
@@ -97,7 +105,25 @@ func TestPermissionPreviewReconnectAndClientForgery(t *testing.T) {
 		t.Fatal("old session preview accepted")
 	}
 	caller := studio.ProcessCaller{Project: "project", Principal: api.config.Principal, PolicyRevision: api.config.AuthorityRevision, Operator: true}
-	if _, err := s.rt.agents.store.ProcessApprovalByCommand(context.Background(), caller, "project", p.ID); err == nil {
+	if _, err := s.rt.agents.store.ProcessDelegationByCommand(context.Background(), caller, "project", p.ID); err == nil {
 		t.Fatal("preview created approval")
+	}
+}
+
+func TestPermissionInitialTaskDelegationBeforeScope(t *testing.T) {
+	api, token, s := permissionFixture(t)
+	s.processes = map[string]*sessionProcess{}
+	request := taskDelegationPreviewRequest{Project: "project", Goal: "goal", Task: "A", Hours: 1}
+	p := localResult[permissionPreview](t, api, token, "/api/development/delegation/preview", request)
+	if p.Target.Kind != "task" || p.Approval.Scope.WorktreeRoot != s.config.Tasks[0].Stages[flow.DevelopmentImplement].Development.WorktreeRoot {
+		t.Fatal("untrusted initial scope")
+	}
+	grant := localResult[studio.ProcessDelegation](t, api, token, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: p.ID, Acknowledged: true})
+	if grant.Payload.Scope.Task != "A" {
+		t.Fatal("wrong Task")
+	}
+	active := localResult[struct{ Revision uint64 }](t, api, token, "/api/flow/scope/query", localQuery{Project: "project"})
+	if active.Revision != 0 {
+		t.Fatal("process grant changed Flow scope")
 	}
 }

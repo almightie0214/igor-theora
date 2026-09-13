@@ -2,9 +2,9 @@ import { recoveryStore, storageMessage } from './recovery-store.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export class PermissionController {
-  constructor(project, api, changed) {
+  constructor(project, api, changed, recoveryKey = 'permission') {
     Object.assign(this, { project, api, changed, targets: [], statuses: new Map(), preview: null, pending: null, busy: false, current: false, mutable: false, message: '', generation: 0 });
-    this.recovery = recoveryStore('permission', project);
+    this.recovery = recoveryStore(recoveryKey, project);
     try {
       const saved = this.recovery.read();
       if (saved?.pending?.body?.Project === project) this.pending = { ...saved.pending, uncertain: true };
@@ -15,6 +15,11 @@ export class PermissionController {
     catch { this.message = storageMessage; this.changed(); return false; }
   }
   reconnect(api) { this.api = api; this.generation++; this.preview = null; this.current = false; this.changed(); void this.refresh(); }
+  setTasks(refs) {
+    if (same(this.taskRefs, refs)) return;
+    this.taskRefs = copy(refs); this.generation++; this.preview = null; this.current = false;
+    this.changed(); return this.refresh();
+  }
   async refresh(silent = false) {
     if (this.busy) return;
     const generation = this.generation;
@@ -24,9 +29,15 @@ export class PermissionController {
       const [targets, authority] = await Promise.all([this.api('/api/development/permissions', { Project:this.project }), this.api('/api/settings/query', { Project:this.project })]);
       if (!Array.isArray(targets) || authority.Project !== this.project) throw new Error('권한 조회 불일치');
       const statuses = new Map();
-      for (const target of targets) if (target.ApprovalCommand) {
-        const status = await this.api('/api/studio/profile/query', { Project:this.project, Command:target.ApprovalCommand });
-        if (status.Approval?.ID !== target.ApprovalID || status.Approval.Payload.Project !== this.project || status.Approval.Payload.Command !== target.ApprovalCommand) throw new Error('승인 기록 불일치');
+      if (this.taskRefs) {
+        const initial = await this.api('/api/development/delegation/targets', { Project:this.project, Tasks:this.taskRefs });
+        if (!Array.isArray(initial)) throw new Error('작업 권한 조회 불일치');
+        targets.splice(0, targets.length, ...initial);
+      }
+      for (const target of targets) if (target.DelegationCommand) {
+        const status = await this.api('/api/development/delegation/query', { Project:this.project, Command:target.DelegationCommand });
+        if (status.Delegation?.ID !== target.DelegationID || status.Delegation.Payload.Project !== this.project || status.Delegation.Payload.Command !== target.DelegationCommand) throw new Error('승인 기록 불일치');
+        status.ScopeStale = target.Kind === 'task' && !same(status.Delegation.Payload.ScopeDigest, target.ScopeDigest);
         statuses.set(target.Run, status);
       }
       if (generation !== this.generation) return;
@@ -45,7 +56,9 @@ export class PermissionController {
     const generation = this.generation;
     this.busy = true; this.preview = null; this.changed();
     try {
-      const p = await this.api('/api/development/permission/preview', { Project:this.project, Kind:target.Kind, Run:target.Run, Hours:Number(hours) });
+      const p = target.Kind === 'task'
+        ? await this.api('/api/development/delegation/preview', { Project:this.project, Goal:target.Goal, Task:target.Task, Hours:Number(hours) })
+        : await this.api('/api/development/permission/preview', { Project:this.project, Kind:target.Kind, Run:target.Run, Hours:Number(hours) });
       if (generation !== this.generation) return;
       if (!same(p.Target, target) || p.Approval?.Project !== this.project || p.Approval.Command !== p.ID || !Number.isFinite(Date.parse(p.ValidUntil))) throw new Error('미리보기 대상이 변경되었습니다.');
       this.preview = p; this.message = '';
@@ -82,8 +95,8 @@ export class PermissionController {
     if (this.busy || !this.pending) return;
     this.busy = true; this.changed();
     try {
-      const status = await this.api('/api/studio/profile/query', { Project:this.project, Command:this.pending.preview.Approval.Command });
-      this.acceptReceipt(status.Approval, this.pending);
+      const status = await this.api('/api/development/delegation/query', { Project:this.project, Command:this.pending.preview.Approval.Command });
+      this.acceptReceipt(status.Delegation, this.pending);
     } catch { this.message = '원래 승인 결과를 확인 중입니다. 새 승인은 만들지 않습니다.'; }
     finally { this.busy = false; this.changed(); }
     this.persist();
@@ -93,7 +106,7 @@ export class PermissionController {
     if (this.busy || this.pending || !this.mutable || !this.current) return;
     this.busy = true; this.changed();
     try {
-      await this.api('/api/studio/profile/revoke', { Project:this.project, Command:`revoke-${target.ApprovalCommand}`, ApprovalID:target.ApprovalID, ApprovalCommand:target.ApprovalCommand });
+      await this.api('/api/development/delegation/revoke', { Project:this.project, Command:`revoke-${target.DelegationCommand}`, DelegationID:target.DelegationID, DelegationCommand:target.DelegationCommand });
     } catch { this.message = '회수 결과를 확인하지 못했습니다. 새로고침 후 필요하면 같은 승인을 다시 회수하세요.'; }
     finally { this.busy = false; this.changed(); }
     await this.refresh();

@@ -144,8 +144,9 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 		var state flow.RuntimeQuery
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 		if state.Tasks[bundle.Tasks[0].ID] == flow.TaskSucceeded {
-			if len(approved) != wantGates {
-				t.Fatal("completion bypassed exact candidate approval")
+			var exactGateApprovals int
+			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_process_approvals WHERE json_extract(payload,'$.Binding.Kind')='gate' AND json_extract(payload,'$.Binding.Task')=?`, string(bundle.Tasks[0].ID)).Scan(&exactGateApprovals); err != nil || exactGateApprovals != wantGates {
+				t.Fatal("completion bypassed exact derived Gate approval", exactGateApprovals, err)
 			}
 			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
 				acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-complete"})

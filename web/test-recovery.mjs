@@ -56,15 +56,15 @@ await permission.approve(true);
 let approvals = 0;
 const renewed = new PermissionController('p',async(route) => {
   if (route.endsWith('/approve')) { approvals++; throw Error('old preview unavailable'); }
-  if (route.endsWith('/profile/query')) return { Approval:{ ID:'a',Payload:approval }, Expired:true, Revocations:[{Command:'revoked'}] };
-  if (route.endsWith('/permissions')) return [{...target,ApprovalID:'a',ApprovalCommand:'issued'}];
+  if (route.endsWith('/delegation/query')) return { Delegation:{ ID:'a',Payload:approval }, Expired:true, Revocations:[{Command:'revoked'}] };
+  if (route.endsWith('/permissions')) return [{...target,DelegationID:'a',DelegationCommand:'issued'}];
   return {Project:'p',Mutations:true};
 },()=>{});
 assert.equal(renewed.preview,null,'unapproved preview never becomes restored authority');
 await renewed.reconcile();
 assert.equal(renewed.pending,null); assert.equal(approvals,0);
 assert.equal(renewed.statuses.get('r').Expired,true);
-assert.equal(renewed.statuses.get('r').Approval.Payload.ExpiresAt,approval.ExpiresAt);
+assert.equal(renewed.statuses.get('r').Delegation.Payload.ExpiresAt,approval.ExpiresAt);
 
 const laneTarget = { Project:'p', Goal:'g', Run:'run', Agent:'agent' };
 const lane = new LaneMessageController(laneTarget,async()=>{throw Error('lost');});

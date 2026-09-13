@@ -200,6 +200,9 @@ func (f *sessionFixture) start(t *testing.T) {
 }
 
 func (f *sessionFixture) approve(t *testing.T, gate sessionGate) {
+	if gate.ApprovalID != "" {
+		return
+	}
 	if os.Getenv("THEORA_SESSION_BROWSER") == "1" {
 		f.browser(t, "gate", map[string]any{"run": gate.Run})
 		return
