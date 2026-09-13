@@ -7,7 +7,7 @@ Studio accounting은 `InvocationMeterReceipt`를 `BudgetSummary.InvocationMeters
 - 미보고 dimension은 0이 아니다. 알려진 source·unit·inclusion 아래 value만 unknown인 관측도 허용한다. 보고된 subset이 보고된 parent보다 크면 거절한다.
 - 구독 quota는 별도 quota observation이다. 현재 OAuth actual monetary cost는 미보고이며 API USD/token tariff를 적용하지 않는다. API 등가 추정은 이 accounting 경계에서 산출하지 않는다. 추후 제공하더라도 명시적인 estimate로 분리해야 한다.
 - `InvocationBudgetStop`은 provider `openai`와 현재 Codex profile revision 조합만 받는다. Catalog identity를 `codex`로 변환하거나 그 namespace를 alias로 허용하지 않는다. Remote output bound와 실제 금액 근거가 없으므로 요청 output/monetary cap 및 Run input/output/reasoning/cost hard cap 조합을 거절한다. 최종 encoded envelope의 local estimate나 로컬 stream 종료를 OAuth remote bound로 사용하지 않는다. Private decoded contribution은 `PrivateContext: unknown`, `EstimateScope: encoded_envelope_only`로 남기며 ciphertext 크기를 실제 token 사용량으로 환산하지 않는다.
-- 스텝 수는 telemetry이며 실행 상한으로 사용하지 않는다. 명시적인 양수 wall allowance가 필요하며 Wall deadline의 active elapsed enforcement는 execution context가 담당한다. 이는 remote 소비 중단 보장이 아니다. 이 순수 admission 함수는 저장된 wall 소비도 검사하지만 timer/transport/Flow reservation을 대신하지 않는다.
+- 스텝 수와 누적 경과시간은 telemetry이며 실행 상한이나 복구 판정에 사용하지 않는다. 토큰 감독·자동 배분과 미정산 usage/effect 보호는 유지한다.
 
 ## Persistence와 현재 호출자 계약
 

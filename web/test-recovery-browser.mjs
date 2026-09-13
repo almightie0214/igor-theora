@@ -14,7 +14,7 @@ export async function testRecoveryBrowser(evaluate, command, scratch) {
     recoveryShell.navigate('settings'); recoveryShell.settings('execution');
     window.recoveryPolicy = ${JSON.stringify(policy)}; window.recoveryCalls = [];
     window.recoveryAPI = async (route,body) => {
-      if (route === '/api/settings/query') return {Project:'recovery',Principal:'operator',AuthorityRevision:'a',Mutations:true,Defaults:{Concurrency:1,Budget:{WallMilliseconds:3600000}},CrewCeiling:{Concurrency:4,Budget:{}},ProjectCeiling:{Concurrency:4,Budget:{}}};
+      if (route === '/api/settings/query') return {Project:'recovery',Principal:'operator',AuthorityRevision:'a',Mutations:true,Defaults:{Concurrency:1,Budget:{}},CrewCeiling:{Concurrency:4,Budget:{}},ProjectCeiling:{Concurrency:4,Budget:{}}};
       if (route === '/api/flow/policy/query') return structuredClone(recoveryPolicy);
       if (route === '/api/studio/profiles/query') return [];
       recoveryCalls.push(structuredClone(body));
@@ -38,7 +38,7 @@ export async function testRecoveryBrowser(evaluate, command, scratch) {
   await command('Page.reload');
   await wait('!!document.querySelector("[data-page]") && !window.recoveryView');
   assert.equal(await evaluate('document.querySelector(".app-shell").dataset.pageCurrent'),'settings');
-  await setup({Project:'recovery',Revision:1,CommandID:'someone-else',Limits:{Concurrency:2,Budget:{WallMilliseconds:3600000}},Reason:'elsewhere',Digest:Array(32).fill(1)},true);
+  await setup({Project:'recovery',Revision:1,CommandID:'someone-else',Limits:{Concurrency:2,Budget:{}},Reason:'elsewhere',Digest:Array(32).fill(1)},true);
   assert.equal(await evaluate('document.querySelector("#policy-concurrency").value'),'3');
   assert.equal(await evaluate('document.querySelector("[data-policy-save]").disabled'),true);
   assert.match(await evaluate('document.querySelector("[data-policy-compare]").textContent'),/최신:.*2.*내 변경:.*3/);

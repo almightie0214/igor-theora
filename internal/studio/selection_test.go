@@ -29,8 +29,6 @@ func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionComm
 		t.Fatal(err)
 	}
 	route := admittedRoute{Provider: "openai", Model: "gpt-4.1-2025-04-14", Protocol: CodexProtocol, Effort: "high"}
-
-	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded current fixture"}
 	material["Route"] = route
 	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}
 	raw, _ := json.Marshal(material)

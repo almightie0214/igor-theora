@@ -73,11 +73,6 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	if err != nil {
 		return ToolResult{}, err
 	}
-	ctx, cancelBudget, err := s.budgetEffectContext(ctx, m)
-	if err != nil {
-		return ToolResult{}, err
-	}
-	defer cancelBudget()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return ToolResult{}, err

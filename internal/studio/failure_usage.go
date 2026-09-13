@@ -18,7 +18,7 @@ func (s *Store) failureUsageSettled(ctx context.Context, c SelectionCommand) boo
 		if err := json.Unmarshal(raw, &budget); err != nil {
 			return err
 		}
-		if !nativeBudgetSettled(budget) || reached(budget.Limits.WallMilliseconds, newLoopBudget(budget).elapsed()) {
+		if !nativeBudgetSettled(budget) {
 			return ErrConflict
 		}
 		var pending int

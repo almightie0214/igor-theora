@@ -1,7 +1,7 @@
 # T38 production NodeRun composition
 
 Bridge calls AgentExecutor.ExecuteCodex with an immutable Crew `codex-oauth`
-route and an explicit positive wall budget. Context headroom is computed by Studio.
+route and token supervision. Context headroom is computed by Studio.
 The current runtime has one native invocation path. The old text Tool loop and
 API-key HTTP executor have been removed.
 
@@ -64,12 +64,9 @@ effect history and refuses unresolved effects/settlements. Capacity refusals are
 resumable only under the existing budget rules. Other configuration/private
 refusals require correction and a new admission. A completed park is idempotent.
 
-An independently exhausted wall allowance remains `budget_exhausted`
-through this cleanup, with its `time_limit` checkpoint and budget
-resumability. The context refusal still records why no wire was dispatched; it
-does not replace the budget outcome. Recovery returns the same saved budget
-result. Failure to persist any terminal or recovered park instead returns
-`interrupted`, with no completed output, so Flow retains the execution fence.
+Elapsed time is telemetry and never replaces a context refusal with a budget
+outcome. Failure to persist any terminal or recovered park returns `interrupted`,
+with no completed output, so Flow retains the execution fence.
 If the preparation checkpoint committed before terminal persistence failed,
 recovery reuses only identical stored step-zero bytes. Different checkpoint
 contents remain a conflict; the original row is never overwritten or deleted.

@@ -61,8 +61,6 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
-	ctx, cancel := budget.executionContext(ctx)
-	defer cancel()
 	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
 	if err != nil || view.State != "ready" {
 		if errors.Is(err, ErrAccountUnavailable) {

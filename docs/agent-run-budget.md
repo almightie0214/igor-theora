@@ -142,10 +142,9 @@ Bridge의 `/api/settings/query`는 두 trusted Crew/Project ceiling과의 교집
 사용자가 기본값을 확인하고 저장하면 기존 Flow policy command가 provenance와
 immutable receipt를 기록한다. 기존 프로젝트의 저장값은 기본값으로 덮어쓰지 않는다.
 
-UI는 동시 작업 수를 설정하며 시간 제한 입력을 제공하지 않는다. 사용자의 시간 제한 제거 요청에 따라 새 설정 저장은 `WallMilliseconds: null`을 보낸다. 다른 토큰·비용 한도와 기존 소비·checkpoint·미정산 effect는 보존한다. 저장된 설정과 trusted ceiling의 변경은 각각 현재 owner command와 host 설정으로 수행하며 자료를 자동 변환하지 않는다. 명시적 host ceiling이나 bounded probe의 별도 시간 제한을 조용히 우회하지 않는다. 변경은 새 admission에 적용하며 기존 실행 manifest는 수정하지 않는다. 네트워크·process 호출의 개별 timeout은 전체 작업의 시간 예산과 구분한다.
+UI는 동시 작업 수를 설정하며 시간 예산 필드를 제공하거나 전송하지 않는다. Flow 실행 정책, trusted ceiling과 Studio manifest에도 시간 한도가 없다. 과거 저장 자료의 자동 변환·보정·정산은 수행하지 않는다. 누적 경과시간은 관측 evidence이며 admission, 강제 종료, 복구 가능 여부를 결정하지 않는다.
 
-현재 Codex OAuth adapter는 시간 한도 미지정을 허용하며, 별도로 명시한 시간 한도는 집행한다.
-Private continuation의 불투명한 내용도 필수 시간 한도나 숨은 기본값을 추가하는 근거가 아니다. 비용과
+Codex OAuth model HTTP에는 전체 요청 시간 제한을 두지 않는다. 연결 10초, TLS handshake 10초, 응답 header 15초, stream의 30초 연속 무응답 감시와 사용자 취소는 유지한다. 승인 만료, lease, quota reset 및 정산 I/O의 개별 timeout은 각 owner의 안전·관측 조건이며 시간 예산이 아니다. Private continuation도 숨은 시간 상한을 추가하는 근거가 아니다. 비용과
 입력·출력·추론 token 한도는 `InvocationBudgetStop`에서 전송을 차단하므로
 지원되는 사용자 제한으로 제공하지 않는다. 권한 또는 저장된 설정에 이 차원의
 한도가 있으면 UI는 저장된 설정·에이전트 권한 상한·프로젝트 권한 상한을 각각
@@ -159,9 +158,8 @@ Count-unbounded는 무제한 자원 사용을 뜻하지 않는다. Agent Run에�
 ```text
 input/output/reasoning token budget
 금액 또는 provider quota budget
-wall-clock lease
 ToolCall 또는 특정 effect 횟수
-workspace/process timeout
+연결 timeout·30초 연속 무응답 감시·승인 만료·Progress Lease
 provider rate/usage limit
 사용자 cancel과 실행 출처의 revoke
 ```
@@ -172,13 +170,13 @@ Context window의 수용 한도는 누적 token·비용 budget과 다른 제약�
 
 ## 8. 예산 소진의 의미
 
-Token, 비용 또는 시간 예산이 소진됐다는 사실은 곧바로 의미적 작업 실패가 아니다.
+Token 또는 비용 예산이 소진됐다는 사실은 곧바로 의미적 작업 실패가 아니다.
 
 가능한 결과는 다음과 같다.
 
 ```text
 budget_exhausted
-reason: token_limit | cost_limit | time_limit
+reason: token_limit | cost_limit
 resumable: true | false
 checkpoint: 현재 진행 상태
 remaining_work: 남은 작업
@@ -374,7 +372,7 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 ### 런타임 연결과 정산 경계
 
 - Crew의 `budget-conductor` / `token_assessment`는 Maestro의 `maestro-conductor`와 별도 역할이다. 명시적 역할 route와 contract snapshot을 사용하고, broad grant가 있어도 Tool은 0개다. Bridge는 해당 snapshot을 캡처하고 Studio에 Flow의 `TokenAllocation` / `AllocateTokens` command port만 연결한다.
-- Studio는 첫 워커 reservation 전에 최초 추산을 실행한다. 이후 정산된 워커 호출의 input+output만 합산한다. 감독 호출은 `purpose=token_supervision`으로 같은 원본 usage journal에 별도 표시하고 워커 allowance에서 제외한다. 감독은 워커 loop에 진입하지 않으므로 재귀 평가가 없다. 명시된 time/strict 자원 정책과 계정 quota·권한 검사는 감독 호출에도 적용된다.
+- Studio는 첫 워커 reservation 전에 최초 추산을 실행한다. 이후 정산된 워커 호출의 input+output만 합산한다. 감독 호출은 `purpose=token_supervision`으로 같은 원본 usage journal에 별도 표시하고 워커 allowance에서 제외한다. 감독은 워커 loop에 진입하지 않으므로 재귀 평가가 없다. 명시된 strict token/cost admission 제한과 계정 quota·권한 검사는 감독 호출에도 적용된다. 시간 예산은 없으며 연결 timeout·30초 연속 무응답 감시·사용자 취소·lease·승인 만료는 별도 조건으로 유지한다.
 - `studio_token_checks`는 비교를, `studio_token_assessments`는 고정된 작업·계량 입력과 과거 교정을, `studio_token_requests` / `studio_token_results`는 별도의 감독 요청과 결과를 보존한다. 감독 호출도 기존 selection·HTTP intent·response·effect settlement를 사용한다. 원격 effect가 불명인 intent를 재전송하지 않는다. 감독 응답이나 private continuation은 워커 대화에 들어가지 않는다.
 - Studio는 새 DB와 기존 DB 모두에서 토큰 감독 table과 불변성 trigger를 같은 transaction 안에서 멱등적으로 생성한다. 감독 기록이 없는 상태는 정상이며 기존 실행·소비·계정·미정산 효과를 수정하거나 과거 평가를 만들어 채우지 않는다. 기존 table의 필수 구조가 잘못된 경우에는 자동 변환하지 않고 오류를 반환하며 해당 초기화 transaction을 rollback한다.
 - 감독의 잔여 작업별 예상 호출 수와 input/output 크기를 사용한다. 인용한 비교 가능한 실제 invocation들의 차원별 평균을 호출당 추정의 하한으로 적용하고, 모델 추정과 큰 쪽을 선택한다. 없는 sample ID·중복 sample·완료 작업과 같은 ID의 잔여 작업·산술 overflow는 거절한다. 고정 보정 계수나 모든 작업에 같은 토큰량은 없다. 비교 가능한 sample이 없으면 계획 기반 추정과 명시한 가정·불확실성만 기록한다. 테스트 fixture의 계량으로 산식과 포함 관계를 검증하며 미래 소비의 정확도를 보장하지 않는다.

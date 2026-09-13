@@ -72,7 +72,7 @@ func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand
 
 func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopCommand, http *CodexExecutor, request budgetplan.Request, id string) (budgetplan.Assessment, error) {
 	var out budgetplan.Assessment
-	if err := e.tokenAttemptBudget(ctx, c, id); err != nil {
+	if err := e.admitTokenAttempt(ctx, c, id); err != nil {
 		return out, err
 	}
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http", Claim: c.Claim}

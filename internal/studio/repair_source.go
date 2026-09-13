@@ -80,7 +80,7 @@ func repairSourceBudget(ctx context.Context, tx *sql.Tx, m RunManifest) (out Bud
 
 func repairBudgetAvailable(b BudgetSummary, current BudgetSnapshot) bool {
 	for _, limits := range []BudgetSnapshot{b.Limits, current} {
-		if reached(limits.InputTokens, b.InputTokens) || reached(limits.OutputTokens, b.OutputTokens) || reached(limits.WallMilliseconds, b.WallMilliseconds) {
+		if reached(limits.InputTokens, b.InputTokens) || reached(limits.OutputTokens, b.OutputTokens) {
 			return false
 		}
 		if !repairOptionalMeter(limits.ReasoningTokens, b.ReasoningTokens) || !repairOptionalMeter(limits.CostMicros, b.CostMicros) {

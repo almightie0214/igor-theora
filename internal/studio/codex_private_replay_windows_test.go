@@ -16,8 +16,6 @@ import (
 func privateReplayFixture(t *testing.T) (*Store, CodexDispatchCommand, LoopResult) {
 	t.Helper()
 	s, c, port := configuredProductionRoute(t, false, func(a *AdmissionCommand, r *admittedRoute) {
-
-		a.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "operator", Reason: "explicit private-context probe"}
 	})
 	ctx := context.Background()
 	calls := 0

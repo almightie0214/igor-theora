@@ -3,11 +3,10 @@ package studio
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"testing"
 )
 
-func TestM10T05SettledWallTerminal(t *testing.T) {
+func TestElapsedTimeNeverSealsInterruptedRun(t *testing.T) {
 	for _, control := range []string{"settled", "cancelled", "usage", "effect", "settlement", "meter"} {
 		t.Run(control, func(t *testing.T) {
 			s, c := nativeHTTPFixture(t)
@@ -18,7 +17,6 @@ func TestM10T05SettledWallTerminal(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := *r.Budget
-			b.Limits.WallMilliseconds = wallBudget(1000).WallMilliseconds
 			b.WallMilliseconds = 1112
 			switch control {
 			case "meter":
@@ -51,34 +49,12 @@ func TestM10T05SettledWallTerminal(t *testing.T) {
 			if scanErr := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&terminal); scanErr != nil {
 				t.Fatal(scanErr)
 			}
-			if control != "settled" {
+			{
 				if len(terminal) != 0 || r.Budget.Resumable {
 					t.Fatalf("control sealed: %+v %v", r, err)
 				}
 				return
 			}
-			assertM10WallReplay(t, s, c, command, r, terminal, err)
 		})
-	}
-}
-
-func assertM10WallReplay(t *testing.T, s *Store, c CodexDispatchCommand, command LoopCommand, r LoopResult, terminal []byte, err error) {
-	t.Helper()
-	var fresh bool
-	if err != nil || r.Outcome != "budget_exhausted" || r.Budget.Reason != "time_limit" || !r.Budget.Resumable || r.Budget.Checkpoint.Step != 1 || r.Budget.CheckpointRun != c.Run || len(terminal) == 0 {
-		t.Fatalf("wall terminal: %+v %v", r, err)
-	}
-	reopened, err := OpenStore(context.Background(), s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replay, fresh, err := reopened.beginLoop(context.Background(), command)
-	if err != nil || fresh || !reflect.DeepEqual(r, replay) {
-		t.Fatalf("replay: %+v %v", replay, err)
-	}
-	next := nativeBudgetRun(t, reopened, c, 3, c.Run)
-	command.Run = next.Run
-	if _, fresh, err = reopened.beginLoop(context.Background(), command); err != nil || !fresh {
-		t.Fatalf("successor fenced: %v", err)
 	}
 }

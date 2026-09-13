@@ -42,8 +42,6 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 		t.Fatal(err)
 	}
 	route := admittedRoute{Provider: "openai", Model: "observed-alias", Protocol: CodexProtocol, Effort: "high", Tier: "priority", RequiredCapabilities: []Capability{Text, NativeTools}}
-
-	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded test"}
 	configure(&c, &route)
 	material["Route"], material["Tools"] = route, []string{"workspace.read"}
 	material["Role"].(map[string]any)["RequiredCapabilities"] = []string{"text", "tool_call"}

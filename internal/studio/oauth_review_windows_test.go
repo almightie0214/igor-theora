@@ -58,7 +58,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 	}
 }
 
-func TestOAuthWallDeadlineAndReopen(t *testing.T) {
+func TestOAuthElapsedTelemetryAndReopen(t *testing.T) {
 	path, s, c := oauthDispatchFixture(t)
 	ctx := context.Background()
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
@@ -66,8 +66,7 @@ func TestOAuthWallDeadlineAndReopen(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		b.Limits.WallMilliseconds = &BudgetLimit{Value: 150}
-		b.WallMilliseconds = 50
+		b.WallMilliseconds = 86400000
 		return saveBudget(ctx, tx, c.Run, b)
 	})
 	if err != nil {
@@ -80,13 +79,9 @@ func TestOAuthWallDeadlineAndReopen(t *testing.T) {
 	defer server.Close()
 	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	e.transport.endpoint = server.URL
-	started := time.Now()
 	out, err := e.Dispatch(ctx, c)
-	if err == nil || time.Since(started) > 350*time.Millisecond {
-		t.Fatal("wall allowance not enforced", err, time.Since(started))
-	}
-	if out.OAuth.Result.Terminal.Effect == "ended" {
-		t.Fatal("deadline invented completion")
+	if err != nil || out.OAuth.Result.Terminal.Effect != "ended" {
+		t.Fatal("elapsed telemetry stopped dispatch", err)
 	}
 	s.Shutdown()
 	if err = s.db.Close(); err != nil {
@@ -101,10 +96,10 @@ func TestOAuthWallDeadlineAndReopen(t *testing.T) {
 	if err = json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
-	if b.WallMilliseconds < 150 {
+	if b.WallMilliseconds < 86400400 {
 		t.Fatalf("elapsed time lost: %d", b.WallMilliseconds)
 	}
-	if b.InvocationBudgetStop(c.Request) == "" {
-		t.Fatal("exhausted budget admitted")
+	if b.InvocationBudgetStop(c.Request) != "" {
+		t.Fatal("elapsed telemetry blocked invocation")
 	}
 }

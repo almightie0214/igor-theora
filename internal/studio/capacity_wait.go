@@ -26,21 +26,9 @@ func (s *Store) signalAvailability() {
 }
 
 // No arbitrary retry interval: wait for an explicit fresh observation, settlement,
-// cancellation, or the existing cumulative wall deadline.
+// cancellation, or a provider quota reset.
 func (s *Store) WaitForCapacity(ctx context.Context, run AgentRunID, changed <-chan struct{}) error {
-	var raw []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&raw); err != nil {
-		return err
-	}
-	var budget BudgetSummary
-	if err := json.Unmarshal(raw, &budget); err != nil {
-		return err
-	}
-	if limit := budget.Limits.WallMilliseconds; limit != nil && newLoopBudget(budget).elapsed() >= limit.Value {
-		return ErrConflict
-	}
-	bounded, cancel := newLoopBudget(budget).executionContext(ctx)
-	defer cancel()
+	bounded := ctx
 	reset, err := s.nextQuotaReset(ctx)
 	if err != nil {
 		return err
@@ -57,7 +45,7 @@ func (s *Store) WaitForCapacity(ctx context.Context, run AgentRunID, changed <-c
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return nil // execution boundary records the budget stop after checking effects
+		return nil // quota reset requests fresh owner admission checks
 	}
 }
 

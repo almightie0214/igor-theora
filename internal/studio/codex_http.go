@@ -30,7 +30,7 @@ func newCodexHTTPTransport() *codexHTTPTransport {
 	}
 	return &codexHTTPTransport{
 		endpoint: CodexProfile().Endpoint, idle: 30 * time.Second,
-		client: &http.Client{Transport: transport, Timeout: 2 * time.Minute,
+		client: &http.Client{Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }

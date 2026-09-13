@@ -128,9 +128,6 @@ func (s BudgetSummary) InvocationBudgetStop(r InvocationRequest) string {
 	if len(s.Unsettled) != 0 || len(s.UnsettledEffects) != 0 || len(s.SettlementUnsettled) != 0 {
 		return "usage_unsettled"
 	}
-	if reached(s.Limits.WallMilliseconds, s.WallMilliseconds) {
-		return "time_limit"
-	}
 	return ""
 }
 

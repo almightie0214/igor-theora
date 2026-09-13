@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { policyDraft, defaultLimits, unsupportedLimits, unsupportedSources, limitsSummary } from './execution-settings.js';
-const defaults = { Concurrency: 1, Budget: { InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
+const defaults = { Concurrency: 1, Budget: { InputTokens: null, OutputTokens: null, ReasoningTokens: null, CostMicros: null } };
 const context = { Defaults: defaults, CrewCeiling: { Concurrency: 4, Budget: {} }, ProjectCeiling: { Concurrency: 2, Budget: {} } };
 const values = { Concurrency: '1' };
 assert.deepEqual(policyDraft(values, context), defaults);
 assert.throws(() => policyDraft({ ...values, Concurrency: '' }, context));
 assert.throws(() => policyDraft({ ...values, Concurrency: '3' }, context));
-const bounded = structuredClone(defaults); bounded.Budget.WallMilliseconds = 1800000;
-assert.equal(policyDraft(values, context, bounded).Budget.WallMilliseconds, null, 'time limit is explicitly removed on save');
-assert.equal(bounded.Budget.WallMilliseconds, 1800000, 'editing does not mutate the current receipt');
+assert.equal(limitsSummary(defaults), '동시 작업 1개 · 토큰 감독 및 자동 배분');
 const current = structuredClone(defaults); current.Budget.InputTokens = 0;
 assert.deepEqual(unsupportedLimits(current), ['InputTokens']);
 assert.equal(policyDraft(values, context, current).Budget.InputTokens, 0, 'ordinary edit cannot silently discard another explicit limit');

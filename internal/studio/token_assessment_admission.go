@@ -2,10 +2,10 @@ package studio
 
 import "context"
 
-// Resource caps fence new supervisor calls, not already charged responses or
+// Unsettled effects fence new supervisor calls, not already charged responses or
 // their settlement. Existing intents still use the executor's no-redispatch
 // fence; this check never authorizes replacement HTTP or restores a limit.
-func (e *AgentExecutor) admitTokenAssessment(ctx context.Context, c LoopCommand, r *LoopResult, event string) (bool, error) {
+func (e *AgentExecutor) admitTokenAssessment(ctx context.Context, c LoopCommand, event string) error {
 	var replay bool
 	err := e.store.db.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM studio_token_assessments a WHERE a.event=? AND a.run_id=? AND (
@@ -16,7 +16,7 @@ func (e *AgentExecutor) admitTokenAssessment(ctx context.Context, c LoopCommand,
  AND json_extract(h.evidence,'$.OAuth.Result.terminal.effect')='ended'
  AND json_extract(h.evidence,'$.OAuth.Result.terminal.reason')='completed')))`, event, c.Run).Scan(&replay)
 	if err != nil || replay {
-		return false, err
+		return err
 	}
-	return e.store.nativeBudgetStop(ctx, c, r)
+	return e.store.nativeExecutionReady(ctx, c)
 }

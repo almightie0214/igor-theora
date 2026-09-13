@@ -50,13 +50,12 @@ type BudgetSnapshot struct {
 	// PreviousRun is an optional consistency hint; Studio derives accounting identity
 	// from the immutable Flow origin. A new Flow BudgetReference approves changed
 	// cumulative ceilings; it never erases consumption.
-	PreviousRun      AgentRunID
-	Source           string
-	InputTokens      *BudgetLimit
-	OutputTokens     *BudgetLimit
-	ReasoningTokens  *BudgetLimit
-	CostMicros       *BudgetLimit
-	WallMilliseconds *BudgetLimit
+	PreviousRun     AgentRunID
+	Source          string
+	InputTokens     *BudgetLimit
+	OutputTokens    *BudgetLimit
+	ReasoningTokens *BudgetLimit
+	CostMicros      *BudgetLimit
 }
 
 // ExecutionScope without a process profile permits no process execution. A
@@ -132,7 +131,7 @@ func validateBudget(b BudgetSnapshot) error {
 	if err := validatePricing(b.Pricing); err != nil {
 		return err
 	}
-	for _, limit := range []*BudgetLimit{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds} {
+	for _, limit := range []*BudgetLimit{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros} {
 		if limit == nil {
 			continue
 		}

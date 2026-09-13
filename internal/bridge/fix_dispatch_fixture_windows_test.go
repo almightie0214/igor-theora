@@ -149,12 +149,6 @@ func dispatchFixReview(t *testing.T, rt *bridgeRuntime, previous studio.RunManif
 }
 
 func TestFixDispatchAcceptsImplementationAndActivatesPrepare(t *testing.T) {
-	for _, resumed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "initial", true: "resumed"}[resumed], func(t *testing.T) { testFixDispatchReplacement(t, resumed) })
-	}
-}
-
-func testFixDispatchReplacement(t *testing.T, resumed bool) {
 	ctx := context.Background()
 	config := resolvedTestConfig(t, t.TempDir())
 	rt, err := openRuntime(ctx, config)
@@ -190,9 +184,6 @@ func testFixDispatchReplacement(t *testing.T, resumed bool) {
 	dispatchFixReview(t, rt, previous, original.Artifacts["implementation"])
 	binding.FixPreviousLane = &previous.Admission.Lane
 	binding.Outcome = "fixed"
-	if resumed {
-		binding = parkAndResumeFix(t, rt, b, binding)
-	}
 	rt = crashFixBeforeFlowSettlement(t, rt, config, b, binding)
 	defer rt.Close()
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: implementWireFixture{wire}})

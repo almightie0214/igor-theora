@@ -7,7 +7,7 @@
 - A는 `sumPositive`, B는 `normalizeLabel`, C는 `escapeText`, D는 세 함수를 조합한 `makeReport`, E는 최종 demo다. 각 Task는 module/test 두 파일만 작성한다. A/B/C의 write set은 겹치지 않고 D/E는 확인된 선행 결과를 소비한다.
 - Graph는 A/B/C 각각에서 D로, D에서 E로 이어지는 `requires_success` dependency를 사용한다. 별도 physical source repository, Studio가 할당한 worktree/Lane과 scratch, 공통 전용 bare target을 사용한다.
 - 역할은 Astra medium Implement/Fix, high Reviewer/Conductor이며 실제 승인·관측된 account/catalog와 Crew receipt로 연결한다. Reviewer는 read-only다. 새 JavaScript runtime이나 모델 대체 경로를 추가하지 않는다.
-- 활성 worker concurrency는 3이며 `MaxSteps`는 미지정이다. 1800000ms wall budget은 AgentRun continuation lineage의 승인 한도이며 Task/Goal 전체 30분 또는 provider 금액 hard cap을 뜻하지 않는다. Project/account concurrency와 기존 격리 슬롯을 포함한 physical capacity를 구분한다.
+- 활성 worker concurrency는 3이며 `MaxSteps`는 미지정이다. 현재 실행에는 시간 예산을 두지 않으며 토큰 감독·배분을 적용한다. Project/account concurrency와 기존 격리 슬롯을 포함한 physical capacity를 구분한다.
 - 정상 owner API로 publish, E까지 scope preview/approval, coding scope와 exact candidate Gate의 profile 승인을 수행한다. Process는 trusted-local-windows로 host 사용자 권한을 가지며 OS sandbox가 아니다. Routine 명령마다 재승인을 요구하지 않고 정상 scope/profile 경계를 유지한다.
 - 완료 근거는 T02–T05 Issue와 연결 PR을 따른다. 로컬 원자료 root는 `C:/work/theora-pipeline-sample-20260910/verified`이며 `evidence/verification-plan.json`, `session-config.json`, `scope-approved.json`, `completion.json`, `integration-settlements.json`, `reviews.json`, `snapshot.json`에서 적용값과 identity를 확인한다. 이 경로는 실행 지시 또는 자동 재시작 설정이 아니다.
 

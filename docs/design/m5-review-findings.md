@@ -27,10 +27,9 @@
   - 확인: 정상 digest를 가진 `TaskMaterial.Inputs` marker가 최초·축소 재개 요청 모두 instructions에 있고 user content에는 없었다. 기존 Tool excerpt/checkpoint 검사는 이 InputMaterial 경로를 다루지 않았다.
   - 완료 조건: 실제 지시와 외부 입력의 권한을 분리한다. 외부 excerpt와 binding/digest/source/exact-open 정보는 보호된 user-role 자료로 유지하고 초기·재개 wire에서 확인한다. 기존 Chat의 grouping을 새 native 경로가 계승한 현재 계약의 누락이며, 과거 Chat 복원이나 기계적 Tool 권한 우회 주장이 아니다.
 
-- [x] **loop-F01 — 정산된 wall-budget 종료도 terminal 없이 남아 후속 Run을 막음**
-  - 위치: `internal/studio/native_agent.go::runNativeTurns`, `finishNativeLoop`, `native_budget.go::nativeBudgetStop`.
-  - 확인: wall 1112ms / allowance 1000ms, unresolved usage/effect/settlement 모두 0인 실행이 `interrupted`, terminal 없음으로 남아 승인된 successor도 거부됐다. 미정산 control은 정상적으로 fence를 유지했다.
-  - 완료 조건: 자체 wall allowance 만료와 caller 취소·미정산을 구분한다. 원 effect가 모두 정산된 경우에만 durable `budget_exhausted/time_limit`과 checkpoint를 보존하고 정상 승인 규칙 아래 successor를 허용한다. unknown 상태는 계속 차단한다.
+- [x] **loop-F01 — 과거 시간 예산 종료 계약**
+  - 당시 관찰과 수정 근거는 [Git 이력](https://github.com/almightie0214/igor-theora/blob/424d6b0363f858db64f4378322a798045843f467/docs/design/m5-review-findings.md)에 보존한다.
+  - 현재 [토큰 예산 계약](../agent-run-budget.md)에는 시간 종료가 없다. 사용자 취소와 미정산 usage/effect/settlement 보호는 유지한다.
 
 ## 실행·검증 보완: medium / P2
 
@@ -44,10 +43,9 @@
   - 확인: 임시 fixture에서 `message_stop` 제거 또는 native Tool 이름 변경 후에도 기존 conformance 검사 두 개가 같은 의미로 PASS했다.
   - 완료 조건: 관측한 종료 상태와 Tool 이름으로 공통 의미를 구성하고 두 변형을 구분하는 음성 검증을 추가한다. production Anthropic adapter를 만드는 작업이 아니다.
 
-- [x] **context-F02 — active context-park 복구가 budget 종료 이유를 덮음**
-  - 위치: `internal/studio/native_context_park.go::parkNativeContext`, `native_context_recovery.go::CompleteContextPark`, `codex_preparation_recovery.go::contextParkTerminalMatches`.
-  - 확인: HTTP 1회·읽기 1회 뒤 overflow 정산 실패, reopen, 원 예약 정산과 복구를 거치면 이미 결정된 `budget_exhausted/time_limit`이 `context_capacity_exceeded`로 바뀐다. wall 1601ms / allowance 1500ms와 원 예약·meter·Tool 이력은 보존됐다.
-  - 완료 조건: 독립적으로 결정된 budget outcome과 checkpoint signal을 보존하고 active park의 반복 복구 matcher도 일치시킨다. 비소진 control은 capacity 종료를 유지한다. loop-F01의 terminal 부재와 다른 경로다.
+- [x] **context-F02 — context park 복구와 checkpoint 보존**
+  - 과거 시간 종료와의 우선순위 요구는 [Git 이력](https://github.com/almightie0214/igor-theora/blob/424d6b0363f858db64f4378322a798045843f467/docs/design/m5-review-findings.md)에 보존한다.
+  - 현재는 정산된 capacity park의 reason과 checkpoint를 그대로 복구한다. 누적 경과시간은 종료 이유를 바꾸지 않으며 원 예약·meter·Tool 이력과 미정산 보호를 유지한다.
 
 - [x] **loop-F02 — zero-step successor가 이전 work checkpoint를 빈 값으로 교체**
   - 위치: `internal/studio/native_agent.go::finishNativeLoop`의 `budget.Checkpoint` / `CheckpointRun` 갱신.

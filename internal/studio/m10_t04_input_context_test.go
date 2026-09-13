@@ -33,7 +33,6 @@ func TestFlowInputProtectedUserWireOnResume(t *testing.T) {
 	c.Origin.NodeRun.Inputs, _ = json.Marshal(map[string]json.RawMessage{"in": binding})
 	c.Origin.NodeRun.Material.GoalObjective, c.Origin.NodeRun.Material.TaskObjective = goal, task
 	c.Origin.NodeRun.Material.Inputs = map[string]InputMaterial{"in": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload, Sources: []string{"source-canary"}}}
-	c.Budget.WallMilliseconds = &BudgetLimit{Value: 120000, Source: "fixture", Principal: "fixture", Reason: "bounded fixture"}
 	m, err := s.Admit(ctx, c)
 	if err != nil {
 		t.Fatal(err)

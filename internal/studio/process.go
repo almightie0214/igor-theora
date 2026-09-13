@@ -55,11 +55,6 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	if err != nil {
 		return processReceipt{Status: ToolFailed}, err
 	}
-	ctx, cancelBudget, err := s.budgetEffectContext(ctx, m)
-	if err != nil {
-		return processReceipt{Status: ToolFailed}, err
-	}
-	defer cancelBudget()
 	ctx, cancelApproval := context.WithDeadline(ctx, m.Admission.Approval.Payload.ExpiresAt)
 	defer cancelApproval()
 	environment, err := processEnvironment()

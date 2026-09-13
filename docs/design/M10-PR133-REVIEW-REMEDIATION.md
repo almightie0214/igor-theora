@@ -22,7 +22,7 @@ GitHub: [상위 이슈 #134](https://github.com/almightie0214/igor-theora/issues
 | [M10-T02](#m10-t02) | [#136](https://github.com/almightie0214/igor-theora/issues/136) | codec-F02 | 명시적으로 모순된 응답 message role 거부 | M10-T01 |
 | [M10-T03](#m10-t03) | [#137](https://github.com/almightie0214/igor-theora/issues/137) | codec-F03 | 다른 wire conformance의 종료 관측과 Tool 이름 검증 | M10-T02 |
 | [M10-T04](#m10-t04) | [#138](https://github.com/almightie0214/igor-theora/issues/138) | context-F01 | Flow input excerpt를 보호된 user 자료로 전달 | 없음 |
-| [M10-T05](#m10-t05) | [#139](https://github.com/almightie0214/igor-theora/issues/139) | loop-F01 | 정산된 wall budget 종료의 durable terminal 보존 | 없음 |
+| [M10-T05](#m10-t05) | [#139](https://github.com/almightie0214/igor-theora/issues/139) | loop-F01 | 과거 시간 예산 종료 계약 (현행 계약으로 대체) | 없음 |
 | [M10-T06](#m10-t06) | [#140](https://github.com/almightie0214/igor-theora/issues/140) | loop-F02 | zero-step successor의 이전 checkpoint 계승 | M10-T05 |
 | [M10-T07](#m10-t07) | [#141](https://github.com/almightie0214/igor-theora/issues/141) | context-F02 | context park 복구의 budget outcome 보존 | M10-T04, M10-T06 |
 | [M10-T08](#m10-t08) | [#142](https://github.com/almightie0214/igor-theora/issues/142) | acquisition-F01 | 현재 production OAuth begin 운영 안내 정정 | 없음 |
@@ -110,12 +110,7 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 
 ### M10-T05
 
-**정산된 wall budget 종료의 durable terminal 보존**
-
-- 원 finding: loop-F01. 직접 선행: 없음.
-- 수정 경계: `native_agent.go::runNativeTurns`, `finishNativeLoop`, `native_budget.go::nativeBudgetStop`. 파일명만 있는 경로는 `internal/studio/` 기준이다.
-- 재현/확인: wall 1112ms/allowance 1000ms이고 미정산 항목이 없어도 interrupted와 terminal 부재로 successor가 차단됐다.
-- 완료 조건: 자체 wall 만료와 caller 취소·미정산을 구분한다. 모든 원 effect가 정산됐을 때만 budget_exhausted/time_limit과 checkpoint를 durable하게 저장하고 승인된 successor를 허용한다. caller 취소와 unknown usage/effect/settlement control은 fence를 유지한다. reopen과 loop-F03의 계속 실행 계약을 보존한다.
+과거 시간 예산 종료의 관찰·수정 근거는 [당시 문서](https://github.com/almightie0214/igor-theora/blob/424d6b0363f858db64f4378322a798045843f467/docs/design/M10-PR133-REVIEW-REMEDIATION.md#m10-t05)에 보존한다. 현재 [Run budget](../agent-run-budget.md)은 경과시간을 종료·복구 판정에 사용하지 않는다. 취소와 미정산 보호는 유지한다.
 
 ### M10-T06
 
@@ -124,7 +119,7 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 - 원 finding: loop-F02. 직접 선행: M10-T05.
 - 수정 경계: `native_agent.go::finishNativeLoop`의 `budget.Checkpoint` / `CheckpointRun`. 파일명만 있는 경로는 `internal/studio/` 기준이다.
 - 재현/확인: A의 step 1 checkpoint가 dispatch 0·progress row 0인 B의 빈 값으로 대체되고 C에 계승됐다.
-- 완료 조건: 현재 Run에 새 durable work checkpoint가 있을 때만 이전 값을 교체한다. A→무작업 B→승인된 C와 reopen에서 원 checkpoint 및 originating Run을 보존한다. 새 checkpoint가 있는 대조군과 T05 budget terminal을 함께 검증한다.
+- 완료 조건: 현재 Run에 새 durable work checkpoint가 있을 때만 이전 값을 교체한다. A→무작업 B→승인된 C와 reopen에서 원 checkpoint 및 originating Run을 보존한다. 새 checkpoint가 있는 대조군과 현재 토큰 감독 terminal을 함께 검증한다.
 
 ### M10-T07
 
@@ -132,8 +127,8 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 
 - 원 finding: context-F02. 직접 선행: M10-T04, M10-T06.
 - 수정 경계: `native_context_park.go::parkNativeContext`, `native_context_recovery.go::CompleteContextPark`, `codex_preparation_recovery.go::contextParkTerminalMatches`. 파일명만 있는 경로는 `internal/studio/` 기준이다.
-- 재현/확인: HTTP·읽기 뒤 overflow 정산 실패와 reopen/정산/복구를 거치면 budget_exhausted/time_limit이 context_capacity_exceeded로 바뀌었다.
-- 완료 조건: 독립 결정된 budget outcome과 checkpoint signal을 보존하고 반복 복구 matcher를 일치시킨다. 비소진 control은 capacity 종료를 유지한다. 원 예약·meter·Tool history와 unknown fence, active park 재복구 및 T04의 protected user input을 함께 확인한다.
+- 과거 시간 종료 우선순위 관찰은 위 Git 이력에 보존한다.
+- 완료 조건: 현재 capacity park의 reason과 checkpoint를 보존하고 반복 복구 matcher를 일치시킨다. 경과시간은 종료 이유를 바꾸지 않는다. 원 예약·meter·Tool history와 unknown fence, active park 재복구 및 T04의 protected user input을 함께 확인한다.
 
 ### M10-T08
 
@@ -190,7 +185,7 @@ Production 구조 hard 상한은 파일 600 / 함수 100 logical lines, CC 15 / 
 - 재현/확인: 개별 수정만으로 M5 연결부와 전체 마감 근거를 대신할 수 없다.
 - 완료 조건: **loop-F03을 포함한 전체 13건의 보완**을 최종 exact commit/tree에서 독립 Pro로 통합 리뷰한다. 각 항목의 수정 commit·현재 source·완료 조건·기존 검증·최종 리뷰 판정을 대응표에 남긴다. 이미 완료된 수정이나 새 delta가 없는 항목도 최종 연결부·완료 조건 확인에서 제외하지 않는다.
 - 리뷰 입력: loop-F03의 통합 commit 655e572, M10-T01–T12 수정 delta·관련 finding, 최종 후보의 관련 호출/소비 경로, 기존 post-T25 전체 리뷰와 검증 근거, M5 완료 조건. 과거 290파일 전체 diff를 다시 리뷰하는 대신 모든 보완과 그 연결부를 빠짐없이 다룬다.
-- 결합 확인: route→grant→dispatch→Tool/context/budget→Bridge→Flow 연결과 완료 조건 누락을 확인한다. loop-F03의 자연어 guidance 전달·Tool 결과 순서·user role·instructions/Tool 권한·무진전 시 계속 실행이 context 구성/재개, wall budget/terminal, checkpoint 계승, 취소·unknown effect 정산 수정과 함께 유지되는지도 확인한다. 필요한 결합 회귀를 수행하고 기존 live PASS는 재사용한다.
+- 결합 확인: route→grant→dispatch→Tool/context/budget→Bridge→Flow 연결과 완료 조건 누락을 확인한다. loop-F03의 자연어 guidance 전달·Tool 결과 순서·user role·instructions/Tool 권한·무진전 시 계속 실행이 context 구성/재개, 토큰 감독 terminal, checkpoint 계승, 취소·unknown effect 정산 수정과 함께 유지되는지도 확인한다. 필요한 결합 회귀를 수행하고 기존 live PASS는 재사용한다.
 - 마감 인계: 전체 13건의 최종 통합 리뷰 PASS, 미해결 blocker 0, 최종 exact-tree fresh 구조 gate, reviewed tree identity·non-force 게시·target ref를 확인한 뒤 coordinator에 M5-T39 마감을 인계한다. T39와 M5 상위 이슈의 실제 마감은 그 소유자가 별도로 기록한다. 개별 수정 PASS만으로 최종 리뷰를 대신하지 않는다. 완료된 OAuth 실호출과 기존 290파일 전체 리뷰는 반복하지 않는다.
 
 

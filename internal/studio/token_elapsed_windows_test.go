@@ -11,16 +11,15 @@ import (
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
-func TestTokenTimeBudgetAdmissionAndPaidReplay(t *testing.T) {
+func TestTokenElapsedTelemetryAdmissionAndPaidReplay(t *testing.T) {
 	for _, phase := range []string{"fresh", "assessment", "response"} {
-		t.Run(phase, func(t *testing.T) { testTokenTimeBudget(t, phase) })
+		t.Run(phase, func(t *testing.T) { testTokenElapsedTelemetry(t, phase) })
 	}
 }
 
-func testTokenTimeBudget(t *testing.T, phase string) {
+func testTokenElapsedTelemetry(t *testing.T, phase string) {
 	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, route *admittedRoute) {
 		tokenPolicyFixture(t, c, route)
-		c.Budget.WallMilliseconds = &BudgetLimit{Value: 60000, Source: "fixture", Principal: "operator", Reason: "explicit time-budget boundary probe"}
 	})
 	ledger := tokenCheckpointLedger{}
 	if phase == "assessment" {
@@ -32,7 +31,7 @@ func testTokenTimeBudget(t *testing.T, phase string) {
 		Read: func(ctx context.Context, account string, policy budgetplan.Policy) (budgetplan.Allocation, error) {
 			if phase == "fresh" && workers == 2 && !expired {
 				expired = true
-				if err := s.recordCodexElapsed(ctx, c.Run, 60000); err != nil {
+				if err := s.recordCodexElapsed(ctx, c.Run, 86400000); err != nil {
 					return budgetplan.Allocation{}, err
 				}
 			}
@@ -70,7 +69,7 @@ func testTokenTimeBudget(t *testing.T, phase string) {
 				t.Fatal(err)
 			}
 		}
-		if err := s.recordCodexElapsed(context.Background(), c.Run, 60000); err != nil {
+		if err := s.recordCodexElapsed(context.Background(), c.Run, 86400000); err != nil {
 			t.Fatal(err)
 		}
 		s, err = OpenStore(context.Background(), s.db)
@@ -95,30 +94,7 @@ func assertTimeAssessmentOutcome(t *testing.T, phase string, result LoopResult, 
 	if err != nil || workers != 2 {
 		t.Fatal(result.Outcome, workers, err)
 	}
-	if phase == "fresh" {
-		assertTokenStop(t, result, "time_limit")
-		if supervisors != 1 || grants != 1 {
-			t.Fatal(supervisors, grants)
-		}
-		return
-	}
 	if result.Outcome != "completed" || result.Output == nil || supervisors != 2 || grants != 2 {
 		t.Fatal(result.Outcome, supervisors, grants)
 	}
-}
-
-func TestTokenSupervisionHonorsZeroTimeBudgetBeforeReservation(t *testing.T) {
-	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, route *admittedRoute) {
-		tokenPolicyFixture(t, c, route)
-		c.Budget.WallMilliseconds = &BudgetLimit{Value: 0, Source: "fixture", Principal: "operator", Reason: "zero-time admission probe"}
-	})
-	reserve.Reserve = func(context.Context, CallBinding, CallExecutionClaim) (ReservationResult, error) {
-		t.Fatal("reserved with exhausted explicit time budget")
-		return ReservationResult{}, nil
-	}
-	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}}, newTestCodexExecutor(s, fixtureDispatchPort{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertTokenStop(t, result, "time_limit")
 }

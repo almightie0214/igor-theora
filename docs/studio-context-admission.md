@@ -28,18 +28,12 @@ The current context head is immutable. A resume must name that head and retain
 scope, protected work and options while reducing encoded bytes. Same-size,
 unchanged, stale-ancestor or foreign requests fail. Unknown effects remain parked
 and retain their source/receipt identities. Context decisions do not release Flow
-holds or change lifecycle owners. After no-send settlement, context park recovery
-preserves an independently exhausted lifetime budget (`budget_exhausted` with
-`time_limit`) and the same suspend checkpoint signal. Only a
-non-exhausted budget terminates as `context_capacity_exceeded`. Active recovery
-and terminal replay preserve the original dispatch, meter and Tool history;
-unresolved usage, effects or settlement still fence completion. The regression
-Final elapsed-wall accounting may select a new budget reason after an active park
-has already saved its checkpoint. Before terminal persistence, Studio appends an
-aligned park checkpoint through the same no-send proof and settlement fences.
-The previous observation remains immutable; a crash after the aligned checkpoint
-replays it without adding another observation. Step-zero preparation retains its
-existing completion path and inherited work checkpoint.
+holds or change lifecycle owners. After no-send settlement, context capacity
+recovery terminates as `context_capacity_exceeded` with its own suspend checkpoint.
+Elapsed accounting never changes that decision or appends a replacement reason.
+Active recovery and terminal replay preserve the original dispatch, meter and
+Tool history; unresolved usage, effects or settlement still fence completion.
+Step-zero preparation retains its inherited work checkpoint.
 Preparation refusal and reservation settlement drain with a detached context;
 completion still uses the original caller. Cancellation before the first HTTP,
 including during a no-dispatch settlement, leaves the execution fenced instead

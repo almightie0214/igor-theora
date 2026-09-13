@@ -79,15 +79,14 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	// Only this intent owner can prove that transport was never entered.
-	execution, stop, err := e.store.oauthExecutionContext(ctx, c.Run, started)
 	var access []byte
 	var workspace string
+	err := ctx.Err()
 	if err == nil {
-		defer stop()
-		access, workspace, err = e.authorize(execution, c, selection, out)
-		if err == nil {
-			err = execution.Err()
-		}
+		access, workspace, err = e.authorize(ctx, c, selection, out)
+	}
+	if err == nil {
+		err = ctx.Err()
 	}
 	if err != nil {
 		clear(access)
@@ -101,10 +100,10 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		}
 		return out, err
 	}
-	decoded, status, receiveErr := e.transport.execute(execution, c.Request, wire.Body, string(access), workspace)
+	decoded, status, receiveErr := e.transport.execute(ctx, c.Request, wire.Body, string(access), workspace)
 	clear(access)
 	out.Status = status
-	// A fresh detached persistence window starts after bounded network I/O.
+	// A fresh detached persistence window starts after network I/O.
 	cancel()
 	persist, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()

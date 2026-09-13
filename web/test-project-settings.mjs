@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { SettingsController } from './project-settings-model.js';
 
 const digest = Array(32).fill(7);
-const limits = { Concurrency: 2, Budget: { InputTokens: 0, OutputTokens: null, ReasoningTokens: null, CostMicros: null, WallMilliseconds: null } };
+const limits = { Concurrency: 2, Budget: { InputTokens: 0, OutputTokens: null, ReasoningTokens: null, CostMicros: null } };
 const context = { Project: 'p', Principal: 'operator', AuthorityRevision: 'authority-1', Mutations: true, CrewCeiling: limits, ProjectCeiling: limits };
 let policy = { Project: 'p', Revision: 0 }, failure = '', calls = [], serial = 0;
 const api = async (route, body) => {
