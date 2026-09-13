@@ -320,7 +320,9 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 
 구현·검증 추적: [#233](https://github.com/almightie0214/igor-theora/issues/233).
 
-자동 배분은 trusted `AgentBinding.Budget.Allocation` 정책과 별도로 등록한 `BudgetConductor` Crew resolve 설정으로 활성화한다. 정책·감독 snapshot은 immutable admission에 보존하고, 실행 중 배정은 Flow의 append-only 원장으로 관리한다. 정책이 없는 admission은 기존 명시 예산 계약을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
+일반 프로젝트 실행(`LocalAPIConfig.Development`)은 구현·수정·독립 리뷰의 admission에 `AgentBinding.Budget.Allocation`과 `BudgetConductor`를 연결한다. 신뢰된 프로젝트 실행 설정과 Flow 실행 범위 승인 아래 최초 추산·배정 초과 평가·잔여량 자동 배분을 수행하며, 정책 reference는 `project-execution:<project>`로 고정한다. 배정 계정은 Studio가 인증된 업무 출처에서 정하므로 서로 다른 Task/단계의 소비를 합치지 않는다. Prepare·Gate·Publish의 기계적 실행에는 감독 모델을 호출하지 않는다.
+
+새 업무 admission에서만 고정된 Crew 설정의 `budget-conductor` Agent·Role·명시적 route를 resolve하고 Tool 없는 snapshot을 봉인한다. 감독 설정이 없으면 워커를 호출하지 않으며, 감독 없이 조용히 실행하지 않는다. 기존 업무의 재개·수정·복구는 이전 admission의 감독 snapshot과 배정 정책을 보존한다. 현재 감독 Agent가 제거되거나 변경돼도 frontier 구성에서 기존 업무를 차단하지 않으며, 새로운 Reviewer 업무에는 새 감독 설정이 필요하다. 정책·감독 snapshot은 immutable admission에, 실제 배정은 Flow의 append-only 원장에 남는다. 별도 host의 개별 binding은 명시적 감독 설정을 사용한다. 소프트 배정량은 현행 strict token/cost admission 제한을 해제하거나 Codex의 원격 상한으로 전송하지 않는다.
 
 ### 예산과 점검 단위
 
@@ -379,3 +381,4 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 - 평가 중에는 기존 effect 정산을 계속한다. 지급 직전에 Studio writer fence 아래 작업·계량 digest를 다시 읽고, read transaction을 닫은 다음 Flow가 살아 있는 claim과 원장 위치를 확인해 기록한다. 변경된 입력은 새 사건으로 재평가한다. 같은 사건의 결과 유실에는 기존 배정을 재사용한다. 사용량 미보고·overflow·미정산 effect는 비교 성공으로 처리하지 않고 정산 대기로 남는다.
 - Role submission은 완료 판단의 입력이며 그 자체로 감독 판단을 덮지 않는다. 초과 평가가 `complete`이면 추가 실행 토큰 없이 제출을 반환한다. `advancing` / `repeated_error`이면 남은 작업을 재배정하고, Flow receipt에 묶인 `studio_token_continuations`를 보존한 뒤 같은 Run의 다음 워커 요청에 계획·교정을 전달한다. 이 receipt가 없는 임의의 완료 응답은 재개할 수 없다. `recovery_required`이면 제출을 성공으로 반환하지 않고 checkpoint·복구 설명·교정을 Flow에 전달한다. 감독의 완료 판단만 있고 Role submission은 없으면 Flow에 검증 필요 상태로 반환하며 산출물을 만들어내지 않는다. Flow는 자신의 배정 원장으로 복구 제안을 검증한 뒤 기존 retry budget과 effect 정책 안에서 새 NodeRun을 결정한다. 검증된 감독 복구는 원 작업 상태의 continuation이며 source 실행을 side-effect-free로 다시 분류하지 않는다. Flow 내부에서만 발급한 continuation 판단은 일반 replay 허가와 구분한다. strict limit을 충전하거나 실패 이력을 지우지 않으며 정상 복구 정책 소진만 기존 예외 경로에 연결한다.
 - 재시작 시 현재 저장 계약을 검증한다. 과거 개발 DB의 자동 migration·사용량 0 보정·미정산 자료 삭제는 하지 않는다.
+- 감독 종료 결과를 저장할 때 평가 식별자를 계량 정산과 함께 보존한다. Flow는 이 식별자로 자신의 원장에 기록된 복구 결정을 검증한다. 다음 Run의 현재 종료 식별자는 비우되 이전 결과·checkpoint·교정 이력·누적 소비는 보존하여 과거 평가가 새 Run의 별도 자원 중단을 승인한 것처럼 재사용되지 않게 한다.

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -14,10 +15,13 @@ func TestClaimPolicyPreservesStricterBudgetAndLineage(t *testing.T) {
 	value := uint64(7)
 	policy := flow.ExecutionPolicyReceipt{Limits: flow.ExecutionLimits{Budget: flow.ExecutionBudget{InputTokens: &value}}}
 	strict := &studio.BudgetLimit{Value: 3, Source: "adapter"}
-	budget := studio.BudgetSnapshot{Source: "existing", PreviousRun: "prior", InputTokens: strict}
+	budget := studio.BudgetSnapshot{Source: "existing", PreviousRun: "prior", InputTokens: strict, Allocation: &budgetplan.Policy{Reference: "automatic", Supervisor: "contract"}, Supervisor: []byte("retained snapshot")}
 	got := claimBudget(policy, budget)
 	if got.InputTokens != strict || got.PreviousRun != budget.PreviousRun || got.Source != budget.Source {
 		t.Fatal(got)
+	}
+	if got.Allocation != budget.Allocation || string(got.Supervisor) != string(budget.Supervisor) || got.OutputTokens != nil {
+		t.Fatal("strict ceilings changed token allocation authority", got)
 	}
 }
 

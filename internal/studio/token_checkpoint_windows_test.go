@@ -92,6 +92,9 @@ func testTokenCheckpoint(t *testing.T, tc tokenCheckpointCase) {
 		result, err = NewAgentExecutor(s, reserve).ExecuteCodex(context.Background(), command, httpExecutor)
 	}
 	assertTokenCheckpointOutcome(t, tc, result, err, workers, assessments, ledger.grants)
+	if result.Budget != nil && strings.HasPrefix(result.Budget.Reason, "token_supervision_") && result.Budget.TokenAssessment == "" {
+		t.Fatal("terminal persistence discarded Flow's assessment reference")
+	}
 	if strings.HasPrefix(tc.name, "cached-") && result.Outcome != "completed" {
 		t.Fatal("cached assessment blocked", result.Outcome)
 	}

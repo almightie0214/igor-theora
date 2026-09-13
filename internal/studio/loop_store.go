@@ -172,6 +172,7 @@ func mergeTerminalBudget(ctx context.Context, tx *sql.Tx, r *LoopResult) error {
 	current.WallMilliseconds = max(current.WallMilliseconds, r.Budget.WallMilliseconds)
 	current.Checkpoint, current.CheckpointRun = r.Budget.Checkpoint, r.Budget.CheckpointRun
 	current.Reason, current.Resumable = r.Budget.Reason, r.Budget.Resumable
+	current.TokenAssessment = r.Budget.TokenAssessment
 	current.RemainingWork = r.Budget.RemainingWork
 	r.Budget = &current
 	return nil
