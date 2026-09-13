@@ -42,9 +42,10 @@ func validateSupervisorPolicy(b BudgetSnapshot) error {
 	return nil
 }
 
-// executeTokenConductor is one independent, tool-free model invocation. It uses
-// a dedicated Crew snapshot, the existing selection/HTTP/effect journals and a
-// separate purpose-tagged usage meter. It never enters the worker loop.
+// executeTokenConductor evaluates one frozen assessment using independent,
+// tool-free invocations. Format corrections retain its Crew snapshot and use
+// the existing selection/HTTP/effect journals and separate purpose-tagged meter.
+// It never enters the worker loop or authorizes replay of an unknown request.
 func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand, http *CodexExecutor, request budgetplan.Request) (out budgetplan.Assessment, err error) {
 	var raw []byte
 	err = e.store.db.QueryRowContext(ctx, `SELECT assessment FROM studio_token_results WHERE event=?`, request.ID).Scan(&raw)

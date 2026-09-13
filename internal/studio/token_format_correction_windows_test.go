@@ -14,7 +14,7 @@ import (
 )
 
 func TestTokenFormatCorrectionReopen(t *testing.T) {
-	for _, fault := range []string{"request", "result"} {
+	for _, fault := range []string{"request", "result", "response"} {
 		t.Run(fault, func(t *testing.T) { testTokenFormatCorrection(t, fault) })
 	}
 }
@@ -25,6 +25,8 @@ func testTokenFormatCorrection(t *testing.T, fault string) {
 	table, condition := "studio_token_requests", `NEW.invocation LIKE 'supervisor-format-%'`
 	if fault == "result" {
 		table, condition = "studio_token_results", "1=1"
+	} else if fault == "response" {
+		table, condition = "studio_http_responses", `NEW.dispatch LIKE 'supervisor-format-%'`
 	}
 	if _, err := s.db.Exec(`CREATE TRIGGER format_fault BEFORE INSERT ON ` + table + ` WHEN ` + condition + ` BEGIN SELECT RAISE(ABORT,'format response/request persistence fault'); END`); err != nil {
 		t.Fatal(err)
@@ -57,10 +59,28 @@ func testTokenFormatCorrection(t *testing.T, fault string) {
 	}
 	httpExecutor.store = reopened
 	a, err := NewAgentExecutor(reopened, reserve).executeTokenConductor(ctx, c, httpExecutor, request)
+	if fault == "response" {
+		assertUnknownTokenCorrection(t, reopened, calls, err)
+		return
+	}
 	if err != nil || a.Request != request.ID || calls != 2 {
 		t.Fatal("format attempt replay changed invocation count", calls, a.Request, err)
 	}
 	assertTokenCorrectionDurability(t, reopened, c, reserve, httpExecutor, request, a, &calls)
+}
+
+func assertUnknownTokenCorrection(t *testing.T, s *Store, calls int, cause error) {
+	t.Helper()
+	if !errors.Is(cause, ErrRunWaiting) || calls != 2 {
+		t.Fatal("unknown correction HTTP intent was resent", calls, cause)
+	}
+	var corrections, results int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_token_corrections`).Scan(&corrections); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_token_results`).Scan(&results); err != nil || corrections != 1 || results != 0 {
+		t.Fatal("unknown correction produced an assessment or another attempt", corrections, results, err)
+	}
 }
 
 func assertTokenCorrectionDurability(t *testing.T, s *Store, c LoopCommand, reserve ReservationPort, httpExecutor *CodexExecutor, request budgetplan.Request, a budgetplan.Assessment, calls *int) {
