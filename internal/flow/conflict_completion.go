@@ -78,7 +78,7 @@ func confirmedConflictSources(ctx context.Context, tx *sql.Tx, q ExecutionReques
 
 func confirmedRepairSourceMatches(g ExecutionGraph, s DevelopmentExpansionSnapshot, publish DevelopmentNodeBinding, item confirmedConflictSource) bool {
 	r, n := item.repair, item.source
-	if r.Action == ConflictPark || r.Action == ConflictUserDecision || len(r.Nodes) == 0 || r.Revision.ID != g.Revision.ID || r.Revision.Revision > g.Revision.Revision || n.Target != g.Development.IntegrationTarget {
+	if (r.Action != ConflictReprepare && r.Action != ConflictOriginalImplementer && r.Action != ConflictIsolatedFixer) || len(r.Nodes) == 0 || r.Revision.ID != g.Revision.ID || r.Revision.Revision > g.Revision.Revision || n.Target != g.Development.IntegrationTarget {
 		return false
 	}
 	prior, ok := developmentBinding(g, r.Nodes[len(r.Nodes)-1])
