@@ -2,6 +2,15 @@
 
 package maestro
 
-import "syscall"
+import (
+	"os"
+	"os/exec"
+	"syscall"
+)
 
 var bridgeProcessAttributes *syscall.SysProcAttr
+
+func inheritAPISession(command *exec.Cmd, channel *os.File) uintptr {
+	command.ExtraFiles = []*os.File{channel}
+	return 3
+}

@@ -60,6 +60,9 @@ func startChild(config Config, generation uint64, spawnID string) (*childRecord,
 		"--spawn-id", spawnID,
 	)
 	command.SysProcAttr = bridgeProcessAttributes
+	if err := configureAPIChild(command, config.API); err != nil {
+		return nil, err
+	}
 	childInput, parentInput, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("create bridge stdin: %w", err)
