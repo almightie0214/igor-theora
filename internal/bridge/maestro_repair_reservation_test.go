@@ -34,3 +34,29 @@ func TestRepairReleaseRejectsChangedSourceAndProposal(t *testing.T) {
 		t.Fatal("unaccepted analysis could release reservation")
 	}
 }
+
+func TestRepairReleaseRequiresActionAssignmentBeforeMutation(t *testing.T) {
+	a := maestroRepairAssessment{EffectsSettled: true, BudgetAvailable: true, WithinScope: true, RemainingRepairs: 1,
+		Allowed: []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictReprepare}, Lineage: flow.FixLineage{SourceRun: "analysis"}}
+	c := flow.ConflictRepairCommand{AnalysisRun: "analysis", Action: flow.ConflictOriginalImplementer,
+		Assignment: &flow.ConflictFixAssignment{Mode: flow.OriginalImplementerResume, Lineage: a.Lineage}}
+	if err := validateCurrentRepair(c, a); err != nil {
+		t.Fatal(err)
+	}
+	c.Assignment.Mode = flow.IsolatedFixer
+	if err := validateCurrentRepair(c, a); err == nil {
+		t.Fatal("mismatched action could reach reservation release")
+	}
+	c.Action = flow.ConflictReprepare
+	if err := validateCurrentRepair(c, a); err == nil {
+		t.Fatal("reprepare with Fix assignment could reach reservation release")
+	}
+	c.Assignment = nil
+	if err := validateCurrentRepair(c, a); err != nil {
+		t.Fatal("unassigned reprepare rejected", err)
+	}
+	c.Action = flow.ConflictOriginalImplementer
+	if err := validateCurrentRepair(c, a); err == nil {
+		t.Fatal("unassigned Fix could reach reservation release")
+	}
+}

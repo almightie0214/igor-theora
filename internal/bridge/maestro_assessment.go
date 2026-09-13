@@ -182,7 +182,13 @@ func validateCurrentRepair(c flow.ConflictRepairCommand, a maestroRepairAssessme
 	if !repairAssessmentMatches(c, a) {
 		return flow.ErrConflictRepair
 	}
-	if c.Assignment != nil && c.Assignment.Lineage != a.Lineage {
+	if c.Action == flow.ConflictReprepare {
+		if c.Assignment != nil {
+			return flow.ErrConflictRepair
+		}
+		return nil
+	}
+	if c.Assignment == nil || c.Assignment.Mode != flow.FixMode(c.Action) || c.Assignment.Lineage != a.Lineage {
 		return flow.ErrConflictRepair
 	}
 	return nil
