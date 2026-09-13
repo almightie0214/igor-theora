@@ -60,7 +60,9 @@ identity로 Lane을 해석하고 Studio `ConfirmFileTool`에 위임한다. 모�
 `studio_file_confirmations`에 별도 원 receipt digest와 결과를 추가하며 원 receipt를
 덮어쓰지 않는다. receipt 게시와 확인이 경합해도 원본을 유지한다. 동일 요청은
 확인 projection만 재생하고 파일 I/O를 반복하지 않는다. Native replay·effect fence·
-context와 token 관측은 이 projection을 소비한다. Flow claim·slot·예산은 변경하지
+context와 token 관측은 이 projection을 소비한다. 확인 transaction이 commit된 뒤 기존
+Studio availability 알림을 깨워 같은 Run의 대기 executor가 owner 검증을 다시 수행한다.
+알림은 실행 권한을 새로 부여하지 않는다. Flow claim·slot·예산은 변경하지
 않으며 같은 waiting NodeRun은 기존 Flow 일시정지 해제·claim admission 경로로
 재개한다. 이 확인은 suspended/quarantined Flow 결과를 해제하는 권한이 아니다.
 

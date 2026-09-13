@@ -52,6 +52,9 @@ func (s *Store) ConfirmFileTool(ctx context.Context, c ConfirmFileToolCommand) (
 		}
 		return decodeConfirmedFileResult(ctx, tx, c.Run, c.Call, original, &out)
 	})
+	if err == nil {
+		s.signalAvailability()
+	}
 	return
 }
 

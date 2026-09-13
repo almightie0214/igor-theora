@@ -237,11 +237,17 @@ func assertFileConfirmation(t *testing.T, s *Store, call ToolCall) {
 		t.Fatal(err)
 	}
 	c := ConfirmFileToolCommand{Lane: call.Lane, Run: call.Run, Call: call.ID, OriginalDigest: sha256.Sum256(original)}
+	changed := s.AvailabilityChanges()
 	for i := 0; i < 2; i++ {
 		r, err := s.ConfirmFileTool(ctx, c)
 		if err != nil || r.Status != ToolFailed {
 			t.Fatalf("confirm: %+v %v", r, err)
 		}
+	}
+	select {
+	case <-changed:
+	default:
+		t.Fatal("confirmed file outcome did not wake the same Run's capacity wait")
 	}
 	var preserved []byte
 	if err := s.db.QueryRow(`SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, call.Run, call.ID).Scan(&preserved); err != nil || !bytes.Equal(original, preserved) {
