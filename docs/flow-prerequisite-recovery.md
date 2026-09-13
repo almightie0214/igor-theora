@@ -20,6 +20,8 @@ B의 일부 작업 → 정산된 중단 보고 → Flow의 B 차단 완료
   `parked / missing_prerequisite`로 Flow에 전달한다. Flow의 기존 settlement transaction이
   NodeRun 중단, slot 해제, checkpoint와 `flow_prerequisites`의 원 B 기록을 함께 쓴다.
   미정산 효과를 차단 완료로 표시하지 않는다. 복구 위임이 없더라도 정산된 B 중단은 보존한다.
+  선행 A의 Node ID는 worker에게 요구하지 않고 Flow가 정본 specification 연결에서 확정한다.
+  원 worker의 summary도 중단 이유·재개 위치와 함께 전달해 Conductor가 B의 일부 완료 작업을 읽는다.
 - **C 설계 완료:** Maestro는 Flow의 분석 등록 command를 통해 기존 Conductor를 일반
   scheduler/Studio 경로로 실행한다. 분석은 원 Goal/Task, B의 문제·재개 위치·checkpoint를
   읽는다. accepted proposal만 `maestro_prerequisite_designs`에 변경 ID와 함께 봉인한다.

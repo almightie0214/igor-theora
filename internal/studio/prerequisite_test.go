@@ -27,7 +27,7 @@ func TestPrerequisiteInputAdditionFences(t *testing.T) {
 }
 
 func TestMissingPrerequisiteSubmission(t *testing.T) {
-	o := &LoopOutput{Contract: "implementation_result", Summary: "partial work retained", Blocked: &MissingPrerequisiteReport{Reason: "missing calculation", Resume: "continue original work", After: "A"}}
+	o := &LoopOutput{Contract: "implementation_result", Summary: "partial work retained", Blocked: &MissingPrerequisiteReport{Reason: "missing calculation", Resume: "continue original work"}}
 	if err := validateLoopOutput(o, o.Contract); err != nil {
 		t.Fatal(err)
 	}

@@ -158,7 +158,7 @@ func buildPrerequisiteGraph(b GoalBundle, g ExecutionGraph, c PrerequisiteComman
 }
 
 func validatePrerequisiteDesign(d PrerequisiteDesign, n PrerequisiteSource) error {
-	if d.Source != n.Run || d.Before != n.Node || d.After != n.Report.After {
+	if d.Source != n.Run || d.Before != n.Node || d.After != n.After {
 		return ErrPrerequisite
 	}
 	if d.Role != "implementer" || d.Input != "specification" || d.Output != "implementation" {

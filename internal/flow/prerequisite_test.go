@@ -35,9 +35,13 @@ func prerequisiteBundle() GoalBundle {
 
 func prerequisiteBlocked(t *testing.T) (Root, SettleCommand) {
 	t.Helper()
+	return prerequisiteBlockedBundle(t, prerequisiteBundle())
+}
+
+func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand) {
+	t.Helper()
 	ctx := context.Background()
 	r := integrationRoot(t)
-	b := prerequisiteBundle()
 	integrationReadyBundle(t, r, b)
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B"})
 	if err != nil || q.Request == nil || q.Request.Node != "B" {
@@ -49,7 +53,7 @@ func prerequisiteBlocked(t *testing.T) (Root, SettleCommand) {
 	c.Reason = "missing_prerequisite"
 	c.Checkpoint = []byte("retained B checkpoint")
 	c.RemainingWork = "continue B"
-	c.Prerequisite = &MissingPrerequisite{After: "seed", Reason: "missing calculation", Resume: "continue B"}
+	c.Prerequisite = &MissingPrerequisite{Summary: "retained partial B work", Reason: "missing calculation", Resume: "continue B"}
 	return r, c
 }
 

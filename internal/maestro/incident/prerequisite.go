@@ -97,7 +97,7 @@ func decidePrerequisite(item flow.PrerequisiteQuery) (out flow.PrerequisiteComma
 		return out, err
 	}
 	n := item.Source
-	if design.Source != n.Run || design.Before != n.Node || design.After != n.Report.After || design.ExpectedRevision != item.Analysis.Revision {
+	if design.Source != n.Run || design.Before != n.Node || design.After != n.After || design.ExpectedRevision != item.Analysis.Revision {
 		return out, flow.ErrPrerequisite
 	}
 	return flow.PrerequisiteCommand{Project: n.Project, CommandID: n.Run + "/prerequisite-apply", Source: n.Run, AnalysisRun: item.AcceptedRun, ProposalArtifact: item.Proposal.Binding.ID, ProposalDigest: item.Proposal.Digest, Design: design}, nil

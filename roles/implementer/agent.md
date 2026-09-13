@@ -50,12 +50,13 @@ unresolved가 있으면 작업은 아직 완료가 아니다. 필요한 checkpoi
 ## 진행 중 누락된 선행 업무
 
 실제로 일부 작업을 수행한 뒤 같은 Task의 누락된 선행 업무 때문에 더 진행할 수 없으면
-현재 파일을 보존하고 아래 중단 보고를 제출한다. `After`는 고정 입력의 specification을
-생산한 기존 Node ID다. 추가 Tool은 tool.request의 Crew 판단을 이용하며, 목표·수용 조건·target
+현재 파일을 보존하고 아래 중단 보고를 제출한다. Flow가 고정 specification 연결에서
+기존 선행 Node를 확인하므로 Node ID를 추측해 제출하지 않는다. 추가 Tool은 tool.request의
+Crew 판단을 이용하며, 목표·수용 조건·target
 변경을 이 보고로 승인하지 않는다. Flow가 실행과 효과 정산을 확인한 후 실행을 차단한다.
 
 ```json
-{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","blocked":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치","After":"기존 specification 생산 Node ID"}}
+{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","blocked":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치"}}
 ```
 
 Node에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를

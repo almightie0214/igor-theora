@@ -60,7 +60,7 @@ func prerequisitePeerFixture(t *testing.T, s *ConflictIncidents) *prerequisitePe
 	revision := flow.GraphRevision{ID: "graph", Revision: 2, SchemaVersion: 1, ContentDigest: sha256.Sum256([]byte("graph"))}
 	d := flow.PrerequisiteDesign{Source: "B-run", ExpectedRevision: revision, After: "A", Before: "B", Reason: "needed for original goal", Work: "derive missing input", Result: "derived result", Role: "implementer", Input: "specification", Output: "implementation"}
 	raw, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "same-goal prerequisite", "action": "insert_prerequisite", "prerequisite": d})
-	return &prerequisitePeer{store: s, item: flow.PrerequisiteQuery{Source: flow.PrerequisiteSource{Project: "p", Goal: "g", Task: "t", Run: "B-run", Node: "B", Report: flow.MissingPrerequisite{After: "A"}}, Analysis: &flow.PrerequisiteReceipt{Node: "analysis", Revision: revision}, AcceptedRun: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal"}, Payload: raw, Digest: sha256.Sum256(raw)}}}
+	return &prerequisitePeer{store: s, item: flow.PrerequisiteQuery{Source: flow.PrerequisiteSource{Project: "p", Goal: "g", Task: "t", Run: "B-run", Node: "B", After: "A"}, Analysis: &flow.PrerequisiteReceipt{Node: "analysis", Revision: revision}, AcceptedRun: "analysis-run", Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal"}, Payload: raw, Digest: sha256.Sum256(raw)}}}
 }
 
 func TestPrerequisiteSealedDesignLostResponseReopen(t *testing.T) {

@@ -76,7 +76,7 @@ func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.
 	if r.Output.Blocked != nil {
 		report := r.Output.Blocked
 		c.Reason, c.RemainingWork = "missing_prerequisite", report.Resume
-		c.Prerequisite = &flow.MissingPrerequisite{Reason: report.Reason, Resume: report.Resume, After: flow.NodeID(report.After)}
+		c.Prerequisite = &flow.MissingPrerequisite{Summary: r.Output.Summary, Reason: report.Reason, Resume: report.Resume}
 		return c, nil
 	}
 	// Flow lineage accepts only existing project-scoped Artifact IDs.

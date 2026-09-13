@@ -43,7 +43,7 @@ func prerequisiteProposalPayload(output flow.ArtifactOutput, q flow.ExecutionReq
 		return nil, err
 	}
 	var design flow.PrerequisiteDesign
-	if json.Unmarshal(raw, &design) != nil || design.Source != m.Source.Run || design.Before != m.Source.Node || design.After != m.Source.Report.After || design.ExpectedRevision != q.ExecutionGraph {
+	if json.Unmarshal(raw, &design) != nil || design.Source != m.Source.Run || design.Before != m.Source.Node || design.After != m.Source.After || design.ExpectedRevision != q.ExecutionGraph {
 		return nil, flow.ErrPrerequisite
 	}
 	return json.Marshal(p)

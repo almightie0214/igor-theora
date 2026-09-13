@@ -76,7 +76,7 @@ PrerequisiteAnalysis.Source는 Flow가 B 실행·효과를 정산하고 차단�
 JSON은 contract, summary, action="insert_prerequisite", prerequisite 객체다.
 prerequisite는 `internal/crew/prerequisite_proposal.go`의 정확한 필드로 제출한다:
 Source(원 B Run), ExpectedRevision(이번 분석 요청의 ExecutionGraph 전체 객체),
-After(Source.Report.After), Before(Source.Node), Reason, Work, Result,
+After(Source.After), Before(Source.Node), Reason, Work, Result,
 Role="implementer", Input="specification", Output="implementation".
 conflict 전용 필드를 채우지 않는다. 설계는 제안이며 Maestro가 봉인하고 Flow가 검증·적용한다.
 완료 기록 뒤에는 정상 파이프라인이 자동 진행하므로 매번 사용자 승인을 요구하지 않는다.

@@ -53,6 +53,30 @@ func TestPrerequisiteConcurrentApplication(t *testing.T) {
 	}
 }
 
+func TestPrerequisitePreservesUnrelatedRunningWork(t *testing.T) {
+	b := prerequisiteBundle()
+	g := &b.Tasks[0].Graph
+	g.Nodes = append(g.Nodes, Node{ID: "z-sibling", Key: "z-sibling", ExecutorKey: "sibling", Policy: g.Nodes[0].Policy, Outcomes: []string{"done"}, Inputs: []Port{developmentPort("specification", "task_specification")}})
+	g.Edges = append(g.Edges, Edge{From: "seed", To: "z-sibling", Kind: Consumes, Input: "specification", Output: "specification"})
+	g.Edges = append(g.Edges, Edge{From: "z-sibling", To: NodeID(DevelopmentPublish), Kind: RequiresSuccess})
+	r, blocked := prerequisiteBlockedBundle(t, b)
+	ctx := context.Background()
+	sibling, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling"})
+	if err != nil || sibling.Request == nil || sibling.Request.Node != "z-sibling" {
+		t.Fatal(sibling, err)
+	}
+	command := acceptPrerequisiteDesign(t, r, blocked)
+	if _, err = r.ApplyPrerequisite(ctx, command); err != nil {
+		t.Fatal("unrelated work blocked insertion", err)
+	}
+	result := successResult(*sibling.Request)
+	result.CommandID, result.ResultID = "sibling-result", "sibling-result"
+	result.Outcome, result.Outputs = "done", nil
+	if _, err = r.Settle(ctx, result); err != nil {
+		t.Fatal("unrelated original claim lost", err)
+	}
+}
+
 func testPrerequisiteBoundary(t *testing.T, phase string) {
 	t.Helper()
 	ctx := context.Background()

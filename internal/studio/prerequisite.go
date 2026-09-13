@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-type MissingPrerequisiteReport struct{ Reason, Resume, After string }
+type MissingPrerequisiteReport struct{ Reason, Resume string }
 
 func validateMissingPrerequisite(o *LoopOutput, contract string) error {
 	if contract != "implementation_result" || o.Reference != "" || o.Verdict != "" || o.Findings != nil || len(o.Submission) != 0 || len(o.Dispositions) != 0 {
 		return ErrConflict
 	}
-	for _, value := range []string{o.Blocked.Reason, o.Blocked.Resume, o.Blocked.After} {
+	for _, value := range []string{o.Blocked.Reason, o.Blocked.Resume} {
 		if strings.TrimSpace(value) == "" {
 			return ErrConflict
 		}

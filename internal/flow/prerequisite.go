@@ -13,9 +13,9 @@ var ErrPrerequisite = errors.New("prerequisite_recovery_rejected")
 
 // MissingPrerequisite is a worker report, never a graph edit or authority grant.
 type MissingPrerequisite struct {
-	Reason string
-	Resume string
-	After  NodeID
+	Summary string
+	Reason  string
+	Resume  string
 }
 
 // PrerequisiteSource is checkpoint one: the actual suspended Run and its settled
@@ -26,6 +26,7 @@ type PrerequisiteSource struct {
 	Goal       GoalID
 	Task       TaskID
 	Node       NodeID
+	After      NodeID
 	Run        string
 	Revision   GraphRevision
 	Intent     [32]byte
@@ -105,15 +106,30 @@ func persistPrerequisiteBlock(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if !ok || binding.Stage != DevelopmentImplement || binding.Retired {
 		return ErrPrerequisite
 	}
-	if c.Prerequisite.Reason == "" || c.Prerequisite.Resume == "" || c.Prerequisite.After == q.Node {
+	if c.Prerequisite.Summary == "" || c.Prerequisite.Reason == "" || c.Prerequisite.Resume == "" {
 		return ErrPrerequisite
 	}
 	if err = prerequisiteSourceEffects(ctx, tx, q, g, s); err != nil {
 		return err
 	}
-	source := PrerequisiteSource{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, Run: q.RunID, Revision: g.Revision, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Report: *c.Prerequisite, Checkpoint: c.Checkpoint}
+	after, err := prerequisitePredecessor(g, q.Node)
+	if err != nil {
+		return err
+	}
+	source := PrerequisiteSource{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, After: after, Run: q.RunID, Revision: g.Revision, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Report: *c.Prerequisite, Checkpoint: c.Checkpoint}
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_prerequisites(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(source))
 	return err
+}
+
+// The worker knows its fixed Artifact/producer Run, not the owner graph's Node
+// topology. Resolve A from Flow's canonical single-bound specification input.
+func prerequisitePredecessor(g ExecutionGraph, node NodeID) (NodeID, error) {
+	for _, edge := range g.Edges {
+		if edge.To == node && edge.Kind == Consumes && edge.Input == "specification" {
+			return edge.From, nil
+		}
+	}
+	return "", ErrPrerequisite
 }
 
 func prerequisitePolicy(ctx context.Context, tx *sql.Tx, b GoalBundle, g ExecutionGraph, q ExecutionRequest) error {

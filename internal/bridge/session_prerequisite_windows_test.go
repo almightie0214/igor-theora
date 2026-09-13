@@ -77,7 +77,7 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture) {
 				return
 			}
 			n := items[0]
-			design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: n.Analysis.Revision, After: n.Source.Report.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
+			design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: n.Analysis.Revision, After: n.Source.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
 			body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "insert the missing value derivation", "action": "insert_prerequisite", "prerequisite": design})
 			fmt.Fprint(w, developmentStream(string(body), "", ""))
 			return
@@ -111,7 +111,7 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture) {
 			return
 		}
 		if phase == "B" {
-			body, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "B wrote partial work but needs a missing prerequisite", Blocked: &studio.MissingPrerequisiteReport{Reason: "missing answer", Resume: "retain partial B work; use the derived answer", After: string(f.bundle.Tasks[0].ID) + "-input"}})
+			body, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "B wrote partial work but needs a missing prerequisite", Blocked: &studio.MissingPrerequisiteReport{Reason: "missing answer", Resume: "retain partial B work; use the derived answer"}})
 			fmt.Fprint(w, developmentStream(string(body), "", ""))
 			return
 		}
