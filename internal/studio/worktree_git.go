@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -40,6 +41,9 @@ func runWorktreeGit(cmd *exec.Cmd) ([]byte, error) {
 
 func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *exec.Cmd {
 	command := []string{"-C", repo, "-c", "core.hooksPath=", "-c", "submodule.recurse=false"}
+	if runtime.GOOS == "windows" {
+		command = append(command, "-c", "core.longpaths=true")
+	}
 	cmd := exec.CommandContext(ctx, "git", append(command, args...)...)
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {

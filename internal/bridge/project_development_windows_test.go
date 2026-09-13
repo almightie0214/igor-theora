@@ -17,9 +17,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func productPipelineFixture(t *testing.T) *sessionFixture {
+func productPipelineFixture(t *testing.T, process ...bool) *sessionFixture {
 	t.Helper()
-	rt, _ := developmentRuntimeFixture(t)
+	rt, _ := developmentRuntimeWithReview(t, nil, process...)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
 	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
@@ -30,6 +30,7 @@ func productPipelineFixture(t *testing.T) *sessionFixture {
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
 		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+	api.Development.ProcessTools = len(process) != 0 && process[0]
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}

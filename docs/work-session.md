@@ -7,13 +7,17 @@ resolve하며 Reviewer/구현자의 동일 Task 중복 배정은 거부한다.
 Studio.WorkSession은 Flow가 제공한 원 업무·이전 Run/수정 lineage로 exact manifest와
 정산 근거를 읽는다. admission되지 않은 replacement는 건너뛰되 실행 중·unknown effect는
 건너뛰지 않는다. Studio.WorkSessionWorkspace는 이전 실제 allocation과 Git 등록을 검증한다.
-이 읽기 port는 #247의 claim 이전 계획에서도 쓸 수 있다. 계획 단계에는 아직 새 RunID가
-없을 수 있으며 호출자는 Flow의 업무/lineage projection을 인증한다. 계획은 실행권이 아니다.
+Flow.PlanWorkSession은 claim 전에 현재 Node 입력과 승계 lineage를 읽기 projection으로
+제공한다. 이 단계의 Request에는 RunID/token이 없으며 Studio의 WorkSession과 연결해
+이전 실제 경로를 자원 예약에 포함한다. 계획은 실행권이 아니며 claim과 사용 시 다시 검증한다.
 
 Studio.PlanScratch는 root/identity에서 정확한 경로를 계획하고 AllocateScratch는 Flow의
 예약 검증 callback 뒤에만 생성한다. 실제 생성은 Studio 책임이며 Bridge가 디렉터리를
-생성하지 않는다. 초기 Task worktree 병렬 경로·예약 폭과 공유 Git 효과의 구체적 연결은
-#247에서 수행한다. 여기서는 넓은 기존 자원 예약을 임의 제거하지 않는다.
+생성하지 않는다. Studio.PlanTaskPaths는 동일 host roots 아래 Project/Goal/Task별 독립
+컨테이너를 계획한다. Flow가 예약한 뒤 AllocateTaskPaths가 생성하고 실제 Git worktree는
+그 아래 Run별 receipt로 관리한다. 기존 파일·불완전 할당은 삭제하거나 자동 보정하지 않는다.
+공유 Git/process 효과는 별도 Flow operation 예약으로 실행 구간을 보호하며, 모델 실행
+동안에는 형제 Task의 컨테이너나 repository 전체를 점유하지 않는다.
 
 일반 리뷰 지적 수정은 원 작성자의 Crew·Lane·workspace·누적 budget을 유지한다.
 Maestro conflict의 독립 Fixer와 그 private context 격리는 별도 현행 경로다.

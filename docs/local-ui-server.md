@@ -26,7 +26,7 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 - `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
 - `ProcessTools`: 모델의 process 도구 사용 여부. 켜더라도 실제 할당 경로와 현재 권한에 대한 별도 승인이 필요하다.
 
-Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할의 Agent와 현재 모델은 Crew에서 읽는다. 같은 Role의 여러 Agent가 있으면 신규 배정은 Crew의 identity 정렬 순서로 선택하며 기존 업무의 배정은 유지한다. 같은 source/root를 공유하는 Task는 기존 자원 예약에 따라 직렬화될 수 있으며 이 경계를 우회하지 않는다.
+Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할의 Agent와 현재 모델은 Crew에서 읽는다. 같은 Role의 여러 Agent가 있으면 신규 배정은 Crew의 identity 정렬 순서로 선택하며 기존 업무의 배정은 유지한다. 같은 source/root의 독립 Task는 Studio가 계획하고 Flow가 예약한 별도 Task 영역에서 병렬 구현한다. 실제 Git/process 공유 효과는 각 실행 구간에만 예약하고 target 후보 검사·독립 리뷰·통합은 순차 진행한다. 세부 수명과 미정산 경계는 [운영 개발 세션](development-session.md)을 따른다.
 
 작업 공간 → 실행 관리에서 실행 상태와 실제 후보의 경로·허용 동작을 확인하고 필요한 권한을 승인한다. 설정 화면에 개발용 JSON 편집기를 다시 추가하지 않는다. 새 Goal의 통합 대상은 host의 pin에서 지정되며 Task 내용이나 HTTP 요청의 경로를 신뢰하지 않는다. 기존 미지정 Graph나 이전 실행의 설정을 자동 보정하지 않는다.
 

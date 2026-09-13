@@ -35,12 +35,12 @@ func (s *developmentSession) bindWaitingRun(ctx context.Context, q flow.Executio
 		if err != nil {
 			return b, err
 		}
-		if err := s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, EffectKeys: []string{w.Repository}}); err != nil {
+		if err := s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, OperationKeys: []string{w.Repository}}); err != nil {
 			return b, err
 		}
 		b.Development.Workspace = &w
 	}
-	return b, nil
+	return b, s.reconcileProcessOperations(ctx, q, m)
 }
 func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, studio.WorktreeReceipt, *studio.ProcessToolAuthority, error) {
 	m, err := a.resumedRunManifest(ctx, q)
