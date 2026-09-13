@@ -8,12 +8,14 @@ import (
 
 func TestRepairReleaseRejectsChangedSourceAndProposal(t *testing.T) {
 	c := flow.ConflictRepairCommand{Project: "p", Goal: "g", Task: "t", Target: "target", SourceRevision: flow.GraphRevision{ID: "graph", Revision: 2}, Incident: "incident", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}
-	n := flow.IntegrationConflictNotification{Project: c.Project, Goal: c.Goal, Task: c.Task, Target: c.Target, Revision: c.SourceRevision, Receipt: &flow.IntegrationConflictReceipt{Incident: c.Incident}}
+	c.Action, c.ExpectedHead = flow.ConflictOriginalImplementer, "original-head"
+	n := flow.IntegrationConflictNotification{Project: c.Project, Goal: c.Goal, Task: c.Task, Target: c.Target, Revision: c.SourceRevision, Receipt: &flow.IntegrationConflictReceipt{Incident: c.Incident}, EffectState: "settled", Evidence: flow.IntegrationConflictEvidence{Head: c.ExpectedHead}}
 	a := flow.ConflictAnalysisQuery{State: flow.NodeSucceeded, AcceptedRun: c.AnalysisRun, Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: c.ProposalArtifact}, Digest: c.ProposalDigest}}
 	if !repairReleaseSourceMatches(c, n, a) {
 		t.Fatal("exact accepted source rejected")
 	}
 	for name, change := range map[string]func(*flow.ConflictRepairCommand){
+		"moved head":      func(c *flow.ConflictRepairCommand) { c.ExpectedHead = "new-head" },
 		"task":            func(c *flow.ConflictRepairCommand) { c.Task = "other" },
 		"source revision": func(c *flow.ConflictRepairCommand) { c.SourceRevision.Revision++ },
 		"incident":        func(c *flow.ConflictRepairCommand) { c.Incident = "other" },
@@ -32,6 +34,15 @@ func TestRepairReleaseRejectsChangedSourceAndProposal(t *testing.T) {
 	a.State = flow.NodeParked
 	if repairReleaseSourceMatches(c, n, a) {
 		t.Fatal("unaccepted analysis could release reservation")
+	}
+	a.State = flow.NodeSucceeded
+	c.Action, c.ExpectedHead = flow.ConflictReprepare, "new-head"
+	if !repairReleaseSourceMatches(c, n, a) {
+		t.Fatal("fresh reprepare cannot consume a changed current head")
+	}
+	n.EffectState = "unknown"
+	if repairReleaseSourceMatches(c, n, a) {
+		t.Fatal("unknown source could release reservation")
 	}
 }
 

@@ -45,6 +45,9 @@ func repairReleaseSourceMatches(c flow.ConflictRepairCommand, n flow.Integration
 	if n.Project != c.Project || n.Goal != c.Goal || n.Task != c.Task || n.Target != c.Target || n.Revision != c.SourceRevision {
 		return false
 	}
+	if n.EffectState != "settled" || c.Action != flow.ConflictReprepare && c.ExpectedHead != n.Evidence.Head {
+		return false
+	}
 	if n.Receipt == nil || n.Receipt.Incident != c.Incident || a.State != flow.NodeSucceeded || a.AcceptedRun != c.AnalysisRun || a.Proposal == nil {
 		return false
 	}

@@ -42,8 +42,19 @@ func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction)
 	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
 	installConflictModel(t, f, mode)
 	incidents := startProductMaestroPeer(t, session.Bytes())
+	if mode == flow.ConflictOriginalImplementer {
+		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER reject_fixture_repair BEFORE INSERT ON flow_conflict_repairs BEGIN SELECT RAISE(ABORT,'fixture crash after reservation release'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	registerConflictTask(t, f, mode)
 	n := waitSessionConflict(t, f)
+	if mode == flow.ConflictOriginalImplementer {
+		waitReleasedConflict(t, f, n)
+		if _, err := f.server.runtime.database.Exec(`DROP TRIGGER reject_fixture_repair`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	delivery := waitProductRepairDelivery(t, f, incidents, f.bundle)
 	if delivery.Command.Action != mode || delivery.Command.Assignment == nil {
 		t.Fatal("delegated policy did not authorize its selected repair", delivery)
@@ -59,6 +70,24 @@ func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction)
 	waitConflictPublication(t, f, n)
 	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, mode)
 	t.Log("automatic private Maestro assessment/delivery and ordinary authoring policy used throughout; no manual analysis, repair, or reservation release")
+}
+
+func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.IntegrationConflictNotification) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		entries, err := f.server.runtime.root.flow.QueryIntegrationQueue(context.Background(), source.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.Identity == source.Reservation && !entry.Reserved {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("automatic repair did not retain its source release before the injected apply failure")
 }
 
 func testSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
