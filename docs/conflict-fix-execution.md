@@ -29,11 +29,20 @@ Conflict packet은 Flow가 봉인한 `TaskMaterial.Node.ConflictRepair.Source`�
 별도 model loop나 prompt authority를 추가하지 않는다. Tool ceiling과 execution profile/approval은
 기존 Studio owner가 계속 검증한다.
 
+정식 개발 세션은 claim 전에 Studio `WorkSession`으로 conflict assignment를 읽어 자원을
+계획하고, claim 뒤 `ReadConflictRepair`로 다시 인증한다. 원 작성자 경로는 실제 이전 workspace와
+Crew를 복원한다. 신규 독립 Fixer는 원 구현 commit에서 별도 worktree와 scratch를 할당하며,
+동일 Fix의 재개·replacement만 그 Fix의 기존 private 세션을 선택한다.
+
 ## 새 Artifact와 독립 검토
 
 `CaptureConflictImplementation`은 현재 lease와 owned checkout, clean commit, 원 C의 ancestry를
 검증한다. 원 Lane의 receipt를 유지해도 새 Artifact provenance는 **수정 Run**에 고정한다.
 기존 구현 tag나 terminal manifest를 덮어쓰지 않는다.
+
+정식 native loop의 결과 저장은 `CaptureAdmittedConflictImplementation`을 사용한다. 저장된
+manifest digest, completed loop와 정산 결과, 실제 predecessor를 확인한 뒤 Studio가 만든 clean
+commit을 위 capture에 전달한다. 이 경로의 모델 reference 문자열은 Git evidence가 아니다.
 
 Bridge `captureConflictResult`는 `normalizeAgentResult`가 직렬화한 `LoopOutput` envelope를 먼저
 읽는다. Contract는 `implementation_result` 또는 `revised_artifact`이며 `reference` 문자열은

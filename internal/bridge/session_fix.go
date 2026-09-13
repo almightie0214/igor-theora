@@ -7,6 +7,13 @@ import (
 )
 
 func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
+	material, err := s.rt.root.flow.ReadClaimMaterial(ctx, q)
+	if err != nil {
+		return b, err
+	}
+	if material.Node.ConflictRepair != nil {
+		return s.bindConflictFix(ctx, q, b)
+	}
 	assignment, err := s.rt.root.flow.ReadFixAssignment(ctx, q)
 	if err != nil {
 		return b, err

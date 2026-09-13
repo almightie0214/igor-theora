@@ -19,8 +19,30 @@ func TestOrdinaryProjectAnalysisUsesRegisteredConductorAndTaskScope(t *testing.T
 		t.Fatal("analysis binding bypassed existing Role/budget path", b)
 	}
 	resources := sessionResources(b)
+	if b.Execution.ScopeDigest == ([32]byte{}) {
+		t.Fatal("registered Conductor cannot admit an unbound execution scope")
+	}
 	if len(resources.WritePaths) != 1 || resources.WritePaths[0] != b.Execution.Scratch || len(resources.EffectKeys) != 0 || len(resources.OperationKeys) != 0 {
 		t.Fatal("analysis held repository-wide resources", resources)
+	}
+}
+
+func TestAnalysisScopeTracksImmutableConflict(t *testing.T) {
+	graph, current, p := analysisBindingFixture(t)
+	bind := func() [32]byte {
+		out, err := projectAnalysisBindings(current, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Nodes["analysis"].Execution.ScopeDigest
+	}
+	before := bind()
+	if bind() != before {
+		t.Fatal("unchanged analysis scope changed identity")
+	}
+	graph.Nodes[len(graph.Nodes)-1].ConflictAnalysis.Source.Identity = "new-conflict"
+	if bind() == before {
+		t.Fatal("different immutable source reused execution scope")
 	}
 }
 
