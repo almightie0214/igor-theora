@@ -32,11 +32,12 @@ Studio의 progress/budget-conductor 교정을 반영하며 step 횟수만으로 
 ## 제출
 
 최종 출력은 revised_artifact 계약의 JSON 객체 하나로, 실제 수정·검증·한계를 설명하는 summary와
-실제 workspace/산출물에 근거한 reference를 포함한다.
+현재 배정의 output 조건을 만족하는 reference 문자열을 포함한다.
 
-```json
-{"contract":"revised_artifact","summary":"실제 수정과 검증 결과","reference":"실제 수정 결과 참조"}
-```
+Conflict 배정에서는 reference가 진짜 ImplementationReference의 JSON 인코딩 문자열이어야 하며,
+그 안의 객체에는 Object와 Digest 필드가 있어야 한다. 일반 파일 경로나 설명문으로 대체하지 않는다.
+제공되거나 정식 owner 경로에서 얻은 실제 참조만 사용한다. 아직 참조를 받을 수 없다면 그 공급
+경계를 구체적으로 보고하고 Object·digest를 추측하거나 지원하지 않는 capture Tool을 만들지 않는다.
 
 Verification=required인 Review assignment에는 dispositions도 필요하다. 모든 source finding ID마다
 finding, status(applied/rejected), evidence를 한 번씩 제출한다. 누락·중복·알 수 없는 ID·빈 근거나
