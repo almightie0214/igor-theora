@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -83,6 +84,7 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 		t.Fatal(err)
 	}
 	b.Crew.Revision, b.Crew.ConfigDigest = r.Revision, r.Digest
+	b.AdmissionError = errors.New("current binding unavailable; retained session remains authorized")
 	claim.CommandID = "continued"
 	next, err := rt.root.flow.Claim(ctx, claim)
 	if err != nil || next.Request == nil {
