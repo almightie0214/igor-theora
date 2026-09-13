@@ -54,7 +54,26 @@ func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
-	id := "supervisor-" + request.ID
+	out, err = e.correctTokenAssessment(ctx, c, http, request)
+	if err != nil {
+		return out, err
+	}
+	raw, _ = json.Marshal(out)
+	err = e.store.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO studio_token_results VALUES(?,?)`, request.ID, raw)
+		return err
+	})
+	return
+}
+
+func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopCommand, http *CodexExecutor, request budgetplan.Request, id string) (budgetplan.Assessment, error) {
+	var out budgetplan.Assessment
+	if err := e.tokenAttemptBudget(ctx, c, id); err != nil {
+		return out, err
+	}
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http", Claim: c.Claim}
 	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
 		return out, err
@@ -78,18 +97,10 @@ func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand
 		return out, ErrRunWaiting
 	}
 	out, err = parseTokenAssessment(request.ID, evidence.OAuth.Result)
-	if err != nil {
-		return out, err
+	if err != nil && !errors.Is(err, ErrRunWaiting) {
+		return out, &tokenFormatError{err}
 	}
-	raw, _ = json.Marshal(out)
-	err = e.store.loopTransaction(ctx, func(tx *sql.Tx) error {
-		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO studio_token_results VALUES(?,?)`, request.ID, raw)
-		return err
-	})
-	return
+	return out, err
 }
 
 // Resume only a durable response. An existing intent without a response remains
@@ -151,7 +162,16 @@ func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request 
 	if err := json.Unmarshal(crewRaw, &material); err != nil {
 		return out, err
 	}
-	out, err = s.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: []string{material.Contract.Content, tokenConductorInstructions}, Content: []InvocationContent{{ID: "assessment", Kind: "text", Role: "user", Text: string(raw)}}})
+	content := []InvocationContent{{ID: "assessment", Kind: "text", Role: "user", Text: string(raw)}}
+	var feedback string
+	feedbackErr := s.db.QueryRowContext(ctx, `SELECT feedback FROM studio_token_corrections WHERE invocation=? AND event=?`, selected.Binding.Invocation, request.ID).Scan(&feedback)
+	if feedbackErr != nil && !errors.Is(feedbackErr, sql.ErrNoRows) {
+		return out, feedbackErr
+	}
+	if feedback != "" {
+		content = append(content, InvocationContent{ID: "format-correction", Kind: "text", Role: "user", Text: feedback})
+	}
+	out, err = s.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: []string{material.Contract.Content, tokenConductorInstructions, tokenAssessmentShape}, Content: content})
 	if err != nil {
 		return out, err
 	}

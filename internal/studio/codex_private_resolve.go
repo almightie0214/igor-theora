@@ -93,7 +93,7 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if c.Request.OutputContract == "token_assessment" {
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>? AND NOT EXISTS(SELECT 1 FROM studio_token_assessments a WHERE a.invocation=previous.invocation)),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_assessments a WHERE a.invocation=s.invocation) ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
+		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>? AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=previous.invocation)),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=s.invocation) ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
 		if err != nil {
 			return err
 		}

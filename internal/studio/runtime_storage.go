@@ -12,10 +12,10 @@ import (
 func validateRuntimeStorage(ctx context.Context, tx *sql.Tx) error {
 	check, err := tx.QueryContext(ctx, `SELECT a.event,a.account,a.run_id,a.invocation,a.request,a.crew,
  p.invocation,p.request,r.event,r.assessment,c.event,c.run_id,c.request,c.exceeded,
- s.run_id,s.invocation,s.event,s.receipt
- FROM studio_token_assessments a LEFT JOIN studio_token_requests p ON p.invocation=a.invocation
+ s.run_id,s.invocation,s.event,s.receipt,f.invocation,f.previous,f.feedback
+ FROM studio_token_invocations a LEFT JOIN studio_token_requests p ON p.invocation=a.invocation
  LEFT JOIN studio_token_results r ON r.event=a.event LEFT JOIN studio_token_checks c ON c.event=a.event
- LEFT JOIN studio_token_continuations s ON s.event=a.event LIMIT 0`)
+ LEFT JOIN studio_token_continuations s ON s.event=a.event LEFT JOIN studio_token_corrections f ON f.event=a.event LIMIT 0`)
 	if err != nil {
 		return err
 	}
