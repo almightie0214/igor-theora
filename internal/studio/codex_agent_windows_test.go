@@ -38,7 +38,6 @@ func TestCodexAgentComposition(t *testing.T) {
 
 func TestCodexAgentWithoutWallBudget(t *testing.T) {
 	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {
-		c.Budget.WallMilliseconds = nil
 	})
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +53,8 @@ func TestCodexAgentWithoutWallBudget(t *testing.T) {
 	if err != nil || result.Outcome != "completed" || calls != 1 {
 		t.Fatalf("default budget failed before dispatch: outcome=%s calls=%d err=%v", result.Outcome, calls, err)
 	}
-	if result.Budget == nil || result.Budget.Limits.WallMilliseconds != nil {
-		t.Fatal("implicit wall limit added")
+	if result.Budget == nil || result.Budget.WallMilliseconds == 0 {
+		t.Fatal("elapsed telemetry missing")
 	}
 }
 

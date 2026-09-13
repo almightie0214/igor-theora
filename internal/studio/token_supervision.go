@@ -3,7 +3,6 @@ package studio
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
@@ -68,10 +67,9 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 		appendBudgetCorrection(input, request.Allocation)
 		return false, nil
 	}
-	// Supervisor calls consume the explicit Run resource budget too. Stop at
-	// this settled boundary before reserving another call when that cap is spent.
-	if stopped, err := e.admitTokenAssessment(ctx, c, r, request.ID); stopped || err != nil {
-		return stopped, err
+	// A new supervisor call requires settled effects and usage evidence.
+	if err := e.admitTokenAssessment(ctx, c, request.ID); err != nil {
+		return false, err
 	}
 	detailed, err := e.store.tokenObservation(ctx, c, r, true)
 	if err != nil {
@@ -86,9 +84,6 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 		return false, err
 	}
 	assessment, err := c.conductor(ctx, request)
-	if errors.Is(err, errTokenAttemptBudget) {
-		return e.store.nativeBudgetStop(ctx, c, r)
-	}
 	if err != nil {
 		return false, err
 	}

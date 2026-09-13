@@ -109,7 +109,7 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 [project-settings.js](project-settings.js)는 설정 → 실행·예산에서 동시 작업 수와 저장 상태를 표시한다. 기술 진단과 개발 세션 영역은 표시하지 않는다. 별도 진단 화면도 제공하지 않는다.
 
-[SettingsController](project-settings-model.js)는 현재 설정과 권한 상한을 `/api/settings/query`, `/api/flow/policy/query`로 조회하고 기존 Flow CAS command로 저장한다. 편집 중인 초안의 revision 충돌을 표시하며, 응답 유실 시 원본 command를 보존하고 같은 payload로 결과를 다시 확인한다. 시간 제한 입력을 제거했으며 새 저장은 `WallMilliseconds: null`을 보낸다. 기존 Run의 예산 소비·미정산 상태는 바꾸지 않는다. 과거 설정·승인 진단 조회와 실행 권한 프로필 조회는 이 화면에서 요청하지 않는다.
+[SettingsController](project-settings-model.js)는 현재 설정과 권한 상한을 `/api/settings/query`, `/api/flow/policy/query`로 조회하고 기존 Flow CAS command로 저장한다. 편집 중인 초안의 revision 충돌을 표시하며, 응답 유실 시 원본 command를 보존하고 같은 payload로 결과를 다시 확인한다. 시간 예산 필드는 UI와 설정 계약에 없으며 저장 payload에도 포함하지 않는다. 기존 Run의 예산 소비·미정산 상태는 바꾸지 않는다. 과거 설정·승인 진단 조회와 실행 권한 프로필 조회는 이 화면에서 요청하지 않는다.
 
 개발 세션·실행 권한의 backend와 승인·회수 계약은 유지한다. `development-session.js`와 `permissions.js` 컴포넌트는 운영 shell에 mount하지 않으며, backend browser acceptance의 독립 fixture에서만 연결한다. 진단 영역 제거를 실행 허가나 기존 상태 정산으로 해석하지 않는다.
 

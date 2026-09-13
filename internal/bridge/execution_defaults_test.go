@@ -10,19 +10,19 @@ func TestExecutionDefaultsWithinBothAuthorities(t *testing.T) {
 	crew := flow.ExecutionLimits{Concurrency: 3}
 	project := flow.ExecutionLimits{Concurrency: 2}
 	d := executionDefaults(crew, project)
-	if d.Concurrency != 1 || d.Budget.OutputTokens != nil || d.Budget.WallMilliseconds != nil {
+	if d.Concurrency != 1 || d.Budget.OutputTokens != nil {
 		t.Fatal("product defaults must not impose a time or token limit", d)
 	}
-	wall, zero, tokens := uint64(60000), uint64(0), uint64(100)
-	crew.Budget.WallMilliseconds = &wall
+	cost, zero, tokens := uint64(60000), uint64(0), uint64(100)
+	crew.Budget.CostMicros = &cost
 	project.Budget.InputTokens = &zero
 	project.Budget.OutputTokens = &tokens
 	d = executionDefaults(crew, project)
-	if *d.Budget.WallMilliseconds != wall || *d.Budget.InputTokens != 0 || *d.Budget.OutputTokens != tokens {
+	if *d.Budget.CostMicros != cost || *d.Budget.InputTokens != 0 || *d.Budget.OutputTokens != tokens {
 		t.Fatal("explicit ceilings, including zero, must survive", d)
 	}
-	*d.Budget.WallMilliseconds = 1
-	if wall != 60000 {
+	*d.Budget.CostMicros = 1
+	if cost != 60000 {
 		t.Fatal("default aliases trusted configuration")
 	}
 }
@@ -35,7 +35,7 @@ func TestExecutionDefaultsSaveUsesOwnerPolicy(t *testing.T) {
 		t.Fatal("query must not approve defaults")
 	}
 	saved := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "save-defaults", Limits: c.Defaults, Reason: "use product defaults"})
-	if saved.Revision != 1 || saved.Limits.Budget.OutputTokens != nil || saved.Limits.Budget.WallMilliseconds != nil {
+	if saved.Revision != 1 || saved.Limits.Budget.OutputTokens != nil {
 		t.Fatal("default proposal must become an immutable owner receipt", saved)
 	}
 }

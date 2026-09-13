@@ -57,11 +57,11 @@ func TestExecutionPolicyReplayAndCAS(t *testing.T) {
 }
 
 func TestExecutionPolicyBudgetDimensions(t *testing.T) {
-	for dimension := range 5 {
+	for dimension := range 4 {
 		ceiling := ExecutionLimits{Concurrency: 1}
 		limits := ceiling
-		fields := []**uint64{&ceiling.Budget.InputTokens, &ceiling.Budget.OutputTokens, &ceiling.Budget.ReasoningTokens, &ceiling.Budget.CostMicros, &ceiling.Budget.WallMilliseconds}
-		requested := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros, &limits.Budget.WallMilliseconds}
+		fields := []**uint64{&ceiling.Budget.InputTokens, &ceiling.Budget.OutputTokens, &ceiling.Budget.ReasoningTokens, &ceiling.Budget.CostMicros}
+		requested := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros}
 		*fields[dimension] = policyValue(0)
 		if err := validateExecutionLimits(limits, ceiling); err == nil {
 			t.Fatal("unset escaped zero ceiling", dimension)
@@ -86,7 +86,7 @@ func TestExecutionPolicyReceiptDetachedFromInputs(t *testing.T) {
 			// Deliberately alias every dimension and all three limits, including
 			// explicit zero. Each approved pointer must be detached independently.
 			value := uint64(0)
-			budget := ExecutionBudget{&value, &value, &value, &value, &value}
+			budget := ExecutionBudget{&value, &value, &value, &value}
 			c.Limits.Budget = budget
 			caller.CrewCeiling.Budget, caller.ProjectCeiling.Budget = budget, budget
 			first, err := r.UpdateExecutionPolicy(ctx, caller, c)

@@ -8,8 +8,8 @@ import (
 )
 
 func (e *AgentExecutor) admitWorkerTurn(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult) (bool, error) {
-	if stopped, err := e.store.nativeTurnAdmission(ctx, c, r); stopped || err != nil {
-		return stopped, err
+	if err := e.store.nativeExecutionReady(ctx, c); err != nil {
+		return false, err
 	}
 	if err := e.validateLoopExecution(ctx, c); err != nil {
 		return false, err

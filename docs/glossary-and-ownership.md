@@ -70,7 +70,7 @@ Agent Run의 출처는 NodeRun 또는 승인된 Room 요청 중 하나다. 위 �
 | **Agent Step** | model output, Tool 실행과 결과 반영으로 이어지는 한 행동 주기. 기본적으로 관측값이며 완료 판정 그 자체가 아니다. |
 | **Model Invocation** | Agent가 provider model을 실제로 한 번 호출한 실행 |
 | **Continuation Handle** | provider가 제공한 response, conversation 또는 session identity. Agent Lane을 최적화하기 위한 선택적 내부 자산이다. |
-| **Execution Budget** | Agent Run에 명시적으로 적용되는 token, 비용, 시간, Tool 또는 선택적 step 한도 |
+| **Execution Budget** | Agent Run에 명시적으로 적용되는 token·비용 자원 정책. 경과시간과 Step 수는 관측값이며 실행 상한이 아니다 |
 | **Progress Lease** | Studio가 기계적으로 관찰한 진전이 있을 때 자동 갱신하는 Agent Run의 실행 구간 |
 | **Budget Exhaustion** | 명시된 실행 예산이 소진된 상태. 의미적 작업 실패와 구분하며 checkpoint와 resumability를 가진다. |
 
@@ -152,7 +152,7 @@ Provider Adapter, Workspace Service, SQLite Store, Git Executor와 Graph Schedul
 8. 하나의 사실에 writer를 둘 이상 두지 않는다.
 9. subsystem 간 호출은 초기에는 in-process일 수 있지만 stable domain contract를 통해서만 수행한다.
 10. 내부 package 이름이나 persistence가 바뀌어도 외부 domain verb와 identity는 보존할 수 있게 한다.
-11. Agent Step 수는 telemetry이며 실행 상한으로 사용하지 않는다. 명시적인 토큰·비용·시간 자원 예산과 출처는 Run Manifest에 남긴다.
+11. Agent Step 수는 telemetry이며 실행 상한으로 사용하지 않는다. 명시적인 토큰·비용 자원 예산과 출처는 Run Manifest에 남긴다.
 
 용어가 후속 milestone의 구현 범위를 앞당기지는 않는다. M3/B2는 정적 Graph와 NodeRun output Artifact 계약을 유지하고, B4는 NodeRun 기반 Agent loop부터 구현하며, Room Request dispatch와 draft publish 연결은 C3에서 추가한다.
 

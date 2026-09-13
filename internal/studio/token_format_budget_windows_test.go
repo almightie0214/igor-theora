@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,10 +11,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
-func TestTokenFormatCorrectionHonorsResourceBudget(t *testing.T) {
+func TestTokenFormatCorrectionContinuesAfterElapsedTelemetry(t *testing.T) {
 	s, dispatch, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) {
 		tokenPolicyFixture(t, c, r)
-		c.Budget.WallMilliseconds = &BudgetLimit{Value: 60000, Source: "fixture", Principal: "operator", Reason: "format correction budget boundary"}
 	})
 	ctx := context.Background()
 	c := LoopCommand{Lane: dispatch.Lane, Run: dispatch.Run}
@@ -44,12 +42,15 @@ func TestTokenFormatCorrectionHonorsResourceBudget(t *testing.T) {
 			t.Error(err)
 		}
 		stream := tokenAssessmentStream(checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1))
-		fmt.Fprint(w, strings.ReplaceAll(stream, `\"Evidence\":[\"task\"]`, `\"Evidence\":[{\"Source\":\"task\"}]`))
+		if calls == 1 {
+			stream = strings.ReplaceAll(stream, `\"Evidence\":[\"task\"]`, `\"Evidence\":[{\"Source\":\"task\"}]`)
+		}
+		fmt.Fprint(w, stream)
 	}))
 	defer server.Close()
 	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
-	if _, err := NewAgentExecutor(s, reserve).executeTokenConductor(ctx, c, httpExecutor, request); !errors.Is(err, errTokenAttemptBudget) || calls != 1 {
-		t.Fatal("format correction exceeded the explicit resource budget", calls, err)
+	if _, err := NewAgentExecutor(s, reserve).executeTokenConductor(ctx, c, httpExecutor, request); err != nil || calls != 2 {
+		t.Fatal("elapsed telemetry stopped format correction", calls, err)
 	}
 }

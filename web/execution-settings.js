@@ -1,4 +1,4 @@
-export const budgetLabels = { InputTokens: '입력 토큰', OutputTokens: '출력 토큰', ReasoningTokens: '추론 토큰', CostMicros: '비용 (USD)', WallMilliseconds: '누적 실행 시간' };
+export const budgetLabels = { InputTokens: '입력 토큰', OutputTokens: '출력 토큰', ReasoningTokens: '추론 토큰', CostMicros: '비용 (USD)' };
 export function allowedConcurrency(context) {
   return Math.min(context.CrewCeiling.Concurrency, context.ProjectCeiling.Concurrency);
 }
@@ -18,23 +18,12 @@ export function validateLimits(limits, context) {
 export function policyDraft(values, context, current) {
   const limits = structuredClone(current ?? context.Defaults);
   limits.Concurrency = values.Concurrency === 'default' ? context.Defaults.Concurrency : Number(values.Concurrency);
-  limits.Budget.WallMilliseconds = null;
   return validateLimits(limits, context);
 }
 
-export function timeLabel(value) {
-  if (value == null) return '시간 제한 없음';
-  if (value === 0) return '실행 금지 (0초)';
-  if (value % 3600000 === 0) return `${value / 3600000}시간`;
-  if (value % 60000 === 0) return `${value / 60000}분`;
-  return `${value / 1000}초`;
-}
-
-// Removing the product time limit preserves other explicit resource limits.
 export function defaultLimits(context, current) {
   const limits = structuredClone(current ?? context.Defaults);
   limits.Concurrency = context.Defaults.Concurrency;
-  limits.Budget.WallMilliseconds = null;
   return limits;
 }
 
@@ -49,5 +38,5 @@ export function unsupportedSources(current, context) {
 
 export function limitsSummary(limits) {
   if (!limits) return '실행 설정 조회 필요';
-  return `동시 작업 ${limits.Concurrency}개 · 작업 단계별 ${timeLabel(limits.Budget.WallMilliseconds)}`;
+  return `동시 작업 ${limits.Concurrency}개 · 토큰 감독 및 자동 배분`;
 }

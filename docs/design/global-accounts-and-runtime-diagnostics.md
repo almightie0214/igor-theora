@@ -138,7 +138,7 @@ quota 대기는 같은 Run의 비종료 실행 상태다. 기존 loop의 일반 
 연결하고, 재시작 후에도 pending 호출의 정산 여부를 먼저 확인한다. 각 실제 새 시도에는
 증가하는 고유 invocation/dispatch identity와 이전 시도 연결을 부여한다. 원 시도의
 동일 요청 재전송과 새로운 허가된 시도를 구별하고, 이미 완료한 Tool/전달한 메시지를
-중복 실행·전달하지 않는다. 대기 시간도 현재 wall budget에 포함하며 budget 소진·사용자
+중복 실행·전달하지 않는다. 대기 시간은 telemetry로 계측하며 사용자
 취소·claim 회수는 기존 owner 계약대로 처리한다. terminal로 확정된 Run을 다시 열거나,
 새 NodeRun/Run으로 바꾼 것을 “같은 Run 재개”라고 부르지 않는다. 작은 숨은 재시도 cap이나
 Studio의 별도 quota scheduler/Flow lifecycle writer를 추가하지 않는다.
@@ -224,7 +224,7 @@ Crew는 역할의 선택 제약, Studio는 계정 인증·선택·진단 기록,
 - 정상 호출에서도 순차 분산/여유 우선의 결과가 무조건 이전 계정 유지로 덮이지 않는지,
   모든 principal 교체에서 context·request authorization·실제 전송 binding이 일치하는지 검사한다.
 - quota 대기 중 재시작/중복 실행자 경합, pending 응답 정산 전 새 전송 차단, 같은 호출
-  재전송과 새 시도의 구별, wall budget 소진·취소·claim 회수 및 메시지 중복 방지를 검사한다.
+  재전송과 새 시도의 구별, 사용자 취소·claim 회수 및 메시지 중복 방지를 검사한다.
 - 회복 시각 미보고, shared quota 제한, reset 전후, 관리 설정 변경만으로 제한 우회 불가와
   검증된 미실행/종료·정산 이후에만 Flow가 후속 시도를 허용하는 production 연결을 검사한다.
 - credential 관리 권한과 비밀 없는 역할 후보 조회를 구별하며 전역 계정 후보 노출을

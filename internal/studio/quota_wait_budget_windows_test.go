@@ -3,13 +3,11 @@ package studio
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
-	"time"
 )
 
-func TestWaitingWallBudgetSealsOnceWithoutRefill(t *testing.T) {
-	s, initial, port := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) { c.Budget.WallMilliseconds.Value = 400 })
+func TestCapacityWaitRetainsElapsedTelemetryWithoutTerminal(t *testing.T) {
+	s, initial, port := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {})
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{false, 2, 2}, nil
 	}
@@ -20,23 +18,23 @@ func TestWaitingWallBudgetSealsOnceWithoutRefill(t *testing.T) {
 	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" {
 		t.Fatal(first.Outcome, err)
 	}
-	time.Sleep(450 * time.Millisecond)
+	if err := s.recordCodexElapsed(context.Background(), command.Run, 86400000); err != nil {
+		t.Fatal(err)
+	}
 	result, err := executor.ExecuteCodex(context.Background(), command, http)
-	if err != nil || result.Outcome != "budget_exhausted" || result.Budget.Steps != 0 {
+	if !errors.Is(err, ErrRunWaiting) || result.Outcome != "waiting" {
 		t.Fatal(result.Outcome, err)
 	}
-	var before, after []byte
-	if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&before); err != nil {
+	var terminal []byte
+	if err := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, command.Run).Scan(&terminal); err != nil {
 		t.Fatal(err)
 	}
-	replay, err := executor.ExecuteCodex(context.Background(), command, http)
-	if err != nil || !reflect.DeepEqual(result, replay) {
-		t.Fatal("terminal replay", err)
+	if len(terminal) != 0 {
+		t.Fatal("elapsed time sealed a waiting run")
 	}
-	if err := s.db.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, command.Run).Scan(&after); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.WaitForCapacity(ctx, command.Run, s.AvailabilityChanges()); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Fatal("terminal replay changed budget")
 	}
 }

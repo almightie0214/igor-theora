@@ -16,11 +16,10 @@ var ErrExecutionPolicyStale = errors.New("execution_policy_stale: query current 
 // consumption. Composition maps these ceilings to Studio's metered snapshot,
 // preserving provenance and its cumulative accounting/unknown-effect fences.
 type ExecutionBudget struct {
-	InputTokens      *uint64
-	OutputTokens     *uint64
-	ReasoningTokens  *uint64
-	CostMicros       *uint64
-	WallMilliseconds *uint64
+	InputTokens     *uint64
+	OutputTokens    *uint64
+	ReasoningTokens *uint64
+	CostMicros      *uint64
 }
 
 type ExecutionLimits struct {
@@ -87,7 +86,7 @@ func validateExecutionLimits(limits, ceiling ExecutionLimits) error {
 }
 
 func (b ExecutionBudget) values() []*uint64 {
-	return []*uint64{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros, b.WallMilliseconds}
+	return []*uint64{b.InputTokens, b.OutputTokens, b.ReasoningTokens, b.CostMicros}
 }
 
 // detached preserves unset and explicit zero without sharing pointers with the
@@ -104,7 +103,7 @@ func (l ExecutionLimits) detached() ExecutionLimits {
 	l.Budget = ExecutionBudget{
 		InputTokens:  copyValue(b.InputTokens),
 		OutputTokens: copyValue(b.OutputTokens), ReasoningTokens: copyValue(b.ReasoningTokens),
-		CostMicros: copyValue(b.CostMicros), WallMilliseconds: copyValue(b.WallMilliseconds),
+		CostMicros: copyValue(b.CostMicros),
 	}
 	return l
 }

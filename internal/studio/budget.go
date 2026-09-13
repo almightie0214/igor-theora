@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"context"
 	"math"
 	"time"
 )
@@ -66,20 +65,4 @@ func (b *loopBudget) elapsed() uint64 {
 func (b *loopBudget) exhaust(r *LoopResult, reason string) {
 	r.Outcome = "budget_exhausted"
 	b.summary.Reason = reason
-}
-
-// executionContext covers composition, selection, HTTP and Tool execution. It
-// does not bound receipt settlement, which must drain after cancellation.
-func (b *loopBudget) executionContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if limit := b.summary.Limits.WallMilliseconds; limit != nil {
-		elapsed := b.elapsed()
-		remaining := uint64(0)
-		if elapsed < limit.Value {
-			remaining = limit.Value - elapsed
-		}
-		if remaining <= uint64(math.MaxInt64/int64(time.Millisecond)) {
-			return context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
-		}
-	}
-	return context.WithCancel(ctx)
 }

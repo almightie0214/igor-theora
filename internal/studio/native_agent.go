@@ -80,10 +80,6 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 			// turns finished. Bridge must retain the original execution fence.
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 			err = saveErr
-		} else if r.Outcome == "budget_exhausted" {
-			// A successfully persisted controlled budget stop supersedes the
-			// execution deadline error that led into its no-send cleanup.
-			err = nil
 		}
 	}()
 	ctx = withWorkspaceObservation(ctx)
@@ -184,9 +180,7 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return err
 	}
-	if err := e.projectNativeStop(ctx, persist, c, r, &budget); err != nil {
-		return err
-	}
+	projectNativeStop(ctx, r, &budget)
 	// A pre-dispatch stop has no work checkpoint of its own. Preserve both
 	// inherited material and its origin until this Run observes a completed step.
 	if r.Progress.Step != 0 {
@@ -214,20 +208,13 @@ func (e *AgentExecutor) nativeCallFailure(ctx context.Context, c LoopCommand, in
 	return e.parkNativeContext(ctx, c, input, cause, r)
 }
 
-func (e *AgentExecutor) projectNativeStop(ctx, persist context.Context, c LoopCommand, r *LoopResult, budget *BudgetSummary) error {
-	// Caller cancellation is not permission to seal an execution. A local wall
-	// stop is controlled only after all durable dispatch/effect fences drain.
+func projectNativeStop(ctx context.Context, r *LoopResult, budget *BudgetSummary) {
+	// Caller cancellation is not permission to seal an execution.
 	if ctx.Err() != nil {
 		r.Outcome = "interrupted"
-	} else if r.Outcome != "completed" && reached(budget.Limits.WallMilliseconds, budget.WallMilliseconds) {
-		if _, err := e.store.nativeBudgetStop(persist, c, r); err != nil {
-			return err
-		}
 	}
+
 	if r.Outcome == "budget_exhausted" {
-		if err := e.alignNativeParkCheckpoint(persist, c, r); err != nil {
-			return err
-		}
 		budget.Reason = r.Budget.Reason
 		budget.TokenAssessment = r.Budget.TokenAssessment
 		budget.RemainingWork = r.Budget.RemainingWork
@@ -237,5 +224,4 @@ func (e *AgentExecutor) projectNativeStop(ctx, persist context.Context, c LoopCo
 		budget.Reason = r.Outcome
 		budget.Resumable = nativeBudgetSettled(*budget)
 	}
-	return nil
 }

@@ -30,6 +30,5 @@ func claimBudget(policy flow.ExecutionPolicyReceipt, budget studio.BudgetSnapsho
 	budget.OutputTokens = capLimit(budget.OutputTokens, b.OutputTokens)
 	budget.ReasoningTokens = capLimit(budget.ReasoningTokens, b.ReasoningTokens)
 	budget.CostMicros = capLimit(budget.CostMicros, b.CostMicros)
-	budget.WallMilliseconds = capLimit(budget.WallMilliseconds, b.WallMilliseconds)
 	return budget
 }

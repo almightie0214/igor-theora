@@ -18,19 +18,12 @@ func (e *AgentExecutor) completeCodexPreparation(ctx context.Context, c LoopComm
 	if err != nil || head.ID != v.ID {
 		return r, ErrConflict
 	}
-	stopped, err := e.store.nativeBudgetStop(ctx, c, &r)
-	if err != nil {
+	if err := e.store.nativeExecutionReady(ctx, c); err != nil {
 		return r, err
 	}
 	r.ContextView = v.ID
 	signal := v.Reason
-	if stopped {
-		// The no-send view proves reservation disposition; it does not
-		// replace the independently established lifetime-budget outcome.
-		signal = r.Budget.Reason
-	} else {
-		r.Outcome = v.Reason
-	}
+	r.Outcome = v.Reason
 	r.Progress = newProgressTracker(c.Progress, v.ID).checkpoint
 	r.Progress.Action, r.Progress.Signal = "suspend", signal
 	if err = e.store.savePreparationProgress(ctx, c.Lane, c.Run, r.Progress); err != nil {
@@ -72,14 +65,5 @@ func (s *Store) savePreparationProgress(ctx context.Context, lane LaneRef, run A
 }
 
 func contextParkTerminalMatches(r LoopResult, v ContextView) bool {
-	if r.ContextView != v.ID {
-		return false
-	}
-	if r.Outcome == v.Reason {
-		return true
-	}
-	return r.Outcome == "budget_exhausted" && r.Budget != nil &&
-		r.Progress.ContextView == v.ID && r.Progress.Action == "suspend" &&
-		r.Progress.Signal == r.Budget.Reason &&
-		r.Budget.Reason == "time_limit"
+	return r.ContextView == v.ID && r.Outcome == v.Reason
 }

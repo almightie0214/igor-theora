@@ -298,13 +298,7 @@
     },
     "ContextView": "probe-initial",
     "Budget": {
-      "Source": "operator-live-probe",
-      "WallMilliseconds": {
-        "Value": 120000,
-        "Source": "operator-live-probe",
-        "Principal": "local-operator",
-        "Reason": "Explicit two minute live probe allowance; no token or monetary guarantee."
-      }
+      "Source": "operator-live-probe"
     },
     "Progress": {
       "Revision": "probe-progress-v1",

@@ -75,3 +75,17 @@ func TestCodexHTTPIdleCancelJoin(t *testing.T) {
 		t.Fatal("HTTP request not cancelled")
 	}
 }
+
+func TestCodexHTTPTransportHasNoTotalDeadline(t *testing.T) {
+	transport := newCodexHTTPTransport()
+	if transport.client.Timeout != 0 {
+		t.Fatal("model response has a total request deadline")
+	}
+	if transport.idle != 30*time.Second {
+		t.Fatal("continuous silence watchdog changed")
+	}
+	network := transport.client.Transport.(*http.Transport)
+	if network.DialContext == nil || network.TLSHandshakeTimeout != 10*time.Second || network.ResponseHeaderTimeout != 15*time.Second {
+		t.Fatal("connection safety timeouts changed")
+	}
+}

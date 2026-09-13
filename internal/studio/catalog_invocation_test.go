@@ -96,7 +96,7 @@ func TestOAuthBudgetPreservesHoldsAndHardCaps(t *testing.T) {
 		{"input", BudgetSummary{Limits: BudgetSnapshot{InputTokens: cap}}, "token_limit"},
 		{"output", BudgetSummary{Limits: BudgetSnapshot{OutputTokens: cap}}, "token_limit"},
 		{"reasoning", BudgetSummary{Limits: BudgetSnapshot{ReasoningTokens: cap}}, "token_limit"},
-		{"wall", BudgetSummary{Limits: BudgetSnapshot{WallMilliseconds: cap}, WallMilliseconds: 10}, "time_limit"},
+		{"elapsed is telemetry", BudgetSummary{WallMilliseconds: ^uint64(0)}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if stop := tc.summary.InvocationBudgetStop(codecRequest()); stop != tc.stop {

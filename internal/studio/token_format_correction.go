@@ -13,8 +13,6 @@ type tokenFormatError struct{ cause error }
 
 func (e *tokenFormatError) Error() string { return e.cause.Error() }
 
-var errTokenAttemptBudget = errors.New("supervisor invocation resource budget exhausted")
-
 const tokenAssessmentShape = `The response is one JSON object, without markdown or extra fields. Types are exact: Request, State, Correction, Plan, Recovery, MarginBasis, Assumptions, Confidence are strings (use "" for an absent string, never null or an array). Evidence and Completed are arrays of strings (never objects). Remaining is an array of objects with Work and Basis strings, Calls/InputPerCall/OutputPerCall nonnegative integers, and Samples an array of strings. Margin is a nonnegative integer. Example shape only; use the actual request ID and grounded estimates: {"Request":"exact request ID","State":"advancing","Evidence":["source reference and observation"],"Completed":[],"Correction":"","Plan":"remaining work plan","Recovery":"","Remaining":[{"Work":"unfinished activity","Basis":"evidence-based estimate","Calls":1,"InputPerCall":1000,"OutputPerCall":300,"Samples":[]}],"Margin":100,"MarginBasis":"uncertainty rationale","Assumptions":"estimate assumptions","Confidence":"estimate confidence"}. Keep complete/recovery_required Remaining empty and Margin zero.`
 
 // A format retry belongs to the same frozen assessment. It is a new, durably
@@ -79,18 +77,13 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 	return
 }
 
-func (e *AgentExecutor) tokenAttemptBudget(ctx context.Context, c LoopCommand, invocation string) error {
+func (e *AgentExecutor) admitTokenAttempt(ctx context.Context, c LoopCommand, invocation string) error {
 	// Existing intents go through tokenConductorResponse's no-redispatch fence,
-	// including unknown responses. A resource cap cannot discard their settlement.
+	// including unknown responses. Their settlement remains mandatory.
 	var existing bool
 	err := e.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_http_intents i JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.invocation=?)`, c.Run, invocation).Scan(&existing)
 	if err != nil || existing {
 		return err
 	}
-	var result LoopResult
-	stopped, err := e.store.nativeBudgetStop(ctx, c, &result)
-	if stopped && err == nil {
-		return errTokenAttemptBudget
-	}
-	return err
+	return e.store.nativeExecutionReady(ctx, c)
 }

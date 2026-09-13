@@ -41,8 +41,8 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 				t.Fatalf("wall reaccounting broke park replay: outcome=%s budget=%s signal=%s err=%v", active.Outcome, active.Budget.Reason, active.Progress.Signal, err)
 			}
 			stored, err := s.ProgressCheckpoint(ctx, c.Lane, c.Run, original.Step)
-			if err != nil || stored != original || replay.Progress.Step != original.Step+1 || replay.Progress.Signal != "time_limit" {
-				t.Fatal("park correction did not preserve append-only history", err)
+			if err != nil || stored != original || replay.Progress != original {
+				t.Fatal("elapsed accounting changed the park checkpoint", err)
 			}
 		})
 	}
@@ -53,25 +53,21 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 func finishM10T13ParkAfterWall(t *testing.T, s *Store, command LoopCommand, active *LoopResult, failTerminal bool) *Store {
 	t.Helper()
 	ctx := context.Background()
-	manifest, err := s.Manifest(ctx, command.Lane, command.Run)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.recordCodexElapsed(ctx, command.Run, manifest.Admission.Budget.WallMilliseconds.Value+1); err != nil {
+	if err := s.recordCodexElapsed(ctx, command.Run, 86400000); err != nil {
 		t.Fatal(err)
 	}
 	if failTerminal {
-		if _, err = s.db.Exec(`CREATE TRIGGER fail_terminal BEFORE UPDATE OF result ON studio_loops BEGIN SELECT RAISE(FAIL,'terminal unavailable'); END`); err != nil {
+		if _, err := s.db.Exec(`CREATE TRIGGER fail_terminal BEFORE UPDATE OF result ON studio_loops BEGIN SELECT RAISE(FAIL,'terminal unavailable'); END`); err != nil {
 			t.Fatal(err)
 		}
 	}
-	err = NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, active)
+	err := NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, active)
 	if (err != nil) != failTerminal {
 		t.Fatal("unexpected terminal persistence result", err)
 	}
 	s = reopenM10ParkStore(t, s)
 	if failTerminal {
-		if _, err = s.db.Exec(`DROP TRIGGER fail_terminal`); err != nil {
+		if _, err := s.db.Exec(`DROP TRIGGER fail_terminal`); err != nil {
 			t.Fatal(err)
 		}
 	}
