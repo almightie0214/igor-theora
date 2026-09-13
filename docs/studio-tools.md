@@ -6,7 +6,7 @@ Studio는 native Tool 실행, 파일 관측, process lifecycle과 durable receip
 
 - `workspace.read`: workspace regular file의 전체 또는 `offset`/`limit` byte 범위를 반환한다. 원본 4 MiB, 모델 excerpt 32 KiB 상한이다. 명시 read는 동일 내용이어도 생략하지 않는다. 결과는 `size`, `truncated`를 표시한다.
 - `workspace.write`: 새 파일을 create-only로 생성한다. 최대 4 MiB이며 없는 부모 directory는 기존 경로 검사를 통과한 뒤 순차 생성한다. 기존 파일 수정은 patch 또는 승인된 process를 사용한다.
-- `workspace.patch`: `files` 배열에 `path`, `operation` (`create`/`update`/`delete`)를 전달한다. `create`도 없는 부모 directory를 생성하며 `content`, `update`는 여러 `{old,new}` hunk를 사용하며 `delete`는 추가 내용을 받지 않는다. `old`는 문맥을 포함한 비어 있지 않은 exact byte 문자열이며 적용 시점에 정확히 한 곳과 일치해야 한다. SHA 입력이나 전체 read 증명은 요구하지 않는다.
+- `workspace.patch`: `files` 배열에 `path`, `operation` (`create`/`update`/`delete`)를 전달한다. `create`는 `content`를 사용하며 없는 부모 directory도 생성한다. `update`는 여러 `{old,new}` hunk를 사용하며 `delete`는 추가 내용을 받지 않는다. `old`는 문맥을 포함한 비어 있지 않은 exact byte 문자열이며 적용 시점에 정확히 한 곳과 일치해야 한다. SHA 입력이나 전체 read 증명은 요구하지 않는다.
 - `source.read`: 같은 Run의 성공한 파일 Tool ID 또는 admitted `input:` source의 저장 당시 byte 범위를 반환한다. 현재 workspace와 혼동하지 않는다.
 - `process.run`: 절대 `executable`과 명시 `args`를 받는다. 최대 256 args, arg별 32 KiB다. Shell은 shell executable/argv로 명시한다. CWD/scratch는 admission scope이며 host 환경을 상속하지 않는다. 명령별 wrapper 목록이나 추가 read 의식은 없다. 현재 승인 만료와 Run wall budget 중 먼저 도달한 시점에 중지한다. stdout/stderr는 각각 32 KiB로 제한·drain하며 JSON 결과에 exit code, 두 stream, truncation을 구분한다.
 
