@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-const productionCatalogFixture = `{"models":[{"slug":"observed-alias","display_name":"Observed Model","supported_reasoning_levels":[{"effort":"high"},{"effort":"low"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Increased usage"}],"context_window":128000,"effective_context_window_percent":90,"max_context_window":256000,"auto_compact_token_limit":100000}]}`
+// Small-window refusal fixtures require the selected maximum to stay at 128k.
+const productionCatalogFixture = `{"models":[{"slug":"observed-alias","display_name":"Observed Model","supported_reasoning_levels":[{"effort":"high"},{"effort":"low"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Increased usage"}],"context_window":128000,"effective_context_window_percent":90,"max_context_window":128000,"auto_compact_token_limit":100000}]}`
 const productionQuotaFixture = `{"rate_limit":{"primary_window":{"used_percent":12.5,"limit_window_seconds":18000,"reset_at":2000000000}}}`
 
 func observationClient(t *testing.T, hook func(*http.Request), workspaces ...string) *http.Client {

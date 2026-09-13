@@ -135,7 +135,13 @@ there is no step ceiling in configuration, admission or execution.
 The current contract uses one empirical full-envelope estimator. It measures
 final escaped JSON, including Tool schemas and results, using the larger of
 ceil(bytes/3) and ceil(Unicode runes/2), plus 256 + 32*(content items + tools + 1).
-Admission compares this estimate against the observed model window minus system
+For OpenAI's Codex protocol, admission selects the observed `max_context_window`
+when present, otherwise `context_window`. The former is the catalog's permitted
+configuration-override ceiling; this adapter always chooses that ceiling rather
+than the default window. The original observation retains both fields. Missing,
+invalid or inconsistent metadata (default above maximum) is rejected. This is a
+Codex-specific policy, not a shared rule for other providers' model catalogs.
+Admission compares this estimate against the selected model window minus system
 headroom: min(ceil(window/8), 16000). Equality fits. This scales down for small
 models and retains the established 16000 allowance for windows of 128000 and
 above. The one-eighth share is a local uncertainty/headroom policy, not a

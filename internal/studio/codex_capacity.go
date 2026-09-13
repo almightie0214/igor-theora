@@ -12,36 +12,26 @@ import (
 // Studio derives headroom from the pinned observation; provider percent stays missing.
 func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
 	o := ContextObservation{Policy: "codex-serialized-system-reserve", EnvelopeBytes: len(wire.Body)}
-	if r.Scope.Protocol != CodexProtocol || model.Context == nil {
+	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProtocol {
 		return o, ErrUnavailable
 	}
 	if r.Budget.MaxOutputTokens != nil || r.Budget.MonetaryCap != nil {
 		return o, ErrUnavailable
 	}
-	c := model.Context
-	window := c.Window
-	if window == nil {
-		window = c.MaxWindow
-	}
-	if window == nil || !validCatalogContext(*c) {
-		return o, ErrUnavailable
-	}
-	if c.MaxWindow != nil && *window > *c.MaxWindow {
-		return o, ErrUnavailable
-	}
-	if *window > int64(^uint(0)>>1) {
-		return o, ErrUnavailable
+	window, err := codexContextWindow(model.Context)
+	if err != nil {
+		return o, err
 	}
 	// bounded metadata and wire make both the arithmetic and int conversion safe.
-	usable, source, err := codexUsableContext(*window)
+	usable, source, err := codexUsableContext(window)
 	if err != nil {
 		return o, err
 	}
 	framing := 256 + 32*(len(r.Content)+len(r.Tools)+1)
 	estimated := max((len(wire.Body)+2)/3, (utf8.RuneCount(wire.Body)+1)/2) + framing
-	o.ContextTokens = int(*window)
+	o.ContextTokens = int(window)
 	o.EstimatedInputTokens = estimated
-	o.ReserveTokens = int(*window - usable)
+	o.ReserveTokens = int(window - usable)
 	o.ReserveSource = source
 	if len(r.Private) > 0 {
 		o.PrivateContext = "unknown"
@@ -51,6 +41,25 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 		return o, ErrContextCapacity
 	}
 	return o, nil
+}
+
+// Codex advertises a default window and a maximum permitted override. This
+// adapter selects the maximum; providers without this catalog keep their own policy.
+func codexContextWindow(c *CatalogContext) (int64, error) {
+	if c == nil || !validCatalogContext(*c) {
+		return 0, ErrUnavailable
+	}
+	if c.Window != nil && c.MaxWindow != nil && *c.Window > *c.MaxWindow {
+		return 0, ErrUnavailable
+	}
+	window := c.MaxWindow
+	if window == nil {
+		window = c.Window
+	}
+	if window == nil || *window > int64(^uint(0)>>1) {
+		return 0, ErrUnavailable
+	}
+	return *window, nil
 }
 
 func codexUsableContext(window int64) (int64, string, error) {

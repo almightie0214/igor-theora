@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -52,7 +53,7 @@ func TestCodexSystemReserveExactFitAndObservationChange(t *testing.T) {
 }
 
 func TestCodexSystemReserveMissingAndInvalidObservation(t *testing.T) {
-	for _, mode := range []string{"no-context", "no-window", "zero", "too-large", "max-only", "inconsistent"} {
+	for _, mode := range []string{"no-context", "no-window", "zero", "too-large", "max-only", "inconsistent", "zero-max", "too-large-max"} {
 		t.Run(mode, func(t *testing.T) {
 			r, m := capacityFixture()
 			switch mode {
@@ -70,6 +71,12 @@ func TestCodexSystemReserveMissingAndInvalidObservation(t *testing.T) {
 			case "inconsistent":
 				n := int64(100)
 				m.Context.MaxWindow = &n
+			case "zero-max":
+				n := int64(0)
+				m.Context.MaxWindow = &n
+			case "too-large-max":
+				n := int64(1<<31 + 1)
+				m.Context.MaxWindow = &n
 			}
 			w, err := EncodeCodexInvocation(r, nil, nil)
 			if err != nil {
@@ -86,6 +93,39 @@ func TestCodexSystemReserveMissingAndInvalidObservation(t *testing.T) {
 				t.Fatal(o, err)
 			}
 		})
+	}
+}
+
+func TestCodexMaximumContextAdmitsBeyondDefault(t *testing.T) {
+	r, model := capacityFixture()
+	window, maximum := int64(272000), int64(872000)
+	model.Context.Window, model.Context.MaxWindow = &window, &maximum
+	r.Content = []InvocationContent{{ID: "large-input", Kind: "text", Role: "user", Text: strings.Repeat("a", 600000)}}
+	wire, err := EncodeCodexInvocation(r, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation, err := measureCodexCapacity(r, wire, model)
+	if err != nil || observation.ContextTokens != 872000 || observation.ReserveTokens != 16000 || observation.EstimatedInputTokens <= 256000 {
+		t.Fatal("maximum window was not used", observation, err)
+	}
+	if window != 272000 || maximum != 872000 {
+		t.Fatal("provider observation was rewritten")
+	}
+	model.Context.MaxWindow = nil
+	observation, err = measureCodexCapacity(r, wire, model)
+	if !errors.Is(err, ErrContextCapacity) || observation.ContextTokens != 272000 {
+		t.Fatal("missing maximum must retain the observed default", observation, err)
+	}
+}
+
+func TestCodexMaximumContextRejectsOtherProviderOrProtocol(t *testing.T) {
+	for _, scope := range []InvocationScope{{Provider: "other", Protocol: CodexProtocol}, {Provider: "openai", Protocol: "other"}} {
+		r, model := capacityFixture()
+		r.Scope.Provider, r.Scope.Protocol = scope.Provider, scope.Protocol
+		if _, err := measureCodexCapacity(r, CodexEncodedInvocation{}, model); !errors.Is(err, ErrUnavailable) {
+			t.Fatal("Codex context policy applied to another provider or protocol", scope, err)
+		}
 	}
 }
 
