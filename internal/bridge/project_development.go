@@ -85,7 +85,8 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 			out.Stages[stage] = b
 		}
 	}
-	return out, true, nil
+	out, err = projectAnalysisBindings(current, p, task, out)
+	return out, true, err
 }
 
 func projectRole(current crew.ConfigRevision, role crew.RoleID, process bool) (crew.AgentID, []crew.ToolID, error) {

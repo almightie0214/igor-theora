@@ -71,8 +71,10 @@ stale/query failure로 표시한다. 원본 incident와 command는 Maestro에만
 
 `TestMaestroProcessPeerConsumesConflictAndReplaysAfterCrash`는 격리된 기존 owner conflict fixture를
 실제 Maestro/Bridge CLI가 소비해 단일 analysis를 만들고 child crash 뒤 재사용하는 것을 확인한다.
-fixture의 사전 conflict 상태는 실제 모델/merge 성공 근거가 아니다. 일반 Task Conductor binding,
-실제 분석 실행과 owner 관측을 모으는 자동 repair assessment/delivery는 후속 연결 범위다.
+fixture의 사전 conflict 상태는 실제 모델/merge 성공 근거가 아니다. integration target이 설정된
+새 일반 Task는 분석 policy를 포함하고 owner가 만든 분석 Node를 canonical Conductor의 기존
+dispatch에 연결한다. 기존 Graph의 policy를 자동 변환하지 않는다. 실제 분석 실행 검증과 owner
+관측을 모으는 자동 repair assessment/delivery는 후속 연결 범위다.
 기존 Flow claim이 분석 Node를 실행하는 유일한 경계이며 별도 runner는 없다.
 [`DecideRepair`의 제한된 repair 결정](maestro-repair-decisions.md)은 `Query`의 source/command/receipt와
 `ObserveAnalysis`의 accepted proposal을 소비한다. 새로운 revision으로 재결정하는 정책은 이
