@@ -58,6 +58,11 @@ A → B 진행 중 누락된 선행 작업 발견
 → A → C → B인 새 Graph revision 적용
 ```
 
+진행 중인 B는 먼저 작업과 효과를 정산해 명시적으로 차단한다. Maestro Conductor의 완료
+설계를 Flow가 원자적으로 적용하고 차단을 해제하면 C가 먼저 실행된다. B는 C의 결과를 받아
+기존 Agent·Lane·workspace·checkpoint·누적 사용량을 이어간다. 각 owner의 완료 기록은
+재시작 복구용이며 정상 실행은 자동 진행한다. [제한된 선행 업무 복구](docs/flow-prerequisite-recovery.md)를 따른다.
+
 ## 설계 원칙
 
 1. **Graph가 실행의 정본이다.** 어디까지 진행했고 어디서 실패했는지는 Node, Edge와 NodeRun으로 확인한다.

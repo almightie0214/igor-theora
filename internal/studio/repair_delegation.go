@@ -11,6 +11,7 @@ import (
 // grant. Its references identify existing policy; this object cannot mint an
 // execution scope, modify a Graph, or extend a cumulative resource allowance.
 type DelegatedRepairPolicy struct {
+	PrerequisiteRecovery                                                 bool `json:",omitempty"`
 	PolicyReference, ScopeReference, AuthorityReference, BudgetReference string
 	MaxRepairs                                                           uint32
 	Allowed                                                              []string

@@ -16,13 +16,14 @@ type LoopTool struct {
 
 // LoopOutput is a submission, not an accepted Flow Artifact.
 type LoopOutput struct {
-	Contract     string               `json:"contract"`
-	Summary      string               `json:"summary"`
-	Verdict      string               `json:"verdict,omitempty"`
-	Findings     []string             `json:"findings,omitzero"`
-	Reference    string               `json:"reference,omitempty"`
-	Dispositions []FindingDisposition `json:"dispositions,omitempty"`
-	Submission   json.RawMessage      `json:"submission,omitempty"`
+	Blocked      *MissingPrerequisiteReport `json:"blocked,omitempty"`
+	Contract     string                     `json:"contract"`
+	Summary      string                     `json:"summary"`
+	Verdict      string                     `json:"verdict,omitempty"`
+	Findings     []string                   `json:"findings,omitzero"`
+	Reference    string                     `json:"reference,omitempty"`
+	Dispositions []FindingDisposition       `json:"dispositions,omitempty"`
+	Submission   json.RawMessage            `json:"submission,omitempty"`
 }
 type LoopProgressReport struct {
 	State      string   `json:"state"`
@@ -32,6 +33,9 @@ type LoopProgressReport struct {
 
 func validateLoopOutput(o *LoopOutput, contract string) error {
 	if o.Contract != contract || strings.TrimSpace(o.Summary) == "" {
+		return ErrConflict
+	}
+	if o.Blocked != nil && contract != "implementation_result" {
 		return ErrConflict
 	}
 	if contract != "repair_proposal" && len(o.Submission) != 0 {
@@ -46,10 +50,17 @@ func validateLoopOutput(o *LoopOutput, contract string) error {
 	case "findings_and_verdict":
 		return validateReviewOutput(o)
 	case "implementation_result", "revised_artifact":
-		if strings.TrimSpace(o.Reference) == "" || o.Verdict != "" || o.Findings != nil {
-			return ErrConflict
-		}
+		return validateImplementationOutput(o, contract)
 	default:
+		return ErrConflict
+	}
+}
+
+func validateImplementationOutput(o *LoopOutput, contract string) error {
+	if o.Blocked != nil {
+		return validateMissingPrerequisite(o, contract)
+	}
+	if strings.TrimSpace(o.Reference) == "" || o.Verdict != "" || o.Findings != nil {
 		return ErrConflict
 	}
 	return nil

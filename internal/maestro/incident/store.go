@@ -52,7 +52,7 @@ func OpenConflictIncidents(ctx context.Context, db *sql.DB) (*ConflictIncidents,
 			evidence BLOB NOT NULL, PRIMARY KEY(project,source));
 			CREATE TABLE IF NOT EXISTS maestro_conflict_repairs (
 			project TEXT NOT NULL, source TEXT NOT NULL, command BLOB NOT NULL,
-			receipt BLOB, PRIMARY KEY(project,source));`)
+				receipt BLOB, PRIMARY KEY(project,source));`+prerequisiteSchema)
 		return err
 	})
 	if err != nil {

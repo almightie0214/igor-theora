@@ -55,7 +55,10 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err == nil && count != 1 {
 		err = ErrStaleRun
 	}
-	return d, err
+	if err != nil {
+		return d, err
+	}
+	return d, persistPrerequisiteBlock(ctx, tx, q, payload)
 }
 
 // A durable delay is a duration, not a wall-clock deadline. A new epoch starts

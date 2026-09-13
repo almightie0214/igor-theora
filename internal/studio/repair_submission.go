@@ -33,7 +33,13 @@ func validateRepairSubmission(o *LoopOutput) error {
 		return ErrConflict
 	}
 	var fields map[string]json.RawMessage
-	if strictNativeJSON(o.Submission, &fields) != nil || len(fields) != 12 {
+	if strictNativeJSON(o.Submission, &fields) != nil {
+		return ErrConflict
+	}
+	if fields["prerequisite"] != nil {
+		return validatePrerequisiteSubmission(o, fields)
+	}
+	if len(fields) != 12 {
 		return ErrConflict
 	}
 	for _, name := range []string{"contract", "summary", "source_notification", "target", "head", "implementation", "evidence_reference", "effect_state", "action", "rationale"} {
@@ -48,6 +54,22 @@ func validateRepairSubmission(o *LoopOutput) error {
 		Bases             []string `json:"merge_bases"`
 	}
 	if json.Unmarshal(o.Submission, &header) != nil || header.Contract != o.Contract || header.Summary != o.Summary || header.Revision == 0 || len(header.Bases) == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validatePrerequisiteSubmission(o *LoopOutput, fields map[string]json.RawMessage) error {
+	// Crew and Flow authenticate the design; Studio preserves its exact bytes.
+	var header struct {
+		Contract, Summary, Action string
+		Prerequisite              json.RawMessage
+	}
+	if json.Unmarshal(o.Submission, &header) != nil || header.Contract != o.Contract || header.Summary != o.Summary || header.Action != "insert_prerequisite" {
+		return ErrConflict
+	}
+	var design map[string]json.RawMessage
+	if strictNativeJSON(header.Prerequisite, &design) != nil || len(design) != 10 {
 		return ErrConflict
 	}
 	return nil

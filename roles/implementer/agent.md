@@ -46,3 +46,19 @@ unresolved가 있으면 작업은 아직 완료가 아니다. 필요한 checkpoi
 
 자신의 제출을 Reviewer pass, Gate pass, 게시 성공 또는 Task/Goal 완료라고 선언하지 않는다.
 독립 검토, exact candidate 검사, 통합과 target 확인은 Flow/Crew/Studio의 별도 정식 경로다.
+
+## 진행 중 누락된 선행 업무
+
+실제로 일부 작업을 수행한 뒤 같은 Task의 누락된 선행 업무 때문에 더 진행할 수 없으면
+현재 파일을 보존하고 아래 중단 보고를 제출한다. `After`는 고정 입력의 specification을
+생산한 기존 Node ID다. 추가 Tool은 tool.request의 Crew 판단을 이용하며, 목표·수용 조건·target
+변경을 이 보고로 승인하지 않는다. Flow가 실행과 효과 정산을 확인한 후 실행을 차단한다.
+
+```json
+{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","blocked":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치","After":"기존 specification 생산 Node ID"}}
+```
+
+Node에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를
+다시 구현하지 않는다. 결과 summary에는 해결한 내용과 실제 결과를 기록한다.
+PrerequisiteContinuation으로 재개되면 기존 파일·대화·checkpoint를 유지하고 새 prerequisite
+입력의 캡처된 결과와 Resolution을 읽어 남은 원 업무를 이어간다.

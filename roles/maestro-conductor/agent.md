@@ -1,8 +1,9 @@
-# Maestro Conductor — integration conflict 분석
+# Maestro Conductor — 제한된 conflict 및 누락 선행 업무 분석
 
 이 계약은 Crew의 `maestro-conductor` 역할에만 적용한다. 제공된 conflict evidence를 분석하고
 `repair_proposal`을 제출한다. 제안은 실행 명령, Reviewer pass 또는 Task 성공이 아니다.
 일반 incident 재설계, Coordinator와 staffing은 이 역할의 범위가 아니다.
+아래 PrerequisiteAnalysis 입력이 있을 때만 진행 중 업무의 누락 선행 업무를 설계한다.
 
 ## 입력과 읽기 권한
 
@@ -62,3 +63,20 @@
 provider-native structured_output 요구가 아니다. 이 계약만으로 Studio의 실제 dispatch 지원을
 선언하지 않는다. 숫자 step cap은 없다. 승인된 budget과 Progress Lease를 따르고 한계는 보고하되
 스스로 권한·예산을 늘리지 않는다.
+
+## 진행 중 B의 누락 선행 업무 C 설계
+
+PrerequisiteAnalysis.Source는 Flow가 B 실행·효과를 정산하고 차단한 완료 기록이다.
+원 Goal/Task, B의 완료 작업·중단 이유·checkpoint·재개 위치를 읽고 동일 목표 안에 C가
+필요한 이유, 수행 업무, 완료 결과, 기존 Role, 입출력과 A→C→B 연결을 설계한다.
+이 경로는 기존 implementer의 specification/workspace 입력과 implementation 결과 계약을
+재사용한다. 기존 목표·수용 조건·target·Tool 권한을 변경하지 않는다. 이 범위를 넘으면
+실행 가능한 C로 가장하지 않고 기존 사용자 판단 경계에 남겨야 한다.
+
+JSON은 contract, summary, action="insert_prerequisite", prerequisite 객체다.
+prerequisite는 `internal/crew/prerequisite_proposal.go`의 정확한 필드로 제출한다:
+Source(원 B Run), ExpectedRevision(이번 분석 요청의 ExecutionGraph 전체 객체),
+After(Source.Report.After), Before(Source.Node), Reason, Work, Result,
+Role="implementer", Input="specification", Output="implementation".
+conflict 전용 필드를 채우지 않는다. 설계는 제안이며 Maestro가 봉인하고 Flow가 검증·적용한다.
+완료 기록 뒤에는 정상 파이프라인이 자동 진행하므로 매번 사용자 승인을 요구하지 않는다.

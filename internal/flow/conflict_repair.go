@@ -14,6 +14,7 @@ var ErrConflictRepair = errors.New("conflict_repair_admission_rejected")
 // ConflictRepairPolicy is pinned by trusted graph publication, never by a proposal.
 // MaxRepairs is a Task-wide admission budget in addition to template MaxRounds.
 type ConflictRepairPolicy struct {
+	PrerequisiteRecovery                                                 bool `json:",omitempty"`
 	PolicyReference, ScopeReference, AuthorityReference, BudgetReference string
 	MaxRepairs                                                           uint32
 	Allowed                                                              []ConflictRepairAction
