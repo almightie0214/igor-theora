@@ -124,7 +124,7 @@ func TestPatchPartialEffects(t *testing.T) {
 	defer root.Close()
 	plans := []patchPlan{
 		{file: PatchFile{Path: "ok", Operation: "create"}, after: []byte("done")},
-		{file: PatchFile{Path: "absent/a", Operation: "create"}},
+		{file: PatchFile{Path: "ok/a", Operation: "create"}},
 		{file: PatchFile{Path: "later", Operation: "create"}},
 	}
 	raw, err := applyPatchPlans(context.Background(), root, plans)

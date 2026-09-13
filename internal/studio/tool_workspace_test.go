@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +17,7 @@ func TestWorkspaceLinksAndCreateOnly(t *testing.T) {
 	if err := os.Link(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workspaceTool(root, ToolCall{Tool: "workspace.write", Path: "link", Content: []byte("changed")}); err == nil {
+	if _, err := workspaceTool(context.Background(), root, ToolCall{Tool: "workspace.write", Path: "link", Content: []byte("changed")}); err == nil {
 		t.Fatal("hardlink overwritten")
 	}
 	data, err := os.ReadFile(outside)
@@ -26,7 +27,7 @@ func TestWorkspaceLinksAndCreateOnly(t *testing.T) {
 	if err = os.Symlink(outside, filepath.Join(root, "symlink")); err != nil {
 		t.Skipf("native symlink unavailable: %v", err)
 	}
-	if _, err = workspaceTool(root, ToolCall{Tool: "workspace.read", Path: "symlink"}); err == nil {
+	if _, err = workspaceTool(context.Background(), root, ToolCall{Tool: "workspace.read", Path: "symlink"}); err == nil {
 		t.Fatal("symlink escaped")
 	}
 }

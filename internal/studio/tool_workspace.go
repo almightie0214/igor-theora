@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -12,32 +13,23 @@ import (
 // workspaceTool uses handle-relative traversal, not a check-then-open absolute
 // path. The trusted allocator must keep runtime stores, secrets and mounts out of
 // this tree. Create-only writes cannot mutate pre-existing hardlink targets.
-func workspaceTool(workspace string, c ToolCall) ([]byte, error) {
+func workspaceTool(ctx context.Context, workspace string, c ToolCall) ([]byte, error) {
 	if err := validateWorkspacePath(workspace, c.Path); err != nil {
 		return nil, err
 	}
-	parts := strings.Split(c.Path, "/")
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	prefix := ""
-	for _, part := range parts {
-		prefix = filepath.Join(prefix, part)
-		info, e := root.Lstat(prefix)
-		if os.IsNotExist(e) && c.Tool == "workspace.write" && prefix == filepath.FromSlash(c.Path) {
-			break
-		}
-		if e != nil {
-			return nil, e
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("symlink denied")
-		}
-	}
 	if c.Tool == "workspace.write" {
-		return createWorkspaceFile(root, c)
+		if err := createWorkspaceParents(ctx, root, c.Path); err != nil {
+			return nil, err
+		}
+		return createWorkspaceFile(ctx, root, c)
+	}
+	if err := patchPath(root, c.Path, false); err != nil {
+		return nil, err
 	}
 	return readWorkspaceFile(root, c)
 }
@@ -70,21 +62,39 @@ func readWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
 	return data[c.Offset : c.Offset+min(c.Limit, len(data)-c.Offset)], nil
 }
 
-func createWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
+func createWorkspaceFile(ctx context.Context, root *os.Root, c ToolCall) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := fileBoundary(ctx, "file_started", c.Path); err != nil {
+		return nil, err
+	}
 	f, err := root.OpenFile(c.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}
-	n, writeErr := f.Write(c.Content)
-	if writeErr == nil && n != len(c.Content) {
+	fileChanged(ctx, "files", "")
+	if err = finishCreatedFile(f, c.Content); err != nil {
+		return nil, errors.Join(errFileUnknown, err)
+	}
+	return c.Content, nil
+}
+
+type createdFileWriter interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// Sync and close are independent evidence; both are attempted after short writes.
+func finishCreatedFile(f createdFileWriter, content []byte) error {
+	n, writeErr := f.Write(content)
+	if writeErr == nil && n != len(content) {
 		writeErr = io.ErrShortWrite
 	}
 	syncErr := f.Sync()
 	closeErr := f.Close()
-	if err = errors.Join(writeErr, syncErr, closeErr); err != nil {
-		return nil, err
-	}
-	return c.Content, nil
+	return errors.Join(writeErr, syncErr, closeErr)
 }
 
 func validateWorkspacePath(workspace, name string) error {

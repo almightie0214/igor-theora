@@ -25,9 +25,10 @@ type PatchFile struct {
 	Hunks     []PatchHunk `json:"hunks,omitempty"`
 }
 type PatchEffect struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
+	Path        string   `json:"path"`
+	Status      string   `json:"status"`
+	Error       string   `json:"error,omitempty"`
+	Directories []string `json:"directories,omitempty"`
 }
 type patchPlan struct {
 	file          PatchFile
@@ -165,11 +166,14 @@ func patchPath(root *os.Root, name string, create bool) error {
 	for i, part := range parts {
 		prefix = filepath.Join(prefix, part)
 		info, err := root.Lstat(prefix)
-		if create && i == len(parts)-1 && os.IsNotExist(err) {
+		if create && os.IsNotExist(err) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if i < len(parts)-1 && !info.IsDir() {
+			return errors.New("parent must be a directory")
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return errors.New("link/reparse path denied")
@@ -185,7 +189,14 @@ func applyPatchPlans(ctx context.Context, root *os.Root, plans []patchPlan) ([]b
 	}
 	var resultErr error
 	for i, p := range plans {
+		before := 0
+		if trace := fileTrace(ctx); trace != nil {
+			before = len(trace.effect.Directories)
+		}
 		unknown, err := applyPatchFile(ctx, root, p)
+		if trace := fileTrace(ctx); trace != nil {
+			effects[i].Directories = append([]string(nil), trace.effect.Directories[before:]...)
+		}
 		if err != nil {
 			effects[i].Error = err.Error()
 			if unknown {
@@ -197,6 +208,7 @@ func applyPatchPlans(ctx context.Context, root *os.Root, plans []patchPlan) ([]b
 			break
 		}
 		effects[i].Status = "applied"
+		fileChanged(ctx, "files", "")
 	}
 	raw, _ := json.Marshal(effects)
 	return raw, resultErr
@@ -219,11 +231,17 @@ func applyPatchFile(ctx context.Context, root *os.Root, p patchPlan) (bool, erro
 		}
 	}
 	if p.file.Operation == "delete" {
+		if err := fileBoundary(ctx, "delete_started", p.file.Path); err != nil {
+			return false, err
+		}
 		return false, root.Remove(p.file.Path)
 	}
 	if p.file.Operation == "create" {
-		_, err := createWorkspaceFile(root, ToolCall{Path: p.file.Path, Content: p.after})
-		return err != nil && !os.IsExist(err), err
+		if err := createWorkspaceParents(ctx, root, p.file.Path); err != nil {
+			return errors.Is(err, errFileUnknown), err
+		}
+		_, err := createWorkspaceFile(ctx, root, ToolCall{Path: p.file.Path, Content: p.after})
+		return errors.Is(err, errFileUnknown), err
 	}
 	// Replace the directory entry, never truncate a potentially externally linked
 	// inode. Sync and close the replacement before rename; no multi-file rollback.
@@ -233,13 +251,16 @@ func applyPatchFile(ctx context.Context, root *os.Root, p patchPlan) (bool, erro
 	}
 	temp := filepath.Join(filepath.Dir(p.file.Path), id)
 	defer root.Remove(temp)
-	if _, err = createWorkspaceFile(root, ToolCall{Path: temp, Content: p.after}); err != nil {
-		return false, err
+	if _, err = createWorkspaceFile(ctx, root, ToolCall{Path: temp, Content: p.after}); err != nil {
+		return errors.Is(err, errFileUnknown), err
 	}
 	if err = root.Chmod(temp, p.mode); err != nil {
 		return false, err
 	}
 	if err = ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := fileBoundary(ctx, "rename_started", p.file.Path); err != nil {
 		return false, err
 	}
 	err = root.Rename(temp, p.file.Path)
