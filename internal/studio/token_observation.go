@@ -112,7 +112,8 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		if result.Status == ToolEffectUnknown {
 			return budgetplan.ErrUnknown
 		}
-		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: string(result.Output), Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error})
+		output, encoding := toolResultText(result.Output)
+		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: output, OutputEncoding: encoding, Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error})
 	}
 	return nil
 }
@@ -124,6 +125,7 @@ type tokenToolEvidence struct {
 	Invocation, Call string
 	Status           ToolStatus
 	Text             string
+	OutputEncoding   string `json:",omitempty"`
 	Digest           [32]byte
 	Size             int
 	Truncated        bool
