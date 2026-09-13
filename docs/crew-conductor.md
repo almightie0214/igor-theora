@@ -54,8 +54,11 @@ Role 계약은 숫자 step cap을 생성하지 않는다.
   Crew 형식과 source/revision/H/C/merge-base/evidence/effect를 대조한 뒤 원 proposal payload를
   Flow에 정산한다. 잘못된 제안은 정산된 교정 대기이며 새 unknown effect로 만들지 않는다.
   별도 model loop나 write Tool은 추가하지 않는다. Maestro process peer는 분석 요청을 전달하지만
-  일반 프로젝트의 Conductor binding·실제 분석 dispatch는 별도 작업이므로 출력 지원을 자동 conflict 실행 성공으로
-  해석하지 않는다.
+  일반 프로젝트는 Flow가 생성한 분석 Node를 등록된 Conductor와 기존 dispatch에 연결한다.
+  이 binding은 immutable claim evidence만 전달하고 Tool은 0개이며 Task의 scratch 범위만 예약한다.
+  근거가 부족하면 제안에 한계를 남기며 파일을 읽었다고 주장하지 않는다. Conductor가 없으면 다른
+  역할을 대체하지 않고 해당 executor의 admission 실패 경계로 남긴다. 실제 모델 분석·repair까지의
+  자동 conflict 실행 성공은 별도의 실행 근거가 필요하다.
 - [`conductor_test.go`](../internal/crew/conductor_test.go)는 실제 역할 파일·JSON 예시,
   snapshot publish/resolve/reopen, 명시적 route 누락 거부와 broad grant의 write/Graph 차단을 검증한다.
   [`repair_proposal_test.go`](../internal/crew/repair_proposal_test.go)는 다섯 action의 round trip과

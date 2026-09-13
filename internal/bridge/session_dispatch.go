@@ -208,7 +208,9 @@ func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph
 func sessionResources(b AgentBinding) flow.ExecutionResources {
 	r := flow.ExecutionResources{WritePaths: []string{b.Execution.Scratch}}
 	if b.Development == nil {
-		r.WritePaths = append(r.WritePaths, b.Execution.Workspace)
+		if b.Execution.Workspace != b.Execution.Scratch {
+			r.WritePaths = append(r.WritePaths, b.Execution.Workspace)
+		}
 		return r
 	}
 	d := b.Development
