@@ -423,13 +423,7 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 	if fixed.ID == "" || (fixed.Admission.Lane == old.Admission.Lane) != (mode == flow.ConflictOriginalImplementer) {
 		t.Fatal("repair session lineage", fixed.ID)
 	}
-	if fixed.Admission.Budget.PreviousRun != old.ID {
-		t.Fatal("repair reset prior accounting")
-	}
-	before, after := sessionRecordedBudget(t, f, old.ID), sessionRecordedBudget(t, f, fixed.ID)
-	if before.Identity == "" || before.Identity != after.Identity || after.InputTokens <= before.InputTokens || after.OutputTokens < before.OutputTokens {
-		t.Fatal("repair did not retain and extend actual cumulative usage")
-	}
+	assertSessionAccounting(t, f, old, fixed)
 	if mode == flow.ConflictIsolatedFixer && fixed.Admission.Execution.Workspace == old.Admission.Execution.Workspace {
 		t.Fatal("isolated repair shared workspace")
 	}
@@ -443,6 +437,17 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 		t.Fatal("confirmed repaired publication did not complete Task", state.Tasks[n.Task])
 	}
 	t.Log("normal API/Flow/Studio native fixture -> real conflict -> canonical Conductor -> sealed repair -> normal session Fix -> fresh Gate/independent Review/exact local publication; isolated model transport, not a live provider run")
+}
+
+func assertSessionAccounting(t *testing.T, f *sessionFixture, old, fixed studio.RunManifest) {
+	t.Helper()
+	if fixed.Admission.Budget.PreviousRun != old.ID {
+		t.Fatal("repair reset prior accounting")
+	}
+	before, after := sessionRecordedBudget(t, f, old.ID), sessionRecordedBudget(t, f, fixed.ID)
+	if before.Identity == "" || before.Identity != after.Identity || after.InputTokens <= before.InputTokens || after.OutputTokens < before.OutputTokens {
+		t.Fatal("repair did not retain and extend actual cumulative usage")
+	}
 }
 
 func sessionRecordedBudget(t *testing.T, f *sessionFixture, run studio.AgentRunID) studio.BudgetSummary {
