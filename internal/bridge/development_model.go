@@ -180,7 +180,11 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 }
 
 func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, error) {
-	if err := a.bindBudgetConductor(ctx, &b); err != nil {
+	request, err := studioClaimRequest(q, material)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
 		return studio.RunManifest{}, err
 	}
 	var prepared PreparationArtifact
@@ -204,14 +208,6 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	}
 	crew, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
 	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	raw, err = json.Marshal(q)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	var request studio.NodeRunRequest
-	if err = json.Unmarshal(raw, &request); err != nil {
 		return studio.RunManifest{}, err
 	}
 	var specification string

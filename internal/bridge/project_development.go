@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -77,6 +78,12 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 			Execution: studio.ExecutionScope{Scratch: p.ScratchRoot}, ContextView: "project-task", Budget: studio.BudgetSnapshot{Source: "project-execution"},
 			Progress:    studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
 			Development: &DevelopmentBinding{Stage: stage, Repository: p.Repository, WorktreeRoot: p.WorktreeRoot, Target: p.Target}}
+		if coding || stage == flow.DevelopmentReview {
+			b := out.Stages[stage]
+			b.Budget.Allocation = &budgetplan.Policy{Reference: "project-execution:" + string(current.Project)}
+			b.BudgetConductor = &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest}
+			out.Stages[stage] = b
+		}
 	}
 	return out, true, nil
 }

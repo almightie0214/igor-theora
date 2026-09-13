@@ -157,8 +157,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 			return m, err
 		}
 	}
-	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
-	if err := a.bindBudgetConductor(ctx, &b); err != nil {
+	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
 		return studio.RunManifest{}, err
 	}
 	snapshot, err := a.assignedCrew(ctx, q, b.Crew)

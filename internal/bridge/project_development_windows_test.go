@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,13 +14,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func productPipelineFixture(t *testing.T, process ...bool) *sessionFixture {
+func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
+	return newProductPipelineFixture(t, false, assess)
+}
+
+func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
 	t.Helper()
-	rt, _ := developmentRuntimeWithReview(t, nil, process...)
+	rt, _ := developmentRuntimeWithReview(t, nil, process)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
 	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
@@ -30,7 +36,7 @@ func productPipelineFixture(t *testing.T, process ...bool) *sessionFixture {
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
 		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
-	api.Development.ProcessTools = len(process) != 0 && process[0]
+	api.Development.ProcessTools = process
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +49,7 @@ func productPipelineFixture(t *testing.T, process ...bool) *sessionFixture {
 		t.Fatal("operating entry point did not start project execution")
 	}
 	f.session = f.server.development.config
-	model := httptest.NewServer(http.HandlerFunc(f.model))
+	model := httptest.NewServer(projectBudgetModel(t, f.model, assess))
 	t.Cleanup(func() { f.once.Do(func() { close(f.release) }); f.server.Close(); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
@@ -96,8 +102,12 @@ func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing
 	}
 }
 
-func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, gateCount ...int) {
 	t.Helper()
+	wantGates := 1
+	if len(gateCount) != 0 {
+		wantGates = gateCount[0]
+	}
 	deadline := time.Now().Add(3 * time.Minute)
 	approved := map[string]bool{}
 	for time.Now().Before(deadline) {
@@ -117,7 +127,7 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 		var state flow.RuntimeQuery
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 		if state.Tasks[bundle.Tasks[0].ID] == flow.TaskSucceeded {
-			if len(approved) != 1 {
+			if len(approved) != wantGates {
 				t.Fatal("completion bypassed exact candidate approval")
 			}
 			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
@@ -126,6 +136,7 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 			t.Log("ordinary authored Task -> production project execution -> structural Gate -> independent Review -> confirmed local publication")
 			return
 		}
+		assertProductNodeState(t, f, state)
 		var observation sessionObservation
 		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
 		if observation.LastError != "" || observation.AdmissionError != "" {
@@ -134,4 +145,25 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("product pipeline did not finish")
+}
+
+func assertProductNodeState(t *testing.T, f *sessionFixture, state flow.RuntimeQuery) {
+	t.Helper()
+	for node, runtime := range state.Nodes {
+		nodeState := state.Snapshot.Nodes[node].State
+		if nodeState != flow.NodeFailed && (nodeState != flow.NodeParked || runtime.RunState != "suspended") {
+			continue
+		}
+		var raw []byte
+		if err := f.server.runtime.database.QueryRow(`SELECT result FROM flow_runs WHERE id=?`, runtime.LatestRun).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var result flow.SettleCommand
+		if err := json.Unmarshal(raw, &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Reason != "publication_confirmation_required" {
+			t.Fatalf("product node %s stopped: %+v, class=%s reason=%s assessment=%s remaining=%s", node, runtime, result.Class, result.Reason, result.TokenAssessment, result.RemainingWork)
+		}
+	}
 }

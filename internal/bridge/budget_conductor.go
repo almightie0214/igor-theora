@@ -2,12 +2,33 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
+
+// A continuation spends the retained account under its admitted supervisor,
+// even after current Crew configuration changes. Claim ceilings still apply.
+func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, request studio.NodeRunRequest) error {
+	continuing := q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || b.ImplementationPrevious != nil
+	if continuing || (b.Development != nil && b.Development.Stage == flow.DevelopmentFix) {
+		previous, err := a.store.WorkSession(ctx, request)
+		if err == nil {
+			b.Budget = claimBudget(q.ExecutionPolicy, previous.Admission.Budget)
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) || q.ContinuationRun != "" {
+			return err
+		}
+	}
+	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)
+	return a.bindBudgetConductor(ctx, b)
+}
 
 func (a *agentRuntime) bindBudgetConductor(ctx context.Context, b *AgentBinding) error {
 	if b.Budget.Allocation == nil {
@@ -22,7 +43,19 @@ func (a *agentRuntime) bindBudgetConductor(ctx context.Context, b *AgentBinding)
 	if b.BudgetConductor.Project != b.Crew.Project {
 		return studio.ErrConflict
 	}
-	snapshot, err := a.root.crew.Resolve(ctx, *b.BudgetConductor)
+	request := *b.BudgetConductor
+	if request.Agent == "" {
+		current, err := a.root.crew.Query(ctx, request.Project, request.Revision)
+		if err != nil {
+			return err
+		}
+		agent, err := crew.SelectRoleAgent(current.Registry, crew.RoleBudgetConductor)
+		if err != nil {
+			return err
+		}
+		request.Agent = agent.ID
+	}
+	snapshot, err := a.root.crew.Resolve(ctx, request)
 	if err != nil {
 		return err
 	}

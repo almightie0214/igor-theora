@@ -72,6 +72,9 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 		return nil, err
 	}
 	summary.Reason, summary.Resumable = "", false
+	// A terminal assessment belongs to the predecessor result. Its ledger and
+	// correction history remain available, but cannot authorize this Run's stop.
+	summary.TokenAssessment = ""
 	summary.StartedAt = time.Now().UTC()
 	if summary.RemainingWork == "" {
 		summary.RemainingWork = "execute admitted NodeRun"

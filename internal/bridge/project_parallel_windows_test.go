@@ -20,7 +20,7 @@ import (
 func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 	f := productPipelineFixture(t)
 	entered := make(chan string, 2)
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	model := httptest.NewServer(projectBudgetModel(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		var request struct {
@@ -48,7 +48,7 @@ func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 			}
 		}
 		f.model(w, r)
-	}))
+	}), nil))
 	t.Cleanup(func() { f.once.Do(func() { close(f.release) }); f.server.Close(); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})

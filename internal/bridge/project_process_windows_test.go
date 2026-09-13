@@ -16,15 +16,15 @@ import (
 )
 
 func TestProjectProcessUsesShortSharedEffect(t *testing.T) {
-	f := productPipelineFixture(t, true)
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f := newProductPipelineFixture(t, true, nil)
+	model := httptest.NewServer(projectBudgetModel(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		if serveGeneralDevelopment(t, w, raw) {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		f.model(w, r)
-	}))
+	}), nil))
 	t.Cleanup(func() { f.server.Close(); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
