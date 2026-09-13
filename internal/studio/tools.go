@@ -25,19 +25,20 @@ const (
 // ToolCall is supplied by the authenticated Run executor, not an authority grant.
 // Source names a prior successful ToolCall in the same Run. Writes are create-only.
 type ToolCall struct {
-	Lane       LaneRef
-	Run        AgentRunID
-	Invocation string
-	ID         string
-	Tool       string
-	Path       string
-	Content    []byte
-	Source     string
-	Offset     int
-	Limit      int
-	Files      []PatchFile
-	Executable string
-	Args       []string
+	RequestedTool, Reason, Impact string
+	Lane                          LaneRef
+	Run                           AgentRunID
+	Invocation                    string
+	ID                            string
+	Tool                          string
+	Path                          string
+	Content                       []byte
+	Source                        string
+	Offset                        int
+	Limit                         int
+	Files                         []PatchFile
+	Executable                    string
+	Args                          []string
 }
 type ToolResult struct {
 	Run        AgentRunID
@@ -60,6 +61,37 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 }
 
 func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	if c.Tool == "process.run" && authority == nil {
+		return ToolResult{}, errors.New("Tool denied")
+	}
+	if _, err := s.Manifest(ctx, c.Lane, c.Run); err != nil {
+		return ToolResult{}, err
+	}
+	if c.Tool != "process.run" {
+		if result, err := s.exactFileToolReceipt(ctx, c); !errors.Is(err, sql.ErrNoRows) {
+			return result, err
+		}
+	}
+	m, err := s.authorizeTool(ctx, c)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if err := validateLoopEffect(ctx); err != nil {
+		return ToolResult{}, err
+	}
+	if c.Tool == "tool.request" {
+		return s.dispatchTemporaryRequest(ctx, c, m)
+	}
+	var out ToolResult
+	err = s.temporaryToolUse(ctx, m, c.Tool, func() error {
+		var e error
+		out, e = s.dispatchAuthorizedTool(ctx, c, authority)
+		return e
+	})
+	return out, err
+}
+
+func (s *Store) dispatchAuthorizedTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
 	if err := validateLoopEffect(ctx); err != nil {
 		return ToolResult{}, err
 	}
@@ -177,23 +209,30 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	if m.Admission.Review != nil && c.Tool != "workspace.read" {
 		return RunManifest{}, errors.New("Reviewer Tool denied")
 	}
-	var crew struct{ Tools []string }
-	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
+	tools, err := s.admittedToolNames(ctx, m, false)
+	if err != nil {
 		return RunManifest{}, err
 	}
-	if !slices.Contains(crew.Tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read"}, c.Tool) {
+	if !slices.Contains(tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "tool.request"}, c.Tool) {
 		return RunManifest{}, errors.New("Tool denied")
 	}
+	return m, validateBrokerCall(c)
+}
+
+func validateBrokerCall(c ToolCall) error {
 	if !validKey(c.ID) || !validKey(c.Invocation) || len(c.Content) > MaxToolSourceBytes || c.Offset < 0 || c.Limit < 0 || c.Limit > MaxToolOutputBytes {
-		return RunManifest{}, errors.New("invalid Tool call bounds")
+		return errors.New("invalid Tool call bounds")
 	}
 	if c.Tool == "workspace.patch" {
-		err = validatePatch(c.Files)
+		return validatePatch(c.Files)
+	}
+	if c.Tool == "tool.request" {
+		return validateTemporaryRequest(c)
 	}
 	if c.Tool == "process.run" {
-		err = validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
+		return validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
 	}
-	return m, err
+	return nil
 }
 
 func fileToolResult(c ToolCall, r *ToolResult, source []byte, err error) []byte {
@@ -219,4 +258,24 @@ func fileToolResult(c ToolCall, r *ToolResult, source []byte, err error) []byte 
 		r.Truncated = true
 	}
 	return source
+}
+
+// Exact receipt retrieval is evidence only. It neither executes a Tool nor
+// rechecks an expired grant as though that grant could authorize a new effect.
+func (s *Store) exactFileToolReceipt(ctx context.Context, c ToolCall) (out ToolResult, err error) {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return out, err
+	}
+	digest := sha256.Sum256(raw)
+	var stored, receipt []byte
+	err = s.db.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&stored, &receipt)
+	if err != nil {
+		return out, err
+	}
+	if string(stored) != string(digest[:]) {
+		return out, ErrConflict
+	}
+	err = json.Unmarshal(receipt, &out)
+	return
 }

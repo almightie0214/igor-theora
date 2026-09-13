@@ -80,6 +80,7 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		_ = listener.Close()
 		return nil, "", err
 	}
+	bindTemporaryToolPort(rt, apiConfig)
 	s := &LocalAPIServer{Origin: origin, handler: handler, runtime: rt, served: make(chan error, 1), done: make(chan struct{}), watched: make(chan struct{}), closeRuntime: closeRuntime, failed: make(chan error, 1)}
 	if err := s.connectMaestro(apiConfig); err != nil {
 		listener.Close()

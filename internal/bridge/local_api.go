@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"io"
 	"mime"
 	"net"
@@ -20,7 +21,10 @@ import (
 // ceilings and principal are fixed for the session; changing them requires a new
 // session. No bearer, credential, resource path or scheduler is client-configured.
 type LocalAPIConfig struct {
-	Development *ProjectDevelopmentConfig
+	// TemporaryTools is the host ceiling for explicit per-work user delegations.
+	// Empty denies all temporary grants; it never changes default Agent authority.
+	TemporaryTools []crew.ToolID
+	Development    *ProjectDevelopmentConfig
 	// MaestroSession is a private process pipe, never JSON or an HTTP grant.
 	MaestroSession io.Writer `json:"-"`
 	// Temporary, explicit host opt-in for local development. Never HTTP input.
@@ -84,6 +88,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.roleSettingsRoutes(rt.root.crew, rt.agents.store)
 	h.executionRoutes(rt)
 	h.resourceRoutes(rt)
+	h.temporaryToolRoutes(rt)
 	return h, token, nil
 }
 

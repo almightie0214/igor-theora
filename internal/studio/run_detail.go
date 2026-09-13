@@ -9,13 +9,14 @@ import (
 // RunDetail deliberately excludes admission authority, private continuation and
 // invocation requests. Event pages are exact Run-scoped references, not Lane chat.
 type RunDetail struct {
-	Manifest ExecutionRun
-	Executor string
-	Ordinal  int64
-	Review   *RunReviewDetail
-	Events   []ExecutionEvidence
-	Next     int64
-	More     bool
+	TemporaryTools []TemporaryToolAdmission
+	Manifest       ExecutionRun
+	Executor       string
+	Ordinal        int64
+	Review         *RunReviewDetail
+	Events         []ExecutionEvidence
+	Next           int64
+	More           bool
 }
 
 type RunReviewDetail struct {
@@ -45,6 +46,10 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 		return out, ErrConflict
 	}
 	out.Manifest = ExecutionRun{ID: run, NodeRun: n.RunID, Goal: n.Goal, Task: n.Task, Node: n.Node, Lane: lane, ManifestDigest: m.Digest, CrewDigest: a.CrewDigest, Profile: a.Execution.Profile, ApprovalID: a.Execution.ApprovalID}
+	out.TemporaryTools, err = s.TemporaryToolAdmissions(ctx, m)
+	if err != nil {
+		return RunDetail{}, err
+	}
 	out.Executor, out.Ordinal = n.ExecutorKey, n.Ordinal
 	if a.Review != nil {
 		p := a.Review

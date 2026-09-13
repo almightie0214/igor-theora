@@ -15,9 +15,10 @@ var schemaSQL string
 // Store borrows Bridge's DB and never closes it. The caller owns database lifetime
 // and exclusive directory ownership. SQL and schema remain Crew-owned.
 type Store struct {
-	db     *sql.DB
-	writer sync.Mutex
-	closed bool
+	db        *sql.DB
+	writer    sync.Mutex
+	temporary sync.Mutex
+	closed    bool
 }
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
@@ -26,6 +27,9 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	}
 	s := &Store{db: db}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, temporaryToolSchema); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS crew_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0))`); err != nil {
 			return err
 		}
