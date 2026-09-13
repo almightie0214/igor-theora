@@ -92,3 +92,11 @@ Review round 1의 envelope 수정은 `review-bridge.log`, `review-suite.log`/`re
 기존 conflict target 예약은 [통합 예약 정산](integration-reservation-settlement.md)의
 `SettleIntegrationReservation`으로 해제한다. 정산 전 새 Prepare claim은 차단되며, 정산 뒤에도
 기존 queue/resource admission과 최신 H의 fresh candidate 검증을 우회하지 않는다.
+
+정식 Maestro apply 연결은 저장된 repair receipt를 먼저 재사용한다. 신규 실행 결정은 봉인된
+command와 현재 owner assessment, exact source/incident/accepted proposal을 검증한 뒤 원 conflict
+예약을 위 Flow 명령으로 정산한다. 명령 ID는 repair command에서 결정적으로 만들고 source Run과
+현재 expected revision을 고정한다. Flow의 `Released` 확인 뒤에만 repair Graph를 적용하므로 신규
+Fix와 예약 정산이 경쟁하지 않는다. 정산 이후 응답 유실·적용 실패는 기존 정산 receipt로 재개하며,
+unknown effect·active descendant를 Bridge가 성공 또는 정산으로 바꾸지 않는다. 읽기 assessment는
+예약을 변경하지 않는다.

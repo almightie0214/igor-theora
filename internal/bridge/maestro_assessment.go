@@ -166,6 +166,9 @@ func (s *LocalAPIServer) applyMaestroRepair(ctx context.Context, c flow.Conflict
 	if err = validateCurrentRepair(c, a); err != nil {
 		return flow.ConflictRepairReceipt{}, err
 	}
+	if err = s.settleRepairReservation(ctx, c); err != nil {
+		return flow.ConflictRepairReceipt{}, err
+	}
 	return owner.ApplyConflictRepair(ctx, c)
 }
 

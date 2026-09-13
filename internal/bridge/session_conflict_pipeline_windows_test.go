@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -31,22 +32,32 @@ func TestSessionConflictFixPipeline(t *testing.T) {
 }
 
 func TestMaestroSessionConflictFixPipeline(t *testing.T) {
+	for _, mode := range []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer} {
+		t.Run(string(mode), func(t *testing.T) { testMaestroSessionConflictFix(t, mode) })
+	}
+}
+
+func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
 	var session bytes.Buffer
 	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
-	installConflictModel(t, f, flow.ConflictOriginalImplementer)
+	installConflictModel(t, f, mode)
 	incidents := startProductMaestroPeer(t, session.Bytes())
-	registerConflictTask(t, f, flow.ConflictOriginalImplementer)
+	registerConflictTask(t, f, mode)
 	n := waitSessionConflict(t, f)
 	delivery := waitProductRepairDelivery(t, f, incidents, f.bundle)
-	if delivery.Command.Action != flow.ConflictOriginalImplementer || delivery.Command.Assignment == nil {
-		t.Fatal("ordinary delegated policy did not authorize its original implementer", delivery)
+	if delivery.Command.Action != mode || delivery.Command.Assignment == nil {
+		t.Fatal("delegated policy did not authorize its selected repair", delivery)
+	}
+	replayed, err := f.server.applyMaestroRepair(context.Background(), delivery.Command)
+	if err != nil || !reflect.DeepEqual(replayed, *delivery.Receipt) {
+		t.Fatal("applied repair replay rechecked its released reservation", replayed, err)
 	}
 	previous, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", delivery.Command.Assignment.Lineage.PreviousNodeRun)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitConflictPublication(t, f, n)
-	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, flow.ConflictOriginalImplementer)
+	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, mode)
 	t.Log("automatic private Maestro assessment/delivery and ordinary authoring policy used throughout; no manual analysis, repair, or reservation release")
 }
 
@@ -398,5 +409,5 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 	if state.Tasks[n.Task] != flow.TaskSucceeded {
 		t.Fatal("confirmed repaired publication did not complete Task", state.Tasks[n.Task])
 	}
-	t.Log("normal API/Flow/Studio native fixture -> real conflict -> canonical Conductor -> sealed explicit repair -> normal session Fix -> fresh Gate/independent Review/exact local publication; not live provider/automatic Maestro assessment")
+	t.Log("normal API/Flow/Studio native fixture -> real conflict -> canonical Conductor -> sealed repair -> normal session Fix -> fresh Gate/independent Review/exact local publication; isolated model transport, not a live provider run")
 }
