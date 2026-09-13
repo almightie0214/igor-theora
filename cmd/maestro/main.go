@@ -61,6 +61,12 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 	if config.API != nil && config.API.Session != nil {
 		defer config.API.Session.Close()
 	}
+	closePeer, err := startIncidentPeer(ctx, &config, logger)
+	if err != nil {
+		logFailure(logger, "maestro_configuration_failed", "open conflict peer", "invalid_configuration", err)
+		return 2
+	}
+	defer closePeer()
 	if err := maestro.Run(ctx, config, baseLogger, stderrSink); err != nil {
 		logFailure(logger, "maestro_failed", "run supervisor", "internal_failure", err)
 		return 1

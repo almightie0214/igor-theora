@@ -99,8 +99,8 @@ Worker는 commit/head를 만들지 않으며 최종 tree identity와 통합 판�
 로그는 relay session `M7-T15-5e891c40beff/tmp`의 `analysis-red.log`, `flow-test.log`,
 `adjacent-test.log`, `vet.log`, `structure.json`, `structure.stderr`에 보존한다.
 
-M7-T08은 이 command/query를 Maestro의 durable incident와 연결한다. 기존 Studio는 아직
-`repair_proposal` output dispatch를 활성화하지 않으므로 후속 composition은 Crew snapshot,
-읽기 evidence와 output validator를 기존 Studio loop에 연결해야 한다. 이 작업은 실제 provider
-실행을 완료했다고 주장하지 않는다. 후속 repair revision은 analysis의 Publish 대기 edge를
+M7-T08은 이 command/query를 Maestro의 durable incident와 연결한다. Studio native loop는 현재
+`repair_proposal`의 원 Role JSON을 보존하고 Bridge가 Crew 형식과 exact Flow source를 검증해
+accepted proposal 정산에 연결한다. 일반 프로젝트의 Conductor binding 및 process peer 연결과
+실제 provider 실행 완료는 별개의 근거가 필요하다. 후속 repair revision은 analysis의 Publish 대기 edge를
 보존하거나 명시적으로 새 completion 경로에 연결해야 하며 과거 analysis 결과를 rewrite하지 않는다.

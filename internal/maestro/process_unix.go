@@ -13,6 +13,7 @@ import (
 var bridgeProcessAttributes = &syscall.SysProcAttr{Setpgid: true}
 
 func inheritAPISession(command *exec.Cmd, channel *os.File) uintptr {
-	command.ExtraFiles = []*os.File{channel}
-	return 3
+	handle := uintptr(3 + len(command.ExtraFiles))
+	command.ExtraFiles = append(command.ExtraFiles, channel)
+	return handle
 }

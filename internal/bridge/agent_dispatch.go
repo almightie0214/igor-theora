@@ -20,8 +20,8 @@ import (
 type AgentBinding struct {
 	BudgetConductor        *crew.ResolveRequest
 	ProcessTools           bool
-	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
-	ImplementationPrevious *studio.RunManifest                                                                                                               `json:"-"`
+	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
+	ImplementationPrevious *studio.RunManifest                                                                                                                                    `json:"-"`
 	Development            *DevelopmentBinding
 	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
 	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
@@ -107,11 +107,17 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)
 	}
+	if err := validateAnalysisRole(m); err != nil {
+		return a.settleAdmissionFailure(ctx, q, err, settlement)
+	}
 	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleReceipt{}, executeErr
 	}
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
+	if err == nil {
+		command, err = a.captureConflictAnalysis(ctx, q, m, command)
+	}
 	if err == nil {
 		command, err = a.captureConflictResult(ctx, q, binding, m, command)
 	}

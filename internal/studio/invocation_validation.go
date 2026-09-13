@@ -16,7 +16,7 @@ func validateInvocationRequest(r InvocationRequest) error {
 	if r.RouteRevision == "" || r.CapabilityRevision == "" || len(r.Content) == 0 {
 		return ErrConflict
 	}
-	if !slices.Contains([]string{"implementation_result", "findings_and_verdict", "revised_artifact", "token_assessment"}, r.OutputContract) {
+	if !slices.Contains([]string{"implementation_result", "findings_and_verdict", "revised_artifact", "token_assessment", "repair_proposal"}, r.OutputContract) {
 		return ErrConflict
 	}
 	if err := validateInvocationTools(r.Tools); err != nil {

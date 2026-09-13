@@ -18,21 +18,22 @@ import (
 // A new API session cannot approve a proposal issued by an earlier session.
 type sessionPermissions struct{ previews map[string]permissionPreview }
 type permissionTarget struct {
-	ApprovalCommand    string
-	Kind, Run          string
-	Goal               flow.GoalID
-	Task               flow.TaskID
-	Workspace, Scratch string
-	Commands           []string
-	Profile            studio.ProcessProfile
-	ScopeDigest        [32]byte
-	ApprovalID         string
-	Finished           bool
+	ApprovalCommand                 string
+	DelegationID, DelegationCommand string
+	Kind, Run                       string
+	Goal                            flow.GoalID
+	Task                            flow.TaskID
+	Workspace, Scratch              string
+	Commands                        []string
+	Profile                         studio.ProcessProfile
+	ScopeDigest                     [32]byte
+	ApprovalID                      string
+	Finished                        bool
 }
 type permissionPreview struct {
 	ID         string
 	Target     permissionTarget
-	Approval   studio.ApprovalCommand
+	Approval   studio.ProcessDelegationCommand
 	ValidUntil time.Time
 }
 type permissionPreviewRequest struct {
@@ -48,6 +49,7 @@ type permissionApproveRequest struct {
 
 func (h *LocalAPI) sessionPermissionRoutes(s *developmentSession) {
 	h.permissions = &sessionPermissions{previews: map[string]permissionPreview{}}
+	h.sessionDelegationRoutes(s)
 	h.routes["/api/development/permissions"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -67,10 +69,10 @@ func (h *LocalAPI) sessionPermissionRoutes(s *developmentSession) {
 		})
 		return out, nil
 	})}
-	h.routes["/api/development/permission/preview"] = localRoute{execute: localCommand(func(_ context.Context, c permissionPreviewRequest) (any, error) {
+	h.routes["/api/development/permission/preview"] = localRoute{execute: localCommand(func(ctx context.Context, c permissionPreviewRequest) (any, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return h.previewPermission(s, c)
+		return h.previewPermission(ctx, s, c)
 	})}
 	h.routes["/api/development/permission/approve"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c permissionApproveRequest) (any, error) {
 		s.mu.Lock()
@@ -87,13 +89,13 @@ func (s *developmentSession) permissionTarget(kind, run string) (permissionTarge
 		if g == nil {
 			return permissionTarget{}, false
 		}
-		return permissionTarget{Kind: kind, Run: run, Goal: g.Goal, Task: g.Task, Workspace: g.Scope.Workspace, Scratch: g.Scope.Scratch, Commands: append([]string{g.Scope.GoExecutable}, g.Scope.Commands...), Profile: g.Profile, ScopeDigest: g.ScopeDigest, ApprovalID: g.ApprovalID, ApprovalCommand: g.ApprovalCommand, Finished: g.finished}, true
+		return permissionTarget{Kind: kind, Run: run, Goal: g.Goal, Task: g.Task, Workspace: g.Scope.Workspace, Scratch: g.Scope.Scratch, Commands: append([]string{g.Scope.GoExecutable}, g.Scope.Commands...), Profile: g.Profile, ScopeDigest: g.ScopeDigest, ApprovalID: g.ApprovalID, ApprovalCommand: g.ApprovalCommand, DelegationID: g.DelegationID, DelegationCommand: g.DelegationCommand, Finished: g.finished}, true
 	}
 	p := s.processes[run]
 	if kind != "process" || p == nil {
 		return permissionTarget{}, false
 	}
-	return permissionTarget{Kind: kind, Run: run, Goal: p.Goal, Task: p.Task, Workspace: p.Execution.Workspace, Scratch: p.Execution.Scratch, Commands: []string{"에이전트가 선택한 실행 프로그램과 인수로 코드·빌드·테스트 명령 실행 (개별 명령 허용 목록 없음)"}, Profile: p.Profile, ScopeDigest: p.Execution.ScopeDigest, ApprovalID: p.ApprovalID, ApprovalCommand: p.ApprovalCommand, Finished: p.finished}, true
+	return permissionTarget{Kind: kind, Run: run, Goal: p.Goal, Task: p.Task, Workspace: p.Execution.Workspace, Scratch: p.Execution.Scratch, Commands: []string{"에이전트가 선택한 실행 프로그램과 인수로 코드·빌드·테스트 명령 실행 (개별 명령 허용 목록 없음)"}, Profile: p.Profile, ScopeDigest: p.Execution.ScopeDigest, ApprovalID: p.ApprovalID, ApprovalCommand: p.ApprovalCommand, DelegationID: p.DelegationID, DelegationCommand: p.DelegationCommand, Finished: p.finished}, true
 }
 
 func permissionPathsCurrent(p permissionTarget) bool {
@@ -106,25 +108,12 @@ func permissionPathsCurrent(p permissionTarget) bool {
 	return true
 }
 
-func (h *LocalAPI) previewPermission(s *developmentSession, c permissionPreviewRequest) (permissionPreview, error) {
+func (h *LocalAPI) previewPermission(ctx context.Context, s *developmentSession, c permissionPreviewRequest) (permissionPreview, error) {
 	p, ok := s.permissionTarget(c.Kind, c.Run)
 	if !ok || p.Finished || p.ApprovalID != "" || !permissionPathsCurrent(p) {
 		return permissionPreview{}, studio.ErrConflict
 	}
-	if c.Hours != 1 && c.Hours != 4 && c.Hours != 8 {
-		return permissionPreview{}, errLocalJSON
-	}
-	now := time.Now().UTC()
-	a := studio.ApprovalCommand{Project: string(h.config.Project), Command: sessionCommand(), Approver: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Profile: p.Profile.ID, ProfileRevision: p.Profile.Revision, Platform: p.Profile.Platform, ScopeDigest: p.ScopeDigest, RiskRevision: p.Profile.RiskRevision, RiskDigest: p.Profile.RiskDigest, ApprovedAt: now, ExpiresAt: now.Add(time.Duration(c.Hours) * time.Hour)}
-	v := permissionPreview{ID: a.Command, Target: p, Approval: a, ValidUntil: now.Add(5 * time.Minute)}
-	// Retire expired proposals; durable Studio receipts remain queryable by command.
-	for id, old := range h.permissions.previews {
-		if !old.ValidUntil.After(now) {
-			delete(h.permissions.previews, id)
-		}
-	}
-	h.permissions.previews[v.ID] = v
-	return v, nil
+	return h.taskDelegationPreview(ctx, s, p.Goal, p.Task, c.Hours, p)
 }
 
 func permissionIdentity(p permissionTarget) [32]byte {
@@ -132,33 +121,32 @@ func permissionIdentity(p permissionTarget) [32]byte {
 	return sha256.Sum256(raw)
 }
 
-func (h *LocalAPI) approvePermission(ctx context.Context, s *developmentSession, c permissionApproveRequest) (studio.ProcessApproval, error) {
+func (h *LocalAPI) approvePermission(ctx context.Context, s *developmentSession, c permissionApproveRequest) (studio.ProcessDelegation, error) {
 	v, ok := h.permissions.previews[c.Preview]
 	if !ok || !c.Acknowledged {
-		return studio.ProcessApproval{}, studio.ErrConflict
+		return studio.ProcessDelegation{}, studio.ErrConflict
 	}
-	caller := studio.ProcessCaller{Project: string(h.config.Project), Principal: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Operator: true}
-	// Replaying an accepted proposal returns evidence only, including after expiry
-	// or revocation. It cannot rebind or silently renew the original permission.
-	if old, err := s.rt.agents.store.ProcessApprovalByCommand(ctx, caller, string(c.Project), v.Approval.Command); err == nil {
-		return old.Approval, nil
+	caller := h.delegationCaller()
+	if old, err := s.rt.agents.store.ProcessDelegationByCommand(ctx, caller, string(c.Project), v.Approval.Command); err == nil {
+		return old.Delegation, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return studio.ProcessApproval{}, err
+		return studio.ProcessDelegation{}, err
 	}
-	p, ok := s.permissionTarget(v.Target.Kind, v.Target.Run)
-	if !ok || !v.ValidUntil.After(time.Now()) || permissionIdentity(p) != permissionIdentity(v.Target) || !permissionPathsCurrent(p) {
-		return studio.ProcessApproval{}, studio.ErrConflict
+	if !v.ValidUntil.After(time.Now()) {
+		return studio.ProcessDelegation{}, studio.ErrConflict
 	}
-	a, err := s.rt.agents.store.ApproveProcess(ctx, caller, v.Approval)
+	scope, err := s.taskProcessScope(ctx, flow.GoalID(v.Approval.Scope.Goal), flow.TaskID(v.Approval.Scope.Task))
 	if err != nil {
-		return a, err
+		return studio.ProcessDelegation{}, err
 	}
-	if p.Kind == "gate" {
-		s.gates[p.Run].ApprovalID = a.ID
-		s.gates[p.Run].ApprovalCommand = a.Payload.Command
-	} else {
-		s.processes[p.Run].ApprovalID = a.ID
-		s.processes[p.Run].ApprovalCommand = a.Payload.Command
+	if studio.ProcessDelegationScopeDigest(scope) != v.Approval.ScopeDigest {
+		return studio.ProcessDelegation{}, studio.ErrConflict
 	}
-	return a, nil
+	if v.Target.Run != "" && v.Target.Kind != "task" {
+		p, ok := s.permissionTarget(v.Target.Kind, v.Target.Run)
+		if !ok || p.Finished || permissionIdentity(p) != permissionIdentity(v.Target) || !permissionPathsCurrent(p) {
+			return studio.ProcessDelegation{}, studio.ErrConflict
+		}
+	}
+	return s.rt.agents.store.DelegateProcess(ctx, caller, v.Approval)
 }

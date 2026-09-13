@@ -162,6 +162,9 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		if e != nil {
 			return e
 		}
+		if e = validateAgentDelegatedApproval(approval, a); e != nil {
+			return e
+		}
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e

@@ -35,7 +35,11 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
-각 Gate는 실제 Prepare candidate, checkout, scratch와 Go executable의 scope digest를 만든 뒤 기다린다. 필요한 실행 권한은 작업 공간에 자동으로 나타나며 신뢰된 운영자는 실행 경로, 고정 build/check command, profile 위험 고지와 제한을 확인하고 해당 candidate만 승인한다. 승인 이후 build/check와 결과 전달은 자동 진행하며 수동 새로고침이나 단계별 재승인은 필요하지 않다. exact commit/tree는 원 owner 근거에 남긴다. 일반 화면에는 개발 세션 상태·원시 JSON 패널을 두지 않는다. 미래 candidate용 승인이나 과거 approval의 범위 확대는 없다. Gate의 권한 대기는 claim lease를 자동 갱신하며 진행을 작은 step cap으로 중단하지 않는다.
+최초 실행 범위 미리보기에는 포함할 Task의 실행 위임이 표시된다. 운영자는 서버가 구성한 repository, workspace/scratch root, Go 실행 경로, 허용 종류, 위험과 유효 기간을 확인하고 Task별 위임을 승인한다. `/api/development/delegation/preview`는 Task 실행 전에도 사용할 수 있고, `/api/development/permission/approve`가 명시 ACK를 받아 Studio의 불변 위임을 발급한다. 브라우저나 모델에서 경로·위험·승인자 정보를 받지 않는다. Flow scope 승인과 Studio 위임은 각각의 owner command이며 한쪽의 성공이 다른 쪽의 성공을 뜻하지 않는다.
+
+Process와 Gate는 현재 Task intent와 호스트 설정, 실제 Flow claim·경로 예약·Crew를 검증하고 같은 위임에서 Run별 exact approval을 파생한다. Gate는 실제 candidate, checkout, scratch와 Go 실행 경로의 digest를 고정하므로 같은 위임 안에서도 후보별 검증 근거가 따로 남는다. 허용 기간·범위 안의 후속 candidate나 명령에는 운영자 재승인을 요구하지 않는다. 위임이 없거나 변경·폐기·만료되면 권한을 기다리고, scope가 달라진 최초 승인 패널은 재확인을 표시한다. 기다리는 동안 claim lease를 자동 갱신하며 작은 step cap으로 중단하지 않는다. 위임 회수는 이미 시작된 효과의 종료·정산을 대신하지 않는다.
+
+새 Flow Run의 이어서 실행은 같은 workspace/scratch/profile과 Studio 업무 lineage를 유지하고 새 Run/Crew에 묶인 파생 approval을 받는다. 같은 manifest의 중단 후 재개는 기존 receipt를 재검사한다. 최초 승인과 실행 중 권한 패널은 별도 복구 슬롯에 미확정 command를 보존하므로 한 화면의 갱신이 다른 화면의 승인 결과 유실을 덮지 않는다.
 
 실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 
@@ -44,7 +48,7 @@ Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다
 Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
 
 - `/api/development/resume`: 최신 settled parked/budget checkpoint의 명시적 Flow continuation. 새 budget 근거는 누적 소비를 초기화하지 않는다. 자동 crash replay의 side-effect-free 조건은 별개로 유지한다.
-- Prepare/Gate/Review/Publish는 오래된 checkpoint로 resume하지 않는다. 승인 대기 중 정상 종료한 Gate도 `/api/development/integration/query`로 현재 reservation/revision을 조회하고, `integration/settle` 및 `integration/reenter`에 정확한 `SettleIntegrationReservationCommand`와 `ReenterIntegrationCommand`를 제출해 새 Prepare round로 들어간다. 새 candidate에 새로운 approval이 필요하다. Owner가 unknown을 발견하면 release/reentry를 거부한다.
+- Prepare/Gate/Review/Publish는 오래된 checkpoint로 resume하지 않는다. 승인 대기 중 정상 종료한 Gate도 `/api/development/integration/query`로 현재 reservation/revision을 조회하고, `integration/settle` 및 `integration/reenter`에 정확한 `SettleIntegrationReservationCommand`와 `ReenterIntegrationCommand`를 제출해 새 Prepare round로 들어간다. 새 candidate의 exact approval은 유효한 Task 위임에서 파생한다. Owner가 unknown을 발견하면 release/reentry를 거부한다.
 - `/api/development/reconcile`: 기존 intent와 configured target의 read-only ref 확인만 수행한다. mutation capability를 재발급하지 않는다. 정상 fresh Git executor가 종료·acknowledgement·exact ref를 확인한 경우에만 그 executor의 local resources를 settled로 정산하고 publication을 확인한다. 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다.
 
 Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한다. Studio가 아직 실행에 진입하지 않았거나 실제 process 종료·후손 정리를 확인한 실패는 원 receipt와 이유를 보존한 `parked/settled`다. 취소·출력 불완전·checker 실패 자체는 `effect_unknown`의 근거가 아니다. 기존 slot이나 receipt 저장 실패, 실제 종료·정리 미확인은 계속 unknown이다. Model loop가 이미 정산한 실패·예산 중단 결과도 adapter 오류만으로 unknown으로 덮지 않는다.

@@ -49,7 +49,10 @@ func OpenConflictIncidents(ctx context.Context, db *sql.DB) (*ConflictIncidents,
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS maestro_conflict_incidents (
 			project TEXT NOT NULL, source TEXT NOT NULL, identity TEXT NOT NULL UNIQUE,
-			evidence BLOB NOT NULL, PRIMARY KEY(project,source))`)
+			evidence BLOB NOT NULL, PRIMARY KEY(project,source));
+			CREATE TABLE IF NOT EXISTS maestro_conflict_repairs (
+			project TEXT NOT NULL, source TEXT NOT NULL, command BLOB NOT NULL,
+			receipt BLOB, PRIMARY KEY(project,source));`)
 		return err
 	})
 	if err != nil {

@@ -21,8 +21,14 @@ mutation/admin 권한과 owner의 scope·Crew·process 승인은 그대로 검�
 
 `trusted-api.json`은 `bridge.LocalAPIConfig`이며 비밀을 담지 않는다. `Development`에는
 [프로젝트 실행 설정](local-ui-server.md#프로젝트-실행-연결)의 source/root/target pin/toolchain을
-사용한다. Maestro는 설정 파일의 절대 경로·capacity·전달 방식을 Bridge에 넘기며 domain 설정을
-해석하거나 DB를 열지 않는다. API 설정이 없는 기동은 process 제어 관측용이며 Task를 실행하지 않는다.
+사용한다. Watchdog는 설정 파일의 절대 경로·capacity·전달 방식을 Bridge에 넘기며 domain 설정을
+해석하거나 Bridge DB를 열지 않는다. API 설정이 없는 기동은 process 제어 관측용이며 Task를 실행하지 않는다.
+
+API 기동의 `cmd/maestro` composition은 별도의 Maestro incident store와 process peer를 함께 연다.
+`data-dir/maestro`는 OS lease로 단일 writer를 유지한다. 내부 `--maestro-channel` pipe를 통해
+Bridge가 만든 별도 peer bearer를 받고, 기존 Flow notification/query/analysis command를 호출한다.
+UI session과 lifecycle stdout에는 이 peer credential을 넣지 않는다. 의미적 오류를 watchdog
+재시작 사유로 바꾸지 않으며 [conflict peer 경계](maestro-conflict-incidents.md#process-경계와-후속-소비)를 따른다.
 
 기본 인증의 신뢰된 host는 상속 pipe를 Maestro의 전체 수명 동안 읽는다. 각 Bridge 세대가 새로운
 `Origin`, `Project`, `Bearer` JSON 한 줄을 이 pipe에 직접 쓴다. Windows는 명시한 handle만 추가로

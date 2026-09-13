@@ -9,18 +9,19 @@ import (
 )
 
 type sessionGate struct {
-	Run                string
-	Goal               flow.GoalID
-	Task               flow.TaskID
-	Candidate          studio.CandidateReference
-	Head, Commit, Tree string
-	ScopeDigest        [32]byte
-	Profile            studio.ProcessProfile
-	ApprovalID         string
-	ApprovalCommand    string
-	Scope              sessionGateScope
-	command            studio.StructuralGateCommand
-	finished           bool
+	Run                             string
+	Goal                            flow.GoalID
+	Task                            flow.TaskID
+	Candidate                       studio.CandidateReference
+	Head, Commit, Tree              string
+	ScopeDigest                     [32]byte
+	Profile                         studio.ProcessProfile
+	ApprovalID                      string
+	ApprovalCommand                 string
+	DelegationID, DelegationCommand string
+	Scope                           sessionGateScope
+	command                         studio.StructuralGateCommand
+	finished                        bool
 }
 
 type sessionGateScope struct {
@@ -47,7 +48,15 @@ func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionReque
 	defer func() { s.mu.Lock(); g.finished = true; s.mu.Unlock() }()
 	for {
 		changed := s.signal.observe()
+		approved, delegation, err := s.delegatedApproval(ctx, q, b.Crew, "gate", command.Execution, &command)
+		if err != nil && !delegationPending(err) {
+			return b, err
+		}
 		s.mu.Lock()
+		if err == nil {
+			g.ApprovalID, g.ApprovalCommand = approved.ID, approved.Payload.Command
+			g.DelegationID, g.DelegationCommand = delegation.ID, delegation.Payload.Command
+		}
 		approval := g.ApprovalID
 		s.mu.Unlock()
 		if approval != "" {

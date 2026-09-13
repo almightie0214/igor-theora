@@ -1,0 +1,103 @@
+package bridge
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.GoalID, task flow.TaskID) (studio.ProcessDelegationScope, error) {
+	bundle, err := s.rt.root.flow.QueryBundle(ctx, s.config.API.Project, goal, 0)
+	if err != nil {
+		return studio.ProcessDelegationScope{}, err
+	}
+	for _, t := range bundle.Tasks {
+		if t.ID != task {
+			continue
+		}
+		config, ok, err := s.delegationTaskConfig(ctx, bundle, t)
+		if err != nil {
+			return studio.ProcessDelegationScope{}, err
+		}
+		if !ok {
+			return studio.ProcessDelegationScope{}, studio.ErrConflict
+		}
+		b := config.Stages[flow.DevelopmentImplement]
+		if b.Development == nil {
+			return studio.ProcessDelegationScope{}, studio.ErrConflict
+		}
+		intent, err := s.rt.root.flow.TaskIntentDigest(ctx, bundle.Project, goal, task)
+		if err != nil {
+			return studio.ProcessDelegationScope{}, err
+		}
+		kinds := []string{"gate"}
+		if b.ProcessTools || config.Stages[flow.DevelopmentFix].ProcessTools {
+			kinds = append(kinds, "process")
+		}
+		d := b.Development
+		return studio.ProcessDelegationScope{Goal: string(goal), Task: string(task), IntentDigest: intent, Repository: d.Repository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, Target: d.Target, Kinds: kinds}, nil
+	}
+	return studio.ProcessDelegationScope{}, sql.ErrNoRows
+}
+
+func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.ExecutionRequest, req crew.ResolveRequest, kind string, execution studio.ExecutionScope, gate *studio.StructuralGateCommand) (studio.ProcessApproval, studio.ProcessDelegation, error) {
+	scope, err := s.taskProcessScope(ctx, q.Goal, q.Task)
+	if err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
+	var snapshot crew.CrewSnapshot
+	if kind == "process" {
+		snapshot, err = s.rt.agents.assignedCrew(ctx, q, req)
+	} else {
+		snapshot, err = s.rt.root.crew.Resolve(ctx, req)
+	}
+	if err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
+	raw, err := json.Marshal(snapshot.Material())
+	if err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
+	material, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
+	if err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
+	use := studio.DelegatedProcessRequest{Project: string(q.Project), Command: kind + "-" + q.RunID, PolicyRevision: s.config.API.AuthorityRevision, Kind: kind, Run: q.RunID, Scope: scope, Execution: execution, Crew: material, Gate: gate}
+	approval, err := s.rt.agents.store.AuthorizeDelegatedProcess(ctx, use, func(ctx context.Context) error {
+		return s.validateProcessResources(ctx, q, scope.Repository, kind, execution)
+	})
+	var d studio.ProcessDelegation
+	if err == nil {
+		d, err = s.rt.agents.store.ProcessDelegationByID(ctx, string(q.Project), approval.Payload.DelegationID)
+	}
+	return approval, d, err
+}
+
+// The operator ceiling uses configured existing roots. Per-Task allocation is
+// reserved and created later under Flow's claim; preview never creates paths.
+func (s *developmentSession) delegationTaskConfig(ctx context.Context, bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
+	for _, c := range s.config.Tasks {
+		if c.Goal == bundle.ID && c.Task == task.ID {
+			return c, true, nil
+		}
+	}
+	return s.projectTask(ctx, bundle, task)
+}
+
+func (s *developmentSession) validateProcessResources(ctx context.Context, q flow.ExecutionRequest, repo, kind string, e studio.ExecutionScope) error {
+	if _, err := s.rt.root.flow.ReadClaimMaterial(ctx, q); err != nil {
+		return err
+	}
+	wanted := flow.ExecutionResources{WritePaths: []string{e.Workspace, e.Scratch}}
+	if kind == "process" {
+		wanted.OperationKeys = []string{repo}
+	}
+	return s.rt.root.flow.ValidateExecutionResources(ctx, q, wanted)
+}
+
+func delegationPending(err error) bool { return errors.Is(err, studio.ErrDelegationUnavailable) }

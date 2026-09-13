@@ -5,13 +5,21 @@
 ## 입력과 실행
 
 - `StructuralGateCommand`는 `CandidateReference`, Prepare의 `WorktreeReceipt`, `ExecutionScope`, 승인된 absolute `GoExecutable`을 받는다.
-- `StructuralGateScopeDigest(command)`로 candidate·workspace·scratch·toolchain path·profile을 묶고 기존 `Store.ApproveProcess` receipt를 scope에 연결한다. 모델의 자기 승인이나 과거 성공을 승인으로 사용하지 않는다.
+- `StructuralGateScopeDigest(command)`로 candidate·workspace·scratch·toolchain path·profile을 묶고 `Store.ApproveProcess`의 직접 승인 또는 `Store.AuthorizeDelegatedProcess`의 파생 receipt를 scope에 연결한다. 모델의 자기 승인이나 과거 성공을 승인으로 사용하지 않는다.
 - `StructuralGateAuthority.Current`는 신뢰된 internal executor에 대한 현재 Project 권한을 검사한다. Reviewer의 process deny를 우회하는 Tool API가 아니다. `Lease.Validate`는 candidate와 scratch의 현재 Flow lease 및 미정산 effect quarantine을 검사한다. 호출자는 실행 전 구간에서 lease를 유지한다.
 - Scratch는 source/repository/common-dir과 별도인 승인된 task tmp다. `structural-gate` slot을 create-only로 예약하고 `intent.json`을 sync한 뒤 실행한다. 기존 slot은 성공·실패·crash 여부와 무관하게 재실행하지 않는다. 봉인 결과는 `ReadStructuralGate`로 읽고, 새 실행에는 새로 승인된 scratch가 필요하다.
 - M의 checkout에서 `go build -mod=readonly -o <slot>/structurecheck[.exe] ./cmd/structurecheck`를 실행한다. Go user config, ambient Go flags/workspace, 자동 toolchain 다운로드와 dependency network fetch는 끈다. Cache/temp는 slot 내부이며 CGO는 비활성이다. Checker가 offline build되지 않으면 operational failure다.
 - Build exit 0과 종료·descendant cleanup·완전한 출력이 확인된 경우에만 생성 binary를 `-root .`로 direct-run한다. 이전 binary fallback은 없다. 실행 환경은 명시적으로 구성하며 일반 Process Tool의 빈 환경과 출력 cap은 유지한다.
 
 ## Exact tree와 evidence
+
+### Task 범위 위임 owner
+
+운영자는 `Store.DelegateProcess`에서 Project/Goal/Task와 intent digest, repository, workspace/scratch root, absolute Go 실행 경로, 허용 종류(`gate`, `process`), profile/risk/policy, 명시 만료를 한 번 승인할 수 있다. `Target`은 승인 당시 integration 설정의 intent binding이며 target ref를 변경할 권한을 부여하지 않는다. 동일 command는 같은 불변 receipt를 반환하며 현재 head를 교체하려면 `Expected` CAS가 일치해야 한다.
+
+신뢰된 composition은 현재 Flow claim과 실제 경로 예약을 검사한 뒤 운영자 identity 인수 없이 `AuthorizeDelegatedProcess`를 호출한다. Gate 요청은 실제 `StructuralGateCommand`를 전달하며 owner가 command digest, 저장소, Go 경로, Goal/Task 및 물리 경로를 위임 범위와 대조한다. Gate Crew는 implementer/fixer로 제한한다. 일반 process는 Crew의 `process.run` 권한을 별도로 요구하고 Reviewer를 거부하며, 파생 승인에 고정한 Run/Task/Crew가 Agent admission과 같아야 한다. 다른 Run의 continuation은 현재 claim에 대한 새 파생 승인을 받아야 한다.
+
+한 Task 위임은 범위 안의 후속 candidate에 새 exact receipt를 발급할 수 있다. 각 receipt는 부모 위임, 실제 Run/Crew/경로와 exact scope digest를 보존한다. 폐기·대체·만료된 부모는 파생 승인 admission과 Gate dispatch에서도 거부하며 이전 위임으로 fallback하지 않는다. 이 위임은 trusted-local의 파일·credential 격리 부재를 바꾸지 않고, 이미 시작한 effect를 종료·성공 처리하지 않는다. Bridge의 최초 승인 UI와 자동 소비 연결은 [개발 세션](development-session.md#admission-승인-종료)을 따른다.
 
 `ReadCandidate`의 C/H/M provenance와 Prepare workspace ownership을 검사한다. Build 전, checker 실행 전, checker 종료 후 clean checkout과 literal Git blob byte를 검증한다. Ignored/untracked 변경, hidden index flag, source symlink, checkout filter로 변환된 byte는 실패 폐쇄한다. Binary digest도 실행 전후 비교한다. 이 검사는 trusted-local 코드의 적대적 동시 변경을 격리하는 sandbox가 아니며 exclusive lease·신뢰 코드 승인 전제를 대체하지 않는다.
 
