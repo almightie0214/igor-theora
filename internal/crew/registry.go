@@ -58,11 +58,11 @@ type Registry struct {
 // enforcement are separate boundaries, not guarantees of this metadata.
 func DefaultRoles() []Role {
 	return []Role{
-		{ID: RoleImplementer, Output: OutputImplementation, RequiredCapabilities: []Capability{"tool_call", "structured_output"}},
-		{ID: RoleReviewer, Output: OutputReview, RequiredCapabilities: []Capability{"tool_call", "structured_output"}},
-		{ID: RoleFixer, Output: OutputRevisedArtifact, RequiredCapabilities: []Capability{"tool_call", "structured_output"}},
-		{ID: RoleConductor, Output: OutputRepairProposal, RequiredCapabilities: []Capability{"tool_call", "structured_output"}},
-		{ID: RoleBudgetConductor, Output: OutputTokenAssessment, RequiredCapabilities: []Capability{"structured_output"}},
+		{ID: RoleImplementer, Output: OutputImplementation, RequiredCapabilities: []Capability{"tool_call", "text"}},
+		{ID: RoleReviewer, Output: OutputReview, RequiredCapabilities: []Capability{"tool_call", "text"}},
+		{ID: RoleFixer, Output: OutputRevisedArtifact, RequiredCapabilities: []Capability{"tool_call", "text"}},
+		{ID: RoleConductor, Output: OutputRepairProposal, RequiredCapabilities: []Capability{"tool_call", "text"}},
+		{ID: RoleBudgetConductor, Output: OutputTokenAssessment, RequiredCapabilities: []Capability{"text"}},
 	}
 }
 

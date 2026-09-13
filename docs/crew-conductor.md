@@ -8,7 +8,7 @@ Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책�
 
 - [`DefaultRoles`](../internal/crew/registry.go)는 `RoleConductor = "maestro-conductor"`,
   `OutputRepairProposal = "repair_proposal"`과
-  `tool_call`/`structured_output` 요구를 제공한다. Agent는 caller가 명시적으로 등록한다.
+  `text`/`tool_call` 요구를 제공한다. Agent는 caller가 명시적으로 등록한다.
 - [`roles/maestro-conductor/agent.md`](../roles/maestro-conductor/agent.md)는 선택 Role loader로만
   로드한다. 공통 prompt나 Coordinator/staffing 역할을 추가하지 않는다.
 - [`ResolveEffectiveTools`](../internal/crew/tools.go)는 설정 grant가 넓어도 Conductor를

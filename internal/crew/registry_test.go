@@ -62,9 +62,9 @@ func TestDefaultRoleContracts(t *testing.T) {
 		if role.Output != outputs[i] {
 			t.Fatalf("contract: %+v", role)
 		}
-		expected := []Capability{"tool_call", "structured_output"}
+		expected := []Capability{"tool_call", "text"}
 		if role.ID == RoleBudgetConductor {
-			expected = []Capability{"structured_output"}
+			expected = []Capability{"text"}
 		}
 		if !reflect.DeepEqual(role.RequiredCapabilities, expected) {
 			t.Fatalf("capabilities: %+v", role)
