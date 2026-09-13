@@ -57,3 +57,5 @@ exact runtime snapshot은 [Crew runtime](crew-runtime.md)을 따른다.
 
 검증은 registry·Skill·Tool·snapshot·publish/reopen·UTF-8 회귀와
 TestRoleAgentsShareSkillsAndKeepOwnAuthority, TestSelectRoleAgentUsesStableIdentityOrder다.
+
+기본 Role의 model capability는 text/tool_call이며 budget-conductor는 text만 요구한다. Role.Output의 JSON 제출은 Studio의 application-level strict 검증 계약이다. provider-native structured_output capability와 구분하며, 명시적으로 그 native capability를 요구한 기존 설정/admission을 자동으로 낮추지 않는다. production 역할 파일은 roles/<role>/agent.md에서 로드한다.

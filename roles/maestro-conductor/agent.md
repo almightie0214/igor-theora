@@ -58,4 +58,4 @@
 
 모델은 Crew `RoleRoutePreference.Role = RoleConductor`의 명시적 provider/model/account 및
 `RoutePolicyReference` revision을 사용한다. 다른 역할의 모델이나 암묵적 fallback을 쓰지 않는다.
-`tool_call`, `structured_output`을 요구한다. 숫자 step cap은 없다. 승인된 budget과 Progress Lease를 따르고 한계는 보고하되 스스로 권한·예산을 늘리지 않는다.
+`text`, `tool_call`을 요구한다. repair_proposal JSON은 Studio가 strict 검증하는 제출 형식이며 provider-native structured_output 요구가 아니다. 숫자 step cap은 없다. 승인된 budget과 Progress Lease를 따르고 한계는 보고하되 스스로 권한·예산을 늘리지 않는다.

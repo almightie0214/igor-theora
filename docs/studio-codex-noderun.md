@@ -111,13 +111,14 @@ go build -o .\bridge.exe ./cmd/bridge
 `RunNodeRun` / `RunNodeRunFile` are the corresponding in-process Bridge APIs.
 The optional `Rotation`, `CallRoutes`, `Crew`, and `Graph` fields invoke their
 owners' normal commands. A supplied Crew publish result fills the binding's
-exact project/revision/digest; `Profile` and requested Tools remain explicit.
+exact project/revision/digest; `Agent` and requested Tools remain explicit.
 The command consumes one fresh Flow claim and drains before returning. It is a
 foreground bootstrap entry point, not a scheduler, account UI or model Tool.
 
-The example explicitly publishes a `text`/`tool_call` role. Default Crew roles
-require `structured_output`, which this endpoint subset does not implement.
-Those requirements must not be silently removed from an existing role. The
+Canonical Crew roles require `text`/`tool_call` (the tool-free budget conductor requires
+`text`). Role.Output is a strict application JSON submission contract; it does not
+request provider-native `structured_output`. Explicit native requirements in stored
+configuration or immutable admission still fail closed and are not downgraded. The
 example's two minute wall allowance is explicit operator configuration; there is
 no step cap or token/monetary guarantee. Tool authority is only `workspace.read`.
 
