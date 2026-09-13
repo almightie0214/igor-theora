@@ -225,14 +225,15 @@ func sessionResources(b AgentBinding) flow.ExecutionResources {
 func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
 	b := node.binding
 	if b.ProcessTools {
-		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-			next, authority, err := s.bindProcess(ctx, q, w, scope)
+		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+			next, authority, err := s.bindProcess(ctx, q, w, scope, req)
 			if err == nil && authority != nil {
 				authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
 					return s.rt.agents.withDevelopmentEffect(ctx, q, w.Repository, "process-"+id, execute)
 				}
 			}
 			return next, authority, err
+
 		}
 	}
 	if q.ResumeExisting {
