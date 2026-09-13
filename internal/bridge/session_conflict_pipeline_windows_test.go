@@ -3,6 +3,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,10 +30,30 @@ func TestSessionConflictFixPipeline(t *testing.T) {
 	}
 }
 
+func TestMaestroSessionConflictFixPipeline(t *testing.T) {
+	var session bytes.Buffer
+	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
+	installConflictModel(t, f, flow.ConflictOriginalImplementer)
+	incidents := startProductMaestroPeer(t, session.Bytes())
+	registerConflictTask(t, f, flow.ConflictOriginalImplementer)
+	n := waitSessionConflict(t, f)
+	delivery := waitProductRepairDelivery(t, f, incidents, f.bundle)
+	if delivery.Command.Action != flow.ConflictOriginalImplementer || delivery.Command.Assignment == nil {
+		t.Fatal("ordinary delegated policy did not authorize its original implementer", delivery)
+	}
+	previous, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", delivery.Command.Assignment.Lineage.PreviousNodeRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitConflictPublication(t, f, n)
+	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, flow.ConflictOriginalImplementer)
+	t.Log("automatic private Maestro assessment/delivery and ordinary authoring policy used throughout; no manual analysis, repair, or reservation release")
+}
+
 func testSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
 	f := productPipelineFixture(t)
 	installConflictModel(t, f, mode)
-	registerConflictTask(t, f)
+	registerConflictTask(t, f, mode)
 	ctx := context.Background()
 	n := waitSessionConflict(t, f)
 	rt := f.server.runtime
@@ -109,14 +130,21 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 
 // Normal registration/scope/grant API supplies the work. Explicit fixture repair
 // policy is the input to this dispatch test; semantic assessment is tested by its owner.
-func registerConflictTask(t *testing.T, f *sessionFixture) {
+func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("cd", 32), Title: "Resolve the local conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "prefer target content on conflict", Content: "Initially implement source.txt; if target changes conflict, retain the target content and pass independent review."}}}
 	command, problems := authorGoal(draft, f.target.Key, f.session.API.AuthorityRevision)
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
-	command.Bundle.Tasks[0].Graph.Development.ConflictRepair = &flow.ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}}
+	if mode == flow.ConflictIsolatedFixer {
+		p := command.Bundle.Tasks[0].Graph.Development.ConflictRepair
+		p.Allowed = []flow.ConflictRepairAction{flow.ConflictIsolatedFixer, flow.ConflictOriginalImplementer, flow.ConflictReprepare}
+		p.PolicyReference = ""
+		raw, _ := json.Marshal(p)
+		digest := sha256.Sum256(raw)
+		p.PolicyReference = hex.EncodeToString(digest[:])
+	}
 	f.bundle = command.Bundle
 	f.api(t, "/api/flow/publish", command, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "isolated conflict dispatch fixture"}, nil)
@@ -322,7 +350,8 @@ func applySessionRepair(t *testing.T, f *sessionFixture, n flow.IntegrationConfl
 			digest = artifact.Digest
 		}
 	}
-	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.Target, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Action: mode, Reason: "explicit fixture policy"}
+	policy := f.bundle.Tasks[0].Graph.Development.ConflictRepair
+	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.Target, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference, Action: mode, Reason: "explicit fixture policy"}
 	c.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: p.AcceptedRun, PreviousRun: string(previous.ID), PreviousNodeRun: previous.Admission.Origin.NodeRun.RunID, ImplementationDigest: digest}}
 	raw, _ := json.Marshal(c)
 	c.Digest = sha256.Sum256(raw)

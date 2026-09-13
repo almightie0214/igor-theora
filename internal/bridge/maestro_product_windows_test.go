@@ -72,7 +72,7 @@ func startProductMaestroPeer(t *testing.T, session []byte) *maestro.ConflictInci
 func publishConflictProductTask(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("e7", 32), Title: "bounded conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "repair source", Content: "modify source.txt and preserve the checker"}}}
-	c, fields := authorGoal(draft, f.target.Key)
+	c, fields := authorGoal(draft, f.target.Key, f.session.API.AuthorityRevision)
 	if len(fields) != 0 {
 		t.Fatal(fields)
 	}
