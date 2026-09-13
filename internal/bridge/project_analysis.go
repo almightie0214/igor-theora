@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -28,11 +30,24 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 		if out.Nodes == nil {
 			out.Nodes = map[flow.NodeID]AgentBinding{}
 		}
+		execution := studio.ExecutionScope{Workspace: paths.Scratch, Scratch: paths.Scratch}
+		raw, err := json.Marshal(struct {
+			Project   crew.ProjectKey
+			Goal      flow.GoalID
+			Task      flow.TaskID
+			Node      flow.NodeID
+			Material  *flow.ConflictAnalysisMaterial
+			Execution studio.ExecutionScope
+		}{current.Project, out.Goal, task.ID, node.ID, material, execution})
+		if err != nil {
+			return out, err
+		}
+		execution.ScopeDigest = sha256.Sum256(raw)
 		// Scope coverage precedes executor admission. Keep the precise Task scope
 		// even when no Conductor exists, then fail only the fresh claimed Run.
 		out.Nodes[node.ID] = AgentBinding{ExecutorKey: node.ExecutorKey, AdmissionError: admissionErr,
 			Crew:      crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest, Agent: agent.ID, Tools: []crew.ToolID{}},
-			Execution: studio.ExecutionScope{Workspace: paths.Scratch, Scratch: paths.Scratch}, ContextView: "conflict-analysis",
+			Execution: execution, ContextView: "conflict-analysis",
 			Budget:          studio.BudgetSnapshot{Source: material.BudgetReference, Allocation: &budgetplan.Policy{Reference: material.BudgetReference}},
 			BudgetConductor: &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest},
 			Progress:        studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
