@@ -12,6 +12,7 @@ import (
 )
 
 type PrerequisiteFlow interface {
+	RedesignPrerequisite(context.Context, flow.RedesignPrerequisiteCommand) (flow.ResumeReceipt, error)
 	QueryPrerequisites(context.Context, flow.ProjectKey) ([]flow.PrerequisiteQuery, error)
 	RequestPrerequisiteAnalysis(context.Context, flow.PrerequisiteRequest) (flow.PrerequisiteReceipt, error)
 	ApplyPrerequisite(context.Context, flow.PrerequisiteCommand) (flow.PrerequisiteReceipt, error)
@@ -55,7 +56,7 @@ func (s *ConflictIncidents) reconcilePrerequisite(ctx context.Context, peer Prer
 	command, err := s.prerequisiteCommand(ctx, n.Project, n.Run)
 	if errors.Is(err, flow.ErrNotFound) {
 		if item.Proposal == nil {
-			return nil
+			return requestPrerequisiteRedesign(ctx, peer, item)
 		}
 		command, err = decidePrerequisite(item)
 		if err != nil {
@@ -78,6 +79,21 @@ func (s *ConflictIncidents) reconcilePrerequisite(ctx context.Context, peer Prer
 		return err
 	}
 	if !released.Resumed || released.RunID != command.Source {
+		return flow.ErrPrerequisite
+	}
+	return nil
+}
+
+func requestPrerequisiteRedesign(ctx context.Context, peer PrerequisiteFlow, item flow.PrerequisiteQuery) error {
+	if item.RedesignRun == "" {
+		return nil
+	}
+	n := item.Source
+	receipt, err := peer.RedesignPrerequisite(ctx, flow.RedesignPrerequisiteCommand{Project: n.Project, Source: n.Run, ExpectedRun: item.RedesignRun, CommandID: n.Run + "/prerequisite-redesign/" + item.RedesignRun})
+	if err != nil {
+		return err
+	}
+	if !receipt.Resumed || receipt.RunID != item.RedesignRun {
 		return flow.ErrPrerequisite
 	}
 	return nil

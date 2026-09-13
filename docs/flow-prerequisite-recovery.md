@@ -28,6 +28,10 @@ B의 일부 작업 → 정산된 중단 보고 → Flow의 B 차단 완료
   아직 완료되지 않은 모델 초안을 적용 자료로 저장하지 않는다. 재시작하면 원 B 차단 기록과
   기존 분석의 owner 상태/receipt를 확인한다. 완료 응답·수락 근거가 있으면 이를 회수하고,
   미정산 원격 호출은 기존 owner가 정산한 뒤 설계를 계속한다.
+  source binding이 잘못된 응답은 정산된 분석 park로 보존한다. Flow는 그 실패와 효과·checkpoint를
+  확인한 `RedesignRun`만 관측하고, Maestro의 좁은 재설계 명령이 기존 resume projection으로
+  다음 분석 Run을 자동 준비한다. 기존 Lane·누적 계량은 이어가며 거절된 초안을 완료 설계로
+  사용하지 않는다. 실행 중·미정산·자원 예산 park 또는 이미 완료된 설계는 이 권한으로 재개하지 않는다.
 - **변경 적용 완료:** Flow는 exact command receipt를 먼저 조회한다. 신규 적용만 현재
   Graph revision, 원 업무 intent·위임 policy·scope, accepted Conductor 결과와 정확한 설계,
   B 및 변경 의존성 범위의 실행·효과를 검사한다. C와 연결 수정, Graph/Node projection,

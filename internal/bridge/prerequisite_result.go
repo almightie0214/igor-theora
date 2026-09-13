@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -20,7 +21,9 @@ func capturePrerequisiteAnalysis(q flow.ExecutionRequest, node flow.Node, c flow
 	raw, err := prerequisiteProposalPayload(c.Outputs[0], q, *node.PrerequisiteAnalysis)
 	if err != nil {
 		c.Class, c.Outcome, c.Outputs = "parked", "", nil
-		c.Reason, c.RemainingWork = "invalid_prerequisite_proposal", "redesign the missing prerequisite against the admitted source"
+		c.Reason = "invalid_prerequisite_proposal"
+		source := node.PrerequisiteAnalysis.Source
+		c.RemainingWork = fmt.Sprintf("Discard the rejected draft and redesign from preserved B. Source must be %s, Before must be %s, After must be %s, and ExpectedRevision must exactly match the new admission ExecutionGraph. Keep the original Goal, Task and authority.", source.Run, source.Node, source.After)
 		return c, nil
 	}
 	c.Outputs[0].Payload, c.Outputs[0].Digest = raw, sha256.Sum256(raw)

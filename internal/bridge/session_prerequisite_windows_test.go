@@ -29,6 +29,11 @@ func TestSessionMissingPrerequisitePipeline(t *testing.T) {
 	installPrerequisiteModel(t, f)
 	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
 	registerConflictTask(t, f, flow.ConflictOriginalImplementer)
+	waitPrerequisitePublication(t, f)
+}
+
+func waitPrerequisitePublication(t *testing.T, f *sessionFixture) {
+	t.Helper()
 	ctx := context.Background()
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
@@ -59,10 +64,11 @@ func (l prerequisiteTestLog) Write(raw []byte) (int, error) {
 	return len(raw), nil
 }
 
-func installPrerequisiteModel(t *testing.T, f *sessionFixture) {
+func installPrerequisiteModel(t *testing.T, f *sessionFixture, invalidFirst ...bool) func() {
 	t.Helper()
 	var mu sync.Mutex
 	calls := map[string]int{}
+	analysisCalls := 0
 	worker := func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var request struct{ Tools []struct{ Name string } }
@@ -71,14 +77,11 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture) {
 			return
 		}
 		if len(request.Tools) == 0 {
-			items, err := f.server.runtime.root.flow.QueryPrerequisites(context.Background(), "project")
-			if err != nil || len(items) != 1 || items[0].Analysis == nil {
-				t.Error("design source unavailable", err)
-				return
-			}
-			n := items[0]
-			design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: n.Analysis.Revision, After: n.Source.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
-			body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "insert the missing value derivation", "action": "insert_prerequisite", "prerequisite": design})
+			mu.Lock()
+			analysisCalls++
+			invalid := len(invalidFirst) > 0 && invalidFirst[0] && analysisCalls == 1
+			mu.Unlock()
+			body := prerequisiteDesignResponse(t, f, invalid)
 			fmt.Fprint(w, developmentStream(string(body), "", ""))
 			return
 		}
@@ -124,9 +127,29 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture) {
 	}
 	server := httptest.NewServer(projectBudgetModel(t, worker, nil))
 	t.Cleanup(server.Close)
-	rt := f.server.runtime
-	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	bind := func() {
+		rt := f.server.runtime
+		studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
+		rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	}
+	bind()
+	return bind
+}
+
+func prerequisiteDesignResponse(t *testing.T, f *sessionFixture, invalid bool) []byte {
+	t.Helper()
+	items, err := f.server.runtime.root.flow.QueryPrerequisites(context.Background(), "project")
+	if err != nil || len(items) != 1 || items[0].Analysis == nil {
+		t.Error("design source unavailable", err)
+		return nil
+	}
+	n := items[0]
+	design := flow.PrerequisiteDesign{Source: n.Source.Run, ExpectedRevision: n.Analysis.Revision, After: n.Source.After, Before: n.Source.Node, Reason: "the same Task needs the missing value", Work: "Produce answer=42 in prerequisite.txt", Result: "answer=42 and explanation", Role: "implementer", Input: "specification", Output: "implementation"}
+	if invalid {
+		design.Before = "wrong-node"
+	}
+	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "insert the missing value derivation", "action": "insert_prerequisite", "prerequisite": design})
+	return body
 }
 
 func prerequisiteWorkerPhase(t *testing.T, f *sessionFixture) string {

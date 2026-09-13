@@ -66,6 +66,7 @@ type PrerequisiteReceipt struct {
 }
 
 type PrerequisiteQuery struct {
+	RedesignRun string
 	Source      PrerequisiteSource
 	Analysis    *PrerequisiteReceipt
 	AcceptedRun string

@@ -65,7 +65,7 @@ func readPrerequisiteProposal(ctx context.Context, tx *sql.Tx, out *Prerequisite
 		return err
 	}
 	if state != NodeSucceeded {
-		return nil
+		return readPrerequisiteRedesign(ctx, tx, out, state)
 	}
 	outputs, err := readRunArtifacts(ctx, tx, n.Project, out.AcceptedRun)
 	if err != nil {

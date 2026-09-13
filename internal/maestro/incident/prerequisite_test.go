@@ -18,6 +18,10 @@ type prerequisitePeer struct {
 	lose, corrupt          bool
 }
 
+func (p *prerequisitePeer) RedesignPrerequisite(context.Context, flow.RedesignPrerequisiteCommand) (flow.ResumeReceipt, error) {
+	return flow.ResumeReceipt{}, errors.New("unexpected redesign")
+}
+
 func (p *prerequisitePeer) QueryPrerequisites(context.Context, flow.ProjectKey) ([]flow.PrerequisiteQuery, error) {
 	return []flow.PrerequisiteQuery{p.item}, nil
 }

@@ -8,6 +8,9 @@ import (
 
 func (s *LocalAPIServer) prerequisiteRoutes(peer *LocalAPI) {
 	owner := s.runtime.root.flow
+	peer.routes["/internal/maestro/prerequisite/redesign"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.RedesignPrerequisiteCommand) (any, error) {
+		return owner.RedesignPrerequisite(ctx, c)
+	})}
 	peer.routes["/internal/maestro/prerequisite/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) { return owner.QueryPrerequisites(ctx, q.Project) })}
 	peer.routes["/internal/maestro/prerequisite/analysis"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.PrerequisiteRequest) (any, error) {
 		return owner.RequestPrerequisiteAnalysis(ctx, c)
