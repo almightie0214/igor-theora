@@ -50,6 +50,8 @@ export function mountPermissions(root, taskName, { compact = false, recoveryKey 
       const inspect = document.createElement('button'); inspect.type = 'button'; inspect.textContent = '경로·허용 동작 확인'; inspect.disabled = disabled; inspect.onclick = () => model.inspect(target,hours.value); form.append(inspect); return;
     }
     line(form, '이 코드는 현재 PC 사용자 권한으로 실행됩니다. 작업 폴더 밖의 파일·다른 작업 공간·데이터베이스·Git 정보·인증 정보와 네트워크에 접근할 수 있으며, 읽기 전용이나 격리된 실행이 아닙니다. 빌드·테스트와 스크립트도 코드 실행입니다. 신뢰하는 코드에만 허용하세요. 통합 권한은 별도로 검사합니다.');
+    line(form, `승인할 저장소: ${preview.Approval.Scope.Repository}`);
+    line(form, `구조 검증 Go 실행 파일: ${preview.Approval.Scope.GoExecutable}`);
     line(form, `승인할 작업 경로 범위: ${preview.Approval.Scope.WorktreeRoot}`);
     line(form, `승인할 임시 경로 범위: ${preview.Approval.Scope.ScratchRoot}`);
     line(form, `허용 동작: ${preview.Approval.Scope.Kinds.map(kind => kind === 'gate' ? '구조 검증' : '코드·명령 실행').join(', ')}`);
