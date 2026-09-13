@@ -26,7 +26,7 @@ func workspaceTool(workspace string, c ToolCall) ([]byte, error) {
 	for _, part := range parts {
 		prefix = filepath.Join(prefix, part)
 		info, e := root.Lstat(prefix)
-		if os.IsNotExist(e) && c.Tool == "workspace.write" && prefix == filepath.FromSlash(c.Path) {
+		if os.IsNotExist(e) && c.Tool == "workspace.write" {
 			break
 		}
 		if e != nil {
@@ -70,21 +70,68 @@ func readWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
 	return data[c.Offset : c.Offset+min(c.Limit, len(data)-c.Offset)], nil
 }
 
-func createWorkspaceFile(root *os.Root, c ToolCall) ([]byte, error) {
+var errFileWriteUnknown = errors.New("file write effect unknown")
+
+var errParentsCreated = errors.New("parent directories were created")
+
+func createWorkspaceFile(root *os.Root, c ToolCall) (data []byte, err error) {
+	parents, err := createWorkspaceParents(root, c.Path)
+	defer func() {
+		if parents && err != nil {
+			err = errors.Join(errParentsCreated, err)
+		}
+	}()
+	if err != nil {
+		return nil, err
+	}
 	f, err := root.OpenFile(c.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}
-	n, writeErr := f.Write(c.Content)
-	if writeErr == nil && n != len(c.Content) {
+	if err = finishCreatedFile(f, c.Content); err != nil {
+		return nil, err
+	}
+	return c.Content, nil
+}
+
+type createdFileWriter interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// Once open succeeded, write/sync/close failures cannot prove no file effect.
+func finishCreatedFile(f createdFileWriter, content []byte) error {
+	n, writeErr := f.Write(content)
+	if writeErr == nil && n != len(content) {
 		writeErr = io.ErrShortWrite
 	}
 	syncErr := f.Sync()
 	closeErr := f.Close()
-	if err = errors.Join(writeErr, syncErr, closeErr); err != nil {
-		return nil, err
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		return errors.Join(errFileWriteUnknown, err)
 	}
-	return c.Content, nil
+	return nil
+}
+
+// Callers validate existing path components before this sequential creation.
+func createWorkspaceParents(root *os.Root, name string) (created bool, err error) {
+	parts := strings.Split(filepath.ToSlash(name), "/")
+	prefix := ""
+	for _, part := range parts[:len(parts)-1] {
+		prefix = filepath.Join(prefix, part)
+		if _, err = root.Lstat(prefix); err == nil {
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return created, err
+		}
+		if err = root.Mkdir(prefix, 0700); err != nil {
+			return created, err
+		}
+		created = true
+	}
+	return created, nil
 }
 
 func validateWorkspacePath(workspace, name string) error {

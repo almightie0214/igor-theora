@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -169,4 +171,25 @@ func developmentGateApproval(t *testing.T, rt *bridgeRuntime, candidate studio.C
 	}
 	command.Execution.ApprovalID = approval.ID
 	return command
+}
+
+func TestDevelopmentNestedParents(t *testing.T) {
+	rt, b := developmentRuntimeFixture(t)
+	repo, _, target := developmentRepository(t)
+	bundle := publishDevelopmentFixture(t, rt, target)
+	b.Development = &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "nested-implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.Key))
+	if receipt := executeDevelopmentFixture(t, rt, q, b); len(receipt.Artifacts) != 1 {
+		t.Fatal(receipt)
+	}
+	m := developmentManifest(t, rt, q.RunID)
+	files, err := filepath.Glob(filepath.Join(m.Admission.Execution.Workspace, "nested", "parents", "*.txt"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("nested file missing", files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil || string(data) != "implemented\n" {
+		t.Fatalf("nested file content: %q %v", data, err)
+	}
+	t.Log("normal Implement fixture created the nested file with exact expected bytes")
 }

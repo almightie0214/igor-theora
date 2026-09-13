@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,5 +29,21 @@ func TestWorkspaceLinksAndCreateOnly(t *testing.T) {
 	}
 	if _, err = workspaceTool(root, ToolCall{Tool: "workspace.read", Path: "symlink"}); err == nil {
 		t.Fatal("symlink escaped")
+	}
+}
+
+func TestWorkspaceNestedParents(t *testing.T) {
+	workspace := t.TempDir()
+	if _, err := workspaceTool(workspace, ToolCall{Tool: "workspace.write", Path: "write/a/file", Content: []byte("write")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := patchWorkspace(context.Background(), workspace, []PatchFile{{Path: "patch/b/file", Operation: "create", Content: "patch"}}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"write/a/file": "write", "patch/b/file": "patch"} {
+		got, err := os.ReadFile(filepath.Join(workspace, path))
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %q %v", path, got, err)
+		}
 	}
 }

@@ -5,8 +5,8 @@ Studio는 native Tool 실행, 파일 관측, process lifecycle과 durable receip
 ## 현행 모델 Tool
 
 - `workspace.read`: workspace regular file의 전체 또는 `offset`/`limit` byte 범위를 반환한다. 원본 4 MiB, 모델 excerpt 32 KiB 상한이다. 명시 read는 동일 내용이어도 생략하지 않는다. 결과는 `size`, `truncated`를 표시한다.
-- `workspace.write`: 새 파일을 create-only로 생성한다. 최대 4 MiB, 부모 directory는 존재해야 한다. 기존 파일 수정은 patch 또는 승인된 process를 사용한다.
-- `workspace.patch`: `files` 배열에 `path`, `operation` (`create`/`update`/`delete`)를 전달한다. `create`는 `content`, `update`는 여러 `{old,new}` hunk를 사용하며 `delete`는 추가 내용을 받지 않는다. `old`는 문맥을 포함한 비어 있지 않은 exact byte 문자열이며 적용 시점에 정확히 한 곳과 일치해야 한다. SHA 입력이나 전체 read 증명은 요구하지 않는다.
+- `workspace.write`: 새 파일을 create-only로 생성한다. 최대 4 MiB이며 없는 부모 directory는 기존 경로 검사를 통과한 뒤 순차 생성한다. 기존 파일 수정은 patch 또는 승인된 process를 사용한다.
+- `workspace.patch`: `files` 배열에 `path`, `operation` (`create`/`update`/`delete`)를 전달한다. `create`는 `content`를 사용하며 없는 부모 directory도 생성한다. `update`는 여러 `{old,new}` hunk를 사용하며 `delete`는 추가 내용을 받지 않는다. `old`는 문맥을 포함한 비어 있지 않은 exact byte 문자열이며 적용 시점에 정확히 한 곳과 일치해야 한다. SHA 입력이나 전체 read 증명은 요구하지 않는다.
 - `source.read`: 같은 Run의 성공한 파일 Tool ID 또는 admitted `input:` source의 저장 당시 byte 범위를 반환한다. 현재 workspace와 혼동하지 않는다.
 - `process.run`: 절대 `executable`과 명시 `args`를 받는다. 최대 256 args, arg별 32 KiB다. Shell은 shell executable/argv로 명시한다. CWD/scratch는 admission scope이며 host 환경을 상속하지 않는다. 명령별 wrapper 목록이나 추가 read 의식은 없다. 현재 승인 만료와 Run wall budget 중 먼저 도달한 시점에 중지한다. stdout/stderr는 각각 32 KiB로 제한·drain하며 JSON 결과에 exit code, 두 stream, truncation을 구분한다.
 
@@ -18,7 +18,7 @@ Process 환경은 부모 환경을 일괄 상속하지 않는다. Windows에서�
 
 한 native executor는 폐기 가능한 한 파일 관측을 보유한다. 정규화 workspace/path, SHA-256, bounded 전체 byte를 기록하고 read 요청마다 실제 bytes로 재검증한다. mtime/size로 동일성을 추정하지 않는다. 성공 patch 뒤 결과 bytes로 관측을 갱신하고 process 전에는 무효화한다. SHA는 동일성 검사이지 모델 기억·열람·권한 증거가 아니다. 내부 계산은 추가 모델 호출이나 unchanged 안내를 만들지 않는다. 디스크 read가 사라진다는 보장은 없다.
 
-Patch는 전체 batch 경로·구문·hunk를 effect 전에 검증한다. 이후 실패는 파일별 `applied`, `not_applied`, `effect_unknown`으로 구분한다. 전체 원자성이나 rollback을 주장하지 않는다. 같은 `(Run, call ID)`/payload는 durable receipt만 재생하며 다른 payload는 충돌이다. 중단 intent는 unknown을 보존한다. 재시도는 관련 결과를 확인한 뒤 새 patch를 구성해야 한다.
+Patch는 전체 batch 경로·구문·hunk를 effect 전에 검증한다. 이후 실패는 파일별 `applied`, `not_applied`, `effect_unknown`으로 구분한다. 전체 원자성이나 rollback을 주장하지 않는다. 같은 `(Run, call ID)`/payload는 durable receipt만 재생하며 다른 payload는 충돌이다. 중단 intent는 unknown을 보존한다. Write의 경로 검사·부모 생성·파일 open이 정상적으로 실패하면 `failed`이며, 파일을 연 뒤 write·short write·sync·close 오류는 `effect_unknown`이다. 부모만 생성되고 파일 생성이 실패하면 기존 오류 결과에 `parent directories were created`를 남긴다. 부모 전체 목록이나 별도 DB·정산·복구 경로를 추가하지 않는다. 재시도는 관련 결과를 확인한 뒤 새 patch를 구성해야 한다.
 
 ## 실행 및 보안 경계
 

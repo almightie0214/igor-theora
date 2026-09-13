@@ -206,7 +206,7 @@ func fileToolResult(c ToolCall, r *ToolResult, source []byte, err error) []byte 
 	if err != nil {
 		r.Status = ToolFailed
 		r.Error = err.Error()
-		if c.Tool == "workspace.write" || errors.Is(err, errPatchUnknown) {
+		if c.Tool == "workspace.write" && errors.Is(err, errFileWriteUnknown) || errors.Is(err, errPatchUnknown) {
 			r.Status = ToolEffectUnknown
 		}
 		if c.Tool != "workspace.patch" {

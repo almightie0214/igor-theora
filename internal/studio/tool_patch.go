@@ -162,10 +162,10 @@ func planPatchFile(workspace string, root *os.Root, f PatchFile) (patchPlan, err
 func patchPath(root *os.Root, name string, create bool) error {
 	parts := strings.Split(name, "/")
 	prefix := ""
-	for i, part := range parts {
+	for _, part := range parts {
 		prefix = filepath.Join(prefix, part)
 		info, err := root.Lstat(prefix)
-		if create && i == len(parts)-1 && os.IsNotExist(err) {
+		if create && os.IsNotExist(err) {
 			return nil
 		}
 		if err != nil {
@@ -223,7 +223,7 @@ func applyPatchFile(ctx context.Context, root *os.Root, p patchPlan) (bool, erro
 	}
 	if p.file.Operation == "create" {
 		_, err := createWorkspaceFile(root, ToolCall{Path: p.file.Path, Content: p.after})
-		return err != nil && !os.IsExist(err), err
+		return errors.Is(err, errFileWriteUnknown), err
 	}
 	// Replace the directory entry, never truncate a potentially externally linked
 	// inode. Sync and close the replacement before rename; no multi-file rollback.
