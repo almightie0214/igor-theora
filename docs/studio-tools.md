@@ -10,7 +10,7 @@ Studio는 native Tool 실행, 파일 관측, process lifecycle과 durable receip
 - `source.read`: 같은 Run의 성공한 파일 Tool ID 또는 admitted `input:` source의 저장 당시 byte 범위를 반환한다. 현재 workspace와 혼동하지 않는다.
 - `process.run`: 절대 `executable`과 명시 `args`를 받는다. 최대 256 args, arg별 32 KiB다. Shell은 shell executable/argv로 명시한다. CWD/scratch는 admission scope이며 host 환경을 상속하지 않는다. 명령별 wrapper 목록이나 추가 read 의식은 없다. 현재 승인 만료와 Run wall budget 중 먼저 도달한 시점에 중지한다. stdout/stderr는 각각 32 KiB로 제한·drain하며 JSON 결과에 exit code, 두 stream, truncation을 구분한다.
 
-Patch 입력 JSON과 batch의 보유 before/after bytes 및 path overhead는 각각 4 MiB 이하다. 파일별 결과는 모두 반환하며 일반 read의 32 KiB truncation으로 batch effect 목록을 잘라내지 않는다. Native result 전체 상한은 4 MiB이고 provider wire/context budget은 별도로 적용된다. 숨은 step cap은 없다.
+Patch 입력 JSON과 batch의 보유 before/after bytes 및 path overhead는 각각 4 MiB 이하다. 별도로 effect 전에 모든 create 부모가 새로 생기는 최악의 경우의 JSON 결과 크기를 계산한다. 기존·공유 부모도 보수적으로 포함하며, 전체 경로·상태와 실패 진단 여유가 native 결과 4 MiB에 들어가지 않으면 파일·디렉터리 생성 전에 거부한다. 파일별 결과는 모두 반환하며 일반 read의 32 KiB truncation으로 batch effect 목록을 잘라내지 않는다. 실패한 파일의 진단 문자열만 UTF-8 32 KiB로 제한하고 `error_truncated`로 표시한다. 전체 오류는 원 Tool receipt의 `Error`와 executor-return 기록에 보존한다. Native result 전체 상한은 4 MiB이고 provider wire/context budget은 별도로 적용된다. 숨은 step cap은 없다.
 
 ## 관측과 실패
 

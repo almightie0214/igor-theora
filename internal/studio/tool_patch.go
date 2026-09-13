@@ -25,10 +25,11 @@ type PatchFile struct {
 	Hunks     []PatchHunk `json:"hunks,omitempty"`
 }
 type PatchEffect struct {
-	Path        string   `json:"path"`
-	Status      string   `json:"status"`
-	Error       string   `json:"error,omitempty"`
-	Directories []string `json:"directories,omitempty"`
+	Path           string   `json:"path"`
+	Status         string   `json:"status"`
+	Error          string   `json:"error,omitempty"`
+	Directories    []string `json:"directories,omitempty"`
+	ErrorTruncated bool     `json:"error_truncated,omitempty"`
 }
 type patchPlan struct {
 	file          PatchFile
@@ -86,6 +87,9 @@ func validatePatchHunks(hunks []PatchHunk) error {
 // executor; Root confines paths but is not hostile-writer isolation or batch CAS.
 func patchWorkspace(ctx context.Context, workspace string, files []PatchFile) ([]byte, error) {
 	if err := validatePatch(files); err != nil {
+		return nil, err
+	}
+	if err := validatePatchOutputBudget(files); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(workspace)
@@ -198,10 +202,10 @@ func applyPatchPlans(ctx context.Context, root *os.Root, plans []patchPlan) ([]b
 			effects[i].Directories = append([]string(nil), trace.effect.Directories[before:]...)
 		}
 		if err != nil {
-			effects[i].Error = err.Error()
+			effects[i].Error, effects[i].ErrorTruncated = patchErrorText(err)
 			if unknown {
 				effects[i].Status = "effect_unknown"
-				resultErr = errPatchUnknown
+				resultErr = errors.Join(errPatchUnknown, err)
 			} else {
 				resultErr = err
 			}
