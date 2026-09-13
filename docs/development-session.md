@@ -33,6 +33,11 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 ## Admission, 승인, 종료
 
+신규 Task에 선언된 bootstrap conflict repair policy가 있으면 최초 위임의 `Repair`에 전체 policy를
+봉인하고 허용 action·최대 repair admission 수를 표시한다. 동일 Task 범위와 현재 Crew 권한·누적
+예산 안의 repair만 자동 판단·전달한다. nil Repair는 생략하며 기존 repair 없는 Task의 scope digest를
+바꾸지 않는다. 정책 추가·변경은 새 명시 위임을 요구하고 기존 Graph를 자동으로 rewrite하지 않는다.
+
 등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
 최초 실행 범위 미리보기에는 포함할 Task의 실행 위임이 표시된다. 운영자는 서버가 구성한 repository, workspace/scratch root, Go 실행 경로, 허용 종류, 위험과 유효 기간을 확인하고 Task별 위임을 승인한다. `/api/development/delegation/preview`는 Task 실행 전에도 사용할 수 있고, `/api/development/permission/approve`가 명시 ACK를 받아 Studio의 불변 위임을 발급한다. 브라우저나 모델에서 경로·위험·승인자 정보를 받지 않는다. Flow scope 승인과 Studio 위임은 각각의 owner command이며 한쪽의 성공이 다른 쪽의 성공을 뜻하지 않는다.

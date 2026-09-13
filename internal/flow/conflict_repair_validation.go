@@ -119,6 +119,13 @@ func validateRepairPolicy(ctx context.Context, tx *sql.Tx, c ConflictRepairComma
 	if p == nil || p.PolicyReference != c.PolicyReference || p.ScopeReference != c.ScopeReference || p.AuthorityReference != c.AuthorityReference || p.BudgetReference != c.BudgetReference || !slices.Contains(p.Allowed, c.Action) {
 		return ErrConflictRepair
 	}
+	scope, err := loadExecutionScope(ctx, tx, c.Project)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(scope.Members, ScopeTaskRef{Goal: c.Goal, Task: c.Task}) {
+		return ErrConflictRepair
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM flow_conflict_repairs WHERE project=? AND task_id=?", c.Project, c.Task).Scan(&count); err != nil {
 		return err
@@ -172,6 +179,10 @@ func repairAnalysisMatches(g ExecutionGraph, id NodeID, c ConflictRepairCommand)
 }
 
 func repairImplementation(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) (ClaimArtifact, error) {
+	return repairSourceInput(ctx, tx, n, "implementation")
+}
+
+func repairSourceInput(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification, port string) (ClaimArtifact, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT fixed_inputs FROM flow_runs WHERE project=? AND id=? AND node_id=?", n.Project, n.RunID, n.Node).Scan(&raw); err != nil {
 		return ClaimArtifact{}, err
@@ -180,7 +191,7 @@ func repairImplementation(ctx context.Context, tx *sql.Tx, n IntegrationConflict
 	if err := json.Unmarshal(raw, &inputs); err != nil {
 		return ClaimArtifact{}, err
 	}
-	return readClaimArtifact(ctx, tx, n.Project, inputs["implementation"])
+	return readClaimArtifact(ctx, tx, n.Project, inputs[port])
 }
 
 func validateConflictAssignment(c ConflictRepairCommand, implementation ClaimArtifact) error {

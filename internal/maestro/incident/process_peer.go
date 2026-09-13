@@ -158,6 +158,9 @@ func validPeerSession(s peerSession) bool {
 func (s *ConflictIncidents) reconcileProcessPeer(ctx context.Context, peer *processFlowPeer) error {
 	project := flow.ProjectKey(peer.session.Project)
 	reconcileErr := s.Reconcile(ctx, peer, project)
+	if !errors.Is(reconcileErr, ErrConflictIncident) {
+		reconcileErr = errors.Join(reconcileErr, s.ReconcileRepairs(ctx, peer, project))
+	}
 	data, err := s.QueryProject(ctx, project)
 	if err != nil {
 		return errors.Join(reconcileErr, err)

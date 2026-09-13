@@ -28,6 +28,7 @@ func maestroRepairPayload(t *testing.T, s *maestro.ConflictIncidents, n flow.Int
 func assertMaestroRepairDecision(t *testing.T, r flow.Root, s *maestro.ConflictIncidents, n flow.IntegrationConflictNotification, receipt flow.ConflictAnalysisReceipt) {
 	t.Helper()
 	a := maestro.RepairAssessment{Project: n.Project, Goal: n.Goal, Task: n.Task, Notification: n.Identity, Revision: receipt.Revision, Target: n.Target, Head: n.Evidence.Head, EffectsSettled: true, PolicyReference: "policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", RemainingRepairs: 1, WithinScope: true, Allowed: []flow.ConflictRepairAction{flow.ConflictReprepare}}
+	a.BudgetAvailable = true
 	c, err := s.DecideRepair(context.Background(), r, n.Project, n.Identity, a)
 	if err != nil || c.Action != flow.ConflictReprepare || c.Assignment != nil || c.Notification != n.Identity || c.ExpectedRevision != receipt.Revision {
 		t.Fatal(c, err)

@@ -75,6 +75,10 @@ func readRepairDelivery(ctx context.Context, db incidentReader, project flow.Pro
 	if err != nil {
 		return out, err
 	}
+	return decodeRepairDelivery(project, source, command, receipt)
+}
+
+func decodeRepairDelivery(project flow.ProjectKey, source string, command, receipt []byte) (out RepairDelivery, err error) {
 	if err = json.Unmarshal(command, &out.Command); err != nil {
 		return out, err
 	}
