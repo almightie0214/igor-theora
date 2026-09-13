@@ -15,6 +15,7 @@ import (
 type Config struct {
 	BridgeBin string
 	DataDir   string
+	API       *APIConfig
 }
 
 // ResolveConfig fixes and validates process paths before supervisor startup.
