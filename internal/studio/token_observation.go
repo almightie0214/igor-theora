@@ -10,7 +10,7 @@ import (
 
 type tokenWorkEvidence struct {
 	Admission     string
-	Review        *ReviewerPacket
+	Review        json.RawMessage
 	Fix           *FixAdmission
 	ContextHead   string
 	Submission    *LoopOutput
@@ -69,31 +69,44 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if !detailed {
 		return
 	}
+	out.Evidence, err = tokenWorkContext(ctx, tx, a, out.Samples, &work)
+	return
+}
+
+// Assemble readable detailed evidence only for an assessment. Counters and the
+// immutable admission digest remain the cheap grant-time observation boundary.
+func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samples []budgetplan.Sample, work *tokenWorkEvidence) (json.RawMessage, error) {
 	work.Task = tokenTaskContext(a.Origin.NodeRun.Material)
-	work.Review, work.Fix = a.Review, a.Fix
+	work.Fix = a.Fix
 	if work.Task == nil {
-		return out, ErrConflict
+		return nil, ErrConflict
 	}
-	for _, sample := range out.Samples {
-		var evidence []byte
-		err = tx.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE s.invocation=? AND r.kind='response' ORDER BY r.rowid DESC LIMIT 1`, sample.Invocation).Scan(&evidence)
+	if a.Review != nil {
+		var err error
+		work.Review, err = reviewerContext(a.Review)
 		if err != nil {
-			return
+			return nil, err
+		}
+	}
+	for _, sample := range samples {
+		var evidence []byte
+		err := tx.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch JOIN studio_selections s ON s.id=i.selection WHERE s.invocation=? AND r.kind='response' ORDER BY r.rowid DESC LIMIT 1`, sample.Invocation).Scan(&evidence)
+		if err != nil {
+			return nil, err
 		}
 		var dispatch DispatchEvidence
 		if err = json.Unmarshal(evidence, &dispatch); err != nil {
-			return
+			return nil, err
 		}
 		if dispatch.OAuth == nil {
-			return out, ErrConflict
+			return nil, ErrConflict
 		}
 		work.Results = append(work.Results, dispatch.OAuth.Result)
-		if err = appendTokenToolEvidence(ctx, tx, dispatch, &work); err != nil {
-			return
+		if err = appendTokenToolEvidence(ctx, tx, dispatch, work); err != nil {
+			return nil, err
 		}
 	}
-	out.Evidence, err = json.Marshal(work)
-	return
+	return json.Marshal(work)
 }
 
 func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchEvidence, work *tokenWorkEvidence) error {
