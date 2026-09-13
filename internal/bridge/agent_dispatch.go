@@ -20,8 +20,8 @@ import (
 type AgentBinding struct {
 	BudgetConductor        *crew.ResolveRequest
 	ProcessTools           bool
-	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
-	ImplementationPrevious *studio.RunManifest                                                                                                               `json:"-"`
+	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
+	ImplementationPrevious *studio.RunManifest                                                                                                                                    `json:"-"`
 	Development            *DevelopmentBinding
 	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
 	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.

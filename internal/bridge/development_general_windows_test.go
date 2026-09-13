@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -141,8 +142,8 @@ func generalDevelopmentStep(t *testing.T, items []struct{ Type, Output string })
 func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) AgentBinding {
 	t.Helper()
 	b.ProcessTools = true
-	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-		s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "fixture", AuthorityRevision: "fixture"}}}
+	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+		s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "fixture", AuthorityRevision: "fixture"}, Tasks: []DevelopmentTaskConfig{{Goal: q.Goal, Task: q.Task, GoExecutable: filepath.Join(w.Repository, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}}}}
 		done := make(chan error, 1)
 		go func() {
 			ticker := time.NewTicker(time.Millisecond)
@@ -169,7 +170,7 @@ func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequ
 				return
 			}
 		}()
-		result, authority, err := s.bindProcess(ctx, q, w, scope)
+		result, authority, err := s.bindProcess(ctx, q, w, scope, req)
 		if e := <-done; err == nil {
 			err = e
 		}
@@ -188,7 +189,7 @@ func approveGeneralProcess(ctx context.Context, s *developmentSession, run strin
 	defer api.Close()
 	api.developmentRoutes(s)
 	api.changed = s.signal.wake
-	preview, err := api.previewPermission(s, permissionPreviewRequest{Project: config.Project, Kind: "process", Run: run, Hours: 1})
+	preview, err := api.previewPermission(ctx, s, permissionPreviewRequest{Project: config.Project, Kind: "process", Run: run, Hours: 1})
 	if err != nil {
 		return err
 	}
