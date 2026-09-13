@@ -54,6 +54,8 @@ unresolved가 있으면 작업은 아직 완료가 아니다. 필요한 checkpoi
 기존 선행 Node를 확인하므로 Node ID를 추측해 제출하지 않는다. 추가 Tool은 tool.request의
 Crew 판단을 이용하며, 목표·수용 조건·target
 변경을 이 보고로 승인하지 않는다. Flow가 실행과 효과 정산을 확인한 후 실행을 차단한다.
+자동 C 설계·삽입은 현재 개발 Graph의 Implement Node에 한정한다. 그 밖의 업무 중단은
+기존 정산된 park와 사용자 판단 경계에 남으며 지원하지 않는 Graph 변경을 요청하지 않는다.
 
 ```json
 {"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","blocked":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치"}}
