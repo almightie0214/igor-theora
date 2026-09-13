@@ -13,6 +13,8 @@ import (
 // Publish atomically appends content and its command receipt. Retry an ambiguous
 // commit with the same command: replay returns its original, not latest revision.
 func (s *Store) Publish(ctx context.Context, c PublishCommand) (ConfigRevision, error) {
+	s.temporary.Lock()
+	defer s.temporary.Unlock()
 	content, digest, payload, err := preparePublish(c)
 	if err != nil {
 		return ConfigRevision{}, err

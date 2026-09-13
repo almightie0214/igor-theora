@@ -40,6 +40,7 @@ var ErrConflict = errors.New("Studio command identity conflict")
 // project/agent scope; handles are scoped identifiers, not bearer credentials.
 // No raw journal or cross-agent query surface is exposed.
 type Store struct {
+	temporaryTools *TemporaryToolPort
 	codexNetwork
 	db             *sql.DB
 	writer         sync.Mutex
@@ -79,7 +80,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := initializeLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema); err != nil {
 				return err
 			}
 			return validateRuntimeStorage(ctx, tx)
@@ -94,7 +95,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)

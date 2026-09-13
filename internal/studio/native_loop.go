@@ -141,7 +141,11 @@ func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run Ag
 	if request.OutputContract != crew.Role.Output {
 		return ErrConflict
 	}
-	allowed := nativeToolDefinitions(crew.Tools)
+	names, err := s.admittedToolNames(ctx, manifest, false)
+	if err != nil {
+		return err
+	}
+	allowed := nativeToolDefinitions(names)
 	for _, definition := range request.Tools {
 		found := false
 		for _, candidate := range allowed {
@@ -164,11 +168,11 @@ func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) (
 	if err != nil {
 		return nil, err
 	}
-	var crew struct{ Tools []string }
-	if err = json.Unmarshal(manifest.Admission.Crew, &crew); err != nil {
+	names, err := s.admittedToolNames(ctx, manifest, true)
+	if err != nil {
 		return nil, err
 	}
-	return nativeToolDefinitions(crew.Tools), nil
+	return nativeToolDefinitions(names), nil
 }
 
 // Validate the exact loop request before any Tool effect is consumed or started.
@@ -184,6 +188,13 @@ func (s *Store) consumeNativeResponse(ctx context.Context, c LoopCommand, input 
 }
 
 func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+	if call.Tool != "process.run" {
+		result, err := s.exactFileToolReceipt(ctx, call)
+		if errors.Is(err, sql.ErrNoRows) {
+			return s.dispatchTool(ctx, call, authority)
+		}
+		return result, err
+	}
 	result, err := s.nativeToolReceipt(ctx, run, call)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.dispatchTool(ctx, call, authority)

@@ -15,6 +15,8 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 	for _, name := range allowed {
 		var schema string
 		switch name {
+		case "tool.request":
+			schema = `{"type":"object","properties":{"tool":{"type":"string"},"reason":{"type":"string"},"impact":{"type":"string"}},"required":["tool","reason","impact"],"additionalProperties":false}`
 		case "workspace.read":
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":32768}},"required":["path"],"dependentRequired":{"offset":["limit"],"limit":["offset"]},"additionalProperties":false}`
 		case "workspace.patch":
@@ -95,7 +97,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, err
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "workspace.read" && len(fields) > 1 {
 		keys = []string{"path", "offset", "limit"}
@@ -114,6 +116,9 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		}
 	}
 	var args struct {
+		Tool       string      `json:"tool"`
+		Reason     string      `json:"reason"`
+		Impact     string      `json:"impact"`
 		Path       string      `json:"path"`
 		Content    string      `json:"content"`
 		Source     string      `json:"source"`
@@ -133,10 +138,14 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	}
 	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
 	out.Files, out.Executable, out.Args = args.Files, args.Executable, args.Args
+	out.RequestedTool, out.Reason, out.Impact = args.Tool, args.Reason, args.Impact
 	return out, validateNativeToolArguments(out, len(fields))
 }
 
 func validateNativeToolArguments(c ToolCall, fields int) error {
+	if c.Tool == "tool.request" {
+		return validateTemporaryRequest(c)
+	}
 	if c.Tool == "workspace.patch" {
 		return validatePatch(c.Files)
 	}

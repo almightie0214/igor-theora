@@ -54,7 +54,7 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	if next.Scope == input.Scope {
 		next.Private = input.Private
 	}
-	if next.Scope != input.Scope || next.RouteRevision != input.RouteRevision {
+	if next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.agent.store.bindCallContext(ctx, c, p.view, selected, next, p.mappings)
 		if err != nil {
 			return err

@@ -144,10 +144,10 @@ Tool 권한의 정본은 Session이나 Node가 아니라 Agent다.
 = Agent Tool Authority
 ```
 
-실제 Model Invocation에서 노출되는 Tool은 Agent의 최대 권한보다 넓어질 수 없다.
+실제 Model Invocation에서 노출되는 Tool은 Crew가 인정한 권한과 최초 위임 상한보다 넓어질 수 없다.
 
 ```text
-Agent Tool Authority
+(Agent Tool Authority + Crew의 해당 업무에 유효한 임시 grant)
 ∩ Project policy
 ∩ Room visibility
 ∩ Execution origin scope
@@ -156,6 +156,11 @@ Agent Tool Authority
 ```
 
 Execution origin scope는 NodeRun 실행에서는 Node execution scope, Room 요청 실행에서는 승인된 Room request scope다. Session, Room, Node와 Skill은 권한을 좁힐 수는 있지만 확대할 수 없다.
+
+업무 한정 grant는 [Crew runtime의 임시 Tool 계약](crew-runtime.md#업무-한정-임시-tool)에 따른다.
+Crew가 현재 Role·명시적 deny·최초 사용자/host 상한을 검사하며 Maestro 판단을 거치지 않는다.
+Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호출에 새 보호 문맥을 연결한다.
+기존 admission과 Agent 기본 권한은 변경하지 않으며 실제 사용 직전에 다시 유효성을 검사한다.
 
 ### 예시
 
