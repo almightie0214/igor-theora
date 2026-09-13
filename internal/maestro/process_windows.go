@@ -1,6 +1,8 @@
 package maestro
 
 import (
+	"os"
+	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -10,3 +12,10 @@ import (
 // Maestro's console would deliver operator interrupts to both processes and
 // race Bridge's input close against Maestro's matching shutdown command.
 var bridgeProcessAttributes = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+
+func inheritAPISession(command *exec.Cmd, channel *os.File) uintptr {
+	attributes := *bridgeProcessAttributes
+	attributes.AdditionalInheritedHandles = []syscall.Handle{syscall.Handle(channel.Fd())}
+	command.SysProcAttr = &attributes
+	return channel.Fd()
+}

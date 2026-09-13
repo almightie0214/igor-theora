@@ -29,6 +29,7 @@ type bridgeRuntime struct {
 	root     Root
 	database *sql.DB
 	lease    *runtimeLease
+	api      *LocalAPIServer
 
 	closeOnce sync.Once
 	closeErr  error
@@ -132,6 +133,9 @@ func openDatabase(ctx context.Context, databasePath string) (*sql.DB, error) {
 // Close releases initialized resources in reverse order. It is idempotent.
 func (runtime *bridgeRuntime) Close() error {
 	runtime.closeOnce.Do(func() {
+		if runtime.api != nil {
+			runtime.closeErr = errors.Join(runtime.closeErr, runtime.api.Close())
+		}
 		if runtime.agents != nil {
 			runtime.agents.Stop()
 			runtime.agents.store.Shutdown()

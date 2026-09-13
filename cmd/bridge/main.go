@@ -26,6 +26,7 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	nodeRunConfig := flags.String("node-run-config", "", "trusted local NodeRun JSON configuration")
 	developmentConfig := flags.String("development-session-config", "", "trusted local development session JSON configuration")
 	sessionChannel := flags.Uint64("session-channel", 0, "inherited private pipe handle for session bearer")
+	api := bindSupervisedAPIOptions(flags)
 	if err := flags.Parse(arguments); err != nil {
 		logFailure(newLogger(stderr, ""), "parse arguments", "invalid_argument", err)
 		return 2
@@ -46,45 +47,60 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 	defer slog.SetDefault(previousLogger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *developmentConfig != "" || *sessionChannel != 0 {
-		if conflictingDevelopmentMode(*operatorConsole, *nodeRunConfig, *developmentConfig) {
-			logFailure(logger, "validate arguments", "conflicting_modes", errors.New("select one foreground mode with a private channel"))
-			return 2
-		}
-		if err := runDevelopmentSession(ctx, config, *developmentConfig, *sessionChannel, stdout); err != nil {
-			logFailure(logger, "development session", "development_session_failed", err)
-			return 1
-		}
-		return 0
+	mode, err := executionMode(*operatorConsole, *nodeRunConfig, *developmentConfig, *sessionChannel, api.requested())
+	if err != nil {
+		logFailure(logger, "validate arguments", "conflicting_modes", err)
+		return 2
 	}
-	if *nodeRunConfig != "" {
-		if *operatorConsole {
-			logFailure(logger, "validate arguments", "conflicting_modes", errors.New("select one foreground mode"))
-			return 2
-		}
-		if err := bridge.RunNodeRunFile(ctx, config, *nodeRunConfig, stdout); err != nil {
-			logFailure(logger, "NodeRun", "node_run_failed", err)
-			return 1
-		}
-		return 0
+	switch mode {
+	case "api":
+		err = runSupervisedAPI(ctx, config, api, *sessionChannel, logger, stdin, stdout)
+	case "development_session":
+		err = runDevelopmentSession(ctx, config, *developmentConfig, *sessionChannel, stdout)
+	case "node_run":
+		err = bridge.RunNodeRunFile(ctx, config, *nodeRunConfig, stdout)
+	case "operator":
+		err = bridge.RunOperatorConsole(ctx, config, stdin, stdout)
+	default:
+		err = bridge.Run(ctx, config, logger, stdin, stdout)
 	}
-	if *operatorConsole {
-		if err := bridge.RunOperatorConsole(ctx, config, stdin, stdout); err != nil {
-			logFailure(logger, "operator console", "operator_failed", err)
-			return 1
-		}
-		return 0
-	}
-	if err := bridge.Run(ctx, config, logger, stdin, stdout); err != nil {
+	if err != nil {
 		logger.Error("operation failed",
 			"event", "bridge_failed",
 			"error", err.Error(),
-			"operation", "run bridge",
+			"operation", mode,
 			"reason", "runtime_failure",
 		)
 		return 1
 	}
 	return 0
+}
+
+// Mode selection validates the mutually exclusive host contracts before any
+// runtime is opened. A supervised API never takes the foreground shortcut.
+func executionMode(operator bool, node, development string, channel uint64, api bool) (string, error) {
+	if api {
+		if operator || node != "" || development != "" {
+			return "", errors.New("supervised API cannot use a foreground mode")
+		}
+		return "api", nil
+	}
+	if development != "" || channel != 0 {
+		if conflictingDevelopmentMode(operator, node, development) {
+			return "", errors.New("select one foreground mode with a private channel")
+		}
+		return "development_session", nil
+	}
+	if node != "" {
+		if operator {
+			return "", errors.New("select one foreground mode")
+		}
+		return "node_run", nil
+	}
+	if operator {
+		return "operator", nil
+	}
+	return "control", nil
 }
 
 func newLogger(stderr io.Writer, spawnID string) *slog.Logger {

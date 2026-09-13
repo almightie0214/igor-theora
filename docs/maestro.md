@@ -4,6 +4,11 @@
 
 Maestro는 Igor Theora의 정상 scheduler가 아니다. Bridge process의 생존을 지키고, Flow의 정상 retry/resume 범위로 해결할 수 없는 incident에서 구조적 복구를 지휘한다.
 
+현재 UI/API와 프로젝트 개발 loop의 supervised 기동은
+[개발 runtime 실행 계약](supervised-development-runtime.md)을 따른다. API와 heartbeat는 같은
+Bridge runtime 수명을 공유하며, 이 process 연결만으로 아래 conflict Conductor 실행까지
+구현됐다고 해석하지 않는다.
+
 ```text
 Flow
 = 건강한 실행의 진행

@@ -147,6 +147,10 @@ func serveReadyBridge(
 		select {
 		case result := <-control.result:
 			return settleRunning(logger, events, cancel, runtime, result)
+		case err := <-runtime.apiFailure():
+			events.fail()
+			cancel()
+			return errors.Join(err, runtime.Close())
 		case <-ctx.Done():
 			control.closeInput()
 			return settleRunning(logger, events, cancel, runtime, <-control.result)
@@ -159,6 +163,10 @@ func serveReadyBridge(
 		select {
 		case result := <-control.result:
 			return settleRunning(logger, events, cancel, runtime, result)
+		case err := <-runtime.apiFailure():
+			events.fail()
+			cancel()
+			return errors.Join(err, runtime.Close())
 		case <-ctx.Done():
 			events.requestStop()
 			control.closeInput()

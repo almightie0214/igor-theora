@@ -1,5 +1,9 @@
 # 로컬 운영 UI 서버
 
+Maestro가 실제 개발 세션을 감시하는 정식 기동은
+[supervised 개발 runtime](supervised-development-runtime.md)을 사용한다. 아래 `theora-ui` 명령은
+독립 host의 사용법이며 Maestro의 process 감시·재시작을 제공하지 않는다.
+
 ## 임시 로컬 인증 우회
 
 사용자 요청으로 로컬 개발에서는 다음 명시적 실행 모드를 제공한다.
