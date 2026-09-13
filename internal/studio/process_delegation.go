@@ -14,6 +14,7 @@ import (
 // ProcessDelegationScope is the operator-approved task and path ceiling.
 // Future exact candidates may be authorized inside it; this is not a sandbox.
 type ProcessDelegationScope struct {
+	Repair                                              *DelegatedRepairPolicy `json:",omitempty"`
 	Goal, Task                                          string
 	IntentDigest                                        [32]byte
 	Repository, WorktreeRoot, ScratchRoot, GoExecutable string
@@ -50,6 +51,7 @@ func (s *Store) DelegateProcess(ctx context.Context, caller ProcessCaller, c Pro
 		return out, ErrProcessAuthority
 	}
 	c.Scope.Kinds = slices.Clone(c.Scope.Kinds)
+	c.Scope.Repair = cloneDelegatedRepair(c.Scope.Repair)
 	if err = validateDelegationScope(c.Scope); err != nil {
 		return out, err
 	}
@@ -105,5 +107,5 @@ func validateDelegationScope(c ProcessDelegationScope) error {
 	if !filepath.IsAbs(c.GoExecutable) || c.Target.Key == "" || c.Target.Identity == "" {
 		return ErrConflict
 	}
-	return nil
+	return validateDelegatedRepair(c.Repair)
 }
