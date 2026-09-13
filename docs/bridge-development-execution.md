@@ -25,6 +25,39 @@ Fix admission은 기존 `ReadFixAssignment`와 `AdmitFix`를 사용한다. `FixP
 
 Commit metadata는 checkout의 sibling slot에 기록된다. 현재 claim은 checkout뿐 아니라 그 allocation metadata 경로(예: `filepath.Dir(Workspace.Path)`)도 포함해야 한다. `CommitImplementation`은 첫 intent 생성 전에 metadata slot lease를 별도로 검증하며 checkout-only lease를 parent 쓰기 권한으로 확대하지 않는다.
 
+## 모델 admission 이전 worktree 할당 복구
+
+Windows에서 `git worktree add`는 checkout child의 `GIT_DIR`에 입력 경로와 `/.git`을
+붙인다. Git for Windows의 `setup_explicit_git_dir`는 `core.longpaths`와 별도로
+이 문자열을 220바이트로 제한한다. Studio는 저장소 기준 상대 경로 인자를 사용하며
+receipt·Flow 예약의 절대 물리 경로, Task/Run identity와 branch는 바꾸지 않는다.
+상대 경로도 한계를 넘으면 intent·branch 생성 전에 명시적으로 거부한다.
+
+`POST /api/development/workspace/recover`는 인증된 operator의 `Project`와 원 `Run`만
+받는다. Bridge는 Flow의 최신 suspended Implement·quarantined slot·원래
+`workspace` operation과 Studio의 admission 부재를 확인한다. 원 intent에 기록된
+base/branch/path, configured source와 실제 Git 등록을 대조한다. Branch만 있으면
+그 branch가 원 base를 가리키고 다른 checkout에 사용되지 않을 때 같은 위치에서
+할당을 완료한다. 이미 등록된 checkout은 owner lock·back pointer·branch·index를
+검증해 파일과 index를 보존하고 receipt만 완성한다. Foreign/live workspace,
+손상된 기록·index, 다른 operation 또는 미정산 호출은 그대로 거부한다.
+
+Git 복구 중에는 기존 Task 자원과 source operation 예약을 유지한다. Studio receipt를
+확인한 Flow가 기존 command/operation receipt에 근거를 기록하고 해당 slot 해제와
+같은 Node의 pending 전환을 원자적으로 수행한다. 원 실패 결과·intent·branch·파일을
+덮어쓰거나 no-effect로 바꾸지 않는다. 다음 claim의 `ReplacedRuns`로 원 receipt를
+찾아 같은 workspace를 사용하며, 새 model admission과 구현 산출물은 새 claim에
+귀속한다. 최초 model admission 전 실패였으므로 이전 Lane이나 호출을 만들지 않는다.
+후속 claim이 원 workspace를 여는 중 또는 admission 전에 다시 실패해도 원 allocation과
+현재 정산할 operation의 Run을 구분한다. 봉인된 predecessor와 기존 확인 receipt로 원
+workspace를 확인하며 새 할당을 만들지 않는다. 당시 workspace operation이 이미 settled여도
+현재 Run의 quarantine과 admission 부재를 확인한 뒤에만 정산한다.
+Pause·scope·budget·target 통합 fence는 계속 적용된다. 응답 유실은 같은 API 요청으로
+기존 receipt를 확인하며, Git 완료 후 Flow commit 실패도 기존 reservation을 남긴 채
+같은 receipt로 재시도한다. 별도 복구 DB, clone, migration이나 일반 Tool 복구는 없다.
+이후 Graph effect 조회와 통합 자원 정산도 원 result digest에 일치하는 확인 receipt를
+참조한다. 정산된 과거 할당을 다시 unknown으로 누적하거나 빈 자원을 no-effect로 추정하지 않는다.
+
 ## Publish와 재개
 
 Review pass 정산 전에 Studio candidate·gate·implementation과 configured target 근거를 확보하고 `SettleCommand.ReviewIntegration`으로 전달한다. Flow가 같은 branch/round의 Publish leaf와 reservation을 선택·검증하고 Review 결과와 readiness를 한 transaction에 기록한다. 정산 이후 별도의 Graph·queue 조회나 readiness callback은 없다. 이 준비는 mutation 권한이 아니다. Publish는 새 `AdmitIntegration`의 capability를 한 번 소비하고 Studio `ExecuteIntegration`에서 object staging→expected-old non-force ref update를 수행한다. Target/tree/pin 불일치나 staging 실패를 성공으로 정산하지 않는다.

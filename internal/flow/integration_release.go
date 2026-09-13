@@ -113,7 +113,7 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	out.TargetQuarantined = unknownIntent
 	// Include all history and ordinary descendants, not just managed template Nodes.
 	// An active descendant must stop first; a terminal unknown keeps its exact leases.
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,x.resources,
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.state,r.result,r.result_digest,x.resources,
  EXISTS(SELECT 1 FROM flow_gate_confirmations c WHERE c.project=r.project AND c.run_id=r.id AND c.result_digest=r.result_digest),
  (r.state='interrupted' AND r.replay_class=? AND x.run_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM flow_slots s WHERE s.project=r.project AND s.run_id=r.id)
@@ -126,9 +126,9 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 	defer rows.Close()
 	for rows.Next() {
 		var id, state string
-		var result, resources []byte
+		var result, resultDigest, resources []byte
 		var recoveredSafe, confirmed bool
-		if err := rows.Scan(&id, &state, &result, &resources, &confirmed, &recoveredSafe); err != nil {
+		if err := rows.Scan(&id, &state, &result, &resultDigest, &resources, &confirmed, &recoveredSafe); err != nil {
 			return out, err
 		}
 		if state == "running" {
@@ -140,6 +140,11 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 		if len(result) == 0 && recoveredSafe {
 			continue
 		}
+		workspaceConfirmed, err := workspaceRecoveryConfirmed(ctx, tx, e.Project, id, resultDigest)
+		if err != nil {
+			return out, err
+		}
+		confirmed = confirmed || workspaceConfirmed
 		scope, settled, err := integrationRunEffectScope(result, resources, confirmed)
 		if err != nil {
 			return out, err

@@ -59,6 +59,10 @@ func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLease
 	if err = port.Validate(ctx, c.Origin, expected.Path); err != nil {
 		return WorktreeReceipt{}, err
 	}
+	path, err := worktreeAddPath(expected)
+	if err != nil {
+		return WorktreeReceipt{}, err
+	}
 	if err = os.Mkdir(slot, 0700); errors.Is(err, os.ErrExist) {
 		return reopenWorktree(ctx, slot, expected)
 	}
@@ -69,20 +73,10 @@ func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLease
 	if err = writeWorktreeRecord(filepath.Join(slot, "intent.json"), expected); err != nil {
 		return WorktreeReceipt{}, err
 	}
-	if _, err = worktreeCommand(ctx, expected.Repository, "worktree", "add", "--lock", "--reason", expected.Owner, "-b", expected.Branch[len("refs/heads/"):], "--", expected.Path, expected.Base); err != nil {
+	if _, err = worktreeCommand(ctx, expected.Repository, "worktree", "add", "--lock", "--reason", expected.Owner, "-b", expected.Branch[len("refs/heads/"):], "--", path, expected.Base); err != nil {
 		return WorktreeReceipt{}, err
 	}
-	expected.GitDir, err = gitPhysicalPath(ctx, expected.Path, "--absolute-git-dir")
-	if err != nil {
-		return WorktreeReceipt{}, err
-	}
-	if err = validateOwnedWorktree(ctx, expected); err != nil {
-		return WorktreeReceipt{}, err
-	}
-	if err = writeWorktreeRecord(filepath.Join(slot, "receipt.json"), expected); err != nil {
-		return WorktreeReceipt{}, err
-	}
-	return expected, nil
+	return sealWorktreeAllocation(ctx, expected, port)
 }
 
 func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, string, error) {
@@ -120,12 +114,16 @@ func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, stri
 	}
 	// Only stable Run identity selects the slot: changing base/claim cannot allocate
 	// a second checkout for the same Run. Full equality is checked on reopen.
-	identity, _ := json.Marshal([]string{r.CommonDir, c.Origin.Project, c.Origin.Goal, c.Origin.Task, c.Origin.Node, c.Origin.RunID})
-	r.Owner = fmt.Sprintf("studio-worktree-%x", sha256.Sum256(identity))
+	r.Owner = worktreeOwner(r.CommonDir, c.Origin)
 	slot := filepath.Join(root, r.Owner)
 	r.Path = filepath.Join(slot, "source")
 	r.Branch = "refs/heads/studio/" + r.Owner
 	return r, slot, nil
+}
+
+func worktreeOwner(common string, o WorktreeOrigin) string {
+	identity, _ := json.Marshal([]string{common, o.Project, o.Goal, o.Task, o.Node, o.RunID})
+	return fmt.Sprintf("studio-worktree-%x", sha256.Sum256(identity))
 }
 
 func reopenWorktree(ctx context.Context, slot string, expected WorktreeReceipt) (WorktreeReceipt, error) {

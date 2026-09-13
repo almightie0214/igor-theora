@@ -61,6 +61,10 @@ func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 }
 
 func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
+	h.routes["/api/development/workspace/recover"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionWorkspaceRecoveryCommand) (any, error) {
+		path, err := s.recoverWorkspace(ctx, c)
+		return struct{ Path string }{path}, err
+	})}
 	h.routes["/api/development/gate/confirm-stopped"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionGateRecoveryCommand) (any, error) {
 		if err := s.confirmGateStopped(ctx, c); err != nil {
 			return nil, err

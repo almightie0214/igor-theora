@@ -94,6 +94,11 @@ func observeDevelopmentNode(ctx context.Context, tx *sql.Tx, project ProjectKey,
 		if err := rows.Scan(&id, &runState, &digest, &data, &confirmed); err != nil {
 			return n, err
 		}
+		workspaceConfirmed, err := workspaceRecoveryConfirmed(ctx, tx, project, id, digest)
+		if err != nil {
+			return n, err
+		}
+		confirmed = confirmed || workspaceConfirmed
 		n.RunID = id
 		if len(digest) == 32 {
 			copy(n.ResultDigest[:], digest)

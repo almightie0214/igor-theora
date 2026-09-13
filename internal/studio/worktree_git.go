@@ -13,6 +13,21 @@ import (
 	"strings"
 )
 
+// Git worktree add passes <path>/.git as GIT_DIR to its checkout child. On
+// Windows setup_explicit_git_dir rejects more than PATH_MAX-40 bytes even with
+// core.longpaths enabled. Relative input avoids that limit without relocating
+// the checkout, shortening its identity, or changing its physical lease.
+func worktreeAddPath(r WorktreeReceipt) (string, error) {
+	path := r.Path
+	if relative, err := filepath.Rel(r.Repository, r.Path); err == nil && len(relative) < len(path) {
+		path = relative
+	}
+	if runtime.GOOS == "windows" && len(filepath.ToSlash(filepath.Join(path, ".git"))) > 220 {
+		return "", errors.New("worktree Git path exceeds Windows GIT_DIR limit; choose closer repository and allocation roots")
+	}
+	return path, nil
+}
+
 // Git runs with the process owner's executable, but never inherited repository,
 // index or object overrides. Hooks cannot turn allocation into arbitrary effects.
 func worktreeCommand(ctx context.Context, repo string, args ...string) (string, error) {
