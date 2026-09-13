@@ -382,3 +382,23 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 - Role submission은 완료 판단의 입력이며 그 자체로 감독 판단을 덮지 않는다. 초과 평가가 `complete`이면 추가 실행 토큰 없이 제출을 반환한다. `advancing` / `repeated_error`이면 남은 작업을 재배정하고, Flow receipt에 묶인 `studio_token_continuations`를 보존한 뒤 같은 Run의 다음 워커 요청에 계획·교정을 전달한다. 이 receipt가 없는 임의의 완료 응답은 재개할 수 없다. `recovery_required`이면 제출을 성공으로 반환하지 않고 checkpoint·복구 설명·교정을 Flow에 전달한다. 감독의 완료 판단만 있고 Role submission은 없으면 Flow에 검증 필요 상태로 반환하며 산출물을 만들어내지 않는다. Flow는 자신의 배정 원장으로 복구 제안을 검증한 뒤 기존 retry budget과 effect 정책 안에서 새 NodeRun을 결정한다. 검증된 감독 복구는 원 작업 상태의 continuation이며 source 실행을 side-effect-free로 다시 분류하지 않는다. Flow 내부에서만 발급한 continuation 판단은 일반 replay 허가와 구분한다. strict limit을 충전하거나 실패 이력을 지우지 않으며 정상 복구 정책 소진만 기존 예외 경로에 연결한다.
 - 재시작 시 현재 저장 계약을 검증한다. 과거 개발 DB의 자동 migration·사용량 0 보정·미정산 자료 삭제는 하지 않는다.
 - 감독 종료 결과를 저장할 때 평가 식별자를 계량 정산과 함께 보존한다. Flow는 이 식별자로 자신의 원장에 기록된 복구 결정을 검증한다. 다음 Run의 현재 종료 식별자는 비우되 이전 결과·checkpoint·교정 이력·누적 소비는 보존하여 과거 평가가 새 Run의 별도 자원 중단을 승인한 것처럼 재사용되지 않게 한다.
+
+### 감독 응답의 형식 교정
+
+감독 요청은 `Assessment`의 정확한 필드 타입과 JSON 예시를 명시한다. `Evidence`와
+`Completed`는 문자열 배열이며 `Plan`, `Assumptions`, `Correction`, `Recovery` 등 설명 필드는
+문자열이다. 모델의 배열·객체를 임의의 문자열이나 숫자로 변환하거나 원 응답을 덮어쓰지 않는다.
+
+이미 수신·종료·정산된 감독 응답이 strict JSON/필드 검증에 실패하면 Studio가 같은 Run과
+frozen assessment에 새 형식 교정 invocation을 연결한다. `studio_token_corrections`는 원 평가,
+직전 invocation, 결정적인 다음 invocation identity와 형식 피드백을 append-only로 보존한다.
+`studio_token_invocations`는 최초 호출과 후속 호출을 동일한 고정 Crew/request에 연결하는 조회다.
+독립 table·view·trigger는 기존 DB에도 owner가 멱등 초기화하며 과거 row는 변환하지 않는다.
+
+원 응답과 사용량은 그대로 남고, 응답이 불명인 HTTP intent는 형식 교정 근거가 아니다.
+교정 요청 생성·응답·평가 저장 사이에 중단돼도 저장된 시도를 이어 사용하며, 원 호출을 다시
+전송하지 않는다. 교정의 모든 호출은 `token_supervision`으로 계량하고 워커 사용량·private
+continuation·대화에서 제외한다. 새 호출마다 기존 자원·quota·취소 경계를 검사하며 시도 횟수
+상한을 만들지 않는다. 유효한 최종 평가만 원 assessment identity에 한 번 기록하고 Flow의
+작업·계량 재검사와 배정 원장을 거치므로 형식 교정이나 재접속은 중복 토큰 지급 권한이 아니다.
+필드 형태가 유효한 평가의 의미·산식 오류는 이 형식 교정과 구분해 기존 검증으로 거절한다.

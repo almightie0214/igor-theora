@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
@@ -85,9 +86,17 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 		return false, err
 	}
 	assessment, err := c.conductor(ctx, request)
+	if errors.Is(err, errTokenAttemptBudget) {
+		return e.store.nativeBudgetStop(ctx, c, r)
+	}
 	if err != nil {
 		return false, err
 	}
+	return e.applyTokenAdvice(ctx, c, input, r, request, assessment)
+}
+
+// Apply evaluated advice through Flow's fenced ledger before worker continuation.
+func (e *AgentExecutor) applyTokenAdvice(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult, request budgetplan.Request, assessment budgetplan.Assessment) (bool, error) {
 	grant, err := e.store.grantTokens(ctx, c, r, request, assessment)
 	if err != nil {
 		return false, err

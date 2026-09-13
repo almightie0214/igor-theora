@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS studio_token_assessments (event TEXT PRIMARY KEY, acc
 CREATE TABLE IF NOT EXISTS studio_token_requests (invocation TEXT PRIMARY KEY, request BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS studio_token_results (event TEXT PRIMARY KEY, assessment BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS studio_token_continuations (run_id TEXT NOT NULL, invocation TEXT NOT NULL, event TEXT NOT NULL, receipt BLOB NOT NULL, PRIMARY KEY(run_id,invocation));
+CREATE TABLE IF NOT EXISTS studio_token_corrections (invocation TEXT PRIMARY KEY, event TEXT NOT NULL REFERENCES studio_token_assessments(event), previous TEXT UNIQUE NOT NULL, feedback TEXT NOT NULL);
+CREATE VIEW IF NOT EXISTS studio_token_invocations AS SELECT event,account,run_id,invocation,request,crew FROM studio_token_assessments UNION ALL SELECT a.event,a.account,a.run_id,c.invocation,a.request,a.crew FROM studio_token_corrections c JOIN studio_token_assessments a ON a.event=c.event;
+CREATE TRIGGER IF NOT EXISTS studio_token_corrections_no_update BEFORE UPDATE ON studio_token_corrections BEGIN SELECT RAISE(ABORT,'immutable token correction'); END;
+CREATE TRIGGER IF NOT EXISTS studio_token_corrections_no_delete BEFORE DELETE ON studio_token_corrections BEGIN SELECT RAISE(ABORT,'immutable token correction'); END;
 CREATE TRIGGER IF NOT EXISTS studio_token_continuations_no_update BEFORE UPDATE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
 CREATE TRIGGER IF NOT EXISTS studio_token_continuations_no_delete BEFORE DELETE ON studio_token_continuations BEGIN SELECT RAISE(ABORT,'immutable submission continuation'); END;
 CREATE TRIGGER IF NOT EXISTS studio_token_checks_no_update BEFORE UPDATE ON studio_token_checks BEGIN SELECT RAISE(ABORT,'immutable token check'); END;
@@ -92,7 +96,7 @@ func (s *Store) prepareTokenAssessment(ctx context.Context, c LoopCommand, reque
 }
 
 func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation string) (raw []byte, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_assessments WHERE invocation=? AND run_id=?`, invocation, run).Scan(&raw)
+	err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_invocations WHERE invocation=? AND run_id=?`, invocation, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -101,7 +105,7 @@ func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation s
 
 func validateTokenRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_token_assessments a ON a.invocation=p.invocation WHERE a.run_id=? AND p.invocation=?`, c.Run, c.Request.ID).Scan(&raw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_token_invocations a ON a.invocation=p.invocation WHERE a.run_id=? AND p.invocation=?`, c.Run, c.Request.ID).Scan(&raw); err != nil {
 		return err
 	}
 	expected, _ := json.Marshal(c.Request)
