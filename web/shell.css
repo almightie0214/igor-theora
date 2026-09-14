@@ -1776,7 +1776,7 @@ main {
 .task-detail-key { font-size: 12px; font-weight: 650; color: var(--accent); letter-spacing: .04em; }
 .run-detail [role="tablist"] { gap: 20px; margin-bottom: 12px; }
 .run-detail [role="tab"] { min-height: 42px; padding: 8px 0; font-size: 14px; font-weight: 600; }
-.run-detail [data-specification] { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; }
+.run-detail [data-specification] { white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
 .run-toolbar { display: flex; align-items: end; gap: 8px; }
 .run-toolbar select { flex: 1; min-width: 0; }
 .run-detail select { font-size: 12px; min-height: 36px; }
@@ -1819,6 +1819,24 @@ summary.log-entry-head::-webkit-details-marker { display: none; }
 .log-prose ul { padding-left: 18px; margin: 3px 0; }
 .log-prose code { font-size: 11px; background: var(--surface-subtle); padding: 0 3px; }
 .log-prose a { color: var(--accent); text-decoration: underline; }
+.log-prose h1 { font-size: 19px; margin: 12px 0 6px; }
+.log-prose h2 { font-size: 17px; margin: 10px 0 5px; }
+.log-prose h3 { font-size: 15px; margin: 8px 0 4px; }
+.log-prose h4, .log-prose h5 { font-size: 13px; margin: 6px 0 3px; }
+.log-prose > :first-child { margin-top: 0; }
+.log-prose ol { padding-left: 22px; margin: 3px 0; }
+.log-prose li > p { margin: 0; }
+.log-prose blockquote { margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.log-prose hr { margin: 10px 0; border: 0; border-top: 1px solid var(--border); }
+.log-prose pre code { padding: 0; background: none; font: inherit; }
+.log-prose .markdown-literal { white-space: pre-wrap; }
+.markdown-task { list-style: none; }
+.markdown-task > input { float: left; margin: 3px 6px 0 -18px; }
+.markdown-table { overflow-x: auto; max-width: 100%; margin: 6px 0; }
+.markdown-table table { border-collapse: collapse; width: 100%; font-size: inherit; }
+.markdown-table th, .markdown-table td { padding: 5px 8px; border: 1px solid var(--border); vertical-align: top; min-width: 70px; }
+.markdown-table th { background: var(--surface-subtle); font-weight: 600; }
+.run-detail [data-specification] > .log-prose { font-size: 14px; line-height: 1.6; }
 .log-code { font: 11px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px; background: var(--surface-subtle); border-radius: 3px; margin: 3px 0; }
 .log-notice { margin: 0; padding: 0; }
 .log-notice > .log-entry-head { grid-template-columns: 8ch minmax(60px, 150px) minmax(0, 1fr); padding-left: 24px; }

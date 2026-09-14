@@ -79,7 +79,7 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 ## Task 상세 · 과거 Run · 검토 evidence
 
-[`run-detail.js`](run-detail.js)는 Task 코드·제목 아래에 상세정보·작업 로그 두 탭을 제공한다. 상세정보는 Task.Description 원문이며 작업 로그에는 실행 선택기와 자동 조회되는 연속 출력만 있다. 실행·단계·시도·상태는 드롭다운에서 표시하며 중복 라벨, 호출별 카드와 수동 갱신 조작부는 제공하지 않는다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시한다. 자동 이력 갱신과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
+[`run-detail.js`](run-detail.js)는 Task 코드·제목 아래에 상세정보·작업 로그 두 탭을 제공한다. 상세정보는 Task.Description 원문을 공통 마크다운 렌더러로 표시한 내용이며 작업 로그에는 실행 선택기와 자동 조회되는 연속 출력만 있다. 실행·단계·시도·상태는 드롭다운에서 표시하며 중복 라벨, 호출별 카드와 수동 갱신 조작부는 제공하지 않는다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시한다. 자동 이력 갱신과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
 
 상세 API는 기존 session/Origin/Project fence 아래의 read-only POST다. 공통 identity는 `{Project, Goal, Run}`이며 Agent 조회에는 `Agent`와 `Limit`(1–100)을 추가한다. Browser가 Lane·Room·파일 경로를 지정하지 않는다.
 
@@ -176,3 +176,7 @@ Focused HTTP 검증은 `go test ./internal/bridge -run TestLocalAPI -count=1`이
 운영 UI 전체에서 원본 JSON을 펼치는 기술 진단과 기술 정보 탭을 제공하지 않는다. 작업 상세·진행 로그·메모·계정 선택 기록 모두에 적용한다. 우측 패널은 Task 코드·제목과 상세정보/작업 로그 두 탭으로 구성한다. 상세정보는 Task.Description 설계서 원문을 표시한다. 작업 로그는 실행 선택기와 연속 응답·도구 출력을 제공하며, 별도 실행 결과·검토와 메모 영역을 포함하지 않는다.
 
 상세 패널은 중앙 작업 영역의 최소 공간을 남기면서 최대 1,000px까지 넓힐 수 있다. 저장한 너비도 같은 상한을 사용한다. 일반·전체화면 모두 shell을 viewport 높이에 고정하고 탐색·작업·상세의 내부 영역이 스크롤을 소유한다. 좁은 화면에서는 main 내부 스크롤로 접근성을 유지하며 문서 전체를 늘리지 않는다.
+
+로그 본문과 상세정보는 같은 GFM 렌더러로 제목·강조·인용·번호/중첩/체크 목록·표·코드블록을 표시한다. 일반 줄바꿈은 시각적 개행으로 보존하며 추가 빈 줄과 코드 내부 공백도 유지한다. HTML은 텍스트로만 표시하고 위험한 URL은 링크로 만들지 않는다. 이미지는 자동으로 외부에 요청하지 않고 대체 텍스트 링크로 표시한다. 접힌 미리보기만 서식 기호를 제외한 한 줄 텍스트로 압축하며 저장된 원문은 바꾸지 않는다.
+
+마크다운 토큰화는 npm `marked@18.0.13`의 `lib/marked.esm.js`를 변경 없이 보관한 [`marked.js`](marked.js)를 사용한다. 라이선스는 [`MARKED-LICENSE.txt`](MARKED-LICENSE.txt)이며 원본 npm tarball SHA-1은 `f642286759fcd640b29c1ea7b0d964a63afc01e3`이다. CDN이나 실행 중 npm 의존성 없이 Go 정적 asset에 포함된다. `log-text.js`는 파서 HTML 출력을 사용하지 않고 허용한 토큰에서 안전한 DOM을 만든다.
