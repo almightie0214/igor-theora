@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { text, technical, eventLabel, renderLog } from './run-evidence.js';
+import { text, eventLabel, renderLog } from './run-evidence.js';
 
 // Keep the reader DOM across query/loading and tab changes. Only presentation
 // positions are persisted; logs/receipts themselves are always owner queries.
@@ -36,7 +36,7 @@ export function createProgressView(model, identity) {
         const button = text('button', '응답·출력 읽기'); button.type = 'button';
         button.addEventListener('click', () => { dispatches.add(match[1]); persist(); void model.openLog(match[1]); }); card.append(button);
       }
-      card.append(logHost, technical(event));
+      card.append(logHost);
       card.addEventListener('toggle', () => { if (card.open) expanded.add(event.Sequence); else expanded.delete(event.Sequence); persist(); });
       cards.set(event.Sequence, { card, logHost, dispatch: match?.[1] }); viewport.append(card);
     }
@@ -59,6 +59,10 @@ export function createProgressView(model, identity) {
     while (ownsSelection() && model.agent?.More && model.agent.Next < loaded) {
       const before = model.agent.Next; await model.moreEvents();
       if (model.error || model.agent?.Next === before) break;
+    }
+    if (!dispatches.size) {
+      const latest = [...cards.values()].filter(value => value.dispatch).at(-1);
+      if (latest) { latest.card.open = true; expanded.add(Number(latest.card.dataset.sequence)); dispatches.add(latest.dispatch); }
     }
     for (const dispatch of dispatches) {
       if (!ownsSelection() || model.error) break;

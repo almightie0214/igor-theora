@@ -100,6 +100,16 @@ try {
     await evaluate('window.originalFetch = window.fetch');
     await testScopeBrowser(evaluate, command);
     assert.deepEqual(errors, []);
+  } else if (process.env.RUN_UI_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testRunBrowser(evaluate, command);
+    await testRunReaderBrowser(evaluate, command, scratch);
+    await evaluate('sessionStorage.clear()');
+    await testLaneMessagesBrowser(evaluate);
+    await evaluate('sessionStorage.clear()');
+    await testRotationSettingsBrowser(evaluate, command);
+    assert.deepEqual(errors, []);
   } else if (process.env.EXECUTION_UX_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }

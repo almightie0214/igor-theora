@@ -1,9 +1,6 @@
 // Public owner evidence is rendered as text. Private context and wire data are
 // never fetched; result receipt presence alone is not a review/publish verdict.
 export const text = (tag, value) => { const node = document.createElement(tag); if (value !== undefined) node.textContent = value; return node; };
-export function technical(data) {
-  const details = text('details'); details.append(text('summary', '기술 진단'), text('pre', JSON.stringify(data, null, 2))); return details;
-}
 export function output(value, label = '전체 출력') {
   const root = text('section'); root.className = 'readable-output';
   const body = String(value || '');
@@ -48,7 +45,7 @@ export function renderResults(panel, detail, agent) {
       card.append(text('h4', `구조 검사 · ${outcomeLabel(evidence.Outcome)}`));
     } else if (kind === 'flow.development.publication_result' && evidence) {
       card.append(text('h4', '게시 대상 확인 기록'), text('p', `대상: ${evidence.TargetRef} · 확인한 commit: ${evidence.ObservedHead}`));
-    } else card.append(text('h4', '결과물 기록'), text('p', '이 결과물은 읽기용 요약을 제공하지 않습니다. 기술 정보에서 출처를 확인하세요.'));
+    } else card.append(text('h4', '결과물 기록'), text('p', '결과물이 저장되었습니다. 읽기용 요약은 제공되지 않습니다.'));
     panel.append(card);
   }
   if (!detail.Artifacts?.length) panel.append(text('p', '이 시도의 결과물이 아직 없습니다. 다른 단계·검토 회차는 실행 이력에서 선택하세요.'));
@@ -73,5 +70,4 @@ export function renderLog(panel, log) {
   for (const record of log.Records || []) {
     if (record.Kind === 'confirmation') panel.append(text('p', `사후 확인 · ${record.Effect || '사용량 보완'} · ${record.EvidenceReference}`));
   }
-  panel.append(technical(log));
 }

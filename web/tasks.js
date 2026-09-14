@@ -83,7 +83,7 @@ export function mountTasks(shell) {
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
   const laneMessages = new Map();
-  const graph = taskGraphView(shell, root, goal => api('/api/flow/runtime/query', { Project: model.project, Goal: goal }), next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
+  const graph = taskGraphView(shell, root, next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
   const taskList = taskListView(graph);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;

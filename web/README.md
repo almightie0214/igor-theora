@@ -79,7 +79,7 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 ## Task 상세 · 과거 Run · 검토 evidence
 
-[`run-detail.js`](run-detail.js)는 Task header 아래에 NodeRun/AgentRun selector와 개요·전체 로그·Agent Lane·checkpoint·manifest·변경·검토 탭을 제공한다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시하며 Graph revision·attempt/retry ordinal·review round를 별도로 표시한다. 이력 새로고침과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
+[`run-detail.js`](run-detail.js)는 Task 코드·제목 아래에 상세정보·작업 로그 두 탭을 제공한다. 상세정보는 Task.Description 원문이며 작업 로그 안에 실행 선택기와 읽기용 출력·결과·메모가 있다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시하며 Graph revision·attempt/retry ordinal·review round를 별도로 표시한다. 이력 새로고침과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
 
 상세 API는 기존 session/Origin/Project fence 아래의 read-only POST다. 공통 identity는 `{Project, Goal, Run}`이며 Agent 조회에는 `Agent`와 `Limit`(1–100)을 추가한다. Browser가 Lane·Room·파일 경로를 지정하지 않는다.
 
@@ -88,7 +88,7 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 - `/api/run/log/query` → `studio.Store.QueryRunLog`: `Dispatch` identity를 같은 AgentRun에서 확인하고 durable invocation event와 result를 표시한다. Request instructions/content, grant binding, wire bytes와 protected private continuation은 반환하지 않는다. `Response`는 동일 owner snapshot에서 확인한 durable response row 존재 여부다. Intent만 있으면 미확정이며, 저장된 response라도 정규화 `Result`는 `null`일 수 있다. `NoDispatch`는 확정된 전송 없음을, `StreamFailure`/`HTTPError`는 안전한 실패 관측을 별도로 표시한다. Response 저장만으로 원격 effect 성공을 단정하지 않는다. Provider가 저장하지 않은 원문/시각은 만들어내지 않는다. 전체 로그 탭은 보존된 공개 invocation 원문을 reference별로 탐색하며 secret/private 원본 전체를 뜻하지 않는다.
 - `/api/run/checkpoints/query` → `studio.Store.QueryRunCheckpoints`: `Step`/`Next`로 진행 관측의 counter/action/source identity를 조회한다. 첫 요청의 `Step`은 생략 또는 `null`이며 step 0도 포함한다. 이후에는 응답 `Next`를 그대로 보내며 `Step: 0`은 step 0 이후를 뜻한다. 빈 첫 page의 `Next`는 `null`이다. Private context·guidance·임의 continuation checkpoint bytes는 비공개다.
 
-변경·검토 탭은 해당 Run의 gate/findings/exact ref evidence를 expandable 원본 영역으로 제공한다. 다른 단계의 receipt는 해당 NodeRun으로 이동해 확인한다. C/H/M과 structural stdout/stderr는 Reviewer AgentRun의 봉인된 packet에서 읽으며 현재 Crew 설정으로 재구성하지 않는다. 지원하지 않는 Artifact payload는 binding/digest/source만 표시하고 임의 파일 읽기를 제공하지 않는다. 메시지 접수는 아래 별도 Studio owner command로 처리하며 evidence 조회가 전달 성공을 만들어내지 않는다.
+작업 로그의 접힌 실행 결과·검토는 해당 Run의 검사 결과·지적사항·게시 근거를 읽기용으로 제공한다. 다른 단계의 receipt는 해당 NodeRun으로 이동해 확인한다. C/H/M과 structural stdout/stderr는 Reviewer AgentRun의 봉인된 packet에서 읽으며 현재 Crew 설정으로 재구성하지 않는다. 읽기용 요약이 없는 결과물은 저장 여부만 표시한다. 메시지 접수는 아래 별도 Studio owner command로 처리하며 evidence 조회가 전달 성공을 만들어내지 않는다.
 
 `test-run-detail.mjs`는 과거/현재 identity·늦은 응답·page 중복·revision mismatch를, `test-run-browser.mjs`는 `mountTasks → createAPI → fetch`의 인증된 transport와 다섯 상세 query allowlist, step 0 pagination·NoDispatch 표시, native 탭 키보드·320px·원문 HTML escape·checkpoint·C/H/M·refresh 선택 보존과 query-only 동작을 확인한다. 실제 owner 검증은 `go test ./internal/flow ./internal/studio ./internal/bridge -run "TestRunDetail|TestLocalAPIRunDetail" -count=1`이다. Retry 이후 과거 결과, review round/findings reopen, publication authority 제외, checkpoint paging과 Windows native dispatch 원문 private boundary를 검사한다. 브라우저 transport fixture는 실제 전체 backend acceptance를 대신하지 않는다.
 
@@ -172,3 +172,5 @@ Focused HTTP 검증은 `go test ./internal/bridge -run TestLocalAPI -count=1`이
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
 `scope-model.js`의 `start()`가 선택한 작업의 최신 Flow preview를 읽고 동일 digest로 실행 범위를 저장한다. 작업별 승인 패널과 기술 진단을 표시하지 않는다. 선택 변경·중복 클릭·응답 유실을 검증하며, 유실 시 기존 command만 재전송한다.
+
+운영 UI 전체에서 원본 JSON을 펼치는 기술 진단과 기술 정보 탭을 제공하지 않는다. 작업 상세·진행 로그·메모·계정 선택 기록 모두에 적용한다. 우측 패널은 Task 코드·제목과 상세정보/작업 로그 두 탭으로 구성한다. 상세정보는 Task.Description 설계서 원문을 표시한다. 오류와 남은 작업, 응답·도구 출력, 검토 결과와 메모는 작업 로그에서 제공한다.

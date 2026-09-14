@@ -42,7 +42,7 @@ export function mountShell(root) {
         <div class="freshness" role="status" aria-live="polite"><strong data-freshness>데이터 미연결</strong><span data-freshness-reason>프로젝트 연결 후 작업을 조회할 수 있습니다.</span></div>
         <section data-view="work" class="work-page" aria-label="작업 공간">
           <section class="scope-bar" aria-label="실행 범위"><div data-slot="scope"></div></section>
-          <div class="work-layout"><section class="task-area" aria-label="목표와 작업"><div data-slot="tasks"></div></section><section class="detail-area" aria-labelledby="detail-heading" hidden><header class="inspector-heading"><span class="eyebrow">TASK INSPECTOR</span><button class="iconbutton" data-close-detail type="button" aria-label="상세 닫기">${icon("x")}</button><h2 id="detail-heading" tabindex="-1">작업 상세</h2></header><div data-slot="detail"></div></section></div>
+          <div class="work-layout"><section class="task-area" aria-label="목표와 작업"><div data-slot="tasks"></div></section><section class="detail-area" aria-labelledby="detail-heading" hidden><header class="inspector-heading"><span class="eyebrow">TASK INSPECTOR</span><button class="iconbutton" data-close-detail type="button" aria-label="상세 닫기">${icon("x")}</button><h2 id="detail-heading" class="sr-only" tabindex="-1">작업 상세</h2></header><div data-slot="detail"></div></section></div>
         </section>
         <section data-view="history" class="pagecontent" aria-label="Agent 및 실행 이력" hidden><div data-slot="history" class="empty-state"><h2>실행 이력 조회 전</h2><p>프로젝트 연결 후 현재·과거 실행을 조회할 수 있습니다.</p></div></section>
         <section data-view="settings" class="pagecontent" aria-label="설정" hidden>${settingsMarkup()}</section>
@@ -164,7 +164,7 @@ export function mountShell(root) {
       if (page !== "work") navigate("work");
       detail.hidden = false; detailOpen = true; saveNavigation();
       panels.detailChanged(true);
-      const heading = root.querySelector("#detail-heading");
+      const heading = root.querySelector("#selected-task-heading") || root.querySelector("#detail-heading");
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({
         block: "nearest",

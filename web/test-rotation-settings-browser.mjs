@@ -11,6 +11,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
     window.rotationView = mountRotationSettings(shell);
     window.rotationCalls = []; window.rotationReceipts = {}; window.rotationLost = true; window.rotationStale = false;
     window.rotationPolicy = { Provider: 'openai', Revision: 0, Mode: 'continuity' };
+    window.rotationOriginalFetch = window.fetch;
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); rotationCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
@@ -59,11 +60,13 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   await waitFor('document.querySelectorAll("[data-selection-list] > details").length === 2');
   assert.equal(await evaluate('document.querySelector("[data-selection-list] script") !== null'), false);
   assert.equal(await evaluate('document.body.textContent.includes("private-diagnostic")'), false);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-selection-list]").parentElement.textContent'), /기술 진단|기술 정보/);
+  assert.equal(await evaluate('document.querySelector("[data-rotation-receipt]")'), null);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.equal(await evaluate('(Object.keys(localStorage).filter(key => key !== "theora.display").length + Object.keys(sessionStorage).filter(key => !key.startsWith("theora.recovery:")).length)'), 0);
   assert.equal(await evaluate('rotationCalls.some(([r]) => /claim|dispatch|settle|release/.test(r))'), false);
   assert.equal(await evaluate('rotationCalls.some(([r])=>r==="/api/crew/publish")'), false, 'saving rotation never silently rewrites pinned roles');
-  await evaluate('window.fetch = originalFetch');
+  await evaluate('window.fetch = rotationOriginalFetch');
   console.log('PASS: rotation browser CAS, duplicate, retry/navigation, stale draft, resources/paging, XSS and 320px');
 }

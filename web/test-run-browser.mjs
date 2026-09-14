@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 export async function testRunBrowser(evaluate, command) {
+  await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 946, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
@@ -11,6 +14,7 @@ export async function testRunBrowser(evaluate, command) {
     const runs = [run('old',1), run('new',2)];
     const bundle = { Project: 'p', ID: 'g', Key: 'goal', Objective: 'Run history fixture', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Key: 'task', Objective: 'Review task', Graph: { Nodes: [{ ID: 'review', Key: 'Review' }] } }], Edges: [] };
     bundle.Tasks.push({ ID: 'other', Key: 'other', Objective: 'Other task', Graph: { Nodes: [{ ID: 'other-node', Key: 'Other' }] } });
+    bundle.Tasks[0].Description = '설계 목적: 실행 이력과 검토 결과를 확인합니다.\\n입력: <script>설계 원문</script>\\n완료 조건: 현재 실행과 과거 실행의 로그를 구별합니다.';
     const api = async (route,q) => {
       detailCalls.push([route,q]);
       if (route === '/api/flow/tasks/query') return { Project: 'p', Goals: [{ Bundle: bundle, State: 'active', Tasks: { t: 'succeeded' } }] };
@@ -42,25 +46,31 @@ export async function testRunBrowser(evaluate, command) {
   await wait('!!document.querySelector("[data-task=t]")');
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3');
+  assert.equal(await evaluate('document.querySelector(".task-detail-title").textContent'), 'taskReview task');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['상세정보', '작업 로그']);
+  assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
+  assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
+  assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=detail]").innerText'), /선행:|후속:|작업 단계와 대기 이유|기술 진단/);
+  const designShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(process.env.TASK_TMP, 'task-detail-design.png'), Buffer.from(designShot.data, 'base64'));
   await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
   await wait('document.querySelector("[data-panel]").textContent.includes("검토 3회")');
   assert.match(await evaluate('document.querySelector("[data-run-identity]").textContent'), /과거/);
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate('document.querySelector("#run-tab-2").click()');
+  await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector("[data-results]").open=true');
   assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /C-old/);
   assert.equal(await evaluate('document.querySelector("[data-panel] img") === null'), true);
-  await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector("[data-panel] details button").click()');
-  await wait('document.querySelector("[data-panel]").textContent.includes("event-old")');
+  await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector(".progress-log details button").click()');
+  await wait('document.querySelector("[data-panel]").textContent.includes("private HTML is text")');
   assert.equal(await evaluate('document.querySelector("[data-panel] script") === null'), true);
-  await evaluate('window.detailNoDispatch = true; document.querySelector("[data-panel] details button").click()');
+  await evaluate('window.detailNoDispatch = true; document.querySelector(".progress-log details button").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("전송 없음 확정")');
   assert.equal(await evaluate('document.querySelector("[data-panel] h4").textContent.includes("미확정")'), false);
-  await evaluate('document.querySelector("#run-tab-3").click(); document.querySelector("[data-panel] button").click()');
-  await wait('document.querySelector("[data-panel]").textContent.includes("suspend")');
-  await evaluate('[...document.querySelectorAll("[data-panel] button")].find(b => b.textContent === "다음 기록").click()');
-  await wait('document.querySelector("[data-panel]").textContent.includes("renew")');
-  await evaluate('document.querySelector("#run-tab-3").focus()');
+  assert.equal(await evaluate('document.querySelector("#run-tab-3")'), null);
+  assert.doesNotMatch(await evaluate('document.querySelector(".run-detail").textContent'), /기술 진단|기술 정보|실행·결과 원본/);
+  await evaluate('document.querySelector("#run-tab-1").focus()');
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
   assert.equal(await evaluate('document.activeElement.id'), 'run-tab-0');
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-selected")'), 'true');
@@ -70,7 +80,8 @@ export async function testRunBrowser(evaluate, command) {
   await wait('!document.querySelector("[data-run]").disabled');
   assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'old');
   assert.equal(await evaluate('detailCalls.every(([r])=>r.endsWith("/query"))'), true);
-  assert.equal(await evaluate('["/api/execution/query", "/api/run/query", "/api/run/agent/query", "/api/run/log/query", "/api/run/checkpoints/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
+  assert.equal(await evaluate('["/api/execution/query", "/api/run/query", "/api/run/agent/query", "/api/run/log/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
+  assert.equal(await evaluate('detailCalls.some(([r]) => r === "/api/run/checkpoints/query")'), false);
   await evaluate('document.querySelector("[data-agent]").value="agent-old"; document.querySelector("[data-agent]").dispatchEvent(new Event("change"))');
   await wait('!document.querySelector("[data-agent]").disabled');
   await evaluate('document.querySelector("#run-tab-1").click(); const b=document.querySelector("[data-message-control=body]"); b.value="<img src=x onerror=alert(1)>"; b.dispatchEvent(new Event("input")); document.querySelector("[data-message-control=submit]").click()');

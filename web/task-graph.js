@@ -1,6 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { stageLabel, nodeStage } from './task-graph-model.js';
-import { taskIdentity, selectEndpoint, relations, graphLayout, runtimeReasons, taskStatus, reasonText, lifecycleLabel, runStatus } from './task-graph-model.js';
+import { taskIdentity, selectEndpoint, relations, graphLayout, taskStatus, lifecycleLabel } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
 import { icon } from './lucide.js';
@@ -21,7 +20,7 @@ let canvasIdentity = 0;
 
 // Shares draft identities between list and Graph. All execution evidence is read
 // through the owner API; selection never publishes, previews or approves a scope.
-export function taskGraphView(shell, root, queryRuntime, selectionChanged = () => {}, queryEvidence, laneMessages) {
+export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvidence, laneMessages) {
   let disposeDetail = () => {};
   let detailIdentity, detailState;
   const selected = new Set();
@@ -29,7 +28,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   function persist() { try { recovery?.write({ selected:[...selected], active }); } catch {} }
   const viewportStates = new Map();
   let viewports = [];
-  let snapshot, active, generation = 0, statusGeneration = 0;
+  let snapshot, active, statusGeneration = 0;
   const observations = new Map();
   const status = (goal, task) => {
     const observation = observations.get(goal.Bundle.ID);
@@ -201,50 +200,20 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     }
   }
 
-  async function detail(goal, task) {
-    const version = ++generation;
+  function detail(goal, task) {
     const previous = disposeDetail();
     const identity = taskIdentity(goal.Bundle.ID, task.ID);
     detailState = identity === detailIdentity ? previous : undefined;
     detailIdentity = identity;
     const container = shell.slot('detail');
-    const r = relations(goal.Bundle, task.ID);
-    const names = ids => ids.map(id => goal.Bundle.Tasks.find(t => t.ID === id)?.Objective || id).join(', ') || '없음';
-    container.replaceChildren(element('h3', task.Objective), element('p', `상태: ${status(goal, task.ID).text}`),
-      element('p', `선행: ${names(r.before)}`), element('p', `후속: ${names(r.after)}`), element('p', `의존성상 병렬 가능: ${names(r.parallel)}`),
-      element('h3', '작업 단계'));
-    container.children[1].dataset.taskStatus = task.ID;
-    container.children[1].dataset.goal = goal.Bundle.ID;
-    const overview = element('div', undefined, 'task-overview');
-    const existing = [...container.children];
-    overview.append(...existing.slice(1, 5));
-    const execution = element('details', undefined, 'runtime-details');
-    execution.append(element('summary', '작업 단계와 대기 이유'), ...existing.slice(5));
-    container.append(overview, execution);
-    const evidence = element('div', 'Flow 내부 단계·대기 이유 조회 중');
-    evidence.setAttribute('role', 'status');
-    execution.append(evidence);
-    const recovery = element('div'); recovery.dataset.recovery = '';
-    container.append(recovery); paintRecovery();
+    const heading = element('h3', undefined, 'task-detail-title');
+    heading.id = 'selected-task-heading'; heading.tabIndex = -1;
+    heading.append(element('span', task.Key, 'task-detail-key'), element('span', task.Objective));
+    container.replaceChildren(heading);
     if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, detailState, laneMessages);
-    try {
-      const runtime = await queryRuntime(goal.Bundle.ID);
-      if (version !== generation) return;
-      const b = runtime?.Snapshot?.Bundle;
-      if (b?.Project !== snapshot.Project || b?.ID !== goal.Bundle.ID || b?.Graph.ID !== goal.Bundle.Graph.ID || b?.Graph.Revision !== goal.Bundle.Graph.Revision) throw new Error('stale');
-      evidence.replaceChildren();
-      const reasons = runtimeReasons(runtime, task.ID);
-      if (reasons.length) evidence.append(element('p', reasons.map(reasonText).join(' ')));
-      for (const node of task.Graph.Nodes) {
-        const state = runtime.Frontier?.Nodes?.[node.ID];
-        const run = runtime.Nodes?.[node.ID];
-        evidence.append(element('p', `${stageLabel(nodeStage(task.Graph, node))} · ${lifecycleLabel(state?.State)} · ${runStatus({ State: run?.RunState, SlotState: run?.SlotState })}`));
-      }
-    } catch {
-      if (version === generation) evidence.textContent = '작업 단계와 대기 이유를 불러오지 못했습니다. 목록을 새로고침하고 작업을 다시 선택하세요.';
-    }
+    else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
+    paintRecovery();
   }
-
   function button(goal, task) {
     const node = element('div', undefined, 'task-node');
     const body = element('button', undefined, 'task-body');
@@ -391,7 +360,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
         if (task) { void detail(goal, task); shell.restoreDetail?.(); }
-        else { generation++; disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
+        else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();
     },
