@@ -70,7 +70,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   await frame();
   await key('left', 'End'); assert.equal(await width('left'), 360);
   await key('left', 'Home'); assert.equal(await width('left'), 180);
-  await key('right', 'End'); assert.equal(await width('right'), 560);
+  await key('right', 'End'); assert.equal(await width('right'), await evaluate('Number(document.querySelector(".panel-separator-right").getAttribute("aria-valuemax"))')); assert.ok(await width('right') > 560);
   await key('right', 'Home'); assert.equal(await width('right'), 280);
   await key('right', 'ArrowLeft'); assert.equal(await width('right'), 290);
   await resetWidths(); await frame();
@@ -123,7 +123,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     if (readDisplayPreferences().leftWidth !== 210) throw Error('corruption');
     saveDisplayPreferences({ leftWidth: -100, rightWidth: 9999, theme: 'invalid', bearer: 'never-store' });
     const stored = JSON.parse(localStorage.getItem('theora.display'));
-    if (stored.leftWidth !== 180 || stored.rightWidth !== 560 || stored.bearer) throw Error('allowlist');
+    if (stored.leftWidth !== 180 || stored.rightWidth !== 1000 || stored.bearer) throw Error('allowlist');
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = () => { throw Error('denied'); };
     try { saveDisplayPreferences({ mode: 'list' }); } finally { Storage.prototype.setItem = original; }

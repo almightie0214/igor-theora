@@ -21,12 +21,12 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{call:{name:'workspace.patch',arguments:{files:{}}}},{text:JSON.stringify({contract:'implementation_result',summary:'잘못된 형식 뒤에도 보이는 보고',findings:{}})}]}});
     return {budget,tools,safe,text:root.textContent,strong:root.querySelector('strong')?.textContent,code:root.querySelector('.log-prose code')?.textContent};
   })()`);
-  assert.equal(result.budget, '작업 예산 산정 응답 수신');
-  assert.match(result.tools[0].text, /파일 읽기AGENTS.md완료/);
-  assert.match(result.tools[1].text, /명령 실행git status --short실패/);
-  assert.equal(result.tools[1].open, true);
+  assert.match(result.budget, /예산 감독작업 예산 산정 응답 수신/);
+  assert.match(result.tools[0].text, /workspace.readAGENTS.md완료/);
+  assert.match(result.tools[1].text, /process.rungit status --short실패/);
+  assert.equal(result.tools[1].open, false);
   assert.match(result.tools[1].text, /executable not found.*일부 출력/s);
-  assert.match(result.tools[2].text, /요청됨 · 결과 대기/);
+  assert.match(result.tools[2].text, /결과 대기/);
   assert.equal(result.safe, true);
   assert.equal(result.strong, '기존 계약');
   assert.equal(result.code, 'AGENTS.md');

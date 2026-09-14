@@ -1,3 +1,4 @@
+import { testLogLayoutBrowser } from './test-log-layout-browser.mjs';
 import { testLogPresentationBrowser } from './test-log-presentation-browser.mjs';
 import { testRecoveryBrowser } from './test-recovery-browser.mjs';
 import { testGoalAuthoringBrowser } from './test-goal-authoring-browser.mjs';
@@ -90,7 +91,13 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
-  if (process.env.GRAPH_ONLY) {
+  if (process.env.LOG_LAYOUT_ONLY) {
+    await command('Page.navigate', {url:origin});
+    for(let i=0;i<100;i++){if(await evaluate('!!document.querySelector("[data-page]")'))break;await new Promise(r=>setTimeout(r,50));}
+    await testPanelsBrowser(evaluate, command, scratch);
+    await testLogLayoutBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors,[]);
+  } else if (process.env.GRAPH_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testGraphBrowser(evaluate, command);
@@ -107,6 +114,7 @@ try {
     await testRunBrowser(evaluate, command);
     await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
+    await testLogLayoutBrowser(evaluate, command, scratch);
     await evaluate('sessionStorage.clear()');
     await testLaneMessagesBrowser(evaluate);
     await evaluate('sessionStorage.clear()');

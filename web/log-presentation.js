@@ -5,27 +5,26 @@ const statuses = { succeeded: '완료', failed: '실패', effect_unknown: '실�
 const tools = { 'workspace.read': ['파일 읽기', '↳'], 'workspace.write': ['파일 작성', '+'], 'workspace.patch': ['파일 수정', '±'], 'source.read': ['출력 더 읽기', '↳'], 'process.run': ['명령 실행', '›_'], 'tool.request': ['도구 권한 요청', '↗'] };
 const contracts = new Set(['implementation_result', 'findings_and_verdict', 'revised_artifact', 'repair_proposal']);
 
-export function renderLogBody(panel, log) {
-  if (log.NoDispatch) notice(panel, '전송 없음 확정');
-  if (log.HTTPError || log.StreamFailure) notice(panel, '모델 응답 오류 · 계정·연결을 확인하세요.', true);
+export function renderLogBody(panel, log, context = {}) {
+  const message = (value, error = false) => notice(panel, value, error, { ...context, speaker: log.OutputContract === 'token_assessment' ? '예산 감독' : 'Studio' });
+  if (log.NoDispatch) message('전송 없음 확정');
+  if (log.HTTPError || log.StreamFailure) message('모델 응답 오류 · 계정·연결을 확인하세요.', true);
   if (log.OutputContract === 'token_assessment') {
-    if (!log.NoDispatch) notice(panel, log.Response ? '작업 예산 산정 응답 수신' : '작업 예산 산정 중…');
+    if (!log.NoDispatch) message(log.Response ? '작업 예산 산정 응답 수신' : '작업 예산 산정 중…');
     return;
   }
   const contents = log.Result?.content?.length ? log.Result.content : (log.Events || []).filter(e => e.kind === 'content' && e.content).map(e => e.content);
   const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status, output: r.Output, error: r.Error, output_encoding: r.OutputEncoding, size: r.Size, truncated: r.Truncated }]));
   for (const c of contents) if (c.result && !results.has(c.result.call)) results.set(c.result.call, c.result);
   const calls = new Set(contents.filter(c => c.call).map(c => c.call.id));
-  let speaker;
   for (const content of contents) {
     if (content.text) {
-      const name = content.role === 'user' ? '사용자' : '에이전트';
-      if (speaker !== name) { panel.append(node('div', name, 'log-speaker')); speaker = name; }
+      const name = content.role === 'user' ? '사용자' : context.speaker || '에이전트';
       const body = submittedText(content.text, log.OutputContract);
-      const section = node('section', undefined, 'readable-output log-message'); section.append(logText(body)); panel.append(section);
+      panel.append(messageRow(body, { ...context, speaker: name }));
     }
-    if (content.call) { panel.append(toolRow(content.call, results.get(content.call.id))); speaker = undefined; }
-    if (content.result && !calls.has(content.result.call)) { panel.append(toolRow({ name: '도구', arguments: {} }, content.result)); speaker = undefined; }
+    if (content.call) { panel.append(toolRow(content.call, results.get(content.call.id), context)); }
+    if (content.result && !calls.has(content.result.call)) { panel.append(toolRow({ name: '도구', arguments: {} }, content.result, context)); }
   }
   const partials = new Map();
   const complete = new Set(contents.map(c => c.id));
@@ -34,10 +33,10 @@ export function renderLogBody(panel, log) {
     partials.set(event.item, (partials.get(event.item) || '') + (event.delta || ''));
   }
   for (const partial of partials.values()) {
-    panel.append(node('div', log.Response ? '에이전트 · 수신된 일부 응답' : '에이전트 · 응답 수신 중', 'log-speaker'), logText(partial));
+    panel.append(messageRow(partial, context, log.Response ? '일부 응답' : '수신 중'));
   }
-  if (!contents.length && !partials.size && !log.NoDispatch) notice(panel, log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
-  for (const record of log.Records || []) if (record.Kind === 'confirmation') notice(panel, record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
+  if (!contents.length && !partials.size && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
+  for (const record of log.Records || []) if (record.Kind === 'confirmation') message(record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
 }
 
 function submittedText(value, contract) {
@@ -57,28 +56,49 @@ function target(call) {
   return [args.path, args.source, args.tool].find(value => typeof value === 'string') || '';
 }
 
-function toolRow(call, result) {
-  const [label, symbol] = tools[call.name] || [call.name, '↳'];
-  const row = node(result ? 'details' : 'div', undefined, 'log-tool');
-  const head = node(result ? 'summary' : 'div', undefined, 'log-tool-head');
-  head.append(node('span', symbol, 'log-tool-icon'), node('span', label, 'log-tool-name'));
-  const destination = target(call); if (destination) head.append(node('code', destination, 'log-tool-target'));
-  head.title = call.name;
-  head.append(node('span', result ? statuses[result.status] || '상태 확인 필요' : '요청됨 · 결과 대기', 'log-tool-status'));
-  row.append(head);
+function clock(value) {
+  const time = node('time', '—', 'log-time');
+  const date = value ? new Date(value) : null;
+  if (date && Number.isFinite(date.getTime()) && date.getUTCFullYear() > 1) {
+    time.dateTime = value; time.textContent = [date.getHours(), date.getMinutes(), date.getSeconds()].map(part => String(part).padStart(2,'0')).join(':');
+    time.title = date.toLocaleString('ko-KR') + ' · 실행 이벤트 기록 시각';
+  } else { time.title = '시각 미기록'; time.setAttribute('aria-label', '시각 미기록'); }
+  return time;
+}
+function header(context, source, preview, status = '', expandable = true) {
+  const head = node(expandable ? 'summary' : 'div', undefined, 'log-entry-head');
+  if (expandable) { const toggle = node('span', undefined, 'log-toggle'); toggle.setAttribute('aria-hidden','true'); head.append(toggle); }
+  head.append(clock(context.time), node('span', source, 'log-source'), node('span', preview, 'log-preview'));
+  if (status) head.append(node('span', status, 'log-tool-status'));
+  head.title = source + ' · ' + preview;
+  return head;
+}
+function messageRow(body, context, status = '') {
+  const row = node('details', undefined, 'log-entry readable-output log-message');
+  row.append(header(context, context.speaker || '에이전트', body.replace(/\s+/g,' ').trim(), status), logText(body));
+  return row;
+}
+function toolRow(call, result, context) {
+  const [label] = tools[call.name] || [call.name || '도구'];
+  const row = node('details', undefined, 'log-entry log-tool');
+  const destination = target(call);
+  const source = (context.speaker || '에이전트') + ' › ' + call.name;
+  row.append(header(context, source, destination || label, result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
+  const body = node('div', undefined, 'log-tool-output');
+  body.append(node('div', label, 'log-output-label'));
+  if (destination) body.append(node('pre', destination, 'log-code log-command'));
   if (result) {
-    row.classList.toggle('log-error', result.status !== 'succeeded'); row.open = result.status !== 'succeeded';
-    const body = node('div', undefined, 'log-tool-output');
+    row.classList.toggle('log-error', result.status !== 'succeeded');
     if (result.error) body.append(node('p', result.error));
     if (result.output_encoding === 'base64') body.append(node('p', `바이너리 출력 · ${result.size ?? 0}바이트`));
     else if (result.output) body.append(node('pre', result.output, 'log-code'));
     else if (!result.error) body.append(node('p', '출력 없음'));
     if (result.truncated) body.append(node('p', '일부 출력 · 원본의 앞부분만 표시됩니다.'));
-    row.append(body);
-  }
+  } else body.append(node('p', '도구 호출 요청됨 · 결과 대기'));
+  row.append(body);
   return row;
 }
-
-export function notice(panel, value, error = false) {
-  panel.append(node('p', value, error ? 'log-notice log-error' : 'log-notice'));
+export function notice(panel, value, error = false, context = {}) {
+  const row = node('div', undefined, error ? 'log-notice log-error' : 'log-notice');
+  row.append(header(context, context.speaker || 'Studio', value, '', false)); panel.append(row);
 }

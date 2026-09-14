@@ -27,12 +27,13 @@ func appendEvidenceTx(ctx context.Context, tx *sql.Tx, c EvidenceCommand) (out E
 	out = ExecutionEvidence{Run: c.Run, Command: c.Command, Kind: c.Kind, Invocation: c.Invocation, Reference: c.Reference, Digest: c.Digest}
 	var old ExecutionEvidence
 	var digest []byte
-	err = tx.QueryRowContext(ctx, `SELECT sequence,kind,invocation,reference,digest FROM studio_run_evidence WHERE run_id=? AND command=?`, c.Run, c.Command).Scan(&old.Sequence, &old.Kind, &old.Invocation, &old.Reference, &digest)
+	err = tx.QueryRowContext(ctx, `SELECT e.sequence,e.kind,e.invocation,e.reference,e.digest,COALESCE(t.recorded_at,'') FROM studio_run_evidence e LEFT JOIN studio_run_log_times t ON t.sequence=e.sequence WHERE e.run_id=? AND e.command=?`, c.Run, c.Command).Scan(&old.Sequence, &old.Kind, &old.Invocation, &old.Reference, &digest, &old.RecordedAt)
 	if err == nil {
 		if old.Kind != c.Kind || old.Invocation != c.Invocation || old.Reference != c.Reference || string(digest) != string(c.Digest[:]) {
 			return ExecutionEvidence{}, ErrConflict
 		}
 		out.Sequence = old.Sequence
+		out.RecordedAt = old.RecordedAt
 		return out, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -43,5 +44,8 @@ func appendEvidenceTx(ctx context.Context, tx *sql.Tx, c EvidenceCommand) (out E
 		return out, err
 	}
 	out.Sequence, err = result.LastInsertId()
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT recorded_at FROM studio_run_log_times WHERE sequence=?`, out.Sequence).Scan(&out.RecordedAt)
+	}
 	return out, err
 }

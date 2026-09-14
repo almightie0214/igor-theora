@@ -1,5 +1,6 @@
 import { recoveryStore } from './recovery-store.js';
 import { text, eventLabel, renderLog } from './run-evidence.js';
+import { notice } from './log-presentation.js';
 
 // Invocation identities only reconcile owner snapshots; they are not UI groups.
 export function createProgressView(model, identity) {
@@ -29,7 +30,22 @@ export function createProgressView(model, identity) {
     follow = viewport.scrollHeight - top - viewport.clientHeight <= 2;
     persist();
   });
-  viewport.addEventListener('toggle', position, true);
+  // Opening an output is a reading gesture. Preserve its header instead of
+  // following the newly expanded body to the bottom.
+  viewport.addEventListener('click', event => {
+    if (!event.target.closest('summary.log-entry-head')) return;
+    follow = false; restoring = false; top = viewport.scrollTop; persist();
+  });
+  viewport.addEventListener('toggle', event => {
+    const entry = event.target;
+    if (!visible() || !entry.matches?.('.log-entry')) return;
+    if (!entry.open && !follow) {
+      const offset = entry.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      if (offset < 0) top = Math.max(0, viewport.scrollTop + offset);
+    }
+    position();
+    if (!entry.open && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2) { follow = true; persist(); }
+  }, true);
   const resize = new ResizeObserver(position); resize.observe(viewport);
   function update() {
     if (!ownsSelection()) return;
@@ -40,9 +56,9 @@ export function createProgressView(model, identity) {
       let entry = entries.get(key);
       if (!entry) {
         const host = text('div');
-        entry = { host, dispatch: match?.[1], revision: 0, loaded: 0, pending: true, signature: '' };
+        entry = { host, dispatch: match?.[1], time: event.RecordedAt || '', revision: 0, loaded: 0, pending: true, signature: '' };
         entries.set(key, entry); viewport.append(host);
-        if (!match) { const message = text('p', eventLabel(event)); message.className = 'log-notice'; host.append(message); entry.pending = false; }
+        if (!match) { notice(host, eventLabel(event), false, { time: entry.time, speaker: 'Studio' }); entry.pending = false; }
       }
       entry.revision = Math.max(entry.revision, event.Sequence);
     }
@@ -67,7 +83,7 @@ export function createProgressView(model, identity) {
         const signature = JSON.stringify(log);
         if (signature !== entry.signature) {
           const opened = [...entry.host.querySelectorAll('details')].map(d => d.open);
-          entry.host.replaceChildren(); renderLog(entry.host, log);
+          entry.host.replaceChildren(); renderLog(entry.host, log, { time: entry.time, speaker: model.agent?.Executor || '에이전트' });
           entry.host.querySelectorAll('details').forEach((d, i) => { if (i < opened.length) d.open = opened[i]; });
           entry.signature = signature;
         }

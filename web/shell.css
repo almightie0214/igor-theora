@@ -10,6 +10,7 @@ body,
 #app {
   height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 body {
   color: var(--text);
@@ -220,7 +221,8 @@ summary {
 }
 .app-shell {
   height: 100dvh;
-  min-height: 520px;
+  min-height: 0;
+  position: relative;
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
   overflow: hidden;
@@ -1798,28 +1800,29 @@ main {
   word-break: break-word;
 }
 .readable-output { min-width: 0; }
-.log-speaker { margin: 16px 0 6px; font-size: 12px; font-weight: 650; color: var(--accent); }
-.log-speaker::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: currentColor; }
-.log-prose { font-size: 13px; line-height: 1.75; color: var(--text); }
-.log-prose p { margin: 6px 0 12px; }
-.log-prose h6 { margin: 14px 0 6px; font-size: 13px; }
-.log-prose ul { padding-left: 22px; margin: 6px 0 12px; }
-.log-prose code { font-size: 12px; background: var(--surface); padding: 1px 4px; border-radius: 3px; }
+.log-entry { margin: 0; padding: 0; min-width: 0; }
+.log-entry-head { display: grid; grid-template-columns: 14px 8ch minmax(60px, 150px) minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px; margin: 0; font-size: 11px; line-height: 1.5; list-style: none; background: var(--surface); }
+summary.log-entry-head { cursor: pointer; }
+summary.log-entry-head::-webkit-details-marker { display: none; }
+.log-entry[open] > .log-entry-head { position: sticky; top: 0; z-index: 3; box-shadow: 0 1px 0 var(--border); }
+.log-toggle::before { content: '+'; font: 14px monospace; color: var(--muted); }
+.log-entry[open] > .log-entry-head .log-toggle::before { content: '−'; }
+.log-time { font-family: monospace; color: var(--muted); white-space: nowrap; }
+.log-source { font-weight: 600; color: var(--accent); }
+.log-source, .log-preview, .log-tool-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.log-tool-status { max-width: 11ch; color: var(--muted); font-size: 10px; }
+.log-tool-output, .log-entry > .log-prose { margin: 0; padding: 4px 8px 6px 24px; border-left: 1px solid var(--border); }
+.log-output-label { color: var(--muted); font-size: 11px; margin: 2px 0; }
+.log-prose { font-size: 12px; line-height: 1.5; color: var(--text); }
+.log-prose p, .log-tool-output p { margin: 3px 0; }
+.log-prose h6 { margin: 6px 0 3px; font-size: 12px; }
+.log-prose ul { padding-left: 18px; margin: 3px 0; }
+.log-prose code { font-size: 11px; background: var(--surface-subtle); padding: 0 3px; }
 .log-prose a { color: var(--accent); text-decoration: underline; }
-.log-tool { margin: 8px 0; padding: 8px 0 8px 10px; border-left: 2px solid var(--border); font-size: 12px; }
-.log-tool-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; list-style: none; }
-details.log-tool > summary { cursor: pointer; }
-details.log-tool > summary::after { content: '출력 보기 ▸'; color: var(--muted); font-size: 11px; }
-details.log-tool[open] > summary::after { content: '출력 접기 ▾'; }
-.log-tool-icon { font-family: monospace; color: var(--muted); min-width: 16px; }
-.log-tool-name { font-weight: 600; }
-.log-tool-target { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.log-tool-status { color: var(--muted); font-size: 11px; }
-.log-tool-output { margin: 8px 0 0 24px; }
-.log-code { font: 12px/1.65 monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--surface); border-radius: 4px; margin: 6px 0; }
-.log-notice { margin: 8px 0; padding: 4px 0; font-size: 12px; color: var(--muted); }
-.log-error, .log-error .log-tool-status { color: #b42318; }
-.log-tool.log-error { border-left-color: #b42318; }
+.log-code { font: 11px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px; background: var(--surface-subtle); border-radius: 3px; margin: 3px 0; }
+.log-notice { margin: 0; padding: 0; }
+.log-notice > .log-entry-head { grid-template-columns: 8ch minmax(60px, 150px) minmax(0, 1fr); padding-left: 24px; }
+.log-error .log-source, .log-error .log-preview, .log-error .log-tool-status { color: var(--error-text, #dc6767); }
 .run-selection {
   font-size: 11px;
 }

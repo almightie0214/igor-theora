@@ -7,7 +7,7 @@ const themeNames = ['paper', 'slate', 'midnight', 'graphite', 'forest', 'sand', 
 function sanitize(value) {
   const result = { ...displayDefaults };
   if (!value || typeof value !== 'object') return result;
-  for (const [key, min, max] of [['leftWidth', 180, 360], ['rightWidth', 280, 560]]) {
+  for (const [key, min, max] of [['leftWidth', 180, 360], ['rightWidth', 280, 1000]]) {
     if (Number.isFinite(value[key])) result[key] = Math.round(Math.max(min, Math.min(max, value[key])));
   }
   if (themeNames.includes(value.theme)) result.theme = value.theme;

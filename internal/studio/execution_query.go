@@ -119,7 +119,7 @@ func executionEvents(ctx context.Context, tx *sql.Tx, project string, after int6
 	if after > out.HighWater {
 		after, out.Reset = 0, true
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT e.sequence,e.run_id,e.command,e.kind,e.invocation,e.reference,e.digest FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=? AND e.sequence>? AND e.sequence<=? ORDER BY e.sequence LIMIT ?`, project, after, out.HighWater, limit+1)
+	rows, err := tx.QueryContext(ctx, `SELECT e.sequence,e.run_id,e.command,e.kind,e.invocation,e.reference,e.digest,COALESCE(t.recorded_at,'') FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id LEFT JOIN studio_run_log_times t ON t.sequence=e.sequence WHERE r.project=? AND e.sequence>? AND e.sequence<=? ORDER BY e.sequence LIMIT ?`, project, after, out.HighWater, limit+1)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func executionEvents(ctx context.Context, tx *sql.Tx, project string, after int6
 	for rows.Next() {
 		var item ExecutionEvidence
 		var digest []byte
-		if err := rows.Scan(&item.Sequence, &item.Run, &item.Command, &item.Kind, &item.Invocation, &item.Reference, &digest); err != nil {
+		if err := rows.Scan(&item.Sequence, &item.Run, &item.Command, &item.Kind, &item.Invocation, &item.Reference, &digest, &item.RecordedAt); err != nil {
 			return err
 		}
 		if len(digest) != 32 {

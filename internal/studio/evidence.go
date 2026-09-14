@@ -27,6 +27,7 @@ type EvidenceCommand struct {
 	Digest     [32]byte
 }
 type ExecutionEvidence struct {
+	RecordedAt string
 	Sequence   int64
 	Run        AgentRunID
 	Command    string
@@ -65,7 +66,7 @@ func (s *Store) QueryEvidence(ctx context.Context, lane LaneRef, run AgentRunID,
 		if e := checkRun(ctx, tx, lane, run); e != nil {
 			return e
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT sequence,command,kind,invocation,reference,digest FROM studio_run_evidence WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?`, run, after, limit)
+		rows, e := tx.QueryContext(ctx, `SELECT e.sequence,e.command,e.kind,e.invocation,e.reference,e.digest,COALESCE(t.recorded_at,'') FROM studio_run_evidence e LEFT JOIN studio_run_log_times t ON t.sequence=e.sequence WHERE e.run_id=? AND e.sequence>? ORDER BY e.sequence LIMIT ?`, run, after, limit)
 		if e != nil {
 			return e
 		}
@@ -74,7 +75,7 @@ func (s *Store) QueryEvidence(ctx context.Context, lane LaneRef, run AgentRunID,
 		for rows.Next() {
 			entry := ExecutionEvidence{Run: run}
 			var digest []byte
-			if e = rows.Scan(&entry.Sequence, &entry.Command, &entry.Kind, &entry.Invocation, &entry.Reference, &digest); e != nil {
+			if e = rows.Scan(&entry.Sequence, &entry.Command, &entry.Kind, &entry.Invocation, &entry.Reference, &digest, &entry.RecordedAt); e != nil {
 				return e
 			}
 			if len(digest) != 32 {
