@@ -63,6 +63,8 @@ C4는 일반 incident 재설계, C5는 병렬 실행 정책의 고도화로 이�
 
 Repository source의 구조 정책은 [`code-structure-policy.md`](code-structure-policy.md)가 정본이며, `cmd/structurecheck`가 이를 기계적으로 검사한다. Repository root에서 task의 임시 출력 경로에 checker를 build한 뒤 이번 build의 binary를 직접 실행한다.
 
+Discovery는 `.git/**`와 repository root의 managed 실행 evidence 예약 영역 `.relay/**`를 제외한다. 이 영역에는 production source를 두지 않으며, 검사 대상 `.go` alias가 root `.relay/**` 안을 가리키면 discovery failure로 거부한다. `.gitignore` 전체를 적용하지 않으므로 그 밖의 Go source는 이름이나 추적 여부와 관계없이 검사한다.
+
 ```text
 go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
 <task-tmp>/structurecheck[.exe] -root .

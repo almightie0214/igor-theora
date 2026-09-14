@@ -37,13 +37,15 @@ func (e *DiscoveryError) Unwrap() error {
 }
 
 // Discover reads every Go source below root except files below .git
-// directories. Directory symlinks are not followed, and file symlinks must
-// resolve to regular files within root.
+// directories and the root-relative .relay evidence directory. Directory
+// symlinks are not followed, and file symlinks must resolve to regular files
+// within root.
 func Discover(root string) ([]Source, error) {
 	canonicalRoot, err := canonicalDirectory(root)
 	if err != nil {
 		return nil, err
 	}
+	rootRelay := filepath.Join(canonicalRoot, ".relay")
 
 	var sources []Source
 	walkErr := filepath.WalkDir(canonicalRoot, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -51,7 +53,7 @@ func Discover(root string) ([]Source, error) {
 			return discoveryError(canonicalRoot, path, "walk", walkErr)
 		}
 		if entry.IsDir() {
-			if path != canonicalRoot && entry.Name() == ".git" {
+			if path != canonicalRoot && (entry.Name() == ".git" || path == rootRelay) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -64,7 +66,7 @@ func Discover(root string) ([]Source, error) {
 		if err != nil {
 			return err
 		}
-		contents, regular, err := readRegularSource(canonicalRoot, path, relative, entry)
+		contents, regular, err := readRegularSource(canonicalRoot, rootRelay, path, relative, entry)
 		if err != nil {
 			return err
 		}
@@ -102,7 +104,7 @@ func canonicalDirectory(root string) (string, error) {
 	return filepath.Clean(canonical), nil
 }
 
-func readRegularSource(root, path, relative string, _ fs.DirEntry) ([]byte, bool, error) {
+func readRegularSource(root, rootRelay, path, relative string, _ fs.DirEntry) ([]byte, bool, error) {
 	linkInfo, err := os.Lstat(path)
 	if err != nil {
 		return nil, false, &DiscoveryError{Path: relative, Op: "lstat source", Err: err}
@@ -121,11 +123,11 @@ func readRegularSource(root, path, relative string, _ fs.DirEntry) ([]byte, bool
 		if targetInfo.IsDir() {
 			return nil, false, nil
 		}
-		if !pathWithinRoot(root, resolved) {
+		if err := validateSourceTarget(root, rootRelay, resolved); err != nil {
 			return nil, false, &DiscoveryError{
 				Path: relative,
 				Op:   "validate symlink",
-				Err:  fmt.Errorf("target is outside root"),
+				Err:  err,
 			}
 		}
 		readPath = resolved
@@ -143,6 +145,16 @@ func readRegularSource(root, path, relative string, _ fs.DirEntry) ([]byte, bool
 		return nil, false, &DiscoveryError{Path: relative, Op: "read source", Err: err}
 	}
 	return contents, true, nil
+}
+
+func validateSourceTarget(root, rootRelay, target string) error {
+	if !pathWithinRoot(root, target) {
+		return fmt.Errorf("target is outside root")
+	}
+	if pathWithinRoot(rootRelay, target) {
+		return fmt.Errorf("target is in excluded .relay directory")
+	}
+	return nil
 }
 
 func relativePath(root, path string) (string, error) {

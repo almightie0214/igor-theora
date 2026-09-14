@@ -39,6 +39,34 @@ func TestDiscoverReturnsSortedGoSources(t *testing.T) {
 	}
 }
 
+func TestDiscoverExcludesOnlyRootRelayEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".relay/historical.go", "package historical\n")
+	writeTestFile(t, root, "nested/.relay/source.go", "package source\n")
+	writeTestFile(t, root, "source.go", "package source\n")
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	got := make([]string, 0, len(sources))
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{"nested/.relay/source.go", "source.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+
+	rebased, err := Discover(filepath.Join(root, ".relay"))
+	if err != nil {
+		t.Fatalf("Discover(.relay) error = %v", err)
+	}
+	if len(rebased) != 1 || rebased[0].Path != "historical.go" {
+		t.Fatalf("Discover(.relay) sources = %v, want historical.go", rebased)
+	}
+}
+
 func TestDiscoverIncludesAllSourceNamesWithoutBroadIgnores(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".hidden/hidden.go", "package hidden\n")
@@ -115,6 +143,28 @@ func TestDiscoverRejectsFileSymlinkOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestDiscoverRejectsFileSymlinkIntoRootRelay(t *testing.T) {
+	requireSymlink(t)
+	root := t.TempDir()
+	writeTestFile(t, root, "a.go", "package sample\n")
+	target := writeTestFile(t, root, ".relay/historical.go", "package historical\n")
+	if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	sources, err := Discover(root)
+	var discoveryErr *DiscoveryError
+	if !errors.As(err, &discoveryErr) {
+		t.Fatalf("Discover() error = %T %v, want *DiscoveryError", err, err)
+	}
+	if discoveryErr.Path != "z.go" || discoveryErr.Op != "validate symlink" {
+		t.Fatalf("DiscoveryError = %#v, want z.go validation failure", discoveryErr)
+	}
+	if len(sources) != 1 || sources[0].Path != "a.go" {
+		t.Fatalf("Discover() sources = %v, want collected a.go", sources)
+	}
+}
+
 func TestReadRegularSourceDetectsSymlinkWhenDirEntryTypeIsUnknown(t *testing.T) {
 	requireSymlink(t)
 	root := t.TempDir()
@@ -125,9 +175,33 @@ func TestReadRegularSourceDetectsSymlinkWhenDirEntryTypeIsUnknown(t *testing.T) 
 		t.Fatalf("Symlink() error = %v", err)
 	}
 
-	_, _, err := readRegularSource(root, path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
+	_, _, err := readRegularSource(root, filepath.Join(root, ".relay"), path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
 	if err == nil {
 		t.Fatal("readRegularSource() error = nil, want outside-root symlink error")
+	}
+}
+
+func TestValidateSourceTargetUsesOnlyRootRelayBoundary(t *testing.T) {
+	root := t.TempDir()
+	rootRelay := filepath.Join(root, ".relay")
+	outside := filepath.Join(t.TempDir(), "outside.go")
+	tests := []struct {
+		name   string
+		target string
+		valid  bool
+	}{
+		{name: "ordinary root file", target: filepath.Join(root, "source.go"), valid: true},
+		{name: "nested relay file", target: filepath.Join(root, "nested", ".relay", "source.go"), valid: true},
+		{name: "root relay file", target: filepath.Join(rootRelay, "historical.go")},
+		{name: "outside file", target: outside},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateSourceTarget(root, rootRelay, test.target)
+			if (err == nil) != test.valid {
+				t.Fatalf("validateSourceTarget() error = %v, valid = %t", err, test.valid)
+			}
+		})
 	}
 }
 
@@ -157,6 +231,10 @@ func TestDiscoverAcceptsFileSymlinkWithinRoot(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(root, "alias.go")); err != nil {
 		t.Fatalf("Symlink() error = %v", err)
 	}
+	nestedTarget := writeTestFile(t, root, "nested/.relay/source.go", "package nested\n")
+	if err := os.Symlink(nestedTarget, filepath.Join(root, "nested-alias.go")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
 
 	sources, err := Discover(root)
 	if err != nil {
@@ -166,7 +244,7 @@ func TestDiscoverAcceptsFileSymlinkWithinRoot(t *testing.T) {
 	for _, source := range sources {
 		got = append(got, source.Path)
 	}
-	want := []string{"alias.go", "source.go"}
+	want := []string{"alias.go", "nested-alias.go", "nested/.relay/source.go", "source.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Discover() paths = %v, want %v", got, want)
 	}
