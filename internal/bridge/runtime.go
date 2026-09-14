@@ -73,7 +73,7 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	runtime.root = New()
+	runtime.root = Root{flow: flow.New(), crew: crew.New()}
 	runtime.root.flow, err = flow.Open(ctx, runtime.database)
 	if err != nil {
 		return nil, fmt.Errorf("open Flow: %w", err)
@@ -89,11 +89,11 @@ func openRuntime(ctx context.Context, config Config) (_ *bridgeRuntime, err erro
 	if err != nil {
 		return nil, fmt.Errorf("open Crew: %w", err)
 	}
-	store, err := studio.OpenStore(ctx, runtime.database)
+	runtime.root.studio, err = studio.OpenStore(ctx, runtime.database)
 	if err != nil {
 		return nil, fmt.Errorf("open Studio: %w", err)
 	}
-	runtime.agents = newAgentRuntime(runtime.root, store)
+	runtime.agents = newAgentRuntime(runtime.root)
 	return runtime, nil
 }
 
@@ -138,7 +138,9 @@ func (runtime *bridgeRuntime) Close() error {
 		}
 		if runtime.agents != nil {
 			runtime.agents.Stop()
-			runtime.agents.store.Shutdown()
+		}
+		if runtime.root.studio != nil {
+			runtime.root.studio.Shutdown()
 		}
 		runtime.root.crew.Shutdown()
 		runtime.root.flow.Shutdown()

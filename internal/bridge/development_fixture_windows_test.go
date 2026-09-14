@@ -236,6 +236,6 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 	if len(general) > 0 && general[0] {
 		b.Crew.Tools = append(b.Crew.Tools, "workspace.patch", "process.run")
 	}
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	return rt, b
 }

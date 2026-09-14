@@ -55,7 +55,7 @@ func TestParallelStudioDispatchCancellationIsolation(t *testing.T) {
 	account, catalog := fixtureOperatorAccount(t, rt, "parallel")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
 	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	bindings, resources := parallelWorkspaceBindings(t, binding)
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 8)

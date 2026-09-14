@@ -303,7 +303,7 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	server := httptest.NewServer(projectBudgetModel(t, worker, nil))
 	t.Cleanup(server.Close)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 }
 
 func advanceConflictTarget(t *testing.T, f *sessionFixture) {

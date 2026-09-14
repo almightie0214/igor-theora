@@ -28,7 +28,7 @@ func TestProjectProcessUsesShortSharedEffect(t *testing.T) {
 	t.Cleanup(func() { f.server.Close(); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ef", 32), Title: "Process scope", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "implement and verify a source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "process-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "one native process"}, nil)

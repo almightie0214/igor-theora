@@ -35,7 +35,7 @@ func TestProjectTemporaryToolPipeline(t *testing.T) {
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	bundle := registerBudgetTask(t, f)
 	select {
 	case <-ready:

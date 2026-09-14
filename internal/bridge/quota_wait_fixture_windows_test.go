@@ -39,7 +39,7 @@ func TestProductionQuotaWaitSurvivesRestartWithoutResend(t *testing.T) {
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: transport})
 	a, o := fixtureOperatorAccount(t, rt, "quota-one")
 	b := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{a}, []studio.CodexObservations{o})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	cancelCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -60,7 +60,7 @@ func TestProductionQuotaWaitSurvivesRestartWithoutResend(t *testing.T) {
 		t.Fatal(err)
 	}
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: transport})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	resumed, err := rt.root.flow.ClaimProject(ctx, flow.ProjectClaimCommand{Project: "project", CommandID: "quota-resume"})
 	if err != nil || resumed.Request == nil || resumed.Request.RunID != run {
 		t.Fatal(resumed, err)

@@ -54,7 +54,7 @@ func TestProductionSettledQuotaContinuesCanonicalHistory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(binding.Execution.Workspace, "x"), []byte("preserved-tool-after-quota"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
