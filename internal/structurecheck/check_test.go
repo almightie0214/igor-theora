@@ -4,8 +4,40 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestPresentManifestRequiresPolicyIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, contents string
+		exit           int
+	}{
+		{"absent", "", 0},
+		{"current", `{"policy_digest":"` + CurrentPolicyDigest() + `","entries":[]}`, 0},
+		{"empty", `{"policy_digest":"","entries":[]}`, 2},
+		{"null", `{"policy_digest":null,"entries":[]}`, 2},
+		{"mismatch", `{"policy_digest":"wrong","entries":[]}`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTestFile(t, root, "clean.go", "package sample\n")
+			if tc.contents != "" {
+				writeTestFile(t, root, ExceptionManifestName, tc.contents)
+			}
+			if result := Check(root); ExitCode(result) != tc.exit {
+				t.Fatalf("exit %d, want %d: %+v", ExitCode(result), tc.exit, result)
+			}
+		})
+	}
+	root := t.TempDir()
+	writeTestFile(t, root, "hard.go", "package sample\nfunc f() {\n"+strings.Repeat("if true {}\n", 16)+"}\n")
+	writeTestFile(t, root, ExceptionManifestName, `{"policy_digest":"","entries":[]}`)
+	result := Check(root)
+	if ExitCode(result) != 2 || len(result.MetricFindings) == 0 {
+		t.Fatal("invalid manifest erased hard findings", result)
+	}
+}
 
 func TestCheckDefersManualExceptionsWhenDiscoveryIsIncomplete(t *testing.T) {
 	requireSymlink(t)
