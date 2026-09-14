@@ -80,8 +80,8 @@ Exit 선택은 report 내용을 줄이지 않는다. Checker는 실패 전까지
 Checker는 `-root` 아래 regular `.go` 파일을 재귀적으로 찾는다.
 
 - `.git/**`는 source tree가 아니므로 discovery에서 제외한다.
-- 검사 root 바로 아래 `.relay/**`는 managed Agent Run의 과거 source 복사본과 실행 evidence 영역이므로 discovery에서 제외한다. 중첩된 `.relay` 이름은 자동 제외하지 않는다.
-- directory symlink를 따라가지 않는다. file symlink는 canonical target이 root 밖이면 fail closed한다.
+- 검사 root 바로 아래 `.relay/**`는 managed Agent Run의 과거 source 복사본과 실행 evidence 영역으로 예약하여 discovery에서 제외하고 production source를 배치하지 않는다. 중첩된 `.relay` 이름은 자동 제외하지 않는다.
+- directory symlink를 따라가지 않는다. file symlink는 canonical target이 root 밖이거나 제외된 root `.relay/**` 안이면 fail closed한다. 일반 in-root file alias와 중첩 `.relay` target은 허용한다.
 - build tag, OS 또는 architecture suffix와 무관하게 모든 Go source를 검사한다. 현재 host에서 build되지 않는 파일도 구조 정책을 피할 수 없다.
 - `_test.go`는 test source로 분류하고 완화된 file limit만 적용한다. 함수 limit, complexity와 nesting limit은 production과 같다.
 - `.gitignore`를 discovery 규칙으로 해석하지 않으며 hidden directory, `tmp`, `build` 또는 임의 이름을 자동 ignore하지 않는다.

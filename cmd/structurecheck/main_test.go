@@ -138,10 +138,69 @@ func TestBuiltBinaryOperationalFailureOverridesHardFinding(t *testing.T) {
 	}
 }
 
+func TestBuiltBinaryRelayDiscoveryBoundary(t *testing.T) {
+	binary := buildChecker(t)
+
+	cleanRoot := t.TempDir()
+	writeFixture(t, cleanRoot, "source.go", "package sample\n")
+	clean := runChecker(t, binary, "-root", cleanRoot)
+	evidenceRoot := t.TempDir()
+	writeFixture(t, evidenceRoot, "source.go", "package sample\n")
+	writeFixture(t, evidenceRoot, ".relay/broken.go", "not go")
+	withEvidence := runChecker(t, binary, "-root", evidenceRoot)
+	if clean.exit != 0 || withEvidence.exit != 0 || clean.stdout != withEvidence.stdout {
+		t.Fatalf("relay evidence changed report: clean=%#v evidence=%#v", clean, withEvidence)
+	}
+
+	t.Run("alias into evidence fails closed", func(t *testing.T) {
+		root := t.TempDir()
+		writeFixture(t, root, "a.go", "package sample\n")
+		writeFixture(t, root, ".relay/historical.go", "package historical\n")
+		target := filepath.Join(root, ".relay", "historical.go")
+		if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			t.Fatalf("Symlink() error = %v", err)
+		}
+
+		result := runChecker(t, binary, "-root", root)
+		if result.exit != 2 || strings.TrimSpace(result.stderr) == "" {
+			t.Fatalf("result = %#v, want exit 2 with diagnostic", result)
+		}
+		assertIncompleteDiscoveryReport(t, result.stdout, "a.go")
+	})
+}
+
 type commandResult struct {
 	exit   int
 	stdout string
 	stderr string
+}
+
+func assertIncompleteDiscoveryReport(t *testing.T, output, preservedPath string) {
+	t.Helper()
+	var report struct {
+		Summary struct {
+			Complete bool `json:"complete"`
+		} `json:"summary"`
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+		Errors []struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(output), &report); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v\n%s", err, output)
+	}
+	if report.Summary.Complete || len(report.Files) != 1 || report.Files[0].Path != preservedPath {
+		t.Fatalf("report = %#v, want incomplete report preserving %s", report, preservedPath)
+	}
+	if len(report.Errors) != 1 || report.Errors[0].Kind != "discovery" || report.Errors[0].Path != "z.go" {
+		t.Fatalf("errors = %#v, want z.go discovery error", report.Errors)
+	}
 }
 
 func buildChecker(t *testing.T) string {
