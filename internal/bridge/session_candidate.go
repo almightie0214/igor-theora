@@ -114,40 +114,24 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 }
 
 func (s *developmentSession) prepareCandidateCrew(ctx context.Context, work flow.WorkRequirement, binding AgentBinding) (AgentBinding, error) {
-	role := crew.RoleID(work.Work.Role)
-	if binding.Development != nil && binding.Development.Stage == flow.DevelopmentGate {
-		role = crew.RoleImplementer
-	} else if !binding.AutoCrew {
+	role, needed := candidateCrewRole(work, binding)
+	if !needed {
 		return binding, nil
 	}
 	current, err := s.rt.agents.workCrewRevision(ctx, work.Request.Project, binding.Crew)
 	if err != nil {
 		return binding, err
 	}
-	explicitGate := !binding.AutoCrew && (binding.Crew.Agent != "" || binding.Crew.Revision != 0 || binding.Crew.ConfigDigest != (crew.Digest{}) || binding.Crew.Tools != nil)
-	assigned := binding.Crew.Agent
-	if assigned == "" && work.Assignment != nil {
-		assigned = crew.AgentID(work.Assignment.Agent)
-	} else if assigned == "" {
-		assigned = crew.AgentID(work.Work.Agent)
-	}
-	request, err := crew.WorkRequest(current, role, assigned)
+	request, err := crew.WorkRequest(current, role, candidateCrewAgent(work, binding))
 	if err != nil {
 		binding.Crew.Project, binding.Crew.Revision, binding.Crew.ConfigDigest = current.Project, current.Revision, current.Digest
 		binding.AdmissionError = err
 		return binding, nil
 	}
-	if binding.AutoCrew {
-		request.Tools = implementedWorkTools(request.Tools, work.Work.Kind, binding.ProcessTools)
-	} else if explicitGate {
-		for _, tool := range binding.Crew.Tools {
-			if !slices.Contains(request.Tools, tool) {
-				binding.AdmissionError = fmt.Errorf("Gate Tool %q exceeds prepared Crew authority", tool)
-				return binding, nil
-			}
-		}
-		request.Tools = make([]crew.ToolID, len(binding.Crew.Tools))
-		copy(request.Tools, binding.Crew.Tools)
+	request, err = candidateCrewTools(request, work, binding)
+	if err != nil {
+		binding.AdmissionError = err
+		return binding, nil
 	}
 	binding.Crew = request
 	if binding.BudgetConductor != nil {
@@ -156,6 +140,42 @@ func (s *developmentSession) prepareCandidateCrew(ctx context.Context, work flow
 		binding.BudgetConductor = &conductor
 	}
 	return binding, nil
+}
+
+func candidateCrewRole(work flow.WorkRequirement, binding AgentBinding) (crew.RoleID, bool) {
+	if binding.Development != nil && binding.Development.Stage == flow.DevelopmentGate {
+		return crew.RoleImplementer, true
+	}
+	return crew.RoleID(work.Work.Role), binding.AutoCrew
+}
+
+func candidateCrewAgent(work flow.WorkRequirement, binding AgentBinding) crew.AgentID {
+	if binding.Crew.Agent != "" {
+		return binding.Crew.Agent
+	}
+	if work.Assignment != nil {
+		return crew.AgentID(work.Assignment.Agent)
+	}
+	return crew.AgentID(work.Work.Agent)
+}
+
+func candidateCrewTools(request crew.ResolveRequest, work flow.WorkRequirement, binding AgentBinding) (crew.ResolveRequest, error) {
+	if binding.AutoCrew {
+		request.Tools = implementedWorkTools(request.Tools, work.Work.Kind, binding.ProcessTools)
+		return request, nil
+	}
+	explicit := binding.Crew.Agent != "" || binding.Crew.Revision != 0 || binding.Crew.ConfigDigest != (crew.Digest{}) || binding.Crew.Tools != nil
+	if !explicit {
+		return request, nil
+	}
+	for _, tool := range binding.Crew.Tools {
+		if !slices.Contains(request.Tools, tool) {
+			return request, fmt.Errorf("Gate Tool %q exceeds prepared Crew authority", tool)
+		}
+	}
+	request.Tools = make([]crew.ToolID, len(binding.Crew.Tools))
+	copy(request.Tools, binding.Crew.Tools)
+	return request, nil
 }
 
 func implementedWorkTools(ceiling []crew.ToolID, kind string, process bool) []crew.ToolID {

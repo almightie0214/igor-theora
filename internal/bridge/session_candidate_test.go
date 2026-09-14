@@ -42,51 +42,72 @@ func projectStageWork(stage flow.DevelopmentStage) flow.WorkRequirement {
 	return flow.WorkRequirement{Request: flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", Node: flow.NodeID(stage)}, Work: flow.WorkContract{Kind: kind, Stage: stage, Role: role, IntegrationGitTargetKey: "target"}, Material: flow.ClaimMaterial{Node: flow.Node{ID: flow.NodeID(stage), ExecutorKey: "development." + string(stage)}}}
 }
 
-func TestCandidateCrewPinsRevisionWithoutSelectingDeterministicStages(t *testing.T) {
+type candidateCrewFixture struct {
+	ctx       context.Context
+	rt        *bridgeRuntime
+	session   developmentSession
+	published crew.ConfigRevision
+	project   *ProjectDevelopmentConfig
+}
+
+func newCandidateCrewFixture(t *testing.T) candidateCrewFixture {
+	t.Helper()
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rt.Close()
+	t.Cleanup(func() { rt.Close() })
 	published, err := rt.root.crew.Publish(ctx, crewRuntimeFixture(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := developmentSession{rt: rt}
-	p := &ProjectDevelopmentConfig{}
-	implement := projectStageBinding("project", p, flow.DevelopmentImplement)
-	prepared, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentImplement), implement)
-	if err != nil || prepared.Crew.Revision != published.Revision || prepared.Crew.ConfigDigest != published.Digest || prepared.Crew.Agent == "" {
+	return candidateCrewFixture{ctx: ctx, rt: rt, session: developmentSession{rt: rt}, published: published, project: &ProjectDevelopmentConfig{}}
+}
+
+func TestCandidateCrewPinsRevisionWithoutSelectingDeterministicStages(t *testing.T) {
+	f := newCandidateCrewFixture(t)
+	implement := projectStageBinding("project", f.project, flow.DevelopmentImplement)
+	prepared, err := f.session.prepareCandidateCrew(f.ctx, projectStageWork(flow.DevelopmentImplement), implement)
+	if err != nil || prepared.Crew.Revision != f.published.Revision || prepared.Crew.ConfigDigest != f.published.Digest || prepared.Crew.Agent == "" {
 		t.Fatal("fresh candidate did not pin exact Crew", prepared.Crew, err)
 	}
-	prepare := projectStageBinding("project", p, flow.DevelopmentPrepare)
-	untouched, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentPrepare), prepare)
+	prepare := projectStageBinding("project", f.project, flow.DevelopmentPrepare)
+	untouched, err := f.session.prepareCandidateCrew(f.ctx, projectStageWork(flow.DevelopmentPrepare), prepare)
 	if err != nil || untouched.Crew.Revision != 0 || untouched.Crew.Agent != "" {
 		t.Fatal("deterministic Prepare selected a model employee", untouched.Crew, err)
 	}
-	gate := projectStageBinding(crew.ProjectKey("project"), p, flow.DevelopmentGate)
-	principal, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentGate), gate)
-	if err != nil || principal.AutoCrew || principal.Crew.Revision != published.Revision || principal.Crew.Agent == "" {
+}
+
+func TestCandidateCrewPinsGateProcessPrincipal(t *testing.T) {
+	f := newCandidateCrewFixture(t)
+	gate := projectStageBinding(crew.ProjectKey("project"), f.project, flow.DevelopmentGate)
+	principal, err := f.session.prepareCandidateCrew(f.ctx, projectStageWork(flow.DevelopmentGate), gate)
+	if err != nil || principal.AutoCrew || principal.Crew.Revision != f.published.Revision || principal.Crew.Agent == "" {
 		t.Fatal("Gate process principal was not pinned", principal.Crew, err)
 	}
+}
+
+func TestCandidateCrewPreservesExplicitGateAuthority(t *testing.T) {
+	f := newCandidateCrewFixture(t)
+	gate := projectStageBinding(crew.ProjectKey("project"), f.project, flow.DevelopmentGate)
 	explicit := gate
 	explicit.Crew.Agent = "implementer"
 	explicit.Crew.Tools = []crew.ToolID{"workspace.read"}
-	preserved, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentGate), explicit)
+	preserved, err := f.session.prepareCandidateCrew(f.ctx, projectStageWork(flow.DevelopmentGate), explicit)
 	if err != nil || preserved.Crew.Agent != explicit.Crew.Agent || len(preserved.Crew.Tools) != 1 || preserved.Crew.Tools[0] != explicit.Crew.Tools[0] {
 		t.Fatal("explicit Gate principal or Tool subset changed", preserved.Crew, err)
 	}
-	snapshot, err := rt.root.crew.Resolve(ctx, preserved.Crew)
+	snapshot, err := f.rt.root.crew.Resolve(f.ctx, preserved.Crew)
 	if err != nil || len(snapshot.Material().Tools) != 1 || snapshot.Material().Tools[0] != explicit.Crew.Tools[0] {
 		t.Fatal("preserved Gate subset did not resolve exactly", snapshot.Material(), err)
 	}
 	explicit.Crew.Tools = []crew.ToolID{}
-	denied, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentGate), explicit)
+	denied, err := f.session.prepareCandidateCrew(f.ctx, projectStageWork(flow.DevelopmentGate), explicit)
 	if err != nil || denied.Crew.Tools == nil || len(denied.Crew.Tools) != 0 {
 		t.Fatal("explicit deny-all Gate Tool subset changed", denied.Crew, err)
 	}
-	snapshot, err = rt.root.crew.Resolve(ctx, denied.Crew)
+	snapshot, err = f.rt.root.crew.Resolve(f.ctx, denied.Crew)
 	if err != nil || len(snapshot.Material().Tools) != 0 {
 		t.Fatal("deny-all Gate subset gained authority", snapshot.Material(), err)
 	}
