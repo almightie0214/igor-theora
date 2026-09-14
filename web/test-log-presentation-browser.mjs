@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function testLogPresentationBrowser(evaluate, command, scratch) {
+  const result = await evaluate(`(async () => {
+    const { renderLogBody } = await import('/log-presentation.js');
+    const root = document.createElement('section'); root.className='run-detail'; document.querySelector('#app').replaceChildren(root);
+    renderLogBody(root, {OutputContract:'token_assessment', Response:true, Result:{content:[{role:'assistant',text:JSON.stringify({Request:'private-looking-request',State:'advancing',Evidence:['internal binding hash'],Plan:'Internal plan',Remaining:[{Calls:18}]})}]}});
+    const budget = root.textContent;
+    renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[
+      {id:'narration',role:'assistant',text:'**기존 계약**을 확인하고 있습니다.\\n\\n- \\u0060AGENTS.md\\u0060 확인\\n- 다음으로 테스트 실행\\n\\n<script>unsafe</script> [나쁜 링크](javascript:alert(1))'},
+      {call:{id:'read',name:'workspace.read',arguments:{path:'AGENTS.md'}}},
+      {call:{id:'process',name:'process.run',arguments:{executable:'git',args:['status','--short']}}},
+      {call:{id:'pending',name:'workspace.write',arguments:{path:'docs/design.md',content:'private argument payload'}}}
+    ]},ToolResults:[{Call:'read',Status:'succeeded',Output:'repository rules',Size:16},{Call:'process',Status:'failed',Error:'process launch failed',Output:'executable not found',Truncated:true}]});
+    const tools=[...root.querySelectorAll('.log-tool')].map(el=>({text:el.textContent,open:el.open}));
+    const safe=!root.querySelector('script,a[href^="javascript:"]');
+    renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'설계 문서를 작성했습니다.',reference:'internal-artifact-id'})}]}});
+    renderLogBody(root, {Response:true,StreamFailure:{Phase:'read'},Events:[{kind:'delta',item:'partial',delta:'연결이 끊겨도 남아 있는 응답'}]});
+    renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{call:{name:'workspace.patch',arguments:{files:{}}}},{text:JSON.stringify({contract:'implementation_result',summary:'잘못된 형식 뒤에도 보이는 보고',findings:{}})}]}});
+    return {budget,tools,safe,text:root.textContent,strong:root.querySelector('strong')?.textContent,code:root.querySelector('.log-prose code')?.textContent};
+  })()`);
+  assert.equal(result.budget, '작업 예산 산정 응답 수신');
+  assert.match(result.tools[0].text, /파일 읽기AGENTS.md완료/);
+  assert.match(result.tools[1].text, /명령 실행git status --short실패/);
+  assert.equal(result.tools[1].open, true);
+  assert.match(result.tools[1].text, /executable not found.*일부 출력/s);
+  assert.match(result.tools[2].text, /요청됨 · 결과 대기/);
+  assert.equal(result.safe, true);
+  assert.equal(result.strong, '기존 계약');
+  assert.equal(result.code, 'AGENTS.md');
+  assert.doesNotMatch(result.text, /private argument payload|internal-artifact-id|"Request"|"arguments"/);
+  assert.match(result.text, /설계 문서를 작성했습니다/);
+  assert.match(result.text, /연결이 끊겨도 남아 있는 응답/);
+  assert.match(result.text, /잘못된 형식 뒤에도 보이는 보고/);
+  await command('Emulation.setDeviceMetricsOverride', {width:560,height:820,deviceScaleFactor:1,mobile:false});
+  const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});
+  await writeFile(path.join(scratch,'readable-log.png'),Buffer.from(shot.data,'base64'));
+  console.log('PASS: budget JSON suppressed by owner purpose, prose Markdown/XSS, tool targets/receipts/errors, pending status and submission summary');
+}

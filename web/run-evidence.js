@@ -1,3 +1,4 @@
+import { renderLogBody } from './log-presentation.js';
 // Public owner evidence is rendered as text. Private context and wire data are
 // never fetched; result receipt presence alone is not a review/publish verdict.
 export const text = (tag, value) => { const node = document.createElement(tag); if (value !== undefined) node.textContent = value; return node; };
@@ -51,23 +52,4 @@ export function renderResults(panel, detail, agent) {
   if (!detail.Artifacts?.length) panel.append(text('p', '이 시도의 결과물이 아직 없습니다. 다른 단계·검토 회차는 실행 이력에서 선택하세요.'));
 }
 
-export function renderLog(panel, log) {
-  if (log.NoDispatch) panel.append(text('p', '전송 없음 확정'));
-  if (log.HTTPError || log.StreamFailure) panel.append(text('p', '모델 응답 오류가 기록되었습니다. 실행 상태와 계정·연결을 확인하세요.'));
-  const contents = log.Result?.content || (log.Events || []).filter(e => e.kind === 'content').map(e => e.content);
-  for (const content of contents) {
-    panel.append(text('h5', ({ assistant: '에이전트', user: '사용자', tool: '도구' })[content.role] || '호출 기록'));
-    if (content.text) panel.append(output(content.text));
-    if (content.call) panel.append(text('p', `도구 호출 요청: ${content.call.name}`), output(JSON.stringify(content.call.arguments, null, 2), '호출 입력'));
-    if (content.result) panel.append(text('p', `도구 결과: ${content.result.status}${content.result.truncated ? ' · 일부 출력' : ''}`), output(content.result.output));
-  }
-  if (!contents.length) {
-    const partial = (log.Events || []).filter(e => e.kind === 'delta').map(e => e.delta).join('');
-    if (!log.NoDispatch && !log.Response) panel.append(text('p', '응답 수신 중…'));
-    else if (!log.NoDispatch && !partial) panel.append(text('p', '읽기용 응답 내용이 없습니다.'));
-    if (partial) panel.append(output(partial));
-  }
-  for (const record of log.Records || []) {
-    if (record.Kind === 'confirmation') panel.append(text('p', `사후 확인 · ${record.Effect || '사용량 보완'} · ${record.EvidenceReference}`));
-  }
-}
+export const renderLog = renderLogBody;

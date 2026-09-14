@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 // RunDetail deliberately excludes admission authority, private continuation and
@@ -29,7 +30,7 @@ type RunReviewDetail struct {
 // Report bytes are UTF-8 display text rather than JSON's base64 []byte encoding.
 type RunGateReport struct {
 	Outcome        StructuralGateOutcome
-	PolicyDigest string
+	PolicyDigest   string
 	SoftWarnings   int
 	Stdout, Stderr string
 	ExitCode       int
@@ -69,16 +70,18 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 }
 
 type RunLogDetail struct {
-	Records       []CallRecordDetail
-	Run           AgentRunID
-	Dispatch      string
-	Status        int
-	Response      bool
-	NoDispatch    bool
-	StreamFailure *CodexStreamFailure
-	HTTPError     *CodexHTTPError
-	Events        []InvocationEvent
-	Result        *InvocationResult
+	OutputContract string
+	ToolResults    []RunLogToolResult
+	Records        []CallRecordDetail
+	Run            AgentRunID
+	Dispatch       string
+	Status         int
+	Response       bool
+	NoDispatch     bool
+	StreamFailure  *CodexStreamFailure
+	HTTPError      *CodexHTTPError
+	Events         []InvocationEvent
+	Result         *InvocationResult
 }
 
 // QueryRunLog resolves only a dispatch owned by this Run. Private request,
@@ -90,14 +93,55 @@ func (s *Store) QueryRunLog(ctx context.Context, lane LaneRef, run AgentRunID, d
 	}
 	out = RunLogDetail{Run: run, Dispatch: dispatch, Status: d.Status, Response: response}
 	if d.OAuth != nil {
+		out.OutputContract = d.OAuth.Request.OutputContract
 		out.Events = d.OAuth.Events
 		out.NoDispatch, out.StreamFailure, out.HTTPError = d.OAuth.NoDispatch, d.OAuth.StreamFailure, d.OAuth.HTTPError
 		if d.OAuth.Result.Invocation != "" {
 			out.Result = &d.OAuth.Result
 		}
 	}
+	out.ToolResults, err = s.runLogToolResults(ctx, run, out.Events)
+	if err != nil {
+		return RunLogDetail{}, err
+	}
 	out.Records, err = s.queryCallRecords(ctx, lane, run, dispatch)
 	return out, err
+}
+
+// Broker results are separate from provider output. Only read receipts for calls
+// observed in this exact dispatch; this query never executes or settles a tool.
+type RunLogToolResult struct {
+	Call, Status, Output, OutputEncoding, Error string
+	Size                                        int
+	Truncated                                   bool
+}
+
+func (s *Store) runLogToolResults(ctx context.Context, run AgentRunID, events []InvocationEvent) ([]RunLogToolResult, error) {
+	var out []RunLogToolResult
+	seen := make(map[string]bool)
+	for _, event := range events {
+		if event.Content == nil || event.Content.Call == nil {
+			continue
+		}
+		call := event.Content.Call
+		if seen[call.ID] {
+			continue
+		}
+		seen[call.ID] = true
+		r, err := s.nativeToolReceipt(ctx, run, ToolCall{ID: call.ID, Tool: call.Name})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if r.Run != run || r.Invocation != call.Invocation || r.Call != call.ID {
+			return nil, ErrConflict
+		}
+		body, encoding := toolResultText(r.Output)
+		out = append(out, RunLogToolResult{r.Call, string(r.Status), body, encoding, r.Error, r.Size, r.Truncated})
+	}
+	return out, nil
 }
 
 // Checkpoint pages expose observer counters and source identities, not private
