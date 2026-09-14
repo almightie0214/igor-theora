@@ -52,8 +52,7 @@ export function renderResults(panel, detail, agent) {
 }
 
 export function renderLog(panel, log) {
-  const disposition = log.NoDispatch ? '전송 없음 확정' : !log.Response ? '응답 미확정 · 다시 조회하세요.' : '응답 기록 있음 · 실행 완료 여부는 개요에서 확인하세요.';
-  panel.append(text('h4', disposition));
+  if (log.NoDispatch) panel.append(text('p', '전송 없음 확정'));
   if (log.HTTPError || log.StreamFailure) panel.append(text('p', '모델 응답 오류가 기록되었습니다. 실행 상태와 계정·연결을 확인하세요.'));
   const contents = log.Result?.content || (log.Events || []).filter(e => e.kind === 'content').map(e => e.content);
   for (const content of contents) {
@@ -64,7 +63,8 @@ export function renderLog(panel, log) {
   }
   if (!contents.length) {
     const partial = (log.Events || []).filter(e => e.kind === 'delta').map(e => e.delta).join('');
-    panel.append(text('p', partial ? '수신 중인 일부 출력 · 완성된 응답이 아닙니다.' : '읽기용 응답 내용이 없습니다.'));
+    if (!log.NoDispatch && !log.Response) panel.append(text('p', '응답 수신 중…'));
+    else if (!log.NoDispatch && !partial) panel.append(text('p', '읽기용 응답 내용이 없습니다.'));
     if (partial) panel.append(output(partial));
   }
   for (const record of log.Records || []) {
