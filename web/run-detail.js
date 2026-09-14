@@ -3,6 +3,7 @@ import { stageLabel } from './task-graph-model.js';
 import { RunDetailController, runLabel } from './run-detail-model.js';
 import { text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
+import { logText } from './log-text.js';
 
 export function mountRunDetail(container, goal, task, api, previous) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
@@ -17,7 +18,7 @@ export function mountRunDetail(container, goal, task, api, previous) {
   container.append(root);
   const find = selector => root.querySelector(selector);
   const tabs = ['상세정보', '작업 로그'];
-  find('[data-specification]').textContent = task.Description?.trim() ? task.Description : '등록된 설계서가 없습니다.';
+  find('[data-specification]').append(logText(task.Description?.trim() ? task.Description : '등록된 설계서가 없습니다.'));
   let tab = 0;
   const recovery = recoveryStore('run-tab', JSON.stringify([goal.Bundle.Project, goal.Bundle.ID, task.ID]));
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab; } catch {}

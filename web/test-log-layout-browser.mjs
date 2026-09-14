@@ -23,8 +23,8 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'opening must keep header visible');
   await evaluate('document.querySelector(".progress-log").scrollTop=500');await frame();
-  const pinned=await evaluate(`(() => {const v=document.querySelector('.progress-log').getBoundingClientRect(),h=document.querySelector('.log-tool summary').getBoundingClientRect();return Math.abs(h.top-v.top-11);})()`);
-  assert.ok(pinned<=2,`sticky header offset ${pinned}`);
+  const pinned=await evaluate(`(() => {const v=document.querySelector('.progress-log').getBoundingClientRect(),h=document.querySelector('.log-tool summary').getBoundingClientRect();return Math.abs(h.top-v.top-1);})()`);
+  assert.ok(pinned<=1,`header must touch the inside of the top border: ${pinned}`);
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".log-tool").open'),false);
   assert.equal(await evaluate('JSON.parse(sessionStorage.getItem([...Object.keys(sessionStorage)].find(k=>k.includes("sticky-test")))).follow'),true,'closing at bottom restores follow');

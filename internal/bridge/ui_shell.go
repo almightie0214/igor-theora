@@ -21,6 +21,8 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/permission-model.js":    "text/javascript; charset=utf-8",
 		"/gate-restart.js":        "text/javascript; charset=utf-8",
 		"/log-text.js":            "text/javascript; charset=utf-8",
+		"/marked.js":              "text/javascript; charset=utf-8",
+		"/MARKED-LICENSE.txt":     "text/plain; charset=utf-8",
 		"/log-presentation.js":    "text/javascript; charset=utf-8",
 		"/development-session.js": "text/javascript; charset=utf-8",
 		"/rotation-settings.js":   "text/javascript; charset=utf-8", "/rotation-settings-model.js": "text/javascript; charset=utf-8",

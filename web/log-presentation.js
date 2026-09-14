@@ -75,7 +75,11 @@ function header(context, source, preview, status = '', expandable = true) {
 }
 function messageRow(body, context, status = '') {
   const row = node('details', undefined, 'log-entry readable-output log-message');
-  row.append(header(context, context.speaker || '에이전트', body.replace(/\s+/g,' ').trim(), status), logText(body));
+  const rendered = logText(body);
+  const preview = rendered.cloneNode(true);
+  preview.querySelectorAll('br').forEach(br => br.replaceWith(' '));
+  preview.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,th,td,pre').forEach(block => block.append(' '));
+  row.append(header(context, context.speaker || '에이전트', preview.textContent.replace(/\s+/g,' ').trim(), status), rendered);
   return row;
 }
 function toolRow(call, result, context) {
