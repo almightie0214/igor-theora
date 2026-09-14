@@ -51,6 +51,29 @@ func TestProjectAdmissionStableOrderResourcesAndDispatch(t *testing.T) {
 	}
 }
 
+func TestPreparedProjectDispatchConsumesEachCandidateOnce(t *testing.T) {
+	r, project, _ := projectTwoGoals(t)
+	ctx := context.Background()
+	work, err := r.QueryAdmissionWork(ctx, project.Project)
+	if err != nil || len(work) < 2 {
+		t.Fatal("expected parallel prepared candidates", len(work), err)
+	}
+	command := ProjectClaimCommand{Project: project.Project, CommandID: "prepared-wave", ExpectedWork: expectedAdmissionWork(work)}
+	batch, err := r.DispatchProjectReady(ctx, command, 2, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
+		return SettleReceipt{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Wait()
+	for _, run := range batch.Runs {
+		<-run.Done
+	}
+	if len(batch.Runs) != 2 || batch.Runs[0].Request.Node == batch.Runs[1].Request.Node && batch.Runs[0].Request.Goal == batch.Runs[1].Request.Goal {
+		t.Fatal("prepared wave did not advance candidate evidence", batch.Runs)
+	}
+}
+
 func TestProjectAdmissionAtomicSharedCapacity(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
 	r.store.runtime.policy.Capacity = 1

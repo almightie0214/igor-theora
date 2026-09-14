@@ -95,7 +95,15 @@ func (s *developmentSession) delegationTaskConfig(ctx context.Context, bundle fl
 			return c, true, nil
 		}
 	}
-	return s.projectTask(ctx, bundle, task)
+	p := s.config.API.Development
+	if p == nil || task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
+		return DevelopmentTaskConfig{}, false, nil
+	}
+	project := crew.ProjectKey(bundle.Project)
+	return DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{
+		flow.DevelopmentImplement: projectStageBinding(project, p, flow.DevelopmentImplement),
+		flow.DevelopmentFix:       projectStageBinding(project, p, flow.DevelopmentFix),
+	}}, true, nil
 }
 
 func (s *developmentSession) validateProcessResources(ctx context.Context, q flow.ExecutionRequest, repo, kind string, e studio.ExecutionScope) error {

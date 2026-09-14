@@ -42,20 +42,21 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 	if err != nil {
 		return nil, err
 	}
-	goals := make(map[GoalID]DecisionSnapshot)
+	goals := make(map[GoalID]RuntimeQuery)
 	for _, goal := range snapshot.Goals {
-		goals[goal.Snapshot.Bundle.ID] = goal.Snapshot
+		goals[goal.Snapshot.Bundle.ID] = goal
 	}
 	var out []WorkRequirement
 	for _, node := range p.Nodes {
 		if !node.DependencyReady {
 			continue
 		}
-		s := goals[node.Ref.Goal]
-		work, err := planWorkRequirement(ctx, tx, s, node.Node, observation)
+		goal := goals[node.Ref.Goal]
+		work, err := planWorkRequirement(ctx, tx, goal.Snapshot, node.Node, observation)
 		if err != nil {
 			return nil, err
 		}
+		work.Observation.RetryAfter = goal.RetryAfter
 		out = append(out, work)
 	}
 	return out, nil

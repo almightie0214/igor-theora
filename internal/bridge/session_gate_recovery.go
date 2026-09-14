@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -61,7 +62,7 @@ func (s *developmentSession) gateRecoveryTask(ctx context.Context, q flow.Execut
 		if task.ID != q.Task {
 			continue
 		}
-		configured, found, err := s.bundleTaskConfig(ctx, bundle, task)
+		configured, found, err := s.gateRecoveryTaskConfig(bundle, task)
 		if err != nil {
 			return configured, err
 		}
@@ -70,4 +71,31 @@ func (s *developmentSession) gateRecoveryTask(ctx context.Context, q flow.Execut
 		}
 	}
 	return DevelopmentTaskConfig{}, studio.ErrConflict
+}
+
+func (s *developmentSession) gateRecoveryTaskConfig(bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
+	if p := s.config.API.Development; p != nil {
+		if task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
+			return DevelopmentTaskConfig{}, false, nil
+		}
+		project := crew.ProjectKey(bundle.Project)
+		config := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{
+			flow.DevelopmentGate: projectStageBinding(project, p, flow.DevelopmentGate),
+		}}
+		planned, err := planSessionTask(bundle.Project, config)
+		return planned, true, err
+	}
+	for _, configured := range s.config.Tasks {
+		if configured.Goal != bundle.ID || configured.Task != task.ID {
+			continue
+		}
+		gate, ok := configured.Stages[flow.DevelopmentGate]
+		if !ok {
+			return DevelopmentTaskConfig{}, false, nil
+		}
+		configured.Stages = map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentGate: gate}
+		planned, err := planSessionTask(bundle.Project, configured)
+		return planned, true, err
+	}
+	return DevelopmentTaskConfig{}, false, nil
 }
