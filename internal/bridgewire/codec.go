@@ -10,8 +10,6 @@ import (
 )
 
 const (
-	// Version is the only supported control protocol version.
-	Version = 1
 	// MaxFrameSize includes the terminating newline.
 	MaxFrameSize = 64 * 1024
 
@@ -31,7 +29,6 @@ var (
 
 // Event is one Bridge-to-Maestro lifecycle frame.
 type Event struct {
-	Version int    `json:"v"`
 	Type    string `json:"type"`
 	SpawnID string `json:"spawn_id"`
 	Seq     uint64 `json:"seq"`
@@ -39,7 +36,6 @@ type Event struct {
 
 // Command is one Maestro-to-Bridge control frame.
 type Command struct {
-	Version int    `json:"v"`
 	Type    string `json:"type"`
 	SpawnID string `json:"spawn_id"`
 	Reason  string `json:"reason"`
@@ -65,10 +61,10 @@ func (decoder *EventDecoder) Decode() (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	var event Event
-	if err := decodeRequired(fields, "v", &event.Version); err != nil {
-		return Event{}, invalidFrame("decode event", err)
+	if len(fields) != 3 {
+		return Event{}, invalidFrame("decode event", errors.New("unexpected fields"))
 	}
+	var event Event
 	if err := decodeRequired(fields, "type", &event.Type); err != nil {
 		return Event{}, invalidFrame("decode event", err)
 	}
@@ -104,10 +100,10 @@ func (decoder *CommandDecoder) Decode() (Command, error) {
 	if err != nil {
 		return Command{}, err
 	}
-	var command Command
-	if err := decodeRequired(fields, "v", &command.Version); err != nil {
-		return Command{}, invalidFrame("decode command", err)
+	if len(fields) != 3 {
+		return Command{}, invalidFrame("decode command", errors.New("unexpected fields"))
 	}
+	var command Command
 	if err := decodeRequired(fields, "type", &command.Type); err != nil {
 		return Command{}, invalidFrame("decode command", err)
 	}
@@ -212,9 +208,6 @@ func encodeFrame(writer io.Writer, value any) error {
 }
 
 func validateEvent(event Event) error {
-	if event.Version != Version {
-		return invalidFrame("validate event", errors.New("unsupported protocol version"))
-	}
 	if !ValidSpawnID(event.SpawnID) {
 		return invalidFrame("validate event", errors.New("invalid spawn identity"))
 	}
@@ -231,9 +224,6 @@ func validateEvent(event Event) error {
 }
 
 func validateCommand(command Command) error {
-	if command.Version != Version {
-		return invalidFrame("validate command", errors.New("unsupported protocol version"))
-	}
 	if command.Type != CommandShutdown {
 		return invalidFrame("validate command", errors.New("unknown command type"))
 	}
@@ -246,7 +236,7 @@ func validateCommand(command Command) error {
 	return nil
 }
 
-// ValidSpawnID reports whether a value is a protocol v1 spawn identity.
+// ValidSpawnID reports whether a value is a control protocol spawn identity.
 func ValidSpawnID(spawnID string) bool {
 	if len(spawnID) != 32 {
 		return false

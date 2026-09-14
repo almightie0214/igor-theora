@@ -33,7 +33,7 @@ func TestRunEmitsReadyHeartbeatsAndStopsForMatchingCommand(t *testing.T) {
 	assertEvent(t, heartbeat, bridgewire.EventHeartbeat, 1)
 
 	command := bridgewire.Command{
-		Version: bridgewire.Version,
+
 		Type:    bridgewire.CommandShutdown,
 		SpawnID: config.SpawnID,
 		Reason:  bridgewire.ReasonMaestroStop,
@@ -80,7 +80,7 @@ func TestRunRejectsMismatchedShutdownAndReleasesRuntime(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
 	var input bytes.Buffer
 	if err := bridgewire.EncodeCommand(&input, bridgewire.Command{
-		Version: bridgewire.Version,
+
 		Type:    bridgewire.CommandShutdown,
 		SpawnID: "fedcba9876543210fedcba9876543210",
 		Reason:  bridgewire.ReasonMaestroStop,
@@ -104,7 +104,7 @@ func TestRunCancelsInitializedRuntimeBeforeReady(t *testing.T) {
 			name: "shutdown command",
 			trigger: func(_ context.CancelFunc, input *io.PipeWriter) error {
 				return bridgewire.EncodeCommand(input, bridgewire.Command{
-					Version: bridgewire.Version,
+
 					Type:    bridgewire.CommandShutdown,
 					SpawnID: testSpawnID,
 					Reason:  bridgewire.ReasonMaestroStop,
@@ -191,7 +191,7 @@ func TestRunEmitsStoppingBeforePreReadyCleanup(t *testing.T) {
 	}()
 	<-started
 	if err := bridgewire.EncodeCommand(parentInput, bridgewire.Command{
-		Version: bridgewire.Version,
+
 		Type:    bridgewire.CommandShutdown,
 		SpawnID: config.SpawnID,
 		Reason:  bridgewire.ReasonMaestroStop,
@@ -278,7 +278,7 @@ func TestRunTreatsRacingInitializationCancellationAsGraceful(t *testing.T) {
 func TestRunPreservesMismatchedCommandRacingCancellation(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
 	command := bridgewire.Command{
-		Version: bridgewire.Version,
+
 		Type:    bridgewire.CommandShutdown,
 		SpawnID: "fedcba9876543210fedcba9876543210",
 		Reason:  bridgewire.ReasonMaestroStop,
@@ -431,7 +431,7 @@ func decodeEvent(t *testing.T, decoder *bridgewire.EventDecoder, timeout time.Du
 
 func assertEvent(t *testing.T, event bridgewire.Event, eventType string, seq uint64) {
 	t.Helper()
-	if event.Version != bridgewire.Version || event.Type != eventType || event.SpawnID != testSpawnID || event.Seq != seq {
+	if event.Type != eventType || event.SpawnID != testSpawnID || event.Seq != seq {
 		t.Fatalf("event = %#v, want type %q seq %d", event, eventType, seq)
 	}
 }

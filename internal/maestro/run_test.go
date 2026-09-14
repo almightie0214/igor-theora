@@ -143,7 +143,7 @@ func TestCancelStopsOnlyTheOwnedExactChild(t *testing.T) {
 
 func TestRunRejectsProtocolHealthFailuresAndSettlesChild(t *testing.T) {
 	binary := buildBridgeFixture(t, "bridge-fixture")
-	for _, mode := range []string{"mismatch", "regression", "malformed", "unknown-version", "missing-field", "early-eof", "oversized"} {
+	for _, mode := range []string{"mismatch", "regression", "malformed", "unknown-field", "missing-field", "early-eof", "oversized"} {
 		t.Run(mode, func(t *testing.T) {
 			output := newSafeBuffer()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

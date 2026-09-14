@@ -42,7 +42,7 @@ func (serializer *eventSerializer) run(cancel context.CancelFunc, output io.Writ
 	for intent := range serializer.intents {
 		if writeErr == nil {
 			writeErr = bridgewire.EncodeEvent(output, bridgewire.Event{
-				Version: bridgewire.Version,
+
 				Type:    intent.eventType,
 				SpawnID: serializer.spawnID,
 				Seq:     sequence,

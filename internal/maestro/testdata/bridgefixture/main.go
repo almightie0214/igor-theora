@@ -12,7 +12,6 @@ import (
 )
 
 type event struct {
-	Version int    `json:"v"`
 	Type    string `json:"type"`
 	SpawnID string `json:"spawn_id"`
 	Seq     uint64 `json:"seq"`
@@ -83,11 +82,11 @@ func main() {
 	case "natural-nonzero":
 		_ = os.WriteFile(filepath.Join(dataDir, "natural-exit.ready"), []byte("ready"), 0o600)
 		os.Exit(7)
-	case "unknown-version":
-		fmt.Fprintf(os.Stdout, `{"v":2,"type":"ready","spawn_id":%s,"seq":0}`+"\n", strconv.Quote(spawnID))
+	case "unknown-field":
+		fmt.Fprintf(os.Stdout, `{"unexpected":true,"type":"ready","spawn_id":%s,"seq":0}`+"\n", strconv.Quote(spawnID))
 		hold()
 	case "missing-field":
-		fmt.Fprintln(os.Stdout, `{"v":1,"type":"ready","seq":0}`)
+		fmt.Fprintln(os.Stdout, `{"type":"ready","seq":0}`)
 		hold()
 	case "early-eof":
 		_ = os.Stdout.Close()
@@ -153,7 +152,7 @@ func validSpawnID(value string) bool {
 }
 
 func writeEvent(eventType, spawnID string, sequence uint64) {
-	_ = json.NewEncoder(os.Stdout).Encode(event{Version: 1, Type: eventType, SpawnID: spawnID, Seq: sequence})
+	_ = json.NewEncoder(os.Stdout).Encode(event{Type: eventType, SpawnID: spawnID, Seq: sequence})
 }
 
 func writeLog(spawnID, name string) {
@@ -173,7 +172,6 @@ func readStdin() {
 
 func gracefulStop(dataDir, spawnID string, sequence uint64, nonzero bool) {
 	var command struct {
-		Version int    `json:"v"`
 		Type    string `json:"type"`
 		SpawnID string `json:"spawn_id"`
 		Reason  string `json:"reason"`
