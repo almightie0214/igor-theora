@@ -26,7 +26,7 @@ output을 `Settle`로 전달한다. 이 경로는 기존 slot quarantine을 보�
 
 Notification identity는 `commandDigest("integration_conflict", [project, run, result])`의 hex다.
 동일 result의 재전송은 기존 settlement receipt를 반환하므로 notification을 다시 만들지 않는다.
-Target 없는 기존 development template은 게시 권한이 없으며 기존 semantic park 경로를 유지한다.
+Development template은 Git 통합 대상을 필수로 가지며 같은 대상의 예약과 정규화 conflict 계약을 따른다. 일반 Node의 outcome 이름이 conflict인 경우에는 개발 통합 경로로 승격하지 않는다.
 
 ## 조회와 acknowledgment
 
