@@ -16,7 +16,7 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 서버는 여전히 IPv4 loopback에만 bind한다. 실제 peer가 loopback인지 확인하고 정확한 Host/Origin, cross-site 거부, Project fence, mutation/admin 권한과 owner CAS 검사를 유지한다. 이 모드는 다른 로컬 프로세스의 접근을 구분하지 않으므로 외부 공개·reverse proxy·SSH 포워딩에 사용하지 않는다. SSH/외부 챗봇의 인증은 별도 후속 설계다. 기본값은 우회 꺼짐이며 JSON 설정이나 HTTP 요청으로 우회를 켤 수 없다.
 
-개인용 `start-theora.bat`은 이 모드로 현재 프로젝트 서버를 build/실행한다. 배치파일은 `.gitignore`에 포함하고, 로컬 실행 바이너리·설정은 `%LOCALAPPDATA%/Theora/local-ui`에 둔다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
+개인용 `start-theora.bat`은 같은 로컬 인증 우회 모드로 Maestro와 Bridge를 build하고 [정식 감시 경로](supervised-development-runtime.md)로 실행한다. 배치파일과 `.theora/`는 `.gitignore`에 포함한다. 원본 저장소의 `.theora/runtime`에 바이너리, `.theora/config/api-config.json`에 설정, `.theora/data`에 운영 DB를 둔다. 수동 worktree·임시 자료·보존 자료도 각각 `.theora/worktrees`, `.theora/scratch`, `.theora/archive` 아래에서 관리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
 
 `cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. `APIConfig.Development`가 있으면 같은 exclusive runtime에서 기존 [개발 세션](development-session.md)을 시작한다. UI에서 일반 등록한 Task는 저장된 역할·모델 설정과 프로젝트 실행 경로를 사용하며, 실행 범위 승인 뒤 구현·구조 검사·독립 검토·통합으로 진행한다. `Development`가 없는 조회·설정 전용 host는 실행하지 않는다. 기존 scope·Run·미정산 effect를 삭제하거나 완료로 바꾸지 않는다.
 

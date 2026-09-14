@@ -39,10 +39,12 @@ func TestDiscoverReturnsSortedGoSources(t *testing.T) {
 	}
 }
 
-func TestDiscoverExcludesOnlyRootRelayEvidence(t *testing.T) {
+func TestDiscoverExcludesOnlyRootLocalData(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".relay/historical.go", "package historical\n")
 	writeTestFile(t, root, "nested/.relay/source.go", "package source\n")
+	writeTestFile(t, root, ".theora/historical.go", "package historical\n")
+	writeTestFile(t, root, "nested/.theora/source.go", "package source\n")
 	writeTestFile(t, root, "source.go", "package source\n")
 
 	sources, err := Discover(root)
@@ -53,17 +55,16 @@ func TestDiscoverExcludesOnlyRootRelayEvidence(t *testing.T) {
 	for _, source := range sources {
 		got = append(got, source.Path)
 	}
-	want := []string{"nested/.relay/source.go", "source.go"}
+	want := []string{"nested/.relay/source.go", "nested/.theora/source.go", "source.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Discover() paths = %v, want %v", got, want)
 	}
 
-	rebased, err := Discover(filepath.Join(root, ".relay"))
-	if err != nil {
-		t.Fatalf("Discover(.relay) error = %v", err)
-	}
-	if len(rebased) != 1 || rebased[0].Path != "historical.go" {
-		t.Fatalf("Discover(.relay) sources = %v, want historical.go", rebased)
+	for _, name := range []string{".relay", ".theora"} {
+		rebased, err := Discover(filepath.Join(root, name))
+		if err != nil || len(rebased) != 1 || rebased[0].Path != "historical.go" {
+			t.Fatalf("Discover(%s) = %v, %v; want historical.go", name, rebased, err)
+		}
 	}
 }
 
@@ -175,15 +176,16 @@ func TestReadRegularSourceDetectsSymlinkWhenDirEntryTypeIsUnknown(t *testing.T) 
 		t.Fatalf("Symlink() error = %v", err)
 	}
 
-	_, _, err := readRegularSource(root, filepath.Join(root, ".relay"), path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
+	_, _, err := readRegularSource(root, []string{filepath.Join(root, ".relay"), filepath.Join(root, ".theora")}, path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
 	if err == nil {
 		t.Fatal("readRegularSource() error = nil, want outside-root symlink error")
 	}
 }
 
-func TestValidateSourceTargetUsesOnlyRootRelayBoundary(t *testing.T) {
+func TestValidateSourceTargetUsesOnlyRootLocalDataBoundaries(t *testing.T) {
 	root := t.TempDir()
 	rootRelay := filepath.Join(root, ".relay")
+	rootTheora := filepath.Join(root, ".theora")
 	outside := filepath.Join(t.TempDir(), "outside.go")
 	tests := []struct {
 		name   string
@@ -193,11 +195,14 @@ func TestValidateSourceTargetUsesOnlyRootRelayBoundary(t *testing.T) {
 		{name: "ordinary root file", target: filepath.Join(root, "source.go"), valid: true},
 		{name: "nested relay file", target: filepath.Join(root, "nested", ".relay", "source.go"), valid: true},
 		{name: "root relay file", target: filepath.Join(rootRelay, "historical.go")},
+		{name: "root theora file", target: filepath.Join(rootTheora, "historical.go")},
+		{name: "nested theora file", target: filepath.Join(root, "nested", ".theora", "source.go"), valid: true},
+		{name: "similar directory name", target: filepath.Join(root, ".theora-source", "source.go"), valid: true},
 		{name: "outside file", target: outside},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateSourceTarget(root, rootRelay, test.target)
+			err := validateSourceTarget(root, []string{rootRelay, rootTheora}, test.target)
 			if (err == nil) != test.valid {
 				t.Fatalf("validateSourceTarget() error = %v, valid = %t", err, test.valid)
 			}

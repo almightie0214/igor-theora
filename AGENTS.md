@@ -92,6 +92,13 @@ go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
 
 `[.exe]`는 Windows에서만 붙인다. Build가 성공한 경우에만 그 binary를 직접 실행하며 이전 binary로 fallback하지 않는다. Exit `0`은 exception되지 않은 hard violation 없음, `1`은 source/policy violation, `2`는 판정을 완료하지 못한 invocation·operational failure를 뜻한다. Canonical JSON stdout과 diagnostic stderr를 모두 보존한다. 자세한 report와 exception 계약은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md) 및 [문서 안내의 structural gate 절](docs/README.md#structural-complexity-gate)을 따른다.
 
+## 로컬 작업 자료의 위치와 정리
+
+- 직접 개발 세션이 만드는 실행 바이너리, 로컬 설정·DB, 임시 자료, 검증 evidence와 수동 Git worktree는 원본 저장소의 `.theora/` 아래에서 관리한다. 저장소 옆이나 드라이브 루트에 이슈별 폴더를 새로 만들지 않는다. `.relay/`는 Auto Relay의 관리 영역이며 Theora 로컬 관리 경로로 사용하지 않는다. Production source를 로컬 자료 예약 영역에 배치하지 않는다.
+- `.theora/` 아래의 `runtime`, `config`, `data`, `worktrees`, `scratch`, `archive`를 용도별로 사용한다. Codex 앱과 AR 실행기가 직접 소유하는 기존 작업 경로는 해당 소유자의 경로 계약을 따른다.
+- 완료된 수동 worktree는 main 반영 여부, 미커밋·미추적·ignored 자료와 사용 중인 실행을 확인한 뒤 Git 명령으로 제거한다. 남겨야 하는 자료는 `.theora/archive`에 보존한다. 다른 프로젝트의 작업 공간은 함께 정리하지 않는다.
+- 보존 중인 DB·설정·receipt의 원래 경로와 identity는 과거 실행의 근거다. 폴더 정리를 이유로 이를 치환하거나 미정산 상태를 초기화·성공 처리하지 않는다. 보관 위치와 원래 위치의 대응을 남기고, 과거 실행 재개는 해당 lifecycle owner의 검증을 거친다.
+
 ## 개발 작업의 상태 기록과 마감
 
 이 절은 저장소 개발 작업의 추적·마감 기록에 적용한다. 제품의 lifecycle 소유권과 README·docs의 설계 authority는 유지한다.

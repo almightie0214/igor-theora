@@ -139,7 +139,7 @@ func TestBuiltBinaryOperationalFailureOverridesHardFinding(t *testing.T) {
 	}
 }
 
-func TestBuiltBinaryRelayDiscoveryBoundary(t *testing.T) {
+func TestBuiltBinaryLocalDataDiscoveryBoundaries(t *testing.T) {
 	binary := buildChecker(t)
 
 	cleanRoot := t.TempDir()
@@ -148,29 +148,32 @@ func TestBuiltBinaryRelayDiscoveryBoundary(t *testing.T) {
 	evidenceRoot := t.TempDir()
 	writeFixture(t, evidenceRoot, "source.go", "package sample\n")
 	writeFixture(t, evidenceRoot, ".relay/broken.go", "not go")
+	writeFixture(t, evidenceRoot, ".theora/broken.go", "not go")
 	withEvidence := runChecker(t, binary, "-root", evidenceRoot)
 	if clean.exit != 0 || withEvidence.exit != 0 || clean.stdout != withEvidence.stdout {
-		t.Fatalf("relay evidence changed report: clean=%#v evidence=%#v", clean, withEvidence)
+		t.Fatalf("local data changed report: clean=%#v evidence=%#v", clean, withEvidence)
 	}
 
-	t.Run("alias into evidence fails closed", func(t *testing.T) {
-		root := t.TempDir()
-		writeFixture(t, root, "a.go", "package sample\n")
-		writeFixture(t, root, ".relay/historical.go", "package historical\n")
-		target := filepath.Join(root, ".relay", "historical.go")
-		if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
-			if runtime.GOOS == "windows" {
-				t.Skipf("symlinks unavailable: %v", err)
+	for _, localDirectory := range []string{".relay", ".theora"} {
+		t.Run(localDirectory+" alias fails closed", func(t *testing.T) {
+			root := t.TempDir()
+			writeFixture(t, root, "a.go", "package sample\n")
+			target := filepath.Join(root, localDirectory, "historical.go")
+			writeFixture(t, root, filepath.Join(localDirectory, "historical.go"), "package historical\n")
+			if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+				t.Fatalf("Symlink() error = %v", err)
 			}
-			t.Fatalf("Symlink() error = %v", err)
-		}
 
-		result := runChecker(t, binary, "-root", root)
-		if result.exit != 2 || strings.TrimSpace(result.stderr) == "" {
-			t.Fatalf("result = %#v, want exit 2 with diagnostic", result)
-		}
-		assertIncompleteDiscoveryReport(t, result.stdout, "a.go")
-	})
+			result := runChecker(t, binary, "-root", root)
+			if result.exit != 2 || strings.TrimSpace(result.stderr) == "" {
+				t.Fatalf("result = %#v, want exit 2 with diagnostic", result)
+			}
+			assertIncompleteDiscoveryReport(t, result.stdout, "a.go")
+		})
+	}
 }
 
 type commandResult struct {
