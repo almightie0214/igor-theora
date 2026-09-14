@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -123,9 +124,12 @@ func (s *developmentSession) prepareCandidateCrew(ctx context.Context, work flow
 	if err != nil {
 		return binding, err
 	}
-	assigned := crew.AgentID(work.Work.Agent)
-	if work.Assignment != nil {
+	explicitGate := !binding.AutoCrew && (binding.Crew.Agent != "" || binding.Crew.Revision != 0 || binding.Crew.ConfigDigest != (crew.Digest{}) || binding.Crew.Tools != nil)
+	assigned := binding.Crew.Agent
+	if assigned == "" && work.Assignment != nil {
 		assigned = crew.AgentID(work.Assignment.Agent)
+	} else if assigned == "" {
+		assigned = crew.AgentID(work.Work.Agent)
 	}
 	request, err := crew.WorkRequest(current, role, assigned)
 	if err != nil {
@@ -133,10 +137,19 @@ func (s *developmentSession) prepareCandidateCrew(ctx context.Context, work flow
 		binding.AdmissionError = err
 		return binding, nil
 	}
-	binding.Crew = request
 	if binding.AutoCrew {
-		binding.Crew.Tools = implementedWorkTools(request.Tools, work.Work.Kind, binding.ProcessTools)
+		request.Tools = implementedWorkTools(request.Tools, work.Work.Kind, binding.ProcessTools)
+	} else if explicitGate {
+		for _, tool := range binding.Crew.Tools {
+			if !slices.Contains(request.Tools, tool) {
+				binding.AdmissionError = fmt.Errorf("Gate Tool %q exceeds prepared Crew authority", tool)
+				return binding, nil
+			}
+		}
+		request.Tools = make([]crew.ToolID, len(binding.Crew.Tools))
+		copy(request.Tools, binding.Crew.Tools)
 	}
+	binding.Crew = request
 	if binding.BudgetConductor != nil {
 		conductor := *binding.BudgetConductor
 		conductor.Project, conductor.Revision, conductor.ConfigDigest = current.Project, current.Revision, current.Digest

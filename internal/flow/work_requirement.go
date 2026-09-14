@@ -8,7 +8,8 @@ import (
 )
 
 // WorkRequirement is detached Flow owner material, not an admission record.
-// The preclaim Request has no RunID, epoch or token. Material preserves the
+// A fresh preclaim Request has no RunID, epoch or token. A resumable owner keeps
+// its RunID/ordinal but never receives a new token here. Material preserves the
 // original inputs and sealed Review/Fix/conflict/prerequisite evidence.
 type WorkRequirement struct {
 	Request     ExecutionRequest
@@ -144,8 +145,10 @@ func workRequirementDigest(w WorkRequirement) [32]byte {
 	w.Digest = [32]byte{}
 	w.Observation.RetryAfter = 0
 	q := &w.Request
-	q.RunID, q.ClaimToken, q.Epoch, q.Ordinal = "", "", 0, 0
-	q.ResumeExisting, q.ReplayClass = false, ""
+	q.ClaimToken, q.Epoch, q.ReplayClass = "", 0, ""
+	if !q.ResumeExisting {
+		q.RunID, q.Ordinal = "", 0
+	}
 	q.Resources, q.Integration = ExecutionResources{}, nil
 	return commandDigest("work_requirement", w)
 }

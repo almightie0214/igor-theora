@@ -13,22 +13,39 @@ import (
 // Transfer only an expired owner at the existing Project claim boundary. Original
 // policy, inputs, Node identity, resources and budget provenance remain intact.
 func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) (ExecutionRequest, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
-	if err != nil {
+	requests, err := resumableClaims(ctx, tx, c, scope, rt)
+	if err != nil || len(requests) == 0 {
 		return ExecutionRequest{}, false, err
 	}
+	q := requests[0]
+	var entropy [32]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return q, false, err
+	}
+	q.Epoch, q.ClaimToken = rt.epoch, hex.EncodeToString(entropy[:])
+	return q, true, nil
+}
+
+// resumableClaims projects the same expired owners that Project claim may
+// transfer, without minting a new epoch/token or changing their durable state.
+func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) ([]ExecutionRequest, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
+	var out []ExecutionRequest
 	for rows.Next() {
 		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
-			return ExecutionRequest{}, false, err
+			return nil, err
 		}
 		var receipt ClaimReceipt
 		if err := json.Unmarshal(raw, &receipt); err != nil {
-			return ExecutionRequest{}, false, err
+			return nil, err
 		}
 		if receipt.Request == nil {
-			return ExecutionRequest{}, false, ErrStaleRun
+			return nil, ErrStaleRun
 		}
 		q := *receipt.Request
 		if c.Goal != "" && c.Goal != q.Goal {
@@ -40,14 +57,10 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 		if !slices.Contains(scope.Members, ScopeTaskRef{Goal: q.Goal, Task: q.Task}) {
 			continue
 		}
-		var entropy [32]byte
-		if _, err := rand.Read(entropy[:]); err != nil {
-			return q, false, err
-		}
-		q.ResumeExisting, q.Epoch, q.ClaimToken = true, rt.epoch, hex.EncodeToString(entropy[:])
-		return q, true, nil
+		q.ResumeExisting = true
+		out = append(out, q)
 	}
-	return ExecutionRequest{}, false, rows.Err()
+	return out, rows.Err()
 }
 func persistResumedClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest, p RuntimePolicy, now time.Time) error {
 	result, err := tx.ExecContext(ctx, `UPDATE flow_runs SET epoch=?,claim_token=? WHERE project=? AND id=? AND state='running' `, q.Epoch, q.ClaimToken, q.Project, q.RunID)

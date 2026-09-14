@@ -70,4 +70,24 @@ func TestCandidateCrewPinsRevisionWithoutSelectingDeterministicStages(t *testing
 	if err != nil || principal.AutoCrew || principal.Crew.Revision != published.Revision || principal.Crew.Agent == "" {
 		t.Fatal("Gate process principal was not pinned", principal.Crew, err)
 	}
+	explicit := gate
+	explicit.Crew.Agent = "implementer"
+	explicit.Crew.Tools = []crew.ToolID{"workspace.read"}
+	preserved, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentGate), explicit)
+	if err != nil || preserved.Crew.Agent != explicit.Crew.Agent || len(preserved.Crew.Tools) != 1 || preserved.Crew.Tools[0] != explicit.Crew.Tools[0] {
+		t.Fatal("explicit Gate principal or Tool subset changed", preserved.Crew, err)
+	}
+	snapshot, err := rt.root.crew.Resolve(ctx, preserved.Crew)
+	if err != nil || len(snapshot.Material().Tools) != 1 || snapshot.Material().Tools[0] != explicit.Crew.Tools[0] {
+		t.Fatal("preserved Gate subset did not resolve exactly", snapshot.Material(), err)
+	}
+	explicit.Crew.Tools = []crew.ToolID{}
+	denied, err := s.prepareCandidateCrew(ctx, projectStageWork(flow.DevelopmentGate), explicit)
+	if err != nil || denied.Crew.Tools == nil || len(denied.Crew.Tools) != 0 {
+		t.Fatal("explicit deny-all Gate Tool subset changed", denied.Crew, err)
+	}
+	snapshot, err = rt.root.crew.Resolve(ctx, denied.Crew)
+	if err != nil || len(snapshot.Material().Tools) != 0 {
+		t.Fatal("deny-all Gate subset gained authority", snapshot.Material(), err)
+	}
 }

@@ -86,6 +86,27 @@ func TestCallWaitRestartKeepsRunAndFencesOldClaim(t *testing.T) {
 	}
 }
 
+func TestAdmissionWorkIncludesResumableOwner(t *testing.T) {
+	ctx := context.Background()
+	_, original, db, policy := callWaitFixture(t)
+	reopened, err := Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopened.Initialize(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	work, err := reopened.QueryAdmissionWork(ctx, original.Project)
+	if err != nil || len(work) != 1 || work[0].Request.RunID != original.RunID || !work[0].Request.ResumeExisting {
+		t.Fatal("resumable owner was not prepared", work, err)
+	}
+	claim, err := reopened.ClaimProject(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "prepared-resume", ExpectedWork: expectedAdmissionWork(work)})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	assertTransferredClaim(t, original, *claim.Request)
+}
+
 func TestCallWaitFullCapacityHonorsStopConditions(t *testing.T) {
 	for _, name := range []string{"goal-paused", "project-paused", "goal-zero-budget", "project-zero-budget"} {
 		t.Run(name, func(t *testing.T) {
