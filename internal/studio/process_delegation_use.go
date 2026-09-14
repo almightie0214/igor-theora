@@ -83,7 +83,7 @@ func validateDelegationUse(d ProcessDelegation, c DelegatedProcessRequest) error
 	if p.Project != c.Project || p.ScopeDigest != ProcessDelegationScopeDigest(c.Scope) || !slices.Contains(p.Scope.Kinds, c.Kind) {
 		return ErrProcessAuthority
 	}
-	if p.Profile != e.Profile || p.ProfileRevision != e.Revision || p.Platform != e.Platform || e.ScopeDigest == [32]byte{} {
+	if p.Profile != e.Profile || p.Platform != e.Platform || e.ScopeDigest == [32]byte{} {
 		return ErrProcessAuthority
 	}
 	if err := delegatedCommand(c); err != nil {

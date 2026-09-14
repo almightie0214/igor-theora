@@ -66,7 +66,7 @@ func TestProcessProfileDeny(t *testing.T) {
 	if _, err = s.spawnProcess(context.Background(), call, func(context.Context, ProcessApproval) error { return nil }); err == nil {
 		t.Fatal("unselected profile accepted")
 	}
-	a := ApprovalCommand{Profile: "sandbox", ProfileRevision: 1, Platform: "windows/amd64"}
+	a := ApprovalCommand{Profile: "sandbox", Platform: "windows/amd64"}
 	if err = validateApproval(a); err == nil {
 		t.Fatal("sandbox accepted")
 	}

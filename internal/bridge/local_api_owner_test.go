@@ -120,7 +120,7 @@ func TestLocalAPIStudioApprovalAndRotation(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: "project"})
 	p := profiles[0]
-	c := studio.ApprovalCommand{Project: "project", Command: "approve-profile", Approver: "operator", PolicyRevision: "policy-v1", Profile: p.ID, ProfileRevision: p.Revision, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskRevision: p.RiskRevision, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
+	c := studio.ApprovalCommand{Project: "project", Command: "approve-profile", Approver: "operator", PolicyRevision: "policy-v1", Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
 	first, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "operator", PolicyRevision: "policy-v1", Operator: true}, c)
 	if err != nil {
 		t.Fatal(err)

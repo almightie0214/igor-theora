@@ -9,25 +9,23 @@ import (
 	"time"
 )
 
-const ProcessRiskRevision = "studio-process-profiles/v1"
-
 // ApprovalCommand is supplied only by an authenticated Project operator, never
 // by the Agent or model. No public HTTP approval endpoint is exposed here.
 type ApprovalCommand struct {
-	DelegationID    string                  `json:",omitempty"`
-	Binding         DelegatedProcessBinding `json:",omitzero"`
-	Project         string
-	Command         string
-	Approver        string
-	PolicyRevision  string
-	Profile         string
-	ProfileRevision uint64
-	Platform        string
-	ScopeDigest     [32]byte
-	RiskRevision    string
-	RiskDigest      [32]byte
-	ApprovedAt      time.Time
-	ExpiresAt       time.Time
+	DelegationID   string                  `json:",omitempty"`
+	Binding        DelegatedProcessBinding `json:",omitzero"`
+	Project        string
+	Command        string
+	Approver       string
+	PolicyRevision string
+	Profile        string
+
+	Platform    string
+	ScopeDigest [32]byte
+
+	RiskDigest [32]byte
+	ApprovedAt time.Time
+	ExpiresAt  time.Time
 }
 type ProcessApproval struct {
 	ID      string
@@ -44,8 +42,8 @@ func validateApproval(c ApprovalCommand) error {
 			return errors.New("invalid approval identity")
 		}
 	}
-	p, err := processProfile(c.Profile, c.Platform, c.ProfileRevision)
-	if err != nil || c.RiskRevision != p.RiskRevision || c.RiskDigest != p.RiskDigest {
+	p, err := processProfile(c.Profile, c.Platform)
+	if err != nil || c.RiskDigest != p.RiskDigest {
 		return ErrProcessProfileStale
 	}
 	if c.ScopeDigest == ([32]byte{}) || c.ApprovedAt.IsZero() || !c.ExpiresAt.After(c.ApprovedAt) {
@@ -139,7 +137,7 @@ func (s *Store) RevokeProcess(ctx context.Context, caller ProcessCaller, project
 }
 func loadAdmissionApproval(ctx context.Context, tx *sql.Tx, project string, scope ExecutionScope) (*ProcessApproval, error) {
 	if scope.Profile == "" {
-		if scope.Revision != 0 || scope.Platform != "" || scope.ApprovalID != "" {
+		if scope.Platform != "" || scope.ApprovalID != "" {
 			return nil, errors.New("incomplete process selection")
 		}
 		return nil, nil
@@ -172,7 +170,7 @@ func validateExecutionApproval(ctx context.Context, tx *sql.Tx, c ApprovalComman
 	if err := validateApproval(c); err != nil {
 		return err
 	}
-	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.ProfileRevision != scope.Revision || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
+	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
 		return errors.New("approval binding or lifetime mismatch")
 	}
 	return nil

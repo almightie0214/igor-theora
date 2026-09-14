@@ -11,7 +11,7 @@ Owner: Studio. 이 문서는 private process executor의 정리 evidence와 제�
 
 ## Fixture와 관찰
 
-Profile pair: `trusted-local-windows/1`, `windows/amd64`, 위험 계약 `studio-process-profiles/v1`.
+현재 profile: `trusted-local-windows`, `windows/amd64`. 위험 고지·제한·활성화 조건은 실제 `RiskDigest`로 고정하며 형식 revision은 두지 않는다.
 
 - `TestProcessDescendantCleanup`: parent가 pipe를 물려준 grandchild를 남겨도 Job이 비고 drain이 완료된다. Job 밖의 fixture-owned 무관한 process는 생존한다. Parent/grandchild는 ambient secret canary를 상속하지 않는다.
 - `TestProcessJobBreakawayDenied`: Job 내 child의 `CREATE_BREAKAWAY_FROM_JOB` spawn이 거부된다.

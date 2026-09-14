@@ -15,7 +15,7 @@ import (
 func profileApprovalCommand() (ProcessCaller, ApprovalCommand) {
 	p := ProcessProfiles()[0]
 	caller := ProcessCaller{Project: "p", Principal: "operator", PolicyRevision: "policy-1", Operator: true}
-	c := ApprovalCommand{Project: "p", Command: "approve", Approver: caller.Principal, PolicyRevision: caller.PolicyRevision, Profile: p.ID, ProfileRevision: p.Revision, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskRevision: p.RiskRevision, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute).UTC(), ExpiresAt: time.Now().Add(time.Hour).UTC()}
+	c := ApprovalCommand{Project: "p", Command: "approve", Approver: caller.Principal, PolicyRevision: caller.PolicyRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute).UTC(), ExpiresAt: time.Now().Add(time.Hour).UTC()}
 	return caller, c
 }
 
@@ -34,7 +34,7 @@ func TestProcessProfilesExactNotices(t *testing.T) {
 		t.Fatal("unexpected support expansion")
 	}
 	for _, p := range profiles {
-		if p.Revision != 1 || p.RiskRevision != ProcessRiskRevision || !strings.Contains(p.RiskNotice, "NOT a sandbox") || !strings.Contains(p.RiskNotice, "credentials") || p.Limits == "" || p.Activation == "" {
+		if !strings.Contains(p.RiskNotice, "NOT a sandbox") || !strings.Contains(p.RiskNotice, "credentials") || p.Limits == "" || p.Activation == "" {
 			t.Fatal("missing risk/limits", p)
 		}
 		digest := p.RiskDigest
@@ -69,15 +69,13 @@ func TestProcessApprovalRejectsCallerAndStaleSelection(t *testing.T) {
 		})
 	}
 	for name, change := range map[string]func(*ApprovalCommand){
-		"unselected":    func(c *ApprovalCommand) { c.Profile = "" },
-		"unsupported":   func(c *ApprovalCommand) { c.Profile = "sandbox" },
-		"revision":      func(c *ApprovalCommand) { c.ProfileRevision++ },
-		"platform":      func(c *ApprovalCommand) { c.Platform = "darwin/amd64" },
-		"risk":          func(c *ApprovalCommand) { c.RiskDigest[0]++ },
-		"risk revision": func(c *ApprovalCommand) { c.RiskRevision = "old" },
-		"scope":         func(c *ApprovalCommand) { c.ScopeDigest = [32]byte{} },
-		"expired":       func(c *ApprovalCommand) { c.ExpiresAt = time.Now().Add(-time.Second) },
-		"future":        func(c *ApprovalCommand) { c.ApprovedAt = time.Now().Add(time.Minute) },
+		"unselected":  func(c *ApprovalCommand) { c.Profile = "" },
+		"unsupported": func(c *ApprovalCommand) { c.Profile = "sandbox" },
+		"platform":    func(c *ApprovalCommand) { c.Platform = "darwin/amd64" },
+		"risk":        func(c *ApprovalCommand) { c.RiskDigest[0]++ },
+		"scope":       func(c *ApprovalCommand) { c.ScopeDigest = [32]byte{} },
+		"expired":     func(c *ApprovalCommand) { c.ExpiresAt = time.Now().Add(-time.Second) },
+		"future":      func(c *ApprovalCommand) { c.ApprovedAt = time.Now().Add(time.Minute) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := c
@@ -105,7 +103,7 @@ func TestProcessApprovalReconnectAndImmutableManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	admit.Execution.Profile, admit.Execution.Platform = c.Profile, c.Platform
-	admit.Execution.Revision, admit.Execution.ApprovalID = c.ProfileRevision, a.ID
+	admit.Execution.ApprovalID = a.ID
 	m, err := s.Admit(ctx, admit)
 	if err != nil || !reflect.DeepEqual(m.Admission.Approval, &a) {
 		t.Fatal("exact approval not pinned", err)

@@ -57,7 +57,7 @@ func (h *LocalAPI) taskDelegationPreview(ctx context.Context, s *developmentSess
 		return permissionPreview{}, err
 	}
 	now := time.Now().UTC()
-	approval := studio.ApprovalCommand{Project: string(h.config.Project), Command: sessionCommand(), Approver: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Profile: profile.ID, ProfileRevision: profile.Revision, Platform: profile.Platform, RiskRevision: profile.RiskRevision, RiskDigest: profile.RiskDigest, ScopeDigest: studio.ProcessDelegationScopeDigest(scope), ApprovedAt: now, ExpiresAt: now.Add(time.Duration(hours) * time.Hour)}
+	approval := studio.ApprovalCommand{Project: string(h.config.Project), Command: sessionCommand(), Approver: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Profile: profile.ID, Platform: profile.Platform, RiskDigest: profile.RiskDigest, ScopeDigest: studio.ProcessDelegationScopeDigest(scope), ApprovedAt: now, ExpiresAt: now.Add(time.Duration(hours) * time.Hour)}
 	v := permissionPreview{ID: approval.Command, Target: target, Approval: studio.ProcessDelegationCommand{ApprovalCommand: approval, Expected: prior.ID, Scope: scope}, ValidUntil: now.Add(5 * time.Minute)}
 	h.permissions.previews[v.ID] = v
 	return v, nil

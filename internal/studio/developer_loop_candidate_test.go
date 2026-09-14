@@ -137,7 +137,7 @@ type developerReview struct {
 func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCommand, admission AdmissionCommand, outcome flow.DevelopmentOutcome) developerReview {
 	t.Helper()
 	ctx := context.Background()
-	g.Execution = ExecutionScope{Workspace: g.Workspace.Path, Scratch: candidateTempDir(t), Profile: "trusted-local-" + runtime.GOOS, Revision: 1, Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	g.Execution = ExecutionScope{Workspace: g.Workspace.Path, Scratch: candidateTempDir(t), Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}
 	q := developerResourceClaim(t, r, "gate", g.Workspace.Path, g.Execution.Scratch)
 	ref := executeDeveloperGate(t, s, r, q, g)
 	evidence, err := ReadStructuralGate(ref)
@@ -212,7 +212,7 @@ func executeDeveloperGate(t *testing.T, s *Store, r flow.Root, q flow.ExecutionR
 		t.Fatal(err)
 	}
 	g.Execution.ScopeDigest = StructuralGateScopeDigest(g)
-	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: "p", Command: "gate-" + q.RunID, Approver: "fixture-operator", PolicyRevision: "policy", Profile: g.Execution.Profile, ProfileRevision: 1, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
+	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: "p", Command: "gate-" + q.RunID, Approver: "fixture-operator", PolicyRevision: "policy", Profile: g.Execution.Profile, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

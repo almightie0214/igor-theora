@@ -157,7 +157,7 @@ func developmentGateApproval(t *testing.T, rt *bridgeRuntime, candidate studio.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := studio.StructuralGateCommand{Candidate: candidate, Workspace: workspace, GoExecutable: executable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH, Revision: 1}}
+	command := studio.StructuralGateCommand{Candidate: candidate, Workspace: workspace, GoExecutable: executable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
 	command.Execution.ScopeDigest = studio.StructuralGateScopeDigest(command)
 	var profile studio.ProcessProfile
 	for _, p := range studio.ProcessProfiles() {
@@ -165,7 +165,7 @@ func developmentGateApproval(t *testing.T, rt *bridgeRuntime, candidate studio.C
 			profile = p
 		}
 	}
-	approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "fixture", PolicyRevision: "fixture", Operator: true}, studio.ApprovalCommand{Project: "project", Command: "gate-" + scratch, Approver: "fixture", PolicyRevision: "fixture", Profile: profile.ID, ProfileRevision: profile.Revision, Platform: profile.Platform, ScopeDigest: command.Execution.ScopeDigest, RiskRevision: profile.RiskRevision, RiskDigest: profile.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
+	approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "fixture", PolicyRevision: "fixture", Operator: true}, studio.ApprovalCommand{Project: "project", Command: "gate-" + scratch, Approver: "fixture", PolicyRevision: "fixture", Profile: profile.ID, Platform: profile.Platform, ScopeDigest: command.Execution.ScopeDigest, RiskDigest: profile.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@ import "context"
 // Fixtures explicitly supply trusted composition authority and acknowledge the
 // catalog notice. Production callers must not derive authority from a payload.
 func approveProcessFixture(s *Store, ctx context.Context, c ApprovalCommand) (ProcessApproval, error) {
-	p, err := processProfile(c.Profile, c.Platform, c.ProfileRevision)
+	p, err := processProfile(c.Profile, c.Platform)
 	if err != nil {
 		return ProcessApproval{}, err
 	}

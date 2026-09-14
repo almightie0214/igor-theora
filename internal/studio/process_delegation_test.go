@@ -18,7 +18,7 @@ func delegationFixture(t *testing.T) (*Store, ProcessCaller, ProcessDelegationCo
 	root := t.TempDir()
 	scope := ProcessDelegationScope{Goal: "g", Task: "t", IntentDigest: [32]byte{1}, GitRepository: t.TempDir(), WorktreeRoot: root, ScratchRoot: root, GoExecutable: filepath.Join(root, "go.exe"), IntegrationGitTarget: IntegrationGitTarget{RepositoryRefKey: "target", Identity: "pinned"}, Kinds: []string{"gate"}}
 	approval.ScopeDigest = ProcessDelegationScopeDigest(scope)
-	execution := ExecutionScope{Workspace: root, Scratch: root, Profile: approval.Profile, Platform: approval.Platform, Revision: approval.ProfileRevision}
+	execution := ExecutionScope{Workspace: root, Scratch: root, Profile: approval.Profile, Platform: approval.Platform}
 	gate := StructuralGateCommand{Workspace: WorktreeReceipt{Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "t"}, GitRepository: scope.GitRepository, Path: root}, Execution: execution, GoExecutable: scope.GoExecutable}
 	gate.Execution.ScopeDigest = StructuralGateScopeDigest(gate)
 	request := DelegatedProcessRequest{Project: "p", Command: "candidate-1", PolicyRevision: caller.PolicyRevision, Kind: "gate", Run: "gate-run", Scope: scope, Execution: gate.Execution, Gate: &gate, Crew: fixTestCrew(t, admission.Crew, "implementer")}

@@ -110,7 +110,7 @@ func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return command, candidate, err
 	}
-	command = studio.StructuralGateCommand{Candidate: *prepared.Candidate, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH, Revision: 1}}
+	command = studio.StructuralGateCommand{Candidate: *prepared.Candidate, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
 	command.Execution.ScopeDigest = studio.StructuralGateScopeDigest(command)
 	return command, candidate, nil
 }

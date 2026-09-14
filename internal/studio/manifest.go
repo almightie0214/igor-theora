@@ -66,7 +66,6 @@ type ExecutionScope struct {
 	Scratch     string
 	ScopeDigest [32]byte
 	Profile     string
-	Revision    uint64
 	Platform    string
 	ApprovalID  string
 }

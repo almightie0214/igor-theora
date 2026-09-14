@@ -12,17 +12,17 @@ Owner: Studio. 이 ADR은 process executor가 제공할 platform별 프로필, �
 
 ## Decision
 
-### Revision과 지원표
+### 현재 프로필과 지원표
 
-계약 identity는 `studio-process-profiles/v1`이다. Profile ID와 revision은 별개이며 아래 exact pair만 후속 구현의 허용 목록이다. 같은 revision의 의미를 바꾸지 않는다. Platform 추가, 강제 수단 또는 보장 수준 변경은 새 ADR revision과 새 승인, native fixture evidence를 요구한다.
+프로필은 ID와 platform으로 선택하며 현재 계약 하나만 유지한다. 위험 고지·제공 제한·활성화 조건과 ID/platform의 실제 material을 `RiskDigest`로 고정한다. 고정 profile/risk revision은 두지 않는다. Platform 추가나 보장 수준 변경은 현재 문서·구현·fixture를 함께 갱신하고 변경된 material의 명시 승인과 native evidence를 요구한다.
 
-| Platform | Profile ID / revision | 제공 대상으로 선택한 강제 수단 | 제공 한계와 현재 상태 |
+| Platform | Profile ID | 제공 대상으로 선택한 강제 수단 | 제공 한계와 현재 상태 |
 | --- | --- | --- | --- |
-| Windows/amd64 | `trusted-local-windows` / `1` | Exact process handle, resume 전 Job Object 할당, kill-on-job-close, breakaway 불허, explicit environment/stdio, bounded output | Host user 권한 실행. Job은 수명 관리이지 파일/credential sandbox가 아니다. 구현·native 검증 전이므로 현재 비활성 |
-| Linux/amd64 | `trusted-local-linux` / `1` | Spawn 시 별도 process group, exact child Wait, group 종료, explicit environment/stdio, bounded output | Host user 권한 실행. `setsid`/daemonize로 group을 벗어날 수 있으며 적대적 descendant 봉쇄를 보장하지 않는다. 구현·native 검증 전이므로 현재 비활성 |
+| Windows/amd64 | `trusted-local-windows` | Exact process handle, resume 전 Job Object 할당, kill-on-job-close, breakaway 불허, explicit environment/stdio, bounded output | Host user 권한 실행. Job은 수명 관리이지 파일/credential sandbox가 아니다. 구현·native 검증 전이므로 현재 비활성 |
+| Linux/amd64 | `trusted-local-linux` | Spawn 시 별도 process group, exact child Wait, group 종료, explicit environment/stdio, bounded output | Host user 권한 실행. `setsid`/daemonize로 group을 벗어날 수 있으며 적대적 descendant 봉쇄를 보장하지 않는다. 구현·native 검증 전이므로 현재 비활성 |
 | macOS, BSD, Solaris 및 다른 Unix/architecture | 없음 | 없음 | 미지원. Unix build tag나 cross-compile 성공으로 지원을 확대하지 않는다 |
 | 모든 platform의 격리/sandbox 프로필 | 없음 | 없음 | 미지원. OS ACL, restricted token, namespace/container 등을 일부 사용했다는 이유로 자동 등록하지 않는다 |
-| 미선택·알 수 없는 ID/revision·platform 불일치 | 없음 | Spawn 전 거부 | trusted-local 또는 호스트 shell로 fallback하지 않는다 |
+| 미선택·알 수 없는 ID·platform 불일치 | 없음 | Spawn 전 거부 | trusted-local 또는 호스트 shell로 fallback하지 않는다 |
 
 후속 M5-T11–T13은 이 표의 두 프로필만 구현한다. Native 검증 전에는 해당 platform의 process Tool을 활성화하지 않는다. Linux evidence를 Windows 실행으로 대체하지 않는다. 지원 플랫폼 중 하나가 미검증이어도 다른 플랫폼의 검증 결과를 위조하거나 전체를 sandbox로 승격하지 않는다.
 
@@ -34,14 +34,14 @@ Project 운영자의 권한 있는 명시 승인만 trusted-local을 허용한�
 | --- | --- |
 | `receipt_id`, `command_id`, `payload_digest` | 불변 receipt identity와 동일 승인 command의 idempotency. 같은 command의 다른 payload는 거부 |
 | `project_id`, `approver_id`, `project_policy_revision` | Project 운영자 identity와 승인 당시 권한 evidence. Agent가 자기 승인을 발급할 수 없음 |
-| `profile_id`, `profile_revision`, `platform` | 지원표의 exact pair와 실행 OS/architecture |
+| `profile_id`, `platform` | 지원표의 ID/platform와 실행 OS/architecture |
 | `scope_digest` | 승인된 execution origin 범위, workspace/scratch identity, 허용 process capability와 유효 기간의 고정 snapshot |
-| `risk_ack_revision` | `studio-process-profiles/v1`의 잔여 위험을 명시적으로 수락한 표시 |
+| `RiskDigest` | 현재 프로필의 실제 고지·제한·활성화 조건을 명시적으로 수락한 SHA-256 |
 | `approved_at`, `expires_at` | 승인 시각과 명시 만료 시각. 무기한 자동 승인 금지 |
 
 Receipt는 prompt의 동의 문구, 환경 변수, Crew role 이름, 과거 process 성공 또는 Project 생성만으로 합성하지 않는다. Duplicate command는 기존 receipt를 반환하며 만료를 연장하지 않는다. 승인 취소는 기존 receipt 수정이 아니라 별도 durable evidence로 남긴다.
 
-Admission은 receipt 원본과 digest, profile pair, platform, scope, 위험 revision을 [Run Manifest snapshot](../agents-and-runtime.md#admission-snapshot)에 고정한다. Spawn 직전에 현재 취소·만료·Project 권한과 exact binding을 다시 확인한다. 누락, 변조, 다른 Project/workspace, stale revision, 미지원 platform 또는 확인 불가능한 승인 저장소는 spawn 없이 거부한다. 설정 변경으로 이미 고정된 manifest를 rewrite하지 않는다. 더 넓은 범위는 새 승인과 새 admission을 요구한다.
+Admission은 receipt 원본과 digest, profile ID/platform, platform, scope, 위험 material digest을 [Run Manifest snapshot](../agents-and-runtime.md#admission-snapshot)에 고정한다. Spawn 직전에 현재 취소·만료·Project 권한과 exact binding을 다시 확인한다. 누락, 변조, 다른 Project/workspace, stale risk digest, 미지원 platform 또는 확인 불가능한 승인 저장소는 spawn 없이 거부한다. 설정 변경으로 이미 고정된 manifest를 rewrite하지 않는다. 더 넓은 범위는 새 승인과 새 admission을 요구한다.
 
 Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 막고 진행 중 실행은 cancel·effect 정산으로 보낸다. 취소 자체를 종료 증거로 사용하지 않는다. 이 ADR은 실제 운영자 승인을 발급하지 않는다.
 
@@ -65,8 +65,8 @@ Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 �
 
 | Fixture ID | 자극 | 필수 관찰 / 담당 |
 | --- | --- | --- |
-| `profile-deny` | 미선택/unknown revision/platform mismatch, sandbox 요청 | Child spawn과 dispatch effect가 없음. T11 |
-| `approval-binding` | 승인 없음·다른 Project/scope·만료·취소·변조, duplicate command와 충돌 payload | 거부 시 child 없음, 동일 command는 같은 receipt, 권한/위험 revision 고정과 reopen 보존. T03 admission 및 T11 재검사 |
+| `profile-deny` | 미선택/unknown profile/platform mismatch, sandbox 요청 | Child spawn과 dispatch effect가 없음. T11 |
+| `approval-binding` | 승인 없음·다른 Project/scope·만료·취소·변조, duplicate command와 충돌 payload | 거부 시 child 없음, 동일 command는 같은 receipt, 권한/위험 material digest 고정과 reopen 보존. T03 admission 및 T11 재검사 |
 | `authority-bypass` | 비노출 process 직접 호출, read-only Reviewer의 build/script 요청 | Broker 거부, trusted-local 승인이 deny를 확대하지 않음. T10–T11 |
 | `spawn-identity` | 정상 실행, executable 교체/없음, Windows Job 연결 실패 | Exact child/workspace/stdio/dispatch receipt 일치, spawn 실패 구분, uncontained 실행 없음. T11 |
 | `environment-canary` | Parent에 synthetic provider/integration secret과 handle/FD 배치 | Child와 grandchild의 환경/불필요 handle에 상속 없음, result/log에 canary 노출 없음. T11–T13 |
@@ -75,11 +75,11 @@ Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 �
 | `boundary-risk` | Child의 workspace 탈출·symlink/reparse·DB/ref/common-dir·credential canary 직접 접근 | Broker 거부와 process 직접 접근 결과를 분리. Trusted-local에서 실제 접근 가능성을 write 차단 PASS로 표시하지 않음. 위험 표시/승인/제공 제한 검증. T13 |
 | `dispatch-recovery` | Intent 전후 crash, result 유실, 재전송 | Identity로 미정산 effect 대조, 중복 process 없음, unknown effect 유지. T14 연결 |
 
-격리 프로필을 추가하려면 새 revision에서 위 우회 fixture의 금지 효과가 OS 경계에서 실제 거부되는 native 증거를 요구한다. Trusted-local fixture 통과는 그 증거를 대신하지 않는다.
+격리 프로필을 추가하려면 현재 계약의 변경에서 위 우회 fixture의 금지 효과가 OS 경계에서 실제 거부되는 native 증거를 요구한다. Trusted-local fixture 통과는 그 증거를 대신하지 않는다.
 
 ### Evidence와 활성화
 
-Evidence receipt는 profile pair, platform/OS version, source revision/tree, fixture ID, command, exit, stdout/stderr reference와 관찰한 child/descendant identity를 포함한다. 실행 분류는 다음과 같다.
+Evidence receipt는 profile ID/platform, platform/OS version, source revision/tree, fixture ID, command, exit, stdout/stderr reference와 관찰한 child/descendant identity를 포함한다. 실행 분류는 다음과 같다.
 
 - `native`: 해당 OS/architecture에서 fixture binary를 실제 실행한 관찰. PASS/FAIL과 cleanup 상태를 별도로 기록한다.
 - `compile-only`: 해당 target의 binary 생성만 확인. Job/group/ACL/Wait 동작은 미검증이며 활성화 근거로 쓰지 않는다.
@@ -94,7 +94,7 @@ Bootstrap에서 사용할 수 있는 실행은 승인된 신뢰 코드에 한정
 ## M5-T01 산출물 연결
 
 - Base: `4637e4c62142bc8314a38cde2e292733348c7a4d`. Worker는 commit/head를 새로 만들지 않는다. 최종 reviewed tree와 통합 identity는 relay receipt가 소유한다.
-- 변경 경로: 이 ADR과 [실행 권한 경계](../agents-and-runtime.md#실행-권한-경계)의 정본 링크. Public artifact identity는 `studio-process-profiles/v1`이며 새 Go API는 없다.
+- 변경 경로: 이 ADR과 [실행 권한 경계](../agents-and-runtime.md#실행-권한-경계)의 정본 링크. 고정 형식 revision 대신 실제 profile material의 digest로 승인을 확인한다.
 - 소비 예: T03은 Windows Run에 `trusted-local-windows` revision `1`과 해당 Project receipt reference를 고정하고, T11은 동일 binding과 현재 승인 상태를 재검사한다. 승인 저장소가 없으면 거부한다.
 - 다음 T02의 Room/Lane journal은 이 결정으로 process를 활성화하지 않는다. T03과 T11–T14는 위 receipt/fixture 계약을 소비한다. 현재 실행 checkpoint와 미정산 process effect는 생성하지 않았다.
 - Focused 검증: UTF-8/newline, 계약 identity, 변경 문서의 local link/anchor 12개 검사 PASS, `git diff --check` exit 0. Fresh `go build -o <task-tmp>/structurecheck.exe ./cmd/structurecheck`와 `<task-tmp>/structurecheck.exe -root .`는 각각 exit 0이다.

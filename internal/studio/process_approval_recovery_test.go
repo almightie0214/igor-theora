@@ -53,7 +53,7 @@ func TestProcessApprovalAdmissionRejectsMissingRiskDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	admit.Execution.Profile, admit.Execution.Platform = c.Profile, c.Platform
-	admit.Execution.Revision, admit.Execution.ApprovalID = c.ProfileRevision, "missing-risk"
+	admit.Execution.ApprovalID = "missing-risk"
 	if _, err := s.Admit(ctx, admit); !errors.Is(err, ErrProcessProfileStale) {
 		t.Fatal("expected missing risk digest to reject admission with ErrProcessProfileStale", err)
 	}
@@ -84,7 +84,7 @@ func TestProcessApprovalLegacyHistoryFailsClosed(t *testing.T) {
 		t.Fatal("legacy history not preserved", status, err)
 	}
 	admit.Execution.Profile, admit.Execution.Platform = c.Profile, c.Platform
-	admit.Execution.Revision, admit.Execution.ApprovalID = c.ProfileRevision, "legacy"
+	admit.Execution.ApprovalID = "legacy"
 	if _, err := s.Admit(ctx, admit); err == nil {
 		t.Fatal("legacy revoked receipt admitted")
 	}

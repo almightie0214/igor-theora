@@ -18,7 +18,7 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "approval.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	approval := ApprovalCommand{Project: "p", Command: "approve", Approver: "operator", PolicyRevision: "1", Profile: "trusted-local-windows", ProfileRevision: 1, Platform: "windows/amd64", ScopeDigest: c.Execution.ScopeDigest, RiskRevision: ProcessRiskRevision, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
+	approval := ApprovalCommand{Project: "p", Command: "approve", Approver: "operator", PolicyRevision: "1", Profile: "trusted-local-windows", Platform: "windows/amd64", ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
 	receipt, err := approveProcessFixture(s, ctx, approval)
 	if err != nil {
 		t.Fatal(err)
@@ -32,13 +32,11 @@ func TestProcessApprovalAdmission(t *testing.T) {
 		t.Fatal("extended replay", err)
 	}
 	c.Execution.Profile = receipt.Payload.Profile
-	c.Execution.Revision = 1
 	c.Execution.Platform = receipt.Payload.Platform
 	c.Execution.ApprovalID = receipt.ID
 	for _, change := range []func(*AdmissionCommand){
 		func(c *AdmissionCommand) { c.Execution.ApprovalID = "missing" },
 		func(c *AdmissionCommand) { c.Execution.ScopeDigest = sha256.Sum256([]byte("different")) },
-		func(c *AdmissionCommand) { c.Execution.Revision = 2 },
 		func(c *AdmissionCommand) { c.Execution.Platform = "linux/amd64" },
 		func(c *AdmissionCommand) { c.Execution.Profile = "sandbox" },
 	} {

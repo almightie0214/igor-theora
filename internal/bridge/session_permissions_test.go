@@ -22,7 +22,7 @@ func permissionFixture(t *testing.T) (*LocalAPI, string, *developmentSession) {
 		t.Fatal(err)
 	}
 	config := DevelopmentTaskConfig{Goal: "goal", Task: "A", GoExecutable: filepath.Join(w, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: {ProcessTools: true, Execution: studio.ExecutionScope{Scratch: scratch}, Development: &DevelopmentBinding{GitRepository: w, WorktreeRoot: w, IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "target", Identity: "fixture"}}}}}
-	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config, Tasks: []DevelopmentTaskConfig{config}}, processes: map[string]*sessionProcess{"run": {Run: "run", Goal: "goal", Task: "A", Execution: studio.ExecutionScope{Workspace: w, Scratch: scratch, ScopeDigest: [32]byte{1}, Profile: p.ID, Platform: p.Platform, Revision: p.Revision}, Profile: p}}, gates: map[string]*sessionGate{}}
+	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config, Tasks: []DevelopmentTaskConfig{config}}, processes: map[string]*sessionProcess{"run": {Run: "run", Goal: "goal", Task: "A", Execution: studio.ExecutionScope{Workspace: w, Scratch: scratch, ScopeDigest: [32]byte{1}, Profile: p.ID, Platform: p.Platform}, Profile: p}}, gates: map[string]*sessionGate{}}
 	api.developmentRoutes(s)
 	return api, token, s
 }
@@ -66,7 +66,7 @@ func TestPermissionPreviewRejectsChanges(t *testing.T) {
 		},
 		"origin":   func(_ *LocalAPI, s *developmentSession, _ string) { s.processes["run"].Task = "other" },
 		"finished": func(_ *LocalAPI, s *developmentSession, _ string) { s.processes["run"].finished = true },
-		"profile":  func(_ *LocalAPI, s *developmentSession, _ string) { s.processes["run"].Profile.Revision++ },
+		"profile":  func(_ *LocalAPI, s *developmentSession, _ string) { s.processes["run"].Profile.RiskDigest[0]++ },
 		"expired": func(a *LocalAPI, _ *developmentSession, id string) {
 			p := a.permissions.previews[id]
 			p.ValidUntil = time.Now().Add(-time.Second)

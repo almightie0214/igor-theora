@@ -17,7 +17,7 @@ func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountC
 		Command     OperatorAccountCommand
 		Concurrency uint32
 		Priority    int
-	}{"oauth-operations-v1", c, concurrency, priority})
+	}{"configure_oauth_operations", c, concurrency, priority})
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, found, e := accountReplay(ctx, tx, c.Command, raw)
 		if e != nil {

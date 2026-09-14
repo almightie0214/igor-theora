@@ -92,7 +92,7 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 }
 
 func prepareSessionProcess(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) (*sessionProcess, error) {
-	scope.Profile, scope.Platform, scope.Revision = "trusted-local-"+runtime.GOOS, runtime.GOOS+"/"+runtime.GOARCH, 1
+	scope.Profile, scope.Platform = "trusted-local-"+runtime.GOOS, runtime.GOOS+"/"+runtime.GOARCH
 	scope.ApprovalID, scope.ScopeDigest = "", [32]byte{}
 	raw, err := json.Marshal(struct {
 		Run       string

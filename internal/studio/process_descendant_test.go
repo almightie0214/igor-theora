@@ -86,7 +86,7 @@ func TestProcessTrustedLocalBoundaryRisk(t *testing.T) {
 	outside := t.TempDir()
 	c.Args = []string{"-test.run=^TestProcessBoundaryRiskHelper$", "--", "boundary-risk", outside}
 	r, err := s.spawnProcess(context.Background(), c, func(context.Context, ProcessApproval) error { return nil })
-	if err != nil || !r.Exited || r.ExitCode != 0 || r.Approval.Payload.RiskRevision != ProcessRiskRevision {
+	if err != nil || !r.Exited || r.ExitCode != 0 || r.Approval.Payload.RiskDigest == ([32]byte{}) {
 		t.Fatalf("risk receipt: %+v %v", r, err)
 	}
 	for _, name := range []string{"other-workspace", "runtime-db", "integration-ref", "credential-store"} {

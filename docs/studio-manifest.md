@@ -25,9 +25,9 @@ Project/NodeRun identity가 idempotency key다. 같은 payload는 같은 manifes
 
 ## Process 승인과 비활성 경계
 
-`ProcessProfiles()`는 ADR의 Windows/amd64·Linux/amd64 trusted-local exact profile/revision과 위험 고지·제공 제한·활성화 조건을 조회한다. `RiskDigest`는 `RiskDigest` 필드가 zero인 `ProcessProfile`의 Go JSON bytes에 대한 SHA-256이다. UI는 조회한 고지를 표시하고 digest를 그대로 제출한다. Catalog 조회나 선택은 native 검증 또는 Tool 활성화 evidence가 아니다.
+`ProcessProfiles()`는 ADR의 Windows/amd64·Linux/amd64 trusted-local exact profile/platform과 위험 고지·제공 제한·활성화 조건을 조회한다. `RiskDigest`는 `RiskDigest` 필드가 zero인 `ProcessProfile`의 Go JSON bytes에 대한 SHA-256이다. UI는 조회한 고지를 표시하고 digest를 그대로 제출한다. Catalog 조회나 선택은 native 검증 또는 Tool 활성화 evidence가 아니다.
 
-`Store.ApproveProcess(ctx, ProcessCaller, ApprovalCommand)`는 프로필 선택과 명시 승인을 하나의 원자적 durable command로 저장한다. 별도의 mutable 기본 프로필이나 자동 fallback은 없다. Caller는 인증된 server composition이 현재 Project 운영자 권한에서 만들며 client JSON이나 Agent 출력에서 역직렬화하지 않는다. Project·operator·principal·현재 policy revision을 검사하고 payload의 `Approver`/`PolicyRevision`과 대조한다. ADR의 exact profile/platform/revision, `RiskRevision`과 `RiskDigest`, scope와 유한한 유효 기간을 요구한다. 권한 불일치는 `ErrProcessAuthority`, 미지원·미선택·stale profile/notice는 `ErrProcessProfileStale`다.
+`Store.ApproveProcess(ctx, ProcessCaller, ApprovalCommand)`는 프로필 선택과 명시 승인을 하나의 원자적 durable command로 저장한다. 별도의 mutable 기본 프로필이나 자동 fallback은 없다. Caller는 인증된 server composition이 현재 Project 운영자 권한에서 만들며 client JSON이나 Agent 출력에서 역직렬화하지 않는다. Project·operator·principal·현재 policy revision을 검사하고 payload의 `Approver`/`PolicyRevision`과 대조한다. ADR의 exact profile/platform과 `RiskDigest`, scope와 유한한 유효 기간을 요구한다. 권한 불일치는 `ErrProcessAuthority`, 미지원·미선택·stale profile/notice는 `ErrProcessProfileStale`다.
 
 Project/command의 동일 payload는 같은 `ProcessApproval` ID/digest를 반환하며 만료를 연장하지 않는다. 다른 payload 재전송은 `ErrConflict`다. `Store.RevokeProcess(ctx, caller, project, approvalID, command)`는 caller 권한을 다시 검사하고 별도 append-only 취소 기록을 저장한다. 동일 회수 재전송은 중복 기록을 만들지 않으며 회수가 실행 종료나 effect 정산을 의미하지 않는다.
 
