@@ -68,7 +68,6 @@ type codexDecodeState struct {
 }
 
 func (s *codexDecodeState) emit(e InvocationEvent) {
-	e.Version = InvocationVersion
 	e.Invocation = s.request.ID
 	e.Sequence = uint64(len(s.out.Events))
 	e.ID = fmt.Sprintf("%s/event/%d", s.request.ID, e.Sequence)

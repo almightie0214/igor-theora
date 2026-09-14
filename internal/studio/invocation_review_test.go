@@ -68,7 +68,6 @@ func TestNativeMappingsRejectForeignOrDuplicateResult(t *testing.T) {
 	tests := map[string]func(*InvocationResult){
 		"foreign result": func(result *InvocationResult) { result.Invocation = "inv-2" },
 		"foreign call":   func(result *InvocationResult) { result.Content[0].Call.Invocation = "inv-2" },
-		"wrong version":  func(result *InvocationResult) { result.Version = "other" },
 		"duplicate call": func(result *InvocationResult) { result.Content = append(result.Content, result.Content[0]) },
 	}
 	for name, change := range tests {

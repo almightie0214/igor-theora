@@ -6,7 +6,7 @@ import "bytes"
 // deltas are observations only: only a matching complete content item is usable.
 // Neither a ready call nor a terminal grants Tool authority or Flow acceptance.
 func AssembleInvocation(r InvocationRequest, events []InvocationEvent) (InvocationResult, error) {
-	result := InvocationResult{Version: InvocationVersion, Invocation: r.ID, Content: []InvocationContent{}}
+	result := InvocationResult{Invocation: r.ID, Content: []InvocationContent{}}
 	if err := validateInvocationRequest(r); err != nil {
 		return result, err
 	}
@@ -76,7 +76,7 @@ func validateInvocationEventPayload(e InvocationEvent) error {
 }
 
 func validInvocationEventIdentity(r InvocationRequest, e InvocationEvent) bool {
-	return e.Version == InvocationVersion && e.Invocation == r.ID && e.ID != ""
+	return e.Invocation == r.ID && e.ID != ""
 }
 
 func (s *invocationAssembly) apply(r InvocationRequest, e InvocationEvent, result *InvocationResult) error {

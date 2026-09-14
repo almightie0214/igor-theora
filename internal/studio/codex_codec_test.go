@@ -95,7 +95,7 @@ func codexOtherConformance(out CodexDecodedInvocation, wire []byte) error {
 	ae[1].Content.Call.Name = other.name
 	ae[1].Content.Call.Arguments = json.RawMessage(other.args)
 	ae[2].Terminal.Reason = other.terminal
-	ae = append(ae[:1], append([]InvocationEvent{{Version: InvocationVersion, Invocation: ar.ID, ID: "text", Kind: "content", Content: &InvocationContent{ID: "text", Role: "assistant", Kind: "text", Text: other.text}}}, ae[1:]...)...)
+	ae = append(ae[:1], append([]InvocationEvent{{Invocation: ar.ID, ID: "text", Kind: "content", Content: &InvocationContent{ID: "text", Role: "assistant", Kind: "text", Text: other.text}}}, ae[1:]...)...)
 	for i := range ae {
 		ae[i].Sequence = uint64(i)
 	}

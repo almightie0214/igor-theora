@@ -1,6 +1,6 @@
 # Studio 공통 Invocation 계약
 
-Studio invocation owner의 `studio-invocation` typed boundary 정본이다. [OAuth 설계](design/M5-STUDIO-OAUTH-REMEDIATION.md#4-theora-공통-요청응답-계약)를 구현하며 [기존 Chat protocol](studio-provider-protocol.md), text `LoopProtocol`, broker `ToolCall`/`ToolResult`, immutable dispatch schema 및 과거 receipt 직렬화는 변경하지 않는다. 새 production route, HTTP codec, Tool 실행 권한은 제공하지 않는다.
+Studio invocation owner의 현재 typed boundary 정본이다. [OAuth 설계](design/M5-STUDIO-OAUTH-REMEDIATION.md#4-theora-공통-요청응답-계약)의 canonical 요청·evidence bytes를 정의한다. [Chat protocol](studio-provider-protocol.md), text `LoopProtocol`, broker `ToolCall`/`ToolResult` 및 실제 HTTP codec·Tool 실행 권한은 각각의 경계에서 집행한다. 고정 형식 tag 제거는 새 요청·evidence digest에도 반영하며 과거 개발 자료의 재직렬화·자동 변환은 하지 않는다.
 
 ## 소비 경계
 
@@ -18,9 +18,9 @@ Private continuation은 public content kind가 아니다. `InvocationPrivateRef`
 
 OAuth catalog/account의 provider 정본은 `openai`, auth는 `oauth`, protocol은 `codex-oauth`이다. CatalogRoute의 provider/principal/model/profile을 common scope에 그대로 전달하며 `codex` alias로 변환하지 않는다. Generic assembler의 `fixture-v1`/`codex` 및 Anthropic conformance identity는 test-only이며 활성 가능한 route를 뜻하지 않는다.
 
-[Canonical 구현](../internal/studio/invocation_canonical.go)의 `CanonicalInvocationRequest`와 `CanonicalInvocationEvidence`는 검증 후 JSON bytes와 SHA-256을 반환한다. Evidence에는 version, 전체 ordered events, 조립 result가 포함된다. Request digest와 실제 HTTP body digest는 별개다. Credential과 raw private payload는 어느 쪽 common envelope에도 넣지 않는다.
+[Canonical 구현](../internal/studio/invocation_canonical.go)의 `CanonicalInvocationRequest`와 `CanonicalInvocationEvidence`는 검증 후 JSON bytes와 SHA-256을 반환한다. Evidence에는 전체 ordered events와 조립 result가 포함된다. Request/Event/Result와 evidence wrapper에는 고정 version tag를 두지 않는다. Request digest와 실제 HTTP body digest는 별개다. Credential과 raw private payload는 어느 쪽 common envelope에도 넣지 않는다.
 
-v1 serialization은 Go JSON string escaping, lexical object-key ordering, 공백 없는 encoding, 선언된 null/empty array 구분, ordered arrays, 원 number lexeme 보존이다. 따라서 `1`과 `1.0`은 별도 identity다. Duplicate key, trailing value, object가 아닌 schema/arguments, 64단계를 넘는 JSON nesting은 거부한다. 이는 RFC 8785/JCS라는 주장이 아니다. Decoder/저장 writer는 당시 version의 bytes를 보존하며 과거 Chat/Tool receipt를 이 규칙으로 재직렬화하지 않는다.
+현재 serialization은 Go JSON string escaping, lexical object-key ordering, 공백 없는 encoding, 선언된 null/empty array 구분, ordered arrays, 원 number lexeme 보존이다. 따라서 `1`과 `1.0`은 별도 identity다. Duplicate key, trailing value, object가 아닌 schema/arguments, 64단계를 넘는 JSON nesting은 거부한다. 이는 RFC 8785/JCS라는 주장이 아니다. Decoder/저장 writer는 원 bytes를 보존하며 과거 Chat/Tool receipt를 이 규칙으로 재직렬화하지 않는다.
 
 ## 고정 source conformance
 
@@ -28,7 +28,7 @@ v1 serialization은 Go JSON string escaping, lexical object-key ordering, 공백
 
 | Fixture | 고정 source | 기대 common 의미와 차이 |
 | --- | --- | --- |
-| [Responses](../internal/studio/testdata/invocation-responses.json) | IG40 §4 `responsesEvents` | `output_text`로 `the answer`, function_call `c1/read_file`, arguments string `{"path":"x"}`, response.completed usage 3/7. Public reasoning summary는 text와 별도이며 이 v1 최소 content 지원 밖이다. Source에 native item ID가 없어 완전한 dispatch evidence로 admission할 수 없다. |
+| [Responses](../internal/studio/testdata/invocation-responses.json) | IG40 §4 `responsesEvents` | `output_text`로 `the answer`, function_call `c1/read_file`, arguments string `{"path":"x"}`, response.completed usage 3/7. Public reasoning summary는 text와 별도이며 이 최소 content 지원 밖이다. Source에 native item ID가 없어 완전한 dispatch evidence로 admission할 수 없다. |
 | [Anthropic](../internal/studio/testdata/invocation-anthropic.json) | IG40 첫 `anthropicSseResponse` | block index별 text와 tool_use `tu1/read_file`, partial_json, stop_reason=tool_use + message_stop. Input은 message_start의 3, output은 message_delta의 7. Thinking/signature/redacted payload는 public text로 옮기지 않는다. |
 
 [Conformance test](../internal/studio/invocation_conformance_test.go)는 서로 다른 shape의 text/Tool/terminal/usage 관찰을 같은 typed 의미에 연결한다. Anthropic의 `stop_reason=tool_use`는 종료 예고이며 실제 `message_stop`을 관측해야 common terminal을 구성한다. Tool call 이름도 wire의 `name`에서 가져오며, [Codex 비교](../internal/studio/codex_codec_test.go)의 test-only alias `read_file` → `workspace.read`로 비교한다. 기대 이름으로 관측값을 덮어쓰지 않는다. [음성 회귀](../internal/studio/m10_t03_conformance_test.go)는 `message_stop` 제거와 Tool 이름 변경을 같은 비교 경로에서 거부한다. Missing native identity는 임의로 채우지 않고 mapping 검증 실패로 고정한다. Cache/reasoning usage와 inclusion은 이 fixture에서 unknown이다. 이것은 완전한 provider decoder나 second production provider 지원이 아니다. T34 codec은 framing, native identity, terminal ordering, private-material capability를 별도로 검증해야 하며 이 불완전 source fixture를 성공 evidence로 승격하면 안 된다.

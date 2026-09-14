@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// CanonicalInvocationRequest returns v1 canonical JSON and its SHA-256, not a
+// CanonicalInvocationRequest returns canonical JSON and its SHA-256, not a
 // wire-body digest. Object keys sort lexically; arrays and number lexemes retain
 // meaning. Duplicate keys and trailing values are rejected, never last-wins.
 func CanonicalInvocationRequest(r InvocationRequest) ([]byte, [32]byte, error) {
@@ -28,10 +28,9 @@ func CanonicalInvocationEvidence(r InvocationRequest, events []InvocationEvent) 
 		return nil, [32]byte{}, err
 	}
 	return canonicalInvocation(struct {
-		Version string            `json:"version"`
-		Events  []InvocationEvent `json:"events"`
-		Result  InvocationResult  `json:"result"`
-	}{InvocationVersion, events, result})
+		Events []InvocationEvent `json:"events"`
+		Result InvocationResult  `json:"result"`
+	}{events, result})
 }
 
 func canonicalInvocation(v any) ([]byte, [32]byte, error) {

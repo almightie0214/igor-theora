@@ -7,13 +7,13 @@ import (
 )
 
 func invocationFixture() InvocationRequest {
-	return InvocationRequest{Version: InvocationVersion, ID: "inv-1", Scope: InvocationScope{Provider: "codex", Principal: "local-principal", Model: "observed-model", Protocol: "fixture-v1"}, RouteRevision: "route-1", CapabilityRevision: "cap-1", Instructions: []string{"protected"}, OutputContract: "implementation_result", Content: []InvocationContent{{ID: "input-1", Kind: "text", Role: "user", Text: "read"}}, Tools: []InvocationToolDefinition{{Name: "workspace.read", Schema: json.RawMessage(`{"type":"object"}`)}}}
+	return InvocationRequest{ID: "inv-1", Scope: InvocationScope{Provider: "codex", Principal: "local-principal", Model: "observed-model", Protocol: "fixture-v1"}, RouteRevision: "route-1", CapabilityRevision: "cap-1", Instructions: []string{"protected"}, OutputContract: "implementation_result", Content: []InvocationContent{{ID: "input-1", Kind: "text", Role: "user", Text: "read"}}, Tools: []InvocationToolDefinition{{Name: "workspace.read", Schema: json.RawMessage(`{"type":"object"}`)}}}
 }
 func invocationEvents() []InvocationEvent {
 	return []InvocationEvent{
-		{Version: InvocationVersion, Invocation: "inv-1", ID: "e1", Sequence: 0, Kind: "start"},
-		{Version: InvocationVersion, Invocation: "inv-1", ID: "e2", Sequence: 1, Kind: "content", Content: &InvocationContent{ID: "item-1", Kind: "tool_call", Role: "assistant", Call: &InvocationToolCall{ID: "call-1", Invocation: "inv-1", Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x"}`)}}},
-		{Version: InvocationVersion, Invocation: "inv-1", ID: "e3", Sequence: 2, Kind: "terminal", Terminal: &InvocationTerminal{Reason: "tool_calls", Delivery: "received", Effect: "ended", Evidence: "evidence-1"}},
+		{Invocation: "inv-1", ID: "e1", Sequence: 0, Kind: "start"},
+		{Invocation: "inv-1", ID: "e2", Sequence: 1, Kind: "content", Content: &InvocationContent{ID: "item-1", Kind: "tool_call", Role: "assistant", Call: &InvocationToolCall{ID: "call-1", Invocation: "inv-1", Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x"}`)}}},
+		{Invocation: "inv-1", ID: "e3", Sequence: 2, Kind: "terminal", Terminal: &InvocationTerminal{Reason: "tool_calls", Delivery: "received", Effect: "ended", Evidence: "evidence-1"}},
 	}
 }
 func TestInvocationCanonicalAndOrdering(t *testing.T) {

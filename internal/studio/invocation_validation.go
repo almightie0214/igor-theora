@@ -10,7 +10,7 @@ func validInvocationScope(s InvocationScope) bool {
 }
 
 func validateInvocationRequest(r InvocationRequest) error {
-	if r.Version != InvocationVersion || r.ID == "" || !validInvocationScope(r.Scope) {
+	if r.ID == "" || !validInvocationScope(r.Scope) {
 		return ErrConflict
 	}
 	if r.RouteRevision == "" || r.CapabilityRevision == "" || len(r.Content) == 0 {
@@ -148,7 +148,7 @@ func ValidateNativeCallMappings(r InvocationRequest, result InvocationResult, ma
 
 // Collect only unique calls belonging to the exact result/request invocation.
 func invocationMappingCalls(r InvocationRequest, result InvocationResult) (map[string]bool, error) {
-	if result.Version != InvocationVersion || result.Invocation != r.ID {
+	if result.Invocation != r.ID {
 		return nil, ErrConflict
 	}
 	expected := map[string]bool{}
