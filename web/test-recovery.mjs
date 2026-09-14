@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { SettingsController } from './project-settings-model.js';
 import { AccountSettingsController } from './account-settings-model.js';
-import { PermissionController } from './permission-model.js';
 import { LaneMessageController } from './lane-messages-model.js';
 import { recoveryStore, commandStatus } from './recovery-store.js';
 
@@ -45,27 +44,6 @@ await blocked.submit('/api/flow/policy',{Project:'blocked',CommandID:'not-sent'}
 assert.match(blocked.recoveryError,/복구 정보/);
 sessionStorage.setItem = (k,v) => values.set(k,v);
 
-// A restarted server need not retain previews. Durable owner evidence resolves
-// an old approval without extending its expiry or executing a new approval.
-const target = { Kind:'process', Run:'r' };
-const approval = { Project:'p', Command:'issued', ApprovedAt:'2020-01-01T00:00:00Z', ExpiresAt:'2020-01-01T01:00:00Z' };
-const permission = new PermissionController('p',async()=>{ throw Error('lost'); },()=>{});
-permission.preview = { ID:'issued', Approval:approval, Target:target, ValidUntil:new Date(Date.now()+60000).toISOString() };
-permission.current = permission.mutable = true;
-await permission.approve(true);
-let approvals = 0;
-const renewed = new PermissionController('p',async(route) => {
-  if (route.endsWith('/approve')) { approvals++; throw Error('old preview unavailable'); }
-  if (route.endsWith('/delegation/query')) return { Delegation:{ ID:'a',Payload:approval }, Expired:true, Revocations:[{Command:'revoked'}] };
-  if (route.endsWith('/permissions')) return [{...target,DelegationID:'a',DelegationCommand:'issued'}];
-  return {Project:'p',Mutations:true};
-},()=>{});
-assert.equal(renewed.preview,null,'unapproved preview never becomes restored authority');
-await renewed.reconcile();
-assert.equal(renewed.pending,null); assert.equal(approvals,0);
-assert.equal(renewed.statuses.get('r').Expired,true);
-assert.equal(renewed.statuses.get('r').Delegation.Payload.ExpiresAt,approval.ExpiresAt);
-
 const laneTarget = { Project:'p', Goal:'g', Run:'run', Agent:'agent' };
 const lane = new LaneMessageController(laneTarget,async()=>{throw Error('lost');});
 lane.body = 'unsaved memo'; lane.persist();
@@ -82,7 +60,7 @@ await account.begin(undefined,undefined,()=>{});
 assert.equal(new AccountSettingsController('oauth',api,()=>{}).login.ID,'attempt');
 assert.doesNotMatch([...values.values()].join(''),/OAUTH_SECRET|Authorization|Bearer|URL/);
 assert.deepEqual(recoveryStore('unused','p').read(),null);
-console.log('PASS: reload/auth exact recovery, single effect, storage failure, project/lane isolation, expired/revoked permission, OAuth exclusion');
+console.log('PASS: reload/auth exact recovery, single effect, storage failure, project/lane isolation, OAuth exclusion');
 
 assert.match(commandStatus({command:{state:'rejected',errorStatus:403}}),/관리자에게 권한/);
 assert.match(commandStatus({command:{state:'pending',errorStatus:401}}),/인증.*갱신/);

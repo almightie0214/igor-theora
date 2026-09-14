@@ -36,7 +36,6 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
 		Development: &ProjectDevelopmentConfig{GitRepository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
-	api.Development.ProcessTools = process
 	for _, set := range configure {
 		set(&api)
 	}
@@ -140,7 +139,6 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
 				acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-gate", "run": gate.Run})
 			} else {
-				f.approve(t, gate)
 			}
 			approved[gate.Run] = true
 		}

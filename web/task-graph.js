@@ -139,6 +139,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
   }
 
   function updateSelection() {
+    const paths = draftPaths();
     for (const viewport of viewports) viewport.updateSelection();
     const visible = new Set([...root.querySelectorAll('[data-task]')].map(node => node.dataset.identity));
     const hidden = [...selected].filter(id => !visible.has(id)).length;
@@ -151,16 +152,20 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
       const [goalID, taskID] = JSON.parse(id);
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === goalID);
       const task = goal?.Bundle.Tasks.find(t => t.ID === taskID);
-      const remove = element('button', `${goal?.Bundle.Objective || '목록에 없는 목표'} / ${task?.Objective || '목록에 없는 작업'}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
+      const remove = element('button', `${task?.Objective || '목록에 없는 작업'}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
       remove.type = 'button'; remove.dataset.removeEndpoint = id;
       remove.addEventListener('click', () => { selected.delete(id); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
       draft.append(remove);
     }
     for (const button of root.querySelectorAll('[data-task]')) {
       const chosen = selected.has(button.dataset.identity);
+      const predecessor = !chosen && paths.get(button.dataset.goal)?.has(button.dataset.task);
+      button.dataset.draftPredecessor = String(Boolean(predecessor));
       button.dataset.endpointSelected = String(chosen);
       button.querySelector('[data-endpoint-check]').checked = chosen;
       button.querySelector('[data-selected]').textContent = button.classList.contains('task-row') ? (chosen ? '선택한 종료점' : '') : chosen ? '✓ 종료점' : '종료점 미선택';
+      if (predecessor) button.querySelector('[data-selected]').textContent = '종료점의 선행';
+      if (button.classList.contains('graph-card')) button.querySelector('[data-selected]').classList.toggle('sr-only', !predecessor);
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
       const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
       button.querySelector('[data-relation]').textContent = !r ? '' : button.dataset.task === active.task ? '상세 기준 Task' : r.before.includes(button.dataset.task) ? '← 선행' : r.after.includes(button.dataset.task) ? '→ 후속' : '∥ 의존성상 병렬 가능';
@@ -169,13 +174,29 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     paintEdges();
   }
 
+  // Dependency hints for the draft, never Flow scope/admission evidence.
+  function draftPaths() {
+    const paths = new Map();
+    for (const goal of snapshot?.Goals || []) {
+      const included = new Set();
+      for (const task of goal.Bundle.Tasks) {
+        if (!selected.has(taskIdentity(goal.Bundle.ID, task.ID))) continue;
+        included.add(task.ID);
+        for (const id of relations(goal.Bundle, task.ID).before) included.add(id);
+      }
+      paths.set(goal.Bundle.ID, included);
+    }
+    return paths;
+  }
+
   function paintEdges() {
+    const paths = draftPaths();
     for (const canvas of root.querySelectorAll('[data-task-canvas]')) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
       for (const line of canvas.querySelectorAll('.task-edge')) {
         line.dataset.completed = String(status(goal, line.dataset.from).state === 'succeeded' && status(goal, line.dataset.to).state === 'succeeded');
-        line.dataset.related = String(active?.goal === goal.Bundle.ID && [line.dataset.from, line.dataset.to].includes(active.task));
+        line.dataset.related = String(paths.get(goal.Bundle.ID).has(line.dataset.from) && paths.get(goal.Bundle.ID).has(line.dataset.to));
       }
     }
   }
@@ -229,12 +250,11 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     const body = element('button', undefined, 'task-body');
     body.type = 'button'; body.dataset.taskDetail = '';
     body.setAttribute('aria-label', `${task.Objective} 상세 열기`);
-    const code = element('span', task.Key, 'node-code');
     const stateBadge = element('span', undefined, 'node-state');
     const stateIcon = element('span'); stateIcon.dataset.stateIcon = '';
     const stateText = element('span'); stateText.dataset.taskStatus = '';
     stateBadge.append(stateIcon, stateText);
-    body.append(code, element('strong', task.Objective), stateBadge);
+    body.append(element('strong', task.Objective), stateBadge);
     node.append(body);
     for (const name of ['selected', 'relation']) { const label = element('span'); label.dataset[name] = ''; node.append(label); }
     const label = element('label', undefined, 'endpoint-check');
@@ -271,6 +291,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
         if (!event.repeat) body.click();
       });
       body.addEventListener('click', () => {
+        for (const viewport of viewports) viewport.capturePosition();
         active = { goal: goal.Bundle.ID, task: task.ID }; persist();
         updateSelection();
         void detail(goal, task);
@@ -344,7 +365,7 @@ export function taskGraphView(shell, root, queryRuntime, selectionChanged = () =
     });
     for (const card of cards.values()) resize.observe(card, { box: 'border-box' });
     viewports.push({ ...viewport, dispose() { resize.disconnect(); viewport.dispose(); } });
-    const legend = element('p', '✓ 선택 종료점 · 점선 외곽: 의존성상 병렬 가능 · 연결선: 선행 완료 후 진행', 'graph-legend');
+    const legend = element('p', '✓ 선택 종료점 · 옅은 강조와 연결선: 함께 실행할 선행 경로 · 점선 외곽: 의존성상 병렬 가능', 'graph-legend');
     container.append(viewport.root, legend);
     return container;
   }

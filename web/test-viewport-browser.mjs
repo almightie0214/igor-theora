@@ -17,6 +17,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     await evaluate(`document.querySelector('.app-shell').requestFullscreen = undefined;
       document.querySelector('[data-close-detail]').click();`);
     if (fullscreen) await evaluate('document.querySelector("[data-fullscreen]").click()');
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const before = await evaluate(`(() => {
       const v = document.querySelectorAll('.task-graph-scroll')[3];
       v.scrollTo(140, 260);
@@ -148,7 +149,7 @@ export async function testViewportBrowser(evaluate, command) {
   await wait('!document.querySelector(".app-shell").classList.contains("graph-fullscreen")');
   assert.equal(await evaluate('document.querySelector("[data-endpoints]").textContent'), draft);
   assert.equal(await evaluate('document.querySelector("[data-slot=scope]").textContent'), scope);
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(r))'), true);
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);

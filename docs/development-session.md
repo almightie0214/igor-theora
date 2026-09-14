@@ -42,11 +42,9 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
-최초 실행 범위 미리보기에는 포함할 Task의 실행 위임이 표시된다. 운영자는 서버가 구성한 repository, workspace/scratch root, Go 실행 경로, 허용 종류, 위험과 유효 기간을 확인하고 Task별 위임을 승인한다. `/api/development/delegation/preview`는 Task 실행 전에도 사용할 수 있고, `/api/development/permission/approve`가 명시 ACK를 받아 Studio의 불변 위임을 발급한다. 브라우저나 모델에서 경로·위험·승인자 정보를 받지 않는다. Flow scope 승인과 Studio 위임은 각각의 owner command이며 한쪽의 성공이 다른 쪽의 성공을 뜻하지 않는다.
+초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
-Process와 Gate는 현재 Task intent와 호스트 설정, 실제 Flow claim·경로 예약·Crew를 검증하고 같은 위임에서 Run별 exact approval을 파생한다. Gate는 실제 candidate, checkout, scratch와 Go 실행 경로의 digest를 고정하므로 같은 위임 안에서도 후보별 검증 근거가 따로 남는다. 허용 기간·범위 안의 후속 candidate나 명령에는 운영자 재승인을 요구하지 않는다. 위임이 없거나 변경·폐기·만료되면 권한을 기다리고, scope가 달라진 최초 승인 패널은 재확인을 표시한다. 기다리는 동안 claim lease를 자동 갱신하며 작은 step cap으로 중단하지 않는다. 위임 회수는 이미 시작된 효과의 종료·정산을 대신하지 않는다.
-
-새 Flow Run의 이어서 실행은 같은 workspace/scratch/profile과 Studio 업무 lineage를 유지하고 새 Run/Crew에 묶인 파생 approval을 받는다. 같은 manifest의 중단 후 재개는 기존 receipt를 재검사한다. 최초 승인과 실행 중 권한 패널은 별도 복구 슬롯에 미확정 command를 보존하므로 한 화면의 갱신이 다른 화면의 승인 결과 유실을 덮지 않는다.
+Process와 Gate는 실제 Flow claim·경로 예약·Crew를 재검증한다. Gate는 candidate·checkout·scratch·Go 실행 경로를 고정한다. 같은 manifest의 재개는 기존 receipt를 재검사하며 새로운 Run에는 새로운 파생 receipt를 남긴다. 권한 대기용 승인 화면과 API는 제공하지 않는다.
 
 실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 

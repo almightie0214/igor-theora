@@ -199,19 +199,6 @@ func (f *sessionFixture) start(t *testing.T) {
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "session-scope", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
 }
 
-func (f *sessionFixture) approve(t *testing.T, gate sessionGate) {
-	if gate.ApprovalID != "" {
-		return
-	}
-	if os.Getenv("THEORA_SESSION_BROWSER") == "1" {
-		f.browser(t, "gate", map[string]any{"run": gate.Run})
-		return
-	}
-	var preview permissionPreview
-	f.api(t, "/api/development/permission/preview", permissionPreviewRequest{Project: "project", Kind: "gate", Run: gate.Run, Hours: 1}, &preview)
-	f.api(t, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: preview.ID, Acknowledged: true}, nil)
-}
-
 func TestSessionProductionRefill(t *testing.T) {
 	f := newSessionFixture(t)
 	f.start(t)
@@ -226,7 +213,6 @@ func TestSessionProductionRefill(t *testing.T) {
 		f.api(t, "/api/development/gates", localQuery{Project: "project"}, &gates)
 		for _, gate := range gates {
 			if !approved[gate.Run] {
-				f.approve(t, gate)
 				approved[gate.Run] = true
 			}
 		}

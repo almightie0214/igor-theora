@@ -24,10 +24,25 @@ export class ScopeController {
     recoverCommand(this, 'scope');
   }
   get locked() { return this.busy || this.command.state === 'pending'; }
+  async start() {
+    if (this.starting || this.locked || this.loading || this.refreshing) return;
+    this.starting = true;
+    try {
+      await this.loadPreview();
+      const p = this.preview;
+      if (!p) return;
+      if (!p.Policy?.Revision) { this.previewStatus = '실행·예산 설정을 저장한 뒤 실행하세요.'; return; }
+      if (!p.Decision.Required?.length) { this.previewStatus = '선택한 작업은 이미 완료되었습니다.'; return; }
+      await this.approve();
+      if (this.command.state === 'accepted') this.previewStatus = this.control?.Control.Paused
+        ? '실행 범위를 저장했습니다. 일시정지를 해제하면 시작됩니다.'
+        : '실행을 요청했습니다. 필요한 선행 작업부터 진행합니다.';
+    } finally { this.starting = false; this.changed(); }
+  }
   setSelection(selection) {
     if (same(selection, this.selection)) return;
     this.selection = copy(selection);
-    this.invalidate('초안 변경 · 새 미리보기가 필요합니다.');
+    this.invalidate('선택한 작업과 필요한 선행 작업을 실행합니다.');
     this.changed();
   }
   invalidate(message) {
@@ -49,7 +64,7 @@ export class ScopeController {
       this.preview = copy(p);
       this.previewStatus = '포함할 작업을 확인하고 실행 범위를 승인하세요.';
     } catch (error) {
-      if (generation === this.generation) this.previewStatus = `미리보기 실패 · ${error.message} · 새 미리보기가 필요합니다.`;
+      if (generation === this.generation) this.previewStatus = `실행 준비 실패 · ${error.message} · 다시 실행하세요.`;
     } finally { this.loading = false; this.changed(); }
   }
   async refresh() {

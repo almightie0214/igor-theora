@@ -17,7 +17,6 @@ func TestSessionApprovedGateCancelReentersAndCompletes(t *testing.T) {
 	f := newSessionFixture(t)
 	f.startOnly(t)
 	old := f.waitGate(t)
-	f.approve(t, old)
 	// This file is created by the actual Go child, after process activation. Merely
 	// observing intent/cache directory creation would not test cancellation in flight.
 	marker := filepath.Join(old.Scope.Scratch, "structural-gate", "cache", "README")
@@ -51,7 +50,6 @@ func TestSessionApprovedGateCancelReentersAndCompletes(t *testing.T) {
 	}
 	implementation := state.Nodes["A-implement"].LatestRun
 	next := reenterCancelledSessionGate(t, f, old, state)
-	f.approve(t, next)
 	awaitReenteredTaskCompletion(t, f, next, implementation)
 }
 

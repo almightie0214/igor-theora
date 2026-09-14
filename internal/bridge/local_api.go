@@ -53,13 +53,12 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
-	permissions *sessionPermissions
-	mu          sync.RWMutex
-	closed      bool
-	session     *OperatorCommands
-	config      LocalAPIConfig
-	routes      map[string]localRoute
-	changed     func()
+	mu      sync.RWMutex
+	closed  bool
+	session *OperatorCommands
+	config  LocalAPIConfig
+	routes  map[string]localRoute
+	changed func()
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {

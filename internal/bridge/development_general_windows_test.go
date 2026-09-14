@@ -3,17 +3,14 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -143,68 +140,8 @@ func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequ
 	t.Helper()
 	b.ProcessTools = true
 	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-		s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "fixture", AuthorityRevision: "fixture"}, Tasks: []DevelopmentTaskConfig{{Goal: q.Goal, Task: q.Task, GoExecutable: filepath.Join(w.GitRepository, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}}}}
-		done := make(chan error, 1)
-		go func() {
-			ticker := time.NewTicker(time.Millisecond)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					done <- ctx.Err()
-					return
-				case <-ticker.C:
-				}
-				s.mu.Lock()
-				p := s.processes[q.RunID]
-				var copy sessionProcess
-				if p != nil {
-					copy = *p
-				}
-				s.mu.Unlock()
-				if p == nil {
-					continue
-				}
-				err := approveGeneralProcess(ctx, s, copy.Run)
-				done <- err
-				return
-			}
-		}()
-		result, authority, err := s.bindProcess(ctx, q, w, scope, req)
-		if e := <-done; err == nil {
-			err = e
-		}
-		return result, authority, err
+		s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "fixture", AuthorityRevision: "fixture", Mutations: true}, Tasks: []DevelopmentTaskConfig{{Goal: q.Goal, Task: q.Task, GoExecutable: filepath.Join(w.GitRepository, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}}}}
+		return s.bindProcess(ctx, q, w, scope, req)
 	}
 	return b
-}
-
-func approveGeneralProcess(ctx context.Context, s *developmentSession, run string) error {
-	config := s.config.API
-	config.Mutations = true
-	api, token, err := s.rt.newLocalAPI(config, "http://127.0.0.1:43123")
-	if err != nil {
-		return err
-	}
-	defer api.Close()
-	api.developmentRoutes(s)
-	api.changed = s.signal.wake
-	preview, err := api.previewPermission(ctx, s, permissionPreviewRequest{Project: config.Project, Kind: "process", Run: run, Hours: 1})
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(permissionApproveRequest{Project: config.Project, Preview: preview.ID, Acknowledged: true})
-	if err != nil {
-		return err
-	}
-	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/api/development/permission/approve", bytes.NewReader(raw)).WithContext(ctx)
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Origin", "http://127.0.0.1:43123")
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	api.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		return fmt.Errorf("process approval HTTP %d: %s", response.Code, response.Body)
-	}
-	return nil
 }

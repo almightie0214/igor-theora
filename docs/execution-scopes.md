@@ -90,7 +90,7 @@ Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
 
 Preview는 자원 예약이나 실행권이 아니다. 승인 command는 Project-scoped command identity, preview digest와 expected scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. 단순 capacity 변동은 대기 이유를 갱신하고 실제 claim/호출 예약에서 다시 검사한다.
 
-카드 클릭과 UI의 선택은 draft 변경일 뿐이다. 사용자가 실행 미리보기를 승인하기 전에 Run을 만들지 않는다. 최초 선택과 이미 승인된 active scope는 화면에서 구분한다.
+카드 클릭과 UI의 선택은 draft 변경일 뿐이다. 사용자가 실행 버튼을 누르기 전에 Run을 만들지 않는다. 실행 버튼은 최신 preview query와 exact digest를 사용하는 승인 command를 순서대로 호출하며 별도 확인 화면을 요구하지 않는다. 최초 선택과 이미 승인된 active scope는 화면에서 구분한다.
 
 ### Flow preview query boundary
 

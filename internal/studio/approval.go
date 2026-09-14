@@ -25,7 +25,6 @@ type ApprovalCommand struct {
 
 	RiskDigest [32]byte
 	ApprovedAt time.Time
-	ExpiresAt  time.Time
 }
 type ProcessApproval struct {
 	ID      string
@@ -46,8 +45,8 @@ func validateApproval(c ApprovalCommand) error {
 	if err != nil || c.RiskDigest != p.RiskDigest {
 		return ErrProcessProfileStale
 	}
-	if c.ScopeDigest == ([32]byte{}) || c.ApprovedAt.IsZero() || !c.ExpiresAt.After(c.ApprovedAt) {
-		return errors.New("invalid approval scope or lifetime")
+	if c.ScopeDigest == ([32]byte{}) || c.ApprovedAt.IsZero() {
+		return errors.New("invalid approval scope or timestamp")
 	}
 	return nil
 }
@@ -68,7 +67,6 @@ func (s *Store) ApproveProcess(ctx context.Context, caller ProcessCaller, c Appr
 		return out, err
 	}
 	c.ApprovedAt = c.ApprovedAt.UTC()
-	c.ExpiresAt = c.ExpiresAt.UTC()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return out, err
@@ -88,7 +86,7 @@ func (s *Store) ApproveProcess(ctx context.Context, caller ProcessCaller, c Appr
 			return e
 		}
 		now := time.Now()
-		if c.ApprovedAt.After(now) || !c.ExpiresAt.After(now) {
+		if c.ApprovedAt.After(now) {
 			return errors.New("approval not currently valid")
 		}
 		out.ID, e = newID("approval-")
@@ -170,7 +168,7 @@ func validateExecutionApproval(ctx context.Context, tx *sql.Tx, c ApprovalComman
 	if err := validateApproval(c); err != nil {
 		return err
 	}
-	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest || !c.ExpiresAt.After(time.Now()) {
+	if c.Project != project || c.ApprovedAt.After(time.Now()) || c.Profile != scope.Profile || c.Platform != scope.Platform || c.ScopeDigest != scope.ScopeDigest {
 		return errors.New("approval binding or lifetime mismatch")
 	}
 	return nil

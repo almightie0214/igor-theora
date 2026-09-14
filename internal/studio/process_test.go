@@ -25,7 +25,7 @@ func processFixture(t *testing.T) (*Store, processRequest) {
 	crew["Tools"] = []string{"process.run"}
 	data, _ := json.Marshal(crew)
 	c.Crew, _ = CaptureCrewMaterial(data, sha256.Sum256(data))
-	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: c.Lane.Room.Project, Command: "approve", Approver: "operator", PolicyRevision: "policy-1", Profile: c.Execution.Profile, Platform: c.Execution.Platform, ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
+	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: c.Lane.Room.Project, Command: "approve", Approver: "operator", PolicyRevision: "policy-1", Profile: c.Execution.Profile, Platform: c.Execution.Platform, ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

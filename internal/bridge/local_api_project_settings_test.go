@@ -19,7 +19,7 @@ func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "new admissions"})
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: c.Project})
 	p := profiles[0]
-	command := studio.ApprovalCommand{Project: string(c.Project), Command: "explicit-profile", Approver: c.Principal, PolicyRevision: c.AuthorityRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().UTC().Add(-time.Second), ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	command := studio.ApprovalCommand{Project: string(c.Project), Command: "explicit-profile", Approver: c.Principal, PolicyRevision: c.AuthorityRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().UTC().Add(-time.Second)}
 	approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: string(c.Project), Principal: c.Principal, PolicyRevision: c.AuthorityRevision, Operator: true}, command)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 	defer reconnected.Close()
 	gotPolicy := localResult[flow.ExecutionPolicyReceipt](t, reconnected, renewed, "/api/flow/policy/query", localQuery{Project: c.Project, Revision: policy.Revision})
 	status := localResult[studio.ProcessApprovalStatus](t, reconnected, renewed, "/api/studio/profile/query", localQuery{Project: c.Project, Command: command.Command})
-	if !reflect.DeepEqual(policy, gotPolicy) || !reflect.DeepEqual(approval, status.Approval) || status.Expired || status.PolicyStale || status.ProfileStale {
+	if !reflect.DeepEqual(policy, gotPolicy) || !reflect.DeepEqual(approval, status.Approval) || status.PolicyStale || status.ProfileStale {
 		t.Fatal("reconnect changed owner evidence", gotPolicy, status)
 	}
 

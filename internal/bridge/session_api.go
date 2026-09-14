@@ -18,7 +18,6 @@ type sessionReconcileCommand struct {
 func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 	h.sessionRecoveryRoutes(s)
 	h.sessionProcessRoutes(s)
-	h.sessionPermissionRoutes(s)
 	h.routes["/api/development/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
 	h.routes["/api/development/wake"] = localRoute{mutation: true, execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
 	h.routes["/api/development/gates"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {

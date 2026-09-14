@@ -1153,6 +1153,13 @@ main {
   border-width: 1px;
   box-shadow: 0 0 0 2px var(--selected), 0 0 0 3px var(--accent);
 }
+.graph-card[data-draft-predecessor="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--selected) 65%, var(--surface));
+}
+.graph-card[data-draft-predecessor="true"] [data-selected] {
+  color: var(--accent);
+}
 .graph-card[data-relation="parallel"]:not([data-endpoint-selected="true"]) {
   outline: 1.5px dashed var(--success);
   outline-offset: 4px;

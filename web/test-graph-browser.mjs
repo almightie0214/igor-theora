@@ -43,6 +43,10 @@ export async function testGraphBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-mode=graph]").click()');
   assert.equal(await evaluate('document.querySelectorAll(".task-edge").length'), 3);
   assert.equal(await evaluate('document.querySelectorAll("foreignObject [data-task]").length'), 4, 'internal Nodes are not Task graph nodes');
+  await evaluate('document.querySelector("[data-task=d] [data-endpoint-check]").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".task-edge[data-related=true]").length'), 2, 'transitive predecessor edges only');
+  assert.equal(await evaluate('document.querySelectorAll("[data-draft-predecessor=true]").length'), 2);
+  await evaluate('document.querySelector("[data-task=d] [data-endpoint-check]").click()');
   await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
@@ -65,7 +69,7 @@ export async function testGraphBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-mode=list]").click()');
   assert.equal(await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").checked'), true);
   await evaluate('document.querySelector("#task-search").value = "Task c"; document.querySelector("#task-search").dispatchEvent(new Event("input"))');
-  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /Graph fixture \/ Task b/);
+  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /Task b/);
   assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /필터에 가려진 선택 1개/);
   await evaluate('document.querySelector("[data-remove-endpoint]").click()');
   assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /종료점 0개/);
@@ -75,7 +79,7 @@ export async function testGraphBrowser(evaluate, command) {
 
   await evaluate('document.querySelector("#task-search").value = ""; document.querySelector("#task-search").dispatchEvent(new Event("input")); runtimeFails = true; document.querySelector("[data-task=b] [data-task-detail]").click()');
   await wait('document.querySelector("[data-slot=detail]").textContent.includes("불러오지 못")');
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(r))'), true, 'selection never dispatches mutations or preview');
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true, JSON.stringify(await evaluate('graphCalls')));
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   await evaluate('document.querySelector("[data-mode=graph]").click()');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);

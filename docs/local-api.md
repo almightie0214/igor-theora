@@ -44,9 +44,6 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 | `/api/flow/control` | `flow.SetExecutionPausedCommand` → `SetExecutionPaused` |
 | `/api/flow/control/query` | `QueryExecutionControl`, pause와 drain 상태 분리 |
 | `/api/studio/profiles/query` | `studio.ProcessProfiles`, exact notice/digest/제약 |
-| `/api/development/permissions` | 현재 서버의 코드 실행·검증 대상과 승인 기록 |
-| `/api/development/permission/preview` | `Kind`, `Run`, `Hours` → 서버 발급 5분 preview와 binding |
-| `/api/development/permission/approve` | `Preview`, `Acknowledged` → 현재 대상 재검증 후 Studio `ApproveProcess` |
 | `/api/studio/profile/query` | `Command` → `ProcessApprovalByCommand` |
 | `/api/studio/profile/revoke` | `Command`, `ApprovalID`, 원본 `ApprovalCommand` → `RevokeProcess` 후 원본 approval+revocation 조회 |
 | `/api/studio/rotation` | `Command`, `Provider`, `ExpectedRevision`, `Mode` → `PublishRotation` |

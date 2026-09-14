@@ -58,36 +58,29 @@ func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionReque
 	s.gates[q.RunID] = g
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); g.finished = true; s.mu.Unlock() }()
-	for {
-		changed := s.signal.observe()
-		approved, delegation, err := s.delegatedApproval(ctx, q, b.Crew, "gate", command.Execution, &command)
-		if err != nil && !delegationPending(err) {
-			return b, err
-		}
-		s.mu.Lock()
-		if err == nil {
-			g.ApprovalID, g.ApprovalCommand = approved.ID, approved.Payload.Command
-			g.DelegationID, g.DelegationCommand = delegation.ID, delegation.Payload.Command
-		}
-		approval := g.ApprovalID
-		s.mu.Unlock()
-		if approval != "" {
-			command.Execution.ApprovalID = approval
-			b.Development.Gate = command
-			b.Development.GateCurrent = func(ctx context.Context, p studio.ProcessApproval) error {
-				if p.Payload.PolicyRevision != s.config.API.AuthorityRevision {
-					return studio.ErrConflict
-				}
-				return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{command.Workspace.Path, command.Execution.Scratch}})
-			}
-			return b, nil
-		}
-		select {
-		case <-ctx.Done():
-			return b, ctx.Err()
-		case <-changed:
-		}
+	approved, delegation, err := s.delegatedApproval(ctx, q, b.Crew, "gate", command.Execution, &command)
+	if err != nil {
+		return b, err
 	}
+	s.mu.Lock()
+	if err == nil {
+		g.ApprovalID, g.ApprovalCommand = approved.ID, approved.Payload.Command
+		g.DelegationID, g.DelegationCommand = delegation.ID, delegation.Payload.Command
+	}
+	approval := g.ApprovalID
+	s.mu.Unlock()
+	if approval != "" {
+		command.Execution.ApprovalID = approval
+		b.Development.Gate = command
+		b.Development.GateCurrent = func(ctx context.Context, p studio.ProcessApproval) error {
+			if p.Payload.PolicyRevision != s.config.API.AuthorityRevision {
+				return studio.ErrConflict
+			}
+			return s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{command.Workspace.Path, command.Execution.Scratch}})
+		}
+		return b, nil
+	}
+	return b, studio.ErrProcessAuthority
 }
 
 func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (studio.StructuralGateCommand, studio.CandidateArtifact, error) {

@@ -90,6 +90,7 @@ export function graphViewport(svg, state, selectedTask) {
   observer.observe(scroll);
   return {
     root, restore,
+    capturePosition() { if (visible()) rememberPosition(); },
     remeasure() { bounds = undefined; restore(); },
     updateSelection() { move.disabled = !selectedTask(svg); },
     dispose() { save(); observer.disconnect(); },

@@ -165,7 +165,7 @@ func developmentGateApproval(t *testing.T, rt *bridgeRuntime, candidate studio.C
 			profile = p
 		}
 	}
-	approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "fixture", PolicyRevision: "fixture", Operator: true}, studio.ApprovalCommand{Project: "project", Command: "gate-" + scratch, Approver: "fixture", PolicyRevision: "fixture", Profile: profile.ID, Platform: profile.Platform, ScopeDigest: command.Execution.ScopeDigest, RiskDigest: profile.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
+	approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: "project", Principal: "fixture", PolicyRevision: "fixture", Operator: true}, studio.ApprovalCommand{Project: "project", Command: "gate-" + scratch, Approver: "fixture", PolicyRevision: "fixture", Profile: profile.ID, Platform: profile.Platform, ScopeDigest: command.Execution.ScopeDigest, RiskDigest: profile.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

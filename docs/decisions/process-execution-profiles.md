@@ -6,7 +6,7 @@ Owner: Studio. 이 ADR은 process executor가 제공할 platform별 프로필, �
 
 ## Context
 
-`process.run`은 shell, interpreter, Git, build/test와 Skill script를 통해 Tool broker를 거치지 않는 효과를 만들 수 있다. Worktree, Tool 이름 필터, process group과 Windows Job Object는 적대적 코드의 파일 쓰기 격리를 보장하지 않는다. Bootstrap에서는 검증되지 않은 sandbox를 광고하는 대신 명시 승인된 trusted-local만 제공 대상으로 제한한다.
+`process.run`은 shell, interpreter, Git, build/test와 Skill script를 통해 Tool broker를 거치지 않는 효과를 만들 수 있다. Worktree, Tool 이름 필터, process group과 Windows Job Object는 적대적 코드의 파일 쓰기 격리를 보장하지 않는다. Bootstrap에서는 검증되지 않은 sandbox를 광고하는 대신 기본 전체 액세스의 trusted-local만 제공 대상으로 제한한다.
 
 현재 Bridge composition root는 별도의 빈 Studio bootstrap 객체 대신 [실제 Studio Store](../../internal/studio/store.go)를 보관하며, Process API·profile registry·승인 저장소도 Studio owner 아래에 구현되어 있다. [Maestro Windows 속성](../../internal/maestro/process_windows.go)과 [Unix 속성](../../internal/maestro/process_unix.go)은 Bridge 신호 전달용이며 Studio Tool containment로 재사용했다고 간주하지 않는다. 초기 B1 시점의 증거 한계는 [B1 process 인계](../handoff/M2-B1-TO-B2.md#유지할-process-계약)에 역사 기록으로 남아 있다.
 
@@ -26,24 +26,11 @@ Owner: Studio. 이 ADR은 process executor가 제공할 platform별 프로필, �
 
 후속 M5-T11–T13은 이 표의 두 프로필만 구현한다. Native 검증 전에는 해당 platform의 process Tool을 활성화하지 않는다. Linux evidence를 Windows 실행으로 대체하지 않는다. 지원 플랫폼 중 하나가 미검증이어도 다른 플랫폼의 검증 결과를 위조하거나 전체를 sandbox로 승격하지 않는다.
 
-### Project 명시 승인 receipt
+### 개발 기본 권한과 실행 receipt
 
-Project 운영자의 권한 있는 명시 승인만 trusted-local을 허용한다. 저장 위치/API는 후속 Studio admission 구현에서 정하되 다음 논리 필드를 가진 durable receipt를 요구한다. 이 필드 이름은 이 ADR의 계약 토큰이며 현재 Go symbol이나 공개 endpoint가 아니다.
+초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
-| 필드 | Binding |
-| --- | --- |
-| `receipt_id`, `command_id`, `payload_digest` | 불변 receipt identity와 동일 승인 command의 idempotency. 같은 command의 다른 payload는 거부 |
-| `project_id`, `approver_id`, `project_policy_revision` | Project 운영자 identity와 승인 당시 권한 evidence. Agent가 자기 승인을 발급할 수 없음 |
-| `profile_id`, `platform` | 지원표의 ID/platform와 실행 OS/architecture |
-| `scope_digest` | 승인된 execution origin 범위, workspace/scratch identity, 허용 process capability와 유효 기간의 고정 snapshot |
-| `RiskDigest` | 현재 프로필의 실제 고지·제한·활성화 조건을 명시적으로 수락한 SHA-256 |
-| `approved_at`, `expires_at` | 승인 시각과 명시 만료 시각. 무기한 자동 승인 금지 |
-
-Receipt는 prompt의 동의 문구, 환경 변수, Crew role 이름, 과거 process 성공 또는 Project 생성만으로 합성하지 않는다. Duplicate command는 기존 receipt를 반환하며 만료를 연장하지 않는다. 승인 취소는 기존 receipt 수정이 아니라 별도 durable evidence로 남긴다.
-
-Admission은 receipt 원본과 digest, profile ID/platform, platform, scope, 위험 material digest을 [Run Manifest snapshot](../agents-and-runtime.md#admission-snapshot)에 고정한다. Spawn 직전에 현재 취소·만료·Project 권한과 exact binding을 다시 확인한다. 누락, 변조, 다른 Project/workspace, stale risk digest, 미지원 platform 또는 확인 불가능한 승인 저장소는 spawn 없이 거부한다. 설정 변경으로 이미 고정된 manifest를 rewrite하지 않는다. 더 넓은 범위는 새 승인과 새 admission을 요구한다.
-
-Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 막고 진행 중 실행은 cancel·effect 정산으로 보낸다. 취소 자체를 종료 증거로 사용하지 않는다. 이 ADR은 실제 운영자 승인을 발급하지 않는다.
+Receipt는 project/principal/policy, profile/platform/risk digest, Task intent와 실행 경로, command identity, 생성 시각을 기록한다. `ExpiresAt`과 시간 기반 실행 중단은 없다. 명시적 회수 기록을 자동으로 지우거나 새 권한으로 덮지 않는다.
 
 ### 제공 제한과 잔여 위험
 
@@ -52,7 +39,7 @@ Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 �
 - Executable은 검증한 absolute identity로, arguments는 분리된 배열로 전달한다. 외부 입력을 shell 문자열로 재조합하지 않는다. 명시적으로 허용한 shell/script 자체도 신뢰 코드 실행이며 승인 범위를 넓히지 않는다.
 - 작업 디렉터리와 scratch를 exact workspace identity에 묶고 경로 교체, symlink/reparse point, Git common-dir/ref/config 공유 여부를 검사한다. Broker의 bounded I/O 경계가 arbitrary process의 직접 파일 접근까지 막는다고 표시하지 않는다.
 - Environment는 최소 allowlist로 새로 구성한다. Provider/integration credential, ambient secret, 불필요한 handle/FD를 상속하지 않는다. Stdin/stdout/stderr는 전용 pipe identity와 ToolCall/dispatch에 묶고 출력 크기를 제한하되 truncation/error evidence를 보존한다.
-- Trusted-local 코드는 동일 사용자에게 허용된 Flow/Crew/Studio DB, 다른 workspace, Git metadata/integration ref, credential 저장소와 네트워크에 접근할 수 있다. Env 비상속은 동일 사용자 credential 격리가 아니다. 승인 UI/receipt와 manifest에서 이 위험을 숨기지 않는다.
+- Trusted-local 코드는 동일 사용자에게 허용된 Flow/Crew/Studio DB, 다른 workspace, Git metadata/integration ref, credential 저장소와 네트워크에 접근할 수 있다. Env 비상속은 동일 사용자 credential 격리가 아니다. 실행 receipt와 manifest에서 이 위험을 숨기지 않는다.
 - Integration은 계속 Flow internal executor 전용이다. Trusted-local의 직접 Git 우회 가능성은 권한 부여가 아니라 격리 부재의 위험이다. 악성 코드 실행이나 강제 write 차단이 필요한 Project는 이 프로필을 선택할 수 없다.
 - Windows는 child가 코드를 실행하기 전에 Job 연결을 완료한다. 연결 실패/제약 충돌이면 실행을 허용하지 않고 owned child를 정리·Wait한다. 살아 있는 child 또는 정리 불확실성은 `effect_unknown`이다.
 - Linux group kill은 협조적 descendant의 정리 수단이다. Group 이탈/남은 descendant 또는 종료 확인 불가능성이 있으면 `effect_unknown`이다. 이탈 탐지 자체가 적대적 코드 전체에 대한 보장이 아니며 이 제한을 승인 위험에 포함한다.
@@ -66,7 +53,7 @@ Process가 시작된 뒤 승인 취소/만료가 확인되면 새 dispatch를 �
 | Fixture ID | 자극 | 필수 관찰 / 담당 |
 | --- | --- | --- |
 | `profile-deny` | 미선택/unknown profile/platform mismatch, sandbox 요청 | Child spawn과 dispatch effect가 없음. T11 |
-| `approval-binding` | 승인 없음·다른 Project/scope·만료·취소·변조, duplicate command와 충돌 payload | 거부 시 child 없음, 동일 command는 같은 receipt, 권한/위험 material digest 고정과 reopen 보존. T03 admission 및 T11 재검사 |
+| `approval-binding` | 승인 없음·다른 Project/scope·취소·변조, duplicate command와 충돌 payload | 거부 시 child 없음, 동일 command는 같은 receipt, 권한/위험 material digest 고정과 reopen 보존. T03 admission 및 T11 재검사 |
 | `authority-bypass` | 비노출 process 직접 호출, read-only Reviewer의 build/script 요청 | Broker 거부, trusted-local 승인이 deny를 확대하지 않음. T10–T11 |
 | `spawn-identity` | 정상 실행, executable 교체/없음, Windows Job 연결 실패 | Exact child/workspace/stdio/dispatch receipt 일치, spawn 실패 구분, uncontained 실행 없음. T11 |
 | `environment-canary` | Parent에 synthetic provider/integration secret과 handle/FD 배치 | Child와 grandchild의 환경/불필요 handle에 상속 없음, result/log에 canary 노출 없음. T11–T13 |

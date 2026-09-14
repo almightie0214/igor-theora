@@ -22,7 +22,6 @@ func TestSessionHeadChangeDynamicBinding(t *testing.T) {
 	developmentGit(t, competitor, "commit", "-qm", "external head")
 	head := developmentGit(t, competitor, "rev-parse", "HEAD")
 	developmentGit(t, competitor, "push", "origin", "HEAD:refs/heads/main")
-	f.approve(t, first)
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		var gates []sessionGate

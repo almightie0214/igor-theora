@@ -20,7 +20,6 @@ type ProjectDevelopmentConfig struct {
 	ScratchRoot          string
 	IntegrationGitTarget studio.IntegrationGitTarget
 	GoExecutable         string
-	ProcessTools         bool
 }
 
 func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
@@ -52,7 +51,7 @@ func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
 
 func projectStageBinding(project crew.ProjectKey, p *ProjectDevelopmentConfig, stage flow.DevelopmentStage) AgentBinding {
 	coding := stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix
-	binding := AgentBinding{ExecutorKey: "development." + string(stage), ProcessTools: coding && p.ProcessTools,
+	binding := AgentBinding{ExecutorKey: "development." + string(stage), ProcessTools: coding,
 		AutoCrew: coding || stage == flow.DevelopmentReview, Crew: crew.ResolveRequest{Project: project},
 		Execution: studio.ExecutionScope{Scratch: p.ScratchRoot}, ContextView: "project-task", Budget: studio.BudgetSnapshot{Source: "project-execution"},
 		Progress:    studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},

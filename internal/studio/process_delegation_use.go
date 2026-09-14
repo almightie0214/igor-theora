@@ -165,7 +165,7 @@ func validateApprovalDelegation(ctx context.Context, tx *sql.Tx, c ApprovalComma
 	if c.Binding.Goal != d.Payload.Scope.Goal || c.Binding.Task != d.Payload.Scope.Task || !slices.Contains(d.Payload.Scope.Kinds, c.Binding.Kind) {
 		return ErrProcessAuthority
 	}
-	if c.Approver != d.Payload.Approver || c.ExpiresAt.After(d.Payload.ExpiresAt) {
+	if c.Approver != d.Payload.Approver {
 		return ErrProcessAuthority
 	}
 	return activeDelegation(ctx, tx, d, c.PolicyRevision)

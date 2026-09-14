@@ -158,7 +158,7 @@ func TestProcessDelegationSupersessionExpiryAndReopen(t *testing.T) {
 		t.Fatal("missing expected head", err)
 	}
 	command.Expected = grant.ID
-	command.ExpiresAt = time.Now().Add(time.Hour)
+
 	replacement, err := s.DelegateProcess(ctx, caller, command)
 	if err != nil {
 		t.Fatal(err)
@@ -180,9 +180,9 @@ func TestProcessDelegationSupersessionExpiryAndReopen(t *testing.T) {
 	if err != nil || current.ID != replacement.ID {
 		t.Fatal("head lost", err)
 	}
-	current.Payload.ExpiresAt = time.Now().Add(-time.Second)
+	current.Payload.ApprovedAt = time.Now().Add(time.Minute)
 	err = s.transaction(ctx, func(tx *sql.Tx) error { return activeDelegation(ctx, tx, current, caller.PolicyRevision) })
 	if err == nil {
-		t.Fatal("expired parent active")
+		t.Fatal("future parent active")
 	}
 }

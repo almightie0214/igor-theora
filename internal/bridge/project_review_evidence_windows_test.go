@@ -72,7 +72,6 @@ func TestProjectReviewEvidenceReadFailureDoesNotAcceptReview(t *testing.T) {
 		return nil
 	})
 	bundle := registerReviewPublicationTask(t, f)
-	f.approve(t, f.waitGate(t))
 	select {
 	case path := <-hidden:
 		defer func() {

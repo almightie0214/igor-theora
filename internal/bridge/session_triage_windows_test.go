@@ -19,9 +19,7 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "triage-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
 	var preview flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	var initial permissionPreview
-	f.api(t, "/api/development/delegation/preview", taskDelegationPreviewRequest{Project: "project", Goal: "goal", Task: "A", Hours: 1}, &initial)
-	f.api(t, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: initial.ID, Acknowledged: true}, nil)
+
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "triage-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {

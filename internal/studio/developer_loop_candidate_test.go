@@ -212,7 +212,7 @@ func executeDeveloperGate(t *testing.T, s *Store, r flow.Root, q flow.ExecutionR
 		t.Fatal(err)
 	}
 	g.Execution.ScopeDigest = StructuralGateScopeDigest(g)
-	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: "p", Command: "gate-" + q.RunID, Approver: "fixture-operator", PolicyRevision: "policy", Profile: g.Execution.Profile, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(5 * time.Minute)})
+	a, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: "p", Command: "gate-" + q.RunID, Approver: "fixture-operator", PolicyRevision: "policy", Profile: g.Execution.Profile, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

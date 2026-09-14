@@ -70,29 +70,22 @@ func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRe
 	s.processes[q.RunID] = p
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); p.finished = true; s.mu.Unlock() }()
-	for {
-		changed := s.signal.observe()
-		approved, delegation, err := s.delegatedApproval(ctx, q, req, "process", scope, nil)
-		if err != nil && !delegationPending(err) {
-			return scope, nil, err
-		}
-		s.mu.Lock()
-		if err == nil {
-			p.ApprovalID, p.ApprovalCommand = approved.ID, approved.Payload.Command
-			p.DelegationID, p.DelegationCommand = delegation.ID, delegation.Payload.Command
-		}
-		id := p.ApprovalID
-		s.mu.Unlock()
-		if id != "" {
-			scope.ApprovalID = id
-			return scope, s.processAuthority(q, w, scope), nil
-		}
-		select {
-		case <-ctx.Done():
-			return scope, nil, ctx.Err()
-		case <-changed:
-		}
+	approved, delegation, err := s.delegatedApproval(ctx, q, req, "process", scope, nil)
+	if err != nil {
+		return scope, nil, err
 	}
+	s.mu.Lock()
+	if err == nil {
+		p.ApprovalID, p.ApprovalCommand = approved.ID, approved.Payload.Command
+		p.DelegationID, p.DelegationCommand = delegation.ID, delegation.Payload.Command
+	}
+	id := p.ApprovalID
+	s.mu.Unlock()
+	if id != "" {
+		scope.ApprovalID = id
+		return scope, s.processAuthority(q, w, scope), nil
+	}
+	return scope, nil, studio.ErrProcessAuthority
 }
 
 func prepareSessionProcess(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) (*sessionProcess, error) {

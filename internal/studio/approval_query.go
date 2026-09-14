@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"time"
 )
 
 // ProcessApprovalStatus separates immutable approval evidence from current
@@ -13,7 +12,6 @@ import (
 type ProcessApprovalStatus struct {
 	Approval     ProcessApproval
 	Revocations  []ProcessRevocation
-	Expired      bool
 	PolicyStale  bool
 	ProfileStale bool
 }
@@ -40,7 +38,6 @@ func (s *Store) ProcessApprovalByCommand(ctx context.Context, caller ProcessCall
 			return e
 		}
 		out.Approval.Digest = sha256.Sum256(raw)
-		out.Expired = !out.Approval.Payload.ExpiresAt.After(time.Now())
 		out.PolicyStale = out.Approval.Payload.PolicyRevision != caller.PolicyRevision
 		out.ProfileStale = validateApproval(out.Approval.Payload) != nil
 		rows, e := tx.QueryContext(ctx, `SELECT project,command,approval,approver FROM studio_process_revocations WHERE project=? AND approval=? ORDER BY command`, project, out.Approval.ID)

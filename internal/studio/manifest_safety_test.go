@@ -18,7 +18,7 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "approval.sqlite")
 	db, s := openJournal(t, path)
 	c := manifestFixture(t, s)
-	approval := ApprovalCommand{Project: "p", Command: "approve", Approver: "operator", PolicyRevision: "1", Profile: "trusted-local-windows", Platform: "windows/amd64", ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}
+	approval := ApprovalCommand{Project: "p", Command: "approve", Approver: "operator", PolicyRevision: "1", Profile: "trusted-local-windows", Platform: "windows/amd64", ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute)}
 	receipt, err := approveProcessFixture(s, ctx, approval)
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestProcessApprovalAdmission(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(receipt, again) {
 		t.Fatal("approval replay", err)
 	}
-	approval.ExpiresAt = approval.ExpiresAt.Add(time.Hour)
+	approval.ScopeDigest[0]++
 	if _, err = approveProcessFixture(s, ctx, approval); !errors.Is(err, ErrConflict) {
 		t.Fatal("extended replay", err)
 	}

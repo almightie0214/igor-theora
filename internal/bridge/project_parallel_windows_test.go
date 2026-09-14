@@ -182,7 +182,6 @@ func waitParallelPublication(t *testing.T, f *sessionFixture, bundle flow.GoalBu
 		f.api(t, "/api/development/gates", localQuery{Project: "project"}, &gates)
 		for _, gate := range gates {
 			if !seen[gate.Run] {
-				f.approve(t, gate)
 				seen[gate.Run] = true
 				approved = append(approved, gate)
 			}

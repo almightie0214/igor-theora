@@ -4,13 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 )
 
 type ProcessDelegationStatus struct {
-	Delegation                                     ProcessDelegation
-	Revocations                                    []ProcessDelegationRevocation
-	Expired, PolicyStale, ProfileStale, Superseded bool
+	Delegation                            ProcessDelegation
+	Revocations                           []ProcessDelegationRevocation
+	PolicyStale, ProfileStale, Superseded bool
 }
 
 type ProcessDelegationRevocation struct{ Project, Command, DelegationID, Approver string }
@@ -38,7 +37,6 @@ func (s *Store) ProcessDelegationByCommand(ctx context.Context, caller ProcessCa
 			return e
 		}
 		out.Delegation = d
-		out.Expired = !d.Payload.ExpiresAt.After(time.Now())
 		out.PolicyStale = d.Payload.PolicyRevision != caller.PolicyRevision
 		out.ProfileStale = validateApproval(d.Payload.ApprovalCommand) != nil
 		head, e := delegationHead(ctx, tx, project, d.Payload.Scope.Goal, d.Payload.Scope.Task)

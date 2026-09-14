@@ -42,7 +42,7 @@ type StructuralGateArtifact struct {
 	Outcome            StructuralGateOutcome
 	Build, Check       processReceipt
 	BinaryDigest       [32]byte
-	PolicyDigest     string
+	PolicyDigest       string
 	SoftWarnings       int
 	Error              string
 }
@@ -87,8 +87,6 @@ func (s *Store) ExecuteStructuralGate(ctx context.Context, c StructuralGateComma
 	if err = writeCandidateRecord(filepath.Join(slot, "intent.json"), artifact); err != nil {
 		return StructuralGateReference{}, err
 	}
-	ctx, cancel := context.WithDeadline(ctx, approval.Payload.ExpiresAt)
-	defer cancel()
 	err = s.runStructuralGate(ctx, c, a, authority, slot, &artifact)
 	if err != nil {
 		artifact.Error = err.Error()

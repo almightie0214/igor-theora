@@ -16,7 +16,6 @@ func TestSessionGateViolationParksWithRealEvidence(t *testing.T) {
 	f.hardViolation.Store(true)
 	f.startOnly(t)
 	gate := f.waitGate(t)
-	f.approve(t, gate)
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		var state flow.RuntimeQuery

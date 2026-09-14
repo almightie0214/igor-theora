@@ -17,7 +17,7 @@ Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다
 
 ## Coding process 승인
 
-Development session의 Implement/Fix `AgentBinding.ProcessTools=true`는 allocator worktree가 정해진 뒤 `/api/development/permissions`에 실제 Run/workspace/scratch/profile의 실행 대상을 표시한다. 인증된 operator는 경로·허용 동작·기간을 `/api/development/permission/preview`로 확인하고, 발급된 preview identity와 명시 동의만 `/api/development/permission/approve`에 제출한다. 서버는 5분 preview와 현재 대상·물리 경로를 대조하며 Studio `ApproveProcess`가 principal/policy, risk notice, 만료를 검증한다. 브라우저나 모델이 digest 또는 승인 binding을 합성하지 않는다. Candidate별 Gate 승인은 같은 API에서 `Kind=gate`로 별도 발급하며 다른 후보나 코드 실행 권한으로 확대되지 않는다. Continuation은 immutable scope를 유지하고 현재 승인 유효성·Flow lease를 재확인한다. Crew의 trusted ToolCatalog/Authority/Scopes와 ResolveRequest.Tools에도 `workspace.patch`/`process.run`이 명시돼야 한다.
+초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다. 서버의 process/Gate binding이 Flow claim 검증 뒤 Studio `DevelopmentAccess`를 호출하므로 브라우저의 권한 발급 요청 없이 실행된다.
 
 ## Findings와 expansion
 

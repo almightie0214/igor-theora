@@ -24,7 +24,7 @@ func assertConflictIndependentReview(t *testing.T, s *Store, c ConflictFixComman
 	}
 	g := StructuralGateCommand{Candidate: ref, Workspace: w, GoExecutable: goExe, Execution: ExecutionScope{Workspace: w.Path, Scratch: candidateTempDir(t), Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
 	g.Execution.ScopeDigest = StructuralGateScopeDigest(g)
-	approval, err := approveProcessFixture(s, ctx, ApprovalCommand{Project: w.Origin.Project, Command: "repair-gate", Approver: "operator", PolicyRevision: "policy", Profile: g.Execution.Profile, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)})
+	approval, err := approveProcessFixture(s, ctx, ApprovalCommand{Project: w.Origin.Project, Command: "repair-gate", Approver: "operator", PolicyRevision: "policy", Profile: g.Execution.Profile, Platform: g.Execution.Platform, ScopeDigest: g.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

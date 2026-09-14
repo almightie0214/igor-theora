@@ -15,7 +15,7 @@ import (
 func profileApprovalCommand() (ProcessCaller, ApprovalCommand) {
 	p := ProcessProfiles()[0]
 	caller := ProcessCaller{Project: "p", Principal: "operator", PolicyRevision: "policy-1", Operator: true}
-	c := ApprovalCommand{Project: "p", Command: "approve", Approver: caller.Principal, PolicyRevision: caller.PolicyRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute).UTC(), ExpiresAt: time.Now().Add(time.Hour).UTC()}
+	c := ApprovalCommand{Project: "p", Command: "approve", Approver: caller.Principal, PolicyRevision: caller.PolicyRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute).UTC()}
 	return caller, c
 }
 
@@ -74,7 +74,6 @@ func TestProcessApprovalRejectsCallerAndStaleSelection(t *testing.T) {
 		"platform":    func(c *ApprovalCommand) { c.Platform = "darwin/amd64" },
 		"risk":        func(c *ApprovalCommand) { c.RiskDigest[0]++ },
 		"scope":       func(c *ApprovalCommand) { c.ScopeDigest = [32]byte{} },
-		"expired":     func(c *ApprovalCommand) { c.ExpiresAt = time.Now().Add(-time.Second) },
 		"future":      func(c *ApprovalCommand) { c.ApprovedAt = time.Now().Add(time.Minute) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -117,9 +116,9 @@ func TestProcessApprovalReconnectAndImmutableManifest(t *testing.T) {
 		t.Fatal("reconnect changed receipt", err)
 	}
 	changed := c
-	changed.ExpiresAt = changed.ExpiresAt.Add(time.Hour)
+	changed.ScopeDigest[0]++
 	if _, err := s.ApproveProcess(ctx, caller, changed); !errors.Is(err, ErrConflict) {
-		t.Fatal("same command extended approval", err)
+		t.Fatal("same command changed approval", err)
 	}
 	checkProcessRevocation(t, s, caller, c, a)
 	if _, err := s.Admit(ctx, admit); err == nil {
@@ -153,7 +152,7 @@ func checkProcessRevocation(t *testing.T, s *Store, caller ProcessCaller, c Appr
 	}
 	caller.PolicyRevision = "current-policy-2"
 	status, err := s.ProcessApprovalByCommand(ctx, caller, c.Project, c.Command)
-	if err != nil || !reflect.DeepEqual(status.Approval, a) || len(status.Revocations) != 1 || !status.PolicyStale || status.Expired {
+	if err != nil || !reflect.DeepEqual(status.Approval, a) || len(status.Revocations) != 1 || !status.PolicyStale {
 		t.Fatal("query lost approval/revocation evidence", status, err)
 	}
 	if status.Revocations[0].Command != "revoke" || status.Revocations[0].Approver != caller.Principal {

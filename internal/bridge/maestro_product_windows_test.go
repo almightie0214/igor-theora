@@ -87,12 +87,7 @@ func publishConflictProductTask(t *testing.T, f *sessionFixture) flow.GoalBundle
 	task.Graph.Development.ConflictRepair = p
 	f.api(t, "/api/flow/publish", c, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "repair-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "bounded fixture"}, nil)
-	var grant permissionPreview
-	f.api(t, "/api/development/delegation/preview", taskDelegationPreviewRequest{Project: "project", Goal: c.Bundle.ID, Task: task.ID, Hours: 1}, &grant)
-	if grant.Approval.Scope.Repair == nil {
-		t.Fatal("initial grant omitted repair policy")
-	}
-	f.api(t, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: grant.ID, Acknowledged: true}, nil)
+
 	var preview flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "repair-scope", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)

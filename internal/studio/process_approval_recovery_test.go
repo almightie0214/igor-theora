@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestProcessApprovalConcurrentReceipt(t *testing.T) {
@@ -67,7 +66,7 @@ func TestProcessApprovalLegacyHistoryFailsClosed(t *testing.T) {
 	caller, c := profileApprovalCommand()
 	c.ScopeDigest = admit.Execution.ScopeDigest
 	c.RiskDigest = [32]byte{} // Pre-notice persisted receipt, not a new command.
-	c.ExpiresAt = time.Now().Add(-time.Second).UTC()
+
 	raw, _ := json.Marshal(c)
 	if _, err := db.Exec(`INSERT INTO studio_process_approvals VALUES(?,?,?,?)`, "legacy", c.Project, c.Command, raw); err != nil {
 		t.Fatal(err)
@@ -80,7 +79,7 @@ func TestProcessApprovalLegacyHistoryFailsClosed(t *testing.T) {
 	}
 	_, s = openJournal(t, path)
 	status, err := s.ProcessApprovalByCommand(ctx, caller, c.Project, c.Command)
-	if err != nil || !status.Expired || !status.ProfileStale || len(status.Revocations) != 1 || !reflect.DeepEqual(status.Approval.Payload, c) {
+	if err != nil || !status.ProfileStale || len(status.Revocations) != 1 || !reflect.DeepEqual(status.Approval.Payload, c) {
 		t.Fatal("legacy history not preserved", status, err)
 	}
 	admit.Execution.Profile, admit.Execution.Platform = c.Profile, c.Platform

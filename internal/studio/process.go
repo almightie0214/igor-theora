@@ -55,8 +55,6 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	if err != nil {
 		return processReceipt{Status: ToolFailed}, err
 	}
-	ctx, cancelApproval := context.WithDeadline(ctx, m.Admission.Approval.Payload.ExpiresAt)
-	defer cancelApproval()
 	environment, err := processEnvironment()
 	if err != nil {
 		return processReceipt{Status: ToolFailed}, err

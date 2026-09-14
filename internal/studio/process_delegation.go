@@ -61,7 +61,7 @@ func (s *Store) DelegateProcess(ctx context.Context, caller ProcessCaller, c Pro
 	if err = validateApproval(c.ApprovalCommand); err != nil {
 		return out, err
 	}
-	c.ApprovedAt, c.ExpiresAt = c.ApprovedAt.UTC(), c.ExpiresAt.UTC()
+	c.ApprovedAt = c.ApprovedAt.UTC()
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return out, err
@@ -79,7 +79,7 @@ func (s *Store) DelegateProcess(ctx context.Context, caller ProcessCaller, c Pro
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
-		if c.ApprovedAt.After(time.Now()) || !c.ExpiresAt.After(time.Now()) {
+		if c.ApprovedAt.After(time.Now()) {
 			return ErrProcessAuthority
 		}
 		return insertDelegation(ctx, tx, &out, raw)

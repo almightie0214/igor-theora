@@ -33,7 +33,6 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	bundle := registerReviewPublicationTask(t, f)
-	f.approve(t, f.waitGate(t))
 	deadline := time.Now().Add(time.Minute)
 	injected := false
 	for time.Now().Before(deadline) {
@@ -82,7 +81,6 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 	})
 	bundle := registerReviewPublicationTask(t, f)
 	gate := f.waitGate(t)
-	f.approve(t, gate)
 	var reviewNode flow.NodeID
 	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
 		if node.Stage == flow.DevelopmentReview {

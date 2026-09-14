@@ -96,10 +96,6 @@ func TestSessionGateShutdownFreshReentry(t *testing.T) {
 	if next.Run == old.Run || next.ScopeDigest == old.ScopeDigest || next.ApprovalID != "" {
 		t.Fatal("old capability restored")
 	}
-	_, err := f.server.handler.approvePermission(context.Background(), f.server.development, permissionApproveRequest{Project: "project", Preview: "old-session-preview", Acknowledged: true})
-	if err == nil {
-		t.Fatal("old candidate approval accepted")
-	}
 	t.Log("Gate wait drained; pause persisted; old Gate resume denied; fresh owner reentry generated new approval scope")
 }
 

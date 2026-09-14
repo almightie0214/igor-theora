@@ -206,9 +206,7 @@ func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	f.bundle = command.Bundle
 	f.api(t, "/api/flow/publish", command, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "isolated conflict dispatch fixture"}, nil)
-	var delegation permissionPreview
-	f.api(t, "/api/development/delegation/preview", taskDelegationPreviewRequest{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID, Hours: 1}, &delegation)
-	f.api(t, "/api/development/permission/approve", permissionApproveRequest{Project: "project", Preview: delegation.ID, Acknowledged: true}, nil)
+
 	var preview flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)

@@ -30,7 +30,7 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 - `WorktreeRoot`, `ScratchRoot`: 기존 allocation/scratch 디렉터리. Task 실행의 실제 경로는 Studio가 만들고 Flow가 예약한다.
 - `IntegrationGitTarget`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 pin. `RepositoryRefKey`는 Flow의 내부 repository/ref 식별자, `GitRepository`는 physical bare repository, `BranchRef`는 통합 반영 브랜치다. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
 - `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
-- `ProcessTools`: 모델의 process 도구 사용 여부. 켜더라도 실제 할당 경로와 현재 권한에 대한 별도 승인이 필요하다.
+- 구현·수정 작업의 process 도구는 기본 전체 액세스로 제공하며, 별도 승인이나 유효 기간을 요구하지 않는다.
 
 Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할의 Agent와 현재 모델은 Crew에서 읽는다. 같은 Role의 여러 Agent가 있으면 신규 배정은 Crew의 identity 정렬 순서로 선택하며 기존 업무의 배정은 유지한다. 같은 source/root의 독립 Task는 Studio가 계획하고 Flow가 예약한 별도 Task 영역에서 병렬 구현한다. 실제 Git/process 공유 효과는 각 실행 구간에만 예약하고 target 후보 검사·독립 리뷰·통합은 순차 진행한다. 세부 수명과 미정산 경계는 [운영 개발 세션](development-session.md)을 따른다.
 

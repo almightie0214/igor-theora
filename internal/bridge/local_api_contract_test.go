@@ -30,7 +30,7 @@ func TestLocalAPIOwnerIdentities(t *testing.T) {
 			approval, err := rt.agents.store.ApproveProcess(context.Background(), studio.ProcessCaller{Project: string(project), Principal: cfg.Principal, PolicyRevision: cfg.AuthorityRevision, Operator: true}, studio.ApprovalCommand{
 				Project: string(project), Command: "approval", Approver: cfg.Principal, PolicyRevision: cfg.AuthorityRevision,
 				Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest,
-				ApprovedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour),
+				ApprovedAt: time.Now().Add(-time.Minute),
 			})
 			if err != nil {
 				t.Fatal(err)

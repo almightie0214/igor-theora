@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -77,6 +76,13 @@ func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.Execu
 		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
 	}
 	use := studio.DelegatedProcessRequest{Project: string(q.Project), Command: kind + "-" + q.RunID, PolicyRevision: s.config.API.AuthorityRevision, Kind: kind, Run: q.RunID, Scope: scope, Execution: execution, Crew: material, Gate: gate}
+	if err = s.validateProcessResources(ctx, q, scope.GitRepository, kind, execution); err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
+	caller := studio.ProcessCaller{Project: string(q.Project), Principal: s.config.API.Principal, PolicyRevision: s.config.API.AuthorityRevision, Operator: s.config.API.Mutations}
+	if _, err = s.rt.agents.store.DevelopmentAccess(ctx, caller, scope); err != nil {
+		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
+	}
 	approval, err := s.rt.agents.store.AuthorizeDelegatedProcess(ctx, use, func(ctx context.Context) error {
 		return s.validateProcessResources(ctx, q, scope.GitRepository, kind, execution)
 	})
@@ -116,5 +122,3 @@ func (s *developmentSession) validateProcessResources(ctx context.Context, q flo
 	}
 	return s.rt.root.flow.ValidateExecutionResources(ctx, q, wanted)
 }
-
-func delegationPending(err error) bool { return errors.Is(err, studio.ErrDelegationUnavailable) }

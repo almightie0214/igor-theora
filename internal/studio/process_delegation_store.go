@@ -59,7 +59,7 @@ func insertDelegation(ctx context.Context, tx *sql.Tx, out *ProcessDelegation, r
 
 func activeDelegation(ctx context.Context, tx *sql.Tx, d ProcessDelegation, policy string) error {
 	c := d.Payload
-	if c.PolicyRevision != policy || c.ApprovedAt.After(time.Now()) || !c.ExpiresAt.After(time.Now()) {
+	if c.PolicyRevision != policy || c.ApprovedAt.After(time.Now()) {
 		return ErrProcessAuthority
 	}
 	if err := validateApproval(c.ApprovalCommand); err != nil {
