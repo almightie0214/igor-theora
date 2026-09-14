@@ -159,7 +159,7 @@ func persistIntegrationConflict(ctx context.Context, tx *sql.Tx, n *IntegrationC
 	if next != nil {
 		n.Revision = lineageTask(*next, n.Task).Graph.Revision
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)", n.Project, n.Identity, n.RunID, canonicalJSON(n))
+	result, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", n.Project, n.Identity, n.RunID, canonicalJSON(n))
 	if err != nil {
 		return err
 	}

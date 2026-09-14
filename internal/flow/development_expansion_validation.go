@@ -40,7 +40,7 @@ func validateDevelopmentExpansion(r DevelopmentExpansionRequest) (map[NodeID]Dev
 }
 
 func validateDevelopmentRevision(g DevelopmentExpansionSnapshot) error {
-	if blank(string(g.Revision.ID)) || g.Revision.Revision == 0 || g.Revision.Revision == ^uint64(0) || g.Revision.SchemaVersion != 1 {
+	if blank(string(g.Revision.ID)) || g.Revision.Revision == 0 || g.Revision.Revision == ^uint64(0) {
 		return ErrDevelopmentExpansion
 	}
 	if g.Template.MaxRounds == 0 {

@@ -17,7 +17,7 @@ export class RoleSettingsController {
   }
   get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
   checkConfig(value) {
-    if (value?.Project !== this.project || !revision(value.Revision) || !digest(value.Digest) || value.SchemaVersion !== 1 || !Array.isArray(value.Registry?.Roles)) throw new Error('Crew revision evidence 불일치');
+    if (value?.Project !== this.project || !revision(value.Revision) || !digest(value.Digest) || !Array.isArray(value.Registry?.Roles)) throw new Error('Crew revision evidence 불일치');
   }
   async refresh() {
     if (this.busy || this.refreshing || this.looking) return;
@@ -71,7 +71,7 @@ export class RoleSettingsController {
         }
       }
       const config = this.current;
-      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, SchemaVersion: config.SchemaVersion, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Routes: [...copy(config.Routes ?? []).filter(r => !routes.some(next => next.Role === r.Role)), ...copy(routes)] };
+      const payload = { Project: this.project, Command: this.commandID(), ExpectedRevision: baseRevision, Registry: copy(config.Registry), Contracts: copy(config.Contracts ?? []), Routes: [...copy(config.Routes ?? []).filter(r => !routes.some(next => next.Role === r.Role)), ...copy(routes)] };
       this.command = { state: 'pending', payload, retryable: false };
     } catch (error) { this.error = error.message; this.freshness = 'stale'; }
     finally { this.busy = false; this.changed(); }

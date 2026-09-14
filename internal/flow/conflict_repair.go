@@ -139,7 +139,7 @@ func applyConflictRepair(ctx context.Context, tx *sql.Tx, c ConflictRepairComman
 	}
 	// Non-executing commands preserve the conflict park and reservation. Release or
 	// quarantine is the effect-settlement owner, not a side effect of acknowledgment.
-	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)", c.Project, c.Notification, c.AnalysisRun, canonicalJSON(c)); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", c.Project, c.Notification, c.AnalysisRun, canonicalJSON(c)); err != nil {
 		return out, err
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO flow_conflict_repairs(identity,project,task_id,digest,evidence) VALUES(?,?,?,?,?)", c.Notification, c.Project, c.Task, c.Digest[:], canonicalJSON(out))

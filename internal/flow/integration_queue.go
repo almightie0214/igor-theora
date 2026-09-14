@@ -103,7 +103,7 @@ func insertIntegrationReady(ctx context.Context, tx *sql.Tx, b GoalBundle, t Tas
 	if exists {
 		return nil
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,evidence) VALUES(?,1,?,?)", b.Project, e.Identity, canonicalJSON(e))
+	result, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,evidence) VALUES(?,?,?)", b.Project, e.Identity, canonicalJSON(e))
 	if err != nil {
 		return err
 	}

@@ -17,9 +17,9 @@ type (
 // GraphRevision identifies an immutable definition. ContentDigest is populated
 // by the publish boundary from canonical content, never trusted as validation.
 type GraphRevision struct {
-	ID            GraphID
-	Revision      uint64
-	SchemaVersion uint32
+	ID       GraphID
+	Revision uint64
+
 	ContentDigest [32]byte
 }
 
@@ -105,7 +105,7 @@ const (
 )
 
 // All incoming edges are AND gates. OR joins and dynamic patches are unsupported.
-// Edge encoding is versioned by the containing GraphRevision.SchemaVersion.
+// Edge encoding belongs to the single current Graph contract.
 type Edge struct {
 	From    NodeID
 	To      NodeID

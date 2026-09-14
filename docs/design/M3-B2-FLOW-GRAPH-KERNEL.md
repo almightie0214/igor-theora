@@ -73,7 +73,7 @@ Execution request/result contract
 
 - 내부 identity는 stable opaque ID다. 사용자가 지정하는 `goal_key`, Goal 안의 `task_key`, Graph 안의 `node_key`와 구분한다.
 - B2의 `project_key`는 외부에서 받은 비어 있지 않은 namespace다. Project registry나 workspace 탐색을 만들지 않는다. 모든 command/query는 project 범위를 검사한다.
-- Task Graph와 Execution Graph는 각각 `graph_id`, `revision`, `schema_version`, `content_digest`를 가진다. Revision payload와 그 안의 Node/Edge 정의는 publish 뒤 불변이다.
+- Task Graph와 Execution Graph는 각각 `graph_id`, `revision`, `content_digest`를 가진다. Revision payload와 그 안의 Node/Edge 정의는 publish 뒤 불변이다.
 - Runtime projection은 immutable 정의와 별도다. NodeRun은 실행에 사용한 두 Graph revision, input binding과 policy revision을 고정한다.
 - Counter, event sequence와 ID의 정렬을 wall-clock timestamp에서 유도하지 않는다. Time은 진단·정책 입력이며 identity가 아니다.
 
@@ -88,7 +88,7 @@ Execution request/result contract
 | Node projection | Definition reference, state, accepted Run reference, 마지막 판정 reason |
 | NodeRun | ID, Node, 증가하는 run ordinal, runtime epoch, claim token, state, fixed input/policy, result/checkpoint reference |
 | Artifact | ID, type, digest, payload, producer NodeRun, source lineage, project visibility |
-| Flow event | 증가하는 sequence, schema version, entity/command/Run reference, transition evidence |
+| Flow event | 증가하는 sequence, entity/command/Run reference, transition evidence |
 | Command receipt | Project+command identity, payload digest, 저장된 결과 identity |
 | Runtime / claim | Runtime epoch, active Run identity, execution slot ownership와 lease metadata |
 
@@ -96,8 +96,8 @@ B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한�
 
 ### 4.3 Schema와 atomic write
 
-- Flow가 자기 schema version을 가진 작은 migration을 수행한다. Flow-owned version table을 쓰며 DB 전체 `PRAGMA user_version`을 Crew/Studio와 공유하는 migration 정본으로 삼지 않는다.
-- B1의 빈 DB와 현재 지원 schema reopen을 지원한다. 지원보다 높은 schema는 fail closed하고 DB를 downgrade·삭제하지 않는다. Legacy Igor DB migration은 없다.
+- Flow는 고정 schema marker 없이 현재 owner DDL의 실제 table·index·trigger 정의를 검증한다. DB 전체 `PRAGMA user_version`은 수정하지 않는다. 신규 초기화와 독립 subsystem의 멱등 생성은 Flow가 수행하며, 기존 row 변환·자동 보정은 하지 않는다.
+- 빈 DB 초기화와 현재 구조의 reopen을 지원한다. 다른 물리 구조는 fail closed하고 DB를 변환·삭제하지 않는다. 이전 개발 데이터의 호환 소비는 요구하지 않는다.
 - Foreign key와 unique constraint는 모든 사용하는 connection에서 유효해야 한다. `database/sql` pool 때문에 connection 설정이 일부 호출에만 적용되지 않도록 fixture로 확인한다.
 - Publish, claim, result settlement마다 관련 projection, event, receipt와 resource ownership을 **같은 transaction**에서 commit한다.
 - Result를 받아 Artifact만 저장되고 NodeRun은 running으로 남는 중간 상태, 또는 Node만 완료되고 event가 없는 상태를 노출하지 않는다.
@@ -122,7 +122,7 @@ B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한�
 
 - Goal bundle은 하나 이상의 Task, 각 Task는 하나 이상의 Node를 가진다. ID/key 중복, dangling reference와 cross-project/cross-Task Node edge를 거부한다.
 - Task Graph는 B2에서 `requires_success`만 지원한다. 모든 Task는 Goal 완료에 필요하다. Task 사이 Artifact port 연결은 B2 범위 밖이다.
-- Execution Graph는 §6의 다섯 edge kind만 받는다. 알 수 없는 kind/version, self-edge, cycle과 중복 edge를 거부한다.
+- Execution Graph는 §6의 다섯 edge kind만 받는다. 알 수 없는 kind, self-edge, cycle과 중복 edge를 거부한다.
 - Node에는 opaque `executor_key`, 허용 outcome 목록, input/output port contract와 explicit retry policy가 있다. 이 단계에서 executor key를 실제 Agent/provider로 해석하지 않는다.
 - Outcome은 비어 있지 않은 선언된 label이다. `on_outcome`은 source가 선언한 label만 참조할 수 있다. `pass`/`changes_requested`는 test data이며 Flow의 예약 Role 이름이 아니다.
 - `consumes`의 source output과 target input은 type이 같아야 한다. 필수 input은 정확히 한 binding만 가져야 한다. Optional/default/다중 producer input은 B2에서 거부한다.
@@ -389,7 +389,7 @@ B4가 실제 effect를 도입하기 전에 dispatch intent, execution deduplicat
 | Task | 구현과 이번 완료 조건 | 후속 Task에 남기는 것 |
 | --- | --- | --- |
 | M3-T01 | §3–5의 typed identity/Graph/port/policy와 순수 validation을 만든다. Cycle·중복·dangling·outcome·port·completion fixture를 통과한다. | SQL 저장과 command receipt는 T02–03이다. |
-| M3-T02 | §4.2–3의 Flow schema, connection invariant와 transaction boundary를 구현한다. File DB initialize/reopen, 미래 version 거부와 rollback을 검증한다. | Publish command와 lifecycle 판정은 후속이다. 아직 Bridge root에 미완성 recovery를 연결하지 않는다. |
+| M3-T02 | §4.2–3의 Flow schema, connection invariant와 transaction boundary를 구현한다. File DB initialize/reopen, 손상된 현재 구조 거부와 rollback을 검증한다. | Publish command와 lifecycle 판정은 후속이다. 아직 Bridge root에 미완성 recovery를 연결하지 않는다. |
 | M3-T03 | §5.1의 bundle publish/query, canonical digest/receipt와 실행 전 revision CAS를 연결한다. 재전송·충돌·partial write 방지와 historical revision 조회를 검증한다. | Claim 이후 revision lock의 통합 검증은 T05다. |
 | M3-T04 | §6–7의 edge/ready/skip/completion 순수 판정을 만든다. Linear·AND diamond·outcome·park·dependency failure를 snapshot fixture로 검증한다. | 판정의 SQL lifecycle 반영은 T05–06이다. |
 | M3-T05 | §8의 epoch 초기화, atomic claim/slot, lease renew와 execution request를 구현한다. Concurrent claim·capacity·receipt 재전송·revision_locked를 검증한다. | Result settlement와 expiry/restart 전이는 T06·T08이다. 모든 fixture DB/connection은 정리한다. |

@@ -118,7 +118,7 @@ func setTemporaryProjectCeiling(t *testing.T, f *sessionFixture) crew.ConfigRevi
 		p.Scopes.Origin = append(p.Scopes.Origin, "workspace.patch")
 		p.Scopes.ActiveCapabilities = append(p.Scopes.ActiveCapabilities, "workspace.patch")
 	}
-	config, err = root.crew.Publish(ctx, crew.PublishCommand{Project: config.Project, Command: "patch-ceiling", ExpectedRevision: config.Revision, SchemaVersion: config.SchemaVersion, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
+	config, err = root.crew.Publish(ctx, crew.PublishCommand{Project: config.Project, Command: "patch-ceiling", ExpectedRevision: config.Revision, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}

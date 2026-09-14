@@ -34,7 +34,7 @@ func TestStoreReopenAndReplay(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "crew #%.sqlite")
 	db, s := openTestStore(t, path)
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: 1, Registry: Registry{Roles: DefaultRoles()}}
+	c := PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: DefaultRoles()}}
 	first, err := s.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestStoreReopenAndReplay(t *testing.T) {
 func TestStoreRollbackAndRejection(t *testing.T) {
 	ctx := context.Background()
 	db, s := openTestStore(t, filepath.Join(t.TempDir(), "crew.sqlite"))
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: 1}
+	c := PublishCommand{Project: "p", Command: "one"}
 	if _, err := s.Publish(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +97,6 @@ func TestStoreRollbackAndRejection(t *testing.T) {
 	if _, err := db.Exec("DROP TRIGGER fail_receipt"); err != nil {
 		t.Fatal(err)
 	}
-	c.SchemaVersion = 2
-	if _, err := s.Publish(ctx, c); !errors.Is(err, ErrUnsupportedSchema) {
-		t.Fatal(err)
-	}
-	c.SchemaVersion = 1
 	c.ExpectedRevision = 0
 	if _, err := s.Publish(ctx, c); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatal(err)
@@ -112,23 +107,23 @@ func TestStoreRollbackAndRejection(t *testing.T) {
 	}
 }
 
-func TestStoreRejectsFutureDatabaseSchema(t *testing.T) {
+func TestStoreRejectsChangedDatabaseSchema(t *testing.T) {
 	ctx := context.Background()
-	db, s := openTestStore(t, filepath.Join(t.TempDir(), "future.sqlite"))
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: 1}
+	db, s := openTestStore(t, filepath.Join(t.TempDir(), "corrupt.sqlite"))
+	c := PublishCommand{Project: "p", Command: "one"}
 	if _, err := s.Publish(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("UPDATE crew_schema SET version=2"); err != nil {
+	if _, err := db.Exec("ALTER TABLE crew_revisions ADD COLUMN unexpected TEXT"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenStore(ctx, db); !errors.Is(err, ErrUnsupportedSchema) {
+	if _, err := OpenStore(ctx, db); !errors.Is(err, ErrInvalidSchema) {
 		t.Fatal(err)
 	}
-	if _, err := s.Publish(ctx, c); !errors.Is(err, ErrUnsupportedSchema) {
+	if _, err := s.Publish(ctx, c); !errors.Is(err, ErrInvalidSchema) {
 		t.Fatal(err)
 	}
-	if _, err := s.Query(ctx, "p", 1); !errors.Is(err, ErrUnsupportedSchema) {
+	if _, err := s.Query(ctx, "p", 1); !errors.Is(err, ErrInvalidSchema) {
 		t.Fatal(err)
 	}
 	var count int

@@ -12,7 +12,7 @@ import (
 
 func crewRuntimeFixture(t *testing.T) crew.PublishCommand {
 	t.Helper()
-	command := crew.PublishCommand{Project: "project", Command: "configure", SchemaVersion: crew.ConfigSchemaVersion}
+	command := crew.PublishCommand{Project: "project", Command: "configure"}
 	command.Registry.Roles = crew.DefaultRoles()
 	for _, role := range command.Registry.Roles {
 		id := string(role.ID)

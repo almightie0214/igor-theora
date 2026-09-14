@@ -150,7 +150,7 @@ func TestTemporaryToolScopeAndDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Registry.Agents[0].Tools.Authority.Deny = []ToolID{c.Tool}
-	_, err = r.Publish(ctx, PublishCommand{Project: "p", Command: "deny", ExpectedRevision: config.Revision, SchemaVersion: ConfigSchemaVersion, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
+	_, err = r.Publish(ctx, PublishCommand{Project: "p", Command: "deny", ExpectedRevision: config.Revision, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestTemporaryToolCurrentPolicyFencesExistingGrant(t *testing.T) {
 		} else {
 			config.Registry.Agents[0].Tools.Scopes.Origin = []ToolID{"workspace.read"}
 		}
-		_, err = r.Publish(ctx, PublishCommand{Project: "p", Command: "narrow", ExpectedRevision: config.Revision, SchemaVersion: config.SchemaVersion, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
+		_, err = r.Publish(ctx, PublishCommand{Project: "p", Command: "narrow", ExpectedRevision: config.Revision, Registry: config.Registry, Contracts: config.Contracts, Routes: config.Routes})
 		if err != nil {
 			t.Fatal(err)
 		}

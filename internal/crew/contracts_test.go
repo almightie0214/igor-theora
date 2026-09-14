@@ -33,7 +33,7 @@ func TestRoleContractSnapshot(t *testing.T) {
 	assertContractBytes(t, contracts, root, body)
 	path := filepath.Join(t.TempDir(), "crew.sqlite")
 	db, store := openTestStore(t, path)
-	command := PublishCommand{Project: "p", Command: "one", SchemaVersion: 1, Registry: Registry{Roles: DefaultRoles()}, Contracts: contracts}
+	command := PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: DefaultRoles()}, Contracts: contracts}
 	first, err := store.Publish(context.Background(), command)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestRoleContractPublishValidation(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := PublishCommand{Project: "p", Command: "c", SchemaVersion: 1, Registry: Registry{Roles: DefaultRoles()}, Contracts: append([]RoleContract(nil), contracts...)}
+			c := PublishCommand{Project: "p", Command: "c", Registry: Registry{Roles: DefaultRoles()}, Contracts: append([]RoleContract(nil), contracts...)}
 			tc.mutate(&c)
 			if _, _, _, err := preparePublish(c); err == nil {
 				t.Fatal("accepted invalid snapshot")

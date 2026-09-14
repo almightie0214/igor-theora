@@ -245,7 +245,7 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "canonical-conflict-roles", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Routes: current.Routes, Contracts: contracts}); err != nil {
+	if _, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "canonical-conflict-roles", ExpectedRevision: current.Revision, Registry: current.Registry, Routes: current.Routes, Contracts: contracts}); err != nil {
 		t.Fatal(err)
 	}
 	var targetOnce sync.Once

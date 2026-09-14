@@ -114,7 +114,7 @@ func removeProjectConductor(t *testing.T, f *sessionFixture) func() {
 			current.Registry.Agents = append(current.Registry.Agents, agent)
 		}
 	}
-	command := crew.PublishCommand{Project: current.Project, Command: "remove-supervisor", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes}
+	command := crew.PublishCommand{Project: current.Project, Command: "remove-supervisor", ExpectedRevision: current.Revision, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes}
 	receipt, err := owner.Publish(ctx, command)
 	if err != nil {
 		t.Error(err)

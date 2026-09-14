@@ -9,8 +9,7 @@ import (
 
 func unicodeCommand() PublishCommand {
 	return PublishCommand{
-		Project: "프로젝트", Command: "설정", SchemaVersion: ConfigSchemaVersion,
-		Registry: Registry{
+		Project: "프로젝트", Command: "설정", Registry: Registry{
 			Roles:  []Role{{ID: "검토자", Output: OutputReview, RequiredCapabilities: []Capability{"분석"}}},
 			Agents: []Agent{{ID: "직원", Role: "검토자"}},
 		},

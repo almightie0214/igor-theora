@@ -17,8 +17,7 @@ func snapshotFixture(t *testing.T) PublishCommand {
 	tools := []ToolID{"workspace.read"}
 	roles := DefaultRoles()
 	roles[1].Skills = SkillResolution{Catalog: []SkillMetadata{{Reference: ref, Description: "review", Path: "skills/review.md", BodyDigest: sha256.Sum256([]byte(body))}}, Bodies: []SkillBody{{Reference: ref, Repository: repository, Path: "skills/review.md", Content: body, Digest: sha256.Sum256([]byte(body))}}}
-	return PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion,
-		Registry:  Registry{Roles: roles, Agents: []Agent{{ID: "a", Role: RoleReviewer, Tools: ToolPolicy{ToolCatalog: tools, Authority: ToolAuthority{Agent: tools}, Scopes: ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}}}},
+	return PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: roles, Agents: []Agent{{ID: "a", Role: RoleReviewer, Tools: ToolPolicy{ToolCatalog: tools, Authority: ToolAuthority{Agent: tools}, Scopes: ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}}}},
 		Contracts: []RoleContract{{Role: RoleReviewer, Repository: repository, Path: "roles/reviewer/agent.md", Content: content, Digest: sha256.Sum256([]byte(content))}}, Routes: []RoleRoutePreference{routeFixture()}}
 
 }

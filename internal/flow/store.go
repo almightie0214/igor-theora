@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/internal/schemacheck"
 )
 
 //go:embed schema.sql
@@ -30,9 +32,9 @@ var executionPolicySchemaSQL string
 //go:embed execution_control_schema.sql
 var executionControlSchemaSQL string
 
-const schemaVersion = 1
+var errInvalidSchema = errors.New("invalid Flow storage schema")
 
-var errUnsupportedSchema = errors.New("unsupported Flow schema")
+var currentSchema = schemacheck.New(schemaSQL + callSchemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema)
 
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a
 // configured connection, including reads. Configuring db.Exec once is unsafe:
@@ -51,7 +53,7 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 	}
 	s := &store{db: db}
 	if err := s.write(ctx, func(tx *sql.Tx) error {
-		if err := initializeSchema(tx); err != nil {
+		if err := initializeSchema(ctx, tx); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(callSchemaSQL); err != nil {
@@ -69,8 +71,13 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if _, err := tx.Exec(executionPolicySchemaSQL); err != nil {
 			return err
 		}
-		_, err := tx.Exec(executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema)
-		return err
+		if _, err := tx.Exec(executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema); err != nil {
+			return err
+		}
+		if err := currentSchema.Verify(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %v", errInvalidSchema, err)
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -130,24 +137,21 @@ func (s *store) write(ctx context.Context, apply func(*sql.Tx) error) (err error
 	return nil
 }
 
-func initializeSchema(tx *sql.Tx) error {
-	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS flow_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0))"); err != nil {
+func initializeSchema(ctx context.Context, tx *sql.Tx) error {
+	var initialized int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='flow_goals' COLLATE NOCASE").Scan(&initialized); err != nil {
 		return err
 	}
-	var version int
-	err := tx.QueryRow("SELECT version FROM flow_schema WHERE singleton=1").Scan(&version)
-	if err == nil {
-		if version != schemaVersion {
-			return fmt.Errorf("%w: %d (supported %d)", errUnsupportedSchema, version, schemaVersion)
-		}
+	if initialized != 0 {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	var partial int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'flow_*'").Scan(&partial); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(schemaSQL); err != nil {
-		return err
+	if partial != 0 {
+		return errInvalidSchema
 	}
-	_, err = tx.Exec("INSERT INTO flow_schema(singleton,version) VALUES(1,?)", schemaVersion)
+	_, err := tx.ExecContext(ctx, schemaSQL)
 	return err
 }

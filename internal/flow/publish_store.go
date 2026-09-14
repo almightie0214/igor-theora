@@ -134,7 +134,7 @@ func persistBundle(ctx context.Context, tx *sql.Tx, b GoalBundle) error {
 }
 
 func insertGraph(ctx context.Context, tx *sql.Tx, p ProjectKey, g GraphRevision, kind string, goal GoalID, task any, data []byte) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO flow_graphs VALUES(?,?,?,?,?,?,?,?,?)", p, g.ID, g.Revision, kind, goal, task, g.SchemaVersion, g.ContentDigest[:], data)
+	_, err := tx.ExecContext(ctx, "INSERT INTO flow_graphs VALUES(?,?,?,?,?,?,?,?)", p, g.ID, g.Revision, kind, goal, task, g.ContentDigest[:], data)
 	return err
 }
 

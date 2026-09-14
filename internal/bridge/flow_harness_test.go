@@ -33,12 +33,12 @@ func harnessBundle() flow.GoalBundle {
 	produce.Outputs = []flow.Port{{Name: "out", Type: "text"}}
 	decide.Inputs = []flow.Port{{Name: "in", Type: "text"}}
 	decide.Outcomes = []string{"left", "right"}
-	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "scripted graph", Graph: flow.GraphRevision{ID: "tasks", Revision: 1, SchemaVersion: 1},
+	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "scripted graph", Graph: flow.GraphRevision{ID: "tasks", Revision: 1},
 		Tasks: []flow.Task{
-			{ID: "A", Key: "a", Objective: "branch", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-a", Revision: 1, SchemaVersion: 1},
+			{ID: "A", Key: "a", Objective: "branch", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-a", Revision: 1},
 				Nodes: []flow.Node{produce, decide, node("left"), node("right")},
 				Edges: []flow.Edge{{From: "produce", To: "decide", Kind: flow.Consumes, Output: "out", Input: "in"}, {From: "decide", To: "left", Kind: flow.OnOutcome, Outcome: "left"}, {From: "decide", To: "right", Kind: flow.OnOutcome, Outcome: "right"}}, CompletionNodes: []flow.NodeID{"left", "right"}}},
-			{ID: "B", Key: "b", Objective: "dependent", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-b", Revision: 1, SchemaVersion: 1}, Nodes: []flow.Node{node("finish")}, CompletionNodes: []flow.NodeID{"finish"}}},
+			{ID: "B", Key: "b", Objective: "dependent", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "graph-b", Revision: 1}, Nodes: []flow.Node{node("finish")}, CompletionNodes: []flow.NodeID{"finish"}}},
 		}, Edges: []flow.TaskEdge{{From: "A", To: "B", Kind: flow.RequiresSuccess}}}
 }
 

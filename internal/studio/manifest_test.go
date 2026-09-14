@@ -23,8 +23,7 @@ func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
 		t.Fatal(err)
 	}
 	role := crew.RoleReviewer
-	c := crew.PublishCommand{Project: "p", Command: "config", SchemaVersion: crew.ConfigSchemaVersion,
-		Registry:  crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}},
+	c := crew.PublishCommand{Project: "p", Command: "config", Registry: crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "a", Role: role}}},
 		Contracts: []crew.RoleContract{{Role: role, Repository: t.TempDir(), Path: "roles/reviewer/agent.md", Content: "review", Digest: sha256.Sum256([]byte("review"))}},
 		Routes:    []crew.RoleRoutePreference{{Role: role, Provider: "fixture", Model: "fixture", Protocol: "fixture-protocol", Effort: "high"}}}
 	rev, err := cs.Publish(ctx, c)

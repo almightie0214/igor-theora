@@ -17,7 +17,7 @@ func TestRouteWithoutReserveRevisionReopen(t *testing.T) {
 	r := routeFixture()
 	r.Protocol, r.Effort = "codex-oauth", "low"
 
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
+	c := PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
 	first, err := store.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func assertUnknownRouteFieldRetained(t *testing.T, field string) {
 	t.Helper()
 	ctx := context.Background()
 	db, store := openTestStore(t, filepath.Join(t.TempDir(), "unknown.sqlite"))
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
+	c := PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
 	if _, err := store.Publish(ctx, c); err != nil {
 		t.Fatal(err)
 	}

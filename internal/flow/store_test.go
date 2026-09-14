@@ -78,9 +78,10 @@ func TestStoreInitializeReopen(t *testing.T) {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 71 {
 		t.Fatalf("shared version changed: %d %v", version, err)
 	}
+
 }
 
-func TestStoreFutureSchemaAndRollback(t *testing.T) {
+func TestStorePhysicalSchemaAndRollback(t *testing.T) {
 	ctx := context.Background()
 	db := fileDatabase(t, storePath(t))
 	s, err := newStore(ctx, db)
@@ -92,7 +93,7 @@ func TestStoreFutureSchemaAndRollback(t *testing.T) {
 		if _, err := tx.Exec("INSERT INTO flow_goals(project,id,goal_key,objective,state) VALUES('p','g','k','o','active')"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO flow_events(project,schema_version,entity_id,command_id,evidence) VALUES('p',1,'g','c',x'01')"); err != nil {
+		if _, err := tx.Exec("INSERT INTO flow_events(project,entity_id,command_id,evidence) VALUES('p','g','c',x'01')"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("INSERT INTO flow_receipts VALUES('p','c',zeroblob(32),x'01')"); err != nil {
@@ -109,16 +110,17 @@ func TestStoreFutureSchemaAndRollback(t *testing.T) {
 			t.Fatalf("partial write %s: %d %v", table, count, err)
 		}
 	}
-	if _, err := db.Exec("UPDATE flow_schema SET version=999"); err != nil {
+	if _, err := db.Exec("ALTER TABLE flow_goals ADD COLUMN unexpected TEXT"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newStore(ctx, db); !errors.Is(err, errUnsupportedSchema) {
-		t.Fatalf("future schema: %v", err)
+	if _, err := newStore(ctx, db); !errors.Is(err, errInvalidSchema) {
+		t.Fatalf("changed schema: %v", err)
 	}
-	var version int
-	if err := db.QueryRow("SELECT version FROM flow_schema").Scan(&version); err != nil || version != 999 {
-		t.Fatalf("downgraded: %d %v", version, err)
+	var columns int
+	if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('flow_goals') WHERE name='unexpected'").Scan(&columns); err != nil || columns != 1 {
+		t.Fatalf("storage changed during validation: %d %v", columns, err)
 	}
+
 }
 
 func TestStoreConnectionConstraints(t *testing.T) {

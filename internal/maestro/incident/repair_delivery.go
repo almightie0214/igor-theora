@@ -145,7 +145,7 @@ func (s *ConflictIncidents) sealRepairReceipt(ctx context.Context, project flow.
 }
 
 func validateRepairReceipt(c flow.ConflictRepairCommand, r flow.ConflictRepairReceipt) error {
-	if r.Notification != c.Notification || r.Action != c.Action || r.Revision.ID != c.ExpectedRevision.ID || r.Revision.SchemaVersion != c.ExpectedRevision.SchemaVersion {
+	if r.Notification != c.Notification || r.Action != c.Action || r.Revision.ID != c.ExpectedRevision.ID {
 		return ErrConflictIncident
 	}
 	if c.Action == flow.ConflictPark || c.Action == flow.ConflictUserDecision {

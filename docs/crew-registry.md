@@ -20,6 +20,7 @@ ValidateRegistry는 identity 중복·잘못된 UTF-8·공백·없는 Role refere
 
 Crew Store는 caller 소유 DB를 빌린다. Project별 Publish는 ExpectedRevision CAS와
 command payload digest를 검증하고 설정·receipt를 한 transaction에 append한다.
+설정 payload와 저장 row에는 고정 SchemaVersion field가 없다.
 revision은 설정 변경의 CAS 이력이며 실행 계약의 여러 버전을 유지하는 장치가 아니다.
 Query와 Resolve는 exact revision/digest를 검증하고 detached 값을 반환한다.
 같은 command의 같은 payload는 원 receipt, 다른 payload는 conflict다.
@@ -59,3 +60,5 @@ exact runtime snapshot은 [Crew runtime](crew-runtime.md)을 따른다.
 TestRoleAgentsShareSkillsAndKeepOwnAuthority, TestSelectRoleAgentUsesStableIdentityOrder다.
 
 기본 Role의 model capability는 text/tool_call이며 budget-conductor는 text만 요구한다. Role.Output의 JSON 제출은 Studio의 application-level strict 검증 계약이다. provider-native structured_output capability와 구분하며, 명시적으로 그 native capability를 요구한 기존 설정/admission을 자동으로 낮추지 않는다. production 역할 파일은 roles/<role>/agent.md에서 로드한다.
+
+각 owner의 저장소 초기화는 해당 table 존재 여부로 시작하고 현재 DDL에 선언된 table·index·trigger를 검증한다. `schemacheck`는 compiled DDL을 격리된 메모리 SQLite에서 해석해 정의를 얻은 뒤 실제 DB metadata만 읽어 비교한다. 다른 owner의 객체와 데이터는 변경하지 않으며, 누락된 기본 구조를 복원하거나 과거 형식을 변환하지 않는다. 독립 신규 storage의 멱등 생성은 각 owner의 기존 초기화 경로가 수행한다.

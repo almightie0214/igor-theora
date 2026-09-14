@@ -7,9 +7,9 @@ import "fmt"
 type PrerequisiteProposal struct {
 	Source           string
 	ExpectedRevision struct {
-		ID            string
-		Revision      uint64
-		SchemaVersion uint32
+		ID       string
+		Revision uint64
+
 		ContentDigest [32]byte
 	}
 	After, Before, Reason, Work, Result, Role, Input, Output string
@@ -23,7 +23,7 @@ func ValidatePrerequisiteProposal(p RepairProposal) error {
 	if hasConflictProposalFields(p) {
 		return fmt.Errorf("mixed repair proposal")
 	}
-	if d.ExpectedRevision.ID == "" || d.ExpectedRevision.Revision == 0 || d.ExpectedRevision.SchemaVersion != 1 || d.ExpectedRevision.ContentDigest == [32]byte{} {
+	if d.ExpectedRevision.ID == "" || d.ExpectedRevision.Revision == 0 || d.ExpectedRevision.ContentDigest == [32]byte{} {
 		return fmt.Errorf("prerequisite revision required")
 	}
 	for _, value := range []string{d.Source, d.After, d.Before, d.Reason, d.Work, d.Result, d.Role, d.Input, d.Output} {

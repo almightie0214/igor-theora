@@ -99,7 +99,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Routes[0].Model = "new-model"
-	_, err = cs.Publish(ctx, crew.PublishCommand{Project: "p", Command: "new-config", ExpectedRevision: 1, SchemaVersion: crew.ConfigSchemaVersion, Registry: old.Registry, Contracts: old.Contracts, Routes: old.Routes})
+	_, err = cs.Publish(ctx, crew.PublishCommand{Project: "p", Command: "new-config", ExpectedRevision: 1, Registry: old.Registry, Contracts: old.Contracts, Routes: old.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestAdmissionRejectsInvalidAndPinsConfig(t *testing.T) {
 	}
 }
 
-func TestManifestRejectsIncompatibleSchemaWithoutMutation(t *testing.T) {
+func TestManifestRejectsIncompleteSchemaWithoutMutation(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -117,21 +117,18 @@ func TestManifestRejectsIncompatibleSchemaWithoutMutation(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO studio_schema VALUES(1,1);` + schemaSQL)
+	_, err = db.Exec(schemaSQL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = OpenStore(ctx, db); err == nil {
 		t.Fatal("incompatible schema opened")
 	}
-	var version, added int
-	if err = db.QueryRow(`SELECT version FROM studio_schema`).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	var added int
 	if err = db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='studio_runs'`).Scan(&added); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 || added != 0 {
+	if added != 0 {
 		t.Fatal("incompatible database changed")
 	}
 }

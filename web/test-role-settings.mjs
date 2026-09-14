@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { RoleSettingsController, roleDraft } from './role-settings-model.js';
 const route = { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex', Effort: 'high', RequiredCapabilities: ['text'] };
-let config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Agents: [{ ID: 'employee', Role: 'implementer', Tools: { Authority: 'preserve' } }] }, Routes: [route], Contracts: [{ Content: 'preserve' }] };
+let config = { Project: 'p', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }], Agents: [{ ID: 'employee', Role: 'implementer', Tools: { Authority: 'preserve' } }] }, Routes: [route], Contracts: [{ Content: 'preserve' }] };
 let lost = false, invalid = false, calls = [], receipt;
 const api = async (path, body) => {
   calls.push([path, structuredClone(body)]);

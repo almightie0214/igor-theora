@@ -14,7 +14,7 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 	result.CommandID, result.ClaimToken, result.Epoch = "command", "claim", 1
 	return DevelopmentExpansionRequest{
 		Graph: DevelopmentExpansionSnapshot{
-			Revision: GraphRevision{ID: "graph", Revision: 1, SchemaVersion: 1},
+			Revision: GraphRevision{ID: "graph", Revision: 1},
 			Template: DevelopmentTemplatePolicy{MaxRounds: 3},
 			Nodes: []DevelopmentExpansionNode{
 				{ID: "review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: NodeRunning, RunID: "run"},

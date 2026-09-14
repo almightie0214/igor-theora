@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { TaskController, parseDraft, createAPI } from './tasks-model.js';
 
-const draft = { Project: 'project', CommandID: 'stable-command', ExpectedCurrentRevision: 0, Bundle: { Project: 'project', ID: 'goal', Key: 'goal-key', Objective: '목표', Graph: { ID: 'graph', Revision: 1, SchemaVersion: 1 }, Tasks: [{ ID: 'task', Key: 'task-key', Objective: '작업', Graph: { Revision: { ID: 'nodes', Revision: 1, SchemaVersion: 1 }, Nodes: [{ ID: 'node' }], CompletionNodes: ['node'] } }], Edges: [] } };
+const draft = { Project: 'project', CommandID: 'stable-command', ExpectedCurrentRevision: 0, Bundle: { Project: 'project', ID: 'goal', Key: 'goal-key', Objective: '목표', Graph: { ID: 'graph', Revision: 1 }, Tasks: [{ ID: 'task', Key: 'task-key', Objective: '작업', Graph: { Revision: { ID: 'nodes', Revision: 1 }, Nodes: [{ ID: 'node' }], CompletionNodes: ['node'] } }], Edges: [] } };
 const raw = JSON.stringify(draft);
 assert.deepEqual(parseDraft(raw, 'project'), draft);
 assert.throws(() => parseDraft(raw, 'other'), /Project/);

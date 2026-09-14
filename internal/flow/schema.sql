@@ -21,7 +21,6 @@ CREATE TABLE flow_graphs (
  project TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
  kind TEXT NOT NULL CHECK(kind IN ('task','execution')),
  goal_id TEXT NOT NULL, task_id TEXT,
- schema_version INTEGER NOT NULL CHECK(schema_version>0),
  content_digest BLOB NOT NULL CHECK(length(content_digest)=32),
  definition BLOB NOT NULL,
  PRIMARY KEY(project,id,revision),
@@ -86,8 +85,7 @@ CREATE TABLE flow_artifact_sources (
 );
 CREATE TABLE flow_events (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
- project TEXT NOT NULL, schema_version INTEGER NOT NULL CHECK(schema_version>0),
- entity_id TEXT NOT NULL, command_id TEXT, run_id TEXT, evidence BLOB NOT NULL,
+ project TEXT NOT NULL, entity_id TEXT NOT NULL, command_id TEXT, run_id TEXT, evidence BLOB NOT NULL,
  FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
 );
 CREATE TABLE flow_receipts (

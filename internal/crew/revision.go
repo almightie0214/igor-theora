@@ -9,16 +9,14 @@ import (
 	"slices"
 )
 
-const ConfigSchemaVersion = 1
-
 type ProjectKey string
 type CommandID string
 type Digest [sha256.Size]byte
 
 var (
-	ErrUnsupportedSchema = errors.New("unsupported Crew schema")
-	ErrCommandConflict   = errors.New("Crew command payload conflict")
-	ErrRevisionConflict  = errors.New("Crew revision conflict")
+	ErrInvalidSchema    = errors.New("invalid Crew storage schema")
+	ErrCommandConflict  = errors.New("Crew command payload conflict")
+	ErrRevisionConflict = errors.New("Crew revision conflict")
 )
 
 // PublishCommand replaces Project configuration by appending a revision.
@@ -27,21 +25,21 @@ type PublishCommand struct {
 	Project          ProjectKey
 	Command          CommandID
 	ExpectedRevision uint64
-	SchemaVersion    int
-	Registry         Registry
-	Contracts        []RoleContract        `json:",omitempty"`
-	Routes           []RoleRoutePreference `json:",omitempty"`
+
+	Registry  Registry
+	Contracts []RoleContract        `json:",omitempty"`
+	Routes    []RoleRoutePreference `json:",omitempty"`
 }
 
 // ConfigRevision is a detached value: modifying it never updates persisted state.
 type ConfigRevision struct {
-	Project       ProjectKey
-	Revision      uint64
-	SchemaVersion int
-	Digest        Digest
-	Registry      Registry
-	Contracts     []RoleContract
-	Routes        []RoleRoutePreference
+	Project  ProjectKey
+	Revision uint64
+
+	Digest    Digest
+	Registry  Registry
+	Contracts []RoleContract
+	Routes    []RoleRoutePreference
 }
 
 func canonicalRegistry(r Registry) Registry {
@@ -66,9 +64,6 @@ func canonicalCapabilities(c []Capability) []Capability {
 }
 
 func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
-	if c.SchemaVersion != ConfigSchemaVersion {
-		return nil, Digest{}, Digest{}, ErrUnsupportedSchema
-	}
 	if c.ExpectedRevision >= math.MaxInt64 {
 		return nil, Digest{}, Digest{}, ErrRevisionConflict
 	}
@@ -91,14 +86,14 @@ func preparePublish(c PublishCommand) ([]byte, Digest, Digest, error) {
 	}
 	c.Routes = canonicalRoutes(c.Routes)
 	c.Registry = canonicalRegistry(c.Registry)
-	// Version and Project bind content identity; command/revision are not content.
+	// Project binds content identity; command/revision are not content.
 	content, err := json.Marshal(struct {
-		Project       ProjectKey
-		SchemaVersion int
-		Registry      Registry
-		Contracts     []RoleContract        `json:",omitempty"`
-		Routes        []RoleRoutePreference `json:",omitempty"`
-	}{c.Project, c.SchemaVersion, c.Registry, c.Contracts, c.Routes})
+		Project ProjectKey
+
+		Registry  Registry
+		Contracts []RoleContract        `json:",omitempty"`
+		Routes    []RoleRoutePreference `json:",omitempty"`
+	}{c.Project, c.Registry, c.Contracts, c.Routes})
 	if err != nil {
 		return nil, Digest{}, Digest{}, err
 	}

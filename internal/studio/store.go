@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/internal/schemacheck"
 )
 
 //go:embed schema.sql
@@ -56,7 +58,7 @@ type Store struct {
 //go:embed lane_messages_schema.sql
 var laneMessagesSchemaSQL string
 
-const JournalSchemaVersion = 2
+var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema)
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if db == nil {
@@ -65,17 +67,10 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	s := &Store{db: db}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var initialized int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_schema' COLLATE NOCASE`).Scan(&initialized); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_rooms' COLLATE NOCASE`).Scan(&initialized); err != nil {
 			return err
 		}
 		if initialized != 0 {
-			var version int
-			if err := tx.QueryRowContext(ctx, `SELECT version FROM studio_schema WHERE singleton=1`).Scan(&version); err != nil {
-				return err
-			}
-			if version != JournalSchemaVersion {
-				return fmt.Errorf("unsupported Studio schema: %d", version)
-			}
 			if err := validateCredentialStorage(ctx, tx); err != nil {
 				return err
 			}
@@ -85,23 +80,25 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema); err != nil {
 				return err
 			}
-			return validateRuntimeStorage(ctx, tx)
+			if err := validateRuntimeStorage(ctx, tx); err != nil {
+				return err
+			}
+		} else {
+			var partial int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'studio_*'`).Scan(&partial); err != nil {
+				return err
+			}
+			if partial != 0 {
+				return ErrConflict
+			}
+			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema); err != nil {
+				return err
+			}
 		}
-		var partial int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'studio_*'`).Scan(&partial); err != nil {
-			return err
+		if err := currentSchema.Verify(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %v", ErrConflict, err)
 		}
-		if partial != 0 {
-			return ErrConflict
-		}
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL)`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO studio_schema VALUES(1,?)`, JournalSchemaVersion)
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err

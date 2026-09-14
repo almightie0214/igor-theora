@@ -152,7 +152,7 @@ func TestJournalSchemaAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	db, _ := openJournal(t, filepath.Join(t.TempDir(), "schema.sqlite"))
-	if _, err := db.Exec("UPDATE studio_schema SET version=99"); err != nil {
+	if _, err := db.Exec("ALTER TABLE studio_rooms ADD COLUMN unexpected TEXT"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenStore(ctx, db); err == nil {

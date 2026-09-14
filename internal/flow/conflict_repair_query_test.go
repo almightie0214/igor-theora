@@ -81,7 +81,7 @@ func TestConflictRepairScopeChangeAfterAssessmentRejectsFreshDelta(t *testing.T)
 func excludeRepairTask(t *testing.T, r Root, project ProjectKey) {
 	t.Helper()
 	ctx := context.Background()
-	other := GoalBundle{Project: project, ID: "other-goal", Key: "other-goal", Objective: "independent work", Graph: GraphRevision{ID: "other-tasks", Revision: 1, SchemaVersion: 1}, Tasks: []Task{{ID: "other-task", Key: "other-task", Objective: "independent task", Graph: ExecutionGraph{Revision: GraphRevision{ID: "other-execution", Revision: 1, SchemaVersion: 1}, Nodes: []Node{{ID: "other-node", Key: "other-node", ExecutorKey: "fixture", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"done"}}}, CompletionNodes: []NodeID{"other-node"}}}}}
+	other := GoalBundle{Project: project, ID: "other-goal", Key: "other-goal", Objective: "independent work", Graph: GraphRevision{ID: "other-tasks", Revision: 1}, Tasks: []Task{{ID: "other-task", Key: "other-task", Objective: "independent task", Graph: ExecutionGraph{Revision: GraphRevision{ID: "other-execution", Revision: 1}, Nodes: []Node{{ID: "other-node", Key: "other-node", ExecutorKey: "fixture", Policy: &RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}, Outcomes: []string{"done"}}}, CompletionNodes: []NodeID{"other-node"}}}}}
 	if _, err := r.Publish(ctx, PublishCommand{Project: project, CommandID: "publish-other", Bundle: other}); err != nil {
 		t.Fatal(err)
 	}

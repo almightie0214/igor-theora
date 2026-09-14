@@ -143,7 +143,7 @@ func TestLaneMessageSchemaMismatchDoesNotMigrate(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO studio_schema VALUES(1,2);` + schemaSQL + manifestSchemaSQL + accountsSchemaSQL)
+	_, err = db.Exec(schemaSQL + manifestSchemaSQL + accountsSchemaSQL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,15 +151,12 @@ func TestLaneMessageSchemaMismatchDoesNotMigrate(t *testing.T) {
 	if _, err = OpenStore(ctx, db); err == nil {
 		t.Fatal("incomplete current schema accepted or migrated")
 	}
-	var version, tables int
-	if err = db.QueryRow(`SELECT version FROM studio_schema`).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	var tables int
 	if err = db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('studio_lane_messages','studio_message_boundaries')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 || tables != 0 {
-		t.Fatal("mismatched storage mutated", version, tables)
+	if tables != 0 {
+		t.Fatal("mismatched storage mutated", tables)
 	}
 	var body string
 	if err = db.QueryRow(`SELECT body FROM studio_journal WHERE command='pending'`).Scan(&body); err != nil || body != "unresolved evidence" {

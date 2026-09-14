@@ -37,7 +37,6 @@
   "Crew": {
     "Project": "oauth-probe",
     "Command": "probe-crew",
-    "SchemaVersion": 1,
     "Registry": {
       "Roles": [
         {
@@ -151,8 +150,7 @@
       "Objective": "Verify approved Codex OAuth direct HTTP, a workspace read Tool and durable settlement.",
       "Graph": {
         "ID": "probe-tasks",
-        "Revision": 1,
-        "SchemaVersion": 1
+        "Revision": 1
       },
       "Tasks": [
         {
@@ -162,8 +160,7 @@
           "Graph": {
             "Revision": {
               "ID": "probe-exec-1",
-              "Revision": 1,
-              "SchemaVersion": 1
+              "Revision": 1
             },
             "Nodes": [
               {
@@ -198,8 +195,7 @@
           "Graph": {
             "Revision": {
               "ID": "probe-exec-2",
-              "Revision": 1,
-              "SchemaVersion": 1
+              "Revision": 1
             },
             "Nodes": [
               {

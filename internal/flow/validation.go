@@ -11,7 +11,6 @@ const (
 	InvalidScope        ValidationCode = "invalid_scope"
 	InvalidDefinition   ValidationCode = "invalid_definition"
 	DuplicateDefinition ValidationCode = "duplicate_definition"
-	UnsupportedVersion  ValidationCode = "unsupported_version"
 	DanglingReference   ValidationCode = "dangling_reference"
 	CycleDetected       ValidationCode = "cycle"
 	InvalidEdge         ValidationCode = "invalid_edge"
@@ -64,9 +63,6 @@ func ValidateBundle(project ProjectKey, b GoalBundle) error {
 }
 
 func validateRevision(r GraphRevision, path string) error {
-	if r.SchemaVersion != 1 {
-		return invalid(UnsupportedVersion, path, "supported schema version is 1")
-	}
 	if blank(r.ID) || r.Revision == 0 {
 		return invalid(InvalidDefinition, path, "graph identity and positive revision required")
 	}

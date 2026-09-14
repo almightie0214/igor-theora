@@ -90,7 +90,7 @@ func missingConductorSession(t *testing.T) (*developmentSession, flow.NodeID) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	independent := flow.GoalBundle{Project: "project", ID: "independent", Key: "independent", Objective: "independent work", Graph: flow.GraphRevision{ID: "independent-goal", Revision: 1, SchemaVersion: 1}, Tasks: []flow.Task{{ID: "independent-task", Key: "independent-task", Objective: "independent input", Description: "remain claimable when Conductor is missing", Graph: authoringDevelopmentGraph("independent-task", n.IntegrationGitTargetKey)}}}
+	independent := flow.GoalBundle{Project: "project", ID: "independent", Key: "independent", Objective: "independent work", Graph: flow.GraphRevision{ID: "independent-goal", Revision: 1}, Tasks: []flow.Task{{ID: "independent-task", Key: "independent-task", Objective: "independent input", Description: "remain claimable when Conductor is missing", Graph: authoringDevelopmentGraph("independent-task", n.IntegrationGitTargetKey)}}}
 	if _, err := rt.root.flow.Publish(ctx, flow.PublishCommand{Project: "project", CommandID: "independent-publish", Bundle: independent}); err != nil {
 		t.Fatal(err)
 	}

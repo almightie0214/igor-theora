@@ -22,7 +22,7 @@ with the current request under that same CommandID and returns `ErrConflict`, ev
 when all command fields otherwise match. Reopen does not rewrite those receipts.
 There is no fallback, dual read/write, automatic conversion, data reset or hold
 release; a conflict is not permission to retry an uncertain effect under a new ID.
-`JournalSchemaVersion = 2` remains unchanged and is a separate storage marker.
+Studio verifies the current physical schema against its owner-declared DDL without a fixed storage marker.
 
 Grants can become ready only through verified provider evidence.
 Metadata publication cannot authenticate, revive revoked credentials or substitute

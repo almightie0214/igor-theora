@@ -4,7 +4,7 @@ export function parseDraft(raw, project) {
   const c = JSON.parse(raw);
   const text = value => typeof value === 'string' && value.trim().length > 0;
   const revision = value => Number.isSafeInteger(value) && value >= 0;
-  const graph = value => value && text(value.ID) && revision(value.Revision) && value.Revision > 0 && value.SchemaVersion === 1;
+  const graph = value => value && text(value.ID) && revision(value.Revision) && value.Revision > 0;
   if (!c || c.Project !== project || c.Bundle?.Project !== project) throw new Error('현재 Project와 draft Project가 일치해야 합니다.');
   if (!text(c.CommandID) || !revision(c.ExpectedCurrentRevision)) throw new Error('CommandID와 ExpectedCurrentRevision이 필요합니다.');
   const b = c.Bundle;

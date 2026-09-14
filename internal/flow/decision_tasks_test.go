@@ -13,7 +13,7 @@ func taskDecisionFixture() DecisionSnapshot {
 		task := base
 		task.ID = TaskID(key)
 		task.Key = TaskKey(key)
-		task.Graph = ExecutionGraph{Revision: GraphRevision{ID: GraphID(key), Revision: 1, SchemaVersion: 1}, Nodes: []Node{base.Graph.Nodes[0]}, CompletionNodes: []NodeID{NodeID(key)}}
+		task.Graph = ExecutionGraph{Revision: GraphRevision{ID: GraphID(key), Revision: 1}, Nodes: []Node{base.Graph.Nodes[0]}, CompletionNodes: []NodeID{NodeID(key)}}
 		task.Graph.Nodes[0].ID = NodeID(key)
 		task.Graph.Nodes[0].Key = NodeKey(key)
 		if i == 2 {

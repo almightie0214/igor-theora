@@ -66,7 +66,7 @@ func (r Root) SettleIntegrationReservation(ctx context.Context, c SettleIntegrat
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)", c.Project, e.Identity, c.SourceRun, canonicalJSON(out)); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", c.Project, e.Identity, c.SourceRun, canonicalJSON(out)); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, e.Identity, c.SourceRun, digest, out)

@@ -4,7 +4,7 @@ Studio는 Room/Lane identity와 append-only journal을 소유한다. 이 문서�
 
 ## Public boundary
 
-- `internal/studio.OpenStore(ctx, db)`는 Bridge-owned SQLite DB를 빌린다. `JournalSchemaVersion = 2`이며 version 1은 기존 journal을 보존해 transaction 안에서 migration한다. 다른 version은 거부한다. Studio table만 생성하고 Flow/Crew state는 수정하지 않는다.
+- `internal/studio.OpenStore(ctx, db)`는 Bridge-owned SQLite DB를 빌린다. 고정 schema marker 없이 현재 owner DDL의 table·index·trigger 정의를 실제 SQLite 구조와 대조한다. 불완전하거나 다른 구조는 거부하며 자동 변환·보정은 하지 않는다. Studio table만 생성하고 Flow/Crew state는 수정하지 않는다.
 - `Store.CreateRoom(ctx, project, command)`는 `RoomRef`를 반환한다. Project-scoped command 재전송은 같은 identity를 반환한다.
 - `Store.CreateLane(ctx, room, agent, roleRevision, command)`는 `LaneRef`를 반환한다. 같은 Room의 여러 Lane을 허용하며 Agent와 Role contract revision을 불변으로 저장한다. 같은 command의 다른 payload는 `ErrConflict`다.
 - Room/Lane ID는 Studio의 cryptographic random identity다. Provider session ID 입력 필드는 없다.
@@ -14,7 +14,7 @@ Studio는 Room/Lane identity와 append-only journal을 소유한다. 이 문서�
 
 ## Admission과 query 제한
 
-`RoomRef`와 `LaneRef`는 bearer credential이 아니다. 호출자는 인증된 Project/Agent admission에서 scope를 공급해야 하며 model argument나 사용자 요청의 임의 handle을 직접 전달하면 안 된다. Store는 Project, Room, Lane, Agent, Role revision 전체를 저장된 identity와 대조한다. 동일 Agent의 다른 private Lane도 자동 공유하지 않는다. Bridge production wiring은 아직 없으며 후속 runtime composition에서 인증 경계를 연결한다.
+`RoomRef`와 `LaneRef`는 bearer credential이 아니다. 호출자는 인증된 Project/Agent admission에서 scope를 공급해야 하며 model argument나 사용자 요청의 임의 handle을 직접 전달하면 안 된다. Store는 Project, Room, Lane, Agent, Role revision 전체를 저장된 identity와 대조한다. 동일 Agent의 다른 private Lane도 자동 공유하지 않는다. Bridge runtime composition이 owner 호출의 인증 경계를 연결한다.
 
 Visibility는 `Private` 또는 `Shared`를 명시해야 한다. 기본값으로 공유하지 않는다. Event body는 유효 UTF-8의 1–16384 bytes이고 page는 1–100 entries다. 따라서 page body 총량은 최대 1.6 MiB 미만이다. `After`에는 직전 page의 마지막 `Entry.Sequence`를 넣으며 음수 cursor와 범위 밖 limit은 거부한다. Sequence는 전역 순서이며 visible event 사이에 gap이 있을 수 있다.
 
@@ -27,7 +27,7 @@ M5-T02 base: `828aa689837939798ed125660102f50c34e520d9`. 변경은 `internal/stu
 - `TestJournalReopenVisibilityAndReplay`: 실제 file DB reopen, 여러 Lane, receipt replay, private 격리, pagination.
 - `TestJournalRejectsInvalidScopeAndBounds`: cross-Room/Project/Agent/revision 거부, payload와 page 제한, SQL mutation 거부, shutdown.
 - `TestJournalConcurrentReplay`: 동시 중복 append의 단일 durable event.
-- `TestJournalSchemaAdmission`: nil DB와 미지원 schema 거부.
+- `TestJournalSchemaAdmission`: nil DB와 손상된 현재 schema 거부.
 - Windows native에서 `go test ./...`, `go vet ./...`, `gofmt` 및 freshly built `structurecheck -root .` exit 0. 다른 OS native 실행은 미수행이다.
 - Gate output: relay session `M5-T02-828aa6898379/tmp/{go-test.log,go-vet.log,structure-report.json,structure-stderr.log}`. 기존 Flow soft warning은 남아 있으며 Studio finding과 blocking finding은 없다.
 

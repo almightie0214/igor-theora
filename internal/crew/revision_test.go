@@ -10,7 +10,7 @@ import (
 func TestPublishValidationAndProjectScope(t *testing.T) {
 	ctx := context.Background()
 	db, s := openTestStore(t, filepath.Join(t.TempDir(), "scope.sqlite"))
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: 1, Registry: registryFixture()}
+	c := PublishCommand{Project: "p", Command: "one", Registry: registryFixture()}
 	original := registryFixture()
 	first, err := s.Publish(ctx, c)
 	if err != nil {

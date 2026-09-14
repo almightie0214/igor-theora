@@ -14,9 +14,9 @@ func validBundle() GoalBundle {
 	b := Node{ID: "n-b", Key: "b", ExecutorKey: "other", Outcomes: []string{"done"}, Policy: &policy,
 		Inputs: []Port{{Name: "in", Type: "text"}}}
 	return GoalBundle{Project: "project", ID: "goal-id", Key: "goal", Objective: "objective",
-		Graph: GraphRevision{ID: "task-graph", Revision: 1, SchemaVersion: 1},
+		Graph: GraphRevision{ID: "task-graph", Revision: 1},
 		Tasks: []Task{{ID: "task-id", Key: "task", Objective: "work", Graph: ExecutionGraph{
-			Revision: GraphRevision{ID: "exec-graph", Revision: 1, SchemaVersion: 1}, Nodes: []Node{a, b},
+			Revision: GraphRevision{ID: "exec-graph", Revision: 1}, Nodes: []Node{a, b},
 			Edges: []Edge{{From: "n-a", To: "n-b", Kind: Consumes, Output: "out", Input: "in"}}, CompletionNodes: []NodeID{"n-b"}}}}}
 }
 

@@ -177,7 +177,7 @@ func persistCommand(ctx context.Context, tx *sql.Tx, p ProjectKey, id, entity, r
 	if run != "" {
 		runRef = run
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,command_id,run_id,evidence) VALUES(?,1,?,?,?,?)", p, entity, id, runRef, data); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,command_id,run_id,evidence) VALUES(?,?,?,?,?)", p, entity, id, runRef, data); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", p, id, digest[:], data)

@@ -18,7 +18,7 @@ export async function testScopeBrowser(evaluate, command) {
     window.scopeFailure = ''; window.scopeHold = false; window.scopeEndpointMode = 'until';
     const ref = Task => ({ Goal: 'goal', Task });
     window.scopeRef = ref;
-    const graph = { ID: 'graph', Revision: 1, SchemaVersion: 1 };
+    const graph = { ID: 'graph', Revision: 1 };
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'B', To: 'D', Kind: 'dependency' }],
       Tasks: ['A', 'B', 'D', 'G'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
     const runs = [{ Ref: ref('B'), Run: 'run-b', Node: 'B-node', Included: true, State: 'running', SlotState: 'active' }, { Ref: ref('G'), Run: 'unknown-g', Node: 'G-node', Included: false, State: 'unknown_effect', SlotState: 'quarantined' }];

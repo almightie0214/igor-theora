@@ -42,7 +42,7 @@ func authorGoal(c GoalDraft, target, authority string) (flow.PublishCommand, []A
 	sum := sha256.Sum256([]byte(string(c.Project) + "\x00" + c.RegistrationKey))
 	prefix := "intake-" + hex.EncodeToString(sum[:])
 	b := flow.GoalBundle{Project: c.Project, ID: flow.GoalID(prefix), Key: flow.GoalKey(prefix), Objective: c.Title, Description: c.Description,
-		Graph: flow.GraphRevision{ID: flow.GraphID(prefix + "-tasks"), Revision: 1, SchemaVersion: 1}}
+		Graph: flow.GraphRevision{ID: flow.GraphID(prefix + "-tasks"), Revision: 1}}
 	for i, task := range c.Tasks {
 		id := fmt.Sprintf("%s-task-%d", prefix, i+1)
 		b.Tasks = append(b.Tasks, flow.Task{ID: flow.TaskID(id), Key: flow.TaskKey(fmt.Sprintf("T%d", i+1)), Objective: task.Title, Description: task.Content, Graph: authoringDevelopmentGraph(id, target)})

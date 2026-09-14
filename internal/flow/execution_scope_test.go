@@ -14,7 +14,7 @@ func scopeFixture() DecisionSnapshot {
 		task := base
 		task.ID, task.Key = TaskID(id), TaskKey(id)
 		task.Graph = ExecutionGraph{
-			Revision: GraphRevision{ID: GraphID(id), Revision: 1, SchemaVersion: 1},
+			Revision: GraphRevision{ID: GraphID(id), Revision: 1},
 			Nodes:    append([]Node(nil), base.Graph.Nodes...), CompletionNodes: []NodeID{NodeID(id)},
 		}
 		task.Graph.Nodes[0].ID, task.Graph.Nodes[0].Key = NodeID(id), NodeKey(id)

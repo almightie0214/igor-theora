@@ -75,7 +75,7 @@ func (r Root) Publish(ctx context.Context, c PublishCommand) (PublishReceipt, er
 		}
 		receipt = PublishReceipt{c.Bundle.ID, c.Bundle.Graph}
 		data := canonicalJSON(receipt)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,schema_version,entity_id,command_id,evidence) VALUES(?,1,?,?,?)", c.Project, c.Bundle.ID, c.CommandID, data); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,command_id,evidence) VALUES(?,?,?,?)", c.Project, c.Bundle.ID, c.CommandID, data); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO flow_receipts VALUES(?,?,?,?)", c.Project, c.CommandID, digest[:], data)

@@ -152,7 +152,7 @@ func loadScopeGoalIDs(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]Go
 func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ScopeExistingRun, error) {
 	// Historical graph joins preserve excluded/old-revision Runs and unknown
 	// effects even when they no longer appear in a current Node projection.
-	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.graph_revision,g.schema_version,g.content_digest,r.node_id,r.id,r.state,COALESCE(s.state,'')
+	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.graph_revision,g.content_digest,r.node_id,r.id,r.state,COALESCE(s.state,'')
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND (r.state='running' OR s.state IN ('active','quarantined'))
@@ -165,7 +165,7 @@ func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) 
 	for rows.Next() {
 		var run ScopeExistingRun
 		var digest []byte
-		if err := rows.Scan(&run.Ref.Goal, &run.Ref.Task, &run.Graph.ID, &run.Graph.Revision, &run.Graph.SchemaVersion, &digest, &run.Node, &run.Run, &run.State, &run.SlotState); err != nil {
+		if err := rows.Scan(&run.Ref.Goal, &run.Ref.Task, &run.Graph.ID, &run.Graph.Revision, &digest, &run.Node, &run.Run, &run.State, &run.SlotState); err != nil {
 			return nil, err
 		}
 		if len(digest) != 32 {

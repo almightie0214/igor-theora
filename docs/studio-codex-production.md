@@ -16,7 +16,7 @@ Account commands use `operator-account` (create/rename) and `account-lifecycle`
 (disable/disconnect). These Kind values are persisted request bytes: reusing a
 CommandID stored with the historical `-v1` Kind returns `ErrConflict`, including
 after reopen. No fallback, dual read/write or conversion repairs that conflict.
-The existing `JournalSchemaVersion = 2` is not a new request revision. See
+Studio verifies current storage DDL without a fixed schema marker. See
 [account command fixtures](../internal/studio/m10_t12_account_discriminator_test.go).
 
 The [client contract](studio-codex-client-contract.md) records current Sir,

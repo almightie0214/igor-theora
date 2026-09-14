@@ -52,7 +52,7 @@ func publishRevision(ctx context.Context, tx *sql.Tx, c PublishCommand, content 
 		return 0, ErrRevisionConflict
 	}
 	revision++
-	if _, err := tx.ExecContext(ctx, "INSERT INTO crew_revisions VALUES(?,?,?,?,?)", c.Project, revision, c.SchemaVersion, digest[:], content); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO crew_revisions VALUES(?,?,?,?)", c.Project, revision, digest[:], content); err != nil {
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO crew_receipts VALUES(?,?,?,?)", c.Project, c.Command, payload[:], revision)
@@ -111,30 +111,27 @@ func (s *Store) Query(ctx context.Context, project ProjectKey, revision uint64) 
 func queryRevision(ctx context.Context, tx *sql.Tx, project ProjectKey, revision uint64) (ConfigRevision, error) {
 	result := ConfigRevision{Project: project, Revision: revision}
 	var digest, content []byte
-	err := tx.QueryRowContext(ctx, "SELECT schema_version,digest,content FROM crew_revisions WHERE project=? AND revision=?", project, revision).Scan(&result.SchemaVersion, &digest, &content)
+	err := tx.QueryRowContext(ctx, "SELECT digest,content FROM crew_revisions WHERE project=? AND revision=?", project, revision).Scan(&digest, &content)
 	if err != nil {
 		return ConfigRevision{}, err
-	}
-	if result.SchemaVersion != ConfigSchemaVersion {
-		return ConfigRevision{}, ErrUnsupportedSchema
 	}
 	result.Digest = sha256.Sum256(content)
 	if !bytes.Equal(result.Digest[:], digest) {
 		return ConfigRevision{}, errors.New("Crew content digest mismatch")
 	}
 	var decoded struct {
-		Project       ProjectKey
-		SchemaVersion int
-		Registry      Registry
-		Contracts     []RoleContract
-		Routes        []RoleRoutePreference
+		Project ProjectKey
+
+		Registry  Registry
+		Contracts []RoleContract
+		Routes    []RoleRoutePreference
 	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
 		return ConfigRevision{}, err
 	}
-	if decoded.Project != project || decoded.SchemaVersion != result.SchemaVersion {
+	if decoded.Project != project {
 		return ConfigRevision{}, errors.New("Crew content identity mismatch")
 	}
 	if err := ValidateRegistry(decoded.Registry); err != nil {

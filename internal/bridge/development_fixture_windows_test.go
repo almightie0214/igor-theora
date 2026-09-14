@@ -115,8 +115,8 @@ func developmentRepository(t *testing.T) (string, string, studio.IntegrationGitT
 }
 
 func developmentBundle() flow.GoalBundle {
-	b := flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "develop and publish exact reviewed candidate", Graph: flow.GraphRevision{ID: "tasks", Revision: 1, SchemaVersion: 1}}
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "task-graph", Revision: 1, SchemaVersion: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "target"}}
+	b := flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "develop and publish exact reviewed candidate", Graph: flow.GraphRevision{ID: "tasks", Revision: 1}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "task-graph", Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "target"}}
 	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	input := flow.Node{ID: "input", Key: "input", ExecutorKey: "input", Policy: policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
@@ -227,7 +227,7 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 		current.Registry.Agents[i].Tools.Authority = crew.ToolAuthority{Agent: tools}
 		current.Registry.Agents[i].Tools.Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
 	}
-	revision, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "development-tools", ExpectedRevision: current.Revision, SchemaVersion: current.SchemaVersion, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes})
+	revision, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "development-tools", ExpectedRevision: current.Revision, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes})
 	if err != nil {
 		t.Fatal(err)
 	}

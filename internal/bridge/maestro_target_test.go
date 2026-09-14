@@ -10,7 +10,7 @@ import (
 
 func TestRepairAssessmentRejectsSameAliasDifferentPhysicalTarget(t *testing.T) {
 	original := studio.IntegrationGitTarget{RepositoryRefKey: "target", Kind: "local", GitRepository: "original.git", BranchRef: "refs/heads/main", Identity: "original-pin"}
-	facts := flow.ConflictRepairFacts{Source: flow.IntegrationConflictNotification{Project: "p", Goal: "g", Task: "t", Identity: "source", IntegrationGitTargetKey: original.RepositoryRefKey, Evidence: flow.IntegrationConflictEvidence{IntegrationBranchRef: original.BranchRef}}, Revision: flow.GraphRevision{ID: "g", Revision: 2, SchemaVersion: 1}, ExecutionPolicy: flow.ExecutionPolicyReceipt{Revision: 1}, WithinScope: true, EffectsSettled: true, RemainingRepairs: 1, IntentDigest: [32]byte{1}, SourceIntentDigest: [32]byte{1}}
+	facts := flow.ConflictRepairFacts{Source: flow.IntegrationConflictNotification{Project: "p", Goal: "g", Task: "t", Identity: "source", IntegrationGitTargetKey: original.RepositoryRefKey, Evidence: flow.IntegrationConflictEvidence{IntegrationBranchRef: original.BranchRef}}, Revision: flow.GraphRevision{ID: "g", Revision: 2}, ExecutionPolicy: flow.ExecutionPolicyReceipt{Revision: 1}, WithinScope: true, EffectsSettled: true, RemainingRepairs: 1, IntentDigest: [32]byte{1}, SourceIntentDigest: [32]byte{1}}
 	proof := studio.RepairSourceObservation{Manifest: studio.RunManifest{ID: "author"}, EffectsSettled: true, BudgetAvailable: true}
 	scope := studio.ProcessDelegationScope{GitRepository: "source-repo", IntegrationGitTarget: original}
 	w := studio.WorktreeReceipt{GitRepository: scope.GitRepository}

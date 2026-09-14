@@ -24,7 +24,7 @@ func TestSettlementBranchCompletesTaskAndGoal(t *testing.T) {
 	end := right
 	end.ID = "n-end"
 	end.Key = "end"
-	b.Tasks = append(b.Tasks, Task{ID: "task-b", Key: "b", Objective: "dependent", Graph: ExecutionGraph{Revision: GraphRevision{ID: "graph-b", Revision: 1, SchemaVersion: 1}, Nodes: []Node{end}, CompletionNodes: []NodeID{end.ID}}})
+	b.Tasks = append(b.Tasks, Task{ID: "task-b", Key: "b", Objective: "dependent", Graph: ExecutionGraph{Revision: GraphRevision{ID: "graph-b", Revision: 1}, Nodes: []Node{end}, CompletionNodes: []NodeID{end.ID}}})
 	b.Edges = []TaskEdge{{From: "task-id", To: "task-b", Kind: RequiresSuccess}}
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)

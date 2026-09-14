@@ -17,7 +17,7 @@ assert.equal(selectionIssues({...draft,Effort:'low'},[foreign,account]).length,1
 assert.equal(selectionIssues({...draft,Tier:''},[account]).length,0);
 const standard = selectedRoute({...draft,Tier:''},[account]);
 assert.equal(Object.hasOwn(standard, 'Tier'), false, 'standard speed uses the owner omitempty wire representation');
-const config = { Project: 'p', Revision: 1, SchemaVersion: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }, { ID: 'reviewer' }] }, Routes: [] };
+const config = { Project: 'p', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }, { ID: 'reviewer' }] }, Routes: [] };
 const calls = [];
 const controller = new RoleSettingsController('p', async (path, body) => {
   calls.push([path, body]);

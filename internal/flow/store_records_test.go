@@ -11,15 +11,15 @@ import (
 const recordFixture = `
 INSERT INTO flow_goals VALUES('p','g','goal','objective','active','tg',1);
 INSERT INTO flow_tasks VALUES('p','t','g','task','objective',0,'active','eg',1);
-INSERT INTO flow_graphs VALUES('p','tg',1,'task','g',NULL,1,zeroblob(32),x'01');
-INSERT INTO flow_graphs VALUES('p','eg',1,'execution','g','t',1,zeroblob(32),x'02');
+INSERT INTO flow_graphs VALUES('p','tg',1,'task','g',NULL,zeroblob(32),x'01');
+INSERT INTO flow_graphs VALUES('p','eg',1,'execution','g','t',zeroblob(32),x'02');
 INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state,reason) VALUES('p','eg',1,'n','node','t','running',x'01');
 INSERT INTO flow_epochs(epoch,started_utc) VALUES(1,'2026-01-01T00:00:00Z');
 INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class)
  VALUES('p','r','eg',1,'n','tg',1,1,1,'token','running',x'01',x'02','side_effect_free');
 INSERT INTO flow_slots VALUES(1,'p','r',1,'token','active',30000000000,'2026-01-01T00:00:00Z');
 INSERT INTO flow_artifacts VALUES('p','a','text',zeroblob(32),x'0102','r','out');
-INSERT INTO flow_events(project,schema_version,entity_id,command_id,run_id,evidence) VALUES('p',1,'n','c','r',x'01');
+INSERT INTO flow_events(project,entity_id,command_id,run_id,evidence) VALUES('p','n','c','r',x'01');
 INSERT INTO flow_receipts VALUES('p','c',zeroblob(32),x'01');
 `
 
@@ -87,7 +87,7 @@ func TestStoreFailedMigrationIsAtomic(t *testing.T) {
 		t.Fatal("migration unexpectedly succeeded")
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name IN ('flow_schema','flow_goals')").Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name IN ('flow_goals','flow_graphs')").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("partial migration: %d %v", count, err)
 	}
 }

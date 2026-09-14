@@ -6,7 +6,7 @@ import "github.com/almightie0214/igor-theora/internal/flow"
 // no workspace, Tool or publishing authority. Trusted session configuration must
 // bind its input/stage executors before the separately approved scope can run.
 func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1, SchemaVersion: 1},
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1},
 		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: target}}
 	policy := flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	if target != "" {

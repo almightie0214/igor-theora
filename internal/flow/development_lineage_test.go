@@ -114,7 +114,7 @@ func installLineageTestRevision(t *testing.T, r Root, b *GoalBundle) {
 	previous := b.Graph.Revision
 	b.Graph.Revision++
 	*b = canonicalBundle(*b)
-	if _, err := r.store.db.Exec("INSERT INTO flow_graphs SELECT project,id,?,kind,goal_id,task_id,schema_version,?,? FROM flow_graphs WHERE kind='task' AND revision=?", b.Graph.Revision, b.Graph.ContentDigest[:], canonicalJSON(*b), previous); err != nil {
+	if _, err := r.store.db.Exec("INSERT INTO flow_graphs SELECT project,id,?,kind,goal_id,task_id,?,? FROM flow_graphs WHERE kind='task' AND revision=?", b.Graph.Revision, b.Graph.ContentDigest[:], canonicalJSON(*b), previous); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.db.Exec("UPDATE flow_goals SET graph_revision=?", b.Graph.Revision); err != nil {

@@ -18,7 +18,7 @@ export async function testActivityBrowser(evaluate) {
       if (route === '/api/flow/tasks/query') return { ok:true, json:async()=>({ Project:'p', Goals:['g1','g2'].map(ID=>({ State:'pending', Tasks:{}, Bundle:{ Project:'p', ID, Key:ID, Objective:ID, Graph:{ID:'graph-'+ID,Revision:1}, Tasks:[], Edges:[] } })) }) };
       if (route === '/api/settings/query') return {ok:true,json:async()=>({Project:'p',Mutations:false})};
       if (route === '/api/studio/role/accounts') return {ok:true,json:async()=>({Project:'p',Policy:{},Accounts:[]})};
-      if (route === '/api/crew/current') return { ok:true, json:async()=>({ Project:'p',Revision:1,SchemaVersion:1,Digest:Array(32).fill(1),Registry:{Roles:[{ID:'implementer'}],Agents:[{ID:'<img src=x>',Role:'implementer'}]},Routes:[{Role:'implementer',Provider:'openai',Model:'model'}] }) };
+      if (route === '/api/crew/current') return { ok:true, json:async()=>({ Project:'p',Revision:1,Digest:Array(32).fill(1),Registry:{Roles:[{ID:'implementer'}],Agents:[{ID:'<img src=x>',Role:'implementer'}]},Routes:[{Role:'implementer',Provider:'openai',Model:'model'}] }) };
       if (route === '/api/execution/query') return new Promise(resolve => { historyPending = () => resolve({ok:true,json:async()=>({ Cursor:{Project:'p',Goal:q.Goal},Flow:{Status:'ok',Data:{Runs:[{Task:'t',Node:'implement',Run:'run-'+q.Goal,State:'succeeded',Ordinal:1}]}} })}); });
       throw Error('unexpected route');
     };

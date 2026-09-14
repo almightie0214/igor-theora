@@ -17,7 +17,7 @@ func TestRouteRevisionReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "routes.sqlite")
 	db, store := openTestStore(t, path)
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
+	c := PublishCommand{Project: "p", Command: "one", Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{routeFixture()}}
 	first, err := store.Publish(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestRouteRejectsInvalidWithoutWrite(t *testing.T) {
 			db, store := openTestStore(t, filepath.Join(t.TempDir(), "reject.sqlite"))
 			r := routeFixture()
 			change(&r)
-			c := PublishCommand{Project: "p", Command: "bad", SchemaVersion: ConfigSchemaVersion, Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
+			c := PublishCommand{Project: "p", Command: "bad", Registry: Registry{Roles: DefaultRoles()}, Routes: []RoleRoutePreference{r}}
 			if _, err := store.Publish(context.Background(), c); err == nil {
 				t.Fatal("accepted invalid route")
 			}
@@ -105,7 +105,7 @@ func TestRouteCanonicalAndValidation(t *testing.T) {
 	if !reflect.DeepEqual(r, before) {
 		t.Fatal("slice alias")
 	}
-	c := PublishCommand{Project: "p", Command: "one", SchemaVersion: ConfigSchemaVersion, Registry: registry}
+	c := PublishCommand{Project: "p", Command: "one", Registry: registry}
 	_, digest, payload, err := preparePublish(c)
 	if err != nil {
 		t.Fatal(err)

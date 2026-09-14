@@ -8,16 +8,14 @@ import (
 	"testing"
 )
 
-func TestCredentialSchemaRejectsOldLayoutWithoutMutation(t *testing.T) {
+func TestCredentialSchemaRejectsMalformedLayoutWithoutMutation(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE studio_schema(singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL);
-INSERT INTO studio_schema VALUES(1,2);
-CREATE TABLE studio_credentials(revision TEXT PRIMARY KEY, account TEXT NOT NULL, protected BLOB NOT NULL);
+	_, err = db.Exec(`CREATE TABLE studio_credentials(revision TEXT PRIMARY KEY, account TEXT NOT NULL, protected BLOB NOT NULL);
 INSERT INTO studio_credentials VALUES('old','account',X'01020304');
 CREATE TRIGGER studio_credentials_no_update BEFORE UPDATE ON studio_credentials BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER studio_credentials_no_delete BEFORE DELETE ON studio_credentials BEGIN SELECT RAISE(ABORT,'immutable'); END;

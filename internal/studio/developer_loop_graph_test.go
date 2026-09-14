@@ -12,11 +12,11 @@ import (
 
 // This is test-only trusted composition, not a new scheduler or effect verifier.
 func developerLoopBundle() flow.GoalBundle {
-	b := flow.GoalBundle{Project: "p", ID: "g", Key: "g", Objective: "parallel reviewed candidates", Graph: flow.GraphRevision{ID: "tasks", Revision: 1, SchemaVersion: 1}}
+	b := flow.GoalBundle{Project: "p", ID: "g", Key: "g", Objective: "parallel reviewed candidates", Graph: flow.GraphRevision{ID: "tasks", Revision: 1}}
 	for _, id := range []string{"A", "B"} {
 		b.Tasks = append(b.Tasks, developerLoopTask(id))
 	}
-	d := flow.Task{ID: "D", Key: "D", Objective: "wait for publication", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "D-graph", Revision: 1, SchemaVersion: 1}, Nodes: []flow.Node{{ID: "D-next", Key: "D-next", ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}}, CompletionNodes: []flow.NodeID{"D-next"}}}
+	d := flow.Task{ID: "D", Key: "D", Objective: "wait for publication", Graph: flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "D-graph", Revision: 1}, Nodes: []flow.Node{{ID: "D-next", Key: "D-next", ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}}, CompletionNodes: []flow.NodeID{"D-next"}}}
 	b.Tasks = append(b.Tasks, d)
 	b.Edges = []flow.TaskEdge{{From: "A", To: "D", Kind: flow.RequiresSuccess}, {From: "B", To: "D", Kind: flow.RequiresSuccess}}
 	return b
@@ -27,7 +27,7 @@ func developerLoopPolicy() *flow.RetryPolicy {
 }
 
 func developerLoopTask(id string) flow.Task {
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1, SchemaVersion: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}}
 	seed := flow.Node{ID: flow.NodeID(id + "-seed"), Key: flow.NodeKey(id + "-seed"), ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}, {"assignment", "fix_assignment"}} {
 		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})

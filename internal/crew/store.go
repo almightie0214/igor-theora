@@ -7,10 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/internal/schemacheck"
 )
 
 //go:embed schema.sql
 var schemaSQL string
+
+var currentSchema = schemacheck.New(schemaSQL + temporaryToolSchema)
 
 // Store borrows Bridge's DB and never closes it. The caller owns database lifetime
 // and exclusive directory ownership. SQL and schema remain Crew-owned.
@@ -27,21 +31,26 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	}
 	s := &Store{db: db}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var initialized int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='crew_revisions' COLLATE NOCASE").Scan(&initialized); err != nil {
+			return err
+		}
+		if initialized == 0 {
+			var partial int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE lower(name) GLOB 'crew_*'").Scan(&partial); err != nil {
+				return err
+			}
+			if partial != 0 {
+				return ErrInvalidSchema
+			}
+			if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, temporaryToolSchema); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS crew_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0))`); err != nil {
-			return err
-		}
-		err := checkSchema(ctx, tx)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO crew_schema VALUES(1,?)", ConfigSchemaVersion)
-		return err
+		return checkSchema(ctx, tx)
 	})
 	if err != nil {
 		return nil, err
@@ -50,12 +59,8 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 }
 
 func checkSchema(ctx context.Context, tx *sql.Tx) error {
-	var version int
-	if err := tx.QueryRowContext(ctx, "SELECT version FROM crew_schema WHERE singleton=1").Scan(&version); err != nil {
-		return err
-	}
-	if version != ConfigSchemaVersion {
-		return fmt.Errorf("%w: %d", ErrUnsupportedSchema, version)
+	if err := currentSchema.Verify(ctx, tx); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSchema, err)
 	}
 	return nil
 }

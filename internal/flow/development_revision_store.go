@@ -46,7 +46,7 @@ func persistDevelopmentRevision(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if err := developmentRevisionCAS(ctx, tx, q, b, g); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,schema_version,entity_id,run_id,evidence) VALUES(?,1,?,?,?)`, q.Project, p.Identity, q.RunID, canonicalJSON(p))
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, q.Project, p.Identity, q.RunID, canonicalJSON(p))
 	return err
 }
 

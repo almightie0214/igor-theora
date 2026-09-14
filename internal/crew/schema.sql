@@ -1,7 +1,6 @@
 CREATE TABLE crew_revisions (
  project TEXT NOT NULL,
  revision INTEGER NOT NULL CHECK(revision>0),
- schema_version INTEGER NOT NULL CHECK(schema_version>0),
  digest BLOB NOT NULL CHECK(length(digest)=32),
  content BLOB NOT NULL,
  PRIMARY KEY(project,revision)
