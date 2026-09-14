@@ -21,9 +21,11 @@ export class RunDetailController {
   persistSelection() { try { this.recovery.write({ selected:this.selected, agentID:this.agentID }); } catch {} }
   dispose() { this.generation++; }
   query(route, extra = {}) { return this.api(route, { Project: this.project, Goal: this.goal, Run: this.selected, Agent: this.agentID, Limit: 100, ...extra }); }
-  async refresh() {
+  async refresh(background = false) {
     const version = ++this.generation;
-    this.loading = true; this.error = ''; this.detail = this.agent = this.log = this.checkpoints = null; this.changed();
+    this.loading = true; this.backgroundLoading = background; this.error = '';
+    if (!background) this.detail = this.agent = this.log = this.checkpoints = null;
+    this.changed();
     try {
       const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
       if (version !== this.generation) return;
@@ -37,9 +39,14 @@ export class RunDetailController {
         const waiting = latest.find(run => ['parked', 'retry_wait', 'active'].includes(next.Flow.Data.Runtime.Frontier?.Nodes?.[run.Node]?.State));
         this.selected = (latest.find(run => run.State === 'running') || waiting || latest.find(run => run.State === 'suspended') || latest.at(-1) || this.runs.at(-1))?.Run || '';
       }
-      if (this.runs.some(run => run.Run === this.selected)) await this.select(this.selected);
+      const selected = this.runs.find(run => run.Run === this.selected);
+      if (background && selected && this.detail && this.agent && next.Studio?.Status === 'ok') {
+        this.agents = (next.Studio.Data.Runs || []).filter(a => a.NodeRun === selected.Run && a.Goal === this.goal && a.Task === this.task && a.Node === selected.Node);
+        if (!this.agents.some(a => a.ID === this.agentID)) await this.select(this.selected);
+      }
+      else if (selected) await this.select(this.selected);
       else { this.agents = []; this.error = this.selected ? '선택한 실행이 이번 조회에 없습니다. 이력을 새로고침하거나 다른 시도를 선택하세요.' : ''; }
-    } catch (error) { if (version === this.generation) { this.error = error.message; this.agents = []; } }
+    } catch (error) { if (version === this.generation) { this.error = error.message; if (!background) this.agents = []; } }
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
   }
   async select(id) {
@@ -48,7 +55,7 @@ export class RunDetailController {
     const version = ++this.generation;
     const priorAgent = this.selected === id ? this.agentID : '';
     this.selected = id; this.agentID = priorAgent; this.persistSelection(); this.detail = this.agent = this.log = this.checkpoints = null;
-    this.error = ''; this.loading = true;
+    this.error = ''; this.loading = true; this.backgroundLoading = false;
     const studio = this.projection.Studio;
     this.agents = studio?.Status === 'ok' ? (studio.Data.Runs || []).filter(a => a.NodeRun === id && a.Goal === this.goal && a.Task === this.task && a.Node === run.Node) : [];
     this.changed();
@@ -66,14 +73,14 @@ export class RunDetailController {
   }
   async selectAgent(id) {
     if (!this.agents.some(a => a.ID === id)) return;
-    this.generation++; this.agentID = id; this.agent = this.log = this.checkpoints = null;
+    this.generation++; this.agentID = id; this.agent = this.log = this.checkpoints = null; this.loading = false;
     this.persistSelection();
     await this.moreEvents();
   }
-  async load(kind, route, extra, accept) {
+  async load(kind, route, extra, accept, background = false) {
     if (this.loading || !this.agentID) return;
     const version = this.generation;
-    this.loading = true; this.error = ''; this.changed();
+    this.loading = true; this.backgroundLoading = background; this.error = ''; this.changed();
     try {
       const data = await this.query(route, extra);
       if (version !== this.generation) return;
@@ -81,14 +88,14 @@ export class RunDetailController {
     } catch (error) { if (version === this.generation) this.error = `상세 조회 실패 · ${error.message} · 다시 조회하세요.`; }
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
   }
-  moreEvents() {
+  moreEvents(background = false) {
     return this.load('agent', '/api/run/agent/query', { After: this.agent?.Next || 0 }, data => {
       const m = data.Manifest;
       if (m?.ID !== this.agentID || m.NodeRun !== this.selected || m.Goal !== this.goal || m.Task !== this.task || m.Node !== this.detail.Run.Node || (data.Events || []).some(e => e.Run !== this.agentID)) throw Error('AgentRun identity 불일치');
       const events = new Map((this.agent?.Events || []).map(e => [e.Sequence, e]));
       for (const e of data.Events || []) events.set(e.Sequence, e);
       return { ...data, Events: [...events.values()] };
-    });
+    }, background);
   }
   checkpointsPage(reset = false) {
     if (reset) this.checkpoints = null;
@@ -99,11 +106,11 @@ export class RunDetailController {
       return { ...data, Entries: [...entries.values()] };
     });
   }
-  openLog(dispatch) {
+  openLog(dispatch, background = false) {
     this.log = null;
     return this.load('log', '/api/run/log/query', { Dispatch: dispatch }, data => {
       if (data.Run !== this.agentID || data.Dispatch !== dispatch) throw Error('log Run identity 불일치');
       return data;
-    });
+    }, background);
   }
 }

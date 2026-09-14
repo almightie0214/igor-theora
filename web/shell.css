@@ -1776,18 +1776,10 @@ main {
 .run-detail [role="tab"] { min-height: 42px; padding: 8px 0; font-size: 14px; font-weight: 600; }
 .run-detail [data-specification] { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; }
 .run-toolbar { display: flex; align-items: end; gap: 8px; }
-.run-toolbar label { flex: 1; min-width: 0; font-size: 12px; }
+.run-toolbar select { flex: 1; min-width: 0; }
 .run-detail select { font-size: 12px; min-height: 36px; }
 .run-detail [data-run-status]:empty, .run-detail [data-studio-status]:empty { display: none; }
-.run-detail [data-run-identity] { color: var(--muted); font-size: 11px; }
-.run-detail [data-results], .run-detail [data-notes] { margin-top: 14px; font-size: 12px; }
-.progress-reader > div:first-child {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0;
-}
+.progress-reader { margin-top: 12px; }
 .progress-log {
   max-height: 440px;
   overflow: auto;
@@ -1796,7 +1788,7 @@ main {
   border-radius: 6px;
   padding: 10px;
 }
-.progress-log > details, .result-card {
+.result-card {
   border-bottom: 1px solid var(--border);
   padding: 10px 0;
 }
