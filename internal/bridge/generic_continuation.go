@@ -2,9 +2,7 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -14,22 +12,15 @@ func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRe
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return studio.RunManifest{}, false, nil
 	}
-	if q.ContinuationRun == "" && len(q.ReplacedRuns) == 0 {
-		return studio.RunManifest{}, false, nil
-	}
-	previous, err := a.store.WorkSession(ctx, request)
-	if errors.Is(err, sql.ErrNoRows) && q.ContinuationRun == "" {
-		return studio.RunManifest{}, false, nil
-	}
+	plan, err := a.store.PlanWorkWorkspace(ctx, studio.WorkWorkspaceCommand{Request: request})
 	if err != nil {
 		return studio.RunManifest{}, true, err
 	}
-	prior := previous.Admission
-	paths := []string{prior.Execution.Workspace}
-	if prior.Execution.Scratch != "" {
-		paths = append(paths, prior.Execution.Scratch)
+	if plan.Session == nil {
+		return studio.RunManifest{}, false, nil
 	}
-	if err = a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: paths}); err != nil {
+	prior := plan.Session.Admission
+	if err = a.validateWorkWorkspace(ctx, q, plan); err != nil {
 		return studio.RunManifest{}, true, err
 	}
 	crewRequest, err := a.root.crew.RestoreRequest(ctx, prior.Crew, prior.CrewDigest)

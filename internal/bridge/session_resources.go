@@ -2,9 +2,6 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -32,31 +29,36 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	if err != nil {
 		return scope, false, err
 	}
-	m, err := s.rt.agents.store.WorkSession(ctx, q)
-	if errors.Is(err, sql.ErrNoRows) {
-		return scope, false, nil
-	}
+	p, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(q, b))
 	if err != nil {
 		return scope, false, err
 	}
-	scope.WritePaths = append(scope.WritePaths, m.Admission.Execution.Scratch)
-	if b.Development == nil {
-		if m.Admission.Execution.Workspace != m.Admission.Execution.Scratch {
-			scope.WritePaths = append(scope.WritePaths, m.Admission.Execution.Workspace)
+	if b.Development != nil && b.Development.Stage == flow.DevelopmentFix {
+		// Fix still prepares its stage containers before resolving its distinct
+		// correction/conflict provenance; that binding boundary belongs to #308.
+		scope.WritePaths = append(scope.WritePaths, p.WritePaths...)
+	} else {
+		scope.WritePaths = p.WritePaths
+	}
+	return scope, p.Session != nil, nil
+}
+
+func workWorkspaceCommand(q studio.NodeRunRequest, b AgentBinding) studio.WorkWorkspaceCommand {
+	c := studio.WorkWorkspaceCommand{Request: q, Execution: b.Execution}
+	if b.Development != nil {
+		c.GitRepository, c.WorktreeRoot = b.Development.GitRepository, b.Development.WorktreeRoot
+	}
+	return c
+}
+
+func (a *agentRuntime) validateWorkWorkspace(ctx context.Context, q flow.ExecutionRequest, p studio.WorkWorkspacePlan) error {
+	return a.store.ValidateWorkWorkspace(ctx, p, func(ctx context.Context, paths []string) error {
+		resources := flow.ExecutionResources{WritePaths: paths}
+		if p.Workspace != nil {
+			resources.OperationKeys = []string{p.Workspace.GitRepository}
 		}
-		return scope, true, nil
-	}
-	if m.Admission.Review != nil {
-		return scope, true, nil
-	}
-	w, err := s.rt.agents.store.WorkSessionWorkspace(ctx, m)
-	if err != nil || w.GitRepository != b.Development.GitRepository {
-		return scope, false, errors.Join(studio.ErrConflict, err)
-	}
-	// Commit receipts live beside source; reserving only source misses those
-	// writes. The allocator-owned slot is the smallest complete retained domain.
-	scope.WritePaths = append(scope.WritePaths, filepath.Dir(w.Path))
-	return scope, true, nil
+		return a.root.flow.ValidateExecutionResources(ctx, q, resources)
+	})
 }
 
 func (s *developmentSession) allocateTaskPaths(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) error {

@@ -75,15 +75,19 @@ func (s *developmentSession) bindWaitingRun(ctx context.Context, q flow.Executio
 	if err != nil {
 		return b, err
 	}
-	if b.Development != nil && b.Development.Stage != flow.DevelopmentReview {
-		w, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
-		if err != nil {
-			return b, err
-		}
-		if err := s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, OperationKeys: []string{w.GitRepository}}); err != nil {
-			return b, err
-		}
-		b.Development.Workspace = &w
+	var repository string
+	if b.Development != nil {
+		repository = b.Development.GitRepository
+	}
+	plan, err := s.rt.agents.store.PlanAdmittedWorkspace(ctx, m, repository)
+	if err != nil {
+		return b, err
+	}
+	if err = s.rt.agents.validateWorkWorkspace(ctx, q, plan); err != nil {
+		return b, err
+	}
+	if b.Development != nil {
+		b.Development.Workspace = plan.Workspace
 	}
 	return b, s.reconcileProcessOperations(ctx, q, m)
 }
@@ -98,10 +102,14 @@ func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRe
 		if b.Development.Workspace == nil {
 			return m, w, nil, studio.ErrConflict
 		}
-		w = *b.Development.Workspace
-		if err := studio.ValidateWorktreeReceipt(ctx, w); err != nil {
+		plan, planErr := a.store.PlanAdmittedWorkspace(ctx, m, b.Development.GitRepository)
+		if planErr != nil || plan.Workspace == nil {
+			return m, w, nil, errors.Join(studio.ErrConflict, planErr)
+		}
+		if err = a.validateWorkWorkspace(ctx, q, plan); err != nil {
 			return m, w, nil, err
 		}
+		w = *plan.Workspace
 		if b.ProcessTools {
 			if b.BindProcess == nil {
 				return m, w, nil, studio.ErrProcessAuthority

@@ -9,29 +9,32 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (a *agentRuntime) continuedImplementationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.WorktreeReceipt, error) {
-	d := b.Development
-	if b.ImplementationPrevious == nil || d.Workspace == nil {
-		return studio.WorktreeReceipt{}, studio.ErrConflict
-	}
-	if err := studio.ValidateWorktreeReceipt(ctx, *d.Workspace); err != nil {
-		return studio.WorktreeReceipt{}, err
-	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.GitRepository}, WritePaths: []string{d.Workspace.Path}}); err != nil {
-		return studio.WorktreeReceipt{}, err
-	}
-	return *d.Workspace, nil
-}
-
 func (s *developmentSession) bindImplementationContinuation(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
-	m, err := s.workSession(ctx, q)
+	work, err := s.rt.root.flow.QueryWorkRequirement(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	b, err = s.bindWorkSession(ctx, q, b, m)
-	if err == nil {
-		b.ImplementationPrevious = &m
+	request, err := studioClaimRequest(q, work.Material)
+	if err != nil {
+		return b, err
 	}
+	p, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(request, b))
+	if err != nil {
+		return b, err
+	}
+	if p.Session == nil {
+		return b, sql.ErrNoRows
+	}
+	if p.Workspace == nil || p.Session.Admission.Fix != nil || p.Session.Admission.Review != nil {
+		return b, studio.ErrConflict
+	}
+	if err = s.rt.agents.validateWorkWorkspace(ctx, q, p); err != nil {
+		return b, err
+	}
+	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, p.Session.Admission.Crew, p.Session.Admission.CrewDigest)
+	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
+	b.Budget, b.Execution = p.Session.Admission.Budget, p.Execution
+	b.Development.Workspace, b.ImplementationPrevious = p.Workspace, p.Session
 	return b, err
 }
 
