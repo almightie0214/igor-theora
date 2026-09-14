@@ -40,7 +40,7 @@ func (r Root) ClaimProject(ctx context.Context, c ProjectClaimCommand) (ClaimRec
 			return ExecutionRequest{}, "", err
 		}
 		q, reason, err := prepareProjectClaim(ctx, tx, command, resources, rt)
-		if err == nil && reason == "" && c.ExpectedWork != nil && !q.ResumeExisting {
+		if err == nil && reason == "" && c.ExpectedWork != nil {
 			if c.ExpectedWork[q.Goal][q.Node] == [32]byte{} {
 				return ExecutionRequest{}, "", ErrWorkRequirementStale
 			}
@@ -124,9 +124,32 @@ func projectAdmissionWait(p ExecutionScopePreview) string {
 // or an entire batch to finish before admitting newly ready descendants.
 func (r Root) DispatchProjectReady(ctx context.Context, c ProjectClaimCommand, concurrency int, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) (*DispatchBatch, error) {
 	command := DispatchCommand{Claim: ClaimCommand{Project: c.Project, CommandID: c.CommandID}, Concurrency: concurrency}
+	expected := cloneExpectedWork(c.ExpectedWork)
 	return r.dispatchReady(ctx, command, execute, func(ctx context.Context, next ClaimCommand) (ClaimReceipt, error) {
 		nextCommand := c
 		nextCommand.CommandID = next.CommandID
-		return r.ClaimProject(ctx, nextCommand)
+		nextCommand.ExpectedWork = expected
+		receipt, err := r.ClaimProject(ctx, nextCommand)
+		if err == nil && receipt.Request != nil {
+			delete(expected[receipt.Request.Goal], receipt.Request.Node)
+			if len(expected[receipt.Request.Goal]) == 0 {
+				delete(expected, receipt.Request.Goal)
+			}
+		}
+		return receipt, err
 	})
+}
+
+func cloneExpectedWork(source map[GoalID]map[NodeID][32]byte) map[GoalID]map[NodeID][32]byte {
+	if source == nil {
+		return nil
+	}
+	out := make(map[GoalID]map[NodeID][32]byte, len(source))
+	for goal, nodes := range source {
+		out[goal] = make(map[NodeID][32]byte, len(nodes))
+		for node, digest := range nodes {
+			out[goal][node] = digest
+		}
+	}
+	return out
 }

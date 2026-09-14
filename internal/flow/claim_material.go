@@ -12,11 +12,12 @@ import (
 // ClaimMaterial is an owned immutable projection, available only to the exact
 // active claim. Payloads are bounded by the existing Artifact storage contract.
 type ClaimMaterial struct {
-	Work          WorkContract
-	GoalObjective string
-	TaskObjective string
-	Node          Node
-	Inputs        map[string]ClaimArtifact
+	Work            WorkContract
+	GoalObjective   string
+	TaskObjective   string
+	TaskDescription string
+	Node            Node
+	Inputs          map[string]ClaimArtifact
 }
 type ClaimArtifact struct {
 	Binding ArtifactBinding
@@ -50,6 +51,7 @@ func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 			continue
 		}
 		out.TaskObjective = objectiveMaterial(task.Objective, task.Description)
+		out.TaskDescription = task.Description
 		for _, node := range task.Graph.Nodes {
 			if node.ID == q.Node {
 				out.Node = node

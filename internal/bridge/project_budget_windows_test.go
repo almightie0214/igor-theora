@@ -25,21 +25,15 @@ func TestProjectTokenMissingConductorBlocksOnlyNewAdmission(t *testing.T) {
 	f := productPipelineFixture(t)
 	removeProjectConductor(t, f)
 	config := f.server.development.config.API.Development
-	bundle := flow.GoalBundle{Project: "project", ID: "goal"}
-	task := flow.Task{ID: "task", Graph: flow.ExecutionGraph{Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: config.IntegrationGitTarget.RepositoryRefKey}}}
-	bindings, found, err := f.server.development.projectTask(context.Background(), bundle, task)
-	if err != nil || !found {
-		t.Fatal("frontier planning rejected the retained work before session lookup", err)
-	}
-	b := bindings.Stages[flow.DevelopmentImplement]
+	b := projectStageBinding("project", config, flow.DevelopmentImplement)
 	if b.Budget.Allocation == nil || b.BudgetConductor == nil {
 		t.Fatal("missing conductor silently disabled supervision")
 	}
-	if err = f.server.runtime.agents.bindBudgetConductor(context.Background(), &b); err == nil {
+	if err := f.server.runtime.agents.bindBudgetConductor(context.Background(), &b); err == nil {
 		t.Fatal("new worker admitted without a supervisor")
 	}
 	var calls int
-	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&calls); err != nil || calls != 0 {
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&calls); err != nil || calls != 0 {
 		t.Fatal("configuration failure dispatched a model call", calls, err)
 	}
 }

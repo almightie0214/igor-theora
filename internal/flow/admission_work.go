@@ -42,20 +42,34 @@ func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *
 	if err != nil {
 		return nil, err
 	}
-	goals := make(map[GoalID]DecisionSnapshot)
-	for _, goal := range snapshot.Goals {
-		goals[goal.Snapshot.Bundle.ID] = goal.Snapshot
-	}
 	var out []WorkRequirement
+	resumable, err := resumableClaims(ctx, tx, ClaimCommand{Project: project}, observation.Scope, rt)
+	if err != nil {
+		return nil, err
+	}
+	for _, request := range resumable {
+		current := observation
+		current.State, current.RetryEligible = NodeRunning, true
+		work, err := buildWorkRequirement(ctx, tx, request, current)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, work)
+	}
+	goals := make(map[GoalID]RuntimeQuery)
+	for _, goal := range snapshot.Goals {
+		goals[goal.Snapshot.Bundle.ID] = goal
+	}
 	for _, node := range p.Nodes {
 		if !node.DependencyReady {
 			continue
 		}
-		s := goals[node.Ref.Goal]
-		work, err := planWorkRequirement(ctx, tx, s, node.Node, observation)
+		goal := goals[node.Ref.Goal]
+		work, err := planWorkRequirement(ctx, tx, goal.Snapshot, node.Node, observation)
 		if err != nil {
 			return nil, err
 		}
+		work.Observation.RetryAfter = goal.RetryAfter
 		out = append(out, work)
 	}
 	return out, nil

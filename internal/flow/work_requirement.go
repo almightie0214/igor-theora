@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // WorkRequirement is detached Flow owner material, not an admission record.
-// The preclaim Request has no RunID, epoch or token. Material preserves the
+// A fresh preclaim Request has no RunID, epoch or token. A resumable owner keeps
+// its RunID/ordinal but never receives a new token here. Material preserves the
 // original inputs and sealed Review/Fix/conflict/prerequisite evidence.
 type WorkRequirement struct {
 	Request     ExecutionRequest
@@ -19,12 +21,14 @@ type WorkRequirement struct {
 }
 
 type WorkContract struct {
-	Kind          string
-	Stage         DevelopmentStage
-	Agent         string // Only an existing original-author identity, never a new selection.
-	Role          string
-	Output        string
-	RoleSourceRun string // Original-author correction requires this retained Role.
+	Kind                    string
+	Stage                   DevelopmentStage
+	Agent                   string // Only an existing original-author identity, never a new selection.
+	Role                    string
+	Output                  string
+	RoleSourceRun           string // Original-author correction requires this retained Role.
+	IntegrationGitTargetKey string
+	BudgetReference         string
 }
 
 type WorkAssignment struct {
@@ -40,6 +44,9 @@ type WorkObservation struct {
 	Policy        ExecutionPolicyReceipt
 	State         NodeState
 	RetryEligible bool
+	// RetryAfter drives the caller's wake-up only. Elapsed wall observation is
+	// not semantic preparation material and is excluded from Digest below.
+	RetryAfter time.Duration
 }
 
 var ErrWorkRequirementStale = errors.New("work_requirement_stale: prepare again with a new command identity")
@@ -136,9 +143,12 @@ func readWorkObservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 
 func workRequirementDigest(w WorkRequirement) [32]byte {
 	w.Digest = [32]byte{}
+	w.Observation.RetryAfter = 0
 	q := &w.Request
-	q.RunID, q.ClaimToken, q.Epoch, q.Ordinal = "", "", 0, 0
-	q.ResumeExisting, q.ReplayClass = false, ""
+	q.ClaimToken, q.Epoch, q.ReplayClass = "", 0, ""
+	if !q.ResumeExisting {
+		q.RunID, q.Ordinal = "", 0
+	}
 	q.Resources, q.Integration = ExecutionResources{}, nil
 	return commandDigest("work_requirement", w)
 }

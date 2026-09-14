@@ -48,18 +48,25 @@ type sessionNodeKey struct {
 	node flow.NodeID
 }
 
+type sessionMaterial struct {
+	resources  map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources
+	bindings   map[sessionNodeKey]sessionNode
+	expected   map[flow.GoalID]map[flow.NodeID][32]byte
+	retryAfter time.Duration
+}
+
 func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
 	if capacity <= 0 {
 		return nil, 0, nil
 	}
-	resources, bindings, delay, err := s.material(ctx)
+	material, err := s.material(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: resources}
+	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
 	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
 		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-			node, ok := bindings[sessionNodeKey{q.Goal, q.Node}]
+			node, ok := material.bindings[sessionNodeKey{q.Goal, q.Node}]
 			if !ok {
 				return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)
 			}
@@ -79,90 +86,40 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 			return s.rt.agents.executeClaim(ctx, q, binding, settlement)
 		})
 	})
-	return batch, delay, err
+	return batch, material.retryAfter, err
 }
 
-// Refresh immutable graph/stage and Crew revisions before each admission. A
-// newly expanded node is bound only through its trusted Task/stage executor.
-func (s *developmentSession) material(ctx context.Context) (map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources, map[sessionNodeKey]sessionNode, time.Duration, error) {
-	resources := map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources{}
-	bindings := map[sessionNodeKey]sessionNode{}
-	progress, err := s.rt.root.flow.QueryExecutionScopeProgress(ctx, s.config.API.Project)
+// Prepare only Flow's dependency-ready candidates. The digest is checked in the
+// claim transaction; occupied resources remain an ordinary Flow wait.
+func (s *developmentSession) material(ctx context.Context) (sessionMaterial, error) {
+	out := sessionMaterial{resources: map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources{}, bindings: map[sessionNodeKey]sessionNode{}, expected: map[flow.GoalID]map[flow.NodeID][32]byte{}}
+	work, err := s.rt.root.flow.QueryAdmissionWork(ctx, s.config.API.Project)
 	if err != nil {
-		return nil, nil, 0, err
+		return out, err
 	}
-	if len(progress.Goals) > 0 {
+	if len(work) > 0 {
 		if err := s.ensureProjectCallRoutes(ctx); err != nil {
-			return nil, nil, 0, err
+			return out, err
 		}
 	}
-	var delay time.Duration
-	for _, goal := range progress.Goals {
-		q, err := s.rt.root.flow.QueryRuntime(ctx, s.config.API.Project, goal.Goal)
+	for _, candidate := range work {
+		node, resources, err := s.prepareSessionCandidate(ctx, candidate)
 		if err != nil {
-			return nil, nil, 0, err
+			return out, err
 		}
-		resources[goal.Goal] = map[flow.NodeID]flow.ExecutionResources{}
-		if err = s.bindBundle(ctx, q.Snapshot.Bundle, resources[goal.Goal], bindings); err != nil {
-			return nil, nil, 0, err
+		goal, id := candidate.Request.Goal, candidate.Request.Node
+		if out.resources[goal] == nil {
+			out.resources[goal] = map[flow.NodeID]flow.ExecutionResources{}
+			out.expected[goal] = map[flow.NodeID][32]byte{}
 		}
-		if q.RetryAfter > 0 && (delay == 0 || q.RetryAfter < delay) {
-			delay = q.RetryAfter
-		}
-	}
-	return resources, bindings, delay, nil
-}
-
-func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBundle, resources map[flow.NodeID]flow.ExecutionResources, bindings map[sessionNodeKey]sessionNode) error {
-	for _, task := range bundle.Tasks {
-		config, ok, err := s.bundleTaskConfig(ctx, bundle, task)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		for _, node := range task.Graph.Nodes {
-			if node.ReviewTriage != nil && config.TriageExecutor != "" && node.ExecutorKey == config.TriageExecutor {
-				resources[node.ID] = flow.ExecutionResources{}
-				bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{binding: AgentBinding{ExecutorKey: node.ExecutorKey}, task: config}
-				continue
-			}
-			if node.ID == config.InputNode && node.ExecutorKey == config.InputExecutor {
-				resources[node.ID] = flow.ExecutionResources{}
-				bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{task: config}
-				continue
-			}
-			binding, ok := configuredSessionBinding(config, task.Graph, node)
-			if !ok {
-				continue
-			}
-			// Host bindings describe fresh work. Pin current Crew only after the
-			// claimed Run's retained admission and continuation have been checked.
-			binding.Crew.Revision, binding.Crew.ConfigDigest = 0, crew.Digest{}
-			resources[node.ID], err = s.plannedSessionResources(ctx, bundle, node, binding)
-			if err != nil {
-				return err
-			}
-			bindings[sessionNodeKey{bundle.ID, node.ID}] = sessionNode{binding, config}
+		out.resources[goal][id] = resources
+		out.bindings[sessionNodeKey{goal, id}] = node
+		out.expected[goal][id] = candidate.Digest
+		if delay := candidate.Observation.RetryAfter; delay > 0 && (out.retryAfter == 0 || delay < out.retryAfter) {
+			out.retryAfter = delay
 		}
 	}
-	return nil
-}
-
-func (s *developmentSession) bundleTaskConfig(ctx context.Context, bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
-	for _, c := range s.config.Tasks {
-		if c.Goal == bundle.ID && c.Task == task.ID {
-			planned, err := planSessionTask(bundle.Project, c)
-			return planned, true, err
-		}
-	}
-	c, found, err := s.projectTask(ctx, bundle, task)
-	if err != nil || !found {
-		return c, found, err
-	}
-	c, err = planSessionTask(bundle.Project, c)
-	return c, found, err
+	return out, nil
 }
 
 // Reconciliation retains the configured target even when the Task no longer
@@ -252,6 +209,9 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 
 // Fresh selection and allocation follow all retained-work restoration checks.
 func (s *developmentSession) bindFreshDevelopment(ctx context.Context, q flow.ExecutionRequest, node sessionNode, b AgentBinding) (AgentBinding, error) {
+	if b.AdmissionError != nil {
+		return b, b.AdmissionError
+	}
 	if b.Development.Stage == flow.DevelopmentImplement || b.Development.Stage == flow.DevelopmentReview {
 		var err error
 		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)

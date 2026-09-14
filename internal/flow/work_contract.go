@@ -3,23 +3,38 @@ package flow
 // Stage requirements are Flow's graph contract. Crew resolves the employee and
 // Role/Tool ceiling; Studio determines the implemented broker schema.
 func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
+	w := WorkContract{}
+	if g.Development != nil {
+		w.IntegrationGitTargetKey = g.Development.IntegrationGitTargetKey
+	}
 	if n.ConflictAnalysis != nil || n.PrerequisiteAnalysis != nil {
-		return WorkContract{Kind: "analysis", Role: "maestro-conductor", Output: "repair_proposal"}
+		w.Kind, w.Role, w.Output = "analysis", "maestro-conductor", "repair_proposal"
+		if n.ConflictAnalysis != nil {
+			w.BudgetReference = n.ConflictAnalysis.BudgetReference
+		} else if g.Development != nil && g.Development.ConflictAnalysis != nil {
+			w.BudgetReference = g.Development.ConflictAnalysis.BudgetReference
+		}
+		return w
 	}
 	if n.ReviewTriage != nil {
-		return WorkContract{Kind: "deterministic"}
+		w.Kind = "deterministic"
+		return w
 	}
 	if n.PrerequisiteWork != nil {
-		return WorkContract{Kind: "agent", Role: n.PrerequisiteWork.Role, Output: "implementation_result"}
+		w.Kind, w.Role, w.Output = "agent", n.PrerequisiteWork.Role, "implementation_result"
+		return w
 	}
 	if g.Development != nil {
 		for _, stage := range g.Development.Nodes {
 			if stage.ID == n.ID {
-				return developmentWorkContract(stage.Stage)
+				stageWork := developmentWorkContract(stage.Stage)
+				stageWork.IntegrationGitTargetKey = w.IntegrationGitTargetKey
+				return stageWork
 			}
 		}
 	}
-	return WorkContract{Kind: "executor"}
+	w.Kind = "executor"
+	return w
 }
 
 func developmentWorkContract(stage DevelopmentStage) WorkContract {

@@ -14,12 +14,12 @@ import (
 func TestMissingConductorScope(t *testing.T) {
 	ctx := context.Background()
 	s, analysis := missingConductorSession(t)
-	resources, _, _, err := s.material(ctx)
+	material, err := s.material(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(resources["goal"], analysis)
-	_, err = s.rt.root.flow.PreviewExecutionScope(ctx, flow.ScopePreviewRequest{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}, Resources: resources})
+	delete(material.resources["goal"], analysis)
+	_, err = s.rt.root.flow.PreviewExecutionScope(ctx, flow.ScopePreviewRequest{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}, Resources: material.resources})
 	if err == nil || !strings.Contains(err.Error(), "missing dependency-ready Node scope") {
 		t.Fatal("scope coverage fence was relaxed", err)
 	}

@@ -112,6 +112,7 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 			return s, err
 		}
 		clock.observeRetries(&q.Snapshot)
+		q.RetryAfter = clock.nextRetryDelay(q.Snapshot)
 		s.Goals = append(s.Goals, q)
 	}
 	err = tx.QueryRowContext(ctx, "SELECT COALESCE(sum(state='active'),0),COALESCE(sum(state='quarantined'),0) FROM flow_slots").Scan(&s.Observation.ActiveSlots, &s.Observation.QuarantinedSlots)

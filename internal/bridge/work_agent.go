@@ -6,7 +6,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
-	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest, request crew.ResolveRequest) (crew.CrewSnapshot, error) {
@@ -65,39 +64,45 @@ func validateCrewWork(work flow.WorkRequirement, m crew.SnapshotMaterial) error 
 // Resolve fresh bindings only after retained admission/continuation lookup.
 // A supplied exact revision remains frozen; Project bindings start unselected.
 func (a *agentRuntime) prepareWorkCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
+	if b.AdmissionError != nil {
+		return b, b.AdmissionError
+	}
 	work, err := a.root.flow.QueryWorkRequirement(ctx, q)
 	if err != nil {
 		return b, err
 	}
-	var current crew.ConfigRevision
-	if b.Crew.Revision == 0 {
-		current, err = a.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
-	} else {
-		current, err = a.root.crew.Query(ctx, crew.ProjectKey(q.Project), b.Crew.Revision)
-		if err == nil && current.Digest != b.Crew.ConfigDigest {
-			return b, crew.ErrRevisionConflict
-		}
-	}
+	current, err := a.workCrewRevision(ctx, q.Project, b.Crew)
 	if err != nil {
 		return b, err
 	}
+	return prepareWorkCrewRevision(current, work, b)
+}
+
+func (a *agentRuntime) workCrewRevision(ctx context.Context, project flow.ProjectKey, request crew.ResolveRequest) (crew.ConfigRevision, error) {
+	if request.Revision == 0 {
+		return a.root.crew.QueryCurrent(ctx, crew.ProjectKey(project))
+	}
+	current, err := a.root.crew.Query(ctx, crew.ProjectKey(project), request.Revision)
+	if err == nil && current.Digest != request.ConfigDigest {
+		return crew.ConfigRevision{}, crew.ErrRevisionConflict
+	}
+	return current, err
+}
+
+func prepareWorkCrewRevision(current crew.ConfigRevision, work flow.WorkRequirement, b AgentBinding) (AgentBinding, error) {
 	b.Crew.Project, b.Crew.Revision, b.Crew.ConfigDigest = current.Project, current.Revision, current.Digest
 	if work.Assignment != nil {
 		b.Crew.Agent = crew.AgentID(work.Assignment.Agent)
+	} else if work.Work.Agent != "" {
+		b.Crew.Agent = crew.AgentID(work.Work.Agent)
 	}
 	if b.AutoCrew {
-		b.Crew, err = crew.WorkRequest(current, crew.RoleID(work.Work.Role), b.Crew.Agent)
+		request, err := crew.WorkRequest(current, crew.RoleID(work.Work.Role), b.Crew.Agent)
 		if err != nil {
 			return b, err
 		}
-		var ceiling []string
-		for _, tool := range b.Crew.Tools {
-			ceiling = append(ceiling, string(tool))
-		}
-		b.Crew.Tools = nil
-		for _, tool := range studio.WorkToolNames(ceiling, work.Work.Kind, b.ProcessTools) {
-			b.Crew.Tools = append(b.Crew.Tools, crew.ToolID(tool))
-		}
+		b.Crew = request
+		b.Crew.Tools = implementedWorkTools(request.Tools, work.Work.Kind, b.ProcessTools)
 	}
 	if b.BudgetConductor != nil {
 		conductor := *b.BudgetConductor

@@ -26,41 +26,37 @@ func planSessionTask(project flow.ProjectKey, c DevelopmentTaskConfig) (Developm
 	return c, nil
 }
 
-func (s *developmentSession) plannedSessionResources(ctx context.Context, bundle flow.GoalBundle, node flow.Node, b AgentBinding) (flow.ExecutionResources, error) {
+func (s *developmentSession) plannedSessionResources(ctx context.Context, work flow.WorkRequirement, b AgentBinding) (flow.ExecutionResources, bool, error) {
 	scope := sessionResources(b)
-	if b.Development == nil {
-		return scope, nil
-	}
-	plan, err := s.rt.root.flow.PlanWorkSession(ctx, bundle.Project, bundle.ID, node.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return scope, nil
-	}
+	q, err := studioClaimRequest(work.Request, work.Material)
 	if err != nil {
-		return scope, err
-	}
-	q, err := studioClaimRequest(plan.Request, plan.Material)
-	if err != nil {
-		return scope, err
+		return scope, false, err
 	}
 	m, err := s.rt.agents.store.WorkSession(ctx, q)
 	if errors.Is(err, sql.ErrNoRows) {
-		return scope, nil
+		return scope, false, nil
 	}
 	if err != nil {
-		return scope, err
+		return scope, false, err
 	}
 	scope.WritePaths = append(scope.WritePaths, m.Admission.Execution.Scratch)
+	if b.Development == nil {
+		if m.Admission.Execution.Workspace != m.Admission.Execution.Scratch {
+			scope.WritePaths = append(scope.WritePaths, m.Admission.Execution.Workspace)
+		}
+		return scope, true, nil
+	}
 	if m.Admission.Review != nil {
-		return scope, nil
+		return scope, true, nil
 	}
 	w, err := s.rt.agents.store.WorkSessionWorkspace(ctx, m)
 	if err != nil || w.GitRepository != b.Development.GitRepository {
-		return scope, errors.Join(studio.ErrConflict, err)
+		return scope, false, errors.Join(studio.ErrConflict, err)
 	}
 	// Commit receipts live beside source; reserving only source misses those
 	// writes. The allocator-owned slot is the smallest complete retained domain.
 	scope.WritePaths = append(scope.WritePaths, filepath.Dir(w.Path))
-	return scope, nil
+	return scope, true, nil
 }
 
 func (s *developmentSession) allocateTaskPaths(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) error {
