@@ -107,6 +107,32 @@ func TestAdmissionWorkIncludesResumableOwner(t *testing.T) {
 	assertTransferredClaim(t, original, *claim.Request)
 }
 
+func TestPreparedClaimRejectsOwnerThatExpiresAfterPreparation(t *testing.T) {
+	ctx := context.Background()
+	r, original, _, _ := callWaitFixture(t)
+	work, err := r.QueryAdmissionWork(ctx, original.Project)
+	if err != nil || len(work) != 0 {
+		t.Fatal("live owner appeared in preparation", work, err)
+	}
+	r.store.runtime.deadlines[original.RunID] = time.Now().Add(-time.Second)
+	command := ProjectClaimCommand{Project: original.Project, CommandID: "expired-after-preparation", ExpectedWork: expectedAdmissionWork(work)}
+	if _, err = r.ClaimProject(ctx, command); !errors.Is(err, ErrWorkRequirementStale) {
+		t.Fatal("newly resumable owner bypassed preparation", err)
+	}
+	work, err = r.QueryAdmissionWork(ctx, original.Project)
+	if err != nil || len(work) != 1 || !work[0].Request.ResumeExisting {
+		t.Fatal("fresh preparation did not include expired owner", work, err)
+	}
+	command.CommandID, command.ExpectedWork = "prepared-expired-owner", expectedAdmissionWork(work)
+	claim, err := r.ClaimProject(ctx, command)
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	if claim.Request.RunID != original.RunID || claim.Request.Ordinal != original.Ordinal || claim.Request.ClaimToken == original.ClaimToken || !claim.Request.ResumeExisting {
+		t.Fatal("expired owner was not transferred", claim.Request)
+	}
+}
+
 func TestCallWaitFullCapacityHonorsStopConditions(t *testing.T) {
 	for _, name := range []string{"goal-paused", "project-paused", "goal-zero-budget", "project-zero-budget"} {
 		t.Run(name, func(t *testing.T) {

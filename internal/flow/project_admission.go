@@ -40,7 +40,7 @@ func (r Root) ClaimProject(ctx context.Context, c ProjectClaimCommand) (ClaimRec
 			return ExecutionRequest{}, "", err
 		}
 		q, reason, err := prepareProjectClaim(ctx, tx, command, resources, rt)
-		if err == nil && reason == "" && c.ExpectedWork != nil && !q.ResumeExisting {
+		if err == nil && reason == "" && c.ExpectedWork != nil {
 			if c.ExpectedWork[q.Goal][q.Node] == [32]byte{} {
 				return ExecutionRequest{}, "", ErrWorkRequirementStale
 			}
