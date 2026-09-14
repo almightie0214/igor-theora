@@ -44,6 +44,9 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}
+		if err := validateWorkRole(ctx, tx, q, proposed.Role); err != nil {
+			return err
+		}
 		var goal GoalID
 		var task TaskID
 		err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &out.Agent, &out.Role)
@@ -64,6 +67,25 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		return err
 	})
 	return
+}
+
+func validateWorkRole(ctx context.Context, tx *sql.Tx, q ExecutionRequest, role string) error {
+	m, err := readClaimDefinition(ctx, tx, q)
+	if err != nil {
+		return err
+	}
+	m, err = readClaimInputs(ctx, tx, q, m)
+	if err != nil {
+		return err
+	}
+	w, err := materialWorkContract(m)
+	if err != nil {
+		return err
+	}
+	if w.Role != "" && w.Role != role {
+		return ErrInvalidResult
+	}
+	return nil
 }
 
 func independentWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, a WorkAgent) error {

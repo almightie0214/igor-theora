@@ -137,13 +137,9 @@ func (s *developmentSession) bindBundle(ctx context.Context, bundle flow.GoalBun
 			if !ok {
 				continue
 			}
-			if binding.Crew.Project != "" {
-				current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(bundle.Project))
-				if err != nil {
-					return err
-				}
-				binding.Crew.Revision, binding.Crew.ConfigDigest = current.Revision, current.Digest
-			}
+			// Host bindings describe fresh work. Pin current Crew only after the
+			// claimed Run's retained admission and continuation have been checked.
+			binding.Crew.Revision, binding.Crew.ConfigDigest = 0, crew.Digest{}
 			resources[node.ID], err = s.plannedSessionResources(ctx, bundle, node, binding)
 			if err != nil {
 				return err
@@ -245,17 +241,30 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 	if b.Development == nil {
 		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
 	}
-	if err := s.allocateTaskPaths(ctx, q, b); err != nil {
-		return b, err
-	}
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 {
 		continued, found, err := s.bindContinuation(ctx, q, b)
 		if err != nil || found {
 			return continued, err
 		}
 	}
+	return s.bindFreshDevelopment(ctx, q, node, b)
+}
+
+// Fresh selection and allocation follow all retained-work restoration checks.
+func (s *developmentSession) bindFreshDevelopment(ctx context.Context, q flow.ExecutionRequest, node sessionNode, b AgentBinding) (AgentBinding, error) {
 	if b.Development.Stage == flow.DevelopmentImplement || b.Development.Stage == flow.DevelopmentReview {
+		var err error
+		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)
+		if err != nil {
+			return b, err
+		}
+		if err = s.allocateTaskPaths(ctx, q, b); err != nil {
+			return b, err
+		}
 		return s.claimScratch(ctx, q, b)
+	}
+	if err := s.allocateTaskPaths(ctx, q, b); err != nil {
+		return b, err
 	}
 	switch b.Development.Stage {
 	case flow.DevelopmentGate:

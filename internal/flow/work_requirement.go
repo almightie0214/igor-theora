@@ -1,0 +1,132 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// WorkRequirement is detached Flow owner material, not an admission record.
+// The preclaim Request has no RunID, epoch or token. Material preserves the
+// original inputs and sealed Review/Fix/conflict/prerequisite evidence.
+type WorkRequirement struct {
+	Request     ExecutionRequest
+	Material    ClaimMaterial
+	Work        WorkContract
+	Assignment  *WorkAssignment
+	Observation WorkObservation
+	Digest      [32]byte
+}
+
+type WorkContract struct {
+	Kind   string
+	Stage  DevelopmentStage
+	Role   string
+	Output string
+}
+
+type WorkAssignment struct {
+	WorkAgent
+	SourceRun string
+}
+
+// Occupied resources and capacity are deliberately absent from the fingerprint.
+// They remain claim-time waits, not a change to the prepared work.
+type WorkObservation struct {
+	Scope         ExecutionScopeReceipt
+	Control       ExecutionControlReceipt
+	Policy        ExecutionPolicyReceipt
+	State         NodeState
+	RetryEligible bool
+}
+
+var ErrWorkRequirementStale = errors.New("work_requirement_stale: prepare again with a new command identity")
+
+func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, observation WorkObservation) (out WorkRequirement, err error) {
+	out.Request, out.Observation = q, observation
+	out.Material, err = readClaimDefinition(ctx, tx, q)
+	if err != nil {
+		return out, err
+	}
+	out.Material, err = readClaimInputs(ctx, tx, q, out.Material)
+	if err != nil {
+		return out, err
+	}
+	out.Work, err = materialWorkContract(out.Material)
+	if err != nil {
+		return out, err
+	}
+	out.Material.Work = out.Work
+	out.Assignment, err = readWorkAssignment(ctx, tx, q)
+	if err != nil {
+		return out, err
+	}
+	out.Digest = workRequirementDigest(out)
+	return out, nil
+}
+
+func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*WorkAssignment, error) {
+	var a WorkAssignment
+	var goal GoalID
+	var task TaskID
+	err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role,source_run FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &a.Agent, &a.Role, &a.SourceRun)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if goal != q.Goal || task != q.Task || a.Agent == "" || a.Role == "" || a.SourceRun == "" {
+		return nil, ErrStaleRun
+	}
+	return &a, nil
+}
+
+func readWorkObservation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (out WorkObservation, err error) {
+	out.Scope, err = loadExecutionScope(ctx, tx, q.Project)
+	if err != nil {
+		return out, err
+	}
+	out.Control, err = loadExecutionControl(ctx, tx, q.Project)
+	if err != nil {
+		return out, err
+	}
+	out.Policy, err = loadExecutionPolicy(ctx, tx, q.Project, 0)
+	return out, err
+}
+
+func workRequirementDigest(w WorkRequirement) [32]byte {
+	w.Digest = [32]byte{}
+	q := &w.Request
+	q.RunID, q.ClaimToken, q.Epoch, q.Ordinal = "", "", 0, 0
+	q.ResumeExisting, q.ReplayClass = false, ""
+	q.Resources, q.Integration = ExecutionResources{}, nil
+	return commandDigest("work_requirement", w)
+}
+
+// QueryWorkRequirement authenticates the complete current claim before using
+// the same builder as QueryAdmissionWork and PlanWorkSession.
+func (r Root) QueryWorkRequirement(ctx context.Context, q ExecutionRequest) (out WorkRequirement, err error) {
+	if r.store == nil {
+		return out, ErrRuntimeUnavailable
+	}
+	s := r.store
+	s.admission.Lock()
+	defer s.admission.Unlock()
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if s.runtime.epoch == 0 || s.runtime.epoch != q.Epoch {
+			return ErrStaleRun
+		}
+		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
+			return err
+		}
+		o, err := readWorkObservation(ctx, tx, q)
+		if err != nil {
+			return err
+		}
+		o.State, o.RetryEligible = NodeRunning, true
+		out, err = buildWorkRequirement(ctx, tx, q, o)
+		return err
+	})
+	return out, err
+}

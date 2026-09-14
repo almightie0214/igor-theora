@@ -10,10 +10,11 @@ import (
 // Project. Resources come from trusted adapters, not UI-authored authority.
 // A nil map denotes resource-free execution; explicit maps must cover candidates.
 type ProjectClaimCommand struct {
-	Project     ProjectKey
-	CommandID   string
-	ReplayClass ReplayClass
-	Resources   map[GoalID]map[NodeID]ExecutionResources `json:",omitzero"`
+	ExpectedWork map[GoalID]map[NodeID][32]byte `json:",omitzero"`
+	Project      ProjectKey
+	CommandID    string
+	ReplayClass  ReplayClass
+	Resources    map[GoalID]map[NodeID]ExecutionResources `json:",omitzero"`
 }
 
 // ClaimProject admits one priority/stable-identity candidate under the same
@@ -35,7 +36,16 @@ func (r Root) ClaimProject(ctx context.Context, c ProjectClaimCommand) (ClaimRec
 	resources, resourceErr := normalizePreviewResources(c.Resources)
 	command := ClaimCommand{Project: c.Project, CommandID: c.CommandID, ReplayClass: c.ReplayClass}
 	return r.claimPrepared(ctx, command, digest, resourceErr, func(tx *sql.Tx, rt *runtimeState) (ExecutionRequest, string, error) {
-		return prepareProjectClaim(ctx, tx, command, resources, rt)
+		if err := validatePreparedWork(ctx, tx, c.Project, c.ExpectedWork, rt); err != nil {
+			return ExecutionRequest{}, "", err
+		}
+		q, reason, err := prepareProjectClaim(ctx, tx, command, resources, rt)
+		if err == nil && reason == "" && c.ExpectedWork != nil && !q.ResumeExisting {
+			if c.ExpectedWork[q.Goal][q.Node] == [32]byte{} {
+				return ExecutionRequest{}, "", ErrWorkRequirementStale
+			}
+		}
+		return q, reason, err
 	})
 }
 

@@ -4,6 +4,45 @@ Flow.AssignWorkAgent는 active claim을 인증하고 Graph/Node별 Agent·Role�
 기존 업무에는 Crew의 새 선택 결과를 덮어쓰지 않는다. 반환한 Agent는 Crew에서 다시
 resolve하며 Reviewer/구현자의 동일 Task 중복 배정은 거부한다.
 
+Flow.WorkRequirement는 업무 identity, Task/Execution Graph identity·revision·digest,
+executor와 stage/Role/output 요구, 원 입력 binding·payload·digest·sources, 기존 배정과
+source Run, continuation/replaced Run 순서·checkpoint·remaining work·budget reference를
+묶은 detached projection이다. Review/Fix/conflict/prerequisite의 봉인 근거는 원 Node와
+입력 자료에 그대로 보존한다. 별도 준비 table이나 lifecycle writer를 만들지 않는다.
+`QueryAdmissionWork(Project)`, `PlanWorkSession`, claim 인증 후의
+`QueryWorkRequirement(claim)`와 `ReadClaimMaterial`은 같은 builder를 사용한다.
+Project 조회는 승인 scope의 dependency-ready 자료를 같은 Flow read에서 구성한다.
+이 조회의 후보별 session 소비·조회 최적화는 각각 #306·#255의 후속 범위다.
+
+preclaim Request에는 RunID·epoch·token이 없다. observation은 scope/control/policy와
+Node 상태·retry eligibility를 고정하며 fingerprint는 관측 자료의 digest다.
+`ProjectClaimCommand.ExpectedWork`로 제출한 준비 근거가 Graph·입력·배정·continuation·
+scope·policy 변경으로 달라지면 `ErrWorkRequirementStale`로 재준비하고 새 command ID를
+사용한다. exact command receipt replay는 이 재검사보다 먼저 처리한다. 자원 점유와
+capacity는 업무 fingerprint에서 제외하며 기존 `resource_wait`·`capacity_wait`를 유지한다.
+
+신규 admission은 current Crew revision+digest를 한 번 고정한다. Flow 배정이 있으면
+그 직원을 먼저 exact resolve하고, 없으면 Flow가 요구한 Role의 직원을 Crew가 선택한다.
+claim 뒤 `AssignWorkAgent` 반환 identity도 같은 revision에서 대조한다. stage→Role/output
+요구는 Flow, Role/Tool ceiling과 직원 선택은 Crew.WorkRequest, 실제 native schema와
+process capability 교집합은 Studio.WorkToolNames가 소유한다. Bridge에 Tool whitelist를
+두지 않는다. Project stage 구성은 직원 선택을 미리 실행하지 않으며 Input/Prepare/Publish는
+모델 직원이 필요 없다. Gate는 모델 admission 없이 실제 실행 시 process principal과
+현재 위임·권한을 검사한다.
+
+same-Run은 현재 Flow claim 인증 뒤 Studio.NodeRunManifest와 원 Crew bytes/digest를
+먼저 복원한다. 원 직원의 현재 삭제·Role 변경이나 잘못된 새 binding은 원 admission을
+바꾸지 않는다. 현재 claim epoch/token은 실행권이며 원 manifest·Lane·workspace·budget에
+덮어쓰지 않는다. 새 Run continuation도 Flow lineage와 Studio.WorkSession의 원 snapshot을
+우선한다. 실제 admission 부재인 `sql.ErrNoRows`만 신규 준비로 이어질 수 있으며 retained
+manifest의 decode·identity·Lane·Crew 손상은 충돌로 거절한다. Crew의 retained revision
+조회 실패도 admission 부재로 취급하지 않는다.
+
+prerequisite/conflict **신규 적용**은 원 manifest/Crew로 작성자 identity를 복원한 뒤
+현재 같은 직원의 Role·Tool ceiling, Studio 정산·workspace·budget과 현재 위임을 검사한다.
+exact command receipt replay에는 현재 직원 재선택을 요구하지 않는다. Tool 임시 grant의
+철회·만료와 process 권한은 기존 Studio/Crew 실제 사용 경계에서 계속 검사한다.
+
 Studio.WorkSession은 Flow가 제공한 원 업무·이전 Run/수정 lineage로 exact manifest와
 정산 근거를 읽는다. admission되지 않은 replacement는 건너뛰되 실행 중·unknown effect는
 건너뛰지 않는다. Studio.WorkSessionWorkspace는 이전 실제 allocation과 Git 등록을 검증한다.

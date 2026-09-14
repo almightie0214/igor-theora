@@ -24,18 +24,13 @@ func (r Root) PlanWorkSession(ctx context.Context, project ProjectKey, goal Goal
 		if err != nil {
 			return err
 		}
-		out.Request, err = planWorkRequest(s, node)
+		r.store.runtime.observeRetries(&s)
+		observation, err := readWorkObservation(ctx, tx, ExecutionRequest{Project: project})
 		if err != nil {
 			return err
 		}
-		if err = loadContinuation(ctx, tx, &out.Request); err != nil {
-			return err
-		}
-		material, err := readClaimDefinition(ctx, tx, out.Request)
-		if err != nil {
-			return err
-		}
-		out.Material, err = readClaimInputs(ctx, tx, out.Request, material)
+		work, err := planWorkRequirement(ctx, tx, s, node, observation)
+		out.Request, out.Material = work.Request, work.Material
 		return err
 	})
 	return out, err
@@ -57,7 +52,7 @@ func planWorkRequest(s DecisionSnapshot, node NodeID) (ExecutionRequest, error) 
 			if len(d.Reasons) != 0 || len(d.Inputs) != len(n.Inputs) {
 				return ExecutionRequest{}, sql.ErrNoRows
 			}
-			return ExecutionRequest{Project: s.Bundle.Project, Goal: s.Bundle.ID, Task: task.ID, Node: node, TaskGraph: s.Bundle.Graph, ExecutionGraph: task.Graph.Revision, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs}, nil
+			return ExecutionRequest{Project: s.Bundle.Project, Goal: s.Bundle.ID, Task: task.ID, Node: node, TaskGraph: s.Bundle.Graph, ExecutionGraph: task.Graph.Revision, ExecutorKey: n.ExecutorKey, Inputs: d.Inputs, Policy: *n.Policy}, nil
 		}
 	}
 	return ExecutionRequest{}, ErrNotFound

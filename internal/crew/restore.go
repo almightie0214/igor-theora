@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 )
 
 // RestoreRequest validates exact Studio-retained Crew evidence through Crew's
@@ -19,7 +20,7 @@ func (r Root) RestoreRequest(ctx context.Context, raw []byte, digest Digest) (Re
 	q := ResolveRequest{Project: m.Project, Revision: m.ConfigRevision, ConfigDigest: m.ConfigDigest, Agent: m.Agent.ID, Tools: m.Tools}
 	snapshot, err := r.Resolve(ctx, q)
 	if err != nil {
-		return q, err
+		return q, fmt.Errorf("%w: retained Crew snapshot: %v", ErrRevisionConflict, err)
 	}
 	if snapshot.Digest() != digest {
 		return ResolveRequest{}, ErrRevisionConflict

@@ -10,12 +10,12 @@ import (
 
 func TestOrdinaryProjectAnalysisUsesRegisteredConductorAndTaskScope(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
-	out, err := projectAnalysisBindings(current, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, ok := configuredSessionBinding(out, graph, graph.Nodes[len(graph.Nodes)-1])
-	if !ok || b.Crew.Agent != "conductor" || len(b.Crew.Tools) != 0 || b.Outcome != "analyzed" || b.BudgetConductor == nil || b.Budget.Allocation == nil {
+	if !ok || !b.AutoCrew || b.Crew.Agent != "" || len(b.Crew.Tools) != 0 || b.Outcome != "analyzed" || b.BudgetConductor == nil || b.Budget.Allocation == nil {
 		t.Fatal("analysis binding bypassed existing Role/budget path", b)
 	}
 	resources := sessionResources(b)
@@ -30,7 +30,7 @@ func TestOrdinaryProjectAnalysisUsesRegisteredConductorAndTaskScope(t *testing.T
 func TestAnalysisScopeTracksImmutableConflict(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
 	bind := func() [32]byte {
-		out, err := projectAnalysisBindings(current, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+		out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,15 +61,15 @@ func analysisBindingFixture(t *testing.T) (flow.ExecutionGraph, crew.ConfigRevis
 
 func TestMissingConductorBindingRetainsExactScope(t *testing.T) {
 	graph, current, p := analysisBindingFixture(t)
-	out, err := projectAnalysisBindings(current, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	out, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	resources := sessionResources(out.Nodes["analysis"])
 	current.Registry.Agents = current.Registry.Agents[1:]
-	missing, err := projectAnalysisBindings(current, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
+	missing, err := projectAnalysisBindings(current.Project, p, flow.Task{ID: "task", Graph: graph}, DevelopmentTaskConfig{Goal: "g", Task: "task"})
 	failed, ok := missing.Nodes["analysis"]
-	if err != nil || !ok || failed.AdmissionError == nil || failed.Crew.Agent != "" || !reflect.DeepEqual(sessionResources(failed), resources) {
+	if err != nil || !ok || !failed.AutoCrew || failed.AdmissionError != nil || failed.Crew.Agent != "" || !reflect.DeepEqual(sessionResources(failed), resources) {
 		t.Fatal("missing Conductor lost scope or acquired fallback authority", failed, err)
 	}
 }

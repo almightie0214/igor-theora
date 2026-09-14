@@ -6,16 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
 	stage := b.Development.Stage
-	if err := a.validateDevelopmentRole(ctx, b); err != nil {
-		return flow.SettleCommand{}, err
-	}
 	contract, _ := flow.DevelopmentContract(stage)
 	b.Output, b.Outcome = contract.Outputs[0], string(contract.Outcomes[0])
 	m, workspace, processAuthority, err := a.developmentModelScope(ctx, q, b, material)
@@ -82,20 +78,6 @@ func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.Execu
 	}
 	c.Outputs = []flow.ArtifactOutput{output}
 	return c, nil
-}
-
-func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBinding) error {
-	if b.Development.Stage != flow.DevelopmentImplement {
-		return nil
-	}
-	snapshot, err := a.root.crew.Resolve(ctx, b.Crew)
-	if err != nil {
-		return err
-	}
-	if snapshot.Material().Role.ID != crew.RoleImplementer {
-		return studio.ErrConflict
-	}
-	return nil
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
@@ -185,6 +167,13 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 }
 
 func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, error) {
+	if b.AdmissionError != nil {
+		return studio.RunManifest{}, b.AdmissionError
+	}
+	b, err := a.prepareWorkCrew(ctx, q, b)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
 	request, err := studioClaimRequest(q, material)
 	if err != nil {
 		return studio.RunManifest{}, err

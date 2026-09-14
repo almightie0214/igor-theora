@@ -12,6 +12,10 @@ import (
 )
 
 func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, w studio.WorktreeReceipt) (studio.RunManifest, *studio.ProcessToolAuthority, error) {
+	b, err := a.prepareWorkCrew(ctx, q, b)
+	if err != nil {
+		return studio.RunManifest{}, nil, err
+	}
 	var authority *studio.ProcessToolAuthority
 	if b.ProcessTools {
 		if b.BindProcess == nil {

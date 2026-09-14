@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
@@ -32,7 +33,18 @@ func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
 				want = []crew.ToolID{"source.read", "workspace.patch", "workspace.read", "workspace.write"}
 			}
 			current := crew.ConfigRevision{Registry: crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "agent", Role: role, Tools: m}}}}
-			profile, got, err := projectRole(current, role, name != "process-disabled")
+			current.Contracts = []crew.RoleContract{{Role: role}}
+			current.Routes = []crew.RoleRoutePreference{{Role: role}}
+			request, err := crew.WorkRequest(current, role, "")
+			var ceiling []string
+			for _, tool := range request.Tools {
+				ceiling = append(ceiling, string(tool))
+			}
+			var got []crew.ToolID
+			for _, tool := range studio.WorkToolNames(ceiling, name != "process-disabled") {
+				got = append(got, crew.ToolID(tool))
+			}
+			profile := request.Agent
 			slices.Sort(got)
 			if err != nil || profile != "agent" || !reflect.DeepEqual(got, want) {
 				t.Fatal("effective authority changed", profile, got, want, err)

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"runtime"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -31,6 +32,17 @@ type sessionGateScope struct {
 
 func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
 	b := node.binding
+	// Gate needs a process principal, but never opens a model admission.
+	if b.Crew.Agent == "" {
+		current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
+		if err != nil {
+			return b, err
+		}
+		b.Crew, err = crew.WorkRequest(current, crew.RoleImplementer, "")
+		if err != nil {
+			return b, err
+		}
+	}
 	command, candidate, err := s.gateCommand(ctx, q, node)
 	if err != nil {
 		return b, err

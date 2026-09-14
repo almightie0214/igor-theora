@@ -12,6 +12,7 @@ import (
 // ClaimMaterial is an owned immutable projection, available only to the exact
 // active claim. Payloads are bounded by the existing Artifact storage contract.
 type ClaimMaterial struct {
+	Work          WorkContract
 	GoalObjective string
 	TaskObjective string
 	Node          Node
@@ -26,38 +27,10 @@ type ClaimArtifact struct {
 
 // ReadClaimMaterial neither enumerates arbitrary artifacts nor grants execution
 // authority. It authenticates the complete receipt before reading fixed revisions.
-func (r Root) ReadClaimMaterial(ctx context.Context, q ExecutionRequest) (out ClaimMaterial, err error) {
-	if r.store == nil {
-		return out, ErrRuntimeUnavailable
-	}
-	s := r.store
-	s.admission.Lock()
-	defer s.admission.Unlock()
-	s.writer.Lock()
-	defer s.writer.Unlock()
-	if s.closed || s.runtime.epoch == 0 || s.runtime.epoch != q.Epoch {
-		return out, ErrStaleRun
-	}
-	conn, err := s.connection(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer conn.Close()
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	if err = authenticateMaterialClaim(ctx, tx, q); err != nil {
-		return out, err
-	}
-	out, err = readClaimDefinition(ctx, tx, q)
-	if err != nil {
-		return ClaimMaterial{}, err
-	}
-	return readClaimInputs(ctx, tx, q, out)
+func (r Root) ReadClaimMaterial(ctx context.Context, q ExecutionRequest) (ClaimMaterial, error) {
+	work, err := r.QueryWorkRequirement(ctx, q)
+	return work.Material, err
 }
-
 func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (out ClaimMaterial, err error) {
 	var raw, digest []byte
 	err = tx.QueryRowContext(ctx, `SELECT definition,content_digest FROM flow_graphs WHERE project=? AND id=? AND revision=? AND goal_id=? AND kind='task'`, q.Project, q.TaskGraph.ID, q.TaskGraph.Revision, q.Goal).Scan(&raw, &digest)
@@ -80,6 +53,7 @@ func readClaimDefinition(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (o
 		for _, node := range task.Graph.Nodes {
 			if node.ID == q.Node {
 				out.Node = node
+				out.Work = graphWorkContract(task.Graph, node)
 			}
 		}
 	}

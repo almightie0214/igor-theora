@@ -55,60 +55,23 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 	if p == nil || task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 		return DevelopmentTaskConfig{}, false, nil
 	}
-	current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(bundle.Project))
-	if err != nil {
-		return DevelopmentTaskConfig{}, false, err
-	}
+	project := crew.ProjectKey(bundle.Project)
 	out := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: p.GoExecutable,
 		InputNode: flow.NodeID(string(task.ID) + "-input"), InputExecutor: "development.input", Specification: task.Description, TriageExecutor: "development.triage"}
 	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentFix, flow.DevelopmentPublish} {
-		role := crew.RoleImplementer
-		if stage == flow.DevelopmentReview {
-			role = crew.RoleReviewer
-		} else if stage == flow.DevelopmentFix {
-			role = crew.RoleFixer
-		}
-		agent, tools, err := projectRole(current, role, p.ProcessTools)
-		if err != nil {
-			return out, false, err
-		}
 		coding := stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix
 		out.Stages[stage] = AgentBinding{ExecutorKey: "development." + string(stage), ProcessTools: coding && p.ProcessTools,
-			Crew:      crew.ResolveRequest{Project: current.Project, Agent: agent, Tools: tools},
+			AutoCrew: coding || stage == flow.DevelopmentReview, Crew: crew.ResolveRequest{Project: project},
 			Execution: studio.ExecutionScope{Scratch: p.ScratchRoot}, ContextView: "project-task", Budget: studio.BudgetSnapshot{Source: "project-execution"},
 			Progress:    studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
 			Development: &DevelopmentBinding{Stage: stage, GitRepository: p.GitRepository, WorktreeRoot: p.WorktreeRoot, IntegrationGitTarget: p.IntegrationGitTarget}}
 		if coding || stage == flow.DevelopmentReview {
 			b := out.Stages[stage]
-			b.Budget.Allocation = &budgetplan.Policy{Reference: "project-execution:" + string(current.Project)}
-			b.BudgetConductor = &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest}
+			b.Budget.Allocation = &budgetplan.Policy{Reference: "project-execution:" + string(project)}
+			b.BudgetConductor = &crew.ResolveRequest{Project: project}
 			out.Stages[stage] = b
 		}
 	}
-	out, err = projectAnalysisBindings(current, p, task, out)
+	out, err := projectAnalysisBindings(project, p, task, out)
 	return out, true, err
-}
-
-func projectRole(current crew.ConfigRevision, role crew.RoleID, process bool) (crew.AgentID, []crew.ToolID, error) {
-	agent, err := crew.SelectRoleAgent(current.Registry, role)
-	if err != nil {
-		return "", nil, err
-	}
-	p := agent.Tools
-	effective, err := crew.ResolveEffectiveTools(role, p.ToolCatalog, p.Authority, p.Scopes)
-	if err != nil {
-		return "", nil, err
-	}
-	var tools []crew.ToolID
-	for _, tool := range effective.Tools() {
-		switch tool {
-		case "workspace.read", "source.read", "workspace.write", "workspace.patch":
-			tools = append(tools, tool)
-		case "process.run":
-			if process {
-				tools = append(tools, tool)
-			}
-		}
-	}
-	return agent.ID, tools, nil
 }

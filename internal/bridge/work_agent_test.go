@@ -2,7 +2,10 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -85,6 +88,7 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	}
 	b.Crew.Revision, b.Crew.ConfigDigest = r.Revision, r.Digest
 	b.AdmissionError = errors.New("current binding unavailable; retained session remains authorized")
+	b.Crew.Project, b.ExecutorKey = "wrong-new-project", "wrong-new-executor"
 	claim.CommandID = "continued"
 	next, err := rt.root.flow.Claim(ctx, claim)
 	if err != nil || next.Request == nil {
@@ -96,5 +100,170 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	}
 	if m.Admission.Lane != old.Admission.Lane || m.Admission.CrewDigest != old.Admission.CrewDigest || m.Admission.Execution != old.Admission.Execution {
 		t.Fatal("generic continuation replaced the original session")
+	}
+}
+
+func workAdmissionFixture(t *testing.T) (*bridgeRuntime, flow.ExecutionRequest, AgentBinding, crew.PublishCommand) {
+	t.Helper()
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	harnessPublish(t, rt.root.flow)
+	q := harnessClaim(t, rt.root.flow, "work")
+	c := crewRuntimeFixture(t)
+	r, err := rt.root.crew.Publish(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := AgentBinding{ExecutorKey: q.ExecutorKey, Crew: crew.ResolveRequest{Project: c.Project, Revision: r.Revision, ConfigDigest: r.Digest, Agent: "implementer"}, Execution: studio.ExecutionScope{Workspace: t.TempDir(), ScopeDigest: [32]byte{1}}, ContextView: "original", Budget: studio.BudgetSnapshot{Source: "project"}}
+	return rt, q, b, c
+}
+
+func TestSameRunRestoresBeforeCurrentCrewAndBinding(t *testing.T) {
+	for _, change := range []string{"deleted", "role-changed"} {
+		t.Run(change, func(t *testing.T) {
+			rt, q, b, c := workAdmissionFixture(t)
+			ctx := context.Background()
+			old, err := rt.agents.admit(ctx, q, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Command, c.ExpectedRevision = "changed", b.Crew.Revision
+			if change == "deleted" {
+				c.Registry.Agents = c.Registry.Agents[1:]
+			} else {
+				c.Registry.Agents[0].Role = crew.RoleReviewer
+			}
+			if _, err = rt.root.crew.Publish(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			broken := AgentBinding{ExecutorKey: "bad", Crew: crew.ResolveRequest{Project: "bad", Agent: "absent"}, AdmissionError: errors.New("bad new binding")}
+			got, err := rt.agents.admit(ctx, q, broken)
+			if err != nil || !reflect.DeepEqual(old, got) {
+				t.Fatal("same Run reselected or rewrote admission", err)
+			}
+			q.ClaimToken = "stale"
+			if _, err = rt.agents.admit(ctx, q, broken); !errors.Is(err, flow.ErrStaleRun) {
+				t.Fatal("retained manifest bypassed current claim", err)
+			}
+		})
+	}
+}
+
+func TestAssignmentWithoutAdmissionResolvesExactCurrentEmployee(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "bad-new-choice", true: "deleted-original"}[deleted], func(t *testing.T) {
+			rt, q, b, c := workAdmissionFixture(t)
+			ctx := context.Background()
+			if _, err := rt.root.flow.AssignWorkAgent(ctx, q, flow.WorkAgent{Agent: "implementer", Role: "implementer"}); err != nil {
+				t.Fatal(err)
+			}
+			c.Command, c.ExpectedRevision = "changed", b.Crew.Revision
+			if deleted {
+				c.Registry.Agents = c.Registry.Agents[1:]
+			}
+			c.Registry.Agents = append(c.Registry.Agents, crew.Agent{ID: "replacement", Role: crew.RoleImplementer})
+			r, err := rt.root.crew.Publish(ctx, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Crew.Agent, b.Crew.Revision, b.Crew.ConfigDigest = "invalid-new-choice", r.Revision, r.Digest
+			m, err := rt.agents.admit(ctx, q, b)
+			if deleted {
+				if err == nil {
+					t.Fatal("missing original employee replaced", m)
+				}
+				if _, err = rt.agents.store.NodeRunManifest(ctx, string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+					t.Fatal("rejected selection created admission", err)
+				}
+				return
+			}
+			if err != nil || m.Admission.Lane.Agent != "implementer" {
+				t.Fatal("existing assignment was not resolved first", err)
+			}
+			request, err := rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
+			if err != nil || request.Revision != r.Revision {
+				t.Fatal("new admission did not pin observed revision", err)
+			}
+		})
+	}
+}
+
+func TestRetainedManifestDamageCannotBecomeFreshAdmission(t *testing.T) {
+	for _, damage := range []string{"json", "identity", "crew", "lane", "graph"} {
+		t.Run(damage, func(t *testing.T) {
+			rt, q, b, _ := workAdmissionFixture(t)
+			ctx := context.Background()
+			m, err := rt.agents.admit(ctx, q, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch damage {
+			case "identity":
+				m.Admission.Origin.NodeRun.RunID = "different"
+			case "crew":
+				m.Admission.CrewDigest[0] ^= 1
+			case "lane":
+				m.Admission.Lane.ID = "missing"
+			case "graph":
+				m.Admission.Origin.NodeRun.ExecutionGraph = json.RawMessage(`{"ID":"different","Revision":1,"ContentDigest":[1]}`)
+			}
+			raw, err := json.Marshal(m.Admission)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if damage == "json" {
+				raw = []byte("{")
+			}
+			if _, err = rt.database.Exec(`DROP TRIGGER studio_runs_no_update`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rt.database.Exec(`UPDATE studio_runs SET admission=? WHERE run_id=?`, raw, m.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rt.agents.admit(ctx, q, b); err == nil || errors.Is(err, sql.ErrNoRows) {
+				t.Fatal("retained damage treated as absent admission", err)
+			}
+			var stored []byte
+			if err = rt.database.QueryRow(`SELECT admission FROM studio_runs WHERE run_id=?`, m.ID).Scan(&stored); err != nil || string(stored) != string(raw) {
+				t.Fatal("retained state rewritten", err)
+			}
+		})
+	}
+}
+
+func TestRestoredAuthorRequiresCurrentAuthorityForNewRepair(t *testing.T) {
+	rt, q, b, c := workAdmissionFixture(t)
+	ctx := context.Background()
+	m, err := rt.agents.admit(ctx, q, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []crew.ToolID{"workspace.read", "workspace.write"}
+	c.Registry.Agents[0].Tools = crew.ToolPolicy{ToolCatalog: tools, Authority: crew.ToolAuthority{Agent: tools}, Scopes: crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}
+	c.Command, c.ExpectedRevision = "current-writer", b.Crew.Revision
+	r, err := rt.root.crew.Publish(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := LocalAPIServer{runtime: rt}
+	actions, err := s.currentRepairActions(ctx, m, []flow.ConflictRepairAction{flow.ConflictOriginalImplementer})
+	if err != nil || len(actions) != 1 {
+		t.Fatal("current original writer rejected", actions, err)
+	}
+	c.Command, c.ExpectedRevision = "remove-author", r.Revision
+	c.Registry.Agents = c.Registry.Agents[1:]
+	if _, err = rt.root.crew.Publish(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest); err != nil {
+		t.Fatal("removing current author blocked historical restoration", err)
+	}
+	actions, err = s.currentRepairActions(ctx, m, []flow.ConflictRepairAction{flow.ConflictOriginalImplementer})
+	if err != nil || len(actions) != 0 {
+		t.Fatal("snapshot restore granted new repair authority", actions, err)
 	}
 }

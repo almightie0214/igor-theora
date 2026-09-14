@@ -18,6 +18,7 @@ import (
 // input. Crew revisions and output mappings must be explicit, never inferred
 // from provider model names. No scheduler or Room dispatch is installed here.
 type AgentBinding struct {
+	AutoCrew bool // Project work selects through Flow requirements at fresh admission.
 	// A failed host binding still declares its execution scope for Flow coverage.
 	// Fresh admission rejects it before budget, Crew assignment or model effects.
 	AdmissionError         error `json:"-"`
@@ -140,9 +141,6 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 }
 
 func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, error) {
-	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
-		return studio.RunManifest{}, studio.ErrConflict
-	}
 	claimMaterial, err := a.root.flow.ReadClaimMaterial(ctx, q)
 	if err != nil {
 		return studio.RunManifest{}, err
@@ -150,7 +148,7 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 	if !validClaimAdmission(q) {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	if q.ResumeExisting {
+	{
 		m, err := a.resumedRunManifest(ctx, q)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return m, err
@@ -172,8 +170,16 @@ func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b Age
 // A resumed work session is authenticated above from retained owner evidence.
 // Fresh admission instead requires the current binding, budget and Crew snapshot.
 func (a *agentRuntime) admitFresh(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, request studio.NodeRunRequest) (studio.RunManifest, error) {
+	if b.ExecutorKey != q.ExecutorKey || b.Crew.Project != crew.ProjectKey(q.Project) {
+		return studio.RunManifest{}, studio.ErrConflict
+	}
 	if b.AdmissionError != nil {
 		return studio.RunManifest{}, b.AdmissionError
+	}
+	var err error
+	b, err = a.prepareWorkCrew(ctx, q, b)
+	if err != nil {
+		return studio.RunManifest{}, err
 	}
 	if err := a.bindTokenBudget(ctx, q, &b, request); err != nil {
 		return studio.RunManifest{}, err
