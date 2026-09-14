@@ -20,6 +20,8 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/recovery-store.js":      "text/javascript; charset=utf-8",
 		"/permission-model.js":    "text/javascript; charset=utf-8",
 		"/gate-restart.js":        "text/javascript; charset=utf-8",
+		"/log-text.js":            "text/javascript; charset=utf-8",
+		"/log-presentation.js":    "text/javascript; charset=utf-8",
 		"/development-session.js": "text/javascript; charset=utf-8",
 		"/rotation-settings.js":   "text/javascript; charset=utf-8", "/rotation-settings-model.js": "text/javascript; charset=utf-8",
 		"/account-settings.js": "text/javascript; charset=utf-8", "/account-settings-model.js": "text/javascript; charset=utf-8",

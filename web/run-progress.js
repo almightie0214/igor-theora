@@ -42,7 +42,7 @@ export function createProgressView(model, identity) {
         const host = text('div');
         entry = { host, dispatch: match?.[1], revision: 0, loaded: 0, pending: true, signature: '' };
         entries.set(key, entry); viewport.append(host);
-        if (!match) { host.append(text('p', eventLabel(event))); entry.pending = false; }
+        if (!match) { const message = text('p', eventLabel(event)); message.className = 'log-notice'; host.append(message); entry.pending = false; }
       }
       entry.revision = Math.max(entry.revision, event.Sequence);
     }
@@ -68,10 +68,12 @@ export function createProgressView(model, identity) {
         if (signature !== entry.signature) {
           const opened = [...entry.host.querySelectorAll('details')].map(d => d.open);
           entry.host.replaceChildren(); renderLog(entry.host, log);
-          entry.host.querySelectorAll('details').forEach((d, i) => { d.open = opened[i] || false; });
+          entry.host.querySelectorAll('details').forEach((d, i) => { if (i < opened.length) d.open = opened[i]; });
           entry.signature = signature;
         }
-        entry.loaded = entry.revision; entry.pending = !log.Response && !log.NoDispatch;
+        entry.loaded = entry.revision;
+        const calls = (log.Result?.content || []).filter(c => c.call);
+        entry.pending = (!log.Response && !log.NoDispatch) || calls.some(c => !(log.ToolResults || []).some(r => r.Call === c.call.id && ['succeeded', 'failed'].includes(r.Status)));
         position();
       }
       if (!model.agent?.More) { restoring = false; position(); }
