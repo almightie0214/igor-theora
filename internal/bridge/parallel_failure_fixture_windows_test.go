@@ -84,7 +84,7 @@ func runParallelProviderFailure(t *testing.T, status int) {
 	accounts := []studio.AccountSnapshot{one, two}
 	binding := fixtureProductionBinding(t, rt, accounts, []studio.CodexObservations{oc, tc})
 	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	bindings, resources := parallelWorkspaceBindings(t, binding)
 	batch, err := rt.agents.DispatchReady(ctx, flow.DispatchCommand{Claim: flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "parallel-failures", Resources: resources}, Concurrency: 2}, bindings)

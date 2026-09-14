@@ -49,7 +49,7 @@ func TestProductionBridgeSharedQuotaStopAndOriginalReceipt(t *testing.T) {
 	one, oc := fixtureOperatorAccount(t, rt, "one")
 	two, tc := fixtureOperatorAccount(t, rt, "two")
 	bind := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{one, two}, []studio.CodexObservations{oc, tc})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan error, 1)
@@ -156,7 +156,7 @@ func TestProductionBridgeOperatorAccountsAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	read, err := rt.agents.store.Account(ctx, one.ID)
 	if err != nil || read.CredentialRevision != one.CredentialRevision {
 		t.Fatal("grant reopen", err)

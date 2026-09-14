@@ -51,8 +51,8 @@ type agentRuntime struct {
 	next     uint64
 }
 
-func newAgentRuntime(root Root, store *studio.Store) *agentRuntime {
-	return &agentRuntime{root: root, store: store, executor: studio.NewAgentExecutor(store, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(store, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
+func newAgentRuntime(root Root) *agentRuntime {
+	return &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(root.studio, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {

@@ -56,7 +56,7 @@ func TestClaimPolicyConcurrencyChangeContinuesFixBudget(t *testing.T) {
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
 	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
 	binding.Output = flow.Port{Name: "implementation", Type: "flow.development.implementation", Version: 1}
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	b := fixDispatchBundle()
 	if _, err := rt.root.flow.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)

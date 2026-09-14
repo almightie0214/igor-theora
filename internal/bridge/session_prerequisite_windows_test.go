@@ -130,7 +130,7 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture, invalidFirst ...b
 	bind := func() {
 		rt := f.server.runtime
 		studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
-		rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+		rt.agents = newAgentRuntime(rt.root)
 	}
 	bind()
 	return bind

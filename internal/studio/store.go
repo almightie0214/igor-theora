@@ -1,3 +1,5 @@
+// Package studio owns rooms, agent lanes, model invocation, tools, and workspaces.
+// It does not decide Graph lifecycle or modify Crew authority.
 package studio
 
 import (

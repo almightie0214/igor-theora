@@ -25,7 +25,7 @@ func TestProductionNodeRunExample(t *testing.T) {
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	one, oc := fixtureOperatorAccount(t, rt, "one", 1)
 	two, tc := fixtureOperatorAccount(t, rt, "two", 1)
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	c := productionExample(t, rt, one, two, oc, tc)
 	if err = os.WriteFile(filepath.Join(c.Binding.Execution.Workspace, "x"), []byte("example fixture"), 0600); err != nil {
 		t.Fatal(err)

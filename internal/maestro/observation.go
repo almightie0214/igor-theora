@@ -6,19 +6,6 @@ import (
 	"time"
 )
 
-func superviseChildWithTimeout(
-	ctx context.Context,
-	child *childRecord,
-	logger *slog.Logger,
-	maestroLogger *slog.Logger,
-	stderr *StderrSink,
-	gracefulTimeout time.Duration,
-) error {
-	return superviseChildWithCancellation(
-		ctx, nil, child, logger, maestroLogger, stderr, gracefulTimeout,
-	)
-}
-
 func superviseChildWithCancellation(
 	ctx context.Context,
 	cancellation *generationCancellation,

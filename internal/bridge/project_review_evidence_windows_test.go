@@ -49,7 +49,7 @@ func beforeProjectReviewSubmission(t *testing.T, f *sessionFixture, before func(
 	t.Cleanup(model.Close)
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	return reviews
 }
 

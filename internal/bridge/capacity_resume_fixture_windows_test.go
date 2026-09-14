@@ -30,7 +30,7 @@ func TestProductionCapacityWaitResumesSameNodeAndAgentRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(binding.Execution.Workspace, "x"), []byte("preserved workspace"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	port := selectionReservationPort(rt.root.flow)
 	port.Availability = func(context.Context, studio.SelectionRoute) (studio.SelectionCapacity, error) {
 		return studio.SelectionCapacity{Available: false, Capacity: 2}, nil
@@ -56,7 +56,7 @@ func TestProductionCapacityWaitResumesSameNodeAndAgentRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	verifyProductionWaitResume(t, rt, binding, run, f)
 }
 func verifyProductionWaitResume(t *testing.T, rt *bridgeRuntime, b AgentBinding, run string, f *productionWireFixture) {

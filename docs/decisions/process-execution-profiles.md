@@ -8,7 +8,7 @@ Owner: Studio. 이 ADR은 process executor가 제공할 platform별 프로필, �
 
 `process.run`은 shell, interpreter, Git, build/test와 Skill script를 통해 Tool broker를 거치지 않는 효과를 만들 수 있다. Worktree, Tool 이름 필터, process group과 Windows Job Object는 적대적 코드의 파일 쓰기 격리를 보장하지 않는다. Bootstrap에서는 검증되지 않은 sandbox를 광고하는 대신 명시 승인된 trusted-local만 제공 대상으로 제한한다.
 
-현재 [studio.Root](../../internal/studio/root.go)는 빈 bootstrap 경계다. Process API, profile registry와 승인 저장소는 아직 없다. [Maestro Windows 속성](../../internal/maestro/process_windows.go)과 [Unix 속성](../../internal/maestro/process_unix.go)은 Bridge 신호 전달용이며 Studio Tool containment로 재사용했다고 간주하지 않는다. 기존 증거의 한계는 [B1 process 인계](../handoff/M2-B1-TO-B2.md#유지할-process-계약)를 따른다.
+현재 Bridge composition root는 별도의 빈 Studio bootstrap 객체 대신 [실제 Studio Store](../../internal/studio/store.go)를 보관하며, Process API·profile registry·승인 저장소도 Studio owner 아래에 구현되어 있다. [Maestro Windows 속성](../../internal/maestro/process_windows.go)과 [Unix 속성](../../internal/maestro/process_unix.go)은 Bridge 신호 전달용이며 Studio Tool containment로 재사용했다고 간주하지 않는다. 초기 B1 시점의 증거 한계는 [B1 process 인계](../handoff/M2-B1-TO-B2.md#유지할-process-계약)에 역사 기록으로 남아 있다.
 
 ## Decision
 

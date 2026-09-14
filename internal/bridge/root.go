@@ -8,18 +8,10 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-// Root is the Bridge composition root.
+// Root is the Bridge composition root. Each field is the active owner handle
+// used for one Bridge process invocation; it does not retain placeholder roots.
 type Root struct {
 	flow   flow.Root
 	crew   crew.Root
-	studio studio.Root
-}
-
-// New constructs each distinct subsystem boundary.
-func New() Root {
-	return Root{
-		flow:   flow.New(),
-		crew:   crew.New(),
-		studio: studio.New(),
-	}
+	studio *studio.Store
 }

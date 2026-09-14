@@ -62,7 +62,7 @@ func takeoverRuntime(t *testing.T) (*bridgeRuntime, AgentBinding, *time.Time, *t
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: wire})
 	account, catalog := fixtureOperatorAccount(t, rt, "takeover")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
-	rt.agents = newAgentRuntime(rt.root, rt.agents.store)
+	rt.agents = newAgentRuntime(rt.root)
 	publishProductionNodes(t, rt)
 	return rt, binding, &now, wire, account.ID
 }

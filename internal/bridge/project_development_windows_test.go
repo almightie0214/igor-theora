@@ -56,7 +56,7 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	t.Cleanup(func() { f.once.Do(func() { close(f.release) }); f.server.Close(); model.Close() })
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	return f
 }
 

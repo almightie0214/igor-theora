@@ -55,7 +55,7 @@ func (f *sessionFixture) reopen(t *testing.T) {
 	t.Cleanup(model.Close)
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 }
 
 func TestSessionGateShutdownFreshReentry(t *testing.T) {

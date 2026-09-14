@@ -139,7 +139,7 @@ func installConflictProductModel(t *testing.T, f *sessionFixture) {
 	t.Cleanup(model.Close)
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})
-	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root, f.server.runtime.agents.store)
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 }
 
 func serveProductRepairAdvice(t *testing.T, f *sessionFixture, w http.ResponseWriter, raw []byte) {

@@ -20,32 +20,6 @@ func Run(ctx context.Context, config Config, logger *slog.Logger, stderr *Stderr
 	return runSupervisor(ctx, config, logger, stderr, defaultSupervisorSettings(), dependencies)
 }
 
-func runWithGracefulTimeout(
-	ctx context.Context,
-	config Config,
-	logger *slog.Logger,
-	stderr *StderrSink,
-	gracefulTimeout time.Duration,
-) error {
-	maestroLogger := logger.With("pid", os.Getpid())
-	maestroLogger.Info("Maestro starting", "event", "maestro_starting")
-	spawnID, err := newSpawnID()
-	if err != nil {
-		return err
-	}
-	child, err := startChild(config, 1, spawnID)
-	if err != nil {
-		return err
-	}
-	childLogger := logger.With(
-		"pid", child.pid,
-		"spawn_id", child.spawnID,
-		"generation", child.generation,
-	)
-	childLogger.Info("Bridge spawned", "event", "bridge_spawned")
-	return superviseChildWithTimeout(ctx, child, childLogger, maestroLogger, stderr, gracefulTimeout)
-}
-
 func settleSupervisionObservation(
 	child *childRecord,
 	logger *slog.Logger,
@@ -60,19 +34,6 @@ func settleSupervisionObservation(
 	if observation.operatorStop {
 		return stopChild(child, logger, maestroLogger, protocolState, protocolDone, logDone, waitDone, observation, gracefulTimeout)
 	}
-	return settleObservedChild(child, logger, protocolState, protocolDone, logDone, waitDone, observation)
-}
-
-func settleChild(
-	ctx context.Context,
-	child *childRecord,
-	logger *slog.Logger,
-	protocolState *protocolSettlement,
-	protocolDone <-chan protocolResult,
-	logDone <-chan error,
-	waitDone <-chan error,
-) error {
-	observation := awaitFirstOutcome(ctx, protocolDone, logDone, waitDone)
 	return settleObservedChild(child, logger, protocolState, protocolDone, logDone, waitDone, observation)
 }
 
@@ -142,15 +103,6 @@ type childObservation struct {
 	waitRepresented  bool
 }
 
-func awaitFirstOutcome(
-	ctx context.Context,
-	protocolDone <-chan protocolResult,
-	logDone <-chan error,
-	waitDone <-chan error,
-) childObservation {
-	return awaitFirstOutcomeWithCancellation(ctx, nil, protocolDone, logDone, waitDone)
-}
-
 func awaitFirstOutcomeWithCancellation(
 	ctx context.Context,
 	cancellation *generationCancellation,
@@ -161,16 +113,6 @@ func awaitFirstOutcomeWithCancellation(
 	return awaitFirstOutcomeWithObservedHooks(
 		ctx, protocolDone, logDone, waitDone, nil, nil, cancellation,
 	)
-}
-
-func awaitFirstOutcomeWithWaitObserved(
-	ctx context.Context,
-	protocolDone <-chan protocolResult,
-	logDone <-chan error,
-	waitDone <-chan error,
-	waitObserved func(),
-) childObservation {
-	return awaitFirstOutcomeWithObservedHooks(ctx, protocolDone, logDone, waitDone, nil, waitObserved, nil)
 }
 
 func awaitFirstOutcomeWithObservedHooks(

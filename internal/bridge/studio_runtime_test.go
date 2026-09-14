@@ -19,8 +19,8 @@ func TestStudioRuntimeStopsAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rt.agents == nil || rt.agents.store == nil {
-		t.Fatal("Studio executor not composed")
+	if rt.agents == nil || rt.root.studio == nil || rt.agents.store != rt.root.studio {
+		t.Fatal("Studio owner and executor not composed from the same store")
 	}
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
