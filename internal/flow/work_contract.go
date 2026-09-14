@@ -42,7 +42,11 @@ func materialWorkContract(m ClaimMaterial) (WorkContract, error) {
 	}
 	if m.Node.ConflictRepair != nil {
 		if m.Node.ConflictRepair.Command.Action == ConflictOriginalImplementer {
-			w.Role, w.Output = "implementer", "implementation_result"
+			a := m.Node.ConflictRepair.Command.Assignment
+			if a == nil || a.Lineage.PreviousNodeRun == "" {
+				return w, ErrInvalidResult
+			}
+			w.Role, w.Output, w.RoleSourceRun = "", "", a.Lineage.PreviousNodeRun
 		}
 		return w, nil
 	}
@@ -52,7 +56,7 @@ func materialWorkContract(m ClaimMaterial) (WorkContract, error) {
 			return w, err
 		}
 		if a.Mode == OriginalImplementerResume {
-			w.Role, w.Output = "implementer", "implementation_result"
+			w.Role, w.Output, w.RoleSourceRun = "", "", a.Lineage.PreviousNodeRun
 		}
 	}
 	return w, nil

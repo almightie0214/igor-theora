@@ -44,7 +44,7 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}
-		if err := validateWorkRole(ctx, tx, q, proposed.Role); err != nil {
+		if err := validateWorkAgent(ctx, tx, q, proposed); err != nil {
 			return err
 		}
 		var goal GoalID
@@ -69,7 +69,7 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 	return
 }
 
-func validateWorkRole(ctx context.Context, tx *sql.Tx, q ExecutionRequest, role string) error {
+func validateWorkAgent(ctx context.Context, tx *sql.Tx, q ExecutionRequest, proposed WorkAgent) error {
 	m, err := readClaimDefinition(ctx, tx, q)
 	if err != nil {
 		return err
@@ -78,11 +78,14 @@ func validateWorkRole(ctx context.Context, tx *sql.Tx, q ExecutionRequest, role 
 	if err != nil {
 		return err
 	}
-	w, err := materialWorkContract(m)
+	w, err := resolveWorkContract(ctx, tx, q, m)
 	if err != nil {
 		return err
 	}
-	if w.Role != "" && w.Role != role {
+	if w.Role != "" && w.Role != proposed.Role {
+		return ErrInvalidResult
+	}
+	if w.Agent != "" && w.Agent != proposed.Agent {
 		return ErrInvalidResult
 	}
 	return nil

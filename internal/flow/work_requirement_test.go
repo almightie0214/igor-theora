@@ -3,10 +3,57 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
 )
+
+func TestOriginalAuthorCorrectionRetainsRecordedFixerRole(t *testing.T) {
+	r, source := settlementFixture(t)
+	ctx := context.Background()
+	if _, err := r.AssignWorkAgent(ctx, source, WorkAgent{Agent: "isolated-writer", Role: "fixer"}); err != nil {
+		t.Fatal(err)
+	}
+	m := ClaimMaterial{Work: WorkContract{Kind: "agent", Stage: DevelopmentFix, Role: "fixer", Output: "revised_artifact"}, Node: Node{ConflictRepair: &ConflictRepairMaterial{Command: ConflictRepairCommand{Action: ConflictOriginalImplementer, Assignment: &ConflictFixAssignment{Mode: OriginalImplementerResume, Lineage: FixLineage{PreviousNodeRun: source.RunID}}}}}}
+	var work WorkContract
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		var err error
+		work, err = resolveWorkContract(ctx, tx, source, m)
+		return err
+	})
+	if err != nil || work.Agent != "isolated-writer" || work.Role != "fixer" || work.Output != "revised_artifact" {
+		t.Fatal("original-author correction changed source Role", work, err)
+	}
+}
+
+func TestReviewCorrectionRetainsRecordedFixerRole(t *testing.T) {
+	r, source := settlementFixture(t)
+	ctx := context.Background()
+	if _, err := r.AssignWorkAgent(ctx, source, WorkAgent{Agent: "isolated-writer", Role: "fixer"}); err != nil {
+		t.Fatal(err)
+	}
+	v := ReviewVerdict{Binding: reviewFixtureBinding(), Verdict: DevelopmentChangesRequested, Findings: []ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix bug"}}}
+	a, err := NewFixAssignment(v, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "review", PreviousRun: "studio-fixer", PreviousNodeRun: source.RunID, ImplementationDigest: [32]byte{1}}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := ClaimMaterial{Work: WorkContract{Kind: "agent", Stage: DevelopmentFix, Role: "fixer", Output: "revised_artifact"}, Inputs: map[string]ClaimArtifact{"assignment": {Payload: raw}}}
+	var work WorkContract
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		var err error
+		work, err = resolveWorkContract(ctx, tx, source, m)
+		return err
+	})
+	if err != nil || work.Agent != "isolated-writer" || work.Role != "fixer" || work.Output != "revised_artifact" {
+		t.Fatal("Review correction changed original author", work, err)
+	}
+}
 
 func TestWorkRequirementPreservesRawInputBinding(t *testing.T) {
 	r, q := settlementFixture(t)

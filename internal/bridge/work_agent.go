@@ -22,14 +22,8 @@ func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest
 		return snapshot, err
 	}
 	m := snapshot.Material()
-	if work.Work.Role != "" && string(m.Role.ID) != work.Work.Role {
-		return crew.CrewSnapshot{}, fmt.Errorf("Crew Role does not match Flow work requirement")
-	}
-	if work.Work.Output != "" && string(m.Role.Output) != work.Work.Output {
-		return crew.CrewSnapshot{}, fmt.Errorf("Crew output does not match Flow work requirement")
-	}
-	if work.Assignment != nil && string(m.Role.ID) != work.Assignment.Role {
-		return crew.CrewSnapshot{}, fmt.Errorf("Crew Role does not match recorded work assignment")
+	if err := validateCrewWork(work, m); err != nil {
+		return crew.CrewSnapshot{}, err
 	}
 	assigned, err := a.root.flow.AssignWorkAgent(ctx, q, flow.WorkAgent{Agent: string(m.Agent.ID), Role: string(m.Role.ID)})
 	if err != nil {
@@ -47,7 +41,25 @@ func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest
 	if string(m.Agent.ID) != assigned.Agent || string(m.Role.ID) != assigned.Role {
 		return crew.CrewSnapshot{}, fmt.Errorf("Crew identity does not match recorded work assignment")
 	}
-	return snapshot, nil
+	return snapshot, validateCrewWork(work, m)
+}
+
+// Compare the Crew snapshot with Flow's current assignment and source-author
+// requirements before recording an assignment or admitting a returned identity.
+func validateCrewWork(work flow.WorkRequirement, m crew.SnapshotMaterial) error {
+	if work.Work.Agent != "" && string(m.Agent.ID) != work.Work.Agent {
+		return fmt.Errorf("Crew identity does not match Flow original author")
+	}
+	if work.Work.Role != "" && string(m.Role.ID) != work.Work.Role {
+		return fmt.Errorf("Crew Role does not match Flow work requirement")
+	}
+	if work.Work.Output != "" && string(m.Role.Output) != work.Work.Output {
+		return fmt.Errorf("Crew output does not match Flow work requirement")
+	}
+	if work.Assignment != nil && (flow.WorkAgent{Agent: string(m.Agent.ID), Role: string(m.Role.ID)}) != work.Assignment.WorkAgent {
+		return fmt.Errorf("Crew identity does not match recorded work assignment")
+	}
+	return nil
 }
 
 // Resolve fresh bindings only after retained admission/continuation lookup.

@@ -63,6 +63,10 @@ Studio.PlanScratch는 root/identity에서 정확한 경로를 계획하고 Alloc
 Maestro conflict는 봉인된 conflict assignment로 같은 세션 계획 경계를 사용한다. 신규 독립
 Fixer는 원 작성자의 private 세션을 선택하지 않으며, 이후 동일 Fix 재개는 자신의 세션을 유지한다.
 같은 Review의 retry는 동일 Reviewer·exact candidate packet을 유지한다.
+원 작성자 수정의 Role은 `RoleSourceRun`의 Flow 배정에서 읽는다. 원 작성자가 이전
+isolated Fixer인 경우에도 그 Fixer의 Role·output 계약을 유지하며 Implementer로 바꾸지
+않는다. Flow-only source에 직원 배정이 없으면 source reference를 유지하고 Studio의
+exact 복원을 요구한다. 이 상태를 새 직원 선택의 Role로 간주하지 않는다.
 Studio 감독이 실제 문맥 복구를 요구하고 Flow가 ledger를 검증한 continuation에서만
 새 Lane을 만들며 직원·Role·Skill·코드·소비·실패/교정 근거를 유지한다.
 

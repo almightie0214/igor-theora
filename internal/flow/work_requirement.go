@@ -19,10 +19,12 @@ type WorkRequirement struct {
 }
 
 type WorkContract struct {
-	Kind   string
-	Stage  DevelopmentStage
-	Role   string
-	Output string
+	Kind          string
+	Stage         DevelopmentStage
+	Agent         string // Only an existing original-author identity, never a new selection.
+	Role          string
+	Output        string
+	RoleSourceRun string // Original-author correction requires this retained Role.
 }
 
 type WorkAssignment struct {
@@ -52,7 +54,7 @@ func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, o
 	if err != nil {
 		return out, err
 	}
-	out.Work, err = materialWorkContract(out.Material)
+	out.Work, err = resolveWorkContract(ctx, tx, q, out.Material)
 	if err != nil {
 		return out, err
 	}
@@ -63,6 +65,43 @@ func buildWorkRequirement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, o
 	}
 	out.Digest = workRequirementDigest(out)
 	return out, nil
+}
+
+func resolveWorkContract(ctx context.Context, tx *sql.Tx, q ExecutionRequest, m ClaimMaterial) (WorkContract, error) {
+	w, err := materialWorkContract(m)
+	if err != nil || w.RoleSourceRun == "" {
+		return w, err
+	}
+	source := ExecutionRequest{Project: q.Project}
+	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,r.graph_id,r.node_id FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision WHERE r.project=? AND r.id=?`, q.Project, w.RoleSourceRun).Scan(&source.Goal, &source.Task, &source.ExecutionGraph.ID, &source.Node)
+	if errors.Is(err, sql.ErrNoRows) {
+		return w, ErrStaleRun
+	}
+	if err != nil {
+		return w, err
+	}
+	if source.Goal != q.Goal || source.Task != q.Task {
+		return w, ErrStaleRun
+	}
+	a, err := readWorkAssignment(ctx, tx, source)
+	if err != nil {
+		return w, err
+	}
+	// A Flow-only executor may have no employee assignment. The source reference
+	// still requires exact Studio restoration; it is not a fresh-selection Role.
+	if a == nil {
+		return w, nil
+	}
+	w.Agent = a.Agent
+	switch a.Role {
+	case "implementer":
+		w.Role, w.Output = a.Role, "implementation_result"
+	case "fixer":
+		w.Role, w.Output = a.Role, "revised_artifact"
+	default:
+		return w, ErrInvalidResult
+	}
+	return w, nil
 }
 
 func readWorkAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (*WorkAssignment, error) {
