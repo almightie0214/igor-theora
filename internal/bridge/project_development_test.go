@@ -41,7 +41,7 @@ func TestProjectRoleUsesCrewEffectiveAuthority(t *testing.T) {
 				ceiling = append(ceiling, string(tool))
 			}
 			var got []crew.ToolID
-			for _, tool := range studio.WorkToolNames(ceiling, name != "process-disabled") {
+			for _, tool := range studio.WorkToolNames(ceiling, "agent", name != "process-disabled") {
 				got = append(got, crew.ToolID(tool))
 			}
 			profile := request.Agent

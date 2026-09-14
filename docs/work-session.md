@@ -26,7 +26,8 @@ capacity는 업무 fingerprint에서 제외하며 기존 `resource_wait`·`capac
 claim 뒤 `AssignWorkAgent` 반환 identity도 같은 revision에서 대조한다. stage→Role/output
 요구는 Flow, Role/Tool ceiling과 직원 선택은 Crew.WorkRequest, 실제 native schema와
 process capability 교집합은 Studio.WorkToolNames가 소유한다. Bridge에 Tool whitelist를
-두지 않는다. Project stage 구성은 직원 선택을 미리 실행하지 않으며 Input/Prepare/Publish는
+두지 않는다. 봉인된 conflict/prerequisite 분석은 입력 evidence만 소비하므로 Studio가
+filesystem/process Tool을 노출하지 않는다. Project stage 구성은 직원 선택을 미리 실행하지 않으며 Input/Prepare/Publish는
 모델 직원이 필요 없다. Gate는 모델 admission 없이 실제 실행 시 process principal과
 현재 위임·권한을 검사한다.
 

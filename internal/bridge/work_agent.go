@@ -83,7 +83,7 @@ func (a *agentRuntime) prepareWorkCrew(ctx context.Context, q flow.ExecutionRequ
 			ceiling = append(ceiling, string(tool))
 		}
 		b.Crew.Tools = nil
-		for _, tool := range studio.WorkToolNames(ceiling, b.ProcessTools) {
+		for _, tool := range studio.WorkToolNames(ceiling, work.Work.Kind, b.ProcessTools) {
 			b.Crew.Tools = append(b.Crew.Tools, crew.ToolID(tool))
 		}
 	}

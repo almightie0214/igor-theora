@@ -71,6 +71,24 @@ func expectedAdmissionWork(work []WorkRequirement) map[GoalID]map[NodeID][32]byt
 	return out
 }
 
+func TestWorkRequirementRequiresInitializedRuntime(t *testing.T) {
+	ctx := context.Background()
+	r, err := Open(ctx, fileDatabase(t, storePath(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := validBundle()
+	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.QueryAdmissionWork(ctx, b.Project); !errors.Is(err, ErrRuntimeUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err = r.PlanWorkSession(ctx, b.Project, b.ID, b.Tasks[0].Graph.Nodes[0].ID); !errors.Is(err, ErrRuntimeUnavailable) {
+		t.Fatal(err)
+	}
+}
+
 func TestWorkRequirementSharedDetachedProjection(t *testing.T) {
 	ctx := context.Background()
 	r, b := previewFixture(t)
