@@ -85,6 +85,9 @@ func main() {
 	case "unknown-field":
 		fmt.Fprintf(os.Stdout, `{"unexpected":true,"type":"ready","spawn_id":%s,"seq":0}`+"\n", strconv.Quote(spawnID))
 		hold()
+	case "duplicate-field":
+		fmt.Fprintf(os.Stdout, `{"type":"ready","spawn_id":%s,"seq":7,"seq":0}`+"\n", strconv.Quote(spawnID))
+		hold()
 	case "missing-field":
 		fmt.Fprintln(os.Stdout, `{"type":"ready","seq":0}`)
 		hold()

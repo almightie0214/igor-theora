@@ -544,3 +544,11 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("fixture write failure")
 }
+
+func TestReadControlRejectsDuplicateSpawnIdentity(t *testing.T) {
+	frame := `{"type":"shutdown","spawn_id":"fedcba9876543210fedcba9876543210","spawn_id":"` + testSpawnID + `","reason":"maestro_stop"}` + "\n"
+	result := readControl(bytes.NewBufferString(frame), testSpawnID)
+	if !errors.Is(result.err, bridgewire.ErrInvalidFrame) || result.reason != "" {
+		t.Fatalf("ambiguous command accepted: %+v", result)
+	}
+}
