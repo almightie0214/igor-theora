@@ -178,7 +178,7 @@ func stoppedWaitError(err error, terminal, expectedKill bool) error {
 
 func writeShutdownCommand(child *childRecord) error {
 	return bridgewire.EncodeCommand(child.stdin, bridgewire.Command{
-		Version: bridgewire.Version,
+
 		Type:    bridgewire.CommandShutdown,
 		SpawnID: child.spawnID,
 		Reason:  bridgewire.ReasonMaestroStop,

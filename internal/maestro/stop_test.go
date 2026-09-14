@@ -300,7 +300,7 @@ func assertShutdownCommand(t *testing.T, dataDir string) bridgewire.Command {
 	if err := json.Unmarshal(contents, &command); err != nil {
 		t.Fatalf("decode shutdown command: %v", err)
 	}
-	if command.Version != bridgewire.Version || command.Type != bridgewire.CommandShutdown ||
+	if command.Type != bridgewire.CommandShutdown ||
 		command.Reason != bridgewire.ReasonMaestroStop || !bridgewire.ValidSpawnID(command.SpawnID) {
 		t.Fatalf("shutdown command = %#v", command)
 	}

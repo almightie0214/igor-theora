@@ -139,7 +139,9 @@ arguments validate
 - Shutdown은 idempotent하다. 여러 cancel 원인이 동시에 와도 resource close와 terminal frame은 한 번만 수행한다.
 - `stopped` frame은 cleanup 완료를 알리지만 process 종료의 최종 증거는 Maestro가 소유한 `Wait` result다.
 
-## 6. Parent-child control protocol v1
+## 6. Parent-child control protocol
+
+Maestro와 Bridge는 개발·정식 운영 모두 같은 변경본으로 빌드하며 함께 정상 종료한 뒤 재기동한다. 실행 중 한쪽만 교체하거나 서로 다른 변경본의 wire를 혼용하지 않는다. 고정 형식 version 필드와 호환 decoder는 두지 않으며, 각 frame은 명시된 필드만 허용한다.
 
 Maestro와 Bridge는 OS pipe를 소유 경계로 사용한다.
 
@@ -153,13 +155,13 @@ Shell, process-name lookup, localhost port discovery와 shared control file을 �
 
 ### Event
 
-모든 event는 최소한 다음 envelope를 가진다.
+모든 event는 다음 세 필드의 envelope를 가진다.
 
 ```json
-{"v":1,"type":"heartbeat","spawn_id":"<opaque>","seq":3}
+{"type":"heartbeat","spawn_id":"<opaque>","seq":3}
 ```
 
-V1 event type:
+Event type:
 
 | type | 의미 |
 | --- | --- |
@@ -170,19 +172,19 @@ V1 event type:
 
 ### Command
 
-B1 command는 하나뿐이다.
+Command는 하나뿐이다.
 
 ```json
-{"v":1,"type":"shutdown","spawn_id":"<opaque>","reason":"maestro_stop"}
+{"type":"shutdown","spawn_id":"<opaque>","reason":"maestro_stop"}
 ```
 
 - Maestro는 `crypto/rand`로 최소 128-bit `spawn_id`를 만들고 모든 frame에서 일치 여부를 검사한다.
 - `spawn_id`는 16 random bytes를 32자리 lowercase hexadecimal로 encode하며 다른 형식이나 길이는 만들지 않는다.
 - Spawn의 첫 event가 `seq: 0`이고 이후 event는 엄격히 증가한다. 정상 initialization에서는 `ready`가 첫 event지만 pre-ready shutdown에서는 `stopping`이 첫 event일 수 있다.
 - Spawn마다 새 stdout/stdin pipe와 spawn identity를 사용한다. PID가 재사용되어도 이전 child와 혼동하지 않는다.
-- Unknown protocol version/type, required field 누락, spawn mismatch, sequence regression, malformed JSON과 frame overflow는 health failure다.
+- Unknown field/type, required field 누락, spawn mismatch, sequence regression, malformed JSON과 frame overflow는 health failure다.
 - Caller cancellation과 control 처리가 경합해도 이미 판정한 malformed/mismatched command 오류를 정상 shutdown으로 낮추지 않는다. 정상 종료를 위해 로컬에서 input을 닫아 발생한 reader 종료는 외부 protocol failure와 구분한다. 정상 terminal event는 `stopping` → cleanup → `stopped` 순서이며 `stopped`만 단독 발행하지 않는다.
-- V1의 unknown optional field는 무시할 수 있지만 의미를 추측하지 않는다.
+- 명시되지 않은 필드는 거부한다. 형식 alias나 optional compatibility field를 두지 않는다.
 - 한 frame은 newline 포함 64 KiB 이하로 제한한다. Protocol/log pipe를 동시에 drain해 child가 backpressure로 멈추지 않게 한다.
 - Bridge stdout에는 protocol 외 text를 쓰지 않는다. 사용자-facing log는 stderr로 보낸다.
 
@@ -435,7 +437,7 @@ B1은 다음이 모두 확인되면 완료다.
 5. Healthy Bridge를 소유한 process handle로 종료하면 Maestro가 이전 generation을 정산하고 backoff 뒤 다른 spawn identity의 Bridge를 시작한다.
 6. Fake monotonic clock으로 restart mapping, 60초 window의 네 번째 failure가 추가 spawn 없이 `exhausted`로 전이함과 60초 연속 healthy reset을 기다림 없이 검증한다. Real process smoke는 짧은 startup/heartbeat/stop 경로만 확인하며 실제 60초 sleep에 의존하지 않는다.
 7. Invalid Bridge path는 spawn 전 Maestro exit `2`, `exec.Start` failure와 Bridge data lease/SQLite probe failure는 bounded restart 입력이 된다. 모든 경우 user-visible structured error를 남기고 ready로 보고하지 않으며 process exit contract를 고정한다.
-8. Bridge stdout의 모든 line은 protocol v1 JSON이고 두 process의 stderr log는 필수 field를 가진 JSON record로 parse된다. Valid child log는 byte-identical pass-through되고 invalid log만 bounded Maestro diagnostic으로 바뀐다. Protocol/log pipe를 동시에 대량 기록해도 deadlock이나 unbounded buffer가 없다.
+8. Bridge stdout의 모든 line은 control protocol JSON이고 두 process의 stderr log는 필수 field를 가진 JSON record로 parse된다. Valid child log는 byte-identical pass-through되고 invalid log만 bounded Maestro diagnostic으로 바뀐다. Protocol/log pipe를 동시에 대량 기록해도 deadlock이나 unbounded buffer가 없다.
 9. Bridge direct smoke와 Maestro-owned smoke가 같은 Bridge boot path를 사용한다.
 10. Flow/Crew/Studio root가 distinct package에 있고 Bridge만 세 root를 조립하며 Maestro와 subsystem package 사이에 금지된 import가 없다.
 11. M1 §3의 정식 build/direct-run seam으로 checker를 실행해 B1 production/test source를 포함한 결과가 exit `0`인지 확인한다. Build 실패와 checker exit `1/2`는 gate 실패이며 `go run`의 exit로 대신하지 않는다. Soft warning을 유지하면 M1의 Reviewer 근거 계약을 따른다.
@@ -463,7 +465,7 @@ B2는 Flow-owned schema와 Graph lifecycle만 추가한다. Maestro가 Graph tab
 
 - `M2-T01` — 두 binary entrypoint, source layout, typed Flow/Crew/Studio roots와 JSON logging baseline을 만든다. §2, §3, §4, §9–10 `{solo}`
 - `M2-T02` — data directory·runtime lock, pinned CGo-free SQLite open/probe와 Bridge resource lifetime을 직접 호출 fixture로 구현·검증한다. §4–5, §8 `{solo}`
-- `M2-T03` — bounded protocol v1 codec와 Bridge ready/heartbeat/shutdown loop를 direct Bridge fixture로 구현·검증한다. §5–6, §10 `{solo}`
+- `M2-T03` — bounded control protocol codec와 Bridge ready/heartbeat/shutdown loop를 direct Bridge fixture로 구현·검증한다. §5–6, §10 `{solo}`
 - `M2-T04` — Maestro가 shell 없이 exact Bridge를 spawn하고 identity·protocol·stderr를 동시 관찰하며 취소·오류 시 exact child 종료, 단일 Wait와 pipe reader 정리를 보장한다. §4, §6, §7.1–2, §10, §12.2–3·8 `{solo}`
 - `M2-T05` — T04의 settlement 위에 idempotent graceful stop, timeout force stop과 stop/exit race 처리를 완성한다. §7.2, §11, §12.4·12 `{solo}`
 - `M2-T08` — §19 C-005에 따라 terminal protocol과 실제 process 종료를 구분하고 terminal-first 상태에서도 operator stop의 bounded settlement를 보장한다. T05 뒤·T06 앞에 실행한다. `{solo}`
