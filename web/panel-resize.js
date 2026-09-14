@@ -37,7 +37,7 @@ export function mountPanelResize(root) {
   }
   function limits(side) {
     if (side === 'left') return [180, Math.max(180, Math.min(360, app.clientWidth - 492))];
-    return [280, Math.max(280, Math.min(560, layout.clientWidth - 372))];
+    return [280, Math.max(280, Math.min(1000, layout.clientWidth - 372))];
   }
   function refresh() {
     const narrow = matchMedia('(max-width: 700px)').matches;
