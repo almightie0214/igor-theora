@@ -40,7 +40,7 @@ func (s *developmentSession) recoverWorkspace(ctx context.Context, c sessionWork
 		return "", err
 	}
 	b, ok := configured.Stages[flow.DevelopmentImplement]
-	if !ok || b.Development == nil || b.Development.Repository != source.Repository {
+	if !ok || b.Development == nil || b.Development.GitRepository != source.Repository {
 		return "", studio.ErrConflict
 	}
 	w, err := s.restoreStoppedWorkspace(ctx, source, b.Development)
@@ -104,7 +104,7 @@ func readConfirmedDevelopmentWorkspace(ctx context.Context, recovery flow.Worksp
 	if err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
-	if sha256.Sum256(raw) != recovery.Digest || w.Origin != developmentOrigin(recovery.Source.Request) || w.Repository != d.Repository || filepath.Dir(filepath.Dir(w.Path)) != d.WorktreeRoot {
+	if sha256.Sum256(raw) != recovery.Digest || w.Origin != developmentOrigin(recovery.Source.Request) || w.GitRepository != d.GitRepository || filepath.Dir(filepath.Dir(w.Path)) != d.WorktreeRoot {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
 	return w, nil

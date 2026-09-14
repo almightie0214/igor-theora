@@ -33,16 +33,16 @@ func originalPendingHandoff(t *testing.T, handoff bool) (*Store, CodexDispatchCo
 		t.Fatal(err)
 	}
 	terminal := LoopResult{Run: c.Run, Outcome: string(ContextCapacityExceeded)}
-	if err := s.nativeExecutionReady(ctx, command); err != nil {
+	if err := s.invocationExecutionReady(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, &terminal); err != nil {
+	if err := NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, &terminal); err != nil {
 		t.Fatal(err)
 	}
 	if !handoff {
 		return s, c, original, c.Run
 	}
-	next := nativeBudgetRun(t, s, c, 2, c.Run)
+	next := preparedBudgetRun(t, s, c, 2, c.Run)
 	if _, fresh, err := s.beginLoop(ctx, LoopCommand{Lane: next.Lane, Run: next.Run}); err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}

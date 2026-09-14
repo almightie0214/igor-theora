@@ -13,13 +13,13 @@ func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q Execution
 		return nil
 	}
 	g := lineageTask(b, q.Task).Graph
-	if g.Development.IntegrationTarget == "" {
+	if g.Development.IntegrationGitTargetKey == "" {
 		return nil
 	}
 	source, _ := developmentBinding(g, q.Node)
 	var e IntegrationEntry
-	e.Project, e.Target = q.Project, g.Development.IntegrationTarget
-	err := tx.QueryRowContext(ctx, `SELECT identity FROM flow_integration_queue WHERE project=? AND goal_id=? AND task_id=? AND graph_id=? AND target=? AND branch_id=? AND round=? AND reserved=1`, q.Project, q.Goal, q.Task, g.Revision.ID, e.Target, source.BranchID, source.Round).Scan(&e.Identity)
+	e.Project, e.IntegrationGitTargetKey = q.Project, g.Development.IntegrationGitTargetKey
+	err := tx.QueryRowContext(ctx, `SELECT identity FROM flow_integration_queue WHERE project=? AND goal_id=? AND task_id=? AND graph_id=? AND integration_git_target_key=? AND branch_id=? AND round=? AND reserved=1`, q.Project, q.Goal, q.Task, g.Revision.ID, e.IntegrationGitTargetKey, source.BranchID, source.Round).Scan(&e.Identity)
 	if err != nil {
 		return err
 	}

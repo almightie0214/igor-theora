@@ -47,7 +47,7 @@ func TestIntegrationHeadChangeReceiptFailureRollsBackAllWrites(t *testing.T) {
 	if err != nil || intent.State != "unknown" {
 		t.Fatal(intent, err)
 	}
-	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.Target)
+	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.IntegrationGitTargetKey)
 	if err != nil || len(queue) != 1 || !queue[0].Reserved {
 		t.Fatal(queue, err)
 	}
@@ -101,7 +101,7 @@ func TestIntegrationHeadChangeConcurrentDuplicateCreatesOneRound(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.Target)
+	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.IntegrationGitTargetKey)
 	if err != nil || len(queue) != 2 {
 		t.Fatal(queue, err)
 	}

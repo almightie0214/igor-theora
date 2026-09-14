@@ -219,5 +219,5 @@ func supervisedProjectFixture(t *testing.T) bridge.LocalAPIConfig {
 	}
 	return bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "probe", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
-		Development: &bridge.ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: pin, GoExecutable: goPath}}
+		Development: &bridge.ProjectDevelopmentConfig{GitRepository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: pin, GoExecutable: goPath}}
 }

@@ -54,7 +54,7 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, bundle
 		return scope, nil
 	}
 	w, err := s.rt.agents.store.WorkSessionWorkspace(ctx, m)
-	if err != nil || w.Repository != b.Development.Repository {
+	if err != nil || w.GitRepository != b.Development.GitRepository {
 		return scope, errors.Join(studio.ErrConflict, err)
 	}
 	// Commit receipts live beside source; reserving only source misses those

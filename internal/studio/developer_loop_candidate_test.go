@@ -32,8 +32,8 @@ func prepareDeveloperLoop(t *testing.T, r flow.Root, repo, head string, refs map
 		if err = json.Unmarshal(m.Inputs["implementation"].Payload, &implementation); err != nil || implementation != refs[q.Task] {
 			t.Fatal("Prepare lost fixed implementation", err)
 		}
-		c := CandidateCommand{Workspace: WorktreeCommand{Origin: developerOrigin(q), Repository: repo, Root: root, Base: head}, TargetRef: strings.TrimSpace(worktreeGit(t, repo, "symbolic-ref", "HEAD")), Implementation: implementation, Strategy: CandidateStrategy}
-		c.Target = candidateTargetFixture(t, repo, c.TargetRef)
+		c := CandidateCommand{Workspace: WorktreeCommand{Origin: developerOrigin(q), GitRepository: repo, Root: root, BaseCommit: head}, IntegrationBranchRef: strings.TrimSpace(worktreeGit(t, repo, "symbolic-ref", "HEAD")), Implementation: implementation, Strategy: CandidateStrategy}
+		c.IntegrationGitTarget = candidateTargetFixture(t, repo, c.IntegrationBranchRef)
 		ref, err := PrepareCandidate(context.Background(), c, developerLease(r, q))
 		if conflict && q.Task == "A" {
 			assertDeveloperConflict(t, r, q, repo, ref, err)
@@ -93,7 +93,7 @@ func captureDeveloperFix(t *testing.T, r flow.Root, repo, base, root string, q f
 	// Assignment/Lane authority is covered by the existing Fix admission fixtures;
 	// here the local deterministic executor supplies the new immutable C only.
 	port := developerLease(r, q)
-	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: developerOrigin(q), Repository: repo, Root: root, Base: base}, port)
+	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: developerOrigin(q), GitRepository: repo, Root: root, BaseCommit: base}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,23 +142,23 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 	if err = json.Unmarshal(raw, &request); err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.AdmitReviewer(ctx, ReviewerCommand{Request: request, Crew: admission.Crew, Budget: admission.Budget, Repository: g.Workspace.Repository, Candidate: g.Candidate, Gate: ref, Specification: material.TaskObjective, Acceptance: "preserve source and fix finding", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)})
+	m, err := s.AdmitReviewer(ctx, ReviewerCommand{Request: request, Crew: admission.Crew, Budget: admission.Budget, Repository: g.Workspace.GitRepository, Candidate: g.Candidate, Gate: ref, Specification: material.TaskObjective, Acceptance: "preserve source and fix finding", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := m.Admission.Review
-	assertDeveloperPacket(t, g.Workspace.Repository, material, p, binding)
+	assertDeveloperPacket(t, g.Workspace.GitRepository, material, p, binding)
 	verdict := flow.ReviewVerdict{Version: 1, Binding: binding, Verdict: outcome, Findings: []flow.ReviewFinding{}}
 	if outcome == flow.DevelopmentChangesRequested {
 		verdict.Findings = []flow.ReviewFinding{{ID: "fix", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "Add repair evidence", Detail: "Add fixed.txt without losing the sibling content"}}
 	}
 	var integration *flow.IntegrationCandidateEvidence
 	if outcome == flow.DevelopmentReviewPassed && q.Integration != nil {
-		candidate, err := ReadCandidate(ctx, g.Workspace.Repository, p.Candidate)
+		candidate, err := ReadCandidate(ctx, g.Workspace.GitRepository, p.Candidate)
 		if err != nil {
 			t.Fatal(err)
 		}
-		integration = &flow.IntegrationCandidateEvidence{Binding: binding, Target: candidate.Target.Key, TargetRef: candidate.Target.Ref, ImplementationCommit: p.Implementation.Commit, PrepareRun: candidate.Preparation.RunID}
+		integration = &flow.IntegrationCandidateEvidence{Binding: binding, IntegrationGitTargetKey: candidate.IntegrationGitTarget.RepositoryRefKey, IntegrationBranchRef: candidate.IntegrationGitTarget.BranchRef, ImplementationCommit: p.Implementation.Commit, PrepareRun: candidate.Preparation.RunID}
 	}
 	c, a, receipt := developerLoopSettle(t, r, q, string(outcome), verdict, integration)
 	if outcome == flow.DevelopmentReviewPassed && receipt.Expansion.ParkReason != "integration_readiness_required" {

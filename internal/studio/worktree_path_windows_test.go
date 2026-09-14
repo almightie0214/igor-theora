@@ -23,13 +23,13 @@ func TestWorktreeWindowsUnsupportedPathHasNoAllocationEffects(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatal("intent created before preflight", entries, err)
 	}
-	if refs := strings.TrimSpace(worktreeGit(t, c.Repository, "for-each-ref", "--format=%(refname)", "refs/heads/studio/")); refs != "" {
+	if refs := strings.TrimSpace(worktreeGit(t, c.GitRepository, "for-each-ref", "--format=%(refname)", "refs/heads/studio/")); refs != "" {
 		t.Fatal("branch created", refs)
 	}
 }
 
 func TestWorktreeWindowsPathBudgetCountsUTF8(t *testing.T) {
-	r := WorktreeReceipt{Repository: `C:\repo`, Path: filepath.Join(`C:\repo`, strings.Repeat("가", 72))}
+	r := WorktreeReceipt{GitRepository: `C:\repo`, Path: filepath.Join(`C:\repo`, strings.Repeat("가", 72))}
 	if _, err := worktreeAddPath(r); err == nil {
 		t.Fatal("UTF-8 byte limit ignored")
 	}

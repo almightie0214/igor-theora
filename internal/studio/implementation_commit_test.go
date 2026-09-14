@@ -23,7 +23,7 @@ func TestCommitImplementationCreatesExactArtifactAndFencesReplay(t *testing.T) {
 	base := strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD"))
 	origin := WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "implement", RunID: "run", Epoch: 1, ClaimToken: "token"}
 	lease := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
-	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: origin, Repository: repo, Root: candidateTempDir(t), Base: base}, lease)
+	w, err := AllocateWorktree(context.Background(), WorktreeCommand{Origin: origin, GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base}, lease)
 	if err != nil {
 		t.Fatal(err)
 	}

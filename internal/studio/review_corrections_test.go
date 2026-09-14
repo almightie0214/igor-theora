@@ -27,7 +27,7 @@ func TestCorrectionSubmissionAndDurableReviewerEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := NativeTurn{Output: &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source"}}
+	turn := InvocationTurn{Output: &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source"}}
 	if err = s.verifyCorrectionSubmission(ctx, m.Admission.Lane, m.ID, "response", &turn); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestCorrectionSubmissionAndDurableReviewerEvidence(t *testing.T) {
 		t.Fatal("missing dispositions completed the work")
 	}
 	output := &LoopOutput{Contract: "implementation_result", Summary: "verified", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "rejected", Evidence: "exact source and test contradict the finding"}}}
-	turn = NativeTurn{Output: output}
+	turn = InvocationTurn{Output: output}
 	if err = s.verifyCorrectionSubmission(ctx, m.Admission.Lane, m.ID, "response-valid", &turn); err != nil || turn.Output == nil {
 		t.Fatal(err)
 	}

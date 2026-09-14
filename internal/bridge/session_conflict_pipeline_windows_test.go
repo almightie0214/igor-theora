@@ -94,7 +94,7 @@ func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.Integrati
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		entries, err := f.server.runtime.root.flow.QueryIntegrationQueue(context.Background(), source.Target)
+		entries, err := f.server.runtime.root.flow.QueryIntegrationQueue(context.Background(), source.IntegrationGitTargetKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("cd", 32), Title: "Resolve the local conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "prefer target content on conflict", Content: "Initially implement source.txt; if target changes conflict, retain the target content and pass independent review."}}}
-	command, problems := authorGoal(draft, f.target.Key, f.session.API.AuthorityRevision)
+	command, problems := authorGoal(draft, f.target.RepositoryRefKey, f.session.API.AuthorityRevision)
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
@@ -308,14 +308,14 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 
 func advanceConflictTarget(t *testing.T, f *sessionFixture) {
 	t.Helper()
-	repo := f.session.API.Development.Repository
+	repo := f.session.API.Development.GitRepository
 	if err := os.WriteFile(filepath.Join(repo, "source.txt"), []byte("target\n"), 0600); err != nil {
 		t.Error(err)
 		return
 	}
 	developmentGit(t, repo, "add", "source.txt")
 	developmentGit(t, repo, "commit", "-qm", "parallel target input")
-	developmentGit(t, repo, "push", f.target.Repository, "HEAD:"+f.target.Ref)
+	developmentGit(t, repo, "push", f.target.GitRepository, "HEAD:"+f.target.BranchRef)
 }
 
 func waitSessionConflict(t *testing.T, f *sessionFixture) flow.IntegrationConflictNotification {
@@ -365,7 +365,7 @@ func sessionProposal(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAc
 		for _, node := range task.Graph.Nodes {
 			if m := node.ConflictAnalysis; m != nil {
 				n, e := m.Source, m.Source.Evidence
-				return crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "retain target contents", SourceNotification: n.Identity, ExpectedRevision: m.ExpectedRevision.Revision, Target: n.Target, Head: e.Head, Implementation: e.ImplementationCommit, MergeBases: e.MergeBases, EvidenceReference: e.Reference.Object, EffectState: e.Effect, Action: crew.RepairAction(mode), Rationale: "the task accepts target contents for conflict"}
+				return crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "retain target contents", SourceNotification: n.Identity, ExpectedRevision: m.ExpectedRevision.Revision, Target: n.IntegrationGitTargetKey, Head: e.Head, Implementation: e.ImplementationCommit, MergeBases: e.MergeBases, EvidenceReference: e.Reference.Object, EffectState: e.Effect, Action: crew.RepairAction(mode), Rationale: "the task accepts target contents for conflict"}
 			}
 		}
 	}
@@ -409,7 +409,7 @@ func applySessionRepair(t *testing.T, f *sessionFixture, n flow.IntegrationConfl
 		}
 	}
 	policy := f.bundle.Tasks[0].Graph.Development.ConflictRepair
-	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.Target, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference, Action: mode, Reason: "explicit fixture policy"}
+	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference, Action: mode, Reason: "explicit fixture policy"}
 	c.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: p.AcceptedRun, PreviousRun: string(previous.ID), PreviousNodeRun: previous.Admission.Origin.NodeRun.RunID, ImplementationDigest: digest}}
 	raw, _ := json.Marshal(c)
 	c.Digest = sha256.Sum256(raw)
@@ -445,10 +445,10 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 	if mode == flow.ConflictIsolatedFixer && fixed.Admission.Execution.Workspace == old.Admission.Execution.Workspace {
 		t.Fatal("isolated repair shared workspace")
 	}
-	if body := developmentGit(t, f.target.Repository, "show", f.target.Ref+":source.txt"); body != "target" {
+	if body := developmentGit(t, f.target.GitRepository, "show", f.target.BranchRef+":source.txt"); body != "target" {
 		t.Fatal("resolved content not published", body)
 	}
-	if body := developmentGit(t, f.session.API.Development.Repository, "show", n.Evidence.ImplementationCommit+":source.txt"); body != "implementation" {
+	if body := developmentGit(t, f.session.API.Development.GitRepository, "show", n.Evidence.ImplementationCommit+":source.txt"); body != "implementation" {
 		t.Fatal("original immutable result changed", body)
 	}
 	if state.Tasks[n.Task] != flow.TaskSucceeded {

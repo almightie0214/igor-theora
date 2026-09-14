@@ -82,7 +82,7 @@ func (s *LocalAPIServer) validatePrerequisiteSource(ctx context.Context, n flow.
 	if err != nil {
 		return err
 	}
-	if workspace.Repository != scope.Repository {
+	if workspace.GitRepository != scope.GitRepository {
 		return flow.ErrPrerequisite
 	}
 	return nil

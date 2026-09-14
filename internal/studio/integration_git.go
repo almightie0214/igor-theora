@@ -12,12 +12,12 @@ import (
 )
 
 func validateIntegrationBareRepository(ctx context.Context, target IntegrationGitTarget) error {
-	identity, err := integrationDirectoryIdentity(target.Repository)
-	if err != nil || target.Identity == "" || identity != target.Identity || target.Kind != "local" || target.Key == "" {
+	identity, err := integrationDirectoryIdentity(target.GitRepository)
+	if err != nil || target.Identity == "" || identity != target.Identity || target.Kind != "local" || target.RepositoryRefKey == "" {
 		return errors.New("pinned integration repository identity changed or missing")
 	}
-	path, err := physicalDirectory(target.Repository)
-	if err != nil || path != target.Repository {
+	path, err := physicalDirectory(target.GitRepository)
+	if err != nil || path != target.GitRepository {
 		return errors.New("pinned physical integration repository required")
 	}
 	bare, err := worktreeCommand(ctx, path, "rev-parse", "--is-bare-repository")
@@ -38,17 +38,17 @@ func validateIntegrationRepository(ctx context.Context, target IntegrationGitTar
 	if err := validateIntegrationCheckoutFence(target); err != nil {
 		return err
 	}
-	if !strings.HasPrefix(target.Ref, "refs/heads/") {
+	if !strings.HasPrefix(target.BranchRef, "refs/heads/") {
 		return errors.New("full integration branch required")
 	}
-	if _, err := worktreeCommand(ctx, target.Repository, "check-ref-format", target.Ref); err != nil {
+	if _, err := worktreeCommand(ctx, target.GitRepository, "check-ref-format", target.BranchRef); err != nil {
 		return err
 	}
 	return integrationDirectRef(ctx, target)
 }
 
 func integrationDirectRef(ctx context.Context, target IntegrationGitTarget) error {
-	cmd := newWorktreeGitCommand(ctx, target.Repository, "symbolic-ref", "--quiet", "--no-recurse", target.Ref)
+	cmd := newWorktreeGitCommand(ctx, target.GitRepository, "symbolic-ref", "--quiet", "--no-recurse", target.BranchRef)
 	_, err := runWorktreeGit(cmd)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
@@ -66,7 +66,7 @@ func updateIntegrationRef(ctx context.Context, c PublishIntegrationCommand) (raw
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	cmd := newWorktreeGitCommand(ctx, c.Target.Repository, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--stdin")
+	cmd := newWorktreeGitCommand(ctx, c.IntegrationGitTarget.GitRepository, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--stdin")
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic
 	input, err := cmd.StdinPipe()
@@ -94,14 +94,14 @@ func runIntegrationTransaction(ctx context.Context, c PublishIntegrationCommand,
 	if err := integrationTransactionStep(input, output, "start\n", "start: ok\n"); err != nil {
 		return err
 	}
-	prepare := "option no-deref\nupdate " + c.Target.Ref + " " + c.Admission.Commit + " " + c.Admission.Head + "\nprepare\n"
+	prepare := "option no-deref\nupdate " + c.IntegrationGitTarget.BranchRef + " " + c.Admission.Commit + " " + c.Admission.Head + "\nprepare\n"
 	if err := integrationTransactionStep(input, output, prepare, "prepare: ok\n"); err != nil {
 		return err
 	}
-	if err := validateIntegrationBareRepository(ctx, c.Target); err != nil {
+	if err := validateIntegrationBareRepository(ctx, c.IntegrationGitTarget); err != nil {
 		return err
 	}
-	if err := integrationDirectRef(ctx, c.Target); err != nil {
+	if err := integrationDirectRef(ctx, c.IntegrationGitTarget); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

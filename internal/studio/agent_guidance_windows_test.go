@@ -105,7 +105,7 @@ func assertGuidanceWire(t *testing.T, wire guidanceWire, guidance string) {
 	}
 }
 
-func TestNativeProgressGuidancePreservesStopControls(t *testing.T) {
+func TestAgentProgressGuidancePreservesStopControls(t *testing.T) {
 	for _, stop := range []string{"cancel"} {
 		t.Run(stop, func(t *testing.T) {
 			s, c := nativeHTTPFixture(t)
@@ -117,7 +117,7 @@ func TestNativeProgressGuidancePreservesStopControls(t *testing.T) {
 				fmt.Fprint(w, codecStream())
 			}))
 			defer server.Close()
-			dispatch := nativeBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
+			dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return nil })
 			controlled := func(ctx context.Context, request InvocationRequest) (string, error) {
 				id, err := dispatch(ctx, request)
 				if stop == "cancel" && count == 10 {
@@ -126,7 +126,7 @@ func TestNativeProgressGuidancePreservesStopControls(t *testing.T) {
 				return id, err
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "guidance-controls", WindowSteps: 2}}
-			result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, command, c.Request, controlled)
+			result, err := NewAgentExecutor(s, ReservationPort{}).ExecutePreparedRun(ctx, command, c.Request, controlled)
 			if count != 10 {
 				t.Fatalf("stopped at %d instead of explicit control: %v", count, err)
 			}

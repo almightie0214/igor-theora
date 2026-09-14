@@ -54,7 +54,7 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 	if err := port.Validate(ctx, r.Origin, r.Path); err != nil {
 		return ImplementationReference{}, err
 	}
-	command := WorktreeCommand{Origin: r.Origin, Repository: r.Repository, Root: filepath.Dir(filepath.Dir(r.Path)), Base: r.Base}
+	command := WorktreeCommand{Origin: r.Origin, GitRepository: r.GitRepository, Root: filepath.Dir(filepath.Dir(r.Path)), BaseCommit: r.BaseCommit}
 	expected, slot, err := planWorktree(ctx, command)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -74,13 +74,13 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 		return ImplementationReference{}, err
 	}
 	o := r.Origin
-	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.Base, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}}
+	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}}
 	// Recheck after resolving metadata. Exclusive lease/quiescence, not polling,
 	// is the concurrency guarantee against source writers during capture.
 	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {
 		return ImplementationReference{}, err
 	}
-	return retainImplementation(ctx, r.Repository, a)
+	return retainImplementation(ctx, r.GitRepository, a)
 }
 
 // ReadImplementation reopens exact retained evidence without consulting mutable

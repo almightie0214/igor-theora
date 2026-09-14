@@ -124,7 +124,7 @@ func validateSelectedCodexRequest(selection SelectionReceipt, r InvocationReques
 }
 
 // ComposeCodexRequest resolves immutable route and Tool authority into the common
-// request before context projection/ExecuteNative. It never runs an invocation.
+// request before context projection/ExecutePreparedRun. It never runs an invocation.
 type CodexRequestInput struct {
 	Instructions []string
 	Content      []InvocationContent
@@ -156,7 +156,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 	}
 	input.OutputContract = material.Role.Output
 	if input.OutputContract != "token_assessment" {
-		input.Tools, err = s.NativeTools(ctx, lane, run)
+		input.Tools, err = s.InvocationTools(ctx, lane, run)
 	}
 	if err != nil {
 		return input, err

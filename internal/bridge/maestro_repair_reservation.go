@@ -42,7 +42,7 @@ func (s *LocalAPIServer) settleRepairReservation(ctx context.Context, c flow.Con
 }
 
 func repairReleaseSourceMatches(c flow.ConflictRepairCommand, n flow.IntegrationConflictNotification, a flow.ConflictAnalysisQuery) bool {
-	if n.Project != c.Project || n.Goal != c.Goal || n.Task != c.Task || n.Target != c.Target || n.Revision != c.SourceRevision {
+	if n.Project != c.Project || n.Goal != c.Goal || n.Task != c.Task || n.IntegrationGitTargetKey != c.Target || n.Revision != c.SourceRevision {
 		return false
 	}
 	if n.EffectState != "settled" || c.Action != flow.ConflictReprepare && c.ExpectedHead != n.Evidence.Head {

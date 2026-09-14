@@ -74,7 +74,7 @@ func TestGateCancellationRetainsStoppedEvidence(t *testing.T) {
 	if err != nil || a.Outcome != StructuralGateOperationalFailure || a.Error != context.Canceled.Error() {
 		t.Fatal(a.Error, err)
 	}
-	confirmed, err := ConfirmStructuralGateStopped(context.Background(), c.Execution.Scratch, c.Workspace.Repository, c.Candidate)
+	confirmed, err := ConfirmStructuralGateStopped(context.Background(), c.Execution.Scratch, c.Workspace.GitRepository, c.Candidate)
 	if err != nil || confirmed != ref {
 		t.Fatal(confirmed, err)
 	}
@@ -89,7 +89,7 @@ func TestGateCancellationRetainsStoppedEvidence(t *testing.T) {
 	if err = os.Remove(ref.Path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ConfirmStructuralGateStopped(context.Background(), c.Execution.Scratch, c.Workspace.Repository, c.Candidate); err == nil {
+	if _, err = ConfirmStructuralGateStopped(context.Background(), c.Execution.Scratch, c.Workspace.GitRepository, c.Candidate); err == nil {
 		t.Fatal("intent alone confirmed")
 	}
 }

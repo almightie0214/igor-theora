@@ -76,7 +76,7 @@ func TestConfirmationFollowsBudgetHeadHandoff(t *testing.T) {
 	if err := s.saveLoop(ctx, &terminal); err != nil {
 		t.Fatal(err)
 	}
-	next := nativeBudgetRun(t, s, c, 3, c.Run)
+	next := preparedBudgetRun(t, s, c, 3, c.Run)
 	if _, fresh, err := s.beginLoop(ctx, LoopCommand{Lane: next.Lane, Run: next.Run}); err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}

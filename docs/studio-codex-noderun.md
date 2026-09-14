@@ -18,8 +18,8 @@ The live owner prepares candidate grants before selection. It reserves exactly
 `<Run>-inv-1` / `<Run>-inv-1-http`, composes the request from immutable Crew
 material, projects protected Flow objectives/inputs and unresolved Tool effects,
 and publishes the exact ContextView. A compare-and-swap binds that view's common
-digest to the fenced loop. It then enters the same native turn engine used by
-`ExecuteNative`, reusing the first selection/reservation without selecting again.
+digest to the fenced loop. It then enters the same Agent turn engine used by
+`ExecutePreparedRun`, reusing the first selection/reservation without selecting again.
 
 Later turns resolve current candidates and reserve independently under the policy
 captured at Run admission. Fixed roles stay fixed; pools remain constrained;

@@ -38,7 +38,7 @@ func TestTokenFormatCorrectionContinuesAfterElapsedTelemetry(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if err := s.recordCodexElapsed(ctx, c.Run, 60000); err != nil {
+		if err := s.recordRunElapsed(ctx, c.Run, 60000); err != nil {
 			t.Error(err)
 		}
 		stream := tokenAssessmentStream(checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1))

@@ -107,7 +107,7 @@ func ReadPreparationFailure(ctx context.Context, c CandidateCommand) (Preparatio
 	if err != nil || json.Unmarshal(raw, &ref) != nil {
 		return e, errors.New("failure receipt incomplete; reconciliation required")
 	}
-	e, err = ReadPreparationFailureReference(ctx, r.Repository, ref)
+	e, err = ReadPreparationFailureReference(ctx, r.GitRepository, ref)
 	if err != nil {
 		return e, err
 	}
@@ -118,7 +118,7 @@ func ReadPreparationFailure(ctx context.Context, c CandidateCommand) (Preparatio
 }
 
 func validateFailureCommand(e PreparationFailureEvidence, c CandidateCommand, r WorktreeReceipt) error {
-	if e.Head != c.Workspace.Base || e.TargetRef != c.TargetRef || e.Implementation != c.Implementation || e.Strategy != c.Strategy || e.Workspace.Origin != c.Workspace.Origin || e.Workspace.Path != r.Path {
+	if e.Head != c.Workspace.BaseCommit || e.IntegrationBranchRef != c.IntegrationBranchRef || e.Implementation != c.Implementation || e.Strategy != c.Strategy || e.Workspace.Origin != c.Workspace.Origin || e.Workspace.Path != r.Path {
 		return ErrConflict
 	}
 	return nil

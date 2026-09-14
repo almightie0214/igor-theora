@@ -34,7 +34,7 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
 		return out, err
 	}
-	if !validIntegrationTarget(c.BudgetReference) {
+	if !validIntegrationKey(c.BudgetReference) {
 		return out, ErrResumeDenied
 	}
 	digest := commandDigest("integration_reentry", c)
@@ -108,7 +108,7 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 func validateIntegrationReentryEffects(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand, g ExecutionGraph) error {
 	var e IntegrationEntry
 	e.Identity, e.Project = c.Reservation, c.Project
-	if err := tx.QueryRowContext(ctx, "SELECT target FROM flow_integration_queue WHERE identity=? AND project=?", c.Reservation, c.Project).Scan(&e.Target); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT integration_git_target_key FROM flow_integration_queue WHERE identity=? AND project=?", c.Reservation, c.Project).Scan(&e.IntegrationGitTargetKey); err != nil {
 		return err
 	}
 	out, err := integrationReservationEffects(ctx, tx, e, g)

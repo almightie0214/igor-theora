@@ -19,7 +19,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	if http == nil || http.store != e.store || route.Protocol != CodexProtocol || c.MaxOutputTokens != 0 || c.NativeRequestDigest != "" || c.CodexComposition {
 		return r, ErrUnavailable
 	}
-	if m.Admission.Origin.Kind != OriginNodeRun || !validNativeProgress(c.Progress) {
+	if m.Admission.Origin.Kind != OriginNodeRun || !validAgentProgress(c.Progress) {
 		return r, ErrConflict
 	}
 	if err := e.bindExecutionClaim(ctx, &c, m); err != nil {
@@ -54,7 +54,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	if m.Admission.Budget.Allocation != nil {
 		if stopped, err := e.admitWorkerTurn(ctx, c, &InvocationRequest{}, &r); stopped || err != nil {
 			if stopped {
-				err = e.finishNativeLoop(ctx, c, &r)
+				err = e.finishAgentLoop(ctx, c, &r)
 			}
 			return r, err
 		}
@@ -65,7 +65,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	if err != nil || view.State != "ready" {
 		if errors.Is(err, ErrAccountUnavailable) {
 			r.InvocationOrdinal++
-			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
+			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				return r, saveErr
 			}
 			waitErr := e.store.suspendLoop(caller, c, InvocationRequest{}, &r, err)
@@ -80,7 +80,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	r.ContextView = view.ID
 	finish := func(ctx context.Context, c LoopCommand, r *LoopResult) error {
 		if r.Outcome != "waiting" {
-			if err := e.store.recordCodexElapsed(ctx, c.Run, budget.elapsed()); err != nil {
+			if err := e.store.recordRunElapsed(ctx, c.Run, budget.elapsed()); err != nil {
 				return err
 			}
 		}
@@ -89,13 +89,13 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 			*r = closed
 			return err
 		}
-		return e.finishNativeLoop(caller, c, r)
+		return e.finishAgentLoop(caller, c, r)
 	}
 	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected}
-	return e.executeNativeLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
+	return e.executeAgentLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
 }
 
-func validNativeProgress(p ProgressPolicy) bool {
+func validAgentProgress(p ProgressPolicy) bool {
 	return p.Revision != "" && p.WindowSteps > 0 && p.WindowSteps <= 1<<32
 }
 
@@ -136,7 +136,7 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor, r LoopResult, elapsed uint64, cause error) (LoopResult, error) {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := e.store.recordCodexElapsed(persist, c.Run, elapsed); err != nil {
+	if err := e.store.recordRunElapsed(persist, c.Run, elapsed); err != nil {
 		return r, err
 	}
 	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, selectionFailureReasons(cause))

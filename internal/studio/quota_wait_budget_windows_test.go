@@ -18,7 +18,7 @@ func TestCapacityWaitRetainsElapsedTelemetryWithoutTerminal(t *testing.T) {
 	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" {
 		t.Fatal(first.Outcome, err)
 	}
-	if err := s.recordCodexElapsed(context.Background(), command.Run, 86400000); err != nil {
+	if err := s.recordRunElapsed(context.Background(), command.Run, 86400000); err != nil {
 		t.Fatal(err)
 	}
 	result, err := executor.ExecuteCodex(context.Background(), command, http)

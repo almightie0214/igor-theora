@@ -10,14 +10,16 @@ import (
 
 func TestIntegrationStagingRejectsBindingsAndFences(t *testing.T) {
 	c := publishFixture(t, "diverged")
-	base := StageIntegrationCommand{Repository: c.Repository, Target: c.Target, Candidate: c.Admission.Candidate}
+	base := StageIntegrationCommand{SourceGitRepository: c.SourceGitRepository, IntegrationGitTarget: c.IntegrationGitTarget, Candidate: c.Admission.Candidate}
 	for name, mutate := range map[string]func(*StageIntegrationCommand){
-		"key":             func(s *StageIntegrationCommand) { s.Target.Key = "foreign" },
-		"ref":             func(s *StageIntegrationCommand) { s.Target.Ref = "refs/heads/other" },
-		"identity":        func(s *StageIntegrationCommand) { s.Target.Identity = "replacement" },
-		"same-repository": func(s *StageIntegrationCommand) { s.Target.Repository = s.Repository },
-		"other-target":    func(s *StageIntegrationCommand) { s.Target = candidateTargetFixture(t, s.Repository, s.Target.Ref) },
-		"candidate":       func(s *StageIntegrationCommand) { s.Candidate.Digest[0] ^= 1 },
+		"key":             func(s *StageIntegrationCommand) { s.IntegrationGitTarget.RepositoryRefKey = "foreign" },
+		"ref":             func(s *StageIntegrationCommand) { s.IntegrationGitTarget.BranchRef = "refs/heads/other" },
+		"identity":        func(s *StageIntegrationCommand) { s.IntegrationGitTarget.Identity = "replacement" },
+		"same-repository": func(s *StageIntegrationCommand) { s.IntegrationGitTarget.GitRepository = s.SourceGitRepository },
+		"other-target": func(s *StageIntegrationCommand) {
+			s.IntegrationGitTarget = candidateTargetFixture(t, s.SourceGitRepository, s.IntegrationGitTarget.BranchRef)
+		},
+		"candidate": func(s *StageIntegrationCommand) { s.Candidate.Digest[0] ^= 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := base
@@ -27,7 +29,7 @@ func TestIntegrationStagingRejectsBindingsAndFences(t *testing.T) {
 			}
 		})
 	}
-	fence := filepath.Join(c.Target.Repository, "worktrees")
+	fence := filepath.Join(c.IntegrationGitTarget.GitRepository, "worktrees")
 	if err := os.WriteFile(fence, []byte("unknown publish"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +48,7 @@ func TestIntegrationStagingCancellationAndHeadChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := StageIntegrationCommand{Repository: c.Workspace.Repository, Target: c.Target, Candidate: ref}
+	s := StageIntegrationCommand{SourceGitRepository: c.Workspace.GitRepository, IntegrationGitTarget: c.IntegrationGitTarget, Candidate: ref}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if err = StageIntegrationCandidate(cancelled, s); err == nil {
@@ -55,28 +57,28 @@ func TestIntegrationStagingCancellationAndHeadChange(t *testing.T) {
 	if err = StageIntegrationCandidate(ctx, s); err != nil {
 		t.Fatal("object-only retry failed", err)
 	}
-	a, err := ReadCandidate(ctx, s.Repository, ref)
+	a, err := ReadCandidate(ctx, s.SourceGitRepository, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	worktreeGit(t, s.Target.Repository, "update-ref", s.Target.Ref, a.Commit, a.Head)
+	worktreeGit(t, s.IntegrationGitTarget.GitRepository, "update-ref", s.IntegrationGitTarget.BranchRef, a.Commit, a.Head)
 	if err = StageIntegrationCandidate(ctx, s); err == nil {
 		t.Fatal("changed H accepted")
 	}
 	if _, err = PrepareCandidate(ctx, c, port); err == nil {
 		t.Fatal("old H reused")
 	}
-	worktreeGit(t, s.Target.Repository, "symbolic-ref", s.Target.Ref, "refs/heads/alias")
+	worktreeGit(t, s.IntegrationGitTarget.GitRepository, "symbolic-ref", s.IntegrationGitTarget.BranchRef, "refs/heads/alias")
 	if err = StageIntegrationCandidate(ctx, s); err == nil {
 		t.Fatal("symbolic target accepted")
 	}
 }
 
-func TestIntegrationTargetReplacementAndSourceAlias(t *testing.T) {
+func TestIntegrationGitTargetReplacementAndSourceAlias(t *testing.T) {
 	c, port, _ := candidateFixture(t, "diverged")
 	ctx := context.Background()
-	old := c.Target.Repository + "-old"
-	if err := os.Rename(c.Target.Repository, old); err != nil {
+	old := c.IntegrationGitTarget.GitRepository + "-old"
+	if err := os.Rename(c.IntegrationGitTarget.GitRepository, old); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -84,19 +86,19 @@ func TestIntegrationTargetReplacementAndSourceAlias(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := os.Mkdir(c.Target.Repository, 0700); err != nil {
+	if err := os.Mkdir(c.IntegrationGitTarget.GitRepository, 0700); err != nil {
 		t.Fatal(err)
 	}
-	worktreeGit(t, c.Target.Repository, "clone", "--bare", "--no-hardlinks", old, ".")
+	worktreeGit(t, c.IntegrationGitTarget.GitRepository, "clone", "--bare", "--no-hardlinks", old, ".")
 	if _, err := PrepareCandidate(ctx, c, port); err == nil {
 		t.Fatal("replacement accepted")
 	}
-	c.Target = candidateTargetFixture(t, c.Workspace.Repository, c.TargetRef)
+	c.IntegrationGitTarget = candidateTargetFixture(t, c.Workspace.GitRepository, c.IntegrationBranchRef)
 	linked, err := AllocateWorktree(ctx, c.Workspace, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Workspace.Repository = linked.Path
+	c.Workspace.GitRepository = linked.Path
 	if _, err = PrepareCandidate(ctx, c, port); err == nil {
 		t.Fatal("linked source accepted")
 	}
@@ -106,8 +108,8 @@ func TestIntegrationStagingRejectsCopiedSource(t *testing.T) {
 	c := publishFixture(t, "diverged")
 	ctx := context.Background()
 	// A new checkout at the same pathname has the same objects, not the same identity.
-	old := c.Repository + "-old"
-	if err := os.Rename(c.Repository, old); err != nil {
+	old := c.SourceGitRepository + "-old"
+	if err := os.Rename(c.SourceGitRepository, old); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -115,10 +117,10 @@ func TestIntegrationStagingRejectsCopiedSource(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := os.CopyFS(c.Repository, os.DirFS(old)); err != nil {
+	if err := os.CopyFS(c.SourceGitRepository, os.DirFS(old)); err != nil {
 		t.Fatal(err)
 	}
-	stage := StageIntegrationCommand{Repository: c.Repository, Target: c.Target, Candidate: c.Admission.Candidate}
+	stage := StageIntegrationCommand{SourceGitRepository: c.SourceGitRepository, IntegrationGitTarget: c.IntegrationGitTarget, Candidate: c.Admission.Candidate}
 	if err := StageIntegrationCandidate(ctx, stage); err == nil {
 		t.Fatal("copied source adopted")
 	}
@@ -130,25 +132,25 @@ func TestIntegrationStagingRejectsCopiedSource(t *testing.T) {
 func TestCandidateHeadChangesAfterObservation(t *testing.T) {
 	c, port, _ := candidateFixture(t, "diverged")
 	ctx := context.Background()
-	observed, err := ObserveIntegrationHead(ctx, c.Target)
+	observed, err := ObserveIntegrationHead(ctx, c.IntegrationGitTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "rev-parse", observed+"^{tree}"))
-	next := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "-c", "user.name=test", "-c", "user.email=test@localhost", "commit-tree", tree, "-p", observed, "-m", "raced"))
+	tree := strings.TrimSpace(worktreeGit(t, c.IntegrationGitTarget.GitRepository, "rev-parse", observed+"^{tree}"))
+	next := strings.TrimSpace(worktreeGit(t, c.IntegrationGitTarget.GitRepository, "-c", "user.name=test", "-c", "user.email=test@localhost", "commit-tree", tree, "-p", observed, "-m", "raced"))
 	original := port.Validate
 	changed := false
 	port.Validate = func(ctx context.Context, origin WorktreeOrigin, path string) error {
 		if !changed {
 			changed = true
-			worktreeGit(t, c.Target.Repository, "update-ref", c.Target.Ref, next, observed)
+			worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", c.IntegrationGitTarget.BranchRef, next, observed)
 		}
 		return original(ctx, origin, path)
 	}
 	if _, err = PrepareCandidate(ctx, c, port); err == nil {
 		t.Fatal("head race accepted")
 	}
-	c.Workspace.Base = next
+	c.Workspace.BaseCommit = next
 	c.Workspace.Origin.RunID = "fresh-prepare"
 	if _, err = PrepareCandidate(ctx, c, port); err != nil {
 		t.Fatal("fresh observed H could not prepare", err)
@@ -159,26 +161,26 @@ func TestIntegrationTransportMissingObjectsAndPartialPack(t *testing.T) {
 	c, _, _ := candidateFixture(t, "diverged")
 	ctx := context.Background()
 	// A truncated incoming pack is not a publication or successful transport.
-	cmd := newWorktreeGitCommand(ctx, c.Target.Repository, "index-pack", "--stdin", "--strict")
+	cmd := newWorktreeGitCommand(ctx, c.IntegrationGitTarget.GitRepository, "index-pack", "--stdin", "--strict")
 	cmd.Stdin = strings.NewReader("PACK\x00")
 	if raw, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("partial pack accepted: %s", raw)
 	}
-	if err := transportIntegrationObjects(ctx, c.Workspace.Repository, c.Target.Repository, strings.Repeat("f", 40)); err == nil {
+	if err := transportIntegrationObjects(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget.GitRepository, strings.Repeat("f", 40)); err == nil {
 		t.Fatal("missing commit accepted")
 	}
-	blob := strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", c.Workspace.Base+":target.txt"))
-	common, err := gitPhysicalPath(ctx, c.Workspace.Repository, "--git-common-dir")
+	blob := strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", c.Workspace.BaseCommit+":target.txt"))
+	common, err := gitPhysicalPath(ctx, c.Workspace.GitRepository, "--git-common-dir")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.Remove(filepath.Join(common, "objects", blob[:2], blob[2:])); err != nil {
 		t.Fatal(err)
 	}
-	if err = transportIntegrationObjects(ctx, c.Workspace.Repository, c.Target.Repository, c.Workspace.Base); err == nil {
+	if err = transportIntegrationObjects(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget.GitRepository, c.Workspace.BaseCommit); err == nil {
 		t.Fatal("incomplete closure accepted")
 	}
-	if got := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "rev-parse", c.Target.Ref)); got != c.Workspace.Base {
+	if got := strings.TrimSpace(worktreeGit(t, c.IntegrationGitTarget.GitRepository, "rev-parse", c.IntegrationGitTarget.BranchRef)); got != c.Workspace.BaseCommit {
 		t.Fatal("failed transport moved ref")
 	}
 }

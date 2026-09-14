@@ -37,7 +37,7 @@ func (s *developmentSession) taskProcessScope(ctx context.Context, goal flow.Goa
 			kinds = append(kinds, "process")
 		}
 		d := b.Development
-		return studio.ProcessDelegationScope{Repair: delegationRepairPolicy(t.Graph), Goal: string(goal), Task: string(task), IntentDigest: intent, Repository: d.Repository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, Target: d.Target, Kinds: kinds}, nil
+		return studio.ProcessDelegationScope{Repair: delegationRepairPolicy(t.Graph), Goal: string(goal), Task: string(task), IntentDigest: intent, GitRepository: d.GitRepository, WorktreeRoot: d.WorktreeRoot, ScratchRoot: b.Execution.Scratch, GoExecutable: config.GoExecutable, IntegrationGitTarget: d.IntegrationGitTarget, Kinds: kinds}, nil
 	}
 	return studio.ProcessDelegationScope{}, sql.ErrNoRows
 }
@@ -78,7 +78,7 @@ func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.Execu
 	}
 	use := studio.DelegatedProcessRequest{Project: string(q.Project), Command: kind + "-" + q.RunID, PolicyRevision: s.config.API.AuthorityRevision, Kind: kind, Run: q.RunID, Scope: scope, Execution: execution, Crew: material, Gate: gate}
 	approval, err := s.rt.agents.store.AuthorizeDelegatedProcess(ctx, use, func(ctx context.Context) error {
-		return s.validateProcessResources(ctx, q, scope.Repository, kind, execution)
+		return s.validateProcessResources(ctx, q, scope.GitRepository, kind, execution)
 	})
 	var d studio.ProcessDelegation
 	if err == nil {

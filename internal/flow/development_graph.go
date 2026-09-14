@@ -7,14 +7,14 @@ import "reflect"
 // remain defined for historical results but cannot become completion leaves.
 type DevelopmentGraphTemplate struct {
 	ReviewTriage *DevelopmentTriagePolicy `json:",omitempty"`
-	// IntegrationTarget is a trusted composition key for the physical repository/ref,
+	// IntegrationGitTargetKey is a trusted composition key for the physical repository/ref,
 	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
-	IntegrationTarget string                  `json:",omitempty"`
-	ConflictAnalysis  *ConflictAnalysisPolicy `json:",omitempty"`
-	ConflictRepair    *ConflictRepairPolicy   `json:",omitempty"`
-	Policy            DevelopmentTemplatePolicy
-	Nodes             []DevelopmentNodeBinding
-	Executors         []DevelopmentExecutor
+	IntegrationGitTargetKey string                  `json:",omitempty"`
+	ConflictAnalysis        *ConflictAnalysisPolicy `json:",omitempty"`
+	ConflictRepair          *ConflictRepairPolicy   `json:",omitempty"`
+	Policy                  DevelopmentTemplatePolicy
+	Nodes                   []DevelopmentNodeBinding
+	Executors               []DevelopmentExecutor
 }
 type DevelopmentNodeBinding struct {
 	ID       NodeID
@@ -49,7 +49,7 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 		p := *d.ReviewTriage
 		triage = &p
 	}
-	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationTarget: d.IntegrationTarget, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationGitTargetKey: d.IntegrationGitTargetKey, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {

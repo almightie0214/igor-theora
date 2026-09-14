@@ -70,11 +70,11 @@ func TestImplementationImmutableAndRetainedAfterGC(t *testing.T) {
 	if err != nil || ref != again {
 		t.Fatal("capture not idempotent", err)
 	}
-	before, err := ReadImplementation(ctx, c.Worktree.Repository, ref)
+	before, err := ReadImplementation(ctx, c.Worktree.GitRepository, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Commit != c.Commit || before.Base != c.Worktree.Base || before.Provenance.RunID != c.Worktree.Origin.RunID || before.Provenance.WorktreeOwner != c.Worktree.Owner {
+	if before.Commit != c.Commit || before.Base != c.Worktree.BaseCommit || before.Provenance.RunID != c.Worktree.Origin.RunID || before.Provenance.WorktreeOwner != c.Worktree.Owner {
 		t.Fatalf("wrong provenance: %+v", before)
 	}
 	raw, _ := json.Marshal(before)
@@ -82,21 +82,21 @@ func TestImplementationImmutableAndRetainedAfterGC(t *testing.T) {
 		t.Fatal("content digest mismatch")
 	}
 	// Only this disposable fixture is reset: remove normal branch/reflog reachability.
-	worktreeGit(t, c.Worktree.Path, "reset", "--hard", c.Worktree.Base)
-	worktreeGit(t, c.Worktree.Repository, "reflog", "expire", "--expire=now", "--all")
-	worktreeGit(t, c.Worktree.Repository, "gc", "--prune=now")
+	worktreeGit(t, c.Worktree.Path, "reset", "--hard", c.Worktree.BaseCommit)
+	worktreeGit(t, c.Worktree.GitRepository, "reflog", "expire", "--expire=now", "--all")
+	worktreeGit(t, c.Worktree.GitRepository, "gc", "--prune=now")
 	if err = os.WriteFile(filepath.Join(c.Worktree.Path, "source.txt"), []byte("later edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// Fresh reads use only persisted Git objects/reference, not a Store or checkout.
-	after, err := ReadImplementation(ctx, c.Worktree.Repository, ref)
+	after, err := ReadImplementation(ctx, c.Worktree.GitRepository, ref)
 	if err != nil || before != after {
 		t.Fatal("immutable capture lost", err)
 	}
-	if got := worktreeGit(t, c.Worktree.Repository, "show", after.Commit+":source.txt"); got != "implementation" {
+	if got := worktreeGit(t, c.Worktree.GitRepository, "show", after.Commit+":source.txt"); got != "implementation" {
 		t.Fatal("commit changed", got)
 	}
-	if got := worktreeGit(t, c.Worktree.Repository, "show", after.Base+":source.txt"); got != "base" {
+	if got := worktreeGit(t, c.Worktree.GitRepository, "show", after.Base+":source.txt"); got != "base" {
 		t.Fatal("base lost", got)
 	}
 }
@@ -118,7 +118,7 @@ func TestImplementationRequiresOwnedLeaseAndExactCommit(t *testing.T) {
 		t.Fatal("forged receipt accepted")
 	}
 	wrong = c
-	wrong.Commit = c.Worktree.Base
+	wrong.Commit = c.Worktree.BaseCommit
 	if _, err := CaptureImplementation(ctx, wrong, port); err == nil {
 		t.Fatal("old commit accepted")
 	}

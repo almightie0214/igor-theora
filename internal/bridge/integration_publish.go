@@ -25,16 +25,16 @@ func PublishAdmittedIntegration(ctx context.Context, admission *flow.Integration
 	if i.State != "unknown" || q.Integration == nil {
 		return studio.IntegrationPublishEvidence{}, flow.ErrStaleRun
 	}
-	if i.Reservation != q.Integration.Identity || !q.Integration.Reserved || candidate.Target != q.Integration.Target || candidate.TargetRef != target.Ref {
+	if i.Reservation != q.Integration.Identity || !q.Integration.Reserved || candidate.IntegrationGitTargetKey != q.Integration.IntegrationGitTargetKey || candidate.IntegrationBranchRef != target.BranchRef {
 		return studio.IntegrationPublishEvidence{}, flow.ErrStaleRun
 	}
 	binding := candidate.Binding
 	a := studio.PublishIntegrationAdmission{
-		MutationAllowed: true, Intent: i.Identity, Reservation: i.Reservation, Target: candidate.Target,
+		MutationAllowed: true, Intent: i.Identity, Reservation: i.Reservation, IntegrationGitTargetKey: candidate.IntegrationGitTargetKey,
 		Origin:    studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
 		Candidate: studio.CandidateReference{Object: binding.Candidate.Object, Digest: binding.Candidate.Digest},
 		Head:      binding.Head, Commit: binding.Commit, Tree: binding.Tree,
 		ImplementationCommit: candidate.ImplementationCommit, PrepareRun: candidate.PrepareRun,
 	}
-	return studio.ExecuteIntegration(ctx, studio.PublishIntegrationCommand{Repository: repository, Target: target, Admission: a})
+	return studio.ExecuteIntegration(ctx, studio.PublishIntegrationCommand{SourceGitRepository: repository, IntegrationGitTarget: target, Admission: a})
 }

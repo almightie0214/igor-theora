@@ -81,7 +81,7 @@ func validateGateStopBinding(a, intent StructuralGateArtifact, scratch, reposito
 	if !reflect.DeepEqual(intent.Command, a.Command) || intent.Candidate != a.Candidate || intent.Approval != a.Approval {
 		return ErrConflict
 	}
-	if a.Command.Execution.Scratch != scratch || a.Command.Workspace.Repository != repository || a.Candidate != candidate || a.Command.Candidate != candidate {
+	if a.Command.Execution.Scratch != scratch || a.Command.Workspace.GitRepository != repository || a.Candidate != candidate || a.Command.Candidate != candidate {
 		return ErrConflict
 	}
 	if a.Command.Execution.ScopeDigest != StructuralGateScopeDigest(a.Command) || a.Approval.Payload.ScopeDigest != a.Command.Execution.ScopeDigest {

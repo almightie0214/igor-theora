@@ -35,12 +35,12 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	bundle := developmentBundle()
 	addDevelopmentTriage(&bundle)
 	publishDevelopmentBundleFixture(t, rt, target, bundle)
-	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement, Assignment: "triage"}
+	d := &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement, Assignment: "triage"}
 	b.Development = d
 	if general {
 		b.Execution.Scratch = d.WorktreeRoot
 	}
-	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	if general {
 		b = generalProcessBinding(t, rt, q, b)
 	}
@@ -59,7 +59,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	if general {
 		b.Execution.Scratch = fixRoot
 	}
-	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.Key)
+	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.RepositoryRefKey)
 	q, b = claimDevelopmentFix(t, rt, kind, resources, b)
 	if kind == "local" && !general {
 		checkDevelopmentFixSafety(t, rt, q, b)
@@ -77,7 +77,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 		t.Fatal("Fix reused stale candidate")
 	}
 	d.Stage = flow.DevelopmentPublish
-	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	assertDevelopmentPublished(t, rt, repo, base, target, next)
 }

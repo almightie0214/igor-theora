@@ -60,12 +60,12 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ref, err
 	}
-	artifact, err := ReadImplementation(ctx, w.Repository, ref)
+	artifact, err := ReadImplementation(ctx, w.GitRepository, ref)
 	if err != nil {
 		return ref, err
 	}
 	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner}
-	return retainImplementation(ctx, w.Repository, artifact)
+	return retainImplementation(ctx, w.GitRepository, artifact)
 }
 
 func (s *Store) validateContinuedCapture(ctx context.Context, q NodeRunRequest, m RunManifest, w WorktreeReceipt) error {

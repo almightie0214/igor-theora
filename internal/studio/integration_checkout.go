@@ -9,7 +9,7 @@ import (
 )
 
 func validateIntegrationCheckoutFence(target IntegrationGitTarget) error {
-	_, err := os.Lstat(filepath.Join(target.Repository, "worktrees"))
+	_, err := os.Lstat(filepath.Join(target.GitRepository, "worktrees"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -21,7 +21,7 @@ func validateIntegrationCheckoutFence(target IntegrationGitTarget) error {
 // and concurrent worktree attachment while the target ref transaction runs.
 // A crash leaves the intent-bearing file in place; never steal a stale fence.
 func acquireIntegrationCheckoutFence(c PublishIntegrationCommand) (func() error, error) {
-	path := filepath.Join(c.Target.Repository, "worktrees")
+	path := filepath.Join(c.IntegrationGitTarget.GitRepository, "worktrees")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("acquire integration checkout fence: %w", err)

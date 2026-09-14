@@ -34,11 +34,11 @@ func TestCaptureImplementationArtifact(t *testing.T) {
 	q := flow.ExecutionRequest{Project: "p", Goal: "g", Task: "t", Node: "n", RunID: "run", Epoch: 1, ClaimToken: "claim", Inputs: map[string]flow.ArtifactBinding{"workspace": {ID: "workspace-artifact", Project: "p"}, "specification": {ID: "spec-artifact", Project: "p"}}}
 	o := studio.WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "n", RunID: "run", Epoch: 1, ClaimToken: "claim"}
 	port := studio.WorktreeLeasePort{Validate: func(context.Context, studio.WorktreeOrigin, string) error { return nil }}
-	r, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: o, Repository: repo, Root: t.TempDir(), Base: git("rev-parse", "HEAD")}, port)
+	r, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: o, GitRepository: repo, Root: t.TempDir(), BaseCommit: git("rev-parse", "HEAD")}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := studio.ImplementationCommand{Worktree: r, Commit: r.Base}
+	c := studio.ImplementationCommand{Worktree: r, Commit: r.BaseCommit}
 	a, err := CaptureImplementationArtifact(ctx, q, c, port)
 	if err != nil {
 		t.Fatal(err)

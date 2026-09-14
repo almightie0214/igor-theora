@@ -14,7 +14,7 @@ import (
 func proposalResultFixture(t *testing.T) (crew.RepairProposal, flow.ConflictAnalysisMaterial) {
 	t.Helper()
 	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "conflict advice", SourceNotification: "source", ExpectedRevision: 2, Target: "target", Head: "head", Implementation: "implementation", MergeBases: []string{"base"}, EvidenceReference: "evidence", EffectState: "ended", Action: crew.RepairReprepare, Rationale: "existing scope"}
-	m := flow.ConflictAnalysisMaterial{ExpectedRevision: flow.GraphRevision{ID: "graph", Revision: 2}, Source: flow.IntegrationConflictNotification{Identity: "source", Project: "p", Goal: "g", Task: "t", Target: "target",
+	m := flow.ConflictAnalysisMaterial{ExpectedRevision: flow.GraphRevision{ID: "graph", Revision: 2}, Source: flow.IntegrationConflictNotification{Identity: "source", Project: "p", Goal: "g", Task: "t", IntegrationGitTargetKey: "target",
 		Evidence: flow.IntegrationConflictEvidence{Head: "head", ImplementationCommit: "implementation", MergeBases: []string{"base"}, Reference: flow.ConflictReference{Object: "evidence"}, Effect: "ended"}}}
 	return p, m
 }

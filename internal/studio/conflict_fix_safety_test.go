@@ -81,7 +81,7 @@ func TestConflictFixWorkspaceAndEffectFences(t *testing.T) {
 	if _, err := s.AdmitConflictFix(context.Background(), bad); err == nil {
 		t.Fatal("reviewer became resolver")
 	}
-	if _, err := CaptureConflictImplementation(context.Background(), c, candidate.Workspace.Base); err == nil {
+	if _, err := CaptureConflictImplementation(context.Background(), c, candidate.Workspace.BaseCommit); err == nil {
 		t.Fatal("unrelated commit captured")
 	}
 	terminal.Budget.UnsettledEffects = []string{"unknown-repair-effect"}

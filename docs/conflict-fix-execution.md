@@ -81,7 +81,7 @@ Windows native focused output은 relay session `M7-T11-1a31d2a6a006/tmp`의 `own
 `structure.json`/`structure.err`에 둔다. 전체 Go suite, vet, 구조 gate는 통과했고 구조 blocking은 0건이다.
 초기 `go-test.log` 실행은 진행 중 추가한 park-resume fixture의 미저장 loop 결과로 실패했으며
 fixture 수정 뒤 `conflict-final.log`와 `go-test-final.log`에서 통과했다. 추가 전체 재실행
-`go-test-confirmed.log`의 기존 `TestNativeAgentProgressAndRestart`는 fixture dispatch 중
+`go-test-confirmed.log`의 기존 `TestAgentLoopProgressAndRestart`는 fixture dispatch 중
 `effect unknown`으로 실패했다. 경계를 완화하지 않고 `native-retry.log`의 단독 재실행과
 `go-test-green.log`의 최종 전체 실행에서 통과를 확인했다.
 Review round 1의 envelope 수정은 `review-bridge.log`, `review-suite.log`/`review-suite.err`,

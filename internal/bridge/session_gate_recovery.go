@@ -38,7 +38,7 @@ func (s *developmentSession) confirmGateStopped(ctx context.Context, c sessionGa
 	if err != nil {
 		return err
 	}
-	ref, err := studio.ConfirmStructuralGateStopped(ctx, scratch, b.Development.Repository, *preparation.Candidate)
+	ref, err := studio.ConfirmStructuralGateStopped(ctx, scratch, b.Development.GitRepository, *preparation.Candidate)
 	if err != nil {
 		return err
 	}

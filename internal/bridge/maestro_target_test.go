@@ -9,11 +9,11 @@ import (
 )
 
 func TestRepairAssessmentRejectsSameAliasDifferentPhysicalTarget(t *testing.T) {
-	original := studio.IntegrationGitTarget{Key: "target", Kind: "local", Repository: "original.git", Ref: "refs/heads/main", Identity: "original-pin"}
-	facts := flow.ConflictRepairFacts{Source: flow.IntegrationConflictNotification{Project: "p", Goal: "g", Task: "t", Identity: "source", Target: original.Key, Evidence: flow.IntegrationConflictEvidence{TargetRef: original.Ref}}, Revision: flow.GraphRevision{ID: "g", Revision: 2, SchemaVersion: 1}, ExecutionPolicy: flow.ExecutionPolicyReceipt{Revision: 1}, WithinScope: true, EffectsSettled: true, RemainingRepairs: 1, IntentDigest: [32]byte{1}, SourceIntentDigest: [32]byte{1}}
+	original := studio.IntegrationGitTarget{RepositoryRefKey: "target", Kind: "local", GitRepository: "original.git", BranchRef: "refs/heads/main", Identity: "original-pin"}
+	facts := flow.ConflictRepairFacts{Source: flow.IntegrationConflictNotification{Project: "p", Goal: "g", Task: "t", Identity: "source", IntegrationGitTargetKey: original.RepositoryRefKey, Evidence: flow.IntegrationConflictEvidence{IntegrationBranchRef: original.BranchRef}}, Revision: flow.GraphRevision{ID: "g", Revision: 2, SchemaVersion: 1}, ExecutionPolicy: flow.ExecutionPolicyReceipt{Revision: 1}, WithinScope: true, EffectsSettled: true, RemainingRepairs: 1, IntentDigest: [32]byte{1}, SourceIntentDigest: [32]byte{1}}
 	proof := studio.RepairSourceObservation{Manifest: studio.RunManifest{ID: "author"}, EffectsSettled: true, BudgetAvailable: true}
-	scope := studio.ProcessDelegationScope{Repository: "source-repo", Target: original}
-	w := studio.WorktreeReceipt{Repository: scope.Repository}
+	scope := studio.ProcessDelegationScope{GitRepository: "source-repo", IntegrationGitTarget: original}
+	w := studio.WorktreeReceipt{GitRepository: scope.GitRepository}
 	assessment := repairAssessmentFacts(facts, flow.ConflictAnalysisQuery{AcceptedRun: "analysis"}, proof, scope, w, original)
 	assessment.Head = "observed-head"
 	assessment.Allowed = []flow.ConflictRepairAction{flow.ConflictOriginalImplementer}
@@ -21,7 +21,7 @@ func TestRepairAssessmentRejectsSameAliasDifferentPhysicalTarget(t *testing.T) {
 	if err := validateCurrentRepair(command, assessment); err != nil {
 		t.Fatal("matching target rejected", err)
 	}
-	scope.Target.Repository, scope.Target.Identity = "different.git", "different-pin"
+	scope.IntegrationGitTarget.GitRepository, scope.IntegrationGitTarget.Identity = "different.git", "different-pin"
 	changed := repairAssessmentFacts(facts, flow.ConflictAnalysisQuery{AcceptedRun: "analysis"}, proof, scope, w, original)
 	changed.Head, changed.Allowed = assessment.Head, assessment.Allowed
 	if !changed.IntegrationPolicyChange {

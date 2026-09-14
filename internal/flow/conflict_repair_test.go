@@ -48,7 +48,7 @@ func repairFixture(t *testing.T, action ConflictRepairAction) (Root, ConflictRep
 		t.Fatal(ns, err)
 	}
 	n := ns[0]
-	c := ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: request.Incident, Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: receipt.Revision, Target: n.Target, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", Action: action, Reason: "policy_authorized"}
+	c := ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: request.Incident, Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: receipt.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", Action: action, Reason: "policy_authorized"}
 	return r, sealRepair(c)
 }
 

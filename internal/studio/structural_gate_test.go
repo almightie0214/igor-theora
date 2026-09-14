@@ -17,18 +17,18 @@ func structuralGateFixture(t *testing.T, source string) (*Store, StructuralGateC
 		t.Skip("gate process approval supports only Windows/amd64 and Linux/amd64")
 	}
 	c, lease, _ := candidateFixture(t, "fast-forward")
-	candidateWrite(t, c.Workspace.Repository, "go.mod", "module fixture\n\ngo 1.26\n")
-	if err := os.MkdirAll(filepath.Join(c.Workspace.Repository, "cmd", "structurecheck"), 0700); err != nil {
+	candidateWrite(t, c.Workspace.GitRepository, "go.mod", "module fixture\n\ngo 1.26\n")
+	if err := os.MkdirAll(filepath.Join(c.Workspace.GitRepository, "cmd", "structurecheck"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if source == "" {
-		copyGateChecker(t, c.Workspace.Repository)
+		copyGateChecker(t, c.Workspace.GitRepository)
 	} else {
-		candidateWrite(t, c.Workspace.Repository, "cmd/structurecheck/main.go", source)
+		candidateWrite(t, c.Workspace.GitRepository, "cmd/structurecheck/main.go", source)
 	}
-	candidateCommit(t, c.Workspace.Repository)
-	c.Workspace.Base = strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", "HEAD"))
-	c.Target = candidateTargetFixture(t, c.Workspace.Repository, c.TargetRef)
+	candidateCommit(t, c.Workspace.GitRepository)
+	c.Workspace.BaseCommit = strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", "HEAD"))
+	c.IntegrationGitTarget = candidateTargetFixture(t, c.Workspace.GitRepository, c.IntegrationBranchRef)
 	ref, err := PrepareCandidate(context.Background(), c, lease)
 	if err != nil {
 		t.Fatal(err)

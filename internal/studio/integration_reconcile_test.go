@@ -10,9 +10,9 @@ import (
 
 func reconciliationFixture(c PublishIntegrationCommand) ReconcileIntegrationCommand {
 	a := c.Admission
-	return ReconcileIntegrationCommand{Target: c.Target, Intent: IntegrationRefIntent{
+	return ReconcileIntegrationCommand{IntegrationGitTarget: c.IntegrationGitTarget, Intent: IntegrationRefIntent{
 		Identity: a.Intent, Reservation: a.Reservation, Origin: a.Origin,
-		Target: a.Target, Ref: c.Target.Ref, Head: a.Head, Commit: a.Commit, Tree: a.Tree,
+		IntegrationGitTargetKey: a.IntegrationGitTargetKey, IntegrationBranchRef: c.IntegrationGitTarget.BranchRef, Head: a.Head, Commit: a.Commit, Tree: a.Tree,
 	}}
 }
 
@@ -28,7 +28,7 @@ func TestReconcileIntegrationLostResult(t *testing.T) {
 			q := reconciliationFixture(c)
 			for range 2 {
 				out, err := ReconcileIntegration(context.Background(), q)
-				if err != nil || !out.RefConfirmed || out.Outcome != "ref_confirmed" || out.EffectState != "confirmed" || out.ObservedHead != q.Intent.Commit || out.Origin != q.Intent.Origin || out.Intent != q.Intent.Identity || out.Target != c.Target {
+				if err != nil || !out.RefConfirmed || out.Outcome != "ref_confirmed" || out.EffectState != "confirmed" || out.ObservedHead != q.Intent.Commit || out.Origin != q.Intent.Origin || out.Intent != q.Intent.Identity || out.IntegrationGitTarget != c.IntegrationGitTarget {
 					t.Fatalf("%+v %v", out, err)
 				}
 			}
@@ -41,11 +41,11 @@ func TestReconcileIntegrationUnicodeWhitespaceRef(t *testing.T) {
 	for _, ref := range []string{"refs/heads/release\u00a02026", "refs/heads/release2026\u00a0"} {
 		t.Run(ref, func(t *testing.T) {
 			q := reconciliationFixture(c)
-			q.Target.Ref, q.Intent.Ref = ref, ref
-			worktreeGit(t, c.Target.Repository, "check-ref-format", ref)
-			worktreeGit(t, c.Target.Repository, "update-ref", ref, c.Admission.Commit)
+			q.IntegrationGitTarget.BranchRef, q.Intent.IntegrationBranchRef = ref, ref
+			worktreeGit(t, c.IntegrationGitTarget.GitRepository, "check-ref-format", ref)
+			worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", ref, c.Admission.Commit)
 			out, err := ReconcileIntegration(context.Background(), q)
-			if err != nil || !out.RefConfirmed || out.ObservedHead != c.Admission.Commit || out.Target.Ref != ref {
+			if err != nil || !out.RefConfirmed || out.ObservedHead != c.Admission.Commit || out.IntegrationGitTarget.BranchRef != ref {
 				t.Fatalf("%+v %v", out, err)
 			}
 		})
@@ -59,8 +59,8 @@ func TestReconcileIntegrationCrashFenceIsPreserved(t *testing.T) {
 	}
 	// A crash can leave this fence after the ref update. Recovery reads evidence
 	// without acquiring/removing the fence or granting another update.
-	worktreeGit(t, c.Target.Repository, "update-ref", c.Target.Ref, c.Admission.Commit, c.Admission.Head)
-	fence := filepath.Join(c.Target.Repository, "worktrees")
+	worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", c.IntegrationGitTarget.BranchRef, c.Admission.Commit, c.Admission.Head)
+	fence := filepath.Join(c.IntegrationGitTarget.GitRepository, "worktrees")
 	before, err := os.ReadFile(fence)
 	if err != nil {
 		t.Fatal(err)
@@ -90,31 +90,31 @@ func TestReconcileIntegrationUnknownNeverReplays(t *testing.T) {
 			ctx := context.Background()
 			switch kind {
 			case "same-tree-descendant":
-				next := strings.TrimSpace(worktreeGit(t, c.Target.Repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", c.Admission.Tree, "-p", c.Admission.Commit, "-m", "external writer"))
-				worktreeGit(t, c.Target.Repository, "update-ref", c.Target.Ref, next)
+				next := strings.TrimSpace(worktreeGit(t, c.IntegrationGitTarget.GitRepository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", c.Admission.Tree, "-p", c.Admission.Commit, "-m", "external writer"))
+				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", c.IntegrationGitTarget.BranchRef, next)
 			case "missing":
-				worktreeGit(t, c.Target.Repository, "update-ref", "-d", c.Target.Ref)
+				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", "-d", c.IntegrationGitTarget.BranchRef)
 			case "symbolic":
-				worktreeGit(t, c.Target.Repository, "update-ref", "refs/heads/alias", c.Admission.Commit)
-				worktreeGit(t, c.Target.Repository, "symbolic-ref", c.Target.Ref, "refs/heads/alias")
+				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", "refs/heads/alias", c.Admission.Commit)
+				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "symbolic-ref", c.IntegrationGitTarget.BranchRef, "refs/heads/alias")
 			case "remote":
-				q.Target.Kind = "remote"
+				q.IntegrationGitTarget.Kind = "remote"
 			case "cancelled":
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			case "wrong-tree":
-				worktreeGit(t, c.Target.Repository, "update-ref", c.Target.Ref, c.Admission.Commit)
+				worktreeGit(t, c.IntegrationGitTarget.GitRepository, "update-ref", c.IntegrationGitTarget.BranchRef, c.Admission.Commit)
 				q.Intent.Tree = c.Admission.Head
 			case "wrong-target":
-				q.Target.Key = "foreign"
+				q.IntegrationGitTarget.RepositoryRefKey = "foreign"
 			case "wrong-ref":
-				q.Target.Ref = "refs/heads/foreign"
+				q.IntegrationGitTarget.BranchRef = "refs/heads/foreign"
 			}
-			before := worktreeGit(t, c.Target.Repository, "for-each-ref")
+			before := worktreeGit(t, c.IntegrationGitTarget.GitRepository, "for-each-ref")
 			out, err := ReconcileIntegration(ctx, q)
 			assertUnknownIntegration(t, out, err, q.Intent.Identity)
-			if after := worktreeGit(t, c.Target.Repository, "for-each-ref"); after != before {
+			if after := worktreeGit(t, c.IntegrationGitTarget.GitRepository, "for-each-ref"); after != before {
 				t.Fatal("reconciliation mutated refs")
 			}
 		})

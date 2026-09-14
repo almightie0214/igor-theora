@@ -13,7 +13,7 @@ func integrationBundle(project ProjectKey, target string, priority int) GoalBund
 	b.Project = project
 	b.Tasks[0].Priority = priority
 	g := &b.Tasks[0].Graph
-	g.Development.IntegrationTarget = target
+	g.Development.IntegrationGitTargetKey = target
 	g.Nodes, g.Edges, g.Development.Nodes = g.Nodes[:1], nil, nil
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
 		binding := DevelopmentNodeBinding{ID: NodeID(stage), Stage: stage, Round: 1, BranchID: "main"}

@@ -76,7 +76,7 @@ func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) 
 		return out.Dispatch, err
 	}
 	a := NewAgentExecutor(s, ReservationPort{})
-	result, err := a.ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "growth", WindowSteps: 2}}, c.Request, dispatch)
+	result, err := a.ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "growth", WindowSteps: 2}}, c.Request, dispatch)
 	return s, c, executor, result, calls, err
 }
 
@@ -159,10 +159,10 @@ func TestCodexContextParkSettlementRecovery(t *testing.T) {
 	assertContextParkRecovery(t, s, c, completed)
 }
 
-func TestNativeContextParkRequiresDurableProof(t *testing.T) {
+func TestInvocationContextParkRequiresDurableProof(t *testing.T) {
 	s, c, _ := productionRouteFixture(t)
 	r := LoopResult{Outcome: "interrupted"}
-	err := NewAgentExecutor(s, ReservationPort{}).parkNativeContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
+	err := NewAgentExecutor(s, ReservationPort{}).parkInvocationContext(context.Background(), LoopCommand{Lane: c.Lane, Run: c.Run}, c.Request, ErrContextCapacity, &r)
 	if !errors.Is(err, ErrContextCapacity) || r.Outcome != "interrupted" {
 		t.Fatal("untrusted error treated as no-send proof")
 	}
@@ -281,7 +281,7 @@ func assertContextParkSuccessor(t *testing.T, s *Store, c CodexDispatchCommand, 
 		out, err := e.Dispatch(ctx, command)
 		return out.Dispatch, err
 	}
-	result, err := NewAgentExecutor(s, ReservationPort{}).ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
+	result, err := NewAgentExecutor(s, ReservationPort{}).ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: ProgressPolicy{Revision: "resumed", WindowSteps: 2}}, *v.Invocation, dispatch)
 	if err != nil || result.Outcome != "completed" || result.Budget.Identity != parked.Budget.Identity || result.Budget.Steps != 2 || len(result.Budget.InvocationMeters) != 2 {
 		t.Fatalf("cumulative authorized successor: %s %v", result.Outcome, err)
 	}

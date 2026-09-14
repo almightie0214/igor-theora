@@ -66,7 +66,7 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 		if err != nil {
 			return err
 		}
-		if !nativeBudgetSettled(budget) {
+		if !runBudgetSettled(budget) {
 			return ErrConflict
 		}
 		id = "supervisor-format-" + budgetplan.Digest([]string{event, previous})
@@ -85,5 +85,5 @@ func (e *AgentExecutor) admitTokenAttempt(ctx context.Context, c LoopCommand, in
 	if err != nil || existing {
 		return err
 	}
-	return e.store.nativeExecutionReady(ctx, c)
+	return e.store.invocationExecutionReady(ctx, c)
 }

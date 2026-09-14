@@ -12,12 +12,13 @@ var ErrIntegrationIntentExists = errors.New("integration_intent_exists")
 
 // IntegrationCandidateEvidence is normalized by trusted composition after
 // authenticating the retained Studio candidate and implementation receipts.
-// Flow does not resolve external object paths or infer Git ancestry. Target is
-// the pinned physical key (including local/remote scope), TargetRef the full ref.
+// Flow does not resolve external object paths or infer Git ancestry.
+// IntegrationGitTargetKey is the pinned repository/ref key (including local/remote
+// scope); IntegrationBranchRef is the full publication ref.
 // PrepareRun binds the receipt provenance; ImplementationCommit is immutable C.
 type IntegrationCandidateEvidence struct {
-	Binding                                             ReviewBinding
-	Target, TargetRef, ImplementationCommit, PrepareRun string
+	Binding                                                                         ReviewBinding
+	IntegrationGitTargetKey, IntegrationBranchRef, ImplementationCommit, PrepareRun string
 }
 
 type AdmitIntegrationCommand struct {

@@ -120,7 +120,7 @@ func (s *developmentSession) processAuthority(q flow.ExecutionRequest, w studio.
 		if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
 			return studio.ErrProcessAuthority
 		}
-		return s.validateProcessResources(ctx, q, w.Repository, "process", scope)
+		return s.validateProcessResources(ctx, q, w.GitRepository, "process", scope)
 	}}
 }
 

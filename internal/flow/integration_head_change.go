@@ -14,11 +14,11 @@ var ErrIntegrationReconciliationRequired = errors.New("integration_reconciliatio
 // a different ref observed during reconciliation cannot prove absence of effect.
 // Binding is the old reviewed H/M/tree, even when the next tree will be identical.
 type IntegrationHeadChangeEvidence struct {
-	Intent, Reservation string
-	Binding             ReviewBinding
-	Target, TargetRef   string
-	ObservedHead        string
-	NotStarted          bool
+	Intent, Reservation                           string
+	Binding                                       ReviewBinding
+	IntegrationGitTargetKey, IntegrationBranchRef string
+	ObservedHead                                  string
+	NotStarted                                    bool
 }
 
 func planIntegrationHeadChange(r DevelopmentExpansionRequest, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
@@ -84,7 +84,7 @@ func validateIntegrationHeadChange(ctx context.Context, tx *sql.Tx, q ExecutionR
 }
 
 func validateHeadChangeIntentBinding(i IntegrationIntent, e IntegrationHeadChangeEvidence, c SettleCommand) error {
-	if i.Reservation != e.Reservation || i.Candidate.Binding != e.Binding || i.Candidate.Target != e.Target || i.Candidate.TargetRef != e.TargetRef {
+	if i.Reservation != e.Reservation || i.Candidate.Binding != e.Binding || i.Candidate.IntegrationGitTargetKey != e.IntegrationGitTargetKey || i.Candidate.IntegrationBranchRef != e.IntegrationBranchRef {
 		return ErrInvalidResult
 	}
 	if i.Request.Epoch != c.Epoch || i.Request.ClaimToken != c.ClaimToken {

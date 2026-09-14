@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-func TestNativeArgumentsPersistAndReplay(t *testing.T) {
+func TestInvocationNativeArgumentsPersistAndReplay(t *testing.T) {
 	s, c := nativeHTTPFixture(t)
 	ctx := context.Background()
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -43,7 +43,7 @@ func TestNativeArgumentsPersistAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := s.ConsumeNativeTurn(ctx, c.Lane, c.Run, dispatched.Dispatch)
+	turn, err := s.ConsumeInvocationTurn(ctx, c.Lane, c.Run, dispatched.Dispatch)
 	content, marshalErr := json.Marshal(turn.Content)
 	if err != nil || marshalErr != nil || turn.Output != nil || !strings.Contains(string(content), "original argument target") {
 		t.Fatalf("persisted arguments: %+v %v", turn, err)
@@ -55,7 +55,7 @@ func TestNativeArgumentsPersistAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := reopened.ConsumeNativeTurn(ctx, c.Lane, c.Run, dispatched.Dispatch)
+	replay, err := reopened.ConsumeInvocationTurn(ctx, c.Lane, c.Run, dispatched.Dispatch)
 	if err != nil || !reflect.DeepEqual(replay, turn) || calls.Load() != 1 {
 		t.Fatalf("replay changed receipt or repeated dispatch: %+v %v calls=%d", replay, err, calls.Load())
 	}

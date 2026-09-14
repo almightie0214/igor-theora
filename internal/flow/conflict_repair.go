@@ -48,7 +48,7 @@ func validateRepairCommand(c ConflictRepairCommand) error {
 		return ErrConflictRepair
 	}
 	for _, value := range []string{string(c.Goal), string(c.Task), c.Incident, c.Notification, c.Reason} {
-		if !validIntegrationTarget(value) {
+		if !validIntegrationKey(value) {
 			return ErrConflictRepair
 		}
 	}

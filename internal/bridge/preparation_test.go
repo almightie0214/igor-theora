@@ -50,7 +50,7 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 	base := commit(repo, "base")
 	origin := studio.WorktreeOrigin{Project: "p", Goal: "g", Task: "t", Node: "implement", RunID: "implement-run", Epoch: 1, ClaimToken: "token"}
 	port := studio.WorktreeLeasePort{Validate: func(context.Context, studio.WorktreeOrigin, string) error { return nil }}
-	r, err := studio.AllocateWorktree(context.Background(), studio.WorktreeCommand{Origin: origin, Repository: repo, Root: shortDir(), Base: base}, port)
+	r, err := studio.AllocateWorktree(context.Background(), studio.WorktreeCommand{Origin: origin, GitRepository: repo, Root: shortDir(), BaseCommit: base}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	return q, studio.CandidateCommand{Target: target, Workspace: studio.WorktreeCommand{Origin: origin, Repository: repo, Root: shortDir(), Base: h}, TargetRef: git(repo, "symbolic-ref", "HEAD"), Strategy: studio.CandidateStrategy, Implementation: ref}, port
+	return q, studio.CandidateCommand{IntegrationGitTarget: target, Workspace: studio.WorktreeCommand{Origin: origin, GitRepository: repo, Root: shortDir(), BaseCommit: h}, IntegrationBranchRef: git(repo, "symbolic-ref", "HEAD"), Strategy: studio.CandidateStrategy, Implementation: ref}, port
 }
 
 func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
@@ -84,7 +84,7 @@ func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
 	if strings.Contains(string(artifact.Payload), "token") || strings.Join(artifact.Sources, ",") != "source-C,source-H" {
 		t.Fatal("invalid public lineage")
 	}
-	retained, err := studio.ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, *payload.Conflict)
+	retained, err := studio.ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, *payload.Conflict)
 	if err != nil {
 		t.Fatal(err)
 	}

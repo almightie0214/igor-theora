@@ -15,16 +15,16 @@ import (
 // ProjectDevelopmentConfig is trusted host configuration shared by newly
 // authored Tasks. It contains no Goal IDs, role prompts or model selections.
 type ProjectDevelopmentConfig struct {
-	Repository   string
-	WorktreeRoot string
-	ScratchRoot  string
-	Target       studio.IntegrationGitTarget
-	GoExecutable string
-	ProcessTools bool
+	GitRepository        string
+	WorktreeRoot         string
+	ScratchRoot          string
+	IntegrationGitTarget studio.IntegrationGitTarget
+	GoExecutable         string
+	ProcessTools         bool
 }
 
 func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
-	for _, path := range []string{c.Repository, c.WorktreeRoot, c.ScratchRoot, c.Target.Repository} {
+	for _, path := range []string{c.GitRepository, c.WorktreeRoot, c.ScratchRoot, c.IntegrationGitTarget.GitRepository} {
 		if !filepath.IsAbs(path) {
 			return errors.New("project execution requires absolute directories")
 		}
@@ -40,11 +40,11 @@ func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
 	if !filepath.IsAbs(c.GoExecutable) {
 		return errors.New("project execution requires an absolute Go executable")
 	}
-	target, err := studio.PinIntegrationGitTarget(context.Background(), c.Target.Key, c.Target.Repository, c.Target.Ref)
+	target, err := studio.PinIntegrationGitTarget(context.Background(), c.IntegrationGitTarget.RepositoryRefKey, c.IntegrationGitTarget.GitRepository, c.IntegrationGitTarget.BranchRef)
 	if err != nil {
 		return err
 	}
-	if target != c.Target {
+	if target != c.IntegrationGitTarget {
 		return errors.New("project integration target pin changed")
 	}
 	return nil
@@ -52,7 +52,7 @@ func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
 
 func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
 	p := s.config.API.Development
-	if p == nil || task.Graph.Development == nil || task.Graph.Development.IntegrationTarget != p.Target.Key {
+	if p == nil || task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 		return DevelopmentTaskConfig{}, false, nil
 	}
 	current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(bundle.Project))
@@ -77,7 +77,7 @@ func (s *developmentSession) projectTask(ctx context.Context, bundle flow.GoalBu
 			Crew:      crew.ResolveRequest{Project: current.Project, Agent: agent, Tools: tools},
 			Execution: studio.ExecutionScope{Scratch: p.ScratchRoot}, ContextView: "project-task", Budget: studio.BudgetSnapshot{Source: "project-execution"},
 			Progress:    studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
-			Development: &DevelopmentBinding{Stage: stage, Repository: p.Repository, WorktreeRoot: p.WorktreeRoot, Target: p.Target}}
+			Development: &DevelopmentBinding{Stage: stage, GitRepository: p.GitRepository, WorktreeRoot: p.WorktreeRoot, IntegrationGitTarget: p.IntegrationGitTarget}}
 		if coding || stage == flow.DevelopmentReview {
 			b := out.Stages[stage]
 			b.Budget.Allocation = &budgetplan.Policy{Reference: "project-execution:" + string(current.Project)}

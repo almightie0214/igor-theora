@@ -21,8 +21,8 @@ func TestDevelopmentLongWorktreePath(t *testing.T) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	b.Development = &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: root, Stage: flow.DevelopmentImplement}
-	q := developmentClaim(t, rt, "long-workspace", developmentResources(bundle, root, repo, target.Key))
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: root, Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "long-workspace", developmentResources(bundle, root, repo, target.RepositoryRefKey))
 	m, err := rt.root.flow.ReadClaimMaterial(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)

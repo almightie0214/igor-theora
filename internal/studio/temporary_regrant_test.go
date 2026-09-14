@@ -41,7 +41,7 @@ func TestTemporaryRegrantAfterRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.BindTemporaryTools(port)
-	tools, err := s.NativeTools(context.Background(), request.Lane, request.Run)
+	tools, err := s.InvocationTools(context.Background(), request.Lane, request.Run)
 	if err != nil || !slices.ContainsFunc(tools, func(d InvocationToolDefinition) bool { return d.Name == "workspace.patch" }) {
 		t.Fatal("live replacement not exposed", err)
 	}

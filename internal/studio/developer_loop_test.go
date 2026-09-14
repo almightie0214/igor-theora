@@ -106,7 +106,7 @@ func parallelDeveloperImplementations(t *testing.T, r flow.Root, repo, base stri
 	entered := make(chan developerImplementation, 2)
 	release := make(chan struct{})
 	batch, err := r.DispatchReady(ctx, flow.DispatchCommand{Claim: flow.ClaimCommand{Project: "p", Goal: "g", CommandID: "implement-wave", Resources: resources, ReplayClass: flow.ReplaySideEffectFree}, Concurrency: 2}, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
-		w, err := AllocateWorktree(ctx, WorktreeCommand{Origin: developerOrigin(q), Repository: repo, Root: roots[q.Task], Base: base}, developerLease(r, q))
+		w, err := AllocateWorktree(ctx, WorktreeCommand{Origin: developerOrigin(q), GitRepository: repo, Root: roots[q.Task], BaseCommit: base}, developerLease(r, q))
 		if err != nil {
 			return flow.SettleReceipt{}, err
 		}

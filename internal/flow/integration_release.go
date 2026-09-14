@@ -41,7 +41,7 @@ func (r Root) SettleIntegrationReservation(ctx context.Context, c SettleIntegrat
 	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
 		return out, err
 	}
-	if !validIntegrationTarget(c.Reservation) || !validIntegrationTarget(c.SourceRun) {
+	if !validIntegrationKey(c.Reservation) || !validIntegrationKey(c.SourceRun) {
 		return out, ErrIntegrationSettlement
 	}
 	digest := commandDigest("integration_reservation_settlement", c)
@@ -81,7 +81,7 @@ func integrationSettlementSource(ctx context.Context, tx *sql.Tx, c SettleIntegr
 	var e IntegrationEntry
 	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
 	var g ExecutionGraph
-	err := tx.QueryRowContext(ctx, `SELECT identity,target,goal_id,task_id,graph_id,prepare_node,branch_id,round,reserved FROM flow_integration_queue WHERE identity=? AND project=?`, c.Reservation, c.Project).Scan(&e.Identity, &e.Target, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Reserved)
+	err := tx.QueryRowContext(ctx, `SELECT identity,integration_git_target_key,goal_id,task_id,graph_id,prepare_node,branch_id,round,reserved FROM flow_integration_queue WHERE identity=? AND project=?`, c.Reservation, c.Project).Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Reserved)
 	if err != nil {
 		return e, q, g, err
 	}
@@ -154,7 +154,7 @@ func integrationReservationEffects(ctx context.Context, tx *sql.Tx, e Integratio
 		}
 		out.Quarantined = append(out.Quarantined, IntegrationResourceEvidence{RunID: id, Resources: scope})
 		// Missing scope is not proof that the target was untouched.
-		if len(scope.WritePaths)+len(scope.EffectKeys) == 0 || sortContains(scope.EffectKeys, e.Target) {
+		if len(scope.WritePaths)+len(scope.EffectKeys) == 0 || sortContains(scope.EffectKeys, e.IntegrationGitTargetKey) {
 			out.TargetQuarantined = true
 		}
 	}

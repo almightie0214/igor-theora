@@ -41,7 +41,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c.Outcome, c.Outputs = out.Outcome, out.Outputs
 		return c, err
 	}
-	err = a.withDevelopmentEffect(ctx, q, b.Development.Repository, "capture", func() (bool, error) {
+	err = a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "capture", func() (bool, error) {
 		var captureErr error
 		c, captureErr = a.captureDevelopmentModel(ctx, q, b, m, workspace, c)
 		return captureErr == nil, captureErr
@@ -100,7 +100,7 @@ func (a *agentRuntime) validateDevelopmentRole(ctx context.Context, b AgentBindi
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	var workspace studio.WorktreeReceipt
-	err := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "workspace", func() (bool, error) {
+	err := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "workspace", func() (bool, error) {
 		var err error
 		workspace, err = a.prepareDevelopmentWorkspace(ctx, q, b, m)
 		return err == nil, err
@@ -116,7 +116,7 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 			return workspace, err
 		}
 	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}}); err != nil {
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.GitRepository}}); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	var base string
@@ -125,7 +125,7 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 			return studio.WorktreeReceipt{}, err
 		}
 		var err error
-		base, err = studio.PrepareImplementationHead(ctx, d.Repository, d.Target)
+		base, err = studio.PrepareImplementationHead(ctx, d.GitRepository, d.IntegrationGitTarget)
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
 		}
@@ -149,13 +149,13 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 		if err := developmentInput(m, "implementation", &ref); err != nil {
 			return studio.WorktreeReceipt{}, err
 		}
-		previous, err := studio.ReadImplementation(ctx, d.Repository, ref)
+		previous, err := studio.ReadImplementation(ctx, d.GitRepository, ref)
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
 		}
 		base = previous.Commit
 	}
-	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), Repository: d.Repository, Root: d.WorktreeRoot, Base: base}, a.developmentLease(q, developmentOrigin(q)))
+	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), GitRepository: d.GitRepository, Root: d.WorktreeRoot, BaseCommit: base}, a.developmentLease(q, developmentOrigin(q)))
 }
 
 func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, assignment flow.FixAssignment) (studio.WorktreeReceipt, error) {
@@ -179,7 +179,7 @@ func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q f
 	if err != nil || workspace == nil {
 		return studio.WorktreeReceipt{}, err
 	}
-	if workspace.Repository != d.Repository {
+	if workspace.GitRepository != d.GitRepository {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
 	if err = a.developmentLease(q, workspace.Origin).Validate(ctx, workspace.Origin, workspace.Path); err != nil {
@@ -223,11 +223,11 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err = developmentInput(material, "specification", &specification); err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.Repository, Candidate: *prepared.Candidate, Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
+	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: *prepared.Candidate, Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
 	if err != nil {
 		return m, err
 	}
-	return m, validateDevelopmentReviewPacket(ctx, b.Development.Repository, material, m.Admission.Review, gate.Binding)
+	return m, validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review, gate.Binding)
 }
 
 func validateDevelopmentReviewPacket(ctx context.Context, repository string, material flow.ClaimMaterial, p *studio.ReviewerPacket, binding flow.ReviewBinding) error {

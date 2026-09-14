@@ -72,7 +72,7 @@ func (s *Store) ExecuteStructuralGate(ctx context.Context, c StructuralGateComma
 	if _, err := os.Lstat(slot); !os.IsNotExist(err) {
 		return StructuralGateReference{}, errors.New("gate slot unavailable; existing attempts require reconciliation")
 	}
-	a, err := ReadCandidate(ctx, c.Workspace.Repository, c.Candidate)
+	a, err := ReadCandidate(ctx, c.Workspace.GitRepository, c.Candidate)
 	if err != nil {
 		return StructuralGateReference{}, &GateNotStartedError{err}
 	}

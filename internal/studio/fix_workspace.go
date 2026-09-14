@@ -60,7 +60,7 @@ func (s *Store) ResolveFixWorkspace(ctx context.Context, q NodeRunRequest, previ
 // ValidateWorktreeReceipt reopens immutable allocation evidence and checks live
 // physical checkout/Git registration before a reused checkout receives any Tool.
 func ValidateWorktreeReceipt(ctx context.Context, r WorktreeReceipt) error {
-	c := WorktreeCommand{Origin: r.Origin, Repository: r.Repository, Root: filepath.Dir(filepath.Dir(r.Path)), Base: r.Base}
+	c := WorktreeCommand{Origin: r.Origin, GitRepository: r.GitRepository, Root: filepath.Dir(filepath.Dir(r.Path)), BaseCommit: r.BaseCommit}
 	expected, slot, err := planWorktree(ctx, c)
 	if err != nil {
 		return err

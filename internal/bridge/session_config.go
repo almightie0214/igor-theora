@@ -98,7 +98,7 @@ func validateSessionTask(c DevelopmentSessionConfig, task DevelopmentTaskConfig)
 		if binding.Crew.Project != "" && string(binding.Crew.Project) != string(c.API.Project) {
 			return errors.New("binding Project mismatch")
 		}
-		for _, path := range []string{d.Repository, d.WorktreeRoot, binding.Execution.Scratch} {
+		for _, path := range []string{d.GitRepository, d.WorktreeRoot, binding.Execution.Scratch} {
 			if !filepath.IsAbs(path) {
 				return errors.New("absolute source, worktree and scratch paths required")
 			}
@@ -125,21 +125,21 @@ func validateSessionPaths(task DevelopmentTaskConfig) error {
 			return errors.New("development binding required")
 		}
 		other := b.Development
-		if other.Repository != d.Repository || other.WorktreeRoot != d.WorktreeRoot || other.Target != d.Target || b.Execution.Scratch != first.Execution.Scratch {
+		if other.GitRepository != d.GitRepository || other.WorktreeRoot != d.WorktreeRoot || other.IntegrationGitTarget != d.IntegrationGitTarget || b.Execution.Scratch != first.Execution.Scratch {
 			return errors.New("Task stages must share pinned source, allocation and scratch roots and target")
 		}
 	}
-	for _, path := range []string{d.Repository, d.WorktreeRoot, first.Execution.Scratch} {
+	for _, path := range []string{d.GitRepository, d.WorktreeRoot, first.Execution.Scratch} {
 		physical, err := filepath.EvalSymlinks(path)
 		if err != nil || physical != filepath.Clean(path) {
 			return errors.New("physical paths required")
 		}
 	}
-	pinned, err := studio.PinIntegrationGitTarget(context.Background(), d.Target.Key, d.Target.Repository, d.Target.Ref)
+	pinned, err := studio.PinIntegrationGitTarget(context.Background(), d.IntegrationGitTarget.RepositoryRefKey, d.IntegrationGitTarget.GitRepository, d.IntegrationGitTarget.BranchRef)
 	if err != nil {
 		return err
 	}
-	if pinned != d.Target {
+	if pinned != d.IntegrationGitTarget {
 		return errors.New("integration target pin changed")
 	}
 	return nil

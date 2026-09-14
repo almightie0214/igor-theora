@@ -156,7 +156,7 @@ func assertTemporaryPipelineClosed(t *testing.T, f *sessionFixture, m studio.Run
 			t.Fatal("completed work retained authority", s)
 		}
 	}
-	tools, err := f.server.runtime.agents.store.NativeTools(ctx, m.Admission.Lane, m.ID)
+	tools, err := f.server.runtime.agents.store.InvocationTools(ctx, m.Admission.Lane, m.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

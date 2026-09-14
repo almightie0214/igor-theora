@@ -76,7 +76,7 @@ func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
 		if !ok {
 			return nil, studio.ErrConflict
 		}
-		queue, err := s.rt.root.flow.QueryIntegrationQueue(ctx, target.Key)
+		queue, err := s.rt.root.flow.QueryIntegrationQueue(ctx, target.RepositoryRefKey)
 		if err != nil {
 			return nil, err
 		}

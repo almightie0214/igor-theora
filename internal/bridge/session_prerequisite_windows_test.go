@@ -231,12 +231,12 @@ func assertPrerequisiteWorkAndPublication(t *testing.T, f *sessionFixture, next 
 	if err != nil || string(data) != "partial B work\n" {
 		t.Fatal(string(data), err)
 	}
-	head := developmentGit(t, f.target.Repository, "rev-parse", f.target.Ref)
-	content := developmentGit(t, f.target.Repository, "show", strings.TrimSpace(head)+":resolved.txt")
+	head := developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef)
+	content := developmentGit(t, f.target.GitRepository, "show", strings.TrimSpace(head)+":resolved.txt")
 	if !strings.Contains(content, "resolved=42") {
 		t.Fatal("actual target lacks resumed result", content)
 	}
-	partial := developmentGit(t, f.target.Repository, "show", strings.TrimSpace(head)+":partial.txt")
+	partial := developmentGit(t, f.target.GitRepository, "show", strings.TrimSpace(head)+":partial.txt")
 	if !strings.Contains(partial, "partial B work") {
 		t.Fatal("partial work not published")
 	}

@@ -16,15 +16,15 @@ func TestDevelopmentGateRejectsChangedTreeAndMissingScratchLease(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, _, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	d := &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	b.Development = d
-	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	d.Stage, d.WorktreeRoot = flow.DevelopmentPrepare, t.TempDir()
-	q = developmentClaim(t, rt, "prepare", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "prepare", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	d.Stage = flow.DevelopmentGate
-	q = developmentClaim(t, rt, "gate", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "gate", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	ctx := context.Background()
 	material, err := rt.root.flow.ReadClaimMaterial(ctx, q)
 	if err != nil {

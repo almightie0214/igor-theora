@@ -10,8 +10,11 @@ import (
 // argument or a remote name resolved through mutable Git configuration. Bootstrap
 // supports local bare repositories; unimplemented transports fail before mutation.
 type IntegrationGitTarget struct {
-	Key, Kind, Repository, Ref string
-	Identity                   string // Persistent physical directory identity from operator pinning.
+	RepositoryRefKey string
+	Kind             string
+	GitRepository    string
+	BranchRef        string
+	Identity         string // Persistent physical directory identity from operator pinning.
 }
 
 // PublishIntegrationAdmission is normalized from Flow's fresh durable intent by
@@ -19,16 +22,16 @@ type IntegrationGitTarget struct {
 // or persisted receipt. Gate/verdict acceptance remains exclusively Flow-owned.
 type PublishIntegrationAdmission struct {
 	MutationAllowed                                      bool
-	Intent, Reservation, Target                          string
+	Intent, Reservation, IntegrationGitTargetKey         string
 	Origin                                               WorktreeOrigin
 	Candidate                                            CandidateReference
 	Head, Commit, Tree, ImplementationCommit, PrepareRun string
 }
 
 type PublishIntegrationCommand struct {
-	Repository string
-	Target     IntegrationGitTarget
-	Admission  PublishIntegrationAdmission
+	SourceGitRepository  string
+	IntegrationGitTarget IntegrationGitTarget
+	Admission            PublishIntegrationAdmission
 }
 
 // IntegrationPublishEvidence records a ref update acknowledgement or read-only
@@ -37,7 +40,7 @@ type PublishIntegrationCommand struct {
 type IntegrationPublishEvidence struct {
 	Intent, Reservation        string
 	Origin                     WorktreeOrigin
-	Target                     IntegrationGitTarget
+	IntegrationGitTarget       IntegrationGitTarget
 	ExpectedHead, Commit, Tree string
 	Outcome, EffectState       string
 	RefConfirmed               bool
@@ -50,11 +53,11 @@ type IntegrationPublishEvidence struct {
 // evidence even on error. It holds no DB transaction or lifecycle mutex here.
 func PublishIntegration(ctx context.Context, c PublishIntegrationCommand) (IntegrationPublishEvidence, error) {
 	a := c.Admission
-	out := IntegrationPublishEvidence{Intent: a.Intent, Reservation: a.Reservation, Origin: a.Origin, Target: c.Target, ExpectedHead: a.Head, Commit: a.Commit, Tree: a.Tree, Outcome: "rejected", EffectState: "not_started"}
+	out := IntegrationPublishEvidence{Intent: a.Intent, Reservation: a.Reservation, Origin: a.Origin, IntegrationGitTarget: c.IntegrationGitTarget, ExpectedHead: a.Head, Commit: a.Commit, Tree: a.Tree, Outcome: "rejected", EffectState: "not_started"}
 	if err := validatePublishIntegration(ctx, c); err != nil {
 		return out, err
 	}
-	head, err := worktreeCommand(ctx, c.Target.Repository, "rev-parse", "--verify", c.Target.Ref)
+	head, err := worktreeCommand(ctx, c.IntegrationGitTarget.GitRepository, "rev-parse", "--verify", c.IntegrationGitTarget.BranchRef)
 	if err != nil {
 		return out, err
 	}
@@ -76,20 +79,20 @@ func PublishIntegration(ctx context.Context, c PublishIntegrationCommand) (Integ
 
 func validatePublishIntegration(ctx context.Context, c PublishIntegrationCommand) error {
 	a := c.Admission
-	if !a.MutationAllowed || a.Intent == "" || a.Reservation == "" || a.Target != c.Target.Key {
+	if !a.MutationAllowed || a.Intent == "" || a.Reservation == "" || a.IntegrationGitTargetKey != c.IntegrationGitTarget.RepositoryRefKey {
 		return errors.New("fresh Flow integration admission and pinned target required")
 	}
-	if c.Target.Kind != "local" {
+	if c.IntegrationGitTarget.Kind != "local" {
 		return errors.New("Git transport lacks expected-old guarantee; publication disabled")
 	}
-	if err := validateIntegrationRepository(ctx, c.Target); err != nil {
+	if err := validateIntegrationRepository(ctx, c.IntegrationGitTarget); err != nil {
 		return err
 	}
-	candidate, err := ReadCandidate(ctx, c.Repository, a.Candidate)
+	candidate, err := ReadCandidate(ctx, c.SourceGitRepository, a.Candidate)
 	if err != nil {
 		return err
 	}
-	if err = validateIntegrationCandidateLocation(ctx, c.Repository, c.Target, candidate); err != nil {
+	if err = validateIntegrationCandidateLocation(ctx, c.SourceGitRepository, c.IntegrationGitTarget, candidate); err != nil {
 		return err
 	}
 	if err = validatePublishCandidate(ctx, c, candidate); err != nil {
@@ -97,7 +100,7 @@ func validatePublishIntegration(ctx context.Context, c PublishIntegrationCommand
 	}
 	// Objects must already be retained at the local target. Object transfer is a
 	// separate Studio transport concern; no implicit fetch or credential fallback.
-	for _, repo := range []string{c.Repository, c.Target.Repository} {
+	for _, repo := range []string{c.SourceGitRepository, c.IntegrationGitTarget.GitRepository} {
 		if err := validateIntegrationObjectStore(ctx, repo); err != nil {
 			return err
 		}
@@ -109,13 +112,13 @@ func validatePublishIntegration(ctx context.Context, c PublishIntegrationCommand
 			return errors.New("integration must preserve H to M ancestry")
 		}
 	}
-	_, err = worktreeCommand(ctx, c.Target.Repository, "rev-list", "--objects", "--missing=error", a.Commit)
+	_, err = worktreeCommand(ctx, c.IntegrationGitTarget.GitRepository, "rev-list", "--objects", "--missing=error", a.Commit)
 	return err
 }
 
 func validatePublishCandidate(ctx context.Context, c PublishIntegrationCommand, candidate CandidateArtifact) error {
 	a, p, o := c.Admission, candidate.Preparation, c.Admission.Origin
-	if candidate.TargetRef != c.Target.Ref || candidate.Head != a.Head || candidate.Commit != a.Commit || candidate.Tree != a.Tree {
+	if candidate.IntegrationBranchRef != c.IntegrationGitTarget.BranchRef || candidate.Head != a.Head || candidate.Commit != a.Commit || candidate.Tree != a.Tree {
 		return errors.New("integration candidate binding mismatch")
 	}
 	if p.Project != o.Project || p.Goal != o.Goal || p.Task != o.Task || p.RunID != a.PrepareRun {
@@ -124,7 +127,7 @@ func validatePublishCandidate(ctx context.Context, c PublishIntegrationCommand, 
 	if o.RunID == "" || o.RunID == p.RunID || o.ClaimToken == "" || o.Epoch == 0 {
 		return errors.New("distinct claimed Publish Run required")
 	}
-	implementation, err := ReadImplementation(ctx, c.Repository, candidate.Implementation)
+	implementation, err := ReadImplementation(ctx, c.SourceGitRepository, candidate.Implementation)
 	if err != nil {
 		return err
 	}

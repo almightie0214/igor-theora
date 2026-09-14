@@ -15,23 +15,23 @@ func TestDevelopmentHeadChangeRepreparesActualTarget(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	d := &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	b.Development = d
-	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	first := reviewDevelopmentFixture(t, rt, b, "first")
 	// External commit exists only in the separate target, not source HEAD.
 	external := filepath.Join(t.TempDir(), "external")
-	developmentGit(t, repo, "clone", target.Repository, external)
+	developmentGit(t, repo, "clone", target.GitRepository, external)
 	if err := os.WriteFile(filepath.Join(external, "external.txt"), []byte("external\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	developmentGit(t, external, "add", "-A")
 	developmentGit(t, external, "commit", "-qm", "external")
 	developmentGit(t, external, "push", "origin", "HEAD:refs/heads/main")
-	head := developmentGit(t, target.Repository, "rev-parse", target.Ref)
+	head := developmentGit(t, target.GitRepository, "rev-parse", target.BranchRef)
 	d.Stage = flow.DevelopmentPublish
-	q = developmentClaim(t, rt, "old-publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "old-publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.RepositoryRefKey))
 	receipt := executeDevelopmentFixture(t, rt, q, b)
 	if receipt.Expansion == nil || len(receipt.Expansion.AddNodes) != 4 {
 		t.Fatal(receipt)
@@ -41,7 +41,7 @@ func TestDevelopmentHeadChangeRepreparesActualTarget(t *testing.T) {
 		t.Fatal(first, next)
 	}
 	d.Stage = flow.DevelopmentPublish
-	q = developmentClaim(t, rt, "new-publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "new-publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	assertDevelopmentPublished(t, rt, repo, base, target, next)
 }
@@ -50,13 +50,13 @@ func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	d := &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	d := &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	b.Development = d
-	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.Key))
+	q := developmentClaim(t, rt, "implement", developmentResources(bundle, d.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	candidate := reviewDevelopmentFixture(t, rt, b, "first")
 	d.Stage = flow.DevelopmentPublish
-	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "publish", developmentResources(currentDevelopmentBundle(t, rt), d.WorktreeRoot, repo, target.RepositoryRefKey))
 	ctx := context.Background()
 	material, err := rt.root.flow.ReadClaimMaterial(ctx, q)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// CompleteContextPark finishes only a recorded native no-send park after its
+// CompleteContextPark finishes only a recorded invocation no-send park after its
 // reservation has been reconciled through CodexExecutor.SettleContextPark. It
 // restores history/checkpoint from Studio, never from a caller-written result.
 // Unknown effects and unresolved settlement still fence the original Run.
@@ -19,7 +19,7 @@ func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, r
 			r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 		}
 	}()
-	c, r, terminal, err := e.store.nativeParkState(ctx, lane, run)
+	c, r, terminal, err := e.store.parkedInvocationRunState(ctx, lane, run)
 	if err != nil {
 		return r, err
 	}
@@ -43,16 +43,16 @@ func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, r
 	if err != nil || initial.CommonDigest == nil || fmt.Sprintf("%x", *initial.CommonDigest) != c.NativeRequestDigest {
 		return r, ErrConflict
 	}
-	if err = e.parkNativeContext(ctx, c, *v.Invocation, &codexContextPark{view: view}, &r); err != nil {
+	if err = e.parkInvocationContext(ctx, c, *v.Invocation, &codexContextPark{view: view}, &r); err != nil {
 		return r, err
 	}
-	if err = e.finishNativeLoop(ctx, c, &r); err != nil {
+	if err = e.finishAgentLoop(ctx, c, &r); err != nil {
 		return r, err
 	}
 	return r, nil
 }
 
-func (s *Store) nativeParkState(ctx context.Context, lane LaneRef, run AgentRunID) (c LoopCommand, r LoopResult, terminal bool, err error) {
+func (s *Store) parkedInvocationRunState(ctx context.Context, lane LaneRef, run AgentRunID) (c LoopCommand, r LoopResult, terminal bool, err error) {
 	m, err := s.Manifest(ctx, lane, run)
 	if err != nil {
 		return
@@ -70,7 +70,7 @@ func (s *Store) nativeParkState(ctx context.Context, lane LaneRef, run AgentRunI
 			terminal = true
 			return json.Unmarshal(result, &r)
 		}
-		if err := readNativeParkHistory(ctx, tx, run, &r); err != nil {
+		if err := readParkedInvocationHistory(ctx, tx, run, &r); err != nil {
 			return err
 		}
 		err := tx.QueryRowContext(ctx, `SELECT checkpoint FROM studio_progress WHERE run_id=? ORDER BY step DESC LIMIT 1`, run).Scan(&checkpoint)
@@ -86,7 +86,7 @@ func (s *Store) nativeParkState(ctx context.Context, lane LaneRef, run AgentRunI
 	return
 }
 
-func readNativeParkHistory(ctx context.Context, tx *sql.Tx, run AgentRunID, r *LoopResult) error {
+func readParkedInvocationHistory(ctx context.Context, tx *sql.Tx, run AgentRunID, r *LoopResult) error {
 	rows, err := tx.QueryContext(ctx, `SELECT dispatch FROM studio_http_intents WHERE run_id=? ORDER BY rowid`, run)
 	if err != nil {
 		return err

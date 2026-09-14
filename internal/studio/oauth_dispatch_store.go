@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, wire CodexEncodedInvocation) (selection SelectionReceipt, out DispatchEvidence, err error) {
-	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
+	if err = s.authorizeInvocationRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return
 	}
 	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {

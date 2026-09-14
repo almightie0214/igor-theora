@@ -14,7 +14,7 @@ func TestSessionHeadChangeDynamicBinding(t *testing.T) {
 	f.startOnly(t)
 	first := f.waitGate(t)
 	competitor := filepath.Join(t.TempDir(), "competitor")
-	developmentGit(t, f.target.Repository, "clone", f.target.Repository, competitor)
+	developmentGit(t, f.target.GitRepository, "clone", f.target.GitRepository, competitor)
 	if err := os.WriteFile(filepath.Join(competitor, "external.txt"), []byte("external target head\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

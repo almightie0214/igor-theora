@@ -19,8 +19,10 @@ type WorktreeOrigin struct {
 }
 
 type WorktreeCommand struct {
-	Origin                 WorktreeOrigin
-	Repository, Root, Base string
+	Origin        WorktreeOrigin
+	GitRepository string
+	Root          string
+	BaseCommit    string
 }
 
 // WorktreeLeasePort is trusted Bridge composition, never model input. Validate
@@ -32,12 +34,18 @@ type WorktreeLeasePort struct {
 	Validate func(context.Context, WorktreeOrigin, string) error
 }
 
-// WorktreeReceipt is immutable local ownership evidence. Base is an exact commit;
-// Branch is a full ref. GitDir and the locked Git registration bind the receipt
+// WorktreeReceipt is immutable local ownership evidence. BaseCommit is exact;
+// WorktreeBranchRef is a full ref. GitDir and the locked Git registration bind the receipt
 // to this checkout rather than any directory later placed at the same path.
 type WorktreeReceipt struct {
-	Origin                                                   WorktreeOrigin
-	Repository, CommonDir, Path, Base, Branch, Owner, GitDir string
+	Origin            WorktreeOrigin
+	GitRepository     string
+	CommonDir         string
+	Path              string
+	BaseCommit        string
+	WorktreeBranchRef string
+	Owner             string
+	GitDir            string
 }
 
 // AllocateWorktree allocates once per repository/Flow Run lineage. It never
@@ -45,7 +53,7 @@ type WorktreeReceipt struct {
 // allocation stays reserved and fails closed for explicit reconciliation; a
 // complete receipt can be reopened without modifying dirty or untracked files.
 // Git effects are outside DB transactions and no Flow tables are accessed.
-// Repository and Root are operator-approved local paths, not model input. Root
+// GitRepository and Root are operator-approved local paths, not model input. Root
 // must be private to Studio; this boundary does not sandbox hostile filesystem
 // writers or repository-configured checkout filters.
 func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLeasePort) (WorktreeReceipt, error) {
@@ -73,27 +81,27 @@ func AllocateWorktree(ctx context.Context, c WorktreeCommand, port WorktreeLease
 	if err = writeWorktreeRecord(filepath.Join(slot, "intent.json"), expected); err != nil {
 		return WorktreeReceipt{}, err
 	}
-	if _, err = worktreeCommand(ctx, expected.Repository, "worktree", "add", "--lock", "--reason", expected.Owner, "-b", expected.Branch[len("refs/heads/"):], "--", path, expected.Base); err != nil {
+	if _, err = worktreeCommand(ctx, expected.GitRepository, "worktree", "add", "--lock", "--reason", expected.Owner, "-b", expected.WorktreeBranchRef[len("refs/heads/"):], "--", path, expected.BaseCommit); err != nil {
 		return WorktreeReceipt{}, err
 	}
 	return sealWorktreeAllocation(ctx, expected, port)
 }
 
 func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, string, error) {
-	r := WorktreeReceipt{Origin: c.Origin, Base: c.Base}
+	r := WorktreeReceipt{Origin: c.Origin, BaseCommit: c.BaseCommit}
 	for _, value := range []string{c.Origin.Project, c.Origin.Goal, c.Origin.Task, c.Origin.Node, c.Origin.RunID, c.Origin.ClaimToken} {
 		if !validKey(value) {
 			return r, "", errors.New("invalid worktree lineage")
 		}
 	}
-	if c.Origin.Epoch <= 0 || !exactGitOID(c.Base) {
+	if c.Origin.Epoch <= 0 || !exactGitOID(c.BaseCommit) {
 		return r, "", errors.New("exact base and claim epoch required")
 	}
-	repo, err := physicalDirectory(c.Repository)
+	repo, err := physicalDirectory(c.GitRepository)
 	if err != nil {
 		return r, "", err
 	}
-	r.Repository, err = gitPhysicalPath(ctx, repo, "--show-toplevel")
+	r.GitRepository, err = gitPhysicalPath(ctx, repo, "--show-toplevel")
 	if err != nil {
 		return r, "", err
 	}
@@ -101,11 +109,11 @@ func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, stri
 	if err != nil {
 		return r, "", err
 	}
-	base, err := worktreeCommand(ctx, repo, "rev-parse", "--verify", c.Base+"^{commit}")
+	base, err := worktreeCommand(ctx, repo, "rev-parse", "--verify", c.BaseCommit+"^{commit}")
 	if err != nil {
 		return r, "", err
 	}
-	if base != c.Base {
+	if base != c.BaseCommit {
 		return r, "", errors.New("base must name an exact commit")
 	}
 	root, err := physicalDirectory(c.Root)
@@ -117,7 +125,7 @@ func planWorktree(ctx context.Context, c WorktreeCommand) (WorktreeReceipt, stri
 	r.Owner = worktreeOwner(r.CommonDir, c.Origin)
 	slot := filepath.Join(root, r.Owner)
 	r.Path = filepath.Join(slot, "source")
-	r.Branch = "refs/heads/studio/" + r.Owner
+	r.WorktreeBranchRef = "refs/heads/studio/" + r.Owner
 	return r, slot, nil
 }
 

@@ -8,7 +8,7 @@ import (
 
 func delegatedGateScope(scope ProcessDelegationScope, c StructuralGateCommand) error {
 	o := c.Workspace.Origin
-	if scope.Repository != c.Workspace.Repository || scope.GoExecutable != c.GoExecutable || scope.Goal != o.Goal || scope.Task != o.Task {
+	if scope.GitRepository != c.Workspace.GitRepository || scope.GoExecutable != c.GoExecutable || scope.Goal != o.Goal || scope.Task != o.Task {
 		return ErrProcessAuthority
 	}
 	return nil

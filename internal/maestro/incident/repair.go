@@ -90,7 +90,7 @@ func repairCommand(item ConflictIncident, out flow.ConflictAnalysisQuery, a Repa
 
 func validateRepairObservation(item ConflictIncident, out flow.ConflictAnalysisQuery, b flow.GoalBundle, a RepairAssessment) error {
 	n := item.Source
-	if a.Project != n.Project || a.Goal != n.Goal || a.Task != n.Task || a.Notification != n.Identity || a.Target != n.Target {
+	if a.Project != n.Project || a.Goal != n.Goal || a.Task != n.Task || a.Notification != n.Identity || a.Target != n.IntegrationGitTargetKey {
 		return ErrConflictIncident
 	}
 	if b.Project != n.Project || b.ID != n.Goal || item.Analysis == nil || item.Command == nil || out.Receipt != *item.Analysis {
@@ -115,7 +115,7 @@ func validateAcceptedProposal(out flow.ConflictAnalysisQuery) error {
 
 func validateRepairGraph(b flow.GoalBundle, a RepairAssessment, analysisRevision flow.GraphRevision) error {
 	for _, task := range b.Tasks {
-		if task.ID == a.Task && task.Graph.Revision == a.Revision && a.Revision == analysisRevision && task.Graph.Development != nil && task.Graph.Development.IntegrationTarget == a.Target {
+		if task.ID == a.Task && task.Graph.Revision == a.Revision && a.Revision == analysisRevision && task.Graph.Development != nil && task.Graph.Development.IntegrationGitTargetKey == a.Target {
 			return nil
 		}
 	}

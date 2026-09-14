@@ -19,7 +19,7 @@ import (
 // the checkout, shortening its identity, or changing its physical lease.
 func worktreeAddPath(r WorktreeReceipt) (string, error) {
 	path := r.Path
-	if relative, err := filepath.Rel(r.Repository, r.Path); err == nil && len(relative) < len(path) {
+	if relative, err := filepath.Rel(r.GitRepository, r.Path); err == nil && len(relative) < len(path) {
 		path = relative
 	}
 	if runtime.GOOS == "windows" && len(filepath.ToSlash(filepath.Join(path, ".git"))) > 220 {
@@ -145,9 +145,9 @@ func validateOwnedWorktree(ctx context.Context, r WorktreeReceipt) error {
 	if err != nil {
 		return err
 	}
-	if branch != r.Branch {
+	if branch != r.WorktreeBranchRef {
 		return ErrConflict
 	}
-	_, err = worktreeCommand(ctx, r.Path, "merge-base", "--is-ancestor", r.Base, "HEAD")
+	_, err = worktreeCommand(ctx, r.Path, "merge-base", "--is-ancestor", r.BaseCommit, "HEAD")
 	return err
 }

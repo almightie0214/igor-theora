@@ -26,7 +26,7 @@ func TestProjectTokenMissingConductorBlocksOnlyNewAdmission(t *testing.T) {
 	removeProjectConductor(t, f)
 	config := f.server.development.config.API.Development
 	bundle := flow.GoalBundle{Project: "project", ID: "goal"}
-	task := flow.Task{ID: "task", Graph: flow.ExecutionGraph{Development: &flow.DevelopmentGraphTemplate{IntegrationTarget: config.Target.Key}}}
+	task := flow.Task{ID: "task", Graph: flow.ExecutionGraph{Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: config.IntegrationGitTarget.RepositoryRefKey}}}
 	bindings, found, err := f.server.development.projectTask(context.Background(), bundle, task)
 	if err != nil || !found {
 		t.Fatal("frontier planning rejected the retained work before session lookup", err)

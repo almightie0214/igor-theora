@@ -16,7 +16,7 @@ func TestCandidateRetainedAfterGCAndWorkspaceChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := ReadCandidate(ctx, c.Workspace.Repository, ref)
+	before, err := ReadCandidate(ctx, c.Workspace.GitRepository, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,26 +25,26 @@ func TestCandidateRetainedAfterGCAndWorkspaceChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only disposable fixture refs are reset: pins must be the GC reachability roots.
-	for _, path := range []string{r.Path, implementation.Worktree.Path, c.Workspace.Repository} {
-		worktreeGit(t, path, "reset", "--hard", implementation.Worktree.Base)
+	for _, path := range []string{r.Path, implementation.Worktree.Path, c.Workspace.GitRepository} {
+		worktreeGit(t, path, "reset", "--hard", implementation.Worktree.BaseCommit)
 	}
-	worktreeGit(t, c.Workspace.Repository, "reflog", "expire", "--expire=now", "--all")
-	worktreeGit(t, c.Workspace.Repository, "gc", "--prune=now")
+	worktreeGit(t, c.Workspace.GitRepository, "reflog", "expire", "--expire=now", "--all")
+	worktreeGit(t, c.Workspace.GitRepository, "gc", "--prune=now")
 	candidateWrite(t, r.Path, "source.txt", "later edit")
-	after, err := ReadCandidate(ctx, c.Workspace.Repository, ref)
+	after, err := ReadCandidate(ctx, c.Workspace.GitRepository, ref)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("candidate lost after GC/reopen", err)
 	}
-	if worktreeGit(t, r.Repository, "show", after.Commit+":source.txt") != "implementation" || worktreeGit(t, r.Repository, "show", after.Head+":target.txt") != "target-only\n" {
+	if worktreeGit(t, r.GitRepository, "show", after.Commit+":source.txt") != "implementation" || worktreeGit(t, r.GitRepository, "show", after.Head+":target.txt") != "target-only\n" {
 		t.Fatal("candidate/head objects lost")
 	}
 	wrong := ref
 	wrong.Digest[0] ^= 1
-	if _, err = ReadCandidate(ctx, r.Repository, wrong); err == nil {
+	if _, err = ReadCandidate(ctx, r.GitRepository, wrong); err == nil {
 		t.Fatal("wrong digest accepted")
 	}
-	worktreeGit(t, r.Repository, "symbolic-ref", candidateRef(ref), c.TargetRef)
-	if _, err = ReadCandidate(ctx, r.Repository, ref); err == nil {
+	worktreeGit(t, r.GitRepository, "symbolic-ref", candidateRef(ref), c.IntegrationBranchRef)
+	if _, err = ReadCandidate(ctx, r.GitRepository, ref); err == nil {
 		t.Fatal("symbolic retention pin accepted")
 	}
 }
@@ -53,13 +53,13 @@ func TestCandidateRejectsUnsafePreparation(t *testing.T) {
 	for _, kind := range []string{"lease", "stale-head", "wrong-task", "same-run", "strategy", "short-ref", "dirty-workspace", "driver", "own-target", "symbolic-target"} {
 		t.Run(kind, func(t *testing.T) {
 			c, port, implementation := candidateFixture(t, "diverged")
-			repo := c.Workspace.Repository
-			head := c.Workspace.Base
+			repo := c.Workspace.GitRepository
+			head := c.Workspace.BaseCommit
 			switch kind {
 			case "lease":
 				port.Validate = func(context.Context, WorktreeOrigin, string) error { return ErrConflict }
 			case "stale-head":
-				c.Workspace.Base = implementation.Worktree.Base
+				c.Workspace.BaseCommit = implementation.Worktree.BaseCommit
 			case "wrong-task":
 				c.Workspace.Origin.Task = "other-task"
 			case "same-run":
@@ -67,7 +67,7 @@ func TestCandidateRejectsUnsafePreparation(t *testing.T) {
 			case "strategy":
 				c.Strategy = "ours"
 			case "short-ref":
-				c.TargetRef = "HEAD"
+				c.IntegrationBranchRef = "HEAD"
 			case "dirty-workspace":
 				r, err := AllocateWorktree(context.Background(), c.Workspace, port)
 				if err != nil {
@@ -75,14 +75,14 @@ func TestCandidateRejectsUnsafePreparation(t *testing.T) {
 				}
 				candidateWrite(t, r.Path, "foreign.txt", "preserve")
 			case "symbolic-target":
-				worktreeGit(t, repo, "symbolic-ref", "refs/heads/alias", c.TargetRef)
-				c.TargetRef = "refs/heads/alias"
+				worktreeGit(t, repo, "symbolic-ref", "refs/heads/alias", c.IntegrationBranchRef)
+				c.IntegrationBranchRef = "refs/heads/alias"
 			case "own-target":
 				r, err := AllocateWorktree(context.Background(), c.Workspace, port)
 				if err != nil {
 					t.Fatal(err)
 				}
-				c.TargetRef = r.Branch
+				c.IntegrationBranchRef = r.WorktreeBranchRef
 			case "driver":
 				worktreeGit(t, repo, "config", "merge.custom.driver", "must-not-execute")
 			}
@@ -114,7 +114,7 @@ func TestCandidateIncompleteAttemptQuarantined(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD")) != c.Workspace.Base {
+	if strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD")) != c.Workspace.BaseCommit {
 		t.Fatal("conflict advanced candidate checkout")
 	}
 	_, err = os.Stat(filepath.Join(filepath.Dir(r.Path), "candidate", "receipt.json"))
@@ -133,8 +133,8 @@ func TestCandidateReplayBindsIntentAndCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := c
-	other.TargetRef = "refs/heads/other-target"
-	worktreeGit(t, c.Workspace.Repository, "update-ref", other.TargetRef, c.Workspace.Base)
+	other.IntegrationBranchRef = "refs/heads/other-target"
+	worktreeGit(t, c.Workspace.GitRepository, "update-ref", other.IntegrationBranchRef, c.Workspace.BaseCommit)
 	if _, err := PrepareCandidate(ctx, other, port); err == nil {
 		t.Fatal("changed preparation intent reused")
 	}

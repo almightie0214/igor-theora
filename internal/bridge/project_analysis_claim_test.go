@@ -90,7 +90,7 @@ func missingConductorSession(t *testing.T) (*developmentSession, flow.NodeID) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	independent := flow.GoalBundle{Project: "project", ID: "independent", Key: "independent", Objective: "independent work", Graph: flow.GraphRevision{ID: "independent-goal", Revision: 1, SchemaVersion: 1}, Tasks: []flow.Task{{ID: "independent-task", Key: "independent-task", Objective: "independent input", Description: "remain claimable when Conductor is missing", Graph: authoringDevelopmentGraph("independent-task", n.Target)}}}
+	independent := flow.GoalBundle{Project: "project", ID: "independent", Key: "independent", Objective: "independent work", Graph: flow.GraphRevision{ID: "independent-goal", Revision: 1, SchemaVersion: 1}, Tasks: []flow.Task{{ID: "independent-task", Key: "independent-task", Objective: "independent input", Description: "remain claimable when Conductor is missing", Graph: authoringDevelopmentGraph("independent-task", n.IntegrationGitTargetKey)}}}
 	if _, err := rt.root.flow.Publish(ctx, flow.PublishCommand{Project: "project", CommandID: "independent-publish", Bundle: independent}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func missingConductorSession(t *testing.T) (*developmentSession, flow.NodeID) {
 	if _, err := rt.root.flow.ApproveExecutionScope(ctx, flow.ApproveExecutionScopeCommand{Project: "project", CommandID: "include-independent", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}); err != nil {
 		t.Fatal(err)
 	}
-	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{Capacity: 2, API: LocalAPIConfig{Project: "project", Development: &ProjectDevelopmentConfig{Repository: workspace.Repository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: studio.IntegrationGitTarget{Key: n.Target}}}}}
+	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{Capacity: 2, API: LocalAPIConfig{Project: "project", Development: &ProjectDevelopmentConfig{GitRepository: workspace.GitRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: n.IntegrationGitTargetKey}}}}}
 	return s, analysis.Node
 }
 

@@ -23,7 +23,7 @@ func (s *developmentSession) executeSessionInput(ctx context.Context, q flow.Exe
 	if !ok || config.Specification == "" || len(m.Node.Inputs) != 0 || len(m.Node.Outputs) != 3 || len(m.Node.Outcomes) != 1 {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, flow.ErrDevelopmentContract, settlement)
 	}
-	values := map[string]string{"specification": config.Specification, "workspace": b.Development.WorktreeRoot, "target": b.Development.Target.Key}
+	values := map[string]string{"specification": config.Specification, "workspace": b.Development.WorktreeRoot, "target": b.Development.IntegrationGitTarget.RepositoryRefKey}
 	types := map[string]string{"specification": "flow.development.task_specification", "workspace": "flow.development.workspace_receipt", "target": "flow.development.integration_target"}
 	c := agentResultCommand(q)
 	c.Class, c.EffectState, c.Outcome = "success", "settled", m.Node.Outcomes[0]

@@ -21,12 +21,12 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	if prepared.Candidate == nil || prepared.Conflict != nil {
 		return flow.IntegrationCandidateEvidence{}, flow.ErrInvalidResult
 	}
-	candidate, err := studio.ReadCandidate(ctx, d.Repository, *prepared.Candidate)
+	candidate, err := studio.ReadCandidate(ctx, d.GitRepository, *prepared.Candidate)
 	if err != nil {
 		return flow.IntegrationCandidateEvidence{}, err
 	}
 	expected := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(*prepared.Candidate), Gate: gate.Binding.Gate, Head: candidate.Head, Commit: candidate.Commit, Tree: candidate.Tree}
-	if candidate.Target != d.Target || gate.Binding != expected {
+	if candidate.IntegrationGitTarget != d.IntegrationGitTarget || gate.Binding != expected {
 		return flow.IntegrationCandidateEvidence{}, flow.ErrInvalidResult
 	}
 	gated, err := studio.ReadStructuralGate(studio.StructuralGateReference(gate.Binding.Gate))
@@ -36,11 +36,11 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	if gated.Candidate != *prepared.Candidate || gated.Outcome != studio.StructuralGatePass || gated.Tree != candidate.Tree {
 		return flow.IntegrationCandidateEvidence{}, flow.ErrInvalidResult
 	}
-	implementation, err := studio.ReadImplementation(ctx, d.Repository, candidate.Implementation)
+	implementation, err := studio.ReadImplementation(ctx, d.GitRepository, candidate.Implementation)
 	if err != nil {
 		return flow.IntegrationCandidateEvidence{}, err
 	}
-	return flow.IntegrationCandidateEvidence{Binding: gate.Binding, Target: d.Target.Key, TargetRef: d.Target.Ref, ImplementationCommit: implementation.Commit, PrepareRun: candidate.Preparation.RunID}, nil
+	return flow.IntegrationCandidateEvidence{Binding: gate.Binding, IntegrationGitTargetKey: d.IntegrationGitTarget.RepositoryRefKey, IntegrationBranchRef: d.IntegrationGitTarget.BranchRef, ImplementationCommit: implementation.Commit, PrepareRun: candidate.Preparation.RunID}, nil
 }
 
 func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial, settlement *claimSettlement) (flow.SettleReceipt, error) {
@@ -48,7 +48,7 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	if err != nil {
 		return flow.SettleReceipt{}, err
 	}
-	wanted := flow.ExecutionResources{OperationKeys: []string{b.Development.Repository}, EffectKeys: []string{b.Development.Target.Key}}
+	wanted := flow.ExecutionResources{OperationKeys: []string{b.Development.GitRepository}, EffectKeys: []string{b.Development.IntegrationGitTarget.RepositoryRefKey}}
 	if err = a.root.flow.ValidateExecutionResources(ctx, q, wanted); err != nil {
 		return flow.SettleReceipt{}, err
 	}
@@ -59,9 +59,9 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	acknowledged := false
 	if admission.MutationAllowed {
 		var evidence studio.IntegrationPublishEvidence
-		publishErr := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "publish", func() (bool, error) {
+		publishErr := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "publish", func() (bool, error) {
 			var err error
-			evidence, err = PublishAdmittedIntegration(ctx, &admission, b.Development.Repository, b.Development.Target)
+			evidence, err = PublishAdmittedIntegration(ctx, &admission, b.Development.GitRepository, b.Development.IntegrationGitTarget)
 			return evidence.EffectState == "not_started" || err == nil && evidence.Outcome == "update_acknowledged", err
 		})
 		if evidence.Outcome == "head_changed" && evidence.EffectState == "not_started" {
@@ -74,11 +74,11 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if acknowledged {
-		return a.finishPublishedDevelopment(persist, q, admission.Intent, b.Development.Target, settlement)
+		return a.finishPublishedDevelopment(persist, q, admission.Intent, b.Development.IntegrationGitTarget, settlement)
 	}
 	settlement.mu.Lock()
 	defer settlement.mu.Unlock()
-	confirmed, confirmErr := a.confirmDevelopment(persist, admission.Intent, b.Development.Target)
+	confirmed, confirmErr := a.confirmDevelopment(persist, admission.Intent, b.Development.IntegrationGitTarget)
 	if confirmErr != nil {
 		return flow.SettleReceipt{}, errors.Join(err, confirmErr)
 	}

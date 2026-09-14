@@ -18,7 +18,7 @@ func (e *AgentExecutor) completeCodexPreparation(ctx context.Context, c LoopComm
 	if err != nil || head.ID != v.ID {
 		return r, ErrConflict
 	}
-	if err := e.store.nativeExecutionReady(ctx, c); err != nil {
+	if err := e.store.invocationExecutionReady(ctx, c); err != nil {
 		return r, err
 	}
 	r.ContextView = v.ID
@@ -29,7 +29,7 @@ func (e *AgentExecutor) completeCodexPreparation(ctx context.Context, c LoopComm
 	if err = e.store.savePreparationProgress(ctx, c.Lane, c.Run, r.Progress); err != nil {
 		return r, err
 	}
-	err = e.finishNativeLoop(ctx, c, &r)
+	err = e.finishAgentLoop(ctx, c, &r)
 	return r, err
 }
 

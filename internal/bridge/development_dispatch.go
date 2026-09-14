@@ -14,15 +14,15 @@ import (
 // material. Existing owner approvals and resource claims remain mandatory.
 // Assignment names an existing confirmed-triage producer, not automatic triage.
 type DevelopmentBinding struct {
-	Stage        flow.DevelopmentStage
-	Repository   string
-	WorktreeRoot string
-	Target       studio.IntegrationGitTarget
-	Workspace    *studio.WorktreeReceipt
-	Gate         studio.StructuralGateCommand
-	GateCurrent  func(context.Context, studio.ProcessApproval) error `json:"-"`
-	SourcePaths  []string
-	Assignment   flow.NodeID
+	Stage                flow.DevelopmentStage
+	GitRepository        string
+	WorktreeRoot         string
+	IntegrationGitTarget studio.IntegrationGitTarget
+	Workspace            *studio.WorktreeReceipt
+	Gate                 studio.StructuralGateCommand
+	GateCurrent          func(context.Context, studio.ProcessApproval) error `json:"-"`
+	SourcePaths          []string
+	Assignment           flow.NodeID
 }
 
 func (a *agentRuntime) developmentMaterial(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (flow.ClaimMaterial, error) {

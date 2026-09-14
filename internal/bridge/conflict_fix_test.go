@@ -55,11 +55,11 @@ func conflictResultWorkspace(t *testing.T, mode flow.ConflictRepairAction, q flo
 		return w
 	}
 	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-	if err := os.Mkdir(w.Repository+"/repair", 0700); err != nil {
+	if err := os.Mkdir(w.GitRepository+"/repair", 0700); err != nil {
 		t.Fatal(err)
 	}
 	// Allocate below the leased repository for this isolated test checkout.
-	isolated, err := studio.AllocateWorktree(context.Background(), studio.WorktreeCommand{Origin: origin, Repository: w.Repository, Root: w.Repository + "/repair", Base: w.Base}, studio.WorktreeLeasePort{Validate: func(context.Context, studio.WorktreeOrigin, string) error { return nil }})
+	isolated, err := studio.AllocateWorktree(context.Background(), studio.WorktreeCommand{Origin: origin, GitRepository: w.GitRepository, Root: w.GitRepository + "/repair", BaseCommit: w.BaseCommit}, studio.WorktreeLeasePort{Validate: func(context.Context, studio.WorktreeOrigin, string) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func testConflictResultEnvelope(t *testing.T, mode flow.ConflictRepairAction) {
 	defer rt.Close()
 	ref, w := conflictResultSeed(t, rt.root.flow)
 	receipt := conflictResultAssignment(t, rt.root.flow, mode, ref, w.Origin.RunID)
-	claim, err := rt.root.flow.Claim(ctx, flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "repair", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.NodeID]flow.ExecutionResources{receipt.Nodes[0]: {WritePaths: []string{w.Repository, w.Path}}}})
+	claim, err := rt.root.flow.Claim(ctx, flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "repair", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.NodeID]flow.ExecutionResources{receipt.Nodes[0]: {WritePaths: []string{w.GitRepository, w.Path}}}})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
@@ -105,7 +105,7 @@ func testConflictResultEnvelope(t *testing.T, mode flow.ConflictRepairAction) {
 	if err = json.Unmarshal(captured.Outputs[0].Payload, &fixed); err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := studio.ReadImplementation(ctx, w.Repository, fixed)
+	artifact, err := studio.ReadImplementation(ctx, w.GitRepository, fixed)
 	if err != nil || artifact.Provenance.RunID != q.RunID || artifact.Provenance.WorktreeOwner != w.Owner {
 		t.Fatal("repair provenance", artifact, err)
 	}

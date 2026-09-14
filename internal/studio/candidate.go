@@ -16,20 +16,27 @@ import (
 const CandidateStrategy = "ort-renames50-no-renormalize-tracked-attributes"
 
 type CandidateCommand struct {
-	Workspace           WorktreeCommand // Base is the expected exact target head H.
-	TargetRef, Strategy string
-	Implementation      ImplementationReference
-	Target              IntegrationGitTarget // Trusted operator pin, never model input.
+	Workspace            WorktreeCommand // BaseCommit is the expected exact target head H.
+	IntegrationBranchRef string
+	Strategy             string
+	Implementation       ImplementationReference
+	IntegrationGitTarget IntegrationGitTarget // Trusted operator pin, never model input.
 }
 
 type CandidateArtifact struct {
-	TargetRef, Head, Commit, Tree, Kind string
-	MergeBases                          []string
-	Strategy, GitVersion                string
-	Implementation                      ImplementationReference
-	Preparation                         ImplementationProvenance
-	Target                              IntegrationGitTarget
-	SourceRepository, SourceIdentity    string
+	IntegrationBranchRef string
+	Head                 string
+	Commit               string
+	Tree                 string
+	Kind                 string
+	MergeBases           []string
+	Strategy             string
+	GitVersion           string
+	Implementation       ImplementationReference
+	Preparation          ImplementationProvenance
+	IntegrationGitTarget IntegrationGitTarget
+	SourceGitRepository  string
+	SourceIdentity       string
 }
 
 type CandidateReference struct {
@@ -56,7 +63,7 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 	}
 	// Ref storage may be case-insensitive even though Git refnames are not.
 	// Conservatively reject case aliases on every filesystem before allocation.
-	if strings.EqualFold(c.TargetRef, expected.Branch) {
+	if strings.EqualFold(c.IntegrationBranchRef, expected.WorktreeBranchRef) {
 		return CandidateReference{}, errors.New("candidate workspace branch cannot be the published target")
 	}
 	r, err := AllocateWorktree(ctx, c.Workspace, port)
@@ -73,7 +80,7 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 	if err = writeCandidateRecord(filepath.Join(slot, "intent.json"), c); err != nil {
 		return CandidateReference{}, err
 	}
-	if err = validateImplementationCheckout(ctx, r, c.Workspace.Base); err != nil {
+	if err = validateImplementationCheckout(ctx, r, c.Workspace.BaseCommit); err != nil {
 		return CandidateReference{}, recordPreparationFailure(ctx, c, r, CandidateArtifact{}, implementation, err, slot)
 	}
 	a, err := mergeCandidate(ctx, c, r, implementation)
@@ -83,7 +90,7 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 	if err = validatePreparedCandidateTarget(ctx, c, a); err != nil {
 		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
-	ref, err := retainCandidate(ctx, r.Repository, a)
+	ref, err := retainCandidate(ctx, r.GitRepository, a)
 	if err != nil {
 		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
 	}
@@ -95,17 +102,17 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 
 func validateCandidateCommand(ctx context.Context, c CandidateCommand) (ImplementationArtifact, error) {
 	var zero ImplementationArtifact
-	if c.Strategy != CandidateStrategy || !strings.HasPrefix(c.TargetRef, "refs/heads/") || !exactGitOID(c.Workspace.Base) {
+	if c.Strategy != CandidateStrategy || !strings.HasPrefix(c.IntegrationBranchRef, "refs/heads/") || !exactGitOID(c.Workspace.BaseCommit) {
 		return zero, errors.New("exact head, full target branch and supported merge strategy required")
 	}
-	repo := c.Workspace.Repository
-	if _, err := worktreeCommand(ctx, repo, "check-ref-format", c.TargetRef); err != nil {
+	repo := c.Workspace.GitRepository
+	if _, err := worktreeCommand(ctx, repo, "check-ref-format", c.IntegrationBranchRef); err != nil {
 		return zero, err
 	}
 	if err := validateCandidateTarget(ctx, c); err != nil {
 		return zero, err
 	}
-	if _, err := validateIntegrationSource(ctx, repo, c.Target); err != nil {
+	if _, err := validateIntegrationSource(ctx, repo, c.IntegrationGitTarget); err != nil {
 		return zero, err
 	}
 	a, err := ReadImplementation(ctx, repo, c.Implementation)
@@ -137,7 +144,7 @@ func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt,
 	if err != nil || json.Unmarshal(data, &ref) != nil {
 		return CandidateReference{}, errors.New("candidate incomplete; reconciliation required")
 	}
-	a, err := ReadCandidate(ctx, r.Repository, ref)
+	a, err := ReadCandidate(ctx, r.GitRepository, ref)
 	if err != nil {
 		return CandidateReference{}, err
 	}
@@ -154,7 +161,7 @@ func reopenCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt,
 }
 
 func validateCandidateReplay(a CandidateArtifact, c CandidateCommand, r WorktreeReceipt) error {
-	if a.Target != c.Target || a.SourceRepository != c.Workspace.Repository || a.Head != c.Workspace.Base || a.TargetRef != c.TargetRef || a.Implementation != c.Implementation || a.Strategy != c.Strategy || a.Preparation != candidateProvenance(r) {
+	if a.IntegrationGitTarget != c.IntegrationGitTarget || a.SourceGitRepository != c.Workspace.GitRepository || a.Head != c.Workspace.BaseCommit || a.IntegrationBranchRef != c.IntegrationBranchRef || a.Implementation != c.Implementation || a.Strategy != c.Strategy || a.Preparation != candidateProvenance(r) {
 		return ErrConflict
 	}
 	return nil

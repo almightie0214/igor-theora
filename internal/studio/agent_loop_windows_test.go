@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func TestNativeAgentProgressAndRestart(t *testing.T) {
+func TestAgentLoopProgressAndRestart(t *testing.T) {
 	for _, progressing := range []bool{true, false} {
 		t.Run(fmt.Sprint(progressing), func(t *testing.T) {
 			s, c := nativeHTTPFixture(t)
@@ -66,7 +66,7 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 			}
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-progress", WindowSteps: 2}}
 			agent := NewAgentExecutor(s, ReservationPort{})
-			result, err := agent.ExecuteNative(ctx, command, c.Request, dispatch)
+			result, err := agent.ExecutePreparedRun(ctx, command, c.Request, dispatch)
 			if err != nil {
 				t.Fatalf("responses=%d dispatches=%d tools=%d outcome=%s: %v", count, len(result.Dispatches), len(result.Calls), result.Outcome, err)
 			}
@@ -74,13 +74,13 @@ func TestNativeAgentProgressAndRestart(t *testing.T) {
 				t.Fatalf("%+v count=%d", result, count)
 			}
 			before := count
-			replay, err := agent.ExecuteNative(ctx, command, c.Request, dispatch)
+			replay, err := agent.ExecutePreparedRun(ctx, command, c.Request, dispatch)
 			if err != nil || !reflect.DeepEqual(result, replay) || count != before {
 				t.Fatal("restart dispatched", err)
 			}
 			changed := c.Request
 			changed.Instructions = append(changed.Instructions, strings.Repeat("changed", 2))
-			if _, err = agent.ExecuteNative(ctx, command, changed, dispatch); err == nil {
+			if _, err = agent.ExecutePreparedRun(ctx, command, changed, dispatch); err == nil {
 				t.Fatal("changed request replay")
 			}
 		})

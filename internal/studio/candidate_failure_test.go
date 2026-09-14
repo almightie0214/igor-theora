@@ -23,24 +23,24 @@ func TestCandidateConflictEvidence(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(e, saved) {
 		t.Fatal("failure evidence not durable", err)
 	}
-	assertCandidateFailureRefs(t, c.Workspace.Repository, c.Workspace.Base)
-	for _, path := range []string{e.Workspace.Path, implementation.Worktree.Path, c.Workspace.Repository} {
-		worktreeGit(t, path, "reset", "--hard", implementation.Worktree.Base)
+	assertCandidateFailureRefs(t, c.Workspace.GitRepository, c.Workspace.BaseCommit)
+	for _, path := range []string{e.Workspace.Path, implementation.Worktree.Path, c.Workspace.GitRepository} {
+		worktreeGit(t, path, "reset", "--hard", implementation.Worktree.BaseCommit)
 	}
-	worktreeGit(t, c.Workspace.Repository, "reflog", "expire", "--expire=now", "--all")
-	worktreeGit(t, c.Workspace.Repository, "gc", "--prune=now")
-	saved, err = ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, failure.Reference)
+	worktreeGit(t, c.Workspace.GitRepository, "reflog", "expire", "--expire=now", "--all")
+	worktreeGit(t, c.Workspace.GitRepository, "gc", "--prune=now")
+	saved, err = ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, failure.Reference)
 	if err != nil || !reflect.DeepEqual(e, saved) {
 		t.Fatal("evidence lost after GC", err)
 	}
 	for _, entry := range saved.Conflicts {
-		worktreeGit(t, c.Workspace.Repository, "cat-file", "blob", entry.Object)
+		worktreeGit(t, c.Workspace.GitRepository, "cat-file", "blob", entry.Object)
 	}
 }
 
 func assertConflictEvidence(t *testing.T, c CandidateCommand, implementation ImplementationCommand, e PreparationFailureEvidence) {
 	t.Helper()
-	if e.Head != c.Workspace.Base || e.ImplementationCommit != implementation.Commit || e.Preparation.RunID != c.Workspace.Origin.RunID || len(e.Conflicts) != 3 || e.Effect != "quarantined" || e.Git.ExitCode != 1 {
+	if e.Head != c.Workspace.BaseCommit || e.ImplementationCommit != implementation.Commit || e.Preparation.RunID != c.Workspace.Origin.RunID || len(e.Conflicts) != 3 || e.Effect != "quarantined" || e.Git.ExitCode != 1 {
 		t.Fatalf("missing source/effect evidence: %+v", e)
 	}
 	for _, entry := range e.Conflicts {
@@ -72,7 +72,7 @@ func TestCandidateOperationalFailureEvidenceAndNoReplay(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reconciliation required") {
 		t.Fatal("unsettled workspace replayed", err)
 	}
-	assertCandidateFailureRefs(t, c.Workspace.Repository, c.Workspace.Base)
+	assertCandidateFailureRefs(t, c.Workspace.GitRepository, c.Workspace.BaseCommit)
 }
 
 func TestCandidateFailureReceiptTamperAndCrashRemainQuarantined(t *testing.T) {
@@ -101,11 +101,11 @@ func TestCandidateFailureReceiptTamperAndCrashRemainQuarantined(t *testing.T) {
 	}
 	bad := failure.Reference
 	bad.Digest[0] ^= 1
-	if _, err = ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, bad); err == nil {
+	if _, err = ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, bad); err == nil {
 		t.Fatal("wrong digest accepted")
 	}
-	worktreeGit(t, c.Workspace.Repository, "symbolic-ref", preparationFailureRef(failure.Reference), c.TargetRef)
-	if _, err = ReadPreparationFailureReference(context.Background(), c.Workspace.Repository, failure.Reference); err == nil {
+	worktreeGit(t, c.Workspace.GitRepository, "symbolic-ref", preparationFailureRef(failure.Reference), c.IntegrationBranchRef)
+	if _, err = ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, failure.Reference); err == nil {
 		t.Fatal("symbolic failure pin accepted")
 	}
 }

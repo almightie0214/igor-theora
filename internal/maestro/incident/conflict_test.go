@@ -37,7 +37,7 @@ func (p *conflictPeer) QueryIntegrationConflicts(context.Context, flow.ProjectKe
 func (p *conflictPeer) QueryBundle(context.Context, flow.ProjectKey, flow.GoalID, uint64) (flow.GoalBundle, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return flow.GoalBundle{Project: p.n.Project, ID: p.n.Goal, Tasks: []flow.Task{{ID: p.n.Task, Graph: flow.ExecutionGraph{Revision: p.revision, Development: &flow.DevelopmentGraphTemplate{IntegrationTarget: p.n.Target, ConflictAnalysis: &flow.ConflictAnalysisPolicy{BudgetReference: "policy"}}}}}}, nil
+	return flow.GoalBundle{Project: p.n.Project, ID: p.n.Goal, Tasks: []flow.Task{{ID: p.n.Task, Graph: flow.ExecutionGraph{Revision: p.revision, Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: p.n.IntegrationGitTargetKey, ConflictAnalysis: &flow.ConflictAnalysisPolicy{BudgetReference: "policy"}}}}}}, nil
 }
 
 func (p *conflictPeer) RequestConflictAnalysis(_ context.Context, c flow.RequestConflictAnalysisCommand) (flow.ConflictAnalysisReceipt, error) {

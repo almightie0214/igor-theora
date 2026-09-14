@@ -22,7 +22,7 @@ func headChangeRoundsFixture(t *testing.T, rounds uint32) (Root, SettleCommand, 
 		t.Fatal(err)
 	}
 	result := developmentStageResult(c.Request, DevelopmentPublish, DevelopmentHeadChanged, "head-change")
-	e := IntegrationHeadChangeEvidence{Intent: a.Intent.Identity, Reservation: a.Intent.Reservation, Binding: c.Candidate.Binding, Target: c.Candidate.Target, TargetRef: c.Candidate.TargetRef, ObservedHead: strings.Repeat("e", 40), NotStarted: true}
+	e := IntegrationHeadChangeEvidence{Intent: a.Intent.Identity, Reservation: a.Intent.Reservation, Binding: c.Candidate.Binding, IntegrationGitTargetKey: c.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: c.Candidate.IntegrationBranchRef, ObservedHead: strings.Repeat("e", 40), NotStarted: true}
 	result.Outputs[0].Payload = canonicalJSON(e)
 	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 	return r, result, a.Intent
@@ -53,7 +53,7 @@ func TestIntegrationHeadChangeAtomicSettlementAndReplay(t *testing.T) {
 	if err != nil || intent.State != "head_changed" {
 		t.Fatal(intent, err)
 	}
-	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.Target)
+	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.IntegrationGitTargetKey)
 	if err != nil || len(queue) != 2 || queue[0].Reserved || !queue[1].Reserved || queue[1].Round != 2 {
 		t.Fatal(queue, err)
 	}
@@ -104,7 +104,7 @@ func TestIntegrationHeadChangeRejectsUnknownOrMismatchedEvidence(t *testing.T) {
 			case "reservation":
 				e.Reservation = "foreign"
 			case "target":
-				e.Target = "foreign"
+				e.IntegrationGitTargetKey = "foreign"
 			}
 			c.Outputs[0].Payload = canonicalJSON(e)
 			c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)

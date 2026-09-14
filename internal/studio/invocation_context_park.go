@@ -8,7 +8,7 @@ import (
 
 // A controlled park requires a Store-issued proof for this exact attempted
 // request. An arbitrary dispatch-port error is never no-send evidence.
-func (e *AgentExecutor) parkNativeContext(ctx context.Context, c LoopCommand, input InvocationRequest, dispatchErr error, r *LoopResult) error {
+func (e *AgentExecutor) parkInvocationContext(ctx context.Context, c LoopCommand, input InvocationRequest, dispatchErr error, r *LoopResult) error {
 	var parked *codexContextPark
 	if !errors.As(dispatchErr, &parked) {
 		return dispatchErr
@@ -29,7 +29,7 @@ func (e *AgentExecutor) parkNativeContext(ctx context.Context, c LoopCommand, in
 	}
 	// Includes actual unresolved Tool effects, pending HTTP intents and every
 	// settlement list, not just the known no-send status of the rejected turn.
-	if err := e.store.nativeExecutionReady(persist, c); err != nil {
+	if err := e.store.invocationExecutionReady(persist, c); err != nil {
 		return err
 	}
 	signal := v.Reason

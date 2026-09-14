@@ -40,7 +40,7 @@ func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project Proj
 		return nil, false, err
 	}
 	binding, managed := developmentBinding(t.Graph, node)
-	if !managed || t.Graph.Development.IntegrationTarget == "" {
+	if !managed || t.Graph.Development.IntegrationGitTargetKey == "" {
 		return nil, true, nil
 	}
 	switch binding.Stage {
@@ -52,13 +52,13 @@ func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project Proj
 	// A reserved owner cannot be preempted, even when parked or its effects are
 	// unknown. Unreserved historical waiters must still have a pending Prepare
 	// in the current revision; keeping their rows preserves accepted queue order.
-	err := tx.QueryRowContext(ctx, `SELECT identity,target,project,goal_id,task_id,graph_id,prepare_node,branch_id,round,priority,ready_sequence,reserved
- FROM flow_integration_queue q WHERE target=? AND NOT EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=q.identity) AND (reserved=1 OR EXISTS(
+	err := tx.QueryRowContext(ctx, `SELECT identity,integration_git_target_key,project,goal_id,task_id,graph_id,prepare_node,branch_id,round,priority,ready_sequence,reserved
+ FROM flow_integration_queue q WHERE integration_git_target_key=? AND NOT EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=q.identity) AND (reserved=1 OR EXISTS(
  SELECT 1 FROM flow_tasks t JOIN flow_nodes n ON n.project=t.project AND n.task_id=t.id
  AND n.graph_id=t.graph_id AND n.graph_revision=t.graph_revision
  WHERE t.project=q.project AND t.id=q.task_id AND t.goal_id=q.goal_id
  AND n.graph_id=q.graph_id AND n.id=q.prepare_node AND n.state='pending'))
- ORDER BY reserved DESC,priority DESC,ready_sequence,identity LIMIT 1`, t.Graph.Development.IntegrationTarget).Scan(&e.Identity, &e.Target, &e.Project, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Priority, &e.ReadySequence, &e.Reserved)
+ ORDER BY reserved DESC,priority DESC,ready_sequence,identity LIMIT 1`, t.Graph.Development.IntegrationGitTargetKey).Scan(&e.Identity, &e.IntegrationGitTargetKey, &e.Project, &e.Goal, &e.Task, &e.Graph, &e.Prepare, &e.BranchID, &e.Round, &e.Priority, &e.ReadySequence, &e.Reserved)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

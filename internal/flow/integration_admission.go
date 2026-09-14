@@ -76,7 +76,7 @@ func validateIntegrationReservation(ctx context.Context, tx *sql.Tx, q Execution
 }
 
 func validateIntegrationEvidence(c IntegrationCandidateEvidence, entry IntegrationEntry, inputs map[string]ClaimArtifact) error {
-	if !validReviewBinding(c.Binding) || !reviewObjectID(c.ImplementationCommit) || c.Target != entry.Target || !validIntegrationRef(c.TargetRef) || c.PrepareRun != inputs["preparation"].Binding.ProducerRun {
+	if !validReviewBinding(c.Binding) || !reviewObjectID(c.ImplementationCommit) || c.IntegrationGitTargetKey != entry.IntegrationGitTargetKey || !validIntegrationRef(c.IntegrationBranchRef) || c.PrepareRun != inputs["preparation"].Binding.ProducerRun {
 		return ErrInvalidResult
 	}
 	var prepared struct {

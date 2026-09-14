@@ -10,7 +10,7 @@ func TestElapsedTimeNeverSealsInterruptedRun(t *testing.T) {
 	for _, control := range []string{"settled", "cancelled", "usage", "effect", "settlement", "meter"} {
 		t.Run(control, func(t *testing.T) {
 			s, c := nativeHTTPFixture(t)
-			c = nativeBudgetRun(t, s, c, 2, "")
+			c = preparedBudgetRun(t, s, c, 2, "")
 			command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "wall", WindowSteps: 2}}
 			r, fresh, err := s.beginLoop(context.Background(), command)
 			if err != nil || !fresh {
@@ -44,7 +44,7 @@ func TestElapsedTimeNeverSealsInterruptedRun(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			err = NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, &r)
+			err = NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, &r)
 			var terminal []byte
 			if scanErr := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&terminal); scanErr != nil {
 				t.Fatal(scanErr)

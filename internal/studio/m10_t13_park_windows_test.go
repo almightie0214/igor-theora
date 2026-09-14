@@ -27,11 +27,11 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := NewAgentExecutor(s, ReservationPort{})
-			command, active, terminal, err := s.nativeParkState(ctx, c.Lane, c.Run)
+			command, active, terminal, err := s.parkedInvocationRunState(ctx, c.Lane, c.Run)
 			if err != nil || terminal {
 				t.Fatal("expected active park", err)
 			}
-			if err = a.parkNativeContext(ctx, command, *view.Invocation, &codexContextPark{view: view.ID}, &active); err != nil {
+			if err = a.parkInvocationContext(ctx, command, *view.Invocation, &codexContextPark{view: view.ID}, &active); err != nil {
 				t.Fatal(err)
 			}
 			original := active.Progress
@@ -53,7 +53,7 @@ func TestM10T13ParkWallReaccountingPreservesReplay(t *testing.T) {
 func finishM10T13ParkAfterWall(t *testing.T, s *Store, command LoopCommand, active *LoopResult, failTerminal bool) *Store {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.recordCodexElapsed(ctx, command.Run, 86400000); err != nil {
+	if err := s.recordRunElapsed(ctx, command.Run, 86400000); err != nil {
 		t.Fatal(err)
 	}
 	if failTerminal {
@@ -61,7 +61,7 @@ func finishM10T13ParkAfterWall(t *testing.T, s *Store, command LoopCommand, acti
 			t.Fatal(err)
 		}
 	}
-	err := NewAgentExecutor(s, ReservationPort{}).finishNativeLoop(ctx, command, active)
+	err := NewAgentExecutor(s, ReservationPort{}).finishAgentLoop(ctx, command, active)
 	if (err != nil) != failTerminal {
 		t.Fatal("unexpected terminal persistence result", err)
 	}
