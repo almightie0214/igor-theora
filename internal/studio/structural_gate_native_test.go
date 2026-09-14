@@ -58,6 +58,25 @@ func TestStructuralGateNativeRepositoryChecker(t *testing.T) {
 	}
 }
 
+func TestStructuralGateRejectsPresentEmptyPolicyIdentity(t *testing.T) {
+	requireStructuralGateCheckerExecution(t)
+	for _, digest := range []string{`""`, `null`} {
+		t.Run(digest, func(t *testing.T) {
+			s, c, authority := structuralGateFixture(t, "", map[string]string{
+				"structure-exceptions.json": `{"policy_digest":` + digest + `,"entries":[]}`,
+			})
+			ref, err := s.ExecuteStructuralGate(context.Background(), c, authority)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := ReadStructuralGate(ref)
+			if err != nil || a.Outcome != StructuralGateOperationalFailure || a.Check.ExitCode != 2 {
+				t.Fatalf("invalid manifest gate outcome=%s exit=%d error=%v", a.Outcome, a.Check.ExitCode, err)
+			}
+		})
+	}
+}
+
 func TestStructuralGateCancelJoinsProcess(t *testing.T) {
 	requireStructuralGateCheckerExecution(t)
 	source := strings.Replace(gateFixtureSource, `"fmt"; "os"`, `"fmt"; "os"; "time"`, 1)

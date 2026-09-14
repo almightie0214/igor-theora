@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func structuralGateFixture(t *testing.T, source string) (*Store, StructuralGateCommand, StructuralGateAuthority) {
+func structuralGateFixture(t *testing.T, source string, files ...map[string]string) (*Store, StructuralGateCommand, StructuralGateAuthority) {
 	t.Helper()
 	if runtime.GOARCH != "amd64" || (runtime.GOOS != "windows" && runtime.GOOS != "linux") {
 		t.Skip("gate process approval supports only Windows/amd64 and Linux/amd64")
@@ -25,6 +25,11 @@ func structuralGateFixture(t *testing.T, source string) (*Store, StructuralGateC
 		copyGateChecker(t, c.Workspace.GitRepository)
 	} else {
 		candidateWrite(t, c.Workspace.GitRepository, "cmd/structurecheck/main.go", source)
+	}
+	for _, extra := range files {
+		for path, contents := range extra {
+			candidateWrite(t, c.Workspace.GitRepository, path, contents)
+		}
 	}
 	candidateCommit(t, c.Workspace.GitRepository)
 	c.Workspace.BaseCommit = strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", "HEAD"))

@@ -141,6 +141,9 @@ func decodeManifest(contents []byte) (ExceptionManifest, error) {
 	if err := validateCanonicalManifestKeys(contents); err != nil {
 		return ExceptionManifest{}, err
 	}
+	if manifest.PolicyDigest == "" {
+		return ExceptionManifest{}, fmt.Errorf("policy_digest must be a nonempty string")
+	}
 	if manifest.Entries == nil {
 		manifest.Entries = []ExceptionEntry{}
 	}
