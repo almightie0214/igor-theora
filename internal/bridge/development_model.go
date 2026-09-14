@@ -138,7 +138,7 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
 		}
-		workspace, err := a.developmentContinuationWorkspace(ctx, q, b, assignment)
+		workspace, err := a.developmentContinuationWorkspace(ctx, q, b, m, assignment)
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
 		}
@@ -158,17 +158,13 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), GitRepository: d.GitRepository, Root: d.WorktreeRoot, BaseCommit: base}, a.developmentLease(q, developmentOrigin(q)))
 }
 
-func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, assignment flow.FixAssignment) (studio.WorktreeReceipt, error) {
+func (a *agentRuntime) developmentContinuationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial, assignment flow.FixAssignment) (studio.WorktreeReceipt, error) {
 	d := b.Development
 	if b.FixPreviousLane == nil {
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
-	raw, err := json.Marshal(q)
+	request, err := studioClaimRequest(q, material)
 	if err != nil {
-		return studio.WorktreeReceipt{}, err
-	}
-	var request studio.NodeRunRequest
-	if err = json.Unmarshal(raw, &request); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	var implementation studio.AgentRunID

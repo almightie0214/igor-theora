@@ -2,25 +2,86 @@ package bridge
 
 import (
 	"encoding/json"
+	"fmt"
+
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-// Translate the authenticated Flow claim and fixed material without either
-// lifecycle owner importing the other's package or rebuilding its identities.
-func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (request studio.NodeRunRequest, err error) {
-	raw, err := json.Marshal(q)
+// Translate only the fields Studio consumes. Flow-owned resource reservations
+// and integration authority intentionally remain outside this projection.
+func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (studio.NodeRunRequest, error) {
+	taskGraph, err := studioClaimJSON("task graph", q.TaskGraph)
 	if err != nil {
-		return request, err
+		return studio.NodeRunRequest{}, err
 	}
-	if err = json.Unmarshal(raw, &request); err != nil {
-		return request, err
-	}
-	raw, err = json.Marshal(material)
+	executionGraph, err := studioClaimJSON("execution graph", q.ExecutionGraph)
 	if err != nil {
-		return request, err
+		return studio.NodeRunRequest{}, err
 	}
-	request.Material = &studio.TaskMaterial{}
-	err = json.Unmarshal(raw, request.Material)
-	return
+	inputs, err := studioClaimJSON("input bindings", q.Inputs)
+	if err != nil {
+		return studio.NodeRunRequest{}, err
+	}
+	policy, err := studioClaimJSON("retry policy", q.Policy)
+	if err != nil {
+		return studio.NodeRunRequest{}, err
+	}
+	executionPolicy, err := studioClaimJSON("execution policy", q.ExecutionPolicy)
+	if err != nil {
+		return studio.NodeRunRequest{}, err
+	}
+	claimMaterial, err := studioTaskMaterial(material)
+	if err != nil {
+		return studio.NodeRunRequest{}, err
+	}
+	request := studio.NodeRunRequest{
+		Material:        claimMaterial,
+		Project:         string(q.Project),
+		Goal:            string(q.Goal),
+		Task:            string(q.Task),
+		Node:            string(q.Node),
+		RunID:           q.RunID,
+		Ordinal:         q.Ordinal,
+		Epoch:           q.Epoch,
+		ClaimToken:      q.ClaimToken,
+		TaskGraph:       taskGraph,
+		ExecutionGraph:  executionGraph,
+		ExecutorKey:     q.ExecutorKey,
+		Inputs:          inputs,
+		Policy:          policy,
+		ScopeRevision:   q.ScopeRevision,
+		ExecutionPolicy: executionPolicy,
+		ReplayClass:     string(q.ReplayClass),
+		ReplacedRuns:    q.ReplacedRuns,
+		ContinuationRun: q.ContinuationRun,
+		Checkpoint:      q.Checkpoint,
+		RemainingWork:   q.RemainingWork,
+		BudgetReference: q.BudgetReference,
+	}
+	return studio.CaptureNodeRunRequest(request)
+}
+
+func studioTaskMaterial(material flow.ClaimMaterial) (*studio.TaskMaterial, error) {
+	node, err := studioClaimJSON("node material", material.Node)
+	if err != nil {
+		return nil, err
+	}
+	inputs := make(map[string]studio.InputMaterial, len(material.Inputs))
+	for port, input := range material.Inputs {
+		binding, err := studioClaimJSON("input material binding "+port, input.Binding)
+		if err != nil {
+			return nil, err
+		}
+		inputs[port] = studio.InputMaterial{Binding: binding, Digest: input.Digest, Payload: input.Payload, Sources: input.Sources}
+	}
+	return &studio.TaskMaterial{GoalObjective: material.GoalObjective, TaskObjective: material.TaskObjective, Node: node, Inputs: inputs}, nil
+}
+
+func studioClaimJSON(field string, value any) (json.RawMessage, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("encode Flow %s: %w", field, err)
+	}
+	return raw, nil
 }

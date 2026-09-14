@@ -34,14 +34,8 @@ func conflictResultManifest(t *testing.T, rt *bridgeRuntime, q flow.ExecutionReq
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ = json.Marshal(q)
-	var request studio.NodeRunRequest
-	if err = json.Unmarshal(raw, &request); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ = json.Marshal(material)
-	request.Material = &studio.TaskMaterial{}
-	if err = json.Unmarshal(raw, request.Material); err != nil {
+	request, err := studioClaimRequest(q, material)
+	if err != nil {
 		t.Fatal(err)
 	}
 	m.Admission.Origin = studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}
