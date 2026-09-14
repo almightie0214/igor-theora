@@ -36,6 +36,19 @@ UI session과 lifecycle stdout에는 이 peer credential을 넣지 않는다. �
 재시작 후 host는 새 origin/session을 UI에 연결해야 하며 이전 bearer는 더 이상 유효하지 않다.
 공개 origin은 구조화된 `bridge_api_listening` 로그에서도 확인할 수 있다.
 
+## 콘솔 로그
+
+Maestro는 터미널에서 `시각  수준  [component] 메시지  속성` 형태로 표시한다. INFO는 녹색,
+WARN은 노란색, ERROR는 빨간색이며 Windows 콘솔의 ANSI 지원을 활성화할 수 없으면 색상 없이
+표시한다. `NO_COLOR`가 비어 있지 않거나 `TERM=dumb`이면 색상을 끈다.
+정상 heartbeat는 화면에서 생략하고 INFO의 event·pid·spawn_id·seq도 생략한다. 경고·오류의
+진단 속성은 유지한다. Bridge의 내부 JSON 전달·신원 검사·heartbeat 순번 및 timeout 검사는 그대로다.
+
+stderr를 파일이나 pipe로 보내면 전체 JSON 로그를 유지한다. `THEORA_LOG_FORMAT=text`는
+리다이렉트에도 읽기 쉬운 텍스트를, `THEORA_LOG_FORMAT=json`은 터미널에도 JSON을 강제한다.
+PowerShell에서는 `$env:THEORA_LOG_FORMAT='text'`, cmd에서는 `set THEORA_LOG_FORMAT=text`로 설정한다.
+`start-theora.bat`도 이 설정을 따른다.
+
 ## 종료와 재시작
 
 - Maestro의 정상 종료 요청은 기존 제어 pipe를 사용한다. Bridge는 새 admission을 중단하고 개발

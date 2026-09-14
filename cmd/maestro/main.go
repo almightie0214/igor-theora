@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/almightie0214/igor-theora/internal/consolelog"
 	"github.com/almightie0214/igor-theora/internal/maestro"
 )
 
@@ -24,7 +25,7 @@ func run(arguments []string, stderr io.Writer) int {
 }
 
 func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) int {
-	stderrSink := maestro.NewStderrSink(stderr)
+	stderrSink := maestro.NewStderrSink(consolelog.Output(stderr))
 	baseLogger := slog.New(slog.NewJSONHandler(stderrSink, nil)).With("component", "maestro")
 	logger := baseLogger.With("pid", os.Getpid())
 	flags := flag.NewFlagSet("maestro", flag.ContinueOnError)
