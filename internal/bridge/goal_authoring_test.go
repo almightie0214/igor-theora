@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func authoringDraft() GoalDraft {
@@ -15,7 +16,7 @@ func authoringDraft() GoalDraft {
 }
 
 func TestGoalAuthoringPublishReplayAndNoExecution(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPICapacityFixture(t, true, 1, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
 	c := authoringDraft()
 	preview := localRequest(t, api, token, "/api/authoring/preview", c)
 	if preview.Code != 200 {
@@ -116,7 +117,7 @@ func TestGoalAuthoringAuthorityAndCatalog(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || len(catalog.RegistrationKey) != 64 || len(catalog.Templates) != 1 {
 		t.Fatal(w.Body.String())
 	}
-	if _, errors := authorGoal(GoalDraft{Project: "project", RegistrationKey: catalog.RegistrationKey, Template: catalog.Templates[0].ID, Title: "단일 작업", Tasks: []GoalDraftTask{{Title: "A", Content: "구현"}}}, "", ""); len(errors) != 0 {
+	if _, errors := authorGoal(GoalDraft{Project: "project", RegistrationKey: catalog.RegistrationKey, Template: catalog.Templates[0].ID, Title: "단일 작업", Tasks: []GoalDraftTask{{Title: "A", Content: "구현"}}}, "repo/main", "policy-v1"); len(errors) != 0 {
 		t.Fatal(errors)
 	}
 }
@@ -138,5 +139,19 @@ func TestClaimDescriptionMaterial(t *testing.T) {
 	m, err := rt.root.flow.ReadClaimMaterial(context.Background(), q)
 	if err != nil || m.GoalObjective != b.Objective+"\n\n"+b.Description || m.TaskObjective != b.Tasks[0].Objective+"\n\n"+b.Tasks[0].Description {
 		t.Fatalf("material: %+v %v", m, err)
+	}
+}
+
+func TestGoalAuthoringRequiresGitTargetBeforeRegistration(t *testing.T) {
+	api, token, rt := localAPIFixture(t, true)
+	c := authoringDraft()
+	response := localRequest(t, api, token, "/api/authoring/publish", c)
+	var result authoringResult
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Receipt != nil || len(result.Errors) != 1 || result.Errors[0].Field != "Template" {
+		t.Fatal(response.Body.String())
+	}
+	list, err := rt.root.flow.QueryTaskList(context.Background(), c.Project)
+	if err != nil || len(list.Goals) != 0 {
+		t.Fatal("unconfigured registration persisted", list, err)
 	}
 }

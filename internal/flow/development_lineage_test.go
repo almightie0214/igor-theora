@@ -124,7 +124,7 @@ func installLineageTestRevision(t *testing.T, r Root, b *GoalBundle) {
 
 func mutateSiblingBinding(b *GoalBundle, kind string) {
 	g := &b.Tasks[0].Graph
-	id := NodeID("sibling-" + string(DevelopmentReview))
+	id := NodeID("sibling-" + string(DevelopmentImplement))
 	for i := range g.Nodes {
 		if g.Nodes[i].ID != id {
 			continue
@@ -165,8 +165,6 @@ func TestDevelopmentSiblingResumeKeepsContinuation(t *testing.T) {
 	if _, err := r.Settle(ctx, parked); err != nil {
 		t.Fatal(err)
 	}
-	results[0].Outcome = "pass"
-	setReviewFixtureVerdict(&results[0])
 	if _, err := r.SettleDevelopment(ctx, results[0], developmentApplication(t, r, results[0])); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +221,7 @@ func TestDevelopmentSiblingRecoveryUsesCurrentProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state, slot string
-	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentReview))).Scan(&state); err != nil || state != "running" {
+	if err := reopened.store.db.QueryRow("SELECT state FROM flow_nodes WHERE graph_revision=2 AND id=?", NodeID("sibling-"+string(DevelopmentImplement))).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("projection %s %v", state, err)
 	}
 	if err := reopened.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", results[1].RunID).Scan(&slot); err != nil || slot != "active" {

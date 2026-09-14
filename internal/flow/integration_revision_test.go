@@ -79,12 +79,28 @@ func TestIntegrationPublishRejectsMissingPrepareTopology(t *testing.T) {
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := developmentSettlementBundle()
-	b.Tasks[0].Graph.Development.IntegrationGitTargetKey = "repo/main"
+	for i := range b.Tasks[0].Graph.Development.Nodes {
+		if b.Tasks[0].Graph.Development.Nodes[i].Stage == DevelopmentPrepare {
+			b.Tasks[0].Graph.Development.Nodes[i].Retired = true
+		}
+	}
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "invalid", Bundle: b}); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatalf("target-enabled Review without Prepare accepted: %v", err)
 	}
 	var count int
 	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_graphs").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("invalid graph persisted: %d %v", count, err)
+	}
+}
+
+func TestDevelopmentRequiresTargetButGenericGraphsRemainValid(t *testing.T) {
+	b := developmentSettlementBundle()
+	b.Tasks[0].Graph.Development.IntegrationGitTargetKey = ""
+	if err := ValidateBundle(b.Project, b); !errors.Is(err, ErrDevelopmentExpansion) {
+		t.Fatal("targetless development admitted", err)
+	}
+	generic := validBundle()
+	if err := ValidateBundle(generic.Project, generic); err != nil {
+		t.Fatal("generic graph rejected", err)
 	}
 }

@@ -8,8 +8,8 @@ import "reflect"
 type DevelopmentGraphTemplate struct {
 	ReviewTriage *DevelopmentTriagePolicy `json:",omitempty"`
 	// IntegrationGitTargetKey is a trusted composition key for the physical repository/ref,
-	// shared across Projects and aliases. Empty retains the non-publishing B5 path.
-	IntegrationGitTargetKey string                  `json:",omitempty"`
+	// shared across Projects and aliases. Every development Graph requires it.
+	IntegrationGitTargetKey string
 	ConflictAnalysis        *ConflictAnalysisPolicy `json:",omitempty"`
 	ConflictRepair          *ConflictRepairPolicy   `json:",omitempty"`
 	Policy                  DevelopmentTemplatePolicy

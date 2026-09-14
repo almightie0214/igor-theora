@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -37,8 +38,8 @@ func TestDevelopmentSettlementRollback(t *testing.T) {
 				a = developmentApplication(t, r, c)
 			default:
 				statements := map[string]string{
-					"revision":   "CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_graphs WHEN NEW.revision=2 BEGIN SELECT RAISE(ABORT,'crash before revision'); END",
-					"projection": "CREATE TRIGGER fail_expansion BEFORE UPDATE ON flow_tasks WHEN NEW.graph_revision=2 BEGIN SELECT RAISE(ABORT,'crash before projection'); END",
+					"revision":   fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_graphs WHEN NEW.revision=%d BEGIN SELECT RAISE(ABORT,'crash before revision'); END", a.Plan.NextRevision),
+					"projection": fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE UPDATE ON flow_tasks WHEN NEW.graph_revision=%d BEGIN SELECT RAISE(ABORT,'crash before projection'); END", a.Plan.NextRevision),
 					"receipt":    "CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_receipts WHEN NEW.command_id='review-result' BEGIN SELECT RAISE(ABORT,'crash before commit'); END",
 				}
 				if _, err := r.store.db.Exec(statements[phase]); err != nil {
@@ -131,13 +132,14 @@ func TestDevelopmentSettlementRequiresAtomicBoundary(t *testing.T) {
 	}
 }
 
-func TestDevelopmentSettlementParkDoesNotComplete(t *testing.T) {
+func TestDevelopmentSettlementDoesNotCompleteBeforePublication(t *testing.T) {
 	for _, outcome := range []string{"pass", "changes_requested"} {
 		t.Run(outcome, func(t *testing.T) {
 			r, c := developmentSettlementFixture(t)
 			ctx := context.Background()
 			c.Outcome = outcome
 			setReviewFixtureVerdict(&c)
+			bindPassingReviewFixture(t, r, &c)
 			a := developmentApplication(t, r, c)
 			if _, err := r.SettleDevelopment(ctx, c, a); err != nil {
 				t.Fatal(err)
@@ -147,12 +149,12 @@ func TestDevelopmentSettlementParkDoesNotComplete(t *testing.T) {
 				t.Fatalf("task: %s %v", state, err)
 			}
 			historical, err := r.QueryBundle(ctx, c.Project, "goal-id", 1)
-			if err != nil || len(historical.Tasks[0].Graph.Nodes) != 3 {
+			if err != nil || len(historical.Tasks[0].Graph.Nodes) != len(developmentSettlementBundle().Tasks[0].Graph.Nodes) {
 				t.Fatalf("history: %+v %v", historical, err)
 			}
 			if outcome == "pass" {
 				claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "publish-attempt"})
-				if err != nil || claim.Request != nil || state != "parked" {
+				if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentPublish) || claim.Request.Integration == nil {
 					t.Fatalf("publish: %+v %s %v", claim, state, err)
 				}
 			}

@@ -2,13 +2,15 @@
 
 Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·outcome·completion 계약을 정의한다. 순수 stage 판정과 planner는 실행 권한을 부여하지 않는다. 명시적으로 개발 template을 고정한 Graph의 durable result/expansion은 [단일 transaction 경계](development-settlement.md)가 담당한다. Studio executor와 Git publish는 이 API로 활성화하지 않는다. 동작 정본은 [초기 개발 template](graph-execution.md#초기-개발-template)과 [B5 완료 판정](graph-execution.md#b5-expansion과-완료-판정)이다.
 
+모든 development Graph는 신뢰된 Project의 `IntegrationGitTargetKey`를 필수로 고정한다. 빈 대상 등록과 과거 비게시 실행 분기는 없다. 일반 Graph와 resource-free Node는 이 개발 template 규칙과 구분한다.
+
 ## Public boundary
 
 - `DevelopmentContract(stage)`: 기존 Flow `Port`를 사용하는 현재 stage 계약을 새 값으로 반환한다. port type은 `flow.development.*`다. `Port`는 이름과 content type으로 binding하며 고정 Version 필드는 두지 않는다. 순수 expansion도 이 현재 단일 계약을 사용하며 별도 template 계약 revision은 두지 않는다. 정책·구현·테스트를 함께 갱신한다.
 - `DecideDevelopmentResult(stage, SettleCommand)`: outcome과 output port/type/digest를 검증하는 순수 판정이다. `DevelopmentDecision.Next`는 의미상 후속 stage이며 claim 권한이 아니다.
 - `DevelopmentStageContract.CompletionLeaf`: Publish만 해당한다. completion 성공의 증거가 아니라 향후 completion leaf의 자격이다.
 
-예를 들어 `DevelopmentContract(DevelopmentReview)`로 입력 계약을 읽고, `DecideDevelopmentResult(DevelopmentReview, result)`로 검증한다. Review `pass`는 `Next: publish_integration`, `TaskState: parked`, `ParkReason: publish_unavailable`이다. unsupported stage와 malformed result는 error다. 계약 변경은 구현·호출부·테스트·문서를 함께 수정하고 Git으로 추적한다.
+예를 들어 `DevelopmentContract(DevelopmentReview)`로 입력 계약을 읽고, `DecideDevelopmentResult(DevelopmentReview, result)`로 검증한다. Review `pass`는 `Next: publish_integration`, `TaskState: parked`, `ParkReason: integration_readiness_required`이다. unsupported stage와 malformed result는 error다. 계약 변경은 구현·호출부·테스트·문서를 함께 수정하고 Git으로 추적한다.
 
 ## Stage별 자료와 결과
 
@@ -65,3 +67,5 @@ M6-T01 base는 `cd22603023b78273a245829a3bf60eaaaf475565`다. 변경은 `interna
 `go test ./internal/flow -run TestDevelopment -count=1`은 stage별 중간 결과의 비성공, park reason, 잘못된 outcome·port type·digest·누락 output, operational failure·unknown effect 거부 및 반환 계약의 독립성을 고정한다. Windows native 검증이며 외부 provider/Git publish effect는 발생시키지 않는다. 구조 검사 및 전체 suite 로그는 해당 relay attempt의 `paths.tmp`에 보존한다.
 
 ReviewVerdict와 FixAssignment도 하나의 현재 payload 형식만 사용하며 고정 Version field는 없다. Round·lineage·candidate binding·원본 digest와 producer Run 검증은 유지한다.
+
+Review pass의 순수 판정은 게시 권한이 아니다. Flow가 같은 reserved Prepare/Gate/Review의 정확한 산출물과 producer를 검증한 뒤 Publish readiness를 같은 정산 transaction에 기록한다. 실제 non-force 반영과 target ref 확인이 완료되어야 Task가 성공한다.

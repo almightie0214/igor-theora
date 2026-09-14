@@ -61,8 +61,8 @@ M7-T06 기준 base는 `94974e2307445f7843f63d3cb8888815aa03b511`이다.
 
 - `go test ./internal/flow ./internal/bridge`: restart, 재전송, forged evidence, ack scope,
   notification/receipt 실패 주입, Node/Task park와 slot/target 예약 보존을 검증한다.
-- `go test ./internal/studio -run TestDeveloperLoopReviewedCandidateHandoff`: target-less 기존
-  developer-loop 호환성을 검증한다. Bridge preparation test는 실제 Git conflict 원본과 정규화 evidence를 대조한다.
+- `go test ./internal/studio -run TestDeveloperLoopReviewedPublicationReady`: 현재 target-managed
+  개발 경로의 정규화 conflict와 Flow 예약 정산 뒤 독립 후보 진행을 검증한다. Bridge preparation test는 실제 Git conflict 원본과 정규화 evidence를 대조한다.
 - `go vet ./...`와 `structurecheck -root .`를 실행한다.
 
 검증 로그와 structure JSON/stderr는 relay가 제공한 M7-T06 session `tmp`에 저장한다.

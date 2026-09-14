@@ -13,9 +13,6 @@ func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q Execution
 		return nil
 	}
 	g := lineageTask(b, q.Task).Graph
-	if g.Development.IntegrationGitTargetKey == "" {
-		return nil
-	}
 	source, _ := developmentBinding(g, q.Node)
 	var e IntegrationEntry
 	e.Project, e.IntegrationGitTargetKey = q.Project, g.Development.IntegrationGitTargetKey

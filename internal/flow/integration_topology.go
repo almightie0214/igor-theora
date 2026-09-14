@@ -4,9 +4,6 @@ package flow
 // a similarly named node elsewhere. Terminal/order-only edges can be satisfied by
 // a skipped Prepare and therefore cannot establish reservation ownership.
 func validateIntegrationTopology(g ExecutionGraph) error {
-	if g.Development.IntegrationGitTargetKey == "" {
-		return nil
-	}
 	if !validIntegrationKey(g.Development.IntegrationGitTargetKey) {
 		return ErrDevelopmentExpansion
 	}

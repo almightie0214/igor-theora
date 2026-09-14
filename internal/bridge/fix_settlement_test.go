@@ -18,7 +18,7 @@ func fixSettlementBundle() flow.GoalBundle {
 	seed.Outputs = append(seed.Outputs, flow.Port{Name: "specification", Type: "flow.development.task_specification"})
 	g.Nodes = []flow.Node{seed}
 	g.Edges = nil
-	g.Development = &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}
+	g.Development = &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "target"}
 	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
 		contract, _ := flow.DevelopmentContract(stage)
 		n := flow.Node{ID: flow.NodeID(stage), Key: flow.NodeKey(stage), ExecutorKey: seed.ExecutorKey, Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}

@@ -5,16 +5,60 @@ import (
 	"database/sql"
 	"reflect"
 	"testing"
+	"time"
 )
 
+// Parallel work uses Implement stages. Prepare/Gate/Review/Publish share the
+// target reservation and cannot run concurrently just to construct a fixture.
 func siblingDevelopmentFixture(t *testing.T) (Root, []SettleCommand) {
 	t.Helper()
-	b := developmentSettlementBundle()
+	b := siblingImplementationBundle()
+	ctx := context.Background()
+	r, err := Open(ctx, fileDatabase(t, storePath(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	integrationReadyBundle(t, r, b)
+	var results []SettleCommand
+	for _, id := range []NodeID{NodeID(DevelopmentImplement), NodeID("sibling-" + string(DevelopmentImplement))} {
+		claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim-" + string(id)})
+		if err != nil || claim.Request == nil || claim.Request.Node != id {
+			t.Fatalf("%s: %+v %v", id, claim, err)
+		}
+		results = append(results, developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentImplemented, "result-"+string(id)))
+	}
+	return r, results
+}
+
+func siblingImplementationBundle() GoalBundle {
+	b := integrationBundle("project", "repo/main", 0)
 	g := &b.Tasks[0].Graph
+	g.Nodes[0].Outputs = append(g.Nodes[0].Outputs, developmentPort("workspace", "workspace_receipt"))
+	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "opaque", Policy: *g.Nodes[0].Policy})
+	id := NodeID(DevelopmentImplement)
+	n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: id, Stage: DevelopmentImplement})
+	g.Nodes = append(g.Nodes, n)
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: id, Stage: DevelopmentImplement, Round: 1, BranchID: "main"})
+	for i := range g.Nodes {
+		if g.Nodes[i].ID != "seed" && g.Nodes[i].ID != id {
+			g.Nodes[i].Key = NodeKey("zz-" + string(g.Nodes[i].Key))
+		}
+	}
+	for i := range g.Edges {
+		if g.Edges[i].Input == "implementation" {
+			g.Edges[i].From = id
+		}
+	}
+	for _, port := range n.Inputs {
+		g.Edges = append(g.Edges, Edge{From: "seed", To: id, Kind: Consumes, Output: port.Name, Input: port.Name})
+	}
+	g.Edges = append(g.Edges, Edge{From: id, To: NodeID(DevelopmentPrepare), Kind: OnOutcome, Outcome: string(DevelopmentImplemented)})
 	for _, original := range append([]Node{}, g.Nodes[1:]...) {
-		n := original
-		n.ID, n.Key = NodeID("sibling-"+string(n.ID)), NodeKey("sibling-"+string(n.Key))
-		g.Nodes = append(g.Nodes, n)
+		original.ID, original.Key = NodeID("sibling-"+string(original.ID)), NodeKey("sibling-"+string(original.Key))
+		g.Nodes = append(g.Nodes, original)
 	}
 	for _, original := range append([]DevelopmentNodeBinding{}, g.Development.Nodes...) {
 		original.ID = NodeID("sibling-" + string(original.ID))
@@ -29,16 +73,7 @@ func siblingDevelopmentFixture(t *testing.T) (Root, []SettleCommand) {
 		g.Edges = append(g.Edges, e)
 	}
 	g.CompletionNodes = append(g.CompletionNodes, NodeID("sibling-"+string(DevelopmentPublish)))
-	r, first := startDevelopmentSettlement(t, b)
-	r.store.runtime.policy.Capacity = 2
-	claim, err := r.Claim(context.Background(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-claim"})
-	if err != nil || claim.Request == nil {
-		t.Fatalf("sibling: %+v %v", claim, err)
-	}
-	second := first
-	second.RunID, second.ClaimToken = claim.Request.RunID, claim.Request.ClaimToken
-	second.CommandID, second.ResultID = "sibling-result", "sibling-result"
-	return r, []SettleCommand{first, second}
+	return b
 }
 
 func TestDevelopmentSiblingStalePlanRebasesWithoutNewRun(t *testing.T) {
@@ -75,7 +110,7 @@ func assertSiblingActiveProjection(t *testing.T, r Root, c SettleCommand) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := snapshot.Nodes[NodeID("sibling-"+string(DevelopmentReview))]
+	n := snapshot.Nodes[NodeID("sibling-"+string(DevelopmentImplement))]
 	if n.ActiveRun != c.RunID || !n.HasHistory || n.State != NodeRunning {
 		t.Fatalf("lost in-flight projection: %+v", n)
 	}

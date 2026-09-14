@@ -11,7 +11,12 @@ import (
 func TestDevelopmentPublishRejectsConsumesOnlyTopology(t *testing.T) {
 	b := developmentSettlementBundle()
 	g := &b.Tasks[0].Graph
-	g.Edges = g.Edges[:len(g.Edges)-1] // Keep the Review -> Publish Artifact binding.
+	for i, e := range g.Edges {
+		if e.Kind == OnOutcome && e.From == NodeID(DevelopmentReview) && e.To == NodeID(DevelopmentPublish) {
+			g.Edges = append(g.Edges[:i], g.Edges[i+1:]...)
+			break
+		}
+	} // Keep the Artifact binding.
 	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
@@ -36,6 +41,8 @@ func developmentIndirectBranchBundle(incoming bool) GoalBundle {
 	g := &b.Tasks[0].Graph
 	g.Nodes, g.Edges, g.Development.Nodes = g.Nodes[:1], nil, nil
 	stages := []DevelopmentExpansionNode{
+		{ID: NodeID(DevelopmentPrepare), Stage: DevelopmentPrepare, Round: 1, BranchID: "main"},
+		{ID: "prepare-b", Stage: DevelopmentPrepare, Round: 1, BranchID: "other"},
 		{ID: NodeID(DevelopmentReview), Stage: DevelopmentGate, Round: 1, BranchID: "main"},
 		{ID: "review-a", Stage: DevelopmentReview, Round: 1, BranchID: "main"},
 		{ID: NodeID(DevelopmentPublish), Stage: DevelopmentPublish, Round: 1, BranchID: "main"},
@@ -49,6 +56,18 @@ func developmentIndirectBranchBundle(incoming bool) GoalBundle {
 		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: n.ID, Stage: stage.Stage, Round: 1, BranchID: stage.BranchID})
 		for _, port := range n.Inputs {
 			from := NodeID("seed")
+			if port.Name == "preparation" {
+				from = NodeID(DevelopmentPrepare)
+				if stage.BranchID == "other" {
+					from = "prepare-b"
+				}
+			}
+			if port.Name == "gate" {
+				from = NodeID(DevelopmentReview)
+				if stage.BranchID == "other" {
+					from = "gate-b"
+				}
+			}
 			if port.Name == "review" {
 				from = "review-a"
 				if stage.BranchID == "other" {
@@ -62,6 +81,9 @@ func developmentIndirectBranchBundle(incoming bool) GoalBundle {
 	ordinary.ID, ordinary.Key, ordinary.Outputs = "ordinary", "ordinary", nil
 	g.Nodes = append(g.Nodes, ordinary)
 	g.Edges = append(g.Edges,
+		Edge{From: NodeID(DevelopmentPrepare), To: NodeID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		Edge{From: "prepare-b", To: "gate-b", Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		Edge{From: "ordinary", To: "prepare-b", Kind: RequiresSuccess},
 		Edge{From: NodeID(DevelopmentReview), To: "review-a", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
 		Edge{From: "review-a", To: NodeID(DevelopmentPublish), Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
 		Edge{From: "gate-b", To: "review-b", Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
@@ -99,7 +121,7 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			}
 			for id, want := range map[NodeID]string{NodeID(DevelopmentReview): "running", "review-a": "pending", "ordinary": "pending", "gate-b": "pending", "review-b": "pending", "publish-b": "parked"} {
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=1", id).Scan(&state); err != nil || state != want {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, a.Plan.ExpectedRevision.Revision).Scan(&state); err != nil || state != want {
 					t.Errorf("%s: %s, want %s: %v", id, state, want, err)
 				}
 			}

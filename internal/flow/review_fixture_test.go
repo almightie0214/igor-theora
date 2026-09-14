@@ -1,9 +1,12 @@
 package flow
 
 import (
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"strings"
+	"testing"
 )
 
 func reviewFixtureBinding() ReviewBinding {
@@ -41,4 +44,40 @@ func setReviewFixtureVerdict(c *SettleCommand) {
 	}
 	c.Outputs[0].Payload, _ = json.Marshal(verdict)
 	c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
+}
+
+// Read the existing claim to bind a pass; never install lifecycle projections.
+func bindPassingReviewFixture(t *testing.T, r Root, c *SettleCommand) {
+	t.Helper()
+	c.ReviewIntegration = nil
+	if c.Outcome != string(DevelopmentReviewPassed) {
+		return
+	}
+	err := r.store.write(context.Background(), func(tx *sql.Tx) error {
+		q, _, err := r.store.settlementRun(context.Background(), tx, *c)
+		if err != nil {
+			return err
+		}
+		snapshot, _, err := loadClaimSnapshot(context.Background(), tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, r.store.runtime.policy.Capacity)
+		if err != nil {
+			return err
+		}
+		entry, allowed, err := integrationClaimEntry(context.Background(), tx, lineageTask(snapshot.Bundle, q.Task), q.Project, q.Node)
+		if err != nil {
+			return err
+		}
+		if !allowed || entry == nil {
+			return ErrInvalidResult
+		}
+		q.Integration = entry
+		var verdict ReviewVerdict
+		if err := json.Unmarshal(c.Outputs[0].Payload, &verdict); err != nil {
+			return err
+		}
+		c.ReviewIntegration = reviewIntegrationFixture(q, verdict.Binding)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

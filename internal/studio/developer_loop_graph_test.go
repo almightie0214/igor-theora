@@ -27,7 +27,7 @@ func developerLoopPolicy() *flow.RetryPolicy {
 }
 
 func developerLoopTask(id string) flow.Task {
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "local-target"}}
 	seed := flow.Node{ID: flow.NodeID(id + "-seed"), Key: flow.NodeKey(id + "-seed"), ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}, {"assignment", "fix_assignment"}} {
 		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})
@@ -89,6 +89,9 @@ func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, out
 	}
 	c := developerLoopResult(t, q, outcome, m.Node.Outputs[0], value)
 	c.ReviewIntegration = integration
+	if outcome == string(flow.DevelopmentConflict) {
+		c.Outputs[0].Sources = []string{q.Inputs["implementation"].ID, q.Inputs["target"].ID}
+	}
 	plan, err := r.PlanDevelopment(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

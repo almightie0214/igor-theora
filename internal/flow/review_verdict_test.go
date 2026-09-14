@@ -75,6 +75,7 @@ func TestReviewGateViolationCannotPass(t *testing.T) {
 			r, c := startReviewSettlement(t, developmentSettlementBundle(), gate)
 			c.Outcome = "pass"
 			setReviewFixtureVerdict(&c)
+			bindPassingReviewFixture(t, r, &c)
 			assertReviewRejected(t, r, c)
 		})
 	}
@@ -129,6 +130,7 @@ func TestReviewSealedVerdictSurvivesReopen(t *testing.T) {
 	r, c := developmentSettlementFixture(t)
 	c.Outcome = "pass"
 	setReviewFixtureVerdict(&c)
+	bindPassingReviewFixture(t, r, &c)
 	app := developmentApplication(t, r, c)
 	first, err := r.SettleDevelopment(context.Background(), c, app)
 	if err != nil {
@@ -142,11 +144,12 @@ func TestReviewSealedVerdictSurvivesReopen(t *testing.T) {
 	}
 	c.Outcome = "changes_requested"
 	setReviewFixtureVerdict(&c)
+	bindPassingReviewFixture(t, r, &c)
 	if _, err := r.SettleDevelopment(context.Background(), c, app); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("sealed verdict overwritten: %v", err)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='task-id'").Scan(&state); err != nil || state != "parked" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='task-id'").Scan(&state); err != nil || state == "succeeded" || state == "failed" {
 		t.Fatalf("task completed: %s %v", state, err)
 	}
 	var stored SettleCommand

@@ -39,6 +39,12 @@ func authorGoal(c GoalDraft, target, authority string) (flow.PublishCommand, []A
 	if len(errors) != 0 {
 		return flow.PublishCommand{}, errors
 	}
+	if target == "" {
+		return flow.PublishCommand{}, []AuthoringFieldError{{"Template", "개발 작업을 등록하려면 Project의 Git 통합 대상을 설정하세요."}}
+	}
+	if authority == "" {
+		return flow.PublishCommand{}, []AuthoringFieldError{{"Template", "Project execution authority is not configured."}}
+	}
 	sum := sha256.Sum256([]byte(string(c.Project) + "\x00" + c.RegistrationKey))
 	prefix := "intake-" + hex.EncodeToString(sum[:])
 	b := flow.GoalBundle{Project: c.Project, ID: flow.GoalID(prefix), Key: flow.GoalKey(prefix), Objective: c.Title, Description: c.Description,
@@ -50,13 +56,8 @@ func authorGoal(c GoalDraft, target, authority string) (flow.PublishCommand, []A
 			b.Edges = append(b.Edges, flow.TaskEdge{From: flow.TaskID(fmt.Sprintf("%s-task-%d", prefix, previous+1)), To: flow.TaskID(id), Kind: flow.RequiresSuccess})
 		}
 	}
-	if target != "" {
-		if authority == "" {
-			return flow.PublishCommand{}, []AuthoringFieldError{{"Template", "Project execution authority is not configured."}}
-		}
-		for i := range b.Tasks {
-			b.Tasks[i].Graph.Development.ConflictRepair = authorRepairPolicy(b, b.Tasks[i], authority)
-		}
+	for i := range b.Tasks {
+		b.Tasks[i].Graph.Development.ConflictRepair = authorRepairPolicy(b, b.Tasks[i], authority)
 	}
 	if err := flow.ValidateBundle(c.Project, b); err != nil {
 		return flow.PublishCommand{}, []AuthoringFieldError{{"Tasks", "작업 구성을 확인할 수 없습니다. 선행 작업을 다시 확인하세요."}}

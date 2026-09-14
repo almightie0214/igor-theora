@@ -63,9 +63,27 @@ func assertDeveloperConflict(t *testing.T, r flow.Root, q flow.ExecutionRequest,
 	}
 	// Merge completion is observed locally, but its workspace stays quarantined
 	// by Studio. This fixture does not authorize reuse or infer remote termination.
-	_, _, receipt := developerLoopSettle(t, r, q, "conflict", struct{ Conflict PreparationFailureReference }{failure.Reference}, nil)
+	e := failure.Evidence
+	normalized := flow.IntegrationConflictEvidence{PreparationRun: q.RunID, IntegrationBranchRef: e.IntegrationBranchRef, Head: e.Head, ImplementationCommit: e.ImplementationCommit, MergeBases: e.MergeBases, Strategy: e.Strategy, Effect: e.Effect, Reference: flow.ConflictReference{Object: failure.Reference.Object, Digest: failure.Reference.Digest}}
+	_, _, receipt := developerLoopSettle(t, r, q, "conflict", struct {
+		Conflict         PreparationFailureReference
+		ConflictEvidence flow.IntegrationConflictEvidence
+	}{failure.Reference, normalized}, nil)
 	if receipt.Expansion.ParkReason != "integration_conflict" {
 		t.Fatal("conflict not parked")
+	}
+	bundle, err := r.QueryBundle(context.Background(), q.Project, q.Goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range bundle.Tasks {
+		if task.ID != q.Task {
+			continue
+		}
+		release, err := r.SettleIntegrationReservation(context.Background(), flow.SettleIntegrationReservationCommand{Project: q.Project, CommandID: "release-" + q.RunID, Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: task.Graph.Revision})
+		if err != nil || !release.Released {
+			t.Fatal("settled conflict kept scheduling ownership", release, err)
+		}
 	}
 }
 
@@ -153,7 +171,10 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 		verdict.Findings = []flow.ReviewFinding{{ID: "fix", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "Add repair evidence", Detail: "Add fixed.txt without losing the sibling content"}}
 	}
 	var integration *flow.IntegrationCandidateEvidence
-	if outcome == flow.DevelopmentReviewPassed && q.Integration != nil {
+	if outcome == flow.DevelopmentReviewPassed {
+		if q.Integration == nil {
+			t.Fatal("Review has no target reservation")
+		}
 		candidate, err := ReadCandidate(ctx, g.Workspace.GitRepository, p.Candidate)
 		if err != nil {
 			t.Fatal(err)

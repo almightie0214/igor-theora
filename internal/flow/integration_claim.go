@@ -40,7 +40,7 @@ func integrationClaimEntry(ctx context.Context, tx *sql.Tx, t Task, project Proj
 		return nil, false, err
 	}
 	binding, managed := developmentBinding(t.Graph, node)
-	if !managed || t.Graph.Development.IntegrationGitTargetKey == "" {
+	if !managed {
 		return nil, true, nil
 	}
 	switch binding.Stage {

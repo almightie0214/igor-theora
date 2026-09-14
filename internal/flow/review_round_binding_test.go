@@ -49,6 +49,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	}
 	verdict.Binding = binding
 	setRoundPayload(t, &c, verdict)
+	bindPassingReviewFixture(t, r, &c)
 	app := developmentApplication(t, r, c)
 	accepted, err := r.SettleDevelopment(ctx, c, app)
 	if err != nil || accepted.Expansion.ParkReason != "integration_readiness_required" {
@@ -60,7 +61,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(accepted, replayed) {
 		t.Fatal("fresh verdict replay", replayed, err)
 	}
-	assertDevelopmentExhaustion(t, r, b)
+	assertReviewedPublishIsReady(t, r, b)
 }
 
 func settleFreshReviewInputs(t *testing.T, r Root, b GoalBundle, binding ReviewBinding) ArtifactBinding {
@@ -111,4 +112,20 @@ func setRoundPayload(t *testing.T, c *SettleCommand, value any) {
 		t.Fatal(err)
 	}
 	c.Outputs[0].Payload, c.Outputs[0].Digest = raw, sha256.Sum256(raw)
+}
+
+func assertReviewedPublishIsReady(t *testing.T, r Root, b GoalBundle) {
+	t.Helper()
+	ctx := context.Background()
+	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-publish"})
+	if err != nil || next.Request == nil || next.Request.Integration == nil {
+		t.Fatal("review did not open reserved Publish", next, err)
+	}
+	var state string
+	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='downstream'").Scan(&state); err != nil || state != "pending" {
+		t.Fatal("downstream completed before publication", state, err)
+	}
 }

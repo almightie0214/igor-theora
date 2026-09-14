@@ -49,7 +49,7 @@ func TestDevelopmentSiblingUnknownEffectSurvivesExpansionAndReopen(t *testing.T)
 	if err != nil || claim.Request == nil {
 		t.Fatalf("independent branch blocked: %+v %v", claim, err)
 	}
-	if claim.Request.Node != app.Plan.AddNodes[0].ID {
+	if claim.Request.Node != NodeID(DevelopmentPrepare) {
 		t.Fatalf("unknown branch replayed: %+v", claim.Request)
 	}
 }
@@ -65,8 +65,6 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results[0].Outcome = "pass"
-	setReviewFixtureVerdict(&results[0])
 	if _, err := r.SettleDevelopment(ctx, results[0], developmentApplication(t, r, results[0])); err != nil {
 		t.Fatal(err)
 	}
@@ -90,13 +88,13 @@ func TestDevelopmentSiblingLateResultCannotSettleResumedRun(t *testing.T) {
 		t.Fatal("old result changed current Run or graph")
 	}
 	assertDevelopmentRunSlot(t, r, claim.Request.RunID, "active")
-	current := developmentStageResult(*claim.Request, DevelopmentReview, DevelopmentReviewPassed, "resumed-result")
+	current := developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentImplemented, "resumed-result")
 	if _, err := r.SettleDevelopment(ctx, current, developmentApplication(t, r, current)); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: current.Project, Goal: "goal-id", CommandID: "after-review"})
-	if err != nil || next.Request != nil {
-		t.Fatalf("premature Publish: %+v %v", next, err)
+	if err != nil || next.Request == nil || (next.Request.Node != NodeID(DevelopmentPrepare) && next.Request.Node != NodeID("sibling-"+string(DevelopmentPrepare))) {
+		t.Fatalf("expected Prepare before Publish: %+v %v", next, err)
 	}
 }
 

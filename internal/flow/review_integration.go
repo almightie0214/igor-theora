@@ -6,7 +6,7 @@ import (
 )
 
 func validateReviewIntegrationResult(c SettleCommand, g ExecutionGraph, binding DevelopmentNodeBinding) error {
-	required := g.Development != nil && g.Development.IntegrationGitTargetKey != "" && binding.Stage == DevelopmentReview && c.Class == "success" && c.EffectState == "settled" && c.Outcome == string(DevelopmentReviewPassed)
+	required := g.Development != nil && binding.Stage == DevelopmentReview && c.Class == "success" && c.EffectState == "settled" && c.Outcome == string(DevelopmentReviewPassed)
 	if required != (c.ReviewIntegration != nil) {
 		return ErrInvalidResult
 	}

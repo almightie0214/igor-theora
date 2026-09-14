@@ -59,12 +59,6 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if binding.Retired || binding.Stage != DevelopmentPrepare {
 		return nil, ErrInvalidResult
 	}
-	// Target-less development templates predate integration admission and cannot
-	// publish. Keep their existing semantic park; only target-managed paths enter
-	// this outbox and require the normalized conflict contract.
-	if task.Graph.Development.IntegrationGitTargetKey == "" {
-		return nil, nil
-	}
 	if c.Class != "success" && c.Class != "effect_unknown" {
 		return nil, ErrInvalidResult
 	}

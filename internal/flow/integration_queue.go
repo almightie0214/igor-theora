@@ -74,7 +74,7 @@ func persistIntegrationReady(ctx context.Context, tx *sql.Tx, s DecisionSnapshot
 	for _, ready := range d.Ready {
 		t := lineageTask(s.Bundle, ready.Task)
 		binding, ok := developmentBinding(t.Graph, ready.Node)
-		if !ok || binding.Stage != DevelopmentPrepare || t.Graph.Development.IntegrationGitTargetKey == "" {
+		if !ok || binding.Stage != DevelopmentPrepare {
 			continue
 		}
 		if err := insertIntegrationReady(ctx, tx, s.Bundle, t, binding); err != nil {
@@ -86,7 +86,7 @@ func persistIntegrationReady(ctx context.Context, tx *sql.Tx, s DecisionSnapshot
 
 func hasIntegrationGitTargetKey(b GoalBundle) bool {
 	for _, t := range b.Tasks {
-		if t.Graph.Development != nil && t.Graph.Development.IntegrationGitTargetKey != "" {
+		if t.Graph.Development != nil {
 			return true
 		}
 	}

@@ -501,3 +501,7 @@ new_shared_room
 - 컴팩션 generation을 업무 Node로 만들지 않는다.
 
 Graph는 durable하고 독립적으로 관찰·재시작할 가치가 있는 업무 인과관계에 집중한다.
+
+### 개발 Graph의 필수 통합 대상
+
+현재 development template은 신뢰된 Project Git 대상이 필수다. 빈 `IntegrationGitTargetKey`는 등록 시 거부하며 Prepare/Gate/Review/Publish는 해당 대상의 예약 검사를 생략하지 않는다. Implement와 Fix의 독립 작업은 병렬 실행할 수 있고, 같은 대상의 최종 통합 단계는 직렬화한다. Generic Graph나 resource-free Node를 개발 template으로 간주하지 않는다.

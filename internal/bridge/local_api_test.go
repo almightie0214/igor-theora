@@ -16,7 +16,7 @@ func localAPIFixture(t *testing.T, mutate bool) (*LocalAPI, string, *bridgeRunti
 	return localAPICapacityFixture(t, mutate, 1)
 }
 
-func localAPICapacityFixture(t *testing.T, mutate bool, capacity int) (*LocalAPI, string, *bridgeRuntime) {
+func localAPICapacityFixture(t *testing.T, mutate bool, capacity int, development ...*ProjectDevelopmentConfig) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
 	config := resolvedTestConfig(t, t.TempDir())
 	config.ExecutionCapacity = capacity
@@ -27,6 +27,9 @@ func localAPICapacityFixture(t *testing.T, mutate bool, capacity int) (*LocalAPI
 	t.Cleanup(func() { _ = rt.Close() })
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}
+	if len(development) > 0 {
+		cfg.Development = development[0]
+	}
 	api, token, err := rt.newLocalAPI(cfg, "http://127.0.0.1:1456")
 	if err != nil {
 		t.Fatal(err)

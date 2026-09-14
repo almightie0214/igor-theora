@@ -42,7 +42,7 @@ func TestDevelopmentSettlementConcurrentReplayAndClaim(t *testing.T) {
 	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_events WHERE entity_id=?", a.Plan.Identity).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
-	if revisions != 2 || events != 1 {
+	if uint64(revisions) != a.Plan.NextRevision || events != 1 {
 		t.Fatalf("duplicate expansion: %d/%d", revisions, events)
 	}
 }
@@ -75,6 +75,10 @@ func TestDevelopmentReplacementChecksArtifactConsumers(t *testing.T) {
 
 func TestDevelopmentSettlementOperationalFailureKeepsQuarantine(t *testing.T) {
 	r, c := developmentSettlementFixture(t)
+	before, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c.Class, c.EffectState, c.Outcome = "effect_unknown", "unknown", ""
 	c.Outputs = nil
 	receipt, err := r.Settle(context.Background(), c)
@@ -86,7 +90,7 @@ func TestDevelopmentSettlementOperationalFailureKeepsQuarantine(t *testing.T) {
 		t.Fatalf("effect ownership: %s %v", state, err)
 	}
 	b, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
-	if err != nil || b.Graph.Revision != 1 {
+	if err != nil || b.Graph.Revision != before.Graph.Revision {
 		t.Fatalf("failure expanded: %+v %v", b, err)
 	}
 }

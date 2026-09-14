@@ -40,6 +40,7 @@ func developmentSettlementBundle() GoalBundle {
 	}
 	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentReview), To: NodeID(DevelopmentPublish), Kind: OnOutcome, Outcome: "pass"})
 	g.CompletionNodes = []NodeID{NodeID(DevelopmentPublish)}
+	addFixtureIntegrationStages(g)
 	return b
 }
 
@@ -84,6 +85,7 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
+	settleInitialIntegrationStages(t, r, b, gateOutcome)
 	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "review"})
 	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentReview) {
 		t.Fatalf("review: %+v %v", claim, err)
@@ -141,7 +143,7 @@ func TestDevelopmentSettlementAtomicRound(t *testing.T) {
 		t.Fatalf("receipt: %+v", receipt)
 	}
 	b, err := r.QueryBundle(ctx, c.Project, "goal-id", 0)
-	if err != nil || b.Graph.Revision != 2 || b.Tasks[0].Graph.Revision.Revision != 2 {
+	if err != nil || b.Graph.Revision != a.Plan.NextRevision || b.Tasks[0].Graph.Revision.Revision != a.Plan.NextRevision {
 		t.Fatalf("bundle: %+v %v", b, err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "fix"})
@@ -149,7 +151,66 @@ func TestDevelopmentSettlementAtomicRound(t *testing.T) {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE project=? AND graph_revision=2 AND id=?", c.Project, DevelopmentPublish).Scan(&state); err != nil || state != "skipped" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE project=? AND graph_revision=? AND id=?", c.Project, a.Plan.NextRevision, DevelopmentPublish).Scan(&state); err != nil || state != "skipped" {
 		t.Fatalf("replacement: %s %v", state, err)
+	}
+}
+
+// Keep the unit fixture's Review/Publish positions stable while requiring the
+// current Prepare -> Gate -> Review reservation path through ordinary commands.
+func addFixtureIntegrationStages(g *ExecutionGraph) {
+	g.Development.IntegrationGitTargetKey = "repo/main"
+	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate} {
+		id := NodeID(stage)
+		g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: id, Stage: stage, Round: 1, BranchID: "main"})
+		n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: id, Stage: stage})
+		g.Nodes = append(g.Nodes, n)
+		for _, port := range n.Inputs {
+			g.Edges = append(g.Edges, Edge{From: "seed", To: id, Kind: Consumes, Output: port.Name, Input: port.Name})
+		}
+	}
+	for i := range g.Edges {
+		switch g.Edges[i].Input {
+		case "preparation":
+			g.Edges[i].From = NodeID(DevelopmentPrepare)
+		case "gate":
+			g.Edges[i].From = NodeID(DevelopmentGate)
+		}
+	}
+	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentPrepare), To: NodeID(DevelopmentGate), Kind: OnOutcome, Outcome: string(DevelopmentClean)}, Edge{From: NodeID(DevelopmentGate), To: NodeID(DevelopmentReview), Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)})
+}
+
+func fixtureHasNode(g ExecutionGraph, id NodeID) bool {
+	for _, n := range g.Nodes {
+		if n.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func settleInitialIntegrationStages(t *testing.T, r Root, b GoalBundle, gateOutcome string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate} {
+		if !fixtureHasNode(b.Tasks[0].Graph, NodeID(stage)) {
+			continue
+		}
+		q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "initial-" + string(stage)})
+		if err != nil || q.Request == nil || q.Request.Node != NodeID(stage) {
+			t.Fatalf("%s: %+v %v", stage, q, err)
+		}
+		outcome := DevelopmentClean
+		if stage == DevelopmentGate {
+			outcome = DevelopmentGatePassed
+		}
+		result := developmentStageResult(*q.Request, stage, outcome, "initial-result-"+string(stage))
+		if stage == DevelopmentGate {
+			result.Outputs[0].Payload = reviewFixtureGatePayload(gateOutcome)
+			result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
+		}
+		if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-func TestDeveloperLoopReviewedCandidateHandoff(t *testing.T) {
+func TestDeveloperLoopReviewedPublicationReady(t *testing.T) {
 	requireStructuralGateCheckerExecution(t)
 	ctx := context.Background()
 	path := filepath.Join(candidateTempDir(t), "loop.db")
@@ -64,7 +65,7 @@ func TestDeveloperLoopReviewedCandidateHandoff(t *testing.T) {
 	}
 	_, s = openJournal(t, path)
 	r = initializeDeveloperLoop(t, s)
-	assertDeveloperHandoff(t, s, r, repo, head, last)
+	assertDeveloperPublicationReady(t, s, r, repo, head, last)
 }
 
 func seedDeveloperLoop(t *testing.T, r flow.Root, head string) {
@@ -149,6 +150,8 @@ func parallelDeveloperImplementations(t *testing.T, r flow.Root, repo, base stri
 func retainDeveloperImplementations(t *testing.T, r flow.Root, executions []developerImplementation) map[flow.TaskID]ImplementationReference {
 	t.Helper()
 	refs := map[flow.TaskID]ImplementationReference{}
+	// This scenario observes A conflict before B enters the shared target queue.
+	sort.Slice(executions, func(i, j int) bool { return executions[i].request.Task < executions[j].request.Task })
 	for _, e := range executions {
 		if got := strings.TrimSpace(string(mustDeveloperRead(t, filepath.Join(e.worktree.Path, "source.txt")))); got != string(e.request.Task) {
 			t.Fatal("mixed workspace content", got)
@@ -194,16 +197,16 @@ func assertDeveloperPublishFence(t *testing.T, r flow.Root) {
 	t.Helper()
 	ctx := context.Background()
 	state, err := r.QueryRuntime(ctx, "p", "g")
-	if err != nil || state.Tasks["A"] != flow.TaskParked || state.Tasks["B"] != flow.TaskParked || state.Tasks["D"] != flow.TaskPending {
+	if err != nil || state.Tasks["A"] != flow.TaskParked || state.Tasks["B"] == flow.TaskSucceeded || state.Tasks["B"] == flow.TaskFailed || state.Tasks["D"] != flow.TaskPending {
 		t.Fatal("premature completion", state.Tasks, err)
 	}
 	claim, err := r.Claim(ctx, flow.ClaimCommand{Project: "p", Goal: "g", CommandID: "after-reopen"})
-	if err != nil || claim.Request != nil {
-		t.Fatal("publish/downstream claimed", claim, err)
+	if err != nil || claim.Request == nil || claim.Request.Task != "B" || claim.Request.Integration == nil || !strings.HasSuffix(string(claim.Request.Node), string(flow.DevelopmentPublish)) {
+		t.Fatal("reserved Publish did not become ready", claim, err)
 	}
 }
 
-func assertDeveloperHandoff(t *testing.T, s *Store, r flow.Root, repo, head string, h developerReview) {
+func assertDeveloperPublicationReady(t *testing.T, s *Store, r flow.Root, repo, head string, h developerReview) {
 	t.Helper()
 	ctx := context.Background()
 	got, err := s.Manifest(ctx, h.manifest.Admission.Lane, h.manifest.ID)
