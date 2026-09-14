@@ -83,7 +83,6 @@ type AdmissionCommand struct {
 type AdmissionSnapshot struct {
 	Fix         *FixAdmission   `json:",omitempty"`
 	Review      *ReviewerPacket `json:",omitempty"`
-	Version     int
 	Lane        LaneRef
 	Origin      ExecutionOrigin
 	Crew        json.RawMessage
@@ -100,7 +99,7 @@ type RunManifest struct {
 }
 
 func admissionSnapshot(c AdmissionCommand) (AdmissionSnapshot, error) {
-	a := AdmissionSnapshot{Fix: c.fix, Review: c.review, Version: 1, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
+	a := AdmissionSnapshot{Fix: c.fix, Review: c.review, Lane: c.Lane, Origin: c.Origin, Crew: json.RawMessage(c.Crew.content), CrewDigest: c.Crew.digest, Execution: c.Execution, ContextView: c.ContextView, Budget: c.Budget}
 	if a.Origin.Kind != OriginNodeRun || a.Origin.NodeRun == nil || a.Origin.Room != nil {
 		return a, errors.New("unsupported execution origin")
 	}

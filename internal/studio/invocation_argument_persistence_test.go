@@ -11,7 +11,7 @@ func argumentEvents(delta, complete string) (InvocationRequest, []InvocationEven
 	e := invocationEvents()
 	e[1].Content.Call.Name = "process.run"
 	e[1].Content.Call.Arguments = json.RawMessage(complete)
-	e = append(e[:1], append([]InvocationEvent{{Version: InvocationVersion, Invocation: r.ID, ID: "delta-1", Kind: "delta", Item: "item-1", Delta: delta}}, e[1:]...)...)
+	e = append(e[:1], append([]InvocationEvent{{Invocation: r.ID, ID: "delta-1", Kind: "delta", Item: "item-1", Delta: delta}}, e[1:]...)...)
 	for i := range e {
 		e[i].Sequence = uint64(i)
 	}

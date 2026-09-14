@@ -142,7 +142,7 @@ func (s *Store) ComposeCodexRequest(ctx context.Context, lane LaneRef, run Agent
 		return input, ErrConflict
 	}
 	c := selected.Catalog
-	input.Version, input.ID = InvocationVersion, selected.Binding.Invocation
+	input.ID = selected.Binding.Invocation
 	input.Scope = InvocationScope{route.Provider, c.Scope.Principal, route.Model, route.Protocol}
 	input.RouteRevision, input.CapabilityRevision = c.CatalogRevision, route.Protocol
 	input.Effort, input.Tier = route.Effort, route.Tier

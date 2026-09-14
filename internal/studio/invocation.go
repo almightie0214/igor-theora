@@ -2,9 +2,6 @@ package studio
 
 import "encoding/json"
 
-// InvocationVersion names the single current common format; Git tracks changes.
-const InvocationVersion = "studio-invocation"
-
 type InvocationScope struct {
 	Provider  string `json:"provider"`
 	Principal string `json:"principal"`
@@ -59,7 +56,6 @@ type InvocationBudget struct {
 }
 
 type InvocationRequest struct {
-	Version            string                     `json:"version"`
 	ID                 string                     `json:"id"`
 	Scope              InvocationScope            `json:"scope"`
 	RouteRevision      string                     `json:"route_revision"`
@@ -99,7 +95,6 @@ type InvocationTerminal struct {
 }
 
 type InvocationEvent struct {
-	Version    string              `json:"version"`
 	Invocation string              `json:"invocation"`
 	ID         string              `json:"id"`
 	Sequence   uint64              `json:"sequence"`
@@ -112,7 +107,6 @@ type InvocationEvent struct {
 }
 
 type InvocationResult struct {
-	Version    string              `json:"version"`
 	Invocation string              `json:"invocation"`
 	Content    []InvocationContent `json:"content"`
 	Usage      InvocationUsage     `json:"usage"`
