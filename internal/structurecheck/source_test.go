@@ -39,6 +39,26 @@ func TestDiscoverReturnsSortedGoSources(t *testing.T) {
 	}
 }
 
+func TestDiscoverExcludesOnlyRootRelayEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".relay/historical.go", "package historical\n")
+	writeTestFile(t, root, "nested/.relay/source.go", "package source\n")
+	writeTestFile(t, root, "source.go", "package source\n")
+
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	got := make([]string, 0, len(sources))
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{"nested/.relay/source.go", "source.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+}
+
 func TestDiscoverIncludesAllSourceNamesWithoutBroadIgnores(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".hidden/hidden.go", "package hidden\n")

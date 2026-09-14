@@ -37,13 +37,15 @@ func (e *DiscoveryError) Unwrap() error {
 }
 
 // Discover reads every Go source below root except files below .git
-// directories. Directory symlinks are not followed, and file symlinks must
-// resolve to regular files within root.
+// directories and the root-relative .relay evidence directory. Directory
+// symlinks are not followed, and file symlinks must resolve to regular files
+// within root.
 func Discover(root string) ([]Source, error) {
 	canonicalRoot, err := canonicalDirectory(root)
 	if err != nil {
 		return nil, err
 	}
+	rootRelay := filepath.Join(canonicalRoot, ".relay")
 
 	var sources []Source
 	walkErr := filepath.WalkDir(canonicalRoot, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -51,7 +53,7 @@ func Discover(root string) ([]Source, error) {
 			return discoveryError(canonicalRoot, path, "walk", walkErr)
 		}
 		if entry.IsDir() {
-			if path != canonicalRoot && entry.Name() == ".git" {
+			if path != canonicalRoot && (entry.Name() == ".git" || path == rootRelay) {
 				return filepath.SkipDir
 			}
 			return nil

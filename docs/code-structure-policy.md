@@ -249,6 +249,7 @@ policy revision
 원칙:
 
 - 결과는 같은 source와 policy revision에서 결정적이다.
+- source discovery는 `.git/**`와 검사 root 바로 아래의 managed 실행 evidence 영역 `.relay/**`만 제외한다. `.gitignore`나 넓은 임시 디렉터리 이름을 암묵적으로 적용하지 않는다.
 - generated/vendor/fixture 판정은 명시적이고 감사 가능하다.
 - parse failure를 clean으로 취급하지 않는다.
 - hard violation이 있으면 bootstrap integration을 막는다.
