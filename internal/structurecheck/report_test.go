@@ -24,7 +24,7 @@ func canonicalReportFixture() Result {
 			{Path: "a.go", Position: Position{Line: 1, Column: 1}, LogicalLines: 3},
 		},
 		MetricFindings: []MetricFinding{
-			{Path: "z.go", Position: Position{Line: 2, Column: 1}, Function: "z", Metric: MetricFunctionNestingDepth, Observed: 5, HardLimit: 4, Severity: SeverityHard, PolicyRevision: PolicyRevision},
+			{Path: "z.go", Position: Position{Line: 2, Column: 1}, Function: "z", Metric: MetricFunctionNestingDepth, Observed: 5, HardLimit: 4, Severity: SeverityHard, PolicyDigest: CurrentPolicyDigest()},
 		},
 		Failures: []SourceFailure{
 			{Kind: FailureParse, Path: "bad.go", Position: Position{Line: 2, Column: 7}, Message: "parse failed"},
@@ -58,10 +58,9 @@ func assertCanonicalBytes(t *testing.T, first, second []byte) {
 }
 
 type decodedReport struct {
-	SchemaVersion  int    `json:"schema_version"`
-	PolicyRevision string `json:"policy_revision"`
-	Root           string `json:"root"`
-	Summary        struct {
+	PolicyDigest string `json:"policy_digest"`
+	Root         string `json:"root"`
+	Summary      struct {
 		Files            int  `json:"files"`
 		Findings         int  `json:"findings"`
 		BlockingFindings int  `json:"blocking_findings"`
@@ -87,7 +86,7 @@ func decodeReportForTest(t *testing.T, output []byte) decodedReport {
 
 func assertReportIdentity(t *testing.T, report decodedReport) {
 	t.Helper()
-	if report.SchemaVersion != 1 || report.PolicyRevision != PolicyRevision || report.Root != "." {
+	if report.PolicyDigest != CurrentPolicyDigest() || report.Root != "." {
 		t.Fatalf("report identity = %#v", report)
 	}
 	if report.Summary.Files != 2 || report.Summary.Findings != 2 || report.Summary.BlockingFindings != 2 || !report.Summary.Complete {

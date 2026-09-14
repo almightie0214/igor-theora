@@ -56,7 +56,7 @@ const gateFixtureSource = `package main
 import ("fmt"; "os")
 func main() {
  fmt.Fprintln(os.Stderr, "diagnostic")
- fmt.Println(` + "`" + `{"schema_version":1,"policy_revision":"fixture","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":1},"findings":[{"severity":"soft"}],"errors":[]}` + "`" + `)
+ fmt.Println(` + "`" + `{"policy_digest":"1111111111111111111111111111111111111111111111111111111111111111","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":1},"findings":[{"severity":"soft"}],"errors":[]}` + "`" + `)
 }
 `
 

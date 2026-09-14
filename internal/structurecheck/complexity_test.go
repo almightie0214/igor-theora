@@ -170,7 +170,7 @@ func assertFunctionHardBoundary(t *testing.T, result MetricResult, metric Metric
 	if wantFinding {
 		wantFindings = []MetricFinding{{
 			Path: "source.go", Position: Position{Line: 2, Column: 1}, Function: "target", Metric: metric,
-			Observed: observed, HardLimit: hardLimit, Severity: SeverityHard, PolicyRevision: PolicyRevision,
+			Observed: observed, HardLimit: hardLimit, Severity: SeverityHard, PolicyDigest: CurrentPolicyDigest(),
 		}}
 	}
 	assertMetricFindings(t, result.Findings, wantFindings)

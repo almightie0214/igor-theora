@@ -72,7 +72,7 @@ go build -o <task-tmp>/structurecheck[.exe] ./cmd/structurecheck
 
 `[.exe]`는 Windows에서만 붙는다. Build 실패는 gate 준비 실패이므로 실행을 중단하고, 이전 binary로 fallback하지 않는다. `go run`은 child exit status를 그대로 전달하지 않으므로 자동화와 review evidence에는 사용하지 않는다.
 
-Checker는 stdout에 BOM 없는 UTF-8, LF-terminated canonical JSON document 하나를 출력하고 diagnostic은 stderr에 쓴다. Report의 `schema_version`은 `1`, `policy_revision`은 `b0-structure-v1`이며 `files`, `findings`, `exceptions`, `errors`는 빈 경우에도 array로 남는다. `summary.complete`는 operational failure 없이 판정을 완료했는지를 나타낸다. Exit status의 의미는 다음과 같다.
+Checker는 stdout에 BOM 없는 UTF-8, LF-terminated canonical JSON document 하나를 출력하고 diagnostic은 stderr에 쓴다. Report의 `policy_digest`는 checker에 포함된 실제 계산·상한·discovery·예외 규칙 source material의 SHA-256이며 (정의는 [정책 material](design/M1-B0-REPOSITORY-STRUCTURE-GATE.md#5-policy-material-digest)), `files`, `findings`, `exceptions`, `errors`는 빈 경우에도 array로 남는다. `summary.complete`는 operational failure 없이 판정을 완료했는지를 나타낸다. Exit status의 의미는 다음과 같다.
 
 | Exit | 의미 |
 | ---: | --- |

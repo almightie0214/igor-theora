@@ -10,7 +10,7 @@ import (
 )
 
 func TestReviewerReportProjectionRoundTrips(t *testing.T) {
-	raw := []byte(`{"schema_version":1,"files":[{"path":"a.go","position":{"line":1,"column":1},"logical_lines":4,"test":false,"functions":[{"identity":"f","position":{"line":2,"column":1},"logical_lines":3,"cyclomatic_complexity":1,"nesting_depth":0,"literal":false}]}],"findings":[{"severity":"soft","detail":"retain entire warning"}],"exceptions":[{"reason":"retain exception"}],"errors":[],"extra":{"retained":true}}`)
+	raw := []byte(`{"files":[{"path":"a.go","position":{"line":1,"column":1},"logical_lines":4,"test":false,"functions":[{"identity":"f","position":{"line":2,"column":1},"logical_lines":3,"cyclomatic_complexity":1,"nesting_depth":0,"literal":false}]}],"findings":[{"severity":"soft","detail":"retain entire warning"}],"exceptions":[{"reason":"retain exception"}],"errors":[],"extra":{"retained":true}}`)
 	// Real report validation is optional local input, never production configuration.
 	if path := os.Getenv("THEORA_TEST_GATE_REPORT"); path != "" {
 		var err error

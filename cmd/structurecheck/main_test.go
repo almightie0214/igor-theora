@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/almightie0214/igor-theora/internal/structurecheck"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,7 +281,7 @@ func writeFixture(t *testing.T, root, relative, contents string) {
 
 func manifestWithPath(path string) string {
 	contents, _ := json.Marshal(map[string]any{
-		"schema_version": 1, "policy_revision": "b0-structure-v1",
+		"policy_digest": structurecheck.CurrentPolicyDigest(),
 		"entries": []map[string]any{{
 			"path": path, "kind": "fixture", "metrics": []string{"file.logical_lines"},
 			"reason": "fixture", "review_when": "remove",
@@ -322,9 +323,8 @@ func valueSpecTypeLiteralFixture(branches int) string {
 func assertReport(t *testing.T, output string, complete bool, path string, blocking int) {
 	t.Helper()
 	var report struct {
-		SchemaVersion int    `json:"schema_version"`
-		Root          string `json:"root"`
-		Summary       struct {
+		Root    string `json:"root"`
+		Summary struct {
 			BlockingFindings int  `json:"blocking_findings"`
 			Complete         bool `json:"complete"`
 		} `json:"summary"`
@@ -335,7 +335,7 @@ func assertReport(t *testing.T, output string, complete bool, path string, block
 	if err := json.Unmarshal([]byte(output), &report); err != nil {
 		t.Fatalf("json.Unmarshal() error = %v\n%s", err, output)
 	}
-	if report.SchemaVersion != 1 || report.Root != "." || report.Summary.Complete != complete || report.Summary.BlockingFindings != blocking {
+	if report.Root != "." || report.Summary.Complete != complete || report.Summary.BlockingFindings != blocking {
 		t.Fatalf("report = %#v", report)
 	}
 	if path != "" && (len(report.Files) != 1 || report.Files[0].Path != path || strings.Contains(report.Files[0].Path, "\\")) {
@@ -405,20 +405,20 @@ type literalReportFunction struct {
 }
 
 type literalReportFinding struct {
-	Position       literalPosition `json:"position"`
-	Function       string          `json:"function"`
-	Metric         string          `json:"metric"`
-	Observed       int             `json:"observed"`
-	HardLimit      int             `json:"hard_limit"`
-	Severity       string          `json:"severity"`
-	PolicyRevision string          `json:"policy_revision"`
+	Position     literalPosition `json:"position"`
+	Function     string          `json:"function"`
+	Metric       string          `json:"metric"`
+	Observed     int             `json:"observed"`
+	HardLimit    int             `json:"hard_limit"`
+	Severity     string          `json:"severity"`
+	PolicyDigest string          `json:"policy_digest"`
 }
 
 func assertLiteralComplexityFinding(t *testing.T, output, identity string, observed int) {
 	t.Helper()
 	var report struct {
-		PolicyRevision string `json:"policy_revision"`
-		Summary        struct {
+		PolicyDigest string `json:"policy_digest"`
+		Summary      struct {
 			Functions        int  `json:"functions"`
 			BlockingFindings int  `json:"blocking_findings"`
 			Complete         bool `json:"complete"`
@@ -432,8 +432,8 @@ func assertLiteralComplexityFinding(t *testing.T, output, identity string, obser
 	if err := json.Unmarshal([]byte(output), &report); err != nil {
 		t.Fatalf("json.Unmarshal() error = %v\n%s", err, output)
 	}
-	if report.PolicyRevision != "b0-structure-v1" {
-		t.Fatalf("policy revision = %q", report.PolicyRevision)
+	if report.PolicyDigest != structurecheck.CurrentPolicyDigest() {
+		t.Fatalf("policy digest = %q", report.PolicyDigest)
 	}
 	if report.Summary.Functions != 1 {
 		t.Fatalf("function count = %d, want 1", report.Summary.Functions)
@@ -466,7 +466,7 @@ func assertLiteralComplexityFinding(t *testing.T, output, identity string, obser
 	}
 	wantFinding := literalReportFinding{
 		Position: wantPosition, Function: identity, Metric: "function.cyclomatic_complexity",
-		Observed: observed, HardLimit: 15, Severity: "hard", PolicyRevision: report.PolicyRevision,
+		Observed: observed, HardLimit: 15, Severity: "hard", PolicyDigest: report.PolicyDigest,
 	}
 	if report.Findings[0] != wantFinding {
 		t.Fatalf("literal finding = %#v, want %#v", report.Findings[0], wantFinding)

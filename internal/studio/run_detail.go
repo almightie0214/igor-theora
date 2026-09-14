@@ -29,7 +29,7 @@ type RunReviewDetail struct {
 // Report bytes are UTF-8 display text rather than JSON's base64 []byte encoding.
 type RunGateReport struct {
 	Outcome        StructuralGateOutcome
-	PolicyRevision string
+	PolicyDigest string
 	SoftWarnings   int
 	Stdout, Stderr string
 	ExitCode       int
@@ -53,7 +53,7 @@ func (s *Store) QueryRunDetail(ctx context.Context, lane LaneRef, run AgentRunID
 	out.Executor, out.Ordinal = n.ExecutorKey, n.Ordinal
 	if a.Review != nil {
 		p := a.Review
-		out.Review = &RunReviewDetail{p.Implementation.Commit, p.Head, p.Commit, p.Tree, p.Candidate, p.Gate.Digest, RunGateReport{p.Report.Outcome, p.Report.PolicyRevision, p.Report.SoftWarnings, string(p.Report.Stdout), string(p.Report.Stderr), p.Report.ExitCode}}
+		out.Review = &RunReviewDetail{p.Implementation.Commit, p.Head, p.Commit, p.Tree, p.Candidate, p.Gate.Digest, RunGateReport{p.Report.Outcome, p.Report.PolicyDigest, p.Report.SoftWarnings, string(p.Report.Stdout), string(p.Report.Stderr), p.Report.ExitCode}}
 	}
 	out.Events, err = s.QueryEvidence(ctx, lane, run, after, limit)
 	if err != nil {

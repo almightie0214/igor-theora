@@ -71,7 +71,7 @@ func tokenReviewerReport(t *testing.T) []byte {
 	for i := range 2400 {
 		files = append(files, json.RawMessage(fmt.Sprintf(`{"path":"source-%d.go","position":{"line":1,"column":1},"logical_lines":4,"test":false,"functions":[{"identity":"f","position":{"line":2,"column":1},"logical_lines":3,"cyclomatic_complexity":1,"nesting_depth":0,"literal":false}]}`, i)))
 	}
-	raw, err := json.Marshal(map[string]any{"schema_version": 1, "files": files, "findings": []any{}, "exceptions": []any{}, "errors": []any{}, "extra": "retain unknown metadata"})
+	raw, err := json.Marshal(map[string]any{"files": files, "findings": []any{}, "exceptions": []any{}, "errors": []any{}, "extra": "retain unknown metadata"})
 	if err != nil {
 		t.Fatal(err)
 	}

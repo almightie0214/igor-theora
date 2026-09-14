@@ -18,7 +18,7 @@ func TestCheckDefersManualExceptionsWhenDiscoveryIsIncomplete(t *testing.T) {
 	}
 	writeTestFile(t, root, "z.go", "package sample\n")
 	writeManifestFixture(t, root, ExceptionManifest{
-		SchemaVersion: 1, PolicyRevision: PolicyRevision,
+		PolicyDigest: CurrentPolicyDigest(),
 		Entries: []ExceptionEntry{{
 			Path: "z.go", Kind: ExceptionFixture, Metrics: []MetricKey{MetricFileLogicalLines},
 			Reason: "large fixture", ReviewWhen: "fixture is regenerated",

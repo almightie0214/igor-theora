@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/structurecheck"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func TestStructuralGateNativeRepositoryChecker(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := ReadStructuralGate(ref)
-	if err != nil || a.Outcome != StructuralGatePass || a.PolicyRevision != "b0-structure-v1" {
+	if err != nil || a.Outcome != StructuralGatePass || a.PolicyDigest != structurecheck.CurrentPolicyDigest() {
 		t.Fatalf("real checker: %+v %v", a, err)
 	}
 	if len(a.Check.Stdout) <= MaxToolOutputBytes {

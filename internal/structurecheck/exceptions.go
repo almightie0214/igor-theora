@@ -34,18 +34,12 @@ func ApplyExceptions(parsed []ParsedSource, metrics MetricResult, manifest Excep
 			result.Failures = append(result.Failures, *source.Failure)
 		}
 	}
-	if manifest.SchemaVersion == 0 && manifest.PolicyRevision == "" && len(manifest.Entries) == 0 {
+	if manifest.PolicyDigest == "" && len(manifest.Entries) == 0 {
 		sortExceptionResult(&result)
 		return result
 	}
-	if manifest.SchemaVersion != exceptionSchemaVersion {
-		message := fmt.Sprintf("unsupported exception schema_version %d", manifest.SchemaVersion)
-		result.addManifestFailure(message, manifest)
-		sortExceptionResult(&result)
-		return result
-	}
-	if manifest.PolicyRevision != PolicyRevision {
-		message := fmt.Sprintf("exception policy_revision %q does not match %q", manifest.PolicyRevision, PolicyRevision)
+	if manifest.PolicyDigest != CurrentPolicyDigest() {
+		message := fmt.Sprintf("exception policy_digest %q does not match %q", manifest.PolicyDigest, CurrentPolicyDigest())
 		result.addManifestFailure(message, manifest)
 		sortExceptionResult(&result)
 		return result

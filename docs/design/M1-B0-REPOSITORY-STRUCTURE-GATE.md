@@ -103,9 +103,9 @@ Checker는 `-root` 아래 regular `.go` 파일을 재귀적으로 찾는다.
 
 자동 exception이 아닌 `.go` 파일은 먼저 parse한다. parse failure는 `parse` hard finding이며 다른 파일의 분석을 가능한 범위에서 계속한다.
 
-## 5. Metric revision `b0-structure-v1`
+## 5. Policy material digest
 
-모든 report는 `policy_revision: "b0-structure-v1"`을 포함한다. 아래 계산법이 바뀌면 revision을 올리고 fixture expectation도 함께 갱신한다. 새 기준으로 과거 report를 조용히 재해석하지 않는다.
+모든 report는 실제 정책 material의 SHA-256인 `policy_digest`를 포함한다. `internal/structurecheck/policy.go`는 automatic.go, check.go, complexity.go, discovery.go, exceptions.go, manifest.go, manifest_json.go, metrics.go, parse.go를 빌드에 포함한다. 이 material은 AST logical-line·complexity·nesting 계산, soft/hard bounds, discovery 제외·경로 규칙과 예외 입력·적용 규칙의 실제 구현이다. 파일명을 사전순으로 정렬하고 각 파일의 `이름 + NUL + CRLF를 LF로 정규화한 소스 + NUL`을 연결한 bytes를 SHA-256하여 lowercase hex 64자리로 표시한다. 계산법이나 규칙이 바뀌면 digest도 달라지며, 새 계약 revision이나 과거 digest별 reader는 두지 않는다. 기존 보고서는 원 bytes와 당시 digest를 보존하며 재해석하지 않는다.
 
 ### 5.1 Logical lines
 
@@ -182,8 +182,7 @@ policy revision
 
 ```json
 {
-  "schema_version": 1,
-  "policy_revision": "b0-structure-v1",
+  "policy_digest": "<현재 checker가 출력한 64자리 SHA-256>",
   "entries": [
     {
       "path": "internal/example/catalog.go",
@@ -227,8 +226,7 @@ JSON result의 최소 top-level shape는 다음과 같다.
 
 ```json
 {
-  "schema_version": 1,
-  "policy_revision": "b0-structure-v1",
+  "policy_digest": "<현재 checker가 출력한 64자리 SHA-256>",
   "root": ".",
   "summary": {},
   "files": [],
@@ -387,3 +385,5 @@ B1의 모든 새 production Go source는 구현 중 command를 실행하고 hard
 - 영향: source-position finding이 존재하지 않는 위치를 가리키며 canonical report의 root-relative diagnostic 계약을 위반한다.
 - 수정 범위: parser error의 source offset과 실제 file의 위치 정보를 사용해 unadjusted physical line/column을 복원한다. Canonical diagnostic은 실제 root-relative source 위치와 오류 내용을 사용하고 directive가 지정한 가상 absolute filename·line을 섞지 않는다. 오류 내용을 없애거나 parse failure를 clean으로 바꾸지 않는다.
 - 완료 조건: 위 fixture에서 `bad.go`의 line 3/column 14와 exit 1을 검증하고 stdout에 `C:\outside.go:900`이 나오지 않음을 확인한다. line/column을 함께 지정한 directive, 일반 parse error, 다른 정상 source와 함께 분석하는 경우도 기존 동작을 유지하며 결과가 결정적이어야 한다. 관련 parse/report fixture, `go test ./...`, repository direct self-check를 통과한다.
+
+예외 manifest의 `policy_digest`는 실행 중 checker의 현재 material digest와 정확히 일치해야 한다. Studio는 보고서의 digest 형식과 summary·finding 일관성을 검증하고 raw stdout을 보존해 Reviewer에 전달한다. 후보에 정책 변경이 포함될 수 있으므로 Studio host에 컴파일된 정책 값과 비교해 후보의 정책을 대체하지 않는다.

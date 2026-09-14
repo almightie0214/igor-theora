@@ -111,7 +111,7 @@ func reviewerGate(c ReviewerCommand, a CandidateArtifact) (StructuralGateArtifac
 	if err = classifyStructuralGate(&g); err != nil {
 		return g, err
 	}
-	if g.Outcome != original.Outcome || g.PolicyRevision != original.PolicyRevision || g.SoftWarnings != original.SoftWarnings {
+	if g.Outcome != original.Outcome || g.PolicyDigest != original.PolicyDigest || g.SoftWarnings != original.SoftWarnings {
 		return g, ErrConflict
 	}
 	return g, nil

@@ -23,13 +23,14 @@ func TestStructuralGateRejectsIncompleteProcessEvidence(t *testing.T) {
 }
 
 func TestStructuralGateRejectsAmbiguousReport(t *testing.T) {
-	report := `{"schema_version":1,"policy_revision":"fixture","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":0},"findings":[],"errors":[]}`
+	report := `{"policy_digest":"1111111111111111111111111111111111111111111111111111111111111111","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":0},"findings":[],"errors":[]}`
 	for _, tc := range []struct{ name, old, replacement string }{
+		{"invalid digest", `"policy_digest":"1111111111111111111111111111111111111111111111111111111111111111"`, `"policy_digest":"not-a-digest"`},
 		{"duplicate", `"complete":true`, `"complete":false,"complete":true`},
 		{"case alias", `"complete":true`, `"Complete":false,"complete":true`},
 		{"unicode alias", `"blocking_findings":0`, `"blocking_finding\u017f":1,"blocking_findings":0`},
 		{"erased findings", `"findings":[]`, `"findings":[{"severity":"hard"}],"findings":[]`},
-		{"invalid utf8", `"fixture"`, string([]byte{'"', 0xff, '"'})},
+		{"invalid utf8", `"1111111111111111111111111111111111111111111111111111111111111111"`, string([]byte{'"', 0xff, '"'})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := strings.Replace(report, tc.old, tc.replacement, 1)
@@ -42,7 +43,7 @@ func TestStructuralGateRejectsAmbiguousReport(t *testing.T) {
 }
 
 func TestStructuralGateReportContradictions(t *testing.T) {
-	report := `{"schema_version":1,"policy_revision":"fixture","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":1},"findings":[{"severity":"soft"}],"errors":[]}`
+	report := `{"policy_digest":"1111111111111111111111111111111111111111111111111111111111111111","root":".","summary":{"complete":true,"blocking_findings":0,"soft_warnings":1},"findings":[{"severity":"soft"}],"errors":[]}`
 	for _, tc := range []struct {
 		report string
 		exit   int

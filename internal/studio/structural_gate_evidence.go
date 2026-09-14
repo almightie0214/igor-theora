@@ -11,8 +11,7 @@ import (
 )
 
 type structuralReport struct {
-	Schema  int    `json:"schema_version"`
-	Policy  string `json:"policy_revision"`
+	Policy  string `json:"policy_digest"`
 	Root    string `json:"root"`
 	Summary struct {
 		Complete bool `json:"complete"`
@@ -27,7 +26,7 @@ type structuralReport struct {
 }
 
 func validateStructuralReport(report structuralReport) error {
-	if report.Schema != 1 || report.Policy == "" || report.Root != "." || report.Findings == nil || report.Errors == nil {
+	if len(report.Policy) != 64 || strings.Trim(report.Policy, "0123456789abcdef") != "" || report.Root != "." || report.Findings == nil || report.Errors == nil {
 		return errors.New("invalid checker report envelope")
 	}
 	blocking, soft := 0, 0
@@ -95,7 +94,7 @@ func classifyStructuralGate(a *StructuralGateArtifact) error {
 	if err := validateStructuralReport(report); err != nil {
 		return err
 	}
-	a.PolicyRevision, a.SoftWarnings = report.Policy, report.Summary.Soft
+	a.PolicyDigest, a.SoftWarnings = report.Policy, report.Summary.Soft
 	if !report.Summary.Complete || len(report.Errors) != 0 {
 		return errors.New("checker report is operationally incomplete")
 	}

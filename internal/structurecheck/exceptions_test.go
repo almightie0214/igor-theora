@@ -84,8 +84,8 @@ func TestManualExceptionsApplyOnlyToExactFindingAndPreserveMetrics(t *testing.T)
 	parsed := ParseSources([]Source{{Path: "internal/legacy.go", Bytes: []byte(nestedSequentialIfs(5, 15))}})
 	metrics := AnalyzeMetrics(parsed)
 	manifest := ExceptionManifest{
-		SchemaVersion:  1,
-		PolicyRevision: PolicyRevision,
+
+		PolicyDigest: CurrentPolicyDigest(),
 		Entries: []ExceptionEntry{{
 			Path:         "internal/legacy.go",
 			Symbol:       "target",
@@ -127,8 +127,8 @@ func TestManualFixtureStaticDataAndProductionExceptions(t *testing.T) {
 	production := parseMetricFixture(t, "internal/dispatch.go", sequentialIfs(15))
 	parsed := []ParsedSource{fixture, staticData, production}
 	manifest := ExceptionManifest{
-		SchemaVersion:  1,
-		PolicyRevision: PolicyRevision,
+
+		PolicyDigest: CurrentPolicyDigest(),
 		Entries: []ExceptionEntry{
 			{Path: "corpus/parser_cases.go", Kind: ExceptionFixture, Metrics: []MetricKey{MetricFileLogicalLines}, Reason: "parser corpus", ReviewWhen: "corpus generator lands"},
 			{Path: "internal/catalog.go", Kind: ExceptionStaticData, Metrics: []MetricKey{MetricFileLogicalLines}, Reason: "protocol constants", ReviewWhen: "catalog generator lands"},
@@ -174,7 +174,7 @@ func TestInvalidManualExceptionsAreBlockingAndDoNotApply(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			manifest := ExceptionManifest{SchemaVersion: 1, PolicyRevision: PolicyRevision, Entries: []ExceptionEntry{test.entry}}
+			manifest := ExceptionManifest{PolicyDigest: CurrentPolicyDigest(), Entries: []ExceptionEntry{test.entry}}
 			result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
 			if len(result.Failures) == 0 {
 				t.Fatalf("ApplyExceptions() failures = none, want blocking validation failure")
@@ -194,8 +194,8 @@ func TestInvalidManualExceptionsAreBlockingAndDoNotApply(t *testing.T) {
 func TestManualEntryCannotRedeclareAutomaticException(t *testing.T) {
 	parsed := ParseSources([]Source{{Path: "nested/testdata/corpus.go", Bytes: []byte("not go")}})
 	manifest := ExceptionManifest{
-		SchemaVersion:  1,
-		PolicyRevision: PolicyRevision,
+
+		PolicyDigest: CurrentPolicyDigest(),
 		Entries: []ExceptionEntry{{
 			Path:       "nested/testdata/corpus.go",
 			Kind:       ExceptionFixture,
@@ -217,7 +217,7 @@ func TestManualEntryCannotRedeclareAutomaticException(t *testing.T) {
 func TestDuplicateManualMetricTargetIsBlocking(t *testing.T) {
 	parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte(sequentialIfs(15))}})
 	entry := ExceptionEntry{Path: "source.go", Symbol: "target", Kind: ExceptionProduction, Metrics: []MetricKey{MetricFunctionCyclomaticComplexity}, Issue: "#1", Reason: "legacy", Alternatives: "none", ReviewWhen: "rewrite"}
-	manifest := ExceptionManifest{SchemaVersion: 1, PolicyRevision: PolicyRevision, Entries: []ExceptionEntry{entry, entry}}
+	manifest := ExceptionManifest{PolicyDigest: CurrentPolicyDigest(), Entries: []ExceptionEntry{entry, entry}}
 
 	result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
 	if len(result.Failures) == 0 {
@@ -241,12 +241,12 @@ func TestReadExceptionManifestContract(t *testing.T) {
 	}{
 		{name: "malformed json", contents: "{"},
 		{name: "invalid utf8", contents: string([]byte{0xff})},
-		{name: "unknown field", contents: `{"schema_version":1,"policy_revision":"b0-structure-v1","entries":[],"extra":true}`},
-		{name: "case variant field", contents: `{"SCHEMA_VERSION":1,"policy_revision":"b0-structure-v1","entries":[]}`},
-		{name: "duplicate field", contents: `{"schema_version":2,"schema_version":1,"policy_revision":"b0-structure-v1","entries":[]}`},
-		{name: "unsupported schema", contents: `{"schema_version":2,"policy_revision":"b0-structure-v1","entries":[]}`},
-		{name: "null entries", contents: `{"schema_version":1,"policy_revision":"b0-structure-v1","entries":null}`},
-		{name: "missing entries", contents: `{"schema_version":1,"policy_revision":"b0-structure-v1"}`},
+		{name: "unknown field", contents: `{"policy_digest":"` + CurrentPolicyDigest() + `","entries":[],"extra":true}`},
+		{name: "case variant field", contents: `{"SCHEMA_VERSION":1,"policy_digest":"` + CurrentPolicyDigest() + `","entries":[]}`},
+		{name: "duplicate field", contents: `{"policy_digest":"duplicate","policy_digest":"` + CurrentPolicyDigest() + `","entries":[]}`},
+		{name: "removed format field", contents: `{"schema_version":2,"policy_digest":"` + CurrentPolicyDigest() + `","entries":[]}`},
+		{name: "null entries", contents: `{"policy_digest":"` + CurrentPolicyDigest() + `","entries":null}`},
+		{name: "missing entries", contents: `{"policy_digest":"` + CurrentPolicyDigest() + `"}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -263,8 +263,8 @@ func TestReadExceptionManifestContract(t *testing.T) {
 }
 
 func TestCanonicalManifestKeyErrorIsDeterministic(t *testing.T) {
-	contents := []byte(`{"SCHEMA_VERSION":1,"POLICY_REVISION":"b0-structure-v1","entries":[]}`)
-	const want = `non-canonical JSON key "POLICY_REVISION" in manifest`
+	contents := []byte(`{"POLICY_DIGEST":"` + CurrentPolicyDigest() + `","entries":[]}`)
+	const want = `non-canonical JSON key "POLICY_DIGEST" in manifest`
 	for iteration := 0; iteration < 100; iteration++ {
 		err := validateCanonicalManifestKeys(contents)
 		if err == nil || err.Error() != want {
@@ -276,8 +276,8 @@ func TestCanonicalManifestKeyErrorIsDeterministic(t *testing.T) {
 func TestManualEntryWithMixedValidAndStaleMetricsAppliesNothing(t *testing.T) {
 	parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte(sequentialIfs(15))}})
 	manifest := ExceptionManifest{
-		SchemaVersion:  1,
-		PolicyRevision: PolicyRevision,
+
+		PolicyDigest: CurrentPolicyDigest(),
 		Entries: []ExceptionEntry{{
 			Path:         "source.go",
 			Symbol:       "target",
@@ -304,7 +304,7 @@ func TestManualEntryWithMixedValidAndStaleMetricsAppliesNothing(t *testing.T) {
 
 func TestManifestRevisionMismatchIsBlockingSemanticFailure(t *testing.T) {
 	parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte("package sample\n")}})
-	manifest := ExceptionManifest{SchemaVersion: 1, PolicyRevision: "old", Entries: []ExceptionEntry{{Path: "source.go", Kind: ExceptionFixture}}}
+	manifest := ExceptionManifest{PolicyDigest: "old", Entries: []ExceptionEntry{{Path: "source.go", Kind: ExceptionFixture}}}
 	result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
 	if len(result.Failures) != 1 || result.Failures[0].Kind != FailureException {
 		t.Fatalf("revision mismatch failures = %#v, want one blocking exception failure", result.Failures)
@@ -318,7 +318,7 @@ func TestReadExceptionManifestRejectsOutsideRootSymlink(t *testing.T) {
 	requireSymlink(t)
 	root := t.TempDir()
 	outside := t.TempDir()
-	target := writeTestFile(t, outside, ExceptionManifestName, `{"schema_version":1,"policy_revision":"b0-structure-v1","entries":[]}`)
+	target := writeTestFile(t, outside, ExceptionManifestName, `{"policy_digest":"`+CurrentPolicyDigest()+`","entries":[]}`)
 	if err := os.Symlink(target, filepath.Join(root, ExceptionManifestName)); err != nil {
 		t.Fatalf("Symlink() error = %v", err)
 	}

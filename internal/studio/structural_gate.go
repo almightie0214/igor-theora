@@ -42,7 +42,7 @@ type StructuralGateArtifact struct {
 	Outcome            StructuralGateOutcome
 	Build, Check       processReceipt
 	BinaryDigest       [32]byte
-	PolicyRevision     string
+	PolicyDigest     string
 	SoftWarnings       int
 	Error              string
 }

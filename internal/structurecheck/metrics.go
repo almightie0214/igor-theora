@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-const PolicyRevision = "b0-structure-v1"
-
 const (
 	productionFileSoftLimit       = 400
 	productionFileHardLimit       = 600
@@ -24,7 +22,7 @@ const (
 	nestingDepthHardLimit         = 4
 )
 
-// MetricKey identifies one versioned structural measurement.
+// MetricKey identifies one structural measurement.
 type MetricKey string
 
 const (
@@ -72,7 +70,7 @@ type MetricFinding struct {
 	SoftLimit          int
 	HardLimit          int
 	Severity           Severity
-	PolicyRevision     string
+	PolicyDigest       string
 	Excepted           bool
 	ExceptionReference string
 }
@@ -324,14 +322,14 @@ func hardLimitFinding(path string, position Position, function string, metric Me
 		return nil
 	}
 	return &MetricFinding{
-		Path:           path,
-		Position:       position,
-		Function:       function,
-		Metric:         metric,
-		Observed:       observed,
-		HardLimit:      hardLimit,
-		Severity:       SeverityHard,
-		PolicyRevision: PolicyRevision,
+		Path:         path,
+		Position:     position,
+		Function:     function,
+		Metric:       metric,
+		Observed:     observed,
+		HardLimit:    hardLimit,
+		Severity:     SeverityHard,
+		PolicyDigest: CurrentPolicyDigest(),
 	}
 }
 
@@ -346,14 +344,14 @@ func thresholdFinding(path string, position Position, function string, metric Me
 		return nil
 	}
 	return &MetricFinding{
-		Path:           path,
-		Position:       position,
-		Function:       function,
-		Metric:         metric,
-		Observed:       observed,
-		SoftLimit:      softLimit,
-		HardLimit:      hardLimit,
-		Severity:       severity,
-		PolicyRevision: PolicyRevision,
+		Path:         path,
+		Position:     position,
+		Function:     function,
+		Metric:       metric,
+		Observed:     observed,
+		SoftLimit:    softLimit,
+		HardLimit:    hardLimit,
+		Severity:     severity,
+		PolicyDigest: CurrentPolicyDigest(),
 	}
 }

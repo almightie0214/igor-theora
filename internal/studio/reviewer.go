@@ -27,7 +27,7 @@ type ReviewerCommand struct {
 
 type ReviewerGateReport struct {
 	Outcome        StructuralGateOutcome
-	PolicyRevision string
+	PolicyDigest string
 	SoftWarnings   int
 	Stdout, Stderr []byte
 	ExitCode       int
@@ -111,7 +111,7 @@ func prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPack
 	if err != nil {
 		return p, err
 	}
-	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyRevision: gate.PolicyRevision, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, ExecutionGuarantee: reviewerGuarantee}
+	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, ExecutionGuarantee: reviewerGuarantee}
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) > MaxManifestBytes {
 		return ReviewerPacket{}, errors.New("review packet exceeds storage bound")

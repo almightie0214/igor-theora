@@ -83,7 +83,7 @@ projection과 presentation
 - `&&`와 `||`의 독립 조건
 - recovery 또는 outcome을 갈라놓는 명시적 branch
 
-checker 구현 시 exact 계산 revision을 출력하고, 기준을 바꾸면 기존 결과를 조용히 재해석하지 않는다.
+checker는 실제 계산·상한·discovery·예외 규칙 material의 SHA-256 `policy_digest`를 출력한다. 고정 계약 revision은 두지 않으며, 기준을 바꿔도 기존 결과를 조용히 재해석하지 않는다.
 
 ### Nesting depth
 

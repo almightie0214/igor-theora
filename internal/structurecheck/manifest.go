@@ -12,13 +12,11 @@ import (
 )
 
 const ExceptionManifestName = "structure-exceptions.json"
-const exceptionSchemaVersion = 1
 
-// ExceptionManifest is the versioned, repository-root manual exception file.
+// ExceptionManifest is the repository-root manual exception file.
 type ExceptionManifest struct {
-	SchemaVersion  int              `json:"schema_version"`
-	PolicyRevision string           `json:"policy_revision"`
-	Entries        []ExceptionEntry `json:"entries"`
+	PolicyDigest string           `json:"policy_digest"`
+	Entries      []ExceptionEntry `json:"entries"`
 }
 
 // ExceptionEntry narrows one reviewed reason to exact file/function metrics.
@@ -139,9 +137,6 @@ func decodeManifest(contents []byte) (ExceptionManifest, error) {
 			return ExceptionManifest{}, fmt.Errorf("multiple JSON values")
 		}
 		return ExceptionManifest{}, err
-	}
-	if manifest.SchemaVersion != exceptionSchemaVersion {
-		return ExceptionManifest{}, fmt.Errorf("unsupported schema_version %d", manifest.SchemaVersion)
 	}
 	if err := validateCanonicalManifestKeys(contents); err != nil {
 		return ExceptionManifest{}, err

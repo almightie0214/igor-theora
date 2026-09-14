@@ -45,7 +45,7 @@ func TestReviewerGateEvidenceFailures(t *testing.T) {
 	}
 	changed := gate
 	changed.Check.ExitCode = 1
-	changed.Check.Stdout = []byte(`{"schema_version":1,"policy_revision":"fixture","root":".","summary":{"complete":true,"blocking_findings":1,"soft_warnings":0},"findings":[{"severity":"hard"}],"errors":[]}`)
+	changed.Check.Stdout = []byte(`{"policy_digest":"fixture","root":".","summary":{"complete":true,"blocking_findings":1,"soft_warnings":0},"findings":[{"severity":"hard"}],"errors":[]}`)
 	if err = classifyStructuralGate(&changed); err != nil {
 		t.Fatal(err)
 	}

@@ -72,10 +72,10 @@ func validateCanonicalManifestKeys(contents []byte) error {
 	if err := json.Unmarshal(contents, &raw.Top); err != nil {
 		return err
 	}
-	if err := validateKeys(raw.Top, "manifest", "schema_version policy_revision entries"); err != nil {
+	if err := validateKeys(raw.Top, "manifest", "policy_digest entries"); err != nil {
 		return err
 	}
-	for _, key := range []string{"schema_version", "policy_revision", "entries"} {
+	for _, key := range []string{"policy_digest", "entries"} {
 		if _, ok := raw.Top[key]; !ok {
 			return fmt.Errorf("required JSON key %q is missing from manifest", key)
 		}

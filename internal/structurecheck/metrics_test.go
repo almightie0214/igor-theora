@@ -70,7 +70,7 @@ func assertFileLogicalLineBoundary(t *testing.T, result MetricResult, source Sou
 	if severity != "" {
 		wantFindings = []MetricFinding{{
 			Path: source.Path, Position: Position{Line: 1, Column: 1}, Metric: MetricFileLogicalLines,
-			Observed: lines, SoftLimit: softLimit, HardLimit: hardLimit, Severity: severity, PolicyRevision: PolicyRevision,
+			Observed: lines, SoftLimit: softLimit, HardLimit: hardLimit, Severity: severity, PolicyDigest: CurrentPolicyDigest(),
 		}}
 	}
 	assertMetricFindings(t, result.Findings, wantFindings)
@@ -90,7 +90,7 @@ func assertFunctionLogicalLineBoundary(t *testing.T, result MetricResult, lines 
 	if severity != "" {
 		wantFindings = []MetricFinding{{
 			Path: "source.go", Position: Position{Line: 2, Column: 1}, Function: "target", Metric: MetricFunctionLogicalLines,
-			Observed: lines, SoftLimit: functionSoftLimit, HardLimit: functionHardLimit, Severity: severity, PolicyRevision: PolicyRevision,
+			Observed: lines, SoftLimit: functionSoftLimit, HardLimit: functionHardLimit, Severity: severity, PolicyDigest: CurrentPolicyDigest(),
 		}}
 	}
 	assertMetricFindings(t, result.Findings, wantFindings)
