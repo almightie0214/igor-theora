@@ -46,23 +46,37 @@
           "RequiredCapabilities": [
             "text",
             "tool_call"
-          ],
-          "Tendency": "bounded"
+          ]
         }
       ],
       "Agents": [
         {
           "ID": "probe-agent",
-          "Role": "reviewer"
-        }
-      ],
-      "Profiles": [
-        {
-          "ID": "probe-profile",
-          "Agent": "probe-agent",
           "Role": "reviewer",
-          "Output": "findings_and_verdict",
-          "Tendency": "bounded"
+          "Tools": {
+            "ToolCatalog": [
+              "workspace.read"
+            ],
+            "Authority": {
+              "Agent": [
+                "workspace.read"
+              ]
+            },
+            "Scopes": {
+              "Project": [
+                "workspace.read"
+              ],
+              "RoomVisibility": [
+                "workspace.read"
+              ],
+              "Origin": [
+                "workspace.read"
+              ],
+              "ActiveCapabilities": [
+                "workspace.read"
+              ]
+            }
+          }
         }
       ]
     },
@@ -123,33 +137,6 @@
         "CatalogRevisions": {
           "ACCOUNT_1": "CATALOG_REVISION_1",
           "ACCOUNT_2": "CATALOG_REVISION_2"
-        }
-      }
-    ],
-    "Materials": [
-      {
-        "Profile": "probe-profile",
-        "ToolCatalog": [
-          "workspace.read"
-        ],
-        "Authority": {
-          "Agent": [
-            "workspace.read"
-          ]
-        },
-        "Scopes": {
-          "Project": [
-            "workspace.read"
-          ],
-          "RoomVisibility": [
-            "workspace.read"
-          ],
-          "Origin": [
-            "workspace.read"
-          ],
-          "ActiveCapabilities": [
-            "workspace.read"
-          ]
         }
       }
     ]
@@ -254,7 +241,7 @@
   "Binding": {
     "ExecutorKey": "codex-probe",
     "Crew": {
-      "Profile": "probe-profile",
+      "Agent": "probe-agent",
       "Tools": [
         "workspace.read"
       ]
