@@ -17,21 +17,34 @@ func (s *Store) WorkSession(ctx context.Context, q NodeRunRequest) (RunManifest,
 	if err != nil {
 		return RunManifest{}, err
 	}
+	if q.ContinuationRun != "" {
+		if _, err := s.readWorkSessionSource(ctx, q, q.ContinuationRun, assignment); err != nil {
+			return RunManifest{}, errors.Join(ErrConflict, err)
+		}
+	}
 	for i := len(ids) - 1; i >= 0; i-- {
-		m, err := s.NodeRunManifest(ctx, q.Project, ids[i])
-		if errors.Is(err, sql.ErrNoRows) {
+		m, err := s.readWorkSessionSource(ctx, q, ids[i], assignment)
+		if errors.Is(err, sql.ErrNoRows) && m.ID == "" {
 			continue
 		}
 		if err != nil {
 			return m, err
 		}
-		if err = validateWorkSession(q, m, assignment); err != nil {
-			return RunManifest{}, err
-		}
-		_, err = s.workSessionResult(ctx, m)
 		return m, err
 	}
 	return RunManifest{}, sql.ErrNoRows
+}
+
+func (s *Store) readWorkSessionSource(ctx context.Context, q NodeRunRequest, run string, assignment *FixAssignmentMaterial) (RunManifest, error) {
+	m, err := s.NodeRunManifest(ctx, q.Project, run)
+	if err != nil {
+		return RunManifest{}, err
+	}
+	if err = validateWorkSession(q, m, assignment); err != nil {
+		return RunManifest{}, err
+	}
+	_, err = s.workSessionResult(ctx, m)
+	return m, err
 }
 
 func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, error) {

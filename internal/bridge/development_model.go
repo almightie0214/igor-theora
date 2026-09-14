@@ -93,25 +93,12 @@ func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.Executio
 func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
 	d := b.Development
 	if d.Stage == flow.DevelopmentImplement {
-		workspace, err := a.retainedImplementationWorkspace(ctx, q, b)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return workspace, err
-		}
+		return a.openImplementationWorkspace(ctx, q, b, m)
 	}
 	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.GitRepository}}); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	var base string
-	if d.Stage == flow.DevelopmentImplement {
-		if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{d.WorktreeRoot}}); err != nil {
-			return studio.WorktreeReceipt{}, err
-		}
-		var err error
-		base, err = studio.PrepareImplementationHead(ctx, d.GitRepository, d.IntegrationGitTarget)
-		if err != nil {
-			return studio.WorktreeReceipt{}, err
-		}
-	}
 	if d.Stage == flow.DevelopmentFix {
 		if m.Node.ConflictRepair != nil {
 			return a.conflictDevelopmentWorkspace(ctx, q, b, m)

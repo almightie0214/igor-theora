@@ -196,7 +196,19 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 		}
 	}
 	if b.Development == nil {
-		return b, s.rt.root.flow.ValidateExecutionResources(ctx, q, sessionResources(b))
+		work, err := s.rt.root.flow.QueryWorkRequirement(ctx, q)
+		if err != nil {
+			return b, err
+		}
+		request, err := studioClaimRequest(q, work.Material)
+		if err != nil {
+			return b, err
+		}
+		plan, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(request, b))
+		if err != nil {
+			return b, err
+		}
+		return b, s.rt.agents.validateWorkWorkspace(ctx, q, plan)
 	}
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 {
 		continued, found, err := s.bindContinuation(ctx, q, b)

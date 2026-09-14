@@ -89,17 +89,41 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	b.Crew.Revision, b.Crew.ConfigDigest = r.Revision, r.Digest
 	b.AdmissionError = errors.New("current binding unavailable; retained session remains authorized")
 	b.Crew.Project, b.ExecutorKey = "wrong-new-project", "wrong-new-executor"
+	b.Execution.Workspace, b.Execution.Scratch = t.TempDir(), t.TempDir()
 	claim.CommandID = "continued"
 	next, err := rt.root.flow.Claim(ctx, claim)
 	if err != nil || next.Request == nil {
 		t.Fatal(next, err)
 	}
+	assertGenericContinuationReservation(t, rt, *next.Request, b, workspace)
 	m, err := rt.agents.admit(ctx, *next.Request, b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.Admission.Lane != old.Admission.Lane || m.Admission.CrewDigest != old.Admission.CrewDigest || m.Admission.Execution != old.Admission.Execution {
 		t.Fatal("generic continuation replaced the original session")
+	}
+}
+
+func assertGenericContinuationReservation(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding, workspace string) {
+	t.Helper()
+	ctx := context.Background()
+	work, err := rt.root.flow.QueryWorkRequirement(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := developmentSession{rt: rt}
+	resources, retained, err := session.plannedSessionResources(ctx, work, b)
+	if err != nil || !retained || !reflect.DeepEqual(resources.WritePaths, []string{workspace}) {
+		t.Fatal("continuation reserved current configuration instead of the original workspace", resources, err)
+	}
+	if _, err = session.bindClaim(ctx, q, sessionNode{binding: b}); err != nil {
+		t.Fatal("current binding paths blocked continuation", err)
+	}
+	stale := q
+	stale.ClaimToken = "stale"
+	if _, err = session.bindClaim(ctx, stale, sessionNode{binding: b}); !errors.Is(err, flow.ErrStaleRun) {
+		t.Fatal("retained workspace bypassed current claim", err)
 	}
 }
 

@@ -80,7 +80,7 @@ func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 	if sessions[0] == sessions[1] {
 		t.Fatal("parallel Tasks shared an Agent session")
 	}
-	workers := assertParallelProjectWorkspaces(t, f)
+	workers := assertParallelProjectWorkspaces(t, f, initial)
 	f.once.Do(func() { close(f.release) })
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
@@ -96,7 +96,7 @@ func TestProjectSameRepositoryParallelWorktrees(t *testing.T) {
 	t.Log("same repository and roots: two overlapping implementation sessions, distinct owned worktrees, two candidate gates and independent reviews, sequential exact-ref publication")
 }
 
-func assertParallelProjectWorkspaces(t *testing.T, f *sessionFixture) map[string]studio.LaneRef {
+func assertParallelProjectWorkspaces(t *testing.T, f *sessionFixture, initial string) map[string]studio.LaneRef {
 	t.Helper()
 	ctx := context.Background()
 	history, err := f.server.runtime.agents.store.QueryExecution(ctx, "project", 0, 10)
@@ -111,26 +111,31 @@ func assertParallelProjectWorkspaces(t *testing.T, f *sessionFixture) map[string
 			t.Fatal(err)
 		}
 		w, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
-		if err != nil || w.GitRepository != f.session.API.Development.GitRepository || paths[w.Path] {
+		if err != nil || w.GitRepository != f.session.API.Development.GitRepository || paths[w.Path] || w.BaseCommit != initial {
 			t.Fatal("workers did not use separate worktrees of the same repository", w, err)
 		}
 		paths[w.Path] = true
 		workers[run.Task] = m.Admission.Lane
-		var raw []byte
-		if err = f.server.runtime.database.QueryRow(`SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, "project", run.NodeRun).Scan(&raw); err != nil {
-			t.Fatal(err)
-		}
-		var scope flow.ExecutionResources
-		if json.Unmarshal(raw, &scope) != nil || len(scope.EffectKeys) != 0 || len(scope.OperationKeys) != 1 {
-			t.Fatal("model Run retained the repository effect", string(raw))
-		}
-		for _, path := range scope.WritePaths {
-			if strings.EqualFold(path, f.session.API.Development.WorktreeRoot) || strings.EqualFold(path, f.session.API.Development.ScratchRoot) {
-				t.Fatal("model Run retained a shared parent", path)
-			}
-		}
+		assertParallelWorkerReservation(t, f, run.NodeRun)
 	}
 	return workers
+}
+
+func assertParallelWorkerReservation(t *testing.T, f *sessionFixture, nodeRun string) {
+	t.Helper()
+	var raw []byte
+	if err := f.server.runtime.database.QueryRow(`SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, "project", nodeRun).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var scope flow.ExecutionResources
+	if json.Unmarshal(raw, &scope) != nil || len(scope.EffectKeys) != 0 || len(scope.OperationKeys) != 1 {
+		t.Fatal("model Run retained the repository effect", string(raw))
+	}
+	for _, path := range scope.WritePaths {
+		if strings.EqualFold(path, f.session.API.Development.WorktreeRoot) || strings.EqualFold(path, f.session.API.Development.ScratchRoot) {
+			t.Fatal("model Run retained a shared parent", path)
+		}
+	}
 }
 
 func assertParallelReviewEvidence(t *testing.T, f *sessionFixture, workers map[string]studio.LaneRef, gates []sessionGate) {

@@ -35,7 +35,7 @@ func (s *developmentSession) recoverWorkspace(ctx context.Context, c sessionWork
 	if _, err = s.rt.agents.store.NodeRunManifest(ctx, string(c.Project), c.Run); !errors.Is(err, sql.ErrNoRows) {
 		return "", errors.Join(studio.ErrConflict, err)
 	}
-	configured, err := s.gateRecoveryTask(ctx, q)
+	configured, err := s.recoveryTask(ctx, q, flow.DevelopmentImplement)
 	if err != nil {
 		return "", err
 	}
@@ -108,11 +108,4 @@ func readConfirmedDevelopmentWorkspace(ctx context.Context, recovery flow.Worksp
 		return studio.WorktreeReceipt{}, studio.ErrConflict
 	}
 	return w, nil
-}
-
-func (a *agentRuntime) retainedImplementationWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.WorktreeReceipt, error) {
-	if b.ImplementationPrevious != nil {
-		return a.continuedImplementationWorkspace(ctx, q, b)
-	}
-	return a.recoveredDevelopmentWorkspace(ctx, q, b.Development)
 }

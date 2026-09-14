@@ -20,7 +20,7 @@ func (s *developmentSession) confirmGateStopped(ctx context.Context, c sessionGa
 		return err
 	}
 	q := source.Request
-	configured, err := s.gateRecoveryTask(ctx, q)
+	configured, err := s.recoveryTask(ctx, q, flow.DevelopmentGate)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (s *developmentSession) confirmGateStopped(ctx context.Context, c sessionGa
 	return s.rt.root.flow.ConfirmGateStopped(ctx, flow.ConfirmGateStoppedCommand{Project: c.Project, CommandID: fmt.Sprintf("gate-stopped-%x", ref.Digest), Run: c.Run, ResultDigest: source.ResultDigest, Gate: flow.ReviewGateReference(ref), Candidate: flow.ReviewCandidateReference(*preparation.Candidate), Resources: sessionResources(b)})
 }
 
-func (s *developmentSession) gateRecoveryTask(ctx context.Context, q flow.ExecutionRequest) (DevelopmentTaskConfig, error) {
+func (s *developmentSession) recoveryTask(ctx context.Context, q flow.ExecutionRequest, stage flow.DevelopmentStage) (DevelopmentTaskConfig, error) {
 	bundle, err := s.rt.root.flow.QueryBundle(ctx, q.Project, q.Goal, 0)
 	if err != nil {
 		return DevelopmentTaskConfig{}, err
@@ -62,7 +62,7 @@ func (s *developmentSession) gateRecoveryTask(ctx context.Context, q flow.Execut
 		if task.ID != q.Task {
 			continue
 		}
-		configured, found, err := s.gateRecoveryTaskConfig(bundle, task)
+		configured, found, err := s.recoveryTaskConfig(bundle, task, stage)
 		if err != nil {
 			return configured, err
 		}
@@ -73,14 +73,14 @@ func (s *developmentSession) gateRecoveryTask(ctx context.Context, q flow.Execut
 	return DevelopmentTaskConfig{}, studio.ErrConflict
 }
 
-func (s *developmentSession) gateRecoveryTaskConfig(bundle flow.GoalBundle, task flow.Task) (DevelopmentTaskConfig, bool, error) {
+func (s *developmentSession) recoveryTaskConfig(bundle flow.GoalBundle, task flow.Task, stage flow.DevelopmentStage) (DevelopmentTaskConfig, bool, error) {
 	if p := s.config.API.Development; p != nil {
 		if task.Graph.Development == nil || task.Graph.Development.IntegrationGitTargetKey != p.IntegrationGitTarget.RepositoryRefKey {
 			return DevelopmentTaskConfig{}, false, nil
 		}
 		project := crew.ProjectKey(bundle.Project)
 		config := DevelopmentTaskConfig{Goal: bundle.ID, Task: task.ID, GoExecutable: p.GoExecutable, Stages: map[flow.DevelopmentStage]AgentBinding{
-			flow.DevelopmentGate: projectStageBinding(project, p, flow.DevelopmentGate),
+			stage: projectStageBinding(project, p, stage),
 		}}
 		planned, err := planSessionTask(bundle.Project, config)
 		return planned, true, err
@@ -89,11 +89,11 @@ func (s *developmentSession) gateRecoveryTaskConfig(bundle flow.GoalBundle, task
 		if configured.Goal != bundle.ID || configured.Task != task.ID {
 			continue
 		}
-		gate, ok := configured.Stages[flow.DevelopmentGate]
+		binding, ok := configured.Stages[stage]
 		if !ok {
 			return DevelopmentTaskConfig{}, false, nil
 		}
-		configured.Stages = map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentGate: gate}
+		configured.Stages = map[flow.DevelopmentStage]AgentBinding{stage: binding}
 		planned, err := planSessionTask(bundle.Project, configured)
 		return planned, true, err
 	}

@@ -431,6 +431,16 @@ B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 can
 Studio WorkSession은 Flow가 봉인한 이전 Run·continuation/replacement 및 implementation
 lineage를 조회하고 자신의 terminal/effect 근거를 검증한다. WorkSessionWorkspace가 실제
 allocation receipt와 Git 등록을 다시 확인한다. Bridge는 이 owner 결과를 연결한다.
+일반·구현 업무의 `PlanWorkWorkspace`는 신규 경로보다 기존 admission을 먼저 선택하고
+원 ExecutionScope·Session 및 worktree receipt를 반환한다. Flow는 계획의 WritePaths를
+예약한다. 구현 재개는 새 설정의 부모 디렉터리를 함께 예약하지 않고 원 scratch와
+receipt·commit 기록을 포함한 allocator slot을 예약한다. same-Run의 현재 claim
+epoch/token은 원 admission이나 allocation origin에 덮어쓰지 않는다.
+`ValidateWorkWorkspace`는 사용 직전 저장 admission·receipt·Git 등록을 다시 열고
+현재 Flow 자원 lease를 검사한다. 새 구현 업무의 `OpenImplementationWorkspace`는
+현재 main target의 exact commit을 확인해 기존 allocator로 작업 worktree를 만들고,
+기존 업무는 원 worktree를 유지한다. 명시 predecessor의 누락·손상·미정산은
+새 workspace나 직원으로 우회하지 않는다. admission되지 않은 replacement만 건너뛴다.
 같은 검토 업무의 재시도는 같은 Reviewer Lane과 exact packet을 사용한다. 새로운 candidate나
 변경된 수용 조건에 이전 검토 문맥·pass를 재사용하지 않는다.
 
