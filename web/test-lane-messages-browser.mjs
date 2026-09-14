@@ -81,7 +81,7 @@ export async function testLaneMessagesBrowser(evaluate) {
       model.body = 'note'; await model.submit();
       current = { ...current, State: state, Invocation: state === 'invocation_received' ? 'turn-2' : '', Reason: state === 'rejected' ? 'run_closed' : '' };
       await model.refresh();
-      const snapshot = () => ({ status: model.status, locked: panel.querySelector('textarea').disabled, text: panel.querySelector('[role=status]').textContent, entries: [...panel.querySelectorAll('details summary')].slice(1).map(e => e.textContent), mutations });
+      const snapshot = () => ({ status: model.status, locked: panel.querySelector('textarea').disabled, text: panel.querySelector('[role=status]').textContent, entries: [...panel.querySelectorAll('details summary')].map(e => e.textContent), mutations });
       const updated = snapshot();
       current = { ...current, State: 'waiting', Invocation: '', Reason: '' }; await model.refresh();
       const stale = snapshot();

@@ -56,8 +56,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     if (scenario === 'budget') assert.doesNotMatch(current,/실패|컨텍스트/);
     if (scenario === 'auth') assert.match(current,/재실행하지/);
     await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
-    await wait(`document.querySelector('[data-slot=detail] [data-task-status=t]').textContent.includes(${JSON.stringify(expected)})`);
-    assert.equal(await evaluate('document.querySelector("[data-slot=detail] [data-task-status=t]").title'),current);
+    await evaluate('document.querySelector("#run-tab-1").click()');
     if (action) assert.match(await evaluate('document.querySelector("[data-recovery]").textContent'),new RegExp(action));
     if (scenario === 'auth') {
       await evaluate('[...document.querySelectorAll("[data-recovery] button")].find(b=>b.textContent.includes("계정 인증")).click()');

@@ -15,7 +15,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     const runs = ['old', 'current'].map((Run, i) => ({ Run, Task: 't', Node: 'review', Graph: 'eg', Revision: 1, Ordinal: i + 1, State: i ? 'running' : 'succeeded' }));
     const api = async (route, q) => {
       if (window.readerFail) throw Error('HTTP 401');
-      if (route === '/api/execution/query') return { ObservedAt: '2026-09-11T10:00:00Z', Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Tasks: { t: 'active' }, Nodes: { review: { LatestRun: 'current' } }, Frontier: { Nodes: { review: { Task: 't', State: 'running' } } } }, Scope: { Revision: 1, Members: [{ Goal: 'g', Task: 't' }] }, Runs: runs } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-' + r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review' })) } } };
+      if (route === '/api/execution/query') return { ObservedAt: '2026-09-11T10:00:00Z', Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Tasks: { t: 'active' }, Nodes: { review: { LatestRun: 'current', RunState: 'running' } }, Frontier: { Nodes: { review: { Task: 't', State: 'running' } } } }, Scope: { Revision: 1, Members: [{ Goal: 'g', Task: 't' }] }, Runs: runs } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-' + r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review' })) } } };
       if (route === '/api/run/query') return { Project: 'reader', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 2, RemainingWork: '검토 지적사항 수정', Artifacts: [{ Binding: { Type: 'flow.development.review_result' }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '응답 유실 확인', Path: 'web/view.js', StartLine: 4, EndLine: 5, Detail: '같은 명령의 접수 결과를 조회하세요.' }] } }] };
       if (route === '/api/run/agent/query') return { Manifest: { ID: q.Agent, NodeRun: q.Run, Goal: 'g', Task: 't', Node: 'review' }, Events: Array.from({length: readerCount}, (_, i) => ({ Run: q.Agent, Sequence: i + 1, Kind: 'invocation', Reference: 'dispatch/d' + i + '/response' })).filter(e => e.Sequence > q.After), Next: readerCount, More: false };
       if (route === '/api/run/log/query') return { Run: q.Agent, Dispatch: q.Dispatch, Response: true, Result: { content: [{ role: 'assistant', text: '읽기용 응답 <script>safe</script> '.repeat(100) }] } };
@@ -25,8 +25,8 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     window.readerDispose = readerMount();
   })()`);
   await wait('document.querySelector("[data-agent]").value === "agent-current" && !document.querySelector("[data-agent]").disabled');
-  assert.match(await evaluate('document.querySelector("[data-current-summary]").textContent'), /현재 단계: 독립 검토/);
-  assert.equal(await evaluate('document.querySelector(".run-selection").open'), false);
+  assert.equal(await evaluate('document.querySelector("#run-tab-0").textContent'), '상세정보');
+  assert.equal(await evaluate('document.querySelector("#run-tab-1").textContent'), '작업 로그');
   await evaluate('document.querySelector("#run-tab-1").click()');
   await wait('document.querySelectorAll(".progress-log > details").length === 40');
   await evaluate('var card=document.querySelector(".progress-log > details"); card.open=true; card.querySelector("button").click()');
@@ -45,9 +45,9 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await evaluate('readerDispose(); document.querySelector("#app").replaceChildren(); readerDispose=readerMount()');
   await wait('document.querySelector(".readable-output > details")?.open && document.querySelector(".progress-log").scrollTop >= 1200');
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop === readerTop'), true);
-  await evaluate('document.querySelector("#run-tab-2").click()');
+  await evaluate('document.querySelector("[data-results]").open=true');
   assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /수정 요청.*P1 · 응답 유실 확인.*web\/view.js:4–5.*같은 명령/s);
-  await evaluate('document.querySelector("#run-tab-1").click()');
+  await evaluate('document.querySelector("#run-tab-0").click(); document.querySelector("#run-tab-1").click()');
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop === readerTop'), true);
   await evaluate('document.querySelector(".progress-reader input").click(); readerCount=50; document.querySelector(".progress-reader button").click()');
   await wait('document.querySelectorAll(".progress-log > details").length === 50');

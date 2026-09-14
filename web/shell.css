@@ -1767,10 +1767,20 @@ main {
   margin: 8px 0;
 }
 .run-detail {
-  border-top: 1px solid var(--border);
-  margin-top: 8px;
-  padding-top: 5px;
+  margin-top: 0;
+  padding-top: 0;
 }
+.task-detail-title { display: grid; gap: 6px; }
+.task-detail-key { font-size: 12px; font-weight: 650; color: var(--accent); letter-spacing: .04em; }
+.run-detail [role="tablist"] { gap: 20px; margin-bottom: 12px; }
+.run-detail [role="tab"] { min-height: 42px; padding: 8px 0; font-size: 14px; font-weight: 600; }
+.run-detail [data-specification] { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; }
+.run-toolbar { display: flex; align-items: end; gap: 8px; }
+.run-toolbar label { flex: 1; min-width: 0; font-size: 12px; }
+.run-detail select { font-size: 12px; min-height: 36px; }
+.run-detail [data-run-status]:empty, .run-detail [data-studio-status]:empty { display: none; }
+.run-detail [data-run-identity] { color: var(--muted); font-size: 11px; }
+.run-detail [data-results], .run-detail [data-notes] { margin-top: 14px; font-size: 12px; }
 .progress-reader > div:first-child {
   display: flex;
   flex-wrap: wrap;

@@ -29,7 +29,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     const after = await evaluate(`(() => {
-      const h = document.querySelector('#detail-heading'), b = h.getBoundingClientRect();
+      const h = document.querySelector('#selected-task-heading'), b = h.getBoundingClientRect();
       const v = document.querySelectorAll('.task-graph-scroll')[3];
       return { visible: b.top >= -1 && b.bottom <= innerHeight + 1 && b.left >= -1 && b.right <= innerWidth + 1,
         bounds: [b.top, b.bottom, b.left, b.right], focused: document.activeElement === h,

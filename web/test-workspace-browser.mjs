@@ -48,7 +48,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
   await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").click()');
   await verifyPrimaryHover(evaluate, command);
-  await wait('document.querySelector("[data-slot=detail]").textContent.includes("작업 단계와 대기 이유")');
+  await wait('document.querySelector("[data-specification]") !== null');
   const endpoints = await evaluate('document.querySelector("[data-endpoints]").textContent');
   await evaluate('document.querySelectorAll(".goal-nav")[2].click()');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 1);

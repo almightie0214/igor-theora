@@ -19,7 +19,6 @@ export function mountRotationSettings(shell) {
     <p data-rotation-application>저장한 전역 정책은 다음 새 호출 선택부터 적용됩니다. 이미 선택한 호출의 계정과 정책은 유지됩니다.</p>
     <button type="button" data-rotation-roles>역할별 모델 설정</button>
     <p data-rotation-command role="status" aria-live="polite"></p><button type="button" data-rotation-retry hidden>저장 결과 다시 확인</button>
-    <details><summary>기술 진단</summary><pre data-rotation-receipt></pre></details>
     <h4>작업 사용 현황</h4>
     <p>표시된 사용 현황은 Theora 내 작업 기준입니다. 구독 사용량은 AI 계정에서 확인하세요.</p>
     <p data-resource-status role="status"></p><ul data-resource-list></ul>
@@ -51,7 +50,6 @@ export function mountRotationSettings(shell) {
     find('[data-rotation-freshness]').textContent = model.error || (model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : !model.context?.Mutations ? '읽기 전용 · 편집 권한이 필요합니다.' : '');
     find('[data-rotation-draft]').textContent = conflict ? `충돌 · 최신: ${rotationModes[model.policy?.Mode] || '조회 필요'} / 내 변경: ${rotationModes[find('#rotation-mode').value]}` : dirty ? '수정 중 · 저장하지 않은 변경이 있습니다.' : rotationModes[model.policy?.Mode] || '';
     find('[data-rotation-command]').textContent = commandStatus(model);
-    find('[data-rotation-receipt]').textContent = cmd.payload ? JSON.stringify(cmd, null, 2) : '';
     find('[data-rotation-retry]').hidden = !cmd.retryable;
     find('[data-rotation-retry]').disabled = model.busy;
     find('[data-resource-status]').textContent = model.resourceError || (model.resourceBusy ? '사용 현황을 불러오는 중입니다.' : '');
@@ -64,10 +62,10 @@ export function mountRotationSettings(shell) {
     if (!list.childNodes.length) list.textContent = model.resources ? '등록된 Flow resource 없음 · 무제한을 뜻하지 않습니다.' : '조회 기록 없음';
     const selections = find('[data-selection-list]'); selections.replaceChildren();
     for (const item of model.resources?.Studio.Data.Entries ?? []) {
-      const detail = document.createElement('details'), summary = document.createElement('summary'), evidence = document.createElement('pre'), usage = document.createElement('p');
+      const detail = document.createElement('details'), summary = document.createElement('summary'), usage = document.createElement('p');
       summary.textContent = `${item.Project === model.project ? '현재 프로젝트' : '다른 프로젝트'} · ${({run_continuity:'이전 계정 유지',continuity:'연속성 우선',sequential:'순차 분산',headroom:'여유 우선'})[item.Reason] || '계정 선택 기록'}`;
-      usage.textContent = item.Usage ? '보고된 사용량은 기술 진단에서 확인할 수 있습니다.' : '사용량을 확인할 수 없습니다.';
-      evidence.textContent = JSON.stringify(item, null, 2); const diagnostic = document.createElement('details'), heading = document.createElement('summary'); heading.textContent = '기술 진단'; diagnostic.append(heading, evidence); detail.append(summary, usage, diagnostic); selections.append(detail);
+      usage.textContent = item.Usage ? '사용량 보고가 기록되었습니다.' : '사용량을 확인할 수 없습니다.';
+      detail.append(summary, usage); selections.append(detail);
     }
     if (!selections.childNodes.length) selections.textContent = '선택 이력 없음 / 미조회';
     find('[data-resource-more]').disabled = model.resourceBusy || !model.resources?.Studio.Data.More;
