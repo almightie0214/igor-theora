@@ -21,7 +21,7 @@ func TestProcessDispatchFences(t *testing.T) {
 		t.Fatal("current policy ignored")
 	}
 	bad := c
-	bad.Executable = "relative"
+	bad.Executable = filepath.Join("relative", "program")
 	if _, err := s.spawnProcess(context.Background(), bad, check); err == nil {
 		t.Fatal("relative executable accepted")
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -75,10 +76,11 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	} else if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"
-	} else if digest, e := processExecutable(c.Executable); e != nil {
+	} else if path, digest, e := resolveProcessExecutable(c.Executable); e != nil {
 		r.Status = ToolFailed
 		r.Error = "executable identity unavailable"
 	} else {
+		c.Executable, r.Executable = path, path
 		r.ExecutableDigest = digest
 		if !processAdmissionCancelled(ctx, &r) {
 			executeProcess(ctx, c, &r)
@@ -138,7 +140,7 @@ func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current 
 }
 
 func validateProcessRequest(c processRequest) error {
-	if !validKey(c.Call) || !validKey(c.Invocation) || !filepath.IsAbs(c.Executable) || len(c.Args) > 256 {
+	if !validKey(c.Call) || !validKey(c.Invocation) || !validProcessExecutable(c.Executable) || len(c.Args) > 256 {
 		return errors.New("invalid process admission")
 	}
 	for _, arg := range c.Args {
@@ -147,6 +149,31 @@ func validateProcessRequest(c processRequest) error {
 		}
 	}
 	return nil
+}
+
+func validProcessExecutable(path string) bool {
+	if path == "" || strings.ContainsRune(path, 0) {
+		return false
+	}
+	return filepath.IsAbs(path) || (path != "." && path != ".." && !strings.ContainsAny(path, `/\:`))
+}
+
+// Resolve only at fresh dispatch. The request digest retains the caller's name;
+// receipt replay never searches a changed PATH or starts a replacement program.
+func resolveProcessExecutable(name string) (string, [32]byte, error) {
+	path := name
+	if !filepath.IsAbs(path) {
+		var err error
+		path, err = exec.LookPath(name)
+		if err != nil {
+			return "", [32]byte{}, err
+		}
+	}
+	if !filepath.IsAbs(path) {
+		return "", [32]byte{}, errors.New("absolute resolved executable required")
+	}
+	digest, err := processExecutable(path)
+	return path, digest, err
 }
 
 // The allocator/operator must keep executable and directory identities stable

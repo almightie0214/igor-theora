@@ -8,7 +8,7 @@ Studio는 native Tool 실행, 파일 관측, process lifecycle과 durable receip
 - `workspace.write`: 새 파일을 create-only로 생성한다. 최대 4 MiB이며 없는 부모 directory는 기존 경로 검사를 통과한 뒤 순차 생성한다. 기존 파일 수정은 patch 또는 승인된 process를 사용한다.
 - `workspace.patch`: `files` 배열에 `path`, `operation` (`create`/`update`/`delete`)를 전달한다. `create`는 `content`를 사용하며 없는 부모 directory도 생성한다. `update`는 여러 `{old,new}` hunk를 사용하며 `delete`는 추가 내용을 받지 않는다. `old`는 문맥을 포함한 비어 있지 않은 exact byte 문자열이며 적용 시점에 정확히 한 곳과 일치해야 한다. SHA 입력이나 전체 read 증명은 요구하지 않는다.
 - `source.read`: 같은 Run의 성공한 파일 Tool ID 또는 admitted `input:` source의 저장 당시 byte 범위를 반환한다. 현재 workspace와 혼동하지 않는다.
-- `process.run`: 절대 `executable`과 명시 `args`를 받는다. 최대 256 args, arg별 32 KiB다. Shell은 shell executable/argv로 명시한다. CWD/scratch는 admission scope이며 host 환경을 상속하지 않는다. 명령별 wrapper 목록이나 추가 read 의식은 없다. 현재 승인 만료와 사용자 취소에 따라 중지한다. Run 시간 예산은 없다. stdout/stderr는 각각 32 KiB로 제한·drain하며 JSON 결과에 exit code, 두 stream, truncation을 구분한다.
+- `process.run`: 절대 경로 또는 서버 PATH에서 찾을 단순 실행 파일 이름인 `executable`과 명시 `args`를 받는다. 상대 경로와 현재 디렉터리의 묵시적 탐색은 거부한다. 새 process dispatch에서 이름을 절대 경로로 해석하고 그 경로·파일 해시를 receipt에 기록한다. 원 요청 digest는 입력 이름을 유지하며 같은 호출의 receipt replay는 PATH를 다시 검색하거나 실행하지 않는다. 최대 256 args, arg별 32 KiB다. Shell은 shell executable/argv로 명시한다. CWD/scratch는 admission scope이며 host 환경을 상속하지 않는다. 명령별 wrapper 목록이나 추가 read 의식은 없다. 현재 승인 만료와 사용자 취소에 따라 중지한다. Run 시간 예산은 없다. stdout/stderr는 각각 32 KiB로 제한·drain하며 JSON 결과에 exit code, 두 stream, truncation을 구분한다.
 
 Patch 입력 JSON과 batch의 보유 before/after bytes 및 path overhead는 각각 4 MiB 이하다. 파일별 결과는 모두 반환하며 일반 read의 32 KiB truncation으로 batch effect 목록을 잘라내지 않는다. Native result 전체 상한은 4 MiB이고 provider wire/context budget은 별도로 적용된다. 숨은 step cap은 없다.
 
