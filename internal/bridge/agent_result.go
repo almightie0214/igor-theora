@@ -73,6 +73,14 @@ func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.
 	if sha256.Sum256(raw) != r.OutputDigest {
 		return c, studio.ErrConflict
 	}
+	if r.Output.Blocked != nil {
+		report := r.Output.Blocked
+		c.Reason, c.RemainingWork = "missing_prerequisite", report.Resume
+		if b.Development != nil && b.Development.Stage == flow.DevelopmentImplement {
+			c.Prerequisite = &flow.MissingPrerequisite{Summary: r.Output.Summary, Reason: report.Reason, Resume: report.Resume}
+		}
+		return c, nil
+	}
 	// Flow lineage accepts only existing project-scoped Artifact IDs.
 	// Studio's exact external reference stays in the canonical payload.
 	sources := []string{}

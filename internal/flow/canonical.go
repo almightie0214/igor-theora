@@ -38,6 +38,19 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 		g.Nodes = append([]Node{}, g.Nodes...)
 		for j := range g.Nodes {
 			n := &g.Nodes[j]
+			if n.PrerequisiteAnalysis != nil {
+				m := *n.PrerequisiteAnalysis
+				m.Source.Checkpoint = slices.Clone(m.Source.Checkpoint)
+				n.PrerequisiteAnalysis = &m
+			}
+			if n.PrerequisiteWork != nil {
+				m := *n.PrerequisiteWork
+				n.PrerequisiteWork = &m
+			}
+			if n.PrerequisiteContinuation != nil {
+				m := *n.PrerequisiteContinuation
+				n.PrerequisiteContinuation = &m
+			}
 			if n.ReviewTriage != nil {
 				m := *n.ReviewTriage
 				n.ReviewTriage = &m

@@ -165,6 +165,12 @@ func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, p Developme
 	if err != nil {
 		return err
 	}
+	if n.PrerequisiteContinuation != nil {
+		if b.Stage != DevelopmentImplement {
+			return ErrPrerequisite
+		}
+		contract.Inputs = append(contract.Inputs, developmentPort("prerequisite", "implementation"))
+	}
 	if n.ConflictRepair != nil && b.Stage == DevelopmentFix {
 		contract.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
 	}

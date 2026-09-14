@@ -22,23 +22,27 @@ const (
 // scope, budget and effect settlement before deciding or admitting any repair.
 // References are opaque; Crew neither imports Flow types nor reads its store.
 type RepairProposal struct {
-	Contract           OutputContract `json:"contract"`
-	Summary            string         `json:"summary"`
-	SourceNotification string         `json:"source_notification"`
-	ExpectedRevision   uint64         `json:"expected_revision"`
-	Target             string         `json:"target"`
-	Head               string         `json:"head"`
-	Implementation     string         `json:"implementation"`
-	MergeBases         []string       `json:"merge_bases"`
-	EvidenceReference  string         `json:"evidence_reference"`
-	EffectState        string         `json:"effect_state"`
-	Action             RepairAction   `json:"action"`
-	Rationale          string         `json:"rationale"`
+	Prerequisite       *PrerequisiteProposal `json:"prerequisite,omitempty"`
+	Contract           OutputContract        `json:"contract"`
+	Summary            string                `json:"summary"`
+	SourceNotification string                `json:"source_notification"`
+	ExpectedRevision   uint64                `json:"expected_revision"`
+	Target             string                `json:"target"`
+	Head               string                `json:"head"`
+	Implementation     string                `json:"implementation"`
+	MergeBases         []string              `json:"merge_bases"`
+	EvidenceReference  string                `json:"evidence_reference"`
+	EffectState        string                `json:"effect_state"`
+	Action             RepairAction          `json:"action"`
+	Rationale          string                `json:"rationale"`
 }
 
 // ValidateRepairProposal does not grant authority, accept an Artifact or certify
 // semantic safety. Unknown actions (including Graph redesign) fail closed.
 func ValidateRepairProposal(p RepairProposal) error {
+	if p.Prerequisite != nil {
+		return ValidatePrerequisiteProposal(p)
+	}
 	if p.Contract != OutputRepairProposal || p.ExpectedRevision == 0 {
 		return fmt.Errorf("repair proposal requires contract and source revision")
 	}

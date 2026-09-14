@@ -46,6 +46,9 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		c, captureErr = a.captureDevelopmentModel(ctx, q, b, m, workspace, c)
 		return captureErr == nil, captureErr
 	})
+	if err == nil && material.Node.PrerequisiteWork != nil {
+		err = attachPrerequisiteResolution(&c, result.Output.Summary)
+	}
 	return c, err
 }
 

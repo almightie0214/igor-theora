@@ -114,8 +114,10 @@ Private `repair/apply`는 Flow의 기존 exact receipt를 먼저 회수한다. F
 assessment 뒤 Task가 scope에서 제외되면 Graph delta를 거부한다. 이미 적용한 명령은 그 뒤의
 scope/위임/target 변경으로 receipt 복구가 막히지 않는다.
 
-이 의미 판단은 최초 위임 안의 bootstrap conflict에 한정된다. 목표·추가 권한·integration policy
-변경은 typed `user_decision`, 일반 Graph redesign은 `graph_redesign_unsupported`로 남긴다.
+이 conflict 판단은 최초 위임 안의 bootstrap conflict에 한정된다. 진행 중 B의 누락 선행 업무는
+[별도 제한된 owner command 경로](flow-prerequisite-recovery.md)를 사용한다. conflict proposal의
+목표·추가 권한·integration policy 변경은 typed `user_decision`, 일반 Graph redesign은
+`graph_redesign_unsupported`로 남긴다.
 #252의 일반 Maestro 재설계 방향이나 #11의 범용 판단·적용 전체를 완료한 것은 아니다.
 
 후속 branch의 실제 `ConfirmIntegration`이 완료될 때, Flow는 같은 branch로 이어지는 영속 repair

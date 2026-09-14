@@ -79,7 +79,7 @@ func validateWorkSession(q NodeRunRequest, m RunManifest, a *FixAssignmentMateri
 	if p.ExecutorKey != q.ExecutorKey {
 		return ErrConflict
 	}
-	if m.Admission.Review == nil && !reflect.DeepEqual(p.Inputs, q.Inputs) {
+	if m.Admission.Review == nil && !reflect.DeepEqual(p.Inputs, q.Inputs) && !prerequisiteSessionInputs(q, *p) {
 		return ErrConflict
 	}
 	return nil

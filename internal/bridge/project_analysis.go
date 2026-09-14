@@ -14,12 +14,12 @@ import (
 // Tools; absence of needed source detail must remain a limitation in its advice.
 func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentConfig, task flow.Task, out DevelopmentTaskConfig) (DevelopmentTaskConfig, error) {
 	for _, node := range task.Graph.Nodes {
-		material := node.ConflictAnalysis
+		material, project, goal, sourceTask, budget := analysisBindingMaterial(node, task.Graph)
 		if material == nil {
 			continue
 		}
 		policy := task.Graph.Development.ConflictAnalysis
-		if policy == nil || node.ExecutorKey != policy.ExecutorKey || material.Source.Project != flow.ProjectKey(current.Project) || material.Source.Task != task.ID || material.Source.Goal != out.Goal || material.BudgetReference != policy.BudgetReference {
+		if policy == nil || node.ExecutorKey != policy.ExecutorKey || project != flow.ProjectKey(current.Project) || sourceTask != task.ID || goal != out.Goal || budget != policy.BudgetReference {
 			return out, flow.ErrConflictAnalysis
 		}
 		agent, admissionErr := crew.SelectRoleAgent(current.Registry, crew.RoleConductor)
@@ -36,7 +36,7 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 			Goal      flow.GoalID
 			Task      flow.TaskID
 			Node      flow.NodeID
-			Material  *flow.ConflictAnalysisMaterial
+			Material  any
 			Execution studio.ExecutionScope
 		}{current.Project, out.Goal, task.ID, node.ID, material, execution})
 		if err != nil {
@@ -48,10 +48,20 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 		out.Nodes[node.ID] = AgentBinding{ExecutorKey: node.ExecutorKey, AdmissionError: admissionErr,
 			Crew:      crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest, Agent: agent.ID, Tools: []crew.ToolID{}},
 			Execution: execution, ContextView: "conflict-analysis",
-			Budget:          studio.BudgetSnapshot{Source: material.BudgetReference, Allocation: &budgetplan.Policy{Reference: material.BudgetReference}},
+			Budget:          studio.BudgetSnapshot{Source: budget, Allocation: &budgetplan.Policy{Reference: budget}},
 			BudgetConductor: &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest},
 			Progress:        studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
 			Output:          flow.Port{Name: "repair_proposal", Type: "repair_proposal", Version: 1}, Outcome: "analyzed"}
 	}
 	return out, nil
+}
+
+func analysisBindingMaterial(node flow.Node, g flow.ExecutionGraph) (any, flow.ProjectKey, flow.GoalID, flow.TaskID, string) {
+	if m := node.ConflictAnalysis; m != nil {
+		return m, m.Source.Project, m.Source.Goal, m.Source.Task, m.BudgetReference
+	}
+	if m := node.PrerequisiteAnalysis; m != nil && g.Development != nil && g.Development.ConflictAnalysis != nil {
+		return m, m.Source.Project, m.Source.Goal, m.Source.Task, g.Development.ConflictAnalysis.BudgetReference
+	}
+	return nil, "", "", "", ""
 }

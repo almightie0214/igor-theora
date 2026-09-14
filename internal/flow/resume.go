@@ -50,11 +50,7 @@ func (r Root) ResumeParked(ctx context.Context, c ResumeParkedCommand) (ResumeRe
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", canonicalJSON([]DecisionReason{{Code: "resumed"}}), c.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
-		if err != nil {
-			return err
-		}
-		if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
+		if err = resumeProjection(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
 			return err
 		}
 		receipt = ResumeReceipt{true, c.ExpectedRun, c.BudgetReference}
@@ -64,6 +60,14 @@ func (r Root) ResumeParked(ctx context.Context, c ResumeParkedCommand) (ResumeRe
 		return ResumeReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func resumeProjection(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capacity int) error {
+	_, err := tx.ExecContext(ctx, "UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", canonicalJSON([]DecisionReason{{Code: "resumed"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node)
+	if err != nil {
+		return err
+	}
+	return settleProjections(ctx, tx, q, capacity)
 }
 
 func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (ExecutionRequest, error) {
@@ -90,6 +94,9 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 		return q, err
 	}
 	if !resumable(result, c.BudgetReference) {
+		return q, ErrResumeDenied
+	}
+	if result.Prerequisite != nil {
 		return q, ErrResumeDenied
 	}
 	return q, rejectIntegrationCheckpointResume(ctx, tx, q)

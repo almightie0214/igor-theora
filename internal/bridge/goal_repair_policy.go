@@ -17,7 +17,7 @@ func authorRepairPolicy(b flow.GoalBundle, t flow.Task, authority string) *flow.
 		return nil
 	}
 	scope := fmt.Sprintf("%x", flow.TaskIntentDigest(b, t))
-	p := &flow.ConflictRepairPolicy{ScopeReference: scope, AuthorityReference: authority, MaxRepairs: rounds - 1,
+	p := &flow.ConflictRepairPolicy{PrerequisiteRecovery: true, ScopeReference: scope, AuthorityReference: authority, MaxRepairs: rounds - 1,
 		BudgetReference: fmt.Sprintf("conflict-repairs:%s:%d", scope, rounds-1), Allowed: []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictReprepare}}
 	raw, _ := json.Marshal(p)
 	digest := sha256.Sum256(raw)

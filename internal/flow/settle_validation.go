@@ -41,6 +41,9 @@ func validateResultIdentity(c SettleCommand) error {
 	return nil
 }
 func validateSettlement(c SettleCommand, n Node) error {
+	if err := validatePrerequisiteResult(c); err != nil {
+		return err
+	}
 	if _, err := decideFailure(c, *n.Policy, 0); err != nil {
 		return err
 	}

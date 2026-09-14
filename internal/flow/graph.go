@@ -54,13 +54,16 @@ type ExecutionGraph struct {
 }
 
 type Node struct {
-	ReviewTriage *ReviewTriageMaterial `json:",omitempty"`
-	ID           NodeID
-	Key          NodeKey
-	ExecutorKey  string
-	Outcomes     []string
-	Inputs       []Port
-	Outputs      []Port
+	PrerequisiteAnalysis     *PrerequisiteAnalysisMaterial `json:",omitempty"`
+	PrerequisiteWork         *PrerequisiteDesign           `json:",omitempty"`
+	PrerequisiteContinuation *PrerequisiteContinuation     `json:",omitempty"`
+	ReviewTriage             *ReviewTriageMaterial         `json:",omitempty"`
+	ID                       NodeID
+	Key                      NodeKey
+	ExecutorKey              string
+	Outcomes                 []string
+	Inputs                   []Port
+	Outputs                  []Port
 	// A pointer distinguishes an omitted policy from explicit zero retries.
 	Policy *RetryPolicy
 	// ConflictAnalysis is Flow-authenticated read context, not Tool authority.

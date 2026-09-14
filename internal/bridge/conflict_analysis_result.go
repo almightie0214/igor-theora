@@ -24,7 +24,7 @@ func validateAnalysisRole(m studio.RunManifest) error {
 	if json.Unmarshal(r.Material.Node, &node) != nil {
 		return studio.ErrConflict
 	}
-	if node.ConflictAnalysis == nil {
+	if node.ConflictAnalysis == nil && node.PrerequisiteAnalysis == nil {
 		return nil
 	}
 	var snapshot crew.SnapshotMaterial
@@ -43,7 +43,7 @@ func (a *agentRuntime) captureConflictAnalysis(ctx context.Context, q flow.Execu
 		return c, err
 	}
 	if material.Node.ConflictAnalysis == nil {
-		return c, nil
+		return capturePrerequisiteAnalysis(q, material.Node, c)
 	}
 	var snapshot crew.SnapshotMaterial
 	if json.Unmarshal(m.Admission.Crew, &snapshot) != nil || snapshot.Role.ID != crew.RoleConductor || snapshot.Role.Output != crew.OutputRepairProposal {

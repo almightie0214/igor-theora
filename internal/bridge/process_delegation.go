@@ -47,7 +47,7 @@ func delegationRepairPolicy(g flow.ExecutionGraph) *studio.DelegatedRepairPolicy
 		return nil
 	}
 	p := g.Development.ConflictRepair
-	out := &studio.DelegatedRepairPolicy{PolicyReference: p.PolicyReference, ScopeReference: p.ScopeReference, AuthorityReference: p.AuthorityReference, BudgetReference: p.BudgetReference, MaxRepairs: p.MaxRepairs}
+	out := &studio.DelegatedRepairPolicy{PrerequisiteRecovery: p.PrerequisiteRecovery, PolicyReference: p.PolicyReference, ScopeReference: p.ScopeReference, AuthorityReference: p.AuthorityReference, BudgetReference: p.BudgetReference, MaxRepairs: p.MaxRepairs}
 	for _, action := range p.Allowed {
 		out.Allowed = append(out.Allowed, string(action))
 	}
