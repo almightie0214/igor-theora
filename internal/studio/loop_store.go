@@ -166,7 +166,7 @@ func mergeTerminalBudget(ctx context.Context, tx *sql.Tx, r *LoopResult) error {
 	if err != nil {
 		return err
 	}
-	if current.Identity != r.Budget.Identity || !nativeBudgetSettled(current) {
+	if current.Identity != r.Budget.Identity || !runBudgetSettled(current) {
 		return ErrConflict
 	}
 	current.WallMilliseconds = max(current.WallMilliseconds, r.Budget.WallMilliseconds)

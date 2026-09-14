@@ -173,13 +173,13 @@ func (s *developmentSession) bundleTaskConfig(ctx context.Context, bundle flow.G
 // appears in the current graph. The API still checks the original intent/queue.
 func (s *developmentSession) integrationTarget(goal flow.GoalID, task flow.TaskID) (studio.IntegrationGitTarget, bool) {
 	if s.config.API.Development != nil {
-		return s.config.API.Development.Target, true
+		return s.config.API.Development.IntegrationGitTarget, true
 	}
 	for _, c := range s.config.Tasks {
 		if c.Goal == goal && c.Task == task {
 			binding, ok := c.Stages[flow.DevelopmentPublish]
 			if ok && binding.Development != nil {
-				return binding.Development.Target, true
+				return binding.Development.IntegrationGitTarget, true
 			}
 		}
 	}
@@ -215,9 +215,9 @@ func sessionResources(b AgentBinding) flow.ExecutionResources {
 	}
 	d := b.Development
 	r.WritePaths = append(r.WritePaths, d.WorktreeRoot)
-	r.OperationKeys = []string{d.Repository}
+	r.OperationKeys = []string{d.GitRepository}
 	if d.Stage == flow.DevelopmentPublish {
-		r.EffectKeys = append(r.EffectKeys, d.Target.Key)
+		r.EffectKeys = append(r.EffectKeys, d.IntegrationGitTarget.RepositoryRefKey)
 	}
 	return r
 }
@@ -229,7 +229,7 @@ func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequ
 			next, authority, err := s.bindProcess(ctx, q, w, scope, req)
 			if err == nil && authority != nil {
 				authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
-					return s.rt.agents.withDevelopmentEffect(ctx, q, w.Repository, "process-"+id, execute)
+					return s.rt.agents.withDevelopmentEffect(ctx, q, w.GitRepository, "process-"+id, execute)
 				}
 			}
 			return next, authority, err

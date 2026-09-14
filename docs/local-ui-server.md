@@ -26,9 +26,9 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 일반 등록된 Task의 구현·수정·리뷰에는 [토큰 감독과 자동 배분](agent-run-budget.md)이 연결된다. 새 업무는 Crew에 등록한 `budget-conductor`의 계약과 역할 모델 설정이 필요하다. 감독은 최초 필요량과 배정 초과 뒤 잔여량을 평가하고 Flow가 배정 원장을 기록한다. 실행 범위 승인 아래 정상 평가·교정마다 추가 승인을 요청하지 않으며, 별도로 설정한 자원 상한과 계정 quota는 계속 적용한다.
 
-- `Repository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
+- `GitRepository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
 - `WorktreeRoot`, `ScratchRoot`: 기존 allocation/scratch 디렉터리. Task 실행의 실제 경로는 Studio가 만들고 Flow가 예약한다.
-- `Target`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 `IntegrationGitTarget`. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
+- `IntegrationGitTarget`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 pin. `RepositoryRefKey`는 Flow의 내부 repository/ref 식별자, `GitRepository`는 physical bare repository, `BranchRef`는 통합 반영 브랜치다. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
 - `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
 - `ProcessTools`: 모델의 process 도구 사용 여부. 켜더라도 실제 할당 경로와 현재 권한에 대한 별도 승인이 필요하다.
 

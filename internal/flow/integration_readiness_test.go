@@ -14,9 +14,9 @@ func TestIntegrationReadinessRejectsUnboundEvidence(t *testing.T) {
 		name   string
 		change func(*IntegrationCandidateEvidence)
 	}{
-		{"target", func(c *IntegrationCandidateEvidence) { c.Target = "other-target" }},
-		{"missing-target", func(c *IntegrationCandidateEvidence) { c.Target = "" }},
-		{"ref", func(c *IntegrationCandidateEvidence) { c.TargetRef = "HEAD" }},
+		{"target", func(c *IntegrationCandidateEvidence) { c.IntegrationGitTargetKey = "other-target" }},
+		{"missing-target", func(c *IntegrationCandidateEvidence) { c.IntegrationGitTargetKey = "" }},
+		{"ref", func(c *IntegrationCandidateEvidence) { c.IntegrationBranchRef = "HEAD" }},
 		{"tree", func(c *IntegrationCandidateEvidence) { c.Binding.Tree = strings.Repeat("e", 40) }},
 		{"head", func(c *IntegrationCandidateEvidence) { c.Binding.Head = strings.Repeat("e", 40) }},
 		{"candidate", func(c *IntegrationCandidateEvidence) { c.Binding.Candidate.Digest[0]++ }},
@@ -49,7 +49,7 @@ func assertReviewReadinessUnsettled(t *testing.T, r Root, c SettleCommand) {
 func assertReadinessCandidateSealed(t *testing.T, r Root, q ExecutionRequest, candidate IntegrationCandidateEvidence) {
 	t.Helper()
 	for _, change := range []func(*IntegrationCandidateEvidence){
-		func(e *IntegrationCandidateEvidence) { e.TargetRef = "refs/heads/other" },
+		func(e *IntegrationCandidateEvidence) { e.IntegrationBranchRef = "refs/heads/other" },
 		func(e *IntegrationCandidateEvidence) { e.ImplementationCommit = strings.Repeat("e", 40) },
 	} {
 		bad := candidate
@@ -76,7 +76,7 @@ func TestIntegrationReadinessReplayReopenAndCandidateSeal(t *testing.T) {
 	}
 	changed := c
 	evidence := *c.ReviewIntegration
-	evidence.TargetRef = "refs/heads/other"
+	evidence.IntegrationBranchRef = "refs/heads/other"
 	changed.ReviewIntegration = &evidence
 	if _, err := r.SettleDevelopment(ctx, changed, a); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal("replay changed candidate", err)

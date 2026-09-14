@@ -20,10 +20,10 @@ func IntegrationHeadChangeArtifact(i flow.IntegrationIntent, e studio.Integratio
 	if e.Intent != i.Identity || e.Reservation != i.Reservation || e.Origin != origin {
 		return flow.ArtifactOutput{}, flow.ErrStaleRun
 	}
-	if e.Target.Key != i.Candidate.Target || e.Target.Ref != i.Candidate.TargetRef || e.ExpectedHead != b.Head || e.Commit != b.Commit || e.Tree != b.Tree {
+	if e.IntegrationGitTarget.RepositoryRefKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationGitTarget.BranchRef != i.Candidate.IntegrationBranchRef || e.ExpectedHead != b.Head || e.Commit != b.Commit || e.Tree != b.Tree {
 		return flow.ArtifactOutput{}, flow.ErrInvalidResult
 	}
-	payload, err := json.Marshal(flow.IntegrationHeadChangeEvidence{Intent: i.Identity, Reservation: i.Reservation, Binding: b, Target: i.Candidate.Target, TargetRef: i.Candidate.TargetRef, ObservedHead: e.ObservedHead, NotStarted: true})
+	payload, err := json.Marshal(flow.IntegrationHeadChangeEvidence{Intent: i.Identity, Reservation: i.Reservation, Binding: b, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: e.ObservedHead, NotStarted: true})
 	if err != nil {
 		return flow.ArtifactOutput{}, err
 	}

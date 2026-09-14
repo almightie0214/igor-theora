@@ -74,7 +74,7 @@ func TestMissingConductorBindingRetainsExactScope(t *testing.T) {
 	}
 }
 
-func TestAnalysisPolicyRequiresConfiguredIntegrationTarget(t *testing.T) {
+func TestAnalysisPolicyRequiresConfiguredIntegrationGitTargetKey(t *testing.T) {
 	if authoringDevelopmentGraph("task", "").Development.ConflictAnalysis != nil {
 		t.Fatal("read-only host supplied execution policy")
 	}

@@ -23,7 +23,7 @@ func ReadPreparationFailureCommand(ctx context.Context, repository string, ref P
 	if err != nil {
 		return out, err
 	}
-	if physical != slot || failure.Workspace.Repository != repository {
+	if physical != slot || failure.Workspace.GitRepository != repository {
 		return out, ErrConflict
 	}
 	raw, err := os.ReadFile(filepath.Join(slot, "intent.json"))
@@ -33,7 +33,7 @@ func ReadPreparationFailureCommand(ctx context.Context, repository string, ref P
 	if err = json.Unmarshal(raw, &out); err != nil {
 		return out, err
 	}
-	if out.Workspace.Repository != repository || out.Workspace.Root != root || out.Workspace.Origin != failure.Workspace.Origin {
+	if out.Workspace.GitRepository != repository || out.Workspace.Root != root || out.Workspace.Origin != failure.Workspace.Origin {
 		return CandidateCommand{}, ErrConflict
 	}
 	actual, err := ReadPreparationFailure(ctx, out)

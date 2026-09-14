@@ -62,7 +62,7 @@ func validateStructuralGateWorkspace(ctx context.Context, c StructuralGateComman
 			return err
 		}
 	}
-	for _, path := range []string{c.Workspace.Path, c.Workspace.Repository, c.Workspace.CommonDir} {
+	for _, path := range []string{c.Workspace.Path, c.Workspace.GitRepository, c.Workspace.CommonDir} {
 		if gatePathsOverlap(path, c.Execution.Scratch) {
 			return errors.New("gate scratch must be separate from source and Git metadata")
 		}

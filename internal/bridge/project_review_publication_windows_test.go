@@ -145,7 +145,7 @@ func assertReopenedReviewPublication(t *testing.T, f *sessionFixture, review flo
 		t.Fatal("Review was re-executed", count, err)
 	}
 	c := settled.ReviewIntegration
-	if developmentGit(t, f.target.Repository, "rev-parse", f.target.Ref) != c.Binding.Commit || developmentGit(t, f.target.Repository, "rev-parse", f.target.Ref+"^{tree}") != c.Binding.Tree || c.Binding.Commit != gate.Commit || c.Binding.Tree != gate.Tree {
+	if developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef) != c.Binding.Commit || developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef+"^{tree}") != c.Binding.Tree || c.Binding.Commit != gate.Commit || c.Binding.Tree != gate.Tree {
 		t.Fatal("restarted publication differs from exact gated/reviewed candidate")
 	}
 	if err := f.server.runtime.database.QueryRow("SELECT count(*) FROM flow_integration_intents").Scan(&count); err != nil || count != 1 {

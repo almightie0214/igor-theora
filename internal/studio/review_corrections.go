@@ -42,7 +42,7 @@ func validateFindingDispositions(review json.RawMessage, dispositions []FindingD
 	return nil
 }
 
-func (s *Store) verifyCorrectionSubmission(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, turn *NativeTurn) error {
+func (s *Store) verifyCorrectionSubmission(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, turn *InvocationTurn) error {
 	if turn.Output == nil {
 		return nil
 	}

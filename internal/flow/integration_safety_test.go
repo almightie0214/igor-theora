@@ -125,10 +125,10 @@ func TestIntegrationDependencyAndCapacityReadiness(t *testing.T) {
 	}
 }
 
-func TestIntegrationTargetPinnedAcrossRunLineage(t *testing.T) {
+func TestIntegrationGitTargetKeyPinnedAcrossRunLineage(t *testing.T) {
 	before := canonicalBundle(integrationBundle("p", "repo/main", 0))
 	after := canonicalBundle(before)
-	after.Tasks[0].Graph.Development.IntegrationTarget = "repo/other"
+	after.Tasks[0].Graph.Development.IntegrationGitTargetKey = "repo/other"
 	q := ExecutionRequest{Task: before.Tasks[0].ID, Node: NodeID(DevelopmentPrepare)}
 	if sameRunBinding(before, after, q) {
 		t.Fatal("target changed beneath active Run")

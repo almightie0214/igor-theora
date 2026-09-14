@@ -14,12 +14,12 @@ import (
 // ProcessDelegationScope is the operator-approved task and path ceiling.
 // Future exact candidates may be authorized inside it; this is not a sandbox.
 type ProcessDelegationScope struct {
-	Repair                                              *DelegatedRepairPolicy `json:",omitempty"`
-	Goal, Task                                          string
-	IntentDigest                                        [32]byte
-	Repository, WorktreeRoot, ScratchRoot, GoExecutable string
-	Target                                              IntegrationGitTarget
-	Kinds                                               []string
+	Repair                                                 *DelegatedRepairPolicy `json:",omitempty"`
+	Goal, Task                                             string
+	IntentDigest                                           [32]byte
+	GitRepository, WorktreeRoot, ScratchRoot, GoExecutable string
+	IntegrationGitTarget                                   IntegrationGitTarget
+	Kinds                                                  []string
 }
 
 var ErrDelegationUnavailable = errors.New("no current process delegation for this task scope")
@@ -98,13 +98,13 @@ func validateDelegationScope(c ProcessDelegationScope) error {
 		}
 		seen[kind] = true
 	}
-	for _, path := range []string{c.Repository, c.WorktreeRoot, c.ScratchRoot} {
+	for _, path := range []string{c.GitRepository, c.WorktreeRoot, c.ScratchRoot} {
 		actual, err := physicalDirectory(path)
 		if err != nil || actual != path {
 			return ErrConflict
 		}
 	}
-	if !filepath.IsAbs(c.GoExecutable) || c.Target.Key == "" || c.Target.Identity == "" {
+	if !filepath.IsAbs(c.GoExecutable) || c.IntegrationGitTarget.RepositoryRefKey == "" || c.IntegrationGitTarget.Identity == "" {
 		return ErrConflict
 	}
 	return validateDelegatedRepair(c.Repair)

@@ -79,7 +79,7 @@ func TestIntegrationPublishRejectsMissingPrepareTopology(t *testing.T) {
 	ctx := context.Background()
 	r := integrationRoot(t)
 	b := developmentSettlementBundle()
-	b.Tasks[0].Graph.Development.IntegrationTarget = "repo/main"
+	b.Tasks[0].Graph.Development.IntegrationGitTargetKey = "repo/main"
 	if _, err := r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "invalid", Bundle: b}); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatalf("target-enabled Review without Prepare accepted: %v", err)
 	}

@@ -52,7 +52,7 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 	return nil
 }
 
-func (e *AgentExecutor) recordNativeProgress(ctx context.Context, c LoopCommand, invocation string, p *progressTracker, r *LoopResult) error {
+func (e *AgentExecutor) recordInvocationProgress(ctx context.Context, c LoopCommand, invocation string, p *progressTracker, r *LoopResult) error {
 	var raw []byte
 	err := e.store.db.QueryRowContext(ctx, `SELECT checkpoint FROM studio_progress WHERE run_id=? AND json_extract(checkpoint,'$.Invocation')=? ORDER BY step DESC LIMIT 1`, c.Run, invocation).Scan(&raw)
 	if err == nil {

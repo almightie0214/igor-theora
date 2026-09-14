@@ -14,7 +14,7 @@ func TestImplementationRejectsSymbolicRetentionPin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			repo, pin := c.Worktree.Repository, implementationRef(ref)
+			repo, pin := c.Worktree.GitRepository, implementationRef(ref)
 			target := "refs/studio/foreign-pin-target"
 			if state == "same-object" {
 				worktreeGit(t, repo, "update-ref", target, ref.Object)

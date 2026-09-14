@@ -7,13 +7,13 @@ import (
 
 // A terminal local stop permits budget handoff only when no earlier effect or
 // required meter/settlement remains unresolved. It never edits uncertainty lists.
-func nativeBudgetSettled(b BudgetSummary) bool {
+func runBudgetSettled(b BudgetSummary) bool {
 	return len(b.Unsettled) == 0 && len(b.UnsettledEffects) == 0 && len(b.SettlementUnsettled) == 0 && !b.cappedMeterUnknown()
 }
 
 // Admission and context recovery require all earlier effects and meters to be
 // settled. Elapsed time never grants or revokes execution authority.
-func (s *Store) nativeExecutionReady(ctx context.Context, c LoopCommand) error {
+func (s *Store) invocationExecutionReady(ctx context.Context, c LoopCommand) error {
 	var raw []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, c.Run).Scan(&raw); err != nil {
 		return err
@@ -22,10 +22,10 @@ func (s *Store) nativeExecutionReady(ctx context.Context, c LoopCommand) error {
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return err
 	}
-	if !nativeBudgetSettled(budget) {
+	if !runBudgetSettled(budget) {
 		return ErrConflict
 	}
-	if err := s.nativeEffectFence(ctx, c.Lane, c.Run, InvocationResult{}); err != nil {
+	if err := s.invocationEffectFence(ctx, c.Lane, c.Run, InvocationResult{}); err != nil {
 		return err
 	}
 	var pending int

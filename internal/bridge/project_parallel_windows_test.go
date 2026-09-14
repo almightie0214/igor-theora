@@ -111,7 +111,7 @@ func assertParallelProjectWorkspaces(t *testing.T, f *sessionFixture) map[string
 			t.Fatal(err)
 		}
 		w, err := studio.ReadWorktreeReceipt(ctx, m.Admission.Execution.Workspace)
-		if err != nil || w.Repository != f.session.API.Development.Repository || paths[w.Path] {
+		if err != nil || w.GitRepository != f.session.API.Development.GitRepository || paths[w.Path] {
 			t.Fatal("workers did not use separate worktrees of the same repository", w, err)
 		}
 		paths[w.Path] = true

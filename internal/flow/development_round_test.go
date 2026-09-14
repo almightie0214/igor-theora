@@ -83,5 +83,5 @@ func reviewIntegrationFixture(q ExecutionRequest, binding ReviewBinding) *Integr
 	if q.Integration == nil {
 		return nil
 	}
-	return &IntegrationCandidateEvidence{Binding: binding, Target: q.Integration.Target, TargetRef: "refs/heads/main", ImplementationCommit: binding.Commit, PrepareRun: q.Inputs["preparation"].ProducerRun}
+	return &IntegrationCandidateEvidence{Binding: binding, IntegrationGitTargetKey: q.Integration.IntegrationGitTargetKey, IntegrationBranchRef: "refs/heads/main", ImplementationCommit: binding.Commit, PrepareRun: q.Inputs["preparation"].ProducerRun}
 }

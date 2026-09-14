@@ -18,7 +18,7 @@ func conflictFixture(t *testing.T, unknown bool) (Root, SettleCommand) {
 	}
 	q := *claim.Request
 	c := developmentStageResult(q, DevelopmentPrepare, DevelopmentConflict, "conflict-result")
-	e := IntegrationConflictEvidence{PreparationRun: q.RunID, TargetRef: "refs/heads/main", Head: strings.Repeat("a", 40), ImplementationCommit: strings.Repeat("b", 40), MergeBases: []string{strings.Repeat("c", 40)}, Strategy: "git-merge-tree-v1", Effect: "quarantined", Reference: ConflictReference{Object: "retained-conflict", Digest: sha256.Sum256([]byte("evidence"))}}
+	e := IntegrationConflictEvidence{PreparationRun: q.RunID, IntegrationBranchRef: "refs/heads/main", Head: strings.Repeat("a", 40), ImplementationCommit: strings.Repeat("b", 40), MergeBases: []string{strings.Repeat("c", 40)}, Strategy: "git-merge-tree-v1", Effect: "quarantined", Reference: ConflictReference{Object: "retained-conflict", Digest: sha256.Sum256([]byte("evidence"))}}
 	c.Outputs[0].Payload = canonicalJSON(struct {
 		Conflict         ConflictReference
 		ConflictEvidence IntegrationConflictEvidence
@@ -61,7 +61,7 @@ func TestIntegrationConflictDurableNotification(t *testing.T) {
 				t.Fatal(pending, err)
 			}
 			n := pending[0]
-			if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.Target != "repo:refs/heads/main" {
+			if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
 				t.Fatal(n)
 			}
 			assertConflictPark(t, r, c, unknown)

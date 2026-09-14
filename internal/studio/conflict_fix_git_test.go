@@ -77,7 +77,7 @@ func testConflictResolution(t *testing.T, mode string) {
 	if mode == "isolated_fixer" {
 		q := c.Fix.Request
 		origin := WorktreeOrigin{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-		c.Workspace, err = AllocateWorktree(ctx, WorktreeCommand{Origin: origin, Repository: candidate.Workspace.Repository, Root: candidateTempDir(t), Base: implementation.Commit}, port)
+		c.Workspace, err = AllocateWorktree(ctx, WorktreeCommand{Origin: origin, GitRepository: candidate.Workspace.GitRepository, Root: candidateTempDir(t), BaseCommit: implementation.Commit}, port)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func testConflictResolution(t *testing.T, mode string) {
 	}
 	m := assertConflictAdmission(t, s, c, old, mode)
 	assertConflictParkResume(t, s, c, m)
-	fixed := resolveConflictCheckout(t, c, candidate.Workspace.Base, implementation.Commit)
+	fixed := resolveConflictCheckout(t, c, candidate.Workspace.BaseCommit, implementation.Commit)
 	assertConflictReprepare(t, s, c, candidate, fixed, m)
 	assertConflictTerminal(t, s, old, terminal)
 }
@@ -134,7 +134,7 @@ func resolveConflictCheckout(t *testing.T, c ConflictFixCommand, head, oldCommit
 	if err != nil {
 		t.Fatal(err)
 	}
-	captured, err := ReadImplementation(ctx, c.Workspace.Repository, fixed)
+	captured, err := ReadImplementation(ctx, c.Workspace.GitRepository, fixed)
 	if err != nil || captured.Provenance.RunID != c.Fix.Request.RunID || captured.Commit == oldCommit {
 		t.Fatal("stale implementation lineage", err)
 	}
@@ -143,27 +143,27 @@ func resolveConflictCheckout(t *testing.T, c ConflictFixCommand, head, oldCommit
 
 func assertConflictReprepare(t *testing.T, s *Store, c ConflictFixCommand, candidate CandidateCommand, fixed ImplementationReference, resolver RunManifest) {
 	ctx := context.Background()
-	candidateWrite(t, candidate.Workspace.Repository, "latest.txt", "head advanced during repair\n")
-	candidateWrite(t, candidate.Workspace.Repository, "go.mod", "module fixture\n\ngo 1.26\n")
-	copyGateChecker(t, candidate.Workspace.Repository)
-	candidateCommit(t, candidate.Workspace.Repository)
-	candidate.Workspace.Base = strings.TrimSpace(worktreeGit(t, candidate.Workspace.Repository, "rev-parse", "HEAD"))
+	candidateWrite(t, candidate.Workspace.GitRepository, "latest.txt", "head advanced during repair\n")
+	candidateWrite(t, candidate.Workspace.GitRepository, "go.mod", "module fixture\n\ngo 1.26\n")
+	copyGateChecker(t, candidate.Workspace.GitRepository)
+	candidateCommit(t, candidate.Workspace.GitRepository)
+	candidate.Workspace.BaseCommit = strings.TrimSpace(worktreeGit(t, candidate.Workspace.GitRepository, "rev-parse", "HEAD"))
 	candidate.Workspace.Origin.RunID = "reprepare-run"
 	candidate.Workspace.Root = candidateTempDir(t)
 	candidate.Implementation = fixed
-	candidate.Target = candidateTargetFixture(t, candidate.Workspace.Repository, candidate.TargetRef)
+	candidate.IntegrationGitTarget = candidateTargetFixture(t, candidate.Workspace.GitRepository, candidate.IntegrationBranchRef)
 	ref, err := PrepareCandidate(ctx, candidate, c.Lease)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := ReadCandidate(ctx, candidate.Workspace.Repository, ref)
-	if err != nil || prepared.Head != candidate.Workspace.Base || prepared.Implementation != fixed {
+	prepared, err := ReadCandidate(ctx, candidate.Workspace.GitRepository, ref)
+	if err != nil || prepared.Head != candidate.Workspace.BaseCommit || prepared.Implementation != fixed {
 		t.Fatal("not freshly prepared", err)
 	}
-	if got := worktreeGit(t, candidate.Workspace.Repository, "show", prepared.Commit+":source.txt"); !strings.Contains(got, "resolved") {
+	if got := worktreeGit(t, candidate.Workspace.GitRepository, "show", prepared.Commit+":source.txt"); !strings.Contains(got, "resolved") {
 		t.Fatal("resolution lost")
 	}
-	if got := strings.TrimSpace(worktreeGit(t, candidate.Workspace.Repository, "rev-parse", candidate.TargetRef)); got != prepared.Head {
+	if got := strings.TrimSpace(worktreeGit(t, candidate.Workspace.GitRepository, "rev-parse", candidate.IntegrationBranchRef)); got != prepared.Head {
 		t.Fatal("repair published without review")
 	}
 	assertConflictIndependentReview(t, s, c, candidate, ref, resolver)

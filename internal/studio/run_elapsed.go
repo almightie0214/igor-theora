@@ -10,7 +10,7 @@ import (
 // Complete live-run wall accounting includes preparation and local Tools. The
 // caller's monotonic baseline is the cumulative total at fence acquisition;
 // max avoids charging HTTP time twice. All durable meters/unknowns are retained.
-func (s *Store) recordCodexElapsed(ctx context.Context, run AgentRunID, elapsed uint64) error {
+func (s *Store) recordRunElapsed(ctx context.Context, run AgentRunID, elapsed uint64) error {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return s.loopTransaction(persist, func(tx *sql.Tx) error {

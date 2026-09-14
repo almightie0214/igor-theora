@@ -22,7 +22,7 @@ func admitConfirmationFixture(t *testing.T, r Root, c AdmitIntegrationCommand) C
 		t.Fatal(err)
 	}
 	i := a.Intent
-	return ConfirmIntegrationCommand{Project: c.Request.Project, CommandID: "confirm", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: i.Request.RunID, Epoch: i.Request.Epoch, ClaimToken: i.Request.ClaimToken, Binding: i.Candidate.Binding, Target: i.Candidate.Target, TargetRef: i.Candidate.TargetRef, ObservedHead: i.Candidate.Binding.Commit}}
+	return ConfirmIntegrationCommand{Project: c.Request.Project, CommandID: "confirm", Evidence: IntegrationConfirmationEvidence{Intent: i.Identity, Reservation: i.Reservation, RunID: i.Request.RunID, Epoch: i.Request.Epoch, ClaimToken: i.Request.ClaimToken, Binding: i.Candidate.Binding, IntegrationGitTargetKey: i.Candidate.IntegrationGitTargetKey, IntegrationBranchRef: i.Candidate.IntegrationBranchRef, ObservedHead: i.Candidate.Binding.Commit}}
 }
 
 func TestIntegrationConfirmationCompletesAndClaimsOnce(t *testing.T) {

@@ -18,7 +18,7 @@ func ReadPreparationWorkspace(ctx context.Context, root, repo string, p Implemen
 	if err != nil {
 		return w, err
 	}
-	if w.Repository != repo || candidateProvenance(w) != p {
+	if w.GitRepository != repo || candidateProvenance(w) != p {
 		return WorktreeReceipt{}, ErrConflict
 	}
 	return w, nil

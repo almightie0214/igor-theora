@@ -34,7 +34,7 @@ func developmentSuccess(q flow.ExecutionRequest, stage flow.DevelopmentStage, ou
 
 func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {
 	d := b.Development
-	if q.Integration == nil || !q.Integration.Reserved || q.Integration.Target != d.Target.Key {
+	if q.Integration == nil || !q.Integration.Reserved || q.Integration.IntegrationGitTargetKey != d.IntegrationGitTarget.RepositoryRefKey {
 		return flow.SettleCommand{}, flow.ErrInvalidResult
 	}
 	var implementation studio.ImplementationReference
@@ -43,20 +43,20 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 	}
 	// The target Artifact selects the pinned key, never an arbitrary path or H.
 	var key string
-	if err := developmentInput(m, "target", &key); err != nil || key != d.Target.Key {
+	if err := developmentInput(m, "target", &key); err != nil || key != d.IntegrationGitTarget.RepositoryRefKey {
 		return flow.SettleCommand{}, flow.ErrInvalidResult
 	}
-	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.Repository}}); err != nil {
+	if err := a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{OperationKeys: []string{d.GitRepository}}); err != nil {
 		return flow.SettleCommand{}, err
 	}
-	head, err := studio.ObserveIntegrationHead(ctx, d.Target)
+	head, err := studio.ObserveIntegrationHead(ctx, d.IntegrationGitTarget)
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	command := studio.CandidateCommand{Workspace: studio.WorktreeCommand{Origin: developmentOrigin(q), Repository: d.Repository, Root: d.WorktreeRoot, Base: head}, Target: d.Target, TargetRef: d.Target.Ref, Strategy: studio.CandidateStrategy, Implementation: implementation}
+	command := studio.CandidateCommand{Workspace: studio.WorktreeCommand{Origin: developmentOrigin(q), GitRepository: d.GitRepository, Root: d.WorktreeRoot, BaseCommit: head}, IntegrationGitTarget: d.IntegrationGitTarget, IntegrationBranchRef: d.IntegrationGitTarget.BranchRef, Strategy: studio.CandidateStrategy, Implementation: implementation}
 	var outcome flow.DevelopmentOutcome
 	var output flow.ArtifactOutput
-	err = a.withDevelopmentEffect(ctx, q, d.Repository, "prepare", func() (bool, error) {
+	err = a.withDevelopmentEffect(ctx, q, d.GitRepository, "prepare", func() (bool, error) {
 		var err error
 		outcome, output, err = PrepareIntegrationArtifact(ctx, q, command, a.developmentLease(q, command.Workspace.Origin))
 		return err == nil, err
@@ -78,11 +78,11 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		return flow.SettleCommand{}, flow.ErrInvalidResult
 	}
 	command := b.Development.Gate
-	if command.Candidate != *prepared.Candidate || command.Workspace.Repository != b.Development.Repository {
+	if command.Candidate != *prepared.Candidate || command.Workspace.GitRepository != b.Development.GitRepository {
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
 	var ref studio.StructuralGateReference
-	err := a.withDevelopmentEffect(ctx, q, b.Development.Repository, "gate", func() (bool, error) {
+	err := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "gate", func() (bool, error) {
 		var err error
 		ref, err = a.store.ExecuteStructuralGate(ctx, command, studio.StructuralGateAuthority{Lease: a.developmentLease(q, command.Workspace.Origin), Current: b.Development.GateCurrent})
 		return structuralGateOperationSettled(ref, err), err

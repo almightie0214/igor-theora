@@ -64,7 +64,7 @@ func (s *LocalAPIServer) assessConflictRepair(ctx context.Context, q localQuery)
 	if err != nil {
 		return out, err
 	}
-	out = repairAssessmentFacts(facts, analysis, source, scope, workspace, preparation.Target)
+	out = repairAssessmentFacts(facts, analysis, source, scope, workspace, preparation.IntegrationGitTarget)
 	if err = s.fillRepairAuthority(ctx, &out, facts, scope, source.Manifest); err != nil {
 		return out, err
 	}
@@ -73,8 +73,8 @@ func (s *LocalAPIServer) assessConflictRepair(ctx context.Context, q localQuery)
 
 func repairAssessmentFacts(f flow.ConflictRepairFacts, a flow.ConflictAnalysisQuery, source studio.RepairSourceObservation, scope studio.ProcessDelegationScope, w studio.WorktreeReceipt, originalTarget studio.IntegrationGitTarget) maestroRepairAssessment {
 	n := f.Source
-	out := maestroRepairAssessment{Project: n.Project, Goal: n.Goal, Task: n.Task, Notification: n.Identity, Revision: f.Revision, Target: n.Target, EffectsSettled: f.EffectsSettled && source.EffectsSettled, BudgetAvailable: f.ExecutionPolicy.Revision != 0 && source.BudgetAvailable, WithinScope: f.WithinScope, RemainingRepairs: f.RemainingRepairs, Allowed: []flow.ConflictRepairAction{}, GoalChange: f.IntentDigest != f.SourceIntentDigest}
-	out.IntegrationPolicyChange = scope.Repository != w.Repository || scope.Target.Key != n.Target || scope.Target.Ref != n.Evidence.TargetRef || scope.Target != originalTarget
+	out := maestroRepairAssessment{Project: n.Project, Goal: n.Goal, Task: n.Task, Notification: n.Identity, Revision: f.Revision, Target: n.IntegrationGitTargetKey, EffectsSettled: f.EffectsSettled && source.EffectsSettled, BudgetAvailable: f.ExecutionPolicy.Revision != 0 && source.BudgetAvailable, WithinScope: f.WithinScope, RemainingRepairs: f.RemainingRepairs, Allowed: []flow.ConflictRepairAction{}, GoalChange: f.IntentDigest != f.SourceIntentDigest}
+	out.IntegrationPolicyChange = scope.GitRepository != w.GitRepository || scope.IntegrationGitTarget.RepositoryRefKey != n.IntegrationGitTargetKey || scope.IntegrationGitTarget.BranchRef != n.Evidence.IntegrationBranchRef || scope.IntegrationGitTarget != originalTarget
 	out.Lineage = flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: a.AcceptedRun, PreviousRun: string(source.Manifest.ID), PreviousNodeRun: f.Implementation.Binding.ProducerRun, ImplementationDigest: f.Implementation.Digest}
 	if p := f.Policy; p != nil {
 		out.PolicyReference, out.ScopeReference, out.AuthorityReference, out.BudgetReference = p.PolicyReference, p.ScopeReference, p.AuthorityReference, p.BudgetReference
@@ -87,7 +87,7 @@ func readRepairImplementation(ctx context.Context, f flow.ConflictRepairFacts, m
 	if err := json.Unmarshal(f.Implementation.Payload, &ref); err != nil {
 		return studio.CandidateCommand{}, err
 	}
-	a, err := studio.ReadImplementation(ctx, w.Repository, ref)
+	a, err := studio.ReadImplementation(ctx, w.GitRepository, ref)
 	if err != nil {
 		return studio.CandidateCommand{}, err
 	}
@@ -95,10 +95,10 @@ func readRepairImplementation(ctx context.Context, f flow.ConflictRepairFacts, m
 		return studio.CandidateCommand{}, studio.ErrConflict
 	}
 	var target string
-	if json.Unmarshal(f.Target.Payload, &target) != nil || target != f.Source.Target {
+	if json.Unmarshal(f.Target.Payload, &target) != nil || target != f.Source.IntegrationGitTargetKey {
 		return studio.CandidateCommand{}, flow.ErrConflictRepair
 	}
-	command, err := studio.ReadPreparationFailureCommand(ctx, w.Repository, studio.PreparationFailureReference(f.Source.Evidence.Reference))
+	command, err := studio.ReadPreparationFailureCommand(ctx, w.GitRepository, studio.PreparationFailureReference(f.Source.Evidence.Reference))
 	if err != nil {
 		return command, err
 	}
@@ -123,7 +123,7 @@ func repairPreparationMatches(f flow.ConflictRepairFacts, c studio.CandidateComm
 	o := c.Workspace.Origin
 	actual := [5]string{o.Project, o.Goal, o.Task, o.Node, o.RunID}
 	want := [5]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), string(f.Source.Node), f.Source.RunID}
-	return actual == want && c.Implementation == ref && c.Workspace.Base == f.Source.Evidence.Head && c.TargetRef == f.Source.Evidence.TargetRef && c.Target.Key == f.Source.Target
+	return actual == want && c.Implementation == ref && c.Workspace.BaseCommit == f.Source.Evidence.Head && c.IntegrationBranchRef == f.Source.Evidence.IntegrationBranchRef && c.IntegrationGitTarget.RepositoryRefKey == f.Source.IntegrationGitTargetKey
 }
 
 func (s *LocalAPIServer) fillRepairAuthority(ctx context.Context, out *maestroRepairAssessment, f flow.ConflictRepairFacts, scope studio.ProcessDelegationScope, m studio.RunManifest) error {
@@ -142,7 +142,7 @@ func (s *LocalAPIServer) fillRepairAuthority(ctx context.Context, out *maestroRe
 	if !slices.Contains(grant.Payload.Scope.Kinds, "gate") {
 		return studio.ErrProcessAuthority
 	}
-	out.Head, err = studio.ObserveIntegrationHead(ctx, scope.Target)
+	out.Head, err = studio.ObserveIntegrationHead(ctx, scope.IntegrationGitTarget)
 	if err != nil {
 		return err
 	}

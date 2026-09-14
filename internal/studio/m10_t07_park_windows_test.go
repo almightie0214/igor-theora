@@ -62,11 +62,11 @@ func assertM10ActivePark(t *testing.T, s *Store, c CodexDispatchCommand, v Conte
 	ctx := context.Background()
 
 	a := NewAgentExecutor(s, ReservationPort{})
-	command, active, terminal, err := s.nativeParkState(ctx, c.Lane, c.Run)
+	command, active, terminal, err := s.parkedInvocationRunState(ctx, c.Lane, c.Run)
 	if err != nil || terminal {
 		t.Fatalf("active state: %v", err)
 	}
-	if err = a.parkNativeContext(ctx, command, *v.Invocation, &codexContextPark{view: v.ID}, &active); err != nil {
+	if err = a.parkInvocationContext(ctx, command, *v.Invocation, &codexContextPark{view: v.ID}, &active); err != nil {
 		t.Fatal(err)
 	}
 	wantOutcome := "budget_exhausted"

@@ -6,7 +6,7 @@ import (
 	"reflect"
 )
 
-// The initial protected projection is prepared before ExecuteNative. Later
+// The initial protected projection is prepared before ExecutePreparedRun. Later
 // loop turns may append history; the dispatch port may never rewrite the request.
 func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
 	if c.Request.OutputContract == "token_assessment" {

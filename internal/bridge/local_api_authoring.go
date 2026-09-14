@@ -17,7 +17,7 @@ type authoringResult struct {
 func (h *LocalAPI) authoringRoutes(owner flow.Root) {
 	target := ""
 	if h.config.Development != nil {
-		target = h.config.Development.Target.Key
+		target = h.config.Development.IntegrationGitTarget.RepositoryRefKey
 	}
 	h.routes["/api/authoring/templates"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		var key [32]byte

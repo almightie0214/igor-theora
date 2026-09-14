@@ -40,7 +40,7 @@ func TestRunDetailReviewRoundAndFindings(t *testing.T) {
 }
 
 func TestRunDetailPublicationAuthorityExcluded(t *testing.T) {
-	source := IntegrationConfirmationEvidence{RunID: "published-run", ClaimToken: "private-token", Target: "private-host-path", TargetRef: "refs/heads/main", ObservedHead: "exact-M", Binding: reviewFixtureBinding()}
+	source := IntegrationConfirmationEvidence{RunID: "published-run", ClaimToken: "private-token", IntegrationGitTargetKey: "private-host-path", IntegrationBranchRef: "refs/heads/main", ObservedHead: "exact-M", Binding: reviewFixtureBinding()}
 	raw, _ := json.Marshal(source)
 	got, err := publicArtifactEvidence("flow.development.publication_result", raw)
 	if err != nil {

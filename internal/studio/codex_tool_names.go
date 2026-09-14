@@ -65,7 +65,7 @@ func (s *codexDecodeState) finishToolCall(c *InvocationContent, item codexItem) 
 	return nil
 }
 
-// Result-side provenance must be complete before ConsumeNativeTurn can execute
+// Result-side provenance must be complete before ConsumeInvocationTurn can execute
 // a Tool, not only when the next request eventually re-encodes its history.
 func validateCodexNativeNames(r InvocationRequest, result InvocationResult, mappings []NativeCallMapping) error {
 	if !codexProtocol(r.Scope.Protocol) {

@@ -14,18 +14,18 @@ func candidateFixture(t *testing.T, kind string) (CandidateCommand, WorktreeLeas
 	implementation, port := candidateImplementationFixture(t)
 	r := implementation.Worktree
 	if kind == "rename" {
-		worktreeGit(t, r.Repository, "mv", "source.txt", "renamed.txt")
-		candidateCommit(t, r.Repository)
+		worktreeGit(t, r.GitRepository, "mv", "source.txt", "renamed.txt")
+		candidateCommit(t, r.GitRepository)
 	} else if kind == "diverged" {
-		candidateWrite(t, r.Repository, "target.txt", "target-only\n")
-		candidateCommit(t, r.Repository)
+		candidateWrite(t, r.GitRepository, "target.txt", "target-only\n")
+		candidateCommit(t, r.GitRepository)
 	} else if kind == "conflict" {
-		candidateWrite(t, r.Repository, "source.txt", "target conflict\n")
-		candidateCommit(t, r.Repository)
+		candidateWrite(t, r.GitRepository, "source.txt", "target conflict\n")
+		candidateCommit(t, r.GitRepository)
 	} else if kind == "no-op" {
-		worktreeGit(t, r.Repository, "merge", "--ff-only", implementation.Commit)
-		candidateWrite(t, r.Repository, "target.txt", "later target\n")
-		candidateCommit(t, r.Repository)
+		worktreeGit(t, r.GitRepository, "merge", "--ff-only", implementation.Commit)
+		candidateWrite(t, r.GitRepository, "target.txt", "later target\n")
+		candidateCommit(t, r.GitRepository)
 	}
 	ref, err := CaptureImplementation(context.Background(), implementation, port)
 	if err != nil {
@@ -33,8 +33,8 @@ func candidateFixture(t *testing.T, kind string) (CandidateCommand, WorktreeLeas
 	}
 	origin := r.Origin
 	origin.Node, origin.RunID, origin.ClaimToken = "prepare", "prepare-run", "prepare-token"
-	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, Repository: r.Repository, Root: candidateTempDir(t), Base: strings.TrimSpace(worktreeGit(t, r.Repository, "rev-parse", "HEAD"))}, TargetRef: strings.TrimSpace(worktreeGit(t, r.Repository, "symbolic-ref", "HEAD")), Implementation: ref, Strategy: CandidateStrategy}
-	c.Target = candidateTargetFixture(t, r.Repository, c.TargetRef)
+	c := CandidateCommand{Workspace: WorktreeCommand{Origin: origin, GitRepository: r.GitRepository, Root: candidateTempDir(t), BaseCommit: strings.TrimSpace(worktreeGit(t, r.GitRepository, "rev-parse", "HEAD"))}, IntegrationBranchRef: strings.TrimSpace(worktreeGit(t, r.GitRepository, "symbolic-ref", "HEAD")), Implementation: ref, Strategy: CandidateStrategy}
+	c.IntegrationGitTarget = candidateTargetFixture(t, r.GitRepository, c.IntegrationBranchRef)
 	return c, port, implementation
 }
 
@@ -71,7 +71,7 @@ func candidateImplementationFixture(t *testing.T) (ImplementationCommand, Worktr
 	worktreeGit(t, repo, "init", "-q")
 	candidateWrite(t, repo, "source.txt", "base")
 	candidateCommit(t, repo)
-	c := WorktreeCommand{Repository: repo, Root: candidateTempDir(t), Base: strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD")), Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
+	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: strings.TrimSpace(worktreeGit(t, repo, "rev-parse", "HEAD")), Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
 	port := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	r, err := AllocateWorktree(context.Background(), c, port)
 	if err != nil {
@@ -104,7 +104,7 @@ func TestCandidateGitMergeSemantics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a, err := ReadCandidate(ctx, c.Workspace.Repository, ref)
+			a, err := ReadCandidate(ctx, c.Workspace.GitRepository, ref)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestCandidateGitMergeSemantics(t *testing.T) {
 			if err != nil || again != ref {
 				t.Fatal("prepare replay changed candidate", err)
 			}
-			if got := strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", c.TargetRef)); got != c.Workspace.Base {
+			if got := strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", c.IntegrationBranchRef)); got != c.Workspace.BaseCommit {
 				t.Fatal("published ref moved", got)
 			}
 			if got := strings.TrimSpace(worktreeGit(t, implementation.Worktree.Path, "rev-parse", "HEAD")); got != implementation.Commit {
@@ -125,16 +125,16 @@ func TestCandidateGitMergeSemantics(t *testing.T) {
 
 func assertCandidateBinding(t *testing.T, c CandidateCommand, a CandidateArtifact) {
 	t.Helper()
-	if a.Head != c.Workspace.Base || a.Implementation != c.Implementation || a.Commit == "" || a.Tree != strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", a.Commit+"^{tree}")) || a.Strategy != CandidateStrategy || a.GitVersion == "" || a.Preparation.RunID != c.Workspace.Origin.RunID {
+	if a.Head != c.Workspace.BaseCommit || a.Implementation != c.Implementation || a.Commit == "" || a.Tree != strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", a.Commit+"^{tree}")) || a.Strategy != CandidateStrategy || a.GitVersion == "" || a.Preparation.RunID != c.Workspace.Origin.RunID {
 		t.Fatalf("candidate binding mismatch: %+v", a)
 	}
 }
 
 func assertCandidateSemantics(t *testing.T, c CandidateCommand, implementation ImplementationCommand, a CandidateArtifact, kind string) {
 	t.Helper()
-	repo := c.Workspace.Repository
+	repo := c.Workspace.GitRepository
 	assertCandidateBinding(t, c, a)
-	base := implementation.Worktree.Base
+	base := implementation.Worktree.BaseCommit
 	switch kind {
 	case "fast-forward":
 		if a.Kind != "fast_forward" || a.Commit != implementation.Commit {
@@ -142,12 +142,12 @@ func assertCandidateSemantics(t *testing.T, c CandidateCommand, implementation I
 		}
 	case "no-op":
 		base = implementation.Commit
-		if a.Kind != "no_op" || a.Commit != c.Workspace.Base {
+		if a.Kind != "no_op" || a.Commit != c.Workspace.BaseCommit {
 			t.Fatal("unnecessary no-op commit", a)
 		}
 	default:
 		parents := strings.Fields(worktreeGit(t, repo, "show", "-s", "--format=%P", a.Commit))
-		if a.Kind != "merge" || !reflect.DeepEqual(parents, []string{c.Workspace.Base, implementation.Commit}) {
+		if a.Kind != "merge" || !reflect.DeepEqual(parents, []string{c.Workspace.BaseCommit, implementation.Commit}) {
 			t.Fatal("wrong merge parents", parents)
 		}
 	}

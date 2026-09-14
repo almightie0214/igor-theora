@@ -56,7 +56,7 @@ func (r Root) RequestConflictAnalysis(ctx context.Context, c RequestConflictAnal
 		return out, err
 	}
 	for _, value := range []string{string(c.Goal), string(c.Task), c.Notification, c.Incident, c.BudgetReference} {
-		if !validIntegrationTarget(value) {
+		if !validIntegrationKey(value) {
 			return out, ErrConflictAnalysis
 		}
 	}

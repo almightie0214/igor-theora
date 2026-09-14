@@ -159,9 +159,9 @@ resume requires a smaller changed view with fixed scope and output policy. The c
 dispatch requires the current ready `ContextView`. It compares the protected
 initial instructions/options/content prefix and permits only appended loop
 history, then measures that exact new wire again. The dispatch port must pass
-the loop request unchanged; `ExecuteNative` still compares durable request identity.
+the loop request unchanged; `ExecutePreparedRun` still compares durable request identity.
 
-### Rejection during an already running native loop
+### Rejection during an already running Agent loop
 
 If appended, settled Tool history exceeds either the model estimate or the 4 MiB
 encoded-wire bound, Studio atomically stores a new parked ContextView containing the exact attempted common request, encoded
@@ -185,7 +185,7 @@ foreign payload references fail closed. This is lossless evidence storage, not
 context trimming, token estimation, or a Tool/Agent-step cap. Ordinary ready and
 small current views remain inline under the same metadata bound.
 
-Only this Store-issued rejection proof can produce the native loop's durable
+Only this Store-issued rejection proof can produce the Agent loop's durable
 context_capacity_exceeded outcome. An arbitrary dispatch-port error is not a
 no-send proof. All prior HTTP/Tool effects, pending intents, required meters and
 settlements must be resolved before publishing a resumable budget handoff. The
@@ -214,7 +214,7 @@ Prepare candidate grants before `SelectCall`/Flow reservation. Configure capacit
 before observing; configure the same group capacity in Flow via its own commands.
 Publish the explicit Crew route with the collected account catalogs. Then use
 `SelectCall` → `ComposeCodexRequest` → `ComposeInvocationContext` (require ready)
-before `ExecuteNative`. The bootstrap selection must use the loop's deterministic
+before `ExecutePreparedRun`. The bootstrap selection must use the loop's deterministic
 first invocation ID `<AgentRunID>-inv-1`. `ComposeCodexRequest` rejects a different
 initial ID. The first dispatch reuses that exact selection and its dispatch ID;
 calling `SelectCall` again must use the identical command so Flow replays the

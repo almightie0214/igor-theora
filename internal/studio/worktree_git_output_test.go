@@ -30,12 +30,12 @@ func TestWorktreeGitWarningDoesNotChangeResults(t *testing.T) {
 		{"rev-parse", "--verify", "HEAD"},
 		{"rev-parse", "--path-format=absolute", "--show-toplevel"},
 	} {
-		want, err := worktreeCommand(ctx, c.Repository, args...)
+		want, err := worktreeCommand(ctx, c.GitRepository, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		logs.Reset()
-		got, err := worktreeCommand(ctx, c.Repository, append([]string{"-c", "core.fsync=igor-warning"}, args...)...)
+		got, err := worktreeCommand(ctx, c.GitRepository, append([]string{"-c", "core.fsync=igor-warning"}, args...)...)
 		if err != nil || got != want {
 			t.Fatalf("%v: got %q, want %q: %v", args, got, want, err)
 		}
@@ -48,12 +48,12 @@ func TestWorktreeGitWarningDoesNotChangeResults(t *testing.T) {
 func TestImplementationCaptureWithGitWarnings(t *testing.T) {
 	c, port := implementationFixture(t)
 	logs := captureGitDiagnostics(t)
-	worktreeGit(t, c.Worktree.Repository, "config", "core.fsync", "igor-warning")
+	worktreeGit(t, c.Worktree.GitRepository, "config", "core.fsync", "igor-warning")
 	ref, err := CaptureImplementation(context.Background(), c, port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := ReadImplementation(context.Background(), c.Worktree.Repository, ref)
+	artifact, err := ReadImplementation(context.Background(), c.Worktree.GitRepository, ref)
 	if err != nil || artifact.Commit != c.Commit || !exactGitOID(ref.Object) {
 		t.Fatalf("capture/read: %+v %v", artifact, err)
 	}
@@ -71,7 +71,7 @@ func TestImplementationCaptureWithGitWarnings(t *testing.T) {
 func TestWorktreeGitFailurePreservesDiagnostics(t *testing.T) {
 	c, _ := worktreeFixture(t)
 	logs := captureGitDiagnostics(t)
-	out, err := worktreeCommand(context.Background(), c.Repository, "-c", "core.fsync=igor-warning", "rev-parse", "--verify", "refs/heads/absent")
+	out, err := worktreeCommand(context.Background(), c.GitRepository, "-c", "core.fsync=igor-warning", "rev-parse", "--verify", "refs/heads/absent")
 	var exit *exec.ExitError
 	if out != "" || !errors.As(err, &exit) || exit.ExitCode() == 0 {
 		t.Fatalf("failed command accepted or cause lost: %q %v", out, err)

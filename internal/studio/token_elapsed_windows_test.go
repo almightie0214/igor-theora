@@ -31,7 +31,7 @@ func testTokenElapsedTelemetry(t *testing.T, phase string) {
 		Read: func(ctx context.Context, account string, policy budgetplan.Policy) (budgetplan.Allocation, error) {
 			if phase == "fresh" && workers == 2 && !expired {
 				expired = true
-				if err := s.recordCodexElapsed(ctx, c.Run, 86400000); err != nil {
+				if err := s.recordRunElapsed(ctx, c.Run, 86400000); err != nil {
 					return budgetplan.Allocation{}, err
 				}
 			}
@@ -69,7 +69,7 @@ func testTokenElapsedTelemetry(t *testing.T, phase string) {
 				t.Fatal(err)
 			}
 		}
-		if err := s.recordCodexElapsed(context.Background(), c.Run, 86400000); err != nil {
+		if err := s.recordRunElapsed(context.Background(), c.Run, 86400000); err != nil {
 			t.Fatal(err)
 		}
 		s, err = OpenStore(context.Background(), s.db)

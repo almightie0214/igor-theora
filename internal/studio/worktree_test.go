@@ -30,7 +30,7 @@ func worktreeFixture(t *testing.T) (WorktreeCommand, WorktreeLeasePort) {
 	worktreeGit(t, repo, "add", "source.txt")
 	worktreeGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "core.hooksPath=", "commit", "-qm", "base")
 	base := worktreeGit(t, repo, "rev-parse", "HEAD")
-	c := WorktreeCommand{Repository: repo, Root: candidateTempDir(t), Base: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
+	c := WorktreeCommand{GitRepository: repo, Root: candidateTempDir(t), BaseCommit: base[:len(base)-1], Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "a", Node: "implement", RunID: "run-a", Epoch: 1, ClaimToken: "token-a"}}
 	port := WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }}
 	return c, port
 }
@@ -48,7 +48,7 @@ func TestWorktreeIsolationAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Path == b.Path || a.Branch == b.Branch || a.Base != c.Base {
+	if a.Path == b.Path || a.WorktreeBranchRef == b.WorktreeBranchRef || a.BaseCommit != c.BaseCommit {
 		t.Fatal("allocation identity mixed")
 	}
 	for path, text := range map[string]string{a.Path: "task-a", b.Path: "task-b"} {
@@ -60,7 +60,7 @@ func TestWorktreeIsolationAndReopen(t *testing.T) {
 	if err != nil || reopened != a {
 		t.Fatalf("reopen: %+v %v", reopened, err)
 	}
-	for path, want := range map[string]string{a.Path: "task-a", b.Path: "task-b", c.Repository: "base"} {
+	for path, want := range map[string]string{a.Path: "task-a", b.Path: "task-b", c.GitRepository: "base"} {
 		got, err := os.ReadFile(filepath.Join(path, "source.txt"))
 		if err != nil || string(got) != want {
 			t.Fatalf("isolation %s: %s %v", path, got, err)
@@ -90,7 +90,7 @@ func TestWorktreeForeignAndIncompleteAllocation(t *testing.T) {
 				}
 			}
 			if state == "git-without-receipt" {
-				worktreeGit(t, c.Repository, "worktree", "add", "--lock", "--reason", r.Owner, "-b", r.Branch[len("refs/heads/"):], r.Path, r.Base)
+				worktreeGit(t, c.GitRepository, "worktree", "add", "--lock", "--reason", r.Owner, "-b", r.WorktreeBranchRef[len("refs/heads/"):], r.Path, r.BaseCommit)
 			}
 			if _, err = AllocateWorktree(ctx, c, port); err == nil {
 				t.Fatal("unreceipted directory adopted")

@@ -147,7 +147,7 @@ func (s *Store) QueryLaneMessages(ctx context.Context, lane LaneRef, run AgentRu
 
 // Freeze even an empty inbox once per invocation. New arrivals wait for a later
 // invocation; crash/replay cannot assign them to an already dispatched request.
-// Only the sequential native loop calls this, after the previous turn settles.
+// Only the sequential Agent loop calls this, after the previous turn settles.
 func (s *Store) bindLaneMessages(ctx context.Context, lane LaneRef, run AgentRunID, invocation string) (out []LaneMessageReceipt, err error) {
 	if !validKey(invocation) {
 		return nil, ErrConflict
@@ -180,7 +180,7 @@ func (s *Store) bindLaneMessages(ctx context.Context, lane LaneRef, run AgentRun
 	return
 }
 
-func (e *AgentExecutor) dispatchNativeInbox(ctx context.Context, c LoopCommand, input *InvocationRequest, dispatch NativeInvocationDispatch, prepare func(context.Context, *InvocationRequest) error) (string, error) {
+func (e *AgentExecutor) dispatchInvocationInbox(ctx context.Context, c LoopCommand, input *InvocationRequest, dispatch InvocationDispatch, prepare func(context.Context, *InvocationRequest) error) (string, error) {
 	if err := e.store.appendLaneMessageInput(ctx, c, input); err != nil {
 		return "", err
 	}

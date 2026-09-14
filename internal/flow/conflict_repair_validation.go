@@ -24,7 +24,7 @@ func validateConflictRepairGraph(g ExecutionGraph) error {
 
 func validateRepairPolicyDefinition(p ConflictRepairPolicy) error {
 	for _, ref := range []string{p.PolicyReference, p.ScopeReference, p.AuthorityReference, p.BudgetReference} {
-		if !validIntegrationTarget(ref) {
+		if !validIntegrationKey(ref) {
 			return ErrConflictRepair
 		}
 	}
@@ -105,7 +105,7 @@ func repairHeadBinding(c ConflictRepairCommand, n IntegrationConflictNotificatio
 }
 
 func validateRepairSource(c ConflictRepairCommand, n IntegrationConflictNotification, g ExecutionGraph) error {
-	if n.Project != c.Project || n.Goal != c.Goal || n.Task != c.Task || n.Identity != c.Notification || n.Target != c.Target || g.Development.IntegrationTarget != c.Target {
+	if n.Project != c.Project || n.Goal != c.Goal || n.Task != c.Task || n.Identity != c.Notification || n.IntegrationGitTargetKey != c.Target || g.Development.IntegrationGitTargetKey != c.Target {
 		return ErrConflictRepair
 	}
 	if n.Revision != c.SourceRevision || g.Revision != c.ExpectedRevision {

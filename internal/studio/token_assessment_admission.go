@@ -18,5 +18,5 @@ func (e *AgentExecutor) admitTokenAssessment(ctx context.Context, c LoopCommand,
 	if err != nil || replay {
 		return err
 	}
-	return e.store.nativeExecutionReady(ctx, c)
+	return e.store.invocationExecutionReady(ctx, c)
 }

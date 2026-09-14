@@ -59,7 +59,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 		for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish, flow.DevelopmentFix} {
 			next := b
 			next.Execution.Scratch = scratch
-			next.Development = &DevelopmentBinding{Stage: stage, Repository: source, Target: target, WorktreeRoot: root}
+			next.Development = &DevelopmentBinding{Stage: stage, GitRepository: source, IntegrationGitTarget: target, WorktreeRoot: root}
 			if stage == flow.DevelopmentReview {
 				next.Crew.Agent, next.Crew.Tools = crew.AgentID(crew.RoleReviewer), []crew.ToolID{"workspace.read"}
 			}

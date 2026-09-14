@@ -35,7 +35,7 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	}
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
-		Development: &ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}}
+		Development: &ProjectDevelopmentConfig{GitRepository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	api.Development.ProcessTools = process
 	for _, set := range configure {
 		set(&api)
@@ -95,7 +95,7 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 		t.Fatal("ordinary registration did not create one Task")
 	}
 	bundle := list.Goals[0].Bundle
-	if bundle.Tasks[0].Graph.Development.IntegrationTarget != f.server.handler.config.Development.Target.Key {
+	if bundle.Tasks[0].Graph.Development.IntegrationGitTargetKey != f.server.handler.config.Development.IntegrationGitTarget.RepositoryRefKey {
 		t.Fatal("authored Graph did not bind the trusted integration target")
 	}
 	waitProductCompletion(t, f, bundle)
@@ -107,15 +107,15 @@ func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := ProjectDevelopmentConfig{Repository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), Target: target, GoExecutable: goPath}
+	p := ProjectDevelopmentConfig{GitRepository: repo, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}
 	if err := validateProjectDevelopment(&p); err != nil {
 		t.Fatal(err)
 	}
-	p.Target.Identity = "changed"
+	p.IntegrationGitTarget.Identity = "changed"
 	if err := validateProjectDevelopment(&p); err == nil {
 		t.Fatal("replacement target was silently re-pinned")
 	}
-	p.Target = target
+	p.IntegrationGitTarget = target
 	c := DevelopmentSessionConfig{Capacity: 1, API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
 	if err := validateSessionConfig(c); err == nil {
 		t.Fatal("two authoritative binding sources accepted")

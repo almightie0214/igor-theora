@@ -50,7 +50,7 @@ func PrepareIntegrationArtifact(ctx context.Context, q flow.ExecutionRequest, c 
 		}
 		e := failure.Evidence
 		normalized := flow.IntegrationConflictEvidence{
-			PreparationRun: q.RunID, TargetRef: e.TargetRef, Head: e.Head,
+			PreparationRun: q.RunID, IntegrationBranchRef: e.IntegrationBranchRef, Head: e.Head,
 			ImplementationCommit: e.ImplementationCommit, MergeBases: e.MergeBases,
 			Strategy: e.Strategy, Effect: e.Effect,
 			Reference: flow.ConflictReference{Object: failure.Reference.Object, Digest: failure.Reference.Digest},

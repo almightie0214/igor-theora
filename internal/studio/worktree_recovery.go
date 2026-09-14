@@ -40,7 +40,7 @@ func ReadWorktreeIntent(ctx context.Context, repo, root string, origin WorktreeO
 	if err = json.Unmarshal(raw, &intent); err != nil {
 		return intent, err
 	}
-	expected, _, err := planWorktree(ctx, WorktreeCommand{Origin: origin, Repository: repo, Root: root, Base: intent.Base})
+	expected, _, err := planWorktree(ctx, WorktreeCommand{Origin: origin, GitRepository: repo, Root: root, BaseCommit: intent.BaseCommit})
 	if err != nil {
 		return WorktreeReceipt{}, err
 	}
@@ -57,7 +57,7 @@ func ReadWorktreeIntent(ctx context.Context, repo, root string, origin WorktreeO
 func RecoverWorktreeAllocation(ctx context.Context, intent WorktreeReceipt, port WorktreeLeasePort) (WorktreeReceipt, error) {
 	worktreeRecovery.Lock()
 	defer worktreeRecovery.Unlock()
-	r, err := ReadWorktreeIntent(ctx, intent.Repository, filepath.Dir(filepath.Dir(intent.Path)), intent.Origin)
+	r, err := ReadWorktreeIntent(ctx, intent.GitRepository, filepath.Dir(filepath.Dir(intent.Path)), intent.Origin)
 	if err != nil || r != intent {
 		return WorktreeReceipt{}, errors.Join(ErrConflict, err)
 	}
@@ -126,34 +126,34 @@ func completeUnregisteredWorktree(ctx context.Context, r WorktreeReceipt) error 
 	if err = rejectSymbolicWorktreeBranch(ctx, r); err != nil {
 		return err
 	}
-	registrations, err := worktreeCommand(ctx, r.Repository, "worktree", "list", "--porcelain", "-z")
+	registrations, err := worktreeCommand(ctx, r.GitRepository, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return err
 	}
 	for _, field := range strings.Split(registrations, "\x00") {
-		if field == "branch "+r.Branch || field == "worktree "+filepath.ToSlash(r.Path) {
+		if field == "branch "+r.WorktreeBranchRef || field == "worktree "+filepath.ToSlash(r.Path) {
 			return ErrConflict
 		}
 	}
-	refs, err := worktreeCommand(ctx, r.Repository, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", r.Branch)
+	refs, err := worktreeCommand(ctx, r.GitRepository, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", r.WorktreeBranchRef)
 	if err != nil {
 		return err
 	}
 	args := []string{"worktree", "add", "--lock", "--reason", r.Owner}
 	if refs == "" {
-		args = append(args, "-b", strings.TrimPrefix(r.Branch, "refs/heads/"), "--", path, r.Base)
+		args = append(args, "-b", strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"), "--", path, r.BaseCommit)
 	} else {
-		if strings.TrimSpace(refs) != r.Branch+" "+r.Base {
+		if strings.TrimSpace(refs) != r.WorktreeBranchRef+" "+r.BaseCommit {
 			return ErrConflict
 		}
-		args = append(args, "--", path, strings.TrimPrefix(r.Branch, "refs/heads/"))
+		args = append(args, "--", path, strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"))
 	}
-	_, err = worktreeCommand(ctx, r.Repository, args...)
+	_, err = worktreeCommand(ctx, r.GitRepository, args...)
 	return err
 }
 
 func rejectSymbolicWorktreeBranch(ctx context.Context, r WorktreeReceipt) error {
-	_, err := worktreeCommand(ctx, r.Repository, "symbolic-ref", "-q", r.Branch)
+	_, err := worktreeCommand(ctx, r.GitRepository, "symbolic-ref", "-q", r.WorktreeBranchRef)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return nil

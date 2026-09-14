@@ -92,7 +92,7 @@ func validateConflictWorkspace(ctx context.Context, c ConflictFixCommand, a FixA
 	if err := c.Lease.Validate(ctx, w.Origin, w.Path); err != nil {
 		return err
 	}
-	expected, slot, err := planWorktree(ctx, WorktreeCommand{Origin: w.Origin, Repository: w.Repository, Root: filepath.Dir(filepath.Dir(w.Path)), Base: w.Base})
+	expected, slot, err := planWorktree(ctx, WorktreeCommand{Origin: w.Origin, GitRepository: w.GitRepository, Root: filepath.Dir(filepath.Dir(w.Path)), BaseCommit: w.BaseCommit})
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func conflictImplementation(ctx context.Context, c ConflictFixCommand, a FixAssi
 	if json.Unmarshal(c.Fix.Request.Material.Inputs["implementation"].Payload, &ref) != nil {
 		return ImplementationArtifact{}, ErrConflict
 	}
-	previous, err := ReadImplementation(ctx, c.Workspace.Repository, ref)
+	previous, err := ReadImplementation(ctx, c.Workspace.GitRepository, ref)
 	if err != nil {
 		return previous, err
 	}
@@ -162,18 +162,18 @@ func CaptureConflictImplementation(ctx context.Context, c ConflictFixCommand, co
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	if _, err = worktreeCommand(ctx, c.Workspace.Repository, "merge-base", "--is-ancestor", previous.Commit, commit); err != nil {
+	if _, err = worktreeCommand(ctx, c.Workspace.GitRepository, "merge-base", "--is-ancestor", previous.Commit, commit); err != nil {
 		return ImplementationReference{}, err
 	}
 	ref, err := CaptureImplementation(ctx, ImplementationCommand{Worktree: c.Workspace, Commit: commit}, c.Lease)
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact, err := ReadImplementation(ctx, c.Workspace.Repository, ref)
+	artifact, err := ReadImplementation(ctx, c.Workspace.GitRepository, ref)
 	if err != nil {
 		return ImplementationReference{}, err
 	}
 	q := c.Fix.Request
 	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: c.Workspace.Owner}
-	return retainImplementation(ctx, c.Workspace.Repository, artifact)
+	return retainImplementation(ctx, c.Workspace.GitRepository, artifact)
 }

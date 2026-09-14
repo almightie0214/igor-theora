@@ -83,5 +83,5 @@ func conflictProposalPayload(output flow.ArtifactOutput, material flow.ConflictA
 
 func proposalMatchesSource(p crew.RepairProposal, m flow.ConflictAnalysisMaterial) bool {
 	n, e := m.Source, m.Source.Evidence
-	return p.SourceNotification == n.Identity && p.ExpectedRevision == m.ExpectedRevision.Revision && p.Target == n.Target && p.Head == e.Head && p.Implementation == e.ImplementationCommit && slices.Equal(p.MergeBases, e.MergeBases) && p.EvidenceReference == e.Reference.Object && p.EffectState == e.Effect
+	return p.SourceNotification == n.Identity && p.ExpectedRevision == m.ExpectedRevision.Revision && p.Target == n.IntegrationGitTargetKey && p.Head == e.Head && p.Implementation == e.ImplementationCommit && slices.Equal(p.MergeBases, e.MergeBases) && p.EvidenceReference == e.Reference.Object && p.EffectState == e.Effect
 }

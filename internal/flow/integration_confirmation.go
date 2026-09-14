@@ -12,11 +12,11 @@ import (
 // never by a model result. The binding includes reviewed H/M/tree and candidate.
 // It proves the target effect, not workspace cleanup or provider termination.
 type IntegrationConfirmationEvidence struct {
-	Intent, Reservation, RunID      string
-	Epoch                           int64
-	ClaimToken                      string
-	Binding                         ReviewBinding
-	Target, TargetRef, ObservedHead string
+	Intent, Reservation, RunID                                  string
+	Epoch                                                       int64
+	ClaimToken                                                  string
+	Binding                                                     ReviewBinding
+	IntegrationGitTargetKey, IntegrationBranchRef, ObservedHead string
 }
 
 type ConfirmIntegrationCommand struct {
@@ -96,7 +96,7 @@ func confirmationIntent(ctx context.Context, tx *sql.Tx, c ConfirmIntegrationCom
 	if e.RunID != q.RunID || e.Epoch != q.Epoch || e.ClaimToken != q.ClaimToken {
 		return i, ErrStaleRun
 	}
-	if e.Reservation != i.Reservation || e.Binding != i.Candidate.Binding || e.Target != i.Candidate.Target || e.TargetRef != i.Candidate.TargetRef || e.ObservedHead != i.Candidate.Binding.Commit {
+	if e.Reservation != i.Reservation || e.Binding != i.Candidate.Binding || e.IntegrationGitTargetKey != i.Candidate.IntegrationGitTargetKey || e.IntegrationBranchRef != i.Candidate.IntegrationBranchRef || e.ObservedHead != i.Candidate.Binding.Commit {
 		return i, ErrInvalidResult
 	}
 	return i, nil

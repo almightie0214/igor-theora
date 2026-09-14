@@ -108,9 +108,9 @@ func rejectLostAssignedImplementation(t *testing.T, rt *bridgeRuntime, q flow.Ex
 	head := developmentGit(t, w.Path, "rev-parse", "HEAD")
 	// This is an isolated disposable fixture checkout; retained commit objects
 	// permit restoring it after demonstrating loss of assigned implementation.
-	developmentGit(t, w.Path, "reset", "--hard", w.Base)
+	developmentGit(t, w.Path, "reset", "--hard", w.BaseCommit)
 	defer developmentGit(t, w.Path, "reset", "--hard", head)
-	_, err := rt.agents.store.CaptureFixImplementation(context.Background(), m, w, w.Base, rt.agents.developmentLease(q, w.Origin))
+	_, err := rt.agents.store.CaptureFixImplementation(context.Background(), m, w, w.BaseCommit, rt.agents.developmentLease(q, w.Origin))
 	if err == nil {
 		t.Fatal("Fix accepted allocation base without assigned implementation")
 	}

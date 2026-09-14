@@ -69,10 +69,10 @@ func (a *agentRuntime) conflictDevelopmentWorkspace(ctx context.Context, q flow.
 	if err := developmentInput(m, "implementation", &ref); err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
-	previous, err := studio.ReadImplementation(ctx, b.Development.Repository, ref)
+	previous, err := studio.ReadImplementation(ctx, b.Development.GitRepository, ref)
 	if err != nil {
 		return studio.WorktreeReceipt{}, err
 	}
 	origin := developmentOrigin(q)
-	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: origin, Repository: b.Development.Repository, Root: b.Development.WorktreeRoot, Base: previous.Commit}, a.developmentLease(q, origin))
+	return studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: origin, GitRepository: b.Development.GitRepository, Root: b.Development.WorktreeRoot, BaseCommit: previous.Commit}, a.developmentLease(q, origin))
 }

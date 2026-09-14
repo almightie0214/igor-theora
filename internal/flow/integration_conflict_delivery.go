@@ -74,7 +74,7 @@ func (r Root) AcknowledgeIntegrationConflict(ctx context.Context, c AcknowledgeI
 	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
 		return out, err
 	}
-	if !validIntegrationTarget(c.Identity) || !validIntegrationTarget(c.Incident) {
+	if !validIntegrationKey(c.Identity) || !validIntegrationKey(c.Incident) {
 		return out, ErrInvalidResult
 	}
 	digest := commandDigest("integration_conflict_ack", c)

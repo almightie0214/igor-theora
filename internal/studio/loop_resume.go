@@ -189,7 +189,7 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	}
 	r.ContextView = view.ID
 	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true}
-	r, err = e.executeNativeLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishNativeLoop, composer.prepare)
+	r, err = e.executeAgentLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishAgentLoop, composer.prepare)
 	return r, true, err
 }
 

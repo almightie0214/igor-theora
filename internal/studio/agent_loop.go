@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-// NativeInvocationDispatch is a trusted composition port: it reserves and
+// InvocationDispatch is a trusted composition port: it reserves and
 // dispatches the exact request through the bounded executor, returning its durable
 // dispatch identity. It must not implement retry or execute local Tools.
-type NativeInvocationDispatch func(context.Context, InvocationRequest) (string, error)
+type InvocationDispatch func(context.Context, InvocationRequest) (string, error)
 
-// ExecuteNative keeps the existing per-Run restart fence and progress policy.
+// ExecutePreparedRun keeps the existing per-Run restart fence and progress policy.
 // Route/context/grant preparation belongs to composition, not this portable loop.
-func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch NativeInvocationDispatch) (r LoopResult, err error) {
+func (e *AgentExecutor) ExecutePreparedRun(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch InvocationDispatch) (r LoopResult, err error) {
 	if c.CodexComposition {
 		return r, ErrConflict
 	}
@@ -25,7 +25,7 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 	if err = validateInvocationRequest(input); err != nil {
 		return r, err
 	}
-	if err = e.store.authorizeNativeRequest(ctx, c.Lane, c.Run, input); err != nil {
+	if err = e.store.authorizeInvocationRequest(ctx, c.Lane, c.Run, input); err != nil {
 		return r, err
 	}
 	m, err := e.store.Manifest(ctx, c.Lane, c.Run)
@@ -45,11 +45,11 @@ func (e *AgentExecutor) ExecuteNative(ctx context.Context, c LoopCommand, input 
 	if err != nil || !fresh {
 		return r, err
 	}
-	return e.executeNativeLoop(ctx, c, m, input, dispatch, r, e.finishNativeLoop, nil)
+	return e.executeAgentLoop(ctx, c, m, input, dispatch, r, e.finishAgentLoop, nil)
 }
 
 // The caller owns the durable loop/budget fence and exact request binding.
-func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch NativeInvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error, prepare func(context.Context, *InvocationRequest) error) (r LoopResult, err error) {
+func (e *AgentExecutor) executeAgentLoop(ctx context.Context, c LoopCommand, m RunManifest, input InvocationRequest, dispatch InvocationDispatch, initial LoopResult, finish func(context.Context, LoopCommand, *LoopResult) error, prepare func(context.Context, *InvocationRequest) error) (r LoopResult, err error) {
 	r = initial
 	ctx = e.loopContext(ctx, c)
 	caller := ctx
@@ -60,7 +60,7 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 	if r.ContextView == "" {
 		r.ContextView = m.Admission.ContextView
 	}
-	if err := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); err != nil {
+	if err := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); err != nil {
 		return r, err
 	}
 	p := newProgressTracker(c.Progress, r.ContextView)
@@ -69,7 +69,7 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 	}
 	defer func() {
 		if r.Outcome != "waiting" {
-			if saveErr := e.store.recordCodexElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
+			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
 				err = saveErr
 				return
@@ -83,11 +83,11 @@ func (e *AgentExecutor) executeNativeLoop(ctx context.Context, c LoopCommand, m 
 		}
 	}()
 	ctx = withWorkspaceObservation(ctx)
-	err = e.runNativeTurns(ctx, c, input, dispatch, p, &r, prepare)
+	err = e.runAgentTurns(ctx, c, input, dispatch, p, &r, prepare)
 	return r, err
 }
 
-func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch NativeInvocationDispatch, p *progressTracker, r *LoopResult, prepare func(context.Context, *InvocationRequest) error) (err error) {
+func (e *AgentExecutor) runAgentTurns(ctx context.Context, c LoopCommand, input InvocationRequest, dispatch InvocationDispatch, p *progressTracker, r *LoopResult, prepare func(context.Context, *InvocationRequest) error) (err error) {
 	for {
 		if err = ctx.Err(); err != nil {
 			r.Outcome = "cancelled"
@@ -101,7 +101,7 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 		}
 		r.InvocationOrdinal++
 		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal)
-		id, callErr := e.dispatchNativeInbox(ctx, c, &input, dispatch, prepare)
+		id, callErr := e.dispatchInvocationInbox(ctx, c, &input, dispatch, prepare)
 		if id != "" {
 			r.Dispatches = append(r.Dispatches, id)
 		}
@@ -109,22 +109,22 @@ func (e *AgentExecutor) runNativeTurns(ctx context.Context, c LoopCommand, input
 			continue
 		}
 		if callErr != nil {
-			return e.nativeCallFailure(ctx, c, input, id, callErr, r)
+			return e.handleInvocationCallFailure(ctx, c, input, id, callErr, r)
 		}
-		turn, turnErr := e.store.consumeNativeResponse(ctx, c, input, id)
+		turn, turnErr := e.store.consumeInvocationResponse(ctx, c, input, id)
 		if turnErr != nil {
 			return turnErr
 		}
-		if err = e.observeNativeTurn(ctx, c, input.ID, turn, p, r); err != nil {
+		if err = e.observeInvocationTurn(ctx, c, input.ID, turn, p, r); err != nil {
 			return err
 		}
-		if finished, err := e.advanceNativeInput(ctx, c, &input, turn, r); finished || err != nil {
+		if finished, err := e.advanceInvocationInput(ctx, c, &input, turn, r); finished || err != nil {
 			return err
 		}
 	}
 }
 
-func (e *AgentExecutor) advanceNativeInput(ctx context.Context, c LoopCommand, input *InvocationRequest, turn NativeTurn, r *LoopResult) (bool, error) {
+func (e *AgentExecutor) advanceInvocationInput(ctx context.Context, c LoopCommand, input *InvocationRequest, turn InvocationTurn, r *LoopResult) (bool, error) {
 	input.Content = append(input.Content, turn.Content...)
 	input.Private = append(input.Private, turn.Private...)
 	if turn.Output != nil {
@@ -137,7 +137,7 @@ func (e *AgentExecutor) advanceNativeInput(ctx context.Context, c LoopCommand, i
 	return false, nil
 }
 
-func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, invocation string, turn NativeTurn, p *progressTracker, r *LoopResult) error {
+func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand, invocation string, turn InvocationTurn, p *progressTracker, r *LoopResult) error {
 	if c.CodexComposition {
 		view, err := e.store.ContextHead(ctx, c.Lane, c.Run)
 		if err != nil {
@@ -161,7 +161,7 @@ func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, in
 		r.Calls = append(r.Calls, tool.ID)
 		p.observe(&LoopTool{Name: tool.Tool}, result)
 	}
-	if err := e.recordNativeProgress(ctx, c, invocation, p, r); err != nil {
+	if err := e.recordInvocationProgress(ctx, c, invocation, p, r); err != nil {
 		return err
 	}
 	return e.store.recordLoopBoundary(ctx, c, r, "consume")
@@ -169,7 +169,7 @@ func (e *AgentExecutor) observeNativeTurn(ctx context.Context, c LoopCommand, in
 
 // Re-read accounting written by dispatch settlement; never overwrite it with a
 // pre-dispatch in-memory budget snapshot. Interrupted executions remain fenced.
-func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *LoopResult) error {
+func (e *AgentExecutor) finishAgentLoop(ctx context.Context, c LoopCommand, r *LoopResult) error {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var raw []byte
@@ -180,7 +180,7 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	if err := json.Unmarshal(raw, &budget); err != nil {
 		return err
 	}
-	projectNativeStop(ctx, r, &budget)
+	projectAgentStop(ctx, r, &budget)
 	// A pre-dispatch stop has no work checkpoint of its own. Preserve both
 	// inherited material and its origin until this Run observes a completed step.
 	if r.Progress.Step != 0 {
@@ -201,14 +201,14 @@ func (e *AgentExecutor) finishNativeLoop(ctx context.Context, c LoopCommand, r *
 	return e.store.saveLoop(persist, r)
 }
 
-func (e *AgentExecutor) nativeCallFailure(ctx context.Context, c LoopCommand, input InvocationRequest, id string, cause error, r *LoopResult) error {
+func (e *AgentExecutor) handleInvocationCallFailure(ctx context.Context, c LoopCommand, input InvocationRequest, id string, cause error, r *LoopResult) error {
 	if c.CodexComposition {
 		return e.store.suspendLoop(ctx, c, input, r, cause)
 	}
-	return e.parkNativeContext(ctx, c, input, cause, r)
+	return e.parkInvocationContext(ctx, c, input, cause, r)
 }
 
-func projectNativeStop(ctx context.Context, r *LoopResult, budget *BudgetSummary) {
+func projectAgentStop(ctx context.Context, r *LoopResult, budget *BudgetSummary) {
 	// Caller cancellation is not permission to seal an execution.
 	if ctx.Err() != nil {
 		r.Outcome = "interrupted"
@@ -218,10 +218,10 @@ func projectNativeStop(ctx context.Context, r *LoopResult, budget *BudgetSummary
 		budget.Reason = r.Budget.Reason
 		budget.TokenAssessment = r.Budget.TokenAssessment
 		budget.RemainingWork = r.Budget.RemainingWork
-		budget.Resumable = nativeBudgetSettled(*budget)
+		budget.Resumable = runBudgetSettled(*budget)
 	}
 	if r.Outcome == string(ContextCapacityExceeded) {
 		budget.Reason = r.Outcome
-		budget.Resumable = nativeBudgetSettled(*budget)
+		budget.Resumable = runBudgetSettled(*budget)
 	}
 }

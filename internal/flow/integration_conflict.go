@@ -18,25 +18,25 @@ type ConflictReference struct {
 // model output. Effect describes that retained observation; EffectState on the
 // notification separately records Flow's settlement (ack cannot reconcile it).
 type IntegrationConflictEvidence struct {
-	PreparationRun                        string
-	TargetRef, Head, ImplementationCommit string
-	MergeBases                            []string
-	Strategy, Effect                      string
-	Reference                             ConflictReference
+	PreparationRun                                   string
+	IntegrationBranchRef, Head, ImplementationCommit string
+	MergeBases                                       []string
+	Strategy, Effect                                 string
+	Reference                                        ConflictReference
 }
 
 type IntegrationConflictNotification struct {
-	Identity            string
-	Project             ProjectKey
-	Goal                GoalID
-	Task                TaskID
-	Node                NodeID
-	RunID, ResultID     string
-	Revision            GraphRevision
-	Reservation, Target string
-	Evidence            IntegrationConflictEvidence
-	EffectState         string
-	Receipt             *IntegrationConflictReceipt `json:",omitempty"`
+	Identity                             string
+	Project                              ProjectKey
+	Goal                                 GoalID
+	Task                                 TaskID
+	Node                                 NodeID
+	RunID, ResultID                      string
+	Revision                             GraphRevision
+	Reservation, IntegrationGitTargetKey string
+	Evidence                             IntegrationConflictEvidence
+	EffectState                          string
+	Receipt                              *IntegrationConflictReceipt `json:",omitempty"`
 }
 
 // Decode before any write, including the unknown-effect path where ordinary
@@ -62,7 +62,7 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	// Target-less development templates predate integration admission and cannot
 	// publish. Keep their existing semantic park; only target-managed paths enter
 	// this outbox and require the normalized conflict contract.
-	if task.Graph.Development.IntegrationTarget == "" {
+	if task.Graph.Development.IntegrationGitTargetKey == "" {
 		return nil, nil
 	}
 	if c.Class != "success" && c.Class != "effect_unknown" {
@@ -80,7 +80,7 @@ func prepareIntegrationConflict(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return nil, ErrStaleRun
 	}
 	digest := commandDigest("integration_conflict", []string{string(q.Project), q.RunID, c.ResultID})
-	return &IntegrationConflictNotification{Identity: hex.EncodeToString(digest[:]), Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, ResultID: c.ResultID, Revision: q.ExecutionGraph, Reservation: entry.Identity, Target: entry.Target, Evidence: e, EffectState: c.EffectState}, nil
+	return &IntegrationConflictNotification{Identity: hex.EncodeToString(digest[:]), Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, ResultID: c.ResultID, Revision: q.ExecutionGraph, Reservation: entry.Identity, IntegrationGitTargetKey: entry.IntegrationGitTargetKey, Evidence: e, EffectState: c.EffectState}, nil
 }
 
 func decodeConflictArtifact(q ExecutionRequest, c SettleCommand) (IntegrationConflictEvidence, error) {
@@ -144,12 +144,12 @@ func validConflictEvidence(e IntegrationConflictEvidence) bool {
 			return false
 		}
 	}
-	for _, text := range []string{e.Strategy, e.Reference.Object, e.TargetRef} {
-		if !validIntegrationTarget(text) {
+	for _, text := range []string{e.Strategy, e.Reference.Object, e.IntegrationBranchRef} {
+		if !validIntegrationKey(text) {
 			return false
 		}
 	}
-	return strings.HasPrefix(e.TargetRef, "refs/heads/") && (e.Effect == "quarantined" || e.Effect == "unknown" || e.Effect == "settled")
+	return strings.HasPrefix(e.IntegrationBranchRef, "refs/heads/") && (e.Effect == "quarantined" || e.Effect == "unknown" || e.Effect == "settled")
 }
 
 func persistIntegrationConflict(ctx context.Context, tx *sql.Tx, n *IntegrationConflictNotification, next *GoalBundle) error {

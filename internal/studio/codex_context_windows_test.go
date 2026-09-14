@@ -41,7 +41,7 @@ func TestCodexEstimatedContextProtectedResume(t *testing.T) {
 	}
 }
 
-func TestCodexNativeLoopUsesExactProtectedRequest(t *testing.T) {
+func TestCodexAgentLoopUsesExactProtectedRequest(t *testing.T) {
 	s, c, reserve := productionRouteFixture(t)
 	ctx := context.Background()
 	calls := 0
@@ -73,7 +73,7 @@ func TestCodexNativeLoopUsesExactProtectedRequest(t *testing.T) {
 		return out.Dispatch, err
 	}
 	a := NewAgentExecutor(s, ReservationPort{})
-	result, err := a.ExecuteNative(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production-test", WindowSteps: 2}}, c.Request, dispatch)
+	result, err := a.ExecutePreparedRun(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "production-test", WindowSteps: 2}}, c.Request, dispatch)
 	if err != nil || result.Outcome != "completed" || calls != 2 {
 		t.Fatalf("exact protected native loop: %s calls=%d err=%v", result.Outcome, calls, err)
 	}

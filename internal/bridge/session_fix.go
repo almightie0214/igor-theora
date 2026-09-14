@@ -50,10 +50,10 @@ func (s *developmentSession) bindWorkSession(ctx context.Context, q flow.Executi
 	if err != nil {
 		return b, err
 	}
-	if w.Repository != b.Development.Repository {
+	if w.GitRepository != b.Development.GitRepository {
 		return b, studio.ErrConflict
 	}
-	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, OperationKeys: []string{w.Repository}}); err != nil {
+	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, OperationKeys: []string{w.GitRepository}}); err != nil {
 		return b, err
 	}
 	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)

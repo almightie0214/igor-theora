@@ -16,21 +16,21 @@ func TestCandidateRejectsOwnTargetCaseAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.TargetRef = "refs/heads/studio/" + strings.ToUpper(strings.TrimPrefix(r.Branch, "refs/heads/studio/"))
-	before, err := worktreeCommand(ctx, r.Repository, "rev-parse", "--verify", c.TargetRef)
+	c.IntegrationBranchRef = "refs/heads/studio/" + strings.ToUpper(strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/studio/"))
+	before, err := worktreeCommand(ctx, r.GitRepository, "rev-parse", "--verify", c.IntegrationBranchRef)
 	if err != nil && runtime.GOOS != "windows" {
 		t.Skip("filesystem does not resolve case aliases")
 	}
-	if err != nil || before != c.Workspace.Base {
+	if err != nil || before != c.Workspace.BaseCommit {
 		t.Fatal("case alias fixture did not resolve H", before, err)
 	}
 	if _, err = PrepareCandidate(ctx, c, port); err == nil {
 		t.Error("own-target case alias accepted")
 	}
-	if after := strings.TrimSpace(worktreeGit(t, r.Repository, "rev-parse", c.TargetRef)); after != before {
+	if after := strings.TrimSpace(worktreeGit(t, r.GitRepository, "rev-parse", c.IntegrationBranchRef)); after != before {
 		t.Error("published case alias moved", after)
 	}
-	assertCandidateFailureRefs(t, r.Repository, before)
+	assertCandidateFailureRefs(t, r.GitRepository, before)
 }
 
 func TestCandidateAmbientAttributesCannotResolveConflict(t *testing.T) {
@@ -41,29 +41,29 @@ func TestCandidateAmbientAttributesCannotResolveConflict(t *testing.T) {
 			if _, err := PrepareCandidate(context.Background(), c, port); err == nil {
 				t.Error("unrecorded ambient attributes resolved conflict")
 			}
-			assertCandidateFailureRefs(t, c.Workspace.Repository, c.Workspace.Base)
+			assertCandidateFailureRefs(t, c.Workspace.GitRepository, c.Workspace.BaseCommit)
 		})
 	}
 }
 
 func TestCandidateTrackedAttributesRemainMergeInput(t *testing.T) {
 	c, port, _ := candidateFixture(t, "conflict")
-	candidateWrite(t, c.Workspace.Repository, ".gitattributes", "source.txt merge=union\n")
-	candidateCommit(t, c.Workspace.Repository)
-	c.Workspace.Base = strings.TrimSpace(worktreeGit(t, c.Workspace.Repository, "rev-parse", "HEAD"))
-	c.Target = candidateTargetFixture(t, c.Workspace.Repository, c.TargetRef)
+	candidateWrite(t, c.Workspace.GitRepository, ".gitattributes", "source.txt merge=union\n")
+	candidateCommit(t, c.Workspace.GitRepository)
+	c.Workspace.BaseCommit = strings.TrimSpace(worktreeGit(t, c.Workspace.GitRepository, "rev-parse", "HEAD"))
+	c.IntegrationGitTarget = candidateTargetFixture(t, c.Workspace.GitRepository, c.IntegrationBranchRef)
 	ref, err := PrepareCandidate(context.Background(), c, port)
 	if err != nil {
 		t.Fatal("tracked merge policy rejected", err)
 	}
-	a, err := ReadCandidate(context.Background(), c.Workspace.Repository, ref)
+	a, err := ReadCandidate(context.Background(), c.Workspace.GitRepository, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := worktreeGit(t, c.Workspace.Repository, "show", a.Commit+":.gitattributes"); got != "source.txt merge=union\n" {
+	if got := worktreeGit(t, c.Workspace.GitRepository, "show", a.Commit+":.gitattributes"); got != "source.txt merge=union\n" {
 		t.Fatal("tracked policy not retained", got)
 	}
-	content := worktreeGit(t, c.Workspace.Repository, "show", a.Commit+":source.txt")
+	content := worktreeGit(t, c.Workspace.GitRepository, "show", a.Commit+":source.txt")
 	if !strings.Contains(content, "target conflict") || !strings.Contains(content, "implementation") {
 		t.Fatal("tracked union semantics lost", content)
 	}
@@ -75,7 +75,7 @@ func candidateAmbientAttributes(t *testing.T, c CandidateCommand, implementation
 	path := filepath.Join(root, "attributes")
 	switch kind {
 	case "configured":
-		worktreeGit(t, c.Workspace.Repository, "config", "core.attributesFile", path)
+		worktreeGit(t, c.Workspace.GitRepository, "config", "core.attributesFile", path)
 	case "global":
 		// Both defaults are isolated; never touch the user's actual attributes.
 		t.Setenv("HOME", root)

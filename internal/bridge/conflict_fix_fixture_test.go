@@ -36,7 +36,7 @@ func conflictResultAssignment(t *testing.T, r flow.Root, mode flow.ConflictRepai
 		t.Fatal(err)
 	}
 	raw, _ = json.Marshal(implementation)
-	repair := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "incident", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: analysis.Revision, Target: n.Target, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Action: mode, Reason: "policy_authorized"}
+	repair := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "incident", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: analysis.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Action: mode, Reason: "policy_authorized"}
 	// The retained implementation producer is the seed Run in this adapter fixture.
 	repair.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: out.AcceptedRun, PreviousRun: "previous-studio", PreviousNodeRun: previous, ImplementationDigest: sha256.Sum256(raw)}}
 	raw, _ = json.Marshal(repair)
@@ -65,7 +65,7 @@ func conflictResultBundle() flow.GoalBundle {
 		edges = append(edges, e)
 	}
 	g.Edges = edges
-	g.Development.IntegrationTarget = "repo:refs/heads/main"
+	g.Development.IntegrationGitTargetKey = "repo:refs/heads/main"
 	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{ExecutorKey: "analysis", BudgetReference: "budget", MaxAnalyses: 1, Retry: flow.RetryPolicy{Revision: 1, OnExhausted: flow.ExhaustedPark}}
 	g.Development.ConflictRepair = &flow.ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}}
 	return b
@@ -81,12 +81,12 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	}
 	approveFlowFixture(t, r, b.Project)
 	q := harnessClaim(t, r, "seed")
-	old, err := studio.ReadImplementation(ctx, candidate.Workspace.Repository, candidate.Implementation)
+	old, err := studio.ReadImplementation(ctx, candidate.Workspace.GitRepository, candidate.Implementation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	origin := studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-	w, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: origin, Repository: candidate.Workspace.Repository, Root: candidate.Workspace.Root, Base: old.Commit}, port)
+	w, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: origin, GitRepository: candidate.Workspace.GitRepository, Root: candidate.Workspace.Root, BaseCommit: old.Commit}, port)
 	if err != nil {
 		t.Fatal(err)
 	}

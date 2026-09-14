@@ -31,7 +31,7 @@ func nativeFinalStream() string {
 	return out.String()
 }
 
-func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
+func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 	s, c := nativeHTTPFixture(t)
 	ctx := context.Background()
 	count := 0
@@ -61,7 +61,7 @@ func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := s.ConsumeNativeTurn(ctx, c.Lane, c.Run, first.Dispatch)
+	turn, err := s.ConsumeInvocationTurn(ctx, c.Lane, c.Run, first.Dispatch)
 	if err != nil || turn.Output != nil {
 		t.Fatalf("turn: %+v %v", turn, err)
 	}
@@ -69,7 +69,7 @@ func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := reopened.ConsumeNativeTurn(ctx, c.Lane, c.Run, first.Dispatch)
+	replay, err := reopened.ConsumeInvocationTurn(ctx, c.Lane, c.Run, first.Dispatch)
 	if err != nil || len(replay.Content) != len(turn.Content) {
 		t.Fatal("receipt replay", err)
 	}
@@ -90,13 +90,13 @@ func TestNativeLocalHTTPToolResultSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	final, err := s.ConsumeNativeTurn(ctx, c.Lane, c.Run, second.Dispatch)
+	final, err := s.ConsumeInvocationTurn(ctx, c.Lane, c.Run, second.Dispatch)
 	if err != nil || final.Output == nil || final.Output.Verdict != "pass" || count != 2 {
 		t.Fatalf("final %+v %v count=%d", final, err, count)
 	}
 }
 
-func TestNativeAuthorityRejectsHiddenAndChangedSchema(t *testing.T) {
+func TestInvocationToolAuthorityRejectsHiddenAndChangedSchema(t *testing.T) {
 	s, c := nativeHTTPFixture(t)
 	ctx := context.Background()
 	for _, tools := range [][]InvocationToolDefinition{
@@ -105,11 +105,11 @@ func TestNativeAuthorityRejectsHiddenAndChangedSchema(t *testing.T) {
 	} {
 		request := c.Request
 		request.Tools = tools
-		if err := s.authorizeNativeRequest(ctx, c.Lane, c.Run, request); err == nil {
+		if err := s.authorizeInvocationRequest(ctx, c.Lane, c.Run, request); err == nil {
 			t.Fatal("authority/schema bypass")
 		}
 	}
-	if _, err := s.NativeTools(ctx, LaneRef{}, c.Run); err == nil {
+	if _, err := s.InvocationTools(ctx, LaneRef{}, c.Run); err == nil {
 		t.Fatal("foreign lane")
 	}
 }

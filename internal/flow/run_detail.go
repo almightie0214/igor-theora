@@ -122,9 +122,9 @@ func publicArtifactEvidence(kind string, raw []byte) (any, error) {
 			return nil, err
 		}
 		return struct {
-			Intent, Reservation, RunID, TargetRef, ObservedHead string
-			Binding                                             ReviewBinding
-		}{value.Intent, value.Reservation, value.RunID, value.TargetRef, value.ObservedHead, publicReviewBinding(value.Binding)}, nil
+			Intent, Reservation, RunID, IntegrationBranchRef, ObservedHead string
+			Binding                                                        ReviewBinding
+		}{value.Intent, value.Reservation, value.RunID, value.IntegrationBranchRef, value.ObservedHead, publicReviewBinding(value.Binding)}, nil
 	default:
 		return nil, nil
 	}

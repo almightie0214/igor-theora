@@ -22,15 +22,15 @@ func TestDevelopmentFullTask(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	b.Development = &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
-	q := developmentClaim(t, rt, "implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.Key))
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	if receipt := executeDevelopmentFixture(t, rt, q, b); len(receipt.Artifacts) != 1 {
 		t.Fatal(receipt)
 	}
 	candidate := reviewDevelopmentFixture(t, rt, b, "first")
 	b.Development.Stage = flow.DevelopmentPublish
 	bundle = currentDevelopmentBundle(t, rt)
-	q = developmentClaim(t, rt, "publish", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.Key))
+	q = developmentClaim(t, rt, "publish", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	assertDevelopmentPublished(t, rt, repo, base, target, candidate)
 }
@@ -54,7 +54,7 @@ func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target stu
 	for _, p := range bundle.Tasks[0].Graph.Nodes[0].Outputs {
 		value := p.Name
 		if p.Name == "target" {
-			value = target.Key
+			value = target.RepositoryRefKey
 		}
 		raw, _ := json.Marshal(value)
 		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)})
@@ -78,10 +78,10 @@ func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, i
 	d := b.Development
 	d.Stage, d.WorktreeRoot = flow.DevelopmentPrepare, t.TempDir()
 	bundle := currentDevelopmentBundle(t, rt)
-	q := developmentClaim(t, rt, id+"-prepare", developmentResources(bundle, d.WorktreeRoot, d.Repository, d.Target.Key))
+	q := developmentClaim(t, rt, id+"-prepare", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	d.Stage = flow.DevelopmentGate
-	q = developmentClaim(t, rt, id+"-gate", developmentResources(bundle, d.WorktreeRoot, d.Repository, d.Target.Key))
+	q = developmentClaim(t, rt, id+"-gate", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
 	material, err := rt.root.flow.ReadClaimMaterial(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, i
 	if err = developmentInput(material, "preparation", &envelope); err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := studio.ReadCandidate(context.Background(), d.Repository, *envelope.Candidate)
+	candidate, err := studio.ReadCandidate(context.Background(), d.GitRepository, *envelope.Candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func assertDevelopmentPublished(t *testing.T, rt *bridgeRuntime, repo, base stri
 	if err != nil || state.Tasks["task"] != flow.TaskSucceeded {
 		t.Fatal(state, err)
 	}
-	if developmentGit(t, target.Repository, "rev-parse", target.Ref) != candidate.Commit || developmentGit(t, repo, "rev-parse", "HEAD") != base {
+	if developmentGit(t, target.GitRepository, "rev-parse", target.BranchRef) != candidate.Commit || developmentGit(t, repo, "rev-parse", "HEAD") != base {
 		t.Fatal("publication/source identity")
 	}
 	t.Logf("C/H/M lineage H=%s M=%s tree=%s prepare=%s", candidate.Head, candidate.Commit, candidate.Tree, candidate.Preparation.RunID)
@@ -177,8 +177,8 @@ func TestDevelopmentNestedParents(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, _, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	b.Development = &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
-	q := developmentClaim(t, rt, "nested-implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.Key))
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "nested-implement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	if receipt := executeDevelopmentFixture(t, rt, q, b); len(receipt.Artifacts) != 1 {
 		t.Fatal(receipt)
 	}

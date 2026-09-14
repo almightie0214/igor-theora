@@ -62,7 +62,7 @@ func (a *agentRuntime) captureConflictResult(ctx context.Context, q flow.Executi
 	if err != nil {
 		return c, err
 	}
-	implementation, err := studio.ReadImplementation(ctx, b.RepairWorkspace.Repository, submitted)
+	implementation, err := studio.ReadImplementation(ctx, b.RepairWorkspace.GitRepository, submitted)
 	if err != nil {
 		return c, err
 	}

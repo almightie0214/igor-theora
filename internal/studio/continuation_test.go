@@ -96,7 +96,7 @@ func contextInvocationFixture(t *testing.T, s *Store, c SelectionCommand, text s
 	r.RouteRevision = "catalog-account-a"
 	r.OutputContract = "findings_and_verdict"
 	r.Required = []Capability{Text, NativeTools}
-	r.Tools, err = s.NativeTools(context.Background(), c.Lane, c.Run)
+	r.Tools, err = s.InvocationTools(context.Background(), c.Lane, c.Run)
 	if err != nil {
 		t.Fatal(err)
 	}

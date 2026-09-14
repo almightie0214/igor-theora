@@ -74,7 +74,7 @@ func repairSourceBudget(ctx context.Context, tx *sql.Tx, m RunManifest) (out Bud
 	if result.Run != m.ID || result.ManifestDigest != m.Digest || result.Budget == nil {
 		return out, false, ErrConflict
 	}
-	settled = nativeBudgetSettled(out) && nativeBudgetSettled(*result.Budget) && result.Outcome != "interrupted" && result.Outcome != string(EffectUnknown)
+	settled = runBudgetSettled(out) && runBudgetSettled(*result.Budget) && result.Outcome != "interrupted" && result.Outcome != string(EffectUnknown)
 	return
 }
 

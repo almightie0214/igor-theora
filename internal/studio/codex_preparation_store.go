@@ -24,7 +24,7 @@ func (s *Store) bindCodexLoop(ctx context.Context, c LoopCommand, v ContextView)
 	if v.State != "ready" || v.Invocation == nil || v.CommonDigest == nil || c.NativeRequestDigest != "" {
 		return c, ErrConflict
 	}
-	if err := s.authorizeNativeRequest(ctx, c.Lane, c.Run, *v.Invocation); err != nil {
+	if err := s.authorizeInvocationRequest(ctx, c.Lane, c.Run, *v.Invocation); err != nil {
 		return c, err
 	}
 	next.NativeRequestDigest = fmt.Sprintf("%x", *v.CommonDigest)

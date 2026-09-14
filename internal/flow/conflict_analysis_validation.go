@@ -14,7 +14,7 @@ func validateConflictAnalysisAdmission(ctx context.Context, tx *sql.Tx, c Reques
 		return ErrRevisionConflict
 	}
 	p := g.Development.ConflictAnalysis
-	if p == nil || p.BudgetReference != c.BudgetReference || n.EffectState != "settled" || g.Development.IntegrationTarget != n.Target {
+	if p == nil || p.BudgetReference != c.BudgetReference || n.EffectState != "settled" || g.Development.IntegrationGitTargetKey != n.IntegrationGitTargetKey {
 		return ErrConflictAnalysis
 	}
 	if err := validateAnalysisSource(n, g, s); err != nil {
@@ -70,7 +70,7 @@ func validateAnalysisEffects(ctx context.Context, tx *sql.Tx, n IntegrationConfl
 		return ErrConflictAnalysis
 	}
 	var reserved bool
-	if err := tx.QueryRowContext(ctx, `SELECT (reserved OR EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=flow_integration_queue.identity)) FROM flow_integration_queue WHERE identity=? AND project=? AND task_id=? AND target=? AND prepare_node=?`, n.Reservation, n.Project, n.Task, n.Target, n.Node).Scan(&reserved); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT (reserved OR EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=flow_integration_queue.identity)) FROM flow_integration_queue WHERE identity=? AND project=? AND task_id=? AND integration_git_target_key=? AND prepare_node=?`, n.Reservation, n.Project, n.Task, n.IntegrationGitTargetKey, n.Node).Scan(&reserved); err != nil {
 		return err
 	}
 	if !reserved {
@@ -117,7 +117,7 @@ func validateConflictAnalysisGraph(g ExecutionGraph) error {
 		p = g.Development.ConflictAnalysis
 	}
 	if p != nil {
-		if !validIntegrationTarget(p.ExecutorKey) || !validIntegrationTarget(p.BudgetReference) || p.MaxAnalyses == 0 {
+		if !validIntegrationKey(p.ExecutorKey) || !validIntegrationKey(p.BudgetReference) || p.MaxAnalyses == 0 {
 			return ErrConflictAnalysis
 		}
 		if err := validatePolicy(&p.Retry, "conflict_analysis.retry"); err != nil {

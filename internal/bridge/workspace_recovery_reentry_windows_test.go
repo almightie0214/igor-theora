@@ -19,7 +19,7 @@ func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	b.Development.Stage = flow.DevelopmentPrepare
 	b.Development.WorktreeRoot = t.TempDir()
 	bundle := currentDevelopmentBundle(t, s.rt)
-	resources := developmentResources(bundle, b.Development.WorktreeRoot, b.Development.Repository, b.Development.Target.Key)
+	resources := developmentResources(bundle, b.Development.WorktreeRoot, b.Development.GitRepository, b.Development.IntegrationGitTarget.RepositoryRefKey)
 	prepare := developmentClaim(t, s.rt, "prepare-after-recovery", resources)
 	executeDevelopmentFixture(t, s.rt, prepare, b)
 	gate := developmentClaim(t, s.rt, "gate-after-recovery", resources)

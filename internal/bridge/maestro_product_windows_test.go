@@ -76,7 +76,7 @@ func startProductMaestroPeer(t *testing.T, session []byte, observed ...io.Writer
 func publishConflictProductTask(t *testing.T, f *sessionFixture) flow.GoalBundle {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("e7", 32), Title: "bounded conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "repair source", Content: "modify source.txt and preserve the checker"}}}
-	c, fields := authorGoal(draft, f.target.Key, f.session.API.AuthorityRevision)
+	c, fields := authorGoal(draft, f.target.RepositoryRefKey, f.session.API.AuthorityRevision)
 	if len(fields) != 0 {
 		t.Fatal(fields)
 	}
@@ -102,7 +102,7 @@ func publishConflictProductTask(t *testing.T, f *sessionFixture) flow.GoalBundle
 func installConflictProductModel(t *testing.T, f *sessionFixture) {
 	t.Helper()
 	change := t.TempDir()
-	developmentGit(t, change, "clone", "--no-local", f.target.Repository, ".")
+	developmentGit(t, change, "clone", "--no-local", f.target.GitRepository, ".")
 	if err := os.WriteFile(filepath.Join(change, "source.txt"), []byte("target change\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func installConflictProductModel(t *testing.T, f *sessionFixture) {
 			done = done || item.Type == "function_call_output"
 		}
 		if !done {
-			moved.Do(func() { developmentGit(t, change, "push", f.target.Repository, "HEAD:refs/heads/main") })
+			moved.Do(func() { developmentGit(t, change, "push", f.target.GitRepository, "HEAD:refs/heads/main") })
 			args, _ := json.Marshal(map[string]any{"files": []studio.PatchFile{{Path: "source.txt", Operation: "update", Hunks: []studio.PatchHunk{{Old: "base", New: "implementation change"}}}}})
 			fmt.Fprint(w, developmentStream("", "workspace_patch", string(args)))
 			return
@@ -169,7 +169,7 @@ func serveProductRepairAdvice(t *testing.T, f *sessionFixture, w http.ResponseWr
 	}
 	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause-repair-observation", ExpectedScopeRevision: 1, Paused: true, Reason: "observe decision before Fix dispatch"}, nil)
 	e := n.Evidence
-	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "resolve original conflict", SourceNotification: n.Identity, ExpectedRevision: material.ExpectedRevision.Revision, Target: n.Target, Head: e.Head, Implementation: e.ImplementationCommit, MergeBases: e.MergeBases, EvidenceReference: e.Reference.Object, EffectState: e.Effect, Action: crew.RepairOriginalImplementer, Rationale: "within original Task and available owner authority"}
+	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "resolve original conflict", SourceNotification: n.Identity, ExpectedRevision: material.ExpectedRevision.Revision, Target: n.IntegrationGitTargetKey, Head: e.Head, Implementation: e.ImplementationCommit, MergeBases: e.MergeBases, EvidenceReference: e.Reference.Object, EffectState: e.Effect, Action: crew.RepairOriginalImplementer, Rationale: "within original Task and available owner authority"}
 	body, _ := json.Marshal(p)
 	fmt.Fprint(w, developmentStream(string(body), "", ""))
 }

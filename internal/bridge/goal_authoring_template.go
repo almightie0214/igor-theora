@@ -7,7 +7,7 @@ import "github.com/almightie0214/igor-theora/internal/flow"
 // bind its input/stage executors before the separately approved scope can run.
 func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1, SchemaVersion: 1},
-		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationTarget: target}}
+		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: target}}
 	policy := flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	if target != "" {
 		g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{ExecutorKey: "development.conflict-analysis", BudgetReference: "development-conflict-analysis", MaxAnalyses: 3, Retry: policy}

@@ -46,7 +46,7 @@ func reviewerFixtureSource(t *testing.T, source string) (*Store, ReviewerCommand
 	admission.Origin.NodeRun.Material.TaskObjective = "implementer-rationale"
 	admission.Origin.NodeRun.Material.Node = json.RawMessage(`{"ID":"n","private":"implementer-private"}`)
 	return s, ReviewerCommand{Request: *admission.Origin.NodeRun, Crew: admission.Crew, Budget: admission.Budget,
-		Repository: gate.Workspace.Repository, Candidate: gate.Candidate, Gate: ref,
+		Repository: gate.Workspace.GitRepository, Candidate: gate.Candidate, Gate: ref,
 		Specification: "review task", Acceptance: "preserve source", SourcePaths: []string{"source.txt"}, Scratch: candidateTempDir(t)}
 }
 

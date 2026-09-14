@@ -34,7 +34,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact, err := ReadImplementation(ctx, workspace.Repository, ref)
+	artifact, err := ReadImplementation(ctx, workspace.GitRepository, ref)
 	if err != nil {
 		return ImplementationReference{}, err
 	}
@@ -43,7 +43,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	return retainImplementation(ctx, workspace.Repository, artifact)
+	return retainImplementation(ctx, workspace.GitRepository, artifact)
 }
 
 func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManifest, w WorktreeReceipt, commit string) error {
@@ -56,7 +56,7 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	if err = json.Unmarshal(q.Material.Inputs["implementation"].Payload, &ref); err != nil {
 		return err
 	}
-	implementation, err := ReadImplementation(ctx, w.Repository, ref)
+	implementation, err := ReadImplementation(ctx, w.GitRepository, ref)
 	if err != nil {
 		return err
 	}

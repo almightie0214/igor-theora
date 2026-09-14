@@ -29,9 +29,9 @@ func TestIntegrationConfirmationRejectsMismatchedEvidence(t *testing.T) {
 			case "tree":
 				c.Evidence.Binding.Tree = strings.Repeat("f", 40)
 			case "target":
-				c.Evidence.Target = "other"
+				c.Evidence.IntegrationGitTargetKey = "other"
 			case "ref":
-				c.Evidence.TargetRef = "refs/heads/other"
+				c.Evidence.IntegrationBranchRef = "refs/heads/other"
 			}
 			if _, err := r.ConfirmIntegration(context.Background(), c); err == nil {
 				t.Fatal("accepted mismatched confirmation")
@@ -97,7 +97,7 @@ func TestIntegrationConfirmationPreservesParkedResultAndRejectsLateSuccess(t *te
 
 func TestIntegrationConfirmationPreservesPrivateQuarantine(t *testing.T) {
 	r, c := confirmationFixture(t)
-	resources := ExecutionResources{WritePaths: []string{"private/workspace"}, EffectKeys: []string{c.Evidence.Target}}
+	resources := ExecutionResources{WritePaths: []string{"private/workspace"}, EffectKeys: []string{c.Evidence.IntegrationGitTargetKey}}
 	if _, err := r.store.db.Exec("INSERT INTO flow_execution_resources(project,run_id,resources) VALUES(?,?,?) ON CONFLICT(project,run_id) DO UPDATE SET resources=excluded.resources", c.Project, c.Evidence.RunID, canonicalJSON(resources)); err != nil {
 		t.Fatal(err)
 	}

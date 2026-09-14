@@ -18,7 +18,7 @@ Integration target이 고정된 Graph의 Review pass는 `SettleDevelopment` 한 
 - Flow의 `Root.AdmitIntegration`이 durable intent를 commit한 직후 반환한 `IntegrationAdmission`만 `bridge.PublishAdmittedIntegration`에 전달한다. Query/replay의 `MutationAllowed=false`는 거부한다.
 - Bridge는 전달받은 admission의 mutation flag를 I/O 전에 소비한다. Trusted caller는 admission을 복사하여 재실행하거나 flag를 복원하지 않는다. 이 내부 함수는 model Tool이나 외부 API가 아니다.
 - Bridge는 reservation, target ref를 대조하고 `studio.PublishIntegrationCommand`로 변환한다. Studio는 retained candidate의 C/H/M, exact tree, Prepare provenance 및 H→M ancestry를 검증한다. Gate/verdict의 수락은 Flow의 기존 admission 책임이다.
-- `IntegrationGitTarget.Key`는 Flow가 예약한 physical target key와 같아야 한다. Repository와 ref는 operator-pinned Studio 설정에서 해석하며 Task 문자열이나 mutable remote alias에서 가져오지 않는다.
+- `IntegrationGitTarget.RepositoryRefKey`는 Flow가 예약한 `IntegrationGitTargetKey`와 같아야 한다. `GitRepository`와 `BranchRef`는 operator-pinned Studio 설정에서 해석하며 Task 문자열이나 mutable remote alias에서 가져오지 않는다.
 
 ## 현재 지원 범위
 
@@ -31,7 +31,7 @@ Remote transport, 자동 target 초기화, credential 선택은 지원하지 않
 ## 실제 target H와 local object staging
 
 1. Trusted composition은 운영자가 승인한 exact physical path/ref/key로 `PinIntegrationGitTarget`을 호출한다. 반환된 `IntegrationGitTarget.Identity`는 filesystem directory identity이며 설정에 보존하여 reopen에서도 재사용한다. 교체된 경로를 자동 re-pin하지 않는다. 모델 입력·환경 변수·Git remote alias는 경로 권한이 아니다.
-2. Target preparation reservation 아래 `ObserveIntegrationHead`로 실제 direct ref의 H를 읽는다. `CandidateCommand.Target`에 같은 pin을, `Workspace.Base`에 관측한 exact H를 넣는다. `TargetRef`도 pin의 ref와 일치해야 한다. 구형 source-ref 입력 fallback은 없다.
+2. Target preparation reservation 아래 `ObserveIntegrationHead`로 실제 direct ref의 H를 읽는다. `CandidateCommand.IntegrationGitTarget`에 같은 pin을, `Workspace.BaseCommit`에 관측한 exact H를 넣는다. `IntegrationBranchRef`도 pin의 `BranchRef`와 일치해야 한다. 구형 source-ref 입력 fallback은 없다.
 3. `PrepareCandidate`는 source·target 분리와 H를 검증하고 workspace lease 확인 뒤 H의 complete reachable objects를 target에서 source로 가져온다. 전송 전후 H·physical identity를 대조한다. H가 source에 없어도 정상이며 source main을 움직이지 않는다. 새 Prepare checkout에서 기존 Git merge 정책으로 M을 계산하고, 완료 전에 실제 target을 재검증한다. Head 변경은 error/재준비 경로이며 같은 미완료 Run을 reset하지 않는다.
 4. `CandidateArtifact`에는 기존 C/H/M/tree/provenance와 함께 source physical identity 및 전체 target pin이 봉인된다. `StageIntegrationCandidate`는 이 Artifact와 trusted source/target 설정을 대조하고 exact M을 target으로 전송한다. 호출자는 target 예약·source lease를 보유하고 직렬화한다. 전후 direct ref가 H 그대로인지 확인하고 target의 exact commit/tree/object closure를 검증한다.
 5. 전송은 `pack-objects --stdout --revs`와 `index-pack --stdin --strict --keep` 사이의 local OS pipe만 사용한다. Remote protocol·fetch·refspec·credential 경로가 없고 어느 ref도 이동하지 않는다. Shallow/promisor/alternate object store와 object/pack directory alias를 거부한다. Fsynced kept pack은 checkout/ref 생성 전 GC에서도 객체를 보존한다. 자동 keep 삭제·GC cleanup API는 없다.
@@ -83,6 +83,6 @@ Bridge 개발 dispatcher는 위 원자 Review 정산과 pinned target 설정·�
 
 ## 검증
 
-`TestCandidateUsesActualTargetAndStagesNewMerge`는 target에만 있는 외부 H, 생성 전 target에 없던 M의 staging, H0→M1→M2의 연속 게시·exact reconciliation과 source ref H0 보존을 검증한다. `TestIntegrationStaging*`, `TestIntegrationTargetReplacementAndSourceAlias`, `TestIntegrationTransportMissingObjectsAndPartialPack`, `TestCandidateHeadChangesAfterObservation`은 pin/binding 오류, 교체·linked alias, 취소·부분 pack·누락 객체, 외부 head 변경 및 unknown fence를 검증한다.
+`TestCandidateUsesActualTargetAndStagesNewMerge`는 target에만 있는 외부 H, 생성 전 target에 없던 M의 staging, H0→M1→M2의 연속 게시·exact reconciliation과 source ref H0 보존을 검증한다. `TestIntegrationStaging*`, `TestIntegrationGitTargetReplacementAndSourceAlias`, `TestIntegrationTransportMissingObjectsAndPartialPack`, `TestCandidateHeadChangesAfterObservation`은 pin/binding 오류, 교체·linked alias, 취소·부분 pack·누락 객체, 외부 head 변경 및 unknown fence를 검증한다.
 
 Windows native Git fixture를 `TestPublishIntegration*`에서 실행한다. Fast-forward, 3-way exact M, no-op, stale head, validation 뒤 direct/symbolic ref 경합, prepared lock 중 writer 차단, admission/tree/provenance 오류와 commit 응답 유실을 확인한다. `TestPublishAdmission*`은 Bridge의 flag 소비와 reservation/ref binding을 검증한다. 기존 `TestIntegrationIntent*`가 Flow의 durable admission/replay 규칙을 고정한다. `TestReconcileIntegration*`은 응답/result 유실 뒤 반복 확인, no-op, crash fence 보존, 같은 tree의 다른 commit 거부와 mutation 없는 unknown 반환을 확인한다. `TestReconcileIntent*`는 durable intent의 원래 Run 보존과 잘못된 reservation/target/ref 거부를 검증한다. Flow/Bridge의 `TestIntegrationConfirmation*`은 next 조기 claim 금지, no-op의 전체 stage 검증, 동시 중복·reopen·receipt 직전 rollback, 원래 terminal result 보존, 새 Run/forged evidence 거부, private quarantine 보존, fatal failure 전파 뒤 confirmation 거부 및 outstanding call의 quarantine/reconciliation을 검증한다.

@@ -34,7 +34,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 		}
 		if !abort {
 			// Actual source Tools must settle before their history can be replayed.
-			turn, err := s.ConsumeNativeTurn(context.Background(), c.Lane, c.Run, out.Dispatch)
+			turn, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, out.Dispatch)
 			if err != nil {
 				t.Fatal(err)
 			}

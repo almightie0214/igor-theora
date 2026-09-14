@@ -24,14 +24,14 @@ func incompleteWorktree(t *testing.T, state string) (WorktreeReceipt, WorktreeLe
 		t.Fatal(err)
 	}
 	if state == "branch" {
-		worktreeGit(t, c.Repository, "branch", strings.TrimPrefix(r.Branch, "refs/heads/"), r.Base)
+		worktreeGit(t, c.GitRepository, "branch", strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"), r.BaseCommit)
 	}
 	if state == "registered" {
 		path, err := worktreeAddPath(r)
 		if err != nil {
 			t.Fatal(err)
 		}
-		worktreeGit(t, c.Repository, "worktree", "add", "--lock", "--reason", r.Owner, "-b", strings.TrimPrefix(r.Branch, "refs/heads/"), path, r.Base)
+		worktreeGit(t, c.GitRepository, "worktree", "add", "--lock", "--reason", r.Owner, "-b", strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"), path, r.BaseCommit)
 	}
 	return r, lease
 }
@@ -54,7 +54,7 @@ func TestWorktreeRecoveryRetainsOriginalAllocation(t *testing.T) {
 				}
 			}
 			got, err := RecoverWorktreeAllocation(context.Background(), r, lease)
-			if err != nil || got.Path != r.Path || got.Branch != r.Branch || got.Origin != r.Origin {
+			if err != nil || got.Path != r.Path || got.WorktreeBranchRef != r.WorktreeBranchRef || got.Origin != r.Origin {
 				t.Fatal(got, err)
 			}
 			again, err := RecoverWorktreeAllocation(context.Background(), r, lease)
@@ -68,7 +68,7 @@ func TestWorktreeRecoveryRetainsOriginalAllocation(t *testing.T) {
 			if state == "registered" {
 				assertRecoveredDirtyFiles(t, r.Path)
 			}
-			list := worktreeGit(t, r.Repository, "worktree", "list", "--porcelain")
+			list := worktreeGit(t, r.GitRepository, "worktree", "list", "--porcelain")
 			if strings.Count(list, "worktree ") != 2 {
 				t.Fatal("duplicate checkout", list)
 			}
@@ -115,9 +115,9 @@ func TestWorktreeRecoveryRejectsForeignOrLive(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "branch-elsewhere":
-				worktreeGit(t, r.Repository, "worktree", "add", filepath.Join(candidateTempDir(t), "elsewhere"), strings.TrimPrefix(r.Branch, "refs/heads/"))
+				worktreeGit(t, r.GitRepository, "worktree", "add", filepath.Join(candidateTempDir(t), "elsewhere"), strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"))
 			case "changed-branch":
-				worktreeGit(t, r.Repository, "symbolic-ref", r.Branch, "refs/heads/other")
+				worktreeGit(t, r.GitRepository, "symbolic-ref", r.WorktreeBranchRef, "refs/heads/other")
 			case "changed-intent":
 				r.Origin.ClaimToken = "foreign"
 			}

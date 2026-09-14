@@ -16,13 +16,13 @@ import (
 func repairFixture(t *testing.T) (*ConflictIncidents, *conflictPeer, RepairAssessment, crew.RepairProposal) {
 	t.Helper()
 	s, _, peer := incidentFixture(t)
-	peer.n.Target = "local/main"
+	peer.n.IntegrationGitTargetKey = "local/main"
 	peer.n.Evidence = flow.IntegrationConflictEvidence{Head: strings.Repeat("a", 40), ImplementationCommit: strings.Repeat("b", 40), MergeBases: []string{strings.Repeat("c", 40)}, Reference: flow.ConflictReference{Object: "conflict-object", Digest: sha256.Sum256([]byte("conflict"))}, Effect: "ended"}
 	if err := s.Reconcile(context.Background(), peer, "p"); err != nil {
 		t.Fatal(err)
 	}
-	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "local conflict", SourceNotification: "source", ExpectedRevision: 2, Target: peer.n.Target, Head: peer.n.Evidence.Head, Implementation: peer.n.Evidence.ImplementationCommit, MergeBases: peer.n.Evidence.MergeBases, EvidenceReference: "conflict-object", EffectState: "ended", Action: crew.RepairOriginalImplementer, Rationale: "preserve existing behavior"}
-	a := RepairAssessment{Project: "p", Goal: "g", Task: "t", Notification: "source", Revision: peer.revision, Target: peer.n.Target, Head: peer.n.Evidence.Head, EffectsSettled: true, PolicyReference: "repair-policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", RemainingRepairs: 2, WithinScope: true, Allowed: []flow.ConflictRepairAction{flow.ConflictReprepare, flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}, Lineage: flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "analysis-run", PreviousRun: "studio-implementation", PreviousNodeRun: "flow-implementation", ImplementationDigest: sha256.Sum256([]byte("implementation"))}}
+	p := crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "local conflict", SourceNotification: "source", ExpectedRevision: 2, Target: peer.n.IntegrationGitTargetKey, Head: peer.n.Evidence.Head, Implementation: peer.n.Evidence.ImplementationCommit, MergeBases: peer.n.Evidence.MergeBases, EvidenceReference: "conflict-object", EffectState: "ended", Action: crew.RepairOriginalImplementer, Rationale: "preserve existing behavior"}
+	a := RepairAssessment{Project: "p", Goal: "g", Task: "t", Notification: "source", Revision: peer.revision, Target: peer.n.IntegrationGitTargetKey, Head: peer.n.Evidence.Head, EffectsSettled: true, PolicyReference: "repair-policy/v1", ScopeReference: "scope/v1", AuthorityReference: "authority/v1", BudgetReference: "budget/v1", RemainingRepairs: 2, WithinScope: true, Allowed: []flow.ConflictRepairAction{flow.ConflictReprepare, flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}, Lineage: flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "analysis-run", PreviousRun: "studio-implementation", PreviousNodeRun: "flow-implementation", ImplementationDigest: sha256.Sum256([]byte("implementation"))}}
 	a.BudgetAvailable = true
 	setRepairProposal(t, peer, p)
 	return s, peer, a, p

@@ -20,7 +20,7 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 	rt, b := developmentRuntimeFixture(t)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
-	b.Development = &DevelopmentBinding{Repository: repo, Target: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
 	b.Execution.Scratch = t.TempDir()
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: bundle.Tasks[0].ID, Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}
 	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{Tasks: []DevelopmentTaskConfig{c}}}
@@ -53,7 +53,7 @@ func workspaceRecoveryFixture(t *testing.T, before ...func(*bridgeRuntime, flow.
 		return nil
 	}}
 	err = rt.agents.withDevelopmentEffect(ctx, q, repo, "workspace", func() (bool, error) {
-		_, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), Repository: repo, Root: b.Development.WorktreeRoot, Base: base}, port)
+		_, err := studio.AllocateWorktree(ctx, studio.WorktreeCommand{Origin: developmentOrigin(q), GitRepository: repo, Root: b.Development.WorktreeRoot, BaseCommit: base}, port)
 		return false, err
 	})
 	if err == nil {
@@ -81,7 +81,7 @@ func TestDevelopmentWorkspaceRecoverySameTask(t *testing.T) {
 				t.Fatal(err)
 			}
 			if state == "branch" {
-				developmentGit(t, intent.Repository, "worktree", "remove", "--force", "--force", intent.Path)
+				developmentGit(t, intent.GitRepository, "worktree", "remove", "--force", "--force", intent.Path)
 			} else {
 				if err = os.WriteFile(filepath.Join(intent.Path, "retained.txt"), []byte("preserved\n"), 0600); err != nil {
 					t.Fatal(err)
@@ -143,11 +143,11 @@ func TestDevelopmentWorkspaceRecoveryRejectsOtherEffectsAndScope(t *testing.T) {
 	if err = s.rt.root.flow.ValidateWorkspaceRecovery(ctx, bad, intent.Path); err == nil {
 		t.Fatal("foreign claim authorized")
 	}
-	s.config.Tasks[0].Stages[flow.DevelopmentImplement].Development.Repository = t.TempDir()
+	s.config.Tasks[0].Stages[flow.DevelopmentImplement].Development.GitRepository = t.TempDir()
 	if _, err = s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}); err == nil {
 		t.Fatal("changed repository recovered")
 	}
-	b.Development.Repository = intent.Repository
+	b.Development.GitRepository = intent.GitRepository
 	state, err := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.RunID)
 	if err != nil || state.Run.SlotState != "quarantined" {
 		t.Fatal(state, err)

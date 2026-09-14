@@ -94,13 +94,13 @@ func ReadCandidate(ctx context.Context, repo string, ref CandidateReference) (Ca
 }
 
 func validateCandidateIdentity(ctx context.Context, repo string, a CandidateArtifact) error {
-	if !exactGitOID(a.Head) || !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || a.Strategy != CandidateStrategy || a.GitVersion == "" || !strings.HasPrefix(a.TargetRef, "refs/heads/") {
+	if !exactGitOID(a.Head) || !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || a.Strategy != CandidateStrategy || a.GitVersion == "" || !strings.HasPrefix(a.IntegrationBranchRef, "refs/heads/") {
 		return errors.New("invalid candidate identity")
 	}
-	if a.Target.Kind != "local" || a.Target.Key == "" || a.Target.Identity == "" || a.Target.Repository == "" || a.Target.Ref != a.TargetRef || a.SourceRepository == "" || a.SourceIdentity == "" {
+	if a.IntegrationGitTarget.Kind != "local" || a.IntegrationGitTarget.RepositoryRefKey == "" || a.IntegrationGitTarget.Identity == "" || a.IntegrationGitTarget.GitRepository == "" || a.IntegrationGitTarget.BranchRef != a.IntegrationBranchRef || a.SourceGitRepository == "" || a.SourceIdentity == "" {
 		return errors.New("candidate physical repository binding required")
 	}
-	_, err := worktreeCommand(ctx, repo, "check-ref-format", a.TargetRef)
+	_, err := worktreeCommand(ctx, repo, "check-ref-format", a.IntegrationBranchRef)
 	return err
 }
 

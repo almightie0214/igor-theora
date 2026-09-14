@@ -30,7 +30,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	if c.Request.Scope.Provider != route.Provider || c.Request.Scope.Model != route.Model || c.Checkpoint == "" || c.RemainingWork == "" {
 		return ContextView{}, ErrConflict
 	}
-	if err = s.authorizeNativeRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
+	if err = s.authorizeInvocationRequest(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return ContextView{}, err
 	}
 	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {

@@ -16,10 +16,10 @@ func delegationFixture(t *testing.T) (*Store, ProcessCaller, ProcessDelegationCo
 	admission := manifestFixture(t, s)
 	caller, approval := profileApprovalCommand()
 	root := t.TempDir()
-	scope := ProcessDelegationScope{Goal: "g", Task: "t", IntentDigest: [32]byte{1}, Repository: t.TempDir(), WorktreeRoot: root, ScratchRoot: root, GoExecutable: filepath.Join(root, "go.exe"), Target: IntegrationGitTarget{Key: "target", Identity: "pinned"}, Kinds: []string{"gate"}}
+	scope := ProcessDelegationScope{Goal: "g", Task: "t", IntentDigest: [32]byte{1}, GitRepository: t.TempDir(), WorktreeRoot: root, ScratchRoot: root, GoExecutable: filepath.Join(root, "go.exe"), IntegrationGitTarget: IntegrationGitTarget{RepositoryRefKey: "target", Identity: "pinned"}, Kinds: []string{"gate"}}
 	approval.ScopeDigest = ProcessDelegationScopeDigest(scope)
 	execution := ExecutionScope{Workspace: root, Scratch: root, Profile: approval.Profile, Platform: approval.Platform, Revision: approval.ProfileRevision}
-	gate := StructuralGateCommand{Workspace: WorktreeReceipt{Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "t"}, Repository: scope.Repository, Path: root}, Execution: execution, GoExecutable: scope.GoExecutable}
+	gate := StructuralGateCommand{Workspace: WorktreeReceipt{Origin: WorktreeOrigin{Project: "p", Goal: "g", Task: "t"}, GitRepository: scope.GitRepository, Path: root}, Execution: execution, GoExecutable: scope.GoExecutable}
 	gate.Execution.ScopeDigest = StructuralGateScopeDigest(gate)
 	request := DelegatedProcessRequest{Project: "p", Command: "candidate-1", PolicyRevision: caller.PolicyRevision, Kind: "gate", Run: "gate-run", Scope: scope, Execution: gate.Execution, Gate: &gate, Crew: fixTestCrew(t, admission.Crew, "implementer")}
 	return s, caller, ProcessDelegationCommand{ApprovalCommand: approval, Scope: scope}, request
@@ -95,7 +95,7 @@ func TestProcessDelegationAuthorityBoundaries(t *testing.T) {
 			c.Gate.Execution = c.Execution
 		},
 		"repository": func(c *DelegatedProcessRequest) {
-			c.Gate.Workspace.Repository = t.TempDir()
+			c.Gate.Workspace.GitRepository = t.TempDir()
 			c.Execution.ScopeDigest = StructuralGateScopeDigest(*c.Gate)
 			c.Gate.Execution = c.Execution
 		},

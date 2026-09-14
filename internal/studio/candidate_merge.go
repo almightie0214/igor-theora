@@ -11,9 +11,9 @@ import (
 )
 
 func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, implementation ImplementationArtifact) (CandidateArtifact, error) {
-	a := CandidateArtifact{TargetRef: c.TargetRef, Head: c.Workspace.Base, Implementation: c.Implementation, Strategy: c.Strategy, Preparation: candidateProvenance(r)}
-	a.Target, a.SourceRepository = c.Target, c.Workspace.Repository
-	identity, err := validateIntegrationSource(ctx, c.Workspace.Repository, c.Target)
+	a := CandidateArtifact{IntegrationBranchRef: c.IntegrationBranchRef, Head: c.Workspace.BaseCommit, Implementation: c.Implementation, Strategy: c.Strategy, Preparation: candidateProvenance(r)}
+	a.IntegrationGitTarget, a.SourceGitRepository = c.IntegrationGitTarget, c.Workspace.GitRepository
+	identity, err := validateIntegrationSource(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget)
 	if err != nil {
 		return a, err
 	}

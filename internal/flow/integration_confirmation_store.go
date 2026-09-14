@@ -61,7 +61,7 @@ func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationI
 	// exact leases quarantined; only a target-only Git executor slot can be freed.
 	unknown = unknown || len(resources.WritePaths) > 0 || len(resources.EffectKeys) == 0
 	for _, key := range resources.EffectKeys {
-		if key != i.Candidate.Target {
+		if key != i.Candidate.IntegrationGitTargetKey {
 			unknown = true
 		}
 	}

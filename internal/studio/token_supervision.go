@@ -135,13 +135,13 @@ func (e *AgentExecutor) supervisionStop(ctx context.Context, c LoopCommand, r *L
 	if allocation.Recovery != "" {
 		b.RemainingWork = allocation.Recovery + "\n" + allocation.Plan + "\n" + allocation.Correction
 	}
-	b.Resumable = nativeBudgetSettled(b)
+	b.Resumable = runBudgetSettled(b)
 	r.Budget, r.Outcome = &b, "budget_exhausted"
 	return true, nil
 }
 
 func tokenUsage(b BudgetSummary) (*uint64, []budgetplan.Sample, error) {
-	if !nativeBudgetSettled(b) {
+	if !runBudgetSettled(b) {
 		return nil, nil, budgetplan.ErrUnknown
 	}
 	var used uint64

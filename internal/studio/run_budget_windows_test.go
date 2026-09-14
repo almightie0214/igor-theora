@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uint64, previous AgentRunID) CodexDispatchCommand {
+func preparedBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uint64, previous AgentRunID) CodexDispatchCommand {
 	t.Helper()
 	ctx := context.Background()
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -43,7 +43,7 @@ func nativeBudgetRun(t *testing.T, s *Store, c CodexDispatchCommand, attempt uin
 	return c
 }
 
-func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, settle func(context.Context, ReservationResult, DispatchEvidence) error) NativeInvocationDispatch {
+func invocationBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, settle func(context.Context, ReservationResult, DispatchEvidence) error) InvocationDispatch {
 	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: settle})
 	executor.transport.endpoint = endpoint
 	reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
@@ -69,17 +69,17 @@ func nativeBudgetDispatch(s *Store, c CodexDispatchCommand, endpoint string, set
 	}
 }
 
-func TestNativeBudgetSettlementFailureKeepsFence(t *testing.T) {
+func TestAgentLoopBudgetSettlementFailureKeepsFence(t *testing.T) {
 	s, c := nativeHTTPFixture(t)
-	c = nativeBudgetRun(t, s, c, 1, "")
+	c = preparedBudgetRun(t, s, c, 1, "")
 	count := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { count++; fmt.Fprint(w, codecStream()) }))
 	defer server.Close()
 	ctx := context.Background()
-	dispatch := nativeBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return ErrConflict })
+	dispatch := invocationBudgetDispatch(s, c, server.URL, func(context.Context, ReservationResult, DispatchEvidence) error { return ErrConflict })
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "native-budget", WindowSteps: 2}}
 	agent := NewAgentExecutor(s, ReservationPort{})
-	result, err := agent.ExecuteNative(ctx, command, c.Request, dispatch)
+	result, err := agent.ExecutePreparedRun(ctx, command, c.Request, dispatch)
 	if err == nil || result.Outcome != "interrupted" || result.Budget.Resumable {
 		t.Fatalf("%+v %v", result, err)
 	}
@@ -87,12 +87,12 @@ func TestNativeBudgetSettlementFailureKeepsFence(t *testing.T) {
 	if err = s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&raw); err != nil || len(raw) != 0 {
 		t.Fatal("unsettled loop sealed", err)
 	}
-	if _, err = agent.ExecuteNative(ctx, command, c.Request, dispatch); err == nil || count != 1 {
+	if _, err = agent.ExecutePreparedRun(ctx, command, c.Request, dispatch); err == nil || count != 1 {
 		t.Fatal("unsettled replay", err)
 	}
-	next := nativeBudgetRun(t, s, c, 2, c.Run)
+	next := preparedBudgetRun(t, s, c, 2, c.Run)
 	command.Run = next.Run
-	if _, err = agent.ExecuteNative(ctx, command, next.Request, dispatch); err == nil || count != 1 {
+	if _, err = agent.ExecutePreparedRun(ctx, command, next.Request, dispatch); err == nil || count != 1 {
 		t.Fatal("unsettled successor", err)
 	}
 }

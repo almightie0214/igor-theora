@@ -14,7 +14,7 @@ func PrepareImplementationHead(ctx context.Context, repository string, target In
 	if err != nil {
 		return "", err
 	}
-	if err = transportIntegrationObjects(ctx, target.Repository, repository, head); err != nil {
+	if err = transportIntegrationObjects(ctx, target.GitRepository, repository, head); err != nil {
 		return "", err
 	}
 	after, err := validateIntegrationSource(ctx, repository, target)

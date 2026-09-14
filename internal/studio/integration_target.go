@@ -7,12 +7,12 @@ import (
 
 // PinIntegrationGitTarget is called only for operator-approved configuration.
 // Reopening must reuse this pin, never silently re-pin a replacement directory.
-func PinIntegrationGitTarget(ctx context.Context, key, repository, ref string) (IntegrationGitTarget, error) {
-	target := IntegrationGitTarget{Key: key, Kind: "local", Repository: repository, Ref: ref}
-	if key == "" {
+func PinIntegrationGitTarget(ctx context.Context, repositoryRefKey, gitRepository, branchRef string) (IntegrationGitTarget, error) {
+	target := IntegrationGitTarget{RepositoryRefKey: repositoryRefKey, Kind: "local", GitRepository: gitRepository, BranchRef: branchRef}
+	if repositoryRefKey == "" {
 		return target, errors.New("physical target key required")
 	}
-	identity, err := integrationDirectoryIdentity(repository)
+	identity, err := integrationDirectoryIdentity(gitRepository)
 	if err != nil {
 		return target, err
 	}
@@ -50,7 +50,7 @@ func validateIntegrationSource(ctx context.Context, repository string, target In
 	if err != nil {
 		return "", err
 	}
-	if common == target.Repository || identity == target.Identity {
+	if common == target.GitRepository || identity == target.Identity {
 		return "", errors.New("source and target must be separate physical repositories")
 	}
 	return identity, nil
@@ -59,7 +59,7 @@ func validateIntegrationSource(ctx context.Context, repository string, target In
 // Object imports precede checkout allocation, but never precede its lease check.
 func prepareIntegrationHead(ctx context.Context, c CandidateCommand, a ImplementationArtifact, port WorktreeLeasePort) error {
 	workspace := c.Workspace
-	workspace.Base = a.Commit
+	workspace.BaseCommit = a.Commit
 	planned, _, err := planWorktree(ctx, workspace)
 	if err != nil {
 		return err
@@ -70,14 +70,14 @@ func prepareIntegrationHead(ctx context.Context, c CandidateCommand, a Implement
 	if err = port.Validate(ctx, c.Workspace.Origin, planned.Path); err != nil {
 		return err
 	}
-	before, err := validateIntegrationSource(ctx, c.Workspace.Repository, c.Target)
+	before, err := validateIntegrationSource(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget)
 	if err != nil {
 		return err
 	}
-	if err = transportIntegrationObjects(ctx, c.Target.Repository, c.Workspace.Repository, c.Workspace.Base); err != nil {
+	if err = transportIntegrationObjects(ctx, c.IntegrationGitTarget.GitRepository, c.Workspace.GitRepository, c.Workspace.BaseCommit); err != nil {
 		return err
 	}
-	after, err := validateIntegrationSource(ctx, c.Workspace.Repository, c.Target)
+	after, err := validateIntegrationSource(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget)
 	if err != nil {
 		return err
 	}
@@ -88,21 +88,21 @@ func prepareIntegrationHead(ctx context.Context, c CandidateCommand, a Implement
 }
 
 func validatePreparedCandidateTarget(ctx context.Context, c CandidateCommand, a CandidateArtifact) error {
-	if err := validateIntegrationCandidateLocation(ctx, c.Workspace.Repository, c.Target, a); err != nil {
+	if err := validateIntegrationCandidateLocation(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget, a); err != nil {
 		return err
 	}
 	return validateCandidateTarget(ctx, c)
 }
 
 func validateCandidateTarget(ctx context.Context, c CandidateCommand) error {
-	if c.TargetRef != c.Target.Ref {
+	if c.IntegrationBranchRef != c.IntegrationGitTarget.BranchRef {
 		return errors.New("candidate target ref mismatch")
 	}
-	head, err := ObserveIntegrationHead(ctx, c.Target)
+	head, err := ObserveIntegrationHead(ctx, c.IntegrationGitTarget)
 	if err != nil {
 		return err
 	}
-	if head != c.Workspace.Base {
+	if head != c.Workspace.BaseCommit {
 		return errors.New("candidate target head changed; reprepare required")
 	}
 	return nil

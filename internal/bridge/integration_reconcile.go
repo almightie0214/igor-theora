@@ -16,14 +16,14 @@ func ReconcileIntegrationIntent(ctx context.Context, i flow.IntegrationIntent, t
 	if i.State != "unknown" || q.Integration == nil {
 		return studio.IntegrationPublishEvidence{}, flow.ErrStaleRun
 	}
-	if i.Reservation != q.Integration.Identity || candidate.Target != q.Integration.Target || candidate.Target != target.Key || candidate.TargetRef != target.Ref {
+	if i.Reservation != q.Integration.Identity || candidate.IntegrationGitTargetKey != q.Integration.IntegrationGitTargetKey || candidate.IntegrationGitTargetKey != target.RepositoryRefKey || candidate.IntegrationBranchRef != target.BranchRef {
 		return studio.IntegrationPublishEvidence{}, flow.ErrStaleRun
 	}
 	b := candidate.Binding
 	intent := studio.IntegrationRefIntent{
 		Identity: i.Identity, Reservation: i.Reservation,
-		Origin: studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
-		Target: candidate.Target, Ref: candidate.TargetRef, Head: b.Head, Commit: b.Commit, Tree: b.Tree,
+		Origin:                  studio.WorktreeOrigin{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken},
+		IntegrationGitTargetKey: candidate.IntegrationGitTargetKey, IntegrationBranchRef: candidate.IntegrationBranchRef, Head: b.Head, Commit: b.Commit, Tree: b.Tree,
 	}
-	return studio.ReconcileIntegration(ctx, studio.ReconcileIntegrationCommand{Target: target, Intent: intent})
+	return studio.ReconcileIntegration(ctx, studio.ReconcileIntegrationCommand{IntegrationGitTarget: target, Intent: intent})
 }

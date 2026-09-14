@@ -27,7 +27,7 @@ func decodeRepairProposal(item ConflictIncident, out flow.ConflictAnalysisQuery)
 		return p, err
 	}
 	n, e := item.Source, item.Source.Evidence
-	if p.SourceNotification != n.Identity || p.ExpectedRevision != item.Command.ExpectedRevision.Revision || p.Target != n.Target || p.Head != e.Head || p.Implementation != e.ImplementationCommit || !slices.Equal(p.MergeBases, e.MergeBases) || p.EvidenceReference != e.Reference.Object || p.EffectState != e.Effect {
+	if p.SourceNotification != n.Identity || p.ExpectedRevision != item.Command.ExpectedRevision.Revision || p.Target != n.IntegrationGitTargetKey || p.Head != e.Head || p.Implementation != e.ImplementationCommit || !slices.Equal(p.MergeBases, e.MergeBases) || p.EvidenceReference != e.Reference.Object || p.EffectState != e.Effect {
 		return p, ErrConflictIncident
 	}
 	return p, nil

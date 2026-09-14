@@ -33,16 +33,16 @@ type PreparationGitEvidence struct {
 }
 
 type PreparationFailureEvidence struct {
-	Kind, Effect, Diagnostic              string
-	TargetRef, Head, ImplementationCommit string
-	Implementation                        ImplementationReference
-	Preparation                           ImplementationProvenance
-	Workspace                             WorktreeReceipt
-	MergeBases                            []string
-	Strategy, GitVersion, ConflictTree    string
-	Conflicts                             []ConflictEntry
-	Messages                              []ConflictMessage
-	Git                                   PreparationGitEvidence
+	Kind, Effect, Diagnostic                         string
+	IntegrationBranchRef, Head, ImplementationCommit string
+	Implementation                                   ImplementationReference
+	Preparation                                      ImplementationProvenance
+	Workspace                                        WorktreeReceipt
+	MergeBases                                       []string
+	Strategy, GitVersion, ConflictTree               string
+	Conflicts                                        []ConflictEntry
+	Messages                                         []ConflictMessage
+	Git                                              PreparationGitEvidence
 }
 
 // PreparationFailure means evidence was retained successfully. The workspace and
@@ -166,7 +166,7 @@ func parseConflictMessages(fields [][]byte) ([]ConflictMessage, error) {
 }
 
 func recordPreparationFailure(ctx context.Context, c CandidateCommand, r WorktreeReceipt, a CandidateArtifact, implementation ImplementationArtifact, cause error, slot string) error {
-	e := PreparationFailureEvidence{Kind: "operational_failure", Effect: "quarantined", Diagnostic: cause.Error(), TargetRef: c.TargetRef, Head: c.Workspace.Base, ImplementationCommit: implementation.Commit, Implementation: c.Implementation, Preparation: candidateProvenance(r), Workspace: r, MergeBases: a.MergeBases, Strategy: c.Strategy, GitVersion: a.GitVersion}
+	e := PreparationFailureEvidence{Kind: "operational_failure", Effect: "quarantined", Diagnostic: cause.Error(), IntegrationBranchRef: c.IntegrationBranchRef, Head: c.Workspace.BaseCommit, ImplementationCommit: implementation.Commit, Implementation: c.Implementation, Preparation: candidateProvenance(r), Workspace: r, MergeBases: a.MergeBases, Strategy: c.Strategy, GitVersion: a.GitVersion}
 	var gitErr *preparationGitError
 	if errors.As(cause, &gitErr) {
 		e.Git = gitErr.evidence
@@ -176,7 +176,7 @@ func recordPreparationFailure(ctx context.Context, c CandidateCommand, r Worktre
 	}
 	// Retention after cancellation must not dispatch another merge. Use a bounded
 	// local-only context to seal diagnostics; failure leaves the intent quarantined.
-	ref, err := retainPreparationFailure(ctx, r.Repository, slot, e)
+	ref, err := retainPreparationFailure(ctx, r.GitRepository, slot, e)
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("retain preparation failure: %w", err))
 	}

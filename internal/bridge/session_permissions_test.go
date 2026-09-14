@@ -21,7 +21,7 @@ func permissionFixture(t *testing.T) (*LocalAPI, string, *developmentSession) {
 	if _, err := rt.root.flow.Publish(context.Background(), flow.PublishCommand{Project: "project", CommandID: "permission-fixture", Bundle: bundle}); err != nil {
 		t.Fatal(err)
 	}
-	config := DevelopmentTaskConfig{Goal: "goal", Task: "A", GoExecutable: filepath.Join(w, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: {ProcessTools: true, Execution: studio.ExecutionScope{Scratch: scratch}, Development: &DevelopmentBinding{Repository: w, WorktreeRoot: w, Target: studio.IntegrationGitTarget{Key: "target", Identity: "fixture"}}}}}
+	config := DevelopmentTaskConfig{Goal: "goal", Task: "A", GoExecutable: filepath.Join(w, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: {ProcessTools: true, Execution: studio.ExecutionScope{Scratch: scratch}, Development: &DevelopmentBinding{GitRepository: w, WorktreeRoot: w, IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "target", Identity: "fixture"}}}}}
 	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config, Tasks: []DevelopmentTaskConfig{config}}, processes: map[string]*sessionProcess{"run": {Run: "run", Goal: "goal", Task: "A", Execution: studio.ExecutionScope{Workspace: w, Scratch: scratch, ScopeDigest: [32]byte{1}, Profile: p.ID, Platform: p.Platform, Revision: p.Revision}, Profile: p}}, gates: map[string]*sessionGate{}}
 	api.developmentRoutes(s)
 	return api, token, s

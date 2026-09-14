@@ -10,8 +10,8 @@ import (
 )
 
 func TestIntegrationHeadChangeArtifactKeepsOriginalEvidence(t *testing.T) {
-	i := flow.IntegrationIntent{Identity: "intent", Reservation: "reservation", Request: flow.ExecutionRequest{Project: "p", RunID: "run"}, Candidate: flow.IntegrationCandidateEvidence{Target: "local", TargetRef: "refs/heads/main", Binding: flow.ReviewBinding{Head: "H", Commit: "M", Tree: "tree"}}}
-	e := studio.IntegrationPublishEvidence{Intent: i.Identity, Reservation: i.Reservation, Origin: studio.WorktreeOrigin{Project: "p", RunID: "run"}, Target: studio.IntegrationGitTarget{Key: "local", Ref: "refs/heads/main"}, ExpectedHead: "H", Commit: "M", Tree: "tree", ObservedHead: "new H", Outcome: "head_changed", EffectState: "not_started"}
+	i := flow.IntegrationIntent{Identity: "intent", Reservation: "reservation", Request: flow.ExecutionRequest{Project: "p", RunID: "run"}, Candidate: flow.IntegrationCandidateEvidence{IntegrationGitTargetKey: "local", IntegrationBranchRef: "refs/heads/main", Binding: flow.ReviewBinding{Head: "H", Commit: "M", Tree: "tree"}}}
+	e := studio.IntegrationPublishEvidence{Intent: i.Identity, Reservation: i.Reservation, Origin: studio.WorktreeOrigin{Project: "p", RunID: "run"}, IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "local", BranchRef: "refs/heads/main"}, ExpectedHead: "H", Commit: "M", Tree: "tree", ObservedHead: "new H", Outcome: "head_changed", EffectState: "not_started"}
 	a, err := IntegrationHeadChangeArtifact(i, e)
 	if err != nil || a.Digest != sha256.Sum256(a.Payload) {
 		t.Fatal(a, err)
@@ -31,7 +31,7 @@ func TestIntegrationHeadChangeArtifactKeepsOriginalEvidence(t *testing.T) {
 			case "late-run":
 				bad.Origin.RunID = "other"
 			case "target":
-				bad.Target.Key = "other"
+				bad.IntegrationGitTarget.RepositoryRefKey = "other"
 			case "tree":
 				bad.Tree = "other"
 			}

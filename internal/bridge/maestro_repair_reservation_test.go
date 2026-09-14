@@ -9,7 +9,7 @@ import (
 func TestRepairReleaseRejectsChangedSourceAndProposal(t *testing.T) {
 	c := flow.ConflictRepairCommand{Project: "p", Goal: "g", Task: "t", Target: "target", SourceRevision: flow.GraphRevision{ID: "graph", Revision: 2}, Incident: "incident", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}
 	c.Action, c.ExpectedHead = flow.ConflictOriginalImplementer, "original-head"
-	n := flow.IntegrationConflictNotification{Project: c.Project, Goal: c.Goal, Task: c.Task, Target: c.Target, Revision: c.SourceRevision, Receipt: &flow.IntegrationConflictReceipt{Incident: c.Incident}, EffectState: "settled", Evidence: flow.IntegrationConflictEvidence{Head: c.ExpectedHead}}
+	n := flow.IntegrationConflictNotification{Project: c.Project, Goal: c.Goal, Task: c.Task, IntegrationGitTargetKey: c.Target, Revision: c.SourceRevision, Receipt: &flow.IntegrationConflictReceipt{Incident: c.Incident}, EffectState: "settled", Evidence: flow.IntegrationConflictEvidence{Head: c.ExpectedHead}}
 	a := flow.ConflictAnalysisQuery{State: flow.NodeSucceeded, AcceptedRun: c.AnalysisRun, Proposal: &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: c.ProposalArtifact}, Digest: c.ProposalDigest}}
 	if !repairReleaseSourceMatches(c, n, a) {
 		t.Fatal("exact accepted source rejected")

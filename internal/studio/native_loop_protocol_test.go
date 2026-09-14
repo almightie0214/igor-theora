@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestNativeTurnRejectsTextToolAndUnsafeEvidence(t *testing.T) {
+func TestNativeTurnProtocolRejectsTextToolAndUnsafeEvidence(t *testing.T) {
 	for _, name := range []string{"text tool", "partial", "unknown", "schema", "hidden", "wrong terminal"} {
 		t.Run(name, func(t *testing.T) {
 			r, events := invocationFixture(), invocationEvents()
@@ -59,7 +59,7 @@ func TestNativeOtherProviderConformance(t *testing.T) {
 	}
 }
 
-func TestNativeTurnPlansCallsAndRoleSubmission(t *testing.T) {
+func TestNativeTurnProtocolPlansCallsAndRoleSubmission(t *testing.T) {
 	r, events := invocationFixture(), invocationEvents()
 	r.Tools = nativeToolDefinitions([]string{"workspace.read"})
 	calls, output, err := planNativeTurn(r, events)

@@ -4,7 +4,7 @@ import "context"
 
 // An unresolved earlier operation blocks every later turn, not just reuse of its
 // call identity. Existing calls may only be replayed by their original invocation.
-func (s *Store) nativeEffectFence(ctx context.Context, lane LaneRef, run AgentRunID, result InvocationResult) error {
+func (s *Store) invocationEffectFence(ctx context.Context, lane LaneRef, run AgentRunID, result InvocationResult) error {
 	for cursor := ""; ; {
 		effects, err := s.ToolEffects(ctx, lane, run, cursor, 100)
 		if err != nil {

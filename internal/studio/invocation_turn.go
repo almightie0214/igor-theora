@@ -10,29 +10,29 @@ import (
 	"reflect"
 )
 
-// NativeTurn is portable ordered history for the next adapter request, or a
+// InvocationTurn is portable ordered history for the next adapter request, or a
 // separately validated Role submission. It contains no provider-private material.
-type NativeTurn struct {
+type InvocationTurn struct {
 	Content []InvocationContent
 	Output  *LoopOutput
 	Private []InvocationPrivateRef
 }
 
-// ConsumeNativeTurn reads durable HTTP evidence rather than trusting model text
+// ConsumeInvocationTurn reads durable HTTP evidence rather than trusting model text
 // or caller-supplied terminal flags. Calls run sequentially through the existing
 // broker journal; replay reads receipts, and interrupted effects remain fenced.
 // Production selection/context composition is intentionally not installed here.
-func (s *Store) ConsumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (NativeTurn, error) {
-	return s.consumeNativeTurn(ctx, lane, run, dispatch, nil)
+func (s *Store) ConsumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (InvocationTurn, error) {
+	return s.consumeInvocationTurn(ctx, lane, run, dispatch, nil)
 }
 
-func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ProcessToolAuthority) (NativeTurn, error) {
-	var turn NativeTurn
-	common, assembled, err := s.nativeTurnEvidence(ctx, lane, run, dispatch)
+func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ProcessToolAuthority) (InvocationTurn, error) {
+	var turn InvocationTurn
+	common, assembled, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return turn, err
 	}
-	if err = s.authorizeNativeRequest(ctx, lane, run, common.Request); err != nil {
+	if err = s.authorizeInvocationRequest(ctx, lane, run, common.Request); err != nil {
 		return turn, err
 	}
 	private, err := codexContinuationMaterial(common, common.Request.Scope)
@@ -84,7 +84,7 @@ func (s *Store) consumeNativeTurn(ctx context.Context, lane LaneRef, run AgentRu
 	return turn, err
 }
 
-func (s *Store) nativeTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
+func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
 	evidence, err := s.DispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return nil, InvocationResult{}, err
@@ -115,13 +115,13 @@ func (s *Store) nativeTurnEvidence(ctx context.Context, lane LaneRef, run AgentR
 	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
 		return nil, InvocationResult{}, err
 	}
-	if err = s.nativeEffectFence(ctx, lane, run, assembled); err != nil {
+	if err = s.invocationEffectFence(ctx, lane, run, assembled); err != nil {
 		return nil, InvocationResult{}, err
 	}
 	return common, assembled, nil
 }
 
-func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) error {
+func (s *Store) authorizeInvocationRequest(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) error {
 	if request.OutputContract == "token_assessment" {
 		return s.transaction(ctx, func(tx *sql.Tx) error {
 			return validateTokenRequest(ctx, tx, CodexDispatchCommand{Run: run, Request: request})
@@ -160,10 +160,10 @@ func (s *Store) authorizeNativeRequest(ctx context.Context, lane LaneRef, run Ag
 	return nil
 }
 
-// NativeTools intersects implemented broker schemas with immutable Crew authority.
+// InvocationTools intersects implemented broker schemas with immutable Crew authority.
 // Process dispatch additionally requires current operator authority; Git remains
 // an owner operation, never a native model Tool.
-func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) ([]InvocationToolDefinition, error) {
+func (s *Store) InvocationTools(ctx context.Context, lane LaneRef, run AgentRunID) ([]InvocationToolDefinition, error) {
 	manifest, err := s.Manifest(ctx, lane, run)
 	if err != nil {
 		return nil, err
@@ -176,15 +176,15 @@ func (s *Store) NativeTools(ctx context.Context, lane LaneRef, run AgentRunID) (
 }
 
 // Validate the exact loop request before any Tool effect is consumed or started.
-func (s *Store) consumeNativeResponse(ctx context.Context, c LoopCommand, input InvocationRequest, id string) (NativeTurn, error) {
+func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, input InvocationRequest, id string) (InvocationTurn, error) {
 	evidence, err := s.DispatchEvidence(ctx, c.Lane, c.Run, id)
 	if err != nil {
-		return NativeTurn{}, err
+		return InvocationTurn{}, err
 	}
 	if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
-		return NativeTurn{}, ErrConflict
+		return InvocationTurn{}, ErrConflict
 	}
-	return s.consumeNativeTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+	return s.consumeInvocationTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
 }
 
 func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
