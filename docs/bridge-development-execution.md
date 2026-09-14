@@ -23,6 +23,8 @@ Development session의 Implement/Fix `AgentBinding.ProcessTools=true`는 allocat
 
 Fix admission은 기존 `ReadFixAssignment`와 `AdmitFix`를 사용한다. `FixPreviousLane`은 trusted predecessor fence다. Local finding은 기존 Crew/Lane/workspace를 유지하고 `Workspace` ownership receipt를 현재 lease로 검증한다. Structural/context/repeated finding은 Fixer 역할과 새 독립 worktree/Lane을 사용한다. `CaptureFixImplementation`은 ownership receipt를 바꾸지 않고 새 Artifact의 provenance만 현재 admitted Fix Run에 묶는다. Budget account·unknown effect·private continuation 규칙은 기존 Fix owner가 유지한다. Isolated Fix의 재개·대체 시도는 Flow가 인증한 `ContinuationRun`/`ReplacedRuns` manifest와 supplied `Workspace` receipt로 이전 checkout을 선택하며 새 checkout을 할당하지 않는다. Studio는 모델 호출 전에 allocation receipt와 실제 Git registration을 다시 검증한다. Capture는 fixed implementation Artifact의 predecessor provenance/owner 및 commit ancestry를 확인하므로 최초 allocation Base로 되돌린 checkout을 새 Fix로 수락하지 않는다.
 
+일반 admission, session 계획과 Fix workspace 재사용은 모두 Bridge의 단일 Flow→Studio 변환과 Studio `CaptureNodeRunRequest` 검증을 통과한다. Identity와 graph/input/policy JSON, 원 input payload·digest·source 및 continuation 자료를 보존하며 payload/checkpoint를 표시용 문자열로 재인코딩하지 않는다. Studio DTO가 소비하지 않는 Flow resource·integration 권한은 변환하지 않는다. 잘못된 Node/binding/payload 자료는 workspace 선택 전 `ErrConflict`로 거부한다.
+
 Commit metadata는 checkout의 sibling slot에 기록된다. 현재 claim은 checkout뿐 아니라 그 allocation metadata 경로(예: `filepath.Dir(Workspace.Path)`)도 포함해야 한다. `CommitImplementation`은 첫 intent 생성 전에 metadata slot lease를 별도로 검증하며 checkout-only lease를 parent 쓰기 권한으로 확대하지 않는다.
 
 ## 모델 admission 이전 worktree 할당 복구

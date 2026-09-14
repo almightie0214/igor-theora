@@ -1,14 +1,16 @@
 package studio
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
-// NodeRunRequest is Studio's input contract. Bridge converts the Flow request
-// through JSON, preserving fixed graph/input/policy bytes without importing a
-// sibling lifecycle owner. It is supplied only after claim authentication.
+// NodeRunRequest is Studio's input contract. Bridge maps the consumed Flow
+// fields explicitly and preserves fixed graph/input/policy JSON bytes without
+// either lifecycle owner importing the other.
 type NodeRunRequest struct {
 	Material        *TaskMaterial   `json:",omitempty"`
 	InputProjection json.RawMessage `json:",omitempty"`
@@ -33,6 +35,102 @@ type NodeRunRequest struct {
 	Checkpoint      []byte
 	RemainingWork   string
 	BudgetReference string
+}
+
+// CaptureNodeRunRequest validates the Studio-owned projection at the
+// Flow-to-Studio boundary and detaches every byte slice from the caller. A
+// planning request may omit execution authority, but it must carry the same
+// graph, input and task material as a live admission request.
+func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
+	if err := validateCapturedNodeRunRequest(&request); err != nil {
+		return NodeRunRequest{}, err
+	}
+	request.TaskGraph = bytes.Clone(request.TaskGraph)
+	request.ExecutionGraph = bytes.Clone(request.ExecutionGraph)
+	request.Inputs = bytes.Clone(request.Inputs)
+	request.Policy = bytes.Clone(request.Policy)
+	request.ExecutionPolicy = bytes.Clone(request.ExecutionPolicy)
+	request.ReplacedRuns = slices.Clone(request.ReplacedRuns)
+	request.Checkpoint = bytes.Clone(request.Checkpoint)
+	request.Material = cloneTaskMaterial(request.Material)
+	return request, nil
+}
+
+func validateCapturedNodeRunRequest(request *NodeRunRequest) error {
+	if !validCapturedNodeRunIdentities(request) {
+		return ErrConflict
+	}
+	if !validCapturedNodeRunAuthority(request) {
+		return ErrConflict
+	}
+	if !validCapturedNodeRunJSON(request) {
+		return ErrConflict
+	}
+	if request.Material == nil {
+		return ErrConflict
+	}
+	return validateTaskMaterial(request)
+}
+
+func validCapturedNodeRunIdentities(request *NodeRunRequest) bool {
+	for _, identity := range []string{request.Project, request.Goal, request.Task, request.Node, request.ExecutorKey} {
+		if !validKey(identity) {
+			return false
+		}
+	}
+	optional := append(slices.Clone(request.ReplacedRuns), request.ContinuationRun, request.BudgetReference, request.ReplayClass)
+	for _, identity := range optional {
+		if identity != "" && !validKey(identity) {
+			return false
+		}
+	}
+	return true
+}
+
+func validCapturedNodeRunAuthority(request *NodeRunRequest) bool {
+	if request.Ordinal < 0 || request.Epoch < 0 {
+		return false
+	}
+	hasAuthority := request.RunID != "" || request.ClaimToken != "" || request.Epoch != 0
+	if !hasAuthority {
+		return true
+	}
+	if !validKey(request.RunID) || !validKey(request.ClaimToken) {
+		return false
+	}
+	return request.Epoch != 0
+}
+
+func validCapturedNodeRunJSON(request *NodeRunRequest) bool {
+	for _, raw := range []json.RawMessage{request.TaskGraph, request.ExecutionGraph, request.Inputs} {
+		if !validJSONObject(raw) {
+			return false
+		}
+	}
+	for _, raw := range []json.RawMessage{request.Policy, request.ExecutionPolicy} {
+		if len(raw) != 0 && !validJSONObject(raw) {
+			return false
+		}
+	}
+	return true
+}
+
+func validJSONObject(raw json.RawMessage) bool {
+	var object map[string]json.RawMessage
+	return len(raw) != 0 && json.Unmarshal(raw, &object) == nil && object != nil
+}
+
+func cloneTaskMaterial(material *TaskMaterial) *TaskMaterial {
+	copyMaterial := *material
+	copyMaterial.Node = bytes.Clone(material.Node)
+	copyMaterial.Inputs = make(map[string]InputMaterial, len(material.Inputs))
+	for port, input := range material.Inputs {
+		input.Binding = bytes.Clone(input.Binding)
+		input.Payload = bytes.Clone(input.Payload)
+		input.Sources = slices.Clone(input.Sources)
+		copyMaterial.Inputs[port] = input
+	}
+	return &copyMaterial
 }
 
 // CrewMaterial retains the full canonical Crew material plus the fields needed
