@@ -143,3 +143,18 @@ type shortWriter struct{}
 func (shortWriter) Write(data []byte) (int, error) {
 	return len(data) - 1, nil
 }
+
+func TestDecodersRejectDuplicateMembers(t *testing.T) {
+	for _, tail := range []string{`"seq":0,"seq":0`, `"seq":7,"seq":0`, `"seq":7,"\u0073eq":0`} {
+		frame := `{"type":"ready","spawn_id":"` + codecTestSpawnID + `",` + tail + "}\n"
+		if _, err := NewEventDecoder(strings.NewReader(frame)).Decode(); !errors.Is(err, ErrInvalidFrame) {
+			t.Errorf("event duplicate accepted: %s: %v", frame, err)
+		}
+	}
+	for _, first := range []string{codecTestSpawnID, "fedcba9876543210fedcba9876543210"} {
+		frame := `{"type":"shutdown","spawn_id":"` + first + `","spawn_id":"` + codecTestSpawnID + `","reason":"maestro_stop"}` + "\n"
+		if _, err := NewCommandDecoder(strings.NewReader(frame)).Decode(); !errors.Is(err, ErrInvalidFrame) {
+			t.Errorf("command duplicate accepted: %s: %v", frame, err)
+		}
+	}
+}

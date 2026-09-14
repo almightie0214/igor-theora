@@ -167,12 +167,29 @@ func (decoder *frameDecoder) decode() ([]byte, error) {
 }
 
 func decodeObject(frame []byte, operation string) (map[string]json.RawMessage, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(frame, &fields); err != nil {
-		return nil, invalidFrame(operation, err)
+	if !json.Valid(frame) {
+		return nil, invalidFrame(operation, errors.New("malformed JSON"))
 	}
-	if fields == nil {
+	decoder := json.NewDecoder(bytes.NewReader(frame))
+	start, _ := decoder.Token() // json.Valid checked syntax and trailing data
+	if start != json.Delim('{') {
 		return nil, invalidFrame(operation, errors.New("frame must be a JSON object"))
+	}
+	fields := make(map[string]json.RawMessage)
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, invalidFrame(operation, err)
+		}
+		name := token.(string) // object keys in valid JSON are strings
+		if _, exists := fields[name]; exists {
+			return nil, invalidFrame(operation, fmt.Errorf("duplicate field %q", name))
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, invalidFrame(operation, err)
+		}
+		fields[name] = value
 	}
 	return fields, nil
 }
