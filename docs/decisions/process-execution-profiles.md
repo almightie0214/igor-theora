@@ -95,7 +95,7 @@ Bootstrap에서 사용할 수 있는 실행은 승인된 신뢰 코드에 한정
 
 - Base: `4637e4c62142bc8314a38cde2e292733348c7a4d`. Worker는 commit/head를 새로 만들지 않는다. 최종 reviewed tree와 통합 identity는 relay receipt가 소유한다.
 - 변경 경로: 이 ADR과 [실행 권한 경계](../agents-and-runtime.md#실행-권한-경계)의 정본 링크. 고정 형식 revision 대신 실제 profile material의 digest로 승인을 확인한다.
-- 소비 예: T03은 Windows Run에 `trusted-local-windows` revision `1`과 해당 Project receipt reference를 고정하고, T11은 동일 binding과 현재 승인 상태를 재검사한다. 승인 저장소가 없으면 거부한다.
+- 소비 예: T03은 Windows Run에 `trusted-local-windows`/`windows/amd64`, 현재 `RiskDigest`와 해당 Project receipt reference를 고정하고, T11은 동일 binding과 현재 승인 상태를 재검사한다. 승인 저장소가 없으면 거부한다.
 - 다음 T02의 Room/Lane journal은 이 결정으로 process를 활성화하지 않는다. T03과 T11–T14는 위 receipt/fixture 계약을 소비한다. 현재 실행 checkpoint와 미정산 process effect는 생성하지 않았다.
 - Focused 검증: UTF-8/newline, 계약 identity, 변경 문서의 local link/anchor 12개 검사 PASS, `git diff --check` exit 0. Fresh `go build -o <task-tmp>/structurecheck.exe ./cmd/structurecheck`와 `<task-tmp>/structurecheck.exe -root .`는 각각 exit 0이다.
 - 검증 artifact: relay task tmp `.relay/worker-sessions/M5-T01-4637e4c62142/tmp/`의 `docs-check.txt`, `structure-report.json`, `structure-stderr.txt` (저장소 정본이 아닌 attempt evidence). 이번 문서 작업에는 process native/compile-only evidence가 없다. Fixture 구현과 실행 결과는 해당 후속 Task에서 기록한다.

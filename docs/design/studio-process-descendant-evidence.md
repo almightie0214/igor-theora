@@ -16,7 +16,7 @@ Owner: Studio. 이 문서는 private process executor의 정리 evidence와 제�
 - `TestProcessDescendantCleanup`: parent가 pipe를 물려준 grandchild를 남겨도 Job이 비고 drain이 완료된다. Job 밖의 fixture-owned 무관한 process는 생존한다. Parent/grandchild는 ambient secret canary를 상속하지 않는다.
 - `TestProcessJobBreakawayDenied`: Job 내 child의 `CREATE_BREAKAWAY_FROM_JOB` spawn이 거부된다.
 - `TestProcessJobUnknownOnQueryFailure`: invalid Job에서 종료 확인을 만들지 않는다.
-- `TestProcessTrustedLocalBoundaryRisk`: 승인 receipt의 위험 revision을 확인하고 disposable workspace 밖의 synthetic 다른 workspace/DB/ref/credential-store 파일에 직접 쓰기가 가능함을 확인한다. 이는 **격리 부재의 관찰**이며 write 차단 PASS가 아니다. 실제 DB, ref, secret은 사용하지 않는다.
+- `TestProcessTrustedLocalBoundaryRisk`: 승인 receipt의 현재 `RiskDigest`를 확인하고 disposable workspace 밖의 synthetic 다른 workspace/DB/ref/credential-store 파일에 직접 쓰기가 가능함을 확인한다. 이는 **격리 부재의 관찰**이며 write 차단 PASS가 아니다. 실제 DB, ref, secret은 사용하지 않는다.
 - 기존 `Process` fixture가 승인 취소/권한 fence, Git directory·symlink 제공 제한, explicit environment/handle, Wait·cancel·timeout·pipe 오류를 함께 검증한다.
 - Linux `TestProcessGroupEscapeRemainsUnknown`은 child가 별도 session을 만들 수 있어도 unknown을 유지하는 fixture다. 이번 환경에서는 **compile-only**이며 Linux 동작 PASS나 활성화 근거가 아니다.
 
