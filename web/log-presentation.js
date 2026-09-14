@@ -82,7 +82,8 @@ function toolRow(call, result, context) {
   const [label] = tools[call.name] || [call.name || '도구'];
   const row = node('details', undefined, 'log-entry log-tool');
   const destination = target(call);
-  const source = (context.speaker || '에이전트') + ' › ' + call.name;
+  const actor = { 'development.implement': '구현', 'development.review': '검토', 'development.fix': '수정' }[context.speaker] || context.speaker || '에이전트';
+  const source = actor + ' › ' + call.name;
   row.append(header(context, source, destination || label, result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
   const body = node('div', undefined, 'log-tool-output');
   body.append(node('div', label, 'log-output-label'));

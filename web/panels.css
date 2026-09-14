@@ -23,10 +23,10 @@
 
 /* The viewport is owned by the shell; only its work/detail regions scroll. */
 html, body, #app { height: 100%; min-height: 0; overflow: hidden; }
-.app-shell { height: 100dvh; min-height: 0; position: relative; }
+.app-shell { height: 100dvh; min-height: 0; position: relative; overflow: clip; }
 .app-shell .work-layout { overflow: hidden; }
 @media (max-width: 700px) {
-  .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
+  .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: clip; }
   .app-shell > .sidebar, .app-shell > .panel-separator-left { flex: 0 0 auto; }
   .app-shell > main { flex: 1; min-height: 0; overflow: auto; }
   .app-shell .work-page { min-height: 0; flex: 1 0 500px; }
