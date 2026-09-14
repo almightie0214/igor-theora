@@ -22,7 +22,7 @@ func TestTaskMaterialExactOpenAndImmutableReopen(t *testing.T) {
 	crew["Tools"] = []string{"source.read"}
 	raw, _ := json.Marshal(crew)
 	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
-	binding := json.RawMessage(`{"ID":"artifact","Project":"p","ProducerRun":"producer","Type":"text","Version":1}`)
+	binding := json.RawMessage(`{"ID":"artifact","Project":"p","ProducerRun":"producer","Type":"text"}`)
 	payload := []byte(strings.Repeat("large-input-canary", 4096))
 	c.Origin.NodeRun.Inputs, _ = json.Marshal(map[string]json.RawMessage{"in": binding})
 	c.Origin.NodeRun.Material.Inputs = map[string]InputMaterial{"in": {Binding: binding, Digest: sha256.Sum256(payload), Payload: payload}}

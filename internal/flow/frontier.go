@@ -99,7 +99,7 @@ func validateAcceptedOutputs(n Node, v NodeSnapshot) error {
 		if !ok || a.ID == "" || a.ProducerRun != v.AcceptedRun {
 			return &IntegrityError{n.ID, "missing output from accepted Run"}
 		}
-		if a.Type != port.Type || a.Version != port.Version {
+		if a.Type != port.Type {
 			return &IntegrityError{n.ID, "accepted output port mismatch"}
 		}
 	}

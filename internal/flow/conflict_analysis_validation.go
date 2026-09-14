@@ -81,7 +81,7 @@ func validateAnalysisEffects(ctx context.Context, tx *sql.Tx, n IntegrationConfl
 
 func analysisNode(id NodeID, p ConflictAnalysisPolicy, m ConflictAnalysisMaterial) Node {
 	retry := p.Retry
-	return Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal", Version: 1}}, ConflictAnalysis: &m}
+	return Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal"}}, ConflictAnalysis: &m}
 }
 
 func buildConflictAnalysisRevision(b GoalBundle, c RequestConflictAnalysisCommand, n IntegrationConflictNotification, id NodeID) (GoalBundle, error) {

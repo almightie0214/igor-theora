@@ -21,7 +21,6 @@ func TestReviewRejectsChangedBindingAndFindings(t *testing.T) {
 		{"commit", func(v *ReviewVerdict) { v.Binding.Commit = strings.Repeat("d", 40) }},
 		{"tree", func(v *ReviewVerdict) { v.Binding.Tree = strings.Repeat("d", 40) }},
 		{"gate", func(v *ReviewVerdict) { v.Binding.Gate.Digest[0]++ }},
-		{"version", func(v *ReviewVerdict) { v.Version++ }},
 		{"missing findings", func(v *ReviewVerdict) { v.Findings = nil }},
 		{"empty findings", func(v *ReviewVerdict) { v.Findings = []ReviewFinding{} }},
 		{"duplicate finding", func(v *ReviewVerdict) { v.Findings = append(v.Findings, v.Findings[0]) }},
@@ -116,8 +115,8 @@ func TestReviewJSONRejectsAmbiguity(t *testing.T) {
 	r, c := developmentSettlementFixture(t)
 	raw := string(c.Outputs[0].Payload)
 	for _, payload := range []string{
-		raw + `{}`, strings.Replace(raw, `"Version":1`, `"Version":1,"version":1`, 1),
-		strings.Replace(raw, `"Version":1`, `"Version":1,"Extra":1`, 1),
+		raw + `{}`, strings.Replace(raw, `"Verdict":`, `"verdict":"pass","Verdict":`, 1),
+		strings.Replace(raw, `"Verdict":`, `"Extra":1,"Verdict":`, 1),
 		strings.Replace(raw, `"Detail":`, `"Detail":"bad","Detail":`, 1),
 		"null", raw[:len(raw)-1], string([]byte{0xff}),
 	} {

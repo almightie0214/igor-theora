@@ -45,5 +45,5 @@ func CaptureImplementationArtifact(ctx context.Context, q flow.ExecutionRequest,
 		return flow.ArtifactOutput{}, err
 	}
 	output := contract.Outputs[0]
-	return flow.ArtifactOutput{Port: output.Name, Type: output.Type, Version: output.Version, Payload: raw, Digest: sha256.Sum256(raw), Sources: sources}, nil
+	return flow.ArtifactOutput{Port: output.Name, Type: output.Type, Payload: raw, Digest: sha256.Sum256(raw), Sources: sources}, nil
 }

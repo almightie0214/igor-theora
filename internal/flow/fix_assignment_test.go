@@ -5,7 +5,7 @@ import (
 )
 
 func TestFixAssignmentConfirmedRouting(t *testing.T) {
-	v := ReviewVerdict{Version: 1, Binding: reviewFixtureBinding()}
+	v := ReviewVerdict{Binding: reviewFixtureBinding()}
 	v.Verdict = DevelopmentChangesRequested
 	v.Findings = []ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix bug"}}
 	for range 2 {

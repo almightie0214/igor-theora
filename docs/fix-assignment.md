@@ -4,7 +4,7 @@
 
 ## Flow: 확인과 고정 입력
 
-- `flow.NewFixAssignment`는 accepted `ReviewVerdict`, `FixLineage`, 다음 round를 받아 version-1 `flow.development.fix_assignment` payload를 만든다. Verification은 required이며 원 구현자가 각 지적을 검증할 업무를 배정한다. Reviewer output 자체에는 배정 권한이 없다.
+- `flow.NewFixAssignment`는 accepted `ReviewVerdict`, `FixLineage`, 다음 round를 받아 현재 `flow.development.fix_assignment` payload를 만든다. Verification은 required이며 원 구현자가 각 지적을 검증할 업무를 배정한다. Reviewer output 자체에는 배정 권한이 없다.
 - 모든 지적은 `original_implementer_resume`로 현재 구현 작성자에게 돌아간다. 지적 종류나 반복 횟수는 직원을 교체하는 권한이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
 - Assignment producer는 기존 Flow Artifact result API로 payload를 봉인한다. Template composition은 그 producer의 `assignment` output을 새 Fix의 required input에 연결한다. 선행 Artifact가 없으면 Fix를 dispatch하지 않는다.
 - `Root.ReadFixAssignment`는 active claim, source Review의 accepted result, 같은 branch의 다음 round, Review와 Fix가 소비하는 동일 implementation Artifact, Project/Goal/Task를 확인한다. `PreviousNodeRun`은 그 implementation의 Flow producer이고 `PreviousRun`은 대응하는 Studio Run이다. 이름이 비슷한 다른 Run을 선택할 수 없다.

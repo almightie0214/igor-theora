@@ -30,7 +30,7 @@ func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
 }
 func successResult(q ExecutionRequest) SettleCommand {
 	p := []byte("accepted")
-	return SettleCommand{Project: q.Project, CommandID: "settle", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "result", Class: "success", Outcome: "left", EffectState: "settled", ReplayClass: ReplayUnknown, Outputs: []ArtifactOutput{{Port: "out", Type: "text", Version: 1, Payload: p, Digest: sha256.Sum256(p)}}}
+	return SettleCommand{Project: q.Project, CommandID: "settle", RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: "result", Class: "success", Outcome: "left", EffectState: "settled", ReplayClass: ReplayUnknown, Outputs: []ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}}
 }
 func TestSettlementAdvancesInput(t *testing.T) {
 	r, q := settlementFixture(t)

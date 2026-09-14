@@ -87,8 +87,8 @@ func validatePortBinding(e Edge, source, target Node, path string) error {
 	if !ok {
 		return invalid(InvalidPort, path, "unknown target input")
 	}
-	if output.Type != input.Type || output.Version != input.Version {
-		return invalid(InvalidPort, path, "port type/version mismatch")
+	if output.Type != input.Type {
+		return invalid(InvalidPort, path, "port type mismatch")
 	}
 	return nil
 }

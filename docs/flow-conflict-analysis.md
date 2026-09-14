@@ -51,7 +51,7 @@ Notification의 H는 conflict 당시 관측이며 현재 Git head 확인을 대�
 이때 안전 조건 불충족은 분석 후보만 제외하여 독립 ready 작업을 막지 않는다. 다른 후보가 없으면
 `integration_wait`를 반환하며, DB·무결성 오류는 대기로 숨기지 않고 Claim 오류로 전파한다.
 
-분석 identity는 versioned `commandDigest("conflict_analysis_node", [project, notification])`의 hex에
+분석 identity는 `commandDigest("conflict_analysis_node", [project, notification])`의 hex에
 `/analysis`를 붙인다. `flow_conflict_analyses`는 notification별 단일 admission을 강제한다.
 같은 command 또는 CommandID만 바뀐 동일 요청은 sealed receipt를 반환한다. Incident, revision,
 budget 등 나머지 내용이 바뀌면 `ErrIdempotencyConflict`로 거부한다. 재전송은 runtime 초기화 전에도
@@ -64,7 +64,7 @@ budget 등 나머지 내용이 바뀌면 `ErrIdempotencyConflict`로 거부한�
 `Node.ConflictAnalysis`는 source notification 전체, incident, expected revision과 budget reference를
 exact claim에 전달한다. 초기 `Publish`에 caller가 이 material을 위조하여 넣는 것은 거부한다.
 
-Node contract는 outcome `analyzed`, output port/type `repair_proposal`, version `1`이다.
+Node contract는 outcome `analyzed`, output port/type `repair_proposal`이다.
 기존 `Settle`이 결과를 저장한다. Flow의 이 단계는 generic Artifact 무결성을 검증하며 제안 내용의
 의미적 승인으로 해석하지 않는다. 신뢰한 Studio adapter는 Crew의 `ValidateRepairProposal`과
 source binding을 검증해야 한다. 분석 Node 성공은 Task 성공이 아니며 기존 Publish completion

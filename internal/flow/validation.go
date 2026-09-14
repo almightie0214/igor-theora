@@ -128,7 +128,7 @@ func validatePolicy(p *RetryPolicy, path string) error {
 func validatePorts(ports []Port, path string) error {
 	seen := make(map[string]bool)
 	for _, p := range ports {
-		if blank(p.Name) || blank(p.Type) || p.Version == 0 || seen[p.Name] {
+		if blank(p.Name) || blank(p.Type) || seen[p.Name] {
 			return invalid(InvalidPort, path, "invalid or duplicate port contract")
 		}
 		seen[p.Name] = true

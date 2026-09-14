@@ -176,8 +176,7 @@
                 "Outputs": [
                   {
                     "Name": "result",
-                    "Type": "review",
-                    "Version": 1
+                    "Type": "review"
                   }
                 ],
                 "Policy": {
@@ -213,8 +212,7 @@
                 "Outputs": [
                   {
                     "Name": "result",
-                    "Type": "review",
-                    "Version": 1
+                    "Type": "review"
                   }
                 ],
                 "Policy": {
@@ -293,8 +291,7 @@
     },
     "Output": {
       "Name": "result",
-      "Type": "review",
-      "Version": 1
+      "Type": "review"
     },
     "Outcome": "done"
   }

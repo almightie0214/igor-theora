@@ -23,7 +23,7 @@ func developmentSuccess(q flow.ExecutionRequest, stage flow.DevelopmentStage, ou
 	c := agentResultCommand(q)
 	c.Class, c.EffectState, c.Outcome = "success", "settled", string(outcome)
 	p := contract.Outputs[0]
-	c.Outputs = []flow.ArtifactOutput{{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)}}
 	for _, input := range q.Inputs {
 		c.Outputs[0].Sources = append(c.Outputs[0].Sources, input.ID)
 	}

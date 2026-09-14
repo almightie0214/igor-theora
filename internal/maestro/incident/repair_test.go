@@ -36,7 +36,7 @@ func setRepairProposal(t *testing.T, peer *conflictPeer, p crew.RepairProposal) 
 	}
 	peer.observation.State = flow.NodeSucceeded
 	peer.observation.AcceptedRun = "analysis-run"
-	peer.observation.Proposal = &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal", Type: "repair_proposal", Version: 1}, Payload: raw, Digest: sha256.Sum256(raw)}
+	peer.observation.Proposal = &flow.ClaimArtifact{Binding: flow.ArtifactBinding{ID: "proposal", Type: "repair_proposal"}, Payload: raw, Digest: sha256.Sum256(raw)}
 }
 
 func assertRepairCommand(t *testing.T, got flow.ConflictRepairCommand, a RepairAssessment) {

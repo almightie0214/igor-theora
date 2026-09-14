@@ -92,6 +92,6 @@ func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.
 		}
 	}
 	c.Class, c.Outcome = "success", b.Outcome
-	c.Outputs = []flow.ArtifactOutput{{Port: b.Output.Name, Type: b.Output.Type, Version: b.Output.Version, Payload: raw, Digest: r.OutputDigest, Sources: sources}}
+	c.Outputs = []flow.ArtifactOutput{{Port: b.Output.Name, Type: b.Output.Type, Payload: raw, Digest: r.OutputDigest, Sources: sources}}
 	return c, nil
 }

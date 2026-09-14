@@ -148,7 +148,7 @@ func reviewDeveloperLoop(t *testing.T, s *Store, r flow.Root, g StructuralGateCo
 	}
 	p := m.Admission.Review
 	assertDeveloperPacket(t, g.Workspace.GitRepository, material, p, binding)
-	verdict := flow.ReviewVerdict{Version: 1, Binding: binding, Verdict: outcome, Findings: []flow.ReviewFinding{}}
+	verdict := flow.ReviewVerdict{Binding: binding, Verdict: outcome, Findings: []flow.ReviewFinding{}}
 	if outcome == flow.DevelopmentChangesRequested {
 		verdict.Findings = []flow.ReviewFinding{{ID: "fix", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "Add repair evidence", Detail: "Add fixed.txt without losing the sibling content"}}
 	}

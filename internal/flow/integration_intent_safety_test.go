@@ -69,7 +69,7 @@ func TestIntegrationIntentRejectsUnreservedAndExpiredClaim(t *testing.T) {
 
 func TestIntegrationIntentRevalidatesStoredVerdict(t *testing.T) {
 	r, c := integrationPublishFixture(t)
-	v := ReviewVerdict{Version: 1, Binding: c.Candidate.Binding, Verdict: DevelopmentChangesRequested, Findings: []ReviewFinding{}}
+	v := ReviewVerdict{Binding: c.Candidate.Binding, Verdict: DevelopmentChangesRequested, Findings: []ReviewFinding{}}
 	raw, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)

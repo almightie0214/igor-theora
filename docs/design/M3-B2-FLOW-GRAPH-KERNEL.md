@@ -87,12 +87,12 @@ Execution request/result contract
 | Graph revision | Kind, owner Goal/Task, revision/digest, Node/Edge/port 정의, completion contract, policy snapshot |
 | Node projection | Definition reference, state, accepted Run reference, 마지막 판정 reason |
 | NodeRun | ID, Node, 증가하는 run ordinal, runtime epoch, claim token, state, fixed input/policy, result/checkpoint reference |
-| Artifact | ID, type/version, digest, payload, producer NodeRun, source lineage, project visibility |
+| Artifact | ID, type, digest, payload, producer NodeRun, source lineage, project visibility |
 | Flow event | 증가하는 sequence, schema version, entity/command/Run reference, transition evidence |
 | Command receipt | Project+command identity, payload digest, 저장된 결과 identity |
 | Runtime / claim | Runtime epoch, active Run identity, execution slot ownership와 lease metadata |
 
-B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한다. Payload는 최대 1 MiB이며 초과하면 typed validation error다. Git tree capture, blob filesystem store와 Room visibility는 B2에서 구현하지 않는다. 모든 Artifact는 project 범위이며 content type/version과 producer가 검증되어야 한다.
+B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한다. Payload는 최대 1 MiB이며 초과하면 typed validation error다. Git tree capture, blob filesystem store와 Room visibility는 B2에서 구현하지 않는다. 모든 Artifact는 project 범위이며 content type과 producer가 검증되어야 한다.
 
 ### 4.3 Schema와 atomic write
 
@@ -113,7 +113,7 @@ B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한�
 
 - 업무 mutation command에는 project-scoped `command_id`와 canonical payload digest가 있다. 같은 ID+digest 재전송은 기존 receipt를 반환하며 event/Run/Artifact를 다시 만들지 않는다. Runtime initialize/recovery는 내부 maintenance 경계이며 runtime epoch와 대상 Run identity로 중복 정산을 막는다. Project command로 다른 project의 Run을 복구하거나 변경할 수 없다.
 - 같은 ID에 다른 payload는 `idempotency_conflict`다. 안정적인 key 충돌도 기존 객체를 덮어쓰지 않는다.
-- Canonical digest는 versioned typed payload의 정렬/encoding 규칙으로 계산한다. Map iteration, timestamp 자동 주입과 caller의 임의 JSON field 순서에 의존하지 않는다.
+- Canonical digest는 현재 typed payload의 정렬/encoding 규칙으로 계산한다. Command digest wrapper는 Kind와 Payload만 포함하며 고정 형식 Version은 두지 않는다. Map iteration, timestamp 자동 주입과 caller의 임의 JSON field 순서에 의존하지 않는다.
 - 최초 publish는 전체 Goal bundle을 검증한 뒤 하나의 transaction으로 저장한다. 일부 Task만 남기는 partial publish는 없다.
 - 실행 전 교체는 `expected_current_revision` CAS를 사용한다. 이 Goal에 NodeRun이 하나라도 생겼으면 B2에서는 `revision_locked`로 거부한다. 진행 중 상태를 덮어쓰지 않는다.
 - 허용된 교체는 새 Task/Execution revision set을 함께 publish한다. 이전 payload는 보존하고 아직 실행되지 않은 projection만 새 정의로 교체한다. 제거된 정의가 current ready query에 섞이지 않아야 한다.
@@ -125,7 +125,7 @@ B2 Artifact는 작은 inline opaque byte payload와 SHA-256 digest를 사용한�
 - Execution Graph는 §6의 다섯 edge kind만 받는다. 알 수 없는 kind/version, self-edge, cycle과 중복 edge를 거부한다.
 - Node에는 opaque `executor_key`, 허용 outcome 목록, input/output port contract와 explicit retry policy가 있다. 이 단계에서 executor key를 실제 Agent/provider로 해석하지 않는다.
 - Outcome은 비어 있지 않은 선언된 label이다. `on_outcome`은 source가 선언한 label만 참조할 수 있다. `pass`/`changes_requested`는 test data이며 Flow의 예약 Role 이름이 아니다.
-- `consumes`의 source output과 target input은 type/version이 같아야 한다. 필수 input은 정확히 한 binding만 가져야 한다. Optional/default/다중 producer input은 B2에서 거부한다.
+- `consumes`의 source output과 target input은 type이 같아야 한다. 필수 input은 정확히 한 binding만 가져야 한다. Optional/default/다중 producer input은 B2에서 거부한다.
 - Root Node는 input 없이 실행할 수 있다. 외부 seed Artifact 주입은 B2에 추가하지 않는다. Input이 필요하면 앞 Node가 Artifact를 생성한다.
 - Task별 `completion_nodes`는 비어 있지 않은 Node ID 목록이며 모든 항목은 DAG의 leaf여야 한다. 모든 leaf가 completion 목록에 포함되어야 한다. 목록의 의미는 §7에서 고정한다.
 - 서로 다른 outcome을 같은 source에서 같은 target으로 AND 연결하는 명백히 불가능한 gate는 거부한다. 범용 논리 증명기는 만들지 않으며 runtime에서 불가능해진 dependency는 §6으로 정산한다.
@@ -261,7 +261,7 @@ optional checkpoint / remaining work / budget exhaustion evidence
 - Project와 result identity/digest에 해당하는 기존 accepted receipt를 먼저 확인한다. 같은 accepted result는 restart 뒤에도 기존 receipt를 반환하며 lifecycle을 다시 쓰지 않는다. 다른 payload의 두 번째 result는 conflict다. 새로운 result를 수락할 때 current epoch/token, NodeRun running 상태와 Graph binding을 확인한다.
 - Lease expiry/recovery가 먼저 commit했다면 과거 실행의 success를 현재 Node에 적용하지 않는다. Late result는 `stale_run`으로 거부하고 source-linked diagnostic을 남길 수 있지만 Artifact나 downstream admission을 만들지 않는다.
 - Result가 먼저 유효하게 commit했다면 recovery는 그 terminal Run을 변경하지 않는다. Race의 승패는 Flow transaction으로 결정한다.
-- Success는 declared outcome과 모든 required output port를 검증한 뒤에만 수락한다. Unknown outcome, 누락/중복 port, type/version/digest mismatch, cross-project lineage는 거부한다.
+- Success는 declared outcome과 모든 required output port를 검증한 뒤에만 수락한다. Unknown outcome, 누락/중복 port, type/digest mismatch, cross-project lineage는 거부한다.
 - 잘못된 result는 정상 success나 임의 semantic failure로 치환하지 않는다. Validation error를 반환하고 Run은 running을 유지한다. Caller가 바로잡지 못하면 lease/recovery가 처리한다.
 - Artifact, accepted result, terminal NodeRun, Node state, slot의 release 또는 quarantine, skip/completion 전파, event와 command receipt를 한 transaction으로 commit한다. Effect가 settled일 때만 slot을 해제하고 unknown이면 §11처럼 보존한다.
 - 실패한 Run의 output을 성공 input port로 공개하지 않는다. Checkpoint는 복구 evidence로 보존할 수 있지만 `consumes`의 정상 Artifact와 구분한다.

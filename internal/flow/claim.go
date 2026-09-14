@@ -153,10 +153,9 @@ func validateCommandIdentity(p ProjectKey, id string) error {
 }
 func commandDigest(kind string, payload any) [32]byte {
 	return sha256.Sum256(canonicalJSON(struct {
-		Version int
 		Kind    string
 		Payload any
-	}{1, kind, payload}))
+	}{kind, payload}))
 }
 func loadCommandReceipt(ctx context.Context, tx *sql.Tx, p ProjectKey, id string, digest [32]byte, out any) (bool, error) {
 	var stored, data []byte

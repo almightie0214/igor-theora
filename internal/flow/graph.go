@@ -75,9 +75,8 @@ type Node struct {
 // Port is required and single-bound. Optional/default/multi-producer inputs
 // have no representation in this contract.
 type Port struct {
-	Name    string
-	Type    string
-	Version uint32
+	Name string
+	Type string
 }
 
 type ExhaustionAction string

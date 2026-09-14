@@ -12,9 +12,9 @@ var ErrUnsupportedResult = errors.New("unsupported_result_class")
 var ErrInvalidResult = errors.New("invalid_result")
 
 type ArtifactOutput struct {
-	Port    string
-	Type    string
-	Version uint32
+	Port string
+	Type string
+
 	Payload []byte
 	Digest  [32]byte
 	Sources []string

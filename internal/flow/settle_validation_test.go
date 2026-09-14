@@ -17,7 +17,6 @@ func TestSettlementRejectsWithoutMutation(t *testing.T) {
 		{"duplicate", func(c *SettleCommand) { c.Outputs = append(c.Outputs, c.Outputs[0]) }, ErrInvalidResult},
 		{"port", func(c *SettleCommand) { c.Outputs[0].Port = "unknown" }, ErrInvalidResult},
 		{"type", func(c *SettleCommand) { c.Outputs[0].Type = "other" }, ErrInvalidResult},
-		{"version", func(c *SettleCommand) { c.Outputs[0].Version = 2 }, ErrInvalidResult},
 		{"digest", func(c *SettleCommand) { c.Outputs[0].Digest[0]++ }, ErrInvalidResult},
 		{"size", func(c *SettleCommand) { c.Outputs[0].Payload = make([]byte, 1048577) }, ErrInvalidResult},
 		{"lineage", func(c *SettleCommand) { c.Outputs[0].Sources = []string{"other-project-artifact"} }, ErrInvalidResult},

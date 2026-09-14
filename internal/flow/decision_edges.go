@@ -71,7 +71,7 @@ func incomingDecision(g ExecutionGraph, n Node, s map[NodeID]NodeSnapshot, proje
 }
 func validateInputArtifact(n Node, e Edge, a ArtifactBinding, p ProjectKey) error {
 	for _, port := range n.Inputs {
-		if port.Name == e.Input && a.Project == p && a.Type == port.Type && a.Version == port.Version {
+		if port.Name == e.Input && a.Project == p && a.Type == port.Type {
 			return nil
 		}
 	}

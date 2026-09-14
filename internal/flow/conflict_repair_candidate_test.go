@@ -23,7 +23,7 @@ func TestConflictRepairFixedCandidateKeepsReviewAndPublishFences(t *testing.T) {
 			result.CommandID, result.ResultID = "fixed-result", "fixed-result"
 			result.Outcome = string(DevelopmentFixed)
 			payload := []byte(`{"Object":"new-implementation","Digest":[1]}`)
-			result.Outputs = []ArtifactOutput{{Port: "implementation", Type: "flow.development.implementation", Version: 1, Payload: payload, Digest: sha256.Sum256(payload)}}
+			result.Outputs = []ArtifactOutput{{Port: "implementation", Type: "flow.development.implementation", Payload: payload, Digest: sha256.Sum256(payload)}}
 			plan, err := r.PlanDevelopment(context.Background(), result)
 			if err != nil {
 				t.Fatal(err)

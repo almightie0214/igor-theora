@@ -106,9 +106,9 @@ func TestExecutionScopeSelectionValidation(t *testing.T) {
 
 func TestExecutionScopeReusesOwnedArtifactEvidence(t *testing.T) {
 	s := scopeFixture()
-	s.Bundle.Tasks[0].Graph.Nodes[0].Outputs = []Port{{Name: "out", Type: "text", Version: 1}}
+	s.Bundle.Tasks[0].Graph.Nodes[0].Outputs = []Port{{Name: "out", Type: "text"}}
 	n := succeeded()
-	n.Outputs = map[string]ArtifactBinding{"out": {ID: "artifact", Project: s.Bundle.Project, ProducerRun: n.AcceptedRun, Type: "text", Version: 1}}
+	n.Outputs = map[string]ArtifactBinding{"out": {ID: "artifact", Project: s.Bundle.Project, ProducerRun: n.AcceptedRun, Type: "text"}}
 	s.Nodes["a"] = n
 	before, _ := json.Marshal(s)
 	d, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d"))
@@ -127,9 +127,9 @@ func TestExecutionScopeReusesOwnedArtifactEvidence(t *testing.T) {
 		t.Fatal("result aliases input")
 	}
 	for _, artifact := range []ArtifactBinding{
-		{}, {ID: "artifact", Project: "foreign", ProducerRun: n.AcceptedRun, Type: "text", Version: 1},
-		{ID: "artifact", Project: s.Bundle.Project, ProducerRun: "old-run", Type: "text", Version: 1},
-		{ID: "artifact", Project: s.Bundle.Project, ProducerRun: n.AcceptedRun, Type: "old-type", Version: 1},
+		{}, {ID: "artifact", Project: "foreign", ProducerRun: n.AcceptedRun, Type: "text"},
+		{ID: "artifact", Project: s.Bundle.Project, ProducerRun: "old-run", Type: "text"},
+		{ID: "artifact", Project: s.Bundle.Project, ProducerRun: n.AcceptedRun, Type: "old-type"},
 	} {
 		n.Outputs["out"] = artifact
 		if _, err := DecideExecutionScope(s.Bundle.Project, []DecisionSnapshot{s}, scopeUntil(s, "d")); err == nil {

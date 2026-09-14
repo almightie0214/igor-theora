@@ -10,7 +10,7 @@ import (
 func persistIntegrationConfirmation(ctx context.Context, tx *sql.Tx, i IntegrationIntent, q ExecutionRequest, e IntegrationConfirmationEvidence) (IntegrationConfirmationReceipt, error) {
 	out := IntegrationConfirmationReceipt{Evidence: e, Task: q.Task}
 	payload := canonicalJSON(e)
-	c := SettleCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: i.Identity, Class: "success", Outcome: string(DevelopmentRefConfirmed), EffectState: "settled", Outputs: []ArtifactOutput{{Port: "publication", Type: "flow.development.publication_result", Version: 1, Payload: payload, Digest: sha256.Sum256(payload)}}}
+	c := SettleCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ResultID: i.Identity, Class: "success", Outcome: string(DevelopmentRefConfirmed), EffectState: "settled", Outputs: []ArtifactOutput{{Port: "publication", Type: "flow.development.publication_result", Payload: payload, Digest: sha256.Sum256(payload)}}}
 	artifacts := SettleReceipt{Artifacts: make(map[string]ArtifactBinding)}
 	if err := persistArtifacts(ctx, tx, c, &artifacts); err != nil {
 		return out, err

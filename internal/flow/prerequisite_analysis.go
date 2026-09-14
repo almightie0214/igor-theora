@@ -148,7 +148,7 @@ func registerPrerequisiteAnalysis(ctx context.Context, tx *sql.Tx, n Prerequisit
 	}
 	id := NodeID(n.Run + "/prerequisite-analysis")
 	p := g.Development.ConflictAnalysis
-	definition := Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal", Version: 1}}, PrerequisiteAnalysis: &PrerequisiteAnalysisMaterial{Source: n, ExpectedRevision: g.Revision}}
+	definition := Node{ID: id, Key: NodeKey(id), ExecutorKey: p.ExecutorKey, Policy: &p.Retry, Outcomes: []string{"analyzed"}, Outputs: []Port{{Name: "repair_proposal", Type: "repair_proposal"}}, PrerequisiteAnalysis: &PrerequisiteAnalysisMaterial{Source: n, ExpectedRevision: g.Revision}}
 	next := canonicalBundle(b)
 	for i := range next.Tasks {
 		if next.Tasks[i].ID != n.Task {

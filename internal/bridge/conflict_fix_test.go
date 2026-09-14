@@ -88,7 +88,7 @@ func testConflictResultEnvelope(t *testing.T, mode flow.ConflictRepairAction) {
 	q := *claim.Request
 	w = conflictResultWorkspace(t, mode, q, w)
 	m := conflictResultManifest(t, rt, q)
-	b := AgentBinding{RepairWorkspace: &w, FixPreviousLane: &studio.LaneRef{}, Execution: studio.ExecutionScope{Workspace: w.Path}, Output: flow.Port{Name: "implementation", Type: "flow.development.implementation", Version: 1}, Outcome: "fixed"}
+	b := AgentBinding{RepairWorkspace: &w, FixPreviousLane: &studio.LaneRef{}, Execution: studio.ExecutionScope{Workspace: w.Path}, Output: flow.Port{Name: "implementation", Type: "flow.development.implementation"}, Outcome: "fixed"}
 	raw, _ := json.Marshal(ref)
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Budget: &studio.BudgetSummary{}, Output: &studio.LoopOutput{Contract: "revised_artifact", Summary: "resolved", Reference: string(raw)}}
 	raw, _ = json.Marshal(r.Output)

@@ -51,7 +51,6 @@ func prerequisiteInputAddition(current, previous json.RawMessage, input string) 
 	}
 	var added struct {
 		ID, ProducerRun, Type string
-		Version               uint32
 	}
-	return json.Unmarshal(next[input], &added) == nil && added.ID != "" && added.ProducerRun != "" && added.Type == "flow.development.implementation" && added.Version == 1
+	return json.Unmarshal(next[input], &added) == nil && added.ID != "" && added.ProducerRun != "" && added.Type == "flow.development.implementation"
 }

@@ -30,7 +30,7 @@ func developerLoopTask(id string) flow.Task {
 	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1, SchemaVersion: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}}}
 	seed := flow.Node{ID: flow.NodeID(id + "-seed"), Key: flow.NodeKey(id + "-seed"), ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}, {"assignment", "fix_assignment"}} {
-		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind, Version: 1})
+		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})
 	}
 	g.Nodes = append(g.Nodes, seed)
 	producers := map[string]flow.NodeID{}
@@ -78,7 +78,7 @@ func developerLoopResult(t *testing.T, q flow.ExecutionRequest, outcome string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: outcome, EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outputs: []flow.ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: raw, Digest: sha256.Sum256(raw)}}}
+	return flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: outcome, EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outputs: []flow.ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: raw, Digest: sha256.Sum256(raw)}}}
 }
 
 func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, outcome string, value any, integration *flow.IntegrationCandidateEvidence) (flow.SettleCommand, flow.DevelopmentExpansionApplication, flow.SettleReceipt) {

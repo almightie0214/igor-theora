@@ -79,7 +79,7 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 		if port.Name == "gate" {
 			payload = reviewFixtureGatePayload(gateOutcome)
 		}
-		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Version: port.Version, Payload: payload, Digest: sha256.Sum256(payload)})
+		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Payload: payload, Digest: sha256.Sum256(payload)})
 	}
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 	c = successResult(*claim.Request)
 	c.CommandID, c.ResultID, c.Outcome = "review-result", "review-result", "changes_requested"
 	port := developmentPort("review", "review_result")
-	c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: []byte("findings"), Digest: sha256.Sum256([]byte("findings"))}}
+	c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: []byte("findings"), Digest: sha256.Sum256([]byte("findings"))}}
 	setReviewFixtureVerdict(&c)
 	return r, c
 }

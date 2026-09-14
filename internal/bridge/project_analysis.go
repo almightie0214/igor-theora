@@ -51,7 +51,7 @@ func projectAnalysisBindings(current crew.ConfigRevision, p *ProjectDevelopmentC
 			Budget:          studio.BudgetSnapshot{Source: budget, Allocation: &budgetplan.Policy{Reference: budget}},
 			BudgetConductor: &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest},
 			Progress:        studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
-			Output:          flow.Port{Name: "repair_proposal", Type: "repair_proposal", Version: 1}, Outcome: "analyzed"}
+			Output:          flow.Port{Name: "repair_proposal", Type: "repair_proposal"}, Outcome: "analyzed"}
 	}
 	return out, nil
 }

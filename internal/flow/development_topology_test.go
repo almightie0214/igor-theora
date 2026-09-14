@@ -88,7 +88,7 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 			r, c := startDevelopmentSettlement(t, b)
 			c.Outcome = string(DevelopmentGateViolation)
 			port := developmentPort("gate", "gate_report")
-			c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Version: port.Version, Payload: []byte("violation"), Digest: sha256.Sum256([]byte("violation"))}}
+			c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: []byte("violation"), Digest: sha256.Sum256([]byte("violation"))}}
 			a := developmentApplication(t, r, c)
 			before := developmentCounts(t, r)
 			if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrDevelopmentExpansion) {

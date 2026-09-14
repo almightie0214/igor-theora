@@ -72,7 +72,7 @@ CREATE TABLE flow_slots (
 );
 CREATE TABLE flow_artifacts (
  project TEXT NOT NULL, id TEXT NOT NULL, content_type TEXT NOT NULL CHECK(length(content_type)>0),
- version INTEGER NOT NULL CHECK(version>0), digest BLOB NOT NULL CHECK(length(digest)=32),
+ digest BLOB NOT NULL CHECK(length(digest)=32),
  payload BLOB NOT NULL CHECK(length(payload)<=1048576),
  producer_run_id TEXT NOT NULL, output_port TEXT NOT NULL,
  PRIMARY KEY(project,id), UNIQUE(project,producer_run_id,output_port),

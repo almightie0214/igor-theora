@@ -11,7 +11,7 @@ func conflictFixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManif
 	s, c, old, _ := fixFixture(t, mode)
 	var a FixAssignmentMaterial
 	_ = json.Unmarshal(c.Request.Material.Inputs["assignment"].Payload, &a)
-	proposal := []byte(`{"Version":1,"Action":"repair"}`)
+	proposal := []byte(`{"Action":"repair"}`)
 	input := c.Request.Material.Inputs["assignment"]
 	input.Payload, input.Digest = proposal, sha256.Sum256(proposal)
 	c.Request.Material.Inputs["assignment"] = input

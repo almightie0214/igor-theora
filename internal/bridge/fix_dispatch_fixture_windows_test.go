@@ -21,7 +21,7 @@ func fixDispatchBundle() flow.GoalBundle {
 	seed := g.Nodes[0]
 	seed.ID, seed.Key = "context", "context"
 	seed.Outputs = nil
-	for _, p := range []flow.Port{{Name: "specification", Type: "flow.development.task_specification", Version: 1}, {Name: "target", Type: "flow.development.integration_target", Version: 1}, {Name: "preparation", Type: "flow.development.preparation_result", Version: 1}, {Name: "gate", Type: "flow.development.gate_report", Version: 1}} {
+	for _, p := range []flow.Port{{Name: "specification", Type: "flow.development.task_specification"}, {Name: "target", Type: "flow.development.integration_target"}, {Name: "preparation", Type: "flow.development.preparation_result"}, {Name: "gate", Type: "flow.development.gate_report"}} {
 		seed.Outputs = append(seed.Outputs, p)
 	}
 	implement := g.Nodes[0]
@@ -54,8 +54,8 @@ func fixDispatchBundle() flow.GoalBundle {
 	}
 	triage := seed
 	triage.ID, triage.Key = "triage", "triage"
-	triage.Inputs = []flow.Port{{Name: "review", Type: "flow.development.review_result", Version: 1}}
-	triage.Outputs = []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment", Version: 1}, {Name: "gate", Type: "flow.development.gate_report", Version: 1}}
+	triage.Inputs = []flow.Port{{Name: "review", Type: "flow.development.review_result"}}
+	triage.Outputs = []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment"}, {Name: "gate", Type: "flow.development.gate_report"}}
 	g.Nodes = append(g.Nodes, triage)
 	g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(flow.DevelopmentReview), To: "triage", Kind: flow.Consumes, Input: "review", Output: "review"}, flow.Edge{From: flow.NodeID(flow.DevelopmentReview), To: flow.NodeID(flow.DevelopmentPublish), Kind: flow.OnOutcome, Outcome: "pass"}, flow.Edge{From: "context", To: implement.ID, Kind: flow.RequiresSuccess})
 	return b
@@ -78,7 +78,7 @@ func settleDispatchContext(t *testing.T, rt *bridgeRuntime, b flow.GoalBundle) {
 			value = flow.ReviewGateEvidence{Binding: dispatchReviewBinding(), Outcome: "pass"}
 		}
 		raw, _ := json.Marshal(value)
-		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)})
+		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
 	if _, err := rt.root.flow.Settle(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -90,11 +90,11 @@ func dispatchFixReview(t *testing.T, rt *bridgeRuntime, previous studio.RunManif
 	ctx := context.Background()
 	r := rt.root.flow
 	q := harnessClaim(t, r, "review")
-	v := flow.ReviewVerdict{Version: 1, Binding: dispatchReviewBinding(), Verdict: flow.DevelopmentChangesRequested, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x", StartLine: 1, EndLine: 1, Summary: "local", Detail: "repair"}}}
+	v := flow.ReviewVerdict{Binding: dispatchReviewBinding(), Verdict: flow.DevelopmentChangesRequested, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x", StartLine: 1, EndLine: 1, Summary: "local", Detail: "repair"}}}
 	raw, _ := json.Marshal(v)
 	c := fakeResult(q)
 	c.Outcome = "changes_requested"
-	c.Outputs = []flow.ArtifactOutput{{Port: "review", Type: "flow.development.review_result", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: "review", Type: "flow.development.review_result", Payload: raw, Digest: sha256.Sum256(raw)}}
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -140,9 +140,9 @@ func dispatchFixReview(t *testing.T, rt *bridgeRuntime, previous studio.RunManif
 	triage := harnessClaim(t, r, "triage")
 	c = fakeResult(triage)
 	raw, _ = json.Marshal(a)
-	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
 	raw, _ = json.Marshal(flow.ReviewGateEvidence{Binding: dispatchReviewBinding(), Outcome: "pass"})
-	c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)})
+	c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Payload: raw, Digest: sha256.Sum256(raw)})
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestFixDispatchAcceptsImplementationAndActivatesPrepare(t *testing.T) {
 	account, catalog := fixtureOperatorAccount(t, rt, "fix")
 	binding := fixtureProductionBinding(t, rt, []studio.AccountSnapshot{account}, []studio.CodexObservations{catalog})
 	binding.Crew.Agent = crew.AgentID(crew.RoleImplementer)
-	binding.Output = flow.Port{Name: "implementation", Type: "flow.development.implementation", Version: 1}
+	binding.Output = flow.Port{Name: "implementation", Type: "flow.development.implementation"}
 	rt.agents = newAgentRuntime(rt.root)
 	b := fixDispatchBundle()
 	if _, err = rt.root.flow.Publish(ctx, flow.PublishCommand{Project: b.Project, CommandID: "publish-fix", Bundle: b}); err != nil {

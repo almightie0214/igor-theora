@@ -29,7 +29,7 @@ func proposalArtifact(t *testing.T, p crew.RepairProposal) flow.ArtifactOutput {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return flow.ArtifactOutput{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}
+	return flow.ArtifactOutput{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}
 }
 
 func TestConflictProposalResultAuthenticatesAdmittedSource(t *testing.T) {

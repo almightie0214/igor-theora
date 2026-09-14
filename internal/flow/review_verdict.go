@@ -47,11 +47,10 @@ type ReviewFinding struct {
 	Detail    string
 }
 
-// ReviewVerdict is the version-1 review_result payload. Pass has no unresolved
+// ReviewVerdict is the review_result payload. Pass has no unresolved
 // findings; changes_requested has at least one source-linked actionable finding.
 // Review execution success never asserts publication or Task completion.
 type ReviewVerdict struct {
-	Version  uint32
 	Binding  ReviewBinding
 	Verdict  DevelopmentOutcome
 	Findings []ReviewFinding
@@ -75,7 +74,7 @@ func validateReviewVerdict(raw []byte, outcome string, gate ReviewGateEvidence) 
 	if err := decodeReviewJSON(raw, &verdict); err != nil {
 		return err
 	}
-	if verdict.Version != 1 || string(verdict.Verdict) != outcome || verdict.Binding != gate.Binding || verdict.Findings == nil {
+	if string(verdict.Verdict) != outcome || verdict.Binding != gate.Binding || verdict.Findings == nil {
 		return ErrInvalidResult
 	}
 	switch verdict.Verdict {

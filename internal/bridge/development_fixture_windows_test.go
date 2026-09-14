@@ -120,7 +120,7 @@ func developmentBundle() flow.GoalBundle {
 	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	input := flow.Node{ID: "input", Key: "input", ExecutorKey: "input", Policy: policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
-		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind, Version: 1})
+		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})
 	}
 	g.Nodes = append(g.Nodes, input)
 	producers := map[string]flow.NodeID{"specification": "input", "workspace": "input", "target": "input"}

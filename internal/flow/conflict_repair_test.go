@@ -35,7 +35,7 @@ func repairFixture(t *testing.T, action ConflictRepairAction) (Root, ConflictRep
 	result.CommandID, result.ResultID = "accepted-analysis", "accepted-analysis"
 	result.Outcome = "analyzed"
 	data := []byte(`{"proposal":"repair"}`)
-	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: data, Digest: sha256.Sum256(data)}}
+	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: data, Digest: sha256.Sum256(data)}}
 	if _, err := r.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}

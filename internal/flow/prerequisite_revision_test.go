@@ -109,7 +109,7 @@ func acceptBothRevisionAnalyses(t *testing.T, r Root, first, second SettleComman
 		c := successResult(*q.Request)
 		c.CommandID, c.ResultID = id+"-result", id+"-result"
 		c.Outcome = "analyzed"
-		c.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+		c.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}}
 		receipt, err := r.Settle(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)

@@ -99,7 +99,7 @@ func settleReadinessReprepareRound(t *testing.T, r Root, binding ReviewBinding) 
 		case DevelopmentGate:
 			setRoundPayload(t, &result, ReviewGateEvidence{Binding: binding, Outcome: "pass"})
 		case DevelopmentReview:
-			setRoundPayload(t, &result, ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
+			setRoundPayload(t, &result, ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 			result.ReviewIntegration = reviewIntegrationFixture(q, binding)
 			return result, developmentApplication(t, r, result)
 		}

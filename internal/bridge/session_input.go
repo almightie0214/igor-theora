@@ -29,14 +29,14 @@ func (s *developmentSession) executeSessionInput(ctx context.Context, q flow.Exe
 	c.Class, c.EffectState, c.Outcome = "success", "settled", m.Node.Outcomes[0]
 	for _, p := range m.Node.Outputs {
 		value, ok := values[p.Name]
-		if !ok || p.Type != types[p.Name] || p.Version != 1 {
+		if !ok || p.Type != types[p.Name] {
 			return s.rt.agents.settleAdmissionFailure(ctx, q, flow.ErrDevelopmentContract, settlement)
 		}
 		raw, err := json.Marshal(value)
 		if err != nil {
 			return flow.SettleReceipt{}, err
 		}
-		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)})
+		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
 	return s.settleSessionInput(ctx, c, settlement)
 }

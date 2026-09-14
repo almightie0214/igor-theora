@@ -249,7 +249,7 @@ func validateDevelopmentReviewPacket(ctx context.Context, repository string, mat
 // Findings strings contain JSON ReviewFinding records; they never select the
 // candidate binding or authorize triage. Flow validates the complete verdict.
 func developmentVerdict(output *studio.LoopOutput, binding flow.ReviewBinding) (flow.ReviewVerdict, error) {
-	v := flow.ReviewVerdict{Version: 1, Binding: binding, Findings: []flow.ReviewFinding{}}
+	v := flow.ReviewVerdict{Binding: binding, Findings: []flow.ReviewFinding{}}
 	if output == nil || output.Contract != "findings_and_verdict" {
 		return v, studio.ErrConflict
 	}

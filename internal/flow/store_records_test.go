@@ -18,7 +18,7 @@ INSERT INTO flow_epochs(epoch,started_utc) VALUES(1,'2026-01-01T00:00:00Z');
 INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class)
  VALUES('p','r','eg',1,'n','tg',1,1,1,'token','running',x'01',x'02','side_effect_free');
 INSERT INTO flow_slots VALUES(1,'p','r',1,'token','active',30000000000,'2026-01-01T00:00:00Z');
-INSERT INTO flow_artifacts VALUES('p','a','text',1,zeroblob(32),x'0102','r','out');
+INSERT INTO flow_artifacts VALUES('p','a','text',zeroblob(32),x'0102','r','out');
 INSERT INTO flow_events(project,schema_version,entity_id,command_id,run_id,evidence) VALUES('p',1,'n','c','r',x'01');
 INSERT INTO flow_receipts VALUES('p','c',zeroblob(32),x'01');
 `

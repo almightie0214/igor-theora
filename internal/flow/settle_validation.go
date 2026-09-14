@@ -89,7 +89,7 @@ func validateSuccess(c SettleCommand, n Node) error {
 	return nil
 }
 func validateArtifact(a ArtifactOutput, p Port) error {
-	if a.Type != p.Type || a.Version != p.Version {
+	if a.Type != p.Type {
 		return ErrInvalidResult
 	}
 	if len(a.Payload) > 1048576 || sha256.Sum256(a.Payload) != a.Digest {

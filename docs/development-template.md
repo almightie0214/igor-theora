@@ -4,8 +4,8 @@ Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·ou
 
 ## Public boundary
 
-- `DevelopmentContract(stage)`: 기존 Flow `Port`를 사용하는 현재 stage 계약을 새 값으로 반환한다. port type은 `flow.development.*`다. 기존 `Port` 형식이 요구하는 `Version: 1`을 유지한다. 순수 expansion도 이 현재 단일 계약을 사용하며 별도 template 계약 revision은 두지 않는다. 정책·구현·테스트를 함께 갱신한다.
-- `DecideDevelopmentResult(stage, SettleCommand)`: outcome과 output port/type/version/digest를 검증하는 순수 판정이다. `DevelopmentDecision.Next`는 의미상 후속 stage이며 claim 권한이 아니다.
+- `DevelopmentContract(stage)`: 기존 Flow `Port`를 사용하는 현재 stage 계약을 새 값으로 반환한다. port type은 `flow.development.*`다. `Port`는 이름과 content type으로 binding하며 고정 Version 필드는 두지 않는다. 순수 expansion도 이 현재 단일 계약을 사용하며 별도 template 계약 revision은 두지 않는다. 정책·구현·테스트를 함께 갱신한다.
+- `DecideDevelopmentResult(stage, SettleCommand)`: outcome과 output port/type/digest를 검증하는 순수 판정이다. `DevelopmentDecision.Next`는 의미상 후속 stage이며 claim 권한이 아니다.
 - `DevelopmentStageContract.CompletionLeaf`: Publish만 해당한다. completion 성공의 증거가 아니라 향후 completion leaf의 자격이다.
 
 예를 들어 `DevelopmentContract(DevelopmentReview)`로 입력 계약을 읽고, `DecideDevelopmentResult(DevelopmentReview, result)`로 검증한다. Review `pass`는 `Next: publish_integration`, `TaskState: parked`, `ParkReason: publish_unavailable`이다. unsupported stage와 malformed result는 error다. 계약 변경은 구현·호출부·테스트·문서를 함께 수정하고 Git으로 추적한다.
@@ -47,7 +47,7 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 - `changes_requested`와 `gate_violation`은 `Fix → Prepare → Gate → Review → Publish`의 새 round 및 typed `OnOutcome` control Edge를 만든다. Fix assignment는 해당 source finding의 정규화 입력이며, 서로 배타적인 Gate/Review 결과를 AND로 묶지 않는다. 실제 input Artifact binding과 Fixer 배정은 후속 owner의 책임이다.
 - source의 전체 downstream closure가 같은 BranchID·round의 settled pending/parked branch일 때만 `ReplaceNodes`와 `ReplaceReason: template_replaced`를 낸다. Running, unknown/missing effect, terminal history, 다른 branch 소유권, sibling에서 들어오는 공유 AND dependency는 거부한다. 과거 NodeRun/result와 독립 sibling completion leaf를 유지한다.
 - 생성된 round의 Fix `fixed` 결과는 동일 BranchID·round의 pending/settled Prepare로 향하는 typed `fixed` Edge가 있으면 추가 expansion 없이 `TaskActive`를 반환한다. 유효한 후속이 없으면 `expansion_unavailable` park를 유지한다. 다른 incoming AND dependency의 admission 판정은 바꾸지 않으며 독립 `DecideDevelopmentResult`도 기존 fail-closed 동작을 유지한다.
-- source는 해당 Run의 running 또는 동일 digest가 봉인된 succeeded 상태여야 한다. outcome/output/type/version/digest, identity, topology/cycle, completion leaf와 생성 ID 충돌을 검사한다. 실패 시 부분 plan 없이 error를 반환한다. 실제 Run claim·권한·payload evidence 인증은 수행하지 않는다.
+- source는 해당 Run의 running 또는 동일 digest가 봉인된 succeeded 상태여야 한다. outcome/output/type/digest, identity, topology/cycle, completion leaf와 생성 ID 충돌을 검사한다. 실패 시 부분 plan 없이 error를 반환한다. 실제 Run claim·권한·payload evidence 인증은 수행하지 않는다.
 - Round exhaustion은 `round_exhausted`, merge conflict는 `integration_conflict`, 순수 Review pass 계획은 `integration_readiness_required`를 남긴다. 모두 source와 result digest로 findings/checkpoint evidence를 가리키며 기존 completion을 보존한다. 새 round의 Publish는 parked leaf로 설치한 뒤 동일한 Review 정산 transaction의 readiness 검증으로 준비를 해제한다. 계획 자체가 Task success나 publication 권한을 만들지 않는다.
 
 소비 예시는 `internal/flow/development_expansion_test.go`의 `expansionFixture`와 `TestDevelopmentExpansionDeterministicRound`다. 결과의 `ExpectedRevision`·`SnapshotDigest`는 transaction 재검증 입력이고 `NextRevision`은 게시할 revision 번호다. `Root.SettleDevelopment`는 source result/Artifact·evidence, stage input binding, Graph revision, replacement skip, completion/frontier, event/receipt를 **한 transaction**에 반영한다. 순수 `DevelopmentDecision`의 기존 `expansion_unavailable` fail-closed 동작은 유지한다. CAS 충돌은 계획 재계산 사유이지 Agent/Tool 재실행 사유가 아니다.
@@ -62,4 +62,6 @@ Windows native에서 focused test, `go test -p 1 ./...`, `go vet ./...`, `gofmt`
 
 M6-T01 base는 `cd22603023b78273a245829a3bf60eaaaf475565`다. 변경은 `internal/flow/development.go`, `internal/flow/development_test.go`와 이 문서다. worker는 새 commit/head를 생성하지 않는다.
 
-`go test ./internal/flow -run TestDevelopment -count=1`은 stage별 중간 결과의 비성공, park reason, 잘못된 outcome·port version·digest·누락 output, operational failure·unknown effect 거부 및 반환 계약의 독립성을 고정한다. Windows native 검증이며 외부 provider/Git publish effect는 발생시키지 않는다. 구조 검사 및 전체 suite 로그는 해당 relay attempt의 `paths.tmp`에 보존한다.
+`go test ./internal/flow -run TestDevelopment -count=1`은 stage별 중간 결과의 비성공, park reason, 잘못된 outcome·port type·digest·누락 output, operational failure·unknown effect 거부 및 반환 계약의 독립성을 고정한다. Windows native 검증이며 외부 provider/Git publish effect는 발생시키지 않는다. 구조 검사 및 전체 suite 로그는 해당 relay attempt의 `paths.tmp`에 보존한다.
+
+ReviewVerdict와 FixAssignment도 하나의 현재 payload 형식만 사용하며 고정 Version field는 없다. Round·lineage·candidate binding·원본 digest와 producer Run 검증은 유지한다.

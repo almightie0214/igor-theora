@@ -102,8 +102,8 @@ Edge는 제한된 typed relation만 사용한다.
 Artifact Edge는 source output type과 target input type이 맞아야 한다.
 
 ```text
-PrepareIntegration.candidate: git-tree/v1
-→ Review.candidate: git-tree/v1
+PrepareIntegration.candidate: git-tree
+→ Review.candidate: git-tree
 ```
 
 B2의 첫 구현은 [M3 상세 명세](design/M3-B2-FLOW-GRAPH-KERNEL.md)에 따라 incoming edge를 AND로 평가한다. 미선택 outcome 경로는 skipped로 전파하고, branch별 completion leaf로 Task 완료를 판정한다. `orders_after`는 source terminal 이후 순서를 보장하며 성공이나 Artifact 전달을 요구하지 않는다. OR join과 실행 중 Graph 변경은 아직 지원하지 않으며 후속 milestone에서 명시적으로 확장한다.

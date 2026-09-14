@@ -159,7 +159,7 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 			definition := developmentNodeFor(g, node)
 			if repair != nil && node.Stage == DevelopmentFix {
 				definition.ConflictRepair = repair
-				definition.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal", Version: 1}
+				definition.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal"}
 			}
 			next.Nodes = append(next.Nodes, definition)
 			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})

@@ -66,5 +66,5 @@ func PrepareIntegrationArtifact(ctx context.Context, q flow.ExecutionRequest, c 
 		return "", flow.ArtifactOutput{}, err
 	}
 	output := contract.Outputs[0]
-	return outcome, flow.ArtifactOutput{Port: output.Name, Type: output.Type, Version: output.Version, Payload: raw, Digest: sha256.Sum256(raw), Sources: sources}, nil
+	return outcome, flow.ArtifactOutput{Port: output.Name, Type: output.Type, Payload: raw, Digest: sha256.Sum256(raw), Sources: sources}, nil
 }

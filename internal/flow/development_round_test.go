@@ -68,7 +68,7 @@ func developmentStageResult(q ExecutionRequest, stage DevelopmentStage, outcome 
 	c.Outputs = nil
 	for _, port := range contract.Outputs {
 		payload := reviewFixturePayload(port.Name)
-		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Version: port.Version, Payload: payload, Digest: sha256.Sum256(payload)})
+		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Payload: payload, Digest: sha256.Sum256(payload)})
 	}
 	if stage == DevelopmentReview {
 		setReviewFixtureVerdict(&c)

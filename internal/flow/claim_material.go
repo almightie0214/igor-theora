@@ -107,7 +107,7 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 		}
 		matched := false
 		for _, p := range out.Node.Inputs {
-			if p.Name == port && p.Type == binding.Type && p.Version == binding.Version {
+			if p.Name == port && p.Type == binding.Type {
 				matched = true
 			}
 		}
@@ -159,7 +159,7 @@ func readClaimArtifact(ctx context.Context, tx *sql.Tx, project ProjectKey, bind
 	}
 	a.Binding = ArtifactBinding{Project: project, ID: binding.ID}
 	var digest []byte
-	err = tx.QueryRowContext(ctx, `SELECT content_type,version,producer_run_id,digest,payload FROM flow_artifacts WHERE project=? AND id=?`, project, binding.ID).Scan(&a.Binding.Type, &a.Binding.Version, &a.Binding.ProducerRun, &digest, &a.Payload)
+	err = tx.QueryRowContext(ctx, `SELECT content_type,producer_run_id,digest,payload FROM flow_artifacts WHERE project=? AND id=?`, project, binding.ID).Scan(&a.Binding.Type, &a.Binding.ProducerRun, &digest, &a.Payload)
 	if err != nil {
 		return a, err
 	}

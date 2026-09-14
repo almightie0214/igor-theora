@@ -53,10 +53,9 @@ func (r Root) Publish(ctx context.Context, c PublishCommand) (PublishReceipt, er
 	}
 	c.Bundle = canonicalBundle(c.Bundle)
 	digest := sha256.Sum256(canonicalJSON(struct {
-		Version int
 		Kind    string
 		Payload PublishCommand
-	}{1, "publish", c}))
+	}{"publish", c}))
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadPublishReceipt(ctx, tx, c.Project, c.CommandID, digest, &receipt)
 		if err != nil || found {

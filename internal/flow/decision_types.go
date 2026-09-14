@@ -43,7 +43,6 @@ type ArtifactBinding struct {
 	Project     ProjectKey
 	ProducerRun string
 	Type        string
-	Version     uint32
 }
 type NodeSnapshot struct {
 	State       NodeState

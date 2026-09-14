@@ -15,7 +15,7 @@ func persistArtifacts(ctx context.Context, tx *sql.Tx, c SettleCommand, receipt 
 		idHash := commandDigest("artifact", []string{string(c.Project), c.RunID, a.Port})
 		id := hex.EncodeToString(idHash[:])
 		payload := append([]byte{}, a.Payload...)
-		_, err := tx.ExecContext(ctx, `INSERT INTO flow_artifacts VALUES(?,?,?,?,?,?,?,?)`, c.Project, id, a.Type, a.Version, a.Digest[:], payload, c.RunID, a.Port)
+		_, err := tx.ExecContext(ctx, `INSERT INTO flow_artifacts VALUES(?,?,?,?,?,?,?)`, c.Project, id, a.Type, a.Digest[:], payload, c.RunID, a.Port)
 		if err != nil {
 			return err
 		}
@@ -32,7 +32,7 @@ func persistArtifacts(ctx context.Context, tx *sql.Tx, c SettleCommand, receipt 
 				return err
 			}
 		}
-		receipt.Artifacts[a.Port] = ArtifactBinding{ID: id, Project: c.Project, ProducerRun: c.RunID, Type: a.Type, Version: a.Version}
+		receipt.Artifacts[a.Port] = ArtifactBinding{ID: id, Project: c.Project, ProducerRun: c.RunID, Type: a.Type}
 	}
 	return nil
 }
@@ -157,7 +157,7 @@ func loadAcceptedOutputs(ctx context.Context, tx *sql.Tx, s *DecisionSnapshot) e
 	return nil
 }
 func readRunArtifacts(ctx context.Context, tx *sql.Tx, p ProjectKey, run string) (map[string]ArtifactBinding, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,output_port,content_type,version,digest,payload FROM flow_artifacts WHERE project=? AND producer_run_id=?", p, run)
+	rows, err := tx.QueryContext(ctx, "SELECT id,output_port,content_type,digest,payload FROM flow_artifacts WHERE project=? AND producer_run_id=?", p, run)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func readRunArtifacts(ctx context.Context, tx *sql.Tx, p ProjectKey, run string)
 		a := ArtifactBinding{Project: p, ProducerRun: run}
 		var port string
 		var digest, payload []byte
-		if err := rows.Scan(&a.ID, &port, &a.Type, &a.Version, &digest, &payload); err != nil {
+		if err := rows.Scan(&a.ID, &port, &a.Type, &digest, &payload); err != nil {
 			return nil, err
 		}
 		if !equalDigest(digest, sha256.Sum256(payload)) {

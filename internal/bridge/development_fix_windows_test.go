@@ -102,9 +102,9 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 	}
 	raw, _ := json.Marshal(assignment)
 	c := fakeResult(triage)
-	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
 	raw, _ = json.Marshal(flow.ReviewGateEvidence{Binding: verdict.Binding, Outcome: "pass"})
-	c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)})
+	c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Payload: raw, Digest: sha256.Sum256(raw)})
 	if _, err = rt.root.flow.Settle(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 
 func addDevelopmentTriage(b *flow.GoalBundle) {
 	g := &b.Tasks[0].Graph
-	g.Nodes = append(g.Nodes, flow.Node{ID: "triage", Key: "triage", ExecutorKey: "operator-triage", Policy: g.Nodes[0].Policy, Outcomes: []string{"done"}, Inputs: []flow.Port{{Name: "review", Type: "flow.development.review_result", Version: 1}, {Name: "implementation", Type: "flow.development.implementation", Version: 1}}, Outputs: []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment", Version: 1}, {Name: "gate", Type: "flow.development.gate_report", Version: 1}}})
+	g.Nodes = append(g.Nodes, flow.Node{ID: "triage", Key: "triage", ExecutorKey: "operator-triage", Policy: g.Nodes[0].Policy, Outcomes: []string{"done"}, Inputs: []flow.Port{{Name: "review", Type: "flow.development.review_result"}, {Name: "implementation", Type: "flow.development.implementation"}}, Outputs: []flow.Port{{Name: "assignment", Type: "flow.development.fix_assignment"}, {Name: "gate", Type: "flow.development.gate_report"}}})
 	for i := range g.Edges {
 		if g.Edges[i].To == flow.NodeID(flow.DevelopmentPublish) && g.Edges[i].Input == "gate" {
 			g.Edges[i].From = "triage"

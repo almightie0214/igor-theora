@@ -67,7 +67,7 @@ func integrationReadyBundle(t *testing.T, r Root, b GoalBundle) SettleCommand {
 	c.Outputs = nil
 	for _, p := range b.Tasks[0].Graph.Nodes[0].Outputs {
 		data := []byte("fixture")
-		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: data, Digest: sha256.Sum256(data)})
+		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Payload: data, Digest: sha256.Sum256(data)})
 	}
 	if _, err := r.Settle(ctx, c); err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@ import (
 
 func TestPrerequisiteInputAdditionFences(t *testing.T) {
 	old := json.RawMessage(`{"specification":{"ID":"spec"},"workspace":{"ID":"workspace"}}`)
-	good := json.RawMessage(`{"specification":{"ID":"spec"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","ProducerRun":"C","Type":"flow.development.implementation","Version":1}}`)
+	good := json.RawMessage(`{"specification":{"ID":"spec"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","ProducerRun":"C","Type":"flow.development.implementation"}}`)
 	for _, tc := range []struct {
 		name string
 		raw  json.RawMessage
@@ -15,8 +15,8 @@ func TestPrerequisiteInputAdditionFences(t *testing.T) {
 	}{
 		{"exact new result", good, true},
 		{"unchanged", old, false},
-		{"replace original", json.RawMessage(`{"specification":{"ID":"changed"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","ProducerRun":"C","Type":"flow.development.implementation","Version":1}}`), false},
-		{"unbound result", json.RawMessage(`{"specification":{"ID":"spec"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","Type":"flow.development.implementation","Version":1}}`), false},
+		{"replace original", json.RawMessage(`{"specification":{"ID":"changed"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","ProducerRun":"C","Type":"flow.development.implementation"}}`), false},
+		{"unbound result", json.RawMessage(`{"specification":{"ID":"spec"},"workspace":{"ID":"workspace"},"prerequisite":{"ID":"result","Type":"flow.development.implementation"}}`), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := prerequisiteInputAddition(tc.raw, old, "prerequisite"); got != tc.want {

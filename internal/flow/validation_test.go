@@ -10,9 +10,9 @@ import (
 func validBundle() GoalBundle {
 	policy := RetryPolicy{Revision: 1, MaxRetries: 0, RetryDelay: 0, OnExhausted: ExhaustedPark}
 	a := Node{ID: "n-a", Key: "a", ExecutorKey: "opaque", Outcomes: []string{"left", "right"}, Policy: &policy,
-		Outputs: []Port{{Name: "out", Type: "text", Version: 1}}}
+		Outputs: []Port{{Name: "out", Type: "text"}}}
 	b := Node{ID: "n-b", Key: "b", ExecutorKey: "other", Outcomes: []string{"done"}, Policy: &policy,
-		Inputs: []Port{{Name: "in", Type: "text", Version: 1}}}
+		Inputs: []Port{{Name: "in", Type: "text"}}}
 	return GoalBundle{Project: "project", ID: "goal-id", Key: "goal", Objective: "objective",
 		Graph: GraphRevision{ID: "task-graph", Revision: 1, SchemaVersion: 1},
 		Tasks: []Task{{ID: "task-id", Key: "task", Objective: "work", Graph: ExecutionGraph{
@@ -42,7 +42,6 @@ func TestValidateBundle(t *testing.T) {
 		}, CycleDetected},
 		{"duplicate edge", func(b *GoalBundle) { g := &b.Tasks[0].Graph; g.Edges = append(g.Edges, g.Edges[0]) }, DuplicateDefinition},
 		{"unknown edge", func(b *GoalBundle) { b.Tasks[0].Graph.Edges[0].Kind = "or_join" }, InvalidEdge},
-		{"version", func(b *GoalBundle) { b.Graph.SchemaVersion = 2 }, UnsupportedVersion},
 		{"outcome", func(b *GoalBundle) {
 			g := &b.Tasks[0].Graph
 			g.Edges = append(g.Edges, Edge{From: "n-a", To: "n-b", Kind: OnOutcome, Outcome: "unknown"})
@@ -54,7 +53,6 @@ func TestValidateBundle(t *testing.T) {
 		{"empty outcomes", func(b *GoalBundle) { b.Tasks[0].Graph.Nodes[0].Outcomes = nil }, InvalidOutcome},
 		{"duplicate outcome", func(b *GoalBundle) { b.Tasks[0].Graph.Nodes[0].Outcomes = []string{"x", "x"} }, InvalidOutcome},
 		{"port type", func(b *GoalBundle) { b.Tasks[0].Graph.Nodes[1].Inputs[0].Type = "binary" }, InvalidPort},
-		{"port version", func(b *GoalBundle) { b.Tasks[0].Graph.Nodes[1].Inputs[0].Version = 2 }, InvalidPort},
 		{"missing output", func(b *GoalBundle) { b.Tasks[0].Graph.Edges[0].Output = "missing" }, InvalidPort},
 		{"unbound input", func(b *GoalBundle) { b.Tasks[0].Graph.Edges = nil }, InvalidPort},
 		{"duplicate port", func(b *GoalBundle) { n := &b.Tasks[0].Graph.Nodes[0]; n.Outputs = append(n.Outputs, n.Outputs[0]) }, InvalidPort},

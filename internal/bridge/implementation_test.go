@@ -43,7 +43,7 @@ func TestCaptureImplementationArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Port != "implementation" || a.Type != "flow.development.implementation" || a.Version != 1 || sha256.Sum256(a.Payload) != a.Digest {
+	if a.Port != "implementation" || a.Type != "flow.development.implementation" || sha256.Sum256(a.Payload) != a.Digest {
 		t.Fatalf("invalid output: %+v", a)
 	}
 	if strings.Join(a.Sources, ",") != "spec-artifact,workspace-artifact" || strings.Contains(string(a.Payload), "claim") {

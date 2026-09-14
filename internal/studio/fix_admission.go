@@ -12,7 +12,6 @@ import (
 // fix_assignment. Only trusted composition may supply it after ReadFixAssignment.
 // Crew authority and execution scope are resolved separately, never from findings.
 type FixAssignmentMaterial struct {
-	Version uint32
 	Mode    string
 	Round   uint32
 	Lineage struct {
@@ -101,7 +100,7 @@ func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 		return a, ErrConflict
 	}
 	input, ok := r.Material.Inputs["assignment"]
-	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Version != 1 || a.Round < 2 || a.Verification != "required" {
+	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Round < 2 || a.Verification != "required" {
 		return a, ErrConflict
 	}
 	switch a.Mode {

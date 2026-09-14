@@ -104,7 +104,7 @@ func assertMaestroAnalysisRun(t *testing.T, r flow.Root, s *maestro.ConflictInci
 	}
 	payload := maestroRepairPayload(t, s, n)
 	request := q.Request
-	_, err = r.Settle(ctx, flow.SettleCommand{Project: "p", CommandID: "analysis-result", RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken, ResultID: "analysis-result", Class: "success", Outcome: "analyzed", EffectState: "settled", ReplayClass: flow.ReplayUnknown, Outputs: []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: payload, Digest: sha256.Sum256(payload)}}})
+	_, err = r.Settle(ctx, flow.SettleCommand{Project: "p", CommandID: "analysis-result", RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken, ResultID: "analysis-result", Class: "success", Outcome: "analyzed", EffectState: "settled", ReplayClass: flow.ReplayUnknown, Outputs: []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: payload, Digest: sha256.Sum256(payload)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

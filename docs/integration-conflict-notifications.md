@@ -24,7 +24,7 @@ Target-managed Prepare의 `conflict` 결과를 정산하면
 output을 `Settle`로 전달한다. 이 경로는 기존 slot quarantine을 보존하며 Artifact 성공 게시나
 새 development revision을 만들지 않는다. 알리기 위해 effect를 `settled`로 위조하면 안 된다.
 
-Notification identity는 versioned `commandDigest("integration_conflict", [project, run, result])`의 hex다.
+Notification identity는 `commandDigest("integration_conflict", [project, run, result])`의 hex다.
 동일 result의 재전송은 기존 settlement receipt를 반환하므로 notification을 다시 만들지 않는다.
 Target 없는 기존 development template은 게시 권한이 없으며 기존 semantic park 경로를 유지한다.
 

@@ -27,7 +27,7 @@ func conflictResultAssignment(t *testing.T, r flow.Root, mode flow.ConflictRepai
 	c := fakeResult(q)
 	c.Outcome = "analyzed"
 	raw := []byte(`{"proposal":"repair"}`)
-	c.Outputs = []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}}
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 		if p.Name == "implementation" {
 			raw, _ = json.Marshal(ref)
 		}
-		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)})
+		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)

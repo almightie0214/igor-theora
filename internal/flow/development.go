@@ -83,7 +83,7 @@ func DevelopmentContract(stage DevelopmentStage) (DevelopmentStageContract, erro
 }
 
 func developmentPort(name, kind string) Port {
-	return Port{Name: name, Type: "flow.development." + kind, Version: 1}
+	return Port{Name: name, Type: "flow.development." + kind}
 }
 
 // DevelopmentDecision describes a semantic successor, not scheduler admission.

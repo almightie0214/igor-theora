@@ -57,7 +57,7 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 		c.Crew = fixTestCrew(t, c.Crew, "fixer")
 	}
 	implementation := []byte("implementation")
-	v := flow.ReviewVerdict{Version: 1, Verdict: flow.DevelopmentChangesRequested, Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference{Object: "candidate", Digest: [32]byte{1}}, Gate: flow.ReviewGateReference{Path: "gate", Digest: [32]byte{2}}, Head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Tree: "cccccccccccccccccccccccccccccccccccccccc"}, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix"}}}
+	v := flow.ReviewVerdict{Verdict: flow.DevelopmentChangesRequested, Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference{Object: "candidate", Digest: [32]byte{1}}, Gate: flow.ReviewGateReference{Path: "gate", Digest: [32]byte{2}}, Head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Tree: "cccccccccccccccccccccccccccccccccccccccc"}, Findings: []flow.ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix"}}}
 	a, err := flow.NewFixAssignment(v, flow.FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: string(old.ID), PreviousNodeRun: old.Admission.Origin.NodeRun.RunID, ImplementationDigest: sha256.Sum256(implementation)}, 2)
 	if err != nil {
 		t.Fatal(err)

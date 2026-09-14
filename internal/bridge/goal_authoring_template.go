@@ -15,7 +15,7 @@ func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	g.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: policy}
 	input := flow.Node{ID: flow.NodeID(id + "-input"), Key: "input", ExecutorKey: "development.input", Policy: &policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
-		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind, Version: 1})
+		input.Outputs = append(input.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})
 	}
 	g.Nodes = append(g.Nodes, input)
 	producers := map[string]flow.NodeID{"specification": input.ID, "workspace": input.ID, "target": input.ID}

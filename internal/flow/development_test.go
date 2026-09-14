@@ -50,7 +50,7 @@ func developmentResult(t *testing.T, stage DevelopmentStage, outcome Development
 	c := SettleCommand{Class: "success", EffectState: "settled", ReplayClass: ReplaySideEffectFree, Outcome: string(outcome)}
 	for _, p := range contract.Outputs {
 		payload := []byte(`{"evidence":"fixture"}`)
-		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: payload, Digest: sha256.Sum256(payload)})
+		c.Outputs = append(c.Outputs, ArtifactOutput{Port: p.Name, Type: p.Type, Payload: payload, Digest: sha256.Sum256(payload)})
 	}
 	return c
 }
@@ -63,7 +63,6 @@ func TestDevelopmentRejectsInvalidContractResults(t *testing.T) {
 	}{
 		{"wrong outcome", func(c *SettleCommand) { c.Outcome = string(DevelopmentClean) }},
 		{"missing report", func(c *SettleCommand) { c.Outputs = nil }},
-		{"wrong version", func(c *SettleCommand) { c.Outputs[0].Version++ }},
 		{"wrong digest", func(c *SettleCommand) { c.Outputs[0].Digest = [32]byte{} }},
 		{"operational failure", func(c *SettleCommand) { c.Class = "retryable_failure" }},
 		{"unknown effect", func(c *SettleCommand) { c.EffectState = "unknown" }},
@@ -121,13 +120,13 @@ func TestDevelopmentContractPortsAndCompletion(t *testing.T) {
 			t.Fatalf("contract: %+v", c)
 		}
 		for _, p := range append(c.Inputs, c.Outputs...) {
-			if p.Version != 1 || p.Type == "" || p.Name == "" {
+			if p.Type == "" || p.Name == "" {
 				t.Fatalf("port: %+v", p)
 			}
 		}
-		c.Outputs[0].Version = 99
+		c.Outputs[0].Type = "changed"
 		again, _ := DevelopmentContract(stage)
-		if again.Outputs[0].Version != 1 {
+		if again.Outputs[0].Type == "changed" {
 			t.Fatal("shared mutable contract")
 		}
 	}

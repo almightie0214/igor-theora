@@ -78,7 +78,7 @@ func integrationReviewBundleFixture(t *testing.T, r Root, b GoalBundle, binding 
 		case DevelopmentGate:
 			c.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
 		case DevelopmentReview:
-			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Version: 1, Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
+			c.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
 		}
 		c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 		if stage == DevelopmentReview {

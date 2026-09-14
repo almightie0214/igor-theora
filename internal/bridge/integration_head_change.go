@@ -27,5 +27,5 @@ func IntegrationHeadChangeArtifact(i flow.IntegrationIntent, e studio.Integratio
 	if err != nil {
 		return flow.ArtifactOutput{}, err
 	}
-	return flow.ArtifactOutput{Port: "publication", Type: "flow.development.publication_result", Version: 1, Payload: payload, Digest: sha256.Sum256(payload)}, nil
+	return flow.ArtifactOutput{Port: "publication", Type: "flow.development.publication_result", Payload: payload, Digest: sha256.Sum256(payload)}, nil
 }

@@ -22,7 +22,6 @@ type FixLineage struct {
 // it. Source Review must already be accepted; this pure constructor grants no
 // execution authority and must not be exposed as a model Tool.
 type FixAssignment struct {
-	Version      uint32
 	Mode         FixMode
 	Round        uint32
 	Lineage      FixLineage
@@ -31,7 +30,7 @@ type FixAssignment struct {
 }
 
 func NewFixAssignment(v ReviewVerdict, lineage FixLineage, round uint32) (FixAssignment, error) {
-	a := FixAssignment{Version: 1, Round: round, Lineage: lineage, Review: v, Verification: "required", Mode: OriginalImplementerResume}
+	a := FixAssignment{Round: round, Lineage: lineage, Review: v, Verification: "required", Mode: OriginalImplementerResume}
 	if !validReviewBinding(v.Binding) || v.Verdict != DevelopmentChangesRequested || round < 2 || !validFixLineage(lineage) {
 		return FixAssignment{}, ErrInvalidResult
 	}
@@ -64,7 +63,7 @@ func DecodeFixAssignment(raw []byte) (FixAssignment, error) {
 		return a, err
 	}
 	expected, err := NewFixAssignment(a.Review, a.Lineage, a.Round)
-	if err != nil || a.Version != 1 || a.Mode != expected.Mode || a.Verification != "required" {
+	if err != nil || a.Mode != expected.Mode || a.Verification != "required" {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	return expected, nil

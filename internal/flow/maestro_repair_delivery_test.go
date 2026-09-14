@@ -117,7 +117,7 @@ func acceptedDeliveryAnalysis(t *testing.T, r flow.Root, s *maestro.ConflictInci
 	payload := maestroRepairPayload(t, s, n)
 	request := q.Request
 	_, err = r.Settle(ctx, flow.SettleCommand{Project: "p", CommandID: "delivery-result", ResultID: "delivery-result", RunID: request.RunID, Epoch: request.Epoch, ClaimToken: request.ClaimToken,
-		Class: "success", EffectState: "settled", Outcome: "analyzed", ReplayClass: flow.ReplayUnknown, Outputs: []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: payload, Digest: sha256.Sum256(payload)}}})
+		Class: "success", EffectState: "settled", Outcome: "analyzed", ReplayClass: flow.ReplayUnknown, Outputs: []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: payload, Digest: sha256.Sum256(payload)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

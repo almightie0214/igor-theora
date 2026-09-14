@@ -57,7 +57,7 @@ func publishDevelopmentBundleFixture(t *testing.T, rt *bridgeRuntime, target stu
 			value = target.RepositoryRefKey
 		}
 		raw, _ := json.Marshal(value)
-		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Version: p.Version, Payload: raw, Digest: sha256.Sum256(raw)})
+		c.Outputs = append(c.Outputs, flow.ArtifactOutput{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)})
 	}
 	if _, err := rt.root.flow.Settle(ctx, c); err != nil {
 		t.Fatal(err)

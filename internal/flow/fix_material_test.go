@@ -61,9 +61,9 @@ func TestFixClaimAuthenticatesAcceptedReviewAndNewRound(t *testing.T) {
 	raw, _ := json.Marshal(assignment)
 	result := successResult(*claim.Request)
 	result.CommandID, result.ResultID = "triage-result", "triage-result"
-	result.Outputs = []ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	result.Outputs = []ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
 	gate := reviewFixturePayload("gate")
-	result.Outputs = append(result.Outputs, ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Version: 1, Payload: gate, Digest: sha256.Sum256(gate)})
+	result.Outputs = append(result.Outputs, ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Payload: gate, Digest: sha256.Sum256(gate)})
 	if _, err := r.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}

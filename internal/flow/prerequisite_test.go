@@ -87,7 +87,7 @@ func acceptPrerequisiteDesignWith(t *testing.T, r Root, c SettleCommand, change 
 	result := successResult(*q.Request)
 	result.CommandID, result.ResultID = "analysis-result", "analysis-result"
 	result.Outcome = "analyzed"
-	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}}
 	receipt, err := r.Settle(ctx, result)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func assertPrerequisiteContinuation(t *testing.T, r Root, blocked SettleCommand,
 	c.Outcome = "implemented"
 	raw := []byte(`{"Resolution":"calculated value"}`)
 	p := developmentPort("implementation", "implementation")
-	c.Outputs = []ArtifactOutput{{Port: p.Name, Type: p.Type, Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []ArtifactOutput{{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)}}
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)

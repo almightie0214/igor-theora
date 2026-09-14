@@ -30,7 +30,7 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	}
 	c := agentResultCommand(q)
 	c.Class, c.EffectState, c.Outcome = "success", "settled", "assigned"
-	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Version: 1, Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outputs = []flow.ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
 	for _, input := range q.Inputs {
 		c.Outputs[0].Sources = append(c.Outputs[0].Sources, input.ID)
 	}

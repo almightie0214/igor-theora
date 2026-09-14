@@ -117,7 +117,7 @@ func settleRecoveredSeed(t *testing.T, r Root, b GoalBundle, q ExecutionRequest)
 	c.Outputs = nil
 	for _, port := range b.Tasks[0].Graph.Nodes[0].Outputs {
 		data := []byte("fixture")
-		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Version: port.Version, Payload: data, Digest: sha256.Sum256(data)})
+		c.Outputs = append(c.Outputs, ArtifactOutput{Port: port.Name, Type: port.Type, Payload: data, Digest: sha256.Sum256(data)})
 	}
 	if _, err := r.Settle(context.Background(), c); err != nil {
 		t.Fatal(err)

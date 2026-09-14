@@ -13,11 +13,11 @@ func fakeResult(q flow.ExecutionRequest) flow.SettleCommand {
 	c := flow.SettleCommand{Project: q.Project, CommandID: "settle-" + q.RunID, ResultID: "result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, Class: "success", Outcome: "done", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree}
 	if q.Node == "produce" {
 		p := []byte("left")
-		c.Outputs = []flow.ArtifactOutput{{Port: "out", Type: "text", Version: 1, Payload: p, Digest: sha256.Sum256(p)}}
+		c.Outputs = []flow.ArtifactOutput{{Port: "out", Type: "text", Payload: p, Digest: sha256.Sum256(p)}}
 	}
 	if q.Node == "decide" {
 		c.Outcome = "right"
-		if q.Inputs["in"].Type == "text" && q.Inputs["in"].Version == 1 {
+		if q.Inputs["in"].Type == "text" {
 			c.Outcome = "left"
 		}
 	}
@@ -30,8 +30,8 @@ func harnessBundle() flow.GoalBundle {
 		return flow.Node{ID: flow.NodeID(id), Key: flow.NodeKey(id), ExecutorKey: "test-script", Outcomes: []string{"done"}, Policy: policy}
 	}
 	produce, decide := node("produce"), node("decide")
-	produce.Outputs = []flow.Port{{Name: "out", Type: "text", Version: 1}}
-	decide.Inputs = []flow.Port{{Name: "in", Type: "text", Version: 1}}
+	produce.Outputs = []flow.Port{{Name: "out", Type: "text"}}
+	decide.Inputs = []flow.Port{{Name: "in", Type: "text"}}
 	decide.Outcomes = []string{"left", "right"}
 	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "scripted graph", Graph: flow.GraphRevision{ID: "tasks", Revision: 1, SchemaVersion: 1},
 		Tasks: []flow.Task{

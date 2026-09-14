@@ -107,7 +107,7 @@ func validateAcceptedProposal(out flow.ConflictAnalysisQuery) error {
 		return fmt.Errorf("conflict analysis has no accepted proposal")
 	}
 	artifact := out.Proposal
-	if artifact.Binding.ID == "" || artifact.Binding.Type != "repair_proposal" || artifact.Binding.Version != 1 || sha256.Sum256(artifact.Payload) != artifact.Digest {
+	if artifact.Binding.ID == "" || artifact.Binding.Type != "repair_proposal" || sha256.Sum256(artifact.Payload) != artifact.Digest {
 		return ErrConflictIncident
 	}
 	return nil
