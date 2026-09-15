@@ -1,5 +1,4 @@
 import { recoveryStore } from './recovery-store.js';
-import { runLabel } from './run-detail-model.js';
 import { stageLabel, nodeStage } from './task-graph-model.js';
 import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
 import { icon } from "./lucide.js";
@@ -10,6 +9,13 @@ const text = (tag, value, className = "") => {
   node.className = className;
   return node;
 };
+
+function runLabel(run, projection) {
+  const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data?.Runtime?.Nodes?.[run.Node]?.LatestRun === run.Run;
+  const task = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks?.find(task => task.ID === run.Task);
+  const node = task?.Graph?.Nodes?.find(node => node.ID === run.Node);
+  return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
+}
 
 // Execution history is a read-only projection.
 export function mountActivity(shell) {

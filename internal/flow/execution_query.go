@@ -18,6 +18,7 @@ type ExecutionEvent struct {
 }
 
 type RunHistory struct {
+	Stage     string
 	Run       string
 	Task      TaskID
 	Node      NodeID
@@ -97,7 +98,7 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 }
 
 func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) ([]RunHistory, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result,g.definition
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND g.goal_id=? ORDER BY r.graph_id,r.graph_revision,r.node_id,r.ordinal`, project, goal)
@@ -108,8 +109,11 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	out := []RunHistory{}
 	for rows.Next() {
 		var item RunHistory
-		var raw []byte
-		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw); err != nil {
+		var raw, definition []byte
+		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw, &definition); err != nil {
+			return nil, err
+		}
+		if item.Stage, err = historyStage(definition, item.Node); err != nil {
 			return nil, err
 		}
 		if len(raw) > 0 {
@@ -122,6 +126,22 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+func historyStage(raw []byte, id NodeID) (string, error) {
+	var graph ExecutionGraph
+	if err := json.Unmarshal(raw, &graph); err != nil {
+		return "", err
+	}
+	if binding, ok := developmentBinding(graph, id); ok {
+		return string(binding.Stage), nil
+	}
+	for _, node := range graph.Nodes {
+		if node.ID == id {
+			return string(node.Key), nil
+		}
+	}
+	return "", nil
 }
 
 func executionEvents(ctx context.Context, tx *sql.Tx, project ProjectKey, after int64, limit int, out *ExecutionQuery) error {

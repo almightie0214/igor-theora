@@ -35,6 +35,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/run-detail.js": "text/javascript; charset=utf-8", "/run-detail-model.js": "text/javascript; charset=utf-8",
 		"/run-evidence.js": "text/javascript; charset=utf-8", "/run-progress.js": "text/javascript; charset=utf-8",
 		"/run-overview.js": "text/javascript; charset=utf-8",
+		"/run-log-batch.js": "text/javascript; charset=utf-8",
 		"/lane-messages.js": "text/javascript; charset=utf-8", "/lane-messages-model.js": "text/javascript; charset=utf-8",
 		"/themes.css":        "text/css; charset=utf-8",
 		"/graph-viewport.js": "text/javascript; charset=utf-8", "/graph-fullscreen.js": "text/javascript; charset=utf-8",

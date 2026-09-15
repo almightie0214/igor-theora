@@ -1782,6 +1782,7 @@ main {
 .run-detail select { font-size: 12px; min-height: 36px; }
 .run-detail [data-run-status]:empty, .run-detail [data-studio-status]:empty { display: none; }
 .progress-reader { margin-top: 12px; }
+.progress-section { flex: 0 0 auto; padding: 7px 10px; font-size: 12px; font-weight: 600; background: var(--surface); border-bottom: 1px solid var(--border); }
 .progress-log {
   max-height: 440px;
   overflow: auto;
