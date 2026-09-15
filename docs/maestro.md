@@ -2,6 +2,11 @@
 
 > 상태: 초기 architecture authority
 
+Maestro와 정상 workflow의 목표 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
+일반 Conductor 실행은 #351, 현재 같은 Task prerequisite와 conflict의 지휘 전환은 각각 #352/#353에서
+연결한다. 그 전까지 해당 source는 기존 소비자 하나만 사용한다. 아래 bootstrap 절차는 전환 전 계약이며,
+설계 반영만으로 새 실행 경로나 권한이 활성화되지 않는다.
+
 Maestro는 Igor Theora의 정상 scheduler가 아니다. Bridge process의 생존을 지키고, Flow의 정상 retry/resume 범위로 해결할 수 없는 incident에서 구조적 복구를 지휘한다.
 
 현재 UI/API와 프로젝트 개발 loop의 supervised 기동은
@@ -63,6 +68,8 @@ A에서 B로 가기 전에 C가 필요한가?
 ```
 
 Conductor는 Crew에 등록된 Agent이고 Studio를 통해 실행된다. Studio가 정상화되지 않았다면 Watchdog가 먼저 Bridge를 재기동한 뒤 Conductor를 실행한다.
+일반화 뒤에도 Conductor는 같은 Flow scheduler·Crew 권한·Studio loop를 사용한다. 원 업무와의 원인 연결을
+원 업무 성공 dependency로 만들지 않으며, 복구 실행의 중단도 같은 실행·재개 계약으로 처리한다.
 
 ## 정상 실행과의 경계
 
@@ -211,6 +218,10 @@ A의 history와 Artifact를 수정하거나 삭제하지 않는다. A′가 down
 
 ### prerequisite 삽입
 
+현재 같은 Task 안에서 진행 중 B의 누락 선행 업무 C를 넣는 좁은 경로는
+[prerequisite 복구](flow-prerequisite-recovery.md)가 정한다. #352는 그 기능과 B의 연속성을 유지하며
+업무 정의·진행 해석을 Flow workflow로 전환한다. 다음 Task 수준의 일반 삽입 예시는 별도 후속 범위다.
+
 누락된 Task C가 필요한 경우 새 revision에서 삽입한다.
 
 ```text
@@ -281,15 +292,12 @@ Bootstrap 단계에서는 source가 Git으로 보호되더라도 force-push, des
 
 ## Restart 후 복구
 
-Bridge가 재시작되면:
-
-```text
-1. Studio가 Room Journal, Agent Lane와 Model Invocation 상태를 연다.
-2. Flow가 old epoch 또는 만료된 claim의 NodeRun을 interrupted로 정산하고 token을 회수한다.
-3. 이미 terminal인 Node와 Artifact는 유지한다.
-4. Flow가 effect/replay safety를 확인하고 normal continuation policy를 적용한다.
-5. 전진할 수 없는 실행만 Incident로 Maestro에 전달한다.
-```
+현재 same-Run claim transfer, 원 admission·Lane 복원과 늦은 정산은
+[공통 실행 재개](execution-resume.md)를 따른다. 재시작만으로 모든 Run을 interrupted로 바꾸거나
+새 NodeRun을 만들지 않는다. 이미 terminal인 Node와 Artifact를 유지하고 원 checkpoint·workspace·
+효과·누적 소비를 확인한다. Flow가 현재 scope·claim·자원과 continuation policy를 검증한 뒤
+같은 실행의 남은 경계 또는 명시적으로 승인된 후속 Run을 진행한다. 실제 unknown 효과는 보존하며,
+정상 경로로 전진할 수 없는 근거 있는 중단만 Maestro의 의미적 복구 대상으로 보낸다.
 
 restart 자체가 모든 Task와 Goal을 실패시키지 않는다.
 
@@ -307,6 +315,8 @@ resource lease state
 ```
 
 정상적인 장기 model/tool 실행과 deadlock을 구분하기 위해 Node/Tool별 activity policy를 둔다.
+중단의 원인·다음 owner/action·재평가 trigger는 공통 실행·복구 계약을 따른다. heartbeat나 반복 횟수만으로
+진전을 선언하거나 숨은 step/no-progress 상한을 만들지 않는다.
 
 ## Maestro가 하지 않는 일
 
@@ -345,3 +355,6 @@ Task supersede
 prerequisite insertion
 binary replacement and rollback
 ```
+
+위 milestone 설명과 현재 좁은 prerequisite 구현을 구분한다. 이번 실행·복구 재설계의 실제 적용 순서와
+미전환 소비자는 공통 계약의 13단계 지도를 따르며, 일반 Task 재설계·Incident Room 전체를 앞당기지 않는다.

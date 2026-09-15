@@ -2,6 +2,11 @@
 
 > 상태: 초기 architecture authority
 
+Flow 안의 workflow 정의·해석과 kernel의 검증·수락 책임, 공통 실패 의미와 보존 전환은
+[단일 실행·복구 계약](execution-recovery-contract.md)이 정한다. 정상 workflow 분리는 #349,
+비모델 산출물 확정은 #350, prerequisite/conflict 지휘 전환은 #352/#353의 구현 범위다.
+아래 Graph history의 revision은 보존할 업무 이력이며 내부 V1/V2 실행기나 호환 분기를 뜻하지 않는다.
+
 Flow는 Igor Theora의 실행 정본이다. Graph는 단순한 시각화나 dependency metadata가 아니라 다음 질문에 직접 답해야 한다.
 
 ```text
@@ -119,7 +124,9 @@ Implement Node
 └─ Run 3: 새 model route, success
 ```
 
-하나의 NodeRun 실패가 곧 Node 또는 Task 실패는 아니다.
+하나의 NodeRun 실패가 곧 Node 또는 Task 실패는 아니다. 위 예시는 Flow가 별도 Run continuation을
+승인한 경우이며, provider 장애·route 변경마다 새 NodeRun을 만든다는 규칙이 아니다.
+현재 same-Run 재개는 [공통 실행 재개](execution-resume.md)를 따른다.
 
 ```text
 NodeRun failure
@@ -190,6 +197,9 @@ Node failure
 Incident escalation
 ```
 
+위 선택지가 일반 retry의 직원·세션·workspace 초기화를 허용하지는 않는다. 현재 원 업무의 승계와
+명시적인 예외 배정은 [WorkSession](work-session.md)을 따르며 원본·누적 소비·unknown 효과를 유지한다.
+
 Studio는 provider-specific error를 다음과 같은 stable class로 정규화한다.
 
 ```text
@@ -211,14 +221,16 @@ B4에서 안전한 context를 구성하지 못한 경우에는 `parked(reason=co
 
 ## 실패 지점에서 재시작
 
-프로그램이 중단된 경우 전체 Graph를 다시 시작하지 않는다.
+프로그램이 중단된 경우 전체 Graph를 다시 시작하지 않는다. 현재 계약은
+[공통 실행 재개](execution-resume.md)와 [업무 세션 승계](work-session.md)를 따른다.
 
 ```text
-1. old epoch 또는 만료된 claim의 NodeRun을 interrupted로 기록한다.
+1. 원 NodeRun·고정 입력·admission·checkpoint와 실제 효과 원본을 확인한다.
 2. 이미 성공한 Node와 Artifact는 그대로 둔다.
-3. interrupted Node의 input, workspace, Agent Lane, Tool effect를 확인한다.
-4. replay safety와 retry/resume policy가 허용할 때 같은 Node의 다음 NodeRun을 생성한다.
-5. downstream Node는 기존 Edge에 의해 계속 대기한다.
+3. Flow가 현재 scope·자원·claim을 인증하고 만료된 실행권만 교체한다.
+4. 기존 loop는 같은 AgentRun/Lane에서 다음 미완료 경계를 이어간다.
+5. 별도 Run이 필요한 continuation만 Flow 정책과 원 lineage 검증 뒤 생성한다.
+6. downstream Node는 기존 Edge와 실제 accepted 결과에 따라 대기·진행한다.
 ```
 
 예:
@@ -226,14 +238,18 @@ B4에서 안전한 context를 구성하지 못한 경우에는 `parked(reason=co
 ```text
 Implement = succeeded
 Review #1 = changes_requested
-Fix #1 / Run 1 = interrupted
+Fix #1 / Run 1 = 미완료 checkpoint 보존
 Prepare / Gate #2 = pending
 Review #2 = pending
 Publish Integration = pending
 
-restart 후 replay safety 확인
-→ Fix #1 / Run 2부터 진행, 불명확하면 park
+restart 후 현재 claim과 효과 확인
+→ Fix #1 / Run 1의 남은 작업부터 재개
+→ 실제 unknown 효과는 보호·조사, 승인된 별도 continuation만 새 Run
 ```
+
+operational 복원·commit/capture 재시도 자체로 새 semantic Review/Fix round를 만들지 않는다.
+실제 추가 소비는 원 budget에 남기며, 효과 정산·재시도 가능·업무 성공을 구별한다.
 
 ## Loop 표현
 
@@ -380,7 +396,10 @@ B5/B6 acceptance에는 clean 3-way, 실제 conflict, Maestro repair 뒤 재검�
 
 ## Dynamic Graph Revision
 
-Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다. B6의 conflict 복구는 현재 Task의 versioned repair 경로에 한정한다. 아래 일반적인 Task supersede와 prerequisite 재설계는 C4 범위이며 B5의 정상 template expansion과 구분한다.
+Maestro 또는 권한 있는 Planner는 current Graph의 변경안을 만들 수 있다. 실제 revision write와 구조 검증은 Flow가 수행한다. B6의 conflict 복구는 현재 Task의 versioned repair 경로에 한정한다.
+현재 [진행 중 같은 Task의 prerequisite 복구](flow-prerequisite-recovery.md)는 이미 좁은 정식 경로다.
+아래 일반적인 Task supersede와 Task 수준의 prerequisite 재설계는 C4 범위이며 그 현재 경로나 B5의
+정상 template expansion과 구분한다. #352/#353은 domain 안전 조건을 유지한 지휘 전환이지 임의 Graph DSL의 도입이 아니다.
 
 ### Task supersede
 
@@ -466,7 +485,7 @@ NodeRun claim과 실행 slot 확보
 - Resource key는 실제 제한을 공유하는 provider/account와 필요한 model/quota group에 대응한다. 여러 alias 또는 Project가 같은 제한을 공유하면 같은 key를 사용한다. 필요한 capacity 차원을 한 transaction에서 함께 검증·예약하고 일부만 잡은 채 나머지를 기다리지 않는다.
 - 예약은 execution origin, Agent Run, invocation/dispatch identity, route/resource key와 epoch/token에 결합한다. 동일 예약·해제 command의 재전송은 기존 receipt를 반환한다. 같은 예약으로 두 번째 dispatch를 시작하거나 과거 token으로 새 호출의 slot을 해제하지 않는다. 예약은 external exactly-once를 보장하지 않으며 Studio의 dispatch deduplication과 effect reconciliation도 필요하다.
 - Route 변경·failover·resume 뒤의 새 호출도 실제 새 resource key에 대한 예약을 먼저 확보한다. 기존 계정 예약을 이름만 바꿔 사용하거나 허용된 route 목록만 보고 호출하지 않는다. 자리가 없으면 `capacity_wait`로 대기하고 아직 provider 요청을 보내지 않는다. Adapter의 숨은 retry가 이 경계를 우회해서는 안 된다.
-- 완료/거절/취소 등 trusted evidence로 기존 원격 호출의 종료가 확인된 뒤 그 호출 slot을 반환한다. HTTP 응답 유실, stream 단절, timeout, lease 만료나 NodeRun suspend만으로 종료를 추정하지 않는다. Unknown effect의 예약은 quarantine하며 같은 작업의 replacement도 replay safety 확인 전에는 시작하지 않는다.
+- 완료/거절/취소 등 trusted evidence로 기존 원격 호출의 종료를 확인하거나, [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)가 허용하는 model-only 시도의 소비 포기를 정산한 뒤 해당 로컬 호출 점유를 반환한다. 후자는 원격 종료나 usage 확정이 아니다. HTTP 응답 유실, stream 단절, timeout, lease 만료나 NodeRun suspend만으로 종료를 추정하지 않는다. 실제 unknown Tool/process/Git 효과와 충돌 자원은 보호하며 replacement도 현재 admission과 replay safety 확인 전 시작하지 않는다. capability·계량 기준 정리는 #346, 자원 범위 fence 전환은 #347에서 수행한다.
 - 원격 호출이 종료되고 로컬 Tool 실행이나 사용자 입력을 기다리는 동안에는 provider/account 호출 slot을 붙잡지 않는다. NodeRun slot과 workspace/effect resource의 반환 여부는 각각의 수명·정산 정책을 따른다. Slot 대기를 Node 실패나 예산 충전의 근거로 삼지 않는다.
 - C3에서 Room Request를 연결할 때에도 같은 계정의 capacity 정본을 사용한다. Room 전용 무제한 pool이나 capacity를 얻기 위한 placeholder Node를 만들지 않는다.
 
@@ -475,7 +494,7 @@ B4는 최초 HTTP 호출부터 이 계약과 reserve/dispatch/settle 경계를 �
 1. A 계정의 마지막 slot이 사용 중이면 B에서 A로 failover하는 다른 Run은 대기한다. A가 정산·해제된 뒤에만 새 호출을 시작한다.
 2. 두 caller가 마지막 slot을 동시에 요청해도 하나만 성공하며 다른 alias/Project로 같은 계정 한도를 우회하지 않는다.
 3. 예약과 해제의 중복 command, route/resource mismatch와 stale token을 거부하거나 idempotently 처리하며 추가 dispatch나 잘못된 slot 해제가 없다.
-4. 호출 종료 뒤 Tool 실행 동안 provider slot을 반환하고, unknown-effect 호출은 restart 후에도 quarantine한다. Late result가 새로운 호출의 자원을 해제하지 않는다.
+4. 호출 종료 뒤 Tool 실행 동안 provider slot을 반환하고, 허용된 model-only 소비 포기와 실제 unknown-effect 자원 보호를 구분한다. 후자는 restart 후에도 보호하며 late result가 새로운 호출의 자원을 해제하지 않는다.
 
 이는 B7 이후 sub-agent 확장과 독립적인 bootstrap 자원 안전 계약이다. M3/B2의 fake executor와 execution lease 의미를 바꾸거나 provider 구현을 앞당기는 요구가 아니다.
 

@@ -1,5 +1,11 @@
 # 업무 배정과 Studio 세션 승계
 
+실행·복구에서 보존할 원본과 현재 권한의 구분은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
+아래 WorkRequirement/WorkSession은 #348 briefing이 재사용할 현재 owner 경계이며 별도 준비·checkpoint
+정본을 만들지 않는다. #350의 산출물 확정 인계는 원 workspace 내용·Git identity와 공백 없는 보호를
+추가 검증하고, #352는 기존 prerequisite 연속성을 보존해 workflow 지휘만 전환한다. 이 연결 문서의
+추가는 해당 후속 구현이나 검증 완료를 의미하지 않는다.
+
 Flow.AssignWorkAgent는 active claim을 인증하고 Graph/Node별 Agent·Role을 한 번 기록한다.
 기존 업무에는 Crew의 새 선택 결과를 덮어쓰지 않는다. 반환한 Agent는 Crew에서 다시
 resolve하며 Reviewer/구현자의 동일 Task 중복 배정은 거부한다.

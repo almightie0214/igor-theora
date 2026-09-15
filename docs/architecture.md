@@ -2,6 +2,9 @@
 
 > 상태: 초기 architecture authority
 
+실행·복구의 목표 책임과 단계별 적용은 [단일 실행·복구 계약](execution-recovery-contract.md)이 정한다.
+이 문서는 process 배치와 상위 owner를 유지한다. #343의 설계 반영은 후속 구현 완료를 뜻하지 않는다.
+
 Igor Theora는 graph-native 실행, 역할별 Agent 협업, 직접 provider model 호출, 자동 integration과 예외 복구를 하나의 제품으로 제공한다. 물리적으로는 작게 시작하되 책임과 writer 경계는 처음부터 분명히 둔다.
 
 ## Process topology
@@ -40,7 +43,7 @@ Maestro 자신을 살리는 일은 systemd, Windows Service 같은 OS service ma
 - Graph, Room, Agent, usage와 incident projection
 - Flow, Crew, Studio와 Plugin Manager 조립
 
-Bridge는 Goal·Graph·Agent·Room의 정본 writer가 아니다.
+Bridge는 Goal·Graph·Agent·Room의 정본 writer가 아니며 workflow 단계·수락·재개를 독자적으로 결정하지 않는다.
 
 ## Logical modules
 
@@ -61,6 +64,9 @@ Graph Revision
 ```
 
 Flow는 provider request, prompt, Skill body, Room transcript 또는 Tool wire를 직접 다루지 않는다.
+Flow 안에서 workflow 정의·해석은 업무 의미와 변경안을, kernel은 lifecycle·현재 전제 검증·수락과
+원자적 write를 담당한다. 별도 writer나 scheduler를 만들지 않으며 실제 이동·삭제 시점은
+[전환 지도](execution-recovery-contract.md#6-13개-단일-pr의-의존성과-완료-경계)를 따른다.
 
 ### Crew
 
@@ -142,12 +148,16 @@ B5/B6부터 병렬 구현과 3-way 통합을 제공한다. Flow는 실행 capaci
 ## 예외 실행 경로
 
 ```text
-NodeRun 실패
-→ Flow의 bounded retry/resume
-→ 소진 또는 progress 불가
+실행 중 교정·재개 필요
+→ Studio의 원본·처리 결과 / Flow의 정상 continuation policy
+→ 정상 경로로 전진할 수 없는 근거 있는 중단
 → Incident
-→ Maestro
+→ Maestro의 조사·복구 방향
+→ 같은 Flow/Crew/Studio 실행과 Flow 검증·재개
 ```
+
+위 공통 경로의 일반 Maestro 연결은 #351에서, 기존 prerequisite/conflict 지휘 전환은 #352/#353에서
+수행한다. 현재 retry policy와 원본 보존은 유지하며 step/no-progress 횟수 cap을 추가하지 않는다.
 
 Maestro는 다음을 선택할 수 있다.
 
@@ -160,7 +170,10 @@ Maestro는 다음을 선택할 수 있다.
 
 의미적 판단은 Maestro Conductor와 필요한 Agent가 수행할 수 있고, 구조적 Graph revision 검증과 실제 write는 Flow가 수행한다.
 
-Bootstrap integration conflict는 Maestro가 처리하는 좁은 예외 경로다. Flow의 durable conflict notification을 받아 Maestro가 복구를 지휘하고, Flow NodeRun으로 Studio가 Conductor 분석·Fixer 수정을 실행한다. 해결 후보의 review/gate/publish는 정상 통합 계약을 따른다. 일반적인 Task supersede와 prerequisite 재설계는 C4에서 추가한다.
+Bootstrap integration conflict는 Maestro가 처리하는 좁은 예외 경로다. Flow의 durable conflict notification을 받아 Maestro가 복구를 지휘하고, Flow NodeRun으로 Studio가 Conductor 분석·Fixer 수정을 실행한다. 해결 후보의 review/gate/publish는 정상 통합 계약을 따른다.
+현재 [같은 Task 안의 prerequisite 복구](flow-prerequisite-recovery.md)는 구현된 좁은 경로다.
+위 선택지 중 일반 Task supersede·Task 수준의 임의 prerequisite 재설계와 Incident Room 전체는 후속
+범위이며 #343의 구현 범위가 아니다. 전환 전후 source별 단일 소비자와 보존 조건은 공통 계약을 따른다.
 
 ## 저장 구조
 
