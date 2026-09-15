@@ -11,18 +11,27 @@ import (
 func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 	var output LoopOutput
 	if contract != "repair_proposal" {
-		if err := strictNativeJSON(raw, &output); err != nil {
+		if err := decodeSubmissionJSON(raw, &output); err != nil {
 			return nil, err
 		}
 		return &output, nil
 	}
 	canonical, err := canonicalJSONObject(raw)
 	if err != nil {
-		return nil, err
+		return nil, invalidSubmission("$", "one complete JSON object", "invalid or duplicate JSON field")
 	}
-	var header struct{ Contract, Summary string }
+	var header struct {
+		Contract, Summary string
+		Stop              json.RawMessage
+	}
 	if json.Unmarshal(canonical, &header) != nil {
-		return nil, ErrConflict
+		return nil, invalidSubmission("$", "one complete JSON object", "invalid JSON object")
+	}
+	if len(header.Stop) != 0 {
+		if err := decodeSubmissionJSON(canonical, &output); err != nil {
+			return nil, err
+		}
+		return &output, nil
 	}
 	output.Contract, output.Summary, output.Submission = header.Contract, header.Summary, canonical
 	return &output, nil

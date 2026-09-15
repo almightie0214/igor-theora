@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"testing"
 	"time"
 )
@@ -48,5 +49,16 @@ func TestSettlementAdvancesInput(t *testing.T) {
 	}
 	if next.Request == nil || next.Request.Node != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
 		t.Fatal(next)
+	}
+}
+
+func TestSettlementRejectsDivergentWorkStopProjection(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "work_blocked", nil
+	c.RemainingWork = "different continuation"
+	c.Stop = &WorkStop{Reason: "input unavailable", Completed: []string{}, Remaining: []string{"finish work"}, Evidence: []string{"source:input"}, ResumeCondition: "input is supplied", NextAction: "supply input"}
+	if _, err := r.Settle(t.Context(), c); !errors.Is(err, ErrInvalidResult) {
+		t.Fatal("divergent stop accepted", err)
 	}
 }

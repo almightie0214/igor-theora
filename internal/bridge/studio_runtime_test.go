@@ -165,3 +165,21 @@ func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 		t.Fatal("foreign manifest accepted")
 	}
 }
+
+func TestAgentWorkStopIsNotSuccessfulArtifact(t *testing.T) {
+	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	stop := &studio.WorkStop{Reason: "input unavailable", Completed: []string{"inspected source"}, Remaining: []string{"finish work"}, Evidence: []string{"source:input"}, ResumeCondition: "input is supplied", NextAction: "supply input"}
+	output := &studio.LoopOutput{Contract: "implementation_result", Summary: "partial work", Stop: stop}
+	raw, _ := json.Marshal(output)
+	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: output, OutputDigest: sha256.Sum256(raw), Budget: &studio.BudgetSummary{}}
+	c, err := normalizeAgentResult(q, m, r, AgentBinding{Output: flow.Port{Name: "out", Type: "text"}, Outcome: "done"}, nil)
+	if err != nil || c.Class != "parked" || c.Reason != "work_blocked" || c.Stop == nil || len(c.Outputs) != 0 {
+		t.Fatal(c, err)
+	}
+	r.Budget.UnsettledEffects = []string{"process"}
+	c, err = normalizeAgentResult(q, m, r, AgentBinding{}, nil)
+	if err != nil || c.Class != "effect_unknown" || c.EffectState != "unknown" || c.Stop != nil {
+		t.Fatal("unknown effect was settled by model stop", c, err)
+	}
+}

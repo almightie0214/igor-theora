@@ -14,6 +14,7 @@ type CallRecordDetail struct {
 	Sequence                                    int64
 	Digest                                      []byte
 	Usage                                       *InvocationUsage
+	Submission                                  *SubmissionProcessingResult `json:",omitempty"`
 }
 
 func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRecordDetail, err error) {
@@ -42,6 +43,13 @@ func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRe
 		if r.Kind == "retry_disposition" {
 			r.Source, r.Effect = "durable_checkpoint", "abandoned"
 			r.EvidenceReference = "studio-response:" + dispatch + "/" + r.ID
+		}
+		if r.Kind == "submission_processing" {
+			r.Submission = &SubmissionProcessingResult{}
+			if err := json.Unmarshal(raw, r.Submission); err != nil {
+				return nil, err
+			}
+			r.Source, r.Effect, r.EvidenceReference = "admitted_role_contract", "none", r.Submission.Response
 		}
 		out = append(out, r)
 	}

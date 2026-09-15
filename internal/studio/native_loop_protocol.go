@@ -8,7 +8,7 @@ import (
 )
 
 // NativeSubmissionProtocol describes only the Role submission, never text Tool calls.
-const NativeSubmissionProtocol = `Use native Tools for operations. For final submission return only a JSON object with contract, summary and the fields required by the admitted Role output contract. A submission is not Flow acceptance.`
+const NativeSubmissionProtocol = `Use native Tools for operations. For final submission return only a JSON object with contract, summary and the fields required by the admitted Role output contract. When the work cannot complete, omit success fields and use stop with reason, completed, remaining, evidence, resume_condition and next_action. A submission is not Flow acceptance.`
 
 func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 	out := []InvocationToolDefinition{}

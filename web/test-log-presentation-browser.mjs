@@ -20,6 +20,7 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'설계 문서를 작성했습니다.',reference:'internal-artifact-id'})}]}});
     renderLogBody(root, {Response:true,StreamFailure:{Phase:'read'},Events:[{kind:'delta',item:'partial',delta:'연결이 끊겨도 남아 있는 응답'}]});
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{call:{name:'workspace.patch',arguments:{files:{}}}},{text:JSON.stringify({contract:'implementation_result',summary:'잘못된 형식 뒤에도 보이는 보고',findings:{}})}]}});
+    renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'부분 작업 보존',stop:{reason:'권한 필요',completed:['소스 확인'],remaining:['수정 적용'],evidence:['Crew denial'],resume_condition:'권한 승인',next_action:'승인 요청'}})}]},Records:[{Kind:'submission_processing',Submission:{Code:'invalid_role_submission',NextAction:'correct_role_submission',Issues:[{Path:'$.extra',Reason:'unknown field',Expected:'admitted field'}]}}]});
     return {budget,tools,safe,text:root.textContent,strong:root.querySelector('strong')?.textContent,code:root.querySelector('.log-prose code')?.textContent};
   })()`);
   assert.match(result.budget, /예산 감독작업 예산 산정 응답 수신/);
@@ -38,6 +39,9 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
   assert.match(result.text, /설계 문서를 작성했습니다/);
   assert.match(result.text, /연결이 끊겨도 남아 있는 응답/);
   assert.match(result.text, /잘못된 형식 뒤에도 보이는 보고/);
+  assert.match(result.text, /업무 중단: 권한 필요/);
+  assert.match(result.text, /Role 제출 거절.*invalid_role_submission/s);
+  assert.match(result.text, /\$\.extra.*unknown field/s);
   await command('Emulation.setDeviceMetricsOverride', {width:560,height:820,deviceScaleFactor:1,mobile:false});
   const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});
   await writeFile(path.join(scratch,'readable-log.png'),Buffer.from(shot.data,'base64'));

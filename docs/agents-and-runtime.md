@@ -4,7 +4,7 @@
 
 응답 처리·중단·효과/계량/현재 실행권의 공통 의미와 전환은
 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다. #344의 Tool 처리·정의,
-#345의 Role 제출 교정·공통 중단, #346–347의 retry/fence, #348의 briefing은 해당 구현 PR에서
+#345의 Role 제출 교정·공통 중단은 현재 Studio/Flow 경로에 연결한다. #346–347의 retry/fence, #348의 briefing은 해당 구현 PR에서
 현재 owner 경로를 전환한다. #343은 아래 Crew/Studio 소유권과 현재 Role 주입 계약을 변경하지 않는다.
 
 Crew는 **누가 어떤 역할·기술·권한으로 일하는가**를 관리하고, Studio는 **그 Agent가 어떤 Room, context, model, Tool과 workspace로 실제 작업하는가**를 관리한다.

@@ -20,10 +20,23 @@ type ArtifactOutput struct {
 	Sources []string
 }
 
+// WorkStop is a settled worker report, not a successful Artifact or authority
+// to resume. MissingPrerequisite retains the existing domain-specific evidence.
+type WorkStop struct {
+	Reason              string
+	Completed           []string
+	Remaining           []string
+	Evidence            []string
+	ResumeCondition     string
+	NextAction          string
+	MissingPrerequisite *MissingPrerequisite `json:",omitempty"`
+}
+
 // SettleCommand carries normalized trusted executor evidence. The Flow boundary
 // computes the versioned canonical digest rather than trusting caller encoding.
 type SettleCommand struct {
 	Prerequisite      *MissingPrerequisite          `json:",omitempty"`
+	Stop              *WorkStop                     `json:",omitempty"`
 	workContinuation  bool                          // Set only by Flow after validating its supervisory ledger.
 	ReviewIntegration *IntegrationCandidateEvidence `json:",omitempty"`
 	TokenAssessment   string                        `json:",omitempty"`
@@ -53,6 +66,17 @@ type SettleReceipt struct {
 
 func canonicalResult(c SettleCommand) SettleCommand {
 	c.CommandID = ""
+	if c.Stop != nil {
+		stop := *c.Stop
+		stop.Completed = append([]string(nil), stop.Completed...)
+		stop.Remaining = append([]string(nil), stop.Remaining...)
+		stop.Evidence = append([]string(nil), stop.Evidence...)
+		if stop.MissingPrerequisite != nil {
+			prerequisite := *stop.MissingPrerequisite
+			stop.MissingPrerequisite = &prerequisite
+		}
+		c.Stop = &stop
+	}
 	c.Outputs = append([]ArtifactOutput{}, c.Outputs...)
 	for i := range c.Outputs {
 		c.Outputs[i].Sources = append([]string{}, c.Outputs[i].Sources...)

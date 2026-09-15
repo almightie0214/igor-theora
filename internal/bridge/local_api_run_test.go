@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -67,5 +68,29 @@ func TestLocalAPIRunDetailFence(t *testing.T) {
 		if w := localRequest(t, api, "wrong", route, q); w.Code != 401 {
 			t.Fatal("authentication bypass", route, w.Code)
 		}
+	}
+}
+
+func TestLocalAPIRunDetailShowsWorkStop(t *testing.T) {
+	api, token, rt := localAPIFixture(t, false)
+	harnessPublish(t, rt.root.flow)
+	run := harnessClaim(t, rt.root.flow, "stop-claim")
+	stop := &flow.WorkStop{Reason: "permission required", Completed: []string{"read source"}, Remaining: []string{"write fix"}, Evidence: []string{"crew denial"}, ResumeCondition: "permission is approved", NextAction: "request approval"}
+	wantNext := stop.NextAction
+	c := agentResultCommand(run)
+	c.Class, c.EffectState, c.Reason, c.RemainingWork, c.Stop = "parked", "settled", "work_blocked", "write fix", stop
+	if _, err := rt.root.flow.Settle(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.root.flow.Settle(t.Context(), c); err != nil {
+		t.Fatal("same stop did not replay", err)
+	}
+	stop.NextAction = "changed after settlement"
+	if _, err := rt.root.flow.Settle(t.Context(), c); !errors.Is(err, flow.ErrIdempotencyConflict) {
+		t.Fatal("changed stop replay accepted", err)
+	}
+	got := localResult[flow.RunDetail](t, api, token, "/api/run/query", localRunQuery{Project: "project", Goal: "goal", Run: run.RunID, Limit: 10})
+	if got.Class != "parked" || got.Stop == nil || got.Stop.NextAction != wantNext || len(got.Artifacts) != 0 {
+		t.Fatal(got)
 	}
 }

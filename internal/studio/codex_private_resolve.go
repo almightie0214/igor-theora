@@ -42,7 +42,7 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 	history := privateHistoryProof{mappings: map[string]NativeCallMapping{}}
 	privateBytes := 0
 	for _, source := range dispatches {
-		material, e := s.privateReplaySource(ctx, c, grant, source.Dispatch, &history)
+		material, e := s.privateReplaySource(ctx, c, grant, source, &history)
 		if e != nil {
 			return out, e
 		}
@@ -74,8 +74,9 @@ func clearPrivateReplay(material []CodexPrivateMaterial) {
 }
 
 type privateSource struct {
-	Dispatch string
-	Private  bool
+	Dispatch                                     string
+	Private                                      bool
+	processing, processingDigest, responseDigest []byte
 }
 
 func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchCommand) (out []privateSource, err error) {
@@ -93,14 +94,14 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 		if c.Request.OutputContract == "token_assessment" {
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>? AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=previous.invocation)),0) FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=s.invocation) ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
+		rows, err := tx.QueryContext(ctx, `SELECT r.dispatch, s.rowid > COALESCE((SELECT MAX(previous.rowid) FROM studio_selections previous WHERE previous.run_id=i.run_id AND previous.rowid<? AND json_extract(previous.receipt,'$.Binding.Route.Account')<>? AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=previous.invocation)),0),COALESCE(p.evidence,X''),COALESCE(p.digest,X''),r.digest FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch AND r.kind='response' JOIN studio_selections s ON s.id=i.selection LEFT JOIN studio_http_responses p ON p.dispatch=r.dispatch AND p.kind='submission_processing' WHERE i.run_id=? AND s.rowid<? AND json_extract(r.evidence,'$.OAuth.NoDispatch')=0 AND NOT EXISTS(SELECT 1 FROM studio_token_invocations a WHERE a.invocation=s.invocation) ORDER BY s.rowid`, cutoff, c.Prepared.ID, c.Run, cutoff)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var source privateSource
-			if err := rows.Scan(&source.Dispatch, &source.Private); err != nil {
+			if err := rows.Scan(&source.Dispatch, &source.Private, &source.processing, &source.processingDigest, &source.responseDigest); err != nil {
 				return err
 			}
 			out = append(out, source)
@@ -110,7 +111,8 @@ func (s *Store) privateSourceDispatches(ctx context.Context, c CodexDispatchComm
 	return
 }
 
-func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, dispatch string, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
+func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand, grant GrantBinding, source privateSource, history *privateHistoryProof) ([]CodexPrivateMaterial, error) {
+	dispatch := source.Dispatch
 	if skip, err := s.confirmedNonDialogue(ctx, c, dispatch); skip || err != nil {
 		return nil, err
 	}
@@ -118,8 +120,14 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authorizeDialogueContinuation(ctx, c.Run, common.Request.ID, result.Terminal); err != nil {
+	if processing, rejected, err := submissionProcessing(source); err != nil {
 		return nil, err
+	} else if !rejected {
+		if err := s.authorizeDialogueContinuation(ctx, c.Run, common.Request.ID, result.Terminal); err != nil {
+			return nil, err
+		}
+	} else if processing.Invocation != common.Request.ID || processing.Contract != common.Request.OutputContract {
+		return nil, ErrConflict
 	}
 	owned, err := s.privateReplayOwned(ctx, c.Run, dispatch, result)
 	if err != nil {

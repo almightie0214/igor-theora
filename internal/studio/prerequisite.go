@@ -8,13 +8,10 @@ import (
 
 type MissingPrerequisiteReport struct{ Reason, Resume string }
 
-func validateMissingPrerequisite(o *LoopOutput, contract string) error {
-	if contract != "implementation_result" || o.Reference != "" || o.Verdict != "" || o.Findings != nil || len(o.Submission) != 0 || len(o.Dispositions) != 0 {
-		return ErrConflict
-	}
-	for _, value := range []string{o.Blocked.Reason, o.Blocked.Resume} {
+func validateMissingPrerequisite(report *MissingPrerequisiteReport) error {
+	for _, value := range []string{report.Reason, report.Resume} {
 		if strings.TrimSpace(value) == "" {
-			return ErrConflict
+			return invalidSubmission("$.stop.missing_prerequisite", "non-empty reason and resume", "missing-prerequisite evidence is incomplete")
 		}
 	}
 	return nil

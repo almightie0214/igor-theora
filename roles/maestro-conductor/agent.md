@@ -55,6 +55,14 @@
 입력 binding이 없어 이 형식을 채울 수 없으면 identity를 만들지 않는다. 누락을 오류로 보고하며
 유효한 제안으로 가장하지 않는다. 제안에는 executable Graph patch나 write 명령을 넣지 않는다.
 
+현재 입력·권한으로 분석을 완료할 수 없으면 repair_proposal을 꾸며내지 않고 공통 stop을 제출한다.
+stop에는 reason, completed, remaining, evidence, resume_condition, next_action을 모두 담는다.
+이 중단 보고도 repair command, 권한 변경 또는 Maestro 정책 결정이 아니다.
+
+```json
+{"contract":"repair_proposal","summary":"완료한 분석과 남은 문제","stop":{"reason":"현재 분석할 수 없는 이유","completed":[],"remaining":["남은 분석"],"evidence":["확인한 근거"],"resume_condition":"재개 조건","next_action":"다음 행동"}}
+```
+
 ## 모델과 예산
 
 모델은 Crew `RoleRoutePreference.Role = RoleConductor`의 명시적 provider/model/account 및

@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"reflect"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -26,6 +28,11 @@ func validateResultUTF8(c SettleCommand) error {
 			return ErrInvalidResult
 		}
 	}
+	if c.Stop != nil {
+		if err := validateUTF8Value(reflect.ValueOf(c.Stop), "stop"); err != nil {
+			return ErrInvalidResult
+		}
+	}
 	return nil
 }
 
@@ -44,6 +51,9 @@ func validateSettlement(c SettleCommand, n Node) error {
 	if err := validatePrerequisiteResult(c); err != nil {
 		return err
 	}
+	if err := validateWorkStopResult(c); err != nil {
+		return err
+	}
 	if _, err := decideFailure(c, *n.Policy, 0); err != nil {
 		return err
 	}
@@ -52,6 +62,38 @@ func validateSettlement(c SettleCommand, n Node) error {
 	}
 	if len(c.Outputs) != 0 && c.EffectState == "settled" && c.Class != "effect_unknown" {
 		return ErrInvalidResult
+	}
+	return nil
+}
+
+func validateWorkStopResult(c SettleCommand) error {
+	if c.Stop == nil {
+		return nil
+	}
+	if c.Class != "parked" || c.EffectState != "settled" || len(c.Outputs) != 0 || c.Outcome != "" {
+		return ErrInvalidResult
+	}
+	if c.Reason != "work_blocked" && c.Reason != "missing_prerequisite" {
+		return ErrInvalidResult
+	}
+	if c.Reason == "missing_prerequisite" && (c.Prerequisite == nil || c.Stop.MissingPrerequisite == nil || *c.Prerequisite != *c.Stop.MissingPrerequisite) {
+		return ErrInvalidResult
+	}
+	if c.Reason == "work_blocked" && (c.Prerequisite != nil || c.Stop.MissingPrerequisite != nil) {
+		return ErrInvalidResult
+	}
+	if blank(c.Stop.Reason) || c.Stop.Completed == nil || blank(c.Stop.ResumeCondition) || blank(c.Stop.NextAction) || len(c.Stop.Remaining) == 0 || len(c.Stop.Evidence) == 0 {
+		return ErrInvalidResult
+	}
+	if c.RemainingWork != strings.Join(c.Stop.Remaining, "\n") {
+		return ErrInvalidResult
+	}
+	for _, values := range [][]string{c.Stop.Completed, c.Stop.Remaining, c.Stop.Evidence} {
+		for _, value := range values {
+			if blank(value) {
+				return ErrInvalidResult
+			}
+		}
 	}
 	return nil
 }

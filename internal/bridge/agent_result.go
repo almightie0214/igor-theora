@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -73,11 +74,16 @@ func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.
 	if sha256.Sum256(raw) != r.OutputDigest {
 		return c, studio.ErrConflict
 	}
-	if r.Output.Blocked != nil {
-		report := r.Output.Blocked
-		c.Reason, c.RemainingWork = "missing_prerequisite", report.Resume
-		if b.Development != nil && b.Development.Stage == flow.DevelopmentImplement {
-			c.Prerequisite = &flow.MissingPrerequisite{Summary: r.Output.Summary, Reason: report.Reason, Resume: report.Resume}
+	if r.Output.Stop != nil {
+		stop := r.Output.Stop
+		c.Reason, c.RemainingWork = "work_blocked", strings.Join(stop.Remaining, "\n")
+		c.Stop = &flow.WorkStop{Reason: stop.Reason, Completed: append([]string(nil), stop.Completed...), Remaining: append([]string(nil), stop.Remaining...), Evidence: append([]string(nil), stop.Evidence...), ResumeCondition: stop.ResumeCondition, NextAction: stop.NextAction}
+		if report := stop.MissingPrerequisite; report != nil {
+			if b.Development != nil && b.Development.Stage == flow.DevelopmentImplement {
+				c.Reason = "missing_prerequisite"
+				c.Prerequisite = &flow.MissingPrerequisite{Summary: r.Output.Summary, Reason: report.Reason, Resume: report.Resume}
+				c.Stop.MissingPrerequisite = c.Prerequisite
+			}
 		}
 		return c, nil
 	}

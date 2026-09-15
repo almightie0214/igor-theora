@@ -12,6 +12,7 @@ import (
 type RunDetail struct {
 	RemainingWork                         string
 	Reason                                string
+	Stop                                  *WorkStop           `json:",omitempty"`
 	GateReport                            *ReviewGateEvidence `json:",omitempty"`
 	Project                               ProjectKey
 	Goal                                  GoalID
@@ -63,6 +64,7 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 			out.ResultID, out.Class, out.Outcome, out.EffectState = settled.ResultID, settled.Class, settled.Outcome, settled.EffectState
 			out.RemainingWork = settled.RemainingWork
 			out.Reason = settled.Reason
+			out.Stop = settled.Stop
 			out.Run.Result = &RunResultObservation{settled.Class, settled.Outcome, settled.EffectState, settled.Reason, settled.DecisionReason}
 			out.GateReport = parkedGateReport(out.Stage, settled.SettleCommand)
 		}

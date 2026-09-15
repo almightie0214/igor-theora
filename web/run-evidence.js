@@ -15,13 +15,19 @@ export function output(value, label = '전체 출력') {
     catch { copy.textContent = '복사하지 못했습니다. 텍스트를 선택해 복사하세요.'; }
   }); root.append(copy); return root;
 }
-const eventLabels = new Map([['invocation', '모델 호출 기록'], ['usage', '사용량 기록'], ['selection_failure', '호출 준비 실패'], ['runtime_wait', '같은 실행의 계정·정산 대기'], ['call_confirmation', '호출 사후 확인 기록'], ['tool_processing', 'Tool 처리 결과']]);
+const eventLabels = new Map([['invocation', '모델 호출 기록'], ['usage', '사용량 기록'], ['selection_failure', '호출 준비 실패'], ['runtime_wait', '같은 실행의 계정·정산 대기'], ['call_confirmation', '호출 사후 확인 기록'], ['tool_processing', 'Tool 처리 결과'], ['submission_processing', 'Role 제출 처리 결과']]);
 export const eventLabel = event => eventLabels.get(event?.Kind) || '진행 기록';
 const outcomes = { pass: '검사 통과', fail: '검사 실패', review_passed: '독립 검토 통과', changes_requested: '수정 요청', published: '게시 완료', completed: '완료', success: '성공' };
 export const outcomeLabel = value => outcomes[value] || '판정 미보고';
 
 export function renderResults(panel, detail, agent) {
   panel.append(text('h4', '선택한 시도의 변경과 검토 결과'));
+  if (detail.Stop) {
+    panel.append(text('h4', '업무 중단'), text('p', detail.Stop.Reason));
+    for (const item of detail.Stop.Completed || []) panel.append(text('p', `완료: ${item}`));
+    for (const item of detail.Stop.Remaining || []) panel.append(text('p', `남은 일: ${item}`));
+    panel.append(text('p', `재개 조건: ${detail.Stop.ResumeCondition}`), text('p', `다음 행동: ${detail.Stop.NextAction}`));
+  }
   if (agent?.Review) {
     const review = agent.Review;
     panel.append(text('p', '검토 대상 변경'), text('p', `구현 commit: ${review.ImplementationCommit} · 기준: ${review.Head} · 검토 후보: ${review.Commit}`));

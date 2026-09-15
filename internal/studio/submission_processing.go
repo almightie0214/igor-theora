@@ -1,0 +1,148 @@
+package studio
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	SubmissionCodeInvalid               = "invalid_role_submission"
+	SubmissionCodeFindingCoverage       = "invalid_finding_coverage"
+	SubmissionCodeProcessingUncommitted = "submission_processing_uncommitted"
+	EvidenceSubmissionProcessing        = EvidenceKind("submission_processing")
+)
+
+type SubmissionIssue struct {
+	Path     string `json:"path"`
+	Expected string `json:"expected"`
+	Reason   string `json:"reason"`
+}
+
+type SubmissionProcessingResult struct {
+	Stage          string            `json:"stage"`
+	Code           string            `json:"code"`
+	Message        string            `json:"message"`
+	Dispatch       string            `json:"dispatch"`
+	Invocation     string            `json:"invocation"`
+	Contract       string            `json:"contract"`
+	Response       string            `json:"response"`
+	ResponseDigest string            `json:"response_digest"`
+	Correctable    bool              `json:"correctable"`
+	NextAction     string            `json:"next_action"`
+	Issues         []SubmissionIssue `json:"issues"`
+}
+
+type submissionValidationError struct {
+	Code   string
+	Issues []SubmissionIssue
+}
+
+func (e *submissionValidationError) Error() string { return e.Code }
+
+func invalidSubmission(path, expected, reason string) error {
+	return &submissionValidationError{Code: SubmissionCodeInvalid, Issues: []SubmissionIssue{{Path: path, Expected: expected, Reason: reason}}}
+}
+
+func findingCoverageError(reason string) error {
+	return &submissionValidationError{Code: SubmissionCodeFindingCoverage, Issues: []SubmissionIssue{{Path: "$.dispositions", Expected: "exactly one applied or rejected disposition with evidence per admitted finding ID", Reason: reason}}}
+}
+
+func decodeSubmissionJSON(raw []byte, target any) error {
+	if !json.Valid(raw) {
+		return invalidSubmission("$", "one complete JSON object", "invalid JSON syntax")
+	}
+	if err := strictNativeJSON(raw, target); err != nil {
+		if kind, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			path := "$"
+			if kind.Field != "" {
+				path += "." + kind.Field
+			}
+			return invalidSubmission(path, kind.Type.String(), "field has the wrong JSON type")
+		}
+		const prefix = "json: unknown field \""
+		if name, ok := strings.CutPrefix(err.Error(), prefix); ok {
+			name = strings.TrimSuffix(name, "\"")
+			return invalidSubmission("$."+name, "a field defined by the admitted Role contract", "unknown field")
+		}
+		return invalidSubmission("$", "one JSON object matching the admitted Role contract", "invalid or duplicate JSON field")
+	}
+	return nil
+}
+
+func submissionValidation(err error) *submissionValidationError {
+	if validation, ok := errors.AsType[*submissionValidationError](err); ok {
+		return validation
+	}
+	return &submissionValidationError{Code: SubmissionCodeInvalid, Issues: []SubmissionIssue{{Path: "$", Expected: "the admitted Role contract", Reason: "submission validation failed"}}}
+}
+
+func (s *Store) rejectRoleSubmission(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation, contract string, cause error, turn InvocationTurn) (InvocationTurn, error) {
+	result, err := s.recordSubmissionProcessing(ctx, lane, run, dispatch, invocation, contract, submissionValidation(cause))
+	if err != nil {
+		return turn, err
+	}
+	issues, _ := json.Marshal(result.Issues)
+	turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-submission-reject", Kind: "text", Role: "user", Text: fmt.Sprintf("Role submission rejected (%s). Correct and resubmit using the admitted %s contract. Preserve completed work, Tool effects, original evidence, and remaining budget. Issues: %s", result.Code, result.Contract, issues)})
+	return turn, nil
+}
+
+func (s *Store) recordSubmissionProcessing(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation, contract string, failure *submissionValidationError) (out SubmissionProcessingResult, err error) {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		if err := checkContextLoopFence(ctx, tx, run); err != nil {
+			return err
+		}
+		var responseDigestBytes []byte
+		if err := tx.QueryRowContext(ctx, `SELECT r.digest FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.dispatch=? AND r.kind='response'`, run, dispatch).Scan(&responseDigestBytes); err != nil {
+			return err
+		}
+		response := "studio-response:" + dispatch + "/response"
+		var stored, storedDigest []byte
+		readErr := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='submission-processing'`, dispatch).Scan(&stored, &storedDigest)
+		if readErr == nil {
+			if !bytes.Equal(storedDigest, responseDigest(stored)) || json.Unmarshal(stored, &out) != nil || out.Dispatch != dispatch || out.Invocation != invocation || out.Contract != contract || out.Response != response || out.ResponseDigest != hex.EncodeToString(responseDigestBytes) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(readErr, sql.ErrNoRows) {
+			return readErr
+		}
+		out = SubmissionProcessingResult{Stage: "role_submission", Code: failure.Code, Message: "Role submission did not satisfy the admitted contract", Dispatch: dispatch, Invocation: invocation, Contract: contract, Response: response, ResponseDigest: hex.EncodeToString(responseDigestBytes), Correctable: true, NextAction: "correct_role_submission", Issues: append([]SubmissionIssue(nil), failure.Issues...)}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'submission-processing',COALESCE(MAX(sequence),0)+1,'submission_processing',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, raw, responseDigest(raw), dispatch); err != nil {
+			return err
+		}
+		_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "submission-processing-" + dispatch, Kind: EvidenceSubmissionProcessing, Invocation: invocation, Reference: failure.Code, Digest: sha256.Sum256(raw)})
+		return err
+	})
+	if err != nil {
+		return SubmissionProcessingResult{}, &toolWaitError{Reasons: []string{SubmissionCodeProcessingUncommitted}, cause: err}
+	}
+	return out, nil
+}
+
+func submissionProcessing(source privateSource) (out SubmissionProcessingResult, found bool, err error) {
+	if len(source.processing) == 0 {
+		if len(source.processingDigest) != 0 {
+			return out, false, ErrConflict
+		}
+		return out, false, nil
+	}
+	if !bytes.Equal(source.processingDigest, responseDigest(source.processing)) || json.Unmarshal(source.processing, &out) != nil || out.Dispatch != source.Dispatch || out.ResponseDigest != hex.EncodeToString(source.responseDigest) || !out.Correctable {
+		return SubmissionProcessingResult{}, false, ErrConflict
+	}
+	return out, true, nil
+}
