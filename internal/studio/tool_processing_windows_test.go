@@ -167,6 +167,30 @@ func TestInvocationTurnPersistFailureStaysUncommitted(t *testing.T) {
 	}
 }
 
+func TestInvocationTurnIntentPersistFailureStaysUncommitted(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, nativeCallStream("workspace_read", "c1", `{"path":"x"}`))
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_unknown_intent BEFORE INSERT ON studio_tool_calls WHEN json_extract(NEW.receipt,'$.Status')='effect_unknown' BEGIN SELECT RAISE(ABORT,'intent failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, first.Dispatch)
+	if err == nil || len(toolWaitReasons(err)) != 0 {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER fail_unknown_intent`); err != nil {
+		t.Fatal(err)
+	}
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	for _, item := range turn.Content {
+		if item.Result != nil && (item.Result.Status != ToolSucceeded || strings.Contains(item.Result.Output, string(ToolCodeInvalidArgument))) {
+			t.Fatal(turn.Content)
+		}
+	}
+}
+
 func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
 	s, c, port := automaticRuntime(t)
 	current := recoveryClaimFixture(t, s, &c, &port)

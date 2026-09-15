@@ -71,9 +71,6 @@ func bindTemporaryToolPort(rt *bridgeRuntime, config LocalAPIConfig) {
 			if m.Admission.Origin.NodeRun == nil || m.Admission.Origin.NodeRun.Project != string(config.Project) {
 				return studio.TemporaryToolDecision{}, crew.ErrTemporaryDenied
 			}
-			if !slices.Contains(ceiling, crew.ToolID(tool)) {
-				return studio.TemporaryToolDecision{Tool: tool, Status: "denied", Reason: "current host Tool ceiling excludes the request"}, nil
-			}
 			return requestTemporaryTool(ctx, rt.root, m, id, tool, reason, impact, ceiling)
 		},
 		Use: func(ctx context.Context, m studio.RunManifest, grant string, apply func() error) error {

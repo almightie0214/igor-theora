@@ -77,7 +77,7 @@ func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispat
 		}
 		result, err := s.consumeToolResult(ctx, run, call, authority)
 		if err != nil {
-			return s.rejectPendingCalls(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, classifyToolError(err), turn)
+			return turn, err
 		}
 		if result.Status == ToolEffectUnknown {
 			return turn, ErrConflict

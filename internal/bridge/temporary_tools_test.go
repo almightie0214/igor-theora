@@ -18,6 +18,20 @@ func TestEmptyCeilingCompositionBindsCrewDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
+	call := admitCeilingToolRequest(t, ctx, rt)
+	if _, err = rt.agents.store.DispatchTool(ctx, call); !errors.Is(err, studio.ErrUnavailable) {
+		t.Fatal("unbound broker", err)
+	}
+	bindTemporaryToolPort(rt, LocalAPIConfig{Project: "project"})
+	result, err := rt.agents.store.DispatchTool(ctx, call)
+	if err != nil || result.Status != studio.ToolSucceeded {
+		t.Fatal(result, err)
+	}
+	requireCrewDeniedRequest(t, ctx, rt, result)
+}
+
+func admitCeilingToolRequest(t *testing.T, ctx context.Context, rt *bridgeRuntime) studio.ToolCall {
+	t.Helper()
 	harnessPublish(t, rt.root.flow)
 	q := harnessClaim(t, rt.root.flow, "ceiling-claim")
 	publish := crewRuntimeFixture(t)
@@ -30,20 +44,30 @@ func TestEmptyCeilingCompositionBindsCrewDenial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := studio.ToolCall{Lane: m.Admission.Lane, Run: m.ID, Invocation: "inv", ID: "request", Tool: "tool.request", RequestedTool: "workspace.patch", Reason: "edit existing file", Impact: "assigned workspace"}
-	if _, err = rt.agents.store.DispatchTool(ctx, call); !errors.Is(err, studio.ErrUnavailable) {
-		t.Fatal("unbound broker", err)
-	}
-	bindTemporaryToolPort(rt, LocalAPIConfig{Project: "project"})
-	result, err := rt.agents.store.DispatchTool(ctx, call)
-	if err != nil || result.Status != studio.ToolSucceeded {
-		t.Fatal(result, err)
-	}
+	return studio.ToolCall{Lane: m.Admission.Lane, Run: m.ID, Invocation: "inv", ID: "request", Tool: "tool.request", RequestedTool: "workspace.patch", Reason: "edit existing file", Impact: "assigned workspace"}
+}
+
+func requireCrewDeniedRequest(t *testing.T, ctx context.Context, rt *bridgeRuntime, result studio.ToolResult) {
+	t.Helper()
 	var recorded struct {
 		Decision studio.TemporaryToolDecision
 		Applied  bool
 	}
-	if json.Unmarshal(result.Output, &recorded) != nil || recorded.Decision.Status != "denied" || recorded.Applied {
+	if json.Unmarshal(result.Output, &recorded) != nil || recorded.Decision.Status != "denied" || recorded.Applied || len(recorded.Decision.Evidence) == 0 {
 		t.Fatal(string(result.Output))
 	}
+	var decision crew.TemporaryResult
+	if json.Unmarshal(recorded.Decision.Evidence, &decision) != nil || decision.Status != "denied" || decision.Kind != "request" || decision.Tool != "workspace.patch" {
+		t.Fatal(string(recorded.Decision.Evidence))
+	}
+	states, err := rt.root.crew.QueryTemporaryTools(ctx, "project", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range states {
+		if state.Result.Command == decision.Command && state.Result.Status == "denied" && state.Result.Tool == decision.Tool {
+			return
+		}
+	}
+	t.Fatal(states)
 }
