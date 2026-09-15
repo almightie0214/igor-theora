@@ -993,7 +993,7 @@ main {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.task-row-state .icon { width: 12px; height: 12px; }
+.task-row-state .icon { width: 16px; height: 16px; }
 .task-row[data-state="succeeded"] .task-row-state { color: var(--success); background: var(--success-bg); }
 .task-row[data-state="active"] .task-row-state { color: var(--accent); background: var(--selected); }
 .task-row-check {
@@ -1021,13 +1021,14 @@ main {
   align-items: flex-start;
   gap: 18px;
 }
-.task-mini-flow { display: flex; align-items: center; gap: 6px; font-size: 9px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.task-mini-step { padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); overflow-wrap: anywhere; }
-.task-mini-step[data-state="succeeded"] { color: var(--success); border-color: var(--success); }
-.task-mini-step[data-state="active"], .task-mini-step[data-state="running"] { color: var(--accent); border-color: var(--accent); background: var(--selected); }
-.task-mini-arrow { display: inline-flex; }
-.task-mini-arrow .icon { width: 12px; height: 12px; }
-.task-row-description { width: 100%; color: var(--muted); margin: 5px 0 0; overflow-wrap: anywhere; }
+.task-mini-flow { display: flex; align-items: center; gap: 10px; font-size: 12px; flex-wrap: wrap; flex: 1; min-width: 0; min-height: 27px; }
+.task-progress-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.task-progress-value { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.task-progress-value + .task-progress-value::before { content: '›'; color: var(--muted); margin-right: 4px; }
+.task-progress-value .icon { width: 16px; height: 16px; flex-shrink: 0; }
+.task-progress-value[data-state="running"] { color: var(--accent); border-color: var(--accent); background: var(--selected); font-weight: 600; }
+.task-progress-value[data-state="succeeded"] { color: var(--success); }
+.task-progress-value[data-state="parked"], .task-progress-value[data-state="failed"] { color: var(--text); border-color: var(--border); }
 .task-row-expansion > button { font-size: 10px; min-height: 27px; padding: 4px 8px; }
 @container (max-width: 700px) {
   .task-list-columns, .task-row-main { grid-template-columns: 23px minmax(115px, 1fr) 83px 46px 33px; gap: 5px; }

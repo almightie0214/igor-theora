@@ -30,6 +30,8 @@ Goal은 모든 Task 성공이면 완료, 모두 종결이면 실패, 진행 가�
 
 ## 관측 경계
 
+Task 목록의 상태 열은 lifecycle 아이콘으로 표시하고, 펼친 영역은 구현 → 통합 준비 → 구조 검사 → 독립 검토 → 게시처럼 선언된 전체 구간을 표시한다. 각 구간에 완료·진행·대기·중단 아이콘을 붙이고 실행 중인 구간은 테두리와 배경으로 강조한다. 준비·수정 등 추가 구간도 존재하면 표시한다. 반복 실행은 같은 구간으로 묶고 branch별 최신 Round의 상태를 집계하며 Retired binding은 제외한다. 이는 구간 요약 순서이며 실제 의존성이나 실행 권한을 새로 정의하지 않는다. 완료된 작업도 전체 구간을 유지하며 Task 완료만으로 각 Node의 성공을 추정하지 않는다. 관측이 없거나 오래되었으면 구간 이름을 유지하고 상태 미확인 아이콘을 표시한다. 긴 Node ID와 실행 이력은 상세에 남기고 상태 설명은 툴팁과 접근성 이름으로 제공한다.
+
 그래프·목록·상세는 공통 모델을 사용한다. 목록 응답에 이유가 없으면 조회 전으로 표시하고, `/api/execution/query`의 같은 Flow transaction에서 읽은 `Runtime.Tasks`, 현재 Run identity, 이유, scope와 control을 함께 사용한다. `Admission`은 같은 transaction의 정규화된 retry 관측을 사용하여 현재 정책·예산·통합 fence를 보충한다. Project·Goal·Graph revision이 다르면 합성하지 않는다. 새 목록 조회는 이전 이유 cache를 버리고 늦은 응답을 차단한다. 상세 이력 새로고침도 같은 표시 cache를 갱신하며 실패하면 이전 이유를 현재 근거로 남기지 않는다. 이 관측은 admission authority가 아니며 별도 내부 단계 runtime 조회와 관측 시점이 같다고 주장하지 않는다.
 
 `RunHistory.Result`는 executor의 Class·Reason·Outcome·EffectState와 Flow의 immutable DecisionReason을 공개한다. 원 executor payload의 digest는 유지하고 Flow 판정을 같은 저장 결과에 별도로 기록한다. 계정 준비·컨텍스트·admission·검증 승인·검증 수정·검토 확인·게시 확인의 실제 producer가 분류를 제공한다. 과거 시도의 retry_wait/retry_exhausted/replay_unsafe는 그 시도의 정산 판정이며 현재 재실행 허가가 아니다. 현재 이유에는 만료된 retry_wait나 단순 claimed 기록을 합치지 않는다. 재개되어 pending인 Node는 과거 중단 이유를 현재 이유로 상속하지 않는다.

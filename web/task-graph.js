@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { taskIdentity, selectEndpoint, relations, graphLayout, taskStatus, lifecycleLabel } from './task-graph-model.js';
+import { taskIdentity, selectEndpoint, relations, graphLayout, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
 import { icon } from './lucide.js';
@@ -15,7 +15,7 @@ const svgElement = (tag, attributes) => {
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
   return node;
 };
-const stateGlyphs = { succeeded: 'circle-check', active: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
+const stateGlyphs = { succeeded: 'circle-check', active: 'activity', running: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
 let canvasIdentity = 0;
 
 // Shares draft identities between list and Graph. All execution evidence is read
@@ -59,31 +59,40 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === label.dataset.goal);
       if (goal) {
         const value = status(goal, label.dataset.taskStatus);
-        label.textContent = label.dataset.compactStatus !== undefined ? value.summary : value.text;
+        label.textContent = label.closest('.task-row') ? lifecycleLabel(value.state) : label.dataset.compactStatus !== undefined ? value.summary : value.text;
         label.title = value.text;
         label.setAttribute('aria-label', value.text);
         const node = label.closest('[data-task]');
         if (node) {
           node.dataset.state = value.state || 'unknown';
           node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
+          if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
         }
       }
     }
-    for (const row of root.querySelectorAll('.task-row')) paintSteps(row);
+    for (const row of root.querySelectorAll('.task-row')) paintProgress(row);
     paintEdges();
     if (active) paintRecovery();
   }
-  function paintSteps(row) {
+  function paintProgress(row) {
     const goal = snapshot?.Goals.find(g => g.Bundle.ID === row.dataset.goal);
     const observation = observations.get(row.dataset.goal);
     const runtime = observation?.Flow?.Status === 'ok' ? observation.Flow.Data?.Runtime : undefined;
-    const bundle = runtime?.Snapshot?.Bundle;
-    const current = goal && bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
-    for (const step of row.querySelectorAll('[data-task-step]')) {
-      const state = current ? runtime.Frontier?.Nodes?.[step.dataset.taskStep]?.State : undefined;
-      step.dataset.state = state || 'unknown';
-      step.setAttribute('aria-label', `${step.textContent}: ${lifecycleLabel(state)}. ${step.title}`);
+    const progress = row.querySelector('[data-task-progress]');
+    if (!progress || !goal) return;
+    progress.replaceChildren();
+    for (const value of taskProgress(goal, row.dataset.task, runtime)) {
+      const step = element('span', undefined, 'task-progress-value');
+      step.innerHTML = icon(stateGlyphs[value.state] || 'info');
+      step.append(document.createTextNode(value.stage));
+      step.dataset.state = value.state;
+      step.title = value.text;
+      step.setAttribute('aria-label', value.text);
+      step.setAttribute('role', 'listitem');
+      if (value.state === 'running') step.setAttribute('aria-current', 'step');
+      progress.append(step);
     }
+    if (!progress.childElementCount) progress.textContent = '등록된 단계 없음';
   }
   async function refreshStatuses(next) {
     ++statusGeneration;
@@ -242,14 +251,15 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     const value = status(goal, task.ID);
     node.dataset.state = value.state || 'unknown';
     node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
+    if (node.classList.contains('task-row')) node.querySelector('.task-row-state').title = value.text;
     const stateText = node.querySelector('[data-task-status]');
     stateText.dataset.taskStatus = task.ID;
     stateText.dataset.goal = goal.Bundle.ID;
     stateText.dataset.compactStatus = '';
-    stateText.textContent = value.summary;
+    stateText.textContent = node.classList.contains('task-row') ? lifecycleLabel(value.state) : value.summary;
     stateText.title = value.text;
     stateText.setAttribute('aria-label', value.text);
-    paintSteps(node);
+    paintProgress(node);
     node.querySelector('[data-endpoint-check]').addEventListener('change', () => {
       selectEndpoint(selected, node.dataset.identity); selectionEdited();
     });

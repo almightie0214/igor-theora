@@ -41,6 +41,33 @@ export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확�
 export const stageLabel = value => ({ implement: '구현', review: '독립 검토', fix: '수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';
 export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
 
+// Summarize declared stages, retaining only the latest live round per branch.
+// This is a presentation sequence, not a replacement for Flow dependencies.
+export function taskProgress(goal, task, runtime) {
+  const bundle = runtime?.Snapshot?.Bundle;
+  const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
+  const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
+  const order = ['작업 준비', '구현', '수정', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
+  const stages = new Map();
+  for (const node of graph?.Nodes || []) {
+    const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);
+    if (binding?.Retired) continue;
+    const key = String(binding?.Stage || node.Key || '').split('/').at(-1);
+    const stage = key === 'triage' ? '독립 검토' : stageLabel(key);
+    const live = matching ? runtime.Frontier?.Nodes?.[node.ID] : undefined;
+    const state = live?.Task === task ? live.State || 'unknown' : 'unknown';
+    if (!stages.has(stage)) stages.set(stage, new Map());
+    const branches = stages.get(stage), branch = binding?.BranchID || node.ID;
+    const round = binding?.Round || 0, previous = branches.get(branch);
+    if (!previous || round > previous.round) branches.set(branch, { round, states: [state] });
+    else if (round === previous.round) previous.states.push(state);
+  }
+  return [...stages].sort(([a], [b]) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b))).map(([stage, branches]) => {
+    const states = [...branches.values()].flatMap(branch => branch.states);
+    const state = ['running', 'parked', 'failed', 'pending', 'unknown', 'succeeded', 'skipped'].find(value => states.includes(value)) || 'unknown';
+    return { stage, state, text: `${stage} · ${lifecycleLabel(state)}` };
+  });
+}
 const reasonLabels = {
   waiting_dependency: '선행 대기 · 선행 작업의 완료를 기다리세요.',
   dependency_failed: '선행 작업 실패 · 선행 작업 상세에서 복구 근거를 확인하세요.',
