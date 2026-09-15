@@ -20,7 +20,7 @@ RecoveryManager, runner, scheduler, checkpoint store, 범용 DSL 또는 내부 �
 | 배정·WorkRequirement·WorkSession·workspace 승계 | [work-session](work-session.md). briefing은 이 원본·projection을 연결하며 복제하지 않는다. |
 | Watchdog와 Conductor의 의미적 복구 권한 | [maestro](maestro.md). 일반 실행 연결과 prerequisite/conflict의 지휘 전환 시점은 이 문서 §6이다. |
 | Role의 현재 자연어/출력 계약 | [Implementer](../roles/implementer/agent.md), [Fixer](../roles/fixer/agent.md), [Reviewer](../roles/reviewer/agent.md), [Conductor](../roles/maestro-conductor/agent.md). 현재 주입 계약은 #343에서 변경하지 않는다. 공통 제출/중단은 #345, finalization reference 공급은 #350, 일반 Conductor 입력은 #351에서 source·Role·fixture와 함께 바꾼다. |
-| 비용·감독·progress | [agent-run-budget](agent-run-budget.md). worker checkpoint와 token supervisor의 독립 assessment를 혼동하지 않는다. 같은 budget 원본을 승계한다. |
+| 비용·감독·progress | [agent-run-budget](agent-run-budget.md). [Budget Conductor](../roles/budget-conductor/agent.md)의 독립 assessment와 worker checkpoint를 혼동하지 않는다. 같은 budget 원본을 승계한다. |
 | domain별 보존할 acceptance | [prerequisite](flow-prerequisite-recovery.md), [conflict](flow-conflict-repair.md), [publish](integration-publish.md), [reservation settlement](integration-reservation-settlement.md). domain 제약을 없애는 것이 아니라 절차 정의의 owner를 옮긴다. |
 
 기존 문서의 B1–B6/M2–M3 설명은 당시 단계와 아직 전환하지 않은 소비자의 동작을 설명한다.
@@ -154,6 +154,8 @@ commit intent 뒤 중단됐으면 실제 Git/receipt를 대조해 기존 operati
 분리되고 exact candidate·head·gate binding만 검토한다. head가 바뀌면 새 Prepare/Gate/Review가 필요하다.
 non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next admission을 완료시키지 않는다.
 
+#354에서 연결할 managed lock 정산도 기존 owner action이다. exact operation/lock 소유·process와 descendant 종료·현재 scope를 확인한다. timeout이나 이름이 `git.exe`인 process가 없다는 사실만으로 lock이 stale이라고 단정해 제거하지 않는다. 외부 또는 소유 불명 lock은 보호하고 구체적인 조사/판단 경로를 남긴다.
+
 ## 4. 실패별 owner·근거·다음 행동
 
 아래는 목표 공통 경로의 acceptance다. 현재 없는 연결은 §6의 담당 PR에서만 설치한다.
@@ -168,7 +170,7 @@ non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next ad
 | unknown Tool/process/Git | Studio 물리 효과 + Flow resource/admission; 원 operation, exact process/descendant, scope·receipt/미정산 | 해당 충돌 자원 보호, owner observe/settle. 확정 evidence/자원 변화 후 재평가; 무관한 조사·작업은 계속 | #347, action 연결 #354 |
 | 오래된 briefing·재개 관측 | Flow/Crew/Studio 각 원본과 관측 시간; WorkRequirement/WorkSession fingerprint | owner 재조회/새 command 또는 명시 중단. TTL만 늘리거나 receipt replay로 새 실행권을 만들지 않음 | #348 |
 | commit/capture/Flow 수락 유실 | Studio 제출·workspace·Git intent/receipt, Flow acceptance receipt | 원 제출에서 비모델 확정만 재개; 실제 commit/ref/내용 대조 후 정산, unknown이면 보호·조사. 모델 작업을 반복하지 않음 | #350 |
-| 진행 중 missing prerequisite | Flow source intent/고정 input·accepted C, Studio B의 일부 작업/정산, Maestro 방향 | 공통 workflow가 같은 Task C와 dependency를 검증·적용; C 수락이 B의 추가 입력을 충족하면 B 계속. stale/위임 밖이면 새 판단 | #352 |
+| 진행 중 missing prerequisite | Flow source intent/고정 input·accepted C, Studio B의 일부 작업/정산, Maestro 방향 | 공통 workflow가 같은 Task 안의 C Node와 dependency를 검증·적용; C 수락이 B의 추가 입력을 충족하면 B 계속. stale/위임 밖이면 새 판단 | #352 |
 | integration conflict·head 변화 | Studio conflict/ancestry/candidate, Flow source/revision·수락, Maestro 방향 | 공통 분석/수정/확정/새 Prepare·Gate·독립 Review; 게시 직전 head 재검증, unknown publish는 먼저 정산 | #353 |
 | 복구 실행 자체의 crash/중단 | 각 owner의 원 incident-command/Run/checkpoint/effect·budget; 별도 recovery lifecycle 사본 없음 | Watchdog process 복원 후 같은 scheduler 재개/조사. 원 업무 성공에 조사 실행을 종속시키지 않음; 중복 command로 두 복구를 만들지 않음 | #351; 전체 연결 #355 |
 
@@ -205,7 +207,7 @@ non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next ad
 | #343 | 현재 source/정본/이슈 → 책임·공통 의미·경로/삭제 지도·baseline/전환/검증 기준 | production/Role 주입/schema는 유지. 새 runner/API/table 없음 | 문서 충돌·경로·의존성/실패/보존 행렬, 독립 설계 review. 구현 완료 선언 없음 |
 | #344 | §3 처리 계약 → durable Tool 거절·교정, 단일 유효 Tool 정의, 기존 상세 화면의 최소 원인 표시 | 해당 Tool 오류의 무근거 reconciliation 및 중복 노출 제거. final Role·모델 유실·전역 fence는 미전환 | 다중 call preflight, partial receipt, malformed 연결, persist/context/cursor crash, deny/broker/정의 충돌, current authority |
 | #345 | durable 처리 결과 → 모든 Role의 final 교정과 공통 업무 stop | 역할별 가짜 성공/중단 해석과 해당 기본 대기 제거. 기존 prerequisite 기능·reference 공급 경계 유지; #350을 선행 요구하지 않음 | Implementer/Fixer/Reviewer/Conductor 잘못된 final·semantic coverage, 중단/재개·같은 Lane·budget·권한. reference 미공급은 명시 한계이지 합성값이 아님 |
-| #346 | 공통 checkpoint/stop → 기존 model retry의 capability·usage·역할 기준 정리 | 오류 이름/특정 protocol 예외 중복 제거거. Tool/process/Git unknown과 supervisor assessment 독립성 유지 | worker와 supervisor의 실제 각 checkpoint, intent/stream/decode 유실, late 확인·이중 계량·엄격 예산, production adapter wire와 합성 확인 구별 |
+| #346 | 공통 checkpoint/stop → 기존 model retry의 capability·usage·역할 기준 정리 | 오류 이름/특정 protocol 예외 중복 제거. Tool/process/Git unknown과 supervisor assessment 독립성 유지 | worker와 supervisor의 실제 각 checkpoint, intent/stream/decode 유실, late 확인·이중 계량·엄격 예산, production adapter wire와 합성 확인 구별 |
 | #347 | 정리된 처리·retry → 복원/현재 admission/operation·자원 fence 및 attach/takeover/resume 통합 | 전역 unknown 장벽과 중복 적격성 판정 교체. 기존 단계별 복구 소비자는 #354까지 단독 유지 | stale executor·동일 claim 중복·자원 충돌/독립 진행, receipt 없음·실제 unknown·late settlement, 재기동 후 원 scope |
 | #348 | owner 원본·통합 admission → briefing/stop/재평가와 기존 API/UI 투영 | 중복 원본 store·UI의 성공/재개 추측 제거. 일반 Maestro 실행은 #351 전까지 미연결이라고 표시 | 필수 원문 읽기, tool-less 입력, redaction/Reviewer 격리, stale 관측·명시 wake, 현재 근거 기반 action |
 | #349 | 위 공통 계약 + 현 정상 개발 경로 → Flow 내 정상 workflow 정의·해석 분리 | Bridge의 정상 단계/결과 결정 제거. commit/capture는 #350까지 현재 단독 경로; prerequisite/conflict 지휘도 그대로 단독 유지 | 정상 Implement/Fix/Prepare/Gate/Review/Publish 회귀, atomic expansion/receipt, sibling CAS, 지원 단계 변경의 국소성. semantic round와 operational retry 구분 |
@@ -226,7 +228,7 @@ non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next ad
 
 최초 지원 baseline은 **#343 PR의 검토된 base tree가 정식 owner command로 만든 실행**이다.
 각 후속 PR은 직전 통합 tree가 만든 같은 종류의 실행과 이미 이어받은 baseline도 포함한다.
-정확한 binary/tree·config/권한·provider profile·필요 원본 목록은 검증 PR에 고정한다. 임의 과거 개발 DB의
+최초 base tree에 아직 없는 상태는 만들었다고 가정하지 않는다. B2는 처리 결과 없는 원 응답/부분 receipt를 포함하고, 분리된 finalizer가 없는 B4는 기존 capture 경계에서 확보한다. B8은 #351의 일반 복구 경로 도입 때 처음 생성해 이후 baseline에 추가한다. 정확한 binary/tree·config/권한·provider profile·필요 원본 목록은 검증 PR에 고정한다. 임의 과거 개발 DB의
 호환을 약속하지 않는다. 현재 사용자 실행에 대응되는 baseline인지 확인하기 전에 DB를 재생성하거나
 복사본을 자동 기동하지 않는다. 복사본의 실제 원격 재dispatch는 금지하고 승인된 시험 환경에서 검증한다.
 
