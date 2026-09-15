@@ -115,10 +115,10 @@ func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDeco
 	if err != nil {
 		return failedCodexDecode("assemble", len(frames), nil, err)
 	}
-	if err = ValidateNativeCallMappings(r, result, s.out.Mappings); err != nil {
-		return failedCodexDecode("mapping_validation", len(frames), nil, err)
-	}
 	s.out.Result = result
+	if err = ValidateNativeCallMappings(r, result, s.out.Mappings); err != nil {
+		return s.out, nil
+	}
 	return s.out, nil
 }
 func (s *codexDecodeState) apply(e codexEvent) error {
@@ -175,7 +175,7 @@ func (s *codexDecodeState) addItem(e codexEvent) error {
 			return ErrConflict
 		}
 	case "function_call":
-		if e.Item.CallID == "" || e.Item.Name == "" || e.Item.Arguments != "" {
+		if e.Item.Name == "" || e.Item.Arguments != "" {
 			return ErrConflict
 		}
 
@@ -191,7 +191,7 @@ func (s *codexDecodeState) addItem(e codexEvent) error {
 }
 func (s *codexDecodeState) uniqueItem(item codexItem) bool {
 	for _, old := range s.items {
-		if old.ID == item.ID || (item.CallID != "" && old.CallID == item.CallID) {
+		if old.ID == item.ID {
 			return false
 		}
 	}
@@ -254,7 +254,7 @@ func (s *codexDecodeState) finishItem(e codexEvent) error {
 	if c.Kind != "" {
 		text := c.Text
 		if c.Call != nil {
-			text = string(c.Call.Arguments)
+			text = nativeArgumentSource(c.Call.Arguments)
 		}
 		if (s.hasDelta || s.mirror.done) && text != s.partial {
 			return ErrConflict

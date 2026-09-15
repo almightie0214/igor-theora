@@ -12,8 +12,9 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
       {id:'narration',role:'assistant',text:'**기존 계약**을 확인하고 있습니다.\\n\\n- \\u0060AGENTS.md\\u0060 확인\\n- 다음으로 테스트 실행\\n\\n<script>unsafe</script> [나쁜 링크](javascript:alert(1))'},
       {call:{id:'read',name:'workspace.read',arguments:{path:'AGENTS.md'}}},
       {call:{id:'process',name:'process.run',arguments:{executable:'git',args:['status','--short']}}},
-      {call:{id:'pending',name:'workspace.write',arguments:{path:'docs/design.md',content:'private argument payload'}}}
-    ]},ToolResults:[{Call:'read',Status:'succeeded',Output:'repository rules',Size:16},{Call:'process',Status:'failed',Error:'process launch failed',Output:'executable not found',Truncated:true}]});
+      {call:{id:'pending',name:'workspace.write',arguments:{path:'docs/design.md',content:'private argument payload'}}},
+      {call:{id:'bad',name:'workspace.read',arguments:{path:'x',extra:true}}}
+    ]},ToolResults:[{Call:'read',Status:'succeeded',Output:'repository rules',Size:16},{Call:'process',Status:'failed',Error:'process launch failed',Output:'executable not found',Truncated:true},{Call:'bad',Status:'failed',Error:'invalid_argument',Code:'invalid_argument',NextAction:'correct_arguments',Effect:'none',Output:'{"code":"invalid_argument"}'}]});
     const tools=[...root.querySelectorAll('.log-tool')].map(el=>({text:el.textContent,open:el.open}));
     const safe=!root.querySelector('script,a[href^="javascript:"]');
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'설계 문서를 작성했습니다.',reference:'internal-artifact-id'})}]}});
@@ -27,6 +28,9 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
   assert.equal(result.tools[1].open, false);
   assert.match(result.tools[1].text, /executable not found.*일부 출력/s);
   assert.match(result.tools[2].text, /결과 대기/);
+  assert.match(result.tools[3].text, /invalid_argument/);
+  assert.match(result.tools[3].text, /필드 근거/);
+  assert.match(result.tools[3].text, /실행 효과 없음/);
   assert.equal(result.safe, true);
   assert.equal(result.strong, '기존 계약');
   assert.equal(result.code, 'AGENTS.md');

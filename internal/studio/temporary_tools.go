@@ -110,7 +110,7 @@ func (s *Store) admittedToolNames(ctx context.Context, m RunManifest, current bo
 	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
 		return nil, err
 	}
-	if (!current || s.temporaryTools != nil) && slices.Contains([]string{"implementer", "fixer"}, material.Role.ID) {
+	if (!current || s.temporaryTools != nil) && slices.Contains([]string{"implementer", "fixer"}, material.Role.ID) && !slices.Contains(material.Tools, "tool.request") {
 		material.Tools = append(material.Tools, "tool.request")
 	}
 	admissions, err := s.TemporaryToolAdmissions(ctx, m)
@@ -130,7 +130,51 @@ func (s *Store) admittedToolNames(ctx context.Context, m RunManifest, current bo
 			material.Tools = append(material.Tools, a.Decision.Tool)
 		}
 	}
-	return material.Tools, nil
+	return uniqueToolNames(material.Tools), nil
+}
+
+func uniqueToolNames(names []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func (s *Store) composeAdmittedTools(ctx context.Context, m RunManifest, current bool) ([]InvocationToolDefinition, error) {
+	names, err := s.admittedToolNames(ctx, m, current)
+	if err != nil {
+		return nil, err
+	}
+	var out []InvocationToolDefinition
+	byName := map[string]InvocationToolDefinition{}
+	for _, definition := range nativeToolDefinitions(names) {
+		if previous, ok := byName[definition.Name]; ok {
+			if !sameNativeDefinition(previous, definition) {
+				return nil, &toolWaitError{Reasons: []string{string(ToolCodeDefinitionConflict)}, cause: ErrConflict}
+			}
+			continue
+		}
+		byName[definition.Name] = definition
+		out = append(out, definition)
+	}
+	return out, nil
+}
+
+func (s *Store) authorizeCurrentTemporaryUse(ctx context.Context, m RunManifest, tool string) error {
+	var material struct{ Tools []string }
+	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
+		return err
+	}
+	if slices.Contains(material.Tools, tool) || tool == "tool.request" {
+		return nil
+	}
+	return s.temporaryToolUse(ctx, m, tool, func() error { return nil })
 }
 
 func (s *Store) temporaryToolUse(ctx context.Context, m RunManifest, tool string, apply func() error) error {
@@ -168,7 +212,7 @@ func (s *Store) temporaryToolUse(ctx context.Context, m RunManifest, tool string
 
 func (s *Store) dispatchTemporaryRequest(ctx context.Context, c ToolCall, m RunManifest) (out ToolResult, err error) {
 	if s.temporaryTools == nil || s.temporaryTools.Request == nil {
-		return out, ErrConflict
+		return out, capabilityUnavailableError(ErrUnavailable)
 	}
 	d, err := s.temporaryTools.Request(ctx, m, string(c.Run)+":"+c.ID, c.RequestedTool, c.Reason, c.Impact)
 	if err != nil {

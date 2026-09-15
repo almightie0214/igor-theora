@@ -38,6 +38,22 @@ func processFixture(t *testing.T) (*Store, processRequest) {
 	return s, processRequest{Lane: c.Lane, Run: m.ID, Invocation: "inv", Call: "call", Executable: exe, Args: []string{"-test.run=^TestProcessChild$", "--", "studio-child"}}
 }
 
+func TestProcessReceiptReplayIgnoresPathChange(t *testing.T) {
+	s, c := processFixture(t)
+	ctx := withWorkspaceObservation(context.Background())
+	call := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, ID: c.Call, Tool: "process.run", Executable: c.Executable, Args: c.Args}
+	authority := &ProcessToolAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
+	result, err := s.dispatchTool(ctx, call, authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	again, err := s.dispatchTool(ctx, call, authority)
+	if err != nil || again.Digest != result.Digest || again.Status != result.Status {
+		t.Fatalf("path change replayed effect: %+v %v", again, err)
+	}
+}
+
 func TestProcessChild(t *testing.T) {
 	if len(os.Args) < 2 || os.Args[len(os.Args)-1] != "studio-child" {
 		return

@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"encoding/json"
 	"regexp"
 )
 
@@ -55,10 +54,10 @@ func encodeCodexTools(tools []InvocationToolDefinition, names map[string]string)
 func (s *codexDecodeState) finishToolCall(c *InvocationContent, item codexItem) error {
 	name, err := codexCanonicalToolName(s.request, item.Name)
 	if err != nil {
-		return err
+		name = item.Name
 	}
 	c.Kind = "tool_call"
-	c.Call = &InvocationToolCall{ID: c.ID + "/call", Invocation: s.request.ID, Name: name, Arguments: json.RawMessage(item.Arguments)}
+	c.Call = &InvocationToolCall{ID: c.ID + "/call", Invocation: s.request.ID, Name: name, Arguments: encodeNativeArguments(item.Arguments)}
 	mapping := NativeCallMapping{Provider: s.request.Scope.Provider, Invocation: s.request.ID, NativeItem: item.ID, NativeCall: item.CallID, StudioCall: c.Call.ID}
 	mapping.NativeName = item.Name
 	s.out.Mappings = append(s.out.Mappings, mapping)
@@ -82,7 +81,7 @@ func validateCodexNativeNames(r InvocationRequest, result InvocationResult, mapp
 		}
 		name, err := codexEncodedToolName(content.Call.Name, names)
 		if err != nil {
-			return err
+			name = content.Call.Name
 		}
 		expected[content.Call.ID] = name
 	}

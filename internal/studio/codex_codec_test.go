@@ -120,10 +120,20 @@ func codexOtherConformance(out CodexDecodedInvocation, wire []byte) error {
 	}
 	return nil
 }
+func TestCodexCodecKeepsEmptyCallIDForProcessing(t *testing.T) {
+	raw := strings.ReplaceAll(codecStream(), `"call_id":"c1"`, `"call_id":""`)
+	out, err := DecodeCodexInvocation(codecRequest(), []byte(raw))
+	if err != nil || len(out.Mappings) != 1 || out.Mappings[0].NativeCall != "" {
+		t.Fatal(err, out.Mappings)
+	}
+	if ValidateNativeCallMappings(codecRequest(), out.Result, out.Mappings) == nil {
+		t.Fatal("empty native call accepted as bound")
+	}
+}
+
 func TestCodexCodecRejectsCorruption(t *testing.T) {
 	raw := codecStream()
 	cases := []string{
-		strings.ReplaceAll(raw, `"call_id":"c1"`, `"call_id":""`),
 		strings.Replace(raw, `"item_id":"f1"`, `"item_id":"foreign"`, 1),
 		strings.Replace(raw, `"id":"f1","type":"function_call"`, `"id":"m1","type":"function_call"`, 1),
 		strings.Replace(raw, `"delta":"the answer"`, `"delta":"wrong"`, 1),

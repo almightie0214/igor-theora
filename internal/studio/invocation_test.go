@@ -77,7 +77,14 @@ func TestInvocationRejectsUnsafeEvidence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := invocationEvents()
 			change(e)
-			if _, err := AssembleInvocation(invocationFixture(), e); err == nil {
+			_, err := AssembleInvocation(invocationFixture(), e)
+			if name == "partial arguments" {
+				if err != nil {
+					t.Fatal("identifiable malformed call rejected before processing", err)
+				}
+				return
+			}
+			if err == nil {
 				t.Fatal("unsafe evidence accepted")
 			}
 		})

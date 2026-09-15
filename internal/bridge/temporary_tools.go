@@ -65,9 +65,6 @@ func (h *LocalAPI) temporaryToolRoutes(rt *bridgeRuntime) {
 // Bind once at server composition, before dispatch starts. Opening a read-only
 // API session must not replace a running executor's host authority.
 func bindTemporaryToolPort(rt *bridgeRuntime, config LocalAPIConfig) {
-	if len(config.TemporaryTools) == 0 {
-		return
-	}
 	ceiling := slices.Clone(config.TemporaryTools)
 	rt.agents.store.BindTemporaryTools(studio.TemporaryToolPort{
 		Request: func(ctx context.Context, m studio.RunManifest, id, tool, reason, impact string) (studio.TemporaryToolDecision, error) {

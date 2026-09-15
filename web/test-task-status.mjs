@@ -16,6 +16,10 @@ assert.match(taskStatus(goal, 't', mismatch).text, /이유 미확인/);
 assert.match(runStatus({ State: 'suspended', SlotState: 'quarantined' }), /확인.*재실행하지/);
 assert.match(runStatus({ State: 'suspended' }, { Class: 'budget_exhausted', EffectState: 'settled' }), /예산/);
 assert.match(reasonText('new_unknown_reason'), /미분류.*상세/);
+assert.match(reasonText('invalid_argument'), /인자 오류/);
+assert.match(reasonText('tool_capability_unavailable'), /broker/);
+assert.match(reasonText('tool_definition_conflict'), /정의 충돌/);
+assert.doesNotMatch(reasonText('invalid_argument'), /정산 대기/);
 console.log('task status tests passed');
 
 const history = data(['parked']);

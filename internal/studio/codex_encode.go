@@ -93,10 +93,15 @@ func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMappi
 	found := mappings[call]
 	if c.Call != nil {
 		name, err := codexEncodedToolName(c.Call.Name, names)
-		if err != nil || found.NativeName != name {
+		if err != nil {
+			name = found.NativeName
+		} else if found.NativeName != name {
 			return nil, ErrConflict
 		}
-		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": name, "arguments": string(c.Call.Arguments)}, nil
+		if name == "" || found.NativeCall == "" || found.NativeItem == "" {
+			return nil, ErrConflict
+		}
+		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": name, "arguments": nativeArgumentSource(c.Call.Arguments)}, nil
 	}
 	if c.Result.Status == ToolEffectUnknown {
 		return nil, ErrUnavailable

@@ -2,11 +2,9 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 )
@@ -43,46 +41,23 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 	for _, p := range private {
 		turn.Private = append(turn.Private, p.Ref)
 	}
-	calls, output, err := planNativeTurn(common.Request, common.Events)
+	if code, recorded, err := s.responseProcessingRecorded(ctx, run, dispatch); err != nil {
+		return turn, err
+	} else if recorded && code == string(ToolCodeMalformedBinding) {
+		turn.Content = []InvocationContent{{ID: dispatch + "-processing-reject", Kind: "text", Role: "user", Text: malformedBindingGuidance}}
+		return turn, nil
+	}
+	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
+		return s.rejectDamagedInvocationTurn(ctx, lane, run, dispatch, common.Request.ID, &toolCallError{Code: ToolCodeMalformedBinding, Message: malformedBindingGuidance, cause: err}, turn)
+	}
+	inspection, err := inspectNativeTurn(common.Request, common.Events)
 	if err != nil {
 		return turn, err
 	}
-	// Preflight every call before any operation, including hidden tools and bounds.
-	for i := range calls {
-		calls[i].Lane, calls[i].Run = lane, run
-		if calls[i].Tool == "process.run" {
-			if err = s.preflightProcessTool(ctx, calls[i], authority); err != nil {
-				return turn, err
-			}
-		}
-		if _, err = s.authorizeTool(ctx, calls[i]); err != nil {
-			return turn, err
-		}
+	if inspection.Binding == nil {
+		turn.Content = append(turn.Content, assembled.Content...)
 	}
-	turn.Content = append(turn.Content, assembled.Content...)
-	for _, call := range calls {
-		if err = ctx.Err(); err != nil {
-			return turn, err
-		}
-		result, err := s.consumeToolResult(ctx, run, call, authority)
-		if err != nil {
-			return turn, err
-		}
-		if result.Status == ToolEffectUnknown {
-			return turn, ErrConflict
-		}
-		raw, err := json.Marshal(result)
-		if err != nil {
-			return turn, err
-		}
-		receipt := fmt.Sprintf("tool/%s/%x", call.ID, sha256.Sum256(raw))
-		output, encoding := toolResultText(result.Output)
-		value := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: output, OutputEncoding: encoding, Source: call.ID, EffectReceipt: receipt, Size: uint64(result.Size), Truncated: result.Truncated}
-		turn.Content = append(turn.Content, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &value})
-	}
-	turn.Output = output
-	err = s.verifyCorrectionSubmission(ctx, lane, run, dispatch, &turn)
-	return turn, err
+	return s.consumePlannedTurn(ctx, lane, run, dispatch, common.Request.ID, inspection, authority, turn)
 }
 
 func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
@@ -113,9 +88,6 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	if err != nil || !reflect.DeepEqual(assembled, common.Result) {
 		return nil, InvocationResult{}, ErrConflict
 	}
-	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
-		return nil, InvocationResult{}, err
-	}
 	if err = s.invocationEffectFence(ctx, lane, run, assembled); err != nil {
 		return nil, InvocationResult{}, err
 	}
@@ -142,17 +114,22 @@ func (s *Store) authorizeInvocationRequest(ctx context.Context, lane LaneRef, ru
 	if request.OutputContract != crew.Role.Output {
 		return ErrConflict
 	}
-	names, err := s.admittedToolNames(ctx, manifest, false)
+	allowed, err := s.composeAdmittedTools(ctx, manifest, false)
 	if err != nil {
 		return err
 	}
-	allowed := nativeToolDefinitions(names)
 	for _, definition := range request.Tools {
 		found := false
+		conflict := false
 		for _, candidate := range allowed {
 			if sameNativeDefinition(definition, candidate) {
 				found = true
+			} else if candidate.Name == definition.Name {
+				conflict = true
 			}
+		}
+		if conflict {
+			return &toolWaitError{Reasons: []string{string(ToolCodeDefinitionConflict)}, cause: ErrConflict}
 		}
 		if !found {
 			return ErrConflict
@@ -169,11 +146,7 @@ func (s *Store) InvocationTools(ctx context.Context, lane LaneRef, run AgentRunI
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.admittedToolNames(ctx, manifest, true)
-	if err != nil {
-		return nil, err
-	}
-	return nativeToolDefinitions(names), nil
+	return s.composeAdmittedTools(ctx, manifest, true)
 }
 
 // Validate the exact loop request before any Tool effect is consumed or started.
@@ -189,17 +162,7 @@ func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, in
 }
 
 func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
-	if call.Tool != "process.run" {
-		result, err := s.exactFileToolReceipt(ctx, call)
-		if errors.Is(err, sql.ErrNoRows) {
-			if err := s.invocationExecutionReady(ctx, LoopCommand{Lane: call.Lane, Run: run}); err != nil {
-				return ToolResult{}, err
-			}
-			return s.dispatchTool(ctx, call, authority)
-		}
-		return result, err
-	}
-	result, err := s.nativeToolReceipt(ctx, run, call)
+	result, err := s.lookupToolReceipt(ctx, run, call)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := s.invocationExecutionReady(ctx, LoopCommand{Lane: call.Lane, Run: run}); err != nil {
 			return ToolResult{}, err

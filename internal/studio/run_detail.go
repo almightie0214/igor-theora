@@ -111,9 +111,10 @@ func (s *Store) QueryRunLog(ctx context.Context, lane LaneRef, run AgentRunID, d
 // Broker results are separate from provider output. Only read receipts for calls
 // observed in this exact dispatch; this query never executes or settles a tool.
 type RunLogToolResult struct {
-	Call, Status, Output, OutputEncoding, Error string
-	Size                                        int
-	Truncated                                   bool
+	Call, Status, Output, OutputEncoding, Error, Code, NextAction, Effect string
+	Correctable                                                           bool `json:",omitempty"`
+	Size                                                                  int
+	Truncated                                                             bool
 }
 
 func (s *Store) runLogToolResults(ctx context.Context, run AgentRunID, events []InvocationEvent) ([]RunLogToolResult, error) {
@@ -128,7 +129,7 @@ func (s *Store) runLogToolResults(ctx context.Context, run AgentRunID, events []
 			continue
 		}
 		seen[call.ID] = true
-		r, err := s.nativeToolReceipt(ctx, run, ToolCall{ID: call.ID, Tool: call.Name})
+		r, err := s.toolReceiptByCall(ctx, run, ToolCall{ID: call.ID, Tool: call.Name, Invocation: call.Invocation, Run: run})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -139,7 +140,12 @@ func (s *Store) runLogToolResults(ctx context.Context, run AgentRunID, events []
 			return nil, ErrConflict
 		}
 		body, encoding := toolResultText(r.Output)
-		out = append(out, RunLogToolResult{r.Call, string(r.Status), body, encoding, r.Error, r.Size, r.Truncated})
+		item := RunLogToolResult{Call: r.Call, Status: string(r.Status), Output: body, OutputEncoding: encoding, Error: r.Error, Size: r.Size, Truncated: r.Truncated}
+		var processing ToolProcessingResult
+		if json.Unmarshal(r.Output, &processing) == nil && processing.Stage == "preflight" && processing.Code != "" {
+			item.Code, item.NextAction, item.Effect, item.Correctable = string(processing.Code), processing.NextAction, processing.Effect, processing.Correctable
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }

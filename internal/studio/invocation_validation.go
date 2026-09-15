@@ -182,6 +182,5 @@ func validateInvocationCall(c InvocationToolCall) error {
 	if c.ID == "" || c.Invocation == "" || c.Name == "" {
 		return ErrConflict
 	}
-	_, err := canonicalJSONObject(c.Arguments)
-	return err
+	return nil
 }

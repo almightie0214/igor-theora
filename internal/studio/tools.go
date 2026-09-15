@@ -207,16 +207,28 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 		return RunManifest{}, err
 	}
 	if m.Admission.Review != nil && c.Tool != "workspace.read" {
-		return RunManifest{}, errors.New("Reviewer Tool denied")
+		return RunManifest{}, permissionDeniedError(errors.New("Reviewer Tool denied"))
 	}
-	tools, err := s.admittedToolNames(ctx, m, false)
+	if c.Tool == "tool.request" && (s.temporaryTools == nil || s.temporaryTools.Request == nil) {
+		return m, capabilityUnavailableError(ErrUnavailable)
+	}
+	defs, err := s.composeAdmittedTools(ctx, m, false)
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if !slices.Contains(tools, c.Tool) || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "tool.request"}, c.Tool) {
-		return RunManifest{}, errors.New("Tool denied")
+	allowed := false
+	for _, definition := range defs {
+		if definition.Name == c.Tool {
+			allowed = true
+		}
 	}
-	return m, validateBrokerCall(c)
+	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "tool.request"}, c.Tool) {
+		return RunManifest{}, permissionDeniedError(errors.New("Tool denied"))
+	}
+	if err := validateBrokerCall(c); err != nil {
+		return RunManifest{}, invalidArgument(err.Error(), nil)
+	}
+	return m, nil
 }
 
 func validateBrokerCall(c ToolCall) error {
