@@ -151,17 +151,35 @@ func tokenUsage(b BudgetSummary) (*uint64, []budgetplan.Sample, error) {
 			continue
 		}
 		u := b.settledInvocationUsage(meter)
+		charge := b.modelRetryDebit(meter.Invocation)
 		if !knownTotalTokens(u.Input) || !knownTotalTokens(u.Output) {
+			if charge != 0 && math.MaxUint64-used >= charge {
+				used += charge
+				continue
+			}
 			return nil, samples, budgetplan.ErrUnknown
 		}
 		input, output := *u.Input.Value, *u.Output.Value
 		if math.MaxUint64-input < output || math.MaxUint64-used < input+output {
 			return nil, samples, budgetplan.ErrUnknown
 		}
-		used += input + output
+		debit := max(input+output, charge)
+		if math.MaxUint64-used < debit {
+			return nil, samples, budgetplan.ErrUnknown
+		}
+		used += debit
 		samples = append(samples, budgetplan.Sample{Invocation: meter.Invocation, Input: input, Output: output})
 	}
 	return &used, samples, nil
+}
+
+func (b BudgetSummary) modelRetryDebit(invocation string) uint64 {
+	for _, charge := range b.ModelRetryCharges {
+		if charge.Invocation == invocation {
+			return charge.Tokens
+		}
+	}
+	return 0
 }
 
 func knownTotalTokens(m InvocationMeasure) bool {

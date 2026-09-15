@@ -146,3 +146,7 @@ Studio는 새 호출 선택 transaction에서 현재 전역 정책과 출처를 
 확인된 quota 제한은 관측 scope와 회복 근거를 유지한다. 429만으로 미실행 또는 사용량 0을
 주장하지 않는다. Flow는 자기 정산·claim과 Studio의 누적 budget 근거를 확인해야 후속 시도를
 허용한다. 대기 중 wall time도 누적하며, 저장된 대기는 terminal Run 재개와 구분한다.
+
+### 체크포인트 이후 모델 시도의 재개
+
+[공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)의 `abandoned`는 로컬 호출 점유의 반환이며 provider 종료 확인이 아니다. HTTP 오류 단계와 무관하게 다음 durable progress checkpoint를 만들지 못한 작업 모델 시도의 intent·response·미확인 사용량을 보존하고, 새로운 요청은 새 invocation/dispatch와 현재 계정·claim admission으로 실행한다. 이미 완료된 Tool receipt는 재사용하며 실제 Tool/process/Git 효과가 미확인인 경우의 보류는 유지한다.

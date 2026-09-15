@@ -12,6 +12,8 @@ Studio는 native Tool 실행, 파일 관측, process lifecycle과 durable receip
 
 Patch 입력 JSON과 batch의 보유 before/after bytes 및 path overhead는 각각 4 MiB 이하다. 파일별 결과는 모두 반환하며 일반 read의 32 KiB truncation으로 batch effect 목록을 잘라내지 않는다. Native result 전체 상한은 4 MiB이고 provider wire/context budget은 별도로 적용된다. 숨은 step cap은 없다.
 
+Process의 실행 CWD는 승인된 Workspace다. Git Workspace는 allocator 소유권 검증을 거치며, 소유권 증거가 없는 Workspace는 상위 Git metadata를 거부한다. Scratch는 실행 CWD가 아니므로 원본 저장소의 `.theora/scratch` 아래에 둘 수 있다. Scratch의 절대 경로·디렉터리 존재·상위 디렉터리 링크 검사는 유지하며, 승인에 고정된 경로와 Flow 자원 범위 검증도 그대로 적용한다.
+
 ## 관측과 실패
 
 Process 환경은 부모 환경을 일괄 상속하지 않는다. Windows에서는 Node/OpenSSL 초기화에 필요한 `SystemRoot`를 Windows API로 조회하여 dispatch intent에 기록하고 child에 전달한다. 부모의 같은 이름 값이나 임의 token/secret 환경 변수는 복사하지 않는다. 이 동작은 OS sandbox나 같은 사용자 credential 파일의 접근 차단을 뜻하지 않는다.

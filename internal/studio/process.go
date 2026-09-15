@@ -200,7 +200,7 @@ func processExecutable(path string) ([32]byte, error) {
 	return out, nil
 }
 
-func processDirectory(path string) error {
+func processDirectory(path string, requireNonGit bool) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("absolute process directory required")
 	}
@@ -212,9 +212,12 @@ func processDirectory(path string) error {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("process directory link denied")
 		}
-		// Git discovers metadata in ancestors, including linked-worktree files.
-		if _, err := os.Lstat(filepath.Join(p, ".git")); !os.IsNotExist(err) {
-			return errors.New("Git workspace requires allocator verification")
+		// Only an unowned working directory must exclude ancestor Git metadata.
+		// Scratch is not the child's CWD and may live under .theora in a repo.
+		if requireNonGit {
+			if _, err := os.Lstat(filepath.Join(p, ".git")); !os.IsNotExist(err) {
+				return errors.New("Git workspace requires allocator verification")
+			}
 		}
 		if filepath.Dir(p) == p {
 			break

@@ -39,6 +39,10 @@ func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRe
 			r.Source, r.Effect, r.EvidenceReference = c.Source, c.Effect, c.EvidenceReference
 			r.Usage = &c.Usage
 		}
+		if r.Kind == "retry_disposition" {
+			r.Source, r.Effect = "durable_checkpoint", "abandoned"
+			r.EvidenceReference = "studio-response:" + dispatch + "/" + r.ID
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()

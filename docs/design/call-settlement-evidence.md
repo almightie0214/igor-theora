@@ -30,3 +30,5 @@ Windows native에서 수행했다. 실제 provider HTTP 호출 및 다른 플랫
 - `gofmt` 적용, `git diff --check` 통과.
 - `go build -o <task-tmp>/structurecheck.exe ./cmd/structurecheck` 후 `structurecheck.exe -root .`: exit 0, blocking/hard 0, 기존 soft warning 5.
 - Evidence: relay session `M5-T07-61e4e53bda84/tmp/`의 `tests.log`, `structure.json`, `structure.stderr`. 구조 gate에서 추가된 복잡도 초과는 `settleRunCalls`로 호출 안전성 검증을 분리해 제거했다.
+
+현재 모델 재시도는 `abandoned` disposition도 지원한다. trusted Studio가 닫힌 모델 스트림의 소비 포기를 기록한 경우 Flow가 원래 reservation의 로컬 hold를 반환한다. 이는 원격 종료 확인과 별개이며 [현재 실행 재개 계약](../execution-resume.md)을 따른다.

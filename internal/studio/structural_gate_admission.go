@@ -62,10 +62,13 @@ func validateStructuralGateWorkspace(ctx context.Context, c StructuralGateComman
 			return err
 		}
 	}
-	for _, path := range []string{c.Workspace.Path, c.Workspace.GitRepository, c.Workspace.CommonDir} {
+	for _, path := range []string{c.Workspace.Path, c.Workspace.CommonDir} {
 		if gatePathsOverlap(path, c.Execution.Scratch) {
 			return errors.New("gate scratch must be separate from source and Git metadata")
 		}
+	}
+	if gatePathsOverlap(c.Workspace.GitRepository, c.Execution.Scratch) && !reservedRepositoryScratch(c.Workspace.GitRepository, c.Execution.Scratch) {
+		return errors.New("gate scratch must be separate from source and Git metadata")
 	}
 	if err := validateOwnedWorktree(ctx, c.Workspace); err != nil {
 		return err
@@ -74,6 +77,18 @@ func validateStructuralGateWorkspace(ctx context.Context, c StructuralGateComman
 		return err
 	}
 	return validateGateTreeBytes(ctx, c.Workspace.Path, a.Tree)
+}
+
+// Theora keeps host-owned runtime material below the repository's ignored
+// .theora/scratch domain. This permits only a task/run child of that reserved
+// domain; candidate worktrees and Git metadata are checked independently.
+func reservedRepositoryScratch(repository, scratch string) bool {
+	relative, err := filepath.Rel(repository, scratch)
+	if err != nil || filepath.IsAbs(relative) {
+		return false
+	}
+	parts := strings.Split(filepath.Clean(relative), string(filepath.Separator))
+	return len(parts) >= 3 && strings.EqualFold(parts[0], ".theora") && strings.EqualFold(parts[1], "scratch")
 }
 
 func gatePathsOverlap(a, b string) bool {

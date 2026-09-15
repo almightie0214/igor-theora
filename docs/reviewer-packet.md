@@ -22,7 +22,7 @@ Gate의 불완전 실행·operational failure·변조·다른 candidate/tree bin
 
 Crew의 Reviewer role·contract와 read/diff/review 제출 allowlist를 확인한다. Studio가 실제 제공하는 `workspace.read`는 mutable checkout이 아니라 manifest의 고정 tree에서 blob을 읽는다. Literal path만 허용하고 `.git`, traversal, symlink, gitlink, 없는 source를 거부한다. 큰 파일은 명시 `Offset`/`Limit`으로 읽으며 reopen 수단 없이 tail을 잘라 성공시키지 않는다.
 
-Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratch는 repository, Git common storage, candidate와 등록된 sibling worktree 어느 것과도 겹칠 수 없다. Scratch는 host evidence용이며 Reviewer write grant가 아니다. Process profile과 approval을 상속하지 않는다. 보장은 broker의 read-only 정책이지 OS sandbox가 아니며 신뢰된 host/operator의 파일 변경을 막는다는 주장을 하지 않는다. Git 읽기는 Studio 내부 object reader이고 candidate 프로그램을 실행하지 않는다.
+Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratch는 candidate, Git common storage와 등록된 sibling worktree 어느 것과도 겹칠 수 없다. 저장소 아래에서는 host가 예약한 `.theora/scratch/<task-or-run>`만 허용하며 다른 source 하위 경로는 거부한다. Scratch는 host evidence용이며 Reviewer write grant가 아니다. Process profile과 approval을 상속하지 않는다. 보장은 broker의 read-only 정책이지 OS sandbox가 아니며 신뢰된 host/operator의 파일 변경을 막는다는 주장을 하지 않는다. Git 읽기는 Studio 내부 object reader이고 candidate 프로그램을 실행하지 않는다.
 
 Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 후속 executor는 새 Reviewer Run에서 context를 시작하고 다른 Run의 history/native continuation을 수입하지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
 

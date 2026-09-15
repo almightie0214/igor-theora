@@ -19,6 +19,8 @@
 
 신뢰된 composition은 현재 Flow claim과 실제 경로 예약을 검사한 뒤 운영자 identity 인수 없이 `AuthorizeDelegatedProcess`를 호출한다. Gate 요청은 실제 `StructuralGateCommand`를 전달하며 owner가 command digest, 저장소, Go 경로, Goal/Task 및 물리 경로를 위임 범위와 대조한다. Gate Crew는 implementer/fixer로 제한한다. 일반 process는 Crew의 `process.run` 권한을 별도로 요구하고 Reviewer를 거부하며, 파생 승인에 고정한 Run/Task/Crew가 Agent admission과 같아야 한다. 다른 Run의 continuation은 현재 claim에 대한 새 파생 승인을 받아야 한다.
 
+Gate scratch는 candidate worktree와 Git common storage에서 분리한다. 저장소 내부 경로는 host 예약 영역인 `.theora/scratch/<task-or-run>`만 허용하며, physical path·Flow lease·delegated scope 검증과 create-only slot 규칙을 그대로 적용한다. 일반 source 하위 경로를 scratch로 채택하지 않는다.
+
 한 Task 위임은 범위 안의 후속 candidate에 새 exact receipt를 발급할 수 있다. 각 receipt는 부모 위임, 실제 Run/Crew/경로와 exact scope digest를 보존한다. 폐기·대체·만료된 부모는 파생 승인 admission과 Gate dispatch에서도 거부하며 이전 위임으로 fallback하지 않는다. 이 위임은 trusted-local의 파일·credential 격리 부재를 바꾸지 않고, 이미 시작한 effect를 종료·성공 처리하지 않는다. Bridge의 최초 승인 UI와 자동 소비 연결은 [개발 세션](development-session.md#admission-승인-종료)을 따른다.
 
 `ReadCandidate`의 C/H/M provenance와 Prepare workspace ownership을 검사한다. Build 전, checker 실행 전, checker 종료 후 clean checkout과 literal Git blob byte를 검증한다. Ignored/untracked 변경, hidden index flag, source symlink, checkout filter로 변환된 byte는 실패 폐쇄한다. Binary digest도 실행 전후 비교한다. 이 검사는 trusted-local 코드의 적대적 동시 변경을 격리하는 sandbox가 아니며 exclusive lease·신뢰 코드 승인 전제를 대체하지 않는다.

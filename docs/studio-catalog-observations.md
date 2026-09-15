@@ -6,7 +6,7 @@ Studio가 소유하는 OAuth 관측 저장 및 route admission 경계다. [설�
 
 - `catalog_observation.go`의 provider/auth/inference endpoint/opaque verified principal scope, source URL, observation time, profile revision, catalog revision을 immutable `studio_observations`에 저장한다. 동일 revision의 다른 bytes는 conflict이며 reopen 이후에도 원본을 읽는다.
 - `admitCatalog`는 trusted composition용 내부 경계다. 모델·effort·wire tier를 정확히 선택하고 요구 capability가 관측과 구현 양쪽에 존재해야 한다. 구현 capability 인자는 operator/model input이 아니다. 현재 selection/dispatch는 실제 grant/config binding과 Crew의 effort/tier/required capability까지 추가로 검사한다.
-- 신규 admission의 freshness는 로컬 보수적 정책 15분이다. 미래 관측과 만료 관측은 unavailable이다. 이는 provider 보장 TTL이 아니다. 기존 Run은 저장된 `CatalogRoute`를 유지하며 최신 catalog로 자동 교체하지 않는다. 해당 route는 dispatch 권한이 아니며 T38 composition에서 Run material에 고정해야 한다.
+- 신규 admission의 freshness는 사용자 요청에 따른 국소 우회로 1,500분이다. quota 관측의 15분 최신성은 별도로 유지한다. 미래 관측과 만료 관측은 unavailable이다. 이는 provider 보장 TTL이 아니다. 기존 Run은 저장된 `CatalogRoute`를 유지하며 최신 catalog로 자동 교체하지 않는다. 해당 route는 dispatch 권한이 아니며 T38 composition에서 Run material에 고정해야 한다.
 - `Snapshot`은 evidence가 없으면 빈 문자열이다. 별칭에 날짜나 가짜 snapshot을 붙이지 않는다. Credential refresh 및 account configuration revision은 catalog revision과 독립이다.
 
 ## Codex source adapter

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStructuralGateExitClassification(t *testing.T) {
@@ -83,6 +84,48 @@ func TestStructuralGateAdmissionAndCrashSlot(t *testing.T) {
 	}
 	if _, err := s.ExecuteStructuralGate(context.Background(), c, authority); err == nil {
 		t.Fatal("crashed slot replayed")
+	}
+}
+
+func TestStructuralGateAllowsReservedRepositoryScratch(t *testing.T) {
+	requireStructuralGateCheckerExecution(t)
+	s, c, authority := structuralGateFixture(t, gateFixtureSource)
+	scratch := filepath.Join(c.Workspace.GitRepository, ".theora", "scratch", "gate-run")
+	if err := os.MkdirAll(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.Execution.Scratch, c.Execution.ApprovalID = scratch, ""
+	c.Execution.ScopeDigest = StructuralGateScopeDigest(c)
+	approval, err := approveProcessFixture(s, context.Background(), ApprovalCommand{Project: c.Workspace.Origin.Project, Command: "reserved-scratch-gate", Approver: "operator", PolicyRevision: "policy", Profile: c.Execution.Profile, Platform: c.Execution.Platform, ScopeDigest: c.Execution.ScopeDigest, ApprovedAt: time.Now().Add(-time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Execution.ApprovalID = approval.ID
+	ref, err := s.ExecuteStructuralGate(context.Background(), c, authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := ReadStructuralGate(ref)
+	if err != nil || gate.Outcome != StructuralGatePass {
+		t.Fatalf("reserved scratch gate: %+v %v", gate, err)
+	}
+}
+
+func TestReservedRepositoryScratchScope(t *testing.T) {
+	repository := t.TempDir()
+	for _, test := range []struct {
+		path string
+		want bool
+	}{
+		{filepath.Join(repository, ".theora", "scratch", "task"), true},
+		{filepath.Join(repository, ".theora", "scratch"), false},
+		{filepath.Join(repository, ".theora", "worktrees", "task"), false},
+		{filepath.Join(repository, "docs", "scratch"), false},
+		{filepath.Join(filepath.Dir(repository), "scratch", "task"), false},
+	} {
+		if got := reservedRepositoryScratch(repository, test.path); got != test.want {
+			t.Fatalf("reserved scratch %q: got %v want %v", test.path, got, test.want)
+		}
 	}
 }
 

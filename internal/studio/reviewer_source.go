@@ -133,12 +133,26 @@ func reviewerScratch(ctx context.Context, c ReviewerCommand, w WorktreeReceipt) 
 	if err != nil {
 		return err
 	}
-	roots := []string{c.Repository, w.Path, common}
-	// Scratch must also avoid sibling implementation/resolver worktrees.
-	listing, err := reviewerGit(ctx, c.Repository, "worktree", "list", "--porcelain", "-z")
+	repository, err := physicalDirectory(c.Repository)
 	if err != nil {
 		return err
 	}
+	if reviewerPathsOverlap(w.Path, scratch) || reviewerPathsOverlap(common, scratch) {
+		return errors.New("Reviewer scratch overlaps source or Git storage")
+	}
+	if reviewerPathsOverlap(repository, scratch) && !reservedRepositoryScratch(repository, scratch) {
+		return errors.New("Reviewer scratch overlaps source or Git storage")
+	}
+	return reviewerScratchWorktrees(ctx, c.Repository, repository, w.Path, scratch)
+}
+
+func reviewerScratchWorktrees(ctx context.Context, source, repository, candidate, scratch string) error {
+	// Scratch must also avoid sibling implementation/resolver worktrees.
+	listing, err := reviewerGit(ctx, source, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	roots := []string{}
 	for _, field := range strings.Split(string(listing), "\x00") {
 		if root, ok := strings.CutPrefix(field, "worktree "); ok {
 			roots = append(roots, root)
@@ -148,6 +162,9 @@ func reviewerScratch(ctx context.Context, c ReviewerCommand, w WorktreeReceipt) 
 		physical, err := physicalDirectory(root)
 		if err != nil {
 			return err
+		}
+		if physical == repository && reservedRepositoryScratch(repository, scratch) && physical != filepath.Clean(candidate) {
+			continue
 		}
 		if reviewerPathsOverlap(physical, scratch) {
 			return errors.New("Reviewer scratch overlaps source or Git storage")

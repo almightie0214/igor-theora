@@ -73,8 +73,10 @@ contents remain a conflict; the original row is never overwritten or deleted.
 
 `CodexExecutor.SettleDispatch` replays old durable responses under their original
 Lane/Run/selection identity and never resends HTTP. Flow's `ReconcileCall` remains
-the authority for a proven later resolution of a quarantined call. No automatic
-reconciliation invents remote termination. Bridge Stop first fences admission,
+the authority for call reservation disposition. A model attempt that did not
+advance the durable progress checkpoint can be abandoned through the separate
+retry disposition in [execution resume](execution-resume.md);
+this releases local capacity without claiming remote termination or known usage. Bridge Stop first fences admission,
 cancels active work and joins settlement before shutting down Store/Flow/DB.
 
 ## Foreground command and T39 procedure

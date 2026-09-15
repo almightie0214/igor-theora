@@ -13,6 +13,7 @@ checkpoint 원본 참조와 digest, 대기 이유를 보유한다. 대화·응�
 저장된 응답과 Tool 결과를 소비한다. 기존 durable intent identity는 중복 효과를
 막는다. intent만 남으면 owner 확인을 기다리며 timeout이나 계정 변경으로 미실행을
 추정하지 않는다. checkpoint보다 최신인 원본도 같은 소비 경로로 반영한다.
+복원 시작 view와 새 호출의 갱신 기준은 구분한다. 저장 이력 복원이 끝나면 현재 head를 읽고 다음 호출을 준비한다. 준비 중 head만 바뀌면 최신 head를 다시 읽어 같은 준비를 재시도하며, 같은 invocation의 요청과 wire가 이미 동일하게 저장됐으면 그 view를 재사용한다. 고정 Flow claim과 Studio cursor는 매 저장 transaction에서 확인한다. 실행 권한 상실이나 요청 identity 불일치는 head 경쟁으로 재시도하지 않는다. 이미 예약된 같은 호출의 재개 검사에서는 현재 실행 권한을 먼저 검증한 뒤, 원래 예약의 옛 epoch/token과 현재 실행자의 token을 동일성 조건으로 혼동하지 않는다. 원래 reservation binding은 수정하지 않으며 invocation·dispatch·route·active 상태는 계속 대조한다.
 
 Flow의 claim/epoch/lease/slot은 실행 권한의 정본이다. Studio cursor는 그 권한을
 대체하지 않는다. 현재 토큰의 중복 진입은 loop 상태 CAS가 막고, 이전 실행자는
@@ -41,7 +42,7 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 
 명시적 예산·사용자 중지·실제 terminal 판정은 유지한다. 계정 전환이나 재시작은
 누적 소비를 초기화하지 않는다. 이미 계량된 완료 응답의 소비와 새 외부 동작의
-예산 admission은 구분한다. 확정할 수 없는 외부 효과는 대기 상태에 남긴다.
+예산 admission은 구분한다. 완료 이력의 소비는 대상 dispatch의 정산을 검사하며, 새로운 Tool 착수와 새 모델 호출만 현재 실행 전체의 effect fence를 통과한다. 확정할 수 없는 Tool·process·Git 효과는 대기 상태에 남긴다.
 
 현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
 분기는 없다. 개발 DB 재생성은 승인된 환경의 일회성 설정 재입력 작업이다.
@@ -66,3 +67,11 @@ identity를 따라 현재 누적 계정에 반영하며, 후속 Run의 head와 �
 반복하지 않으며, 닫힌 이전 실행의 네트워크 지연을 후속 실행 시간에 다시 합산하지 않는다.
 Tool intent 뒤 실행 전 claim이 회수되면 원래 Tool owner가 확인한 미실행 결과를
 실패 receipt로 저장한다. 실제 파일·프로세스 효과에 진입한 경우의 불확실성은 유지한다.
+
+## 체크포인트 이후 미완결 모델 시도의 재개
+
+재개 여부는 HTTP phase나 오류 이름의 목록이 아니라 마지막 durable progress checkpoint를 기준으로 판정한다. 현재 Codex 작업 모델 시도가 `ended` 결과와 다음 checkpoint를 만들지 못했으면 Studio는 원본 intent와, 있으면 response·실패 진단을 그대로 보존하고 `retry_disposition`을 추가한다. `abandoned`는 그 미완결 시도의 소비를 포기한다는 뜻이며 원격 종료·미실행·사용량 0의 확인이 아니다. intent만 남은 중단과 response header·stream·decode 어느 단계에서 끝난 중단도 같은 판정을 사용한다.
+
+Studio는 미확인 usage meter와 보수적인 재시도 charge를 남기고 기존 정산 action으로 Flow의 원래 reservation에 `abandoned`를 전달한다. Flow는 로컬 호출 점유만 해제한다. 새 모델 요청은 현재 claim과 계정·예산 admission을 다시 거쳐 새 invocation identity로 시작한다. 이전 checkpoint까지의 대화와 완료된 Tool receipt를 재생하므로 파일·작업 공간을 초기화하거나 완료 Tool을 중복 실행하지 않는다. 원격에서 이전 생성이 끝났다는 보장은 하지 않으며 사후 provider 확인은 별도 confirmation으로 추가할 수 있다.
+
+이미 `ended` 모델 결과가 있거나 같은 invocation의 progress checkpoint가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과와 token supervisor의 독립 assessment lifecycle에도 작업 모델 checkpoint를 대신 적용하지 않는다. live dispatch와 같은 Run의 재기동 복구는 동일한 판정과 정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.

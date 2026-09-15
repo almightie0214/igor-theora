@@ -190,6 +190,9 @@ func (s *Store) confirmedNonDialogue(ctx context.Context, c CodexDispatchCommand
 		return false, err
 	}
 	if evidence.OAuth != nil && evidence.OAuth.Result.Terminal.Effect != "ended" {
+		if retry, err := s.retriedModelCall(ctx, c.Run, dispatch); retry || err != nil {
+			return retry, err
+		}
 		if _, err := s.confirmedCall(ctx, c.Run, dispatch); err == nil {
 			return true, nil
 		} else if !errors.Is(err, sql.ErrNoRows) {

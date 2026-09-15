@@ -10,7 +10,7 @@ import (
 var errRecoveredNoDispatch = errors.New("recovered settled no-dispatch attempt")
 var errRecoveredSettledFailure = errors.New("recovered independently confirmed failed call")
 
-// Read the exact immutable request of a committed response. No remote replay,
+// Read the exact immutable request of a committed attempt. No remote replay,
 // account rebinding or reconstructed provider-private bytes are needed here.
 func (p *codexCallComposer) replayRequest(ctx context.Context, input *InvocationRequest) (DispatchEvidence, bool, error) {
 	c := p.command
@@ -21,13 +21,19 @@ func (p *codexCallComposer) replayRequest(ctx context.Context, input *Invocation
 	if err != nil {
 		return out, false, err
 	}
+	if out.OAuth == nil {
+		return out, false, ErrRunWaiting
+	}
 	if !response {
+		if retried, err := p.agent.store.retriedModelCall(ctx, c.Run, out.Dispatch); err != nil {
+			return out, false, err
+		} else if retried {
+			*input = out.OAuth.Request
+			return out, true, nil
+		}
 		if _, err := p.agent.store.confirmedCall(ctx, c.Run, out.Dispatch); err != nil {
 			return out, false, ErrRunWaiting
 		}
-	}
-	if out.OAuth == nil {
-		return out, false, ErrRunWaiting
 	}
 	*input = out.OAuth.Request
 	return out, true, nil
@@ -42,6 +48,9 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 	}
 	var b BudgetSummary
 	if err := json.Unmarshal(raw, &b); err != nil {
+		return err
+	}
+	if err := http.retryCheckpointModelCalls(ctx, c.Lane, c.Run); err != nil {
 		return err
 	}
 	for _, id := range b.SettlementUnsettled {

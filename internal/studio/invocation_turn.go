@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 // InvocationTurn is portable ordered history for the next adapter request, or a
@@ -101,7 +102,7 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	if err = json.Unmarshal(budgetRaw, &budget); err != nil {
 		return nil, InvocationResult{}, err
 	}
-	if len(budget.SettlementUnsettled) != 0 || len(budget.UnsettledEffects) != 0 {
+	if slices.Contains(budget.SettlementUnsettled, dispatch) || slices.Contains(budget.UnsettledEffects, dispatch) {
 		return nil, InvocationResult{}, ErrConflict
 	}
 	_, digest, err := CanonicalInvocationEvidence(common.Request, common.Events)
@@ -191,12 +192,18 @@ func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call Tool
 	if call.Tool != "process.run" {
 		result, err := s.exactFileToolReceipt(ctx, call)
 		if errors.Is(err, sql.ErrNoRows) {
+			if err := s.invocationExecutionReady(ctx, LoopCommand{Lane: call.Lane, Run: run}); err != nil {
+				return ToolResult{}, err
+			}
 			return s.dispatchTool(ctx, call, authority)
 		}
 		return result, err
 	}
 	result, err := s.nativeToolReceipt(ctx, run, call)
 	if errors.Is(err, sql.ErrNoRows) {
+		if err := s.invocationExecutionReady(ctx, LoopCommand{Lane: call.Lane, Run: run}); err != nil {
+			return ToolResult{}, err
+		}
 		return s.dispatchTool(ctx, call, authority)
 	}
 	return result, err

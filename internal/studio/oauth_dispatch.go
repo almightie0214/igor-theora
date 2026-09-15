@@ -124,6 +124,11 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		return out, err
 	}
 	if receiveErr != nil {
+		if retry, err := e.retryCheckpointModelCall(persist, c.Lane, c.Run, out.Dispatch); err != nil {
+			return out, err
+		} else if retry {
+			return out, errRecoveredSettledFailure
+		}
 		return out, errors.New("Codex dispatch effect unknown; reservation retained")
 	}
 	return out, nil
