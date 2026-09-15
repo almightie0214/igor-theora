@@ -12,8 +12,10 @@ func TestPatchRejectsMissingOrNullReplacement(t *testing.T) {
 		`{"files":[{"path":"a","operation":"update","hunks":[{"old":"keep","new":null}]}]}`,
 		`{"files":[{"path":"a","operation":"create"}]}`,
 	} {
-		if _, err := decodeNativeTool(InvocationToolCall{ID: "call", Invocation: "inv", Name: "workspace.patch", Arguments: []byte(raw)}); err == nil {
-			t.Fatalf("incomplete destructive input accepted: %s", raw)
+		_, err := decodeNativeTool(InvocationToolCall{ID: "call", Invocation: "inv", Name: "workspace.patch", Arguments: []byte(raw)})
+		got := classifyToolError(err)
+		if got == nil || got.Code != ToolCodeInvalidArgument || !got.Code.Correctable() {
+			t.Fatalf("incomplete destructive input: %s: %v", raw, err)
 		}
 	}
 }
