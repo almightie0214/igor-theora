@@ -95,19 +95,22 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	out := ToolCall{Invocation: call.Invocation, ID: call.ID, Tool: call.Name}
 	var fields map[string]json.RawMessage
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
-		return out, err
+		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
 	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "workspace.read" && len(fields) > 1 {
 		keys = []string{"path", "offset", "limit"}
 	}
-	if !ok || len(fields) != len(keys) {
-		return out, ErrConflict
+	if !ok {
+		return out, unknownToolError(call.Name)
+	}
+	if len(fields) != len(keys) {
+		return out, invalidArgument("argument fields do not match the Tool schema", fieldIssues(fields, keys))
 	}
 	for _, key := range keys {
 		if _, ok := fields[key]; !ok {
-			return out, ErrConflict
+			return out, invalidArgument("argument fields do not match the Tool schema", fieldIssues(fields, keys))
 		}
 	}
 	if call.Name == "workspace.patch" {
@@ -129,11 +132,11 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		Args       []string    `json:"args"`
 	}
 	if err := strictNativeJSON(call.Arguments, &args); err != nil {
-		return out, err
+		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
-	for _, value := range fields {
+	for name, value := range fields {
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return out, ErrConflict
+			return out, invalidArgument("null is not a valid Tool argument", []ToolFieldIssue{{Name: name, Issue: "null"}})
 		}
 	}
 	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
@@ -143,27 +146,51 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 }
 
 func validateNativeToolArguments(c ToolCall, fields int) error {
-	if c.Tool == "tool.request" {
-		return validateTemporaryRequest(c)
-	}
-	if c.Tool == "workspace.patch" {
-		return validatePatch(c.Files)
-	}
-	if c.Tool == "process.run" {
-		return validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
+	switch c.Tool {
+	case "tool.request":
+		return argumentError(validateTemporaryRequest(c), "tool.request requires tool, reason and impact", []ToolFieldIssue{{Name: "tool", Issue: "invalid"}, {Name: "reason", Issue: "invalid"}, {Name: "impact", Issue: "invalid"}})
+	case "workspace.patch":
+		return argumentError(validatePatch(c.Files), "", []ToolFieldIssue{{Name: "files", Issue: "invalid"}})
+	case "process.run":
+		return argumentError(validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args}), "", []ToolFieldIssue{{Name: "executable", Issue: "invalid"}, {Name: "args", Issue: "invalid"}})
 	}
 	if c.Tool == "source.read" && c.Source == "" {
-		return ErrConflict
+		return invalidArgument("source is required", []ToolFieldIssue{{Name: "source", Issue: "required"}})
 	}
 	if c.Tool != "source.read" && c.Path == "" {
-		return ErrConflict
+		return invalidArgument("path is required", []ToolFieldIssue{{Name: "path", Issue: "required"}})
 	}
-	if c.Tool == "source.read" || (c.Tool == "workspace.read" && fields > 1) {
-		if c.Offset < 0 || c.Limit < 1 || c.Limit > MaxToolOutputBytes {
-			return ErrConflict
-		}
+	if (c.Tool == "source.read" || c.Tool == "workspace.read" && fields > 1) && (c.Offset < 0 || c.Limit < 1 || c.Limit > MaxToolOutputBytes) {
+		return invalidArgument("offset/limit is out of bounds", []ToolFieldIssue{{Name: "offset", Issue: "invalid"}, {Name: "limit", Issue: "invalid"}})
 	}
 	return nil
+}
+
+func argumentError(err error, message string, fields []ToolFieldIssue) error {
+	if err == nil {
+		return nil
+	}
+	if message == "" {
+		message = err.Error()
+	}
+	return invalidArgument(message, fields)
+}
+
+func fieldIssues(fields map[string]json.RawMessage, keys []string) []ToolFieldIssue {
+	expected := map[string]bool{}
+	var out []ToolFieldIssue
+	for _, key := range keys {
+		expected[key] = true
+		if _, ok := fields[key]; !ok {
+			out = append(out, ToolFieldIssue{Name: key, Issue: "required"})
+		}
+	}
+	for name := range fields {
+		if !expected[name] {
+			out = append(out, ToolFieldIssue{Name: name, Issue: "unexpected"})
+		}
+	}
+	return out
 }
 
 func sameNativeDefinition(a, b InvocationToolDefinition) bool {

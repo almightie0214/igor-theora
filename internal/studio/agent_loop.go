@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -150,11 +151,11 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 		if item.Call == nil {
 			continue
 		}
-		tool, err := decodeNativeTool(*item.Call)
-		if err != nil {
-			return err
+		tool := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: item.Call.Invocation, ID: item.Call.ID, Tool: item.Call.Name}
+		result, err := e.store.toolReceiptByCall(ctx, c.Run, tool)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
 		}
-		result, err := e.store.nativeToolReceipt(ctx, c.Run, tool)
 		if err != nil {
 			return err
 		}

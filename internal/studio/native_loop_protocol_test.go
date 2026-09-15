@@ -7,7 +7,7 @@ import (
 )
 
 func TestNativeTurnProtocolRejectsTextToolAndUnsafeEvidence(t *testing.T) {
-	for _, name := range []string{"text tool", "partial", "unknown", "schema", "hidden", "wrong terminal"} {
+	for _, name := range []string{"text tool", "partial", "unknown", "schema", "unknown name", "wrong terminal"} {
 		t.Run(name, func(t *testing.T) {
 			r, events := invocationFixture(), invocationEvents()
 			r.Tools = nativeToolDefinitions([]string{"workspace.read"})
@@ -21,8 +21,8 @@ func TestNativeTurnProtocolRejectsTextToolAndUnsafeEvidence(t *testing.T) {
 				events[2].Terminal.Effect = "unknown"
 			case "schema":
 				events[1].Content.Call.Arguments = json.RawMessage(`{"path":"x","content":"hidden"}`)
-			case "hidden":
-				r.Tools = nil
+			case "unknown name":
+				events[1].Content.Call.Name = "workspace.delete"
 			case "wrong terminal":
 				events[2].Terminal.Reason = "completed"
 			}

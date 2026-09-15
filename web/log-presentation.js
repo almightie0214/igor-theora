@@ -2,6 +2,14 @@ import { logText } from './log-text.js';
 
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
 const statuses = { succeeded: '완료', failed: '실패', effect_unknown: '실행 효과 확인 필요' };
+const nextActions = {
+  correct_arguments: '같은 실행에서 필드 근거에 맞게 인자를 고치세요.',
+  choose_admitted_tool: '허용된 Tool만 다시 호출하세요.',
+  wait_for_cause_correction: '원인 호출을 고친 뒤에만 이 호출을 다시 보내세요.',
+  resubmit_native_calls: '유효한 native 호출로 다시 보내세요. 호출 ID를 만들지 마세요.',
+  repair_configuration: '구성·broker를 복구한 뒤 재평가하세요. 같은 인자 반복으로 해결되지 않습니다.',
+  retry_processing_persist: '처리 결과 저장을 다시 시도합니다. 다음 모델 요청으로 넘어가지 않습니다.',
+};
 const tools = { 'workspace.read': ['파일 읽기', '↳'], 'workspace.write': ['파일 작성', '+'], 'workspace.patch': ['파일 수정', '±'], 'source.read': ['출력 더 읽기', '↳'], 'process.run': ['명령 실행', '›_'], 'tool.request': ['도구 권한 요청', '↗'] };
 const contracts = new Set(['implementation_result', 'findings_and_verdict', 'revised_artifact', 'repair_proposal']);
 
@@ -14,7 +22,7 @@ export function renderLogBody(panel, log, context = {}) {
     return;
   }
   const contents = log.Result?.content?.length ? log.Result.content : (log.Events || []).filter(e => e.kind === 'content' && e.content).map(e => e.content);
-  const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status, output: r.Output, error: r.Error, output_encoding: r.OutputEncoding, size: r.Size, truncated: r.Truncated }]));
+  const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status, output: r.Output, error: r.Error, output_encoding: r.OutputEncoding, size: r.Size, truncated: r.Truncated, code: r.Code, next_action: r.NextAction, effect: r.Effect }]));
   for (const c of contents) if (c.result && !results.has(c.result.call)) results.set(c.result.call, c.result);
   const calls = new Set(contents.filter(c => c.call).map(c => c.call.id));
   for (const content of contents) {
@@ -94,7 +102,10 @@ function toolRow(call, result, context) {
   if (destination) body.append(node('pre', destination, 'log-code log-command'));
   if (result) {
     row.classList.toggle('log-error', result.status !== 'succeeded');
+    if (result.code) body.append(node('p', result.code));
     if (result.error) body.append(node('p', result.error));
+    if (result.next_action && nextActions[result.next_action]) body.append(node('p', nextActions[result.next_action]));
+    if (result.effect === 'none') body.append(node('p', '실행 효과 없음'));
     if (result.output_encoding === 'base64') body.append(node('p', `바이너리 출력 · ${result.size ?? 0}바이트`));
     else if (result.output) body.append(node('pre', result.output, 'log-code'));
     else if (!result.error) body.append(node('p', '출력 없음'));

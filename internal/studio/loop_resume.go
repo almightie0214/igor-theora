@@ -131,6 +131,9 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequ
 	defer cancel()
 	r.Outcome, r.WaitReasons = "waiting", selectionFailureReasons(cause)
 	if len(r.WaitReasons) == 0 {
+		r.WaitReasons = toolWaitReasons(cause)
+	}
+	if len(r.WaitReasons) == 0 {
 		r.WaitReasons = []string{"execution_reconciliation_required"}
 	}
 	if err := s.waitBudgetCheckpoint(persist, c.Run, r, true); err != nil {

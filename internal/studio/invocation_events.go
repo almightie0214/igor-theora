@@ -120,15 +120,6 @@ func (s *invocationAssembly) content(r InvocationRequest, c InvocationContent) e
 		if c.Call.Invocation != r.ID || s.calls[c.Call.ID] {
 			return ErrConflict
 		}
-		allowed := false
-		for _, tool := range r.Tools {
-			if tool.Name == c.Call.Name {
-				allowed = true
-			}
-		}
-		if !allowed {
-			return ErrConflict
-		}
 		s.calls[c.Call.ID] = true
 	}
 	if partial, ok := s.partial[c.ID]; ok {

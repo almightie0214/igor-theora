@@ -16,6 +16,9 @@ Process의 실행 CWD는 승인된 Workspace다. Git Workspace는 allocator 소�
 
 ## 관측과 실패
 
+모델 응답 수신과 Tool 처리 완료는 별개다. malformed 인자·알 수 없는 Tool·Crew 권한 거절은 원 응답 identity에 거절/미실행 처리 결과를 연결하고, 같은 loop의 다음 요청에 교정 입력을 넣는다. 빈 temporary ceiling은 Crew denial이다. broker 미연결·상충 Tool 정의는 Studio 구성 오류이며 모델에게 같은 인자를 고치라고 반복하지 않는다. 이 경로를 근거 없는 `execution_reconciliation_required` 대기로 바꾸지 않는다. 실제 unknown 효과와 저장 실패는 처리 완료가 아니다.
+
+
 Process 환경은 부모 환경을 일괄 상속하지 않는다. Windows에서는 Node/OpenSSL 초기화에 필요한 `SystemRoot`를 Windows API로 조회하여 dispatch intent에 기록하고 child에 전달한다. 부모의 같은 이름 값이나 임의 token/secret 환경 변수는 복사하지 않는다. 이 동작은 OS sandbox나 같은 사용자 credential 파일의 접근 차단을 뜻하지 않는다.
 
 한 native executor는 폐기 가능한 한 파일 관측을 보유한다. 정규화 workspace/path, SHA-256, bounded 전체 byte를 기록하고 read 요청마다 실제 bytes로 재검증한다. mtime/size로 동일성을 추정하지 않는다. 성공 patch 뒤 결과 bytes로 관측을 갱신하고 process 전에는 무효화한다. SHA는 동일성 검사이지 모델 기억·열람·권한 증거가 아니다. 내부 계산은 추가 모델 호출이나 unchanged 안내를 만들지 않는다. 디스크 read가 사라진다는 보장은 없다.
