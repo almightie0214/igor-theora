@@ -1,5 +1,10 @@
 # 공통 실행 재개와 호출 확인
 
+실행·복구의 공통 의미와 보존 전환은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
+아래는 현재 원본 복원·claim·호출 확인의 구체적 계약이다. #344–345의 durable 교정/중단,
+#346의 capability 기준 재시도, #347의 자원 범위 fence는 해당 PR에서 기존 경로를 전환하며
+#343에서 구현하지 않는다. 현재의 실행 전체 fence를 목표 자원 범위 정책과 혼동하지 않는다.
+
 [Issue #231](https://github.com/almightie0214/igor-theora/issues/231)의 현재 계약이다.
 Flow는 종료 결과 없는 실행의 identity와 자원 점유를 보존한다. 프로세스 종료나
 lease 만료는 의미적 실패가 아니다. 기존 Claim transaction이 원래 요청 receipt를
