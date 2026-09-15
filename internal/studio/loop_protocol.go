@@ -2,6 +2,7 @@ package studio
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -76,5 +77,79 @@ func validateReviewOutput(o *LoopOutput) error {
 	if o.Verdict == "fail" && len(o.Findings) == 0 {
 		return invalidSubmission("$.findings", "one or more findings when verdict is fail", "fail requires findings")
 	}
+	seen := make(map[string]bool, len(o.Findings))
+	for i, raw := range o.Findings {
+		path := fmt.Sprintf("$.findings[%d]", i)
+		finding, err := validateReviewFinding(raw, path)
+		if err != nil {
+			return err
+		}
+		if seen[finding.ID] {
+			return invalidSubmission(path+".ID", "a unique non-empty finding ID", "finding ID is duplicated")
+		}
+		seen[finding.ID] = true
+	}
 	return nil
+}
+
+type reviewFindingSubmission struct {
+	ID        string
+	Severity  string
+	Path      string
+	StartLine int
+	EndLine   int
+	Summary   string
+	Detail    string
+}
+
+var reviewFindingSchema = []submissionField{
+	{"ID", "non-empty string"}, {"Severity", "P0, P1, P2, or P3"},
+	{"Path", "repository-relative source path"}, {"StartLine", "positive integer"},
+	{"EndLine", "integer not less than StartLine"}, {"Summary", "non-empty string"},
+	{"Detail", "non-empty string"},
+}
+
+func validateReviewFinding(raw, path string) (reviewFindingSubmission, error) {
+	var fields map[string]json.RawMessage
+	if len(raw) > 1<<20 || strictNativeJSON([]byte(raw), &fields) != nil {
+		return reviewFindingSubmission{}, invalidSubmission(path, "a JSON-encoded Reviewer finding object", "finding is not a complete unambiguous JSON object")
+	}
+	if err := validateSubmissionFields(fields, path, reviewFindingSchema); err != nil {
+		return reviewFindingSubmission{}, err
+	}
+	var finding reviewFindingSubmission
+	if err := json.Unmarshal([]byte(raw), &finding); err != nil {
+		return finding, submissionTypeError(err, path)
+	}
+	if strings.TrimSpace(finding.ID) == "" {
+		return finding, invalidSubmission(path+".ID", "non-empty string", "finding ID is required")
+	}
+	if finding.Severity != "P0" && finding.Severity != "P1" && finding.Severity != "P2" && finding.Severity != "P3" {
+		return finding, invalidSubmission(path+".Severity", "P0, P1, P2, or P3", "unsupported finding severity")
+	}
+	if !validReviewSubmissionPath(finding.Path) {
+		return finding, invalidSubmission(path+".Path", "repository-relative path without empty, dot, parent, or .git segments", "invalid finding source path")
+	}
+	if finding.StartLine < 1 {
+		return finding, invalidSubmission(path+".StartLine", "positive integer", "finding start line is invalid")
+	}
+	if finding.EndLine < finding.StartLine {
+		return finding, invalidSubmission(path+".EndLine", "integer not less than StartLine", "finding end line is invalid")
+	}
+	if strings.TrimSpace(finding.Summary) == "" || strings.TrimSpace(finding.Detail) == "" {
+		return finding, invalidSubmission(path, "non-empty Summary and Detail", "finding explanation is incomplete")
+	}
+	return finding, nil
+}
+
+func validReviewSubmissionPath(path string) bool {
+	if strings.ContainsAny(path, "\\:\x00\r\n") || strings.HasPrefix(path, "/") {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
 }

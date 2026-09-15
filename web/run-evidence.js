@@ -26,6 +26,7 @@ export function renderResults(panel, detail, agent) {
     panel.append(text('h4', '업무 중단'), text('p', detail.Stop.Reason));
     for (const item of detail.Stop.Completed || []) panel.append(text('p', `완료: ${item}`));
     for (const item of detail.Stop.Remaining || []) panel.append(text('p', `남은 일: ${item}`));
+    for (const item of detail.Stop.Evidence || []) panel.append(text('p', `근거: ${item}`));
     panel.append(text('p', `재개 조건: ${detail.Stop.ResumeCondition}`), text('p', `다음 행동: ${detail.Stop.NextAction}`));
   }
   if (agent?.Review) {

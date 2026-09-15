@@ -44,10 +44,42 @@ type submissionValidationError struct {
 	Issues []SubmissionIssue
 }
 
+type submissionField struct {
+	Name, Expected string
+}
+
 func (e *submissionValidationError) Error() string { return e.Code }
 
 func invalidSubmission(path, expected, reason string) error {
 	return &submissionValidationError{Code: SubmissionCodeInvalid, Issues: []SubmissionIssue{{Path: path, Expected: expected, Reason: reason}}}
+}
+
+func validateSubmissionFields(fields map[string]json.RawMessage, path string, schema []submissionField) error {
+	expected := make(map[string]bool, len(schema))
+	names := make([]string, 0, len(schema))
+	for _, field := range schema {
+		expected[field.Name] = true
+		names = append(names, field.Name)
+		if _, ok := fields[field.Name]; !ok {
+			return invalidSubmission(path+"."+field.Name, field.Expected, "field is required")
+		}
+	}
+	for name := range fields {
+		if !expected[name] {
+			return invalidSubmission(path+"."+name, "only "+strings.Join(names, ", "), "unknown field")
+		}
+	}
+	return nil
+}
+
+func submissionTypeError(err error, path string) error {
+	if kind, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		if kind.Field != "" {
+			path += "." + kind.Field
+		}
+		return invalidSubmission(path, kind.Type.String(), "field has the wrong JSON type")
+	}
+	return invalidSubmission(path, "the admitted field type", "field has the wrong JSON type")
 }
 
 func findingCoverageError(reason string) error {
@@ -88,9 +120,31 @@ func (s *Store) rejectRoleSubmission(ctx context.Context, lane LaneRef, run Agen
 	if err != nil {
 		return turn, err
 	}
-	issues, _ := json.Marshal(result.Issues)
+	issues, _ := json.Marshal(roleCorrectionIssues(result.Contract, result.Issues))
 	turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-submission-reject", Kind: "text", Role: "user", Text: fmt.Sprintf("Role submission rejected (%s). Correct and resubmit using the admitted %s contract. Preserve completed work, Tool effects, original evidence, and remaining budget. Issues: %s", result.Code, result.Contract, issues)})
 	return turn, nil
+}
+
+func roleCorrectionIssues(contract string, issues []SubmissionIssue) []SubmissionIssue {
+	out := append([]SubmissionIssue(nil), issues...)
+	for i := range out {
+		if out[i].Reason != "unknown field" {
+			continue
+		}
+		path, expected := "$.<unknown>", "only fields defined by the admitted "+contract+" contract"
+		switch {
+		case strings.HasPrefix(out[i].Path, "$.findings["):
+			path, expected = "$.findings[]", "only ID, Severity, Path, StartLine, EndLine, Summary, and Detail"
+		case strings.HasPrefix(out[i].Path, "$.prerequisite.ExpectedRevision."):
+			path, expected = "$.prerequisite.ExpectedRevision", "only ID, Revision, and ContentDigest"
+		case strings.HasPrefix(out[i].Path, "$.prerequisite."):
+			path, expected = "$.prerequisite", "only Source, ExpectedRevision, After, Before, Reason, Work, Result, Role, Input, and Output"
+		case contract == "repair_proposal":
+			expected = "only fields defined by the admitted repair proposal shape"
+		}
+		out[i] = SubmissionIssue{Path: path, Expected: expected, Reason: "object contains a field outside the admitted schema"}
+	}
+	return out
 }
 
 func (s *Store) recordSubmissionProcessing(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation, contract string, failure *submissionValidationError) (out SubmissionProcessingResult, err error) {

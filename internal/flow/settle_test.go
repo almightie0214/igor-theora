@@ -62,3 +62,23 @@ func TestSettlementRejectsDivergentWorkStopProjection(t *testing.T) {
 		t.Fatal("divergent stop accepted", err)
 	}
 }
+
+func TestSettlementRejectsParkReasonWithoutWorkStop(t *testing.T) {
+	for _, reason := range []string{"work_blocked", "missing_prerequisite"} {
+		t.Run(reason, func(t *testing.T) {
+			r, q := settlementFixture(t)
+			c := successResult(q)
+			c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", reason, nil
+			if _, err := r.Settle(t.Context(), c); !errors.Is(err, ErrInvalidResult) {
+				t.Fatal("park reason without stop accepted", err)
+			}
+		})
+	}
+}
+
+func TestCanonicalResultPreservesEmptyWorkStopCompleted(t *testing.T) {
+	c := canonicalResult(SettleCommand{Stop: &WorkStop{Completed: []string{}}})
+	if c.Stop.Completed == nil {
+		t.Fatal("explicit empty completed list became nil")
+	}
+}

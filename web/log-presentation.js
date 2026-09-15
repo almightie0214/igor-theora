@@ -48,9 +48,9 @@ export function renderLogBody(panel, log, context = {}) {
   for (const record of log.Records || []) if (record.Kind === 'confirmation') message(record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
   else if (record.Kind === 'submission_processing' && record.Submission) {
     const rejected = record.Submission;
-    message(`Role 제출 거절 · ${rejected.Code}`, true);
-    for (const issue of rejected.Issues || []) message(`${issue.Path}: ${issue.Reason} · 기대값 ${issue.Expected}`, true);
-    if (nextActions[rejected.NextAction]) message(`제출 교정 중 · ${nextActions[rejected.NextAction]}`);
+    message(`Role 제출 거절 · ${rejected.code}`, true);
+    for (const issue of rejected.issues || []) message(`${issue.path}: ${issue.reason} · 기대값 ${issue.expected}`, true);
+    if (nextActions[rejected.next_action]) message(`제출 교정 중 · ${nextActions[rejected.next_action]}`);
   }
 }
 

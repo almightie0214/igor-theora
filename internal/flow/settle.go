@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 )
 
@@ -68,9 +69,9 @@ func canonicalResult(c SettleCommand) SettleCommand {
 	c.CommandID = ""
 	if c.Stop != nil {
 		stop := *c.Stop
-		stop.Completed = append([]string(nil), stop.Completed...)
-		stop.Remaining = append([]string(nil), stop.Remaining...)
-		stop.Evidence = append([]string(nil), stop.Evidence...)
+		stop.Completed = slices.Clone(stop.Completed)
+		stop.Remaining = slices.Clone(stop.Remaining)
+		stop.Evidence = slices.Clone(stop.Evidence)
 		if stop.MissingPrerequisite != nil {
 			prerequisite := *stop.MissingPrerequisite
 			stop.MissingPrerequisite = &prerequisite

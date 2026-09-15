@@ -68,6 +68,9 @@ func validateSettlement(c SettleCommand, n Node) error {
 
 func validateWorkStopResult(c SettleCommand) error {
 	if c.Stop == nil {
+		if c.Reason == "work_blocked" || c.Reason == "missing_prerequisite" {
+			return ErrInvalidResult
+		}
 		return nil
 	}
 	if c.Class != "parked" || c.EffectState != "settled" || len(c.Outputs) != 0 || c.Outcome != "" {

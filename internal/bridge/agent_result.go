@@ -77,7 +77,7 @@ func agentSuccessResult(c flow.SettleCommand, q flow.ExecutionRequest, r studio.
 	if r.Output.Stop != nil {
 		stop := r.Output.Stop
 		c.Reason, c.RemainingWork = "work_blocked", strings.Join(stop.Remaining, "\n")
-		c.Stop = &flow.WorkStop{Reason: stop.Reason, Completed: append([]string(nil), stop.Completed...), Remaining: append([]string(nil), stop.Remaining...), Evidence: append([]string(nil), stop.Evidence...), ResumeCondition: stop.ResumeCondition, NextAction: stop.NextAction}
+		c.Stop = &flow.WorkStop{Reason: stop.Reason, Completed: slices.Clone(stop.Completed), Remaining: slices.Clone(stop.Remaining), Evidence: slices.Clone(stop.Evidence), ResumeCondition: stop.ResumeCondition, NextAction: stop.NextAction}
 		if report := stop.MissingPrerequisite; report != nil {
 			if b.Development != nil && b.Development.Stage == flow.DevelopmentImplement {
 				c.Reason = "missing_prerequisite"

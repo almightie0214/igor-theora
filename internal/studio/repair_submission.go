@@ -2,6 +2,7 @@ package studio
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -39,47 +40,185 @@ func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 
 func validateRepairSubmission(o *LoopOutput) error {
 	if len(o.Submission) == 0 || len(o.Submission) > 1<<20 {
-		return ErrConflict
+		return invalidSubmission("$", "repair proposal no larger than 1 MiB", "proposal is missing or too large")
 	}
 	var fields map[string]json.RawMessage
 	if strictNativeJSON(o.Submission, &fields) != nil {
-		return ErrConflict
+		return invalidSubmission("$", "one complete repair proposal JSON object", "proposal is invalid or has duplicate fields")
 	}
-	if fields["prerequisite"] != nil {
+	var action string
+	_ = json.Unmarshal(fields["action"], &action)
+	if _, ok := fields["prerequisite"]; ok || action == "insert_prerequisite" {
 		return validatePrerequisiteSubmission(o, fields)
 	}
-	if len(fields) != 12 {
-		return ErrConflict
+	if err := validateSubmissionFields(fields, "$", repairProposalSchema); err != nil {
+		return err
 	}
-	for _, name := range []string{"contract", "summary", "source_notification", "target", "head", "implementation", "evidence_reference", "effect_state", "action", "rationale"} {
+	values := make(map[string]string, 10)
+	for _, field := range repairProposalSchema {
+		if field.Name == "expected_revision" || field.Name == "merge_bases" {
+			continue
+		}
 		var value string
-		if json.Unmarshal(fields[name], &value) != nil || strings.TrimSpace(value) == "" {
-			return ErrConflict
+		if json.Unmarshal(fields[field.Name], &value) != nil {
+			return invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
+		}
+		if strings.TrimSpace(value) == "" {
+			return invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
+		}
+		values[field.Name] = value
+	}
+	if values["contract"] != o.Contract {
+		return invalidSubmission("$.contract", o.Contract, "contract does not match the admitted Role")
+	}
+	if values["summary"] != o.Summary {
+		return invalidSubmission("$.summary", "the preserved envelope summary", "summary does not match the proposal envelope")
+	}
+	if !validRepairAction(values["action"]) {
+		return invalidSubmission("$.action", "reprepare, original_implementer_resume, isolated_fixer, park, or user_decision", "unsupported repair action")
+	}
+	var revision uint64
+	if json.Unmarshal(fields["expected_revision"], &revision) != nil {
+		return invalidSubmission("$.expected_revision", "positive integer", "field has the wrong JSON type")
+	}
+	if revision == 0 {
+		return invalidSubmission("$.expected_revision", "positive integer", "source revision must be greater than zero")
+	}
+	return validateMergeBases(fields["merge_bases"])
+}
+
+func validatePrerequisiteSubmission(o *LoopOutput, fields map[string]json.RawMessage) error {
+	if err := validateSubmissionFields(fields, "$", prerequisiteEnvelopeSchema); err != nil {
+		return err
+	}
+	for _, field := range prerequisiteEnvelopeSchema[:3] {
+		var value string
+		if json.Unmarshal(fields[field.Name], &value) != nil {
+			return invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
+		}
+		if strings.TrimSpace(value) == "" {
+			return invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
+		}
+		if field.Name == "contract" && value != o.Contract {
+			return invalidSubmission("$.contract", o.Contract, "contract does not match the admitted Role")
+		}
+		if field.Name == "summary" && value != o.Summary {
+			return invalidSubmission("$.summary", "the preserved envelope summary", "summary does not match the proposal envelope")
+		}
+		if field.Name == "action" && value != "insert_prerequisite" {
+			return invalidSubmission("$.action", "insert_prerequisite", "unsupported prerequisite action")
 		}
 	}
-	var header struct {
-		Contract, Summary string
-		Revision          uint64   `json:"expected_revision"`
-		Bases             []string `json:"merge_bases"`
+	var design map[string]json.RawMessage
+	if strictNativeJSON(fields["prerequisite"], &design) != nil {
+		return invalidSubmission("$.prerequisite", "one complete prerequisite object", "field has the wrong JSON type or duplicate fields")
 	}
-	if json.Unmarshal(o.Submission, &header) != nil || header.Contract != o.Contract || header.Summary != o.Summary || header.Revision == 0 || len(header.Bases) == 0 {
-		return ErrConflict
+	if err := validateSubmissionFields(design, "$.prerequisite", prerequisiteSchema); err != nil {
+		return err
+	}
+	for _, field := range prerequisiteSchema {
+		if field.Name == "ExpectedRevision" {
+			continue
+		}
+		var value string
+		if json.Unmarshal(design[field.Name], &value) != nil {
+			return invalidSubmission("$.prerequisite."+field.Name, field.Expected, "field has the wrong JSON type")
+		}
+		if value == "" {
+			return invalidSubmission("$.prerequisite."+field.Name, field.Expected, "field must not be empty")
+		}
+	}
+	return validatePrerequisiteRevision(design["ExpectedRevision"])
+}
+
+var repairProposalSchema = []submissionField{
+	{"contract", "repair_proposal"}, {"summary", "non-empty string"}, {"source_notification", "non-empty string"},
+	{"expected_revision", "positive integer"}, {"target", "non-empty string"}, {"head", "non-empty string"},
+	{"implementation", "non-empty string"}, {"merge_bases", "non-empty array of unique non-empty strings"},
+	{"evidence_reference", "non-empty string"}, {"effect_state", "non-empty string"},
+	{"action", "supported repair action"}, {"rationale", "non-empty string"},
+}
+
+var prerequisiteEnvelopeSchema = []submissionField{
+	{"contract", "repair_proposal"}, {"summary", "non-empty string"},
+	{"action", "insert_prerequisite"}, {"prerequisite", "prerequisite proposal object"},
+}
+
+var prerequisiteSchema = []submissionField{
+	{"Source", "non-empty string"}, {"ExpectedRevision", "revision object"}, {"After", "non-empty string"},
+	{"Before", "non-empty string"}, {"Reason", "non-empty string"}, {"Work", "non-empty string"},
+	{"Result", "non-empty string"}, {"Role", "non-empty string"}, {"Input", "non-empty string"},
+	{"Output", "non-empty string"},
+}
+
+var prerequisiteRevisionSchema = []submissionField{
+	{"ID", "non-empty string"}, {"Revision", "positive integer"}, {"ContentDigest", "array of exactly 32 byte integers with at least one non-zero value"},
+}
+
+func validRepairAction(action string) bool {
+	switch action {
+	case "reprepare", "original_implementer_resume", "isolated_fixer", "park", "user_decision":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateMergeBases(raw json.RawMessage) error {
+	var values []json.RawMessage
+	if json.Unmarshal(raw, &values) != nil || values == nil {
+		return invalidSubmission("$.merge_bases", "non-empty array of unique non-empty strings", "field has the wrong JSON type")
+	}
+	if len(values) == 0 {
+		return invalidSubmission("$.merge_bases", "non-empty array of unique non-empty strings", "merge-base lineage is required")
+	}
+	seen := make(map[string]bool, len(values))
+	for i, raw := range values {
+		var value string
+		if json.Unmarshal(raw, &value) != nil || strings.TrimSpace(value) == "" {
+			return invalidSubmission(fmt.Sprintf("$.merge_bases[%d]", i), "non-empty string", "merge base has the wrong type or is blank")
+		}
+		if seen[value] {
+			return invalidSubmission("$.merge_bases", "array of unique non-empty strings", "merge base is duplicated")
+		}
+		seen[value] = true
 	}
 	return nil
 }
 
-func validatePrerequisiteSubmission(o *LoopOutput, fields map[string]json.RawMessage) error {
-	// Crew and Flow authenticate the design; Studio preserves its exact bytes.
-	var header struct {
-		Contract, Summary, Action string
-		Prerequisite              json.RawMessage
+func validatePrerequisiteRevision(raw json.RawMessage) error {
+	var revision map[string]json.RawMessage
+	if strictNativeJSON(raw, &revision) != nil {
+		return invalidSubmission("$.prerequisite.ExpectedRevision", "revision object", "field has the wrong JSON type or duplicate fields")
 	}
-	if json.Unmarshal(o.Submission, &header) != nil || header.Contract != o.Contract || header.Summary != o.Summary || header.Action != "insert_prerequisite" {
-		return ErrConflict
+	if err := validateSubmissionFields(revision, "$.prerequisite.ExpectedRevision", prerequisiteRevisionSchema); err != nil {
+		return err
 	}
-	var design map[string]json.RawMessage
-	if strictNativeJSON(header.Prerequisite, &design) != nil || len(design) != 10 {
-		return ErrConflict
+	var id string
+	if json.Unmarshal(revision["ID"], &id) != nil || id == "" {
+		return invalidSubmission("$.prerequisite.ExpectedRevision.ID", "non-empty string", "revision ID has the wrong type or is empty")
+	}
+	var number uint64
+	if json.Unmarshal(revision["Revision"], &number) != nil {
+		return invalidSubmission("$.prerequisite.ExpectedRevision.Revision", "positive integer", "field has the wrong JSON type")
+	}
+	if number == 0 {
+		return invalidSubmission("$.prerequisite.ExpectedRevision.Revision", "positive integer", "revision must be greater than zero")
+	}
+	var digest []json.RawMessage
+	if json.Unmarshal(revision["ContentDigest"], &digest) != nil || len(digest) != 32 {
+		return invalidSubmission("$.prerequisite.ExpectedRevision.ContentDigest", "array of exactly 32 byte integers with at least one non-zero value", "content digest has the wrong shape")
+	}
+	nonzero := false
+	for i, raw := range digest {
+		var value uint8
+		if json.Unmarshal(raw, &value) != nil {
+			return invalidSubmission(fmt.Sprintf("$.prerequisite.ExpectedRevision.ContentDigest[%d]", i), "integer from 0 through 255", "digest byte has the wrong JSON type or range")
+		}
+		nonzero = nonzero || value != 0
+	}
+	if !nonzero {
+		return invalidSubmission("$.prerequisite.ExpectedRevision.ContentDigest", "at least one non-zero byte", "content digest must not be zero")
 	}
 	return nil
 }

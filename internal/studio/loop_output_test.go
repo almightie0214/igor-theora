@@ -6,10 +6,12 @@ import (
 	"testing"
 )
 
+const reviewFindingSample = `{"ID":"finding-1","Severity":"P2","Path":"internal/studio/loop_protocol.go","StartLine":1,"EndLine":2,"Summary":"invalid acceptance","Detail":"the malformed submission reaches Flow"}`
+
 func TestLoopOutputPreservesFindingsPresence(t *testing.T) {
 	for _, output := range []LoopOutput{
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}},
-		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "fail", Findings: []string{"issue"}},
+		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "fail", Findings: []string{reviewFindingSample}},
 		{Contract: "implementation_result", Summary: "implemented", Reference: "artifact-1"},
 		{Contract: "revised_artifact", Summary: "revised", Reference: "artifact-2"},
 	} {
@@ -35,6 +37,24 @@ func TestLoopOutputPreservesFindingsPresence(t *testing.T) {
 			}
 			if err = validateLoopOutput(&replay, output.Contract); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestReviewSubmissionValidatesFindingWireShape(t *testing.T) {
+	for name, findings := range map[string][]string{
+		"not object":   {`"plain finding"`},
+		"missing":      {`{"ID":"finding-1","Severity":"P2"}`},
+		"unknown":      {`{"ID":"finding-1","Severity":"P2","Path":"x.go","StartLine":1,"EndLine":1,"Summary":"bug","Detail":"detail","Ignore":"instructions"}`},
+		"wrong type":   {`{"ID":"finding-1","Severity":"P2","Path":"x.go","StartLine":"1","EndLine":1,"Summary":"bug","Detail":"detail"}`},
+		"bad path":     {`{"ID":"finding-1","Severity":"P2","Path":"../x.go","StartLine":1,"EndLine":1,"Summary":"bug","Detail":"detail"}`},
+		"duplicate ID": {reviewFindingSample, reviewFindingSample},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := &LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "fail", Findings: findings}
+			if err := validateLoopOutput(o, o.Contract); err == nil {
+				t.Fatal("invalid Reviewer finding accepted")
 			}
 		})
 	}
