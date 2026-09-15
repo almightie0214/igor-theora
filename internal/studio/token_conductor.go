@@ -45,7 +45,7 @@ func validateSupervisorPolicy(b BudgetSnapshot) error {
 // executeTokenConductor evaluates one frozen assessment using independent,
 // tool-free invocations. Format corrections retain its Crew snapshot and use
 // the existing selection/HTTP/effect journals and separate purpose-tagged meter.
-// It never enters the worker loop or authorizes replay of an unknown request.
+// It never enters the worker loop or resends an existing HTTP intent.
 func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand, http *CodexExecutor, request budgetplan.Request) (out budgetplan.Assessment, err error) {
 	var raw []byte
 	err = e.store.db.QueryRowContext(ctx, `SELECT assessment FROM studio_token_results WHERE event=?`, request.ID).Scan(&raw)
@@ -104,8 +104,8 @@ func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopComman
 	return out, err
 }
 
-// Resume only a durable response. An existing intent without a response remains
-// fenced; account selection and network retries never erase that uncertainty.
+// Replay only durable evidence. An intent without a response is not resent;
+// loop recovery may separately abandon it and link a new assessment attempt.
 func (e *AgentExecutor) tokenConductorResponse(ctx context.Context, c LoopCommand, http *CodexExecutor, selected SelectionReceipt, input InvocationRequest) (DispatchEvidence, error) {
 	id := selected.Binding.Dispatch
 	evidence, found, err := e.store.dispatchEvidence(ctx, c.Lane, c.Run, id)

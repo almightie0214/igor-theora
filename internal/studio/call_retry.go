@@ -32,7 +32,7 @@ type modelRetryCharge struct {
 // transport phases. An attempt without an ended model result cannot advance the
 // checkpoint; its original remote effect and usage remain unknown.
 func retryableCheckpointAttempt(out DispatchEvidence) bool {
-	if out.OAuth == nil || out.OAuth.NoDispatch || !codexProtocol(out.OAuth.Request.Scope.Protocol) || out.OAuth.Request.OutputContract == "token_assessment" {
+	if out.OAuth == nil || out.OAuth.NoDispatch || !codexProtocol(out.OAuth.Request.Scope.Protocol) {
 		return false
 	}
 	return out.OAuth.Result.Terminal.Effect != "ended"
@@ -132,6 +132,9 @@ func observeCheckpointRetry(b *BudgetSummary, out DispatchEvidence) error {
 		return nil
 	}
 	receipt := InvocationMeterReceipt{Invocation: out.OAuth.Request.ID, Scope: out.OAuth.Request.Scope}
+	if out.OAuth.Request.OutputContract == "token_assessment" {
+		receipt.Purpose = "token_supervision"
+	}
 	if err := b.ObserveInvocationMeter(receipt); err != nil {
 		return err
 	}

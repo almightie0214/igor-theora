@@ -182,6 +182,22 @@ func (b BudgetSummary) modelRetryDebit(invocation string) uint64 {
 	return 0
 }
 
+func (b BudgetSummary) workerRetryCharges() []modelRetryCharge {
+	supervisors := make(map[string]bool)
+	for _, meter := range b.InvocationMeters {
+		if meter.Purpose == "token_supervision" {
+			supervisors[meter.Invocation] = true
+		}
+	}
+	var charges []modelRetryCharge
+	for _, charge := range b.ModelRetryCharges {
+		if !supervisors[charge.Invocation] {
+			charges = append(charges, charge)
+		}
+	}
+	return charges
+}
+
 func knownTotalTokens(m InvocationMeasure) bool {
 	return m.Value != nil && m.Unit == "tokens" && m.Inclusion == "total" && m.Source != ""
 }

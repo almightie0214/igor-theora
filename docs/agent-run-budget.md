@@ -387,7 +387,7 @@ Crew는 역할의 예산 성향·허용 범위와 감독 Role 계약을 소유�
 - 재시작 시 현재 저장 계약을 검증한다. 과거 개발 DB의 자동 migration·사용량 0 보정·미정산 자료 삭제는 하지 않는다.
 - 감독 종료 결과를 저장할 때 평가 식별자를 계량 정산과 함께 보존한다. Flow는 이 식별자로 자신의 원장에 기록된 복구 결정을 검증한다. 다음 Run의 현재 종료 식별자는 비우되 이전 결과·checkpoint·교정 이력·누적 소비는 보존하여 과거 평가가 새 Run의 별도 자원 중단을 승인한 것처럼 재사용되지 않게 한다.
 
-### 감독 응답의 형식 교정
+### 감독 응답의 형식 교정과 호출 재시도
 
 감독 요청은 `Assessment`의 정확한 필드 타입과 JSON 예시를 명시한다. `Evidence`와
 `Completed`는 문자열 배열이며 `Plan`, `Assumptions`, `Correction`, `Recovery` 등 설명 필드는
@@ -399,7 +399,15 @@ frozen assessment에 새 형식 교정 invocation을 연결한다. `studio_token
 `studio_token_invocations`는 최초 호출과 후속 호출을 동일한 고정 Crew/request에 연결하는 조회다.
 독립 table·view·trigger는 기존 DB에도 owner가 멱등 초기화하며 과거 row는 변환하지 않는다.
 
-원 응답과 사용량은 그대로 남고, 응답이 불명인 HTTP intent는 형식 교정 근거가 아니다.
+원 응답과 사용량은 그대로 남고, 응답이 불명인 HTTP intent만으로는 형식 교정이나 재전송을 허용하지 않는다.
+다만 로컬 reader가 종료됐거나 loop takeover가 확인된 미완료 감독 호출에는 일반 모델 호출과
+같은 checkpoint retry disposition을 적용한다. 원 intent·응답·unknown 사용량과 원격 effect의
+정산 근거는 보존하고 새 invocation을 같은 frozen assessment에 연결한다. 스트림 해석 실패도
+이 경로로 재시도하며, 중간 저장 실패 뒤 재개할 때도 기존 HTTP intent를 다시 전송하지 않는다.
+새 시도 연결은 owner가 원 evidence에 결합된 retry disposition을 확인한 뒤 기록한다.
+엄격한 token/cost 상한, 미정산 Tool 효과, quota·자원 admission과 사용자 취소는 기존 경계를 유지한다.
+감독 재시도 차감액은 원장에 보존하되 `token_supervision` 사용량과 마찬가지로 워커의 소비·표본·
+work/meter digest에서 제외하여 감독 자체의 재시도가 평가 입력을 낡게 만들지 않도록 한다.
 교정 요청 생성·응답·평가 저장 사이에 중단돼도 저장된 시도를 이어 사용하며, 원 호출을 다시
 전송하지 않는다. 교정의 모든 호출은 `token_supervision`으로 계량하고 워커 사용량·private
 continuation·대화에서 제외한다. 새 호출마다 기존 자원·quota·취소 경계를 검사하며 시도 횟수
