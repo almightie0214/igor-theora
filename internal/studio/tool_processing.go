@@ -169,6 +169,9 @@ func classifyToolError(err error) *toolCallError {
 	if errors.Is(err, ErrUnavailable) {
 		return capabilityUnavailableError(err)
 	}
+	if strings.Contains(err.Error(), "temporary Tool authority denied") {
+		return permissionDeniedError(err)
+	}
 	switch err.Error() {
 	case "Tool denied", "Reviewer Tool denied":
 		return permissionDeniedError(err)
@@ -293,46 +296,74 @@ func appendInvocationToolResult(turn *InvocationTurn, call ToolCall, result Tool
 	return nil
 }
 
-func (s *Store) recordToolProcessing(ctx context.Context, c ToolCall, dispatch string, outcome ToolProcessingResult) (out ToolResult, err error) {
-	raw, err := json.Marshal(outcome)
+type processingWrite struct {
+	Call    ToolCall
+	Outcome ToolProcessingResult
+}
+
+func (s *Store) recordToolProcessing(ctx context.Context, c ToolCall, dispatch string, outcome ToolProcessingResult) (ToolResult, error) {
+	out, err := s.recordToolProcessingBatch(ctx, dispatch, []processingWrite{{Call: c, Outcome: outcome}})
+	if err != nil {
+		return ToolResult{}, err
+	}
+	return out[0], nil
+}
+
+func (s *Store) recordToolProcessingBatch(ctx context.Context, dispatch string, writes []processingWrite) (out []ToolResult, err error) {
+	if len(writes) == 0 {
+		return nil, nil
+	}
+	out = make([]ToolResult, len(writes))
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		for i, write := range writes {
+			result, e := insertToolProcessingTx(ctx, tx, dispatch, write)
+			if e != nil {
+				return e
+			}
+			out[i] = result
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, &toolWaitError{Reasons: []string{string(ToolCodeProcessingUncommitted)}, cause: err}
+	}
+	return out, nil
+}
+
+func insertToolProcessingTx(ctx context.Context, tx *sql.Tx, dispatch string, write processingWrite) (out ToolResult, err error) {
+	raw, err := json.Marshal(write.Outcome)
 	if err != nil {
 		return out, err
 	}
-	request, err := json.Marshal(c)
+	request, err := json.Marshal(write.Call)
 	if err != nil {
 		return out, err
 	}
 	digest := sha256.Sum256(request)
-	out = ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolFailed, Output: raw, Error: string(outcome.Code), Digest: sha256.Sum256(raw), Size: len(raw)}
+	out = ToolResult{Run: write.Call.Run, Invocation: write.Call.Invocation, Call: write.Call.ID, Status: ToolFailed, Output: raw, Error: string(write.Outcome.Code), Digest: sha256.Sum256(raw), Size: len(raw)}
 	receipt, err := json.Marshal(out)
 	if err != nil {
 		return ToolResult{}, err
 	}
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
-		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
-			return e
-		}
-		var old, stored []byte
-		e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&old, &stored)
-		if e == nil {
-			if string(old) != string(digest[:]) {
-				return ErrConflict
-			}
-			return json.Unmarshal(stored, &out)
-		}
-		if !errors.Is(e, sql.ErrNoRows) {
-			return e
-		}
-		if _, e = appendEvidenceTx(ctx, tx, processingEvidence(c, dispatch, outcome, raw)); e != nil {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt,source) VALUES(?,?,?,?,?)`, c.Run, c.ID, digest[:], receipt, raw)
-		return e
-	})
-	if err != nil {
-		return ToolResult{}, &toolWaitError{Reasons: []string{string(ToolCodeProcessingUncommitted)}, cause: err}
+	if err = fenceToolExecutor(ctx, tx, write.Call.Run, write.Call.ID, false); err != nil {
+		return ToolResult{}, err
 	}
-	return out, nil
+	var old, stored []byte
+	e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, write.Call.Run, write.Call.ID).Scan(&old, &stored)
+	if e == nil {
+		if string(old) != string(digest[:]) {
+			return ToolResult{}, ErrConflict
+		}
+		return out, json.Unmarshal(stored, &out)
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return ToolResult{}, e
+	}
+	if _, e = appendEvidenceTx(ctx, tx, processingEvidence(write.Call, dispatch, write.Outcome, raw)); e != nil {
+		return ToolResult{}, e
+	}
+	_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt,source) VALUES(?,?,?,?,?)`, write.Call.Run, write.Call.ID, digest[:], receipt, raw)
+	return out, e
 }
 
 func processingEvidence(c ToolCall, dispatch string, outcome ToolProcessingResult, raw []byte) EvidenceCommand {
@@ -355,13 +386,19 @@ func (s *Store) recordResponseProcessing(ctx context.Context, lane LaneRef, run 
 	return nil
 }
 
-func (s *Store) responseProcessingRecorded(ctx context.Context, run AgentRunID, dispatch string) (bool, error) {
-	var kind string
-	err := s.db.QueryRowContext(ctx, `SELECT kind FROM studio_run_evidence WHERE run_id=? AND command=?`, run, "tool-processing-"+dispatch).Scan(&kind)
+func (s *Store) responseProcessingRecorded(ctx context.Context, run AgentRunID, dispatch string) (code string, found bool, err error) {
+	var kind, reference string
+	err = s.db.QueryRowContext(ctx, `SELECT kind,reference FROM studio_run_evidence WHERE run_id=? AND command=?`, run, "tool-processing-"+dispatch).Scan(&kind, &reference)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", false, nil
 	}
-	return err == nil && kind == string(EvidenceToolProcessing), err
+	if err != nil {
+		return "", false, err
+	}
+	if kind != string(EvidenceToolProcessing) {
+		return "", false, nil
+	}
+	return reference, true, nil
 }
 
 func (s *Store) toolReceiptByCall(ctx context.Context, run AgentRunID, call ToolCall) (out ToolResult, err error) {

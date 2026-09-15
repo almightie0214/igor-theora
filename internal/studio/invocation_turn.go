@@ -41,11 +41,10 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 	for _, p := range private {
 		turn.Private = append(turn.Private, p.Ref)
 	}
-	turn.Content = append(turn.Content, assembled.Content...)
-	if recorded, err := s.responseProcessingRecorded(ctx, run, dispatch); err != nil {
+	if code, recorded, err := s.responseProcessingRecorded(ctx, run, dispatch); err != nil {
 		return turn, err
-	} else if recorded {
-		turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-processing-reject", Kind: "text", Role: "user", Text: malformedBindingGuidance})
+	} else if recorded && code == string(ToolCodeMalformedBinding) {
+		turn.Content = []InvocationContent{{ID: dispatch + "-processing-reject", Kind: "text", Role: "user", Text: malformedBindingGuidance}}
 		return turn, nil
 	}
 	if err = ValidateNativeCallMappings(common.Request, assembled, common.Mappings); err != nil {
@@ -54,6 +53,9 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 	inspection, err := inspectNativeTurn(common.Request, common.Events)
 	if err != nil {
 		return turn, err
+	}
+	if inspection.Binding == nil {
+		turn.Content = append(turn.Content, assembled.Content...)
 	}
 	return s.consumePlannedTurn(ctx, lane, run, dispatch, common.Request.ID, inspection, authority, turn)
 }

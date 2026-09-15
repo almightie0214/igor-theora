@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -27,7 +28,7 @@ func (s *Store) rejectDamagedInvocationTurn(ctx context.Context, lane LaneRef, r
 	if err := s.recordResponseProcessing(ctx, lane, run, dispatch, invocation); err != nil {
 		return turn, err
 	}
-	turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-processing-reject", Kind: "text", Role: "user", Text: malformedBindingGuidance})
+	turn.Content = []InvocationContent{{ID: dispatch + "-processing-reject", Kind: "text", Role: "user", Text: malformedBindingGuidance}}
 	if cause != nil && !cause.Code.Correctable() {
 		return turn, &toolWaitError{Reasons: []string{string(cause.Code)}, cause: cause}
 	}
@@ -53,25 +54,30 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 		}
 		resolved[i].receipt, resolved[i].has = receipt, true
 	}
-	if cause, fields := pendingPreflightCause(calls, pending); cause != nil {
-		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, cause, fields, turn)
+	if failed, cause := existingPreflightCause(resolved, dispatch); cause != nil {
+		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, cause, turn)
 	}
-	if err := s.preflightPendingCalls(ctx, calls, pending, authority); err != nil {
-		classified := classifyToolError(err)
-		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, classified, classified.Fields, turn)
+	if failed, cause := pendingPreflightCause(calls, pending); cause != nil {
+		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, cause, turn)
 	}
+	if failed, err := s.preflightPendingCalls(ctx, calls, pending, authority); err != nil {
+		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, classifyToolError(err), turn)
+	}
+	return s.dispatchPendingCalls(ctx, run, dispatch, pending, authority, resolved, turn)
+}
+
+func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispatch string, pending []int, authority *ProcessToolAuthority, resolved []resolvedCall, turn InvocationTurn) (InvocationTurn, error) {
 	for _, index := range pending {
 		if err := ctx.Err(); err != nil {
 			return turn, err
 		}
-		call := calls[index].Call
+		call := resolved[index].planned.Call
 		if err := s.authorizeLiveTool(ctx, call, authority); err != nil {
-			classified := classifyToolError(err)
-			return s.rejectRemainingCalls(ctx, dispatch, resolved, pending, index, classified, turn)
+			return s.rejectPendingCalls(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, classifyToolError(err), turn)
 		}
 		result, err := s.consumeToolResult(ctx, run, call, authority)
 		if err != nil {
-			return turn, err
+			return s.rejectPendingCalls(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, classifyToolError(err), turn)
 		}
 		if result.Status == ToolEffectUnknown {
 			return turn, ErrConflict
@@ -81,28 +87,59 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 	return appendResolvedResults(turn, resolved)
 }
 
-func pendingPreflightCause(calls []plannedNativeCall, pending []int) (*toolCallError, []ToolFieldIssue) {
+func pendingPreflightCause(calls []plannedNativeCall, pending []int) (int, *toolCallError) {
 	for _, index := range pending {
 		if calls[index].Err != nil {
-			return calls[index].Err, calls[index].Err.Fields
+			return index, calls[index].Err
 		}
 	}
-	return nil, nil
+	return -1, nil
 }
 
-func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNativeCall, pending []int, authority *ProcessToolAuthority) error {
-	for _, index := range pending {
-		call := calls[index].Call
-		if call.Tool == "process.run" {
-			if err := s.preflightProcessTool(ctx, call, authority); err != nil {
-				return err
-			}
+func existingPreflightCause(resolved []resolvedCall, dispatch string) (int, *toolCallError) {
+	failed, cause := -1, (*toolCallError)(nil)
+	found := false
+	for i, item := range resolved {
+		if !item.has {
+			continue
 		}
-		if _, err := s.authorizeTool(ctx, call); err != nil {
-			return err
+		outcome, ok := preflightOutcome(item.receipt, dispatch)
+		if !ok {
+			continue
+		}
+		found = true
+		if outcome.Code != ToolCodeNotExecuted {
+			failed = i
+			cause = &toolCallError{Code: outcome.Code, Message: outcome.Message, Fields: outcome.Fields}
 		}
 	}
-	return nil
+	if !found {
+		return -1, nil
+	}
+	if cause == nil {
+		cause = &toolCallError{Code: ToolCodeInvalidArgument, Message: string(ToolCodeInvalidArgument)}
+	}
+	if failed < 0 {
+		failed = 0
+	}
+	return failed, cause
+}
+
+func preflightOutcome(result ToolResult, dispatch string) (ToolProcessingResult, bool) {
+	var outcome ToolProcessingResult
+	if json.Unmarshal(result.Output, &outcome) != nil || outcome.Stage != "preflight" || outcome.Response != dispatch {
+		return outcome, false
+	}
+	return outcome, true
+}
+
+func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNativeCall, pending []int, authority *ProcessToolAuthority) (int, error) {
+	for _, index := range pending {
+		if err := s.authorizeLiveTool(ctx, calls[index].Call, authority); err != nil {
+			return index, err
+		}
+	}
+	return -1, nil
 }
 
 func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority *ProcessToolAuthority) error {
@@ -115,35 +152,34 @@ func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority 
 	return err
 }
 
-func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, cause *toolCallError, fields []ToolFieldIssue, turn InvocationTurn) (InvocationTurn, error) {
-	if len(pending) == 0 || cause == nil {
+func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, cause *toolCallError, turn InvocationTurn) (InvocationTurn, error) {
+	if cause == nil || len(pending) == 0 {
 		return appendResolvedResults(turn, resolved)
 	}
-	first := resolved[pending[0]].planned.Call
 	if !cause.Code.Correctable() {
-		if err := s.recordResponseProcessing(ctx, first.Lane, first.Run, dispatch, first.Invocation); err != nil {
-			return turn, err
-		}
 		return turn, &toolWaitError{Reasons: []string{string(cause.Code)}, cause: cause}
 	}
-	for i, index := range pending {
+	if failed < 0 || failed >= len(resolved) {
+		failed = pending[0]
+	}
+	causeID := resolved[failed].planned.Call.ID
+	var writes []processingWrite
+	for _, index := range pending {
 		call := resolved[index].planned.Call
-		code, message, causeCall, issue := ToolCodeNotExecuted, cause.Message, first.ID, []ToolFieldIssue(nil)
-		if i == 0 {
-			code, causeCall, issue = cause.Code, "", fields
+		code, message, causeCall, fields := ToolCodeNotExecuted, cause.Message, causeID, []ToolFieldIssue(nil)
+		if index == failed {
+			code, causeCall, fields = cause.Code, "", cause.Fields
 		}
-		result, err := s.recordToolProcessing(ctx, call, dispatch, processingOutcome(code, call, dispatch, message, causeCall, issue))
-		if err != nil {
-			return turn, err
-		}
-		resolved[index].receipt, resolved[index].has = result, true
+		writes = append(writes, processingWrite{Call: call, Outcome: processingOutcome(code, call, dispatch, message, causeCall, fields)})
+	}
+	results, err := s.recordToolProcessingBatch(ctx, dispatch, writes)
+	if err != nil {
+		return turn, err
+	}
+	for i, index := range pending {
+		resolved[index].receipt, resolved[index].has = results[i], true
 	}
 	return appendResolvedResults(turn, resolved)
-}
-
-func (s *Store) rejectRemainingCalls(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, cause *toolCallError, turn InvocationTurn) (InvocationTurn, error) {
-	remaining := pending[indexOf(pending, failed):]
-	return s.rejectPendingCalls(ctx, dispatch, resolved, remaining, cause, cause.Fields, turn)
 }
 
 func appendResolvedResults(turn InvocationTurn, resolved []resolvedCall) (InvocationTurn, error) {

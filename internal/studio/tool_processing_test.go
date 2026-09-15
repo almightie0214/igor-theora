@@ -22,6 +22,16 @@ func TestInspectNativeTurnClassifiesCorrectableCalls(t *testing.T) {
 	}
 }
 
+func TestInspectNativeTurnPartialJSONIsInvalidArgument(t *testing.T) {
+	r, events := invocationFixture(), invocationEvents()
+	r.Tools = nativeToolDefinitions([]string{"workspace.read"})
+	events[1].Content.Call.Arguments = json.RawMessage(`{"path":`)
+	inspection, err := inspectNativeTurn(r, events)
+	if err != nil || len(inspection.Calls) != 1 || inspection.Calls[0].Err == nil || inspection.Calls[0].Err.Code != ToolCodeInvalidArgument {
+		t.Fatalf("%+v %v", inspection, err)
+	}
+}
+
 func TestInspectNativeTurnUnknownToolAndMalformedBinding(t *testing.T) {
 	r, events := invocationFixture(), invocationEvents()
 	r.Tools = nativeToolDefinitions([]string{"workspace.read"})
@@ -81,6 +91,30 @@ func TestTemporaryBrokerMissingIsCapabilityNotCrewDeny(t *testing.T) {
 	_, err = s.DispatchTool(context.Background(), call)
 	if classifyToolError(err).Code != ToolCodePermissionDenied {
 		t.Fatal(err)
+	}
+}
+
+func TestEmptyCeilingIsCrewDenialNotCapability(t *testing.T) {
+	s, _, call := temporaryStudioFixture(t)
+	if _, err := s.DispatchTool(context.Background(), call); classifyToolError(err).Code != ToolCodeCapabilityUnavailable {
+		t.Fatal("unbound broker", err)
+	}
+	s.BindTemporaryTools(TemporaryToolPort{
+		Request: func(_ context.Context, _ RunManifest, _, tool, _, _ string) (TemporaryToolDecision, error) {
+			return TemporaryToolDecision{Tool: tool, Status: "denied", Reason: "empty ceiling"}, nil
+		},
+		Use: func(context.Context, RunManifest, string, func() error) error { return errors.New("Tool denied") },
+	})
+	r, err := s.DispatchTool(context.Background(), call)
+	if err != nil || r.Status != ToolSucceeded {
+		t.Fatal(r, err)
+	}
+	var recorded struct {
+		Decision TemporaryToolDecision
+		Applied  bool
+	}
+	if json.Unmarshal(r.Output, &recorded) != nil || recorded.Decision.Status != "denied" || recorded.Applied {
+		t.Fatal(string(r.Output))
 	}
 }
 

@@ -1,6 +1,9 @@
 package studio
 
-import "bytes"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // AssembleInvocation validates a complete common transcript without I/O. Partial
 // deltas are observations only: only a matching complete content item is usable.
@@ -141,8 +144,30 @@ func matchesInvocationDelta(c InvocationContent, partial string) bool {
 	}
 	complete, err := canonicalJSONObject(c.Call.Arguments)
 	if err != nil {
-		return false
+		return nativeArgumentSource(c.Call.Arguments) == partial
 	}
 	delta, err := canonicalJSONObject([]byte(partial))
 	return err == nil && bytes.Equal(complete, delta)
+}
+
+func encodeNativeArguments(arguments string) json.RawMessage {
+	raw := json.RawMessage(arguments)
+	if _, err := canonicalJSONObject(raw); err == nil {
+		return raw
+	}
+	quoted, err := json.Marshal(arguments)
+	if err != nil {
+		return raw
+	}
+	return quoted
+}
+
+func nativeArgumentSource(raw json.RawMessage) string {
+	if len(raw) > 0 && raw[0] == '"' {
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			return text
+		}
+	}
+	return string(raw)
 }

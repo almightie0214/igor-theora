@@ -51,9 +51,21 @@ func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
 		if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace_read", name))); err != nil {
 			t.Fatal(err)
 		}
-		_, err := p.Finish(r)
-		if (err == nil) != (name == "workspace_read") {
-			t.Fatal("unexpected native authority", name, err)
+		out, err := p.Finish(r)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if name == "workspace_read" {
+			continue
+		}
+		if name == "other" {
+			if out.Result.Content[1].Call.Name != "other" {
+				t.Fatal(out.Result.Content[1].Call.Name)
+			}
+			continue
+		}
+		if ValidateNativeCallMappings(r, out.Result, out.Mappings) == nil {
+			t.Fatal("contradictory native name accepted")
 		}
 	}
 	r.Tools = append(r.Tools, InvocationToolDefinition{Name: "workspace_read", Schema: r.Tools[0].Schema})

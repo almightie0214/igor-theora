@@ -121,16 +121,9 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err := s.authorizeDialogueContinuation(ctx, c.Run, common.Request.ID, result.Terminal); err != nil {
 		return nil, err
 	}
-	owned := append([]InvocationContent(nil), result.Content...)
-	for _, item := range result.Content {
-		if item.Call == nil {
-			continue
-		}
-		expected, err := s.privateSourceToolResult(ctx, c.Run, *item.Call)
-		if err != nil {
-			return nil, err
-		}
-		owned = append(owned, expected)
+	owned, err := s.privateReplayOwned(ctx, c.Run, dispatch, result)
+	if err != nil {
+		return nil, err
 	}
 	if err = history.requireSource(c.Request, common, owned); err != nil {
 		return nil, err
@@ -139,6 +132,26 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 		return nil, nil
 	}
 	return codexContinuationMaterial(common, c.Request.Scope)
+}
+
+func (s *Store) privateReplayOwned(ctx context.Context, run AgentRunID, dispatch string, result InvocationResult) ([]InvocationContent, error) {
+	if code, recorded, err := s.responseProcessingRecorded(ctx, run, dispatch); err != nil {
+		return nil, err
+	} else if recorded && code == string(ToolCodeMalformedBinding) {
+		return nil, nil
+	}
+	owned := append([]InvocationContent(nil), result.Content...)
+	for _, item := range result.Content {
+		if item.Call == nil {
+			continue
+		}
+		expected, err := s.privateSourceToolResult(ctx, run, *item.Call)
+		if err != nil {
+			return nil, err
+		}
+		owned = append(owned, expected)
+	}
+	return owned, nil
 }
 
 func requirePrivateHistoryItem(history []InvocationContent, want InvocationContent, cursor *int) error {
@@ -156,7 +169,7 @@ func requirePrivateHistoryItem(history []InvocationContent, want InvocationConte
 }
 
 func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, call InvocationToolCall) (out InvocationContent, err error) {
-	result, err := s.nativeToolReceipt(ctx, run, ToolCall{ID: call.ID, Tool: call.Name})
+	result, err := s.toolReceiptByCall(ctx, run, ToolCall{ID: call.ID, Tool: call.Name, Invocation: call.Invocation})
 	if err != nil {
 		return out, err
 	}

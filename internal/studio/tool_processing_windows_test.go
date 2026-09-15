@@ -13,14 +13,19 @@ import (
 	"testing"
 )
 
-func invalidArgumentStream() string {
-	item := map[string]any{"id": "f1", "type": "function_call", "status": "completed", "call_id": "c1", "name": "workspace_read", "arguments": `{"path":"x","extra":true}`}
-	events := []any{
-		map[string]any{"type": "response.created", "response": map[string]any{"id": "r1", "status": "in_progress"}},
-		map[string]any{"type": "response.output_item.added", "output_index": 0, "item": map[string]any{"id": "f1", "type": "function_call", "call_id": "c1", "name": "workspace_read", "arguments": ""}},
-		map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item},
-		map[string]any{"type": "response.completed", "response": map[string]any{"id": "r1", "status": "completed", "output": []any{item}, "usage": map[string]any{"input_tokens": 3, "output_tokens": 7}}},
+func nativeFunctionItem(id, callID, name, arguments string) map[string]any {
+	return map[string]any{"id": id, "type": "function_call", "status": "completed", "call_id": callID, "name": name, "arguments": arguments}
+}
+
+func nativeItemsStream(items ...map[string]any) string {
+	events := []any{map[string]any{"type": "response.created", "response": map[string]any{"id": "r1", "status": "in_progress"}}}
+	var output []any
+	for i, item := range items {
+		added := map[string]any{"id": item["id"], "type": item["type"], "call_id": item["call_id"], "name": item["name"], "arguments": ""}
+		events = append(events, map[string]any{"type": "response.output_item.added", "output_index": i, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": i, "item": item})
+		output = append(output, item)
 	}
+	events = append(events, map[string]any{"type": "response.completed", "response": map[string]any{"id": "r1", "status": "completed", "output": output, "usage": map[string]any{"input_tokens": 3, "output_tokens": 7}}})
 	var out strings.Builder
 	for _, event := range events {
 		raw, _ := json.Marshal(event)
@@ -29,23 +34,12 @@ func invalidArgumentStream() string {
 	return out.String()
 }
 
+func invalidArgumentStream() string {
+	return nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x","extra":true}`))
+}
+
 func twoNativeCallStream() string {
-	first := map[string]any{"id": "f1", "type": "function_call", "status": "completed", "call_id": "c1", "name": "workspace_read", "arguments": `{"path":"x"}`}
-	second := map[string]any{"id": "f2", "type": "function_call", "status": "completed", "call_id": "c2", "name": "workspace_read", "arguments": `{"path":"y","extra":true}`}
-	events := []any{
-		map[string]any{"type": "response.created", "response": map[string]any{"id": "r1", "status": "in_progress"}},
-		map[string]any{"type": "response.output_item.added", "output_index": 0, "item": map[string]any{"id": "f1", "type": "function_call", "call_id": "c1", "name": "workspace_read", "arguments": ""}},
-		map[string]any{"type": "response.output_item.done", "output_index": 0, "item": first},
-		map[string]any{"type": "response.output_item.added", "output_index": 1, "item": map[string]any{"id": "f2", "type": "function_call", "call_id": "c2", "name": "workspace_read", "arguments": ""}},
-		map[string]any{"type": "response.output_item.done", "output_index": 1, "item": second},
-		map[string]any{"type": "response.completed", "response": map[string]any{"id": "r1", "status": "completed", "output": []any{first, second}, "usage": map[string]any{"input_tokens": 3, "output_tokens": 7}}},
-	}
-	var out strings.Builder
-	for _, event := range events {
-		raw, _ := json.Marshal(event)
-		fmt.Fprintf(&out, "data: %s\n\n", raw)
-	}
-	return out.String()
+	return nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x"}`), nativeFunctionItem("f2", "c2", "workspace_read", `{"path":"y","extra":true}`))
 }
 
 func TestInvocationTurnRecordsInvalidArguments(t *testing.T) {
@@ -72,6 +66,11 @@ func TestInvocationTurnRecordsInvalidArguments(t *testing.T) {
 func dispatchNativeStream(t *testing.T, stream string) (*Store, CodexDispatchCommand, DispatchEvidence) {
 	t.Helper()
 	s, c := nativeHTTPFixture(t)
+	return s, c, dispatchPreparedStream(t, s, c, stream)
+}
+
+func dispatchPreparedStream(t *testing.T, s *Store, c CodexDispatchCommand, stream string) DispatchEvidence {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, stream) }))
 	t.Cleanup(server.Close)
 	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
@@ -83,7 +82,7 @@ func dispatchNativeStream(t *testing.T, stream string) (*Store, CodexDispatchCom
 	if err != nil || first.OAuth == nil {
 		t.Fatal(err)
 	}
-	return s, c, first
+	return first
 }
 
 func consumeProcessingTurn(t *testing.T, s *Store, c CodexDispatchCommand, dispatch string) InvocationTurn {
@@ -248,5 +247,233 @@ func TestLoopCorrectsInvalidToolArguments(t *testing.T) {
 	}
 	if len(result.WaitReasons) != 0 {
 		t.Fatal(result.WaitReasons)
+	}
+}
+
+func nativeCallStream(name, callID, arguments string) string {
+	return nativeItemsStream(nativeFunctionItem("f1", callID, name, arguments))
+}
+
+func extraThenValidStream() string {
+	return nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x","extra":true}`), nativeFunctionItem("f2", "c2", "workspace_read", `{"path":"x"}`))
+}
+
+func processingByCall(turn InvocationTurn) map[string]ToolProcessingResult {
+	out := map[string]ToolProcessingResult{}
+	for _, item := range turn.Content {
+		if item.Result == nil {
+			continue
+		}
+		var p ToolProcessingResult
+		if json.Unmarshal([]byte(item.Result.Output), &p) == nil && p.Code != "" {
+			out[item.Result.Call] = p
+		}
+	}
+	return out
+}
+
+func TestInvocationTurnCauseIsTheFailingCall(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, twoNativeCallStream())
+	assertCauseAttribution(t, first, consumeProcessingTurn(t, s, c, first.Dispatch), ToolCodeInvalidArgument)
+}
+
+func TestInvocationTurnPermissionCauseIsTheFailingCall(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x"}`), nativeFunctionItem("f2", "c2", "workspace.write", `{"path":"y","content":"z"}`)))
+	assertCauseAttribution(t, first, consumeProcessingTurn(t, s, c, first.Dispatch), ToolCodePermissionDenied)
+}
+
+func assertCauseAttribution(t *testing.T, first DispatchEvidence, turn InvocationTurn, code ToolProcessingCode) {
+	t.Helper()
+	got := processingByCall(turn)
+	var ids []string
+	for _, item := range first.OAuth.Result.Content {
+		if item.Call != nil {
+			ids = append(ids, item.Call.ID)
+		}
+	}
+	if len(ids) != 2 || got[ids[0]].Code != ToolCodeNotExecuted || got[ids[1]].Code != code || got[ids[0]].CauseCall != ids[1] {
+		t.Fatalf("%v %+v", ids, got)
+	}
+}
+
+func TestInvocationTurnCompletesPartialRejectWithoutDispatch(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, extraThenValidStream())
+	var causeID, siblingID string
+	var causeCall ToolCall
+	for _, item := range first.OAuth.Result.Content {
+		if item.Call == nil {
+			continue
+		}
+		if causeID == "" {
+			causeID = item.Call.ID
+			decoded, err := decodeNativeTool(*item.Call)
+			if err == nil {
+				t.Fatal("cause call decoded")
+			}
+			causeCall = decoded
+			causeCall.Lane, causeCall.Run = c.Lane, c.Run
+			continue
+		}
+		siblingID = item.Call.ID
+	}
+	result, err := s.recordToolProcessing(context.Background(), causeCall, first.Dispatch, processingOutcome(ToolCodeInvalidArgument, causeCall, first.Dispatch, "argument fields do not match the Tool schema", "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != ToolFailed {
+		t.Fatal(result)
+	}
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	got := processingByCall(turn)
+	if got[causeID].Code != ToolCodeInvalidArgument || got[siblingID].Code != ToolCodeNotExecuted || got[siblingID].CauseCall != causeID {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestInvocationTurnRejectBatchIsAtomic(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, extraThenValidStream())
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_second BEFORE INSERT ON studio_tool_calls WHEN (SELECT count(*) FROM studio_tool_calls WHERE run_id=NEW.run_id) >= 1 BEGIN SELECT RAISE(ABORT,'second'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, first.Dispatch)
+	if err == nil || toolWaitReasons(err)[0] != string(ToolCodeProcessingUncommitted) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER fail_second`); err != nil {
+		t.Fatal(err)
+	}
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	if len(processingByCall(turn)) != 2 {
+		t.Fatal(turn.Content)
+	}
+}
+
+func nativeToolsRuntime(t *testing.T, tools []string) (*Store, LoopCommand, ReservationPort) {
+	t.Helper()
+	s, c, port := automaticRuntime(t)
+	m, err := s.Manifest(context.Background(), c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var material map[string]any
+	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
+		t.Fatal(err)
+	}
+	material["Tools"] = tools
+	raw, _ := json.Marshal(material)
+	captured, err := CaptureCrewMaterial(raw, sha256.Sum256(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := m.Admission.Origin
+	origin.NodeRun.RunID += "-tools"
+	next, err := s.Admit(context.Background(), AdmissionCommand{Lane: c.Lane, Origin: origin, Crew: captured, Execution: m.Admission.Execution, ContextView: m.Admission.ContextView, Budget: m.Admission.Budget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, LoopCommand{Lane: c.Lane, Run: next.ID, Progress: c.Progress}, port
+}
+
+func executeCodexCorrection(t *testing.T, s *Store, c LoopCommand, port ReservationPort, firstStream, want string) {
+	t.Helper()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, firstStream)
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{})
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		} else {
+			raw, _ = json.Marshal(body)
+		}
+		if !strings.Contains(string(raw), want) {
+			t.Error("missing correction", string(raw))
+		}
+		fmt.Fprint(w, nativeFinalStream())
+	}))
+	t.Cleanup(server.Close)
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor.transport.endpoint = server.URL
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
+	if err != nil || result.Outcome != "completed" || calls != 2 {
+		t.Fatalf("outcome=%s calls=%d wait=%v err=%v", result.Outcome, calls, result.WaitReasons, err)
+	}
+}
+
+func TestLoopCorrectsUnknownToolAndBrokenJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name, stream, want string
+	}{
+		{"unknown", nativeCallStream("workspace_delete", "c1", `{"path":"x"}`), string(ToolCodeUnknownTool)},
+		{"broken json", nativeCallStream("workspace_read", "c1", `{"path":`), string(ToolCodeInvalidArgument)},
+		{"missing call id", nativeCallStream("workspace_read", "", `{"path":"x"}`), malformedBindingGuidance},
+		{"duplicate call id", nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x"}`), nativeFunctionItem("f2", "c1", "workspace_read", `{"path":"y"}`)), malformedBindingGuidance},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c, port := automaticRuntime(t)
+			executeCodexCorrection(t, s, c, port, tc.stream, tc.want)
+		})
+	}
+}
+
+func TestLoopCorrectsInvalidProcessArguments(t *testing.T) {
+	s, c, port := nativeToolsRuntime(t, []string{"workspace.read", "process.run"})
+	executeCodexCorrection(t, s, c, port, nativeCallStream("process_run", "c1", `{"executable":"go","args":"version"}`), string(ToolCodeInvalidArgument))
+	var processes int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_process_calls WHERE run_id=?`, c.Run).Scan(&processes); err != nil || processes != 0 {
+		t.Fatal(processes, err)
+	}
+}
+
+func TestCapabilityWaitDoesNotRecordMalformedBinding(t *testing.T) {
+	s, c, port := nativeToolsRuntime(t, []string{"workspace.read", "process.run"})
+	current := recoveryClaimFixture(t, s, &c, &port)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, nativeCallStream("process_run", "c1", `{"executable":"go","args":["version"]}`))
+	}))
+	t.Cleanup(server.Close)
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	http.transport.endpoint = server.URL
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, http)
+	if !errors.Is(err, ErrRunWaiting) || calls != 1 || len(result.Dispatches) != 1 {
+		t.Fatal(result.Outcome, calls, result.Dispatches, err)
+	}
+	dispatch := result.Dispatches[0]
+	assertNoMalformedBinding(t, s, c.Run, dispatch, result.WaitReasons)
+	nextRecoveryClaim(&c, current)
+	reopened, err := OpenStore(context.Background(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	http.store = reopened
+	result, err = NewAgentExecutor(reopened, port).ExecuteCodex(context.Background(), c, http)
+	if !errors.Is(err, ErrRunWaiting) || calls != 1 {
+		t.Fatal(result.Outcome, calls, err)
+	}
+	assertNoMalformedBinding(t, reopened, c.Run, dispatch, result.WaitReasons)
+	var processes int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_process_calls WHERE run_id=?`, c.Run).Scan(&processes); err != nil || processes != 0 {
+		t.Fatal(processes, err)
+	}
+}
+
+func assertNoMalformedBinding(t *testing.T, s *Store, run AgentRunID, dispatch string, reasons []string) {
+	t.Helper()
+	if len(reasons) == 0 || reasons[0] != string(ToolCodeCapabilityUnavailable) {
+		t.Fatal(reasons)
+	}
+	code, found, err := s.responseProcessingRecorded(context.Background(), run, dispatch)
+	if err != nil || found && code == string(ToolCodeMalformedBinding) {
+		t.Fatal(code, found, err)
 	}
 }
