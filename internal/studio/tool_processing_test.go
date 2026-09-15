@@ -134,4 +134,11 @@ func TestClassifyToolErrorDistinguishesDenyAndCapability(t *testing.T) {
 	if toolWaitReasons(ErrConflict) != nil {
 		t.Fatal("generic conflict became a Tool wait")
 	}
+	query := classifyToolError(errors.New("temporary states query failed"))
+	if query.Code != ToolCodeProcessingUncommitted || query.Code.Correctable() {
+		t.Fatal(query)
+	}
+	if got := toolWaitReasons(query); len(got) != 1 || got[0] != string(ToolCodeProcessingUncommitted) {
+		t.Fatal(got)
+	}
 }

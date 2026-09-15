@@ -174,7 +174,7 @@ func TestInvocationTurnIntentPersistFailureStaysUncommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, first.Dispatch)
-	if err == nil || len(toolWaitReasons(err)) != 0 {
+	if err == nil || toolWaitReasons(err)[0] != string(ToolCodeProcessingUncommitted) {
 		t.Fatal(err)
 	}
 	var count int
@@ -241,6 +241,29 @@ func TestLoopCrashAfterRejectedToolStillCorrects(t *testing.T) {
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&tools); err != nil || tools != 1 {
 		t.Fatal("repeated processing", tools, err)
+	}
+}
+
+func TestLoopIntentPersistFailureWaitsForRetry(t *testing.T) {
+	s, c, port := automaticRuntime(t)
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_unknown_intent BEFORE INSERT ON studio_tool_calls WHEN json_extract(NEW.receipt,'$.Status')='effect_unknown' BEGIN SELECT RAISE(ABORT,'intent failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, nativeCallStream("workspace_read", "c1", `{"path":"x"}`))
+	}))
+	t.Cleanup(server.Close)
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	http.transport.endpoint = server.URL
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, http)
+	if !errors.Is(err, ErrRunWaiting) || calls != 1 || len(result.WaitReasons) == 0 || result.WaitReasons[0] != string(ToolCodeProcessingUncommitted) {
+		t.Fatal(result.Outcome, calls, result.WaitReasons, err)
+	}
+	var tools int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&tools); err != nil || tools != 0 {
+		t.Fatal(tools, err)
 	}
 }
 
@@ -336,6 +359,54 @@ func testRevokedTemporarySibling(t *testing.T, expired bool) {
 	}
 	if _, err := os.Stat(m.Admission.Execution.Workspace + string(os.PathSeparator) + "y"); err == nil {
 		t.Fatal("write executed")
+	}
+}
+
+func TestInvocationTurnTemporaryQueryFailureDoesNotComplete(t *testing.T) {
+	s, loop, port := nativeToolsRuntime(t, []string{"workspace.read", "workspace.write", "tool.request"})
+	failQuery := false
+	s.BindTemporaryTools(TemporaryToolPort{
+		Request: func(context.Context, RunManifest, string, string, string, string) (TemporaryToolDecision, error) {
+			return TemporaryToolDecision{Grant: "grant", Tool: "workspace.patch", Status: "granted"}, nil
+		},
+		Use: func(_ context.Context, _ RunManifest, _ string, apply func() error) error {
+			if failQuery {
+				return errors.New("temporary states query failed")
+			}
+			return apply()
+		},
+	})
+	call := ToolCall{Lane: loop.Lane, Run: loop.Run, Invocation: "inv", ID: "request", Tool: "tool.request", RequestedTool: "workspace.patch", Reason: "edit existing file", Impact: "assigned workspace"}
+	if _, err := s.DispatchTool(context.Background(), call); err != nil {
+		t.Fatal(err)
+	}
+	c := composeNativeRequest(t, s, loop, port)
+	stream := nativeItemsStream(
+		nativeFunctionItem("f1", "c1", "workspace_write", `{"path":"y","content":"z"}`),
+		nativeFunctionItem("f2", "c2", "workspace_patch", `{"files":[{"path":"p.txt","operation":"create","content":"n"}]}`),
+	)
+	first := dispatchPreparedStream(t, s, c, stream)
+	failQuery = true
+	_, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, first.Dispatch)
+	if err == nil || toolWaitReasons(err)[0] != string(ToolCodeProcessingUncommitted) {
+		t.Fatal(err)
+	}
+	var extra int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=? AND call_id<>?`, c.Run, call.ID).Scan(&extra); err != nil || extra != 0 {
+		t.Fatal(extra, err)
+	}
+	m, err := s.Manifest(context.Background(), c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.Admission.Execution.Workspace + string(os.PathSeparator) + "y"); err == nil {
+		t.Fatal("write executed")
+	}
+	failQuery = false
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	got := processingByCall(turn)
+	if len(got) != 0 {
+		t.Fatal(got)
 	}
 }
 

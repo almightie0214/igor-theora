@@ -47,7 +47,7 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 			continue
 		}
 		if err != nil {
-			return turn, err
+			return turn, classifyToolError(err)
 		}
 		if receipt.Status == ToolEffectUnknown {
 			return turn, ErrConflict
@@ -61,7 +61,7 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, cause, turn)
 	}
 	if failed, err := s.preflightPendingCalls(ctx, calls, pending, authority); err != nil {
-		return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, classifyToolError(err), turn)
+		return s.finishCallError(ctx, dispatch, resolved, pending, failed, err, turn)
 	}
 	return s.dispatchPendingCalls(ctx, run, dispatch, pending, authority, resolved, turn)
 }
@@ -73,11 +73,11 @@ func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispat
 		}
 		call := resolved[index].planned.Call
 		if err := s.authorizeLiveTool(ctx, call, authority); err != nil {
-			return s.rejectPendingCalls(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, classifyToolError(err), turn)
+			return s.finishCallError(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, err, turn)
 		}
 		result, err := s.consumeToolResult(ctx, run, call, authority)
 		if err != nil {
-			return turn, err
+			return s.finishCallError(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, err, turn)
 		}
 		if result.Status == ToolEffectUnknown {
 			return turn, ErrConflict
@@ -153,6 +153,10 @@ func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority 
 		return err
 	}
 	return s.authorizeCurrentTemporaryUse(ctx, m, call.Tool)
+}
+
+func (s *Store) finishCallError(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, err error, turn InvocationTurn) (InvocationTurn, error) {
+	return s.rejectPendingCalls(ctx, dispatch, resolved, pending, failed, classifyToolError(err), turn)
 }
 
 func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, cause *toolCallError, turn InvocationTurn) (InvocationTurn, error) {

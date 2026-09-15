@@ -176,7 +176,7 @@ func classifyToolError(err error) *toolCallError {
 	case "Tool denied", "Reviewer Tool denied":
 		return permissionDeniedError(err)
 	}
-	return invalidArgument(err.Error(), nil)
+	return &toolCallError{Code: ToolCodeProcessingUncommitted, Message: err.Error(), cause: err}
 }
 
 func processingOutcome(code ToolProcessingCode, call ToolCall, dispatch, message, cause string, fields []ToolFieldIssue) ToolProcessingResult {
