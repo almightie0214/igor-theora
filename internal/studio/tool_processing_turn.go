@@ -148,8 +148,11 @@ func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority 
 			return err
 		}
 	}
-	_, err := s.authorizeTool(ctx, call)
-	return err
+	m, err := s.authorizeTool(ctx, call)
+	if err != nil {
+		return err
+	}
+	return s.authorizeCurrentTemporaryUse(ctx, m, call.Tool)
 }
 
 func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, cause *toolCallError, turn InvocationTurn) (InvocationTurn, error) {

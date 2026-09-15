@@ -166,6 +166,17 @@ func (s *Store) composeAdmittedTools(ctx context.Context, m RunManifest, current
 	return out, nil
 }
 
+func (s *Store) authorizeCurrentTemporaryUse(ctx context.Context, m RunManifest, tool string) error {
+	var material struct{ Tools []string }
+	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {
+		return err
+	}
+	if slices.Contains(material.Tools, tool) || tool == "tool.request" {
+		return nil
+	}
+	return s.temporaryToolUse(ctx, m, tool, func() error { return nil })
+}
+
 func (s *Store) temporaryToolUse(ctx context.Context, m RunManifest, tool string, apply func() error) error {
 	var material struct{ Tools []string }
 	if err := json.Unmarshal(m.Admission.Crew, &material); err != nil {

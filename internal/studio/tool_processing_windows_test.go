@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func nativeFunctionItem(id, callID, name, arguments string) map[string]any {
@@ -304,6 +305,80 @@ func TestInvocationTurnCauseIsTheFailingCall(t *testing.T) {
 func TestInvocationTurnPermissionCauseIsTheFailingCall(t *testing.T) {
 	s, c, first := dispatchNativeStream(t, nativeItemsStream(nativeFunctionItem("f1", "c1", "workspace_read", `{"path":"x"}`), nativeFunctionItem("f2", "c2", "workspace.write", `{"path":"y","content":"z"}`)))
 	assertCauseAttribution(t, first, consumeProcessingTurn(t, s, c, first.Dispatch), ToolCodePermissionDenied)
+}
+
+func TestInvocationTurnRevokedTemporaryDoesNotExecuteSiblings(t *testing.T) {
+	t.Run("revoked", func(t *testing.T) { testRevokedTemporarySibling(t, false) })
+	t.Run("expired", func(t *testing.T) { testRevokedTemporarySibling(t, true) })
+}
+
+func testRevokedTemporarySibling(t *testing.T, expired bool) {
+	t.Helper()
+	s, loop, port := nativeToolsRuntime(t, []string{"workspace.read", "workspace.write", "tool.request"})
+	active, expires := true, time.Now().Add(time.Hour)
+	bindRevocablePatchGrant(t, s, loop, func() bool { return active && expires.After(time.Now()) })
+	c := composeNativeRequest(t, s, loop, port)
+	stream := nativeItemsStream(
+		nativeFunctionItem("f1", "c1", "workspace_write", `{"path":"y","content":"z"}`),
+		nativeFunctionItem("f2", "c2", "workspace_patch", `{"files":[{"path":"p.txt","operation":"create","content":"n"}]}`),
+	)
+	first := dispatchPreparedStream(t, s, c, stream)
+	if expired {
+		expires = time.Now().Add(-time.Second)
+	} else {
+		active = false
+	}
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	assertCauseAttribution(t, first, turn, ToolCodePermissionDenied)
+	m, err := s.Manifest(context.Background(), c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.Admission.Execution.Workspace + string(os.PathSeparator) + "y"); err == nil {
+		t.Fatal("write executed")
+	}
+}
+
+func bindRevocablePatchGrant(t *testing.T, s *Store, loop LoopCommand, live func() bool) {
+	t.Helper()
+	s.BindTemporaryTools(TemporaryToolPort{
+		Request: func(context.Context, RunManifest, string, string, string, string) (TemporaryToolDecision, error) {
+			return TemporaryToolDecision{Grant: "grant", Tool: "workspace.patch", Status: "granted"}, nil
+		},
+		Use: func(_ context.Context, _ RunManifest, _ string, apply func() error) error {
+			if !live() {
+				return errors.New("Tool denied")
+			}
+			return apply()
+		},
+	})
+	call := ToolCall{Lane: loop.Lane, Run: loop.Run, Invocation: "inv", ID: "request", Tool: "tool.request", RequestedTool: "workspace.patch", Reason: "edit existing file", Impact: "assigned workspace"}
+	if _, err := s.DispatchTool(context.Background(), call); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func composeNativeRequest(t *testing.T, s *Store, loop LoopCommand, port ReservationPort) CodexDispatchCommand {
+	t.Helper()
+	ctx := context.Background()
+	firstID := fmt.Sprintf("%s-inv-1", loop.Run)
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: loop.Lane, Run: loop.Run, Invocation: firstID, Dispatch: firstID + "-http"}, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := s.Account(ctx, AccountID(selected.Binding.Route.Account))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := s.ComposeCodexRequest(ctx, loop.Lane, loop.Run, selected, CodexRequestInput{Content: []InvocationContent{{ID: "user", Kind: "text", Role: "user", Text: "review"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: loop.Lane, Run: loop.Run, Checkpoint: "checkpoint", RemainingWork: "work", Request: request})
+	if err != nil || view.Invocation == nil {
+		t.Fatal(err)
+	}
+	return CodexDispatchCommand{Lane: loop.Lane, Run: loop.Run, Selection: selected.ID, Prepared: account, Request: *view.Invocation, ContextView: view.ID}
 }
 
 func assertCauseAttribution(t *testing.T, first DispatchEvidence, turn InvocationTurn, code ToolProcessingCode) {
