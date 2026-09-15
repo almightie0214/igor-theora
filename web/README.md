@@ -79,7 +79,7 @@ Local API preview는 trusted physical resource 입력을 받지 않는 resource-
 
 ## Task 상세 · 과거 Run · 검토 evidence
 
-[`run-detail.js`](run-detail.js)는 Task 코드·제목 아래에 상세정보·작업 로그 두 탭을 제공한다. 상세정보는 Task.Description 원문을 공통 마크다운 렌더러로 표시한 내용이며 작업 로그에는 실행 선택기와 자동 조회되는 연속 출력만 있다. 실행·단계·시도·상태는 드롭다운에서 표시하며 중복 라벨, 호출별 카드와 수동 갱신 조작부는 제공하지 않는다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시한다. 자동 이력 갱신과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
+[`run-detail.js`](run-detail.js)는 Task 코드·제목 아래에 상세정보·작업 로그 두 탭을 제공한다. 상세정보는 Task.Description 원문을 공통 마크다운 렌더러로 표시한 내용이며 작업 로그에는 실행 선택기와 자동 조회되는 연속 출력만 있다. 전체 보기는 같은 Task의 모든 실행·에이전트 로그를 기록 시각 순으로 합치고 실행별 조회도 유지한다. 제목은 닫기 버튼과 같은 상단 행에 표시하고 패널 전체 대신 본문만 스크롤한다. 실행·단계·시도·상태는 드롭다운에서 표시하며 중복 라벨, 호출별 카드와 수동 갱신 조작부는 제공하지 않는다. [`RunDetailController`](run-detail-model.js)는 `/api/execution/query`의 Flow 이력을 Task로 필터링하고 Studio 이력을 exact Goal/Task/NodeRun/Node로 연결한다. `LatestRun` 일치만 현재로 표시한다. 자동 이력 갱신과 같은 Task의 목록 갱신은 명시적으로 선택한 과거 Run을 유지한다. Task/Run/Agent 전환은 늦은 응답을 폐기하고 이전 evidence를 먼저 비운다. Owner 부분 실패·revision 불일치는 정상 빈 이력이나 성공으로 해석하지 않는다.
 
 상세 API는 기존 session/Origin/Project fence 아래의 read-only POST다. 공통 identity는 `{Project, Goal, Run}`이며 Agent 조회에는 `Agent`와 `Limit`(1–100)을 추가한다. Browser가 Lane·Room·파일 경로를 지정하지 않는다.
 

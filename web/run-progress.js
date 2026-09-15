@@ -52,15 +52,19 @@ export function createProgressView(model, identity) {
     for (const event of model.agent?.Events || []) {
       const match = /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '');
       if (!match && ['invocation', 'usage'].includes(event.Kind)) continue;
-      const key = match ? match[1] : `event:${event.Sequence}`;
+      const key = JSON.stringify([event.Run, match ? match[1] : `event:${event.Sequence}`]);
       let entry = entries.get(key);
       if (!entry) {
         const host = text('div');
-        entry = { host, dispatch: match?.[1], time: event.RecordedAt || '', revision: 0, loaded: 0, pending: true, signature: '' };
+        entry = { host, agent: event.Run, speaker: event.Executor, dispatch: match?.[1], time: event.RecordedAt || '', revision: 0, loaded: 0, pending: true, signature: '' };
         entries.set(key, entry); viewport.append(host);
         if (!match) { notice(host, eventLabel(event), false, { time: entry.time, speaker: 'Studio' }); entry.pending = false; }
       }
       entry.revision = Math.max(entry.revision, event.Sequence);
+    }
+    if (model.pages) {
+      const ordered = [...entries.values()].sort((a, b) => a.time.localeCompare(b.time));
+      ordered.forEach((entry, index) => { if (viewport.children[index + 1] !== entry.host) viewport.insertBefore(entry.host, viewport.children[index + 1] || null); });
     }
     empty.hidden = entries.size > 0;
     position();
@@ -76,14 +80,14 @@ export function createProgressView(model, identity) {
       for (const entry of dispatches) {
         if (!visible() || model.loading) return;
         if (entry.loaded === entry.revision && !entry.pending && entry !== dispatches.at(-1)) continue;
-        await model.openLog(entry.dispatch, true);
+        await model.openLog(entry.dispatch, true, entry.agent);
         if (!visible() || model.error) return;
         const log = model.log;
         if (!log || log.Dispatch !== entry.dispatch) continue;
         const signature = JSON.stringify(log);
         if (signature !== entry.signature) {
           const opened = [...entry.host.querySelectorAll('details')].map(d => d.open);
-          entry.host.replaceChildren(); renderLog(entry.host, log, { time: entry.time, speaker: model.agent?.Executor || '에이전트' });
+          entry.host.replaceChildren(); renderLog(entry.host, log, { time: entry.time, speaker: entry.speaker || model.agent?.Executor || '에이전트' });
           entry.host.querySelectorAll('details').forEach((d, i) => { if (i < opened.length) d.open = opened[i]; });
           entry.signature = signature;
         }

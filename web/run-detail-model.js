@@ -1,6 +1,7 @@
 import { recoveryStore } from './recovery-store.js';
 import { stageLabel, nodeStage } from './task-graph-model.js';
 import { runStatus, runDiagnostics } from './task-graph-model.js';
+import { ALL_RUNS, RunOverview } from './run-overview.js';
 
 export function runLabel(run, projection) {
   const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data?.Runtime?.Nodes?.[run.Node]?.LatestRun === run.Run;
@@ -15,6 +16,7 @@ export function runLabel(run, projection) {
 export class RunDetailController {
   constructor(project, goal, task, graph, api, changed = () => {}) {
     Object.assign(this, { project, goal, task, graph, api, changed, runs: [], agents: [], selected: '', agentID: '', error: '', generation: 0 });
+    this.overview = new RunOverview(this);
     this.recovery = recoveryStore('run-selection', JSON.stringify([project,goal,task]));
     try { const saved = this.recovery.read(); if (saved) { this.selected = saved.selected || ''; this.agentID = saved.agentID || ''; } } catch {}
   }
@@ -40,6 +42,7 @@ export class RunDetailController {
         this.selected = (latest.find(run => run.State === 'running') || waiting || latest.find(run => run.State === 'suspended') || latest.at(-1) || this.runs.at(-1))?.Run || '';
       }
       const selected = this.runs.find(run => run.Run === this.selected);
+      if (this.selected === ALL_RUNS) { this.agents = []; this.changed(); return; }
       if (background && selected && this.detail && this.agent && next.Studio?.Status === 'ok') {
         this.agents = (next.Studio.Data.Runs || []).filter(a => a.NodeRun === selected.Run && a.Goal === this.goal && a.Task === this.task && a.Node === selected.Node);
         if (!this.agents.some(a => a.ID === this.agentID)) await this.select(this.selected);
@@ -50,6 +53,11 @@ export class RunDetailController {
     finally { if (version === this.generation) { this.loading = false; this.changed(); } }
   }
   async select(id) {
+    if (id === ALL_RUNS) {
+      this.generation++; this.selected = id; this.agentID = ''; this.agents = [];
+      this.detail = this.agent = this.log = null; this.loading = false; this.error = '';
+      this.persistSelection(); this.changed(); return;
+    }
     const run = this.runs.find(run => run.Run === id);
     if (!run) return;
     const version = ++this.generation;

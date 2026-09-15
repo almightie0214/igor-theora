@@ -16,6 +16,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     const api = async (route, q) => {
       if (window.readerFail) throw Error('HTTP 401');
       if (route === '/api/run/agent/query' && window.readerDelay) { window.readerDelay=false; await new Promise(resolve => window.readerRelease=resolve); }
+      if (route === '/api/run/agent/query' && window.readerSlow && q.After === 0) await new Promise(resolve => setTimeout(resolve, 1700));
       if (route === '/api/execution/query') return { ObservedAt: '2026-09-11T10:00:00Z', Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle }, Tasks: { t: 'active' }, Nodes: { review: { LatestRun: 'current', RunState: 'running' } }, Frontier: { Nodes: { review: { Task: 't', State: 'running' } } } }, Scope: { Revision: 1, Members: [{ Goal: 'g', Task: 't' }] }, Runs: runs } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-' + r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review' })) } } };
       if (route === '/api/run/query') return { Project: 'reader', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 2, RemainingWork: '검토 지적사항 수정', Artifacts: [{ Binding: { Type: 'flow.development.review_result' }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '응답 유실 확인', Path: 'web/view.js', StartLine: 4, EndLine: 5, Detail: '같은 명령의 접수 결과를 조회하세요.' }] } }] };
       if (route === '/api/run/agent/query') return { Manifest: { ID: q.Agent, NodeRun: q.Run, Goal: 'g', Task: 't', Node: 'review' }, Events: Array.from({length: readerCount}, (_, i) => ({ Run: q.Agent, Sequence: i + 1, Kind: 'invocation', Reference: 'dispatch/d' + i + '/response' })).filter(e => e.Sequence > q.After), Next: readerCount, More: false };
@@ -73,6 +74,14 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await evaluate('readerFail=false; readerDispose(); document.querySelector("#app").replaceChildren(); readerDispose=readerMount()');
   await wait('document.querySelectorAll(".progress-log .readable-output").length === 50');
   assert.equal(await evaluate('document.querySelector("#run-tab-1").getAttribute("aria-selected")'), 'true');
+  await evaluate('window.readerSlow=true; document.querySelector("[data-run]").value="@all"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
+  await wait('document.querySelectorAll(".progress-log .readable-output").length === 100');
+  assert.match(await evaluate('document.querySelector(".progress-log").textContent'), /old d0/);
+  assert.match(await evaluate('document.querySelector(".progress-log").textContent'), /current d0/);
+  await evaluate('window.readerSlow=false');
+  await evaluate('readerDispose(); document.querySelector("#app").replaceChildren(); readerDispose=readerMount()');
+  await wait('document.querySelectorAll(".progress-log .readable-output").length === 100');
+  assert.equal(await evaluate('document.querySelector("[data-run]").value'), '@all');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   const shot = await command('Page.captureScreenshot', { captureBeyondViewport: true });

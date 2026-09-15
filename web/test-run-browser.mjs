@@ -45,13 +45,17 @@ export async function testRunBrowser(evaluate, command) {
   const wait = async expression => { for (let i=0;i<200;i++) { if (await evaluate(expression)) return; await new Promise(r=>setTimeout(r,20)); } assert.fail(expression); };
   await wait('!!document.querySelector("[data-task=t]")');
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
-  await wait('document.querySelector("[data-run]")?.options.length === 3');
+  await wait('document.querySelector("[data-run]")?.options.length === 4');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".run-detail [role=tab]")].map(e => e.textContent)'), ['상세정보', '작업 로그']);
   assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
   await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change")); document.querySelector("#run-tab-1").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("private HTML is text")');
+  assert.equal(await evaluate('var p=document.querySelector(".detail-area"); p.scrollHeight <= p.clientHeight'), true);
+  assert.equal(await evaluate('var h=document.querySelector(".task-detail-title").getBoundingClientRect(), c=document.querySelector("[data-close-detail]").getBoundingClientRect(); Math.abs(h.top-c.top)<16'), true);
+  const desktopShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(process.env.TASK_TMP, 'task-detail-desktop.png'), Buffer.from(desktopShot.data, 'base64'));
   assert.match(await evaluate('document.querySelector("[data-run]").selectedOptions[0].textContent'), /과거/);
   assert.equal(await evaluate('document.querySelector("[data-panel] script")'), null);
   assert.equal(await evaluate('document.querySelector("[data-results], [data-notes], [data-run-identity], [data-refresh-runs], .progress-log > details")'), null);
@@ -64,7 +68,7 @@ export async function testRunBrowser(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await evaluate('document.querySelector("[data-refresh]").click()');
-  await wait('document.querySelector("[data-run]")?.options.length === 3 && !document.querySelector("[data-run]").disabled');
+  await wait('document.querySelector("[data-run]")?.options.length === 4 && !document.querySelector("[data-run]").disabled');
   assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'old');
   assert.equal(await evaluate('detailCalls.every(([r])=>r.endsWith("/query"))'), true);
   assert.equal(await evaluate('["/api/execution/query", "/api/run/query", "/api/run/agent/query", "/api/run/log/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
