@@ -1,11 +1,11 @@
-export const emptyTask = () => ({ Title: '', Content: '', Predecessors: [] });
+export const emptyTask = (content = '') => ({ Title: '', Content: content, Predecessors: [] });
 const sizeError = () => ({ Field: 'Tasks', Message: '전체 입력이 너무 큽니다. 작업 내용이나 작업 수를 줄인 뒤 다시 확인하세요.' });
 
 // Only user text and the exact registration retry are stored, never credentials.
 // The API closure follows authentication renewal for the same Project.
 export class GoalAuthoring {
   constructor(project, api, changed, accepted, storage = sessionStorage) {
-    Object.assign(this, { project, api, changed, accepted, storage, busy: false, templates: [], errors: [], message: '' });
+    Object.assign(this, { project, api, changed, accepted, storage, busy: false, templates: [], errors: [], message: '', seedTaskTemplate: true });
     this.storageKey = `theora.goal-draft:${project}`;
     this.state = 'editing';
     this.draft = { Project: project, RegistrationKey: '', Title: '', Description: '', Template: '', Tasks: [emptyTask()] };
@@ -13,12 +13,15 @@ export class GoalAuthoring {
       const saved = JSON.parse(storage.getItem(this.storageKey) || 'null');
       if (saved?.draft?.Project === project && Array.isArray(saved.draft.Tasks) && saved.draft.Tasks.length) {
         this.draft = saved.draft;
+        this.seedTaskTemplate = false;
         this.state = ['pending', 'accepted'].includes(saved.state) ? 'pending' : 'editing';
         if (this.state === 'pending') this.message = '이전 등록 결과가 미확정입니다. 같은 등록의 결과를 확인하세요.';
       }
     } catch { this.message = '저장한 초안을 읽지 못했습니다. 이 화면을 닫기 전에 내용을 보관하세요.'; }
   }
   get locked() { return this.busy || this.state === 'pending' || this.state === 'accepted'; }
+  taskContentTemplate() { return this.templates.find(t => t.ID === this.draft.Template)?.TaskContentTemplate || ''; }
+  newTask() { return emptyTask(this.taskContentTemplate()); }
   save() {
     try { this.storage.setItem(this.storageKey, JSON.stringify({ draft: this.draft, state: this.state })); return true; }
     catch { this.message = '초안을 저장할 수 없습니다. 브라우저 저장 공간을 확인하세요. 등록은 아직 보내지 않았습니다.'; return false; }
@@ -33,6 +36,11 @@ export class GoalAuthoring {
       this.templates = result.Templates;
       if (!this.draft.RegistrationKey) this.draft.RegistrationKey = result.RegistrationKey;
       if (!this.draft.Template) this.draft.Template = result.Templates[0]?.ID || '';
+      const template = this.taskContentTemplate();
+      if (template && this.seedTaskTemplate) {
+        this.draft = { ...this.draft, Tasks: this.draft.Tasks.map(task => task.Content.trim() ? task : { ...task, Content: template }) };
+        this.seedTaskTemplate = false;
+      }
       this.save();
     } catch { this.message = '작업 방식을 불러오지 못했습니다. 연결을 확인한 뒤 다시 불러오세요.'; }
     finally { this.busy = false; this.changed(); }
@@ -86,6 +94,7 @@ export class GoalAuthoring {
   }
   async newDraft() {
     if (this.busy || this.state === 'pending') return;
+    this.seedTaskTemplate = true;
     this.draft = { Project: this.project, RegistrationKey: '', Title: '', Description: '', Template: '', Tasks: [emptyTask()] };
     this.state = 'editing'; this.errors = []; this.message = ''; this.save();
     await this.load();

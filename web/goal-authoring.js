@@ -1,4 +1,4 @@
-import { GoalAuthoring, emptyTask } from './goal-authoring-model.js';
+import { GoalAuthoring } from './goal-authoring-model.js';
 
 export function mountGoalAuthoring(root, refreshed) {
   const panel = document.createElement('section');
@@ -61,7 +61,7 @@ export function mountGoalAuthoring(root, refreshed) {
         const label = textElement('label', caption); label.htmlFor = id;
         const input = document.createElement(tag); input.id = id; input.dataset.field = field; input.value = task[key]; input.required = true;
         input.maxLength = key === 'Title' ? 200 : 20000;
-        if (tag === 'textarea') input.rows = 3;
+        if (tag === 'textarea') input.rows = 10;
         input.addEventListener('input', () => {
           task[key] = input.value; model.edit(); clearErrors(); renderState();
           if (key === 'Title') renderDependencies();
@@ -151,7 +151,7 @@ export function mountGoalAuthoring(root, refreshed) {
   find('[data-close-authoring]').addEventListener('click', () => { find('[data-authoring-body]').close(); find('[data-authoring-body]').hidden = true; find('[data-open-authoring]').focus(); });
   find('[data-add-task]').addEventListener('click', () => {
     if (!model || model.locked) return;
-    model.draft.Tasks.push(emptyTask()); model.edit(); renderTasks(); renderState();
+    model.draft.Tasks.push(model.newTask()); model.edit(); renderTasks(); renderState();
     find(`[data-field="Tasks.${model.draft.Tasks.length - 1}.Title"]`).focus();
   });
   find('[data-goal-authoring]').addEventListener('submit', async e => {

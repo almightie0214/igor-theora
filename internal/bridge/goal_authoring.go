@@ -29,6 +29,31 @@ type GoalDraftTask struct {
 	Predecessors []int
 }
 
+const developmentTaskContentTemplate = `## 목표
+
+[이 작업이 끝나면 달라지는 결과]
+
+## 입력과 제약
+
+- [사용할 자료, 인터페이스와 지켜야 할 제약]
+
+## 기대 산출물
+
+- [코드, 문서, 설정 또는 다른 산출물]
+
+## 완료 조건
+
+- [관찰 가능한 완료 조건]
+
+## 검증
+
+- 명령 또는 시나리오:
+- 통과 증거:
+
+## 범위 밖
+
+- [이번 작업에서 하지 않을 것]`
+
 type AuthoringFieldError struct {
 	Field   string
 	Message string
@@ -83,6 +108,9 @@ func validateGoalDraft(c GoalDraft) []AuthoringFieldError {
 		field := fmt.Sprintf("Tasks.%d", i)
 		out = append(out, authoringTextError(field+".Title", task.Title, 200, true)...)
 		out = append(out, authoringTextError(field+".Content", task.Content, 20000, true)...)
+		if strings.TrimSpace(task.Content) == strings.TrimSpace(developmentTaskContentTemplate) {
+			out = append(out, AuthoringFieldError{field + ".Content", "작업 명세 골격의 항목을 채우세요."})
+		}
 		out = append(out, authoringDependencyErrors(c.Tasks, i)...)
 	}
 	return out

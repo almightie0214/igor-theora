@@ -83,6 +83,7 @@ func TestGoalAuthoringFieldErrors(t *testing.T) {
 	}{
 		{"title", "Title", func(c *GoalDraft) { c.Title = " " }},
 		{"content", "Tasks.1.Content", func(c *GoalDraft) { c.Tasks[1].Content = "" }},
+		{"content template", "Tasks.0.Content", func(c *GoalDraft) { c.Tasks[0].Content = developmentTaskContentTemplate }},
 		{"unknown", "Tasks.3.Predecessors", func(c *GoalDraft) { c.Tasks[3].Predecessors = []int{8} }},
 		{"self", "Tasks.0.Predecessors", func(c *GoalDraft) { c.Tasks[0].Predecessors = []int{0} }},
 		{"cycle", "Tasks.0.Predecessors", func(c *GoalDraft) { c.Tasks[0].Predecessors = []int{3} }},
@@ -115,9 +116,9 @@ func TestGoalAuthoringAuthorityAndCatalog(t *testing.T) {
 	w := localRequest(t, api, token, "/api/authoring/templates", localQuery{Project: "project"})
 	var catalog struct {
 		RegistrationKey string
-		Templates       []struct{ ID string }
+		Templates       []struct{ ID, TaskContentTemplate string }
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || len(catalog.RegistrationKey) != 64 || len(catalog.Templates) != 1 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || len(catalog.RegistrationKey) != 64 || len(catalog.Templates) != 1 || !strings.Contains(catalog.Templates[0].TaskContentTemplate, "## 완료 조건") {
 		t.Fatal(w.Body.String())
 	}
 	if _, errors := authorGoal(GoalDraft{Project: "project", RegistrationKey: catalog.RegistrationKey, Template: catalog.Templates[0].ID, Title: "단일 작업", Tasks: []GoalDraftTask{{Title: "A", Content: "구현"}}}, "repo/main", "policy-v1"); len(errors) != 0 {

@@ -11,7 +11,7 @@ export async function testGoalAuthoringBrowser(evaluate, command, scratch) {
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); authorCalls.push([route, body]);
       let out = { Project: 'author-project', Goals: [] };
-      if (route.endsWith('/templates')) out = { RegistrationKey: 'ab'.repeat(32), Templates: [{ ID: 'development', Label: '개발 작업', Description: '구현 → 검사 → 리뷰. 실행은 별도로 승인합니다.' }] };
+      if (route.endsWith('/templates')) out = { RegistrationKey: 'ab'.repeat(32), Templates: [{ ID: 'development', Label: '개발 작업', Description: '구현 → 검사 → 리뷰. 실행은 별도로 승인합니다.', TaskContentTemplate: '## 목표\\n\\n[결과]\\n\\n## 완료 조건\\n\\n- [조건]\\n\\n## 검증\\n\\n- 명령 또는 시나리오:' }] };
       if (route.endsWith('/preview')) out = { RegistrationKey: body.RegistrationKey, Errors: body.Tasks[0].Predecessors.length ? [{ Field: 'Tasks.0.Predecessors', Message: '서로를 기다리는 순환 관계입니다.' }] : [] };
       if (route.endsWith('/publish')) { if (authorLost) throw Error('lost'); out = { RegistrationKey: body.RegistrationKey, Receipt: { GoalID: 'goal', Graph: { ID: 'graph' } } }; }
       return { ok: true, json: async () => out };
@@ -25,6 +25,7 @@ export async function testGoalAuthoringBrowser(evaluate, command, scratch) {
     assert.fail(expr);
   };
   await wait('document.querySelector("#goal-template").options.length === 1');
+  assert.match(await evaluate('document.querySelector(\'[data-field="Tasks.0.Content"]\').value'), /## 완료 조건/);
   await evaluate(`(() => {
     window.authorInput = (field, value) => { const el = document.querySelector('[data-field="'+field+'"]'); el.value = value; el.dispatchEvent(new Event('input')); };
     authorInput('Title', '새 제품 출시'); authorInput('Description', '네 작업을 연결합니다.');

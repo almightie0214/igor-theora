@@ -4,6 +4,12 @@
 
 상세하고 수치적인 구조 정본은 [`docs/code-structure-policy.md`](docs/code-structure-policy.md)이며, 장기 Agent 실행의 예산 정본은 [`docs/agent-run-budget.md`](docs/agent-run-budget.md)다.
 
+## 지시문과 Task 입력
+
+- 이 파일에는 모든 저장소 작업에 항상 적용해야 하고, 빠지면 실제 오류가 생기는 불변식만 둔다. 특정 역할·subsystem·작업 방식의 상세 절차는 해당 `agent.md`, Skill과 `docs/` 정본에서 필요할 때 읽으며 같은 설명을 이 파일에 복제하지 않는다.
+- Task 명세는 [공통 Task 명세 골격](docs/bridge-and-goal-authoring.md#공통-task-명세-골격)의 목표·입력과 제약·기대 산출물·완료 조건·검증·범위 밖 항목을 사용한다. 항목을 적용할 수 없으면 억지 내용을 만들지 말고 이유를 적는다.
+- 검증, 상태와 결정은 한 정본에 기록하고 다른 표면에는 링크한다. Agent의 계획이나 완료 주장은 owner의 receipt, 실제 source와 실행 evidence를 대신하지 않는다.
+
 ## 저장소 방향
 
 - Igor Theora는 기존 Auto Relay, Igor-sir 또는 Igor-Thrago의 compatibility layer가 아니다.
@@ -21,7 +27,6 @@
 - Git commit, 실행 ID/epoch, 동시성 CAS와 외부 provider가 제공하는 model/catalog 식별자는 계약 버전 관리와 구분한다. 이런 식별자를 내부 하위 호환 계층을 유지하는 근거로 사용하지 않는다.
 - 현행 STATUS·acceptance·완료 판정은 현재 계약과 해당 source의 검증 결과를 기준으로 한다. 대체된 계약의 실패를 현재 실패로 누적하거나 계속 해결해야 할 항목으로 자동 유지하지 않는다. 필요한 과거 근거는 Git 이력 또는 당시 commit에 연결한 별도 자료로 남기며, 현행 문서에 상세 실패 원문을 계속 복제하지 않는다.
 - 과거 테스트 실패 기록과 현재 실제로 남아 있는 미정산 호출·자원 상태는 구분한다. 후자는 현재 lifecycle owner가 관리할 상태이며, 구버전 실행 호환성을 유지할 이유는 아니다.
-- Reviewer는 개발 단계의 불필요한 계약 revision·버전별 호환 분기·migration 유지 및 추가를 blocking finding으로 다룬다. 과거 문서·리뷰·fixture가 호환성 유지를 요구하더라도 이 최신 계약이 우선한다.
 
 ## 소유권 불변
 
@@ -55,7 +60,13 @@
 
 - Planner는 하드 상한을 넘길 가능성이 있는 작업을 소유권과 visible behavior 기준으로 나눈다.
 - Implementer와 Fixer는 변경 뒤 구조 budget을 확인하고 위반을 숨기기 위해 파일만 쪼개지 않는다.
-- Reviewer는 하드 상한, lifecycle owner 중복, god object, cross-subsystem direct write와 무의미한 분할을 blocking finding으로 다룬다.
+
+## Code Review Rules
+
+- 현재 Task 명세·수용 조건, 현재 설계 정본과 exact candidate를 검토한다. 이전 candidate의 pass나 대체된 계약의 실패를 재사용하지 않는다.
+- 불필요한 계약 revision·호환 분기·migration, 구조 hard 상한 위반, lifecycle owner 중복, god object, cross-subsystem direct write와 무의미한 분할은 blocking finding이다.
+- 정확성이나 명시된 요구에 영향을 주는 재현 가능한 문제만 actionable finding으로 보고한다. 취향, 범위 밖 개선과 장래 아이디어는 blocking finding으로 만들지 않는다.
+- 실행하지 않은 검사와 확인하지 않은 동작을 검증 근거로 주장하지 않는다. 구현자의 설명은 직접 대조할 입력이며 독립 evidence가 아니다.
 
 ## Agent Run 진행과 예산
 

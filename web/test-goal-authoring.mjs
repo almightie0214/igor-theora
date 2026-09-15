@@ -3,17 +3,29 @@ import { GoalAuthoring } from './goal-authoring-model.js';
 const data = new Map();
 const storage = { getItem: k => data.get(k), setItem: (k,v) => data.set(k,v) };
 const key = 'ab'.repeat(32);
+const taskTemplate = '## 목표\n\n[결과]\n\n## 완료 조건\n\n- [조건]\n\n## 검증\n\n- 명령 또는 시나리오:';
 const calls = [];
 let failure = true, refreshed = 0;
 const api = async (route, body) => {
   calls.push([route, structuredClone(body)]);
-  if (route.endsWith('templates')) return { RegistrationKey: key, Templates: [{ ID: 'development', Label: '개발 작업' }] };
+  if (route.endsWith('templates')) return { RegistrationKey: key, Templates: [{ ID: 'development', Label: '개발 작업', TaskContentTemplate: taskTemplate }] };
   if (route.endsWith('preview')) return { RegistrationKey: key, Errors: [] };
   if (failure) throw Error('lost response after commit');
   return { RegistrationKey: key, Receipt: { GoalID: 'goal', Graph: { ID: 'graph' } } };
 };
 let model = new GoalAuthoring('project', api, () => {}, () => refreshed++, storage);
+const blankDraft = model.draft;
 await model.load();
+assert.equal(model.draft.Tasks[0].Content, taskTemplate);
+assert.notEqual(model.draft, blankDraft, 'catalog seeding must trigger a task rerender');
+assert.equal(model.newTask().Content, taskTemplate, 'added tasks use the same catalog template');
+data.set('theora.goal-draft:saved', JSON.stringify({ state: 'editing', draft: {
+  Project: 'saved', RegistrationKey: '', Title: 'saved', Description: '', Template: 'development',
+  Tasks: [{ Title: 'blank', Content: '', Predecessors: [] }, { Title: 'written', Content: 'keep me', Predecessors: [] }]
+} }));
+const restored = new GoalAuthoring('saved', api, () => {}, () => {}, storage);
+await restored.load();
+assert.deepEqual(restored.draft.Tasks.map(task => task.Content), ['', 'keep me'], 'loading preserves saved task text exactly');
 model.draft.Title = 'goal'; model.draft.Tasks[0] = { Title: 'A', Content: 'body', Predecessors: [] }; model.edit();
 await model.preview();
 assert.equal(model.state, 'review');

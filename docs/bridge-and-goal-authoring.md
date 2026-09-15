@@ -266,6 +266,39 @@ Implement
 → Publish Integration
 ```
 
+### 공통 Task 명세 골격
+
+Form, API와 향후 Design Room은 `/api/authoring/templates`가 반환하는 같은 `TaskContentTemplate`을 사용한다. 이 골격은 `GoalDraftTask.Content`의 사람이 읽는 명세 형식이며 별도 lifecycle이나 schema revision이 아니다. Browser는 새 작업에 골격을 채우고, 채우지 않은 원문 그대로는 preview와 publish가 거부된다. 기존 자유 텍스트를 자동 변환하거나 과거 draft를 보정하지 않는다.
+
+```markdown
+## 목표
+
+[이 작업이 끝나면 달라지는 결과]
+
+## 입력과 제약
+
+- [사용할 자료, 인터페이스와 지켜야 할 제약]
+
+## 기대 산출물
+
+- [코드, 문서, 설정 또는 다른 산출물]
+
+## 완료 조건
+
+- [관찰 가능한 완료 조건]
+
+## 검증
+
+- 명령 또는 시나리오:
+- 통과 증거:
+
+## 범위 밖
+
+- [이번 작업에서 하지 않을 것]
+```
+
+완료 조건은 Agent의 자기 보고가 아니라 test, build, 구조 gate, 실제 사용 시나리오 또는 owner receipt로 판정할 수 있게 적는다. 검증은 먼저 가장 작은 정식 경로를 지정하고, 전체 suite나 반복 검사는 변경 범위와 실패 근거가 요구할 때만 추가한다. 적용할 수 없는 항목은 삭제하거나 이유를 적으며 허구의 입력·증거를 채우지 않는다.
+
 ## Publish 경계
 
 Agent가 만든 Goal/Task Draft는 정본이 아니다.
