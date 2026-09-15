@@ -2,6 +2,11 @@
 
 > 상태: 초기 architecture authority
 
+응답 처리·중단·효과/계량/현재 실행권의 공통 의미와 전환은
+[단일 실행·복구 계약](execution-recovery-contract.md)을 따른다. #344의 Tool 처리·정의,
+#345의 Role 제출 교정·공통 중단, #346–347의 retry/fence, #348의 briefing은 해당 구현 PR에서
+현재 owner 경로를 전환한다. #343은 아래 Crew/Studio 소유권과 현재 Role 주입 계약을 변경하지 않는다.
+
 Crew는 **누가 어떤 역할·기술·권한으로 일하는가**를 관리하고, Studio는 **그 Agent가 어떤 Room, context, model, Tool과 workspace로 실제 작업하는가**를 관리한다.
 
 ```text
@@ -68,6 +73,8 @@ Skill Author
 ```
 
 모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 B6의 integration conflict를 다루는 최소 Maestro Conductor가 필요하다. 사용자 Design Room의 Facilitator와 일반 incident 역할 확장은 각각 C3/C4에서 연결한다.
+현재 Conductor의 좁은 conflict·같은 Task prerequisite 계약은 [역할 원문](../roles/maestro-conductor/agent.md)을
+따른다. 이번 재설계의 일반 Conductor 연결 시점은 #351이며 현재 역할에 그 권한을 미리 주입하지 않는다.
 
 독립 Reviewer는 Flow가 정식 Review Node에 배정하는 Agent이며 Implementer의 sub-agent가 아니다. 회사의 증원 승인·Coordinator 판단·재위임은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)으로 분리한다. 해당 기능 없이도 bootstrap의 독립 review와 병렬 Task 실행은 제공한다.
 
@@ -173,8 +180,9 @@ Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호
 | Improvement Analyst | execution evidence read, proposal/issue submit |
 | Maestro Conductor (bootstrap) | incident/workspace read, diff, structured repair proposal |
 
-최소 Conductor는 [Crew 계약](crew-conductor.md)에 따라 분석과 제안만 수행한다. Graph revision,
-task supersede/prerequisite는 일반 incident 확장 경계이며 bootstrap Agent Tool 권한이 아니다.
+최소 Conductor는 [Crew 계약](crew-conductor.md)에 따라 분석과 제안만 수행한다.
+현재 같은 Task prerequisite 설계도 승인된 입력의 제안이며 Graph write 권한이 아니다.
+일반 Task supersede/Graph redesign도 Agent Tool로 자가 승인하지 않는다.
 
 Integration과 merge는 일반 Agent Tool로 노출하지 않는다. Flow가 Prepare/Publish Integration Node를 결정하고 Studio의 internal Git executor를 호출한다. Maestro는 conflict 복구를 지휘하며 target ref를 직접 수정하거나 Reviewer pass를 발급하지 않는다.
 
@@ -359,7 +367,7 @@ Provider-specific failure는 stable outcome class로 normalize해 Flow에 반환
 
 B4부터 Studio는 매 Model Invocation의 실제 route를 resolve한 뒤 해당 provider/account의 opaque resource key로 Flow의 호출 예약을 확보한다. HTTP dispatch 직전에 origin/Run·invocation identity·resource key·epoch/token binding을 확인하며, 예약이 없거나 실제 route와 다르면 요청을 보내지 않는다. Initial route 선택, failover, resume와 account/model 변경 모두 같은 경계를 따른다.
 
-계정 A의 자리가 없으면 허용된 route여도 `capacity_wait`로 대기한다. 기존 계정 예약을 새 계정 호출에 재사용하지 않으며 이전 호출의 종료/effect가 불명확하면 예약을 반환하거나 같은 작업을 blind replay하지 않는다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
+계정 A의 자리가 없으면 허용된 route여도 `capacity_wait`로 대기한다. 기존 계정 예약을 새 계정 호출에 재사용하지 않는다. 현재 허용된 model-only 소비 포기와 원격 종료 확인의 구분은 [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)를 따른다. 로컬 점유 반환을 원격 종료·usage 확정으로 취급하지 않으며 실제 unknown Tool/process/Git 효과를 blind replay하지 않는다. 새 호출은 항상 현재 admission과 새 예약이 필요하다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
 
 예약·해제·중복 dispatch·unknown-effect quarantine의 정본과 B4/B5 fixture는 [호출 route와 자원 예약](graph-execution.md#호출-route와-자원-예약)을 따른다. Studio가 별도 authoritative capacity counter나 숨은 retry scheduler를 만들지 않는다. Route 권한·예산 검증과 capacity 검증은 모두 필요하다.
 
