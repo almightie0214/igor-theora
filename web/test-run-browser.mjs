@@ -21,8 +21,7 @@ export async function testRunBrowser(evaluate, command) {
       if (route === '/api/flow/runtime/query') return { Snapshot: { Bundle: bundle }, Frontier: { Nodes: {} }, Nodes: {} };
       if (route === '/api/execution/query') return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs, Runtime: { Snapshot: { Bundle: bundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } } };
       if (route === '/api/run/query') return { Project: 'p', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 3, Artifacts: [{ Binding: { ID: 'findings-'+q.Run, Type: 'flow.development.review_result', ProducerRun: q.Run }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '<img src=x onerror=alert(1)>', Path: 'web/example.js', StartLine: 2, EndLine: 3, Detail: 'Fix the missing result' }], Commit: 'M-'+q.Run } }] };
-      if (route === '/api/run/agent/query') return { Manifest: { ID: q.Agent, NodeRun: q.Run, Goal: 'g', Task: 't', Node: 'review' }, Executor: 'reviewer', Ordinal: 1, Review: { ImplementationCommit: 'C-'+q.Run, Head: 'H-'+q.Run, Commit: 'M-'+q.Run }, Events: [{ Sequence: 1, Run: q.Agent, Kind: 'invocation', Invocation: 'dispatch-'+q.Run, Reference: 'dispatch/dispatch-'+q.Run+'/response' }], More: false, Next: 1 };
-      if (route === '/api/run/log/query') return { Run: q.Agent, Dispatch: q.Dispatch, Response: true, NoDispatch: window.detailNoDispatch || false, Result: window.detailNoDispatch ? null : { invocation: q.Dispatch }, Events: [{ id: 'event-old', kind: 'content', content: { role: 'assistant', text: '<script>private HTML is text</script>' } }] };
+      if (route === '/api/run/logs/query') return {Pages:q.Sources.map(source=>({Manifest:{ID:source.Agent,NodeRun:source.Run,Goal:'g',Task:'t',Node:'review'},Executor:'reviewer',Next:1,More:false,Refreshed:source.Refresh.length,Events:source.After?[]:[{Sequence:1,Run:source.Agent,Reference:'dispatch/dispatch-'+source.Run+'/response'}],Logs:[{Run:source.Agent,Dispatch:'dispatch-'+source.Run,Response:true,NoDispatch:window.detailNoDispatch||false,Result:window.detailNoDispatch?null:{invocation:source.Run},Events:[{id:'event-old',kind:'content',content:{role:'assistant',text:'<script>private HTML is text</script>'}}]}]}))};
       if (route === '/api/run/messages/submit') {
         const receipt = { Sequence: 1, Run: q.Agent, Command: q.Command, Kind: q.Kind, Body: q.Body, State: 'rejected', Reason: 'run_closed' };
         window.messageReceipt = receipt;
@@ -42,7 +41,7 @@ export async function testRunBrowser(evaluate, command) {
     document.querySelector('#task-bearer').value = 'detail-fixture';
     document.querySelector('[data-connect]').requestSubmit();
   })()`);
-  const wait = async expression => { for (let i=0;i<200;i++) { if (await evaluate(expression)) return; await new Promise(r=>setTimeout(r,20)); } assert.fail(expression); };
+  const wait = async expression => { for (let i=0;i<200;i++) { if (await evaluate(expression)) return; await new Promise(r=>setTimeout(r,20)); } assert.fail(expression + " " + await evaluate('document.querySelector(".run-detail")?.textContent')); };
   await wait('!!document.querySelector("[data-task=t]")');
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3');
@@ -50,9 +49,13 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
-  await evaluate('document.querySelector("[data-run]").value="old"; document.querySelector("[data-run]").dispatchEvent(new Event("change")); document.querySelector("#run-tab-1").click()');
+  await evaluate('document.querySelector("[data-run]").value="attempt:1"; document.querySelector("[data-run]").dispatchEvent(new Event("change")); document.querySelector("#run-tab-1").click()');
   await wait('document.querySelector("[data-panel]").textContent.includes("private HTML is text")');
-  assert.match(await evaluate('document.querySelector("[data-run]").selectedOptions[0].textContent'), /과거/);
+  assert.equal(await evaluate('var p=document.querySelector(".detail-area"); p.scrollHeight <= p.clientHeight'), true);
+  assert.equal(await evaluate('var h=document.querySelector(".task-detail-title").getBoundingClientRect(), c=document.querySelector("[data-close-detail]").getBoundingClientRect(); Math.abs(h.top-c.top)<16'), true);
+  const desktopShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(process.env.TASK_TMP, 'task-detail-desktop.png'), Buffer.from(desktopShot.data, 'base64'));
+  assert.match(await evaluate('document.querySelector("[data-run]").selectedOptions[0].textContent'), /1번째 시도/);
   assert.equal(await evaluate('document.querySelector("[data-panel] script")'), null);
   assert.equal(await evaluate('document.querySelector("[data-results], [data-notes], [data-run-identity], [data-refresh-runs], .progress-log > details")'), null);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-work-log]").innerText'), /모델 호출 기록|응답·출력 읽기|실행 결과·검토|에이전트에게 메모|보고 있는 기록|새 기록 확인|자동 따라가기/);
@@ -65,9 +68,9 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await evaluate('document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3 && !document.querySelector("[data-run]").disabled');
-  assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'old');
+  assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'attempt:1');
   assert.equal(await evaluate('detailCalls.every(([r])=>r.endsWith("/query"))'), true);
-  assert.equal(await evaluate('["/api/execution/query", "/api/run/query", "/api/run/agent/query", "/api/run/log/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
+  assert.equal(await evaluate('["/api/execution/query", "/api/run/logs/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
   assert.equal(await evaluate('detailCalls.some(([r]) => r === "/api/run/checkpoints/query" || r.includes("/messages/"))'), false);
   const shot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
   await writeFile(path.join(process.env.TASK_TMP, 'task-detail-design.png'), Buffer.from(shot.data, 'base64'));

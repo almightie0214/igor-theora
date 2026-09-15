@@ -156,7 +156,7 @@ func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 				if mode == "foreign-catalog" {
 					o.Scope.Principal = "foreign"
 				} else {
-					o.ObservedAt = time.Now().Add(-time.Hour)
+					o.ObservedAt = time.Now().Add(-catalogMaxAge - time.Hour)
 				}
 				s.recordCatalog(ctx, o)
 				c.Request.RouteRevision = o.Revision

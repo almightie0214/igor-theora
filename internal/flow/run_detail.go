@@ -48,10 +48,12 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 		for _, node := range graph.Nodes {
 			if node.ID == out.Run.Node {
 				out.Executor = node.ExecutorKey
+				out.Run.Stage = string(node.Key)
 			}
 		}
 		if binding, ok := developmentBinding(graph, out.Run.Node); ok {
 			out.Stage, out.Round = binding.Stage, binding.Round
+			out.Run.Stage = string(binding.Stage)
 		}
 		if len(result) > 0 {
 			var settled settledRunResult

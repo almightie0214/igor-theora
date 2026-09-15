@@ -35,7 +35,7 @@ export function taskListView(graph) {
     body.append(title, hint);
     const state = element('span', undefined, 'task-row-state');
     const glyph = element('span'); glyph.dataset.stateIcon = '';
-    const status = element('span'); status.dataset.taskStatus = '';
+    const status = element('span', undefined, 'sr-only'); status.dataset.taskStatus = '';
     state.append(glyph, status);
     const incoming = (goal.Bundle.Edges || []).filter(edge => edge.To === task.ID);
     const predecessors = incoming.map(edge => goal.Bundle.Tasks.find(t => t.ID === edge.From));
@@ -71,22 +71,11 @@ export function taskListView(graph) {
   function expansion(task) {
     const panel = element('div', undefined, 'task-row-expansion');
     const flow = element('div', undefined, 'task-mini-flow');
-    flow.setAttribute('aria-label', 'Task 내부 단계');
-    const nodes = task.Graph?.Nodes || [];
-    // Show declared nodes and explicit edges; adjacency never invents a dependency.
-    nodes.forEach((node, index) => {
-      if (index && task.Graph.Edges?.some(edge => edge.From === nodes[index - 1].ID && edge.To === node.ID)) {
-        const arrow = element('span', undefined, 'task-mini-arrow'); arrow.innerHTML = icon('chevron-right');
-        arrow.setAttribute('aria-hidden', 'true'); flow.append(arrow);
-      }
-      const step = element('span', node.Key || node.ID, 'task-mini-step');
-      step.dataset.taskStep = node.ID;
-      const incoming = (task.Graph.Edges || []).filter(edge => edge.To === node.ID);
-      step.title = `선행 단계: ${incoming.map(edge => nodes.find(n => n.ID === edge.From)?.Key || edge.From).join(', ') || '없음'}`;
-      flow.append(step);
-    });
-    if (!nodes.length) flow.append(element('span', '등록된 내부 단계 없음'));
-    flow.append(element('p', '단계별 실행 상태와 이력은 상세에서 확인할 수 있습니다.', 'task-row-description'));
+    const progress = element('div', undefined, 'task-progress-steps');
+    progress.dataset.taskProgress = '';
+    progress.setAttribute('role', 'list');
+    progress.setAttribute('aria-label', '작업 단계별 진행 상태');
+    flow.append(progress);
     const detail = element('button', '상세 보기'); detail.type = 'button'; detail.dataset.taskDetail = '';
     detail.setAttribute('aria-label', `${task.Objective} 상세 보기`);
     panel.append(flow, detail);

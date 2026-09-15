@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { taskStatus, runStatus, reasonText, runtimeReasons, runDiagnostics } from './task-graph-model.js';
+import { taskStatus, runStatus, reasonText, runtimeReasons, runDiagnostics, taskProgress } from './task-graph-model.js';
 const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
 const data = (codes, state = 'parked') => ({ Runtime: { Snapshot: { Bundle: goal.Bundle }, Tasks: { t: state }, Frontier: { Nodes: { n: { Task: 't', Reasons: codes.map(Code => ({ Code })) } } }, Nodes: {} }, Scope: { Revision: 1, Members: [{ Goal: 'g', Task: 't' }] }, Control: {} });
 assert.match(taskStatus(goal, 't').text, /이유 미확인/);
@@ -56,3 +56,32 @@ readiness.Runtime.Frontier.Nodes.n.State = 'parked';
 readiness.Runtime.Nodes.n = {Reasons:[{Code:'integration_readiness_required'}]};
 assert.match(taskStatus(goal,'t',readiness).text,/통합 확인 필요/);
 assert.doesNotMatch(taskStatus(goal,'t',readiness).text,/이유 미확인/);
+
+// The whole pipeline stays visible; historical success cannot hide a new round.
+const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {
+  Nodes: [{ ID: 'impl', Key: 'implement' }, { ID: 'old', Key: 'opaque/review' }, { ID: 'current', Key: 'opaque/review' }, { ID: 'future', Key: 'publish_integration' }],
+  Development: { Nodes: [
+    { ID: 'old', Stage: 'review', BranchID: 'main', Round: 1 },
+    { ID: 'current', Stage: 'review', BranchID: 'main', Round: 2 },
+  ] },
+} }] } };
+const progressRuntime = { Snapshot: { Bundle: progressGoal.Bundle }, Tasks: { t: 'active' }, Frontier: { Nodes: {
+  impl: { Task: 't', State: 'succeeded' }, old: { Task: 't', State: 'succeeded' }, current: { Task: 't', State: 'running' }, future: { Task: 't', State: 'pending' },
+} } };
+assert.deepEqual(taskProgress(progressGoal, 't', progressRuntime).map(({ stage, state }) => [stage, state]), [
+  ['구현', 'succeeded'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
+]);
+progressRuntime.Frontier.Nodes.current.State = 'pending';
+assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'pending');
+progressRuntime.Frontier.Nodes.current.State = 'parked';
+assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'parked');
+for (const node of Object.values(progressRuntime.Frontier.Nodes)) node.State = 'succeeded';
+progressRuntime.Tasks.t = 'succeeded';
+assert.equal(taskProgress(progressGoal, 't', progressRuntime).length, 3);
+assert.ok(taskProgress(progressGoal, 't', progressRuntime).every(step => step.state === 'succeeded'));
+assert.ok(taskProgress(progressGoal, 't').every(step => step.state === 'unknown'));
+const staleProgress = structuredClone(progressRuntime); staleProgress.Snapshot.Bundle.Graph.Revision++;
+assert.ok(taskProgress(progressGoal, 't', staleProgress).every(step => step.state === 'unknown'));
+progressGoal.Bundle.Tasks[0].Graph.Development.Nodes[0].Retired = true;
+progressRuntime.Frontier.Nodes.old.State = 'running';
+assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'succeeded');

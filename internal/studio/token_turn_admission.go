@@ -8,9 +8,6 @@ import (
 )
 
 func (e *AgentExecutor) admitWorkerTurn(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult) (bool, error) {
-	if err := e.store.invocationExecutionReady(ctx, c); err != nil {
-		return false, err
-	}
 	if err := e.validateLoopExecution(ctx, c); err != nil {
 		return false, err
 	}
@@ -26,6 +23,9 @@ func (e *AgentExecutor) admitWorkerTurn(ctx context.Context, c LoopCommand, inpu
 		if responses != 0 {
 			return false, nil
 		}
+	}
+	if err := e.store.invocationExecutionReady(ctx, c); err != nil {
+		return false, err
 	}
 	return e.currentTokenAssessment(ctx, c, input, r)
 }

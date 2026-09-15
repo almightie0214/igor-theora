@@ -22,7 +22,7 @@ const fixture = { Project: 'list-fixture', Goals: groups.map(([ID, Objective]) =
   State: 'active', Tasks: Object.fromEntries(records.filter(row => row[1] === ID).map(([id]) => [id, ['A', 'H'].includes(id) ? 'succeeded' : 'pending'])),
 })) };
 const calls = [];
-let observationMode = 'unavailable';
+let observationMode = 'current';
 window.fetch = async (route, options) => {
   const body = JSON.parse(options.body); calls.push([route, body]);
   const goal = fixture.Goals.find(g => g.Bundle.ID === body.Goal);
@@ -40,6 +40,7 @@ window.fetch = async (route, options) => {
     if (observationMode === 'stale') bundle.Graph.Revision++;
     return { ok: true, json: async () => ({ Flow: { Status: 'ok', Data: {
       Runtime: { Snapshot: { Bundle: bundle }, Tasks: goal.Tasks, Nodes: {}, Frontier: { Nodes: {
+        ...Object.fromEntries(goal.Bundle.Tasks.flatMap(task => task.Graph.Nodes.map(node => [node.ID, { Task: task.ID, State: goal.Tasks[task.ID] === 'succeeded' ? 'succeeded' : 'pending' }]))),
         'B-Implement': { Task: 'B', State: 'succeeded' }, 'B-Prepare': { Task: 'B', State: 'running' },
       } } }, Scope: { Revision: 1, Members: goal.Bundle.Tasks.map(t => ({ Goal: goal.Bundle.ID, Task: t.ID })) },
     } }, Studio: { Status: 'unavailable' } }) };
@@ -102,9 +103,9 @@ if (params.has('narrow')) {
       assert($('.task-list-table').scrollWidth <= $('.task-list-table').clientWidth + 1, '목록 가로 넘침'); results.push('긴 제목/현재 viewport');
       fixture.Goals[0].Bundle.Tasks[0].Objective = records[0][2]; click('[data-refresh]'); await tick();
       observationMode = 'current'; click('[data-refresh]'); await tick();
-      assert(row('B').querySelector('[data-task-step="B-Implement"]').dataset.state === 'succeeded' && row('B').querySelector('[data-task-step="B-Prepare"]').dataset.state === 'running', '단계 상태 관측');
+      assert(row('B').querySelectorAll('[data-task-progress] [role="listitem"]').length === 5 && row('B').querySelector('[aria-current="step"]').textContent === '통합 준비' && row('B').querySelector('[data-task-progress] [data-state="succeeded"]').textContent === '구현', '전체 구간과 완료·진행 아이콘');
       observationMode = 'stale'; click('[data-refresh]'); await tick();
-      assert(row('B').querySelector('[data-task-step="B-Implement"]').dataset.state === 'unknown', '다른 Graph 관측을 재사용');
+      assert(row('B').querySelectorAll('[data-task-progress] [data-state="unknown"]').length === 5, '다른 Graph 관측을 재사용');
       observationMode = 'unavailable'; click('[data-refresh]'); await tick(); results.push('단계 상태/오래된 관측');
       const area = $('[data-goals]'); area.scrollTop = 120;
       const position = area.scrollTop;

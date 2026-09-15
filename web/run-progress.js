@@ -1,15 +1,17 @@
 import { recoveryStore } from './recovery-store.js';
 import { text, eventLabel, renderLog } from './run-evidence.js';
 import { notice } from './log-presentation.js';
+import { logKey } from './run-log-batch.js';
 
 // Invocation identities only reconcile owner snapshots; they are not UI groups.
 export function createProgressView(model, identity) {
   const store = recoveryStore('run-reader', identity);
   let saved = {}; try { saved = store.read() || {}; } catch {}
-  const root = text('section'), viewport = text('div');
+  const root = text('section'), viewport = text('div'), section = text('div');
+  section.className = 'progress-section'; section.setAttribute('aria-label', '현재 읽는 구간');
   root.className = 'progress-reader'; viewport.className = 'progress-log';
   viewport.tabIndex = 0; viewport.setAttribute('role', 'log'); viewport.setAttribute('aria-label', '작업 로그');
-  const empty = text('p', '아직 작업 로그가 없습니다.'); viewport.append(empty); root.append(viewport);
+  const empty = text('p', '아직 작업 로그가 없습니다.'); viewport.append(empty); root.append(section, viewport);
   const entries = new Map();
   let follow = saved.follow !== false, top = Number(saved.top) || 0;
   let disposed = false, busy = false, restoring = true, frame = 0, writtenTop = 0;
@@ -21,9 +23,11 @@ export function createProgressView(model, identity) {
     if (!visible()) return;
     viewport.scrollTop = follow ? viewport.scrollHeight : top;
     writtenTop = viewport.scrollTop;
+    showSection();
     if (!restoring) { top = viewport.scrollTop; persist(); }
   }
   viewport.addEventListener('scroll', () => {
+    showSection();
     if (!visible() || viewport.scrollTop === writtenTop) return;
     restoring = false;
     top = viewport.scrollTop;
@@ -47,20 +51,40 @@ export function createProgressView(model, identity) {
     if (!entry.open && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2) { follow = true; persist(); }
   }, true);
   const resize = new ResizeObserver(position); resize.observe(viewport);
+  function showSection() {
+    const edge = viewport.getBoundingClientRect().top + 1;
+    const hosts = [...viewport.children].filter(host => host.dataset.section);
+    const current = hosts.find(host => host.getBoundingClientRect().bottom > edge) || hosts.at(-1);
+    section.textContent = current?.dataset.section || '작업 로그';
+  }
+  function updateLog(entry, log) {
+    const signature = JSON.stringify(log);
+    if (signature === entry.signature) return;
+    const opened = [...entry.host.querySelectorAll('details')].map(detail => detail.open);
+    entry.host.replaceChildren(); renderLog(entry.host, log, { time: entry.time, speaker: entry.speaker || model.agent?.Executor || '에이전트' });
+    entry.host.querySelectorAll('details').forEach((detail, index) => { if (index < opened.length) detail.open = opened[index]; });
+    entry.signature = signature;
+  }
   function update() {
     if (!ownsSelection()) return;
     for (const event of model.agent?.Events || []) {
       const match = /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '');
       if (!match && ['invocation', 'usage'].includes(event.Kind)) continue;
-      const key = match ? match[1] : `event:${event.Sequence}`;
+      const key = JSON.stringify([event.Run, match ? match[1] : `event:${event.Sequence}`]);
       let entry = entries.get(key);
       if (!entry) {
         const host = text('div');
-        entry = { host, dispatch: match?.[1], time: event.RecordedAt || '', revision: 0, loaded: 0, pending: true, signature: '' };
+        host.dataset.section = event.Section || '작업 로그';
+        entry = { host, agent: event.Run, speaker: event.Executor, dispatch: match?.[1], time: event.RecordedAt || '', signature: '' };
         entries.set(key, entry); viewport.append(host);
-        if (!match) { notice(host, eventLabel(event), false, { time: entry.time, speaker: 'Studio' }); entry.pending = false; }
+        if (!match) notice(host, eventLabel(event), false, { time: entry.time, speaker: 'Studio' });
       }
-      entry.revision = Math.max(entry.revision, event.Sequence);
+      const log = match && model.logs.get(logKey(event.Run, match[1]));
+      if (log) updateLog(entry, log);
+    }
+    if (model.pages) {
+      const ordered = [...entries.values()].sort((a, b) => a.time.localeCompare(b.time));
+      ordered.forEach((entry, index) => { if (viewport.children[index + 1] !== entry.host) viewport.insertBefore(entry.host, viewport.children[index + 1] || null); });
     }
     empty.hidden = entries.size > 0;
     position();
@@ -72,26 +96,6 @@ export function createProgressView(model, identity) {
       await model.moreEvents(true);
       if (!visible() || model.error) return;
       update();
-      const dispatches = [...entries.values()].filter(entry => entry.dispatch);
-      for (const entry of dispatches) {
-        if (!visible() || model.loading) return;
-        if (entry.loaded === entry.revision && !entry.pending && entry !== dispatches.at(-1)) continue;
-        await model.openLog(entry.dispatch, true);
-        if (!visible() || model.error) return;
-        const log = model.log;
-        if (!log || log.Dispatch !== entry.dispatch) continue;
-        const signature = JSON.stringify(log);
-        if (signature !== entry.signature) {
-          const opened = [...entry.host.querySelectorAll('details')].map(d => d.open);
-          entry.host.replaceChildren(); renderLog(entry.host, log, { time: entry.time, speaker: model.agent?.Executor || '에이전트' });
-          entry.host.querySelectorAll('details').forEach((d, i) => { if (i < opened.length) d.open = opened[i]; });
-          entry.signature = signature;
-        }
-        entry.loaded = entry.revision;
-        const calls = (log.Result?.content || []).filter(c => c.call);
-        entry.pending = (!log.Response && !log.NoDispatch) || calls.some(c => !(log.ToolResults || []).some(r => r.Call === c.call.id && ['succeeded', 'failed'].includes(r.Status)));
-        position();
-      }
       if (!model.agent?.More) { restoring = false; position(); }
     } finally { busy = false; }
   }

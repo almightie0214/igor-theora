@@ -9,16 +9,17 @@ import (
 )
 
 type tokenWorkEvidence struct {
-	Admission     string
-	Review        json.RawMessage
-	Fix           *FixAdmission
-	ContextHead   string
-	Submission    *LoopOutput
-	ToolResults   []tokenToolEvidence
-	Task          *tokenTaskEvidence
-	Checkpoint    ProgressCheckpoint
-	CheckpointRun AgentRunID
-	RemainingWork string
+	ModelRetryCharges []modelRetryCharge
+	Admission         string
+	Review            json.RawMessage
+	Fix               *FixAdmission
+	ContextHead       string
+	Submission        *LoopOutput
+	ToolResults       []tokenToolEvidence
+	Task              *tokenTaskEvidence
+	Checkpoint        ProgressCheckpoint
+	CheckpointRun     AgentRunID
+	RemainingWork     string
 	// Exact ordered settled invocation content includes post-checkpoint results,
 	// failures and work receipts. Original payloads remain in their owner journal.
 	Results []InvocationResult
@@ -56,7 +57,10 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if err != nil {
 		return
 	}
-	work := tokenWorkEvidence{Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
+	// Supervisor retries remain in the accounting journal, but do not change
+	// the worker evidence or invalidate the assessment they are trying to finish.
+	b.ModelRetryCharges = b.workerRetryCharges()
+	work := tokenWorkEvidence{ModelRetryCharges: b.ModelRetryCharges, Admission: budgetplan.Digest(json.RawMessage(admission)), Checkpoint: b.Checkpoint, CheckpointRun: b.CheckpointRun, RemainingWork: b.RemainingWork}
 	work.Submission = r.Output
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT view_id FROM studio_context_heads WHERE run_id=?),'')`, c.Run).Scan(&work.ContextHead)
 	if err != nil {
@@ -65,7 +69,12 @@ func tokenObservationTx(ctx context.Context, tx *sql.Tx, c LoopCommand, r *LoopR
 	if r.Progress.Step != 0 {
 		work.Checkpoint, work.CheckpointRun = r.Progress, c.Run
 	}
-	out.Meter, out.Work = budgetplan.Digest(out.Samples), budgetplan.Digest(work)
+	out.Meter = budgetplan.Digest(struct {
+		Samples      []budgetplan.Sample
+		RetryCharges []modelRetryCharge
+		Used         *uint64
+	}{out.Samples, b.ModelRetryCharges, out.Used})
+	out.Work = budgetplan.Digest(work)
 	if !detailed {
 		return
 	}
@@ -114,12 +123,8 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		if item.Call == nil {
 			continue
 		}
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, dispatch.Reservation.Binding.AgentRun, item.Call.ID).Scan(&raw); err != nil {
-			return err
-		}
-		var result ToolResult
-		if err := json.Unmarshal(raw, &result); err != nil {
+		result, err := tokenToolReceipt(ctx, tx, AgentRunID(dispatch.Reservation.Binding.AgentRun), *item.Call)
+		if err != nil {
 			return err
 		}
 		if result.Status == ToolEffectUnknown {
@@ -129,6 +134,33 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: output, OutputEncoding: encoding, Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error})
 	}
 	return nil
+}
+
+// Read under the observation transaction so the grant digest covers the exact
+// broker receipt. Processes and file Tools have different owner journals.
+func tokenToolReceipt(ctx context.Context, tx *sql.Tx, run AgentRunID, call InvocationToolCall) (ToolResult, error) {
+	table := "studio_tool_calls"
+	if call.Name == "process.run" {
+		table = "studio_process_calls"
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT receipt FROM `+table+` WHERE run_id=? AND call_id=?`, run, call.ID).Scan(&raw); err != nil {
+		return ToolResult{}, err
+	}
+	var result ToolResult
+	if call.Name == "process.run" {
+		var p processReceipt
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return result, err
+		}
+		result = processToolResult(p)
+	} else if err := json.Unmarshal(raw, &result); err != nil {
+		return result, err
+	}
+	if result.Run != run || result.Invocation != call.Invocation || result.Call != call.ID {
+		return ToolResult{}, ErrConflict
+	}
+	return result, nil
 }
 
 // Text is a readable projection; the exact bytes and digest remain in the

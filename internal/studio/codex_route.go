@@ -66,7 +66,7 @@ func loadCodexCatalog(ctx context.Context, tx *sql.Tx, revision string) (o Catal
 }
 
 func matchCodexCatalog(o CatalogObservation, r InvocationRequest) (CatalogModel, error) {
-	if o.Profile != r.Scope.Protocol || o.Scope.Principal != r.Scope.Principal || !freshObservation(o.ObservedAt, time.Now()) {
+	if o.Profile != r.Scope.Protocol || o.Scope.Principal != r.Scope.Principal || !freshCatalogObservation(o.ObservedAt, time.Now()) {
 		return CatalogModel{}, ErrUnavailable
 	}
 	for _, m := range o.Models {

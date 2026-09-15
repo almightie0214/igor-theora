@@ -64,6 +64,12 @@ func continuationCallsSettled(ctx context.Context, tx *sql.Tx, current ReserveCa
 			return err
 		}
 		binding.CommandID = current.CommandID
+		// Current ownership was checked above; the reservation keeps its origin
+		// across takeover. Compare the call identity, not the retired owner token.
+		if binding.Epoch > current.Epoch {
+			return ErrCallSettlement
+		}
+		binding.Epoch, binding.ClaimToken = current.Epoch, current.ClaimToken
 		if binding != current || state != "active" {
 			return ErrCallSettlement
 		}

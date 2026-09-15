@@ -171,8 +171,27 @@ func TestReviewerRejectsStaleGateAndScratch(t *testing.T) {
 		t.Fatal("repository scratch accepted")
 	}
 	c = original
+	c.Scratch = filepath.Join(c.Repository, "docs", "reviewer-scratch")
+	if err := os.MkdirAll(c.Scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitReviewer(context.Background(), c); err == nil {
+		t.Fatal("ordinary source scratch accepted")
+	}
+	c = original
 	c.SourcePaths = []string{"../private"}
 	if _, err := s.AdmitReviewer(context.Background(), c); err == nil {
 		t.Fatal("source escape accepted")
+	}
+}
+
+func TestReviewerAllowsReservedRepositoryScratch(t *testing.T) {
+	s, c := reviewerFixture(t)
+	c.Scratch = filepath.Join(c.Repository, ".theora", "scratch", "reviewer-run")
+	if err := os.MkdirAll(c.Scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitReviewer(context.Background(), c); err != nil {
+		t.Fatal(err)
 	}
 }

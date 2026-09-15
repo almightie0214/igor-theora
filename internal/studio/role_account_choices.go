@@ -69,7 +69,7 @@ func storedRoleAccount(ctx context.Context, tx *sql.Tx, a AccountSnapshot) (Role
 	if err != nil {
 		return out, err
 	}
-	if o.Scope.Principal != a.PrincipalRef || !freshObservation(o.ObservedAt, time.Now()) || validateObservationBinding(ctx, tx, o.Binding) != nil {
+	if o.Scope.Principal != a.PrincipalRef || !freshCatalogObservation(o.ObservedAt, time.Now()) || validateObservationBinding(ctx, tx, o.Binding) != nil {
 		return out, nil
 	}
 	out.CatalogRevision, out.Models, out.Issue = o.Revision, o.Models, ""

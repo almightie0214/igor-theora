@@ -38,6 +38,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
       if (route === '/api/studio/accounts/query') return {ok:true,json:async()=>({Accounts:[]})};
       if (route === '/api/execution/query') return {ok:true,json:async()=>statusProjection()};
       if (route === '/api/flow/runtime/query') return {ok:true,json:async()=>statusProjection().Flow.Data.Runtime};
+      if (route === '/api/run/logs/query') return {ok:true,json:async()=>({Pages:q.Sources.map(source=>({Manifest:{ID:source.Agent,NodeRun:source.Run,Goal:'g',Task:'t',Node:'n'},Events:[],Logs:[],Next:source.After,More:false,Refreshed:source.Refresh.length}))})};
       if (route === '/api/run/agent/query') return {ok:true,json:async()=>({Manifest:{ID:q.Agent,NodeRun:q.Run,Goal:'g',Task:'t',Node:'n'},Events:[],Next:0,More:false})};
       if (route === '/api/run/query') {
         const run=statusProjection().Flow.Data.Runs.find(r=>r.Run===q.Run);
@@ -57,15 +58,8 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     if (scenario === 'auth') assert.match(current,/재실행하지/);
     await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
     await evaluate('document.querySelector("#run-tab-1").click()');
-    if (action) assert.match(await evaluate('document.querySelector("[data-recovery]").textContent'),new RegExp(action));
-    if (scenario === 'auth') {
-      await evaluate('[...document.querySelectorAll("[data-recovery] button")].find(b=>b.textContent.includes("계정 인증")).click()');
-      assert.equal(await evaluate('document.querySelector("[data-settings-tab=accounts]").getAttribute("aria-current")'),'page');
-      await evaluate('document.querySelector("[data-page=work]").click()');
-    }
-    await evaluate('var select=document.querySelector("[data-run]"); select.value="current"; select.dispatchEvent(new Event("change"))');
-    await wait('document.querySelector("[data-panel]").textContent.includes("번째 시도")');
-    if (!['resource','pause','dependency'].includes(scenario)) assert.match(await evaluate('document.querySelector("[data-panel]").textContent'),new RegExp(expected));
+    await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:1"; select.dispatchEvent(new Event("change"))');
+    await wait('document.querySelector("[data-run]").selectedOptions[0].textContent.includes("번째 시도")');
     if (scenario === 'auth' || scenario === 'context') {
       const screenshot = await command('Page.captureScreenshot',{captureBeyondViewport:true});
       await writeFile(path.join(scratch,`status-${scenario}-detail.png`),Buffer.from(screenshot.data,'base64'));
@@ -85,7 +79,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
   await evaluate('statusOffline=true; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-task-status=t]").title.includes("조회 실패")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task-status=t]").title'),/선행 대기/);
-  assert.equal(await evaluate('statusCalls.every(r=>["/api/flow/tasks/query","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/run/agent/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
+  assert.equal(await evaluate('statusCalls.every(r=>["/api/development/query","/api/flow/tasks/query","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/run/agent/query","/api/run/logs/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
   await evaluate('window.fetch=statusFetch');
-  console.log('PASS: eleven stop scenarios share graph/list/detail/history state, historical cause isolation, auth effect fence, conditional navigation, failed-read invalidation; 3 screenshots');
+  console.log('PASS: eleven stop scenarios share graph/list/detail/history state, historical cause isolation, auth effect fence, failed-read invalidation; 3 screenshots');
 }

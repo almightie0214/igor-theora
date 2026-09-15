@@ -16,6 +16,7 @@ const (
 	CallTerminated    CallOutcome = "terminated"
 	CallNotDispatched CallOutcome = "not_dispatched"
 	CallEffectUnknown CallOutcome = "effect_unknown"
+	CallAbandoned     CallOutcome = "abandoned"
 	CallQuarantined   CallState   = "quarantined"
 	CallReleased      CallState   = "released"
 )
@@ -38,7 +39,8 @@ type CallSettlementReceipt struct {
 }
 
 // SettleCall is a trusted executor boundary, not a user/Tool API. Timeout and
-// lost streams must use CallEffectUnknown; only proven termination releases holds.
+// lost streams initially use CallEffectUnknown. Trusted Studio may abandon a
+// closed model transport: this releases local capacity, not remote usage evidence.
 func (r Root) SettleCall(ctx context.Context, c SettleCallCommand) (CallSettlementReceipt, error) {
 	return r.settleCall(ctx, c, false)
 }
@@ -113,7 +115,7 @@ func validateCallSettlement(c SettleCallCommand) error {
 	if !validCallText(c.Reservation.ReservationID) || !validCallText(c.EvidenceRef) {
 		return ErrCallSettlement
 	}
-	if c.Outcome != CallTerminated && c.Outcome != CallNotDispatched && c.Outcome != CallEffectUnknown {
+	if c.Outcome != CallTerminated && c.Outcome != CallNotDispatched && c.Outcome != CallEffectUnknown && c.Outcome != CallAbandoned {
 		return ErrCallSettlement
 	}
 	return nil

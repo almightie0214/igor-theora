@@ -31,6 +31,11 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 			p.replay = &replay
 			return nil
 		}
+		head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
+		if err != nil {
+			return err
+		}
+		p.view = head
 	}
 	if input.ID == p.selected.Binding.Invocation {
 		return nil
@@ -55,7 +60,7 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 		next.Private = input.Private
 	}
 	if next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
-		view, err := p.agent.store.bindCallContext(ctx, c, p.view, selected, next, p.mappings)
+		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {
 			return err
 		}
@@ -63,6 +68,29 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	}
 	p.selected, *input = selected, next
 	return nil
+}
+
+var errCallContextHeadChanged = errors.New("call context head changed during preparation")
+
+// History replay starts at the first view; a new call extends the current head.
+// Only a head race retries. Losing the fixed claim/cursor ends this executor.
+func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected SelectionReceipt, request InvocationRequest) (ContextView, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return ContextView{}, err
+		}
+		if err := p.agent.validateLoopExecution(ctx, p.command); err != nil {
+			return ContextView{}, err
+		}
+		head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
+		if err != nil {
+			return ContextView{}, err
+		}
+		next, err := p.agent.store.bindCallContext(ctx, p.command, head, selected, request, p.mappings)
+		if !errors.Is(err, errCallContextHeadChanged) {
+			return next, err
+		}
+	}
 }
 func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationRequest) (string, error) {
 	if p.replay != nil {
@@ -72,6 +100,11 @@ func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationReques
 			return out.Dispatch, errRecoveredNoDispatch
 		}
 		if out.OAuth.Result.Terminal.Effect != "ended" {
+			if retry, err := p.agent.store.retriedModelCall(ctx, p.command.Run, out.Dispatch); err != nil {
+				return out.Dispatch, err
+			} else if retry {
+				return out.Dispatch, errRecoveredSettledFailure
+			}
 			_, err := p.agent.store.confirmedCall(ctx, p.command.Run, out.Dispatch)
 			if errors.Is(err, sql.ErrNoRows) {
 				return out.Dispatch, ErrRunWaiting
@@ -126,7 +159,15 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	next := old
 	next.Previous, next.ID = old.ID, ""
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, &next)
+	return next, err
+}
+
+func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, next *ContextView) error {
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
+			return err
+		}
 		var raw []byte
 		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, selection.ID, c.Run).Scan(&raw); err != nil {
 			return err
@@ -136,18 +177,24 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 			return err
 		}
 		if head != old.ID {
-			return ErrConflict
+			return errCallContextHeadChanged
+		}
+		if old.Invocation.ID == request.ID {
+			if !reflect.DeepEqual(*old.Invocation, request) || old.EnvelopeDigest != wire.WireDigest {
+				return ErrConflict
+			}
+			*next = old
+			return nil
 		}
 		observation, err := admitCodexCapacity(ctx, tx, request, wire)
 		if err != nil {
 			return err
 		}
 		next.Observation = observation
-		if err := saveContextView(ctx, tx, &next); err != nil {
+		if err := saveContextView(ctx, tx, next); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next.ID, c.Run, old.ID)
 		return err
 	})
-	return next, err
 }

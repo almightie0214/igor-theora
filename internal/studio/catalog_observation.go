@@ -10,7 +10,7 @@ import (
 const (
 	codexModelsSource = "https://chatgpt.com/backend-api/codex/models?client_version=0.153.4"
 	codexQuotaSource  = "https://chatgpt.com/backend-api/wham/usage"
-	catalogMaxAge     = 15 * time.Minute
+	catalogMaxAge     = 1500 * time.Minute
 )
 
 // ObservationScope binds evidence to an authenticated principal, not a display alias.
@@ -138,7 +138,7 @@ func (s *Store) admitCatalog(ctx context.Context, r CatalogRequest, now time.Tim
 	if err := validateCatalog(o); err != nil {
 		return CatalogRoute{}, err
 	}
-	if o.Scope != r.Scope || !freshObservation(o.ObservedAt, now) {
+	if o.Scope != r.Scope || !freshCatalogObservation(o.ObservedAt, now) {
 		return CatalogRoute{}, ErrUnavailable
 	}
 	for _, m := range o.Models {
@@ -159,5 +159,9 @@ func (s *Store) admitCatalog(ctx context.Context, r CatalogRequest, now time.Tim
 }
 
 func freshObservation(observed, now time.Time) bool {
+	return !observed.IsZero() && !now.Before(observed) && now.Sub(observed) <= 15*time.Minute
+}
+
+func freshCatalogObservation(observed, now time.Time) bool {
 	return !observed.IsZero() && !now.Before(observed) && now.Sub(observed) <= catalogMaxAge
 }

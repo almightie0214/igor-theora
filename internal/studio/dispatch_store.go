@@ -22,6 +22,14 @@ type DispatchEvidence struct {
 	OAuth         *OAuthDispatchEvidence `json:",omitempty"`
 }
 
+// A missing response is unresolved until trusted provider evidence or a durable
+// checkpoint retry disposition settles the local attempt. Keep this predicate
+// shared by every admission fence so recovery does not depend on failure phase.
+const unresolvedCallIntentPredicate = `r.dispatch IS NULL AND NOT EXISTS(
+ SELECT 1 FROM studio_http_responses settlement WHERE settlement.dispatch=i.dispatch AND (
+  (settlement.kind='confirmation' AND json_extract(settlement.evidence,'$.Effect') IN ('ended','not_dispatched'))
+  OR settlement.kind='retry_disposition'))`
+
 func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 	raw, err := json.Marshal(out)
 	if err != nil {

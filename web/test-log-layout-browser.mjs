@@ -12,7 +12,7 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
     const shell=mountShell(document.querySelector('#app')); shell.openDetail(document.querySelector('[data-mode=graph]'));
     const panel=document.createElement('div');panel.className='run-detail';shell.slot('detail').append(panel);
     const log={Dispatch:'d',Response:true,Result:{content:[{call:{id:'c',name:'process.run',arguments:{executable:'powershell.exe',args:['-Command','long command '.repeat(60)]}}}]},ToolResults:[{Call:'c',Status:'succeeded',Output:'line of output\\n'.repeat(200)}]};
-    const model={selected:'r',agentID:'a',agent:{Executor:'구현 에이전트',Events:[{Sequence:1,Reference:'dispatch/d/response',RecordedAt:'2026-09-15T01:02:03Z'}]},moreEvents:async()=>{},openLog:async()=>{model.log=log;}};
+    const model={selected:'r',agentID:'a',agent:{Executor:'구현 에이전트',Events:[{Run:'a',Sequence:1,Reference:'dispatch/d/response',RecordedAt:'2026-09-15T01:02:03Z'}]},moreEvents:async()=>{},logs:new Map([[JSON.stringify(['a','d']),log]])};
     window.logLayoutView=createProgressView(model,'sticky-test'); logLayoutView.mount(panel);
     window.logLayoutModel=model;
   })()`);

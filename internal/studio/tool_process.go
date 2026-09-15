@@ -70,11 +70,11 @@ func (s *Store) nativeToolReceipt(ctx context.Context, run AgentRunID, tool Tool
 }
 
 func validateProcessDirectories(ctx context.Context, scope ExecutionScope, owned []*WorktreeReceipt) error {
-	if err := processDirectory(scope.Scratch); err != nil {
+	if err := processDirectory(scope.Scratch, false); err != nil {
 		return err
 	}
 	if len(owned) == 0 || owned[0] == nil {
-		return processDirectory(scope.Workspace)
+		return processDirectory(scope.Workspace, true)
 	}
 	r := owned[0]
 	if r.Path != scope.Workspace {

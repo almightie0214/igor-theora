@@ -136,7 +136,7 @@ func mergeConfirmedEffect(b *BudgetSummary, out DispatchEvidence, c CallConfirma
 	if c.Effect == "not_dispatched" {
 		next = c.Effect
 	}
-	if previous != "effect_unknown" && previous != next {
+	if previous != "effect_unknown" && previous != "abandoned" && previous != next {
 		return ErrConflict
 	}
 	b.UnsettledEffects = slices.DeleteFunc(b.UnsettledEffects, func(id string) bool { return id == c.Dispatch })
