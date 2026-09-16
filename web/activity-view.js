@@ -1,7 +1,8 @@
 import { recoveryStore } from './recovery-store.js';
 import { stageLabel, nodeStage } from './task-graph-model.js';
-import { taskStatus, runStatus, runDiagnostics } from './task-graph-model.js';
+import { taskStatus, runStatus } from './task-graph-model.js';
 import { icon } from "./lucide.js";
+import { ownerProjectionStatus } from './projection-status.js';
 
 const text = (tag, value, className = "") => {
   const node = document.createElement(tag);
@@ -14,7 +15,8 @@ function runLabel(run, projection) {
   const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data?.Runtime?.Nodes?.[run.Node]?.LatestRun === run.Run;
   const task = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks?.find(task => task.ID === run.Task);
   const node = task?.Graph?.Nodes?.find(node => node.ID === run.Node);
-  return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · ${run.Ordinal}번째 시도 · ${runStatus(run, run.Result, runDiagnostics(run, projection?.Studio, projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.ID))}`;
+	const briefing = projection?.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run);
+	return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · ${run.Ordinal}번째 시도 · ${runStatus(run, briefing?.Interruptions)}`;
 }
 
 // Execution history is a read-only projection.
@@ -42,13 +44,14 @@ export function mountActivity(shell) {
         Goal: goal,
         Limit: 100,
       });
-      if (
+	  if (
         request !== historyRequest ||
         session !== generation ||
         picker.value !== goal
-      )
-        return;
-      if (
+	  )
+		return;
+	  if (projection.Flow?.Status !== 'ok') throw new Error(ownerProjectionStatus('Flow', projection.Flow) || 'Flow 조회 실패');
+	  if (
         projection?.Cursor?.Project !== project ||
         projection.Cursor.Goal !== goal ||
         projection.Flow?.Status !== "ok" ||
@@ -68,8 +71,8 @@ export function mountActivity(shell) {
         row.append(
           text("td", task?.Objective || '작업 이름 확인 불가'),
           text('td', stageLabel(nodeStage(task?.Graph, stage))),
-          text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection.Flow.Data, projection.Studio).text : '현재 작업 상태 미확인'),
-          text("td", runStatus(run, run.Result, runDiagnostics(run, projection.Studio, goal))),
+			text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection).text : '현재 작업 상태 미확인'),
+			text("td", runStatus(run, projection.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run)?.Interruptions)),
           text("td", `${runLabel(run, projection)} · 시작 시각 미보고`),
         );
         body.append(row);
@@ -77,14 +80,13 @@ export function mountActivity(shell) {
       table.append(body);
       container.append(table);
       historyStatus.textContent = `조회 시각 ${projection.ObservedAt || "미보고"} · 실행 ${projection.Flow.Data.Runs.length}건${projection.Flow.Data.Runs.length ? "" : " · 이 목표의 실행 기록이 없습니다."}`;
-    } catch {
+	} catch (error) {
       if (
         request === historyRequest &&
         session === generation &&
         picker.value === goal
       )
-        historyStatus.textContent =
-          "조회 실패 · 표시 중인 실행은 이전 기록입니다. 연결을 확인하고 다시 조회하세요.";
+		historyStatus.textContent = `조회 실패 · ${error.message || '표시 중인 실행은 이전 기록입니다. 연결을 확인하고 다시 조회하세요.'}`;
     }
   }
   historyButton.addEventListener("click", refreshHistory);

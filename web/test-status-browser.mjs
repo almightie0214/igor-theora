@@ -21,15 +21,19 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     window.statusBundle = {Project:'p',ID:'g',Key:'RECOVERY',Objective:'실행 중단 이유와 다음 행동',Graph:{ID:'graph',Revision:1},
       Tasks:[{ID:'t',Key:'TASK 01',Objective:'중단한 작업 이어서 확인하기',Graph:{Nodes:[{ID:'n',Key:'구현'}]}}],Edges:[]};
     window.statusScenario = 'budget';
-    window.statusProjection = () => {
+	window.statusProjection = () => {
       const codes = {budget:'budget_exhausted',context:'context_capacity_exceeded',auth:'effect_unknown',laterauth:'effect_unknown',preauth:'preparation_unavailable',admission:'admission_failed',gate:'gate_repair_required',integration:'publication_confirmation_required',resource:'capacity_wait',pause:'execution_paused',dependency:'waiting_dependency'};
       const reason = codes[statusScenario], wait = ['resource','pause','dependency'].includes(statusScenario);
       const state = wait ? 'active' : 'parked';
       const result = {Class:statusScenario === 'budget' ? reason : ['auth','laterauth'].includes(statusScenario) ? 'effect_unknown' : 'parked',Reason:reason,EffectState:['auth','laterauth'].includes(statusScenario) ? 'unknown':'settled'};
       const run = {Run:'current',Task:'t',Node:'n',Graph:'exec',Revision:1,Ordinal:2,State:wait?'running':'suspended',SlotState:['auth','laterauth'].includes(statusScenario)?'quarantined':'',Result:wait?null:result};
       const old = {...run,Run:'old',Ordinal:1,State:'suspended',SlotState:'',Result:{Class:'parked',Reason:'context_capacity_exceeded',EffectState:'settled'}};
-      return {Cursor:{Project:'p',Goal:'g'},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:statusBundle},Tasks:{t:state},Nodes:{n:{LatestRun:'current',RunState:run.State,SlotState:run.SlotState}},Frontier:{Nodes:{n:{Task:'t',State:wait?'running':'parked',Reasons:[{Code:wait?reason:'parked'}]}}}},Runs:[old,run],Scope:{Revision:1,Members:[{Goal:'g',Task:'t'}]},Control:{Paused:statusScenario==='pause'}}},Studio:{Status:'ok',Data:{Runs:[{ID:'agent',NodeRun:'current',Task:'t',Node:'n',Goal:'g',Diagnostics:statusScenario==='auth'?[{Status:401,ErrorType:'authentication_error'}]:[],PreparationReasons:statusScenario==='preauth'?['account_authentication_required']:[],SelectionFailures:statusScenario==='laterauth'?[{Invocation:'inv-2',Reason:'account_authentication_required'}]:[]}]}}};
-    };
+		const titles = {budget:'예산 소진',context:'컨텍스트 한도 초과',auth:'계정 인증 필요',laterauth:'계정 인증 필요',preauth:'계정 인증 필요',admission:'실행 조건 확인 필요',gate:'검증 수정 필요',integration:'게시 결과 확인 필요',resource:'자원 대기',pause:'사용자 일시정지',dependency:'선행 대기'};
+		const surfaces = {auth:'accounts',laterauth:'accounts',preauth:'accounts',context:'roles',budget:'execution',admission:'execution',gate:'run',integration:'run',pause:'scope'};
+		const details = {budget:'실행 설정과 승인된 reserve를 확인하세요.',context:'모델·컨텍스트 설정을 확인하세요.',auth:'계정 인증과 미확정 효과를 확인 전 재실행하지 마세요.',laterauth:'계정 인증과 미확정 효과를 확인 전 재실행하지 마세요.',preauth:'계정 인증을 확인하세요.',admission:'실행 설정을 확인하세요.',gate:'개발 세션의 검증 보고서를 확인하세요.',integration:'개발 세션에서 대상 ref를 확인하고 다시 게시하지 마세요.',resource:'Flow가 자원 해제를 기다립니다.',pause:'승인 범위에서 재개하며 진행 중인 실행은 즉시 취소되지 않습니다.',dependency:'선행 accepted result를 기다립니다.'};
+		const interruption = {Cause:reason,Title:titles[statusScenario],Detail:details[statusScenario],Owner:statusScenario==='pause'?'operator':'owner',NextAction:'owner action',Surface:surfaces[statusScenario]||'',Wake:{Condition:'owner evidence changes'}};
+		return {Cursor:{Project:'p',Goal:'g'},Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:statusBundle},Tasks:{t:state},Nodes:{n:{LatestRun:'current',RunState:run.State,SlotState:run.SlotState}},Frontier:{Nodes:{n:{Task:'t',State:wait?'running':'parked',Reasons:[{Code:wait?reason:'parked'}]}}}},Runs:[old,run],Scope:{Revision:1,Members:[{Goal:'g',Task:'t'}]},Control:{Paused:statusScenario==='pause'}}},Studio:{Status:'ok',Data:{Runs:[{ID:'agent',NodeRun:'current',Task:'t',Node:'n',Goal:'g'}]}},Briefings:[{Task:'t',Run:'current',State:state,Interruptions:[interruption]}]};
+	};
     window.fetch = async (route,options) => {
       statusCalls.push(route);
       const q = JSON.parse(options.body);
@@ -69,8 +73,9 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     await evaluate('document.querySelector("[data-page=history]").click(); var goal=document.querySelector("[data-history-goal]"); goal.value="g"; goal.dispatchEvent(new Event("change")); document.querySelector("[data-history-refresh]").click()');
     await wait('document.querySelectorAll("[data-history-runs] tbody tr").length === 2');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-history-runs] tbody tr")].map(r=>r.children[2].textContent)'),[current,current]);
-    if (scenario === 'budget') {
-      assert.match(await evaluate('document.querySelector("[data-history-runs] tbody tr").children[3].textContent'),/컨텍스트/);
+	if (scenario === 'budget') {
+	  const historical = await evaluate('document.querySelector("[data-history-runs] tbody tr").children[3].textContent');
+	  assert.match(historical,/실행 중단/); assert.doesNotMatch(historical,/컨텍스트|예산/);
       const screenshot = await command('Page.captureScreenshot',{captureBeyondViewport:true});
       await writeFile(path.join(scratch,'status-budget-history.png'),Buffer.from(screenshot.data,'base64'));
     }

@@ -28,6 +28,7 @@ type NodeRuntimeEvidence struct {
 	Reasons    []DecisionReason
 	RetryCount int
 	RetryDelay time.Duration
+	RetryAfter time.Duration
 	LatestRun  string
 	RunState   string
 	SlotState  string
@@ -80,6 +81,7 @@ func (r Root) queryRuntime(ctx context.Context, project ProjectKey, goal GoalID,
 	}
 	s.runtime.observeRetries(&out.Snapshot)
 	out.RetryAfter = s.runtime.nextRetryDelay(out.Snapshot)
+	s.runtime.observeNodeRetryAfter(&out)
 	out.Frontier, err = DecideFrontier(project, goal, out.Snapshot, out.Observation)
 	if err != nil {
 		return RuntimeQuery{}, err

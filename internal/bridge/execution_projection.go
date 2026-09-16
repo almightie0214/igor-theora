@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -49,13 +50,14 @@ type ExecutionProjectionRequest struct {
 // Stale means the caller's prior snapshot could not be refreshed. Old data is not
 // echoed as fresh; clients may retain it only while showing this status.
 type ProjectionPart[T any] struct {
-	Status    string
-	Stale     bool
-	Retryable bool
-	Error     string
-	Revision  [32]byte
-	Changed   bool
-	Data      *T
+	Status     string
+	ObservedAt time.Time
+	Stale      bool
+	Retryable  bool
+	Error      string
+	Revision   [32]byte
+	Changed    bool
+	Data       *T
 }
 
 type ExecutionProjection struct {
@@ -66,6 +68,7 @@ type ExecutionProjection struct {
 	Crew       ProjectionPart[crew.ConfigRevision]
 	Studio     ProjectionPart[studio.ExecutionQuery]
 	Maestro    ProjectionPart[[]MaestroObservation]
+	Briefings  []ExecutionBriefing
 }
 
 func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
@@ -76,52 +79,86 @@ func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 }
 
 func (h *LocalAPI) queryExecution(ctx context.Context, rt *bridgeRuntime, q ExecutionProjectionRequest) (ExecutionProjection, error) {
+	previous, out, err := executionCursor(q)
+	if err != nil {
+		return out, err
+	}
+	queryFlowProjection(ctx, rt, q, previous, &out)
+	queryCrewProjection(ctx, rt, q, previous, &out)
+	queryStudioProjection(ctx, rt, q, previous, &out)
+	out.Maestro = rt.agents.queryMaestro(ctx, q.Project, previous.Revisions["maestro"])
+	if out.Maestro.Status == "ok" {
+		out.Cursor.Revisions["maestro"] = out.Maestro.Revision
+	}
+	out.Briefings = composeExecutionBriefings(out)
+	return out, nil
+}
+
+func executionCursor(q ExecutionProjectionRequest) (ExecutionCursor, ExecutionProjection, error) {
 	out := ExecutionProjection{ObservedAt: time.Now().UTC()}
 	if !localOwnerIdentity(string(q.Goal)) || q.Limit < 1 || q.Limit > studio.MaxQueryEntries {
-		return out, errLocalJSON
+		return ExecutionCursor{}, out, errLocalJSON
 	}
 	previous := ExecutionCursor{Project: q.Project, Goal: q.Goal}
 	if q.Cursor != nil {
 		previous = *q.Cursor
 	}
 	if previous.Project != q.Project || previous.Goal != q.Goal || previous.Flow < 0 || previous.Studio < 0 {
-		return out, errLocalJSON
+		return ExecutionCursor{}, out, errLocalJSON
 	}
-	out.Cursor = ExecutionCursor{Project: q.Project, Goal: q.Goal, Flow: previous.Flow, Studio: previous.Studio, Revisions: make(map[string][32]byte)}
-	for key, revision := range previous.Revisions {
-		out.Cursor.Revisions[key] = revision
+	out.Cursor = ExecutionCursor{Project: q.Project, Goal: q.Goal, Flow: previous.Flow, Studio: previous.Studio, Revisions: maps.Clone(previous.Revisions)}
+	if out.Cursor.Revisions == nil {
+		out.Cursor.Revisions = make(map[string][32]byte)
 	}
+	return previous, out, nil
+}
+
+func queryFlowProjection(ctx context.Context, rt *bridgeRuntime, q ExecutionProjectionRequest, previous ExecutionCursor, out *ExecutionProjection) {
 	f, err := rt.root.flow.QueryExecution(ctx, q.Project, q.Goal, previous.Flow, q.Limit)
-	out.Flow = projectionPart(f, err, f.Revision, previous.Revisions["flow"])
+	out.Flow = projectionPartAt(f, err, f.Revision, previous.Revisions["flow"], f.ObservedAt)
 	if err == nil {
-		out.Cursor.Flow, out.Reset = f.Next, f.Reset
-		out.Cursor.Revisions["flow"] = f.Revision
+		out.Cursor.Flow, out.Reset, out.Cursor.Revisions["flow"] = f.Next, f.Reset, f.Revision
 	}
+}
+
+func queryCrewProjection(ctx context.Context, rt *bridgeRuntime, q ExecutionProjectionRequest, previous ExecutionCursor, out *ExecutionProjection) {
 	c, err := rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
 	out.Crew = projectionPart(c, err, projectionDigest(c), previous.Revisions["crew"])
 	if err == nil {
 		out.Cursor.Revisions["crew"] = out.Crew.Revision
 	}
-	s, err := rt.agents.store.QueryExecution(ctx, string(q.Project), previous.Studio, q.Limit)
-	out.Studio = projectionPart(s, err, s.Revision, previous.Revisions["studio"])
-	if err == nil {
-		out.Cursor.Studio = s.Next
-		out.Reset = out.Reset || s.Reset
-		out.Cursor.Revisions["studio"] = s.Revision
-	}
-	out.Maestro = h.queryMaestro(ctx, q.Project, previous.Revisions["maestro"])
-	if out.Maestro.Status == "ok" {
-		out.Cursor.Revisions["maestro"] = out.Maestro.Revision
-	}
-	return out, nil
 }
 
-func (h *LocalAPI) queryMaestro(ctx context.Context, project flow.ProjectKey, previous [32]byte) ProjectionPart[[]MaestroObservation] {
-	if h.config.MaestroQuery == nil {
-		return ProjectionPart[[]MaestroObservation]{Status: "unavailable", Stale: previous != [32]byte{}, Retryable: true, Error: "Maestro query not connected"}
+func queryStudioProjection(ctx context.Context, rt *bridgeRuntime, q ExecutionProjectionRequest, previous ExecutionCursor, out *ExecutionProjection) {
+	var runs []string
+	if out.Flow.Data != nil {
+		for _, run := range out.Flow.Data.Runs {
+			runs = append(runs, run.Run)
+		}
 	}
-	data, err := h.config.MaestroQuery(ctx, project)
-	return projectionPart(data, err, projectionDigest(data), previous)
+	s, err := rt.agents.store.QueryExecutionRuns(ctx, string(q.Project), runs, previous.Studio, q.Limit)
+	if err == nil && out.Flow.Data != nil {
+		observeCurrentWorkspaces(ctx, rt.agents.store, out.Flow.Data.Tasks, &s)
+		err = studio.RefreshExecutionRevision(&s)
+	}
+	out.Studio = projectionPartAt(s, err, s.Revision, previous.Revisions["studio"], s.ObservedAt)
+	if err == nil {
+		out.Cursor.Studio, out.Reset, out.Cursor.Revisions["studio"] = s.Next, out.Reset || s.Reset, s.Revision
+	}
+}
+
+func observeCurrentWorkspaces(ctx context.Context, store *studio.Store, tasks map[flow.TaskID]flow.TaskExecutionBriefing, query *studio.ExecutionQuery) {
+	current := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		for _, run := range task.CurrentRuns {
+			current[run] = true
+		}
+	}
+	for i := range query.Runs {
+		if current[query.Runs[i].NodeRun] {
+			query.Runs[i].Workspace = store.ObserveExecutionWorkspace(ctx, query.Runs[i])
+		}
+	}
 }
 
 func projectionDigest(data any) [32]byte {
@@ -130,8 +167,15 @@ func projectionDigest(data any) [32]byte {
 }
 
 func projectionPart[T any](data T, err error, revision, previous [32]byte) ProjectionPart[T] {
+	return projectionPartAt(data, err, revision, previous, time.Now().UTC())
+}
+
+func projectionPartAt[T any](data T, err error, revision, previous [32]byte, observed time.Time) ProjectionPart[T] {
+	if observed.IsZero() {
+		observed = time.Now().UTC()
+	}
 	if err == nil {
-		return ProjectionPart[T]{Status: "ok", Revision: revision, Changed: revision != previous, Data: &data}
+		return ProjectionPart[T]{Status: "ok", ObservedAt: observed, Revision: revision, Changed: revision != previous, Data: &data}
 	}
 	status, retryable := "query_failed", true
 	if errors.Is(err, flow.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
@@ -139,5 +183,5 @@ func projectionPart[T any](data T, err error, revision, previous [32]byte) Proje
 	}
 	// Owner errors may include private paths or command payloads. Expose a stable
 	// retry reason, never the raw database/provider error or optimistic empty data.
-	return ProjectionPart[T]{Status: status, Stale: previous != [32]byte{}, Retryable: retryable, Error: status}
+	return ProjectionPart[T]{Status: status, ObservedAt: observed, Stale: previous != [32]byte{}, Retryable: retryable, Error: status, Revision: previous}
 }

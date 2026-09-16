@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
@@ -18,7 +19,9 @@ type LoopCommand struct {
 	Run                 AgentRunID
 	MaxOutputTokens     int
 	Progress            ProgressPolicy
-	ProcessAuthority    *ToolEffectAuthority `json:"-"`
+	ProcessAuthority    *ToolEffectAuthority                           `json:"-"`
+	Briefing            json.RawMessage                                `json:"-"`
+	BriefingPort        func(context.Context) (json.RawMessage, error) `json:"-"`
 }
 
 type AgentExecutor struct {

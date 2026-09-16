@@ -1,9 +1,10 @@
 import { recoveryStore } from './recovery-store.js';
 import { RunDetailController } from './run-detail-model.js';
-import { renderOperations, text as el } from './run-evidence.js';
+import { renderBriefing, renderOperations, text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { ALL_RUNS } from './run-overview.js';
+import { ownerProjectionStatus } from './projection-status.js';
 
 export function mountRunDetail(container, goal, task, api, previous) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
@@ -11,9 +12,10 @@ export function mountRunDetail(container, goal, task, api, previous) {
     <article data-specification role="tabpanel" id="task-specification-panel" aria-labelledby="run-tab-0" tabindex="0"></article>
     <section data-work-log role="tabpanel" id="run-evidence-panel" aria-labelledby="run-tab-1" tabindex="0" hidden>
       <div class="run-toolbar"><select data-run aria-label="실행 기록"></select></div>
-      <p data-run-status role="status"></p>
-      <p data-studio-status></p>
-      <p data-operation-status role="status" aria-live="polite"></p>
+	  <p data-run-status role="status"></p>
+	  <p data-studio-status></p>
+	  <div data-briefing></div>
+	  <p data-operation-status role="status" aria-live="polite"></p>
       <div data-operations></div>
       <div data-panel><div data-log-content></div></div>
     </section>`;
@@ -45,8 +47,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-work-log]').hidden = tab !== 1;
     if (tab === 1) renderPanel();
   }
-  const optionKeys = new Map();
-  let operationKey = '';
+	const optionKeys = new Map();
+	let briefingKey = '';
+	let operationKey = '';
   let operationSelection = model.selected;
   let previousOperations = [];
   function options(selector, values, selected) {
@@ -65,8 +68,16 @@ export function mountRunDetail(container, goal, task, api, previous) {
   function render() {
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
     options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [`attempt:${attempt}`, `${attempt}번째 시도`])], model.selected);
-    find('[data-studio-status]').textContent = model.projection?.Studio?.Status !== 'ok' && !model.loading ? '에이전트 기록을 불러오지 못했습니다. 자동으로 다시 조회합니다.' : '';
-    const operations = model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal })));
+	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
+	  const operations = model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal })));
+	const visibleRuns = new Set(model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).map(run => run.Run));
+	const briefings = (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run)));
+	const nextBriefingKey = JSON.stringify(briefings);
+	if (nextBriefingKey !== briefingKey) {
+		briefingKey = nextBriefingKey;
+		const briefingPanel = find('[data-briefing]'); briefingPanel.replaceChildren();
+		for (const briefing of briefings) renderBriefing(briefingPanel, briefing);
+	}
     const nextOperationKey = JSON.stringify(operations);
     if (nextOperationKey !== operationKey) {
       operationKey = nextOperationKey;

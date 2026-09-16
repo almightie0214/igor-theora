@@ -75,6 +75,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 		return nil, "", err
 	}
 	c.LocalAuthBypass, c.ListenPort = bypass, port
+	rt.agents.setMaestroQuery(c.Project, c.MaestroQuery)
 	session, token, err := NewOperatorCommands(rt.agents.store, origin)
 	if err != nil {
 		return nil, "", err

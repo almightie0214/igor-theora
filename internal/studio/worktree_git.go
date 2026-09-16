@@ -54,6 +54,35 @@ func runWorktreeGit(cmd *exec.Cmd) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
+type boundedGitOutput struct {
+	data      []byte
+	limit     int
+	truncated bool
+}
+
+func (b *boundedGitOutput) Write(p []byte) (int, error) {
+	remaining := b.limit - len(b.data)
+	if remaining > 0 {
+		b.data = append(b.data, p[:min(len(p), remaining)]...)
+	}
+	b.truncated = b.truncated || len(p) > remaining
+	return len(p), nil
+}
+
+func runWorktreeGitBounded(cmd *exec.Cmd, limit int) ([]byte, bool, error) {
+	stdout := boundedGitOutput{limit: limit}
+	stderr := boundedGitOutput{limit: limit}
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if len(stderr.data) > 0 {
+		slog.Warn("Git diagnostic", "event", "studio_git_diagnostic", "diagnostic", string(stderr.data), "truncated", stderr.truncated, "error", err)
+	}
+	if err != nil {
+		return stdout.data, !stdout.truncated, fmt.Errorf("%w; stdout: %s; stderr: %s", err, stdout.data, stderr.data)
+	}
+	return stdout.data, !stdout.truncated, nil
+}
+
 func newWorktreeGitCommand(ctx context.Context, repo string, args ...string) *exec.Cmd {
 	command := []string{"-C", repo, "-c", "core.hooksPath=", "-c", "submodule.recurse=false"}
 	if runtime.GOOS == "windows" {

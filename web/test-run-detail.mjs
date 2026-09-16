@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { RunDetailController } from './run-detail-model.js';
 import { loadLogBatch } from './run-log-batch.js';
+import { ownerProjectionStatus } from './projection-status.js';
+
+assert.match(ownerProjectionStatus('Studio',{Status:'unavailable'}),/연결이 없습니다/);
+assert.match(ownerProjectionStatus('Studio',{Status:'not_found',Retryable:false}),/기록이 없습니다.*자동 재시도 대상이 아닙니다/);
+assert.match(ownerProjectionStatus('Studio',{Status:'query_failed',Retryable:true,Stale:true}),/실패.*다시 조회.*stale/);
 
 const runs = [{Run:'input',Task:'t',Node:'input',Ordinal:1,Stage:'input'}, {Run:'impl',Task:'t',Node:'impl',Ordinal:1,Stage:'implement'}, {Run:'retry',Task:'t',Node:'impl',Ordinal:2,Stage:'implement'}];
 const bindings = runs.map(run => ({ID:`a-${run.Run}`,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
@@ -40,6 +45,8 @@ assert.equal(model.overview.pages.size,3);
 delay=false;
 const bad=new RunDetailController('p','g','t',{ID:'gg',Revision:2},api);
 await bad.refresh(); assert.match(bad.error,/revision/);
+const unavailable=new RunDetailController('p','g','t',{ID:'gg',Revision:1},async()=>({Flow:{Status:'not_found',Retryable:false}}));
+await unavailable.refresh(); assert.match(unavailable.error,/Flow 기록이 없습니다.*자동 재시도 대상이 아닙니다/);
 
 // Byte-sized continuations advance immediately; duplicate dispatch IDs remain per-agent.
 let batchCalls=0;

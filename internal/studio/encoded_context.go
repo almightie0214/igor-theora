@@ -18,6 +18,7 @@ type InvocationContextCommand struct {
 	Request                             InvocationRequest
 	Mappings                            []NativeCallMapping
 	ContinuationDispatch                string
+	Briefing                            json.RawMessage
 }
 
 // ComposeInvocationContext preserves the existing protected task/effect projection
@@ -37,7 +38,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
-	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
+	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Briefing: c.Briefing}
 	if err = s.composeProtected(ctx, command, m, &v); err != nil {
 		return ContextView{}, err
 	}

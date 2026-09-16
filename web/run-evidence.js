@@ -1,4 +1,5 @@
 import { renderLogBody } from './log-presentation.js';
+import { wakeDescription } from './projection-status.js';
 // Public owner evidence is rendered as text. Private context and wire data are
 // never fetched; result receipt presence alone is not a review/publish verdict.
 export const text = (tag, value) => { const node = document.createElement(tag); if (value !== undefined) node.textContent = value; return node; };
@@ -19,6 +20,46 @@ const eventLabels = new Map([['invocation', '모델 호출 기록'], ['usage', '
 export const eventLabel = event => eventLabels.get(event?.Kind) || '진행 기록';
 const outcomes = { pass: '검사 통과', fail: '검사 실패', review_passed: '독립 검토 통과', changes_requested: '수정 요청', published: '게시 완료', completed: '완료', success: '성공' };
 export const outcomeLabel = value => outcomes[value] || '판정 미보고';
+
+export function renderBriefing(panel, briefing) {
+  const region = text('section'); region.className = 'execution-briefing'; region.setAttribute('aria-label', '작업 재개 briefing');
+	region.append(text('h4', `작업 재개 briefing${briefing.Run ? ` · Run ${briefing.Run}` : ''}`));
+  const facts = text('dl'), workspace = briefing.Workspace, budget = briefing.Budget, recovery = briefing.Recovery || {};
+	const values = [
+	  ['목표', briefing.Work?.Goal], ['작업', briefing.Work?.Task], ['작업 명세', briefing.Work?.Specification], ['현재 단계', briefing.Work?.Stage],
+    ['완료 조건', (briefing.Work?.Completion || []).join(', ')], ['남은 일', (briefing.Progress?.Remaining || []).join(', ')],
+    ['검증된 완료물', (briefing.Progress?.Verified || []).map(item => item.Reference).join(', ')],
+	  ['작업자 완료 주장', (briefing.Progress?.ModelClaims || []).join(', ')],
+	  ['Studio checkpoint', briefing.Progress?.StudioCheckpoint?.Reference || '미보고'],
+    ['workspace', workspace ? `${workspace.State} · ${workspace.Allocation} · 기준 ${workspace.BaseCommit || '미보고'} · HEAD ${workspace.HeadCommit || '미보고'} · ${workspace.Dirty ? '미커밋 변경 있음' : '미커밋 변경 없음 또는 관측 불가'}` : 'Studio owner 자료 없음'],
+	  ['누적 사용량', budget ? `입력 ${budget.Input?.Unknown ? '미확인' : budget.InputTokens} · 출력 ${budget.Output?.Unknown ? '미확인' : budget.OutputTokens} · 추론 ${budget.Reasoning?.Unknown ? '미확인' : budget.ReasoningTokens ?? '미확인'} · 비용 ${budget.Cost?.Unknown ? '미확인' : budget.CostMicros ?? '미확인'} · 미확인 ${budget.UnknownUsage}` : 'Studio loop 자료 없음'],
+	  ['승인·남은 budget', budget ? ['Input','Output','Reasoning','Cost'].map(key => `${key} 승인 ${budget[key]?.Approved ?? '무제한'} / 남음 ${budget[key]?.Remaining ?? '미확인'}${budget[key]?.Unknown ? ' (usage 미확인)' : ''}`).join(' · ') : 'Studio loop 자료 없음'],
+	  ['budget 중단', budget?.Reason ? `${budget.Reason} · ${budget.Resumable ? '새 승인 Run으로 재개 가능' : '자동 재개 불가'} · ${budget.RemainingWork || '남은 일 미보고'}` : '중단 없음'],
+	  ['복구 작업', recovery.Linked ? `${recovery.Total ?? (recovery.Runs || []).length}건 연결${recovery.Truncated ? ' · 일부만 표시' : ''}` : `${recovery.Status || '미보고'} · 연결된 복구 작업 없음`],
+	  ['실행 lineage', `continuation ${briefing.History?.ContinuationRun || '없음'} · replaced ${(briefing.History?.ReplacedRuns || []).join(', ') || '없음'} / 전체 ${briefing.History?.ReplacedTotal ?? 0}${briefing.History?.Truncated ? ' · 일부만 표시' : ''} · budget ${briefing.History?.BudgetReference || '미보고'}`],
+	  ['근거 범위', briefing.EvidenceSummary ? `input ${briefing.EvidenceSummary.Inputs}${briefing.EvidenceSummary.InputsTruncated ? ' (일부)' : ''} · verified ${briefing.EvidenceSummary.Verified}${briefing.EvidenceSummary.VerifiedTruncated ? ' (일부)' : ''} · effect ${briefing.EvidenceSummary.Effects}${briefing.EvidenceSummary.EffectsTruncated ? ' (일부)' : ''} · interruption ${briefing.EvidenceSummary.Interruptions}${briefing.EvidenceSummary.InterruptionsTruncated ? ' (일부)' : ''}` : '미보고'],
+	  ['owner 관측', (briefing.Sources || []).map(source => `${source.Owner} ${source.Status || '미보고'} · revision ${digestText(source.Revision)} · ${source.ObservedAt || '시각 미보고'}${source.Stale ? ' · stale' : ''}${source.Retryable ? ' · retryable' : ''}`).join(' / ')],
+	  ['원본 근거', [...(briefing.Work?.Inputs || []), ...(briefing.Progress?.Verified || [])].map(item => `${item.Reference}${item.Excerpt ? ` · ${item.Excerpt}` : ''}`).join(' · ')],
+	  ['실행 권한', briefing.Revalidation?.ExecutionAuthority ? '있음' : '없음 · 적용 전 현재 Graph·권한·workspace·effect·budget 재검증 필요'],
+  ];
+  for (const [label, value] of values) facts.append(text('dt', label), text('dd', value || '미보고'));
+  region.append(facts);
+  for (const interruption of briefing.Interruptions || []) {
+    const card = text('section'); card.className = 'result-card interruption-card';
+    card.append(text('h5', interruption.Title || interruption.Cause || '중단 근거'));
+    card.append(text('p', interruption.Detail || 'owner 상세를 확인하세요.'));
+	card.append(text('p', `근거 실행: ${interruption.Run || 'Task'}${interruption.AgentRun ? ` / ${interruption.AgentRun}` : ''} · 현재 담당: ${interruption.Owner || '미연결'} · 영향: ${interruption.Impact || '미보고'}`));
+	card.append(text('p', `다음 행동: ${interruption.NextAction || '미연결'} · 재평가 조건: ${wakeDescription(interruption.Wake)}`));
+    if (interruption.Reported) card.append(text('p', `작업자 보고: ${interruption.Reported.Reason} · ${interruption.Reported.NextAction}`));
+    region.append(card);
+  }
+  panel.append(region);
+}
+
+function digestText(value) {
+  if (!Array.isArray(value) || !value.some(Boolean)) return '미보고';
+  return value.slice(0, 6).map(byte => Number(byte).toString(16).padStart(2, '0')).join('');
+}
 
 export function renderOperations(panel, operations = []) {
   if (!operations.length) return;

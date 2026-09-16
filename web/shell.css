@@ -1804,6 +1804,7 @@ main {
 .operation-card dl { display: grid; grid-template-columns: minmax(7rem, auto) minmax(0, 1fr); gap: 4px 10px; margin: 0; }
 .operation-card dt { color: var(--muted); }
 .operation-card dd { margin: 0; overflow-wrap: anywhere; word-break: break-word; }
+.execution-briefing dd, .interruption-card { overflow-wrap: anywhere; word-break: break-word; }
 .readable-output { min-width: 0; }
 .log-entry { margin: 0; padding: 0; min-width: 0; }
 .log-entry-head { display: grid; grid-template-columns: 14px 8ch minmax(60px, 150px) minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px; margin: 0; font-size: 11px; line-height: 1.5; list-style: none; background: var(--surface); }

@@ -3,21 +3,26 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 )
 
 // One call uses the same immutable selection for context, credentials and send.
 // Portable transcript and completed Tool receipts survive every principal change.
 type codexCallComposer struct {
-	recovering bool
-	replay     *DispatchEvidence
-	agent      *AgentExecutor
-	http       *CodexExecutor
-	command    LoopCommand
-	view       ContextView
-	selected   SelectionReceipt
-	mappings   []NativeCallMapping
+	recovering      bool
+	briefingApplied bool
+	briefingSkip    string
+	replay          *DispatchEvidence
+	agent           *AgentExecutor
+	http            *CodexExecutor
+	command         LoopCommand
+	view            ContextView
+	selected        SelectionReceipt
+	mappings        []NativeCallMapping
 }
 
 func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
@@ -36,10 +41,84 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 			return err
 		}
 		p.view = head
+		if _, err := p.restorePreparedInvocation(ctx, input, head); err != nil {
+			return err
+		}
+		if err := p.restoreBoundBriefing(ctx, input, head); err != nil {
+			return err
+		}
 	}
 	if input.ID == p.selected.Binding.Invocation {
 		return nil
 	}
+	briefingAdded, err := p.applyCurrentBriefing(ctx, input)
+	if err != nil {
+		return err
+	}
+	return p.prepareNewCall(ctx, input, briefingAdded)
+}
+
+func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input *InvocationRequest, head ContextView) (bool, error) {
+	if head.Invocation == nil || head.Invocation.ID != input.ID {
+		return false, nil
+	}
+	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return false, err
+	}
+	briefing := false
+	for _, item := range head.Invocation.Content {
+		if item.Role != "user" || item.Kind != "text" || !strings.HasPrefix(item.ID, "protected-context-") {
+			continue
+		}
+		if _, err := ownerBriefingContext(json.RawMessage(item.Text), manifest); err == nil {
+			briefing = true
+			break
+		}
+	}
+	if len(p.command.Briefing) > 0 && !briefing {
+		return false, ErrConflict
+	}
+	*input = cloneInvocationRequest(*head.Invocation)
+	if briefing {
+		p.briefingSkip = input.ID
+	}
+	return true, nil
+}
+
+func cloneInvocationRequest(input InvocationRequest) InvocationRequest {
+	input.Required = slices.Clone(input.Required)
+	input.Instructions = slices.Clone(input.Instructions)
+	input.Content = slices.Clone(input.Content)
+	input.Tools = slices.Clone(input.Tools)
+	input.Private = slices.Clone(input.Private)
+	return input
+}
+
+func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *InvocationRequest, head ContextView) error {
+	if p.briefingApplied || head.Invocation == nil {
+		return nil
+	}
+	wanted := input.ID + "-owner-briefing"
+	for _, item := range head.Invocation.Content {
+		if item.ID != wanted {
+			continue
+		}
+		manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
+		if err != nil {
+			return err
+		}
+		if _, err = ownerBriefingContext(json.RawMessage(item.Text), manifest); err != nil {
+			return err
+		}
+		input.Content = append(input.Content, item)
+		p.briefingSkip = input.ID
+		return nil
+	}
+	return nil
+}
+
+func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, briefingAdded bool) error {
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
 	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
@@ -59,7 +138,7 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	if next.Scope == input.Scope {
 		next.Private = input.Private
 	}
-	if next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
+	if briefingAdded || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {
 			return err
@@ -68,6 +147,23 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	}
 	p.selected, *input = selected, next
 	return nil
+}
+
+func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *InvocationRequest) (bool, error) {
+	if p.briefingApplied || len(p.command.Briefing) == 0 || input.ID == p.briefingSkip {
+		return false, nil
+	}
+	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return false, err
+	}
+	message, err := ownerBriefingContext(p.command.Briefing, manifest)
+	if err != nil {
+		return false, err
+	}
+	input.Content = append(input.Content, InvocationContent{ID: input.ID + "-owner-briefing", Kind: "text", Role: message.Role, Text: message.Content})
+	p.briefingApplied = true
+	return true, nil
 }
 
 var errCallContextHeadChanged = errors.New("call context head changed during preparation")

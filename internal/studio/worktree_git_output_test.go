@@ -21,6 +21,16 @@ func captureGitDiagnostics(t *testing.T) *bytes.Buffer {
 	return &logs
 }
 
+func TestBoundedGitOutputConsumesWithoutGrowingPastLimit(t *testing.T) {
+	out := boundedGitOutput{limit: 4}
+	if n, err := out.Write([]byte("abcdef")); err != nil || n != 6 {
+		t.Fatal(n, err)
+	}
+	if string(out.data) != "abcd" || !out.truncated {
+		t.Fatal(string(out.data), out.truncated)
+	}
+}
+
 func TestWorktreeGitWarningDoesNotChangeResults(t *testing.T) {
 	c, _ := worktreeFixture(t)
 	logs := captureGitDiagnostics(t)
