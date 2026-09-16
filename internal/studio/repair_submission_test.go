@@ -39,6 +39,8 @@ func TestNativeRepairProposalPreservesRoleSubmission(t *testing.T) {
 
 func TestRepairSubmissionReportsExactSchemaIssue(t *testing.T) {
 	for name, tc := range map[string]struct{ raw, path, expected string }{
+		"case variant":         {strings.Replace(repairSubmissionSample, `"contract":`, `"Contract":`, 1), "$.Contract", "a field defined by the admitted Role contract"},
+		"explicit null":        {strings.Replace(repairSubmissionSample, `"summary":"inspect the conflict"`, `"summary":null`, 1), "$.summary", "a non-null field value"},
 		"missing":              {strings.Replace(repairSubmissionSample, `,"target":"target"`, "", 1), "$.target", "non-empty string"},
 		"unknown":              {strings.Replace(repairSubmissionSample, `,"rationale":`, `,"unexpected":true,"rationale":`, 1), "$.unexpected", "only contract, summary, source_notification, expected_revision, target, head, implementation, merge_bases, evidence_reference, effect_state, action, rationale"},
 		"wrong type":           {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":"2"`, 1), "$.expected_revision", "positive integer"},

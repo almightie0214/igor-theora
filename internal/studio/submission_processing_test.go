@@ -53,6 +53,26 @@ func TestSubmissionDecodeReportsFieldPath(t *testing.T) {
 	}
 }
 
+func TestSubmissionDecodeRejectsInvalidWireShape(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, path string
+	}{
+		{"case-variant field", `{"Contract":"implementation_result","summary":"done","reference":"artifact"}`, "$.Contract"},
+		{"explicit null", `{"contract":"implementation_result","summary":"done","reference":"artifact","verdict":null}`, "$.verdict"},
+		{"nested case-variant field", `{"contract":"implementation_result","summary":"partial","stop":{"Reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume"}}`, "$.stop.Reason"},
+		{"nested explicit null", `{"contract":"implementation_result","summary":"partial","stop":{"reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume","missing_prerequisite":null}}`, "$.stop.missing_prerequisite"},
+		{"nested unknown field", `{"contract":"implementation_result","summary":"partial","stop":{"reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume","unexpected":true}}`, "$.stop.unexpected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decodeRoleSubmission([]byte(tc.raw), "implementation_result")
+			validation := submissionValidation(err)
+			if validation.Code != SubmissionCodeInvalid || len(validation.Issues) != 1 || validation.Issues[0].Path != tc.path {
+				t.Fatal(validation)
+			}
+		})
+	}
+}
+
 func workStopFixture() *WorkStop {
 	return &WorkStop{Reason: "input unavailable", Completed: []string{"inspected current source"}, Remaining: []string{"finish admitted work"}, Evidence: []string{"source:input"}, ResumeCondition: "input is supplied", NextAction: "supply the input"}
 }
