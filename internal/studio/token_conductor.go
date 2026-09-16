@@ -113,7 +113,15 @@ func (e *AgentExecutor) tokenConductorResponse(ctx context.Context, c LoopComman
 		return evidence, err
 	}
 	if found {
-		return evidence, http.SettleDispatch(ctx, c.Lane, c.Run, id)
+		if err := http.SettleDispatch(ctx, c.Lane, c.Run, id); err != nil {
+			return evidence, err
+		}
+		if retried, err := e.store.retriedModelCall(ctx, c.Run, id); err != nil {
+			return evidence, err
+		} else if retried {
+			return evidence, errRecoveredSettledFailure
+		}
+		return evidence, nil
 	}
 	if err == nil {
 		return evidence, ErrRunWaiting

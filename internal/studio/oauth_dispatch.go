@@ -39,12 +39,13 @@ type CodexExecutor struct {
 	store     *Store
 	port      DispatchPort
 	transport *codexHTTPTransport
+	recovery  InvocationRecoveryCapabilities
 }
 
 func NewCodexExecutor(s *Store, port DispatchPort) *CodexExecutor {
 	transport := newCodexHTTPTransport()
 	transport.client = s.codexClient(transport.client)
-	return &CodexExecutor{s, port, transport}
+	return &CodexExecutor{store: s, port: port, transport: transport, recovery: CodexRecoveryCapabilities()}
 }
 
 func (e *CodexExecutor) Dispatch(ctx context.Context, c CodexDispatchCommand) (out DispatchEvidence, err error) {

@@ -110,6 +110,13 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 		if dispatch.OAuth == nil {
 			return nil, ErrConflict
 		}
+		retried, err := checkpointRetryRecord(ctx, tx, AgentRunID(dispatch.Reservation.Binding.AgentRun), dispatch.Dispatch)
+		if err != nil {
+			return nil, err
+		}
+		if retried {
+			continue
+		}
 		work.Results = append(work.Results, dispatch.OAuth.Result)
 		if err = appendTokenToolEvidence(ctx, tx, dispatch, work); err != nil {
 			return nil, err

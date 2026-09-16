@@ -153,6 +153,25 @@ Its decoded context contribution remains unknown. A wall allowance is optional;
 any explicitly configured allowance is still enforced. Strict input/output/reasoning-token and money guarantees
 are still unavailable; no option is dropped to make a request admissible.
 
+### Invocation recovery capability
+
+The production Codex adapter explicitly reports no response lookup, remote
+cancellation, or remote termination-check operation. Studio therefore does not
+poll an unsupported API or infer remote exactly-once behavior. It supports
+append-only late original responses, trusted late provider usage receipts, and
+local abandonment of an unfinished model-only attempt. Local abandonment releases
+only the local Flow call hold; it does not prove remote termination, no dispatch,
+or zero usage.
+
+Worker retries require the original invocation to lack both an `ended` result and
+its durable progress checkpoint. Token-supervision retries instead require the
+frozen assessment to lack an accepted assessment. Both keep their original meter
+and use the same invocation journal and settlement command path. A strict token or
+cost cap, unsupported recovery capability, or provider-managed mutation possibility
+records a durable wait reason and next action rather than sending a replacement.
+Late response or usage evidence remains attached to the original invocation and
+cannot consume Tools, replace a continuation head, or mint execution authority.
+
 `ComposeInvocationContext` projects protected task objectives/input/authority and
 unresolved Tool effects before the loop. Overflow parks without dropping them;
 resume requires a smaller changed view with fixed scope and output policy. The current contract

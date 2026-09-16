@@ -95,16 +95,16 @@ func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected 
 func (p *codexCallComposer) dispatch(ctx context.Context, input InvocationRequest) (string, error) {
 	if p.replay != nil {
 		out := *p.replay
-		p.mappings = append(p.mappings, out.OAuth.Mappings...)
 		if out.OAuth.NoDispatch {
 			return out.Dispatch, errRecoveredNoDispatch
 		}
+		if retry, err := p.agent.store.retriedModelCall(ctx, p.command.Run, out.Dispatch); err != nil {
+			return out.Dispatch, err
+		} else if retry {
+			return out.Dispatch, errRecoveredSettledFailure
+		}
+		p.mappings = append(p.mappings, out.OAuth.Mappings...)
 		if out.OAuth.Result.Terminal.Effect != "ended" {
-			if retry, err := p.agent.store.retriedModelCall(ctx, p.command.Run, out.Dispatch); err != nil {
-				return out.Dispatch, err
-			} else if retry {
-				return out.Dispatch, errRecoveredSettledFailure
-			}
 			_, err := p.agent.store.confirmedCall(ctx, p.command.Run, out.Dispatch)
 			if errors.Is(err, sql.ErrNoRows) {
 				return out.Dispatch, ErrRunWaiting
