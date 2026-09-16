@@ -99,9 +99,6 @@ func decideCheckpointRecovery(b BudgetSummary, out DispatchEvidence, caps Invoca
 // checkpoint. Intent and response evidence are both retained; neither is treated
 // as proof that the provider did not run the request.
 func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (bool, error) {
-	if err := e.store.invocationEffectFence(ctx, lane, run, InvocationResult{}); err != nil {
-		return false, err
-	}
 	retry := false
 	err := e.store.transaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {

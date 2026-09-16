@@ -18,6 +18,24 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 		return ExecutionRequest{}, false, err
 	}
 	q := requests[0]
+	active, err := activeExecutionSlots(ctx, tx, "", q.RunID, rt.epoch)
+	if err != nil {
+		return ExecutionRequest{}, false, err
+	}
+	if active >= rt.policy.Capacity {
+		return ExecutionRequest{}, false, nil
+	}
+	policy, err := loadExecutionPolicy(ctx, tx, c.Project, 0)
+	if err != nil {
+		return ExecutionRequest{}, false, err
+	}
+	projectActive, err := activeExecutionSlots(ctx, tx, c.Project, q.RunID, rt.epoch)
+	if err != nil {
+		return ExecutionRequest{}, false, err
+	}
+	if projectActive >= policy.Limits.Concurrency {
+		return ExecutionRequest{}, false, nil
+	}
 	var entropy [32]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return q, false, err
@@ -29,7 +47,7 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 // resumableClaims projects the same expired owners that Project claim may
 // transfer, without minting a new epoch/token or changing their durable state.
 func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) ([]ExecutionRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
+	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND NOT EXISTS(SELECT 1 FROM flow_execution_operations operation WHERE operation.project=r.project AND operation.run_id=r.id AND operation.state!='settled') AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
 	if err != nil {
 		return nil, err
 	}

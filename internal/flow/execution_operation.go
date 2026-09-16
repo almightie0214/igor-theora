@@ -3,12 +3,13 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"reflect"
 )
 
 var ErrOperationReplayed = errors.New("execution operation already reserved; reconcile its original effect")
+var ErrOperationProtected = errors.New("execution operation resource protected")
+var ErrOperationOwnerActive = errors.New("execution operation owner may still be active")
 
 // ReserveExecutionOperation reserves one actual shared effect for an exact live
 // claim. false means contention and no reservation or effect. A repeated acquired
@@ -55,25 +56,39 @@ func executionOperationAvailable(ctx context.Context, tx *sql.Tx, q ExecutionReq
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations WHERE effect_key=? AND state!='settled'`, key).Scan(&count); err != nil || count != 0 {
 		return false, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project!=? OR run_id!=?`, q.Project, q.RunID)
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM flow_execution_resources r,json_each(r.resources,'$.EffectKeys') effect
+ WHERE (r.project!=? OR r.run_id!=?) AND effect.value=?)`, q.Project, q.RunID, key).Scan(&count); err != nil {
 		return false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return false, err
-		}
-		var scope ExecutionResources
-		if err := json.Unmarshal(raw, &scope); err != nil {
-			return false, err
-		}
-		if sortContains(scope.EffectKeys, key) {
-			return false, nil
-		}
+	return count == 0, nil
+}
+
+// ValidateExecutionOperationAvailable rechecks an already-claimed writer just
+// before a file effect. OperationKeys are dormant authority, so an earlier claim
+// may remain live while a sibling process later acquires the shared key.
+func (r Root) ValidateExecutionOperationAvailable(ctx context.Context, q ExecutionRequest, key string) error {
+	if r.store == nil {
+		return ErrRuntimeUnavailable
 	}
-	return true, rows.Err()
+	if err := validateResourceCoverage(q.Resources, ExecutionResources{OperationKeys: []string{key}}); err != nil {
+		return err
+	}
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	return r.store.write(ctx, func(tx *sql.Tx) error {
+		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
+			return err
+		}
+		available, err := executionOperationAvailable(ctx, tx, q, key)
+		if err != nil {
+			return err
+		}
+		if !available {
+			return ErrOperationProtected
+		}
+		return nil
+	})
 }
 
 // SettleExecutionOperation accepts trusted executor evidence after it has joined

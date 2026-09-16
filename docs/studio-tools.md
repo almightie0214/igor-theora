@@ -27,7 +27,7 @@ Patch는 전체 batch 경로·구문·hunk를 effect 전에 검증한다. 이후
 
 ## 실행 및 보안 경계
 
-`ProcessToolAuthority`는 trusted composition 입력이고 모델 JSON이 아니다. 정상 ProcessApproval, 지원 profile/platform, 현재 operator policy 및 Flow lease를 spawn 전에 재확인한다. Allocator의 exact owned Git worktree만 특별히 허용하며 일반 Git directory를 임의로 채택하지 않는다. Reviewer의 직접 patch/process 호출도 거부한다. Git 통합·게시와 runtime 정본 mutation은 기존 owner 전용이다.
+`ToolEffectAuthority`는 trusted composition 입력이고 모델 JSON이 아니다. File write/patch는 실제 effect와 durable receipt 저장 전체에 Flow operation을 예약하며, Process는 정상 ProcessApproval, 지원 profile/platform, 현재 operator policy 및 Flow lease를 spawn 전에 재확인한다. Allocator의 exact owned Git worktree만 특별히 허용하며 일반 Git directory를 임의로 채택하지 않는다. Reviewer의 직접 patch/process 호출도 거부한다. Git 통합·게시와 runtime 정본 mutation은 기존 owner 전용이다.
 
 Trusted-local은 host 사용자 권한으로 실행하며 간접 파일 접근, Git metadata, 같은 사용자 credential, network를 격리하지 않는다. Patch의 path guard를 process sandbox로 주장하지 않는다. Windows Job Object와 Linux process group의 실제 보장 범위는 ProcessProfiles의 승인 notice를 따른다. Wait/exit, stream drain, descendant cleanup이 모두 확인돼야 settled가 되며 불명확 effect는 unknown으로 남는다. 취소·revocation은 resource release 증거가 아니다.
 

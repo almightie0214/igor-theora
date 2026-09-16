@@ -48,7 +48,11 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 	if err := loadAcceptedOutputs(ctx, tx, &s); err != nil {
 		return s, o, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(state='active'),0),COALESCE(sum(state='quarantined'),0) FROM flow_slots`).Scan(&o.ActiveSlots, &o.QuarantinedSlots)
+	o.ActiveSlots, err = activeExecutionSlots(ctx, tx, "", "", 0)
+	if err != nil {
+		return s, o, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE state='quarantined'`).Scan(&o.QuarantinedSlots)
 	return s, o, err
 }
 
@@ -142,7 +146,7 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	if count != 1 {
 		return ErrStaleRun
 	}
-	slot, err := availableSlot(ctx, tx, p.Capacity)
+	slot, err := availableSlot(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -159,27 +163,8 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 	_, err = tx.ExecContext(ctx, "UPDATE flow_goals SET state='active' WHERE project=? AND id=?", r.Project, r.Goal)
 	return err
 }
-func availableSlot(ctx context.Context, tx *sql.Tx, capacity int) (int, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT slot FROM flow_slots ORDER BY slot")
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	slot := 1
-	for rows.Next() {
-		var used int
-		if err := rows.Scan(&used); err != nil {
-			return 0, err
-		}
-		if used == slot {
-			slot++
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if slot > capacity {
-		return 0, &IntegrityError{Detail: "capacity changed during claim"}
-	}
-	return slot, nil
+func availableSlot(ctx context.Context, tx *sql.Tx) (int, error) {
+	var slot int
+	err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(slot),0)+1 FROM flow_slots").Scan(&slot)
+	return slot, err
 }

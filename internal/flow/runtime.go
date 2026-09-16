@@ -44,13 +44,6 @@ func (r Root) Initialize(ctx context.Context, p RuntimePolicy) error {
 		if r.store.runtime.epoch != 0 {
 			return ErrRuntimeUnavailable
 		}
-		var slots int
-		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(max(slot),0) FROM flow_slots").Scan(&slots); err != nil {
-			return err
-		}
-		if slots > p.Capacity {
-			return invalid(InvalidPolicy, "capacity", "existing ownership exceeds capacity")
-		}
 		result, err := tx.ExecContext(ctx, "INSERT INTO flow_epochs(started_utc) VALUES(?)", p.Now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			return err

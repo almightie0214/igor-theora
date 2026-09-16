@@ -10,6 +10,31 @@ import (
 
 func TestRunDetailIdentityAndReadOnly(t *testing.T) {
 	ctx := context.Background()
+	r, b, q, secretResource := runDetailFixture(t)
+	before := queryCounts(t, r)
+	detail, err := r.QueryRunDetail(ctx, b.Project, b.ID, q.RunID)
+	if err != nil || detail.Run.Run != q.RunID || detail.Run.Ordinal != 1 {
+		t.Fatal(detail, err)
+	}
+	assertRunDetailSafe(t, detail, q.ClaimToken, secretResource)
+	if _, err = r.QueryRunDetail(ctx, b.Project, "foreign", q.RunID); err == nil {
+		t.Fatal("foreign Goal accepted")
+	}
+	if _, err = r.QueryRunDetail(ctx, "foreign", b.ID, q.RunID); err == nil {
+		t.Fatal("foreign Project accepted")
+	}
+	if before != queryCounts(t, r) {
+		t.Fatal("detail query mutated owner")
+	}
+	if err = r.SettleExecutionOperation(ctx, q, "process-agent-call", true); err != nil {
+		t.Fatal(err)
+	}
+	assertRunDetailRetryHistory(t, r, b, q)
+}
+
+func runDetailFixture(t *testing.T) (Root, GoalBundle, ExecutionRequest, string) {
+	t.Helper()
+	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -23,30 +48,23 @@ func TestRunDetailIdentityAndReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree})
-	if err != nil {
-		t.Fatal(err)
+	secret := `C:\private\workspace\repository.git`
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", ReplayClass: ReplaySideEffectFree, Resources: map[NodeID]ExecutionResources{"n-a": {OperationKeys: []string{secret}}}})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
 	}
-	q := claim.Request
-	before := queryCounts(t, r)
-	detail, err := r.QueryRunDetail(ctx, b.Project, b.ID, q.RunID)
-	if err != nil || detail.Run.Run != q.RunID || detail.Run.Ordinal != 1 {
-		t.Fatal(detail, err)
+	if ok, reserveErr := r.ReserveExecutionOperation(ctx, *claim.Request, "process-agent-call", secret); !ok || reserveErr != nil {
+		t.Fatal(ok, reserveErr)
 	}
+	return r, b, *claim.Request, secret
+}
+
+func assertRunDetailSafe(t *testing.T, detail RunDetail, claimToken, secretResource string) {
+	t.Helper()
 	raw, _ := json.Marshal(detail)
-	if strings.Contains(string(raw), q.ClaimToken) {
-		t.Fatal("claim authority leaked")
+	if strings.Contains(string(raw), claimToken) || strings.Contains(string(raw), secretResource) || len(detail.Operations) != 1 || detail.Operations[0].RequiredConfirmation != "exact_owner_receipt" {
+		t.Fatal("private operation authority leaked or protection missing", string(raw))
 	}
-	if _, err = r.QueryRunDetail(ctx, b.Project, "foreign", q.RunID); err == nil {
-		t.Fatal("foreign Goal accepted")
-	}
-	if _, err = r.QueryRunDetail(ctx, "foreign", b.ID, q.RunID); err == nil {
-		t.Fatal("foreign Project accepted")
-	}
-	if before != queryCounts(t, r) {
-		t.Fatal("detail query mutated owner")
-	}
-	assertRunDetailRetryHistory(t, r, b, *q)
 }
 
 func assertRunDetailRetryHistory(t *testing.T, r Root, b GoalBundle, q ExecutionRequest) {
@@ -62,7 +80,7 @@ func assertRunDetailRetryHistory(t *testing.T, r Root, b GoalBundle, q Execution
 		t.Fatal(next, err)
 	}
 	old, err := r.QueryRunDetail(ctx, b.Project, b.ID, q.RunID)
-	if err != nil || old.Run.Ordinal != 1 || old.Class != "retryable_failure" {
+	if err != nil || old.Run.Ordinal != 1 || old.Class != "retryable_failure" || len(old.Operations) != 0 {
 		t.Fatal(old, err)
 	}
 	if old.Run.Result.DecisionReason != "retry_wait" {

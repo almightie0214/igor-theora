@@ -11,12 +11,12 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, w studio.WorktreeReceipt) (studio.RunManifest, *studio.ProcessToolAuthority, error) {
+func (a *agentRuntime) admitCodingWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, w studio.WorktreeReceipt) (studio.RunManifest, *studio.ToolEffectAuthority, error) {
 	b, err := a.prepareWorkCrew(ctx, q, b)
 	if err != nil {
 		return studio.RunManifest{}, nil, err
 	}
-	var authority *studio.ProcessToolAuthority
+	var authority *studio.ToolEffectAuthority
 	if b.ProcessTools {
 		if b.BindProcess == nil {
 			return studio.RunManifest{}, nil, studio.ErrProcessAuthority
@@ -54,7 +54,7 @@ type sessionProcess struct {
 
 // Coding and Gate derive separate exact receipts from the same Task grant.
 // A new Run binds a new receipt; resuming the same manifest retains its receipt.
-func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+func (s *developmentSession) bindProcess(ctx context.Context, q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
 	if q.ResumeExisting && scope.ApprovalID != "" {
 		return scope, s.processAuthority(q, w, scope), nil
 	}
@@ -112,8 +112,8 @@ func prepareSessionProcess(q flow.ExecutionRequest, w studio.WorktreeReceipt, sc
 	return p, nil
 }
 
-func (s *developmentSession) processAuthority(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) *studio.ProcessToolAuthority {
-	return &studio.ProcessToolAuthority{Worktree: &w, Current: func(ctx context.Context, p studio.ProcessApproval) error {
+func (s *developmentSession) processAuthority(q flow.ExecutionRequest, w studio.WorktreeReceipt, scope studio.ExecutionScope) *studio.ToolEffectAuthority {
+	return &studio.ToolEffectAuthority{Worktree: &w, Current: func(ctx context.Context, p studio.ProcessApproval) error {
 		if p.ID != scope.ApprovalID || p.Payload.PolicyRevision != s.config.API.AuthorityRevision || p.Payload.Approver != s.config.API.Principal {
 			return studio.ErrProcessAuthority
 		}

@@ -60,7 +60,7 @@ func (s *Store) DispatchTool(ctx context.Context, c ToolCall) (ToolResult, error
 	return s.dispatchTool(ctx, c, nil)
 }
 
-func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {
 	if c.Tool == "process.run" && authority == nil {
 		return ToolResult{}, errors.New("Tool denied")
 	}
@@ -91,7 +91,7 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *Process
 	return out, err
 }
 
-func (s *Store) dispatchAuthorizedTool(ctx context.Context, c ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+func (s *Store) dispatchAuthorizedTool(ctx context.Context, c ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {
 	if err := validateLoopEffect(ctx); err != nil {
 		return ToolResult{}, err
 	}
@@ -105,6 +105,29 @@ func (s *Store) dispatchAuthorizedTool(ctx context.Context, c ToolCall, authorit
 	if err != nil {
 		return ToolResult{}, err
 	}
+	return s.dispatchFileTool(ctx, m, c, authority)
+}
+
+func (s *Store) dispatchFileTool(ctx context.Context, m RunManifest, c ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {
+	var result ToolResult
+	execute := func() (bool, error) {
+		var err error
+		result, err = s.executeFileToolCall(ctx, m, c)
+		return result.Status != ToolEffectUnknown, err
+	}
+	var err error
+	if workspaceMutatingTool(c.Tool) && authority != nil && authority.WithWorkspaceWrite != nil {
+		err = authority.WithWorkspaceWrite(ctx, string(c.Run)+"-"+c.ID, execute)
+	} else {
+		_, err = execute()
+	}
+	if err != nil && result.Run == "" {
+		result = ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolFailed}
+	}
+	return result, err
+}
+
+func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCall) (ToolResult, error) {
 	data, err := json.Marshal(c)
 	if err != nil {
 		return ToolResult{}, err
@@ -162,6 +185,10 @@ func (s *Store) dispatchAuthorizedTool(ctx context.Context, c ToolCall, authorit
 		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, err
 	}
 	return r, nil
+}
+
+func workspaceMutatingTool(tool string) bool {
+	return tool == "workspace.write" || tool == "workspace.patch"
 }
 
 func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err error) {

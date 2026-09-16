@@ -1,9 +1,9 @@
 # 공통 실행 재개와 호출 확인
 
 실행·복구의 공통 의미와 보존 전환은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
-아래는 현재 원본 복원·claim·호출 확인의 구체적 계약이다. #344–345의 durable 교정/중단과
-#346의 capability 기준 재시도는 현재 경로다. #347의 자원 범위 fence는 후속 전환이며,
-현재의 실행 전체 fence를 목표 자원 범위 정책과 혼동하지 않는다.
+아래는 현재 원본 복원·claim·호출 확인의 구체적 계약이다. #344–347의 durable 교정/중단,
+capability 기준 재시도와 operation/resource 범위 보호가 현재 경로다. 완료 evidence 읽기와
+현재 실행권, 실제 effect 보호를 하나의 실행 전체 fence로 합치지 않는다.
 
 [Issue #231](https://github.com/almightie0214/igor-theora/issues/231)의 현재 계약이다.
 Flow는 종료 결과 없는 실행의 identity와 자원 점유를 보존한다. 프로세스 종료나
@@ -47,7 +47,17 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 
 명시적 예산·사용자 중지·실제 terminal 판정은 유지한다. 계정 전환이나 재시작은
 누적 소비를 초기화하지 않는다. 이미 계량된 완료 응답의 소비와 새 외부 동작의
-예산 admission은 구분한다. 완료 이력의 소비는 대상 dispatch의 정산을 검사하며, 새로운 Tool 착수와 새 모델 호출만 현재 실행 전체의 effect fence를 통과한다. 확정할 수 없는 Tool·process·Git 효과는 대기 상태에 남긴다.
+예산 admission은 구분한다. 완료 이력은 Lane·identity·digest와 원 정산을 검증해 읽으며
+현재 Tool 권한이나 무관한 unknown operation을 다시 요구하지 않는다. 새 Tool/process/Git
+효과만 현재 claim·권한과 접촉할 resource를 직전에 검사한다. unknown operation은 해당
+resource를 유지하지만 stale/quarantined 로컬 slot은 새 executor capacity를 소비하지 않는다.
+
+정확한 늦은 file/process Tool receipt의 정산은 실행 claim을 발급하는 동작이 아니다. Flow의 기존
+operation confirmation은 claim 전 원 operation·Studio receipt digest를 idempotently 대조하고 pause,
+scope 철회 또는 다른 실행의 capacity 점유 중에도 그 operation만 settled로 바꿀 수 있다.
+이 경로는 stale executor의 cursor·Tool·terminal 쓰기나 새 process dispatch 권한을 복원하지 않는다.
+이전 Bridge epoch의 operation에 대응하는 Studio intent가 exact AgentRun/call에 없을 때에만
+예약 뒤 effect 전 crash를 no-effect로 정산한다. 현재 epoch의 intent 부재는 진행 중일 수 있으므로 해제하지 않는다.
 
 현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
 분기는 없다. 개발 DB 재생성은 승인된 환경의 일회성 설정 재입력 작업이다.

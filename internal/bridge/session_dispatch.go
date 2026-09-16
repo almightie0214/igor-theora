@@ -59,6 +59,9 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 	if capacity <= 0 {
 		return nil, 0, nil
 	}
+	if err := s.rt.agents.reconcilePendingToolOperations(ctx, s.config.API.Project); err != nil {
+		return nil, 0, err
+	}
 	material, err := s.material(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -178,15 +181,8 @@ func sessionResources(b AgentBinding) flow.ExecutionResources {
 func (s *developmentSession) bindClaim(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
 	b := node.binding
 	if b.ProcessTools {
-		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
-			next, authority, err := s.bindProcess(ctx, q, w, scope, req)
-			if err == nil && authority != nil {
-				authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
-					return s.rt.agents.withDevelopmentEffect(ctx, q, w.GitRepository, "process-"+id, execute)
-				}
-			}
-			return next, authority, err
-
+		b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
+			return s.bindProcess(ctx, q, w, scope, req)
 		}
 	}
 	if q.ResumeExisting {

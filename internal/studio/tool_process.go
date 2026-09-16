@@ -6,18 +6,20 @@ import (
 	"encoding/json"
 )
 
-// ProcessToolAuthority is an in-process composition capability, never model JSON.
-// Current rechecks operator policy and the Flow lease on every dispatch. Worktree
-// permits only an allocator-owned Git checkout, not arbitrary Git directories.
-type ProcessToolAuthority struct {
-	Current  func(context.Context, ProcessApproval) error
-	Worktree *WorktreeReceipt
+// ToolEffectAuthority is an in-process composition capability, never model JSON.
+// Workspace writes and native processes each carry their own current Flow guard;
+// process fields are optional when Crew grants only file Tools.
+type ToolEffectAuthority struct {
+	Current             func(context.Context, ProcessApproval) error
+	WorkspaceWriteReady func(context.Context) error
+	WithWorkspaceWrite  func(context.Context, string, func() (bool, error)) error
+	Worktree            *WorktreeReceipt
 	// WithEffect reserves shared effects for the entire native process lifetime.
 	// The callback reports true only with settled native execution evidence.
 	WithEffect func(context.Context, string, func() (bool, error)) error
 }
 
-func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ProcessToolAuthority) error {
+func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ToolEffectAuthority) error {
 	if a == nil {
 		return ErrProcessAuthority
 	}
@@ -25,7 +27,7 @@ func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *Process
 	return err
 }
 
-func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ProcessToolAuthority) (ToolResult, error) {
+func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ToolEffectAuthority) (ToolResult, error) {
 	if _, err := s.authorizeTool(ctx, c); err != nil {
 		return ToolResult{}, err
 	}

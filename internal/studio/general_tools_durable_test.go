@@ -68,7 +68,7 @@ func TestGeneralProcessReceiptReplayAndAuthority(t *testing.T) {
 	if _, err := s.DispatchTool(ctx, call); err == nil {
 		t.Fatal("untrusted direct process accepted")
 	}
-	authority := &ProcessToolAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
+	authority := &ToolEffectAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
 	result, err := s.dispatchTool(ctx, call, authority)
 	want := ToolEffectUnknown
 	if runtime.GOOS == "windows" {

@@ -1,6 +1,6 @@
 import { recoveryStore } from './recovery-store.js';
 import { RunDetailController } from './run-detail-model.js';
-import { text as el } from './run-evidence.js';
+import { renderOperations, text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { ALL_RUNS } from './run-overview.js';
@@ -13,6 +13,8 @@ export function mountRunDetail(container, goal, task, api, previous) {
       <div class="run-toolbar"><select data-run aria-label="실행 기록"></select></div>
       <p data-run-status role="status"></p>
       <p data-studio-status></p>
+      <p data-operation-status role="status" aria-live="polite"></p>
+      <div data-operations></div>
       <div data-panel><div data-log-content></div></div>
     </section>`;
   container.append(root);
@@ -44,6 +46,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
     if (tab === 1) renderPanel();
   }
   const optionKeys = new Map();
+  let operationKey = '';
+  let operationSelection = model.selected;
+  let previousOperations = [];
   function options(selector, values, selected) {
     const select = find(selector);
     const missing = selected && !values.some(([value]) => value === selected) ? selected : '';
@@ -61,6 +66,16 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
     options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [`attempt:${attempt}`, `${attempt}번째 시도`])], model.selected);
     find('[data-studio-status]').textContent = model.projection?.Studio?.Status !== 'ok' && !model.loading ? '에이전트 기록을 불러오지 못했습니다. 자동으로 다시 조회합니다.' : '';
+    const operations = model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal })));
+    const nextOperationKey = JSON.stringify(operations);
+    if (nextOperationKey !== operationKey) {
+      operationKey = nextOperationKey;
+      const selectionChanged = operationSelection !== model.selected;
+      operationSelection = model.selected;
+      find('[data-operation-status]').textContent = selectionChanged ? operationViewSummary(operations) : operationTransition(previousOperations, operations);
+      previousOperations = operations.map(operation => ({ ...operation }));
+      const operationPanel = find('[data-operations]'); operationPanel.replaceChildren(); renderOperations(operationPanel, operations);
+    }
     renderPanel();
   }
   let panelKey = '';
@@ -79,4 +94,24 @@ export function mountRunDetail(container, goal, task, api, previous) {
   void model.refresh();
   const polling = setInterval(() => { if (tab === 1 && !model.loading && !model.overview.loading) void model.refresh(true); }, 3000);
   return () => { clearInterval(polling); model.dispose(); for (const view of progressViews.values()) view.dispose(); return { selected: model.selected }; };
+}
+
+function operationViewSummary(operations) {
+  return operations.length ? `선택한 보기에서 보호 기록 ${operations.length}건을 표시합니다.` : '선택한 보기에 보호 기록이 없습니다.';
+}
+
+function operationTransition(previous, current) {
+  if (!previous.length) return current.length ? `보호 기록 ${current.length}건을 현재 owner 근거로 표시합니다.` : '';
+  const key = operation => `${operation.Run}\u0000${operation.ID}`;
+  const before = new Map(previous.map(operation => [key(operation), operation]));
+  const after = new Map(current.map(operation => [key(operation), operation]));
+  for (const operation of current) {
+    const old = before.get(key(operation));
+    const label = `${operation.Ordinal}번째 시도 ${operation.ID}`;
+    if (!old) return `${label} 보호가 추가되었습니다.`;
+    if (old.OwnerState !== operation.OwnerState) return `${label} owner가 ${old.OwnerState}에서 ${operation.OwnerState}(으)로 바뀌었습니다.`;
+    if (old.State !== operation.State) return `${label} 상태가 ${old.State}에서 ${operation.State}(으)로 바뀌었습니다.`;
+  }
+  for (const operation of previous) if (!after.has(key(operation))) return `${operation.Ordinal}번째 시도 ${operation.ID} 보호가 해제되었습니다.`;
+  return '';
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -65,16 +66,9 @@ func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 	if err != nil || turn.Output != nil {
 		t.Fatalf("turn: %+v %v", turn, err)
 	}
-	reopened, err := OpenStore(ctx, s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replay, err := reopened.ConsumeInvocationTurn(ctx, c.Lane, c.Run, first.Dispatch)
-	if err != nil || len(replay.Content) != len(turn.Content) {
-		t.Fatal("receipt replay", err)
-	}
+	replay, replayedEffects := replayTurnWithUnknownEffect(t, s, c, first.Dispatch, turn)
 	c.Request.ID = "native-second"
-	c.Request.Content = append(c.Request.Content, turn.Content...)
+	c.Request.Content = append(c.Request.Content, replay.Content...)
 	c.Mappings = first.OAuth.Mappings
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
 		return SelectionCapacity{Available: true, Capacity: 2}, nil
@@ -94,6 +88,32 @@ func TestInvocationTurnConsumesNativeToolResult(t *testing.T) {
 	if err != nil || final.Output == nil || final.Output.Verdict != "pass" || count != 2 {
 		t.Fatalf("final %+v %v count=%d", final, err, count)
 	}
+	finalEffects, err := s.ToolEffects(ctx, c.Lane, c.Run, "", 10)
+	if err != nil || !reflect.DeepEqual(finalEffects, replayedEffects) {
+		t.Fatal("completed replay redispatched an effect", finalEffects, err)
+	}
+}
+
+func replayTurnWithUnknownEffect(t *testing.T, s *Store, c CodexDispatchCommand, dispatch string, turn InvocationTurn) (InvocationTurn, []ToolEffect) {
+	t.Helper()
+	ctx := context.Background()
+	unknown, _ := json.Marshal(processReceipt{Run: c.Run, Invocation: "unrelated-invocation", Call: "unrelated-process", Status: ToolEffectUnknown})
+	if _, err := s.db.Exec(`INSERT INTO studio_process_calls(run_id,call_id,receipt) VALUES(?,?,?)`, c.Run, "unrelated-process", unknown); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(ctx, s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := reopened.ConsumeInvocationTurn(ctx, c.Lane, c.Run, dispatch)
+	if err != nil || !reflect.DeepEqual(replay, turn) {
+		t.Fatal("receipt replay", replay, err)
+	}
+	effects, err := reopened.ToolEffects(ctx, c.Lane, c.Run, "", 10)
+	if err != nil || len(effects) != 2 {
+		t.Fatal("replay changed durable effects", effects, err)
+	}
+	return replay, effects
 }
 
 func TestInvocationToolAuthorityRejectsHiddenAndChangedSchema(t *testing.T) {

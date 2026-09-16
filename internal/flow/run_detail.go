@@ -2,9 +2,12 @@ package flow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strings"
 )
 
 // RunDetail is exact historical evidence, not the current node's result. Raw
@@ -22,6 +25,14 @@ type RunDetail struct {
 	Executor                              string
 	ResultID, Class, Outcome, EffectState string
 	Artifacts                             []RunArtifactDetail
+	Operations                            []OperationProtection
+}
+
+// OperationProtection is deliberately detached from physical keys and claim
+// material. It explains retained protection without granting recovery authority.
+type OperationProtection struct {
+	ID, Kind, State, Resource, Evidence, OwnerState, RequiredConfirmation string
+	AllowedActions                                                        []string
 }
 
 type RunArtifactDetail struct {
@@ -68,12 +79,75 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 			out.Run.Result = &RunResultObservation{settled.Class, settled.Outcome, settled.EffectState, settled.Reason, settled.DecisionReason}
 			out.GateReport = parkedGateReport(out.Stage, settled.SettleCommand)
 		}
+		if out.Operations, err = queryOperationProtections(ctx, tx, project, run); err != nil {
+			return err
+		}
 		return readRunDetailArtifacts(ctx, tx, project, run, &out)
 	})
 	if err != nil {
 		return RunDetail{}, err
 	}
 	return out, nil
+}
+
+func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]OperationProtection, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
+	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
+ FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ LEFT JOIN flow_slots s ON s.project=o.project AND s.run_id=o.run_id
+ WHERE o.project=? AND o.run_id=? AND o.state!='settled' ORDER BY o.operation_id`, project, run)
+	if err != nil {
+		return nil, err
+	}
+	byRun, err := scanOperationProtections(rows, project)
+	return byRun[run], err
+}
+
+func queryGoalOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[string][]OperationProtection, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
+	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
+ FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
+ JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ LEFT JOIN flow_slots s ON s.project=o.project AND s.run_id=o.run_id
+ WHERE o.project=? AND g.goal_id=? AND o.state!='settled' ORDER BY o.run_id,o.operation_id`, project, goal)
+	if err != nil {
+		return nil, err
+	}
+	return scanOperationProtections(rows, project)
+}
+
+func scanOperationProtections(rows *sql.Rows, project ProjectKey) (map[string][]OperationProtection, error) {
+	defer rows.Close()
+	out := make(map[string][]OperationProtection)
+	for rows.Next() {
+		var run, id, key, state string
+		var currentOwner bool
+		if err := rows.Scan(&run, &id, &key, &state, &currentOwner); err != nil {
+			return nil, err
+		}
+		out[run] = append(out[run], operationProtection(project, run, id, key, state, currentOwner))
+	}
+	return out, rows.Err()
+}
+
+func operationProtection(project ProjectKey, run, id, key, state string, currentOwner bool) OperationProtection {
+	kind := id
+	if prefix, _, ok := strings.Cut(id, "-"); ok {
+		kind = prefix
+	}
+	resourceDigest := sha256.Sum256([]byte(key))
+	evidenceDigest := sha256.Sum256([]byte(string(project) + "\x00" + run + "\x00" + id))
+	owner := "retained"
+	if currentOwner {
+		owner = "active_execution"
+	}
+	required := "none"
+	allowed := []string{"read_preserved_evidence"}
+	if state != "settled" {
+		required = "exact_owner_receipt"
+		allowed = append(allowed, "run_non_conflicting_work")
+	}
+	return OperationProtection{ID: id, Kind: kind, State: state, Resource: fmt.Sprintf("resource:%x", resourceDigest[:8]), Evidence: fmt.Sprintf("operation:%x", evidenceDigest[:8]), OwnerState: owner, RequiredConfirmation: required, AllowedActions: allowed}
 }
 
 func readRunDetailArtifacts(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, out *RunDetail) error {

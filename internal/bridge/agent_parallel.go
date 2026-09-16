@@ -16,6 +16,10 @@ func (a *agentRuntime) DispatchReady(ctx context.Context, command flow.DispatchC
 	if err != nil {
 		return nil, err
 	}
+	if err = a.reconcilePendingToolOperations(ctx, command.Claim.Project); err != nil {
+		done()
+		return nil, err
+	}
 	batch, err := a.root.flow.DispatchReady(ctx, command, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
 		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
 			binding := bindings[q.Node]

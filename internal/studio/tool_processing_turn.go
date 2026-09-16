@@ -13,7 +13,7 @@ type resolvedCall struct {
 	has     bool
 }
 
-func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation string, inspection nativeTurnInspection, authority *ProcessToolAuthority, turn InvocationTurn) (InvocationTurn, error) {
+func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation string, inspection nativeTurnInspection, authority *ToolEffectAuthority, turn InvocationTurn) (InvocationTurn, error) {
 	if inspection.Binding != nil {
 		return s.rejectDamagedInvocationTurn(ctx, lane, run, dispatch, invocation, inspection.Binding, turn)
 	}
@@ -41,7 +41,7 @@ func (s *Store) rejectDamagedInvocationTurn(ctx context.Context, lane LaneRef, r
 	return turn, nil
 }
 
-func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, calls []plannedNativeCall, authority *ProcessToolAuthority, turn InvocationTurn) (InvocationTurn, error) {
+func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, calls []plannedNativeCall, authority *ToolEffectAuthority, turn InvocationTurn) (InvocationTurn, error) {
 	resolved := make([]resolvedCall, len(calls))
 	var pending []int
 	for i := range calls {
@@ -72,7 +72,7 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 	return s.dispatchPendingCalls(ctx, run, dispatch, pending, authority, resolved, turn)
 }
 
-func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispatch string, pending []int, authority *ProcessToolAuthority, resolved []resolvedCall, turn InvocationTurn) (InvocationTurn, error) {
+func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispatch string, pending []int, authority *ToolEffectAuthority, resolved []resolvedCall, turn InvocationTurn) (InvocationTurn, error) {
 	for _, index := range pending {
 		if err := ctx.Err(); err != nil {
 			return turn, err
@@ -139,7 +139,7 @@ func preflightOutcome(result ToolResult, dispatch string) (ToolProcessingResult,
 	return outcome, true
 }
 
-func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNativeCall, pending []int, authority *ProcessToolAuthority) (int, error) {
+func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNativeCall, pending []int, authority *ToolEffectAuthority) (int, error) {
 	for _, index := range pending {
 		if err := s.authorizeLiveTool(ctx, calls[index].Call, authority); err != nil {
 			return index, err
@@ -148,7 +148,7 @@ func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNative
 	return -1, nil
 }
 
-func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority *ProcessToolAuthority) error {
+func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority *ToolEffectAuthority) error {
 	if call.Tool == "process.run" {
 		if err := s.preflightProcessTool(ctx, call, authority); err != nil {
 			return err
@@ -158,7 +158,13 @@ func (s *Store) authorizeLiveTool(ctx context.Context, call ToolCall, authority 
 	if err != nil {
 		return err
 	}
-	return s.authorizeCurrentTemporaryUse(ctx, m, call.Tool)
+	if err = s.authorizeCurrentTemporaryUse(ctx, m, call.Tool); err != nil {
+		return err
+	}
+	if workspaceMutatingTool(call.Tool) && authority != nil && authority.WorkspaceWriteReady != nil {
+		return authority.WorkspaceWriteReady(ctx)
+	}
+	return nil
 }
 
 func (s *Store) finishCallError(ctx context.Context, dispatch string, resolved []resolvedCall, pending []int, failed int, err error, turn InvocationTurn) (InvocationTurn, error) {

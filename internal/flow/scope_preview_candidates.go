@@ -85,7 +85,7 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 	if p.Control.Paused || executionPolicyWait(s.Policy, s.ProjectAvailable) != "" {
 		return
 	}
-	available := min(s.ProjectAvailable, s.Observation.Capacity-s.Observation.ActiveSlots-s.Observation.QuarantinedSlots)
+	available := min(s.ProjectAvailable, s.Observation.Capacity-s.Observation.ActiveSlots)
 	for _, c := range candidates {
 		code := ""
 		if previewResourceConflict(c.Resources, held) {

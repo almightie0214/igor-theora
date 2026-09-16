@@ -25,9 +25,6 @@ func (s *Store) invocationExecutionReady(ctx context.Context, c LoopCommand) err
 	if !runBudgetSettled(budget) {
 		return ErrConflict
 	}
-	if err := s.invocationEffectFence(ctx, c.Lane, c.Run, InvocationResult{}); err != nil {
-		return err
-	}
 	var pending int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, c.Run).Scan(&pending); err != nil {
 		return err

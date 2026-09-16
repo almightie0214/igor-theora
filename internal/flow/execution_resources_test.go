@@ -158,6 +158,102 @@ func TestResourceClaimsAtomicAndGlobal(t *testing.T) {
 	}
 }
 
+func TestQuarantinedResourcesDoNotConsumeExecutionCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		secondPath func(string, string) string
+		wantReason string
+	}{
+		{name: "independent", secondPath: func(_ string, b string) string { return b }},
+		{name: "conflicting", secondPath: func(a, _ string) string { return a }, wantReason: "resource_wait"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			r, b := resourceRuntime(t)
+			r.store.runtime.policy.Capacity = 1
+			a, other := t.TempDir(), t.TempDir()
+			c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
+				"n-a": {WritePaths: []string{a}},
+				"n-b": {WritePaths: []string{tc.secondPath(a, other)}},
+			}}
+			first, err := r.Claim(ctx, c)
+			if err != nil || first.Request == nil {
+				t.Fatal(first, err)
+			}
+			result := successResult(*first.Request)
+			result.Class, result.EffectState = "effect_unknown", "unknown"
+			if _, err = r.Settle(ctx, result); err != nil {
+				t.Fatal(err)
+			}
+			c.CommandID = "second"
+			second, err := r.Claim(ctx, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantReason == "" && second.Request == nil {
+				t.Fatalf("independent work did not reuse capacity: %+v", second)
+			}
+			if tc.wantReason != "" && (second.Request != nil || second.Reason != tc.wantReason) {
+				t.Fatalf("quarantined resource protection lost: %+v", second)
+			}
+		})
+	}
+}
+
+func TestStaleEpochOperationKeepsResourcesWithoutCapacity(t *testing.T) {
+	ctx := context.Background()
+	reopened, c, first := staleEpochOperationFixture(t)
+	assertRetainedOperationProjection(t, reopened, *first.Request)
+	c.CommandID = "second"
+	second, err := reopened.Claim(ctx, c)
+	if err != nil || second.Request == nil || second.Request.RunID == first.Request.RunID || second.Request.Node != "n-b" {
+		t.Fatal("stale executor consumed capacity or operation lost scope", second, err)
+	}
+	var state string
+	if err = reopened.store.db.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id='process-a'`, first.Request.Project, first.Request.RunID).Scan(&state); err != nil || state != "active" {
+		t.Fatal("original operation was not preserved", state, err)
+	}
+}
+
+func staleEpochOperationFixture(t *testing.T) (Root, ClaimCommand, ClaimReceipt) {
+	t.Helper()
+	ctx := context.Background()
+	r, b := resourceRuntime(t)
+	r.store.runtime.policy.Capacity = 1
+	c := ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "first", Resources: map[NodeID]ExecutionResources{
+		"n-a": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-a"}},
+		"n-b": {WritePaths: []string{t.TempDir()}, OperationKeys: []string{"repo-b"}},
+	}}
+	first, err := r.Claim(ctx, c)
+	if err != nil || first.Request == nil {
+		t.Fatal(first, err)
+	}
+	if ok, reserveErr := r.ReserveExecutionOperation(ctx, *first.Request, "process-a", "repo-a"); !ok || reserveErr != nil {
+		t.Fatal(ok, reserveErr)
+	}
+	reopened, err := Open(ctx, r.store.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	return reopened, c, first
+}
+
+func assertRetainedOperationProjection(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	projection, err := r.QueryExecution(context.Background(), q.Project, q.Goal, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range projection.Runs {
+		if run.Run == q.RunID && (len(run.Operations) != 1 || run.Operations[0].OwnerState != "retained") {
+			t.Fatal("stale operation reported current authority", run.Operations)
+		}
+	}
+}
+
 func TestResourceClaimRollback(t *testing.T) {
 	ctx := context.Background()
 	r, b := resourceRuntime(t)

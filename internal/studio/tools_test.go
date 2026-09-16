@@ -62,6 +62,55 @@ func TestToolBroker(t *testing.T) {
 	assertToolReopen(t, s, call)
 }
 
+func TestWorkspaceWriteReservationCoversEffectAndReceipt(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "workspace-effect.sqlite"))
+	c := manifestFixture(t, s)
+	c.Execution.Workspace = t.TempDir()
+	var material map[string]any
+	if err := json.Unmarshal([]byte(c.Crew.content), &material); err != nil {
+		t.Fatal(err)
+	}
+	material["Tools"] = []string{"workspace.write"}
+	raw, _ := json.Marshal(material)
+	c.Crew, _ = CaptureCrewMaterial(raw, sha256.Sum256(raw))
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := ToolCall{Lane: c.Lane, Run: m.ID, Invocation: "inv", ID: "write", Tool: "workspace.write", Path: "protected.txt", Content: []byte("protected")}
+	ready, wrapped := 0, false
+	authority := &ToolEffectAuthority{
+		WorkspaceWriteReady: func(context.Context) error { ready++; return nil },
+		WithWorkspaceWrite: func(_ context.Context, _ string, execute func() (bool, error)) error {
+			if _, err := os.Stat(filepath.Join(c.Execution.Workspace, call.Path)); !os.IsNotExist(err) {
+				t.Fatal("file effect started before reservation", err)
+			}
+			settled, err := execute()
+			if err != nil || !settled {
+				return errors.Join(err, errors.New("workspace effect did not settle"))
+			}
+			var receipt []byte
+			if err = s.db.QueryRow(`SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, m.ID, call.ID).Scan(&receipt); err != nil {
+				return err
+			}
+			var result ToolResult
+			if json.Unmarshal(receipt, &result) != nil || result.Status != ToolSucceeded {
+				t.Fatal("reservation ended before durable receipt", string(receipt))
+			}
+			wrapped = true
+			return nil
+		},
+	}
+	if err = s.authorizeLiveTool(ctx, call, authority); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.dispatchTool(ctx, call, authority)
+	if err != nil || result.Status != ToolSucceeded || ready != 1 || !wrapped {
+		t.Fatal("workspace reservation boundary", result, ready, wrapped, err)
+	}
+}
+
 func assertToolReopen(t *testing.T, s *Store, call ToolCall) {
 	ctx := context.Background()
 	s.Shutdown()

@@ -42,7 +42,7 @@ func validateObservation(o DecisionObservation) error {
 	if o.Capacity <= 0 || o.ActiveSlots < 0 || o.QuarantinedSlots < 0 || o.Now < 0 {
 		return invalid(InvalidPolicy, "observation", "invalid capacity or clock observation")
 	}
-	if o.ActiveSlots > o.Capacity || o.QuarantinedSlots > o.Capacity-o.ActiveSlots {
+	if o.ActiveSlots > o.Capacity {
 		return invalid(InvalidPolicy, "observation", "slot ownership exceeds capacity")
 	}
 	return nil
@@ -141,12 +141,8 @@ func admitNode(d *NodeDecision, n NodeSnapshot, deps []DecisionReason, o Decisio
 	if n.RetryNotBefore > o.Now {
 		d.Reasons = append(d.Reasons, DecisionReason{Code: "retry_wait"})
 	}
-	if o.ActiveSlots+o.QuarantinedSlots == o.Capacity {
-		code := "capacity_wait"
-		if o.ActiveSlots == 0 {
-			code = "quarantine_wait"
-		}
-		d.Reasons = append(d.Reasons, DecisionReason{Code: code})
+	if o.ActiveSlots == o.Capacity {
+		d.Reasons = append(d.Reasons, DecisionReason{Code: "capacity_wait"})
 	}
 	sortReasons(d.Reasons)
 	d.Ready = len(d.Reasons) == 0

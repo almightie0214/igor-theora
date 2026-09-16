@@ -10,6 +10,32 @@ import (
 
 func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	ctx := context.Background()
+	r, b, first := executionQueryFixture(t)
+	secretResource := `C:\private\execution\repository.git`
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[NodeID]ExecutionResources{"n-a": {OperationKeys: []string{secretResource}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, reserveErr := r.ReserveExecutionOperation(ctx, *claim.Request, "process-query-call", secretResource); !ok || reserveErr != nil {
+		t.Fatal(ok, reserveErr)
+	}
+	before := queryCounts(t, r)
+	next, err := r.QueryExecution(ctx, b.Project, b.ID, first.Next, 500)
+	if err != nil || len(next.Runs) != 1 || next.Runs[0].Run != claim.Request.RunID || next.Revision == first.Revision {
+		t.Fatalf("next: %+v %v", next, err)
+	}
+	assertExecutionReservation(t, next)
+
+	assertExecutionCursor(t, r, b, first.Next, next)
+	assertExecutionProjectionSafe(t, next, claim.Request.ClaimToken, secretResource)
+	if before != queryCounts(t, r) {
+		t.Fatal("projection mutated lifecycle")
+	}
+}
+
+func executionQueryFixture(t *testing.T) (Root, GoalBundle, ExecutionQuery) {
+	t.Helper()
+	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -26,24 +52,14 @@ func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	if err != nil || len(first.Events) != 1 || len(first.Runs) != 0 {
 		t.Fatalf("first: %+v %v", first, err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := queryCounts(t, r)
-	next, err := r.QueryExecution(ctx, b.Project, b.ID, first.Next, 500)
-	if err != nil || len(next.Runs) != 1 || next.Runs[0].Run != claim.Request.RunID || next.Revision == first.Revision {
-		t.Fatalf("next: %+v %v", next, err)
-	}
-	assertExecutionReservation(t, next)
+	return r, b, first
+}
 
-	assertExecutionCursor(t, r, b, first.Next, next)
+func assertExecutionProjectionSafe(t *testing.T, next ExecutionQuery, claimToken, secretResource string) {
+	t.Helper()
 	raw, _ := json.Marshal(next)
-	if strings.Contains(string(raw), claim.Request.ClaimToken) {
+	if strings.Contains(string(raw), claimToken) || strings.Contains(string(raw), secretResource) || len(next.Runs[0].Operations) != 1 {
 		t.Fatal("claim authority exposed")
-	}
-	if before != queryCounts(t, r) {
-		t.Fatal("projection mutated lifecycle")
 	}
 }
 
