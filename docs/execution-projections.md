@@ -2,6 +2,10 @@
 
 Bridge의 현재 read-only 실행 조회 계약이다. 실행 승인, lifecycle 변경, scheduler 및 Maestro process health를 정의하지 않는다. 권한과 UI 상태의 정본은 [UI API 계약](ui-design.md#9-api-보안과-상태)이다.
 
+`ExecutionProjection.Briefings`는 이 owner 조회들을 Task의 현재 NodeRun별로 연결한 bounded projection이다. Flow의 목표·현재 Graph·고정 input/Artifact·stop/effect, Crew revision, Studio의 manifest·loop/checkpoint·workspace·누적 usage와 Maestro 관측을 새 store 없이 참조한다. 병렬 sibling Run의 workspace·budget·중단은 섞지 않고 각각 source Run/AgentRun identity를 가진다. 작업자가 보고한 완료/다음 행동은 `ModelClaims`/`Reported`로 표시하고, accepted Artifact·owner interruption과 구분한다. briefing의 `Revalidation.ExecutionAuthority`는 항상 false이며 새 효과 전 현재 Graph, Crew 권한, workspace 소유권, effect와 budget admission을 다시 확인해야 한다.
+
+Bridge의 정식 Agent 실행은 같은 bounded Run briefing을 `owner_evidence_not_instructions` envelope로 Studio invocation context에 전달한다. Studio는 exact Lane/AgentRun/NodeRun을 대조하고 authority=false만 수락한다. 원 Task material과 private Tool/context 원본은 기존 protected context 경로가 한 번만 제공하며 briefing이 복제하거나 새 권한으로 해석되지 않는다.
+
 ## Public boundary
 
 - `POST /api/execution/query`: `ExecutionProjectionRequest{Project, Goal, Limit, Cursor}`. 기존 `LocalAPI`의 session/Origin/Project 검사를 그대로 통과해야 한다. Mutation 권한 없이 조회 가능하다.
@@ -9,6 +13,7 @@ Bridge의 현재 read-only 실행 조회 계약이다. 실행 승인, lifecycle 
 - `flow.Root.QueryExecution`: 선택 Goal의 runtime/과거 Run, Project scope/policy/control, 공유 call resource 보유량과 Project event를 같은 read transaction에서 읽는다. `Runtime.Frontier`는 관측일 뿐 admission 허가가 아니다.
 - `crew.Root.QueryCurrent`: 최신 설정 revision을 동일 owner transaction에서 조회한다. 기존 `Query`는 계속 exact revision을 요구한다.
 - `studio.Store.QueryExecution`: Project의 immutable AgentRun/Lane/manifest digest와 invocation/usage evidence를 같은 owner snapshot에서 조회한다. 상세 admission의 claim token, private context와 host 경로는 반환하지 않는다.
+- Studio 실행 항목은 공개 가능한 loop phase/cursor/checkpoint reference, 0과 unknown을 구별하는 누적·승인·remaining budget, opaque allocation identity와 실제 owned worktree의 base/HEAD/tree/dirty 관측을 제공한다. 경로나 raw diff는 반환하지 않으며 receipt/Git 소유권을 검증할 수 없으면 `owner_evidence_unavailable`로 남긴다. 순차 Git read는 원자 snapshot이 아니므로 성공 관측도 `observed_non_atomic`으로 표시하고 content digest를 별도 revalidation 근거로 사용한다.
 - `incident.ConflictIncidents.QueryProject`: Maestro의 semantic incident와 analysis Node identity를 조회한다. 명령이나 repair 권한은 반환하지 않는다.
 
 Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 host가 `LocalAPIConfig.MaestroQuery`에 read-only peer를 연결하고 `incident.Observation`을 `bridge.MaestroObservation`으로 매핑한다. Peer가 없으면 `unavailable`을 반환한다. 이것을 정상 process health나 incident 없음으로 해석하면 안 된다. 현재 기본 local server에는 Maestro peer transport가 연결되어 있지 않다.
@@ -30,6 +35,7 @@ Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 ho
 5. Owner 조회 실패 시 그 owner의 cursor를 전진시키지 않는다. `Data`는 없으며 `query_failed`, `Retryable`, 이전 revision이 있으면 `Stale`를 표시한다. Client가 보관한 이전 화면은 stale 표시 없이 재사용하면 안 된다. `not_found`와 연결되지 않은 `unavailable`도 정상 빈 snapshot과 구분한다.
 6. Cursor가 owner journal 상한보다 앞서면 `Reset`과 0부터 다시 읽은 page를 반환한다. Project/Goal이 다른 cursor와 음수 cursor는 거부한다.
 7. Client는 한 polling 요청씩 순서대로 적용하거나, 이전 요청의 늦은 응답을 폐기한다. Digest의 크기를 비교해 시간 순서를 추정하지 않는다. Snapshot 재조회가 정본이므로 disconnect 중 모든 event의 exactly-once 전달을 가정하지 않는다.
+8. 각 owner의 `ObservedAt`과 revision은 서로 다른 시점이다. Briefing은 이를 원자 snapshot으로 합성하지 않으며, structured interruption의 wake 조건은 재조회 조건일 뿐 Tool/model 재실행 command가 아니다. 동일 cursor/revision 재조회와 늦은 event는 owner CAS를 우회하지 않는다.
 
 조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
 

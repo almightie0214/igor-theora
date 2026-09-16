@@ -49,7 +49,12 @@ func TestPortableContextResume(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resume.sqlite")
 	db, s := openJournal(t, path)
 	c, _ := selectionFixture(t, s, true)
-	cmd := InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "finish work", Request: contextInvocationFixture(t, s, c, strings.Repeat("x", 1100000))}
+	manifest, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	briefing, _ := json.Marshal(OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: c.Run, Evidence: json.RawMessage(`{"Run":"source"}`)})
+	cmd := InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "finish work", Request: contextInvocationFixture(t, s, c, strings.Repeat("x", 1100000)), Briefing: briefing}
 	parked, err := s.ComposeInvocationContext(ctx, cmd)
 	if err != nil || parked.Reason != string(ContextCapacityExceeded) || parked.Resumable || parked.Observation.EnvelopeBytes == 0 {
 		t.Fatalf("park: %+v %v", parked, err)
@@ -66,7 +71,7 @@ func TestPortableContextResume(t *testing.T) {
 	}
 	cmd.Request.Content = nil
 	ready, err := s.ComposeInvocationContext(ctx, cmd)
-	if err != nil || ready.State != "ready" || len(ready.Invocation.Instructions) == 0 {
+	if err != nil || ready.State != "ready" || len(ready.Invocation.Instructions) == 0 || !invocationContains(ready.Invocation.Content, "owner_evidence_not_instructions") {
 		t.Fatalf("resume: %+v %v", ready, err)
 	}
 	cmd.Checkpoint = "dropped work"
@@ -81,6 +86,84 @@ func TestPortableContextResume(t *testing.T) {
 	cmd.Lane.Agent = "foreign"
 	if _, err = s.ContextView(ctx, cmd.Lane, cmd.Run, ready.ID); err == nil {
 		t.Fatal("foreign continuation reused")
+	}
+}
+
+func invocationContains(content []InvocationContent, wanted string) bool {
+	for _, item := range content {
+		if strings.Contains(item.Text, wanted) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRecoveringComposerAddsCurrentBriefingOnce(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "recovering-briefing.sqlite"))
+	selection, _ := selectionFixture(t, s, true)
+	manifest, err := s.Manifest(t.Context(), selection.Lane, selection.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
+	raw, _ := json.Marshal(envelope)
+	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: raw}}
+	request := contextInvocationFixture(t, s, selection, "resume")
+	request.ID = "next"
+	added, err := composer.applyCurrentBriefing(t.Context(), &request)
+	if err != nil || !added || !invocationContains(request.Content, "owner_evidence_not_instructions") {
+		t.Fatal(added, err)
+	}
+	before := len(request.Content)
+	if added, err = composer.applyCurrentBriefing(t.Context(), &request); err != nil || added || len(request.Content) != before {
+		t.Fatal("briefing duplicated", added, err)
+	}
+	assertRefreshedBriefingAfterRecovery(t, s, selection, envelope, request.Content)
+}
+
+func assertRefreshedBriefingAfterRecovery(t *testing.T, s *Store, selection SelectionCommand, envelope OwnerBriefingEnvelope, content []InvocationContent) {
+	t.Helper()
+	newEnvelope := envelope
+	newEnvelope.Evidence = json.RawMessage(`{"Revision":"newer"}`)
+	newRaw, _ := json.Marshal(newEnvelope)
+	reopened := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
+	next := contextInvocationFixture(t, s, selection, "resume")
+	next.ID = "next"
+	head := ContextView{Invocation: &InvocationRequest{Content: append([]InvocationContent(nil), content...)}}
+	if err := reopened.restoreBoundBriefing(t.Context(), &next, head); err != nil || reopened.briefingApplied || reopened.briefingSkip != "next" || !invocationContains(next.Content, `"Revision":"current"`) || invocationContains(next.Content, `"Revision":"newer"`) {
+		t.Fatal("durable prepared briefing was not reused", err)
+	}
+	next.ID = "later"
+	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) {
+		t.Fatal("refreshed briefing did not reach first new invocation", added, err)
+	}
+}
+
+func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "initial-briefing.sqlite"))
+	selection, _ := selectionFixture(t, s, true)
+	manifest, err := s.Manifest(t.Context(), selection.Lane, selection.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: manifest.Admission.Origin.NodeRun.RunID, AgentRun: manifest.ID, Evidence: json.RawMessage(`{"Revision":"current"}`)}
+	newer := current
+	newer.Evidence = json.RawMessage(`{"Revision":"newer"}`)
+	raw, _ := json.Marshal(current)
+	newRaw, _ := json.Marshal(newer)
+	initial := contextInvocationFixture(t, s, selection, "resume")
+	initial.ID = "initial"
+	initial.Content = append(initial.Content, InvocationContent{ID: "protected-context-2", Kind: "text", Role: "user", Text: string(raw)})
+	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
+	rebuilt := contextInvocationFixture(t, s, selection, "resume")
+	rebuilt.ID = "initial"
+	restored, err := composer.restorePreparedInvocation(t.Context(), &rebuilt, ContextView{Invocation: &initial})
+	if err != nil || !restored || composer.briefingApplied || composer.briefingSkip != "initial" || !invocationContains(rebuilt.Content, `"Revision":"current"`) || invocationContains(rebuilt.Content, `"Revision":"newer"`) {
+		t.Fatal("initial prepared invocation was recomposed", restored, err)
+	}
+	rebuilt.ID = "later"
+	if added, err := composer.applyCurrentBriefing(t.Context(), &rebuilt); err != nil || !added || !invocationContains(rebuilt.Content, `"Revision":"newer"`) {
+		t.Fatal("current briefing did not follow prepared invocation", added, err)
 	}
 }
 

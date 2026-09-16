@@ -18,7 +18,11 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: b.MaxOutputTokens, Progress: b.Progress, ProcessAuthority: processAuthority})
+	loop, err := a.loopCommand(ctx, q, m, b.MaxOutputTokens, b.Progress, processAuthority)
+	if err != nil {
+		return flow.SettleCommand{}, err
+	}
+	result, executeErr := a.executeCodex(ctx, q, loop)
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleCommand{}, executeErr
 	}

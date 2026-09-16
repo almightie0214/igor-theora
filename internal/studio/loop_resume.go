@@ -165,17 +165,19 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	if err != nil || !found {
 		return
 	}
-	r.Run, r.ManifestDigest, r.owner = c.Run, m.Digest, c.Claim
-	r.cursor = c.cursor
+	r.Run, r.ManifestDigest, r.owner, r.cursor = c.Run, m.Digest, c.Claim, c.cursor
 	defer func() {
 		if err != nil && !errors.Is(err, ErrRunWaiting) {
-			err = errors.Join(err, ErrRunWaiting, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
+			err = errors.Join(err, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
 		}
 	}()
 	if err = e.settleWaitingResponses(ctx, c, http); err != nil {
 		return r, true, err
 	}
 	if err = e.store.waitBudgetCheckpoint(ctx, c.Run, &r, false); err != nil {
+		return r, true, err
+	}
+	if err = refreshOwnerBriefing(ctx, &c); err != nil {
 		return r, true, err
 	}
 	view, err := e.store.replayLoopContext(ctx, c)

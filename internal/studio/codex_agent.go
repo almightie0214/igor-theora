@@ -34,18 +34,36 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	defer func() { r.owner = nil; r.cursor = nil }()
 	defer func() {
 		if err != nil && r.owner != nil && !errors.Is(err, ErrRunWaiting) {
-			err = errors.Join(err, ErrRunWaiting, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
+			err = errors.Join(err, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
 		}
 	}()
+	return e.resumeOrBeginCodexLoop(ctx, c, http, m)
+}
+
+func (e *AgentExecutor) resumeOrBeginCodexLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest) (LoopResult, error) {
 	if saved, found, err := e.resumeLoop(ctx, c, http, m); found || err != nil {
 		return saved, err
 	}
-	var fresh bool
-	r, fresh, err = e.store.beginLoop(ctx, c)
+	r, fresh, err := e.store.beginLoop(ctx, c)
 	if err != nil || !fresh {
 		return r, err
 	}
+	r.Run, r.ManifestDigest, r.owner, r.cursor = c.Run, m.Digest, c.Claim, c.cursor
+	if err = refreshOwnerBriefing(ctx, &c); err != nil {
+		return r, err
+	}
 	return e.executeCodexPrepared(ctx, c, m, http, r)
+}
+
+func refreshOwnerBriefing(ctx context.Context, c *LoopCommand) error {
+	if c.BriefingPort == nil {
+		return nil
+	}
+	briefing, err := c.BriefingPort(ctx)
+	if err == nil {
+		c.Briefing = briefing
+	}
+	return err
 }
 func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand, m RunManifest, http *CodexExecutor, r LoopResult) (LoopResult, error) {
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
@@ -91,7 +109,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 		}
 		return e.finishAgentLoop(caller, c, r)
 	}
-	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected}
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected, briefingApplied: len(c.Briefing) > 0}
 	return e.executeAgentLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
 }
 
@@ -127,7 +145,7 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 		}
 		checkpoint = string(raw)
 	}
-	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork})
+	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork, Briefing: c.Briefing})
 	return view, selected, err
 }
 

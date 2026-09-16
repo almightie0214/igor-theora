@@ -1,15 +1,16 @@
 package flow
 
 import (
-	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	r, b, first := executionQueryFixture(t)
 	secretResource := `C:\private\execution\repository.git`
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim", Resources: map[NodeID]ExecutionResources{"n-a": {OperationKeys: []string{secretResource}}}})
@@ -33,9 +34,162 @@ func TestExecutionQuerySnapshotHistoryAndCursor(t *testing.T) {
 	}
 }
 
+func TestExecutionQueryBriefingPreservesStopAndOwnerReferences(t *testing.T) {
+	ctx := t.Context()
+	r, b, _ := executionQueryFixture(t)
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "briefing-claim"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	stop := &WorkStop{
+		Reason:          "input unavailable",
+		Completed:       []string{"inspected current source"},
+		Remaining:       []string{"apply the verified change"},
+		Evidence:        []string{"source:input"},
+		ResumeCondition: "input receipt changes",
+		NextAction:      "supply the missing input",
+	}
+	result := successResult(*claim.Request)
+	result.CommandID, result.ResultID = "briefing-stop", "briefing-stop"
+	result.Class, result.Reason, result.Outcome = "parked", "work_blocked", ""
+	result.Outputs, result.Checkpoint, result.RemainingWork, result.Stop = nil, []byte("private checkpoint"), "apply the verified change", stop
+	if _, err = r.Settle(ctx, result); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := r.QueryExecution(ctx, b.Project, b.ID, 0, 100)
+	if err != nil || len(page.Runs) != 1 {
+		t.Fatal(page, err)
+	}
+	assertRunBriefingEvidence(t, page.Runs[0], result, stop)
+	assertTaskStopBriefing(t, page, page.Runs[0].Task, result.RunID, stop)
+	if page.ObservedAt.IsZero() {
+		t.Fatal("owner observation time missing")
+	}
+}
+
+func assertRunBriefingEvidence(t *testing.T, run RunHistory, result SettleCommand, stop *WorkStop) {
+	t.Helper()
+	if run.Stop == nil || run.Stop.NextAction != stop.NextAction || run.RemainingWork != result.RemainingWork {
+		t.Fatal("stop evidence missing", run)
+	}
+	if run.Checkpoint == nil || run.Checkpoint.Digest != sha256.Sum256(result.Checkpoint) || run.Checkpoint.Available {
+		t.Fatal("checkpoint reference missing or exposed", run.Checkpoint)
+	}
+}
+
+func assertTaskStopBriefing(t *testing.T, page ExecutionQuery, task TaskID, run string, stop *WorkStop) {
+	t.Helper()
+	brief := page.Tasks[task]
+	if brief.CurrentRun != run || len(brief.RunInterruptions[run]) == 0 {
+		t.Fatal("task interruption missing", brief)
+	}
+	var interruption ExecutionInterruption
+	for _, candidate := range brief.RunInterruptions[run] {
+		if candidate.Cause == "work_blocked" {
+			interruption = candidate
+		}
+	}
+	if interruption.Cause != "work_blocked" || interruption.Owner != "unassigned" || interruption.Wake.Kind != "owner_evidence_changed" || !interruption.InvestigationRequired {
+		t.Fatal("unverified stop became recovery authority", interruption)
+	}
+	if interruption.Reported == nil || interruption.Reported.NextAction != stop.NextAction {
+		t.Fatal("worker-reported next action lost", interruption)
+	}
+	if interruption.Wake.Condition == stop.ResumeCondition {
+		t.Fatal("worker resume text became owner wake authority", interruption)
+	}
+}
+
+func TestExecutionInterruptionKindsStayDistinct(t *testing.T) {
+	retry := flowInterruption("invoke", "retry_wait", time.Minute)
+	investigate := flowInterruption("invoke", "unclassified_owner_failure", 0)
+	decision := flowInterruption("admission", "execution_scope_required", 0)
+	if retry.Wake.Kind != "scheduled_retry" || !retry.Wake.Automatic || retry.InvestigationRequired {
+		t.Fatal("scheduled retry lost", retry)
+	}
+	if !investigate.InvestigationRequired || investigate.Wake.Automatic || investigate.Owner != "flow" {
+		t.Fatal("investigation state lost", investigate)
+	}
+	if decision.Owner != "operator" || decision.Wake.Kind != "scope_changed" || decision.Wake.Automatic || decision.InvestigationRequired {
+		t.Fatal("user decision state lost", decision)
+	}
+}
+
+func TestExecutionBriefingKeepsCausalFailedAndRunlessEvidence(t *testing.T) {
+	bundle := validBundle()
+	task := bundle.Tasks[0]
+	runtime := RuntimeQuery{
+		Snapshot: DecisionSnapshot{Bundle: bundle, Nodes: map[NodeID]NodeSnapshot{"n-a": {State: NodeFailed}, "n-b": {State: NodeSkipped}}},
+		Tasks:    map[TaskID]TaskState{task.ID: TaskFailed},
+		Nodes:    map[NodeID]NodeRuntimeEvidence{"n-a": {LatestRun: "failed-run", Reasons: []DecisionReason{{Code: "failed"}}}, "n-b": {LatestRun: "old-completion"}},
+		Frontier: FrontierDecision{Nodes: map[NodeID]NodeDecision{"n-a": {Reasons: []DecisionReason{{Code: "failed"}}}}},
+	}
+	failed := taskExecutionBriefing(runtime, task, nil, nil, ExecutionScopeReceipt{}, ExecutionControlReceipt{})
+	if failed.CurrentRun != "failed-run" || len(failed.RunInterruptions["failed-run"]) == 0 {
+		t.Fatal("non-completion failure lost", failed)
+	}
+	runtime.Tasks[task.ID] = TaskPending
+	runtime.Snapshot.Nodes["n-a"] = NodeSnapshot{State: NodePending}
+	runtime.Nodes["n-a"] = NodeRuntimeEvidence{}
+	runtime.Frontier.Nodes["n-a"] = NodeDecision{Reasons: []DecisionReason{{Code: "waiting_dependency"}}}
+	waiting := taskExecutionBriefing(runtime, task, nil, nil, ExecutionScopeReceipt{}, ExecutionControlReceipt{})
+	if len(waiting.Interruptions) == 0 || waiting.Interruptions[0].Cause != "waiting_dependency" {
+		t.Fatal("runless wait lost", waiting)
+	}
+}
+
+func TestExecutionEvidenceReferenceProvidesBoundedReadableInput(t *testing.T) {
+	raw, err := json.Marshal(strings.Repeat("한글 exact input ", 200))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := executionArtifactReference("input:specification", ClaimArtifact{Binding: ArtifactBinding{ID: "spec", ProducerRun: "source", Type: "flow.development.task_specification"}, Digest: sha256.Sum256(raw), Payload: raw})
+	if reference.Reference != "flow-run:source/artifact:spec" || reference.Excerpt == "" || len(reference.Excerpt) > 1203 || !utf8.ValidString(reference.Excerpt) {
+		t.Fatal(reference)
+	}
+	if reference.Available {
+		t.Fatal("private raw input advertised as public")
+	}
+	private := executionArtifactReference("input:private", ClaimArtifact{Binding: ArtifactBinding{ID: "private", ProducerRun: "source", Type: "private.value"}, Payload: []byte("secret")})
+	if !strings.Contains(private.Excerpt, "source redaction") || private.Available {
+		t.Fatal("tool-less redaction fact missing", private)
+	}
+}
+
+func TestExecutionBriefingScopeAndStopBounds(t *testing.T) {
+	bundle := validBundle()
+	task := bundle.Tasks[0]
+	runtime := RuntimeQuery{Snapshot: DecisionSnapshot{Bundle: bundle, Nodes: make(map[NodeID]NodeSnapshot)}, Tasks: map[TaskID]TaskState{task.ID: TaskPending}, Nodes: make(map[NodeID]NodeRuntimeEvidence), Frontier: FrontierDecision{Nodes: make(map[NodeID]NodeDecision)}}
+	for _, node := range task.Graph.Nodes {
+		runtime.Snapshot.Nodes[node.ID] = NodeSnapshot{State: NodePending}
+		runtime.Nodes[node.ID] = NodeRuntimeEvidence{}
+		runtime.Frontier.Nodes[node.ID] = NodeDecision{Task: task.ID, Node: node.ID, State: NodePending}
+	}
+	brief := executionTaskBriefings(runtime, nil, nil, ExecutionScopeReceipt{Revision: 1}, ExecutionControlReceipt{})[task.ID]
+	if len(brief.Interruptions) != 1 || brief.Interruptions[0].Cause != "execution_scope_excluded" {
+		t.Fatal("scope exclusion missing", brief)
+	}
+	stop := &WorkStop{Reason: strings.Repeat("r", 800), ResumeCondition: "condition", NextAction: "action", Completed: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, Remaining: []string{"remaining"}, Evidence: []string{"evidence"}}
+	public := publicWorkStop(stop)
+	if len(public.Reason) > 403 || len(public.Completed) != 9 || public.Completed[8] != "…" {
+		t.Fatal("work stop was not bounded", public)
+	}
+}
+
+func TestNodeRetryObservationKeepsPerRunDelay(t *testing.T) {
+	now := time.Unix(100, 0)
+	rt := runtimeState{policy: RuntimePolicy{Now: func() time.Time { return now }}, retries: map[string]time.Time{"early": now.Add(time.Minute), "late": now.Add(3 * time.Minute)}}
+	query := RuntimeQuery{Snapshot: DecisionSnapshot{Nodes: map[NodeID]NodeSnapshot{"a": {State: NodePending, RetryNotBefore: time.Nanosecond, retryRun: "early"}, "b": {State: NodePending, RetryNotBefore: time.Nanosecond, retryRun: "late"}}}, Nodes: map[NodeID]NodeRuntimeEvidence{"a": {}, "b": {}}}
+	rt.observeNodeRetryAfter(&query)
+	if query.Nodes["a"].RetryAfter != time.Minute || query.Nodes["b"].RetryAfter != 3*time.Minute {
+		t.Fatal(query.Nodes)
+	}
+}
+
 func executionQueryFixture(t *testing.T) (Root, GoalBundle, ExecutionQuery) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +226,7 @@ func assertExecutionReservation(t *testing.T, next ExecutionQuery) {
 
 func assertExecutionCursor(t *testing.T, r Root, b GoalBundle, after int64, next ExecutionQuery) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	replay, err := r.QueryExecution(ctx, b.Project, b.ID, after, 500)
 	if err != nil || replay.Next != next.Next || replay.Revision != next.Revision {
 		t.Fatalf("unstable replay: %+v %v", replay, err)

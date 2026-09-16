@@ -41,19 +41,42 @@ type AgentBinding struct {
 }
 
 type agentRuntime struct {
-	root     Root
-	store    *studio.Store
-	executor *studio.AgentExecutor
-	codex    *studio.CodexExecutor
-	mu       sync.Mutex
-	stopped  bool
-	active   sync.WaitGroup
-	cancels  map[uint64]context.CancelFunc
-	next     uint64
+	root           Root
+	store          *studio.Store
+	executor       *studio.AgentExecutor
+	codex          *studio.CodexExecutor
+	mu             sync.Mutex
+	stopped        bool
+	active         sync.WaitGroup
+	cancels        map[uint64]context.CancelFunc
+	next           uint64
+	maestroQueries map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error)
+}
+
+func (a *agentRuntime) setMaestroQuery(project flow.ProjectKey, query func(context.Context, flow.ProjectKey) ([]MaestroObservation, error)) {
+	if query == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.maestroQueries[project] == nil {
+		a.maestroQueries[project] = query
+	}
+}
+
+func (a *agentRuntime) queryMaestro(ctx context.Context, project flow.ProjectKey, previous [32]byte) ProjectionPart[[]MaestroObservation] {
+	a.mu.Lock()
+	query := a.maestroQueries[project]
+	a.mu.Unlock()
+	if query == nil {
+		return ProjectionPart[[]MaestroObservation]{Status: "unavailable", ObservedAt: time.Now().UTC(), Error: "Maestro query not connected", Stale: previous != [32]byte{}, Retryable: true, Revision: previous}
+	}
+	data, err := query(ctx, project)
+	return projectionPart(data, err, projectionDigest(data), previous)
 }
 
 func newAgentRuntime(root Root) *agentRuntime {
-	return &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(root.studio, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc)}
+	return &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(root.studio, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
@@ -117,7 +140,11 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err := validateAnalysisRole(m); err != nil {
 		return a.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	result, executeErr := a.executeCodex(ctx, q, studio.LoopCommand{Lane: m.Admission.Lane, Run: m.ID, MaxOutputTokens: binding.MaxOutputTokens, Progress: binding.Progress})
+	loop, err := a.loopCommand(ctx, q, m, binding.MaxOutputTokens, binding.Progress, nil)
+	if err != nil {
+		return a.settleAdmissionFailure(ctx, q, err, settlement)
+	}
+	result, executeErr := a.executeCodex(ctx, q, loop)
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleReceipt{}, executeErr
 	}

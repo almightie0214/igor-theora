@@ -1,5 +1,6 @@
 import { recoveryStore } from './recovery-store.js';
 import { ALL_RUNS, RunOverview } from './run-overview.js';
+import { ownerProjectionStatus } from './projection-status.js';
 
 export class RunDetailController {
   constructor(project, goal, task, graph, api, changed = () => {}) {
@@ -22,11 +23,12 @@ export class RunDetailController {
     const generation = ++this.generation;
     this.loading = true; this.backgroundLoading = background; this.error = ''; this.changed();
     try {
-      const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
-      if (generation !== this.generation) return;
-      const bundle = next.Flow?.Data?.Runtime?.Snapshot?.Bundle;
-      if (next.Flow?.Status !== 'ok' || bundle?.Project !== this.project || bundle.ID !== this.goal || bundle.Graph.ID !== this.graph.ID || bundle.Graph.Revision !== this.graph.Revision) throw Error('Flow 조회 실패 또는 Graph revision 불일치 · 목록을 새로고침하세요.');
-      this.projection = next;
+	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
+	  if (generation !== this.generation) return;
+	  this.projection = next;
+	  if (next.Flow?.Status !== 'ok') throw Error(ownerProjectionStatus('Flow', next.Flow) || 'Flow 조회 실패');
+	  const bundle = next.Flow?.Data?.Runtime?.Snapshot?.Bundle;
+	  if (bundle?.Project !== this.project || bundle.ID !== this.goal || bundle.Graph.ID !== this.graph.ID || bundle.Graph.Revision !== this.graph.Revision) throw Error('Flow Graph revision 불일치 · 목록을 새로고침하세요.');
       this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task);
     } catch (error) { if (generation === this.generation) this.error = error.message; }
     finally { if (generation === this.generation) { this.loading = false; this.changed(); } }

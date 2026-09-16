@@ -6,12 +6,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
 )
 
 // ExecutionRun exposes immutable history identity without claim tokens, private
 // context, credentials or host filesystem paths from the admission manifest.
 type ExecutionRun struct {
-	WaitReasons        []string `json:",omitempty"`
 	ID                 AgentRunID
 	NodeRun            string
 	Goal               string
@@ -25,38 +28,68 @@ type ExecutionRun struct {
 	Diagnostics        []RunDispatchObservation
 	PreparationReasons []string
 	SelectionFailures  []RunSelectionObservation
+	Loop               *ExecutionLoopObservation   `json:",omitempty"`
+	Budget             *ExecutionBudgetObservation `json:",omitempty"`
+	Workspace          ExecutionWorkspaceObservation
+	workspace          string
+	scopeDigest        [32]byte
 }
 
 type ExecutionQuery struct {
-	Runs      []ExecutionRun
-	Events    []ExecutionEvidence
-	HighWater int64
-	Next      int64
-	More      bool
-	Reset     bool
-	Revision  [32]byte
+	ObservedAt time.Time
+	Runs       []ExecutionRun
+	Events     []ExecutionEvidence
+	HighWater  int64
+	Next       int64
+	More       bool
+	Reset      bool
+	Revision   [32]byte
 }
 
 // QueryExecution reads Project-scoped history and evidence in a single snapshot.
 // It does not admit, invoke, reconcile, refresh credentials or settle any Run.
 func (s *Store) QueryExecution(ctx context.Context, project string, after int64, limit int) (out ExecutionQuery, err error) {
+	return s.queryExecution(ctx, project, nil, after, limit)
+}
+
+// QueryExecutionRuns limits Run detail reads to owner-selected NodeRun IDs while
+// retaining the Project event cursor used to invalidate the view.
+func (s *Store) QueryExecutionRuns(ctx context.Context, project string, nodeRuns []string, after int64, limit int) (out ExecutionQuery, err error) {
+	wanted := make(map[string]bool, len(nodeRuns))
+	for _, run := range nodeRuns {
+		if !validKey(run) {
+			return out, errors.New("invalid execution run scope")
+		}
+		wanted[run] = true
+	}
+	return s.queryExecution(ctx, project, wanted, after, limit)
+}
+
+func (s *Store) queryExecution(ctx context.Context, project string, wanted map[string]bool, after int64, limit int) (out ExecutionQuery, err error) {
 	if !validKey(project) || after < 0 || limit < 1 || limit > MaxQueryEntries {
 		return out, errors.New("invalid execution query")
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var e error
-		if out.Runs, e = executionHistory(ctx, tx, project); e != nil {
+		if out.Runs, e = executionHistory(ctx, tx, project, wanted); e != nil {
 			return e
 		}
 		for i := range out.Runs {
-			if out.Runs[i].WaitReasons, e = executionWaitReasons(ctx, tx, out.Runs[i].ID); e != nil {
-				return e
-			}
 			if out.Runs[i].Diagnostics, e = executionDispatchObservations(ctx, tx, out.Runs[i].ID); e != nil {
 				return e
 			}
 			if out.Runs[i].SelectionFailures, e = executionSelectionObservations(ctx, tx, out.Runs[i].ID); e != nil {
 				return e
+			}
+			if out.Runs[i].Loop, e = executionLoopObservation(ctx, tx, out.Runs[i].ID); e != nil {
+				return e
+			}
+			if out.Runs[i].Loop != nil {
+				var budget BudgetSummary
+				if budget, e = loadRunBudget(ctx, tx, out.Runs[i].ID); e != nil {
+					return e
+				}
+				out.Runs[i].Budget = publicExecutionBudget(budget)
 			}
 		}
 		return executionEvents(ctx, tx, project, after, limit, &out)
@@ -64,19 +97,49 @@ func (s *Store) QueryExecution(ctx context.Context, project string, after int64,
 	if err != nil {
 		return ExecutionQuery{}, err
 	}
-	raw, err := json.Marshal(struct {
-		Runs      []ExecutionRun
-		HighWater int64
-	}{out.Runs, out.HighWater})
-	if err != nil {
+	out.ObservedAt = time.Now().UTC()
+	for i := range out.Runs {
+		out.Runs[i].Workspace = executionWorkspaceIdentity(out.Runs[i], out.ObservedAt)
+	}
+	if err := RefreshExecutionRevision(&out); err != nil {
 		return ExecutionQuery{}, err
 	}
-	out.Revision = sha256.Sum256(raw)
 	return out, nil
 }
 
-func executionHistory(ctx context.Context, tx *sql.Tx, project string) ([]ExecutionRun, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.run_id,r.node_run,r.admission,v.evidence FROM studio_runs r LEFT JOIN studio_context_heads h ON h.run_id=r.run_id LEFT JOIN studio_context_views v ON v.run_id=h.run_id AND v.view_id=h.view_id WHERE r.project=? ORDER BY r.run_id`, project)
+// RefreshExecutionRevision binds the public revision to the final owner view,
+// including live workspace observations added by trusted composition.
+func RefreshExecutionRevision(out *ExecutionQuery) error {
+	snapshotRuns := append([]ExecutionRun(nil), out.Runs...)
+	for i := range snapshotRuns {
+		snapshotRuns[i].Workspace.ObservedAt = time.Time{}
+	}
+	raw, err := json.Marshal(struct {
+		Runs      []ExecutionRun
+		HighWater int64
+	}{snapshotRuns, out.HighWater})
+	if err != nil {
+		return err
+	}
+	out.Revision = sha256.Sum256(raw)
+	return nil
+}
+
+func executionHistory(ctx context.Context, tx *sql.Tx, project string, wanted map[string]bool) ([]ExecutionRun, error) {
+	query := `SELECT r.run_id,r.node_run,r.admission,v.evidence FROM studio_runs r LEFT JOIN studio_context_heads h ON h.run_id=r.run_id LEFT JOIN studio_context_views v ON v.run_id=h.run_id AND v.view_id=h.view_id WHERE r.project=?`
+	args := []any{project}
+	if wanted != nil {
+		ids := slices.Sorted(maps.Keys(wanted))
+		if len(ids) == 0 {
+			return []ExecutionRun{}, nil
+		}
+		query += ` AND r.node_run IN (` + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + `)`
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	query += ` ORDER BY r.run_id`
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -96,10 +159,14 @@ func executionHistory(ctx context.Context, tx *sql.Tx, project string) ([]Execut
 			return nil, ErrConflict
 		}
 		origin := admission.Origin.NodeRun
+		if wanted != nil && !wanted[item.NodeRun] {
+			continue
+		}
 		item.Goal, item.Task, item.Node = string(origin.Goal), string(origin.Task), string(origin.Node)
 		item.Lane, item.CrewDigest = admission.Lane, admission.CrewDigest
 		item.ManifestDigest = sha256.Sum256(raw)
 		item.Profile, item.ApprovalID = admission.Execution.Profile, admission.Execution.ApprovalID
+		item.workspace, item.scopeDigest = admission.Execution.Workspace, admission.Execution.ScopeDigest
 		if len(contextRaw) > 0 {
 			var view struct{ PreparationReasons []string }
 			if err := json.Unmarshal(contextRaw, &view); err != nil {
@@ -143,20 +210,4 @@ func executionEvents(ctx context.Context, tx *sql.Tx, project string, after int6
 		out.Next = item.Sequence
 	}
 	return rows.Err()
-}
-
-func executionWaitReasons(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]string, error) {
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT reason FROM studio_loops WHERE run_id=? AND state='waiting' AND result IS NULL`, run).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var reasons []string
-	if err := json.Unmarshal(raw, &reasons); err != nil {
-		return nil, err
-	}
-	return reasons, nil
 }

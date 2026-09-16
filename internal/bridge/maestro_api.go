@@ -26,6 +26,7 @@ func (s *LocalAPIServer) connectMaestro(c LocalAPIConfig) error {
 	s.maestro = peer
 	projection := &maestroProjection{project: c.Project}
 	s.handler.config.MaestroQuery = projection.query
+	s.runtime.agents.setMaestroQuery(c.Project, projection.query)
 	peer.maestroRoutes(s.runtime.root.flow, projection)
 	s.prerequisiteRoutes(peer)
 	peer.routes["/internal/maestro/repair/assessment"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) { return s.assessConflictRepair(ctx, q) })}

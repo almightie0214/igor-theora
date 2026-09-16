@@ -1,0 +1,305 @@
+package flow
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// ExecutionEvidenceReference points to owner evidence without copying private
+// checkpoint, claim or artifact bytes into the public execution projection.
+type ExecutionEvidenceReference struct {
+	Owner, Kind, Reference, Excerpt string
+	Digest                          [32]byte
+	Available                       bool
+}
+
+// ExecutionWake is an observable re-evaluation condition, not a retry command.
+type ExecutionWake struct {
+	Kind, Condition string
+	Automatic       bool
+	RetryAfter      time.Duration `json:",omitzero"`
+}
+
+// ExecutionInterruption is Flow's explanation of a nonterminal obstruction.
+// Reported is untrusted worker text and remains distinct from owner facts.
+type ExecutionInterruption struct {
+	Stage, Cause, Title, Detail, Impact, Owner, NextAction, Surface string
+	Wake                                                            ExecutionWake
+	Evidence                                                        []ExecutionEvidenceReference
+	InvestigationRequired                                           bool
+	Reported                                                        *PublicWorkStop `json:",omitempty"`
+}
+
+type PublicWorkStop struct {
+	Reason, ResumeCondition, NextAction string
+	Completed, Remaining, Evidence      []string
+}
+
+type TaskExecutionBriefing struct {
+	Task             TaskID
+	State            TaskState
+	CurrentRun       string
+	CurrentRuns      []string
+	Interruptions    []ExecutionInterruption
+	RunInterruptions map[string][]ExecutionInterruption
+}
+
+type RunExecutionLineage struct {
+	ContinuationRun string
+	ReplacedRuns    []string
+	BudgetReference string
+}
+
+func executionArtifactReference(kind string, artifact ClaimArtifact) ExecutionEvidenceReference {
+	ref := ExecutionEvidenceReference{Owner: "flow", Kind: kind, Reference: "flow-run:" + artifact.Binding.ProducerRun + "/artifact:" + artifact.Binding.ID, Digest: artifact.Digest}
+	if artifact.Binding.Type == "flow.development.task_specification" {
+		var specification string
+		if json.Unmarshal(artifact.Payload, &specification) == nil {
+			ref.Excerpt = boundedEvidenceText(specification, 1200)
+		}
+	}
+	if public, err := publicArtifactEvidence(artifact.Binding.Type, artifact.Payload); err == nil && public != nil {
+		if raw, err := json.Marshal(public); err == nil {
+			ref.Excerpt, ref.Available = boundedEvidenceText(string(raw), 1200), true
+		}
+	}
+	if ref.Excerpt == "" {
+		ref.Excerpt = "원본은 Flow가 허가한 실행 입력으로 보존됩니다. 이 공개 surface에서는 source redaction을 유지합니다."
+	}
+	return ref
+}
+
+func boundedEvidenceText(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if len(value) <= limit {
+		return value
+	}
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit] + "…"
+}
+
+func executionTaskBriefings(runtime RuntimeQuery, runs []RunHistory, admission map[TaskID][]DecisionReason, scope ExecutionScopeReceipt, control ExecutionControlReceipt) map[TaskID]TaskExecutionBriefing {
+	out := make(map[TaskID]TaskExecutionBriefing)
+	for _, task := range runtime.Snapshot.Bundle.Tasks {
+		out[task.ID] = taskExecutionBriefing(runtime, task, runs, admission[task.ID], scope, control)
+	}
+	return out
+}
+
+func taskExecutionBriefing(runtime RuntimeQuery, task Task, runs []RunHistory, admission []DecisionReason, scope ExecutionScopeReceipt, control ExecutionControlReceipt) TaskExecutionBriefing {
+	brief := TaskExecutionBriefing{Task: task.ID, State: runtime.Tasks[task.ID], RunInterruptions: make(map[string][]ExecutionInterruption)}
+	brief.CurrentRun, brief.CurrentRuns = currentTaskRuns(runtime, task)
+	projectNodeInterruptions(&brief, runtime, task)
+	projectRunInterruptions(&brief, task.ID, runs)
+	for _, reason := range admission {
+		brief.Interruptions = appendInterruption(brief.Interruptions, flowInterruption("admission", reason.Code, runtime.RetryAfter))
+	}
+	projectAdmissionInterruption(&brief, runtime.Snapshot.Bundle.ID, scope, control)
+	return brief
+}
+
+func currentTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
+	switch runtime.Tasks[task.ID] {
+	case TaskSucceeded:
+		return completionTaskRuns(runtime, task)
+	case TaskFailed:
+		if primary, runs := failedTaskRuns(runtime, task); len(runs) != 0 {
+			return primary, runs
+		}
+		return completionTaskRuns(runtime, task)
+	case TaskSkipped:
+		return "", nil
+	}
+	var primary string
+	var current []string
+	for _, node := range task.Graph.Nodes {
+		evidence, state := runtime.Nodes[node.ID], runtime.Snapshot.Nodes[node.ID].State
+		if evidence.LatestRun == "" {
+			continue
+		}
+		if state == NodeRunning || state == NodeParked || state == NodeFailed {
+			primary = evidence.LatestRun
+			current = append(current, evidence.LatestRun)
+		}
+	}
+	if len(current) != 0 {
+		return primary, current
+	}
+	for _, node := range task.Graph.Nodes {
+		evidence := runtime.Nodes[node.ID]
+		if evidence.LatestRun != "" && runtime.Snapshot.Nodes[node.ID].State == NodePending && len(currentExecutionReasons(runtime, node.ID)) > 0 {
+			return evidence.LatestRun, []string{evidence.LatestRun}
+		}
+	}
+	return "", nil
+}
+
+func failedTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
+	var runs []string
+	for _, node := range task.Graph.Nodes {
+		if runtime.Snapshot.Nodes[node.ID].State == NodeFailed && runtime.Nodes[node.ID].LatestRun != "" {
+			runs = append(runs, runtime.Nodes[node.ID].LatestRun)
+		}
+	}
+	if len(runs) == 0 {
+		return "", nil
+	}
+	return runs[len(runs)-1], runs
+}
+
+func completionTaskRuns(runtime RuntimeQuery, task Task) (string, []string) {
+	var runs []string
+	for _, id := range task.Graph.CompletionNodes {
+		if run := runtime.Nodes[id].LatestRun; run != "" {
+			runs = append(runs, run)
+		}
+	}
+	if len(runs) == 0 {
+		return "", nil
+	}
+	return runs[len(runs)-1], runs
+}
+
+func projectNodeInterruptions(brief *TaskExecutionBriefing, runtime RuntimeQuery, task Task) {
+	for _, node := range task.Graph.Nodes {
+		run := runtime.Nodes[node.ID].LatestRun
+		reasons := currentExecutionReasons(runtime, node.ID)
+		if run == "" && len(brief.CurrentRuns) == 0 {
+			for _, reason := range reasons {
+				brief.Interruptions = appendInterruption(brief.Interruptions, flowInterruption(string(node.Key), reason, runtime.Nodes[node.ID].RetryAfter))
+			}
+			continue
+		}
+		if !slices.Contains(brief.CurrentRuns, run) {
+			continue
+		}
+		for _, reason := range reasons {
+			brief.RunInterruptions[run] = appendInterruption(brief.RunInterruptions[run], flowInterruption(string(node.Key), reason, runtime.Nodes[node.ID].RetryAfter))
+		}
+	}
+}
+
+func projectRunInterruptions(brief *TaskExecutionBriefing, task TaskID, runs []RunHistory) {
+	for _, run := range runs {
+		if run.Task != task || !slices.Contains(brief.CurrentRuns, run.Run) {
+			continue
+		}
+		if run.Stop != nil {
+			brief.RunInterruptions[run.Run] = removeInterruption(brief.RunInterruptions[run.Run], "parked")
+			brief.RunInterruptions[run.Run] = appendInterruption(brief.RunInterruptions[run.Run], reportedStopInterruption(run))
+		} else if run.Result != nil && run.Result.EffectState == "unknown" {
+			brief.RunInterruptions[run.Run] = appendInterruption(brief.RunInterruptions[run.Run], flowInterruption(run.Stage, "effect_unknown", 0))
+		}
+	}
+}
+
+func projectAdmissionInterruption(brief *TaskExecutionBriefing, goal GoalID, scope ExecutionScopeReceipt, control ExecutionControlReceipt) {
+	if taskTerminal(brief.State) {
+		return
+	}
+	cause := ""
+	if scope.Revision == 0 {
+		cause = "execution_scope_required"
+	} else if !slices.Contains(scope.Members, ScopeTaskRef{Goal: goal, Task: brief.Task}) {
+		cause = "execution_scope_excluded"
+	} else if control.Paused {
+		cause = "execution_paused"
+	}
+	if cause != "" {
+		brief.Interruptions = appendInterruption(brief.Interruptions, flowInterruption("admission", cause, 0))
+	}
+}
+
+func removeInterruption(values []ExecutionInterruption, cause string) []ExecutionInterruption {
+	out := values[:0]
+	for _, value := range values {
+		if value.Cause != cause {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func currentExecutionReasons(runtime RuntimeQuery, node NodeID) []string {
+	transition := map[string]bool{"claimed": true, "result_accepted": true, "resumed": true, "ref_confirmed": true, "integration_ready": true, "development_expansion": true, "operator_review_triage": true, "template_replaced": true, "conflict_repaired": true, "integration_reentry": true}
+	var out []string
+	for _, source := range [][]DecisionReason{runtime.Frontier.Nodes[node].Reasons, runtime.Nodes[node].Reasons} {
+		for _, reason := range source {
+			if !transition[reason.Code] {
+				out = append(out, reason.Code)
+			}
+		}
+	}
+	return out
+}
+
+func appendInterruption(values []ExecutionInterruption, value ExecutionInterruption) []ExecutionInterruption {
+	for _, existing := range values {
+		if existing.Stage == value.Stage && existing.Cause == value.Cause {
+			return values
+		}
+	}
+	return append(values, value)
+}
+
+func reportedStopInterruption(run RunHistory) ExecutionInterruption {
+	return ExecutionInterruption{
+		Stage: run.Stage, Cause: run.Result.Reason, Title: "중단 근거 확인 필요",
+		Detail: "작업자가 중단을 보고했지만 현재 복구 담당과 실행 허가는 아직 owner 근거로 연결되지 않았습니다.",
+		Impact: "task_progress", Owner: "unassigned", NextAction: "inspect_owner_evidence", Surface: "run",
+		Wake:                  ExecutionWake{Kind: "owner_evidence_changed", Condition: "an owner validates changed recovery evidence"},
+		Evidence:              []ExecutionEvidenceReference{{Owner: "flow", Kind: "settled_stop", Reference: "flow-run:" + run.Run + "/result", Digest: run.StopDigest, Available: true}},
+		InvestigationRequired: true, Reported: run.Stop,
+	}
+}
+
+func publicWorkStop(stop *WorkStop) *PublicWorkStop {
+	if stop == nil {
+		return nil
+	}
+	return &PublicWorkStop{
+		Reason: boundedEvidenceText(stop.Reason, 400), ResumeCondition: boundedEvidenceText(stop.ResumeCondition, 400), NextAction: boundedEvidenceText(stop.NextAction, 400),
+		Completed: boundedEvidenceList(stop.Completed), Remaining: boundedEvidenceList(stop.Remaining), Evidence: boundedEvidenceList(stop.Evidence),
+	}
+}
+
+func boundedEvidenceList(values []string) []string {
+	const maxEntries = 8
+	limit := min(len(values), maxEntries)
+	out := make([]string, 0, limit+1)
+	for _, value := range values[:limit] {
+		out = append(out, boundedEvidenceText(value, 400))
+	}
+	if len(values) > maxEntries {
+		out = append(out, "…")
+	}
+	return out
+}
+
+func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionInterruption {
+	v := ExecutionInterruption{Stage: stage, Cause: cause, Impact: "task_progress", Owner: "flow", NextAction: "inspect_owner_evidence", Surface: "run", Wake: ExecutionWake{Kind: "owner_evidence_changed", Condition: "owner evidence or current conditions change"}, InvestigationRequired: true}
+	switch cause {
+	case "waiting_dependency":
+		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "선행 작업 대기", "선행 작업의 accepted result가 필요합니다.", "wait_for_dependency", ExecutionWake{Kind: "input_changed", Condition: "required input is accepted", Automatic: true}, false
+	case "capacity_wait", "resource_wait", "integration_wait":
+		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "자원 대기", "Flow가 현재 충돌 또는 실행 용량 해제를 기다립니다.", "reevaluate_current_resources", ExecutionWake{Kind: "resource_changed", Condition: "capacity or protected resource changes", Automatic: true}, false
+	case "retry_wait":
+		v.Title, v.Detail, v.NextAction, v.Wake, v.InvestigationRequired = "재시도 대기", "Flow가 보존된 retry eligibility를 재평가합니다.", "reevaluate_retry_eligibility", ExecutionWake{Kind: "scheduled_retry", Condition: "retry eligibility becomes current", Automatic: true, RetryAfter: retryAfter}, false
+	case "execution_scope_required", "execution_scope_excluded":
+		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "실행 범위 승인 필요", "현재 Graph 범위가 새 실행을 허용하지 않습니다.", "operator", "review_execution_scope", "scope", ExecutionWake{Kind: "scope_changed", Condition: "current scope is approved"}, false
+	case "execution_paused":
+		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "사용자 일시정지", "새 실행 admission이 일시정지되었습니다.", "operator", "review_execution_control", "scope", ExecutionWake{Kind: "control_changed", Condition: "execution control is resumed"}, false
+	case "execution_policy_required", "execution_budget_exhausted":
+		v.Title, v.Detail, v.Owner, v.NextAction, v.Surface, v.Wake, v.InvestigationRequired = "실행 정책 확인 필요", "현재 실행 정책 또는 예산이 새 admission을 허용하지 않습니다.", "operator", "review_execution_policy", "execution", ExecutionWake{Kind: "policy_changed", Condition: "current policy or approved reserve changes"}, false
+	case "effect_unknown", "slot_quarantined", "replay_unsafe":
+		v.Title, v.Detail, v.Owner, v.NextAction, v.Wake = "실행 효과 확인 필요", "미확정 효과와 충돌하는 새 동작만 보호됩니다.", "studio_effect_owner", "confirm_exact_effect_receipt", ExecutionWake{Kind: "receipt_changed", Condition: "exact effect receipt or owner confirmation arrives"}
+	default:
+		v.Title, v.Detail = "조사 필요", "분류되지 않은 원인을 보존했습니다. 같은 evidence를 재소비해 실행하지 않습니다."
+	}
+	return v
+}

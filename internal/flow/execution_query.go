@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // ExecutionEvent is an invalidation identity, not a command or an effect payload.
@@ -18,17 +19,27 @@ type ExecutionEvent struct {
 }
 
 type RunHistory struct {
-	Stage      string
-	Run        string
-	Task       TaskID
-	Node       NodeID
-	Graph      GraphID
-	Revision   uint64
-	Ordinal    int
-	State      string
-	SlotState  string
-	Result     *RunResultObservation
-	Operations []OperationProtection
+	Stage          string
+	Run            string
+	Task           TaskID
+	Node           NodeID
+	Graph          GraphID
+	Revision       uint64
+	Ordinal        int
+	State          string
+	SlotState      string
+	Result         *RunResultObservation
+	Stop           *PublicWorkStop `json:",omitempty"`
+	StopDigest     [32]byte
+	RemainingWork  string
+	Checkpoint     *ExecutionEvidenceReference `json:",omitempty"`
+	Inputs         []ExecutionEvidenceReference
+	Artifacts      []ExecutionEvidenceReference
+	Lineage        RunExecutionLineage
+	LineageDigest  [32]byte
+	BriefingDigest [32]byte
+	Operations     []OperationProtection
+	fixedInputs    []byte
 }
 
 // Public result facts only; claim authority and private checkpoints stay internal.
@@ -40,19 +51,21 @@ type RunResultObservation struct {
 // Events are Project-wide invalidations; Runtime and Runs describe the chosen Goal.
 // Revision is content identity, not a clock or admission authority.
 type ExecutionQuery struct {
-	Resources []CallResourceObservation
-	Runtime   RuntimeQuery
-	Runs      []RunHistory
-	Scope     ExecutionScopeReceipt
-	Policy    ExecutionPolicyReceipt
-	Control   ExecutionControlReceipt
-	Admission map[TaskID][]DecisionReason
-	Events    []ExecutionEvent
-	HighWater int64
-	Next      int64
-	More      bool
-	Reset     bool
-	Revision  [32]byte
+	ObservedAt time.Time
+	Resources  []CallResourceObservation
+	Runtime    RuntimeQuery
+	Runs       []RunHistory
+	Tasks      map[TaskID]TaskExecutionBriefing
+	Scope      ExecutionScopeReceipt
+	Policy     ExecutionPolicyReceipt
+	Control    ExecutionControlReceipt
+	Admission  map[TaskID][]DecisionReason
+	Events     []ExecutionEvent
+	HighWater  int64
+	Next       int64
+	More       bool
+	Reset      bool
+	Revision   [32]byte
 }
 
 func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalID, after int64, limit int) (out ExecutionQuery, err error) {
@@ -79,6 +92,10 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 		if out.Admission, e = executionAdmission(ctx, tx, runtime); e != nil {
 			return e
 		}
+		out.Tasks = executionTaskBriefings(runtime, out.Runs, out.Admission, out.Scope, out.Control)
+		if e = hydrateExecutionRunBriefings(ctx, tx, project, out.Tasks, out.Runs); e != nil {
+			return e
+		}
 		return executionEvents(ctx, tx, project, after, limit, &out)
 	})
 	if err != nil {
@@ -95,11 +112,12 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 		return ExecutionQuery{}, err
 	}
 	out.Revision = sha256.Sum256(raw)
+	out.ObservedAt = time.Now().UTC()
 	return out, nil
 }
 
 func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) ([]RunHistory, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result,g.definition
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result,r.checkpoint,g.definition,r.fixed_inputs
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND g.goal_id=? ORDER BY r.graph_id,r.graph_revision,r.node_id,r.ordinal`, project, goal)
@@ -109,8 +127,8 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	out := []RunHistory{}
 	for rows.Next() {
 		var item RunHistory
-		var raw, definition []byte
-		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw, &definition); err != nil {
+		var raw, checkpoint, definition []byte
+		if err := rows.Scan(&item.Run, &item.Task, &item.Node, &item.Graph, &item.Revision, &item.Ordinal, &item.State, &item.SlotState, &raw, &checkpoint, &definition, &item.fixedInputs); err != nil {
 			return nil, err
 		}
 		if item.Stage, err = historyStage(definition, item.Node); err != nil {
@@ -122,6 +140,17 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 				return nil, err
 			}
 			item.Result = &RunResultObservation{result.Class, result.Outcome, result.EffectState, result.Reason, result.DecisionReason}
+			item.Stop, item.RemainingWork = publicWorkStop(result.Stop), result.RemainingWork
+			if result.Stop != nil {
+				item.StopDigest = sha256.Sum256(canonicalJSON(result.Stop))
+			}
+			if len(result.Checkpoint) > 0 {
+				checkpoint = result.Checkpoint
+			}
+		}
+		if len(checkpoint) > 0 {
+			digest := sha256.Sum256(checkpoint)
+			item.Checkpoint = &ExecutionEvidenceReference{Owner: "flow", Kind: "checkpoint", Reference: "flow-run:" + item.Run + "/checkpoint", Digest: digest}
 		}
 		out = append(out, item)
 	}
@@ -140,6 +169,33 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 		out[i].Operations = operations[out[i].Run]
 	}
 	return out, nil
+}
+
+func hydrateExecutionRunBriefings(ctx context.Context, tx *sql.Tx, project ProjectKey, tasks map[TaskID]TaskExecutionBriefing, runs []RunHistory) error {
+	current := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		for _, run := range task.CurrentRuns {
+			current[run] = true
+		}
+	}
+	if err := loadExecutionBriefingArtifacts(ctx, tx, project, current, runs); err != nil {
+		return err
+	}
+	if err := loadExecutionBriefingLineage(ctx, tx, project, current, runs); err != nil {
+		return err
+	}
+	for i := range runs {
+		if !current[runs[i].Run] {
+			continue
+		}
+		runs[i].LineageDigest = commandDigest("execution_lineage", runs[i].Lineage)
+		runs[i].BriefingDigest = commandDigest("execution_briefing_evidence", struct {
+			Inputs     []ExecutionEvidenceReference
+			Artifacts  []ExecutionEvidenceReference
+			Operations []OperationProtection
+		}{runs[i].Inputs, runs[i].Artifacts, runs[i].Operations})
+	}
+	return nil
 }
 
 func historyStage(raw []byte, id NodeID) (string, error) {

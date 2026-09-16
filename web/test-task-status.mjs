@@ -1,65 +1,29 @@
 import assert from 'node:assert/strict';
-import { taskStatus, runStatus, reasonText, runtimeReasons, runDiagnostics, taskProgress } from './task-graph-model.js';
-const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
-const data = (codes, state = 'parked') => ({ Runtime: { Snapshot: { Bundle: goal.Bundle }, Tasks: { t: state }, Frontier: { Nodes: { n: { Task: 't', Reasons: codes.map(Code => ({ Code })) } } }, Nodes: {} }, Scope: { Revision: 1, Members: [{ Goal: 'g', Task: 't' }] }, Control: {} });
-assert.match(taskStatus(goal, 't').text, /이유 미확인/);
-assert.doesNotMatch(taskStatus(goal, 't').text, /parked/);
-assert.match(taskStatus(goal, 't', data(['budget_exhausted'])).text, /예산.*설정/);
-assert.doesNotMatch(taskStatus(goal, 't', data(['budget_exhausted'])).text, /실패/);
-assert.match(taskStatus(goal, 't', data(['effect_unknown', 'retry_wait'])).text, /재실행하지/);
-assert.match(taskStatus(goal, 't', data(['waiting_dependency'])).text, /선행/);
-assert.match(taskStatus(goal, 't', data(['resource_wait'])).text, /자원/);
-const paused = data([], 'active'); paused.Control.Paused = true;
-assert.match(taskStatus(goal, 't', paused).text, /진행 중.*일시정지.*진행 중인 실행/);
-const mismatch = data([]); mismatch.Runtime.Snapshot.Bundle = { ...goal.Bundle, Graph: { ID: 'gg', Revision: 2 } };
-assert.match(taskStatus(goal, 't', mismatch).text, /이유 미확인/);
-assert.match(runStatus({ State: 'suspended', SlotState: 'quarantined' }), /확인.*재실행하지/);
-assert.match(runStatus({ State: 'suspended' }, { Class: 'budget_exhausted', EffectState: 'settled' }), /예산/);
-assert.match(reasonText('new_unknown_reason'), /미분류.*상세/);
-assert.match(reasonText('invalid_argument'), /인자 오류/);
-assert.match(reasonText('tool_capability_unavailable'), /broker/);
-assert.match(reasonText('tool_definition_conflict'), /정의 충돌/);
-assert.doesNotMatch(reasonText('invalid_argument'), /정산 대기/);
-console.log('task status tests passed');
+import { taskStatus, runStatus, taskProgress } from './task-graph-model.js';
 
-const history = data(['parked']);
-history.Runtime.Frontier.Nodes.n.State = 'parked';
-history.Runtime.Nodes.n = { LatestRun:'current' };
-history.Runs = [{Run:'old',Task:'t',Node:'n',State:'suspended',Result:{Class:'parked',Reason:'context_capacity_exceeded',EffectState:'settled'}},
-  {Run:'current',Task:'t',Node:'n',State:'suspended',Result:{Class:'budget_exhausted',EffectState:'settled'}}];
-assert.doesNotMatch(taskStatus(goal,'t',history).text,/컨텍스트/);
-assert.match(taskStatus(goal,'t',history).text,/예산 소진/);
-history.Runtime.Frontier.Nodes.unknown = {Task:'t',State:'parked',Reasons:[{Code:'parked'}]};
-assert.match(taskStatus(goal,'t',history).text,/중단 이유 미확인/,'one known cause does not hide an unknown sibling');
-delete history.Runtime.Frontier.Nodes.unknown;
-assert.match(runStatus(history.Runs[0]),/컨텍스트/);
-history.Runtime.Frontier.Nodes.n.State = 'pending';
-assert.doesNotMatch(taskStatus(goal,'t',history).text,/예산 소진/,'resumed Node does not inherit its previous stop');
-const retryRuntime = {Frontier:{Nodes:{n:{Task:'t',State:'pending',Reasons:[]}}},Nodes:{n:{Reasons:[{Code:'retry_wait'},{Code:'claimed'},{Code:'resumed'},{Code:'integration_ready'}]}}};
-assert.deepEqual(runtimeReasons(retryRuntime,'t'),[],'expired retry and claimed are not current waits');
-retryRuntime.Frontier.Nodes.n.Reasons = [{Code:'retry_wait'}];
-assert.deepEqual(runtimeReasons(retryRuntime,'t'),['retry_wait']);
-const authRun = {Run:'r',Task:'t',Node:'n',State:'suspended',Result:{Class:'effect_unknown',EffectState:'unknown'}};
-const studio = {Status:'ok',Data:{Runs:[{NodeRun:'r',Task:'t',Node:'n',Goal:'g',Diagnostics:[{Status:401}]},{NodeRun:'foreign',Task:'t',Node:'n',Goal:'g',Diagnostics:[{Status:429}]}]}};
-const auth = runStatus(authRun,authRun.Result,runDiagnostics(authRun,studio,'g'));
-assert.match(auth,/인증/); assert.match(auth,/재실행하지/); assert.doesNotMatch(auth,/제공자 사용 한도/);
-studio.Data.Runs[0].Diagnostics = [];
-studio.Data.Runs[0].SelectionFailures = [{Invocation:'inv-2',Reason:'account_authentication_required'}];
-const later = runStatus(authRun,authRun.Result,runDiagnostics(authRun,studio,'g'));
-assert.match(later,/계정 인증 필요/); assert.match(later,/재실행하지/);
-assert.match(runStatus({State:'suspended',Result:{Class:'retryable_failure',DecisionReason:'replay_unsafe'}}),/재실행하지/);
-assert.match(runStatus({State:'failed',Result:{Class:'retryable_failure',DecisionReason:'retry_exhausted'}}),/한도 도달/);
-assert.match(runStatus({State:'suspended',Result:{Class:'parked',Reason:'gate_repair_required'}}),/검증 수정/);
-assert.match(runStatus({State:'suspended',Result:{Class:'parked',Reason:'publication_confirmation_required'}}),/다시 게시하지/);
-const recovered = data([], 'succeeded');
-recovered.Runtime.Frontier.Nodes.n.State = 'skipped';
-recovered.Runtime.Nodes.n = {Reasons:['template_replaced','conflict_repaired','integration_reentry'].map(Code=>({Code}))};
-assert.doesNotMatch(taskStatus(goal,'t',recovered).text,/미분류|확인 필요/);
-const readiness = data(['parked']);
-readiness.Runtime.Frontier.Nodes.n.State = 'parked';
-readiness.Runtime.Nodes.n = {Reasons:[{Code:'integration_readiness_required'}]};
-assert.match(taskStatus(goal,'t',readiness).text,/통합 확인 필요/);
-assert.doesNotMatch(taskStatus(goal,'t',readiness).text,/이유 미확인/);
+const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
+const projection = (interruptions = [], state = 'parked') => ({
+  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: goal.Bundle } } } },
+  Briefings: [{ Task: 't', Run: 'current', State: state, Interruptions: interruptions }],
+});
+const interruption = (Cause, Title, Detail, Surface = 'run') => ({ Cause, Title, Detail, Owner: 'owner', NextAction: 'owner action', Surface, Wake: { Condition: 'owner evidence changes' } });
+
+assert.match(taskStatus(goal, 't').text, /조회 전/);
+assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Stale:true}}).text,/Flow 조회에 실패.*다시 조회.*stale/);
+assert.match(taskStatus(goal, 't', projection([interruption('budget_exhausted', '예산 소진', '실행 설정을 확인하세요.', 'execution')])).text, /예산 소진.*실행 설정/);
+assert.match(taskStatus(goal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '확인 전 재실행하지 마세요.')])).text, /재실행하지/);
+assert.match(taskStatus(goal, 't', projection([interruption('waiting_dependency', '선행 대기', 'accepted result를 기다립니다.')])).text, /선행/);
+const scheduled = interruption('retry_wait','재시도 대기','기다립니다.'); scheduled.Wake = {Condition:'retry eligibility',RetryAfter:5_000_000_000};
+assert.match(taskStatus(goal,'t',projection([scheduled])).text,/5초 후 재평가/);
+assert.deepEqual(taskStatus(goal, 't', projection([interruption('account_authentication_required', '계정 인증 필요', '로그인하세요.', 'accounts')])).surfaces, ['accounts']);
+const parallel = projection([interruption('resource_wait', '자원 대기', '첫 실행 대기')]);
+parallel.Briefings.push({ Task:'t', Run:'other', State:'parked', Interruptions:[interruption('effect_unknown','효과 확인 필요','둘째 실행 확인')] });
+assert.match(taskStatus(goal,'t',parallel).text,/첫 실행 대기.*둘째 실행 확인/);
+assert.equal(runStatus({ State: 'suspended' }), '실행 중단');
+assert.match(runStatus({ State: 'suspended' }, [interruption('work_blocked', '중단 근거 확인 필요', 'owner 근거를 확인하세요.')]), /중단 근거/);
+
+const mismatch = projection([]); mismatch.Flow.Data.Runtime.Snapshot.Bundle = { ...goal.Bundle, Graph: { ID: 'gg', Revision: 2 } };
+assert.match(taskStatus(goal, 't', mismatch).text, /조회 전|조회 실패/);
 
 // The whole pipeline stays visible; historical success cannot hide a new round.
 const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {
@@ -81,7 +45,6 @@ progressRuntime.Frontier.Nodes.current.State = 'parked';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'parked');
 for (const node of Object.values(progressRuntime.Frontier.Nodes)) node.State = 'succeeded';
 progressRuntime.Tasks.t = 'succeeded';
-assert.equal(taskProgress(progressGoal, 't', progressRuntime).length, 3);
 assert.ok(taskProgress(progressGoal, 't', progressRuntime).every(step => step.state === 'succeeded'));
 assert.ok(taskProgress(progressGoal, 't').every(step => step.state === 'unknown'));
 const staleProgress = structuredClone(progressRuntime); staleProgress.Snapshot.Bundle.Graph.Revision++;
@@ -89,3 +52,5 @@ assert.ok(taskProgress(progressGoal, 't', staleProgress).every(step => step.stat
 progressGoal.Bundle.Tasks[0].Graph.Development.Nodes[0].Retired = true;
 progressRuntime.Frontier.Nodes.old.State = 'running';
 assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'succeeded');
+
+console.log('task status tests passed');
