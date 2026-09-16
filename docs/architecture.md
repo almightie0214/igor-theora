@@ -65,7 +65,9 @@ Graph Revision
 
 Flow는 provider request, prompt, Skill body, Room transcript 또는 Tool wire를 직접 다루지 않는다.
 Flow 안에서 workflow 정의·해석은 업무 의미와 변경안을, kernel은 lifecycle·현재 전제 검증·수락과
-원자적 write를 담당한다. 별도 writer나 scheduler를 만들지 않으며 실제 이동·삭제 시점은
+원자적 write를 담당한다. 정상 개발 경로는 `developmentDefinition`에서 단계·Role·입출력·outcome을,
+`CompleteDevelopment*Result`와 `DevelopmentWorkflowApplication`에서 typed 결과와 다음 Graph 변경안을
+정한다. Bridge는 이 결과를 독립 재해석하지 않는다. 별도 writer나 scheduler를 만들지 않으며 실제 이동·삭제 시점은
 [전환 지도](execution-recovery-contract.md#6-13개-단일-pr의-의존성과-완료-경계)를 따른다.
 
 ### Crew

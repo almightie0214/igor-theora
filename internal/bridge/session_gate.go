@@ -98,7 +98,8 @@ func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRe
 		return command, candidate, flow.ErrInvalidResult
 	}
 	d := node.binding.Development
-	candidate, err = studio.ReadCandidate(ctx, d.GitRepository, *prepared.Candidate)
+	candidateRef := studio.CandidateReference(*prepared.Candidate)
+	candidate, err = studio.ReadCandidate(ctx, d.GitRepository, candidateRef)
 	if err != nil {
 		return command, candidate, err
 	}
@@ -115,7 +116,7 @@ func (s *developmentSession) gateCommand(ctx context.Context, q flow.ExecutionRe
 	if err != nil {
 		return command, candidate, err
 	}
-	command = studio.StructuralGateCommand{Candidate: *prepared.Candidate, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
+	command = studio.StructuralGateCommand{Candidate: candidateRef, Workspace: workspace, GoExecutable: node.task.GoExecutable, Execution: studio.ExecutionScope{Workspace: workspace.Path, Scratch: scratch, Profile: "trusted-local-" + runtime.GOOS, Platform: runtime.GOOS + "/" + runtime.GOARCH}}
 	command.Execution.ScopeDigest = studio.StructuralGateScopeDigest(command)
 	return command, candidate, nil
 }

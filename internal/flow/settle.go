@@ -87,10 +87,12 @@ func canonicalResult(c SettleCommand) SettleCommand {
 	return c
 }
 func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error) {
-	return r.settle(ctx, c, nil)
+	return r.settle(ctx, c, nil, nil)
 }
 
-func (r Root) settle(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication) (SettleReceipt, error) {
+type developmentExpansionPlanner func(context.Context, *sql.Tx, SettleCommand) (*DevelopmentExpansionApplication, error)
+
+func (r Root) settle(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication, planner developmentExpansionPlanner) (SettleReceipt, error) {
 	var receipt SettleReceipt
 	if r.store == nil {
 		return receipt, ErrRuntimeUnavailable
@@ -113,7 +115,14 @@ func (r Root) settle(ctx context.Context, c SettleCommand, expansion *Developmen
 		if err != nil || found {
 			return err
 		}
-		receipt, decision, err = r.store.settleFreshResult(ctx, tx, c, expansion, digest)
+		planned := expansion
+		if planner != nil {
+			planned, err = planner(ctx, tx, c)
+			if err != nil {
+				return err
+			}
+		}
+		receipt, decision, err = r.store.settleFreshResult(ctx, tx, c, planned, digest)
 		return err
 	})
 	if err != nil {

@@ -25,8 +25,9 @@ func validateDevelopmentInitial(b GoalBundle) error {
 	return nil
 }
 
-// PlanDevelopment reads authenticated runtime observations, never caller-supplied
-// effect states. The returned plan grants no execution or mutation authority.
+// PlanDevelopment is a read-only diagnostic and adversarial-test seam. Normal
+// execution uses SettleDevelopmentResult so replay detection and fresh planning
+// share the kernel transaction.
 func (r Root) PlanDevelopment(ctx context.Context, c SettleCommand) (DevelopmentExpansionPlan, error) {
 	var plan DevelopmentExpansionPlan
 	if r.store == nil {

@@ -90,7 +90,7 @@ func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, i
 	if err = developmentInput(material, "preparation", &envelope); err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := studio.ReadCandidate(context.Background(), d.GitRepository, *envelope.Candidate)
+	candidate, err := studio.ReadCandidate(context.Background(), d.GitRepository, studio.CandidateReference(*envelope.Candidate))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, i
 		t.Fatal("wrong prepare allocation")
 	}
 	scratch := makeDevelopmentScratch(t, d.WorktreeRoot)
-	d.Gate = developmentGateApproval(t, rt, *envelope.Candidate, workspace, scratch)
+	d.Gate = developmentGateApproval(t, rt, studio.CandidateReference(*envelope.Candidate), workspace, scratch)
 	d.GateCurrent = func(ctx context.Context, p studio.ProcessApproval) error {
 		return rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{workspace.Path, scratch}})
 	}

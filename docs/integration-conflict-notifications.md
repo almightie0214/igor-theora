@@ -18,7 +18,7 @@ Target-managed Prepare의 `conflict` 결과를 정산하면
 - 현재 target 예약 identity, physical target, H/C/merge-base 및 원본 evidence reference
 - Run/Node park와 Task projection, result digest, event, command receipt
 
-`Class=success, EffectState=settled`의 business result는 `SettleDevelopment`로 처리한다.
+`Class=success, EffectState=settled`의 business result는 정상 경로에서 `SettleDevelopmentResult`로 처리한다.
 검증된 expansion revision과 evidence는 저장하지만 Prepare/Run을 성공으로 바꾸지 않는다.
 미정산 effect는 `Class=effect_unknown, EffectState=unknown, Outcome=conflict`와 동일 preparation
 output을 `Settle`로 전달한다. 이 경로는 기존 slot quarantine을 보존하며 Artifact 성공 게시나

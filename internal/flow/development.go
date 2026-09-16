@@ -1,6 +1,8 @@
 package flow
 
-import "errors"
+import (
+	"errors"
+)
 
 type DevelopmentStage string
 type DevelopmentOutcome string
@@ -43,43 +45,81 @@ type DevelopmentStageContract struct {
 	CompletionLeaf bool
 }
 
+type developmentStageDefinition struct {
+	Contract  DevelopmentStageContract
+	Work      WorkContract
+	Decisions map[DevelopmentOutcome]DevelopmentDecision
+	Advance   DevelopmentOutcome
+}
+
+// developmentDefinition is the single normal-workflow definition. Kernel
+// validation and Bridge composition consume projections of this value; neither
+// layer carries a second stage-to-role or outcome-to-successor table.
+func developmentDefinition(stage DevelopmentStage) (developmentStageDefinition, error) {
+	d := developmentStageDefinition{Contract: DevelopmentStageContract{Stage: stage}, Work: WorkContract{Kind: "deterministic", Stage: stage}, Decisions: map[DevelopmentOutcome]DevelopmentDecision{}}
+	switch stage {
+	case DevelopmentImplement:
+		d.Contract.Inputs = []Port{developmentPort("specification", "task_specification"), developmentPort("workspace", "workspace_receipt")}
+		d.Contract.Outputs = []Port{developmentPort("implementation", "implementation")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentImplemented}
+		d.Advance = DevelopmentImplemented
+		d.Work.Kind, d.Work.Role, d.Work.Output = "agent", "implementer", "implementation_result"
+		d.Decisions[DevelopmentImplemented] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskActive}
+	case DevelopmentPrepare:
+		d.Contract.Inputs = []Port{developmentPort("implementation", "implementation"), developmentPort("target", "integration_target")}
+		d.Contract.Outputs = []Port{developmentPort("preparation", "preparation_result")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentClean, DevelopmentConflict}
+		d.Advance = DevelopmentClean
+		d.Decisions[DevelopmentClean] = DevelopmentDecision{Next: DevelopmentGate, TaskState: TaskActive}
+		d.Decisions[DevelopmentConflict] = developmentPark("integration_conflict")
+	case DevelopmentGate:
+		d.Contract.Inputs = []Port{developmentPort("preparation", "preparation_result")}
+		d.Contract.Outputs = []Port{developmentPort("gate", "gate_report")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentGatePassed, DevelopmentGateViolation}
+		d.Advance = DevelopmentGatePassed
+		d.Decisions[DevelopmentGatePassed] = DevelopmentDecision{Next: DevelopmentReview, TaskState: TaskActive}
+		d.Decisions[DevelopmentGateViolation] = DevelopmentDecision{Next: DevelopmentFix, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+	case DevelopmentReview:
+		d.Contract.Inputs = []Port{developmentPort("specification", "task_specification"), developmentPort("implementation", "implementation"), developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report")}
+		d.Contract.Outputs = []Port{developmentPort("review", "review_result")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentReviewPassed, DevelopmentChangesRequested}
+		d.Advance = DevelopmentReviewPassed
+		d.Work.Kind, d.Work.Role, d.Work.Output = "agent", "reviewer", "findings_and_verdict"
+		d.Decisions[DevelopmentReviewPassed] = DevelopmentDecision{Next: DevelopmentPublish, TaskState: TaskParked, ParkReason: "integration_readiness_required"}
+		d.Decisions[DevelopmentChangesRequested] = DevelopmentDecision{Next: DevelopmentFix, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+	case DevelopmentFix:
+		d.Contract.Inputs = []Port{developmentPort("assignment", "fix_assignment"), developmentPort("implementation", "implementation")}
+		d.Contract.Outputs = []Port{developmentPort("implementation", "implementation")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentFixed}
+		d.Advance = DevelopmentFixed
+		d.Work.Kind, d.Work.Role, d.Work.Output = "agent", "fixer", "revised_artifact"
+		d.Decisions[DevelopmentFixed] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+	case DevelopmentPublish:
+		d.Contract.Inputs = []Port{developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report"), developmentPort("review", "review_result")}
+		d.Contract.Outputs = []Port{developmentPort("publication", "publication_result")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentRefConfirmed, DevelopmentHeadChanged}
+		d.Contract.CompletionLeaf = true
+		d.Decisions[DevelopmentRefConfirmed] = developmentPark("publish_unavailable")
+		d.Decisions[DevelopmentHeadChanged] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+	default:
+		return d, ErrDevelopmentContract
+	}
+	return d, nil
+}
+
+func developmentPark(reason string) DevelopmentDecision {
+	return DevelopmentDecision{TaskState: TaskParked, ParkReason: reason}
+}
+
 // DevelopmentContract returns the current stage contract as a fresh value.
 // Input material is supplied by upstream Artifact bindings, not by copying
 // Studio references into Flow Artifact Sources.
 func DevelopmentContract(stage DevelopmentStage) (DevelopmentStageContract, error) {
-	c := DevelopmentStageContract{Stage: stage}
-	switch stage {
-	case DevelopmentImplement:
-		c.Inputs = []Port{developmentPort("specification", "task_specification"), developmentPort("workspace", "workspace_receipt")}
-		c.Outputs = []Port{developmentPort("implementation", "implementation")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentImplemented}
-	case DevelopmentPrepare:
-		c.Inputs = []Port{developmentPort("implementation", "implementation"), developmentPort("target", "integration_target")}
-		c.Outputs = []Port{developmentPort("preparation", "preparation_result")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentClean, DevelopmentConflict}
-	case DevelopmentGate:
-		c.Inputs = []Port{developmentPort("preparation", "preparation_result")}
-		c.Outputs = []Port{developmentPort("gate", "gate_report")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentGatePassed, DevelopmentGateViolation}
-	case DevelopmentReview:
-		c.Inputs = []Port{developmentPort("specification", "task_specification"), developmentPort("implementation", "implementation"), developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report")}
-		c.Outputs = []Port{developmentPort("review", "review_result")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentReviewPassed, DevelopmentChangesRequested}
-	case DevelopmentFix:
-		// Assignment normalizes gate/review findings into one required input; it is
-		// not an AND join of mutually exclusive gate and review branches.
-		c.Inputs = []Port{developmentPort("assignment", "fix_assignment"), developmentPort("implementation", "implementation")}
-		c.Outputs = []Port{developmentPort("implementation", "implementation")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentFixed}
-	case DevelopmentPublish:
-		c.Inputs = []Port{developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report"), developmentPort("review", "review_result")}
-		c.Outputs = []Port{developmentPort("publication", "publication_result")}
-		c.Outcomes = []DevelopmentOutcome{DevelopmentRefConfirmed, DevelopmentHeadChanged}
-		c.CompletionLeaf = true
-	default:
-		return c, ErrDevelopmentContract
+	d, err := developmentDefinition(stage)
+	if err != nil {
+		return DevelopmentStageContract{Stage: stage}, err
 	}
-	return c, nil
+	return d.Contract, nil
 }
 
 func developmentPort(name, kind string) Port {
@@ -102,12 +142,12 @@ type DevelopmentDecision struct {
 // Operational failures and unknown effects belong to the normal failure owner,
 // never to the clean/conflict or pass/violation business outcome path.
 func DecideDevelopmentResult(stage DevelopmentStage, result SettleCommand) (DevelopmentDecision, error) {
-	c, err := DevelopmentContract(stage)
+	d, err := developmentDefinition(stage)
 	if err != nil {
 		return DevelopmentDecision{}, err
 	}
-	n := Node{Outputs: c.Outputs}
-	for _, outcome := range c.Outcomes {
+	n := Node{Outputs: d.Contract.Outputs}
+	for _, outcome := range d.Contract.Outcomes {
 		n.Outcomes = append(n.Outcomes, string(outcome))
 	}
 	if err := validateResultUTF8(result); err != nil {
@@ -116,31 +156,9 @@ func DecideDevelopmentResult(stage DevelopmentStage, result SettleCommand) (Deve
 	if err := validateSuccess(result, n); err != nil {
 		return DevelopmentDecision{}, err
 	}
-	return developmentSuccess(DevelopmentOutcome(result.Outcome)), nil
-}
-
-func developmentSuccess(outcome DevelopmentOutcome) DevelopmentDecision {
-	d := DevelopmentDecision{TaskState: TaskActive}
-	switch outcome {
-	case DevelopmentImplemented:
-		d.Next = DevelopmentPrepare
-	case DevelopmentClean:
-		d.Next = DevelopmentGate
-	case DevelopmentGatePassed:
-		d.Next = DevelopmentReview
-	case DevelopmentConflict:
-		d.ParkReason = "integration_conflict"
-	case DevelopmentGateViolation, DevelopmentChangesRequested:
-		d.Next, d.ParkReason = DevelopmentFix, "expansion_unavailable"
-	case DevelopmentFixed, DevelopmentHeadChanged:
-		d.Next, d.ParkReason = DevelopmentPrepare, "expansion_unavailable"
-	case DevelopmentReviewPassed:
-		d.Next, d.ParkReason = DevelopmentPublish, "integration_readiness_required"
-	case DevelopmentRefConfirmed:
-		d.ParkReason = "publish_unavailable"
+	decision, ok := d.Decisions[DevelopmentOutcome(result.Outcome)]
+	if !ok {
+		return DevelopmentDecision{}, ErrDevelopmentContract
 	}
-	if d.ParkReason != "" {
-		d.TaskState = TaskParked
-	}
-	return d
+	return decision, nil
 }

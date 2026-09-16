@@ -11,11 +11,7 @@ import (
 func (s *claimSettlement) settleFix(ctx context.Context, root flow.Root, c flow.SettleCommand) (flow.SettleReceipt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	plan, err := root.PlanDevelopment(ctx, c)
-	if err != nil {
-		return flow.SettleReceipt{}, err
-	}
-	receipt, err := root.SettleDevelopment(ctx, c, flow.DevelopmentExpansionApplication{Plan: plan})
+	receipt, err := root.SettleDevelopmentResult(ctx, c, "")
 	if err == nil {
 		s.completed = true
 	}

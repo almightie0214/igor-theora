@@ -3,7 +3,8 @@
 > 상태: 초기 architecture authority
 
 Flow 안의 workflow 정의·해석과 kernel의 검증·수락 책임, 공통 실패 의미와 보존 전환은
-[단일 실행·복구 계약](execution-recovery-contract.md)이 정한다. 정상 workflow 분리는 #349,
+[단일 실행·복구 계약](execution-recovery-contract.md)이 정한다. 정상 workflow는 Flow의 단일
+stage/Role/입출력/outcome 정의와 typed 결과·Graph 변경 계획을 사용하며 Bridge는 executor composition만 맡는다.
 비모델 산출물 확정은 #350, prerequisite/conflict 지휘 전환은 #352/#353의 구현 범위다.
 아래 Graph history의 revision은 보존할 업무 이력이며 내부 V1/V2 실행기나 호환 분기를 뜻하지 않는다.
 

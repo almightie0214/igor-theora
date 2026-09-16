@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/hex"
 	"errors"
+	"slices"
 )
 
 var ErrDevelopmentExpansion = errors.New("invalid_development_expansion")
@@ -117,6 +118,10 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 		}
 		return p, nil
 	}
+	return planDevelopmentCorrection(r, nodes, source, p)
+}
+
+func planDevelopmentCorrection(r DevelopmentExpansionRequest, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
 	if source.Round >= r.Graph.Template.MaxRounds {
 		p.TaskState, p.ParkReason = TaskParked, "round_exhausted"
 		return p, nil
@@ -127,7 +132,15 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 	}
 	p.ReplaceNodes, p.ReplaceReason = replaced, "template_replaced"
 	p.TaskState, p.ParkReason = TaskActive, ""
-	p.AddNodes, p.AddEdges = developmentRepairRound(p.Identity, source)
+	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, DevelopmentFix)
+	if err != nil {
+		return DevelopmentExpansionPlan{}, err
+	}
+	entry, err := developmentOutcomeTo(source.Stage, DevelopmentFix)
+	if err != nil {
+		return DevelopmentExpansionPlan{}, err
+	}
+	p.AddEdges = append([]Edge{{From: source.ID, To: p.AddNodes[0].ID, Kind: OnOutcome, Outcome: string(entry)}}, p.AddEdges...)
 	if source.Stage == DevelopmentReview && r.Graph.ReviewTriage != nil {
 		p.Triage = NodeID(p.Identity + "/triage")
 	}
@@ -145,31 +158,66 @@ func developmentSnapshotDigest(g DevelopmentExpansionSnapshot) [32]byte {
 	return commandDigest("development_snapshot", g)
 }
 
-func developmentRepairRound(identity string, source DevelopmentExpansionNode) ([]DevelopmentExpansionNode, []Edge) {
-	stages := []DevelopmentStage{DevelopmentFix, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish}
-	outcomes := []DevelopmentOutcome{DevelopmentFixed, DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
+func developmentRound(identity string, source DevelopmentExpansionNode, start DevelopmentStage) ([]DevelopmentExpansionNode, []Edge, error) {
+	stages, outcomes, err := developmentWorkflowPath(start)
+	if err != nil {
+		return nil, nil, err
+	}
 	nodes := make([]DevelopmentExpansionNode, 0, len(stages))
-	edges := make([]Edge, 0, len(stages))
-	previous := source.ID
+	edges := make([]Edge, 0, len(stages)-1)
 	for i, stage := range stages {
 		id := NodeID(identity + "/" + string(stage))
 		node := DevelopmentExpansionNode{ID: id, Stage: stage, Round: source.Round + 1, BranchID: source.BranchID, State: NodePending, EffectState: "settled"}
-		if stage == DevelopmentPublish {
+		if i == len(stages)-1 {
 			node.State = NodeParked
 		}
-		edge := Edge{From: previous, To: id, Kind: OnOutcome}
-		if i == 0 {
-			edge.Outcome = string(DevelopmentChangesRequested)
-			if source.Stage == DevelopmentGate {
-				edge.Outcome = string(DevelopmentGateViolation)
-			}
-		} else {
-			edge.Outcome = string(outcomes[i-1])
+		if i > 0 {
+			edges = append(edges, Edge{From: nodes[i-1].ID, To: id, Kind: OnOutcome, Outcome: string(outcomes[i-1])})
 		}
-		nodes, edges = append(nodes, node), append(edges, edge)
-		previous = id
+		nodes = append(nodes, node)
 	}
-	return nodes, edges
+	return nodes, edges, nil
+}
+
+func developmentWorkflowPath(start DevelopmentStage) ([]DevelopmentStage, []DevelopmentOutcome, error) {
+	stages := []DevelopmentStage{start}
+	outcomes := make([]DevelopmentOutcome, 0, 4)
+	for {
+		definition, err := developmentDefinition(stages[len(stages)-1])
+		if err != nil {
+			return nil, nil, err
+		}
+		if definition.Contract.CompletionLeaf {
+			return stages, outcomes, nil
+		}
+		decision, ok := definition.Decisions[definition.Advance]
+		if !ok || decision.Next == "" || slices.Contains(stages, decision.Next) {
+			return nil, nil, ErrDevelopmentContract
+		}
+		outcomes = append(outcomes, definition.Advance)
+		stages = append(stages, decision.Next)
+	}
+}
+
+func developmentOutcomeTo(stage, next DevelopmentStage) (DevelopmentOutcome, error) {
+	definition, err := developmentDefinition(stage)
+	if err != nil {
+		return "", err
+	}
+	var matched DevelopmentOutcome
+	for _, outcome := range definition.Contract.Outcomes {
+		if definition.Decisions[outcome].Next != next {
+			continue
+		}
+		if matched != "" {
+			return "", ErrDevelopmentContract
+		}
+		matched = outcome
+	}
+	if matched == "" {
+		return "", ErrDevelopmentContract
+	}
+	return matched, nil
 }
 
 func developmentCompletion(current, replaced []NodeID, next NodeID) []NodeID {

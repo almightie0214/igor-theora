@@ -111,12 +111,15 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	candidate.Workspace.Origin = origin
 	candidate.Workspace.Origin.Node, candidate.Workspace.Origin.RunID = string(prepare.Node), prepare.RunID
 	candidate.Workspace.Origin.Epoch, candidate.Workspace.Origin.ClaimToken = prepare.Epoch, prepare.ClaimToken
-	outcome, artifact, err := PrepareIntegrationArtifact(ctx, prepare, candidate, port)
-	if err != nil || outcome != flow.DevelopmentConflict {
-		t.Fatal(outcome, err)
+	evidence, err := PrepareIntegrationEvidence(ctx, prepare, candidate, port)
+	if err != nil || evidence.Conflict == nil {
+		t.Fatal(evidence, err)
 	}
 	c = fakeResult(prepare)
-	c.Outcome, c.Outputs = string(outcome), []flow.ArtifactOutput{artifact}
+	c, err = flow.CompleteDevelopmentPrepareResult(c, prepare, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
 		t.Fatal(err)

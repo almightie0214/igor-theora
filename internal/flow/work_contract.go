@@ -38,16 +38,11 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 }
 
 func developmentWorkContract(stage DevelopmentStage) WorkContract {
-	w := WorkContract{Kind: "deterministic", Stage: stage}
-	switch stage {
-	case DevelopmentImplement:
-		w.Kind, w.Role, w.Output = "agent", "implementer", "implementation_result"
-	case DevelopmentReview:
-		w.Kind, w.Role, w.Output = "agent", "reviewer", "findings_and_verdict"
-	case DevelopmentFix:
-		w.Kind, w.Role, w.Output = "agent", "fixer", "revised_artifact"
+	d, err := developmentDefinition(stage)
+	if err != nil {
+		return WorkContract{}
 	}
-	return w
+	return d.Work
 }
 
 func materialWorkContract(m ClaimMaterial) (WorkContract, error) {
