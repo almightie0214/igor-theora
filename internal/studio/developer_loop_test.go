@@ -49,18 +49,7 @@ func TestDeveloperLoopReviewedPublicationReady(t *testing.T) {
 	if replay, err := r.SettleDevelopment(ctx, first.result, first.application); err != nil || !reflect.DeepEqual(replay, first.receipt) {
 		t.Fatal("changes_requested replay lost expansion", err)
 	}
-	triage := developerLoopClaim(t, r, "triage")
-	assignment, err := r.PrepareReviewCorrections(ctx, triage, string(first.packet.Implementation.Provenance.RunID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	material, err := r.ReadClaimMaterial(ctx, triage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.Settle(ctx, developerLoopResult(t, triage, "assigned", material.Node.Outputs[0], assignment)); err != nil {
-		t.Fatal(err)
-	}
+	settleDeveloperReviewTriage(t, r, string(first.packet.Implementation.Provenance.RunID))
 	fixRoot := candidateTempDir(t)
 	fix := developerResourceClaim(t, r, "fix", fixRoot)
 	if fix.Task != "B" {
@@ -78,6 +67,22 @@ func TestDeveloperLoopReviewedPublicationReady(t *testing.T) {
 	_, s = openJournal(t, path)
 	r = initializeDeveloperLoop(t, s)
 	assertDeveloperPublicationReady(t, s, r, repo, head, last)
+}
+
+func settleDeveloperReviewTriage(t *testing.T, r flow.Root, implementationRun string) {
+	t.Helper()
+	triage := developerLoopClaim(t, r, "triage")
+	assignment, err := r.PrepareReviewCorrections(t.Context(), triage, implementationRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	material, err := r.ReadClaimMaterial(t.Context(), triage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Settle(t.Context(), developerLoopResult(t, triage, "assigned", material.Node.Outputs[0], assignment)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seedDeveloperLoop(t *testing.T, r flow.Root, head string) {
