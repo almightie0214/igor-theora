@@ -59,7 +59,9 @@ func TestSubmissionDecodeRejectsInvalidWireShape(t *testing.T) {
 	}{
 		{"case-variant field", `{"Contract":"implementation_result","summary":"done","reference":"artifact"}`, "$.Contract"},
 		{"explicit null", `{"contract":"implementation_result","summary":"done","reference":"artifact","verdict":null}`, "$.verdict"},
-		{"nested unknown field", `{"contract":"implementation_result","summary":"partial","stop":{"reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume","unexpected":true}}`, "$.unexpected"},
+		{"nested case-variant field", `{"contract":"implementation_result","summary":"partial","stop":{"Reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume"}}`, "$.stop.Reason"},
+		{"nested explicit null", `{"contract":"implementation_result","summary":"partial","stop":{"reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume","missing_prerequisite":null}}`, "$.stop.missing_prerequisite"},
+		{"nested unknown field", `{"contract":"implementation_result","summary":"partial","stop":{"reason":"blocked","completed":[],"remaining":["finish"],"evidence":["source"],"resume_condition":"input arrives","next_action":"resume","unexpected":true}}`, "$.stop.unexpected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decodeRoleSubmission([]byte(tc.raw), "implementation_result")

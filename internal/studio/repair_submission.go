@@ -18,7 +18,7 @@ func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 		}
 		return &output, nil
 	}
-	canonical, _, err := decodeSubmissionFields(raw, false, roleSubmissionSchema, repairProposalSchema, prerequisiteEnvelopeSchema)
+	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, prerequisiteEnvelopeSchema)
 	if err != nil {
 		return nil, err
 	}

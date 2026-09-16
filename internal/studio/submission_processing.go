@@ -93,9 +93,20 @@ func findingCoverageError(reason string) error {
 }
 
 func decodeSubmissionJSON(raw []byte, target any) error {
-	canonical, _, err := decodeSubmissionFields(raw, true, roleSubmissionSchema)
+	canonical, fields, err := decodeSubmissionFields(raw, "$", true, roleSubmissionSchema)
 	if err != nil {
 		return err
+	}
+	if stop, ok := fields["stop"]; ok {
+		_, stopFields, err := decodeSubmissionFields(stop, "$.stop", true, workStopSchema)
+		if err != nil {
+			return err
+		}
+		if prerequisite, ok := stopFields["missing_prerequisite"]; ok {
+			if _, _, err := decodeSubmissionFields(prerequisite, "$.stop.missing_prerequisite", true, missingPrerequisiteSchema); err != nil {
+				return err
+			}
+		}
 	}
 	d := json.NewDecoder(bytes.NewReader(canonical))
 	d.DisallowUnknownFields()
@@ -117,17 +128,17 @@ func decodeSubmissionJSON(raw []byte, target any) error {
 	return nil
 }
 
-func decodeSubmissionFields(raw []byte, rejectUnknown bool, schemas ...[]submissionField) ([]byte, map[string]json.RawMessage, error) {
+func decodeSubmissionFields(raw []byte, path string, rejectUnknown bool, schemas ...[]submissionField) ([]byte, map[string]json.RawMessage, error) {
 	if !json.Valid(raw) {
-		return nil, nil, invalidSubmission("$", "one complete JSON object", "invalid JSON syntax")
+		return nil, nil, invalidSubmission(path, "one complete JSON object", "invalid JSON syntax")
 	}
 	canonical, err := canonicalJSONObject(raw)
 	if err != nil {
-		return nil, nil, invalidSubmission("$", "one complete JSON object", "invalid or duplicate JSON field")
+		return nil, nil, invalidSubmission(path, "one complete JSON object", "invalid or duplicate JSON field")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(canonical, &fields) != nil {
-		return nil, nil, invalidSubmission("$", "one complete JSON object", "invalid JSON object")
+		return nil, nil, invalidSubmission(path, "one complete JSON object", "invalid JSON object")
 	}
 	allowed := make(map[string]bool)
 	for _, schema := range schemas {
@@ -138,12 +149,12 @@ func decodeSubmissionFields(raw []byte, rejectUnknown bool, schemas ...[]submiss
 	for name, value := range fields {
 		if !allowed[name] {
 			if rejectUnknown || caseFoldedSubmissionField(name, allowed) {
-				return nil, nil, invalidSubmission("$."+name, "a field defined by the admitted Role contract", "unknown field")
+				return nil, nil, invalidSubmission(path+"."+name, "a field defined by the admitted Role contract", "unknown field")
 			}
 			continue
 		}
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return nil, nil, invalidSubmission("$."+name, "a non-null field value", "field must not be null")
+			return nil, nil, invalidSubmission(path+"."+name, "a non-null field value", "field must not be null")
 		}
 	}
 	return canonical, fields, nil
