@@ -35,9 +35,13 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('document.querySelector(".progress-section").textContent==="1번째 시도 · 작업 준비"');
   await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight');
   await wait('document.querySelector(".progress-section").textContent==="2번째 시도 · 구현"');
-  await evaluate('window.beforeFilter=readerCalls.length;document.querySelector("[data-run]").value="attempt:1";document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
-  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'),240);
-  assert.equal(await evaluate('readerCalls.length'),await evaluate('beforeFilter'));
+  const cachedFilter = await evaluate(`(async()=>{
+    const before=readerCalls.length,select=document.querySelector('[data-run]');
+    select.value='attempt:1';select.dispatchEvent(new Event('change'));
+    await Promise.resolve();
+    return {calls:readerCalls.length-before,outputs:document.querySelectorAll('.progress-log .readable-output').length};
+  })()`);
+  assert.deepEqual(cachedFilter,{calls:0,outputs:240});
   await evaluate('window.readerNode=document.querySelector(".progress-log .readable-output");document.querySelector(".progress-log").scrollTop=200');
   await wait('document.querySelector(".progress-log").scrollTop===200');
   await evaluate('readerCount=125');
