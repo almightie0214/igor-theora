@@ -26,7 +26,7 @@ func assertCanonicalLoopOutput(t *testing.T, got LoopResult, output *LoopOutput)
 
 func TestLoopDigestSettlementReplay(t *testing.T) {
 	for _, output := range []*LoopOutput{
-		{Contract: "findings_and_verdict", Summary: "reviewed <\"\n", Verdict: "fail", Findings: []string{"issue"}},
+		{Contract: "findings_and_verdict", Summary: "reviewed <\"\n", Verdict: "fail", Findings: []string{reviewFindingSample}},
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}},
 		{Contract: "implementation_result", Summary: "implemented", Reference: "artifact-1"},
 		nil,

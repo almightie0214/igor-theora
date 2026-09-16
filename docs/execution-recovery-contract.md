@@ -19,7 +19,7 @@ RecoveryManager, runner, scheduler, checkpoint store, 범용 DSL 또는 내부 �
 | 기존 same-Run 재개·호출 확인·late settlement | [execution-resume](execution-resume.md). 이 문서의 효과 분리·중단 계약은 그 기존 owner 경로를 확장하며 새 replay engine을 만들지 않는다. |
 | 배정·WorkRequirement·WorkSession·workspace 승계 | [work-session](work-session.md). briefing은 이 원본·projection을 연결하며 복제하지 않는다. |
 | Watchdog와 Conductor의 의미적 복구 권한 | [maestro](maestro.md). 일반 실행 연결과 prerequisite/conflict의 지휘 전환 시점은 이 문서 §6이다. |
-| Role의 현재 자연어/출력 계약 | [Implementer](../roles/implementer/agent.md), [Fixer](../roles/fixer/agent.md), [Reviewer](../roles/reviewer/agent.md), [Conductor](../roles/maestro-conductor/agent.md). 현재 주입 계약은 #343에서 변경하지 않는다. 공통 제출/중단은 #345, finalization reference 공급은 #350, 일반 Conductor 입력은 #351에서 source·Role·fixture와 함께 바꾼다. |
+| Role의 현재 자연어/출력 계약 | [Implementer](../roles/implementer/agent.md), [Fixer](../roles/fixer/agent.md), [Reviewer](../roles/reviewer/agent.md), [Conductor](../roles/maestro-conductor/agent.md). 공통 제출/중단은 [Studio 제출 처리](../internal/studio/submission_processing.go)와 Flow stop projection에 연결한다. finalization reference 공급은 #350, 일반 Conductor 입력은 #351에서 source·Role·fixture와 함께 바꾼다. |
 | 비용·감독·progress | [agent-run-budget](agent-run-budget.md). [Budget Conductor](../roles/budget-conductor/agent.md)의 독립 assessment와 worker checkpoint를 혼동하지 않는다. 같은 budget 원본을 승계한다. |
 | domain별 보존할 acceptance | [prerequisite](flow-prerequisite-recovery.md), [conflict](flow-conflict-repair.md), [publish](integration-publish.md), [reservation settlement](integration-reservation-settlement.md). domain 제약을 없애는 것이 아니라 절차 정의의 owner를 옮긴다. |
 
@@ -182,7 +182,7 @@ non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next ad
 
 | 현재 경로와 확인한 결정 | 유지할 것 | 이동·교체·삭제할 결정과 담당 |
 | --- | --- | --- |
-| [native_loop_protocol.go](../internal/studio/native_loop_protocol.go) `planNativeTurn`/`decodeNativeTool` → [invocation_turn.go](../internal/studio/invocation_turn.go) `consumeInvocationTurn` | 이미 있는 전체 turn preflight, 실제 broker/권한 검사, 원 call/response | 거절을 처리 결과 없이 반환하는 경로를 #344에서 durable 교정으로 교체. Role final 처리도 #345에서 같은 경로 사용 |
+| [native_loop_protocol.go](../internal/studio/native_loop_protocol.go) `planNativeTurn`/`decodeNativeTool` → [invocation_turn.go](../internal/studio/invocation_turn.go) `consumeInvocationTurn` | 이미 있는 전체 turn preflight, 실제 broker/권한 검사, 원 call/response | Tool 거절은 #344의 durable 교정, Role final은 [submission_processing.go](../internal/studio/submission_processing.go)의 durable 거절·교정과 공통 stop 경로를 사용 |
 | [loop_resume.go](../internal/studio/loop_resume.go) `suspendLoop`/`resumeLoop` | loop owner/cursor CAS, checkpoint digest 검증, 같은 Run/context 복원 | 분류 안 된 오류를 무조건 `execution_reconciliation_required`로 축약하는 경로를 #344–345의 처리 범위부터 제거. 나머지 실제 unknown 보호는 #347까지 보존 |
 | [call_retry.go](../internal/studio/call_retry.go) `retryableCheckpointAttempt`/`recordCheckpointRetry`/`checkpointRetryCharge` | 기존 retry disposition, 원 응답 보존, budget/action 정산 | #346에서 protocol 이름·terminal 분기 대신 실제 capability와 역할 checkpoint 기준으로 정리. 엄격 예산에서 unknown usage를 0으로 취급하지 않음 |
 | [invocation_effect_fence.go](../internal/studio/invocation_effect_fence.go) → `invocationTurnEvidence`/`consumeToolResult` | 원 call identity 대조, 완료 receipt 재사용, 실제 효과 보호 | #347에서 전역 unknown 때문에 과거 결과 읽기까지 차단하는 결합 제거. 복원·현재 실행권·operation/resource 보호를 분리 |

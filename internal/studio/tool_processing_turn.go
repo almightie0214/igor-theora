@@ -17,9 +17,15 @@ func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentR
 	if inspection.Binding != nil {
 		return s.rejectDamagedInvocationTurn(ctx, lane, run, dispatch, invocation, inspection.Binding, turn)
 	}
+	if inspection.Submission != nil {
+		return s.rejectRoleSubmission(ctx, lane, run, dispatch, invocation, inspection.Contract, inspection.Submission, turn)
+	}
 	if inspection.Output != nil {
+		if err := s.validateCorrectionSubmission(ctx, lane, run, inspection.Output); err != nil {
+			return s.rejectRoleSubmission(ctx, lane, run, dispatch, invocation, inspection.Output.Contract, err, turn)
+		}
 		turn.Output = inspection.Output
-		return turn, s.verifyCorrectionSubmission(ctx, lane, run, dispatch, &turn)
+		return turn, nil
 	}
 	return s.consumeNativeCalls(ctx, lane, run, dispatch, inspection.Calls, authority, turn)
 }

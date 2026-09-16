@@ -5,6 +5,7 @@ import path from 'node:path';
 export async function testLogPresentationBrowser(evaluate, command, scratch) {
   const result = await evaluate(`(async () => {
     const { renderLogBody } = await import('/log-presentation.js');
+    const { renderResults } = await import('/run-evidence.js');
     const root = document.createElement('section'); root.className='run-detail'; document.querySelector('#app').replaceChildren(root);
     renderLogBody(root, {OutputContract:'token_assessment', Response:true, Result:{content:[{role:'assistant',text:JSON.stringify({Request:'private-looking-request',State:'advancing',Evidence:['internal binding hash'],Plan:'Internal plan',Remaining:[{Calls:18}]})}]}});
     const budget = root.textContent;
@@ -20,7 +21,10 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'설계 문서를 작성했습니다.',reference:'internal-artifact-id'})}]}});
     renderLogBody(root, {Response:true,StreamFailure:{Phase:'read'},Events:[{kind:'delta',item:'partial',delta:'연결이 끊겨도 남아 있는 응답'}]});
     renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{call:{name:'workspace.patch',arguments:{files:{}}}},{text:JSON.stringify({contract:'implementation_result',summary:'잘못된 형식 뒤에도 보이는 보고',findings:{}})}]}});
-    return {budget,tools,safe,text:root.textContent,strong:root.querySelector('strong')?.textContent,code:root.querySelector('.log-prose code')?.textContent};
+    renderLogBody(root, {OutputContract:'implementation_result',Response:true,Result:{content:[{text:JSON.stringify({contract:'implementation_result',summary:'부분 작업 보존',stop:{reason:'권한 필요',completed:['소스 확인'],remaining:['수정 적용'],evidence:['Crew denial'],resume_condition:'권한 승인',next_action:'승인 요청'}})}]},Records:[{Kind:'submission_processing',Submission:{code:'invalid_role_submission',next_action:'correct_role_submission',issues:[{path:'$.extra',reason:'unknown field',expected:'admitted field'}]}}]});
+    const evidence = document.createElement('section');
+    renderResults(evidence, {Stop:{Reason:'권한 필요',Completed:['소스 확인'],Remaining:['수정 적용'],Evidence:['Crew denial receipt'],ResumeCondition:'권한 승인',NextAction:'승인 요청'}}, null);
+    return {budget,tools,safe,text:root.textContent,evidence:evidence.textContent,strong:root.querySelector('strong')?.textContent,code:root.querySelector('.log-prose code')?.textContent};
   })()`);
   assert.match(result.budget, /예산 감독작업 예산 산정 응답 수신/);
   assert.match(result.tools[0].text, /workspace.readAGENTS.md완료/);
@@ -38,6 +42,12 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
   assert.match(result.text, /설계 문서를 작성했습니다/);
   assert.match(result.text, /연결이 끊겨도 남아 있는 응답/);
   assert.match(result.text, /잘못된 형식 뒤에도 보이는 보고/);
+  assert.match(result.text, /업무 중단: 권한 필요/);
+  assert.match(result.text, /Role 제출 거절.*invalid_role_submission/s);
+  assert.match(result.text, /\$\.extra.*unknown field/s);
+  assert.match(result.text, /기대값 admitted field/);
+  assert.match(result.text, /거절 근거에 맞춰 같은 역할 계약으로 새 제출/);
+  assert.match(result.evidence, /근거: Crew denial receipt/);
   await command('Emulation.setDeviceMetricsOverride', {width:560,height:820,deviceScaleFactor:1,mobile:false});
   const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});
   await writeFile(path.join(scratch,'readable-log.png'),Buffer.from(shot.data,'base64'));

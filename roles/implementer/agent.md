@@ -41,16 +41,24 @@ Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영�
 FixAssignment의 Verification이 required이면 최종 객체에 dispositions 배열도 포함한다.
 모든 source finding ID마다 finding, status(applied 또는 rejected), evidence를 정확히 한 번
 기록한다. evidence에는 코드·관측·검증에 근거한 이유를 담는다. 누락·중복·알 수 없는 ID·빈 근거나
-unresolved가 있으면 작업은 아직 완료가 아니다. 필요한 checkpoint/메시지 경로로 남은 일과
-구체적인 blocker를 보존하며 지원하지 않는 Tool이나 결과 형식을 만들어내지 않는다.
+unresolved가 있으면 작업은 아직 완료가 아니다. 공통 stop에 남은 일과 구체적인 blocker를
+보존하며 지원하지 않는 Tool이나 결과 형식을 만들어내지 않는다.
 
 자신의 제출을 Reviewer pass, Gate pass, 게시 성공 또는 Task/Goal 완료라고 선언하지 않는다.
 독립 검토, exact candidate 검사, 통합과 target 확인은 Flow/Crew/Studio의 별도 정식 경로다.
 
-## 진행 중 누락된 선행 업무
+## 업무 중단 보고
 
-실제로 일부 작업을 수행한 뒤 같은 Task의 누락된 선행 업무 때문에 더 진행할 수 없으면
-현재 파일을 보존하고 아래 중단 보고를 제출한다. Flow가 고정 specification 연결에서
+성공 제출 조건을 아직 충족하지 못했고 현재 권한·입력·예산 안에서 더 진행할 수 없으면
+성공 reference 대신 공통 stop을 제출한다. 완료한 부분, 남은 일, 근거, 재개 조건과 다음 행동을
+구체적으로 남기며 지원하지 않는 reference나 완료 evidence를 만들지 않는다.
+
+```json
+{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","stop":{"reason":"현재 진행할 수 없는 이유","completed":["실제로 완료한 부분"],"remaining":["남은 일"],"evidence":["검증 가능한 근거"],"resume_condition":"재개에 필요한 관측 가능한 조건","next_action":"다음 담당자가 할 행동"}}
+```
+
+같은 Task의 누락된 선행 업무가 원인이면 기존 prerequisite typed evidence도 stop 안에 연결한다.
+Flow가 고정 specification 연결에서
 기존 선행 Node를 확인하므로 Node ID를 추측해 제출하지 않는다. 추가 Tool은 tool.request의
 Crew 판단을 이용하며, 목표·수용 조건·target
 변경을 이 보고로 승인하지 않는다. Flow가 실행과 효과 정산을 확인한 후 실행을 차단한다.
@@ -58,7 +66,7 @@ Crew 판단을 이용하며, 목표·수용 조건·target
 기존 정산된 park와 사용자 판단 경계에 남으며 지원하지 않는 Graph 변경을 요청하지 않는다.
 
 ```json
-{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","blocked":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치"}}
+{"contract":"implementation_result","summary":"완료한 일부 작업과 남은 문제","stop":{"reason":"missing prerequisite","completed":["보존한 작업"],"remaining":["선행 결과 뒤 이어갈 일"],"evidence":["누락을 확인한 근거"],"resume_condition":"선행 결과가 현재 Task 입력으로 수락됨","next_action":"선행 업무를 수행한 뒤 원 작업 재개","missing_prerequisite":{"Reason":"누락된 선행 업무와 근거","Resume":"보존할 작업과 재개 위치"}}}
 ```
 
 Node에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를

@@ -45,3 +45,11 @@ unresolved가 남으면 완료 제출을 하지 않는다. conflict 배정에 �
 
 reference는 Studio의 immutable capture와 Flow 수락을 대신하지 않는다. Gate/Reviewer pass,
 원격 게시나 Task/Goal 완료를 스스로 발급하지 않는다.
+
+성공 계약을 채울 수 없고 현재 권한·입력·예산 안에서 더 진행할 수 없으면 reference나 disposition을
+꾸며내지 않고 공통 stop을 제출한다. stop에는 reason, completed, remaining, evidence,
+resume_condition, next_action을 모두 담는다. 이는 revised_artifact 성공이나 새 권한 승인이 아니다.
+
+```json
+{"contract":"revised_artifact","summary":"완료한 수정과 남은 문제","stop":{"reason":"현재 진행할 수 없는 이유","completed":[],"remaining":["남은 수정"],"evidence":["검증 가능한 근거"],"resume_condition":"재개 조건","next_action":"다음 행동"}}
+```

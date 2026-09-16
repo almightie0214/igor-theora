@@ -3,10 +3,13 @@ package studio
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
 const repairSubmissionSample = `{"contract":"repair_proposal","summary":"inspect the conflict","source_notification":"source","expected_revision":2,"target":"target","head":"head","implementation":"commit","merge_bases":["base"],"evidence_reference":"evidence","effect_state":"ended","action":"reprepare","rationale":"preserve scope"}`
+
+const prerequisiteSubmissionSample = `{"contract":"repair_proposal","summary":"insert prerequisite","action":"insert_prerequisite","prerequisite":{"Source":"run","ExpectedRevision":{"ID":"graph","Revision":2,"ContentDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"After":"A","Before":"B","Reason":"missing","Work":"derive","Result":"value","Role":"implementer","Input":"specification","Output":"implementation"}}`
 
 func TestNativeRepairProposalPreservesRoleSubmission(t *testing.T) {
 	r, events := invocationFixture(), invocationEvents()
@@ -31,6 +34,55 @@ func TestNativeRepairProposalPreservesRoleSubmission(t *testing.T) {
 	}
 	if reopened.Reference != "" || reopened.Verdict != "" || len(reopened.Dispositions) != 0 {
 		t.Fatal("proposal became an implementation/review result")
+	}
+}
+
+func TestRepairSubmissionReportsExactSchemaIssue(t *testing.T) {
+	for name, tc := range map[string]struct{ raw, path, expected string }{
+		"missing":              {strings.Replace(repairSubmissionSample, `,"target":"target"`, "", 1), "$.target", "non-empty string"},
+		"unknown":              {strings.Replace(repairSubmissionSample, `,"rationale":`, `,"unexpected":true,"rationale":`, 1), "$.unexpected", "only contract, summary, source_notification, expected_revision, target, head, implementation, merge_bases, evidence_reference, effect_state, action, rationale"},
+		"wrong type":           {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":"2"`, 1), "$.expected_revision", "positive integer"},
+		"zero revision":        {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":0`, 1), "$.expected_revision", "positive integer"},
+		"merge base shape":     {strings.Replace(repairSubmissionSample, `"merge_bases":["base"]`, `"merge_bases":[]`, 1), "$.merge_bases", "non-empty array of unique non-empty strings"},
+		"prerequisite missing": {strings.Replace(prerequisiteSubmissionSample, `"After":"A",`, "", 1), "$.prerequisite.After", "non-empty string"},
+		"prerequisite unknown": {strings.Replace(prerequisiteSubmissionSample, `"Output":"implementation"`, `"Unknown":"value","Output":"implementation"`, 1), "$.prerequisite.Unknown", "only Source, ExpectedRevision, After, Before, Reason, Work, Result, Role, Input, Output"},
+		"prerequisite type":    {strings.Replace(prerequisiteSubmissionSample, `"Revision":2`, `"Revision":"2"`, 1), "$.prerequisite.ExpectedRevision.Revision", "positive integer"},
+		"digest shape":         {strings.Replace(prerequisiteSubmissionSample, `"ContentDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`, `"ContentDigest":[1]`, 1), "$.prerequisite.ExpectedRevision.ContentDigest", "array of exactly 32 byte integers with at least one non-zero value"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, err := decodeRoleSubmission([]byte(tc.raw), "repair_proposal")
+			if err == nil {
+				err = validateLoopOutput(o, "repair_proposal")
+			}
+			validation := submissionValidation(err)
+			if validation.Code != SubmissionCodeInvalid || len(validation.Issues) != 1 || validation.Issues[0].Path != tc.path || validation.Issues[0].Expected != tc.expected {
+				t.Fatal(validation)
+			}
+		})
+	}
+}
+
+func TestRepairSubmissionRejectsMergeBaseIdentityCharacters(t *testing.T) {
+	for name, base := range map[string]string{
+		"unicode whitespace": `ba\u00a0se`,
+		"control":            `ba\u0000se`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := strings.Replace(repairSubmissionSample, `"merge_bases":["base"]`, `"merge_bases":["`+base+`"]`, 1)
+			output, err := decodeRoleSubmission([]byte(raw), "repair_proposal")
+			if err == nil {
+				err = validateLoopOutput(output, "repair_proposal")
+			}
+			validation := submissionValidation(err)
+			issues := roleCorrectionIssues("repair_proposal", validation.Issues)
+			if validation.Code != SubmissionCodeInvalid || len(issues) != 1 {
+				t.Fatal(validation)
+			}
+			issue := issues[0]
+			if issue.Path != "$.merge_bases[0]" || issue.Expected != "string without whitespace or control characters" || issue.Reason != "merge base is not a valid identity" {
+				t.Fatal(issue)
+			}
+		})
 	}
 }
 

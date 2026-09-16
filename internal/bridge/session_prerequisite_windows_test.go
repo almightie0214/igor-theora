@@ -114,7 +114,7 @@ func installPrerequisiteModel(t *testing.T, f *sessionFixture, invalidFirst ...b
 			return
 		}
 		if phase == "B" {
-			body, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "B wrote partial work but needs a missing prerequisite", Blocked: &studio.MissingPrerequisiteReport{Reason: "missing answer", Resume: "retain partial B work; use the derived answer"}})
+			body, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "B wrote partial work but needs a missing prerequisite", Stop: &studio.WorkStop{Reason: "missing input", Completed: []string{"partial B work"}, Remaining: []string{"finish B"}, Evidence: []string{"missing answer"}, ResumeCondition: "derived answer is accepted", NextAction: "produce the prerequisite", MissingPrerequisite: &studio.MissingPrerequisiteReport{Reason: "missing answer", Resume: "retain partial B work; use the derived answer"}}})
 			fmt.Fprint(w, developmentStream(string(body), "", ""))
 			return
 		}

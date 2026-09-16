@@ -9,6 +9,7 @@ const nextActions = {
   resubmit_native_calls: '유효한 native 호출로 다시 보내세요. 호출 ID를 만들지 마세요.',
   repair_configuration: '구성·broker를 복구한 뒤 재평가하세요. 같은 인자 반복으로 해결되지 않습니다.',
   retry_processing_persist: '처리 결과 저장을 다시 시도합니다. 다음 모델 요청으로 넘어가지 않습니다.',
+  correct_role_submission: '거절 근거에 맞춰 같은 역할 계약으로 새 제출을 보내세요.',
 };
 const tools = { 'workspace.read': ['파일 읽기', '↳'], 'workspace.write': ['파일 작성', '+'], 'workspace.patch': ['파일 수정', '±'], 'source.read': ['출력 더 읽기', '↳'], 'process.run': ['명령 실행', '›_'], 'tool.request': ['도구 권한 요청', '↗'] };
 const contracts = new Set(['implementation_result', 'findings_and_verdict', 'revised_artifact', 'repair_proposal']);
@@ -45,6 +46,12 @@ export function renderLogBody(panel, log, context = {}) {
   }
   if (!contents.length && !partials.size && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
   for (const record of log.Records || []) if (record.Kind === 'confirmation') message(record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
+  else if (record.Kind === 'submission_processing' && record.Submission) {
+    const rejected = record.Submission;
+    message(`Role 제출 거절 · ${rejected.code}`, true);
+    for (const issue of rejected.issues || []) message(`${issue.path}: ${issue.reason} · 기대값 ${issue.expected}`, true);
+    if (nextActions[rejected.next_action]) message(`제출 교정 중 · ${nextActions[rejected.next_action]}`);
+  }
 }
 
 function submittedText(value, contract) {
@@ -53,6 +60,11 @@ function submittedText(value, contract) {
   if (result?.contract !== contract || typeof result.summary !== 'string') return value;
   const lines = ['**에이전트 보고**', result.summary];
   if (result.verdict) lines.push(`에이전트 판정: ${result.verdict === 'pass' ? '통과' : result.verdict === 'fail' ? '수정 필요' : result.verdict}`);
+  if (result.stop) {
+    lines.push(`업무 중단: ${result.stop.reason || '사유 미보고'}`);
+    for (const item of Array.isArray(result.stop.remaining) ? result.stop.remaining : []) lines.push(`- 남은 일: ${item}`);
+    if (result.stop.next_action) lines.push(`다음 행동: ${result.stop.next_action}`);
+  }
   for (const finding of Array.isArray(result.findings) ? result.findings : []) if (typeof finding === 'string') lines.push('- ' + finding);
   return lines.join('\n\n');
 }

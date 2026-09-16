@@ -44,3 +44,11 @@ ID, Severity(P0/P1/P2/P3), Path, StartLine, EndLine, Summary, Detail 필드를 �
 
 제출은 Flow가 binding과 결과를 검증할 입력이다. Reviewer는 수정 배정·권한 승인·게시·Task 완료를
 명령하지 않는다. 수정은 해당 작성자가 수행하고 다음 candidate가 다시 검사와 독립 검토를 받는다.
+
+exact candidate나 필수 근거를 확인할 수 없고 현재 읽기 권한 안에서 해결할 수 없으면 pass/fail을
+추측하지 않고 공통 stop을 제출한다. stop에는 reason, completed, remaining, evidence,
+resume_condition, next_action을 모두 담으며 reference나 가짜 finding을 추가하지 않는다.
+
+```json
+{"contract":"findings_and_verdict","summary":"확인한 범위와 남은 검토","stop":{"reason":"현재 검토할 수 없는 이유","completed":[],"remaining":["남은 검토"],"evidence":["확인한 근거"],"resume_condition":"재개 조건","next_action":"다음 행동"}}
+```

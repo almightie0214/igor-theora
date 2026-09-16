@@ -52,9 +52,11 @@ type plannedNativeCall struct {
 }
 
 type nativeTurnInspection struct {
-	Calls   []plannedNativeCall
-	Output  *LoopOutput
-	Binding *toolCallError
+	Calls      []plannedNativeCall
+	Output     *LoopOutput
+	Binding    *toolCallError
+	Submission error
+	Contract   string
 }
 
 type toolCallError struct {
@@ -194,7 +196,7 @@ func processingOutcome(code ToolProcessingCode, call ToolCall, dispatch, message
 }
 
 func inspectNativeTurn(request InvocationRequest, events []InvocationEvent) (nativeTurnInspection, error) {
-	var ins nativeTurnInspection
+	ins := nativeTurnInspection{Contract: request.OutputContract}
 	salvaged, damaged := salvageNativeCalls(events)
 	result, err := AssembleInvocation(request, events)
 	if err != nil {
@@ -230,10 +232,12 @@ func inspectNativeTurn(request InvocationRequest, events []InvocationEvent) (nat
 	}
 	output, err := decodeRoleSubmission([]byte(text.String()), request.OutputContract)
 	if err != nil {
-		return ins, err
+		ins.Submission = err
+		return ins, nil
 	}
 	if err := validateLoopOutput(output, request.OutputContract); err != nil {
-		return ins, err
+		ins.Submission = err
+		return ins, nil
 	}
 	ins.Output = output
 	return ins, nil

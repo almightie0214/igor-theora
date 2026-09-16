@@ -42,8 +42,8 @@ func validateFindingDispositions(review json.RawMessage, dispositions []FindingD
 	return nil
 }
 
-func (s *Store) verifyCorrectionSubmission(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, turn *InvocationTurn) error {
-	if turn.Output == nil {
+func (s *Store) validateCorrectionSubmission(ctx context.Context, lane LaneRef, run AgentRunID, output *LoopOutput) error {
+	if output == nil || output.Stop != nil {
 		return nil
 	}
 	m, err := s.Manifest(ctx, lane, run)
@@ -51,22 +51,26 @@ func (s *Store) verifyCorrectionSubmission(ctx context.Context, lane LaneRef, ru
 		return err
 	}
 	if m.Admission.Fix == nil {
+		if len(output.Dispositions) != 0 {
+			return findingCoverageError("this admission has no source findings")
+		}
 		return nil
 	}
 	q := *m.Admission.Origin.NodeRun
 	if _, _, err := conflictFixAssignment(q); err == nil {
+		if len(output.Dispositions) != 0 {
+			return findingCoverageError("conflict repair has no admitted Review finding set")
+		}
 		return nil
 	}
 	a, err := fixAssignment(q)
 	if err != nil {
 		return err
 	}
-	if validateFindingDispositions(a.Review, turn.Output.Dispositions) == nil {
+	if validateFindingDispositions(a.Review, output.Dispositions) == nil {
 		return nil
 	}
-	turn.Output = nil
-	turn.Content = append(turn.Content, InvocationContent{ID: dispatch + "-verify-findings", Kind: "text", Role: "user", Text: "Review corrections are not complete. Verify every source finding against the code and acceptance conditions. Submit dispositions with exactly one entry per source finding ID: finding, status (applied or rejected), and concrete evidence. Missing, duplicate, unknown or unresolved findings cannot complete this work. Continue within the existing budget and authority; preserve completed work."})
-	return nil
+	return findingCoverageError("missing, duplicate, unknown or unresolved finding disposition")
 }
 
 func (s *Store) correctionEvidence(ctx context.Context, m RunManifest, a FixAssignmentMaterial) (*CorrectionEvidence, error) {

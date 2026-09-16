@@ -2,7 +2,9 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -27,17 +29,46 @@ func TestCorrectionSubmissionAndDurableReviewerEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := InvocationTurn{Output: &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source"}}
-	if err = s.verifyCorrectionSubmission(ctx, m.Admission.Lane, m.ID, "response", &turn); err != nil {
-		t.Fatal(err)
-	}
-	if turn.Output != nil || len(turn.Content) != 1 || turn.Content[0].Role != "user" {
+	output := &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source"}
+	if err = s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); submissionValidation(err).Code != SubmissionCodeFindingCoverage {
 		t.Fatal("missing dispositions completed the work")
 	}
-	output := &LoopOutput{Contract: "implementation_result", Summary: "verified", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "rejected", Evidence: "exact source and test contradict the finding"}}}
-	turn = InvocationTurn{Output: output}
-	if err = s.verifyCorrectionSubmission(ctx, m.Admission.Lane, m.ID, "response-valid", &turn); err != nil || turn.Output == nil {
+	output = &LoopOutput{Contract: "implementation_result", Summary: "verified", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "rejected", Evidence: "exact source and test contradict the finding"}}}
+	if err = s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil {
 		t.Fatal(err)
+	}
+	output = &LoopOutput{Contract: "implementation_result", Summary: "finding remains unresolved", Stop: workStopFixture()}
+	if err = s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil || len(output.Dispositions) != 0 {
+		t.Fatal("unresolved finding was forced into a disposition", err)
+	}
+}
+
+func TestFindingCoverageRejectionIsDurable(t *testing.T) {
+	s, c, _, _ := fixFixture(t, "original_implementer_resume")
+	m, err := s.AdmitFix(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch := "finding-coverage-response"
+	original := []byte(`{"response":"preserved"}`)
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, dispatch, m.ID, "finding-selection", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) VALUES(?,'response',0,'response',?,?)`, dispatch, original, responseDigest(original)); err != nil {
+		t.Fatal(err)
+	}
+	output := &LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "unresolved", Evidence: "work remains"}}}
+	turn, err := s.consumePlannedTurn(t.Context(), m.Admission.Lane, m.ID, dispatch, "invocation", nativeTurnInspection{Output: output, Contract: output.Contract}, nil, InvocationTurn{Content: []InvocationContent{{ID: "original", Kind: "text", Role: "assistant", Text: "original final"}}})
+	if err != nil || turn.Output != nil || len(turn.Content) != 2 || !strings.Contains(turn.Content[1].Text, SubmissionCodeFindingCoverage) {
+		t.Fatal(turn, err)
+	}
+	var raw []byte
+	if err = s.db.QueryRow(`SELECT evidence FROM studio_http_responses WHERE dispatch=? AND kind='submission_processing'`, dispatch).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var result SubmissionProcessingResult
+	if json.Unmarshal(raw, &result) != nil || result.Code != SubmissionCodeFindingCoverage || result.ResponseDigest != fmt.Sprintf("%x", sha256.Sum256(original)) {
+		t.Fatal(string(raw))
 	}
 }
 

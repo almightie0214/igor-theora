@@ -54,6 +54,7 @@ func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand)
 	c.Checkpoint = []byte("retained B checkpoint")
 	c.RemainingWork = "continue B"
 	c.Prerequisite = &MissingPrerequisite{Summary: "retained partial B work", Reason: "missing calculation", Resume: "continue B"}
+	c.Stop = &WorkStop{Reason: "missing calculation", Completed: []string{}, Remaining: []string{"continue B"}, Evidence: []string{"retained B checkpoint"}, ResumeCondition: "prerequisite result is accepted", NextAction: "produce the prerequisite", MissingPrerequisite: c.Prerequisite}
 	return r, c
 }
 

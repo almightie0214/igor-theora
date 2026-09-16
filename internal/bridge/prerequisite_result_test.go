@@ -9,7 +9,7 @@ import (
 )
 
 func TestPrerequisiteReportOutsideImplementRemainsSettledPark(t *testing.T) {
-	output := &studio.LoopOutput{Contract: "implementation_result", Summary: "partial work retained", Blocked: &studio.MissingPrerequisiteReport{Reason: "missing work", Resume: "continue original work"}}
+	output := &studio.LoopOutput{Contract: "implementation_result", Summary: "partial work retained", Stop: &studio.WorkStop{Reason: "missing input", Completed: []string{"partial work"}, Remaining: []string{"finish work"}, Evidence: []string{"source inspection"}, ResumeCondition: "input is accepted", NextAction: "produce the input", MissingPrerequisite: &studio.MissingPrerequisiteReport{Reason: "missing work", Resume: "continue original work"}}}
 	raw, _ := json.Marshal(output)
 	r := studio.LoopResult{Output: output, OutputDigest: sha256.Sum256(raw)}
 	for _, stage := range []flow.DevelopmentStage{"", flow.DevelopmentFix, flow.DevelopmentImplement} {
