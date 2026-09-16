@@ -150,9 +150,12 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 	if prepare == "" {
 		return b, p, ErrResumeDenied
 	}
-	nodes, edges := developmentRepairRound(p.Identity, DevelopmentExpansionNode{ID: q.Node, Round: source.Round, BranchID: source.BranchID})
-	p.AddNodes, p.AddEdges = nodes[1:], edges[2:]
-	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[3].ID)
+	nodes, edges, err := developmentRound(p.Identity, DevelopmentExpansionNode{ID: q.Node, Round: source.Round, BranchID: source.BranchID}, DevelopmentPrepare)
+	if err != nil {
+		return b, p, err
+	}
+	p.AddNodes, p.AddEdges = nodes, edges
+	p.CompletionNodes = developmentCompletion(s.CompletionNodes, p.ReplaceNodes, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateIntegrationReentryClosure(g, p, source, prerequisites); err != nil {
 		return b, p, err
 	}

@@ -1,6 +1,6 @@
 # Flow structured Review verdict 수락
 
-이 문서는 Flow의 [`ReviewVerdict`](../internal/flow/review_verdict.go) payload와 [`SettleDevelopment`](../internal/flow/development_settle.go)의 atomic 수락 경계를 설명한다. 독립성은 [Reviewer 정본](agents-and-runtime.md#독립-reviewer), Studio 입력은 [Reviewer packet](reviewer-packet.md), graph/result transaction은 [development settlement](development-settlement.md)가 소유한다. Provider dispatch, Fixer 배정과 publish는 이 계약의 책임이 아니다.
+이 문서는 Flow의 [`ReviewVerdict`](../internal/flow/review_verdict.go) payload와 [`SettleDevelopmentResult`](../internal/flow/development_settle.go)의 atomic 수락 경계를 설명한다. 독립성은 [Reviewer 정본](agents-and-runtime.md#독립-reviewer), Studio 입력은 [Reviewer packet](reviewer-packet.md), graph/result transaction은 [development settlement](development-settlement.md)가 소유한다. Provider dispatch, Fixer 배정과 publish는 이 계약의 책임이 아니다.
 
 ## 신뢰 경계와 입력
 

@@ -2,16 +2,17 @@
 
 Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설명한다. 의미 규칙은 [B5 expansion 정본](graph-execution.md#b5-expansion과-완료-판정), port와 순수 계획은 [개발 template 계약](development-template.md)이 소유한다. 이 경계는 Git/model/Tool 실행, Reviewer payload 인증, Fixer 배정 또는 target ref 게시를 수행하지 않는다.
 
-## Public boundary
+## Owner boundary
 
 - `ExecutionGraph.Development *DevelopmentGraphTemplate`: 개발 Graph의 opt-in이다. `Policy`, stage별 `Executors`와 `DevelopmentNodeBinding{ID, Stage, Round, BranchID, Retired}`를 immutable definition/digest에 포함한다. 없는 Graph의 canonical JSON과 정적 B2 검증은 유지한다.
 - `Root.Publish`: stage의 전체 input/output/outcome과 executor/retry policy, planner와 동일한 control-only topology를 검증한다. `Consumes`만으로 연결하여 non-Publish leaf를 숨긴 Graph는 실행 전에 거부한다. 최초 round만 허용하고 Publish projection은 처음부터 parked다. 실행 후 일반 static replacement는 계속 `ErrRevisionLocked`다.
-- `Root.PlanDevelopment(ctx, result)`: 현재 DB의 Graph·Node·Run/effect 관측으로 T06 planner를 호출한다. caller가 안전하다고 주장한 snapshot을 신뢰하지 않는다. plan 자체는 쓰기 권한이 아니다.
-- `Root.SettleDevelopment(ctx, result, DevelopmentExpansionApplication{Plan, Bindings})`: T06 계획을 기존 `Root.Settle` transaction owner에 전달한다. `Bindings`는 새 Node에만 향하는 `Consumes` Edge다. 모든 필수 input은 정확히 하나의 같은 Graph producer와 type/version으로 연결되어야 한다. executor/policy와 기존 Node 정의·binding은 caller가 변경할 수 없다.
+- `developmentDefinition`과 `CompleteDevelopment*Result`: stage·Role·입출력·outcome 의미와 Review/Gate/Agent typed 결과를 한 workflow 경계에서 해석한다. provider wire와 Git 실행은 다루지 않는다.
+- `Root.SettleDevelopmentResult(ctx, result, assignment)`: replay receipt를 먼저 확인하고 fresh 결과일 때만 현재 DB의 Graph·Node·Run/effect 관측으로 `PlanDevelopmentExpansion`과 `DevelopmentWorkflowApplication`을 호출한다. result, 새 Node의 `Consumes` binding, Graph 변경과 receipt를 같은 kernel transaction에서 수락한다. caller가 snapshot·다음 stage·binding을 공급하지 않는다.
+- `Root.PlanDevelopment`와 `Root.SettleDevelopment`: 순수 계획·잘못된 plan/binding·CAS를 직접 검증하는 read-only/low-level adversarial test seam이다. 정상 Bridge 실행 경로는 사용하지 않는다.
 - `SettleReceipt.Expansion`: 수락된 plan과 identity/result digest/expected revision/snapshot digest를 보존한다. 기존 command/result receipt와 append-only expansion event가 같은 commit에 들어간다.
 - `SettleCommand.ReviewIntegration` / `SettleReceipt.Readiness`: target이 고정된 Graph의 Review pass는 검증된 외부 candidate 근거를 필수로 전달한다. Flow가 같은 branch/round의 후속 Publish를 결정하고 readiness를 결과와 같은 transaction에 기록한다. 별도 readiness 호출은 없다.
 
-호출 예시는 `internal/flow/development_settle_test.go`의 `developmentApplication`과 `TestDevelopmentSettlementAtomicRound`다. seed producer는 fixture의 context/assignment Artifact 공급자일 뿐 실제 Reviewer 인증이나 Fixer 배정 구현이 아니다. 제품 호출자는 승인된 executor에서 정규화한 `fix_assignment`와 그 source evidence를 공급해야 한다.
+정상 호출과 replay 예시는 `internal/flow/development_workflow_test.go`의 `TestDevelopmentWorkflowSettlementReplayDoesNotConsumeAnotherRound`다. seed producer는 fixture의 context/assignment Artifact 공급자일 뿐 실제 Reviewer 인증이나 Fixer 배정 구현이 아니다. 제품 호출자는 승인된 executor에서 정규화한 `fix_assignment`와 그 source evidence를 공급해야 한다.
 
 ## 원자성과 실패 폐쇄
 
@@ -26,7 +27,7 @@ Flow의 개발 Graph 결과 수락·revision 게시·projection 원자성을 설
 
 오류는 모든 쓰기를 rollback한다. 외부 effect callback은 없다. Reader와 Claim은 commit 전 또는 이후 snapshot만 읽는다. 과거 Graph·Run revision/fixed input/policy/result를 수정하지 않으며 retired Node 정의도 삭제하지 않는다. 순수 planner가 보지 않는 `Consumes`와 일반 Node를 경유하는 control Edge도 실제 Graph에서 검사한다. Replacement 밖으로 나가는 모든 dependency와 source 외부에서 들어오는 control dependency를 거부하여 다른 branch를 generic skip propagation으로 제거하지 않는다. 외부 Artifact context producer의 기존 binding 계약은 유지한다.
 
-같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 plan은 `ErrRevisionConflict`로 거부한다. 호출자는 현재 관측으로 순수 계획만 다시 계산하며 Agent/Tool을 재실행하지 않는다. Sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획한다.
+같은 command와 같은 result의 다른 command 재전송은 runtime epoch 또는 최신 revision 검사와 workflow 계획보다 먼저 봉인 receipt를 반환한다. plan이 오래되었거나 없어도 이미 수락한 결과에 새 round/event를 만들지 않는다. 다른 result digest는 `ErrIdempotencyConflict`다. 같은 revision에서 effect/state 관측만 달라진 low-level test plan은 `ErrRevisionConflict`로 거부한다. fresh 결과의 sibling revision 변경은 아래 lineage 검증을 거쳐 transaction 안에서 재계획하며 Agent/Tool을 재실행하지 않는다.
 
 Review pass, conflict, round exhaustion과 Publish acknowledgement는 성공 completion이 아니다. Publish는 readiness 검증 전까지 parked이며 Review 정산 transaction 안에서만 준비 대기를 해제한다. Generic `Root.Settle`은 개발 stage 성공 결과를 expansion 없이 저장할 수 없다. operational failure/unknown effect는 기존 failure/quarantine 경계를 사용한다. Retired leaf 예외는 개발 template에만 적용하며 일반 AND/skip와 B2 completion은 바꾸지 않는다.
 
@@ -40,7 +41,7 @@ Unknown-effect sibling은 새 revision과 reopen 뒤에도 quarantine된다. 그
 
 ## 현재 연결 한계
 
-Candidate/Gate/Review payload 인증과 실행은 [Bridge 개발 stage composition](bridge-development-execution.md)이 기존 Studio executor를 연결한다. Flow는 외부 Git 사실을 직접 조회하지 않으며 검증된 외부 근거와 고정된 producer 입력을 대조한다. Publish 활성화는 Review의 `SettleDevelopment` transaction, Task 성공은 exact-ref evidence를 검증하는 `ConfirmIntegration`만 수행한다. Confirmed Fix assignment는 별도 trusted producer가 공급하며 Bridge가 자동 triage 권한을 만들지 않는다.
+Candidate/Gate/Review 외부 근거 인증과 실행은 [Bridge 개발 stage composition](bridge-development-execution.md)이 기존 Studio executor를 연결한다. Flow workflow가 typed payload 의미와 다음 변경안을 정하고 kernel이 고정 producer 입력을 대조한다. Publish 활성화는 Review의 `SettleDevelopmentResult` transaction, Task 성공은 exact-ref evidence를 검증하는 `ConfirmIntegration`만 수행한다. Confirmed Fix assignment는 별도 trusted producer가 공급하며 Bridge가 자동 triage 권한을 만들지 않는다.
 
 ## 검증
 

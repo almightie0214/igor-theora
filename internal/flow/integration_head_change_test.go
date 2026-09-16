@@ -143,6 +143,9 @@ func TestIntegrationHeadChangePlansFreshReviewRound(t *testing.T) {
 			t.Fatalf("wrong round: %+v", n)
 		}
 	}
+	if p.AddEdges[0].From != admission.Request.Node || p.AddEdges[0].Outcome != string(DevelopmentHeadChanged) {
+		t.Fatalf("head change entry escaped its source boundary: %+v", p.AddEdges[0])
+	}
 	if len(p.CompletionNodes) != 1 || p.CompletionNodes[0] == admission.Request.Node {
 		t.Fatal("old Publish remains a completion leaf")
 	}

@@ -27,9 +27,9 @@ func developerLoopPolicy() *flow.RetryPolicy {
 }
 
 func developerLoopTask(id string) flow.Task {
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "local-target"}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "local-target", ReviewTriage: &flow.DevelopmentTriagePolicy{ExecutorKey: "fixture", Policy: *developerLoopPolicy()}}}
 	seed := flow.Node{ID: flow.NodeID(id + "-seed"), Key: flow.NodeKey(id + "-seed"), ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}
-	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}, {"assignment", "fix_assignment"}} {
+	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
 		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})
 	}
 	g.Nodes = append(g.Nodes, seed)
@@ -104,6 +104,9 @@ func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, out
 	for _, n := range plan.AddNodes {
 		contract, _ := flow.DevelopmentContract(n.Stage)
 		producers := map[string]flow.NodeID{"specification": flow.NodeID(string(q.Task) + "-seed"), "assignment": flow.NodeID(string(q.Task) + "-seed"), "target": flow.NodeID(string(q.Task) + "-seed"), "implementation": ids[flow.DevelopmentFix], "preparation": ids[flow.DevelopmentPrepare], "gate": ids[flow.DevelopmentGate], "review": ids[flow.DevelopmentReview]}
+		if plan.Triage != "" {
+			producers["assignment"] = plan.Triage
+		}
 		if n.Stage == flow.DevelopmentFix {
 			producers["implementation"] = flow.NodeID(string(q.Task) + "-" + string(flow.DevelopmentImplement))
 		}

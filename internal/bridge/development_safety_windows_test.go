@@ -35,13 +35,13 @@ func TestDevelopmentGateRejectsChangedTreeAndMissingScratchLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := readDevelopmentWorkspace(t, d.WorktreeRoot)
-	d.Gate = developmentGateApproval(t, rt, *prepared.Candidate, workspace, t.TempDir())
+	d.Gate = developmentGateApproval(t, rt, studio.CandidateReference(*prepared.Candidate), workspace, t.TempDir())
 	d.GateCurrent = func(context.Context, studio.ProcessApproval) error { return nil }
 	if _, err = rt.agents.developmentGate(ctx, q, b, material); err == nil {
 		t.Fatal("unclaimed scratch authorized")
 	}
 	scratch := makeDevelopmentScratch(t, d.WorktreeRoot)
-	d.Gate = developmentGateApproval(t, rt, *prepared.Candidate, workspace, scratch)
+	d.Gate = developmentGateApproval(t, rt, studio.CandidateReference(*prepared.Candidate), workspace, scratch)
 	if err = os.WriteFile(filepath.Join(workspace.Path, "source.txt"), []byte("tampered\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

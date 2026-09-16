@@ -21,7 +21,8 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	if prepared.Candidate == nil || prepared.Conflict != nil {
 		return flow.IntegrationCandidateEvidence{}, flow.ErrInvalidResult
 	}
-	candidate, err := studio.ReadCandidate(ctx, d.GitRepository, *prepared.Candidate)
+	candidateRef := studio.CandidateReference(*prepared.Candidate)
+	candidate, err := studio.ReadCandidate(ctx, d.GitRepository, candidateRef)
 	if err != nil {
 		return flow.IntegrationCandidateEvidence{}, err
 	}
@@ -33,7 +34,7 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	if err != nil {
 		return flow.IntegrationCandidateEvidence{}, err
 	}
-	if gated.Candidate != *prepared.Candidate || gated.Outcome != studio.StructuralGatePass || gated.Tree != candidate.Tree {
+	if gated.Candidate != candidateRef || gated.Outcome != studio.StructuralGatePass || gated.Tree != candidate.Tree {
 		return flow.IntegrationCandidateEvidence{}, flow.ErrInvalidResult
 	}
 	implementation, err := studio.ReadImplementation(ctx, d.GitRepository, candidate.Implementation)
@@ -111,12 +112,14 @@ func (a *agentRuntime) finishPublishedDevelopment(ctx context.Context, q flow.Ex
 }
 
 func (a *agentRuntime) settleDevelopmentHeadChange(ctx context.Context, q flow.ExecutionRequest, intent flow.IntegrationIntent, evidence studio.IntegrationPublishEvidence, settlement *claimSettlement) (flow.SettleReceipt, error) {
-	output, err := IntegrationHeadChangeArtifact(intent, evidence)
+	headChange, err := NormalizeIntegrationHeadChange(intent, evidence)
 	if err != nil {
 		return flow.SettleReceipt{}, err
 	}
-	c := agentResultCommand(q)
-	c.Class, c.EffectState, c.Outcome, c.Outputs = "success", "settled", string(flow.DevelopmentHeadChanged), []flow.ArtifactOutput{output}
+	c, err := flow.CompleteDevelopmentHeadChangeResult(agentResultCommand(q), q, headChange)
+	if err != nil {
+		return flow.SettleReceipt{}, err
+	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return settlement.settleDevelopment(persist, a.root.flow, q, c, "")

@@ -28,9 +28,16 @@ func planIntegrationHeadChange(r DevelopmentExpansionRequest, source Development
 	}
 	// Reuse the template chain without a Fix: C has not changed. The old Publish
 	// stays historical succeeded, but ceases to be a completion leaf.
-	nodes, edges := developmentRepairRound(p.Identity, source)
-	p.AddNodes, p.AddEdges = nodes[1:], edges[1:]
-	p.AddEdges[0].From, p.AddEdges[0].Outcome = source.ID, string(DevelopmentHeadChanged)
+	nodes, edges, err := developmentRound(p.Identity, source, DevelopmentPrepare)
+	if err != nil {
+		return DevelopmentExpansionPlan{}, err
+	}
+	entry, err := developmentOutcomeTo(source.Stage, DevelopmentPrepare)
+	if err != nil {
+		return DevelopmentExpansionPlan{}, err
+	}
+	p.AddNodes = nodes
+	p.AddEdges = append([]Edge{{From: source.ID, To: nodes[0].ID, Kind: OnOutcome, Outcome: string(entry)}}, edges...)
 	p.CompletionNodes = developmentCompletion(r.Graph.CompletionNodes, []NodeID{source.ID}, nodes[len(nodes)-1].ID)
 	p.TaskState, p.ParkReason = TaskActive, ""
 	if err := validateDevelopmentDelta(r.Graph, p); err != nil {

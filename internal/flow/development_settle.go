@@ -15,11 +15,34 @@ type DevelopmentExpansionApplication struct {
 	Bindings []Edge
 }
 
-// SettleDevelopment accepts a result and expansion in Root.Settle's transaction.
-// A sibling revision change replans only the pure delta, preserving source-owned
-// bindings and fixed Run lineage. Replay returns the sealed receipt first.
+// SettleDevelopment is the low-level adversarial-test seam for a supplied plan.
+// Normal execution uses SettleDevelopmentResult. The kernel still revalidates a
+// supplied plan and returns a sealed replay receipt before fresh acceptance.
 func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, application DevelopmentExpansionApplication) (SettleReceipt, error) {
-	return r.settle(ctx, c, &application)
+	return r.settle(ctx, c, &application, nil)
+}
+
+// SettleDevelopmentResult lets the workflow plan its Graph delta only after the
+// kernel has ruled out an exact replay. Fresh acceptance still happens in the
+// same transaction; a lost response returns the original receipt without
+// consuming another semantic round.
+func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assignment NodeID) (SettleReceipt, error) {
+	return r.settle(ctx, c, nil, func(ctx context.Context, tx *sql.Tx, c SettleCommand) (*DevelopmentExpansionApplication, error) {
+		q, _, err := r.store.settlementRun(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
+		if err != nil {
+			return nil, err
+		}
+		plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+		if err != nil {
+			return nil, err
+		}
+		application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+		return &application, err
+	})
 }
 
 func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int) (*GoalBundle, error) {

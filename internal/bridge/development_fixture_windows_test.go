@@ -198,9 +198,9 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 		}
 		output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 		if write {
-			output = `{"contract":"implementation_result","summary":"source written","reference":"submission-not-authority","dispositions":[{"finding":"f","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
+			output = `{"contract":"implementation_result","summary":"source written","reference":"submission-not-authority"}`
 			if strings.Contains(string(raw), `revised_artifact`) {
-				output = strings.ReplaceAll(output, "implementation_result", "revised_artifact")
+				output = `{"contract":"revised_artifact","summary":"source written","reference":"submission-not-authority","dispositions":[{"finding":"f","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
 			}
 		} else if review != nil {
 			output = review()

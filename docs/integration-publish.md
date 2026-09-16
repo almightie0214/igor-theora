@@ -4,7 +4,7 @@
 
 ## Flow Publish readiness
 
-Integration target이 고정된 Graph의 Review pass는 `SettleDevelopment` 한 transaction에서 결과 정산과 Publish readiness를 함께 기록한다. 단순 모델 `pass`나 Task text는 Publish claim 권한이 아니다. Bridge는 retained Studio candidate·gate·implementation과 operator-pinned physical target/ref를 먼저 검증하고 정규화한 `SettleCommand.ReviewIntegration`을 결과와 함께 전달한다. Flow를 호출하기 전에 외부 조회를 끝내며 transaction 안에서는 Git·filesystem 작업을 수행하지 않는다.
+Integration target이 고정된 Graph의 Review pass는 `SettleDevelopmentResult` 한 transaction에서 workflow 계획, 결과 정산과 Publish readiness를 함께 기록한다. 단순 모델 `pass`나 Task text는 Publish claim 권한이 아니다. Bridge는 retained Studio candidate·gate·implementation과 operator-pinned physical target/ref를 먼저 검증하고 정규화한 `SettleCommand.ReviewIntegration`을 결과와 함께 전달한다. Flow를 호출하기 전에 외부 조회를 끝내며 transaction 안에서는 Git·filesystem 작업을 수행하지 않는다.
 
 - Flow가 현재 Review source와 같은 branch/round에서 그 Review 결과를 소비하는 Publish completion leaf를 선택하고 current revision·durable reservation을 고정한다. Bridge가 Graph나 queue를 순회해 후속 노드를 결정하지 않는다. 별도 `ReadyIntegration` 호출은 없다.
 - Flow는 예약 owner와 accepted Prepare/Gate/Review producer, exact preparation/gate 입력, candidate/H/M/tree와 pass verdict를 같은 transaction에서 대조한다. 근거 누락·불일치·다른 round·잘못된 successor를 거부하면 Review 정산도 함께 rollback한다. Target이 없는 Graph에는 게시 readiness를 만들지 않는다.

@@ -18,13 +18,17 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 		return b, p, err
 	}
 	p.ReplaceNodes = replaced
-	p.AddNodes, p.AddEdges = developmentRepairRound(p.Identity, source)
+	start := DevelopmentFix
 	if c.Action == ConflictReprepare {
-		p.AddNodes, p.AddEdges = p.AddNodes[1:], p.AddEdges[1:]
+		start = DevelopmentPrepare
+	}
+	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, start)
+	if err != nil {
+		return b, p, err
 	}
 	// The parked conflict is historical, not a successful control predecessor. The
 	// accepted analysis gates the new branch, with no invented Review outcome.
-	p.AddEdges[0] = Edge{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}
+	p.AddEdges = append([]Edge{{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}}, p.AddEdges...)
 	p.CompletionNodes = developmentCompletion(s.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateRepairReplacement(g, p, analysis); err != nil {
 		return b, p, err

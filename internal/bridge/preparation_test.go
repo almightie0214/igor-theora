@@ -73,10 +73,24 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 
 func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
 	q, c, port := preparationFixture(t)
-	outcome, artifact, err := PrepareIntegrationArtifact(context.Background(), q, c, port)
-	if err != nil || outcome != flow.DevelopmentConflict {
-		t.Fatal("conflict not returned to Flow", outcome, err)
+	evidence, err := PrepareIntegrationEvidence(context.Background(), q, c, port)
+	if err != nil || evidence.Conflict == nil {
+		t.Fatal("conflict not returned to Flow", evidence, err)
 	}
+	assertPrepareConflictResult(t, q, c, evidence)
+	_, err = PrepareIntegrationEvidence(context.Background(), q, c, port)
+	if err == nil {
+		t.Fatal("quarantined attempt replayed")
+	}
+}
+
+func assertPrepareConflictResult(t *testing.T, q flow.ExecutionRequest, c studio.CandidateCommand, evidence flow.DevelopmentPrepareEvidence) {
+	t.Helper()
+	result, err := flow.CompleteDevelopmentPrepareResult(flow.SettleCommand{ReplayClass: flow.ReplaySideEffectFree}, q, evidence)
+	if err != nil || result.Outcome != string(flow.DevelopmentConflict) {
+		t.Fatal("Flow did not interpret conflict", result, err)
+	}
+	artifact := result.Outputs[0]
 	var payload PreparationArtifact
 	if err = json.Unmarshal(artifact.Payload, &payload); err != nil || payload.Candidate != nil || payload.Conflict == nil {
 		t.Fatal("conflict submitted as candidate", err)
@@ -84,20 +98,16 @@ func TestPrepareConflictArtifactSelectsFlowPark(t *testing.T) {
 	if strings.Contains(string(artifact.Payload), "token") || strings.Join(artifact.Sources, ",") != "source-C,source-H" {
 		t.Fatal("invalid public lineage")
 	}
-	retained, err := studio.ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, *payload.Conflict)
+	retained, err := studio.ReadPreparationFailureReference(context.Background(), c.Workspace.GitRepository, studio.PreparationFailureReference(*payload.Conflict))
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertPreparationNotification(t, q, payload, retained)
 	// This tests the semantic park only. Production effect reconciliation must
 	// precede settlement; the bridge never fabricates this settled state.
-	decision, err := flow.DecideDevelopmentResult(flow.DevelopmentPrepare, flow.SettleCommand{Class: "success", EffectState: "settled", ReplayClass: flow.ReplaySideEffectFree, Outcome: string(outcome), Outputs: []flow.ArtifactOutput{artifact}})
+	decision, err := flow.DecideDevelopmentResult(flow.DevelopmentPrepare, result)
 	if err != nil || decision.TaskState != flow.TaskParked || decision.ParkReason != "integration_conflict" || decision.Next != "" {
 		t.Fatal("conflict admitted successor", decision, err)
-	}
-	_, _, err = PrepareIntegrationArtifact(context.Background(), q, c, port)
-	if err == nil {
-		t.Fatal("quarantined attempt replayed")
 	}
 }
 
@@ -112,12 +122,12 @@ func assertPreparationNotification(t *testing.T, q flow.ExecutionRequest, payloa
 func TestPrepareOperationalErrorNeverBecomesConflict(t *testing.T) {
 	q, c, port := preparationFixture(t)
 	port.Validate = func(context.Context, studio.WorktreeOrigin, string) error { return errors.New("unknown effect lease") }
-	outcome, artifact, err := PrepareIntegrationArtifact(context.Background(), q, c, port)
-	if err == nil || outcome != "" || len(artifact.Payload) != 0 {
+	evidence, err := PrepareIntegrationEvidence(context.Background(), q, c, port)
+	if err == nil || evidence != (flow.DevelopmentPrepareEvidence{}) {
 		t.Fatal("operational error emitted business outcome")
 	}
 	q.RunID = "foreign"
-	if _, _, err = PrepareIntegrationArtifact(context.Background(), q, c, port); !errors.Is(err, studio.ErrConflict) {
+	if _, err = PrepareIntegrationEvidence(context.Background(), q, c, port); !errors.Is(err, studio.ErrConflict) {
 		t.Fatal("foreign run accepted", err)
 	}
 }

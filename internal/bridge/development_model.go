@@ -33,13 +33,9 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	if stage == flow.DevelopmentReview {
 		p := m.Admission.Review
 		binding := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}
-		verdict, err := developmentVerdict(result.Output, binding)
-		if err != nil {
-			return c, err
-		}
-		out, err := developmentSuccess(q, stage, verdict.Verdict, verdict)
-		c.Outcome, c.Outputs = out.Outcome, out.Outputs
-		return c, err
+		return flow.CompleteDevelopmentReviewResult(c, q, binding, flow.DevelopmentReviewSubmission{
+			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings,
+		})
 	}
 	err = a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "capture", func() (bool, error) {
 		var captureErr error
@@ -63,25 +59,24 @@ func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.Execu
 		if err != nil {
 			return c, err
 		}
-		out, err := developmentSuccess(q, b.Development.Stage, flow.DevelopmentFixed, ref)
-		c.Outputs = out.Outputs
-		return c, err
+		return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
 	}
 	if b.ImplementationPrevious != nil || q.ContinuationRun != "" || workspace.Origin.RunID != q.RunID {
 		ref, err := a.store.CaptureContinuedImplementation(ctx, m, workspace, commit, lease)
 		if err != nil {
 			return c, err
 		}
-		out, err := developmentSuccess(q, b.Development.Stage, flow.DevelopmentImplemented, ref)
-		c.Outputs = out.Outputs
-		return c, err
+		return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
 	}
 	output, err := captureModelImplementation(ctx, q, m, workspace, commit, lease)
 	if err != nil {
 		return c, err
 	}
-	c.Outputs = []flow.ArtifactOutput{output}
-	return c, nil
+	var ref studio.ImplementationReference
+	if err := json.Unmarshal(output.Payload, &ref); err != nil {
+		return c, err
+	}
+	return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
@@ -199,7 +194,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err = developmentInput(material, "specification", &specification); err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: *prepared.Candidate, Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
+	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
 	if err != nil {
 		return m, err
 	}
@@ -220,37 +215,6 @@ func validateDevelopmentReviewPacket(ctx context.Context, repository string, mat
 		return studio.ErrConflict
 	}
 	return nil
-}
-
-// Findings strings contain JSON ReviewFinding records; they never select the
-// candidate binding or authorize triage. Flow validates the complete verdict.
-func developmentVerdict(output *studio.LoopOutput, binding flow.ReviewBinding) (flow.ReviewVerdict, error) {
-	v := flow.ReviewVerdict{Binding: binding, Findings: []flow.ReviewFinding{}}
-	if output == nil || output.Contract != "findings_and_verdict" {
-		return v, studio.ErrConflict
-	}
-	switch output.Verdict {
-	case "pass":
-		if len(output.Findings) != 0 {
-			return v, studio.ErrConflict
-		}
-		v.Verdict = flow.DevelopmentReviewPassed
-	case "fail":
-		if len(output.Findings) == 0 {
-			return v, studio.ErrConflict
-		}
-		v.Verdict = flow.DevelopmentChangesRequested
-		for _, raw := range output.Findings {
-			finding, err := flow.DecodeReviewFinding([]byte(raw))
-			if err != nil {
-				return v, err
-			}
-			v.Findings = append(v.Findings, finding)
-		}
-	default:
-		return v, studio.ErrConflict
-	}
-	return v, nil
 }
 
 func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ToolEffectAuthority, error) {
