@@ -18,9 +18,9 @@ func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 		}
 		return &output, nil
 	}
-	canonical, err := canonicalJSONObject(raw)
+	canonical, _, err := decodeSubmissionFields(raw, false, roleSubmissionSchema, repairProposalSchema, prerequisiteEnvelopeSchema)
 	if err != nil {
-		return nil, invalidSubmission("$", "one complete JSON object", "invalid or duplicate JSON field")
+		return nil, err
 	}
 	var header struct {
 		Contract, Summary string
