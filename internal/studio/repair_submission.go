@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Preserve the Crew-defined top-level proposal intact inside the loop's result
@@ -54,6 +55,20 @@ func validateRepairSubmission(o *LoopOutput) error {
 	if err := validateSubmissionFields(fields, "$", repairProposalSchema); err != nil {
 		return err
 	}
+	values, err := validateRepairStrings(fields)
+	if err != nil {
+		return err
+	}
+	if err := validateRepairEnvelope(o, values); err != nil {
+		return err
+	}
+	if err := validateRepairRevision(fields["expected_revision"]); err != nil {
+		return err
+	}
+	return validateMergeBases(fields["merge_bases"])
+}
+
+func validateRepairStrings(fields map[string]json.RawMessage) (map[string]string, error) {
 	values := make(map[string]string, 10)
 	for _, field := range repairProposalSchema {
 		if field.Name == "expected_revision" || field.Name == "merge_bases" {
@@ -61,13 +76,17 @@ func validateRepairSubmission(o *LoopOutput) error {
 		}
 		var value string
 		if json.Unmarshal(fields[field.Name], &value) != nil {
-			return invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
+			return nil, invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
 		}
 		if strings.TrimSpace(value) == "" {
-			return invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
+			return nil, invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
 		}
 		values[field.Name] = value
 	}
+	return values, nil
+}
+
+func validateRepairEnvelope(o *LoopOutput, values map[string]string) error {
 	if values["contract"] != o.Contract {
 		return invalidSubmission("$.contract", o.Contract, "contract does not match the admitted Role")
 	}
@@ -77,45 +96,81 @@ func validateRepairSubmission(o *LoopOutput) error {
 	if !validRepairAction(values["action"]) {
 		return invalidSubmission("$.action", "reprepare, original_implementer_resume, isolated_fixer, park, or user_decision", "unsupported repair action")
 	}
+	return nil
+}
+
+func validateRepairRevision(raw json.RawMessage) error {
 	var revision uint64
-	if json.Unmarshal(fields["expected_revision"], &revision) != nil {
+	if json.Unmarshal(raw, &revision) != nil {
 		return invalidSubmission("$.expected_revision", "positive integer", "field has the wrong JSON type")
 	}
 	if revision == 0 {
 		return invalidSubmission("$.expected_revision", "positive integer", "source revision must be greater than zero")
 	}
-	return validateMergeBases(fields["merge_bases"])
+	return nil
 }
 
 func validatePrerequisiteSubmission(o *LoopOutput, fields map[string]json.RawMessage) error {
 	if err := validateSubmissionFields(fields, "$", prerequisiteEnvelopeSchema); err != nil {
 		return err
 	}
+	values, err := validatePrerequisiteEnvelopeStrings(fields)
+	if err != nil {
+		return err
+	}
+	if err := validatePrerequisiteEnvelope(o, values); err != nil {
+		return err
+	}
+	design, err := decodePrerequisite(fields["prerequisite"])
+	if err != nil {
+		return err
+	}
+	if err := validatePrerequisiteStrings(design); err != nil {
+		return err
+	}
+	return validatePrerequisiteRevision(design["ExpectedRevision"])
+}
+
+func validatePrerequisiteEnvelopeStrings(fields map[string]json.RawMessage) (map[string]string, error) {
+	values := make(map[string]string, 3)
 	for _, field := range prerequisiteEnvelopeSchema[:3] {
 		var value string
 		if json.Unmarshal(fields[field.Name], &value) != nil {
-			return invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
+			return nil, invalidSubmission("$."+field.Name, field.Expected, "field has the wrong JSON type")
 		}
 		if strings.TrimSpace(value) == "" {
-			return invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
+			return nil, invalidSubmission("$."+field.Name, field.Expected, "field must not be blank")
 		}
-		if field.Name == "contract" && value != o.Contract {
-			return invalidSubmission("$.contract", o.Contract, "contract does not match the admitted Role")
-		}
-		if field.Name == "summary" && value != o.Summary {
-			return invalidSubmission("$.summary", "the preserved envelope summary", "summary does not match the proposal envelope")
-		}
-		if field.Name == "action" && value != "insert_prerequisite" {
-			return invalidSubmission("$.action", "insert_prerequisite", "unsupported prerequisite action")
-		}
+		values[field.Name] = value
 	}
+	return values, nil
+}
+
+func validatePrerequisiteEnvelope(o *LoopOutput, values map[string]string) error {
+	if values["contract"] != o.Contract {
+		return invalidSubmission("$.contract", o.Contract, "contract does not match the admitted Role")
+	}
+	if values["summary"] != o.Summary {
+		return invalidSubmission("$.summary", "the preserved envelope summary", "summary does not match the proposal envelope")
+	}
+	if values["action"] != "insert_prerequisite" {
+		return invalidSubmission("$.action", "insert_prerequisite", "unsupported prerequisite action")
+	}
+	return nil
+}
+
+func decodePrerequisite(raw json.RawMessage) (map[string]json.RawMessage, error) {
 	var design map[string]json.RawMessage
-	if strictNativeJSON(fields["prerequisite"], &design) != nil {
-		return invalidSubmission("$.prerequisite", "one complete prerequisite object", "field has the wrong JSON type or duplicate fields")
+	if strictNativeJSON(raw, &design) != nil {
+		return nil, invalidSubmission("$.prerequisite", "one complete prerequisite object", "field has the wrong JSON type or duplicate fields")
 	}
 	if err := validateSubmissionFields(design, "$.prerequisite", prerequisiteSchema); err != nil {
-		return err
+		return nil, err
 	}
+	return design, nil
+}
+
+func validatePrerequisiteStrings(design map[string]json.RawMessage) error {
 	for _, field := range prerequisiteSchema {
 		if field.Name == "ExpectedRevision" {
 			continue
@@ -128,7 +183,7 @@ func validatePrerequisiteSubmission(o *LoopOutput, fields map[string]json.RawMes
 			return invalidSubmission("$.prerequisite."+field.Name, field.Expected, "field must not be empty")
 		}
 	}
-	return validatePrerequisiteRevision(design["ExpectedRevision"])
+	return nil
 }
 
 var repairProposalSchema = []submissionField{
@@ -177,6 +232,9 @@ func validateMergeBases(raw json.RawMessage) error {
 		var value string
 		if json.Unmarshal(raw, &value) != nil || strings.TrimSpace(value) == "" {
 			return invalidSubmission(fmt.Sprintf("$.merge_bases[%d]", i), "non-empty string", "merge base has the wrong type or is blank")
+		}
+		if strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return invalidSubmission(fmt.Sprintf("$.merge_bases[%d]", i), "string without whitespace or control characters", "merge base is not a valid identity")
 		}
 		if seen[value] {
 			return invalidSubmission("$.merge_bases", "array of unique non-empty strings", "merge base is duplicated")

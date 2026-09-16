@@ -68,14 +68,25 @@ func validateSettlement(c SettleCommand, n Node) error {
 
 func validateWorkStopResult(c SettleCommand) error {
 	if c.Stop == nil {
-		if c.Reason == "work_blocked" || c.Reason == "missing_prerequisite" {
-			return ErrInvalidResult
-		}
-		return nil
+		return validateAbsentWorkStop(c.Reason)
 	}
 	if c.Class != "parked" || c.EffectState != "settled" || len(c.Outputs) != 0 || c.Outcome != "" {
 		return ErrInvalidResult
 	}
+	if err := validateWorkStopPrerequisite(c); err != nil {
+		return err
+	}
+	return validateWorkStopContent(c.RemainingWork, c.Stop)
+}
+
+func validateAbsentWorkStop(reason string) error {
+	if reason == "work_blocked" || reason == "missing_prerequisite" {
+		return ErrInvalidResult
+	}
+	return nil
+}
+
+func validateWorkStopPrerequisite(c SettleCommand) error {
 	if c.Reason != "work_blocked" && c.Reason != "missing_prerequisite" {
 		return ErrInvalidResult
 	}
@@ -85,13 +96,17 @@ func validateWorkStopResult(c SettleCommand) error {
 	if c.Reason == "work_blocked" && (c.Prerequisite != nil || c.Stop.MissingPrerequisite != nil) {
 		return ErrInvalidResult
 	}
-	if blank(c.Stop.Reason) || c.Stop.Completed == nil || blank(c.Stop.ResumeCondition) || blank(c.Stop.NextAction) || len(c.Stop.Remaining) == 0 || len(c.Stop.Evidence) == 0 {
+	return nil
+}
+
+func validateWorkStopContent(remainingWork string, stop *WorkStop) error {
+	if blank(stop.Reason) || stop.Completed == nil || blank(stop.ResumeCondition) || blank(stop.NextAction) || len(stop.Remaining) == 0 || len(stop.Evidence) == 0 {
 		return ErrInvalidResult
 	}
-	if c.RemainingWork != strings.Join(c.Stop.Remaining, "\n") {
+	if remainingWork != strings.Join(stop.Remaining, "\n") {
 		return ErrInvalidResult
 	}
-	for _, values := range [][]string{c.Stop.Completed, c.Stop.Remaining, c.Stop.Evidence} {
+	for _, values := range [][]string{stop.Completed, stop.Remaining, stop.Evidence} {
 		for _, value := range values {
 			if blank(value) {
 				return ErrInvalidResult

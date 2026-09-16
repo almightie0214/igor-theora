@@ -22,6 +22,22 @@ func validateWorkStop(o *LoopOutput, contract string) error {
 	if stop.Completed == nil {
 		return invalidSubmission("$.stop.completed", "array, empty when no work completed", "completed must be reported explicitly")
 	}
+	if err := validateWorkStopScalars(stop); err != nil {
+		return err
+	}
+	if err := validateWorkStopList("$.stop.remaining", stop.Remaining, true); err != nil {
+		return err
+	}
+	if err := validateWorkStopList("$.stop.evidence", stop.Evidence, true); err != nil {
+		return err
+	}
+	if err := validateWorkStopList("$.stop.completed", stop.Completed, false); err != nil {
+		return err
+	}
+	return validateWorkStopPrerequisite(stop.MissingPrerequisite, contract)
+}
+
+func validateWorkStopScalars(stop *WorkStop) error {
 	for _, field := range []struct{ path, value string }{
 		{"$.stop.reason", stop.Reason}, {"$.stop.resume_condition", stop.ResumeCondition}, {"$.stop.next_action", stop.NextAction},
 	} {
@@ -29,31 +45,31 @@ func validateWorkStop(o *LoopOutput, contract string) error {
 			return invalidSubmission(field.path, "non-empty string", "stop field is required")
 		}
 	}
-	for _, field := range []struct {
-		path   string
-		values []string
-	}{{"$.stop.remaining", stop.Remaining}, {"$.stop.evidence", stop.Evidence}} {
-		if len(field.values) == 0 {
-			return invalidSubmission(field.path, "one or more non-empty entries", "stop must preserve unfinished work and evidence")
-		}
-		for _, value := range field.values {
-			if strings.TrimSpace(value) == "" {
-				return invalidSubmission(field.path, "non-empty entries", "stop entries cannot be blank")
-			}
-		}
+	return nil
+}
+
+func validateWorkStopList(path string, values []string, required bool) error {
+	if required && len(values) == 0 {
+		return invalidSubmission(path, "one or more non-empty entries", "stop must preserve unfinished work and evidence")
 	}
-	for _, value := range stop.Completed {
+	for _, value := range values {
 		if strings.TrimSpace(value) == "" {
-			return invalidSubmission("$.stop.completed", "non-empty entries", "completed entries cannot be blank")
-		}
-	}
-	if stop.MissingPrerequisite != nil {
-		if contract != "implementation_result" {
-			return invalidSubmission("$.stop.missing_prerequisite", "absent for this Role", "only implementation work can report the existing prerequisite domain evidence")
-		}
-		if err := validateMissingPrerequisite(stop.MissingPrerequisite); err != nil {
-			return err
+			message := "stop entries cannot be blank"
+			if !required {
+				message = "completed entries cannot be blank"
+			}
+			return invalidSubmission(path, "non-empty entries", message)
 		}
 	}
 	return nil
+}
+
+func validateWorkStopPrerequisite(report *MissingPrerequisiteReport, contract string) error {
+	if report == nil {
+		return nil
+	}
+	if contract != "implementation_result" {
+		return invalidSubmission("$.stop.missing_prerequisite", "absent for this Role", "only implementation work can report the existing prerequisite domain evidence")
+	}
+	return validateMissingPrerequisite(report)
 }

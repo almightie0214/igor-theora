@@ -62,6 +62,30 @@ func TestRepairSubmissionReportsExactSchemaIssue(t *testing.T) {
 	}
 }
 
+func TestRepairSubmissionRejectsMergeBaseIdentityCharacters(t *testing.T) {
+	for name, base := range map[string]string{
+		"unicode whitespace": `ba\u00a0se`,
+		"control":            `ba\u0000se`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := strings.Replace(repairSubmissionSample, `"merge_bases":["base"]`, `"merge_bases":["`+base+`"]`, 1)
+			output, err := decodeRoleSubmission([]byte(raw), "repair_proposal")
+			if err == nil {
+				err = validateLoopOutput(output, "repair_proposal")
+			}
+			validation := submissionValidation(err)
+			issues := roleCorrectionIssues("repair_proposal", validation.Issues)
+			if validation.Code != SubmissionCodeInvalid || len(issues) != 1 {
+				t.Fatal(validation)
+			}
+			issue := issues[0]
+			if issue.Path != "$.merge_bases[0]" || issue.Expected != "string without whitespace or control characters" || issue.Reason != "merge base is not a valid identity" {
+				t.Fatal(issue)
+			}
+		})
+	}
+}
+
 func TestRepairSubmissionRejectsMalformedOrCrossRolePayload(t *testing.T) {
 	for _, raw := range []string{
 		`{"contract":"repair_proposal","summary":"missing evidence"}`,
