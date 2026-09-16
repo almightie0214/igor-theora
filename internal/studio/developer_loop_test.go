@@ -49,6 +49,18 @@ func TestDeveloperLoopReviewedPublicationReady(t *testing.T) {
 	if replay, err := r.SettleDevelopment(ctx, first.result, first.application); err != nil || !reflect.DeepEqual(replay, first.receipt) {
 		t.Fatal("changes_requested replay lost expansion", err)
 	}
+	triage := developerLoopClaim(t, r, "triage")
+	assignment, err := r.PrepareReviewCorrections(ctx, triage, string(first.packet.Implementation.Provenance.RunID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	material, err := r.ReadClaimMaterial(ctx, triage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Settle(ctx, developerLoopResult(t, triage, "assigned", material.Node.Outputs[0], assignment)); err != nil {
+		t.Fatal(err)
+	}
 	fixRoot := candidateTempDir(t)
 	fix := developerResourceClaim(t, r, "fix", fixRoot)
 	if fix.Task != "B" {
