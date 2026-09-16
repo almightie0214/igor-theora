@@ -14,7 +14,15 @@ type CallRecordDetail struct {
 	Sequence                                    int64
 	Digest                                      []byte
 	Usage                                       *InvocationUsage
+	Recovery                                    *CallRecoveryDetail         `json:",omitempty"`
 	Submission                                  *SubmissionProcessingResult `json:",omitempty"`
+}
+
+type CallRecoveryDetail struct {
+	Purpose, Action, Reason, NextAction string
+	EstimatedTokens                     uint64
+	ChargeBasis                         string
+	Capabilities                        InvocationRecoveryCapabilities
 }
 
 func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRecordDetail, err error) {
@@ -40,8 +48,16 @@ func callRecords(ctx context.Context, tx *sql.Tx, dispatch string) (out []CallRe
 			r.Source, r.Effect, r.EvidenceReference = c.Source, c.Effect, c.EvidenceReference
 			r.Usage = &c.Usage
 		}
-		if r.Kind == "retry_disposition" {
-			r.Source, r.Effect = "durable_checkpoint", "abandoned"
+		if r.Kind == "retry_disposition" || r.Kind == "recovery_decision" {
+			var d checkpointRetryDisposition
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return nil, err
+			}
+			r.Recovery = &CallRecoveryDetail{d.Purpose, d.Action, d.Reason, d.NextAction, d.Charge.Tokens, d.Charge.Basis, d.Capabilities}
+			r.Source, r.Effect = "durable_checkpoint", "unknown"
+			if r.Kind == "retry_disposition" {
+				r.Effect = "abandoned"
+			}
 			r.EvidenceReference = "studio-response:" + dispatch + "/" + r.ID
 		}
 		if r.Kind == "submission_processing" {

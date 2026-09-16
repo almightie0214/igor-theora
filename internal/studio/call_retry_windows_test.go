@@ -31,6 +31,141 @@ func TestCheckpointModelRetryPreservesHistory(t *testing.T) {
 	}
 }
 
+func TestCodexRecoveryCapabilitiesAreExplicit(t *testing.T) {
+	caps := CodexRecoveryCapabilities()
+	if !caps.supports(InvocationScope{Provider: "openai", Protocol: CodexProtocol}) {
+		t.Fatal("missing Codex recovery capability")
+	}
+	if caps.ResponseLookup || caps.Cancellation || caps.TerminationCheck || caps.ProviderManagedEffects {
+		t.Fatal("unsupported remote recovery advertised", caps)
+	}
+	if !caps.LateResponse || !caps.LateUsage || !caps.LocalAbandon {
+		t.Fatal("implemented local recovery omitted", caps)
+	}
+	if caps.supports(InvocationScope{Provider: "other", Protocol: "unknown"}) {
+		t.Fatal("unknown provider received recovery authority")
+	}
+	ended := DispatchEvidence{OAuth: &OAuthDispatchEvidence{Request: InvocationRequest{Scope: InvocationScope{Provider: "openai", Protocol: CodexProtocol}}, Result: InvocationResult{Terminal: InvocationTerminal{Effect: "ended"}}}}
+	if decision := decideCheckpointRecovery(BudgetSummary{}, ended, caps); decision.Action != "consume_original" {
+		t.Fatal("ended response became a retry", decision)
+	}
+}
+
+func TestCheckpointRetryUsesSupervisorCompletion(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	ctx := context.Background()
+	invocation, event := "supervisor-finished", "assessment-finished"
+	if _, err := s.db.Exec(`INSERT INTO studio_token_assessments VALUES(?,?,?,?,?,?)`, event, "budget-account", c.Run, invocation, []byte(`{}`), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO studio_token_results VALUES(?,?)`, event, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	out := DispatchEvidence{OAuth: &OAuthDispatchEvidence{Request: InvocationRequest{ID: invocation, OutputContract: "token_assessment"}}}
+	var complete bool
+	if err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		complete, err = checkpointAttemptComplete(ctx, tx, c.Run, out)
+		return err
+	}); err != nil || !complete {
+		t.Fatal("accepted supervisor assessment was not complete", complete, err)
+	}
+}
+
+func TestCheckpointRetryRecordsStrictBudgetWait(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	ctx := context.Background()
+	wire, err := EncodeCodexInvocation(c.Request, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out, err := s.beginOAuthDispatch(ctx, c, wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.transaction(ctx, func(tx *sql.Tx) error {
+		head, budget, err := loadCallBudget(ctx, tx, c.Run)
+		if err != nil {
+			return err
+		}
+		budget.Limits.InputTokens = &BudgetLimit{Value: 1, Source: "operator", Principal: "owner", Reason: "strict test cap"}
+		return saveBudget(ctx, tx, head, &budget)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	executor := NewCodexExecutor(s, DispatchPort{ApplyAction: func(context.Context, SettlementAction) (SettlementAck, error) {
+		t.Fatal("strict cap released reservation")
+		return SettlementAck{}, nil
+	}})
+	if retried, err := executor.retryCheckpointModelCall(ctx, c.Lane, c.Run, out.Dispatch); err != nil || retried {
+		t.Fatal("strict cap admitted retry", retried, err)
+	}
+	if retried, err := executor.retryCheckpointModelCall(ctx, c.Lane, c.Run, out.Dispatch); err != nil || retried {
+		t.Fatal("strict-cap decision replay changed", retried, err)
+	}
+	log, err := s.QueryRunLog(ctx, c.Lane, c.Run, out.Dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log.Records) != 1 || log.Records[0].Recovery == nil {
+		t.Fatal("missing durable recovery decision", log.Records)
+	}
+	recovery := log.Records[0].Recovery
+	if recovery.Action != "wait_for_policy" || recovery.Reason != "budget_uncertainty" || recovery.NextAction != "approve_uncertainty_or_confirm_usage" {
+		t.Fatal("wrong strict-cap recovery", recovery)
+	}
+}
+
+func TestCheckpointRetryRecordsCapabilityWaits(t *testing.T) {
+	base := CodexRecoveryCapabilities()
+	for _, tc := range []struct {
+		name, action, reason string
+		caps                 InvocationRecoveryCapabilities
+	}{
+		{"scope_mismatch", "wait_for_evidence", "recovery_capability_unavailable", InvocationRecoveryCapabilities{Provider: "other", Protocol: "other"}},
+		{"provider_effect", "wait_for_evidence", "provider_effect_uncertain", func() InvocationRecoveryCapabilities { c := base; c.ProviderManagedEffects = true; return c }()},
+		{"response_lookup", "confirm_original", "provider_recovery_available", func() InvocationRecoveryCapabilities { c := base; c.ResponseLookup = true; return c }()},
+		{"cancellation", "confirm_original", "provider_recovery_available", func() InvocationRecoveryCapabilities { c := base; c.Cancellation = true; return c }()},
+		{"termination_check", "confirm_original", "provider_recovery_available", func() InvocationRecoveryCapabilities { c := base; c.TerminationCheck = true; return c }()},
+		{"no_local_abandon", "wait_for_evidence", "recovery_capability_unavailable", func() InvocationRecoveryCapabilities { c := base; c.LocalAbandon = false; return c }()},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testCheckpointRecoveryWait(t, tc.caps, tc.action, tc.reason) })
+	}
+}
+
+func testCheckpointRecoveryWait(t *testing.T, caps InvocationRecoveryCapabilities, action, reason string) {
+	t.Helper()
+	_, s, c := oauthDispatchFixture(t)
+	ctx := context.Background()
+	wire, err := EncodeCodexInvocation(c.Request, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out, err := s.beginOAuthDispatch(ctx, c, wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settlements := 0
+	executor := NewCodexExecutor(s, DispatchPort{ApplyAction: func(context.Context, SettlementAction) (SettlementAck, error) {
+		settlements++
+		return SettlementAck{}, nil
+	}})
+	executor.recovery = caps
+	if retried, err := executor.retryCheckpointModelCall(ctx, c.Lane, c.Run, out.Dispatch); err != nil || retried {
+		t.Fatal("capability wait admitted retry", retried, err)
+	}
+	log, err := s.QueryRunLog(ctx, c.Lane, c.Run, out.Dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settlements != 0 || len(log.Records) != 1 || log.Records[0].Kind != "recovery_decision" || log.Records[0].Recovery == nil {
+		t.Fatal("recovery wait released or disappeared", settlements, log.Records)
+	}
+	if got := log.Records[0].Recovery; got.Action != action || got.Reason != reason || got.EstimatedTokens != 0 {
+		t.Fatal("wrong capability recovery", got)
+	}
+}
+
 func testCheckpointModelRetry(t *testing.T, restart bool, phase string) {
 	s, c, port := automaticRuntime(t, RotationContinuity)
 	current := recoveryClaimFixture(t, s, &c, &port)
@@ -190,6 +325,7 @@ func assertModelRetryEvidence(t *testing.T, s *Store, c LoopCommand, executor *C
 	if retried, err := s.retriedModelCall(context.Background(), c.Run, dispatch); !retried || err != nil {
 		t.Fatal(retried, err)
 	}
+	assertProjectedModelRetry(t, s, c, dispatch)
 	if retry, err := executor.retryCheckpointModelCall(context.Background(), c.Lane, c.Run, dispatch); !retry || err != nil {
 		t.Fatal("retry receipt not idempotent", retry, err)
 	}
@@ -205,6 +341,23 @@ func assertModelRetryEvidence(t *testing.T, s *Store, c LoopCommand, executor *C
 		t.Fatal("abandonment became provider confirmation", err)
 	}
 	assertLateModelRetryConfirmation(t, s, c, executor, dispatch, r)
+}
+
+func assertProjectedModelRetry(t *testing.T, s *Store, c LoopCommand, dispatch string) {
+	t.Helper()
+	log, err := s.QueryRunLog(context.Background(), c.Lane, c.Run, dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recovery *CallRecoveryDetail
+	for _, record := range log.Records {
+		if record.Kind == "retry_disposition" {
+			recovery = record.Recovery
+		}
+	}
+	if recovery == nil || recovery.Purpose != "worker" || recovery.Action != "abandon_and_retry" || recovery.Reason != "worker_checkpoint_incomplete" || recovery.EstimatedTokens == 0 {
+		t.Fatal("worker recovery projection", recovery)
+	}
 }
 
 func assertLateModelRetryConfirmation(t *testing.T, s *Store, c LoopCommand, e *CodexExecutor, dispatch string, r LoopResult) {

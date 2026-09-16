@@ -65,6 +65,11 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	if err != nil {
 		return nil, InvocationResult{}, err
 	}
+	if retried, err := s.retriedModelCall(ctx, run, dispatch); err != nil {
+		return nil, InvocationResult{}, err
+	} else if retried {
+		return nil, InvocationResult{}, errRecoveredSettledFailure
+	}
 	if evidence.OAuth == nil || evidence.OAuth.NoDispatch {
 		return nil, InvocationResult{}, ErrConflict
 	}

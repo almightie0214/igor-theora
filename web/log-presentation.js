@@ -2,6 +2,7 @@ import { logText } from './log-text.js';
 
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
 const statuses = { succeeded: '완료', failed: '실패', effect_unknown: '실행 효과 확인 필요' };
+const usageLabels = { input: '입력', output: '출력', cache_read: '캐시 읽기', cache_write: '캐시 쓰기', reasoning: '추론' };
 const nextActions = {
   correct_arguments: '같은 실행에서 필드 근거에 맞게 인자를 고치세요.',
   choose_admitted_tool: '허용된 Tool만 다시 호출하세요.',
@@ -20,6 +21,7 @@ export function renderLogBody(panel, log, context = {}) {
   if (log.HTTPError || log.StreamFailure) message('모델 응답 오류 · 계정·연결을 확인하세요.', true);
   if (log.OutputContract === 'token_assessment') {
     if (!log.NoDispatch) message(log.Response ? '작업 예산 산정 응답 수신' : '작업 예산 산정 중…');
+    renderCallRecords(message, log.Records);
     return;
   }
   const contents = log.Result?.content?.length ? log.Result.content : (log.Events || []).filter(e => e.kind === 'content' && e.content).map(e => e.content);
@@ -45,8 +47,22 @@ export function renderLogBody(panel, log, context = {}) {
     panel.append(messageRow(partial, context, log.Response ? '일부 응답' : '수신 중'));
   }
   if (!contents.length && !partials.size && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
-  for (const record of log.Records || []) if (record.Kind === 'confirmation') message(record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
-  else if (record.Kind === 'submission_processing' && record.Submission) {
+  renderCallRecords(message, log.Records);
+}
+
+function renderCallRecords(message, records = []) {
+  for (const record of records) if (record.Kind === 'confirmation') {
+    message(record.Effect === 'ended' ? '호출 종료 확인' : record.Effect === 'not_dispatched' ? '전송 없음 확인' : '호출 사용량 확인');
+    const usage = Object.entries(record.Usage || {}).filter(([dimension, measure]) => usageLabels[dimension] && measure?.value != null)
+      .map(([dimension, measure]) => `${usageLabels[dimension]} ${measure.value.toLocaleString()} ${measure.unit}`);
+    if (usage.length) message(`provider 실제 사용량 · ${usage.join(' · ')}`);
+  } else if (record.Recovery) {
+    const recovery = record.Recovery;
+    if (record.Kind === 'retry_disposition') {
+      const charge = recovery.EstimatedTokens ? ` · 추정 차감 ${recovery.EstimatedTokens.toLocaleString()} token · 실제 사용량 아님` : '';
+      message(`원 모델 시도 로컬 소비 포기 · 새 invocation으로 계속${charge}`);
+    } else message(`모델 호출 복구 대기 · ${recovery.Reason} · 다음 행동 ${recovery.NextAction}`, true);
+  } else if (record.Kind === 'submission_processing' && record.Submission) {
     const rejected = record.Submission;
     message(`Role 제출 거절 · ${rejected.code}`, true);
     for (const issue of rejected.issues || []) message(`${issue.path}: ${issue.reason} · 기대값 ${issue.expected}`, true);

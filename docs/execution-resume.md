@@ -1,9 +1,9 @@
 # 공통 실행 재개와 호출 확인
 
 실행·복구의 공통 의미와 보존 전환은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
-아래는 현재 원본 복원·claim·호출 확인의 구체적 계약이다. #344–345의 durable 교정/중단,
-#346의 capability 기준 재시도, #347의 자원 범위 fence는 해당 PR에서 기존 경로를 전환하며
-#343에서 구현하지 않는다. 현재의 실행 전체 fence를 목표 자원 범위 정책과 혼동하지 않는다.
+아래는 현재 원본 복원·claim·호출 확인의 구체적 계약이다. #344–345의 durable 교정/중단과
+#346의 capability 기준 재시도는 현재 경로다. #347의 자원 범위 fence는 후속 전환이며,
+현재의 실행 전체 fence를 목표 자원 범위 정책과 혼동하지 않는다.
 
 [Issue #231](https://github.com/almightie0214/igor-theora/issues/231)의 현재 계약이다.
 Flow는 종료 결과 없는 실행의 identity와 자원 점유를 보존한다. 프로세스 종료나
@@ -75,8 +75,12 @@ Tool intent 뒤 실행 전 claim이 회수되면 원래 Tool owner가 확인한 
 
 ## 체크포인트 이후 미완결 모델 시도의 재개
 
-재개 여부는 HTTP phase나 오류 이름의 목록이 아니라 마지막 durable progress checkpoint를 기준으로 판정한다. 현재 Codex 작업 모델 시도가 `ended` 결과와 다음 checkpoint를 만들지 못했으면 Studio는 원본 intent와, 있으면 response·실패 진단을 그대로 보존하고 `retry_disposition`을 추가한다. `abandoned`는 그 미완결 시도의 소비를 포기한다는 뜻이며 원격 종료·미실행·사용량 0의 확인이 아니다. intent만 남은 중단과 response header·stream·decode 어느 단계에서 끝난 중단도 같은 판정을 사용한다.
+재개 여부는 HTTP phase나 오류 이름의 목록이 아니라 호출 목적 owner의 완료 근거로 판정한다. 일반 worker는 같은 invocation의 durable progress checkpoint를, token supervisor는 frozen assessment에 연결된 accepted assessment를 사용한다. 두 목적은 invocation 저장·전송·정산을 공유하지만 서로의 완료 근거를 대신 사용하지 않는다.
+
+현재 Codex production adapter의 recovery capability는 명시적이다. 원 response 조회, 원격 cancel과 종료 조회 API는 지원하지 않는다. 원본 response의 늦은 append, trusted provider receipt의 늦은 usage append와 model-only 시도의 로컬 소비 포기는 지원한다. provider가 요청 내부에서 외부 mutation을 실행할 수 있는 capability는 지원하지 않으며, 그런 capability가 생기면 model-only 포기보다 원 효과 확인을 우선한다. 지원하지 않는 API를 polling하거나 remote exactly-once를 가정하지 않는다.
+
+작업 또는 감독 모델 시도가 `ended` 결과와 자기 목적의 완료 근거를 만들지 못했고 현재 adapter가 model-only 로컬 포기를 지원하면 Studio는 원본 intent와, 있으면 response·실패 진단을 그대로 보존하고 `retry_disposition`을 추가한다. `abandoned`는 그 미완결 시도의 소비를 포기한다는 뜻이며 원격 종료·미실행·사용량 0의 확인이 아니다. intent만 남은 중단과 response header·stream·decode 어느 단계에서 끝난 중단도 같은 판정을 사용한다. strict token/cost cap처럼 불확실성 정책이 허용하지 않거나 recovery capability가 없으면 `recovery_decision`에 실제 이유와 다음 행동을 남기고 원 reservation·unknown meter를 유지한다.
 
 Studio는 미확인 usage meter와 보수적인 재시도 charge를 남기고 기존 정산 action으로 Flow의 원래 reservation에 `abandoned`를 전달한다. Flow는 로컬 호출 점유만 해제한다. 새 모델 요청은 현재 claim과 계정·예산 admission을 다시 거쳐 새 invocation identity로 시작한다. 이전 checkpoint까지의 대화와 완료된 Tool receipt를 재생하므로 파일·작업 공간을 초기화하거나 완료 Tool을 중복 실행하지 않는다. 원격에서 이전 생성이 끝났다는 보장은 하지 않으며 사후 provider 확인은 별도 confirmation으로 추가할 수 있다.
 
-이미 `ended` 모델 결과가 있거나 같은 invocation의 progress checkpoint가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과와 token supervisor의 독립 assessment lifecycle에도 작업 모델 checkpoint를 대신 적용하지 않는다. live dispatch와 같은 Run의 재기동 복구는 동일한 판정과 정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.
+이미 `ended` 모델 결과가 있거나 목적 owner의 완료 근거가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과에는 model-only 포기를 적용하지 않는다. live dispatch와 같은 Run의 재기동 복구는 동일한 판정·command receipt·정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.

@@ -49,7 +49,14 @@ func TestProductionCheckpointModelRetryThroughFlow(t *testing.T) {
 	if err != nil || receipt.RunID == "" || transport.calls != 3 {
 		t.Fatal("formal retry", receipt, transport.calls, err)
 	}
+	assertProductionModelRetryState(t, rt)
+}
+
+func assertProductionModelRetryState(t *testing.T, rt *bridgeRuntime) {
+	t.Helper()
 	var pending, dispositions, tools int
+	var purpose, action string
+	var lookup, lateResponse bool
 	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_call_holds`).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +66,10 @@ func TestProductionCheckpointModelRetryThroughFlow(t *testing.T) {
 	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_tool_calls`).Scan(&tools); err != nil {
 		t.Fatal(err)
 	}
-	if pending != 0 || dispositions != 1 || tools != 1 {
-		t.Fatal("holds/dispositions/tool effects", pending, dispositions, tools)
+	if err := rt.database.QueryRow(`SELECT json_extract(evidence,'$.Purpose'),json_extract(evidence,'$.Action'),json_extract(evidence,'$.Capabilities.ResponseLookup'),json_extract(evidence,'$.Capabilities.LateResponse') FROM studio_http_responses WHERE kind='retry_disposition'`).Scan(&purpose, &action, &lookup, &lateResponse); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 || dispositions != 1 || tools != 1 || purpose != "worker" || action != "abandon_and_retry" || lookup || !lateResponse {
+		t.Fatal("holds/disposition/capabilities/tool effects", pending, dispositions, tools, purpose, action, lookup, lateResponse)
 	}
 }
