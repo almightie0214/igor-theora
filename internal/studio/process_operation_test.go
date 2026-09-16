@@ -12,7 +12,7 @@ func TestProcessOperationAdmissionFailureHasNoEffect(t *testing.T) {
 	call := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, ID: c.Call, Tool: "process.run", Executable: c.Executable, Args: c.Args}
 	denied := false
 	settled := false
-	authority := &ProcessToolAuthority{Current: func(context.Context, ProcessApproval) error {
+	authority := &ToolEffectAuthority{Current: func(context.Context, ProcessApproval) error {
 		if denied {
 			return ErrProcessAuthority
 		}

@@ -42,7 +42,7 @@ func TestProcessReceiptReplayIgnoresPathChange(t *testing.T) {
 	s, c := processFixture(t)
 	ctx := withWorkspaceObservation(context.Background())
 	call := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, ID: c.Call, Tool: "process.run", Executable: c.Executable, Args: c.Args}
-	authority := &ProcessToolAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
+	authority := &ToolEffectAuthority{Current: func(context.Context, ProcessApproval) error { return nil }}
 	result, err := s.dispatchTool(ctx, call, authority)
 	if err != nil {
 		t.Fatal(err)

@@ -115,7 +115,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       if (code === 'authentication_failed' || code === 'rate_limited' || code.startsWith('account_') || code === 'credential_refresh_unknown') destinations.set('accounts', '계정 인증·사용량 확인');
       else if (code.startsWith('context_') || code === 'invalid_request') destinations.set('roles', '모델·컨텍스트 설정 확인');
       else if (['budget_exhausted', 'execution_budget_exhausted', 'execution_policy_required', 'admission_failed', 'preparation_unavailable'].includes(code)) destinations.set('execution', '실행·예산 설정 확인');
-      else if (['effect_unknown', 'slot_quarantined', 'quarantine_wait', 'replay_unsafe', 'integration_wait', 'gate_repair_required', 'gate_approval', 'publication_confirmation_required', 'development_input', 'review_triage', 'integration_conflict', 'integration_readiness_required', 'retry_exhausted', 'round_exhausted', 'fatal_failure'].includes(code)) destinations.set('run', '실행 상세에서 복구 확인');
+      else if (['effect_unknown', 'slot_quarantined', 'replay_unsafe', 'integration_wait', 'gate_repair_required', 'gate_approval', 'publication_confirmation_required', 'development_input', 'review_triage', 'integration_conflict', 'integration_readiness_required', 'retry_exhausted', 'round_exhausted', 'fatal_failure'].includes(code)) destinations.set('run', '실행 상세에서 복구 확인');
     }
     for (const [section, label] of destinations) {
       const button = element('button', label); button.type = 'button';

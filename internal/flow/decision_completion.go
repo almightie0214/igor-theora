@@ -80,7 +80,7 @@ func nodeCanProgress(id NodeID, nodes map[NodeID]NodeSnapshot, decisions map[Nod
 	// can run. Parked dependencies are not made active by an unrelated timer.
 	for _, r := range decisions[id].Reasons {
 		switch r.Code {
-		case "waiting_dependency", "dependency_failed", "quarantine_wait":
+		case "waiting_dependency", "dependency_failed":
 			return false
 		}
 	}

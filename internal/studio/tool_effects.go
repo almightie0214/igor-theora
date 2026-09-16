@@ -22,6 +22,36 @@ type ToolEffect struct {
 	Status                 ToolStatus
 }
 
+// AbsentToolEffectDigest proves only that this exact AgentRun/call has no native
+// Tool intent in Studio. Flow separately requires an older executor epoch before
+// it may treat that negative observation as confirmed no-effect.
+func (s *Store) AbsentToolEffectDigest(ctx context.Context, lane LaneRef, run AgentRunID, kind, call string) (out [32]byte, err error) {
+	if (kind != "file" && kind != "process") || !validKey(call) {
+		return out, ErrConflict
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_tool_calls WHERE run_id=? AND call_id=?) + (SELECT count(*) FROM studio_process_calls WHERE run_id=? AND call_id=?)`, run, call, run, call).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrConflict
+		}
+		raw, err := json.Marshal(struct {
+			Run        AgentRunID
+			Kind, Call string
+		}{run, kind, call})
+		if err == nil {
+			out = sha256.Sum256(raw)
+		}
+		return err
+	})
+	return out, err
+}
+
 // ToolEffects reads both executor journals in one snapshot. The cursor is the
 // last Dispatch returned; callers authenticate Lane just as for Manifest.
 func (s *Store) ToolEffects(ctx context.Context, lane LaneRef, run AgentRunID, after string, limit int) (out []ToolEffect, err error) {

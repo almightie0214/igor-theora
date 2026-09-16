@@ -79,7 +79,7 @@ func prepareFreshProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, r
 	if err != nil {
 		return empty, "", err
 	}
-	if snapshot.Observation.ActiveSlots+snapshot.Observation.QuarantinedSlots >= snapshot.Observation.Capacity {
+	if snapshot.Observation.ActiveSlots >= snapshot.Observation.Capacity {
 		return empty, "capacity_wait", nil
 	}
 	p := ExecutionScopePreview{Observation: snapshot.Observation, Control: snapshot.Control}

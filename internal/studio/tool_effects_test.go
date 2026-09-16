@@ -62,6 +62,27 @@ func TestToolExecutorIdentityFence(t *testing.T) {
 	}
 }
 
+func TestAbsentToolEffectDigestRejectsExistingIntent(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "absent-effect.sqlite"))
+	c := manifestFixture(t, s)
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := s.AbsentToolEffectDigest(ctx, c.Lane, m.ID, "file", "write")
+	if err != nil || digest == ([32]byte{}) {
+		t.Fatal(digest, err)
+	}
+	receipt, _ := json.Marshal(ToolResult{Run: m.ID, Invocation: "inv", Call: "write", Status: ToolEffectUnknown})
+	if _, err = s.db.Exec(`INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, m.ID, "write", make([]byte, 32), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AbsentToolEffectDigest(ctx, c.Lane, m.ID, "file", "write"); !errors.Is(err, ErrConflict) {
+		t.Fatal("existing intent reported absent", err)
+	}
+}
+
 func TestToolEffectLostResult(t *testing.T) {
 	for _, after := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before-dispatch", true: "after-dispatch"}[after], func(t *testing.T) {

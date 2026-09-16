@@ -154,6 +154,14 @@ func resourceScopesConflict(a, b ExecutionResources) bool {
 				return true
 			}
 		}
+		if sortContains(b.OperationKeys, left) {
+			return true
+		}
+	}
+	for _, left := range a.OperationKeys {
+		if sortContains(b.EffectKeys, left) {
+			return true
+		}
 	}
 	return false
 }
@@ -166,8 +174,8 @@ func pathContains(parent, child string) bool {
 }
 
 func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT resources FROM flow_execution_resources
- UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)) FROM flow_execution_operations WHERE state!='settled'`)
+	rows, err := tx.QueryContext(ctx, `SELECT resources,0 FROM flow_execution_resources
+ UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations WHERE state!='settled'`)
 	if err != nil {
 		return nil, err
 	}
@@ -175,12 +183,17 @@ func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResourc
 	var held []ExecutionResources
 	for rows.Next() {
 		var data []byte
+		var operation bool
 		var scope ExecutionResources
-		if err := rows.Scan(&data); err != nil {
+		if err := rows.Scan(&data, &operation); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &scope); err != nil {
 			return nil, err
+		}
+		if !operation {
+			// OperationKeys are dormant authority until separately reserved.
+			scope.OperationKeys = nil
 		}
 		held = append(held, scope)
 	}

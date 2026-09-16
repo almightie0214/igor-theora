@@ -24,8 +24,8 @@ type AgentBinding struct {
 	AdmissionError         error `json:"-"`
 	BudgetConductor        *crew.ResolveRequest
 	ProcessTools           bool
-	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) `json:"-"`
-	ImplementationPrevious *studio.RunManifest                                                                                                                                    `json:"-"`
+	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) `json:"-"`
+	ImplementationPrevious *studio.RunManifest                                                                                                                                   `json:"-"`
 	Development            *DevelopmentBinding
 	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
 	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
@@ -90,6 +90,9 @@ func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand
 		return flow.SettleReceipt{}, err
 	}
 	defer done()
+	if err = a.reconcilePendingToolOperations(ctx, claim.Project); err != nil {
+		return flow.SettleReceipt{}, err
+	}
 	receipt, err := a.root.flow.Claim(ctx, claim)
 	if err != nil {
 		return flow.SettleReceipt{}, err

@@ -139,7 +139,7 @@ func generalDevelopmentStep(t *testing.T, items []struct{ Type, Output string })
 func generalProcessBinding(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) AgentBinding {
 	t.Helper()
 	b.ProcessTools = true
-	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ProcessToolAuthority, error) {
+	b.BindProcess = func(ctx context.Context, w studio.WorktreeReceipt, scope studio.ExecutionScope, req crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) {
 		s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Principal: "fixture", AuthorityRevision: "fixture", Mutations: true}, Tasks: []DevelopmentTaskConfig{{Goal: q.Goal, Task: q.Task, GoExecutable: filepath.Join(w.GitRepository, "go.exe"), Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}}}}
 		return s.bindProcess(ctx, q, w, scope, req)
 	}

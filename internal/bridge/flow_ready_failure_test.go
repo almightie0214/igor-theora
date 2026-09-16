@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-func TestFlowRecoveryFailureNeverEmitsReady(t *testing.T) {
+func TestFlowReopenDoesNotCountStaleSlotsAsCapacity(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
 	prepareExcessFlowOwnership(t, config)
 	input, writer := io.Pipe()
@@ -20,13 +20,17 @@ func TestFlowRecoveryFailureNeverEmitsReady(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := Run(ctx, config, newTestLogger(io.Discard), input, output)
-	if err == nil {
-		t.Fatal("recovery failure accepted")
+	if err != nil {
+		t.Fatal(err)
 	}
+	ready := false
 	for _, event := range decodeAllEvents(t, output.Bytes()) {
 		if event.Type == bridgewire.EventReady {
-			t.Fatal("ready emitted before successful recovery")
+			ready = true
 		}
+	}
+	if !ready {
+		t.Fatal("stale slots prevented runtime readiness")
 	}
 	lease, err := acquireRuntimeLease(config.DataDir, testSpawnID)
 	if err != nil {

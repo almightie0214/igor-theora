@@ -20,8 +20,26 @@ export const eventLabel = event => eventLabels.get(event?.Kind) || '진행 기�
 const outcomes = { pass: '검사 통과', fail: '검사 실패', review_passed: '독립 검토 통과', changes_requested: '수정 요청', published: '게시 완료', completed: '완료', success: '성공' };
 export const outcomeLabel = value => outcomes[value] || '판정 미보고';
 
+export function renderOperations(panel, operations = []) {
+  if (!operations.length) return;
+  const region = text('section'); region.className = 'operation-protections'; region.setAttribute('aria-label', '보호 중인 작업과 자원');
+  region.append(text('h4', '보호 중인 작업과 자원'));
+  for (const operation of operations) {
+    const card = text('section'); card.className = 'result-card operation-card';
+    const attempt = operation.Ordinal ? `${operation.Ordinal}번째 시도 · ` : '';
+    card.append(text('h5', `${attempt}${operation.Kind || 'operation'} · ${operation.ID}`));
+    const facts = text('dl');
+    for (const [label, value] of [['상태', operation.State], ['보호 자원', operation.Resource], ['근거', operation.Evidence], ['현재 owner', operation.OwnerState], ['필요한 확인', operation.RequiredConfirmation], ['허용된 다른 행동', (operation.AllowedActions || []).join(', ')]]) {
+      facts.append(text('dt', label), text('dd', value || '미보고'));
+    }
+    card.append(facts); region.append(card);
+  }
+  panel.append(region);
+}
+
 export function renderResults(panel, detail, agent) {
   panel.append(text('h4', '선택한 시도의 변경과 검토 결과'));
+  renderOperations(panel, detail.Operations);
   if (detail.Stop) {
     panel.append(text('h4', '업무 중단'), text('p', detail.Stop.Reason));
     for (const item of detail.Stop.Completed || []) panel.append(text('p', `완료: ${item}`));

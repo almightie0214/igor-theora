@@ -18,16 +18,17 @@ type ExecutionEvent struct {
 }
 
 type RunHistory struct {
-	Stage     string
-	Run       string
-	Task      TaskID
-	Node      NodeID
-	Graph     GraphID
-	Revision  uint64
-	Ordinal   int
-	State     string
-	SlotState string
-	Result    *RunResultObservation
+	Stage      string
+	Run        string
+	Task       TaskID
+	Node       NodeID
+	Graph      GraphID
+	Revision   uint64
+	Ordinal    int
+	State      string
+	SlotState  string
+	Result     *RunResultObservation
+	Operations []OperationProtection
 }
 
 // Public result facts only; claim authority and private checkpoints stay internal.
@@ -105,7 +106,6 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []RunHistory{}
 	for rows.Next() {
 		var item RunHistory
@@ -125,7 +125,21 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	operations, err := queryGoalOperationProtections(ctx, tx, project, goal)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Operations = operations[out[i].Run]
+	}
+	return out, nil
 }
 
 func historyStage(raw []byte, id NodeID) (string, error) {

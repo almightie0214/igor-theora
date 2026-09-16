@@ -89,15 +89,15 @@ func (s *developmentSession) bindWaitingRun(ctx context.Context, q flow.Executio
 	if b.Development != nil {
 		b.Development.Workspace = plan.Workspace
 	}
-	return b, s.reconcileProcessOperations(ctx, q, m)
+	return b, nil
 }
-func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, studio.WorktreeReceipt, *studio.ProcessToolAuthority, error) {
+func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, studio.WorktreeReceipt, *studio.ToolEffectAuthority, error) {
 	m, err := a.resumedRunManifest(ctx, q)
 	if err != nil {
 		return m, studio.WorktreeReceipt{}, nil, err
 	}
 	var w studio.WorktreeReceipt
-	var authority *studio.ProcessToolAuthority
+	var authority *studio.ToolEffectAuthority
 	if b.Development.Stage != flow.DevelopmentReview {
 		if b.Development.Workspace == nil {
 			return m, w, nil, studio.ErrConflict

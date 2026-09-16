@@ -71,7 +71,6 @@ export function taskProgress(goal, task, runtime) {
 const reasonLabels = {
   waiting_dependency: '선행 대기 · 선행 작업의 완료를 기다리세요.',
   dependency_failed: '선행 작업 실패 · 선행 작업 상세에서 복구 근거를 확인하세요.',
-  quarantine_wait: '미정산 실행 대기 · 개발 세션에서 효과를 확인하세요. 확인 전 재실행하지 마세요.',
   upstream_failed: '선행 작업 실패 · 선행 작업 상세에서 복구 근거를 확인하세요.',
   upstream_skipped: '선행 작업 건너뜀 · 작업 구성을 확인하세요.',
   branch_not_selected: '선택되지 않은 경로입니다.',
@@ -140,7 +139,7 @@ export function runDiagnostics(run, studio, goal) {
     })]);
 }
 
-const unsafeCodes = ['effect_unknown', 'slot_quarantined', 'quarantine_wait', 'replay_unsafe'];
+const unsafeCodes = ['effect_unknown', 'slot_quarantined', 'replay_unsafe'];
 const terminalTasks = ['succeeded', 'failed', 'skipped'];
 function uniqueReasons(reasons) {
   const unsafe = reasons.some(code => unsafeCodes.includes(code));

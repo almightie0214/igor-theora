@@ -71,6 +71,49 @@ func TestExecutionOperationParallelRunsSerializeEffects(t *testing.T) {
 	}
 }
 
+func TestExecutionOperationProtectsAlreadyClaimedWriter(t *testing.T) {
+	ctx := context.Background()
+	r, _, c := operationFixture(t)
+	a := claimOperation(t, r, c)
+	c.CommandID = "operation-b"
+	b := claimOperation(t, r, c)
+	if ok, err := r.ReserveExecutionOperation(ctx, a, "process-a", "repo"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := r.ValidateExecutionOperationAvailable(ctx, b, "repo"); !errors.Is(err, ErrOperationProtected) {
+		t.Fatal("already claimed sibling escaped operation protection", err)
+	}
+	if err := r.SettleExecutionOperation(ctx, a, "process-a", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ValidateExecutionOperationAvailable(ctx, b, "repo"); err != nil {
+		t.Fatal("settled operation kept sibling blocked", err)
+	}
+	if ok, err := r.ReserveExecutionOperation(ctx, b, "process-b", "repo"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := r.ValidateExecutionOperationAvailable(ctx, a, "repo"); !errors.Is(err, ErrOperationProtected) {
+		t.Fatal("process reservation did not block existing writer", err)
+	}
+	if err := r.SettleExecutionOperation(ctx, b, "process-b", true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutionOperationRejectsDamagedResourceEvidence(t *testing.T) {
+	ctx := context.Background()
+	r, _, c := operationFixture(t)
+	a := claimOperation(t, r, c)
+	c.CommandID = "operation-b"
+	b := claimOperation(t, r, c)
+	if _, err := r.store.db.Exec(`UPDATE flow_execution_resources SET resources='{' WHERE project=? AND run_id=?`, a.Project, a.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ValidateExecutionOperationAvailable(ctx, b, "repo"); err == nil {
+		t.Fatal("damaged resource evidence failed open")
+	}
+}
+
 func TestExecutionOperationUnknownSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
@@ -97,9 +140,9 @@ func TestExecutionOperationUnknownSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.CommandID = "sibling-after-restart"
-	b := claimOperation(t, reopened, c)
-	if ok, err := reopened.ReserveExecutionOperation(ctx, b, "git", "repo"); ok || err != nil {
-		t.Fatal("unknown effect disappeared after restart", ok, err)
+	blocked, err := reopened.Claim(ctx, c)
+	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
+		t.Fatal("unknown effect disappeared after restart", blocked, err)
 	}
 	forged := a
 	forged.ClaimToken = "different"
@@ -115,9 +158,14 @@ func TestExecutionOperationConflictsWithWholeRunHold(t *testing.T) {
 	if ok, err := r.ReserveExecutionOperation(ctx, a, "git", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
+	c.CommandID = "operation-authority"
+	blocked, err := r.Claim(ctx, c)
+	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
+		t.Fatal("active operation did not protect matching operation authority", blocked, err)
+	}
 	c.CommandID = "static"
 	c.Resources["n-b"] = ExecutionResources{EffectKeys: []string{"repo"}}
-	blocked, err := r.Claim(ctx, c)
+	blocked, err = r.Claim(ctx, c)
 	if err != nil || blocked.Request != nil || blocked.Reason != "resource_wait" {
 		t.Fatal("static hold ignored active operation", blocked, err)
 	}

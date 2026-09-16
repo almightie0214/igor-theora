@@ -249,16 +249,19 @@ func developmentVerdict(output *studio.LoopOutput, binding flow.ReviewBinding) (
 	return v, nil
 }
 
-func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ProcessToolAuthority, error) {
+func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ToolEffectAuthority, error) {
 	stage := b.Development.Stage
 	var m studio.RunManifest
 	var workspace studio.WorktreeReceipt
 	var err error
-	var processAuthority *studio.ProcessToolAuthority
+	var processAuthority *studio.ToolEffectAuthority
 	if q.ResumeExisting {
 		m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
+		if err == nil {
+			return m, workspace, a.bindToolEffectAuthority(q, b, processAuthority), nil
+		}
 		if !errors.Is(err, sql.ErrNoRows) {
-			return m, workspace, processAuthority, err
+			return m, workspace, nil, err
 		}
 	}
 	if stage == flow.DevelopmentReview {
@@ -276,7 +279,29 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 	if err != nil {
 		return m, workspace, processAuthority, err
 	}
-	return m, workspace, processAuthority, nil
+	return m, workspace, a.bindToolEffectAuthority(q, b, processAuthority), nil
+}
+
+func (a *agentRuntime) bindToolEffectAuthority(q flow.ExecutionRequest, b AgentBinding, authority *studio.ToolEffectAuthority) *studio.ToolEffectAuthority {
+	if b.Development.Stage == flow.DevelopmentReview {
+		return authority
+	}
+	if authority == nil {
+		authority = &studio.ToolEffectAuthority{}
+	}
+	repository := b.Development.GitRepository
+	authority.WorkspaceWriteReady = func(ctx context.Context) error {
+		return a.root.flow.ValidateExecutionOperationAvailable(ctx, q, repository)
+	}
+	authority.WithWorkspaceWrite = func(ctx context.Context, id string, execute func() (bool, error)) error {
+		return a.withDevelopmentEffect(ctx, q, repository, "file-"+id, execute)
+	}
+	if authority.Current != nil {
+		authority.WithEffect = func(ctx context.Context, id string, execute func() (bool, error)) error {
+			return a.withDevelopmentEffect(ctx, q, repository, "process-"+id, execute)
+		}
+	}
+	return authority
 }
 
 func (a *agentRuntime) captureDevelopmentFix(ctx context.Context, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {

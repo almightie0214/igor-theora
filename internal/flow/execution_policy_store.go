@@ -83,9 +83,9 @@ func (r Root) QueryExecutionPolicy(ctx context.Context, caller ExecutionPolicyCa
 
 // executionPolicyAdmission is consumed inside the claim transaction,
 // never as an out-of-transaction permission. Global RuntimePolicy capacity and
-// resource checks still apply independently. Project limits count every Goal's
-// active AND quarantined ownership using the existing slot ledger, even when a
-// newly lowered ceiling is below occupancy. Nothing releases or rewrites a slot.
+// resource checks still apply independently. Project limits count current-epoch
+// active ownership; quarantined and stale-epoch slots retain resource evidence
+// without consuming local executor capacity. Nothing releases their resources.
 // The returned immutable revision is the new Run's policy snapshot; it is not a
 // BudgetReference authorizing a refill or a change to retry accounting lineage.
 func executionPolicyAdmission(ctx context.Context, tx *sql.Tx, project ProjectKey) (ExecutionPolicyReceipt, string, error) {
@@ -103,8 +103,16 @@ func loadExecutionPolicyAvailability(ctx context.Context, tx *sql.Tx, project Pr
 		return policy, 0, err
 	}
 	var used int
-	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE project=?`, project).Scan(&used)
+	used, err = activeExecutionSlots(ctx, tx, project, "", 0)
 	return policy, max(0, policy.Limits.Concurrency-used), err
+}
+
+func activeExecutionSlots(ctx context.Context, tx *sql.Tx, project ProjectKey, excludedRun string, epoch int64) (int, error) {
+	var used int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots
+ WHERE state='active' AND epoch=COALESCE(NULLIF(?,0),(SELECT max(epoch) FROM flow_epochs))
+ AND (?='' OR project=?) AND (?='' OR run_id!=?)`, epoch, project, project, excludedRun, excludedRun).Scan(&used)
+	return used, err
 }
 
 func executionPolicyWait(policy ExecutionPolicyReceipt, available int) string {

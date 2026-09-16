@@ -19,19 +19,17 @@ type InvocationTurn struct {
 
 // ConsumeInvocationTurn reads durable HTTP evidence rather than trusting model text
 // or caller-supplied terminal flags. Calls run sequentially through the existing
-// broker journal; replay reads receipts, and interrupted effects remain fenced.
+// broker journal; replay reads completed receipts, while only pending calls pass
+// current authority and effect admission immediately before execution.
 // Production selection/context composition is intentionally not installed here.
 func (s *Store) ConsumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (InvocationTurn, error) {
 	return s.consumeInvocationTurn(ctx, lane, run, dispatch, nil)
 }
 
-func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ProcessToolAuthority) (InvocationTurn, error) {
+func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ToolEffectAuthority) (InvocationTurn, error) {
 	var turn InvocationTurn
 	common, assembled, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
 	if err != nil {
-		return turn, err
-	}
-	if err = s.authorizeInvocationRequest(ctx, lane, run, common.Request); err != nil {
 		return turn, err
 	}
 	private, err := codexContinuationMaterial(common, common.Request.Scope)
@@ -92,9 +90,6 @@ func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run Ag
 	assembled, err := AssembleInvocation(common.Request, common.Events)
 	if err != nil || !reflect.DeepEqual(assembled, common.Result) {
 		return nil, InvocationResult{}, ErrConflict
-	}
-	if err = s.invocationEffectFence(ctx, lane, run, assembled); err != nil {
-		return nil, InvocationResult{}, err
 	}
 	return common, assembled, nil
 }
@@ -166,7 +161,7 @@ func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, in
 	return s.consumeInvocationTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
 }
 
-func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ProcessToolAuthority) (ToolResult, error) {
+func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {
 	result, err := s.lookupToolReceipt(ctx, run, call)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := s.invocationExecutionReady(ctx, LoopCommand{Lane: call.Lane, Run: run}); err != nil {

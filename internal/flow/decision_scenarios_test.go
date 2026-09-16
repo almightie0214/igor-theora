@@ -143,7 +143,6 @@ func TestDecisionParkRetryCapacity(t *testing.T) {
 		{"park", NodeSnapshot{State: NodeParked}, DecisionObservation{Capacity: 1}, GoalParked, "parked"},
 		{"retry", NodeSnapshot{State: NodePending, RetryNotBefore: time.Second}, DecisionObservation{Capacity: 1}, GoalActive, "retry_wait"},
 		{"capacity", NodeSnapshot{State: NodePending}, DecisionObservation{Capacity: 1, ActiveSlots: 1}, GoalActive, "capacity_wait"},
-		{"quarantine", NodeSnapshot{State: NodePending}, DecisionObservation{Capacity: 1, QuarantinedSlots: 1}, GoalParked, "quarantine_wait"},
 		{"active run", NodeSnapshot{State: NodePending, ActiveRun: "run"}, DecisionObservation{Capacity: 1}, GoalActive, "active_run"},
 	}
 	for _, tt := range tests {
@@ -155,6 +154,11 @@ func TestDecisionParkRetryCapacity(t *testing.T) {
 				t.Fatal(d)
 			}
 		})
+	}
+	quarantined := decisionFixture("a")
+	quarantined.Nodes["a"] = NodeSnapshot{State: NodePending}
+	if d := decideTest(t, quarantined, DecisionObservation{Capacity: 1, QuarantinedSlots: 1}); d.Goal != GoalActive || !d.Nodes["a"].Ready {
+		t.Fatal("quarantined resource consumed executor capacity", d)
 	}
 	s := decisionFixture("a", "b")
 	setDecisionEdges(&s, []Edge{{From: "a", To: "b", Kind: RequiresSuccess}}, "b")
