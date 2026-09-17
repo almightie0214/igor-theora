@@ -220,6 +220,11 @@ func (s *developmentSession) bindFreshDevelopment(ctx context.Context, q flow.Ex
 	if b.AdmissionError != nil {
 		return b, b.AdmissionError
 	}
+	if b.Development.Stage == flow.DevelopmentFinalize {
+		// The finalizer consumes the source's exact protected workspace. It
+		// neither allocates nor needs authority over the parent worktree root.
+		return b, nil
+	}
 	if b.Development.Stage == flow.DevelopmentImplement || b.Development.Stage == flow.DevelopmentReview {
 		var err error
 		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)

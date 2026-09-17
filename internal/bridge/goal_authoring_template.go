@@ -11,7 +11,7 @@ func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1},
 		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: defaultDevelopmentMaxRounds}, IntegrationGitTargetKey: target}}
 	policy := flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
-	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{ExecutorKey: "development.conflict-analysis", BudgetReference: "development-conflict-analysis", MaxAnalyses: 3, Retry: policy}
+	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "development.conflict-analysis", BudgetReference: "development-conflict-analysis", MaxAnalyses: 3, Retry: policy}
 	g.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: policy}
 	input := flow.Node{ID: flow.NodeID(id + "-input"), Key: "input", ExecutorKey: "development.input", Policy: &policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {

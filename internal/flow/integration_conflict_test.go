@@ -56,6 +56,10 @@ func TestIntegrationConflictDurableNotification(t *testing.T) {
 		t.Run(map[bool]string{false: "settled", true: "unknown"}[unknown], func(t *testing.T) {
 			r, c := conflictFixture(t, unknown)
 			receipt := settleConflict(t, r, c)
+			generic, err := r.QueryInvestigations(t.Context(), "p")
+			if err != nil || len(generic) != 0 {
+				t.Fatal("conflict consumed by generic investigation", generic, err)
+			}
 			pending, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
 			if err != nil || len(pending) != 1 {
 				t.Fatal(pending, err)

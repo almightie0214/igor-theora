@@ -60,7 +60,14 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err != nil {
 		return d, err
 	}
-	return d, persistPrerequisiteBlock(ctx, tx, q, payload)
+	return d, persistWorkInterruption(ctx, tx, q, payload, digest)
+}
+
+func persistWorkInterruption(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte) error {
+	if c.Prerequisite != nil {
+		return persistPrerequisiteBlock(ctx, tx, q, c)
+	}
+	return persistInvestigationSource(ctx, tx, q, c, digest)
 }
 
 // A durable delay is a duration, not a wall-clock deadline. A new epoch starts

@@ -1,0 +1,283 @@
+//go:build theora_fixture && windows
+
+package bridge
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/crew"
+	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
+)
+
+type investigationTakeover struct {
+	Fault    string
+	Run      string
+	Epoch    int64
+	Token    string
+	AgentRun studio.AgentRunID
+	Result   []byte
+}
+
+func grantInvestigationRead(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	current, err := f.server.runtime.root.crew.QueryCurrent(t.Context(), "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range current.Registry.Agents {
+		a := &current.Registry.Agents[i]
+		if a.Role != crew.RoleConductor {
+			continue
+		}
+		a.Tools.ToolCatalog = append(a.Tools.ToolCatalog, "source.read")
+		a.Tools.Authority.Agent = append(a.Tools.Authority.Agent, "source.read")
+		a.Tools.Scopes.Project = append(a.Tools.Scopes.Project, "source.read")
+		a.Tools.Scopes.RoomVisibility = append(a.Tools.Scopes.RoomVisibility, "source.read")
+		a.Tools.Scopes.Origin = append(a.Tools.Scopes.Origin, "source.read")
+		a.Tools.Scopes.ActiveCapabilities = append(a.Tools.Scopes.ActiveCapabilities, "source.read")
+	}
+	if _, err = f.server.runtime.root.crew.Publish(t.Context(), crew.PublishCommand{Project: current.Project, Command: "investigation-read", ExpectedRevision: current.Revision, Registry: current.Registry, Routes: current.Routes, Contracts: current.Contracts}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func installInvestigationFault(t *testing.T, f *sessionFixture, fault string) {
+	t.Helper()
+	var trigger string
+	switch fault {
+	case "":
+		return
+	case "tool-receipt":
+		trigger = `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id LIKE 'file-%' AND NEW.state='settled' BEGIN SELECT RAISE(ABORT,'lost Tool settlement'); END`
+	case "analysis-result":
+		trigger = `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_runs WHEN NEW.state='succeeded' AND OLD.node_id LIKE '%/investigation/%' BEGIN SELECT RAISE(ABORT,'lost analysis result'); END`
+	case "continuation-result":
+		trigger = `CREATE TRIGGER investigation_fault BEFORE INSERT ON flow_development_handoffs BEGIN SELECT RAISE(ABORT,'lost continuation submission'); END`
+	case "finalize-receipt":
+		trigger = `CREATE TRIGGER investigation_fault BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id='finalize' AND NEW.state='settled' BEGIN SELECT RAISE(ABORT,'lost finalization settlement'); END`
+	default:
+		t.Fatal("unknown fault", fault)
+	}
+	if _, err := f.server.runtime.database.Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if fault == "tool-receipt" || fault == "finalize-receipt" {
+		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER investigation_result_fault BEFORE UPDATE OF result ON flow_runs WHEN EXISTS(SELECT 1 FROM flow_execution_operations o WHERE o.run_id=OLD.id AND o.state!='settled') BEGIN SELECT RAISE(ABORT,'crash before Flow result settlement'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func restartInvestigationAtReceipt(t *testing.T, f *sessionFixture, fault string, model *httptest.Server) investigationTakeover {
+	t.Helper()
+	saved := awaitInvestigationReceipt(t, f, fault)
+	if err := f.server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var peer bytes.Buffer
+	api := f.session.API
+	api.MaestroSession = &peer
+	var err error
+	f.server, f.token, err = StartLocalAPI(context.Background(), f.config, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), model.Client(), model.URL}})
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
+	if _, err = f.server.runtime.database.Exec(`DROP TRIGGER investigation_fault`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.server.runtime.database.Exec(`DROP TRIGGER IF EXISTS investigation_result_fault`); err != nil {
+		t.Fatal(err)
+	}
+	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
+	return saved
+}
+
+func assertInvestigationTakeover(t *testing.T, f *sessionFixture, saved investigationTakeover) {
+	t.Helper()
+	var epoch int64
+	var token, state string
+	if err := f.server.runtime.database.QueryRow(`SELECT epoch,claim_token,state FROM flow_runs WHERE id=?`, saved.Run).Scan(&epoch, &token, &state); err != nil {
+		t.Fatal(err)
+	}
+	expectedState := "succeeded"
+	if saved.Fault == "tool-receipt" {
+		expectedState = "suspended"
+	}
+	if epoch <= saved.Epoch || token == saved.Token || state != expectedState {
+		t.Fatalf("same Run takeover missing: %+v -> %d %s %s", saved, epoch, token, state)
+	}
+	if len(saved.Result) != 0 {
+		var result []byte
+		if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, saved.AgentRun).Scan(&result); err != nil || !bytes.Equal(result, saved.Result) {
+			t.Fatal("owner result/usage rewritten", err)
+		}
+	}
+	if saved.Fault == "tool-receipt" {
+		var reason string
+		if err := f.server.runtime.database.QueryRow(`SELECT json_extract(result,'$.Reason') FROM flow_runs WHERE id=?`, saved.Run).Scan(&reason); err != nil || reason != "work_blocked" {
+			t.Fatal("source stop not preserved", reason, err)
+		}
+	}
+	if saved.Fault == "tool-receipt" || saved.Fault == "finalize-receipt" {
+		assertInvestigationReconciliationOrder(t, f, saved, epoch)
+	}
+}
+
+func assertInvestigationReconciliationOrder(t *testing.T, f *sessionFixture, saved investigationTakeover, epoch int64) {
+	t.Helper()
+	var confirmation, claim int64
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Operation.ID') IS NOT NULL AND json_extract(evidence,'$.Receipt') IS NOT NULL`, saved.Run).Scan(&confirmation); err != nil {
+		t.Fatal("missing exact owner reconciliation receipt", err)
+	}
+	if err := f.server.runtime.database.QueryRow(`SELECT min(sequence) FROM flow_events WHERE run_id=? AND json_extract(evidence,'$.Request.Epoch')=?`, saved.Run, epoch).Scan(&claim); err != nil {
+		t.Fatal("missing takeover claim", err)
+	}
+	if confirmation >= claim {
+		t.Fatal("claim preceded exact receipt reconciliation", confirmation, claim)
+	}
+}
+
+func assertInvestigationProduct(t *testing.T, f *sessionFixture, calls map[string]int) {
+	t.Helper()
+	items, err := f.server.runtime.root.flow.QueryInvestigations(t.Context(), "project")
+	if err != nil || len(items) != 1 || items[0].Decision == nil || !items[0].Decision.Resumed {
+		t.Fatal(items, err)
+	}
+	item := items[0]
+	before, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", item.Source.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", item.Source.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", state.Nodes[item.Source.Node].LatestRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Admission.Lane != after.Admission.Lane || before.Admission.CrewDigest != after.Admission.CrewDigest || before.Admission.Execution.Workspace != after.Admission.Execution.Workspace || after.Admission.Budget.PreviousRun != before.ID {
+		t.Fatal("source lineage lost")
+	}
+	assertInvestigationFiles(t, f, after.Admission.Execution.Workspace)
+	assertInvestigationModelCounts(t, calls)
+	if state.Tasks[item.Source.Task] != flow.TaskSucceeded {
+		t.Fatal("original work not succeeded")
+	}
+}
+
+func awaitInvestigationReceipt(t *testing.T, f *sessionFixture, fault string) investigationTakeover {
+	var saved investigationTakeover
+	deadline := time.Now().Add(35 * time.Second)
+	for time.Now().Before(deadline) {
+		var run string
+		queries := map[string]string{
+			"tool-receipt":        `SELECT run_id FROM flow_execution_operations WHERE operation_id LIKE 'file-%' AND state!='settled' LIMIT 1`,
+			"analysis-result":     `SELECT id FROM flow_runs WHERE node_id LIKE '%/investigation/%' AND state!='succeeded' LIMIT 1`,
+			"continuation-result": `SELECT source_node_run FROM studio_implementation_submissions LIMIT 1`,
+			"finalize-receipt":    `SELECT o.run_id FROM flow_execution_operations o JOIN studio_implementation_finalizations f ON f.finalization_run=o.run_id AND f.state='completed' WHERE o.operation_id='finalize' AND o.state!='settled' LIMIT 1`,
+		}
+		_ = f.server.runtime.database.QueryRow(queries[fault]).Scan(&run)
+		if run != "" && f.server.development.observe().Active == 0 {
+			if err := f.server.runtime.database.QueryRow(`SELECT id,epoch,claim_token FROM flow_runs WHERE id=?`, run).Scan(&saved.Run, &saved.Epoch, &saved.Token); err != nil {
+				t.Fatal(err)
+			}
+			m, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", run)
+			if err == nil {
+				saved.AgentRun = m.ID
+				_ = f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&saved.Result)
+			}
+			if fault == "analysis-result" && len(saved.Result) == 0 {
+				saved = investigationTakeover{}
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
+			if fault == "tool-receipt" {
+				var count int
+				if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, saved.AgentRun).Scan(&count); err != nil || count == 0 {
+					saved = investigationTakeover{}
+					time.Sleep(25 * time.Millisecond)
+					continue
+				}
+				saved.Result = nil // Remaining work is expected to advance after this Tool.
+			}
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if saved.Run == "" {
+		t.Fatalf("owner receipt boundary not reached: %s %+v", fault, f.server.development.observe())
+	}
+	saved.Fault = fault
+	return saved
+}
+
+func assertInvestigationFiles(t *testing.T, f *sessionFixture, workspace string) {
+	for _, name := range []string{"partial.txt", "resolved.txt"} {
+		raw, err := os.ReadFile(filepath.Join(workspace, name))
+		if err != nil || string(raw) != "retained work\n" {
+			t.Fatal(name, string(raw), err)
+		}
+		head := strings.TrimSpace(developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef))
+		if !strings.Contains(developmentGit(t, f.target.GitRepository, "show", head+":"+name), "retained work") {
+			t.Fatal("target missing", name)
+		}
+	}
+}
+
+func assertInvestigationModelCounts(t *testing.T, calls map[string]int) {
+	if calls["source"] != 2 || calls["continuation"] != 2 {
+		t.Fatal("model repeated", calls)
+	}
+	if calls["analysis"] != calls["expected-analysis"] {
+		t.Fatal("analysis model repeated", calls)
+	}
+}
+
+func wakeInvestigationFixture(t *testing.T, f *sessionFixture, kind string) bool {
+	t.Helper()
+	if kind != "observe" && kind != "investigation-stop" {
+		return false
+	}
+	items, err := f.server.runtime.root.flow.QueryInvestigations(t.Context(), "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		return false
+	}
+	item := items[0]
+	if kind == "observe" && (item.Decision == nil || item.Decision.Action != "observe") {
+		return false
+	}
+	if kind == "investigation-stop" && item.Wait == nil {
+		return false
+	}
+	if item.WakeReady {
+		t.Fatal("wait woke without a changed observation")
+	}
+	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", item.Source.Goal)
+	if err != nil || state.Snapshot.Nodes[item.Source.Node].State != flow.NodeParked {
+		t.Fatal("source resumed during investigation wait", err)
+	}
+	var current flow.ExecutionControlQuery
+	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &current)
+	c := flow.SetExecutionPausedCommand{Project: "project", CommandID: "investigation-observe-pause", ExpectedRevision: current.Control.Revision, ExpectedScopeRevision: current.ScopeRevision, Paused: true, Reason: "fixture owner observation changed"}
+	var receipt flow.ExecutionControlReceipt
+	f.api(t, "/api/flow/control", c, &receipt)
+	c.CommandID, c.ExpectedRevision, c.Paused = "investigation-observe-unpause", receipt.Revision, false
+	f.api(t, "/api/flow/control", c, nil)
+	return true
+}

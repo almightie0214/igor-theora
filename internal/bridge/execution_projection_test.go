@@ -370,3 +370,13 @@ func TestWorkerBriefingRetainsPriorOwnerRevisions(t *testing.T) {
 		t.Fatal(revisions)
 	}
 }
+
+func TestInvestigationProjectionPreservesInterruptionOwner(t *testing.T) {
+	original := BriefingInterruption{Cause: "effect_unknown", Owner: "studio_effect_owner", NextAction: "confirm_exact_effect_receipt", Detail: "original owner evidence", Reported: &flow.PublicWorkStop{Reason: "worker report"}}
+	brief := ExecutionBriefing{Task: "t", Run: "source", Interruptions: []BriefingInterruption{original}}
+	observations := []MaestroObservation{{Goal: "g", Task: "t", Source: "source", Identity: "investigation/source", AnalysisNode: "analysis"}}
+	addRecoveryBriefing(&brief, ProjectionPart[[]MaestroObservation]{Status: "ok", Data: &observations}, "g")
+	if !brief.Recovery.Linked || !reflect.DeepEqual(brief.Interruptions, []BriefingInterruption{original}) {
+		t.Fatal("recovery replaced owner evidence", brief)
+	}
+}

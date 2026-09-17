@@ -10,6 +10,9 @@ func WorkToolNames(ceiling []string, kind string, process bool) []string {
 	}
 	var out []string
 	for _, tool := range nativeToolDefinitions(ceiling) {
+		if kind == "investigation" && tool.Name != "source.read" {
+			continue
+		}
 		if tool.Name == "process.run" && !process {
 			continue
 		}

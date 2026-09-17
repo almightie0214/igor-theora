@@ -3,6 +3,7 @@ package bridge
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -42,6 +43,9 @@ func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentC
 	var goal flow.GoalID
 	var task flow.TaskID
 	switch {
+	case node.Investigation != nil:
+		material = node.Investigation
+		project, goal, task = node.Investigation.Source.Project, node.Investigation.Source.Goal, node.Investigation.Source.Task
 	case node.ConflictAnalysis != nil:
 		material = node.ConflictAnalysis
 		project, goal, task = node.ConflictAnalysis.Source.Project, node.ConflictAnalysis.Source.Goal, node.ConflictAnalysis.Source.Task
@@ -64,6 +68,13 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 		return AgentBinding{}, err
 	}
 	execution := studio.ExecutionScope{Workspace: paths.Scratch, Scratch: paths.Scratch}
+	if node.Investigation != nil {
+		// Read-only investigation gets a separate scratch allocation so a
+		// protected source workspace/scratch cannot create a recovery deadlock.
+		id := sha256.Sum256([]byte(node.ID))
+		execution.Scratch = paths.Scratch + fmt.Sprintf("-investigation-%x", id[:8])
+		execution.Workspace = execution.Scratch
+	}
 	raw, err := json.Marshal(struct {
 		Project   crew.ProjectKey
 		Goal      flow.GoalID
@@ -88,6 +99,9 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 }
 
 func analysisBindingMaterial(node flow.Node, g flow.ExecutionGraph) (any, flow.ProjectKey, flow.GoalID, flow.TaskID, string) {
+	if m := node.Investigation; m != nil && g.Development != nil && g.Development.ConflictAnalysis != nil {
+		return m, m.Source.Project, m.Source.Goal, m.Source.Task, g.Development.ConflictAnalysis.BudgetReference
+	}
 	if m := node.ConflictAnalysis; m != nil {
 		return m, m.Source.Project, m.Source.Goal, m.Source.Task, m.BudgetReference
 	}

@@ -73,8 +73,8 @@ Skill Author
 ```
 
 모든 Role을 처음부터 구현하지 않는다. 초기 self-hosting에는 Implementer, Reviewer, Fixer와 B6의 integration conflict를 다루는 최소 Maestro Conductor가 필요하다. 사용자 Design Room의 Facilitator와 일반 incident 역할 확장은 각각 C3/C4에서 연결한다.
-현재 Conductor의 좁은 conflict·같은 Task prerequisite 계약은 [역할 원문](../roles/maestro-conductor/agent.md)을
-따른다. 이번 재설계의 일반 Conductor 연결 시점은 #351이며 현재 역할에 그 권한을 미리 주입하지 않는다.
+현재 Conductor의 conflict·같은 Task prerequisite·일반 업무 중단 조사 계약은 [역할 원문](../roles/maestro-conductor/agent.md)을
+따른다. 일반 조사는 Flow의 승인된 실행 정책과 같은 scheduler를 사용하며, 입력 원문 조회는 Crew가 허용한 `source.read`로 한정한다.
 
 독립 Reviewer는 Flow가 정식 Review Node에 배정하는 Agent이며 Implementer의 sub-agent가 아니다. 회사의 증원 승인·Coordinator 판단·재위임은 [B7 이후 위임 확장](agent-staffing-and-delegation.md)으로 분리한다. 해당 기능 없이도 bootstrap의 독립 review와 병렬 Task 실행은 제공한다.
 

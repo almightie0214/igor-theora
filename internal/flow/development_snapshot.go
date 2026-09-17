@@ -9,7 +9,7 @@ import (
 func validateDevelopmentInitial(b GoalBundle) error {
 	for _, task := range b.Tasks {
 		for _, node := range task.Graph.Nodes {
-			if node.ConflictAnalysis != nil || node.ConflictRepair != nil || node.ReviewTriage != nil || node.PrerequisiteAnalysis != nil || node.PrerequisiteWork != nil || node.PrerequisiteContinuation != nil {
+			if node.Investigation != nil || node.InvestigationContinuation != nil || node.ConflictAnalysis != nil || node.ConflictRepair != nil || node.ReviewTriage != nil || node.PrerequisiteAnalysis != nil || node.PrerequisiteWork != nil || node.PrerequisiteContinuation != nil {
 				return ErrConflictAnalysis
 			}
 		}

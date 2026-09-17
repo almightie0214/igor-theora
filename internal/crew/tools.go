@@ -85,7 +85,7 @@ func toolAllowed(id ToolID, role RoleID, a ToolAuthority, s ToolScopes) bool {
 	}
 	// Bootstrap Conductor proposes repairs; even broader configured grants cannot
 	// turn diagnosis into source writes, review approval or Graph mutation.
-	if role == RoleConductor && !slices.Contains([]ToolID{"incident.read", "workspace.read", "workspace.diff", "repair.propose"}, id) {
+	if role == RoleConductor && !slices.Contains([]ToolID{"incident.read", "source.read", "workspace.read", "workspace.diff", "repair.propose"}, id) {
 		return false
 	}
 	if slices.Contains(a.Deny, id) || slices.Contains(s.Deny, id) {
