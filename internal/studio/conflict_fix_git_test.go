@@ -33,6 +33,9 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 	terminal.Run, terminal.ManifestDigest, terminal.Outcome = old.ID, old.Digest, "submitted"
 	terminal.Progress = ProgressCheckpoint{Report: "private resolver context"}
 	terminal.Budget.InputTokens = 123
+	if err = s.recordBudget(ctx, old.ID, *terminal.Budget); err != nil {
+		t.Fatal(err)
+	}
 	terminal.Budget.Checkpoint, terminal.Budget.CheckpointRun = terminal.Progress, old.ID
 	if err = s.saveLoop(ctx, &terminal); err != nil {
 		t.Fatal(err)
@@ -52,9 +55,9 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 		next.Material.Inputs[name] = InputMaterial{Binding: json.RawMessage(`{}`), Payload: payload, Digest: sha256.Sum256(payload)}
 	}
 	next.Inputs = json.RawMessage(`{"implementation":{},"assignment":{}}`)
-	lineage := map[string]any{"Project": next.Project, "Goal": next.Goal, "Task": next.Task, "SourceRun": "analysis", "PreviousRun": old.ID, "PreviousNodeRun": q.RunID, "ImplementationDigest": sha256.Sum256(raw)}
+	lineage := map[string]any{"Project": next.Project, "Goal": next.Goal, "Task": next.Task, "SourceRun": "analysis", "PreviousRun": old.ID, "PreviousNodeRun": q.RunID, "FinalizationNodeRun": q.RunID, "ImplementationDigest": sha256.Sum256(raw)}
 	next.Material.Node, _ = json.Marshal(map[string]any{"ID": next.Node, "ConflictRepair": map[string]any{"Command": map[string]any{"Project": next.Project, "Goal": next.Goal, "Task": next.Task, "Action": mode, "AnalysisRun": "analysis", "Digest": [32]byte{9}, "ProposalDigest": sha256.Sum256(proposal), "Assignment": map[string]any{"Mode": mode, "Lineage": lineage}}, "Implementation": json.RawMessage(`{}`), "ImplementationDigest": sha256.Sum256(raw)}})
-	return s, ConflictFixCommand{Fix: FixCommand{Request: next, Crew: admission.Crew, Budget: admission.Budget, Execution: admission.Execution, PreviousLane: old.Admission.Lane}}, old, terminal
+	return s, ConflictFixCommand{Fix: FixCommand{Request: next, Crew: admission.Crew, Budget: admission.Budget, Execution: admission.Execution, PreviousLane: old.Admission.Lane}, SourceAgentRun: old.ID, Finalization: ImplementationFinalization{Node: next.Node, RunID: next.RunID, Epoch: next.Epoch}}, old, terminal
 }
 
 func TestConflictFixActualResolutionAndFreshCandidate(t *testing.T) {
@@ -110,9 +113,10 @@ func assertConflictAdmission(t *testing.T, s *Store, c ConflictFixCommand, old R
 	}
 	next, _, err := s.beginLoop(ctx, LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
 	if err != nil || next.Budget.InputTokens != 123 {
-		t.Fatal("budget reset", err)
+		t.Fatal("budget reset", next.Budget, err)
 	}
 	next.Run, next.ManifestDigest, next.Outcome = m.ID, m.Digest, "parked"
+	next.Progress = ProgressCheckpoint{Step: 1, Report: "repair checkpoint"}
 	if err = s.saveLoop(ctx, &next); err != nil {
 		t.Fatal(err)
 	}

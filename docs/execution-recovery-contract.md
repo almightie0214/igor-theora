@@ -19,7 +19,7 @@ RecoveryManager, runner, scheduler, checkpoint store, 범용 DSL 또는 내부 �
 | 기존 same-Run 재개·호출 확인·late settlement | [execution-resume](execution-resume.md). 이 문서의 효과 분리·중단 계약은 그 기존 owner 경로를 확장하며 새 replay engine을 만들지 않는다. |
 | 배정·WorkRequirement·WorkSession·workspace 승계 | [work-session](work-session.md). briefing은 이 원본·projection을 연결하며 복제하지 않는다. |
 | Watchdog와 Conductor의 의미적 복구 권한 | [maestro](maestro.md). 일반 실행 연결과 prerequisite/conflict의 지휘 전환 시점은 이 문서 §6이다. |
-| Role의 현재 자연어/출력 계약 | [Implementer](../roles/implementer/agent.md), [Fixer](../roles/fixer/agent.md), [Reviewer](../roles/reviewer/agent.md), [Conductor](../roles/maestro-conductor/agent.md). 공통 제출/중단은 [Studio 제출 처리](../internal/studio/submission_processing.go)와 Flow stop projection에 연결한다. finalization reference 공급은 #350, 일반 Conductor 입력은 #351에서 source·Role·fixture와 함께 바꾼다. |
+| Role의 현재 자연어/출력 계약 | [Implementer](../roles/implementer/agent.md), [Fixer](../roles/fixer/agent.md), [Reviewer](../roles/reviewer/agent.md), [Conductor](../roles/maestro-conductor/agent.md). 공통 제출/중단은 [Studio 제출 처리](../internal/studio/submission_processing.go)와 Flow stop projection에 연결한다. 구현 reference는 모델 제출 뒤 `finalize_implementation`이 발급하며, 일반 Conductor 입력은 #351에서 source·Role·fixture와 함께 바꾼다. |
 | 비용·감독·progress | [agent-run-budget](agent-run-budget.md). [Budget Conductor](../roles/budget-conductor/agent.md)의 독립 assessment와 worker checkpoint를 혼동하지 않는다. 같은 budget 원본을 승계한다. |
 | domain별 보존할 acceptance | [prerequisite](flow-prerequisite-recovery.md), [conflict](flow-conflict-repair.md), [publish](integration-publish.md), [reservation settlement](integration-reservation-settlement.md). domain 제약을 없애는 것이 아니라 절차 정의의 owner를 옮긴다. |
 
@@ -135,8 +135,7 @@ Review/Fix round를 증가시키지 않지만 실제 추가 모델·프로세스
 
 ### 3.5 모델 제출과 산출물 확정
 
-목표 경로는 `모델 작업 제출 → 비모델 산출물 확정 → Flow 수락 → Prepare/Gate/독립 Review/Publish`다.
-#350 전까지 현재 capture 소비자를 유지하며 #343에서 Node/API를 추가하지 않는다.
+현재 경로는 `모델 작업 제출 → finalize_implementation 비모델 산출물 확정 → Flow 수락 → Prepare/Gate/독립 Review/Publish`다.
 
 finalization은 같은 workflow의 비모델 업무다. 모델의 원 Run/응답/제출 digest와 별도 finalizer
 Node/operation 및 receipt를 연결한다. 구현 reference를 모델에게 미리 요구하는 순환을 제거한다.
@@ -189,7 +188,7 @@ non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next ad
 | [work_requirement.go](../internal/flow/work_requirement.go) builder/`QueryWorkRequirement`, [work_session.go](../internal/studio/work_session.go) `WorkSession`/`WorkSessionWorkspace`, [execution_projection.go](../internal/bridge/execution_projection.go), [agent_briefing.go](../internal/bridge/agent_briefing.go) | detached Flow projection, 원 Role/배정, Studio exact lineage/allocation·Git 검증 | owner briefing이 기존 query의 reference/digest·관측 시각을 Run별로 조합하고 exact Agent context에도 evidence-only로 공급. Bridge/UI의 중복 checkpoint·budget store 또는 별도 preparation truth를 만들지 않음 |
 | [failure_policy.go](../internal/flow/failure_policy.go) `decideFailure`/`decideWorkRetry` | normalized evidence 기반 순수 결정, settled와 replay permission의 분리. quarantined/stale slot resource는 보존하되 현재 executor capacity와 분리 | #347의 현재 경로; provider 오류 문자열 목록이나 모든 중단의 quarantine 일반화를 추가하지 않음 |
 | [development.go](../internal/flow/development.go) `developmentDefinition`, [development_workflow.go](../internal/flow/development_workflow.go) `CompleteDevelopment*Result`/`DevelopmentWorkflowApplication` | 정상 stage·Role·입출력·outcome 의미와 다음 Graph 변경 계획을 한 workflow 경계에서 생성 | Bridge의 `developmentVerdict`와 expansion input binding 계산은 제거했다. [development_model.go](../internal/bridge/development_model.go)는 Crew/Studio admission, exact Review packet·candidate binding과 typed 결과 전달만 담당 |
-| 같은 파일 `captureDevelopmentModel`/`captureDevelopmentFix`/`captureModelImplementation` | Studio commit/capture executor, origin provenance와 현재 lease 분리 | #350에서 모델 실행 안의 commit/capture 연쇄를 비모델 확정 단계로 대체. #349에서는 아직 이 기능을 끊지 않음 |
+| [development_model.go](../internal/bridge/development_model.go) 모델 제출 seal과 [development_deterministic.go](../internal/bridge/development_deterministic.go) `developmentFinalize` | Studio commit/capture executor, source AgentRun과 finalization NodeRun provenance, 현재 lease 분리 | 모델 실행 안의 commit/capture 연쇄는 제거했다. 모델 Node는 submission만 만들고 일반 비모델 Node가 확정한다. |
 | [incident/process_peer.go](../internal/maestro/incident/process_peer.go) `RunProcessPeer`/`reconcileProcessPeer` | process 세대별 인증된 peer 연결, 관측 오류와 Watchdog restart 구별 | #351 일반 source 연결; prerequisite/conflict별 reconcile dispatch는 각각 #352/#353에서 제거. 일반 경로가 미전환 source를 중복 소비하지 않음 |
 | [incident/prerequisite.go](../internal/maestro/incident/prerequisite.go) `reconcilePrerequisite`/`decidePrerequisite`/`sealPrerequisite`, [prerequisite_result.go](../internal/bridge/prerequisite_result.go) `capturePrerequisiteAnalysis` | 원 B·accepted proposal·봉인 command/receipt와 설계 근거 | #352에서 Maestro의 analysis→seal→apply→release·Node ID/revision 예상, Bridge의 해석/재교정 절차를 workflow로 이동·삭제 |
 | [prerequisite_apply.go](../internal/flow/prerequisite_apply.go) `ApplyPrerequisite`/`applyPrerequisiteGraph`/`buildPrerequisiteGraph` | exact receipt 우선, intent/revision/effect/port 검증, Graph+projection+receipt 원자성, B input에 C만 추가 | #352에서 업무 정의는 workflow 한 곳, kernel은 검증·write. 별도 release 지휘가 아니라 dependency 충족이 실행을 결정 |

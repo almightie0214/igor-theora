@@ -45,11 +45,6 @@ func assertConflictParkResume(t *testing.T, s *Store, c ConflictFixCommand, m Ru
 	if err := json.Unmarshal(raw, &parked); err != nil {
 		t.Fatal(err)
 	}
-	parked.Run, parked.ManifestDigest, parked.Outcome = m.ID, m.Digest, "parked"
-	parked.Progress = ProgressCheckpoint{Step: 1, Report: "repair checkpoint"}
-	if err := s.saveLoop(ctx, &parked); err != nil {
-		t.Fatal(err)
-	}
 	c.Fix.Request.ContinuationRun = c.Fix.Request.RunID
 	c.Fix.Request.RunID = "resumed-fix"
 	c.Fix.Request.Checkpoint, _ = json.Marshal(parked.Progress)

@@ -28,7 +28,7 @@ func siblingDevelopmentFixture(t *testing.T) (Root, []SettleCommand) {
 		if err != nil || claim.Request == nil || claim.Request.Node != id {
 			t.Fatalf("%s: %+v %v", id, claim, err)
 		}
-		results = append(results, developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentImplemented, "result-"+string(id)))
+		results = append(results, developmentStageResult(*claim.Request, DevelopmentImplement, DevelopmentSubmitted, "result-"+string(id)))
 	}
 	return r, results
 }
@@ -40,8 +40,11 @@ func siblingImplementationBundle() GoalBundle {
 	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "opaque", Policy: *g.Nodes[0].Policy})
 	id := NodeID(DevelopmentImplement)
 	n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: id, Stage: DevelopmentImplement})
-	g.Nodes = append(g.Nodes, n)
+	finalizeID := NodeID(DevelopmentFinalize)
+	finalize := developmentNodeFor(*g, DevelopmentExpansionNode{ID: finalizeID, Stage: DevelopmentFinalize})
+	g.Nodes = append(g.Nodes, n, finalize)
 	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: id, Stage: DevelopmentImplement, Round: 1, BranchID: "main"})
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: finalizeID, Stage: DevelopmentFinalize, Round: 1, BranchID: "main"})
 	for i := range g.Nodes {
 		if g.Nodes[i].ID != "seed" && g.Nodes[i].ID != id {
 			g.Nodes[i].Key = NodeKey("zz-" + string(g.Nodes[i].Key))
@@ -49,13 +52,17 @@ func siblingImplementationBundle() GoalBundle {
 	}
 	for i := range g.Edges {
 		if g.Edges[i].Input == "implementation" {
-			g.Edges[i].From = id
+			g.Edges[i].From = finalizeID
 		}
 	}
 	for _, port := range n.Inputs {
 		g.Edges = append(g.Edges, Edge{From: "seed", To: id, Kind: Consumes, Output: port.Name, Input: port.Name})
 	}
-	g.Edges = append(g.Edges, Edge{From: id, To: NodeID(DevelopmentPrepare), Kind: OnOutcome, Outcome: string(DevelopmentImplemented)})
+	g.Edges = append(g.Edges,
+		Edge{From: id, To: finalizeID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		Edge{From: id, To: finalizeID, Kind: Consumes, Output: "submission", Input: "submission"},
+		Edge{From: finalizeID, To: NodeID(DevelopmentPrepare), Kind: OnOutcome, Outcome: string(DevelopmentFinalized)},
+	)
 	for _, original := range append([]Node{}, g.Nodes[1:]...) {
 		original.ID, original.Key = NodeID("sibling-"+string(original.ID)), NodeKey("sibling-"+string(original.Key))
 		g.Nodes = append(g.Nodes, original)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -175,7 +176,8 @@ func pathContains(parent, child string) bool {
 
 func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT resources,0 FROM flow_execution_resources
- UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations WHERE state!='settled'`)
+	 UNION ALL SELECT resources,0 FROM flow_development_handoffs WHERE claimed_run IS NULL
+	 UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations WHERE state!='settled'`)
 	if err != nil {
 		return nil, err
 	}
@@ -200,27 +202,64 @@ func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResourc
 	return held, rows.Err()
 }
 
-func selectResourceReady(ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, bool, error) {
-	// An explicit map must cover every ready candidate: omission cannot silently
-	// grant an unscoped claim. Nil preserves existing resource-free executors.
+func selectClaimResource(ctx context.Context, tx *sql.Tx, project ProjectKey, bundle GoalBundle, ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, *ExecutionHandoff, bool, error) {
 	for _, node := range ready {
-		if _, ok := scopes[node.Node]; scopes != nil && !ok {
-			return NodeDecision{}, false, invalid(InvalidScope, "resources", "missing ready Node scope")
+		scope, ok := scopes[node.Node]
+		if scopes != nil && !ok {
+			return NodeDecision{}, nil, false, invalid(InvalidScope, "resources", "missing ready Node scope")
 		}
-	}
-	for _, node := range ready {
+		binding, bound := developmentBinding(lineageTask(bundle, node.Task).Graph, node.Node)
+		stage := DevelopmentStage("")
+		if bound && !binding.Retired {
+			stage = binding.Stage
+		}
+		var handoff *ExecutionHandoff
+		var handoffScope ExecutionResources
+		var found bool
+		if stage == DevelopmentFinalize {
+			var err error
+			handoff, handoffScope, found, err = loadDevelopmentHandoff(ctx, tx, project, node.Task, node.Node)
+			if err != nil {
+				return NodeDecision{}, nil, false, err
+			}
+		}
+		if stage == DevelopmentFinalize && !found {
+			continue
+		}
+		if found {
+			scope = handoffScope
+			handoff.Resources = handoffScope
+		}
+		candidateHeld := held
+		if found {
+			candidateHeld = removeResourceHold(held, handoffScope)
+		}
 		blocked := false
-		for _, scope := range held {
-			if resourceScopesConflict(scopes[node.Node], scope) {
+		for _, existing := range candidateHeld {
+			if resourceScopesConflict(scope, existing) {
 				blocked = true
 				break
 			}
 		}
 		if !blocked {
-			return node, true, nil
+			return node, handoff, true, nil
 		}
 	}
-	return NodeDecision{}, false, nil
+	return NodeDecision{}, nil, false, nil
+}
+
+func removeResourceHold(held []ExecutionResources, wanted ExecutionResources) []ExecutionResources {
+	out := make([]ExecutionResources, 0, len(held))
+	removed := false
+	wanted.OperationKeys = nil
+	for _, scope := range held {
+		if !removed && reflect.DeepEqual(scope, wanted) {
+			removed = true
+			continue
+		}
+		out = append(out, scope)
+	}
+	return out
 }
 
 // ValidateExecutionResources verifies the exact current claim and its physical

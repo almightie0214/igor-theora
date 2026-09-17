@@ -97,11 +97,7 @@ func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRe
 		return m, studio.WorktreeReceipt{}, nil, err
 	}
 	var w studio.WorktreeReceipt
-	var authority *studio.ToolEffectAuthority
 	if b.Development.Stage != flow.DevelopmentReview {
-		if b.Development.Workspace == nil {
-			return m, w, nil, studio.ErrConflict
-		}
 		plan, planErr := a.store.PlanAdmittedWorkspace(ctx, m, b.Development.GitRepository)
 		if planErr != nil || plan.Workspace == nil {
 			return m, w, nil, errors.Join(studio.ErrConflict, planErr)
@@ -110,12 +106,6 @@ func (a *agentRuntime) resumedModelScope(ctx context.Context, q flow.ExecutionRe
 			return m, w, nil, err
 		}
 		w = *plan.Workspace
-		if b.ProcessTools {
-			if b.BindProcess == nil {
-				return m, w, nil, studio.ErrProcessAuthority
-			}
-			_, authority, err = b.BindProcess(ctx, w, m.Admission.Execution, b.Crew)
-		}
 	}
-	return m, w, authority, err
+	return m, w, nil, nil
 }

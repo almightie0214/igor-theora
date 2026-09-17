@@ -19,7 +19,7 @@ func (r Root) ReadFixAssignment(ctx context.Context, q ExecutionRequest) (FixAss
 	if err != nil {
 		return a, err
 	}
-	if a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.PreviousNodeRun != material.Inputs["implementation"].Binding.ProducerRun || a.Lineage.ImplementationDigest != material.Inputs["implementation"].Digest {
+	if a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationNodeRun != material.Inputs["implementation"].Binding.ProducerRun || a.Lineage.ImplementationDigest != material.Inputs["implementation"].Digest {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {

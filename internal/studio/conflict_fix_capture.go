@@ -5,7 +5,7 @@ import "context"
 // CaptureAdmittedConflictImplementation binds production capture to the actual
 // completed Studio Run; a caller cannot substitute a different manifest or use
 // a proposal as a Review result. Git provenance and lease checks remain shared.
-func (s *Store) CaptureAdmittedConflictImplementation(ctx context.Context, m RunManifest, w WorktreeReceipt, commit string, lease WorktreeLeasePort) (ImplementationReference, error) {
+func (s *Store) CaptureAdmittedConflictImplementation(ctx context.Context, m RunManifest, w WorktreeReceipt, implementation ImplementationCommand, lease WorktreeLeasePort) (ImplementationReference, error) {
 	current, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -36,6 +36,6 @@ func (s *Store) CaptureAdmittedConflictImplementation(ctx context.Context, m Run
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	command := ConflictFixCommand{Fix: FixCommand{Request: q, Crew: crew, Budget: current.Admission.Budget, Execution: current.Admission.Execution, PreviousLane: previous.Admission.Lane}, Workspace: w, Lease: lease}
-	return CaptureConflictImplementation(ctx, command, commit)
+	command := ConflictFixCommand{Fix: FixCommand{Request: q, Crew: crew, Budget: current.Admission.Budget, Execution: current.Admission.Execution, PreviousLane: previous.Admission.Lane}, Workspace: w, Lease: lease, SourceAgentRun: implementation.SourceAgentRun, Finalization: implementation.Finalization}
+	return captureConflictImplementation(ctx, command, implementation)
 }

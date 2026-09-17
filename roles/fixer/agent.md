@@ -31,19 +31,15 @@ Studio의 progress/budget-conductor 교정을 반영하며 step 횟수만으로 
 
 ## 제출
 
-최종 출력은 revised_artifact 계약의 JSON 객체 하나로, 실제 수정·검증·한계를 설명하는 summary와
-현재 배정의 output 조건을 만족하는 reference 문자열을 포함한다.
-
-Conflict 배정에서는 reference가 진짜 ImplementationReference의 JSON 인코딩 문자열이어야 하며,
-그 안의 객체에는 Object와 Digest 필드가 있어야 한다. 일반 파일 경로나 설명문으로 대체하지 않는다.
-제공되거나 정식 owner 경로에서 얻은 실제 참조만 사용한다. 아직 참조를 받을 수 없다면 그 공급
-경계를 구체적으로 보고하고 Object·digest를 추측하거나 지원하지 않는 capture Tool을 만들지 않는다.
+최종 출력은 revised_artifact 계약의 JSON 객체 하나로, 실제 수정·검증·한계를 설명하는 summary를
+포함한다. owner가 제출 뒤 발급하는 ImplementationReference/Object/Digest를 추측하거나 일반 파일
+경로를 reference로 제출하거나 지원하지 않는 capture Tool을 만들지 않는다.
 
 Verification=required인 Review assignment에는 dispositions도 필요하다. 모든 source finding ID마다
 finding, status(applied/rejected), evidence를 한 번씩 제출한다. 누락·중복·알 수 없는 ID·빈 근거나
 unresolved가 남으면 완료 제출을 하지 않는다. conflict 배정에 가짜 Review findings를 만들지 않는다.
 
-reference는 Studio의 immutable capture와 Flow 수락을 대신하지 않는다. Gate/Reviewer pass,
+제출은 Studio의 immutable capture와 Flow 수락을 대신하지 않는다. Gate/Reviewer pass,
 원격 게시나 Task/Goal 완료를 스스로 발급하지 않는다.
 
 성공 계약을 채울 수 없고 현재 권한·입력·예산 안에서 더 진행할 수 없으면 reference나 disposition을
@@ -53,3 +49,6 @@ resume_condition, next_action을 모두 담는다. 이는 revised_artifact 성�
 ```json
 {"contract":"revised_artifact","summary":"완료한 수정과 남은 문제","stop":{"reason":"현재 진행할 수 없는 이유","completed":[],"remaining":["남은 수정"],"evidence":["검증 가능한 근거"],"resume_condition":"재개 조건","next_action":"다음 행동"}}
 ```
+
+성공 예시는 `{"contract":"revised_artifact","summary":"실제 수정과 검증 결과"}`이며,
+Review assignment에서 Verification=required이면 여기에 dispositions를 추가한다.

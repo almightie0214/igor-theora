@@ -19,8 +19,8 @@ func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	}
 	g.Nodes = append(g.Nodes, input)
 	producers := map[string]flow.NodeID{"specification": input.ID, "workspace": input.ID, "target": input.ID}
-	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
-	outcomes := []string{"implemented", "clean", "gate_passed", "pass"}
+	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
+	outcomes := []string{"submitted", "finalized", "clean", "gate_passed", "pass"}
 	for i, stage := range stages {
 		contract, _ := flow.DevelopmentContract(stage)
 		n := flow.Node{ID: flow.NodeID(id + "-" + string(stage)), Key: flow.NodeKey(stage), ExecutorKey: "development." + string(stage), Policy: &policy, Inputs: contract.Inputs, Outputs: contract.Outputs}

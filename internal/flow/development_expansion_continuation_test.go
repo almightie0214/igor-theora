@@ -19,7 +19,7 @@ func repairFixFixture(t *testing.T) DevelopmentExpansionRequest {
 	r.Graph.CompletionNodes = p.CompletionNodes
 	r.Graph.Revision.Revision = p.NextRevision
 	r.Source = p.AddNodes[0].ID
-	result := developmentResult(t, DevelopmentFix, DevelopmentFixed)
+	result := developmentResult(t, DevelopmentFix, DevelopmentSubmitted)
 	r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
 	r.Result.RunID, r.Result.ResultID = "fix-run", "fix-result"
 	r.Graph.Nodes[2].State, r.Graph.Nodes[2].RunID = NodeRunning, r.Result.RunID
@@ -43,7 +43,7 @@ func TestDevelopmentExpansionFixedContinuesInstalledRound(t *testing.T) {
 		t.Fatal("changed completion/history")
 	}
 	decision, err := DecideDevelopmentResult(DevelopmentFix, r.Result)
-	if err != nil || decision.ParkReason != "expansion_unavailable" {
+	if err != nil || decision.Next != DevelopmentFinalize || decision.TaskState != TaskActive {
 		t.Fatalf("stage boundary opened: %+v %v", decision, err)
 	}
 }
@@ -58,7 +58,7 @@ func TestDevelopmentExpansionFixedWithoutValidSuccessorStaysParked(t *testing.T)
 		}},
 		{"wrong stage", func(r *DevelopmentExpansionRequest) {
 			r.Graph.Nodes[3].Stage = DevelopmentImplement
-			r.Graph.Edges[3].Outcome = string(DevelopmentImplemented)
+			r.Graph.Edges[3].Outcome = string(DevelopmentSubmitted)
 		}},
 		{"wrong round", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].Round++ }},
 		{"foreign branch", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[3].BranchID = "foreign" }},

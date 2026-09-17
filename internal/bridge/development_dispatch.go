@@ -107,6 +107,8 @@ func (a *agentRuntime) developmentResult(ctx context.Context, q flow.ExecutionRe
 		return a.developmentModel(ctx, q, b, m)
 	case flow.DevelopmentPrepare:
 		return a.developmentPrepare(ctx, q, b, m)
+	case flow.DevelopmentFinalize:
+		return a.developmentFinalize(ctx, q, b, m)
 	case flow.DevelopmentGate:
 		return a.developmentGate(ctx, q, b, m)
 	default:

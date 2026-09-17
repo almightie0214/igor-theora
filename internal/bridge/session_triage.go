@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 // The automatic executor authenticates provenance and assigns investigation.
@@ -16,11 +17,23 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	if err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	previous, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), material.Inputs["implementation"].Binding.ProducerRun)
+	var reference studio.ImplementationReference
+	if err = json.Unmarshal(material.Inputs["implementation"].Payload, &reference); err != nil {
+		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
+	}
+	target, ok := s.integrationTarget(q.Goal, q.Task)
+	if !ok {
+		return s.rt.agents.settleAdmissionFailure(ctx, q, studio.ErrConflict, settlement)
+	}
+	implementation, err := studio.ReadImplementation(ctx, target.GitRepository, reference)
 	if err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	assignment, err := s.rt.root.flow.PrepareReviewCorrections(ctx, q, string(previous.ID))
+	previous, err := s.rt.agents.store.NodeRunManifest(ctx, string(q.Project), implementation.Provenance.RunID)
+	if err != nil || previous.ID != implementation.Provenance.SourceAgentRun {
+		return s.rt.agents.settleAdmissionFailure(ctx, q, studio.ErrConflict, settlement)
+	}
+	assignment, err := s.rt.root.flow.PrepareReviewCorrections(ctx, q, string(previous.ID), implementation.Provenance.RunID)
 	if err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}

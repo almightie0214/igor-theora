@@ -86,8 +86,11 @@ func conflictRepairInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, anal
 	if port == "assignment" {
 		return Edge{From: analysis, Output: "repair_proposal"}, nil
 	}
-	if port == "implementation" && stage != DevelopmentFix && ids[DevelopmentFix] != "" {
+	if port == "submission" && ids[DevelopmentFix] != "" {
 		return Edge{From: ids[DevelopmentFix], Output: port}, nil
+	}
+	if port == "implementation" && stage != DevelopmentFix && ids[DevelopmentFinalize] != "" {
+		return Edge{From: ids[DevelopmentFinalize], Output: port}, nil
 	}
 	return integrationReprepareInput(g, ids, prepare, review, port)
 }

@@ -30,10 +30,8 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 		return receipt, decision, err
 	}
 	receipt = SettleReceipt{RunID: c.RunID, ResultID: c.ResultID, Artifacts: make(map[string]ArtifactBinding)}
-	if c.Class == "success" && c.EffectState == "settled" {
-		if err = persistArtifacts(ctx, tx, c, &receipt); err != nil {
-			return receipt, decision, err
-		}
+	if err = persistSettlementArtifacts(ctx, tx, q, c, &receipt); err != nil {
+		return receipt, decision, err
 	}
 	projection := c
 	if conflict != nil && c.Class == "success" {
@@ -56,6 +54,15 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	}
 	err = persistCommand(ctx, tx, c.Project, c.CommandID, c.RunID, c.RunID, digest, receipt)
 	return receipt, decision, err
+}
+
+func persistSettlementArtifacts(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, receipt *SettleReceipt) error {
+	if c.Class == "success" && c.EffectState == "settled" {
+		if err := persistArtifacts(ctx, tx, c, receipt); err != nil {
+			return err
+		}
+	}
+	return persistDevelopmentHandoff(ctx, tx, q, c)
 }
 
 func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, next *GoalBundle, expansion *DevelopmentExpansionApplication, receipt *SettleReceipt, capacity int) error {

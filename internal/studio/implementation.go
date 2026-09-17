@@ -15,8 +15,15 @@ import (
 // Submodules and sparse/hidden index entries fail closed: their bytes cannot be
 // promised by this repository's object retention alone.
 type ImplementationCommand struct {
-	Worktree WorktreeReceipt
-	Commit   string
+	Worktree       WorktreeReceipt
+	Commit         string
+	SourceAgentRun AgentRunID
+	Finalization   ImplementationFinalization
+}
+
+type ImplementationFinalization struct {
+	Node, RunID string
+	Epoch       int64
 }
 
 // ImplementationProvenance deliberately excludes the live claim token and private
@@ -24,6 +31,9 @@ type ImplementationCommand struct {
 type ImplementationProvenance struct {
 	Project, Goal, Task, Node, RunID, WorktreeOwner string
 	Epoch                                           int64
+	SourceAgentRun                                  AgentRunID
+	FinalizationNode, FinalizationRunID             string
+	FinalizationEpoch                               int64
 }
 
 type ImplementationArtifact struct {
@@ -47,7 +57,7 @@ type ImplementationReference struct {
 // can leave harmless unreferenced objects, never a successful dangling reference.
 // A retry derives the same objects and verifies the existing pin without overwrite.
 func CaptureImplementation(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationReference, error) {
-	if !exactGitOID(c.Commit) || port.Validate == nil {
+	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.Node) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
 		return ImplementationReference{}, errors.New("exact implementation commit and Flow workspace lease required")
 	}
 	r := c.Worktree
@@ -74,7 +84,7 @@ func CaptureImplementation(ctx context.Context, c ImplementationCommand, port Wo
 		return ImplementationReference{}, err
 	}
 	o := r.Origin
-	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner}}
+	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner, SourceAgentRun: c.SourceAgentRun, FinalizationNode: c.Finalization.Node, FinalizationRunID: c.Finalization.RunID, FinalizationEpoch: c.Finalization.Epoch}}
 	// Recheck after resolving metadata. Exclusive lease/quiescence, not polling,
 	// is the concurrency guarantee against source writers during capture.
 	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {

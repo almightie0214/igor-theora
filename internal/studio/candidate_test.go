@@ -79,7 +79,7 @@ func candidateImplementationFixture(t *testing.T) (ImplementationCommand, Worktr
 	}
 	candidateWrite(t, r.Path, "source.txt", "implementation")
 	candidateCommit(t, r.Path)
-	return ImplementationCommand{Worktree: r, Commit: strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD"))}, port
+	return ImplementationCommand{Worktree: r, Commit: strings.TrimSpace(worktreeGit(t, r.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port
 }
 
 func candidateWrite(t *testing.T, repo, name, content string) {

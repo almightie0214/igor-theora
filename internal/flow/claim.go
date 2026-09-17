@@ -53,6 +53,15 @@ type ExecutionRequest struct {
 	BudgetReference string
 	Resources       ExecutionResources `json:",omitempty"`
 	Integration     *IntegrationEntry  `json:",omitempty"`
+	Handoff         *ExecutionHandoff  `json:",omitempty"`
+}
+
+// ExecutionHandoff is Flow-owned admission evidence for the one deterministic
+// finalizer allowed to inherit a model Run's protected workspace.
+type ExecutionHandoff struct {
+	SourceRun        string
+	SubmissionDigest [32]byte
+	Resources        ExecutionResources
 }
 
 // Replayed receipts convey no new dispatch authority. Neither a fresh claim nor

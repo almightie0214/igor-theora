@@ -44,7 +44,7 @@ func (s *Store) implementationPredecessor(ctx context.Context, q NodeRunRequest)
 	return m, err
 }
 
-func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifest, w WorktreeReceipt, commit string, lease WorktreeLeasePort) (ImplementationReference, error) {
+func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifest, w WorktreeReceipt, command ImplementationCommand, lease WorktreeLeasePort) (ImplementationReference, error) {
 	current, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -56,7 +56,10 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err = s.validateContinuedCapture(ctx, q, m, w); err != nil {
 		return ImplementationReference{}, err
 	}
-	ref, err := CaptureImplementation(ctx, ImplementationCommand{Worktree: w, Commit: commit}, lease)
+	if command.Worktree != w {
+		return ImplementationReference{}, ErrConflict
+	}
+	ref, err := CaptureImplementation(ctx, command, lease)
 	if err != nil {
 		return ref, err
 	}
@@ -64,7 +67,7 @@ func (s *Store) CaptureContinuedImplementation(ctx context.Context, m RunManifes
 	if err != nil {
 		return ref, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: w.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationNode: command.Finalization.Node, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
 	return retainImplementation(ctx, w.GitRepository, artifact)
 }
 

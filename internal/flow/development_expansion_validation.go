@@ -126,16 +126,16 @@ func validateDevelopmentControlEdge(e Edge, stage DevelopmentStage) error {
 	return ErrDevelopmentExpansion
 }
 
-// A successful Fix needs no new expansion when its same-branch round already
-// has a pending, settled Prepare behind the typed fixed edge. This is only a
+// A valid model submission needs no new expansion when its same-branch round
+// already has a pending, settled finalizer behind the typed submission edge. This is only a
 // semantic continuation; other incoming AND dependencies still gate admission.
-func developmentFixedSuccessor(g DevelopmentExpansionSnapshot, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode) bool {
+func developmentFinalizerSuccessor(g DevelopmentExpansionSnapshot, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode) bool {
 	for _, e := range g.Edges {
-		if e.From != source.ID || e.Kind != OnOutcome || e.Outcome != string(DevelopmentFixed) {
+		if e.From != source.ID || e.Kind != OnOutcome || e.Outcome != string(DevelopmentSubmitted) {
 			continue
 		}
 		n := nodes[e.To]
-		if n.Stage == DevelopmentPrepare && n.BranchID == source.BranchID && n.Round == source.Round && n.State == NodePending && n.EffectState == "settled" {
+		if n.Stage == DevelopmentFinalize && n.BranchID == source.BranchID && n.Round == source.Round && n.State == NodePending && n.EffectState == "settled" {
 			return true
 		}
 	}

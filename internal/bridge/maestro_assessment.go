@@ -52,7 +52,7 @@ func (s *LocalAPIServer) assessConflictRepair(ctx context.Context, q localQuery)
 		return out, flow.ErrRevisionConflict
 	}
 	ceiling := claimBudget(facts.ExecutionPolicy, studio.BudgetSnapshot{})
-	source, err := s.runtime.agents.store.InspectRepairSource(ctx, string(q.Project), facts.Implementation.Binding.ProducerRun, ceiling)
+	source, implementationRef, implementation, err := s.repairImplementationSource(ctx, facts, scope.GitRepository, ceiling)
 	if err != nil {
 		return out, err
 	}
@@ -60,7 +60,7 @@ func (s *LocalAPIServer) assessConflictRepair(ctx context.Context, q localQuery)
 	if err != nil {
 		return out, err
 	}
-	preparation, err := readRepairImplementation(ctx, facts, source.Manifest, workspace)
+	preparation, err := readRepairImplementation(ctx, facts, source.Manifest, workspace, implementationRef, implementation)
 	if err != nil {
 		return out, err
 	}
@@ -71,26 +71,38 @@ func (s *LocalAPIServer) assessConflictRepair(ctx context.Context, q localQuery)
 	return out, nil
 }
 
+func (s *LocalAPIServer) repairImplementationSource(ctx context.Context, facts flow.ConflictRepairFacts, repository string, ceiling studio.BudgetSnapshot) (studio.RepairSourceObservation, studio.ImplementationReference, studio.ImplementationArtifact, error) {
+	var ref studio.ImplementationReference
+	if json.Unmarshal(facts.Implementation.Payload, &ref) != nil {
+		return studio.RepairSourceObservation{}, ref, studio.ImplementationArtifact{}, studio.ErrConflict
+	}
+	implementation, err := studio.ReadImplementation(ctx, repository, ref)
+	if err != nil || implementation.Provenance.FinalizationRunID != facts.Implementation.Binding.ProducerRun {
+		return studio.RepairSourceObservation{}, ref, implementation, errors.Join(studio.ErrConflict, err)
+	}
+	source, err := s.runtime.agents.store.InspectRepairSource(ctx, string(facts.Source.Project), implementation.Provenance.RunID, ceiling)
+	if err != nil || source.Manifest.ID != implementation.Provenance.SourceAgentRun {
+		return studio.RepairSourceObservation{}, ref, implementation, errors.Join(studio.ErrConflict, err)
+	}
+	return source, ref, implementation, nil
+}
+
 func repairAssessmentFacts(f flow.ConflictRepairFacts, a flow.ConflictAnalysisQuery, source studio.RepairSourceObservation, scope studio.ProcessDelegationScope, w studio.WorktreeReceipt, originalTarget studio.IntegrationGitTarget) maestroRepairAssessment {
 	n := f.Source
 	out := maestroRepairAssessment{Project: n.Project, Goal: n.Goal, Task: n.Task, Notification: n.Identity, Revision: f.Revision, Target: n.IntegrationGitTargetKey, EffectsSettled: f.EffectsSettled && source.EffectsSettled, BudgetAvailable: f.ExecutionPolicy.Revision != 0 && source.BudgetAvailable, WithinScope: f.WithinScope, RemainingRepairs: f.RemainingRepairs, Allowed: []flow.ConflictRepairAction{}, GoalChange: f.IntentDigest != f.SourceIntentDigest}
 	out.IntegrationPolicyChange = scope.GitRepository != w.GitRepository || scope.IntegrationGitTarget.RepositoryRefKey != n.IntegrationGitTargetKey || scope.IntegrationGitTarget.BranchRef != n.Evidence.IntegrationBranchRef || scope.IntegrationGitTarget != originalTarget
-	out.Lineage = flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: a.AcceptedRun, PreviousRun: string(source.Manifest.ID), PreviousNodeRun: f.Implementation.Binding.ProducerRun, ImplementationDigest: f.Implementation.Digest}
+	var previousNodeRun string
+	if origin := source.Manifest.Admission.Origin.NodeRun; origin != nil {
+		previousNodeRun = origin.RunID
+	}
+	out.Lineage = flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: a.AcceptedRun, PreviousRun: string(source.Manifest.ID), PreviousNodeRun: previousNodeRun, FinalizationNodeRun: f.Implementation.Binding.ProducerRun, ImplementationDigest: f.Implementation.Digest}
 	if p := f.Policy; p != nil {
 		out.PolicyReference, out.ScopeReference, out.AuthorityReference, out.BudgetReference = p.PolicyReference, p.ScopeReference, p.AuthorityReference, p.BudgetReference
 	}
 	return out
 }
 
-func readRepairImplementation(ctx context.Context, f flow.ConflictRepairFacts, m studio.RunManifest, w studio.WorktreeReceipt) (studio.CandidateCommand, error) {
-	var ref studio.ImplementationReference
-	if err := json.Unmarshal(f.Implementation.Payload, &ref); err != nil {
-		return studio.CandidateCommand{}, err
-	}
-	a, err := studio.ReadImplementation(ctx, w.GitRepository, ref)
-	if err != nil {
-		return studio.CandidateCommand{}, err
-	}
+func readRepairImplementation(ctx context.Context, f flow.ConflictRepairFacts, m studio.RunManifest, w studio.WorktreeReceipt, ref studio.ImplementationReference, a studio.ImplementationArtifact) (studio.CandidateCommand, error) {
 	if !repairImplementationMatches(f, m, w, a) {
 		return studio.CandidateCommand{}, studio.ErrConflict
 	}
@@ -115,8 +127,8 @@ func repairImplementationMatches(f flow.ConflictRepairFacts, m studio.RunManifes
 	}
 	p := a.Provenance
 	actual := [6]string{p.Project, p.Goal, p.Task, p.Node, p.RunID, p.WorktreeOwner}
-	want := [6]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), q.Node, f.Implementation.Binding.ProducerRun, w.Owner}
-	return actual == want && q.RunID == p.RunID && a.Commit == f.Source.Evidence.ImplementationCommit
+	want := [6]string{string(f.Source.Project), string(f.Source.Goal), string(f.Source.Task), q.Node, q.RunID, w.Owner}
+	return actual == want && p.SourceAgentRun == m.ID && p.FinalizationRunID == f.Implementation.Binding.ProducerRun && a.Commit == f.Source.Evidence.ImplementationCommit
 }
 
 func repairPreparationMatches(f flow.ConflictRepairFacts, c studio.CandidateCommand, ref studio.ImplementationReference) bool {

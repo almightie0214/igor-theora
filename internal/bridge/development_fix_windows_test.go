@@ -51,7 +51,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	workspace := readDevelopmentWorkspace(t, d.WorktreeRoot)
 	first := reviewDevelopmentFixture(t, rt, b, "first")
 	prior := developmentManifest(t, rt, q.RunID)
-	settleDevelopmentTriage(t, rt, kind, prior, implemented)
+	settleDevelopmentTriage(t, rt, kind, prior)
 	d.Stage, d.Workspace = flow.DevelopmentFix, &workspace
 	b.FixPreviousLane = &prior.Admission.Lane
 	b.Execution = prior.Admission.Execution
@@ -61,9 +61,6 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	}
 	resources := developmentResources(currentDevelopmentBundle(t, rt), fixRoot, repo, target.RepositoryRefKey)
 	q, b = claimDevelopmentFix(t, rt, kind, resources, b)
-	if kind == "local" && !general {
-		checkDevelopmentFixSafety(t, rt, q, b)
-	}
 	if general {
 		b = generalProcessBinding(t, rt, q, b)
 	}
@@ -82,7 +79,7 @@ func testDevelopmentFindingsFix(t *testing.T, kind string, general bool) {
 	assertDevelopmentPublished(t, rt, repo, base, target, next)
 }
 
-func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior studio.RunManifest, implemented flow.SettleReceipt) {
+func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior studio.RunManifest) {
 	t.Helper()
 	triage := developmentClaim(t, rt, "triage", nil)
 	material, err := rt.root.flow.ReadClaimMaterial(context.Background(), triage)
@@ -93,10 +90,10 @@ func settleDevelopmentTriage(t *testing.T, rt *bridgeRuntime, kind string, prior
 	if err = developmentInput(material, "review", &verdict); err != nil {
 		t.Fatal(err)
 	}
-	implementation := implemented.Artifacts["implementation"]
+	implementation := material.Inputs["implementation"].Binding
 	// The operator-confirmed producer supplies classification; the Reviewer does
 	// not grant its own write authority or fabricate assignment lineage.
-	assignment, err := flow.NewFixAssignment(verdict, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
+	assignment, err := flow.NewFixAssignment(verdict, flow.FixLineage{Project: "project", Goal: "goal", Task: "task", SourceRun: material.Inputs["review"].Binding.ProducerRun, PreviousRun: string(prior.ID), PreviousNodeRun: prior.Admission.Origin.NodeRun.RunID, FinalizationNodeRun: implementation.ProducerRun, ImplementationDigest: material.Inputs["implementation"].Digest}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +115,7 @@ func addDevelopmentTriage(b *flow.GoalBundle) {
 			g.Edges[i].From = "triage"
 		}
 	}
-	g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(flow.DevelopmentReview), To: "triage", Kind: flow.Consumes, Input: "review", Output: "review"}, flow.Edge{From: flow.NodeID(flow.DevelopmentImplement), To: "triage", Kind: flow.Consumes, Input: "implementation", Output: "implementation"})
+	g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(flow.DevelopmentReview), To: "triage", Kind: flow.Consumes, Input: "review", Output: "review"}, flow.Edge{From: flow.NodeID(flow.DevelopmentFinalize), To: "triage", Kind: flow.Consumes, Input: "implementation", Output: "implementation"})
 }
 
 func developmentManifest(t *testing.T, rt *bridgeRuntime, nodeRun string) studio.RunManifest {

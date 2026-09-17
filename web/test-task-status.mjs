@@ -27,22 +27,23 @@ assert.match(taskStatus(goal, 't', mismatch).text, /조회 전|조회 실패/);
 
 // The whole pipeline stays visible; historical success cannot hide a new round.
 const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {
-  Nodes: [{ ID: 'impl', Key: 'implement' }, { ID: 'old', Key: 'opaque/review' }, { ID: 'current', Key: 'opaque/review' }, { ID: 'future', Key: 'publish_integration' }],
+  Nodes: [{ ID: 'impl', Key: 'implement' }, { ID: 'finalize', Key: 'finalize_implementation' }, { ID: 'old', Key: 'opaque/review' }, { ID: 'current', Key: 'opaque/review' }, { ID: 'future', Key: 'publish_integration' }],
   Development: { Nodes: [
+    { ID: 'finalize', Stage: 'finalize_implementation', BranchID: 'main', Round: 2 },
     { ID: 'old', Stage: 'review', BranchID: 'main', Round: 1 },
     { ID: 'current', Stage: 'review', BranchID: 'main', Round: 2 },
   ] },
 } }] } };
 const progressRuntime = { Snapshot: { Bundle: progressGoal.Bundle }, Tasks: { t: 'active' }, Frontier: { Nodes: {
-  impl: { Task: 't', State: 'succeeded' }, old: { Task: 't', State: 'succeeded' }, current: { Task: 't', State: 'running' }, future: { Task: 't', State: 'pending' },
+  impl: { Task: 't', State: 'succeeded' }, finalize: { Task: 't', State: 'pending' }, old: { Task: 't', State: 'succeeded' }, current: { Task: 't', State: 'running' }, future: { Task: 't', State: 'pending' },
 } } };
 assert.deepEqual(taskProgress(progressGoal, 't', progressRuntime).map(({ stage, state }) => [stage, state]), [
-  ['구현', 'succeeded'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
+  ['모델 구현', 'succeeded'], ['산출물 확정', 'pending'], ['독립 검토', 'running'], ['통합 게시', 'pending'],
 ]);
 progressRuntime.Frontier.Nodes.current.State = 'pending';
-assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'pending');
+assert.equal(taskProgress(progressGoal, 't', progressRuntime)[2].state, 'pending');
 progressRuntime.Frontier.Nodes.current.State = 'parked';
-assert.equal(taskProgress(progressGoal, 't', progressRuntime)[1].state, 'parked');
+assert.equal(taskProgress(progressGoal, 't', progressRuntime)[2].state, 'parked');
 for (const node of Object.values(progressRuntime.Frontier.Nodes)) node.State = 'succeeded';
 progressRuntime.Tasks.t = 'succeeded';
 assert.ok(taskProgress(progressGoal, 't', progressRuntime).every(step => step.state === 'succeeded'));

@@ -31,18 +31,26 @@ func readinessRetryBundle() GoalBundle {
 		if edge.From != "seed" {
 			edge.From = NodeID("z-" + string(edge.From))
 		}
-		if edge.To == "z-prepare_integration" && edge.Input == "implementation" {
-			edge.From = "z-fix"
-		}
 		g.Edges = append(g.Edges, edge)
 	}
 	fix := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "z-fix", Stage: DevelopmentFix})
-	g.Nodes = append(g.Nodes, fix)
+	finalizer := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "z-finalize", Stage: DevelopmentFinalize})
+	g.Nodes = append(g.Nodes, fix, finalizer)
 	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: fix.ID, Stage: DevelopmentFix, BranchID: "sibling", Round: 1})
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: finalizer.ID, Stage: DevelopmentFinalize, BranchID: "sibling", Round: 1})
 	for _, port := range fix.Inputs {
 		g.Edges = append(g.Edges, Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: port.Name, Output: port.Name})
 	}
-	g.Edges = append(g.Edges, Edge{From: fix.ID, To: "z-prepare_integration", Kind: OnOutcome, Outcome: string(DevelopmentFixed)})
+	for i := range g.Edges {
+		if g.Edges[i].To == "z-prepare_integration" && g.Edges[i].Input == "implementation" {
+			g.Edges[i].From = finalizer.ID
+		}
+	}
+	g.Edges = append(g.Edges,
+		Edge{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
+		Edge{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		Edge{From: finalizer.ID, To: "z-prepare_integration", Kind: OnOutcome, Outcome: string(DevelopmentFinalized)},
+	)
 	g.CompletionNodes = append(g.CompletionNodes, "z-publish_integration")
 	return b
 }
@@ -61,8 +69,13 @@ func TestIntegrationReadinessRetrySurvivesSiblingRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 			sibling := readinessRetryClaim(t, r, "sibling", "z-fix")
-			result := developmentStageResult(sibling, DevelopmentFix, DevelopmentFixed, "sibling-result")
+			result := developmentStageResult(sibling, DevelopmentFix, DevelopmentSubmitted, "sibling-result")
 			if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {
+				t.Fatal(err)
+			}
+			finalizer := readinessRetryClaim(t, r, "sibling-finalize", "z-finalize")
+			finalized := developmentStageResult(finalizer, DevelopmentFinalize, DevelopmentFinalized, "sibling-finalized")
+			if _, err := r.SettleDevelopment(ctx, finalized, developmentApplication(t, r, finalized)); err != nil {
 				t.Fatal(err)
 			}
 			assertReadinessRetryProjection(t, r, effect)

@@ -134,13 +134,15 @@ func buildPrerequisiteGraph(b GoalBundle, g ExecutionGraph, c PrerequisiteComman
 		return b, plan, ErrPrerequisite
 	}
 	id := NodeID(n.Run + "/prerequisite")
+	finalizeID := NodeID(n.Run + "/prerequisite-finalize")
 	added := DevelopmentExpansionNode{ID: id, Stage: DevelopmentImplement, Round: binding.Round, BranchID: binding.BranchID, State: NodeParked}
+	finalizer := DevelopmentExpansionNode{ID: finalizeID, Stage: DevelopmentFinalize, Round: binding.Round, BranchID: binding.BranchID, State: NodePending, EffectState: "settled"}
 	definition := source
 	definition.ID = id
 	definition.Key = NodeKey(id)
 	definition.PrerequisiteWork = &d
 	definition.PrerequisiteContinuation = nil
-	plan.AddNodes = []DevelopmentExpansionNode{added}
+	plan.AddNodes = []DevelopmentExpansionNode{added, finalizer}
 	next := canonicalBundle(b)
 	for i := range next.Tasks {
 		if next.Tasks[i].ID != n.Task {
@@ -149,7 +151,9 @@ func buildPrerequisiteGraph(b GoalBundle, g ExecutionGraph, c PrerequisiteComman
 		graph := &next.Tasks[i].Graph
 		graph.Nodes = append(graph.Nodes, definition)
 		graph.Development.Nodes = append(graph.Development.Nodes, DevelopmentNodeBinding{ID: id, Stage: binding.Stage, Round: binding.Round, BranchID: binding.BranchID})
-		connectPrerequisite(graph, c, n, id)
+		graph.Nodes = append(graph.Nodes, developmentNodeFor(*graph, finalizer))
+		graph.Development.Nodes = append(graph.Development.Nodes, DevelopmentNodeBinding{ID: finalizeID, Stage: DevelopmentFinalize, Round: binding.Round, BranchID: binding.BranchID})
+		connectPrerequisite(graph, c, n, id, finalizeID)
 		graph.Revision.Revision++
 	}
 	next.Graph.Revision++
@@ -172,7 +176,7 @@ func validatePrerequisiteDesign(d PrerequisiteDesign, n PrerequisiteSource) erro
 	return nil
 }
 
-func connectPrerequisite(g *ExecutionGraph, c PrerequisiteCommand, n PrerequisiteSource, id NodeID) {
+func connectPrerequisite(g *ExecutionGraph, c PrerequisiteCommand, n PrerequisiteSource, id, finalizeID NodeID) {
 	for i := range g.Nodes {
 		if g.Nodes[i].ID == n.Node {
 			g.Nodes[i].Inputs = append(g.Nodes[i].Inputs, developmentPort("prerequisite", "implementation"))
@@ -190,5 +194,11 @@ func connectPrerequisite(g *ExecutionGraph, c PrerequisiteCommand, n Prerequisit
 			edges = append(edges, edge)
 		}
 	}
-	g.Edges = append(edges, Edge{From: c.Design.After, To: id, Kind: RequiresSuccess}, Edge{From: id, To: n.Node, Kind: RequiresSuccess}, Edge{From: id, To: n.Node, Kind: Consumes, Output: c.Design.Output, Input: "prerequisite"})
+	g.Edges = append(edges,
+		Edge{From: c.Design.After, To: id, Kind: RequiresSuccess},
+		Edge{From: id, To: finalizeID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		Edge{From: id, To: finalizeID, Kind: Consumes, Output: "submission", Input: "submission"},
+		Edge{From: finalizeID, To: n.Node, Kind: RequiresSuccess},
+		Edge{From: finalizeID, To: n.Node, Kind: Consumes, Output: c.Design.Output, Input: "prerequisite"},
+	)
 }

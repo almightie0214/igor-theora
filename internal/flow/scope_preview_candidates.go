@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 	"sort"
 )
@@ -13,6 +14,7 @@ type scopeCandidate struct {
 	Key       TaskKey
 	NodeKey   NodeKey
 	Resources ExecutionResources
+	Transfer  *ExecutionResources
 }
 
 func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, s scopePreviewSnapshot, p *ExecutionScopePreview) error {
@@ -88,7 +90,11 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 	available := min(s.ProjectAvailable, s.Observation.Capacity-s.Observation.ActiveSlots)
 	for _, c := range candidates {
 		code := ""
-		if previewResourceConflict(c.Resources, held) {
+		candidateHeld := held
+		if c.Transfer != nil {
+			candidateHeld = removeResourceHold(held, *c.Transfer)
+		}
+		if previewResourceConflict(c.Resources, candidateHeld) {
 			code = "resource_wait"
 		} else if available <= 0 {
 			code = "capacity_wait"
@@ -98,7 +104,7 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 			continue
 		}
 		p.ClaimCandidates = append(p.ClaimCandidates, c.Preview)
-		held = append(held, c.Resources)
+		held = append(candidateHeld, c.Resources)
 		available--
 	}
 }
@@ -133,16 +139,21 @@ func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewReque
 				n.Reasons = append(n.Reasons, DecisionReason{Code: "failed"})
 			}
 			if n.DependencyReady {
-				scope, ok := request.Resources[b.ID][node.ID]
-				if request.Resources != nil && !ok {
-					return nil, invalid(InvalidScope, "preview.resources", "missing dependency-ready Node scope")
+				scope, candidateHeld, transfer, inspect, err := previewNodeResource(ctx, tx, request, b.ID, task, node.ID, frontier.Nodes[node.ID].Ready, held, &n)
+				if err != nil {
+					return nil, err
 				}
-				allowed, err := observeScopeResource(ctx, tx, task, request.Project, &n, scope, held)
+				if !inspect {
+					sortReasons(n.Reasons)
+					p.Nodes = append(p.Nodes, n)
+					continue
+				}
+				allowed, err := observeScopeResource(ctx, tx, task, request.Project, &n, scope, candidateHeld)
 				if err != nil {
 					return nil, err
 				}
 				if allowed && frontier.Nodes[node.ID].Ready {
-					candidates = append(candidates, scopeCandidate{Preview: n, Priority: task.Priority, Key: task.Key, NodeKey: node.Key, Resources: scope})
+					candidates = append(candidates, scopeCandidate{Preview: n, Priority: task.Priority, Key: task.Key, NodeKey: node.Key, Resources: scope, Transfer: transfer})
 				}
 			}
 			sortReasons(n.Reasons)
@@ -150,6 +161,32 @@ func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewReque
 		}
 	}
 	return candidates, nil
+}
+
+func previewNodeResource(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, goal GoalID, task Task, node NodeID, ready bool, held []ExecutionResources, preview *ScopePreviewNode) (ExecutionResources, []ExecutionResources, *ExecutionResources, bool, error) {
+	scope, ok := request.Resources[goal][node]
+	candidateHeld := held
+	var transfer *ExecutionResources
+	binding, development := developmentBinding(task.Graph, node)
+	if development && !binding.Retired && binding.Stage == DevelopmentFinalize {
+		_, inherited, found, err := loadDevelopmentHandoff(ctx, tx, request.Project, task.ID, node)
+		if err != nil {
+			return scope, held, nil, false, err
+		}
+		if !found {
+			preview.Reasons = append(preview.Reasons, DecisionReason{Code: "resource_wait"})
+			return scope, held, nil, false, nil
+		}
+		scope, ok, transfer = inherited, true, &inherited
+		candidateHeld = removeResourceHold(held, inherited)
+	}
+	if request.Resources != nil && !ok {
+		if ready {
+			return scope, held, nil, false, invalid(InvalidScope, "preview.resources", fmt.Sprintf("missing dependency-ready Node scope for %s", node))
+		}
+		return scope, held, nil, false, nil
+	}
+	return scope, candidateHeld, transfer, true, nil
 }
 
 func observeScopeResource(ctx context.Context, tx *sql.Tx, task Task, project ProjectKey, n *ScopePreviewNode, scope ExecutionResources, held []ExecutionResources) (bool, error) {

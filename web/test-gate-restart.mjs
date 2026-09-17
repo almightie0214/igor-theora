@@ -64,7 +64,7 @@ for (const released of [false, true]) {
   assert.equal(releases.length, released ? 1 : 2);
   if (!released) assert.notEqual(releases[0], releases[1]);
 }
-for (const [stage, label] of [['structural_gate','구조 검사'],['prepare_integration','통합 준비'],['publish_integration','통합 게시'],['development.structural_gate','구조 검사']]) assert.equal(stageLabel(stage), label);
+for (const [stage, label] of [['structural_gate','구조 검사'],['prepare_integration','통합 준비'],['finalize_implementation','산출물 확정'],['publish_integration','통합 게시'],['development.structural_gate','구조 검사']]) assert.equal(stageLabel(stage), label);
 const generated = { ID: 'fresh-round/review', Key: 'fresh-round/review' };
 assert.equal(stageLabel(nodeStage({ Development: { Nodes: [{ ID: generated.ID, Stage: 'review' }] } }, generated)), '독립 검토');
 data.clear(); calls = [];

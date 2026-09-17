@@ -18,6 +18,12 @@ func (a *agentRuntime) reconcilePendingToolOperations(ctx context.Context, proje
 		return err
 	}
 	for _, source := range pending {
+		if source.Operation.ID == "seal-submission" || source.Operation.ID == "finalize" {
+			if err = a.reconcileDevelopmentOperation(ctx, project, source); err != nil {
+				return err
+			}
+			continue
+		}
 		m, err := a.store.NodeRunManifest(ctx, string(project), source.RunID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.Join(studio.ErrConflict, err)
@@ -30,6 +36,23 @@ func (a *agentRuntime) reconcilePendingToolOperations(ctx context.Context, proje
 		}
 	}
 	return nil
+}
+
+func (a *agentRuntime) reconcileDevelopmentOperation(ctx context.Context, project flow.ProjectKey, source flow.PendingToolOperation) error {
+	var digest [32]byte
+	var found bool
+	var err error
+	if source.Operation.ID == "seal-submission" {
+		digest, found, err = a.store.ReconcileImplementationSubmission(ctx, source.RunID)
+	} else {
+		digest, found, err = a.store.ReconcileImplementationFinalization(ctx, source.RunID)
+	}
+	if err != nil || !found {
+		return err
+	}
+	command := flow.ConfirmToolOperationCommand{Project: project, CommandID: source.Operation.ID + "-" + source.RunID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: digest}
+	_, err = a.root.flow.ConfirmToolOperation(ctx, command)
+	return err
 }
 
 func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.ProjectKey, source flow.PendingToolOperation, m studio.RunManifest) error {

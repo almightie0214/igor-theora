@@ -105,6 +105,9 @@ func validatePreparedWork(ctx context.Context, tx *sql.Tx, project ProjectKey, e
 			current[w.Request.Goal] = make(map[NodeID][32]byte)
 		}
 		current[w.Request.Goal][w.Request.Node] = w.Digest
+		if w.Observation.State == NodePending && w.Observation.RetryEligible && expected[w.Request.Goal][w.Request.Node] == ([32]byte{}) {
+			return ErrWorkRequirementStale
+		}
 	}
 	for goal, nodes := range expected {
 		for node, digest := range nodes {

@@ -35,7 +35,7 @@ func TestReviewCorrectionRetainsRecordedFixerRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := ReviewVerdict{Binding: reviewFixtureBinding(), Verdict: DevelopmentChangesRequested, Findings: []ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix bug"}}}
-	a, err := NewFixAssignment(v, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "review", PreviousRun: "studio-fixer", PreviousNodeRun: source.RunID, ImplementationDigest: [32]byte{1}}, 2)
+	a, err := NewFixAssignment(v, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "review", PreviousRun: "studio-fixer", PreviousNodeRun: source.RunID, FinalizationNodeRun: "finalization-run", ImplementationDigest: [32]byte{1}}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

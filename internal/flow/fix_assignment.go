@@ -13,7 +13,8 @@ type FixLineage struct {
 	Project, Goal, Task  string
 	SourceRun            string
 	PreviousRun          string // Studio implementation/Fix Run, never the Reviewer Run.
-	PreviousNodeRun      string // Flow producer of the fixed implementation Artifact.
+	PreviousNodeRun      string // Source model NodeRun that authored the implementation.
+	FinalizationNodeRun  string // Flow producer of the accepted implementation Artifact.
 	ImplementationDigest [32]byte
 }
 
@@ -47,7 +48,7 @@ func NewFixAssignment(v ReviewVerdict, lineage FixLineage, round uint32) (FixAss
 }
 
 func validFixLineage(l FixLineage) bool {
-	for _, id := range []string{l.Project, l.Goal, l.Task, l.SourceRun, l.PreviousRun, l.PreviousNodeRun} {
+	for _, id := range []string{l.Project, l.Goal, l.Task, l.SourceRun, l.PreviousRun, l.PreviousNodeRun, l.FinalizationNodeRun} {
 		if blank(id) {
 			return false
 		}

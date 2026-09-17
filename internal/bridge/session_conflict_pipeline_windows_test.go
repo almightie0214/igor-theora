@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,7 +40,7 @@ func TestMaestroSessionConflictFixPipeline(t *testing.T) {
 
 func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
 	var session bytes.Buffer
-	f := newProductPipelineFixture(t, false, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
+	f := newProductPipelineFixture(t, true, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
 	installConflictModel(t, f, mode)
 	failedApply := make(repairFailureLog, 1)
 	incidents := startProductMaestroPeer(t, session.Bytes(), failedApply)
@@ -109,7 +110,7 @@ func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.Integrati
 }
 
 func testSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
-	f := productPipelineFixture(t)
+	f := newProductPipelineFixture(t, true, nil)
 	installConflictModel(t, f, mode)
 	registerConflictTask(t, f, mode)
 	ctx := context.Background()
@@ -228,12 +229,14 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	for i := range current.Registry.Agents {
 		a := &current.Registry.Agents[i]
 		if a.Role == crew.RoleImplementer || a.Role == crew.RoleFixer {
-			a.Tools.ToolCatalog = append(a.Tools.ToolCatalog, "workspace.patch")
-			a.Tools.Authority.Agent = append(a.Tools.Authority.Agent, "workspace.patch")
-			a.Tools.Scopes.Project = append(a.Tools.Scopes.Project, "workspace.patch")
-			a.Tools.Scopes.RoomVisibility = append(a.Tools.Scopes.RoomVisibility, "workspace.patch")
-			a.Tools.Scopes.Origin = append(a.Tools.Scopes.Origin, "workspace.patch")
-			a.Tools.Scopes.ActiveCapabilities = append(a.Tools.Scopes.ActiveCapabilities, "workspace.patch")
+			if !slices.Contains(a.Tools.ToolCatalog, crew.ToolID("workspace.patch")) {
+				a.Tools.ToolCatalog = append(a.Tools.ToolCatalog, "workspace.patch")
+				a.Tools.Authority.Agent = append(a.Tools.Authority.Agent, "workspace.patch")
+				a.Tools.Scopes.Project = append(a.Tools.Scopes.Project, "workspace.patch")
+				a.Tools.Scopes.RoomVisibility = append(a.Tools.Scopes.RoomVisibility, "workspace.patch")
+				a.Tools.Scopes.Origin = append(a.Tools.Scopes.Origin, "workspace.patch")
+				a.Tools.Scopes.ActiveCapabilities = append(a.Tools.Scopes.ActiveCapabilities, "workspace.patch")
+			}
 		}
 	}
 	for _, r := range current.Registry.Roles {
@@ -295,7 +298,7 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 		if fix && mode == flow.ConflictIsolatedFixer {
 			contract = "revised_artifact"
 		}
-		body, _ := json.Marshal(studio.LoopOutput{Contract: contract, Summary: "source updated for current assignment", Reference: "owned workspace"})
+		body, _ := json.Marshal(studio.LoopOutput{Contract: contract, Summary: "source updated for current assignment"})
 		fmt.Fprint(w, developmentStream(string(body), "", ""))
 	}
 	server := httptest.NewServer(projectBudgetModel(t, worker, nil))
@@ -396,19 +399,13 @@ func waitSessionAnalysis(t *testing.T, f *sessionFixture, n flow.IntegrationConf
 func applySessionRepair(t *testing.T, f *sessionFixture, n flow.IntegrationConflictNotification, a flow.ConflictAnalysisReceipt, p flow.ConflictAnalysisQuery, previous studio.RunManifest, mode flow.ConflictRepairAction) flow.ConflictRepairReceipt {
 	t.Helper()
 	rt := f.server.runtime
-	detail, err := rt.root.flow.QueryRunDetail(context.Background(), n.Project, n.Goal, previous.Admission.Origin.NodeRun.RunID)
+	facts, err := rt.root.flow.QueryConflictRepairFacts(t.Context(), n.Project, n.Identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var digest [32]byte
-	for _, artifact := range detail.Artifacts {
-		if artifact.Binding.Type == "flow.development.implementation" {
-			digest = artifact.Digest
-		}
-	}
 	policy := f.bundle.Tasks[0].Graph.Development.ConflictRepair
 	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference, Action: mode, Reason: "explicit fixture policy"}
-	c.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: p.AcceptedRun, PreviousRun: string(previous.ID), PreviousNodeRun: previous.Admission.Origin.NodeRun.RunID, ImplementationDigest: digest}}
+	c.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: p.AcceptedRun, PreviousRun: string(previous.ID), PreviousNodeRun: previous.Admission.Origin.NodeRun.RunID, FinalizationNodeRun: facts.Implementation.Binding.ProducerRun, ImplementationDigest: facts.Implementation.Digest}}
 	raw, _ := json.Marshal(c)
 	c.Digest = sha256.Sum256(raw)
 	c.CommandID = c.Incident + "/repair/" + hex.EncodeToString(c.Digest[:])

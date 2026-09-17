@@ -37,6 +37,9 @@ func persistArtifacts(ctx context.Context, tx *sql.Tx, c SettleCommand, receipt 
 	return nil
 }
 func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, digest [32]byte, payload SettleCommand) error {
+	if err := releaseDevelopmentHandoff(ctx, tx, q); err != nil {
+		return err
+	}
 	payload.CommandID = c.CommandID
 	_, err := tx.ExecContext(ctx, `UPDATE flow_runs SET state='succeeded',result_id=?,result_digest=?,result=?,checkpoint=? WHERE project=? AND id=?`, c.ResultID, digest[:], canonicalJSON(settledRunResult{payload, "result_accepted"}), c.Checkpoint, c.Project, c.RunID)
 	if err != nil {

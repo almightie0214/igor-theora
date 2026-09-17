@@ -23,19 +23,20 @@ type DevelopmentPrepareEvidence struct {
 	ConflictEvidence *IntegrationConflictEvidence `json:",omitempty"`
 }
 
-// CompleteDevelopmentAgentResult assigns the workflow-owned outcome and output
-// binding after the existing Studio capture boundary has produced its value.
-func CompleteDevelopmentAgentResult(base SettleCommand, q ExecutionRequest, stage DevelopmentStage, value any) (SettleCommand, error) {
-	var outcome DevelopmentOutcome
+// CompleteDevelopmentSubmissionResult accepts the Studio-sealed model submission.
+// It is not an implementation Artifact; only the deterministic finalizer emits one.
+func CompleteDevelopmentSubmissionResult(base SettleCommand, q ExecutionRequest, stage DevelopmentStage, value any) (SettleCommand, error) {
 	switch stage {
 	case DevelopmentImplement:
-		outcome = DevelopmentImplemented
 	case DevelopmentFix:
-		outcome = DevelopmentFixed
 	default:
 		return base, ErrDevelopmentContract
 	}
-	return completeDevelopmentResult(base, q, stage, outcome, value)
+	return completeDevelopmentResult(base, q, stage, DevelopmentSubmitted, value)
+}
+
+func CompleteDevelopmentFinalizationResult(base SettleCommand, q ExecutionRequest, value any) (SettleCommand, error) {
+	return completeDevelopmentResult(base, q, DevelopmentFinalize, DevelopmentFinalized, value)
 }
 
 // CompleteDevelopmentPrepareResult owns clean/conflict interpretation. The

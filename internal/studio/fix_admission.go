@@ -15,8 +15,8 @@ type FixAssignmentMaterial struct {
 	Mode    string
 	Round   uint32
 	Lineage struct {
-		Project, Goal, Task, SourceRun, PreviousRun, PreviousNodeRun string
-		ImplementationDigest                                         [32]byte
+		Project, Goal, Task, SourceRun, PreviousRun, PreviousNodeRun, FinalizationNodeRun string
+		ImplementationDigest                                                              [32]byte
 	}
 	Review       json.RawMessage
 	Verification string

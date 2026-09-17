@@ -19,17 +19,23 @@ func prerequisiteBundle() GoalBundle {
 	g.Development.ConflictAnalysis = &ConflictAnalysisPolicy{ExecutorKey: "conductor", BudgetReference: "analysis", MaxAnalyses: 3, Retry: p}
 	g.Development.ConflictRepair = &ConflictRepairPolicy{PrerequisiteRecovery: true, PolicyReference: "policy", ScopeReference: fmtIntent(b, b.Tasks[0].ID), AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []ConflictRepairAction{ConflictOriginalImplementer}}
 	n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B", Stage: DevelopmentImplement})
-	g.Nodes = append(g.Nodes, n)
+	finalizer := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B-finalize", Stage: DevelopmentFinalize})
+	g.Nodes = append(g.Nodes, n, finalizer)
 	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: "B", Stage: DevelopmentImplement, Round: 1, BranchID: "main"})
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: "B-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"})
 	for i := range g.Edges {
 		if g.Edges[i].Output == "implementation" {
-			g.Edges[i].From = "B"
+			g.Edges[i].From = "B-finalize"
 		}
 	}
 	for _, port := range n.Inputs {
 		g.Edges = append(g.Edges, Edge{From: "seed", To: "B", Kind: Consumes, Input: port.Name, Output: port.Name})
 	}
-	g.Edges = append(g.Edges, Edge{From: "B", To: NodeID(DevelopmentPrepare), Kind: RequiresSuccess})
+	g.Edges = append(g.Edges,
+		Edge{From: "B", To: "B-finalize", Kind: Consumes, Input: "submission", Output: "submission"},
+		Edge{From: "B", To: "B-finalize", Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		Edge{From: "B-finalize", To: NodeID(DevelopmentPrepare), Kind: RequiresSuccess},
+	)
 	return b
 }
 
@@ -159,15 +165,29 @@ func assertPrerequisiteContinuation(t *testing.T, r Root, blocked SettleCommand,
 	t.Helper()
 	ctx := context.Background()
 	b := prerequisiteBundle()
+	finalizerRun := settlePrerequisiteWork(t, r, b, blocked, applied)
+	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B-resume"})
+	if err != nil || q.Request == nil || q.Request.Node != "B" {
+		t.Fatal(q, err)
+	}
+	if q.Request.ContinuationRun != blocked.RunID || string(q.Request.Checkpoint) != string(blocked.Checkpoint) || q.Request.Inputs["prerequisite"].ProducerRun != finalizerRun {
+		t.Fatal("continuation lineage or C result lost", q)
+	}
+	assertPrerequisiteOriginalResult(t, r, blocked)
+}
+
+func settlePrerequisiteWork(t *testing.T, r Root, b GoalBundle, blocked SettleCommand, applied PrerequisiteReceipt) string {
+	t.Helper()
+	ctx := context.Background()
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "C"})
 	if err != nil || q.Request == nil || q.Request.Node != applied.Node {
 		t.Fatal("C must run first", q, err)
 	}
 	c := successResult(*q.Request)
 	c.CommandID, c.ResultID = "C-result", "C-result"
-	c.Outcome = "implemented"
-	raw := []byte(`{"Resolution":"calculated value"}`)
-	p := developmentPort("implementation", "implementation")
+	c.Outcome = string(DevelopmentSubmitted)
+	raw := []byte(`{"Submission":"sealed"}`)
+	p := developmentPort("submission", "implementation_submission")
 	c.Outputs = []ArtifactOutput{{Port: p.Name, Type: p.Type, Payload: raw, Digest: sha256.Sum256(raw)}}
 	plan, err := r.PlanDevelopment(ctx, c)
 	if err != nil {
@@ -176,14 +196,17 @@ func assertPrerequisiteContinuation(t *testing.T, r Root, blocked SettleCommand,
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
-	q, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "B-resume"})
-	if err != nil || q.Request == nil || q.Request.Node != "B" {
-		t.Fatal(q, err)
+	finalizer, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "C-finalize"})
+	if err != nil || finalizer.Request == nil || finalizer.Request.Node != NodeID(blocked.RunID+"/prerequisite-finalize") {
+		t.Fatal("C finalizer must run", finalizer, err)
 	}
-	if q.Request.ContinuationRun != blocked.RunID || string(q.Request.Checkpoint) != string(blocked.Checkpoint) || q.Request.Inputs["prerequisite"].ProducerRun != c.RunID {
-		t.Fatal("continuation lineage or C result lost", q)
+	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "C-finalized")
+	raw = []byte(`{"Resolution":"calculated value"}`)
+	finalized.Outputs[0].Payload, finalized.Outputs[0].Digest = raw, sha256.Sum256(raw)
+	if _, err = r.SettleDevelopmentResult(ctx, finalized, ""); err != nil {
+		t.Fatal(err)
 	}
-	assertPrerequisiteOriginalResult(t, r, blocked)
+	return finalizer.Request.RunID
 }
 
 func assertPrerequisiteOriginalResult(t *testing.T, r Root, blocked SettleCommand) {

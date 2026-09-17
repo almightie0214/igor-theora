@@ -42,7 +42,7 @@ func (r Root) PendingToolOperations(ctx context.Context, project ProjectKey) (ou
 		return nil, ErrNotFound
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT run_id,operation_id,effect_key,state FROM flow_execution_operations WHERE project=? AND state!='settled' AND (operation_id LIKE 'process-%' OR operation_id LIKE 'file-%') ORDER BY run_id,operation_id`, project)
+		rows, err := tx.QueryContext(ctx, `SELECT run_id,operation_id,effect_key,state FROM flow_execution_operations WHERE project=? AND state!='settled' AND (operation_id LIKE 'process-%' OR operation_id LIKE 'file-%' OR operation_id IN ('seal-submission','finalize')) ORDER BY run_id,operation_id`, project)
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ func (r Root) ConfirmToolOperation(ctx context.Context, c ConfirmToolOperationCo
 }
 
 func toolOperationID(id string) bool {
-	return strings.HasPrefix(id, "process-") || strings.HasPrefix(id, "file-")
+	return strings.HasPrefix(id, "process-") || strings.HasPrefix(id, "file-") || id == "seal-submission" || id == "finalize"
 }
 
 func confirmToolOperation(ctx context.Context, tx *sql.Tx, c ConfirmToolOperationCommand) error {

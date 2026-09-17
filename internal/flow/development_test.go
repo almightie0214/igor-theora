@@ -13,14 +13,15 @@ func TestDevelopmentOutcomesNeverCompleteBeforePublish(t *testing.T) {
 		next    DevelopmentStage
 		reason  string
 	}{
-		{DevelopmentImplement, DevelopmentImplemented, DevelopmentPrepare, ""},
+		{DevelopmentImplement, DevelopmentSubmitted, DevelopmentFinalize, ""},
+		{DevelopmentFinalize, DevelopmentFinalized, DevelopmentPrepare, ""},
 		{DevelopmentPrepare, DevelopmentClean, DevelopmentGate, ""},
 		{DevelopmentPrepare, DevelopmentConflict, "", "integration_conflict"},
 		{DevelopmentGate, DevelopmentGatePassed, DevelopmentReview, ""},
 		{DevelopmentGate, DevelopmentGateViolation, DevelopmentFix, "expansion_unavailable"},
 		{DevelopmentReview, DevelopmentReviewPassed, DevelopmentPublish, "integration_readiness_required"},
 		{DevelopmentReview, DevelopmentChangesRequested, DevelopmentFix, "expansion_unavailable"},
-		{DevelopmentFix, DevelopmentFixed, DevelopmentPrepare, "expansion_unavailable"},
+		{DevelopmentFix, DevelopmentSubmitted, DevelopmentFinalize, ""},
 		{DevelopmentPublish, DevelopmentHeadChanged, DevelopmentPrepare, "expansion_unavailable"},
 		{DevelopmentPublish, DevelopmentRefConfirmed, "", "publish_unavailable"},
 	}
@@ -111,7 +112,7 @@ func TestDevelopmentPublishParkKeepsDependentTaskClosed(t *testing.T) {
 }
 
 func TestDevelopmentContractPortsAndCompletion(t *testing.T) {
-	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentFix, DevelopmentPublish} {
+	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentFix, DevelopmentPublish} {
 		c, err := DevelopmentContract(stage)
 		if err != nil {
 			t.Fatal(err)

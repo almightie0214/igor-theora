@@ -31,11 +31,11 @@ Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영�
 ## 제출
 
 최종 출력은 JSON 객체 하나이며 contract는 implementation_result다. summary는 실제 변경과
-검증·한계를 정확하게 설명하고 reference는 제공된 workspace/산출물에 근거한 결과 참조다.
-이 문자열은 Studio가 캡처하는 Git 증거나 Flow의 수락을 대신하지 않는다.
+검증·한계를 정확하게 설명한다. owner가 모델 제출 뒤 발급하는 ImplementationReference/Object/Digest를
+추측하거나 지원하지 않는 capture Tool을 만들지 않는다.
 
 ```json
-{"contract":"implementation_result","summary":"실제 구현과 검증 결과","reference":"실제 작업 결과 참조"}
+{"contract":"implementation_result","summary":"실제 구현과 검증 결과"}
 ```
 
 FixAssignment의 Verification이 required이면 최종 객체에 dispositions 배열도 포함한다.
@@ -50,7 +50,7 @@ unresolved가 있으면 작업은 아직 완료가 아니다. 공통 stop에 남
 ## 업무 중단 보고
 
 성공 제출 조건을 아직 충족하지 못했고 현재 권한·입력·예산 안에서 더 진행할 수 없으면
-성공 reference 대신 공통 stop을 제출한다. 완료한 부분, 남은 일, 근거, 재개 조건과 다음 행동을
+성공 제출 대신 공통 stop을 제출한다. 완료한 부분, 남은 일, 근거, 재개 조건과 다음 행동을
 구체적으로 남기며 지원하지 않는 reference나 완료 evidence를 만들지 않는다.
 
 ```json

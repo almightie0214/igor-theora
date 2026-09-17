@@ -62,7 +62,7 @@ func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 			}
 			parkAndReleasePrepare(t, r, *sibling.Request, "sibling-park")
 			next, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "fresh-prepare"})
-			if err != nil || next.Request == nil || next.Request.Node != app.Plan.AddNodes[1].ID || next.Request.Integration.Round != 2 {
+			if err != nil || next.Request == nil || next.Request.Node != app.Plan.AddNodes[2].ID || next.Request.Integration.Round != 2 {
 				t.Fatalf("repaired Prepare cannot acquire fresh reservation: %+v %v", next, err)
 			}
 		})
@@ -75,8 +75,16 @@ func finishFindingFix(t *testing.T, r Root, p DevelopmentExpansionPlan) {
 	if err != nil || claim.Request == nil || claim.Request.Node != p.AddNodes[0].ID {
 		t.Fatal(claim, err)
 	}
-	result := developmentStageResult(*claim.Request, DevelopmentFix, DevelopmentFixed, "fixed")
+	result := developmentStageResult(*claim.Request, DevelopmentFix, DevelopmentSubmitted, "fixed")
 	if _, err := r.SettleDevelopment(context.Background(), result, developmentApplication(t, r, result)); err != nil {
+		t.Fatal(err)
+	}
+	finalizer, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "finalize-fix"})
+	if err != nil || finalizer.Request == nil || finalizer.Request.Node != p.AddNodes[1].ID {
+		t.Fatal(finalizer, err)
+	}
+	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "finalized")
+	if _, err := r.SettleDevelopment(context.Background(), finalized, developmentApplication(t, r, finalized)); err != nil {
 		t.Fatal(err)
 	}
 }

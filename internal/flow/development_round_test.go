@@ -22,8 +22,8 @@ func TestDevelopmentSettlementRoundsAndDownstreamFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stages := []DevelopmentStage{DevelopmentFix, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
-	outcomes := []DevelopmentOutcome{DevelopmentFixed, DevelopmentClean, DevelopmentGatePassed, DevelopmentChangesRequested}
+	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
+	outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentChangesRequested}
 	for i, stage := range stages {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: fmt.Sprintf("round-claim-%d", i)})
 		if err != nil || claim.Request == nil || claim.Request.Node != first.Expansion.AddNodes[i].ID {
@@ -34,7 +34,7 @@ func TestDevelopmentSettlementRoundsAndDownstreamFence(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s settle: %v", stage, err)
 		}
-		if i == 3 && (receipt.Expansion.ParkReason != "round_exhausted" || len(receipt.Expansion.AddNodes) != 0) {
+		if i == 4 && (receipt.Expansion.ParkReason != "round_exhausted" || len(receipt.Expansion.AddNodes) != 0) {
 			t.Fatalf("exhaustion: %+v", receipt)
 		}
 	}

@@ -19,7 +19,7 @@ func fixSettlementBundle() flow.GoalBundle {
 	g.Nodes = []flow.Node{seed}
 	g.Edges = nil
 	g.Development = &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "target"}
-	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
+	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
 		contract, _ := flow.DevelopmentContract(stage)
 		n := flow.Node{ID: flow.NodeID(stage), Key: flow.NodeKey(stage), ExecutorKey: seed.ExecutorKey, Policy: seed.Policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
 		for _, outcome := range contract.Outcomes {
@@ -32,8 +32,10 @@ func fixSettlementBundle() flow.GoalBundle {
 			switch port.Name {
 			case "implementation":
 				if stage != flow.DevelopmentFix {
-					from = flow.NodeID(flow.DevelopmentFix)
+					from = flow.NodeID(flow.DevelopmentFinalize)
 				}
+			case "submission":
+				from = flow.NodeID(flow.DevelopmentFix)
 			case "preparation":
 				from = flow.NodeID(flow.DevelopmentPrepare)
 			case "gate":
@@ -44,10 +46,13 @@ func fixSettlementBundle() flow.GoalBundle {
 			g.Edges = append(g.Edges, flow.Edge{From: from, To: n.ID, Kind: flow.Consumes, Input: port.Name, Output: port.Name})
 		}
 	}
-	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
+	for _, stage := range []flow.DevelopmentStage{flow.DevelopmentFix, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish} {
 		g.Development.Executors = append(g.Development.Executors, flow.DevelopmentExecutor{Stage: stage, ExecutorKey: seed.ExecutorKey, Policy: *seed.Policy})
 	}
-	g.Edges = append(g.Edges, flow.Edge{From: flow.NodeID(flow.DevelopmentFix), To: flow.NodeID(flow.DevelopmentPrepare), Kind: flow.OnOutcome, Outcome: "fixed"})
+	g.Edges = append(g.Edges,
+		flow.Edge{From: flow.NodeID(flow.DevelopmentFix), To: flow.NodeID(flow.DevelopmentFinalize), Kind: flow.OnOutcome, Outcome: "submitted"},
+		flow.Edge{From: flow.NodeID(flow.DevelopmentFinalize), To: flow.NodeID(flow.DevelopmentPrepare), Kind: flow.OnOutcome, Outcome: "finalized"},
+	)
 	stages := []flow.DevelopmentStage{flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
 	outcomes := []string{"clean", "gate_passed", "pass"}
 	for i := 0; i < 3; i++ {
@@ -82,19 +87,27 @@ func TestFixSettlementActivatesPrepare(t *testing.T) {
 	}
 	q := harnessClaim(t, r, "fix")
 	c = fakeResult(q)
-	c.Outcome = "fixed"
-	raw := []byte("new implementation")
-	c.Outputs = []flow.ArtifactOutput{{Port: "implementation", Type: "flow.development.implementation", Payload: raw, Digest: sha256.Sum256(raw)}}
+	c.Outcome = "submitted"
+	raw := []byte("sealed submission")
+	c.Outputs = []flow.ArtifactOutput{{Port: "submission", Type: "flow.development.implementation_submission", Payload: raw, Digest: sha256.Sum256(raw)}}
 	settlement := &claimSettlement{}
 	receipt, err := settlement.settleFix(ctx, r, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !settlement.completed || receipt.Artifacts["implementation"].ProducerRun != q.RunID {
+	if !settlement.completed || receipt.Artifacts["submission"].ProducerRun != q.RunID {
 		t.Fatal("Fix result not accepted")
 	}
+	finalize := harnessClaim(t, r, "finalize")
+	final := fakeResult(finalize)
+	final.Outcome = "finalized"
+	raw = []byte("new implementation")
+	final.Outputs = []flow.ArtifactOutput{{Port: "implementation", Type: "flow.development.implementation", Payload: raw, Digest: sha256.Sum256(raw)}}
+	if _, err = r.SettleDevelopmentResult(ctx, final, ""); err != nil {
+		t.Fatal(err)
+	}
 	next := harnessClaim(t, r, "prepare")
-	if next.Node != flow.NodeID(flow.DevelopmentPrepare) || next.Inputs["implementation"].ProducerRun != q.RunID {
+	if next.Node != flow.NodeID(flow.DevelopmentPrepare) || next.Inputs["implementation"].ProducerRun != finalize.RunID {
 		t.Fatal("Prepare did not consume fixed artifact")
 	}
 }

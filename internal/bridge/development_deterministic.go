@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -41,6 +43,98 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 		return flow.SettleCommand{}, err
 	}
 	return flow.CompleteDevelopmentPrepareResult(agentResultCommand(q), q, evidence)
+}
+
+func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.ExecutionRequest, _ AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
+	var submission studio.ImplementationSubmission
+	if err := developmentInput(material, "submission", &submission); err != nil {
+		return flow.SettleCommand{}, err
+	}
+	if q.Handoff == nil || q.Handoff.SourceRun != submission.NodeRun || q.Handoff.SubmissionDigest != material.Inputs["submission"].Digest {
+		return flow.SettleCommand{}, studio.ErrConflict
+	}
+	lease := studio.WorktreeLeasePort{Validate: func(ctx context.Context, origin studio.WorktreeOrigin, path string) error {
+		if origin.Project != submission.Project || origin.Goal != submission.Goal || origin.Task != submission.Task || origin.Node != submission.WorkspaceNode || origin.RunID != submission.WorkspaceNodeRun || origin.Epoch != submission.WorkspaceEpoch {
+			return studio.ErrConflict
+		}
+		return a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
+	}}
+	finalization := studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}
+	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
+	if err != nil {
+		return flow.SettleCommand{}, err
+	}
+	if found {
+		return flow.CompleteDevelopmentFinalizationResult(agentResultCommand(q), q, receipt.Reference)
+	}
+	manifest, workspace, err := a.store.OpenImplementationSubmission(ctx, submission, lease)
+	if err != nil {
+		return finalizationInputChanged(q, err), nil
+	}
+	started := time.Now()
+	var ref studio.ImplementationReference
+	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "finalize", func() (bool, error) {
+		if _, beginErr := a.store.BeginImplementationFinalization(ctx, submission, finalization); beginErr != nil {
+			return false, beginErr
+		}
+		var captureErr error
+		ref, captureErr = a.captureFinalizedImplementation(ctx, submission, finalization, manifest, workspace, lease)
+		if captureErr != nil {
+			return false, captureErr
+		}
+		_, completeErr := a.store.CompleteImplementationFinalization(ctx, submission, finalization, elapsedMilliseconds(started), ref)
+		return completeErr == nil, completeErr
+	})
+	if err != nil {
+		return flow.SettleCommand{}, err
+	}
+	return flow.CompleteDevelopmentFinalizationResult(agentResultCommand(q), q, ref)
+}
+
+func finalizationInputChanged(q flow.ExecutionRequest, cause error) flow.SettleCommand {
+	c := agentResultCommand(q)
+	c.Class, c.EffectState = "retryable_failure", "settled"
+	c.Reason = "finalization_input_changed"
+	c.RemainingWork = "re-observe the protected workspace before finalization: " + cause.Error()
+	return c
+}
+
+func (a *agentRuntime) captureFinalizedImplementation(ctx context.Context, submission studio.ImplementationSubmission, finalization studio.ImplementationFinalization, manifest studio.RunManifest, workspace studio.WorktreeReceipt, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
+	commit, err := studio.CommitImplementation(ctx, workspace, submission, lease)
+	if err != nil {
+		return studio.ImplementationReference{}, fmt.Errorf("commit sealed submission: %w", err)
+	}
+	command := studio.ImplementationCommand{Worktree: workspace, Commit: commit, SourceAgentRun: manifest.ID, Finalization: finalization}
+	source := manifest.Admission.Origin.NodeRun
+	if source == nil {
+		return studio.ImplementationReference{}, studio.ErrConflict
+	}
+	var ref studio.ImplementationReference
+	switch submission.WorkKind {
+	case "fix":
+		ref, err = a.captureDevelopmentFix(ctx, manifest, workspace, command, lease)
+	case "implement":
+		if source.ContinuationRun != "" || len(source.ReplacedRuns) != 0 || workspace.Origin.RunID != source.RunID {
+			ref, err = a.store.CaptureContinuedImplementation(ctx, manifest, workspace, command, lease)
+		} else {
+			ref, err = studio.CaptureImplementation(ctx, command, lease)
+		}
+	default:
+		err = studio.ErrConflict
+	}
+	if err != nil {
+		return studio.ImplementationReference{}, fmt.Errorf("capture sealed submission: %w", err)
+	}
+	return ref, nil
+}
+
+func elapsedMilliseconds(start time.Time) uint64 {
+	elapsed := time.Since(start)
+	milliseconds := uint64(elapsed / time.Millisecond)
+	if elapsed%time.Millisecond != 0 {
+		milliseconds++
+	}
+	return milliseconds
 }
 
 func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {

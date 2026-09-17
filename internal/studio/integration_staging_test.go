@@ -64,7 +64,7 @@ func prepareAndPublishSecondCandidate(t *testing.T, c CandidateCommand, port Wor
 	}
 	candidateWrite(t, w.Path, "second.txt", "second task\n")
 	candidateCommit(t, w.Path)
-	c.Implementation, err = CaptureImplementation(ctx, ImplementationCommand{Worktree: w, Commit: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD"))}, port)
+	c.Implementation, err = CaptureImplementation(ctx, ImplementationCommand{Worktree: w, Commit: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD")), SourceAgentRun: "agent-run", Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}

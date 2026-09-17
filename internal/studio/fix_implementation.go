@@ -11,7 +11,7 @@ import (
 // CaptureFixImplementation authenticates the admitted Fix and predecessor before
 // rebinding retained checkout ownership to the active Run. The receipt itself is
 // never rewritten: original-lane fixes retain their original checkout/Lane.
-func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, workspace WorktreeReceipt, commit string, lease WorktreeLeasePort) (ImplementationReference, error) {
+func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, workspace WorktreeReceipt, command ImplementationCommand, lease WorktreeLeasePort) (ImplementationReference, error) {
 	current, err := s.Manifest(ctx, m.Admission.Lane, m.ID)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -27,10 +27,13 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err := s.validateFixCaptureWorkspace(ctx, current, assignment, workspace); err != nil {
 		return ImplementationReference{}, err
 	}
-	if err := s.validateFixImplementationLineage(ctx, current, workspace, commit); err != nil {
+	if command.Worktree != workspace {
+		return ImplementationReference{}, ErrConflict
+	}
+	if err := s.validateFixImplementationLineage(ctx, current, workspace, command.Commit); err != nil {
 		return ImplementationReference{}, err
 	}
-	ref, err := CaptureImplementation(ctx, ImplementationCommand{Worktree: workspace, Commit: commit}, lease)
+	ref, err := CaptureImplementation(ctx, command, lease)
 	if err != nil {
 		return ImplementationReference{}, err
 	}
@@ -38,7 +41,7 @@ func (s *Store) CaptureFixImplementation(ctx context.Context, m RunManifest, wor
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationNode: command.Finalization.Node, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
 	artifact.Corrections, err = s.correctionEvidence(ctx, current, assignment)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -69,13 +72,8 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	if err != nil {
 		return err
 	}
-	p := implementation.Provenance
 	priorOrigin := prior.Admission.Origin.NodeRun
-	if priorOrigin == nil {
-		return ErrConflict
-	}
-	expected := ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: priorOrigin.Node, RunID: a.Lineage.PreviousNodeRun, Epoch: priorOrigin.Epoch, WorktreeOwner: p.WorktreeOwner}
-	if string(prior.ID) != a.Lineage.PreviousRun || p != expected {
+	if priorOrigin == nil || !fixSourceProvenanceMatches(q, a, prior, implementation.Provenance) {
 		return ErrConflict
 	}
 	var ownership WorktreeReceipt
@@ -83,7 +81,7 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(raw, &ownership) != nil || ownership.Path != prior.Admission.Execution.Workspace || ownership.Owner != p.WorktreeOwner {
+	if json.Unmarshal(raw, &ownership) != nil || ownership.Path != prior.Admission.Execution.Workspace || ownership.Owner != implementation.Provenance.WorktreeOwner {
 		return ErrConflict
 	}
 	if err = ValidateWorktreeReceipt(ctx, ownership); err != nil {
@@ -91,6 +89,11 @@ func (s *Store) validateFixImplementationLineage(ctx context.Context, m RunManif
 	}
 	_, err = worktreeCommand(ctx, w.Path, "merge-base", "--is-ancestor", implementation.Commit, commit)
 	return err
+}
+
+func fixSourceProvenanceMatches(q NodeRunRequest, assignment FixAssignmentMaterial, prior RunManifest, provenance ImplementationProvenance) bool {
+	origin := prior.Admission.Origin.NodeRun
+	return origin != nil && string(prior.ID) == assignment.Lineage.PreviousRun && provenance.Project == q.Project && provenance.Goal == q.Goal && provenance.Task == q.Task && provenance.Node == origin.Node && provenance.RunID == assignment.Lineage.PreviousNodeRun && provenance.Epoch == origin.Epoch && provenance.WorktreeOwner != "" && provenance.SourceAgentRun == prior.ID
 }
 
 func (s *Store) validateFixCaptureWorkspace(ctx context.Context, m RunManifest, assignment FixAssignmentMaterial, w WorktreeReceipt) error {

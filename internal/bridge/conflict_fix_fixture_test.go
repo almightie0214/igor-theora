@@ -38,7 +38,7 @@ func conflictResultAssignment(t *testing.T, r flow.Root, mode flow.ConflictRepai
 	raw, _ = json.Marshal(implementation)
 	repair := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "incident", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: analysis.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Action: mode, Reason: "policy_authorized"}
 	// The retained implementation producer is the seed Run in this adapter fixture.
-	repair.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: out.AcceptedRun, PreviousRun: "previous-studio", PreviousNodeRun: previous, ImplementationDigest: sha256.Sum256(raw)}}
+	repair.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: out.AcceptedRun, PreviousRun: "previous-studio", PreviousNodeRun: previous, FinalizationNodeRun: "finalization-run", ImplementationDigest: sha256.Sum256(raw)}}
 	raw, _ = json.Marshal(repair)
 	repair.Digest = sha256.Sum256(raw)
 	repair.CommandID = repair.Incident + "/repair/" + hex.EncodeToString(repair.Digest[:])
@@ -90,7 +90,7 @@ func conflictResultSeed(t *testing.T, r flow.Root) (studio.ImplementationReferen
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := studio.CaptureImplementation(ctx, studio.ImplementationCommand{Worktree: w, Commit: old.Commit}, port)
+	ref, err := studio.CaptureImplementation(ctx, studio.ImplementationCommand{Worktree: w, Commit: old.Commit, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}

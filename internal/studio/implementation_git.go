@@ -118,11 +118,11 @@ func retainImplementation(ctx context.Context, repo string, a ImplementationArti
 }
 
 func validateImplementationArtifact(ctx context.Context, repo string, a ImplementationArtifact, tag string) error {
-	if !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || !exactGitOID(a.Base) || a.Provenance.Epoch <= 0 {
+	if !exactGitOID(a.Commit) || !exactGitOID(a.Tree) || !exactGitOID(a.Base) || a.Provenance.Epoch <= 0 || a.Provenance.FinalizationEpoch <= 0 {
 		return errors.New("invalid implementation identity")
 	}
 	p := a.Provenance
-	for _, value := range []string{p.Project, p.Goal, p.Task, p.Node, p.RunID, p.WorktreeOwner} {
+	for _, value := range []string{p.Project, p.Goal, p.Task, p.Node, p.RunID, p.WorktreeOwner, string(p.SourceAgentRun), p.FinalizationNode, p.FinalizationRunID} {
 		if !validKey(value) {
 			return errors.New("invalid implementation provenance")
 		}
