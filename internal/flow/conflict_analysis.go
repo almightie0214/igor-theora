@@ -13,10 +13,11 @@ var ErrConflictAnalysis = errors.New("conflict_analysis_admission_rejected")
 // ConflictAnalysisPolicy is pinned by trusted graph publication. MaxAnalyses is
 // a Task admission budget, not an Agent step cap. Missing policy denies analysis.
 type ConflictAnalysisPolicy struct {
-	ExecutorKey     string
-	BudgetReference string
-	MaxAnalyses     uint32
-	Retry           RetryPolicy
+	InvestigateStops bool
+	ExecutorKey      string
+	BudgetReference  string
+	MaxAnalyses      uint32
+	Retry            RetryPolicy
 }
 
 // RequestConflictAnalysisCommand is Maestro's scoped request, not a Run or Tool

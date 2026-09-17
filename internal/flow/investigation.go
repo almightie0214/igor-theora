@@ -1,0 +1,240 @@
+package flow
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+var ErrInvestigation = errors.New("investigation_rejected")
+
+// InvestigationSource references the original settled stop. It grants neither
+// workspace access nor permission to resume the source.
+type InvestigationSource struct {
+	Incident, ParentRun                string
+	Project                            ProjectKey
+	Goal                               GoalID
+	Task                               TaskID
+	Node                               NodeID
+	Run                                string
+	ResultDigest                       [32]byte
+	Intent                             [32]byte
+	Stop                               *WorkStop
+	Reason, RemainingWork, EffectState string
+	CheckpointDigest                   [32]byte
+}
+
+type InvestigationMaterial struct {
+	Source     InvestigationSource
+	Generation uint64
+	Correction string
+}
+
+type InvestigationRequest struct {
+	Project           ProjectKey
+	CommandID, Source string
+}
+
+type InvestigationReceipt struct {
+	Source     string
+	Node       NodeID
+	Generation uint64
+	Revision   GraphRevision
+}
+
+type InvestigationQuery struct {
+	Observation [32]byte
+	WakeReady   bool
+	Wait        *InvestigationWait
+	Source      InvestigationSource
+	Analysis    *InvestigationReceipt
+	State       NodeState
+	Run         string
+	Proposal    *ClaimArtifact
+	Decision    *InvestigationDecision
+	RedesignRun string
+}
+
+type InvestigationDecision struct {
+	Observation              [32]byte
+	Action, Reason, Artifact string
+	Resumed                  bool
+}
+
+const investigationSchema = `CREATE TABLE IF NOT EXISTS flow_investigations (
+ project TEXT NOT NULL, source TEXT NOT NULL, evidence BLOB NOT NULL,
+ analysis BLOB, decision BLOB, PRIMARY KEY(project,source));`
+
+func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte) error {
+	if c.Outcome == string(DevelopmentConflict) {
+		return nil
+	}
+	if (c.Stop == nil && c.Class != "effect_unknown") || c.Prerequisite != nil {
+		return nil
+	}
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	if err != nil {
+		return err
+	}
+	// Recovery's own obstruction stays attached to its existing source. The
+	// domain consumers remain the only owners of prerequisite/conflict sources.
+	node := lineageNode(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node)
+	if node.Investigation != nil {
+		return persistInvestigationWait(ctx, tx, q, *node.Investigation)
+	}
+	parent, eligible := investigationSourceParent(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node)
+	if !eligible {
+		return nil
+	}
+	b := snapshot.Bundle
+	n := InvestigationSource{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, Run: q.RunID, Intent: TaskIntentDigest(b, lineageTask(b, q.Task)), Stop: c.Stop, Reason: c.Reason, RemainingWork: c.RemainingWork, EffectState: c.EffectState, CheckpointDigest: sha256.Sum256(c.Checkpoint)}
+	n.Incident, n.ParentRun = q.RunID, parent
+	if parent != "" {
+		if err = inheritInvestigationIncident(ctx, tx, &n, parent); err != nil {
+			return err
+		}
+	}
+	n.ResultDigest = digest
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_investigations(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(n))
+	return err
+}
+
+func inheritInvestigationIncident(ctx context.Context, tx *sql.Tx, n *InvestigationSource, parent string) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_investigations WHERE project=? AND source=?`, n.Project, parent).Scan(&raw); err != nil {
+		return err
+	}
+	var previous InvestigationSource
+	if json.Unmarshal(raw, &previous) != nil || previous.Incident == "" || previous.Task != n.Task || previous.Goal != n.Goal {
+		return ErrInvestigation
+	}
+	n.Incident = previous.Incident
+	return nil
+}
+
+func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, source string) (out InvestigationQuery, err error) {
+	var raw, analysis, decision []byte
+	err = tx.QueryRowContext(ctx, `SELECT evidence,analysis,decision FROM flow_investigations WHERE project=? AND source=?`, project, source).Scan(&raw, &analysis, &decision)
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal(raw, &out.Source); err != nil {
+		return out, err
+	}
+	if len(decision) != 0 {
+		if err = json.Unmarshal(decision, &out.Decision); err != nil {
+			return out, err
+		}
+	}
+	if len(analysis) == 0 {
+		return out, nil
+	}
+	if err = json.Unmarshal(analysis, &out.Analysis); err != nil {
+		return out, err
+	}
+	err = readInvestigationOutcome(ctx, tx, &out)
+	if err == nil {
+		err = refreshInvestigationObservation(ctx, tx, &out)
+	}
+	return
+}
+
+func readInvestigationOutcome(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
+	project := out.Source.Project
+	var err error
+	err = tx.QueryRowContext(ctx, `SELECT n.state,COALESCE(n.accepted_run_id,'') FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.id=? AND n.id=?`, project, out.Source.Task, out.Analysis.Node).Scan(&out.State, &out.Run)
+	if err != nil {
+		return err
+	}
+	if out.State != NodeSucceeded {
+		if out.State == NodeParked {
+			return readInvestigationWait(ctx, tx, out)
+		}
+		return nil
+	}
+	outputs, err := readRunArtifacts(ctx, tx, project, out.Run)
+	if err != nil {
+		return err
+	}
+	a, err := readClaimArtifact(ctx, tx, project, outputs["repair_proposal"])
+	if err == nil {
+		out.Proposal = &a
+	}
+	return err
+}
+
+func (r Root) QueryInvestigations(ctx context.Context, project ProjectKey) (out []InvestigationQuery, err error) {
+	return r.queryInvestigations(ctx, project, false)
+}
+
+// Notification polling excludes completed dispositions; durable history remains
+// available through QueryInvestigations and Maestro's acknowledged projection.
+func (r Root) QueryInvestigationNotifications(ctx context.Context, project ProjectKey) ([]InvestigationQuery, error) {
+	return r.queryInvestigations(ctx, project, true)
+}
+
+func (r Root) queryInvestigations(ctx context.Context, project ProjectKey, notifications bool) (out []InvestigationQuery, err error) {
+	if r.store == nil {
+		return nil, ErrRuntimeUnavailable
+	}
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		query := `SELECT source FROM flow_investigations WHERE project=?`
+		if notifications {
+			query += ` AND (decision IS NULL OR json_extract(decision,'$.Action') IN ('observe','revise_plan'))`
+		}
+		rows, e := tx.QueryContext(ctx, query+` ORDER BY source`, project)
+		if e != nil {
+			return e
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if e = rows.Scan(&id); e != nil {
+				rows.Close()
+				return e
+			}
+			ids = append(ids, id)
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			return e
+		}
+		for _, id := range ids {
+			item, e := readInvestigation(ctx, tx, project, id)
+			if e != nil {
+				return e
+			}
+			out = append(out, item)
+		}
+		return nil
+	})
+	return
+}
+
+func cloneInvestigation(m *InvestigationMaterial) *InvestigationMaterial {
+	if m == nil {
+		return nil
+	}
+	var out InvestigationMaterial
+	_ = json.Unmarshal(canonicalJSON(m), &out)
+	return &out
+}
+
+func investigationSourceParent(g ExecutionGraph, id NodeID) (string, bool) {
+	for _, node := range g.Nodes {
+		if node.ID != id {
+			continue
+		}
+		if node.Investigation != nil || node.ConflictAnalysis != nil || node.PrerequisiteAnalysis != nil || node.ConflictRepair != nil {
+			return "", false
+		}
+		if node.InvestigationContinuation != nil {
+			return node.InvestigationContinuation.SourceRun, true
+		}
+		return "", true
+	}
+	return "", false
+}

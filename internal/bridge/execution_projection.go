@@ -17,15 +17,16 @@ import (
 // MaestroObservation is the read-only peer response mapped by the trusted host
 // from incident.QueryProject. Bridge does not link the Maestro process/store.
 type MaestroObservation struct {
-	Identity       string
-	Source         string
-	Goal           flow.GoalID
-	Task           flow.TaskID
-	State          string
-	AnalysisNode   flow.NodeID
-	DecisionAction string `json:",omitempty"`
-	DecisionState  string `json:",omitempty"`
-	DecisionReason string `json:",omitempty"`
+	AnalysisRun, NextOwner string
+	Identity               string
+	Source                 string
+	Goal                   flow.GoalID
+	Task                   flow.TaskID
+	State                  string
+	AnalysisNode           flow.NodeID
+	DecisionAction         string `json:",omitempty"`
+	DecisionState          string `json:",omitempty"`
+	DecisionReason         string `json:",omitempty"`
 }
 
 // ExecutionCursor is a vector, not a cross-owner transaction or command receipt.

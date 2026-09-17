@@ -7,8 +7,11 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 	if g.Development != nil {
 		w.IntegrationGitTargetKey = g.Development.IntegrationGitTargetKey
 	}
-	if n.ConflictAnalysis != nil || n.PrerequisiteAnalysis != nil {
+	if n.Investigation != nil || n.ConflictAnalysis != nil || n.PrerequisiteAnalysis != nil {
 		w.Kind, w.Role, w.Output = "analysis", "maestro-conductor", "repair_proposal"
+		if n.Investigation != nil {
+			w.Kind = "investigation"
+		}
 		if n.ConflictAnalysis != nil {
 			w.BudgetReference = n.ConflictAnalysis.BudgetReference
 		} else if g.Development != nil && g.Development.ConflictAnalysis != nil {

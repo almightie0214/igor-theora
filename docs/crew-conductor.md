@@ -1,6 +1,6 @@
 # 최소 Conductor의 Crew 계약
 
-이 문서는 conflict 분석용 Crew 역할과 snapshot 소비 경계를 설명한다. Flow command admission,
+이 문서는 Conductor의 근거 조사·계획 역할과 snapshot 소비 경계를 설명한다. Flow command admission,
 Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책임이 아니다.
 역할 의미는 [bootstrap conflict 복구](maestro.md#bootstrap-integration-conflict-복구)를 따른다.
 
@@ -12,7 +12,7 @@ Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책�
 - [`roles/maestro-conductor/agent.md`](../roles/maestro-conductor/agent.md)는 선택 Role loader로만
   로드한다. 공통 prompt나 Coordinator/staffing 역할을 추가하지 않는다.
 - [`ResolveEffectiveTools`](../internal/crew/tools.go)는 설정 grant가 넓어도 Conductor를
-  `incident.read`, `workspace.read`, `workspace.diff`, `repair.propose`로 제한한다.
+  `incident.read`, `source.read`, `workspace.read`, `workspace.diff`, `repair.propose`로 제한한다.
   등록 catalog·grant·네 scope 교집합과 deny가 계속 적용된다. `process.run`, write, Git,
   Graph mutation, Reviewer pass는 허용하지 않는다. Tool 노출 정책이지 OS sandbox 증명은 아니다.
 - [`RepairProposal`, `RepairAction`, `ValidateRepairProposal`](../internal/crew/repair_proposal.go)는
@@ -55,7 +55,10 @@ Role 계약은 숫자 step cap을 생성하지 않는다.
   Flow에 정산한다. 잘못된 제안은 정산된 교정 대기이며 새 unknown effect로 만들지 않는다.
   별도 model loop나 write Tool은 추가하지 않는다. Maestro process peer는 분석 요청을 전달하지만
   일반 프로젝트는 Flow가 생성한 분석 Node를 등록된 Conductor와 기존 dispatch에 연결한다.
-  이 binding은 immutable claim evidence만 전달하고 Tool은 0개이며 Task의 scratch 범위만 예약한다.
+  conflict/prerequisite binding은 immutable claim evidence만 전달하고 Tool은 0개이며 Task의 scratch 범위만 예약한다.
+  일반 Investigation binding은 원 장애와 고정 입력을 공급하고 별도 scratch를 예약한다. Crew가 허용하면
+  기존 `source.read`로 이 Run의 입력·Tool 원문만 조회한다. 계획 형식과 현재 owner 검증은
+  [일반 업무 중단](maestro.md#일반-업무-중단)을 따른다.
   근거가 부족하면 제안에 한계를 남기며 파일을 읽었다고 주장하지 않는다. Conductor가 없으면 다른
   역할을 대체하지 않고 실패 사유와 동일한 Task scope를 가진 binding을 유지한다. Flow의 전체
   dependency-ready scope 검사를 통과한 뒤 해당 새 Run만 budget·모델·Tool 실행 전에 admission

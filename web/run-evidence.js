@@ -44,6 +44,15 @@ export function renderBriefing(panel, briefing) {
   ];
   for (const [label, value] of values) facts.append(text('dt', label), text('dd', value || '미보고'));
   region.append(facts);
+  for (const recoveryRun of recovery.Runs || []) {
+    const card = text('section'); card.className = 'result-card';
+    card.append(text('h5', `조사·복구 ${recoveryRun.Identity || ''}`));
+    card.append(text('p', `원 장애 실행: ${recoveryRun.Source || '미보고'} · 조사 Node: ${recoveryRun.AnalysisNode || '등록 대기'}`));
+    card.append(text('p', `관측 상태: ${recoveryRun.State || '미보고'} · 지휘 결과: ${recoveryRun.DecisionState || '조사 중'} · 현재 담당: ${recoveryRun.NextOwner || 'maestro-conductor'}`));
+    card.append(text('p', `다음 행동: ${recoveryRun.DecisionAction || 'Conductor 조사'} · ${recoveryRun.DecisionReason || 'owner 근거와 현재 조건을 확인합니다.'}`));
+    if (recoveryRun.DecisionAction === 'user_decision') card.append(text('p', '사용자 판단이 필요합니다. 이 제안은 실행 권한이나 원 작업의 성공을 뜻하지 않습니다.'));
+    region.append(card);
+  }
   for (const interruption of briefing.Interruptions || []) {
     const card = text('section'); card.className = 'result-card interruption-card';
     card.append(text('h5', interruption.Title || interruption.Cause || '중단 근거'));

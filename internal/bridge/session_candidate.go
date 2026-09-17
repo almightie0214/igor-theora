@@ -105,7 +105,7 @@ func (s *developmentSession) projectCandidateConfig(work flow.WorkRequirement) (
 		planned, err := planSessionTask(work.Request.Project, config)
 		return planned, planned.Stages[work.Work.Stage], false, err
 	}
-	if work.Work.Kind == "analysis" {
+	if work.Work.Kind == "analysis" || work.Work.Kind == "investigation" {
 		binding, err := projectAnalysisCandidate(project, p, work)
 		config.Nodes = map[flow.NodeID]AgentBinding{node.ID: binding}
 		return config, binding, false, err

@@ -18,7 +18,7 @@ func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 		}
 		return &output, nil
 	}
-	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, prerequisiteEnvelopeSchema)
+	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, prerequisiteEnvelopeSchema, investigationEnvelopeSchema)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +48,9 @@ func validateRepairSubmission(o *LoopOutput) error {
 		return invalidSubmission("$", "one complete repair proposal JSON object", "proposal is invalid or has duplicate fields")
 	}
 	var action string
+	if _, ok := fields["investigation"]; ok {
+		return validateInvestigationSubmission(o, fields)
+	}
 	_ = json.Unmarshal(fields["action"], &action)
 	if _, ok := fields["prerequisite"]; ok || action == "insert_prerequisite" {
 		return validatePrerequisiteSubmission(o, fields)
@@ -245,38 +248,42 @@ func validateMergeBases(raw json.RawMessage) error {
 }
 
 func validatePrerequisiteRevision(raw json.RawMessage) error {
+	return validateSubmissionRevision(raw, "$.prerequisite.ExpectedRevision")
+}
+
+func validateSubmissionRevision(raw json.RawMessage, path string) error {
 	var revision map[string]json.RawMessage
 	if strictNativeJSON(raw, &revision) != nil {
-		return invalidSubmission("$.prerequisite.ExpectedRevision", "revision object", "field has the wrong JSON type or duplicate fields")
+		return invalidSubmission(path, "revision object", "field has the wrong JSON type or duplicate fields")
 	}
-	if err := validateSubmissionFields(revision, "$.prerequisite.ExpectedRevision", prerequisiteRevisionSchema); err != nil {
+	if err := validateSubmissionFields(revision, path, prerequisiteRevisionSchema); err != nil {
 		return err
 	}
 	var id string
 	if json.Unmarshal(revision["ID"], &id) != nil || id == "" {
-		return invalidSubmission("$.prerequisite.ExpectedRevision.ID", "non-empty string", "revision ID has the wrong type or is empty")
+		return invalidSubmission(path+".ID", "non-empty string", "revision ID has the wrong type or is empty")
 	}
 	var number uint64
 	if json.Unmarshal(revision["Revision"], &number) != nil {
-		return invalidSubmission("$.prerequisite.ExpectedRevision.Revision", "positive integer", "field has the wrong JSON type")
+		return invalidSubmission(path+".Revision", "positive integer", "field has the wrong JSON type")
 	}
 	if number == 0 {
-		return invalidSubmission("$.prerequisite.ExpectedRevision.Revision", "positive integer", "revision must be greater than zero")
+		return invalidSubmission(path+".Revision", "positive integer", "revision must be greater than zero")
 	}
 	var digest []json.RawMessage
 	if json.Unmarshal(revision["ContentDigest"], &digest) != nil || len(digest) != 32 {
-		return invalidSubmission("$.prerequisite.ExpectedRevision.ContentDigest", "array of exactly 32 byte integers with at least one non-zero value", "content digest has the wrong shape")
+		return invalidSubmission(path+".ContentDigest", "array of exactly 32 byte integers with at least one non-zero value", "content digest has the wrong shape")
 	}
 	nonzero := false
 	for i, raw := range digest {
 		var value uint8
 		if json.Unmarshal(raw, &value) != nil {
-			return invalidSubmission(fmt.Sprintf("$.prerequisite.ExpectedRevision.ContentDigest[%d]", i), "integer from 0 through 255", "digest byte has the wrong JSON type or range")
+			return invalidSubmission(fmt.Sprintf(path+".ContentDigest[%d]", i), "integer from 0 through 255", "digest byte has the wrong JSON type or range")
 		}
 		nonzero = nonzero || value != 0
 	}
 	if !nonzero {
-		return invalidSubmission("$.prerequisite.ExpectedRevision.ContentDigest", "at least one non-zero byte", "content digest must not be zero")
+		return invalidSubmission(path+".ContentDigest", "at least one non-zero byte", "content digest must not be zero")
 	}
 	return nil
 }

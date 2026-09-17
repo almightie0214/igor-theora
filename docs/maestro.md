@@ -3,8 +3,8 @@
 > 상태: 초기 architecture authority
 
 Maestro와 정상 workflow의 목표 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
-일반 Conductor 실행은 #351, 현재 같은 Task prerequisite와 conflict의 지휘 전환은 각각 #352/#353에서
-연결한다. 그 전까지 해당 source는 기존 소비자 하나만 사용한다. 아래 bootstrap 절차는 전환 전 계약이며,
+일반 Conductor 조사는 공통 stop과 고정 입력에서 기존 Flow Node로 실행한다. 현재 같은 Task prerequisite와 conflict의 지휘 전환은 각각 #352/#353에서
+연결한다. 그 전까지 해당 source는 기존 소비자 하나만 사용한다. 아래 domain bootstrap 절차는 전환 전 계약이며,
 설계 반영만으로 새 실행 경로나 권한이 활성화되지 않는다.
 
 Maestro는 Igor Theora의 정상 scheduler가 아니다. Bridge process의 생존을 지키고, Flow의 정상 retry/resume 범위로 해결할 수 없는 incident에서 구조적 복구를 지휘한다.
@@ -105,6 +105,33 @@ Flow는 incident evidence를 immutable하게 기록하고 Maestro에 알린다. 
 Clean integration과 단순 head 전진은 Flow의 정상 경로다. Integration conflict는 동일 입력의 기계적 retry로 해결되지 않으므로 불필요한 provider/NodeRun retry를 소진하지 않고 conflict incident로 전달할 수 있다.
 
 ## Incident
+
+### 일반 업무 중단
+
+Flow는 공통 stop의 원 Run·result digest·Task intent를 보존하고 Maestro에 조회한다.
+승인된 Conductor 실행 정책의 `InvestigateStops`가 있을 때 일반 조사 Node를 같은 Task에
+등록한다. 원 업무의 성공은 조사의 prerequisite가 아니다. 조사도 일반 capacity와 같은
+상위 실행 budget을 사용하며, `source.read`는 Crew가 허용한 경우에만 조사 Run에 공급된
+고정 입력·Tool 원문을 읽는다. 다른 Agent의 private Lane과 원 workspace 쓰기는 제공하지 않는다.
+
+계획은 accepted repair_proposal Artifact로 보존한다. Maestro는 원 source·분석 Run에
+결합한 command를 봉인하고, Flow/Studio/Crew의 현재 source·Graph revision·권한·workspace·
+effect·budget 검증을 거쳐 원 업무에 구체적인 안내를 전달한다. 원 입력은 바꾸지 않는다.
+원 업무는 같은 Agent/Lane/workspace와 누적 사용량을 이어가는 continuation이며, Task 성공은
+후속 실제 실행과 기존 검토·게시 조건을 통과해야 한다.
+
+동일 command의 전송 재시도는 원 receipt를 반환한다. 의미적 거절은 원 receipt에 이유를
+남기고 같은 incident의 다음 계획 generation으로 연결한다. 조사 자체의 invalid submission,
+model 대기와 Tool 미확정 효과는 기존 Studio 처리·takeover 계약을 사용한다. 현재 지원하는
+계획은 원 scope 안의 안내를 통한 continuation, 재관측 대기, 구체적 사용자 판단 요청이다.
+임의 Graph DSL, 권한 확대, prerequisite/conflict 절차 전환은 포함하지 않는다.
+
+continuation의 조건은 인용된 고정 입력 port와 exact digest로 제한하며 owner가 원문과 직접
+대조한다. 자유 서술이나 외부 검증 완료 주장은 재개 허가가 아니다. observe와 조사 자체의
+settled stop은 Flow의 Graph·scope·policy·control·effect 관측 fingerprint가 바뀐 뒤에만
+재분석/재개한다. 재기동과 polling은 관측 변화가 아니다. unknown effect와 예산 거절은 해당
+owner의 확인·승인 경로를 유지한다. 완료된 지휘는 polling에서 제외하고, 미수신 receipt는
+Maestro의 봉인된 pending command에서 회수한다. 이력은 삭제하지 않는다.
 
 Incident는 최소한 다음을 가진다.
 
