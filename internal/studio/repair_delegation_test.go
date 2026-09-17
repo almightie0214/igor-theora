@@ -11,7 +11,7 @@ import (
 
 func TestRepairDelegationNilHasCanonicalScopeEncoding(t *testing.T) {
 	scope := ProcessDelegationScope{Goal: "g", Task: "t", Kinds: []string{"gate"}}
-	want := `{"Goal":"g","Task":"t","IntentDigest":[` + strings.Repeat("0,", 31) + `0],"Repository":"","WorktreeRoot":"","ScratchRoot":"","GoExecutable":"","Target":{"Key":"","Kind":"","Repository":"","Ref":"","Identity":""},"Kinds":["gate"]}`
+	want := `{"Goal":"g","Task":"t","IntentDigest":[` + strings.Repeat("0,", 31) + `0],"GitRepository":"","WorktreeRoot":"","ScratchRoot":"","GoExecutable":"","IntegrationGitTarget":{"RepositoryRefKey":"","Kind":"","GitRepository":"","BranchRef":"","Identity":""},"Kinds":["gate"]}`
 	raw, err := json.Marshal(scope)
 	if err != nil || string(raw) != want || ProcessDelegationScopeDigest(scope) != sha256.Sum256([]byte(want)) {
 		t.Fatal("nil repair changed the canonical Task scope", string(raw), err)

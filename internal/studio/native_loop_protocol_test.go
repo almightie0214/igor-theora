@@ -66,7 +66,7 @@ func TestNativeTurnProtocolPlansCallsAndRoleSubmission(t *testing.T) {
 	if err != nil || len(calls) != 1 || output != nil || calls[0].Path != "x" {
 		t.Fatalf("%+v %v", calls, err)
 	}
-	events[1].Content = &InvocationContent{ID: "final", Kind: "text", Role: "assistant", Text: `{"contract":"implementation_result","summary":"done","reference":"artifact"}`}
+	events[1].Content = &InvocationContent{ID: "final", Kind: "text", Role: "assistant", Text: `{"contract":"implementation_result","summary":"done"}`}
 	events[2].Terminal.Reason = "completed"
 	calls, output, err = planNativeTurn(r, events)
 	if err != nil || len(calls) != 0 || output == nil {
