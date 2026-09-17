@@ -9,7 +9,7 @@ func TestFixAssignmentConfirmedRouting(t *testing.T) {
 	v.Verdict = DevelopmentChangesRequested
 	v.Findings = []ReviewFinding{{ID: "f", Severity: "P2", Path: "x.go", StartLine: 1, EndLine: 1, Summary: "bug", Detail: "fix bug"}}
 	for range 2 {
-		a, err := NewFixAssignment(v, FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: "implementer", PreviousNodeRun: "implementation-run", ImplementationDigest: [32]byte{1}}, 2)
+		a, err := NewFixAssignment(v, FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "review", PreviousRun: "implementer", PreviousNodeRun: "implementation-run", FinalizationNodeRun: "finalization-run", ImplementationDigest: [32]byte{1}}, 2)
 		if err != nil {
 			t.Fatal(err)
 		}

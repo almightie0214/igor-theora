@@ -68,16 +68,16 @@ func settleFreshReviewInputs(t *testing.T, r Root, b GoalBundle, binding ReviewB
 	t.Helper()
 	ctx := context.Background()
 	var implementation, preparation ArtifactBinding
-	for i, stage := range []DevelopmentStage{DevelopmentFix, DevelopmentPrepare, DevelopmentGate} {
+	for i, stage := range []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate} {
 		claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-" + string(stage)})
 		if err != nil || claim.Request == nil {
 			t.Fatal(claim, err)
 		}
 		q := *claim.Request
-		outcomes := []DevelopmentOutcome{DevelopmentFixed, DevelopmentClean, DevelopmentGatePassed}
+		outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed}
 		c := developmentStageResult(q, stage, outcomes[i], "result-"+string(stage))
 		switch stage {
-		case DevelopmentFix:
+		case DevelopmentFinalize:
 			c.Outputs[0].Payload = []byte("repaired implementation")
 			c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 		case DevelopmentPrepare:
@@ -95,7 +95,7 @@ func settleFreshReviewInputs(t *testing.T, r Root, b GoalBundle, binding ReviewB
 		if err != nil {
 			t.Fatal(stage, err)
 		}
-		if stage == DevelopmentFix {
+		if stage == DevelopmentFinalize {
 			implementation = receipt.Artifacts["implementation"]
 		}
 		if stage == DevelopmentPrepare {

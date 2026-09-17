@@ -61,8 +61,8 @@ func validateLoopOutput(o *LoopOutput, contract string) error {
 }
 
 func validateImplementationOutput(o *LoopOutput, contract string) error {
-	if strings.TrimSpace(o.Reference) == "" || o.Verdict != "" || o.Findings != nil {
-		return invalidSubmission("$", "summary and non-empty reference", "implementation completion fields are incomplete or mixed with review fields")
+	if o.Reference != "" || o.Verdict != "" || o.Findings != nil {
+		return invalidSubmission("$", "summary without owner-issued reference", "implementation completion fields are mixed with review or finalization fields")
 	}
 	return nil
 }

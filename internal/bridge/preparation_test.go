@@ -55,7 +55,7 @@ func preparationFixture(t *testing.T) (flow.ExecutionRequest, studio.CandidateCo
 		t.Fatal(err)
 	}
 	c := commit(r.Path, "implementation")
-	ref, err := studio.CaptureImplementation(context.Background(), studio.ImplementationCommand{Worktree: r, Commit: c}, port)
+	ref, err := studio.CaptureImplementation(context.Background(), studio.ImplementationCommand{Worktree: r, Commit: c, SourceAgentRun: "agent-run", Finalization: studio.ImplementationFinalization{Node: "finalize", RunID: "finalize-run", Epoch: 1}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}

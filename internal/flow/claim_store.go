@@ -103,7 +103,7 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	if err != nil {
 		return request, "", err
 	}
-	next, available, err := selectResourceReady(ready, scopes, held)
+	next, handoff, available, err := selectClaimResource(ctx, tx, c.Project, s.Bundle, ready, scopes, held)
 	if err != nil {
 		return request, "", err
 	}
@@ -117,7 +117,11 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	request.ScopeRevision = scope.Revision
 	request.ExecutionPolicy = policy
 	request.Resources = scopes[next.Node]
+	if handoff != nil {
+		request.Resources = handoff.Resources
+	}
 	request.Integration = integrations[next.Node]
+	request.Handoff = handoff
 	err = reserveIntegrationClaim(ctx, tx, request.Integration)
 	return request, "", err
 }
@@ -155,6 +159,9 @@ func persistClaim(ctx context.Context, tx *sql.Tx, r *ExecutionRequest, p Runtim
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO flow_execution_resources VALUES(?,?,?)", r.Project, r.RunID, canonicalJSON(r.Resources)); err != nil {
+		return err
+	}
+	if err = consumeDevelopmentHandoff(ctx, tx, *r); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE flow_tasks SET state='active' WHERE project=? AND id=?", r.Project, r.Task); err != nil {

@@ -24,7 +24,7 @@ func repairAssignment(t *testing.T, r Root, c ConflictRepairCommand) ConflictRep
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Assignment = &ConflictFixAssignment{Mode: FixMode(c.Action), Lineage: FixLineage{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceRun: c.AnalysisRun, PreviousRun: "studio-implementation-run", PreviousNodeRun: implementation.Binding.ProducerRun, ImplementationDigest: implementation.Digest}}
+	c.Assignment = &ConflictFixAssignment{Mode: FixMode(c.Action), Lineage: FixLineage{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceRun: c.AnalysisRun, PreviousRun: "studio-implementation-run", PreviousNodeRun: implementation.Binding.ProducerRun, FinalizationNodeRun: implementation.Binding.ProducerRun, ImplementationDigest: implementation.Digest}}
 	return sealRepair(c)
 }
 
@@ -35,7 +35,7 @@ func TestConflictRepairFixModes(t *testing.T) {
 			c = repairAssignment(t, r, c)
 			ctx := context.Background()
 			first, err := r.ApplyConflictRepair(ctx, c)
-			if err != nil || len(first.Nodes) != 5 {
+			if err != nil || len(first.Nodes) != 6 {
 				t.Fatal(first, err)
 			}
 			assertConflictRepairInputs(t, r, c, first)
@@ -74,8 +74,8 @@ func assertConflictRepairInputs(t *testing.T, r Root, c ConflictRepairCommand, r
 	g := b.Tasks[0].Graph
 	var count int
 	for _, e := range g.Edges {
-		if e.Kind == Consumes && e.Input == "implementation" && (e.To == receipt.Nodes[1] || e.To == receipt.Nodes[3]) {
-			if e.From != receipt.Nodes[0] {
+		if e.Kind == Consumes && e.Input == "implementation" && (e.To == receipt.Nodes[2] || e.To == receipt.Nodes[4]) {
+			if e.From != receipt.Nodes[1] {
 				t.Fatal("stale implementation in new round")
 			}
 			count++

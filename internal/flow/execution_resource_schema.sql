@@ -23,6 +23,23 @@ CREATE TRIGGER IF NOT EXISTS flow_execution_operation_slot_fence
  AND o.run_id=OLD.run_id AND o.state!='settled')
  BEGIN SELECT RAISE(ABORT,'execution operation effects unresolved'); END;
 
+-- A development submission releases its source slot only after atomically
+-- replacing that slot-scoped reservation with this exact-destination hold.
+-- The finalizer claim consumes the hold in the same transaction that installs
+-- its ordinary slot-scoped resources, so no writer-admission gap exists.
+CREATE TABLE IF NOT EXISTS flow_development_handoffs (
+ project TEXT NOT NULL, source_run TEXT NOT NULL, task_id TEXT NOT NULL,
+ graph_id TEXT NOT NULL, graph_revision INTEGER NOT NULL, destination_node TEXT NOT NULL,
+ submission_digest BLOB NOT NULL CHECK(length(submission_digest)=32), resources BLOB NOT NULL,
+ claimed_run TEXT,
+ PRIMARY KEY(project,source_run),
+ UNIQUE(project,task_id,destination_node),
+ FOREIGN KEY(project,source_run) REFERENCES flow_runs(project,id),
+ FOREIGN KEY(project,claimed_run) REFERENCES flow_runs(project,id),
+ FOREIGN KEY(project,graph_id,graph_revision,destination_node)
+ REFERENCES flow_nodes(project,graph_id,graph_revision,id)
+);
+
 CREATE TABLE IF NOT EXISTS flow_execution_operation_confirmations (
  project TEXT NOT NULL, run_id TEXT NOT NULL, operation_id TEXT NOT NULL,
  receipt_digest BLOB NOT NULL, current_claim BLOB NOT NULL,

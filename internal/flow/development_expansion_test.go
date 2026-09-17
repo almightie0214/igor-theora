@@ -60,7 +60,7 @@ func TestDevelopmentExpansionDeterministicRound(t *testing.T) {
 
 func assertDevelopmentRepairRound(t *testing.T, plan DevelopmentExpansionPlan) {
 	t.Helper()
-	stages := []DevelopmentStage{DevelopmentFix, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish}
+	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish}
 	if len(plan.AddNodes) != len(stages) || len(plan.AddEdges) != len(stages) {
 		t.Fatalf("round: %+v", plan)
 	}
@@ -69,13 +69,13 @@ func assertDevelopmentRepairRound(t *testing.T, plan DevelopmentExpansionPlan) {
 			t.Fatalf("node: %+v", n)
 		}
 	}
-	if plan.AddNodes[4].State != NodeParked || plan.TaskState == TaskSucceeded {
+	if plan.AddNodes[5].State != NodeParked || plan.TaskState == TaskSucceeded {
 		t.Fatal("publish activated")
 	}
 	if !reflect.DeepEqual(plan.ReplaceNodes, []NodeID{"publish"}) || plan.ReplaceReason != "template_replaced" {
 		t.Fatalf("replacement: %+v", plan)
 	}
-	if !reflect.DeepEqual(plan.CompletionNodes, []NodeID{plan.AddNodes[4].ID}) {
+	if !reflect.DeepEqual(plan.CompletionNodes, []NodeID{plan.AddNodes[5].ID}) {
 		t.Fatal("wrong completion leaf")
 	}
 }
@@ -202,7 +202,7 @@ func TestDevelopmentExpansionFullGateBranch(t *testing.T) {
 	if !reflect.DeepEqual(p.ReplaceNodes, []NodeID{"pending-review", "publish"}) {
 		t.Fatalf("incomplete closure: %+v", p)
 	}
-	want := []DevelopmentOutcome{DevelopmentGateViolation, DevelopmentFixed, DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
+	want := []DevelopmentOutcome{DevelopmentGateViolation, DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
 	for i, e := range p.AddEdges {
 		if e.Kind != OnOutcome || e.Outcome != string(want[i]) {
 			t.Fatalf("wrong AND control: %+v", e)
@@ -222,18 +222,18 @@ func TestDevelopmentExpansionMultipleRoundsPreserveHistory(t *testing.T) {
 	r.Graph.Edges = append(r.Graph.Edges, p.AddEdges...)
 	r.Graph.CompletionNodes = p.CompletionNodes
 	r.Graph.Revision.Revision = p.NextRevision
-	r.Source = p.AddNodes[3].ID
+	r.Source = p.AddNodes[4].ID
 	r.Result.RunID, r.Result.ResultID = "round-two-run", "round-two-result"
-	for i := 2; i < 5; i++ {
+	for i := 2; i < 6; i++ {
 		r.Graph.Nodes[i].State = NodeSucceeded
 	}
-	r.Graph.Nodes[5].State, r.Graph.Nodes[5].RunID = NodeRunning, r.Result.RunID
+	r.Graph.Nodes[6].State, r.Graph.Nodes[6].RunID = NodeRunning, r.Result.RunID
 	before := canonicalJSON(r)
 	next, err := PlanDevelopmentExpansion(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(next.ReplaceNodes) != 1 || next.ReplaceNodes[0] != p.AddNodes[4].ID || next.AddNodes[0].Round != 3 {
+	if len(next.ReplaceNodes) != 1 || next.ReplaceNodes[0] != p.AddNodes[5].ID || next.AddNodes[0].Round != 3 {
 		t.Fatalf("wrong next round: %+v", next)
 	}
 	if !reflect.DeepEqual(before, canonicalJSON(r)) {

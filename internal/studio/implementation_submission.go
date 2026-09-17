@@ -1,0 +1,317 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type ImplementationSubmission struct {
+	Project, Goal, Task, Node, NodeRun string
+	Epoch                              int64
+	AgentRun                           AgentRunID
+	ManifestDigest, SubmissionDigest   [32]byte
+	Contract, Summary, WorkKind        string
+	WorkspaceOwner                     string
+	WorkspaceNode, WorkspaceNodeRun    string
+	WorkspaceEpoch                     int64
+	SourceHead, ProspectiveTree        string
+	Generation                         [32]byte
+}
+
+// SealImplementationSubmission binds the durable terminal Role submission to
+// the exact owned checkout and the Git tree a later non-model finalizer may
+// commit. It grants no capture or Flow authority.
+func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest, w WorktreeReceipt, result LoopResult, workKind string, lease WorktreeLeasePort) (ImplementationSubmission, error) {
+	var out ImplementationSubmission
+	q, terminal, err := s.validateImplementationSubmissionSource(ctx, m, w, result, workKind, lease)
+	if err != nil {
+		return out, err
+	}
+	head, tree, err := prospectiveImplementationTree(ctx, w, lease)
+	if err != nil {
+		return out, err
+	}
+	out = ImplementationSubmission{
+		Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, NodeRun: q.RunID, Epoch: q.Epoch,
+		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
+		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceNode: w.Origin.Node, WorkspaceNodeRun: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return ImplementationSubmission{}, err
+	}
+	out.Generation = sha256.Sum256(raw)
+	return s.persistImplementationSubmission(ctx, out)
+}
+
+func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifest, w WorktreeReceipt) (ImplementationSubmission, LoopResult, bool, error) {
+	var out ImplementationSubmission
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var raw []byte
+		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`, m.ID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &out)
+	})
+	if err != nil || out.AgentRun == "" {
+		return ImplementationSubmission{}, LoopResult{}, false, err
+	}
+	if m.Digest != out.ManifestDigest || w.Owner != out.WorkspaceOwner {
+		return ImplementationSubmission{}, LoopResult{}, false, ErrConflict
+	}
+	result, err := s.validateImplementationSubmissionReceipt(ctx, m, out)
+	if err != nil || !implementationSubmissionWorkspaceMatches(w, out) || m.Admission.Execution.Workspace != w.Path {
+		return ImplementationSubmission{}, LoopResult{}, false, errors.Join(ErrConflict, err)
+	}
+	return out, result, true, err
+}
+
+func (s *Store) ReconcileImplementationSubmission(ctx context.Context, nodeRun string) (digest [32]byte, found bool, err error) {
+	var raw []byte
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, nodeRun).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil || len(raw) == 0 {
+		return digest, false, err
+	}
+	var submission ImplementationSubmission
+	if json.Unmarshal(raw, &submission) != nil || submission.NodeRun != nodeRun {
+		return digest, false, ErrConflict
+	}
+	m, err := s.NodeRunManifest(ctx, submission.Project, nodeRun)
+	if err != nil {
+		return digest, false, err
+	}
+	if _, err = s.validateImplementationSubmissionReceipt(ctx, m, submission); err != nil {
+		return digest, false, err
+	}
+	return sha256.Sum256(raw), true, nil
+}
+
+func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m RunManifest, submission ImplementationSubmission) (LoopResult, error) {
+	if !validImplementationSubmissionGeneration(submission) || !implementationSubmissionManifestMatches(m, submission) {
+		return LoopResult{}, ErrConflict
+	}
+	result, err := s.workSessionResult(ctx, m)
+	if err != nil || !implementationSubmissionTerminalMatches(result, submission) {
+		return LoopResult{}, errors.Join(ErrConflict, err)
+	}
+	return result, nil
+}
+
+func (s *Store) validateImplementationSubmissionSource(ctx context.Context, m RunManifest, w WorktreeReceipt, result LoopResult, workKind string, lease WorktreeLeasePort) (*NodeRunRequest, LoopResult, error) {
+	q := m.Admission.Origin.NodeRun
+	if !validSubmissionRequest(q, result, workKind, lease) {
+		return nil, LoopResult{}, ErrConflict
+	}
+	stored, err := s.NodeRunManifest(ctx, q.Project, q.RunID)
+	if err != nil || !validSubmissionManifest(stored, m, result) {
+		return nil, LoopResult{}, ErrConflict
+	}
+	terminal, err := s.workSessionResult(ctx, m)
+	if err != nil || !validSubmissionTerminal(terminal, result, m.Digest) {
+		return nil, LoopResult{}, ErrConflict
+	}
+	if !validImplementationContract(terminal.Output) {
+		return nil, LoopResult{}, errors.New("model submission cannot issue an implementation reference")
+	}
+	if err = s.validateSubmissionEffects(ctx, m); err != nil {
+		return nil, LoopResult{}, err
+	}
+	if !validSubmissionWorkspace(m, w, q) {
+		return nil, LoopResult{}, ErrConflict
+	}
+	if err = lease.Validate(ctx, w.Origin, w.Path); err != nil {
+		return nil, LoopResult{}, err
+	}
+	if err = ValidateWorktreeReceipt(ctx, w); err != nil {
+		return nil, LoopResult{}, err
+	}
+	return q, terminal, nil
+}
+
+func validSubmissionRequest(q *NodeRunRequest, result LoopResult, workKind string, lease WorktreeLeasePort) bool {
+	return q != nil && result.Output != nil && result.Output.Stop == nil && (workKind == "implement" || workKind == "fix") && lease.Validate != nil
+}
+
+func validSubmissionManifest(stored, expected RunManifest, result LoopResult) bool {
+	return stored.ID == expected.ID && stored.Digest == expected.Digest && result.Run == expected.ID && result.ManifestDigest == expected.Digest
+}
+
+func validSubmissionTerminal(terminal, result LoopResult, manifest [32]byte) bool {
+	return terminal.Output != nil && terminal.OutputDigest == result.OutputDigest && terminal.ManifestDigest == manifest
+}
+
+func validImplementationContract(output *LoopOutput) bool {
+	return output != nil && (output.Contract == "implementation_result" || output.Contract == "revised_artifact") && output.Reference == ""
+}
+
+func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *NodeRunRequest) bool {
+	return m.Admission.Execution.Workspace == w.Path && w.Origin.Project == q.Project && w.Origin.Goal == q.Goal && w.Origin.Task == q.Task && w.Owner != ""
+}
+
+func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission) (ImplementationSubmission, error) {
+	raw, err := json.Marshal(submission)
+	if err != nil {
+		return ImplementationSubmission{}, err
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var old []byte
+		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`, submission.AgentRun).Scan(&old)
+		if err == nil {
+			if string(old) != string(raw) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_submissions VALUES(?,?,?,?,?)`, submission.AgentRun, submission.NodeRun, submission.ManifestDigest[:], submission.SubmissionDigest[:], raw)
+		return err
+	})
+	return submission, err
+}
+
+// OpenImplementationSubmission rebinds the opaque Flow Artifact to Studio's
+// original manifest, terminal output, Tool receipts, and allocation evidence.
+func (s *Store) OpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) (RunManifest, WorktreeReceipt, error) {
+	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
+		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	}
+	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
+	if err != nil || !implementationSubmissionManifestMatches(m, submission) {
+		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	}
+	terminal, err := s.workSessionResult(ctx, m)
+	if err != nil || !implementationSubmissionTerminalMatches(terminal, submission) {
+		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	}
+	if err = s.validateSubmissionEffects(ctx, m); err != nil {
+		return RunManifest{}, WorktreeReceipt{}, err
+	}
+	w, err := s.WorkSessionWorkspace(ctx, m)
+	if err != nil || !implementationSubmissionWorkspaceMatches(w, submission) {
+		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	}
+	if err = lease.Validate(ctx, w.Origin, w.Path); err != nil {
+		return RunManifest{}, WorktreeReceipt{}, err
+	}
+	head, err := worktreeCommand(ctx, w.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return RunManifest{}, WorktreeReceipt{}, err
+	}
+	if head == submission.SourceHead {
+		_, tree, err := prospectiveImplementationTree(ctx, w, lease)
+		if err != nil || tree != submission.ProspectiveTree {
+			return RunManifest{}, WorktreeReceipt{}, errors.Join(ErrConflict, err)
+		}
+	}
+	return m, w, nil
+}
+
+func validImplementationSubmissionGeneration(submission ImplementationSubmission) bool {
+	if submission.Generation == ([32]byte{}) {
+		return false
+	}
+	check := submission
+	check.Generation = [32]byte{}
+	raw, err := json.Marshal(check)
+	return err == nil && sha256.Sum256(raw) == submission.Generation
+}
+
+func implementationSubmissionManifestMatches(m RunManifest, submission ImplementationSubmission) bool {
+	q := m.Admission.Origin.NodeRun
+	return m.ID == submission.AgentRun && m.Digest == submission.ManifestDigest && q != nil && q.Project == submission.Project && q.Goal == submission.Goal && q.Task == submission.Task && q.Node == submission.Node && q.RunID == submission.NodeRun && q.Epoch == submission.Epoch
+}
+
+func implementationSubmissionTerminalMatches(result LoopResult, submission ImplementationSubmission) bool {
+	return result.Output != nil && result.OutputDigest == submission.SubmissionDigest && result.Output.Contract == submission.Contract && result.Output.Reference == ""
+}
+
+func implementationSubmissionWorkspaceMatches(w WorktreeReceipt, submission ImplementationSubmission) bool {
+	return w.Owner == submission.WorkspaceOwner && w.Origin.Node == submission.WorkspaceNode && w.Origin.RunID == submission.WorkspaceNodeRun && w.Origin.Epoch == submission.WorkspaceEpoch
+}
+
+func (s *Store) validateSubmissionEffects(ctx context.Context, m RunManifest) error {
+	for cursor := ""; ; {
+		effects, err := s.ToolEffects(ctx, m.Admission.Lane, m.ID, cursor, 100)
+		if err != nil {
+			return err
+		}
+		for _, effect := range effects {
+			if effect.Status == ToolEffectUnknown {
+				return errors.New("implementation submission has unknown Tool or child effect")
+			}
+		}
+		if len(effects) < 100 {
+			return nil
+		}
+		cursor = effects[len(effects)-1].Dispatch
+	}
+}
+
+func prospectiveImplementationTree(ctx context.Context, w WorktreeReceipt, lease WorktreeLeasePort) (string, string, error) {
+	if err := validateOwnedWorktree(ctx, w); err != nil {
+		return "", "", err
+	}
+	ignored, err := worktreeCommand(ctx, w.Path, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all")
+	if err != nil {
+		return "", "", err
+	}
+	for entry := range strings.SplitSeq(ignored, "\x00") {
+		if strings.HasPrefix(entry, "!! ") {
+			return "", "", errors.New("implementation workspace contains ignored content")
+		}
+	}
+	head, err := worktreeCommand(ctx, w.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", "", err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(w.Path), "implementation-seal-index-")
+	if err != nil {
+		return "", "", err
+	}
+	index := temp.Name()
+	if err = temp.Close(); err != nil {
+		return "", "", err
+	}
+	if err = os.Remove(index); err != nil {
+		return "", "", err
+	}
+	defer os.Remove(index)
+	if err = lease.Validate(ctx, w.Origin, index); err != nil {
+		return "", "", err
+	}
+	run := func(args ...string) (string, error) {
+		cmd := newWorktreeGitCommand(ctx, w.Path, args...)
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+		out, err := runWorktreeGit(cmd)
+		return strings.TrimSpace(string(out)), err
+	}
+	if _, err = run("read-tree", head); err != nil {
+		return "", "", err
+	}
+	if _, err = run("add", "--all", "--", "."); err != nil {
+		return "", "", err
+	}
+	tree, err := run("write-tree")
+	if err != nil || !exactGitOID(tree) {
+		return "", "", errors.Join(errors.New("invalid prospective implementation tree"), err)
+	}
+	return head, tree, nil
+}

@@ -72,7 +72,7 @@ func TestDeveloperLoopReviewedPublicationReady(t *testing.T) {
 func settleDeveloperReviewTriage(t *testing.T, r flow.Root, implementationRun string) {
 	t.Helper()
 	triage := developerLoopClaim(t, r, "triage")
-	assignment, err := r.PrepareReviewCorrections(t.Context(), triage, implementationRun)
+	assignment, err := r.PrepareReviewCorrections(t.Context(), triage, implementationRun, implementationRun)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,18 +174,61 @@ func retainDeveloperImplementations(t *testing.T, r flow.Root, executions []deve
 			t.Fatal("mixed workspace content", got)
 		}
 		candidateCommit(t, e.worktree.Path)
-		c := ImplementationCommand{Worktree: e.worktree, Commit: strings.TrimSpace(worktreeGit(t, e.worktree.Path, "rev-parse", "HEAD"))}
-		ref, err := CaptureImplementation(context.Background(), c, developerLease(r, e.request))
-		if err != nil {
-			t.Fatal(err)
-		}
+		ref := settleDeveloperFinalization(t, r, e.request, e.worktree, strings.TrimSpace(worktreeGit(t, e.worktree.Path, "rev-parse", "HEAD")))
 		refs[e.request.Task] = ref
-		developerLoopSettle(t, r, e.request, "implemented", ref, nil)
 	}
 	if len(refs) != 2 || refs["A"] == refs["B"] {
 		t.Fatal("mixed implementation identity")
 	}
 	return refs
+}
+
+func settleDeveloperFinalization(t *testing.T, r flow.Root, source flow.ExecutionRequest, w WorktreeReceipt, commit string) ImplementationReference {
+	t.Helper()
+	developerLoopSettle(t, r, source, string(flow.DevelopmentSubmitted), map[string]string{"submission": "sealed"}, nil)
+	work, err := r.QueryAdmissionWork(context.Background(), source.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var finalNode flow.NodeID
+	resources := map[flow.NodeID]flow.ExecutionResources{}
+	bundle, err := r.QueryBundle(t.Context(), source.Project, source.Goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range bundle.Tasks {
+		for _, node := range task.Graph.Nodes {
+			resources[node.ID] = source.Resources
+		}
+	}
+	for _, item := range work {
+		if item.Work.Stage == flow.DevelopmentFinalize {
+			if item.Request.Task == source.Task {
+				finalNode = item.Request.Node
+			}
+		}
+	}
+	if finalNode == "" {
+		t.Fatal("finalizer not dependency-ready")
+	}
+	claim, err := r.Claim(context.Background(), flow.ClaimCommand{Project: source.Project, Goal: source.Goal, CommandID: "finalize-" + source.RunID, ReplayClass: flow.ReplaySideEffectFree, Resources: resources})
+	if err != nil || claim.Request == nil || claim.Request.Node != finalNode {
+		t.Fatal(claim, err)
+	}
+	q := *claim.Request
+	lease := WorktreeLeasePort{Validate: func(ctx context.Context, origin WorktreeOrigin, path string) error {
+		if origin != w.Origin || path != w.Path {
+			return ErrConflict
+		}
+		return r.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
+	}}
+	command := ImplementationCommand{Worktree: w, Commit: commit, SourceAgentRun: AgentRunID("agent-" + source.RunID), Finalization: ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	ref, err := CaptureImplementation(context.Background(), command, lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	developerLoopSettle(t, r, q, string(flow.DevelopmentFinalized), ref, nil)
+	return ref
 }
 
 func developerOrigin(q flow.ExecutionRequest) WorktreeOrigin {

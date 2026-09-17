@@ -124,8 +124,8 @@ func developmentBundle() flow.GoalBundle {
 	}
 	g.Nodes = append(g.Nodes, input)
 	producers := map[string]flow.NodeID{"specification": "input", "workspace": "input", "target": "input"}
-	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
-	outcomes := []string{"implemented", "clean", "gate_passed", "pass"}
+	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
+	outcomes := []string{"submitted", "finalized", "clean", "gate_passed", "pass"}
 	for i, stage := range stages {
 		contract, _ := flow.DevelopmentContract(stage)
 		n := flow.Node{ID: flow.NodeID(stage), Key: flow.NodeKey(stage), ExecutorKey: "test-script", Policy: policy, Inputs: contract.Inputs, Outputs: contract.Outputs}
@@ -198,9 +198,11 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 		}
 		output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 		if write {
-			output = `{"contract":"implementation_result","summary":"source written","reference":"submission-not-authority"}`
+			output = `{"contract":"implementation_result","summary":"source written"}`
 			if strings.Contains(string(raw), `revised_artifact`) {
-				output = `{"contract":"revised_artifact","summary":"source written","reference":"submission-not-authority","dispositions":[{"finding":"f","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
+				output = `{"contract":"revised_artifact","summary":"source written","dispositions":[{"finding":"f","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
+			} else if strings.Contains(string(raw), "missing evidence") {
+				output = `{"contract":"implementation_result","summary":"source written","dispositions":[{"finding":"f","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
 			}
 		} else if review != nil {
 			output = review()

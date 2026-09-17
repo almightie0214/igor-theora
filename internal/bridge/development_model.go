@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -16,7 +17,14 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	b.Output, b.Outcome = contract.Outputs[0], string(contract.Outcomes[0])
 	m, workspace, processAuthority, err := a.developmentModelScope(ctx, q, b, material)
 	if err != nil {
-		return flow.SettleCommand{}, err
+		return flow.SettleCommand{}, fmt.Errorf("development model scope: %w", err)
+	}
+	if stage != flow.DevelopmentReview {
+		replay, authority, found, replayErr := a.replayOrBindDevelopmentSubmission(ctx, q, b, material, m, workspace, processAuthority)
+		if replayErr != nil || found {
+			return replay, replayErr
+		}
+		processAuthority = authority
 	}
 	loop, err := a.loopCommand(ctx, q, m, b.MaxOutputTokens, b.Progress, processAuthority)
 	if err != nil {
@@ -28,7 +36,7 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	}
 	c, err := normalizeAgentResult(q, m, result, b, executeErr)
 	if err != nil || c.Class != "success" {
-		return c, errors.Join(err, executeErr)
+		return c, fmt.Errorf("development model result: %w", errors.Join(err, executeErr))
 	}
 	if stage == flow.DevelopmentReview {
 		p := m.Admission.Review
@@ -37,46 +45,53 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings,
 		})
 	}
-	err = a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "capture", func() (bool, error) {
-		var captureErr error
-		c, captureErr = a.captureDevelopmentModel(ctx, q, b, m, workspace, c)
-		return captureErr == nil, captureErr
+	lease := a.developmentLease(q, workspace.Origin)
+	var submission studio.ImplementationSubmission
+	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "seal-submission", func() (bool, error) {
+		var sealErr error
+		submission, sealErr = a.store.SealImplementationSubmission(ctx, m, workspace, result, string(stage), lease)
+		return sealErr == nil, sealErr
 	})
-	if err == nil && material.Node.PrerequisiteWork != nil {
-		err = attachPrerequisiteResolution(&c, result.Output.Summary)
+	if err != nil {
+		return c, fmt.Errorf("seal development submission: %w", err)
 	}
-	return c, err
+	return completeDevelopmentSubmission(c, q, stage, submission, material)
 }
 
-func (a *agentRuntime) captureDevelopmentModel(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m studio.RunManifest, workspace studio.WorktreeReceipt, c flow.SettleCommand) (flow.SettleCommand, error) {
-	lease := a.developmentLease(q, workspace.Origin)
-	commit, err := studio.CommitImplementation(ctx, workspace, q.RunID, lease)
+func (a *agentRuntime) replayOrBindDevelopmentSubmission(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial, m studio.RunManifest, workspace studio.WorktreeReceipt, authority *studio.ToolEffectAuthority) (flow.SettleCommand, *studio.ToolEffectAuthority, bool, error) {
+	submission, result, found, err := a.store.ReplayImplementationSubmission(ctx, m, workspace)
 	if err != nil {
-		return c, err
+		return flow.SettleCommand{}, nil, false, fmt.Errorf("replay development submission: %w", err)
 	}
-	if b.Development.Stage == flow.DevelopmentFix {
-		ref, err := a.captureDevelopmentFix(ctx, m, workspace, commit, lease)
-		if err != nil {
-			return c, err
+	if found {
+		c, err := normalizeAgentResult(q, m, result, b, nil)
+		if err == nil {
+			c, err = completeDevelopmentSubmission(c, q, b.Development.Stage, submission, material)
 		}
-		return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
+		return c, nil, true, err
 	}
-	if b.ImplementationPrevious != nil || q.ContinuationRun != "" || workspace.Origin.RunID != q.RunID {
-		ref, err := a.store.CaptureContinuedImplementation(ctx, m, workspace, commit, lease)
-		if err != nil {
-			return c, err
+	if authority == nil && b.ProcessTools {
+		if b.BindProcess == nil {
+			return flow.SettleCommand{}, nil, false, fmt.Errorf("development model scope: %w", studio.ErrProcessAuthority)
 		}
-		return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
+		_, authority, err = b.BindProcess(ctx, workspace, m.Admission.Execution, b.Crew)
+		if err != nil {
+			return flow.SettleCommand{}, nil, false, fmt.Errorf("development model scope: %w", err)
+		}
 	}
-	output, err := captureModelImplementation(ctx, q, m, workspace, commit, lease)
+	return flow.SettleCommand{}, a.bindToolEffectAuthority(q, b, authority), false, nil
+}
+
+func completeDevelopmentSubmission(c flow.SettleCommand, q flow.ExecutionRequest, stage flow.DevelopmentStage, submission studio.ImplementationSubmission, material flow.ClaimMaterial) (flow.SettleCommand, error) {
+	var err error
+	c, err = flow.CompleteDevelopmentSubmissionResult(c, q, stage, submission)
 	if err != nil {
-		return c, err
+		return c, fmt.Errorf("complete development submission: %w", err)
 	}
-	var ref studio.ImplementationReference
-	if err := json.Unmarshal(output.Payload, &ref); err != nil {
-		return c, err
+	if material.Node.PrerequisiteWork != nil {
+		err = attachPrerequisiteResolution(&c, submission.Summary)
 	}
-	return flow.CompleteDevelopmentAgentResult(c, q, b.Development.Stage, ref)
+	return c, err
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
@@ -223,31 +238,35 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 	var workspace studio.WorktreeReceipt
 	var err error
 	var processAuthority *studio.ToolEffectAuthority
-	if q.ResumeExisting {
-		m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
-		if err == nil {
-			return m, workspace, a.bindToolEffectAuthority(q, b, processAuthority), nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return m, workspace, nil, err
-		}
+	m, workspace, processAuthority, err = a.resumedModelScope(ctx, q, b)
+	if err == nil {
+		return m, workspace, processAuthority, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return m, workspace, nil, err
 	}
 	if stage == flow.DevelopmentReview {
 		m, err = a.admitDevelopmentReviewer(ctx, q, b, material)
 	} else {
 		workspace, err = a.developmentWorkspace(ctx, q, b, material)
+		if err != nil {
+			return m, workspace, processAuthority, fmt.Errorf("development workspace: %w", err)
+		}
 		if err == nil {
 			b.Execution.Workspace = workspace.Path
 			if material.Node.ConflictRepair != nil {
 				b.RepairWorkspace = &workspace
 			}
 			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
+			if err != nil {
+				return m, workspace, processAuthority, fmt.Errorf("coding workspace admission: %w", err)
+			}
 		}
 	}
 	if err != nil {
 		return m, workspace, processAuthority, err
 	}
-	return m, workspace, a.bindToolEffectAuthority(q, b, processAuthority), nil
+	return m, workspace, processAuthority, nil
 }
 
 func (a *agentRuntime) bindToolEffectAuthority(q flow.ExecutionRequest, b AgentBinding, authority *studio.ToolEffectAuthority) *studio.ToolEffectAuthority {
@@ -272,26 +291,21 @@ func (a *agentRuntime) bindToolEffectAuthority(q flow.ExecutionRequest, b AgentB
 	return authority
 }
 
-func (a *agentRuntime) captureDevelopmentFix(ctx context.Context, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
+func (a *agentRuntime) captureDevelopmentFix(ctx context.Context, m studio.RunManifest, w studio.WorktreeReceipt, command studio.ImplementationCommand, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
 	var node flow.Node
 	if m.Admission.Origin.NodeRun == nil || m.Admission.Origin.NodeRun.Material == nil || json.Unmarshal(m.Admission.Origin.NodeRun.Material.Node, &node) != nil {
 		return studio.ImplementationReference{}, studio.ErrConflict
 	}
 	if node.ConflictRepair != nil {
-		return a.store.CaptureAdmittedConflictImplementation(ctx, m, w, commit, lease)
-	}
-	return a.store.CaptureFixImplementation(ctx, m, w, commit, lease)
-}
-
-// Same-Run claim transfer changes execution authority, not the allocation's
-// immutable ownership. Capture keeps the original provenance under the live lease.
-func captureModelImplementation(ctx context.Context, q flow.ExecutionRequest, m studio.RunManifest, w studio.WorktreeReceipt, commit string, lease studio.WorktreeLeasePort) (flow.ArtifactOutput, error) {
-	if q.ResumeExisting {
-		origin := m.Admission.Origin.NodeRun
-		if origin == nil || origin.RunID != q.RunID {
-			return flow.ArtifactOutput{}, studio.ErrConflict
+		ref, err := a.store.CaptureAdmittedConflictImplementation(ctx, m, w, command, lease)
+		if err != nil {
+			err = fmt.Errorf("capture conflict fix: %w", err)
 		}
-		q.Epoch, q.ClaimToken = origin.Epoch, origin.ClaimToken
+		return ref, err
 	}
-	return CaptureImplementationArtifact(ctx, q, studio.ImplementationCommand{Worktree: w, Commit: commit}, lease)
+	ref, err := a.store.CaptureFixImplementation(ctx, m, w, command, lease)
+	if err != nil {
+		err = fmt.Errorf("capture review fix: %w", err)
+	}
+	return ref, err
 }

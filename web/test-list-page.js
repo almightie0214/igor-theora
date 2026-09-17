@@ -103,7 +103,7 @@ if (params.has('narrow')) {
       assert($('.task-list-table').scrollWidth <= $('.task-list-table').clientWidth + 1, '목록 가로 넘침'); results.push('긴 제목/현재 viewport');
       fixture.Goals[0].Bundle.Tasks[0].Objective = records[0][2]; click('[data-refresh]'); await tick();
       observationMode = 'current'; click('[data-refresh]'); await tick();
-      assert(row('B').querySelectorAll('[data-task-progress] [role="listitem"]').length === 5 && row('B').querySelector('[aria-current="step"]').textContent === '통합 준비' && row('B').querySelector('[data-task-progress] [data-state="succeeded"]').textContent === '구현', '전체 구간과 완료·진행 아이콘');
+      assert(row('B').querySelectorAll('[data-task-progress] [role="listitem"]').length === 5 && row('B').querySelector('[aria-current="step"]').textContent === '통합 준비' && row('B').querySelector('[data-task-progress] [data-state="succeeded"]').textContent === '모델 구현', '전체 구간과 완료·진행 아이콘');
       observationMode = 'stale'; click('[data-refresh]'); await tick();
       assert(row('B').querySelectorAll('[data-task-progress] [data-state="unknown"]').length === 5, '다른 Graph 관측을 재사용');
       observationMode = 'unavailable'; click('[data-refresh]'); await tick(); results.push('단계 상태/오래된 관측');

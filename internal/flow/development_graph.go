@@ -148,7 +148,7 @@ func validateDevelopmentExecutors(values []DevelopmentExecutor) (map[Development
 		}
 		executors[e.Stage] = e
 	}
-	for _, stage := range []DevelopmentStage{DevelopmentFix, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
+	for _, stage := range []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
 		if _, ok := executors[stage]; !ok {
 			return nil, ErrDevelopmentExpansion
 		}

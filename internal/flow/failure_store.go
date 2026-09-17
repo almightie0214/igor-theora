@@ -46,6 +46,8 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
 	if d.Quarantine {
 		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
+	} else if err := restoreDevelopmentHandoff(ctx, tx, q); err != nil {
+		return d, err
 	}
 	result, err := tx.ExecContext(ctx, sqlText, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 	if err != nil {

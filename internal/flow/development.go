@@ -9,6 +9,7 @@ type DevelopmentOutcome string
 
 const (
 	DevelopmentImplement DevelopmentStage = "implement"
+	DevelopmentFinalize  DevelopmentStage = "finalize_implementation"
 	DevelopmentPrepare   DevelopmentStage = "prepare_integration"
 	DevelopmentGate      DevelopmentStage = "structural_gate"
 	DevelopmentReview    DevelopmentStage = "review"
@@ -17,14 +18,14 @@ const (
 )
 
 const (
-	DevelopmentImplemented      DevelopmentOutcome = "implemented"
+	DevelopmentSubmitted        DevelopmentOutcome = "submitted"
+	DevelopmentFinalized        DevelopmentOutcome = "finalized"
 	DevelopmentClean            DevelopmentOutcome = "clean"
 	DevelopmentConflict         DevelopmentOutcome = "conflict"
 	DevelopmentGatePassed       DevelopmentOutcome = "gate_passed"
 	DevelopmentGateViolation    DevelopmentOutcome = "gate_violation"
 	DevelopmentReviewPassed     DevelopmentOutcome = "pass"
 	DevelopmentChangesRequested DevelopmentOutcome = "changes_requested"
-	DevelopmentFixed            DevelopmentOutcome = "fixed"
 	DevelopmentRefConfirmed     DevelopmentOutcome = "ref_confirmed"
 	DevelopmentHeadChanged      DevelopmentOutcome = "head_changed"
 )
@@ -60,11 +61,17 @@ func developmentDefinition(stage DevelopmentStage) (developmentStageDefinition, 
 	switch stage {
 	case DevelopmentImplement:
 		d.Contract.Inputs = []Port{developmentPort("specification", "task_specification"), developmentPort("workspace", "workspace_receipt")}
-		d.Contract.Outputs = []Port{developmentPort("implementation", "implementation")}
-		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentImplemented}
-		d.Advance = DevelopmentImplemented
+		d.Contract.Outputs = []Port{developmentPort("submission", "implementation_submission")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentSubmitted}
+		d.Advance = DevelopmentSubmitted
 		d.Work.Kind, d.Work.Role, d.Work.Output = "agent", "implementer", "implementation_result"
-		d.Decisions[DevelopmentImplemented] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskActive}
+		d.Decisions[DevelopmentSubmitted] = DevelopmentDecision{Next: DevelopmentFinalize, TaskState: TaskActive}
+	case DevelopmentFinalize:
+		d.Contract.Inputs = []Port{developmentPort("submission", "implementation_submission")}
+		d.Contract.Outputs = []Port{developmentPort("implementation", "implementation")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentFinalized}
+		d.Advance = DevelopmentFinalized
+		d.Decisions[DevelopmentFinalized] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskActive}
 	case DevelopmentPrepare:
 		d.Contract.Inputs = []Port{developmentPort("implementation", "implementation"), developmentPort("target", "integration_target")}
 		d.Contract.Outputs = []Port{developmentPort("preparation", "preparation_result")}
@@ -89,11 +96,11 @@ func developmentDefinition(stage DevelopmentStage) (developmentStageDefinition, 
 		d.Decisions[DevelopmentChangesRequested] = DevelopmentDecision{Next: DevelopmentFix, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
 	case DevelopmentFix:
 		d.Contract.Inputs = []Port{developmentPort("assignment", "fix_assignment"), developmentPort("implementation", "implementation")}
-		d.Contract.Outputs = []Port{developmentPort("implementation", "implementation")}
-		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentFixed}
-		d.Advance = DevelopmentFixed
+		d.Contract.Outputs = []Port{developmentPort("submission", "implementation_submission")}
+		d.Contract.Outcomes = []DevelopmentOutcome{DevelopmentSubmitted}
+		d.Advance = DevelopmentSubmitted
 		d.Work.Kind, d.Work.Role, d.Work.Output = "agent", "fixer", "revised_artifact"
-		d.Decisions[DevelopmentFixed] = DevelopmentDecision{Next: DevelopmentPrepare, TaskState: TaskParked, ParkReason: "expansion_unavailable"}
+		d.Decisions[DevelopmentSubmitted] = DevelopmentDecision{Next: DevelopmentFinalize, TaskState: TaskActive}
 	case DevelopmentPublish:
 		d.Contract.Inputs = []Port{developmentPort("preparation", "preparation_result"), developmentPort("gate", "gate_report"), developmentPort("review", "review_result")}
 		d.Contract.Outputs = []Port{developmentPort("publication", "publication_result")}

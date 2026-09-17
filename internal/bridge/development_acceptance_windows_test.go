@@ -33,6 +33,142 @@ func TestDevelopmentFullTask(t *testing.T) {
 	q = developmentClaim(t, rt, "publish", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	assertDevelopmentPublished(t, rt, repo, base, target, candidate)
+	if _, err := rt.database.Exec(`UPDATE flow_execution_operations SET state='active' WHERE operation_id='finalize'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.agents.reconcilePendingToolOperations(t.Context(), "project"); err != nil {
+		t.Fatal("completed finalization operation did not reconcile", err)
+	}
+	var settledOperations int
+	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE operation_id IN ('seal-submission','finalize') AND effect_key=? AND state='settled'`, repo).Scan(&settledOperations); err != nil || settledOperations != 2 {
+		t.Fatal("finalization operations were not settled", settledOperations, err)
+	}
+}
+
+func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
+	rt, b := developmentRuntimeFixture(t)
+	repo, _, target := developmentRepository(t)
+	bundle := publishDevelopmentFixture(t, rt, target)
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "implement-lost-settlement", developmentResources(bundle, b.Development.WorktreeRoot, repo, target.RepositoryRefKey))
+	if _, err := rt.database.Exec(`CREATE TRIGGER fail_submission_handoff BEFORE INSERT ON flow_development_handoffs BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := withAgentClaimLease(context.Background(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
+		return rt.agents.executeClaim(ctx, q, b, s)
+	})
+	if err == nil {
+		t.Fatal("lost Flow settlement was reported successful")
+	}
+	if _, err = rt.database.Exec(`DROP TRIGGER fail_submission_handoff`); err != nil {
+		t.Fatal(err)
+	}
+	var intents, seals, handoffs int
+	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intents); err != nil {
+		t.Fatal(err)
+	}
+	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_implementation_submissions`).Scan(&seals); err != nil || seals != 1 {
+		t.Fatal("sealed submission receipt missing", seals, err)
+	}
+	workspace := readDevelopmentWorkspace(t, b.Development.WorktreeRoot)
+	if err = os.WriteFile(filepath.Join(workspace.Path, "source.txt"), []byte("changed after durable seal\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.database.Exec(`UPDATE flow_execution_operations SET state='active' WHERE run_id=? AND operation_id='seal-submission'`, q.RunID); err != nil {
+		t.Fatal(err)
+	}
+	reopenDevelopmentFlow(t, rt)
+	receipt, err := rt.agents.DispatchNext(t.Context(), flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "recover-sealed-submission", Resources: developmentResources(currentDevelopmentBundle(t, rt), b.Development.WorktreeRoot, repo, target.RepositoryRefKey)}, b)
+	if err != nil {
+		t.Fatal("completed seal did not reconcile and replay after takeover", err)
+	}
+	var after int
+	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&after); err != nil || after != intents {
+		t.Fatal("model invocation repeated", intents, after, err)
+	}
+	if err = rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs`).Scan(&handoffs); err != nil || handoffs != 1 || receipt.Artifacts["submission"].ProducerRun != q.RunID {
+		t.Fatal("submission replay did not converge", receipt, handoffs, err)
+	}
+}
+
+func TestDevelopmentFinalizationReceiptReconcilesBeforeTransferredReplay(t *testing.T) {
+	rt, b := developmentRuntimeFixture(t)
+	repo, _, target := developmentRepository(t)
+	root := t.TempDir()
+	bundle := publishDevelopmentFixture(t, rt, target)
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: root, Stage: flow.DevelopmentImplement}
+	source := developmentClaim(t, rt, "implement-before-finalization-loss", developmentResources(bundle, root, repo, target.RepositoryRefKey))
+	executeDevelopmentFixture(t, rt, source, b)
+	b.Development.Stage = flow.DevelopmentFinalize
+	resources := developmentResources(currentDevelopmentBundle(t, rt), root, repo, target.RepositoryRefKey)
+	finalizer := developmentClaim(t, rt, "finalization-settlement-loss", resources)
+	if _, err := rt.database.Exec(`CREATE TRIGGER fail_finalize_operation BEFORE UPDATE OF state ON flow_execution_operations WHEN OLD.operation_id='finalize' AND NEW.state='settled' BEGIN SELECT RAISE(ABORT,'lost finalize settlement'); END`); err != nil {
+		t.Fatal(err)
+	}
+	material, err := rt.agents.developmentMaterial(t.Context(), finalizer, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = rt.agents.developmentFinalize(t.Context(), finalizer, b, material)
+	if err == nil {
+		t.Fatal("lost finalization settlement was reported successful")
+	}
+	if _, err = rt.database.Exec(`DROP TRIGGER fail_finalize_operation`); err != nil {
+		t.Fatal(err)
+	}
+	reopenDevelopmentFlow(t, rt)
+	receipt, err := rt.agents.DispatchNext(t.Context(), flow.ClaimCommand{Project: finalizer.Project, Goal: finalizer.Goal, CommandID: "recover-finalization", Resources: resources}, b)
+	if err != nil || receipt.Artifacts["implementation"].ProducerRun != finalizer.RunID {
+		t.Fatal("completed finalization did not reconcile and replay after takeover", receipt, err)
+	}
+	var finalizations int
+	if err = rt.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer.RunID).Scan(&finalizations); err != nil || finalizations != 1 {
+		t.Fatal("finalization recaptured after takeover", finalizations, err)
+	}
+}
+
+func reopenDevelopmentFlow(t *testing.T, rt *bridgeRuntime) {
+	t.Helper()
+	reopened, err := flow.Open(t.Context(), rt.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopened.Initialize(t.Context(), flow.RuntimePolicy{Capacity: 2, LeaseDuration: flowClaimLeaseDuration}); err != nil {
+		t.Fatal(err)
+	}
+	rt.root.flow = reopened
+	rt.agents = newAgentRuntime(rt.root)
+}
+
+func TestDevelopmentFinalizerRestoresHandoffForChangedWorkspace(t *testing.T) {
+	rt, b := developmentRuntimeFixture(t)
+	repo, _, target := developmentRepository(t)
+	bundle := publishDevelopmentFixture(t, rt, target)
+	root := t.TempDir()
+	b.Development = &DevelopmentBinding{GitRepository: repo, IntegrationGitTarget: target, WorktreeRoot: root, Stage: flow.DevelopmentImplement}
+	q := developmentClaim(t, rt, "implement-before-change", developmentResources(bundle, root, repo, target.RepositoryRefKey))
+	executeDevelopmentFixture(t, rt, q, b)
+	workspace := readDevelopmentWorkspace(t, root)
+	if err := os.WriteFile(filepath.Join(workspace.Path, "source.txt"), []byte("foreign change\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.Development.Stage = flow.DevelopmentFinalize
+	finalizer := developmentClaim(t, rt, "finalize-changed", developmentResources(currentDevelopmentBundle(t, rt), root, repo, target.RepositoryRefKey))
+	receipt := executeDevelopmentFixture(t, rt, finalizer, b)
+	if len(receipt.Artifacts) != 0 {
+		t.Fatal("changed workspace produced implementation", receipt)
+	}
+	var handoffs, quarantined int
+	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs WHERE source_run=?`, q.RunID).Scan(&handoffs); err != nil || handoffs != 1 {
+		t.Fatal("handoff was not restored", handoffs, err)
+	}
+	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'`, finalizer.RunID).Scan(&quarantined); err != nil || quarantined != 0 {
+		t.Fatal("known pre-effect mismatch was quarantined", quarantined, err)
+	}
+	var activeFinalizations int
+	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='active'`, finalizer.RunID).Scan(&activeFinalizations); err != nil || activeFinalizations != 0 {
+		t.Fatal("rejected input left an active finalization", activeFinalizations, err)
+	}
 }
 
 func publishDevelopmentFixture(t *testing.T, rt *bridgeRuntime, target studio.IntegrationGitTarget) flow.GoalBundle {
@@ -76,9 +212,13 @@ func currentDevelopmentBundle(t *testing.T, rt *bridgeRuntime) flow.GoalBundle {
 func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, id string) studio.CandidateArtifact {
 	t.Helper()
 	d := b.Development
-	d.Stage, d.WorktreeRoot = flow.DevelopmentPrepare, t.TempDir()
+	d.Stage = flow.DevelopmentFinalize
 	bundle := currentDevelopmentBundle(t, rt)
-	q := developmentClaim(t, rt, id+"-prepare", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
+	q := developmentClaim(t, rt, id+"-finalize", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
+	executeDevelopmentFixture(t, rt, q, b)
+	d.Stage, d.WorktreeRoot = flow.DevelopmentPrepare, t.TempDir()
+	bundle = currentDevelopmentBundle(t, rt)
+	q = developmentClaim(t, rt, id+"-prepare", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	d.Stage = flow.DevelopmentGate
 	q = developmentClaim(t, rt, id+"-gate", developmentResources(bundle, d.WorktreeRoot, d.GitRepository, d.IntegrationGitTarget.RepositoryRefKey))
@@ -136,10 +276,25 @@ func developmentResources(bundle flow.GoalBundle, root, repo, target string) map
 	resources := map[flow.NodeID]flow.ExecutionResources{}
 	for _, task := range bundle.Tasks {
 		for _, node := range task.Graph.Nodes {
-			resources[node.ID] = flow.ExecutionResources{WritePaths: []string{root}, EffectKeys: []string{repo, target}}
+			scope := flow.ExecutionResources{WritePaths: []string{root}, OperationKeys: []string{repo}}
+			if fixtureDevelopmentStage(task.Graph, node.ID) == flow.DevelopmentPublish {
+				scope.EffectKeys = []string{target}
+			}
+			resources[node.ID] = scope
 		}
 	}
 	return resources
+}
+
+func fixtureDevelopmentStage(graph flow.ExecutionGraph, node flow.NodeID) flow.DevelopmentStage {
+	if graph.Development != nil {
+		for _, binding := range graph.Development.Nodes {
+			if binding.ID == node {
+				return binding.Stage
+			}
+		}
+	}
+	return ""
 }
 func executeDevelopmentFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) flow.SettleReceipt {
 	t.Helper()

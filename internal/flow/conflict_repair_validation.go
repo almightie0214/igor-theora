@@ -206,7 +206,7 @@ func validateConflictAssignment(c ConflictRepairCommand, implementation ClaimArt
 		return ErrConflictRepair
 	}
 	l := a.Lineage
-	if l.Project != string(c.Project) || l.Goal != string(c.Goal) || l.Task != string(c.Task) || l.SourceRun != c.AnalysisRun || l.PreviousNodeRun != implementation.Binding.ProducerRun || l.ImplementationDigest != implementation.Digest {
+	if l.Project != string(c.Project) || l.Goal != string(c.Goal) || l.Task != string(c.Task) || l.SourceRun != c.AnalysisRun || l.FinalizationNodeRun != implementation.Binding.ProducerRun || l.ImplementationDigest != implementation.Digest {
 		return ErrConflictRepair
 	}
 	// PreviousRun is an opaque Studio identity. Flow seals it, but only Studio can

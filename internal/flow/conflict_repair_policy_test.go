@@ -68,7 +68,7 @@ func TestConflictRepairAssignmentFences(t *testing.T) {
 			case "mode":
 				a.Mode = IsolatedFixer
 			case "producer":
-				a.Lineage.PreviousNodeRun = "foreign"
+				a.Lineage.FinalizationNodeRun = "foreign"
 			case "digest":
 				a.Lineage.ImplementationDigest[0]++
 			case "scope":

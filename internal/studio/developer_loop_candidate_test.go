@@ -118,12 +118,7 @@ func captureDeveloperFix(t *testing.T, r flow.Root, repo, base, root string, q f
 	candidateWrite(t, w.Path, "source.txt", "B\n")
 	candidateWrite(t, w.Path, "fixed.txt", "review finding fixed\n")
 	candidateCommit(t, w.Path)
-	ref, err := CaptureImplementation(context.Background(), ImplementationCommand{Worktree: w, Commit: strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD"))}, port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	developerLoopSettle(t, r, q, "fixed", ref, nil)
-	return ref
+	return settleDeveloperFinalization(t, r, q, w, strings.TrimSpace(worktreeGit(t, w.Path, "rev-parse", "HEAD")))
 }
 
 type developerReview struct {

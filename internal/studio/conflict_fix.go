@@ -12,9 +12,11 @@ import (
 // authenticates the current repair claim, including when the receipt belongs to
 // the original Implementer. Receipt ownership alone is never execution authority.
 type ConflictFixCommand struct {
-	Fix       FixCommand
-	Workspace WorktreeReceipt
-	Lease     WorktreeLeasePort
+	Fix            FixCommand
+	Workspace      WorktreeReceipt
+	Lease          WorktreeLeasePort
+	SourceAgentRun AgentRunID
+	Finalization   ImplementationFinalization
 }
 
 // conflictFixAssignment projects the sealed Node command, never the Conductor
@@ -58,7 +60,7 @@ func validConflictFixCommand(r NodeRunRequest, m *conflictFixMaterial) bool {
 
 func validConflictFixLineage(r NodeRunRequest, m *conflictFixMaterial) bool {
 	l := m.Command.Assignment.Lineage
-	return l.Project == r.Project && l.Goal == r.Goal && l.Task == r.Task && validKey(l.PreviousRun) && validKey(l.PreviousNodeRun) && validKey(l.SourceRun) && l.ImplementationDigest != ([32]byte{}) && l.ImplementationDigest == m.ImplementationDigest && l.ImplementationDigest == r.Material.Inputs["implementation"].Digest
+	return l.Project == r.Project && l.Goal == r.Goal && l.Task == r.Task && validKey(l.PreviousRun) && validKey(l.PreviousNodeRun) && validKey(l.FinalizationNodeRun) && validKey(l.SourceRun) && l.ImplementationDigest != ([32]byte{}) && l.ImplementationDigest == m.ImplementationDigest && l.ImplementationDigest == r.Material.Inputs["implementation"].Digest
 }
 
 // AdmitConflictFix retains the M6 predecessor/authority/usage fences and creates
@@ -151,6 +153,10 @@ func conflictImplementation(ctx context.Context, c ConflictFixCommand, a FixAssi
 // new immutable Artifact to the active repair Run, not the terminal Implementer.
 // The caller holds the current exclusive lease and quiesces the repair executor.
 func CaptureConflictImplementation(ctx context.Context, c ConflictFixCommand, commit string) (ImplementationReference, error) {
+	return captureConflictImplementation(ctx, c, ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: c.SourceAgentRun, Finalization: c.Finalization})
+}
+
+func captureConflictImplementation(ctx context.Context, c ConflictFixCommand, command ImplementationCommand) (ImplementationReference, error) {
 	a, _, err := conflictFixAssignment(c.Fix.Request)
 	if err != nil {
 		return ImplementationReference{}, err
@@ -162,10 +168,13 @@ func CaptureConflictImplementation(ctx context.Context, c ConflictFixCommand, co
 	if err != nil {
 		return ImplementationReference{}, err
 	}
-	if _, err = worktreeCommand(ctx, c.Workspace.GitRepository, "merge-base", "--is-ancestor", previous.Commit, commit); err != nil {
+	if command.Worktree != c.Workspace {
+		return ImplementationReference{}, ErrConflict
+	}
+	if _, err = worktreeCommand(ctx, c.Workspace.GitRepository, "merge-base", "--is-ancestor", previous.Commit, command.Commit); err != nil {
 		return ImplementationReference{}, err
 	}
-	ref, err := CaptureImplementation(ctx, ImplementationCommand{Worktree: c.Workspace, Commit: commit}, c.Lease)
+	ref, err := CaptureImplementation(ctx, command, c.Lease)
 	if err != nil {
 		return ImplementationReference{}, err
 	}
@@ -174,6 +183,6 @@ func CaptureConflictImplementation(ctx context.Context, c ConflictFixCommand, co
 		return ImplementationReference{}, err
 	}
 	q := c.Fix.Request
-	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: c.Workspace.Owner}
+	artifact.Provenance = ImplementationProvenance{Project: q.Project, Goal: q.Goal, Task: q.Task, Node: q.Node, RunID: q.RunID, Epoch: q.Epoch, WorktreeOwner: c.Workspace.Owner, SourceAgentRun: command.SourceAgentRun, FinalizationNode: command.Finalization.Node, FinalizationRunID: command.Finalization.RunID, FinalizationEpoch: command.Finalization.Epoch}
 	return retainImplementation(ctx, c.Workspace.GitRepository, artifact)
 }

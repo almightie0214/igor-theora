@@ -15,6 +15,27 @@ import (
 	"time"
 )
 
+func selectResourceReady(ready []NodeDecision, scopes map[NodeID]ExecutionResources, held []ExecutionResources) (NodeDecision, bool, error) {
+	for _, node := range ready {
+		if _, ok := scopes[node.Node]; scopes != nil && !ok {
+			return NodeDecision{}, false, invalid(InvalidScope, "resources", "missing ready Node scope")
+		}
+	}
+	for _, node := range ready {
+		available := true
+		for _, scope := range held {
+			if resourceScopesConflict(scopes[node.Node], scope) {
+				available = false
+				break
+			}
+		}
+		if available {
+			return node, true, nil
+		}
+	}
+	return NodeDecision{}, false, nil
+}
+
 func resourceRuntime(t *testing.T) (Root, GoalBundle) {
 	t.Helper()
 	ctx := context.Background()

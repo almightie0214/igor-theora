@@ -113,8 +113,8 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 		return planIntegrationHeadChange(r, source, p)
 	}
 	if r.Result.Outcome != string(DevelopmentChangesRequested) && r.Result.Outcome != string(DevelopmentGateViolation) {
-		if r.Result.Outcome == string(DevelopmentFixed) && developmentFixedSuccessor(r.Graph, nodes, source) {
-			p.TaskState, p.ParkReason = TaskActive, ""
+		if r.Result.Outcome == string(DevelopmentSubmitted) && (source.Stage == DevelopmentFix || source.Stage == DevelopmentImplement) && !developmentFinalizerSuccessor(r.Graph, nodes, source) {
+			p.TaskState, p.ParkReason = TaskParked, "expansion_unavailable"
 		}
 		return p, nil
 	}

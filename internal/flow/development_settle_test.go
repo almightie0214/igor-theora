@@ -19,7 +19,7 @@ func developmentSettlementBundle() GoalBundle {
 	}
 	g.Nodes, g.Edges = []Node{seed}, nil
 	g.Development = &DevelopmentGraphTemplate{Policy: DevelopmentTemplatePolicy{MaxRounds: 3}}
-	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish, DevelopmentFix, DevelopmentPrepare, DevelopmentGate} {
+	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish, DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate} {
 		g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: stage, ExecutorKey: "opaque", Policy: *seed.Policy})
 	}
 	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish} {
@@ -116,8 +116,10 @@ func developmentApplication(t *testing.T, r Root, c SettleCommand) DevelopmentEx
 			switch port.Name {
 			case "implementation":
 				if n.Stage != DevelopmentFix {
-					from = ids[DevelopmentFix]
+					from = ids[DevelopmentFinalize]
 				}
+			case "submission":
+				from = ids[DevelopmentFix]
 			case "preparation":
 				from = ids[DevelopmentPrepare]
 			case "gate":

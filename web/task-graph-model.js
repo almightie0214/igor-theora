@@ -31,7 +31,7 @@ export function relations(bundle, task) {
 
 const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
-export const stageLabel = value => ({ implement: '구현', review: '독립 검토', fix: '수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';
+export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '산출물 확정', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';
 export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
 
 // Summarize declared stages, retaining only the latest live round per branch.
@@ -40,7 +40,7 @@ export function taskProgress(goal, task, runtime) {
   const bundle = runtime?.Snapshot?.Bundle;
   const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
   const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
-  const order = ['작업 준비', '구현', '수정', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
+  const order = ['작업 준비', '모델 구현', '모델 수정', '산출물 확정', '통합 준비', '구조 검사', '독립 검토', '통합 게시', '게시'];
   const stages = new Map();
   for (const node of graph?.Nodes || []) {
     const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);

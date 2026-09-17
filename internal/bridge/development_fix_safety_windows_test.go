@@ -15,14 +15,7 @@ func checkDevelopmentFixSafety(t *testing.T, rt *bridgeRuntime, q flow.Execution
 	t.Helper()
 	rejectStaleFixBeforeModel(t, rt, q, b)
 	rejectReplacedFixBeforeModel(t, rt, q, b)
-	material, err := rt.root.flow.ReadClaimMaterial(context.Background(), q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, err := rt.agents.developmentWorkspace(context.Background(), q, b, material)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := *b.Development.Workspace
 	b.Execution.Workspace = w.Path
 	m, err := rt.agents.admit(context.Background(), q, b)
 	if err != nil {
@@ -110,7 +103,8 @@ func rejectLostAssignedImplementation(t *testing.T, rt *bridgeRuntime, q flow.Ex
 	// permit restoring it after demonstrating loss of assigned implementation.
 	developmentGit(t, w.Path, "reset", "--hard", w.BaseCommit)
 	defer developmentGit(t, w.Path, "reset", "--hard", head)
-	_, err := rt.agents.store.CaptureFixImplementation(context.Background(), m, w, w.BaseCommit, rt.agents.developmentLease(q, w.Origin))
+	command := studio.ImplementationCommand{Worktree: w, Commit: w.BaseCommit, SourceAgentRun: m.ID, Finalization: studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}}
+	_, err := rt.agents.store.CaptureFixImplementation(context.Background(), m, w, command, rt.agents.developmentLease(q, w.Origin))
 	if err == nil {
 		t.Fatal("Fix accepted allocation base without assigned implementation")
 	}

@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -91,14 +92,21 @@ func (s *developmentSession) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		changed := s.signal.observe()
 		batch, delay, err := s.dispatch(ctx, s.config.Capacity-active)
+		stale := errors.Is(err, flow.ErrWorkRequirementStale)
 		if batch != nil {
 			active += len(batch.Runs)
 			for _, run := range batch.Runs {
 				go func() { results <- sessionResult{run.Request, <-run.Done} }()
 			}
+			if stale {
+				batch.Reason, err = "preparation_stale", nil
+			}
 			s.record(batch.Reason, nil, err, active)
 		} else {
 			s.record("waiting", nil, err, active)
+		}
+		if stale {
+			continue
 		}
 		var retry <-chan time.Time
 		var timer *time.Timer

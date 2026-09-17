@@ -152,9 +152,6 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err == nil {
 		command, err = a.captureConflictAnalysis(ctx, q, m, command)
 	}
-	if err == nil {
-		command, err = a.captureConflictResult(ctx, q, binding, m, command)
-	}
 	if err != nil {
 		// An incomplete executor receipt cannot prove absence of effects.
 		// Preserve the original claim and quarantine rather than orphan its slot.

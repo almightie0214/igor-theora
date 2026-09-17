@@ -34,7 +34,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector(".progress-log").scrollTop=0');
   await wait('document.querySelector(".progress-section").textContent==="1번째 시도 · 작업 준비"');
   await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight');
-  await wait('document.querySelector(".progress-section").textContent==="2번째 시도 · 구현"');
+  await wait('document.querySelector(".progress-section").textContent==="2번째 시도 · 모델 구현"');
   const cachedFilter = await evaluate(`(async()=>{
     const before=readerCalls.length,select=document.querySelector('[data-run]');
     select.value='attempt:1';select.dispatchEvent(new Event('change'));

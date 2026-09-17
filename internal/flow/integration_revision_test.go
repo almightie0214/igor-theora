@@ -8,27 +8,46 @@ import (
 
 func TestIntegrationUnreservedParkDoesNotBlockOtherProject(t *testing.T) {
 	ctx := context.Background()
+	r, b, finalizer := unreservedFinalizerPark(t)
+	var state string
+	err := r.store.db.QueryRow(`SELECT n.state FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE n.project=? AND n.id=?`, b.Project, finalizer).Scan(&state)
+	if err != nil || state != "parked" {
+		t.Fatalf("current finalizer: %s %v", state, err)
+	}
+	integrationReady(t, r, "second", "repo/main", 0)
+	next, err := r.Claim(ctx, ClaimCommand{Project: "second", Goal: b.ID, CommandID: "prepare"})
+	if err != nil || next.Request == nil {
+		t.Fatalf("parked waiter blocks target: %+v %v", next, err)
+	}
+}
+
+func unreservedFinalizerPark(t *testing.T) (Root, GoalBundle, NodeID) {
+	ctx := context.Background()
 	r := integrationRoot(t)
 	b := integrationBundle("first", "repo/main", 0)
 	g := &b.Tasks[0].Graph
 	fix := DevelopmentExpansionNode{ID: "a-fix", Stage: DevelopmentFix, Round: 1, BranchID: "main"}
-	g.Nodes = append(g.Nodes, developmentNodeFor(*g, fix))
+	finalizer := DevelopmentExpansionNode{ID: "a-finalize", Stage: DevelopmentFinalize, Round: 1, BranchID: "main"}
+	g.Nodes = append(g.Nodes, developmentNodeFor(*g, fix), developmentNodeFor(*g, finalizer))
 	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: fix.ID, Stage: fix.Stage, Round: fix.Round, BranchID: fix.BranchID})
+	g.Development.Nodes = append(g.Development.Nodes, DevelopmentNodeBinding{ID: finalizer.ID, Stage: finalizer.Stage, Round: finalizer.Round, BranchID: finalizer.BranchID})
 	g.Edges = append(g.Edges,
 		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "implementation", Output: "implementation"},
 		Edge{From: "seed", To: fix.ID, Kind: Consumes, Input: "assignment", Output: "assignment"},
-		Edge{From: fix.ID, To: NodeID(DevelopmentPublish), Kind: RequiresSuccess},
+		Edge{From: fix.ID, To: finalizer.ID, Kind: Consumes, Input: "submission", Output: "submission"},
+		Edge{From: fix.ID, To: finalizer.ID, Kind: OnOutcome, Outcome: string(DevelopmentSubmitted)},
+		Edge{From: finalizer.ID, To: NodeID(DevelopmentPrepare), Kind: RequiresSuccess},
 	)
 	integrationReadyBundle(t, r, b)
 	entries, err := r.QueryIntegrationQueue(ctx, "repo/main")
-	if err != nil || len(entries) != 1 || entries[0].Reserved {
+	if err != nil || len(entries) > 0 && entries[0].Reserved {
 		t.Fatalf("queue: %+v %v", entries, err)
 	}
 	q, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fix"})
 	if err != nil || q.Request == nil || q.Request.Node != fix.ID {
 		t.Fatalf("fix: %+v %v", q, err)
 	}
-	c := developmentResult(t, DevelopmentFix, DevelopmentFixed)
+	c := developmentResult(t, DevelopmentFix, DevelopmentSubmitted)
 	c.Project, c.RunID, c.Epoch, c.ClaimToken = q.Request.Project, q.Request.RunID, q.Request.Epoch, q.Request.ClaimToken
 	c.CommandID, c.ResultID = "fixed", "fixed"
 	plan, err := r.PlanDevelopment(ctx, c)
@@ -38,16 +57,17 @@ func TestIntegrationUnreservedParkDoesNotBlockOtherProject(t *testing.T) {
 	if _, err := r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	err = r.store.db.QueryRow(`SELECT n.state FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE n.project=? AND n.id=?`, b.Project, DevelopmentPrepare).Scan(&state)
-	if err != nil || state != "parked" {
-		t.Fatalf("current Prepare: %s %v", state, err)
+	finalizerClaim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "finalize"})
+	if err != nil || finalizerClaim.Request == nil || finalizerClaim.Request.Node != "a-finalize" {
+		t.Fatal(finalizerClaim, err)
 	}
-	integrationReady(t, r, "second", "repo/main", 0)
-	next, err := r.Claim(ctx, ClaimCommand{Project: "second", Goal: b.ID, CommandID: "prepare"})
-	if err != nil || next.Request == nil {
-		t.Fatalf("parked waiter blocks target: %+v %v", next, err)
+	park := successResult(*finalizerClaim.Request)
+	park.CommandID, park.ResultID, park.Class, park.Outcome, park.Outputs = "park-finalizer", "park-finalizer", "budget_exhausted", "", nil
+	park.BudgetEvidence = "spent"
+	if _, err = r.Settle(ctx, park); err != nil {
+		t.Fatal(err)
 	}
+	return r, b, finalizerClaim.Request.Node
 }
 
 func TestIntegrationReservedParkStillBlocksOtherProject(t *testing.T) {

@@ -37,8 +37,8 @@ func developerLoopTask(id string) flow.Task {
 	for _, p := range seed.Outputs {
 		producers[p.Name] = seed.ID
 	}
-	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
-	outcomes := []string{"implemented", "clean", "gate_passed", "pass"}
+	stages := []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish}
+	outcomes := []string{"submitted", "finalized", "clean", "gate_passed", "pass"}
 	for i, stage := range stages {
 		contract, _ := flow.DevelopmentContract(stage)
 		n := flow.Node{ID: flow.NodeID(id + "-" + string(stage)), Key: flow.NodeKey(id + "-" + string(stage)), ExecutorKey: "fixture", Policy: developerLoopPolicy(), Inputs: contract.Inputs, Outputs: contract.Outputs}
@@ -103,12 +103,12 @@ func developerLoopSettle(t *testing.T, r flow.Root, q flow.ExecutionRequest, out
 	}
 	for _, n := range plan.AddNodes {
 		contract, _ := flow.DevelopmentContract(n.Stage)
-		producers := map[string]flow.NodeID{"specification": flow.NodeID(string(q.Task) + "-seed"), "assignment": flow.NodeID(string(q.Task) + "-seed"), "target": flow.NodeID(string(q.Task) + "-seed"), "implementation": ids[flow.DevelopmentFix], "preparation": ids[flow.DevelopmentPrepare], "gate": ids[flow.DevelopmentGate], "review": ids[flow.DevelopmentReview]}
+		producers := map[string]flow.NodeID{"specification": flow.NodeID(string(q.Task) + "-seed"), "assignment": flow.NodeID(string(q.Task) + "-seed"), "target": flow.NodeID(string(q.Task) + "-seed"), "submission": ids[flow.DevelopmentFix], "implementation": ids[flow.DevelopmentFinalize], "preparation": ids[flow.DevelopmentPrepare], "gate": ids[flow.DevelopmentGate], "review": ids[flow.DevelopmentReview]}
 		if plan.Triage != "" {
 			producers["assignment"] = plan.Triage
 		}
 		if n.Stage == flow.DevelopmentFix {
-			producers["implementation"] = flow.NodeID(string(q.Task) + "-" + string(flow.DevelopmentImplement))
+			producers["implementation"] = flow.NodeID(string(q.Task) + "-" + string(flow.DevelopmentFinalize))
 		}
 		for _, p := range contract.Inputs {
 			a.Bindings = append(a.Bindings, flow.Edge{From: producers[p.Name], To: n.ID, Kind: flow.Consumes, Input: p.Name, Output: p.Name})
