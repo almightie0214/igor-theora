@@ -42,36 +42,64 @@ func validateInvestigationProposal(p RepairProposal) error {
 		return fmt.Errorf("unsupported investigation action")
 	}
 	m := p.Investigation
-	for _, s := range []string{p.Summary, m.Source, m.Guidance, m.ExpectedRevision.ID} {
-		if strings.TrimSpace(s) == "" {
-			return fmt.Errorf("investigation fields must not be blank")
-		}
+	if err := validateInvestigationTextFields(p.Summary, m); err != nil {
+		return err
 	}
 	if m.Prerequisite != nil && m.Conflict != nil {
 		return fmt.Errorf("investigation supports one domain plan")
 	}
 	if m.Prerequisite != nil {
-		if p.Action != "continue_work" {
-			return fmt.Errorf("prerequisite investigation requires continue_work")
-		}
-		for _, s := range []string{m.Prerequisite.Reason, m.Prerequisite.Work, m.Prerequisite.Result, m.Prerequisite.Role, m.Prerequisite.Input, m.Prerequisite.Output} {
-			if strings.TrimSpace(s) == "" {
-				return fmt.Errorf("prerequisite plan fields must not be blank")
-			}
+		if err := validateInvestigationPrerequisite(p.Action, *m.Prerequisite); err != nil {
+			return err
 		}
 	} else if m.Conflict != nil {
-		if p.Action != "continue_work" {
-			return fmt.Errorf("conflict investigation requires continue_work")
+		if err := validateInvestigationConflict(p.Action, *m.Conflict); err != nil {
+			return err
 		}
-		switch m.Conflict.Action {
-		case RepairReprepare, RepairOriginalImplementer, RepairIsolatedFixer:
-		default:
-			return fmt.Errorf("unsupported conflict investigation action")
-		}
-	} else if strings.TrimSpace(m.ResumeCondition.Input) == "" || m.ResumeCondition.Digest == [32]byte{} {
-		return fmt.Errorf("investigation resume condition required")
+	} else if err := validateInvestigationResumeCondition(m.ResumeCondition); err != nil {
+		return err
 	}
 	return validateInvestigationReferences(m)
+}
+
+func validateInvestigationTextFields(summary string, m *InvestigationProposal) error {
+	for _, s := range []string{summary, m.Source, m.Guidance, m.ExpectedRevision.ID} {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("investigation fields must not be blank")
+		}
+	}
+	return nil
+}
+
+func validateInvestigationPrerequisite(action RepairAction, p InvestigationPrerequisite) error {
+	if action != "continue_work" {
+		return fmt.Errorf("prerequisite investigation requires continue_work")
+	}
+	for _, s := range []string{p.Reason, p.Work, p.Result, p.Role, p.Input, p.Output} {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("prerequisite plan fields must not be blank")
+		}
+	}
+	return nil
+}
+
+func validateInvestigationConflict(action RepairAction, c InvestigationConflict) error {
+	if action != "continue_work" {
+		return fmt.Errorf("conflict investigation requires continue_work")
+	}
+	switch c.Action {
+	case RepairReprepare, RepairOriginalImplementer, RepairIsolatedFixer:
+		return nil
+	default:
+		return fmt.Errorf("unsupported conflict investigation action")
+	}
+}
+
+func validateInvestigationResumeCondition(c InvestigationResumeCondition) error {
+	if strings.TrimSpace(c.Input) == "" || c.Digest == [32]byte{} {
+		return fmt.Errorf("investigation resume condition required")
+	}
+	return nil
 }
 
 func validateInvestigationReferences(m *InvestigationProposal) error {

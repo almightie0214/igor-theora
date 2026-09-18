@@ -107,36 +107,7 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 	binding := reviewFixtureBinding()
 	var prepareRun string
 	for i, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
-		claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-" + string(stage)})
-		if err != nil || claim.Request == nil || claim.Request.Node != NodeID(stage) {
-			t.Fatalf("sibling %s: %+v %v", stage, claim, err)
-		}
-		outcomes := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}
-		result := developmentStageResult(*claim.Request, stage, outcomes[i], "sibling-result-"+string(stage))
-		switch stage {
-		case DevelopmentPrepare:
-			prepareRun = claim.Request.RunID
-			result.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
-		case DevelopmentGate:
-			result.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
-		case DevelopmentReview:
-			result.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
-			result.ReviewIntegration = &IntegrationCandidateEvidence{
-				Binding:                 binding,
-				IntegrationGitTargetKey: b.Tasks[0].Graph.Development.IntegrationGitTargetKey,
-				IntegrationBranchRef:    "refs/heads/main",
-				ImplementationCommit:    strings.Repeat("d", 40),
-				PrepareRun:              prepareRun,
-			}
-		}
-		result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
-		receipt, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result))
-		if err != nil {
-			t.Fatalf("settle sibling %s: %v", stage, err)
-		}
-		if stage == DevelopmentReview && receipt.Readiness == nil {
-			t.Fatal("sibling review did not produce publication readiness")
-		}
+		prepareRun = settleConflictWaitSiblingStage(t, ctx, r, b, binding, stage, []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}[i], prepareRun)
 	}
 
 	parked, err := r.QueryRuntime(ctx, conflict.Project, "goal-id")
@@ -147,4 +118,43 @@ func TestConflictWaitAllowsSameTargetSiblingPrepareAndReview(t *testing.T) {
 	if err != nil || publish.Request == nil || publish.Request.Node != NodeID(DevelopmentPublish) || publish.Request.Integration == nil || !publish.Request.Integration.Reserved {
 		t.Fatal("sibling publication was not serialized by the target reservation", publish, err)
 	}
+}
+
+func settleConflictWaitSiblingStage(t *testing.T, ctx context.Context, r Root, b GoalBundle, binding ReviewBinding, stage DevelopmentStage, outcome DevelopmentOutcome, prepareRun string) string {
+	t.Helper()
+	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "sibling-" + string(stage)})
+	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(stage) {
+		t.Fatalf("sibling %s: %+v %v", stage, claim, err)
+	}
+	result := developmentStageResult(*claim.Request, stage, outcome, "sibling-result-"+string(stage))
+	prepareRun = populateConflictWaitSiblingEvidence(&result, *claim.Request, b, binding, stage, prepareRun)
+	result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
+	receipt, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result))
+	if err != nil {
+		t.Fatalf("settle sibling %s: %v", stage, err)
+	}
+	if stage == DevelopmentReview && receipt.Readiness == nil {
+		t.Fatal("sibling review did not produce publication readiness")
+	}
+	return prepareRun
+}
+
+func populateConflictWaitSiblingEvidence(result *SettleCommand, request ExecutionRequest, b GoalBundle, binding ReviewBinding, stage DevelopmentStage, prepareRun string) string {
+	switch stage {
+	case DevelopmentPrepare:
+		prepareRun = request.RunID
+		result.Outputs[0].Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{binding.Candidate})
+	case DevelopmentGate:
+		result.Outputs[0].Payload = canonicalJSON(ReviewGateEvidence{Binding: binding, Outcome: "pass"})
+	case DevelopmentReview:
+		result.Outputs[0].Payload = canonicalJSON(ReviewVerdict{Binding: binding, Verdict: DevelopmentReviewPassed, Findings: []ReviewFinding{}})
+		result.ReviewIntegration = &IntegrationCandidateEvidence{
+			Binding:                 binding,
+			IntegrationGitTargetKey: b.Tasks[0].Graph.Development.IntegrationGitTargetKey,
+			IntegrationBranchRef:    "refs/heads/main",
+			ImplementationCommit:    strings.Repeat("d", 40),
+			PrepareRun:              prepareRun,
+		}
+	}
+	return prepareRun
 }

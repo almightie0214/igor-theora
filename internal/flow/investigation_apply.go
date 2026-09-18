@@ -87,47 +87,66 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 
 func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan, capacity int) (InvestigationDecision, error) {
 	out := InvestigationDecision{Action: action, Reason: p.Guidance, Artifact: c.Artifact, Observation: item.Observation}
-	if action != "continue_work" && action != "observe" && action != "user_decision" {
+	if !supportedInvestigationAction(action) {
 		return out, ErrInvestigation
 	}
-	if p.Conflict != nil {
-		if action != "continue_work" || p.Prerequisite != nil || c.Conflict == nil {
-			return out, ErrInvestigation
-		}
-		err := applyInvestigationConflict(ctx, tx, c, item, p, capacity)
-		if err == nil {
-			out.Resumed = true
-		}
-		return out, err
-	}
-	if c.Conflict != nil {
+	var err error
+	switch {
+	case p.Conflict != nil:
+		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p, capacity)
+	case c.Conflict != nil:
 		return out, ErrInvestigation
+	case action != "continue_work":
+		err = validateNonContinuingInvestigationPlan(p)
+	default:
+		err = applyContinuingInvestigationPlan(ctx, tx, c, item, p, capacity)
 	}
-	if action != "continue_work" {
-		if p.Prerequisite != nil {
-			return out, ErrInvestigation
-		}
-		return out, nil
-	}
-	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
-	if err != nil {
-		return out, err
-	}
-	if prerequisite {
-		if p.Prerequisite == nil {
-			return out, ErrPrerequisite
-		}
-		err = applyInvestigationPrerequisite(ctx, tx, c, item, p, capacity)
-	} else {
-		if p.Prerequisite != nil {
-			return out, ErrPrerequisite
-		}
-		err = applyInvestigationContinuation(ctx, tx, c, item, p, capacity)
-	}
-	if err == nil {
+	if err == nil && action == "continue_work" {
 		out.Resumed = true
 	}
 	return out, err
+}
+
+func supportedInvestigationAction(action string) bool {
+	switch action {
+	case "continue_work", "observe", "user_decision":
+		return true
+	default:
+		return false
+	}
+}
+
+func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan, capacity int) error {
+	if p.Conflict != nil {
+		if action != "continue_work" || p.Prerequisite != nil || c.Conflict == nil {
+			return ErrInvestigation
+		}
+	}
+	return applyInvestigationConflict(ctx, tx, c, item, p, capacity)
+}
+
+func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
+	if p.Prerequisite != nil {
+		return ErrInvestigation
+	}
+	return nil
+}
+
+func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
+	if err != nil {
+		return err
+	}
+	if prerequisite {
+		if p.Prerequisite == nil {
+			return ErrPrerequisite
+		}
+		return applyInvestigationPrerequisite(ctx, tx, c, item, p, capacity)
+	}
+	if p.Prerequisite != nil {
+		return ErrPrerequisite
+	}
+	return applyInvestigationContinuation(ctx, tx, c, item, p, capacity)
 }
 
 func hasPrerequisiteSource(ctx context.Context, tx *sql.Tx, project ProjectKey, source string) (bool, error) {

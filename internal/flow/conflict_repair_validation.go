@@ -36,7 +36,7 @@ func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigat
 	var emptyNotification IntegrationConflictNotification
 	var emptyCommand ConflictRepairCommand
 	var emptyMaterial ConflictRepairMaterial
-	if item.Source.Conflict == nil || p.Conflict == nil || c.Conflict == nil || item.Analysis == nil || item.Proposal == nil || item.State != NodeSucceeded || item.Run != c.AnalysisRun {
+	if err := validateConflictInvestigationEnvelope(c, item, p); err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, ErrConflictRepair
 	}
 	n := *item.Source.Conflict
@@ -45,48 +45,14 @@ func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigat
 	if err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}
-	if TaskIntentDigest(b, lineageTask(b, n.Task)) != item.Source.Intent {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, ErrConflictRepair
-	}
-	sourceIntent, err := repairSourceIntent(ctx, tx, n)
-	if err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if sourceIntent != item.Source.Intent {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, ErrConflictRepair
-	}
-	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != g.Revision || item.Analysis.Revision != g.Revision || blank(p.Guidance) {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, ErrInvestigation
-	}
-	if err = validateCommonConflictAnalysis(g, item); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if err = validateInvestigationEvidenceReferences(ctx, tx, item, p.Evidence); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if err = investigationSourceCurrent(ctx, tx, item.Source, g); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if err = validateStoredConflictSource(ctx, tx, item.Source, n); err != nil {
+	if err = authenticateConflictInvestigation(ctx, tx, item, p, n, b, g); err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}
 	command, err := commonConflictRepairCommand(c, item, p, n, g)
 	if err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}
-	if err = validateRepairSource(command, n, g); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if err = validateRepairPolicy(ctx, tx, command, g); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if !repairHeadBinding(command, n) {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, ErrConflictRepair
-	}
-	if err = validateAnalysisSource(n, g, snapshot); err != nil {
-		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
-	}
-	if err = validateAnalysisEffects(ctx, tx, n, g); err != nil {
+	if err = authenticateConflictRepairCommand(ctx, tx, command, n, g, snapshot); err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}
 	implementation, err := repairImplementation(ctx, tx, n)
@@ -98,6 +64,55 @@ func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigat
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}
 	return n, command, material, item.Analysis.Node, b, g, snapshot, nil
+}
+
+func validateConflictInvestigationEnvelope(c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
+	if item.Source.Conflict == nil || p.Conflict == nil || c.Conflict == nil || item.Analysis == nil || item.Proposal == nil || item.State != NodeSucceeded || item.Run != c.AnalysisRun {
+		return ErrConflictRepair
+	}
+	return nil
+}
+
+func authenticateConflictInvestigation(ctx context.Context, tx *sql.Tx, item InvestigationQuery, p InvestigationPlan, n IntegrationConflictNotification, b GoalBundle, g ExecutionGraph) error {
+	if TaskIntentDigest(b, lineageTask(b, n.Task)) != item.Source.Intent {
+		return ErrConflictRepair
+	}
+	sourceIntent, err := repairSourceIntent(ctx, tx, n)
+	if err != nil {
+		return err
+	}
+	if sourceIntent != item.Source.Intent {
+		return ErrConflictRepair
+	}
+	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != g.Revision || item.Analysis.Revision != g.Revision || blank(p.Guidance) {
+		return ErrInvestigation
+	}
+	if err = validateCommonConflictAnalysis(g, item); err != nil {
+		return err
+	}
+	if err = validateInvestigationEvidenceReferences(ctx, tx, item, p.Evidence); err != nil {
+		return err
+	}
+	if err = investigationSourceCurrent(ctx, tx, item.Source, g); err != nil {
+		return err
+	}
+	return validateStoredConflictSource(ctx, tx, item.Source, n)
+}
+
+func authenticateConflictRepairCommand(ctx context.Context, tx *sql.Tx, command ConflictRepairCommand, n IntegrationConflictNotification, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot) error {
+	if err := validateRepairSource(command, n, g); err != nil {
+		return err
+	}
+	if err := validateRepairPolicy(ctx, tx, command, g); err != nil {
+		return err
+	}
+	if !repairHeadBinding(command, n) {
+		return ErrConflictRepair
+	}
+	if err := validateAnalysisSource(n, g, snapshot); err != nil {
+		return err
+	}
+	return validateAnalysisEffects(ctx, tx, n, g)
 }
 
 func validateCommonConflictAnalysis(g ExecutionGraph, item InvestigationQuery) error {

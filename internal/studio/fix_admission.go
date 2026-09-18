@@ -110,31 +110,62 @@ func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
 }
 
 func fixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, [32]byte, bool, error) {
-	var a FixAssignmentMaterial
-	if r.Material == nil || validateFixMaterial(r) != nil {
+	a, input, err := decodeFixAssignmentEvidence(r)
+	if err != nil {
 		return a, [32]byte{}, false, ErrConflict
 	}
-	input, ok := r.Material.Inputs["assignment"]
-	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Round < 2 {
+	if err = validateFixInputLineage(r, a); err != nil {
 		return a, [32]byte{}, false, ErrConflict
 	}
-	switch a.Mode {
-	case "original_implementer_resume", "isolated_fixer":
-	default:
-		return a, [32]byte{}, false, ErrConflict
-	}
-	if err := validateFixInputLineage(r, a); err != nil {
-		return a, [32]byte{}, false, ErrConflict
-	}
-	conflict := a.Conflict != nil
-	if conflict {
-		if len(a.Review) != 0 && string(a.Review) != "null" || a.Verification != "" || !validConflictAssignmentSource(a) {
-			return a, [32]byte{}, false, ErrConflict
-		}
-	} else if len(a.Review) == 0 || string(a.Review) == "null" || a.Verification != "required" {
+	conflict, err := validateFixAssignmentSource(a)
+	if err != nil {
 		return a, [32]byte{}, false, ErrConflict
 	}
 	return a, input.Digest, conflict, nil
+}
+
+func decodeFixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, InputMaterial, error) {
+	var a FixAssignmentMaterial
+	if r.Material == nil || validateFixMaterial(r) != nil {
+		return a, InputMaterial{}, ErrConflict
+	}
+	input, ok := r.Material.Inputs["assignment"]
+	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Round < 2 {
+		return a, InputMaterial{}, ErrConflict
+	}
+	switch a.Mode {
+	case "original_implementer_resume", "isolated_fixer":
+		return a, input, nil
+	default:
+		return a, InputMaterial{}, ErrConflict
+	}
+}
+
+func validateFixAssignmentSource(a FixAssignmentMaterial) (bool, error) {
+	if a.Conflict != nil {
+		return true, validateConflictFixAssignment(a)
+	}
+	return false, validateReviewFixAssignment(a)
+}
+
+func validateConflictFixAssignment(a FixAssignmentMaterial) error {
+	if len(a.Review) != 0 && string(a.Review) != "null" {
+		return ErrConflict
+	}
+	if a.Verification != "" || !validConflictAssignmentSource(a) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateReviewFixAssignment(a FixAssignmentMaterial) error {
+	if len(a.Review) == 0 || string(a.Review) == "null" {
+		return ErrConflict
+	}
+	if a.Verification != "required" {
+		return ErrConflict
+	}
+	return nil
 }
 
 // Input lineage binds the assignment to this exact work and implementation;

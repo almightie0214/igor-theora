@@ -94,6 +94,23 @@ func TestConflictInvestigationParkReleasesSettledReservationWithoutSuccessor(t *
 		t.Fatal(items, err)
 	}
 	source := items[0].Source
+	before := applyParkConflictPlan(t, r, c, source)
+	after, err := r.QueryBundle(t.Context(), c.Project, source.Goal, 0)
+	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
+		t.Fatal("non-resuming conflict plan created a successor graph", before.Tasks[0].Graph.Revision, after.Tasks[0].Graph.Revision, err)
+	}
+	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
+	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
+		t.Fatal("parked conflict source was completed", state, err)
+	}
+	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
+	if err != nil || len(queue) != 1 || queue[0].Reserved {
+		t.Fatal("settled conflict reservation was not released without a successor", queue, err)
+	}
+}
+
+func applyParkConflictPlan(t *testing.T, r Root, c SettleCommand, source InvestigationSource) GoalBundle {
+	t.Helper()
 	analysis, err := r.RequestInvestigation(t.Context(), InvestigationRequest{Project: c.Project, Source: source.Run, CommandID: "park-analysis"})
 	if err != nil {
 		t.Fatal(err)
@@ -125,40 +142,19 @@ func TestConflictInvestigationParkReleasesSettledReservationWithoutSuccessor(t *
 	if err != nil || decision.Resumed || decision.Action != "user_decision" {
 		t.Fatal(decision, err)
 	}
-	after, err := r.QueryBundle(t.Context(), c.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-		t.Fatal("non-resuming conflict plan created a successor graph", before.Tasks[0].Graph.Revision, after.Tasks[0].Graph.Revision, err)
-	}
-	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
-	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
-		t.Fatal("parked conflict source was completed", state, err)
-	}
-	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
-	if err != nil || len(queue) != 1 || queue[0].Reserved {
-		t.Fatal("settled conflict reservation was not released without a successor", queue, err)
-	}
+	return before
 }
 
 func assertCommonConflictSource(t *testing.T, unknown bool) {
 	t.Helper()
 	r, c := conflictFixture(t, unknown)
 	receipt := settleConflict(t, r, c)
-	items, err := r.QueryInvestigations(t.Context(), "p")
-	if err != nil || len(items) != 1 || items[0].Source.Run != c.RunID || items[0].Source.Conflict == nil {
-		t.Fatal("common conflict investigation source", items, err)
-	}
-	n := *items[0].Source.Conflict
+	source := requireCommonConflictSource(t, r, c)
+	n := *source.Conflict
 	if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
 		t.Fatal(n)
 	}
-	pending, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
-	if err != nil || len(pending) != 0 {
-		t.Fatal("common source must be the sole current conflict consumer", pending, err)
-	}
-	all, err := r.QueryIntegrationConflicts(context.Background(), "p", false)
-	if err != nil || len(all) != 1 || all[0].Receipt == nil || all[0].Receipt.Incident != n.Identity {
-		t.Fatal("preserved conflict evidence/receipt", all, err)
-	}
+	assertPreservedConflictEvidence(t, r, n)
 	assertConflictPark(t, r, c, unknown)
 	r = reopenDevelopmentDatabase(t, r)
 	replay, err := r.SettleDevelopment(context.Background(), c, DevelopmentExpansionApplication{})
@@ -170,10 +166,31 @@ func assertCommonConflictSource(t *testing.T, unknown bool) {
 		t.Fatal(err)
 	}
 	again, err := r.QueryInvestigations(t.Context(), "p")
-	if err != nil || len(again) != 1 || again[0].Source.ResultDigest != items[0].Source.ResultDigest {
+	if err != nil || len(again) != 1 || again[0].Source.ResultDigest != source.ResultDigest {
 		t.Fatal("settlement replay duplicated common source", again, err)
 	}
 	assertConflictPark(t, r, c, unknown)
+}
+
+func requireCommonConflictSource(t *testing.T, r Root, c SettleCommand) InvestigationSource {
+	t.Helper()
+	items, err := r.QueryInvestigations(t.Context(), c.Project)
+	if err != nil || len(items) != 1 || items[0].Source.Run != c.RunID || items[0].Source.Conflict == nil {
+		t.Fatal("common conflict investigation source", items, err)
+	}
+	return items[0].Source
+}
+
+func assertPreservedConflictEvidence(t *testing.T, r Root, n IntegrationConflictNotification) {
+	t.Helper()
+	pending, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
+	if err != nil || len(pending) != 0 {
+		t.Fatal("common source must be the sole current conflict consumer", pending, err)
+	}
+	all, err := r.QueryIntegrationConflicts(context.Background(), "p", false)
+	if err != nil || len(all) != 1 || all[0].Receipt == nil || all[0].Receipt.Incident != n.Identity {
+		t.Fatal("preserved conflict evidence/receipt", all, err)
+	}
 }
 
 func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {

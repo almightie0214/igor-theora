@@ -52,15 +52,13 @@ func prepareConflictFixAssignment(q ExecutionRequest, m ClaimMaterial, implement
 		return FixAssignment{}, ErrConflictRepair
 	}
 	a := t.Conflict.Assignment
-	if a.Conflict == nil || a.Review != nil || a.Round != t.Round || a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.PreviousRun != implementationRun || a.Lineage.PreviousNodeRun != sourceNodeRun {
+	if !matchesConflictFixAssignmentRequest(q, *t, a, implementationRun, sourceNodeRun) {
 		return FixAssignment{}, ErrConflictRepair
 	}
-	proposal, ok := m.Inputs["proposal"]
-	if !ok || proposal.Binding.ID != a.Conflict.ProposalArtifact || proposal.Binding.ProducerRun != a.Conflict.AnalysisRun || proposal.Digest != a.Conflict.ProposalDigest {
+	if !matchesConflictProposalInput(m, a) {
 		return FixAssignment{}, ErrConflictRepair
 	}
-	implementation, ok := m.Inputs["implementation"]
-	if !ok || implementation.Binding.ProducerRun != a.Lineage.FinalizationNodeRun || implementation.Digest != a.Lineage.ImplementationDigest {
+	if !matchesConflictImplementationInput(m, a) {
 		return FixAssignment{}, ErrConflictRepair
 	}
 	expected, err := NewConflictFixAssignment(*a.Conflict, a.Lineage, a.Round, a.Mode)
@@ -68,4 +66,30 @@ func prepareConflictFixAssignment(q ExecutionRequest, m ClaimMaterial, implement
 		return FixAssignment{}, ErrConflictRepair
 	}
 	return expected, nil
+}
+
+func matchesConflictFixAssignmentRequest(q ExecutionRequest, t ReviewTriageMaterial, a FixAssignment, implementationRun, sourceNodeRun string) bool {
+	return a.Conflict != nil &&
+		a.Review == nil &&
+		a.Round == t.Round &&
+		a.Lineage.Project == string(q.Project) &&
+		a.Lineage.Goal == string(q.Goal) &&
+		a.Lineage.Task == string(q.Task) &&
+		a.Lineage.PreviousRun == implementationRun &&
+		a.Lineage.PreviousNodeRun == sourceNodeRun
+}
+
+func matchesConflictProposalInput(m ClaimMaterial, a FixAssignment) bool {
+	proposal, ok := m.Inputs["proposal"]
+	return ok &&
+		proposal.Binding.ID == a.Conflict.ProposalArtifact &&
+		proposal.Binding.ProducerRun == a.Conflict.AnalysisRun &&
+		proposal.Digest == a.Conflict.ProposalDigest
+}
+
+func matchesConflictImplementationInput(m ClaimMaterial, a FixAssignment) bool {
+	implementation, ok := m.Inputs["implementation"]
+	return ok &&
+		implementation.Binding.ProducerRun == a.Lineage.FinalizationNodeRun &&
+		implementation.Digest == a.Lineage.ImplementationDigest
 }

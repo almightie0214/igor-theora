@@ -14,15 +14,15 @@ import (
 // outside Flow. Flow remains responsible for interpreting the conflict plan and
 // rechecking source, graph, policy, scope, effects, budget and implementation.
 func (s *LocalAPIServer) conflictInvestigationOwnerProof(ctx context.Context, item flow.InvestigationQuery, scope studio.ProcessDelegationScope, action flow.ConflictRepairAction) (*flow.InvestigationConflictOwnerProof, error) {
-	if item.Source.Conflict == nil || item.Proposal == nil || item.Run == "" {
-		return nil, flow.ErrConflictRepair
+	if err := validateConflictInvestigationItem(item); err != nil {
+		return nil, err
 	}
 	facts, err := s.runtime.root.flow.QueryConflictRepairFacts(ctx, item.Source.Project, item.Source.Conflict.Identity)
 	if err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(facts.Source, *item.Source.Conflict) || scope.IntentDigest != facts.IntentDigest || facts.Policy == nil || !slices.Contains(facts.Policy.Allowed, action) {
-		return nil, flow.ErrConflictRepair
+	if err = validateConflictInvestigationFacts(item, scope, action, facts); err != nil {
+		return nil, err
 	}
 	ceiling := claimBudget(facts.ExecutionPolicy, studio.BudgetSnapshot{})
 	source, ref, implementation, err := s.repairImplementationSource(ctx, facts, scope.GitRepository, ceiling)
@@ -48,6 +48,37 @@ func (s *LocalAPIServer) conflictInvestigationOwnerProof(ctx context.Context, it
 	if action == flow.ConflictReprepare {
 		return proof, nil
 	}
+	proof.Lineage, err = s.conflictInvestigationFixLineage(ctx, item, action, source, facts)
+	if err != nil {
+		return nil, err
+	}
+	return proof, nil
+}
+
+func validateConflictInvestigationItem(item flow.InvestigationQuery) error {
+	if item.Source.Conflict == nil {
+		return flow.ErrConflictRepair
+	}
+	if item.Proposal == nil || item.Run == "" {
+		return flow.ErrConflictRepair
+	}
+	return nil
+}
+
+func validateConflictInvestigationFacts(item flow.InvestigationQuery, scope studio.ProcessDelegationScope, action flow.ConflictRepairAction, facts flow.ConflictRepairFacts) error {
+	if !reflect.DeepEqual(facts.Source, *item.Source.Conflict) {
+		return flow.ErrConflictRepair
+	}
+	if scope.IntentDigest != facts.IntentDigest || facts.Policy == nil {
+		return flow.ErrConflictRepair
+	}
+	if !slices.Contains(facts.Policy.Allowed, action) {
+		return flow.ErrConflictRepair
+	}
+	return nil
+}
+
+func (s *LocalAPIServer) conflictInvestigationFixLineage(ctx context.Context, item flow.InvestigationQuery, action flow.ConflictRepairAction, source studio.RepairSourceObservation, facts flow.ConflictRepairFacts) (*flow.FixLineage, error) {
 	if action != flow.ConflictOriginalImplementer && action != flow.ConflictIsolatedFixer {
 		return nil, flow.ErrConflictRepair
 	}
@@ -59,12 +90,11 @@ func (s *LocalAPIServer) conflictInvestigationOwnerProof(ctx context.Context, it
 	if origin == nil {
 		return nil, studio.ErrConflict
 	}
-	proof.Lineage = &flow.FixLineage{
+	return &flow.FixLineage{
 		Project: string(facts.Source.Project), Goal: string(facts.Source.Goal), Task: string(facts.Source.Task),
 		SourceRun: item.Run, PreviousRun: string(source.Manifest.ID), PreviousNodeRun: origin.RunID,
 		FinalizationNodeRun: facts.Implementation.Binding.ProducerRun, ImplementationDigest: facts.Implementation.Digest,
-	}
-	return proof, nil
+	}, nil
 }
 
 func conflictPhysicalTargetMatches(scope studio.ProcessDelegationScope, workspace studio.WorktreeReceipt, preparation studio.CandidateCommand) bool {

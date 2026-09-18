@@ -55,6 +55,22 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 		t.Fatal(after.Tasks[0].Graph.Revision, err)
 	}
 	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix)
+	assertCommonConflictFixAssignment(t, after.Tasks[0].Graph, fix, command)
+	assertNoLegacyConflictRepairProgress(t, r)
+}
+
+func assertCommonConflictFixAssignment(t *testing.T, graph ExecutionGraph, fix Node, command InvestigationCommand) {
+	t.Helper()
+	assertFixAssignmentInput(t, fix)
+	producer := conflictFixAssignmentProducer(t, graph, fix)
+	if producer.ReviewTriage == nil || producer.ReviewTriage.Conflict == nil {
+		t.Fatal("conflict Fix has no ordinary assignment producer", producer)
+	}
+	assertAcceptedConflictAssignment(t, producer.ReviewTriage.Conflict.Assignment, command)
+}
+
+func assertFixAssignmentInput(t *testing.T, fix Node) {
+	t.Helper()
 	assignmentPort := false
 	for _, port := range fix.Inputs {
 		if port.Name == "assignment" && port.Type == "flow.development.fix_assignment" {
@@ -64,25 +80,29 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 	if !assignmentPort {
 		t.Fatal("Fix did not retain the normal fix_assignment contract", fix.Inputs)
 	}
+}
+
+func conflictFixAssignmentProducer(t *testing.T, graph ExecutionGraph, fix Node) Node {
+	t.Helper()
 	var producer Node
-	for _, edge := range after.Tasks[0].Graph.Edges {
+	for _, edge := range graph.Edges {
 		if edge.To != fix.ID || edge.Kind != Consumes || edge.Input != "assignment" || edge.Output != "assignment" {
 			continue
 		}
-		for _, node := range after.Tasks[0].Graph.Nodes {
+		for _, node := range graph.Nodes {
 			if node.ID == edge.From {
 				producer = node
 			}
 		}
 	}
-	if producer.ReviewTriage == nil || producer.ReviewTriage.Conflict == nil {
-		t.Fatal("conflict Fix has no ordinary assignment producer", producer)
-	}
-	a := producer.ReviewTriage.Conflict.Assignment
+	return producer
+}
+
+func assertAcceptedConflictAssignment(t *testing.T, a FixAssignment, command InvestigationCommand) {
+	t.Helper()
 	if a.Review != nil || a.Conflict == nil || a.Conflict.AnalysisRun != command.AnalysisRun || a.Conflict.ProposalArtifact != command.Artifact || a.Conflict.ProposalDigest != command.Digest || a.Lineage != *command.Conflict.Lineage {
 		t.Fatal("assignment producer was not bound to the accepted common analysis", a)
 	}
-	assertNoLegacyConflictRepairProgress(t, r)
 }
 
 func TestInvestigationConflictUnsafeFixReplansWithoutGraphMutation(t *testing.T) {
@@ -154,11 +174,24 @@ func TestInvestigationConflictRoundExhaustionAddsNoSuccessorAndKeepsSettledRelea
 	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
 		t.Fatal("round exhaustion created a successor graph", after.Tasks[0].Graph.Revision, before.Tasks[0].Graph.Revision, err)
 	}
-	for _, binding := range after.Tasks[0].Graph.Development.Nodes {
+	assertNoSuccessorDevelopmentRound(t, after.Tasks[0].Graph)
+	assertRoundExhaustedConflictState(t, r, command, source)
+	if replay, err := r.ApplyInvestigation(t.Context(), command); err != nil || replay != decision {
+		t.Fatal("round-exhaustion rejection did not replay", replay, err)
+	}
+}
+
+func assertNoSuccessorDevelopmentRound(t *testing.T, graph ExecutionGraph) {
+	t.Helper()
+	for _, binding := range graph.Development.Nodes {
 		if !binding.Retired && binding.Round > 1 {
 			t.Fatal("round exhaustion created successor development work", binding)
 		}
 	}
+}
+
+func assertRoundExhaustedConflictState(t *testing.T, r Root, command InvestigationCommand, source InvestigationSource) {
+	t.Helper()
 	state, err := r.QueryRuntime(t.Context(), command.Project, source.Goal)
 	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
 		t.Fatal("round-exhausted conflict source was completed", state, err)
@@ -166,9 +199,6 @@ func TestInvestigationConflictRoundExhaustionAddsNoSuccessorAndKeepsSettledRelea
 	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
 	if err != nil || len(queue) != 1 || queue[0].Reserved {
 		t.Fatal("settled conflict reservation leaked at round exhaustion", queue, err)
-	}
-	if replay, err := r.ApplyInvestigation(t.Context(), command); err != nil || replay != decision {
-		t.Fatal("round-exhaustion rejection did not replay", replay, err)
 	}
 }
 
@@ -201,13 +231,7 @@ type commonConflictInvestigationOptions struct {
 
 func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairAction, allowed []ConflictRepairAction, options ...commonConflictInvestigationOptions) (Root, InvestigationCommand, InvestigationSource, GoalBundle) {
 	t.Helper()
-	if len(options) > 1 {
-		t.Fatal("too many common conflict fixture options")
-	}
-	var option commonConflictInvestigationOptions
-	if len(options) == 1 {
-		option = options[0]
-	}
+	option := commonConflictFixtureOption(t, options)
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo:refs/heads/main", 0)
 	g := &b.Tasks[0].Graph
@@ -218,6 +242,28 @@ func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairActi
 	g.Development.ConflictRepair = &ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "repair-budget", MaxRepairs: 2, Allowed: allowed}
 	g.Development.ReviewTriage = &DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: *g.Nodes[0].Policy}
 	integrationReadyBundle(t, r, b)
+	source, evidence := settleCommonConflictInvestigationSource(t, r, b, option)
+	command := acceptCommonConflictAnalysis(t, r, b, source, evidence, action)
+	before, err := r.QueryBundle(t.Context(), b.Project, b.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, command, source, before
+}
+
+func commonConflictFixtureOption(t *testing.T, options []commonConflictInvestigationOptions) commonConflictInvestigationOptions {
+	t.Helper()
+	if len(options) > 1 {
+		t.Fatal("too many common conflict fixture options")
+	}
+	if len(options) == 1 {
+		return options[0]
+	}
+	return commonConflictInvestigationOptions{}
+}
+
+func settleCommonConflictInvestigationSource(t *testing.T, r Root, b GoalBundle, option commonConflictInvestigationOptions) (InvestigationSource, IntegrationConflictEvidence) {
+	t.Helper()
 	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "prepare-conflict"})
 	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentPrepare) {
 		t.Fatal(claim, err)
@@ -254,7 +300,11 @@ func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairActi
 	if err != nil || len(items) != 1 || items[0].Source.Conflict == nil {
 		t.Fatal(items, err)
 	}
-	source := items[0].Source
+	return items[0].Source, evidence
+}
+
+func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source InvestigationSource, evidence IntegrationConflictEvidence, action ConflictRepairAction) InvestigationCommand {
+	t.Helper()
 	analysis, err := r.RequestInvestigation(t.Context(), InvestigationRequest{Project: b.Project, Source: source.Run, CommandID: "common-analysis"})
 	if err != nil {
 		t.Fatal(err)
@@ -292,11 +342,7 @@ func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairActi
 			ImplementationDigest: implementation.Digest,
 		}
 	}
-	before, err := r.QueryBundle(t.Context(), b.Project, b.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r, command, source, before
+	return command
 }
 
 func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage) Node {

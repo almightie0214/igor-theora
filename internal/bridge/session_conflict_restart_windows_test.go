@@ -103,6 +103,16 @@ type conflictTakeoverEvidence struct {
 func conflictTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer string) conflictTakeoverEvidence {
 	t.Helper()
 	var e conflictTakeoverEvidence
+	receipt := loadConflictFinalizationReceipt(t, f, finalizer, &e)
+	e.Reference = receipt.Reference
+	loadConflictAgentEvidence(t, f, &e)
+	loadConflictFinalizationCounts(t, f, finalizer, &e)
+	loadConflictGitEvidence(t, f, &e)
+	return e
+}
+
+func loadConflictFinalizationReceipt(t *testing.T, f *sessionFixture, finalizer string, e *conflictTakeoverEvidence) studio.ImplementationFinalizationReceipt {
+	t.Helper()
 	if err := f.server.runtime.database.QueryRow(`SELECT source_node_run,source_agent_run,receipt FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.SourceRun, &e.AgentRun, &e.Receipt); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +120,21 @@ func conflictTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer
 	if json.Unmarshal(e.Receipt, &receipt) != nil || receipt.FinalizationRun != finalizer || string(receipt.SourceAgentRun) != e.AgentRun || receipt.SourceNodeRun != e.SourceRun {
 		t.Fatal("invalid conflict finalization receipt", receipt)
 	}
-	e.Reference = receipt.Reference
+	return receipt
+}
+
+func loadConflictFinalizationCounts(t *testing.T, f *sessionFixture, finalizer string, e *conflictTakeoverEvidence) {
+	t.Helper()
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.Finalizations); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, finalizer).Scan(&e.FlowArtifacts); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func loadConflictAgentEvidence(t *testing.T, f *sessionFixture, e *conflictTakeoverEvidence) {
+	t.Helper()
 	if err := f.server.runtime.database.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, e.AgentRun).Scan(&e.LoopResult); err != nil {
 		t.Fatal(err)
 	}
@@ -126,12 +150,10 @@ func conflictTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer
 	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_process_calls WHERE run_id=?`, e.AgentRun).Scan(&e.ProcessRows); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&e.Finalizations); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, finalizer).Scan(&e.FlowArtifacts); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func loadConflictGitEvidence(t *testing.T, f *sessionFixture, e *conflictTakeoverEvidence) {
+	t.Helper()
 	repo := f.session.API.Development.GitRepository
 	var err error
 	e.Implementation, err = studio.ReadImplementation(t.Context(), repo, e.Reference)
@@ -149,20 +171,32 @@ func conflictTakeoverEvidenceSnapshot(t *testing.T, f *sessionFixture, finalizer
 	if e.RetentionObject != e.Reference.Object || e.Implementation.Commit == "" {
 		t.Fatal("conflict implementation retention mismatch", e.Reference, e.RetentionObject)
 	}
-	return e
 }
 
 func assertConflictTakeoverEvidence(t *testing.T, f *sessionFixture, finalizer string, before conflictTakeoverEvidence) {
 	t.Helper()
 	after := conflictTakeoverEvidenceSnapshot(t, f, finalizer)
-	if after.SourceRun != before.SourceRun || after.AgentRun != before.AgentRun ||
-		after.ModelIntents != before.ModelIntents || after.ToolRows != before.ToolRows || after.ProcessRows != before.ProcessRows ||
-		!bytes.Equal(after.Receipt, before.Receipt) || !bytes.Equal(after.LoopResult, before.LoopResult) || !bytes.Equal(after.Budget, before.Budget) ||
-		after.Reference != before.Reference || !reflect.DeepEqual(after.Implementation, before.Implementation) || after.RetentionObject != before.RetentionObject ||
-		after.RetentionRefs != before.RetentionRefs || after.WorkspaceHead != before.WorkspaceHead {
-		t.Fatal("conflict takeover repeated or rewrote model/Tool/Git/usage evidence", before, after)
-	}
+	assertConflictTakeoverAgentEvidence(t, before, after)
+	assertConflictTakeoverGitEvidence(t, before, after)
 	if after.Finalizations != 1 || after.FlowArtifacts != 1 {
 		t.Fatal("conflict finalization or Flow Artifact duplicated", after.Finalizations, after.FlowArtifacts)
+	}
+}
+
+func assertConflictTakeoverAgentEvidence(t *testing.T, before, after conflictTakeoverEvidence) {
+	t.Helper()
+	if after.SourceRun != before.SourceRun || after.AgentRun != before.AgentRun ||
+		after.ModelIntents != before.ModelIntents || after.ToolRows != before.ToolRows || after.ProcessRows != before.ProcessRows ||
+		!bytes.Equal(after.Receipt, before.Receipt) || !bytes.Equal(after.LoopResult, before.LoopResult) || !bytes.Equal(after.Budget, before.Budget) {
+		t.Fatal("conflict takeover repeated or rewrote model/Tool/Git/usage evidence", before, after)
+	}
+}
+
+func assertConflictTakeoverGitEvidence(t *testing.T, before, after conflictTakeoverEvidence) {
+	t.Helper()
+	if after.Reference != before.Reference || !reflect.DeepEqual(after.Implementation, before.Implementation) ||
+		after.RetentionObject != before.RetentionObject || after.RetentionRefs != before.RetentionRefs ||
+		after.WorkspaceHead != before.WorkspaceHead {
+		t.Fatal("conflict takeover repeated or rewrote model/Tool/Git/usage evidence", before, after)
 	}
 }

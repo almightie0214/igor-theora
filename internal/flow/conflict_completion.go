@@ -96,29 +96,47 @@ func commonConflictSuccessorPublish(g ExecutionGraph, authority commonConflictAu
 		return DevelopmentNodeBinding{}, false
 	}
 	if authority.Action == ConflictReprepare {
-		prepare, found := uniqueDevelopmentRoundBinding(g, original.BranchID, round, DevelopmentPrepare)
-		return publish, found && slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: prepare.ID, Kind: RequiresSuccess})
+		return publish, commonConflictReprepareSuccessor(g, authority, original.BranchID, round)
 	}
 	fix, ok := uniqueDevelopmentRoundBinding(g, original.BranchID, round, DevelopmentFix)
 	if !ok {
 		return DevelopmentNodeBinding{}, false
 	}
+	return publish, commonConflictFixSuccessor(g, authority, *n, round, fix)
+}
+
+func commonConflictReprepareSuccessor(g ExecutionGraph, authority commonConflictAuthority, branch string, round uint32) bool {
+	prepare, found := uniqueDevelopmentRoundBinding(g, branch, round, DevelopmentPrepare)
+	return found && slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: prepare.ID, Kind: RequiresSuccess})
+}
+
+func commonConflictFixSuccessor(g ExecutionGraph, authority commonConflictAuthority, source IntegrationConflictNotification, round uint32, fix DevelopmentNodeBinding) bool {
 	for _, node := range g.Nodes {
 		m := node.ReviewTriage
-		if m == nil || m.Conflict == nil || m.Round != round || m.Conflict.Analysis != authority.Analysis.Node || validateConflictTriageMaterial(g, *m) != nil {
+		if !commonConflictTriageMatches(g, m, authority, source, round) {
 			continue
 		}
-		a := m.Conflict.Assignment
-		proof := a.Conflict
-		if proof == nil || a.Mode != FixMode(authority.Action) || proof.Incident != authority.Source.Incident || proof.Notification != n.Identity || proof.AnalysisRun != authority.Run || proof.ProposalArtifact != authority.Proposal.Binding.ID || proof.ProposalDigest != authority.Proposal.Digest {
+		if !commonConflictTriageEdgesMatch(g, authority.Analysis.Node, node.ID, fix.ID) {
 			continue
 		}
-		if !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: node.ID, Kind: RequiresSuccess}) || !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: node.ID, Kind: Consumes, Input: "proposal", Output: "repair_proposal"}) || !slices.Contains(g.Edges, Edge{From: node.ID, To: fix.ID, Kind: Consumes, Input: "assignment", Output: "assignment"}) {
-			continue
-		}
-		return publish, true
+		return true
 	}
-	return DevelopmentNodeBinding{}, false
+	return false
+}
+
+func commonConflictTriageMatches(g ExecutionGraph, m *ReviewTriageMaterial, authority commonConflictAuthority, source IntegrationConflictNotification, round uint32) bool {
+	if m == nil || m.Conflict == nil || m.Round != round || m.Conflict.Analysis != authority.Analysis.Node || validateConflictTriageMaterial(g, *m) != nil {
+		return false
+	}
+	a := m.Conflict.Assignment
+	proof := a.Conflict
+	return proof != nil && a.Mode == FixMode(authority.Action) && proof.Incident == authority.Source.Incident && proof.Notification == source.Identity && proof.AnalysisRun == authority.Run && proof.ProposalArtifact == authority.Proposal.Binding.ID && proof.ProposalDigest == authority.Proposal.Digest
+}
+
+func commonConflictTriageEdgesMatch(g ExecutionGraph, analysis, triage, fix NodeID) bool {
+	return slices.Contains(g.Edges, Edge{From: analysis, To: triage, Kind: RequiresSuccess}) &&
+		slices.Contains(g.Edges, Edge{From: analysis, To: triage, Kind: Consumes, Input: "proposal", Output: "repair_proposal"}) &&
+		slices.Contains(g.Edges, Edge{From: triage, To: fix, Kind: Consumes, Input: "assignment", Output: "assignment"})
 }
 
 func confirmedSourceSettled(source DevelopmentExpansionNode, n IntegrationConflictNotification, publish, prior DevelopmentNodeBinding) bool {

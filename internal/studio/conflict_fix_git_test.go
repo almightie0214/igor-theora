@@ -104,11 +104,26 @@ func testConflictResolution(t *testing.T, mode string) {
 }
 
 func assertConflictAdmission(t *testing.T, s *Store, c conflictGitFixture, old RunManifest, terminal LoopResult, mode string) RunManifest {
-	ctx := context.Background()
-	m, err := s.AdmitFix(ctx, c.Fix)
+	t.Helper()
+	m := admitConflictFix(t, s, c)
+	assertConflictFixIsolation(t, m, old, c, mode)
+	assertConflictFixReplay(t, s, c, m)
+	next := beginConflictFixContinuation(t, s, m, terminal)
+	completeConflictFixLoop(t, s, m, &next)
+	return m
+}
+
+func admitConflictFix(t *testing.T, s *Store, c conflictGitFixture) RunManifest {
+	t.Helper()
+	m, err := s.AdmitFix(context.Background(), c.Fix)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return m
+}
+
+func assertConflictFixIsolation(t *testing.T, m, old RunManifest, c conflictGitFixture, mode string) {
+	t.Helper()
 	same := m.Admission.Lane == old.Admission.Lane
 	if m.ID == old.ID || m.Admission.Fix == nil || m.Admission.Fix.Mode != mode || same != (mode == "original_implementer_resume") || (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
 		t.Fatal("generic Fix Run/Lane isolation")
@@ -119,6 +134,11 @@ func assertConflictAdmission(t *testing.T, s *Store, c conflictGitFixture, old R
 	if m.Admission.Fix.AssignmentDigest != c.Fix.Request.Material.Inputs["assignment"].Digest {
 		t.Fatal("Fix admission did not bind the real assignment artifact", m.Admission.Fix)
 	}
+}
+
+func assertConflictFixReplay(t *testing.T, s *Store, c conflictGitFixture, m RunManifest) {
+	t.Helper()
+	ctx := context.Background()
 	reopened, err := OpenStore(ctx, s.db)
 	if err != nil {
 		t.Fatal(err)
@@ -127,20 +147,29 @@ func assertConflictAdmission(t *testing.T, s *Store, c conflictGitFixture, old R
 	if err != nil || !reflect.DeepEqual(m, again) {
 		t.Fatal("reopen replay", err)
 	}
-	next, _, err := s.beginLoop(ctx, LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
+}
+
+func beginConflictFixContinuation(t *testing.T, s *Store, m RunManifest, terminal LoopResult) LoopResult {
+	t.Helper()
+	next, _, err := s.beginLoop(context.Background(), LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
 	if err != nil || next.Budget.InputTokens != 123 || next.Budget.Identity != terminal.Budget.Identity {
 		t.Fatal("budget reset", next.Budget, err)
 	}
+	return next
+}
+
+func completeConflictFixLoop(t *testing.T, s *Store, m RunManifest, next *LoopResult) {
+	t.Helper()
+	ctx := context.Background()
 	output := &LoopOutput{Contract: "implementation_result", Summary: "resolved authenticated conflict", Reference: "fresh implementation"}
-	if err = s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil {
+	if err := s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil {
 		t.Fatal("conflict proposal was treated as admitted Review findings", err)
 	}
 	next.Run, next.ManifestDigest, next.Outcome, next.Output = m.ID, m.Digest, "completed", output
 	next.Progress = ProgressCheckpoint{Step: 1, Report: "repair checkpoint"}
-	if err = s.saveLoop(ctx, &next); err != nil {
+	if err := s.saveLoop(ctx, next); err != nil {
 		t.Fatal(err)
 	}
-	return m
 }
 
 func resolveConflictCheckout(t *testing.T, s *Store, c conflictGitFixture, resolver RunManifest, head, oldCommit string) ImplementationReference {

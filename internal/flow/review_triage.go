@@ -111,29 +111,37 @@ func appendReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p Develop
 		return ErrDevelopmentExpansion
 	}
 	if repair != nil {
-		c := repair.Command
-		if c.Assignment == nil || repair.Analysis == "" {
-			return ErrConflictRepair
-		}
-		a, err := NewConflictFixAssignment(FixAssignmentConflict{
-			Source: repair.Source.RunID, Incident: c.Incident, Notification: c.Notification, AnalysisRun: c.AnalysisRun,
-			ProposalArtifact: c.ProposalArtifact, ProposalDigest: c.ProposalDigest,
-		}, c.Assignment.Lineage, p.AddNodes[0].Round, c.Assignment.Mode)
-		if err != nil {
-			return ErrConflictRepair
-		}
-		producer := developmentArtifactProducer(previous, p.Source, "implementation", map[NodeID]bool{})
-		if producer == "" {
-			return ErrConflictRepair
-		}
-		m := ReviewTriageMaterial{Round: a.Round, Conflict: &ConflictTriageMaterial{Analysis: repair.Analysis, Assignment: a}}
-		next.Nodes = append(next.Nodes, reviewTriageNode(p.Triage, *previous.Development.ReviewTriage, m))
-		next.Edges = append(next.Edges,
-			Edge{From: repair.Analysis, To: p.Triage, Kind: RequiresSuccess},
-			Edge{From: repair.Analysis, To: p.Triage, Kind: Consumes, Input: "proposal", Output: "repair_proposal"},
-			Edge{From: producer, To: p.Triage, Kind: Consumes, Input: "implementation", Output: "implementation"})
-		return nil
+		return appendConflictReviewTriage(next, previous, p, *repair)
 	}
+	return appendReviewCorrectionTriage(next, previous, p)
+}
+
+func appendConflictReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p DevelopmentExpansionPlan, repair ConflictRepairMaterial) error {
+	c := repair.Command
+	if c.Assignment == nil || repair.Analysis == "" {
+		return ErrConflictRepair
+	}
+	a, err := NewConflictFixAssignment(FixAssignmentConflict{
+		Source: repair.Source.RunID, Incident: c.Incident, Notification: c.Notification, AnalysisRun: c.AnalysisRun,
+		ProposalArtifact: c.ProposalArtifact, ProposalDigest: c.ProposalDigest,
+	}, c.Assignment.Lineage, p.AddNodes[0].Round, c.Assignment.Mode)
+	if err != nil {
+		return ErrConflictRepair
+	}
+	producer := developmentArtifactProducer(previous, p.Source, "implementation", map[NodeID]bool{})
+	if producer == "" {
+		return ErrConflictRepair
+	}
+	m := ReviewTriageMaterial{Round: a.Round, Conflict: &ConflictTriageMaterial{Analysis: repair.Analysis, Assignment: a}}
+	next.Nodes = append(next.Nodes, reviewTriageNode(p.Triage, *previous.Development.ReviewTriage, m))
+	next.Edges = append(next.Edges,
+		Edge{From: repair.Analysis, To: p.Triage, Kind: RequiresSuccess},
+		Edge{From: repair.Analysis, To: p.Triage, Kind: Consumes, Input: "proposal", Output: "repair_proposal"},
+		Edge{From: producer, To: p.Triage, Kind: Consumes, Input: "implementation", Output: "implementation"})
+	return nil
+}
+
+func appendReviewCorrectionTriage(next *ExecutionGraph, previous ExecutionGraph, p DevelopmentExpansionPlan) error {
 	var producer NodeID
 	for _, edge := range previous.Edges {
 		if edge.To == p.Source && edge.Kind == Consumes && edge.Input == "implementation" {

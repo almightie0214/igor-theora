@@ -57,13 +57,7 @@ func authenticateReentryAnalysis(ctx context.Context, tx *sql.Tx, q ExecutionReq
 
 func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g ExecutionGraph, analysis NodeID) (commonConflictAuthority, bool, error) {
 	var out commonConflictAuthority
-	var material *InvestigationMaterial
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == analysis {
-			material = g.Nodes[i].Investigation
-			break
-		}
-	}
+	material := conflictInvestigationMaterial(g, analysis)
 	if material == nil || material.Source.Conflict == nil {
 		return out, false, nil
 	}
@@ -79,25 +73,11 @@ func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g Executio
 	if item.Decision == nil || !item.Decision.Resumed {
 		return out, false, nil
 	}
-	if item.State != NodeSucceeded || item.Run == "" || item.Proposal == nil || item.Analysis.Generation != material.Generation || !reflect.DeepEqual(item.Source, material.Source) {
+	if err = authenticateCurrentConflictAuthority(item, *material); err != nil {
 		return out, false, ErrDevelopmentExpansion
 	}
-	if item.Decision.Action != "continue_work" || item.Decision.Artifact != item.Proposal.Binding.ID || item.Proposal.Binding.ProducerRun != item.Run {
-		return out, false, ErrDevelopmentExpansion
-	}
-	var envelope struct {
-		Action        string
-		Investigation InvestigationPlan
-	}
-	if json.Unmarshal(item.Proposal.Payload, &envelope) != nil || envelope.Action != "continue_work" || envelope.Investigation.Conflict == nil {
-		return out, false, ErrDevelopmentExpansion
-	}
-	p := envelope.Investigation
-	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != item.Analysis.Revision || item.Decision.Reason != p.Guidance {
-		return out, false, ErrDevelopmentExpansion
-	}
-	action := p.Conflict.Action
-	if action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer {
+	p, action, err := acceptedCommonConflictPlan(item)
+	if err != nil {
 		return out, false, ErrDevelopmentExpansion
 	}
 	if err := validateStoredConflictSource(ctx, tx, item.Source, *item.Source.Conflict); err != nil {
@@ -105,6 +85,35 @@ func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g Executio
 	}
 	out = commonConflictAuthority{Source: item.Source, Analysis: *item.Analysis, Decision: *item.Decision, Plan: p, Proposal: *item.Proposal, Run: item.Run, Action: action}
 	return out, true, nil
+}
+
+func authenticateCurrentConflictAuthority(item InvestigationQuery, material InvestigationMaterial) error {
+	if item.State != NodeSucceeded || item.Run == "" || item.Proposal == nil || item.Analysis.Generation != material.Generation || !reflect.DeepEqual(item.Source, material.Source) {
+		return ErrDevelopmentExpansion
+	}
+	if item.Decision.Action != "continue_work" || item.Decision.Artifact != item.Proposal.Binding.ID || item.Proposal.Binding.ProducerRun != item.Run {
+		return ErrDevelopmentExpansion
+	}
+	return nil
+}
+
+func acceptedCommonConflictPlan(item InvestigationQuery) (InvestigationPlan, ConflictRepairAction, error) {
+	var envelope struct {
+		Action        string
+		Investigation InvestigationPlan
+	}
+	if json.Unmarshal(item.Proposal.Payload, &envelope) != nil || envelope.Action != "continue_work" || envelope.Investigation.Conflict == nil {
+		return InvestigationPlan{}, "", ErrDevelopmentExpansion
+	}
+	p := envelope.Investigation
+	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != item.Analysis.Revision || item.Decision.Reason != p.Guidance {
+		return InvestigationPlan{}, "", ErrDevelopmentExpansion
+	}
+	action := p.Conflict.Action
+	if action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer {
+		return InvestigationPlan{}, "", ErrDevelopmentExpansion
+	}
+	return p, action, nil
 }
 
 func validateReentryInvestigationLineage(g ExecutionGraph, authority commonConflictAuthority, to DevelopmentNodeBinding) error {
