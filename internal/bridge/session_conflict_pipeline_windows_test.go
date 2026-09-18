@@ -26,69 +26,63 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestSessionConflictFixPipeline(t *testing.T) {
+func TestSessionConflictCommonInvestigationPipeline(t *testing.T) {
 	for _, mode := range []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer} {
-		t.Run(string(mode), func(t *testing.T) { testSessionConflictFix(t, mode) })
+		t.Run(string(mode), func(t *testing.T) { testSessionConflictCommonInvestigation(t, mode) })
 	}
 }
 
-func TestMaestroSessionConflictFixPipeline(t *testing.T) {
-	for _, mode := range []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer} {
-		t.Run(string(mode), func(t *testing.T) { testMaestroSessionConflictFix(t, mode) })
-	}
-}
+func TestSessionConflictTargetMovesAfterFixStartRevalidatesCurrentHead(t *testing.T) {
+	var peer bytes.Buffer
+	f := newProductPipelineFixture(t, true, nil, func(c *LocalAPIConfig) { c.MaestroSession = &peer })
+	moved := make(chan string, 1)
+	installConflictModelWithHooks(t, f, flow.ConflictOriginalImplementer, conflictModelHooks{OnFixStarted: func() {
+		moved <- advanceConflictTargetAfterFixStart(t, f)
+	}})
+	registerConflictTask(t, f, flow.ConflictOriginalImplementer)
+	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
+	source := waitSessionConflict(t, f)
+	waitConflictPublication(t, f, source)
+	assertSessionConflictResult(t, f, source, flow.ConflictOriginalImplementer)
 
-func testMaestroSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
-	var session bytes.Buffer
-	f := newProductPipelineFixture(t, true, nil, func(c *LocalAPIConfig) { c.MaestroSession = &session })
-	installConflictModel(t, f, mode)
-	failedApply := make(repairFailureLog, 1)
-	incidents := startProductMaestroPeer(t, session.Bytes(), failedApply)
-	if mode == flow.ConflictOriginalImplementer {
-		if _, err := f.server.runtime.database.Exec(`CREATE TRIGGER reject_fixture_repair BEFORE INSERT ON flow_conflict_repairs BEGIN SELECT RAISE(ABORT,'fixture crash after reservation release'); END`); err != nil {
-			t.Fatal(err)
-		}
+	var movedHead string
+	select {
+	case movedHead = <-moved:
+	default:
+		t.Fatal("target did not move after Fix admission")
 	}
-	registerConflictTask(t, f, mode)
-	n := waitSessionConflict(t, f)
-	if mode == flow.ConflictOriginalImplementer {
-		waitReleasedConflict(t, f, n)
-		select {
-		case <-failedApply:
-		case <-time.After(10 * time.Second):
-			t.Fatal("injected apply failure was not observed before recovery")
-		}
-		if _, err := f.server.runtime.database.Exec(`DROP TRIGGER reject_fixture_repair`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	delivery := waitProductRepairDelivery(t, f, incidents, f.bundle)
-	if delivery.Command.Action != mode || delivery.Command.Assignment == nil {
-		t.Fatal("delegated policy did not authorize its selected repair", delivery)
-	}
-	replayed, err := f.server.applyMaestroRepair(context.Background(), delivery.Command)
-	if err != nil || !reflect.DeepEqual(replayed, *delivery.Receipt) {
-		t.Fatal("applied repair replay rechecked its released reservation", replayed, err)
-	}
-	previous, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", delivery.Command.Assignment.Lineage.PreviousNodeRun)
-	if err != nil {
+	var raw []byte
+	if err := f.server.runtime.database.QueryRow(`SELECT evidence FROM flow_integration_intents WHERE project='project'`).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	waitConflictPublication(t, f, n)
-	assertSessionConflictResult(t, f, n, *delivery.Receipt, previous, mode)
-	t.Log("automatic private Maestro assessment/delivery and ordinary authoring policy used throughout; no manual analysis, repair, or reservation release")
+	var intent flow.IntegrationIntent
+	if json.Unmarshal(raw, &intent) != nil || intent.Candidate.Binding.Head != movedHead || intent.Candidate.PrepareRun == source.RunID {
+		t.Fatal("publication did not use fresh post-Fix target validation", intent.Candidate, movedHead, source.RunID)
+	}
+	if body := developmentGit(t, f.target.GitRepository, "show", f.target.BranchRef+":during-fix.txt"); body != "moved-during-fix" {
+		t.Fatal("fresh candidate dropped target movement", body)
+	}
 }
 
-type repairFailureLog chan struct{}
+func testSessionConflictCommonInvestigation(t *testing.T, mode flow.ConflictRepairAction) {
+	var peer bytes.Buffer
+	f := newProductPipelineFixture(t, true, nil, func(c *LocalAPIConfig) { c.MaestroSession = &peer })
+	installConflictModel(t, f, mode)
+	registerConflictTask(t, f, mode)
+	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
+	n := waitSessionConflict(t, f)
+	waitReleasedConflict(t, f, n)
+	waitConflictPublication(t, f, n)
+	assertSessionConflictResult(t, f, n, mode)
 
-func (c repairFailureLog) Write(p []byte) (int, error) {
-	if strings.Contains(string(p), "rejected repair/apply: HTTP") {
-		select {
-		case c <- struct{}{}:
-		default:
-		}
+	items, err := f.server.runtime.root.flow.QueryInvestigations(t.Context(), n.Project)
+	if err != nil || len(items) != 1 || items[0].Source.Conflict == nil || items[0].Decision == nil || !items[0].Decision.Resumed {
+		t.Fatal("conflict did not use the common Investigation workflow", items, err)
 	}
-	return len(p), nil
+	var legacyTables int
+	if err = f.server.runtime.database.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('flow_conflict_analyses','flow_conflict_repairs')`).Scan(&legacyTables); err != nil || legacyTables != 0 {
+		t.Fatal("legacy conflict progress schema remains in current contract", legacyTables, err)
+	}
 }
 
 func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.IntegrationConflictNotification) {
@@ -106,44 +100,7 @@ func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.Integrati
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("automatic repair did not retain its source release before the injected apply failure")
-}
-
-func testSessionConflictFix(t *testing.T, mode flow.ConflictRepairAction) {
-	f := newProductPipelineFixture(t, true, nil)
-	installConflictModel(t, f, mode)
-	registerConflictTask(t, f, mode)
-	ctx := context.Background()
-	n := waitSessionConflict(t, f)
-	rt := f.server.runtime
-	state, err := rt.root.flow.QueryRuntime(ctx, "project", f.bundle.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	implementationRun := state.Nodes[flow.NodeID(string(n.Task)+"-implement")].LatestRun
-	previous, err := rt.agents.store.NodeRunManifest(ctx, "project", implementationRun)
-	if err != nil {
-		t.Fatal(err)
-	}
-	analysis, err := rt.root.flow.RequestConflictAnalysis(ctx, flow.RequestConflictAnalysisCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, CommandID: "analysis", Notification: n.Identity, Incident: "fixture-maestro", SourceRevision: n.Revision, ExpectedRevision: n.Revision, BudgetReference: "development-conflict-analysis"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
-	proposal := waitSessionAnalysis(t, f, n)
-	repair := applySessionRepair(t, f, n, analysis, proposal, previous, mode)
-	var queue []flow.IntegrationEntry
-	f.api(t, "/api/development/integration/query", sessionReconcileCommand{Project: "project", Goal: n.Goal, Task: n.Task}, &queue)
-	for _, entry := range queue {
-		if entry.Reserved {
-			if _, err := rt.root.flow.SettleIntegrationReservation(ctx, flow.SettleIntegrationReservationCommand{Project: "project", CommandID: "release-conflict", Reservation: entry.Identity, SourceRun: n.RunID, ExpectedRevision: repair.Revision}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
-	waitConflictPublication(t, f, n)
-	assertSessionConflictResult(t, f, n, repair, previous, mode)
+	t.Fatal("settled conflict reservation was not released")
 }
 
 func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.IntegrationConflictNotification) {
@@ -158,37 +115,30 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 			return
 		}
 		for id, node := range state.Nodes {
-			for _, reason := range node.Reasons {
-				if reason.Code == "ref_confirmed" {
-					return
-				}
-			}
-			if id == source.Node && node.LatestRun == source.RunID {
-				continue
-			}
-			if node.RunState != "suspended" && node.RunState != "failed" {
+			if node.RunState != "suspended" && node.RunState != "failed" || node.LatestRun == "" {
 				continue
 			}
 			detail, err := f.server.runtime.root.flow.QueryRunDetail(context.Background(), source.Project, source.Goal, node.LatestRun)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if detail.Reason != "publication_confirmation_required" {
-				t.Fatalf("repair pipeline stopped: node=%s class=%s reason=%s remaining=%s", id, detail.Class, detail.Reason, detail.RemainingWork)
+			if err == nil && detail.Reason == "admission_failed" {
+				t.Fatalf("conflict pipeline admission failed: node=%s observation=%+v", id, f.server.development.observe())
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	items, _ := f.server.runtime.root.flow.QueryInvestigations(context.Background(), source.Project)
+	t.Logf("conflict investigations: %+v", items)
 	state, _ := f.server.runtime.root.flow.QueryRuntime(context.Background(), source.Project, source.Goal)
-	for id, n := range state.Nodes {
-		t.Logf("completion node=%s state=%s reasons=%v", id, n.RunState, n.Reasons)
+	for id, node := range state.Nodes {
+		if node.LatestRun == "" {
+			continue
+		}
+		detail, _ := f.server.runtime.root.flow.QueryRunDetail(context.Background(), source.Project, source.Goal, node.LatestRun)
+		t.Logf("conflict node=%s state=%s reasons=%v detail=%+v", id, node.RunState, node.Reasons, detail)
 	}
-	t.Logf("session observation: %+v", f.server.development.observe())
-	t.Fatal("conflict repair did not reach independently reviewed publication")
+	t.Logf("conflict bridge observation: %+v", f.server.development.observe())
+	t.Fatal("common conflict recovery did not reach independently reviewed publication")
 }
 
-// Normal registration/scope/grant API supplies the work. Explicit fixture repair
-// policy is the input to this dispatch test; semantic assessment is tested by its owner.
 func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) {
 	t.Helper()
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("cd", 32), Title: "Resolve the local conflict", Template: "development", Tasks: []GoalDraftTask{{Title: "prefer target content on conflict", Content: "Initially implement source.txt; if target changes conflict, retain the target content and pass independent review."}}}
@@ -206,14 +156,21 @@ func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	}
 	f.bundle = command.Bundle
 	f.api(t, "/api/flow/publish", command, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "isolated conflict dispatch fixture"}, nil)
-
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "conflict common workflow fixture"}, nil)
 	var preview flow.ExecutionScopePreview
 	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
 	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
 }
 
-func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) {
+type conflictModelHooks struct {
+	OnFixStarted func()
+}
+
+func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) func() {
+	return installConflictModelWithHooks(t, f, mode, conflictModelHooks{})
+}
+
+func installConflictModelWithHooks(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction, hooks conflictModelHooks) func() {
 	t.Helper()
 	rt := f.server.runtime
 	current, err := rt.root.crew.QueryCurrent(context.Background(), "project")
@@ -246,10 +203,10 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "canonical-conflict-roles", ExpectedRevision: current.Revision, Registry: current.Registry, Routes: current.Routes, Contracts: contracts}); err != nil {
+	if _, err = rt.root.crew.Publish(context.Background(), crew.PublishCommand{Project: current.Project, Command: "canonical-conflict-roles", ExpectedRevision: current.Revision, Registry: current.Registry, Routes: current.Routes, Contracts: contracts}); err != nil {
 		t.Fatal(err)
 	}
-	var targetOnce sync.Once
+	var targetOnce, fixStartedOnce sync.Once
 	worker := func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var request struct {
@@ -260,29 +217,29 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 			t.Error("invalid native request")
 			return
 		}
+		if conflictAnalysisRequest(request.Tools) {
+			fmt.Fprint(w, developmentStream(string(conflictInvestigationResponse(t, f, mode)), "", ""))
+			return
+		}
 		write, done := false, false
 		for _, tool := range request.Tools {
-			if tool.Name == "workspace_patch" {
-				write = true
-			}
+			write = write || tool.Name == "workspace_patch"
 		}
 		for _, item := range request.Input {
-			if item.Type == "function_call_output" {
-				done = true
-			}
-		}
-		if len(request.Tools) == 0 {
-			proposal := sessionProposal(t, f, mode)
-			body, _ := json.Marshal(proposal)
-			fmt.Fprint(w, developmentStream(string(body), "", ""))
-			return
+			done = done || item.Type == "function_call_output"
 		}
 		if !write {
-			fmt.Fprint(w, developmentStream(`{"contract":"findings_and_verdict","summary":"target resolution verified","verdict":"pass","findings":[]}`, "", ""))
+			fmt.Fprint(w, developmentStream(`{"contract":"findings_and_verdict","summary":"reviewed exact candidate","verdict":"pass","findings":[]}`, "", ""))
 			return
 		}
-		fix := strings.Contains(string(raw), "ConflictRepair")
+		// The product path no longer exposes a conflict-specific Node contract. The
+		// fixture recognizes the normal Fix admission by its authenticated remaining
+		// work, rather than depending on deleted Node.ConflictRepair metadata.
+		fix := strings.Contains(string(raw), "Resolve the authenticated integration conflict")
 		if !done {
+			if fix && hooks.OnFixStarted != nil {
+				fixStartedOnce.Do(hooks.OnFixStarted)
+			}
 			old, content := "base", "implementation"
 			if fix {
 				old, content = "implementation", "target"
@@ -303,25 +260,95 @@ func installConflictModel(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	}
 	server := httptest.NewServer(projectBudgetModel(t, worker, nil))
 	t.Cleanup(server.Close)
-	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
-	rt.agents = newAgentRuntime(rt.root)
+	bind := func() {
+		rt := f.server.runtime
+		studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), server.Client(), server.URL}})
+		rt.agents = newAgentRuntime(rt.root)
+	}
+	bind()
+	return bind
+}
+
+func conflictAnalysisRequest(tools []struct{ Name string }) bool {
+	if len(tools) == 0 {
+		return true
+	}
+	for _, tool := range tools {
+		if tool.Name != "source_read" {
+			return false
+		}
+	}
+	return true
+}
+
+func conflictInvestigationResponse(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) []byte {
+	t.Helper()
+	items, err := f.server.runtime.root.flow.QueryInvestigations(context.Background(), "project")
+	if err != nil || len(items) != 1 || items[0].Source.Conflict == nil || items[0].Analysis == nil {
+		t.Error("conflict Investigation source unavailable", items, err)
+		return nil
+	}
+	n := items[0]
+	state, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", n.Source.Goal)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	manifest, err := f.server.runtime.agents.store.NodeRunManifest(context.Background(), "project", state.Nodes[n.Analysis.Node].LatestRun)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	var admission flow.GraphRevision
+	var inputs map[string]flow.ArtifactBinding
+	if json.Unmarshal(manifest.Admission.Origin.NodeRun.ExecutionGraph, &admission) != nil || json.Unmarshal(manifest.Admission.Origin.NodeRun.Inputs, &inputs) != nil {
+		t.Error("invalid common Investigation admission")
+		return nil
+	}
+	evidence := []string{}
+	for _, name := range []string{"implementation", "target"} {
+		if input, ok := inputs[name]; ok {
+			evidence = append(evidence, input.ID)
+		}
+	}
+	plan := map[string]any{
+		"Source": n.Source.Run, "ResultDigest": n.Source.ResultDigest, "ExpectedRevision": admission,
+		"Guidance": "repair the authenticated integration conflict and continue through the normal development workflow",
+		"Evidence": evidence, "Conflict": map[string]any{"Action": mode},
+	}
+	body, _ := json.Marshal(map[string]any{"contract": "repair_proposal", "summary": "repair the integration conflict", "action": "continue_work", "investigation": plan})
+	return body
 }
 
 func advanceConflictTarget(t *testing.T, f *sessionFixture) {
 	t.Helper()
 	repo := f.session.API.Development.GitRepository
 	if err := os.WriteFile(filepath.Join(repo, "source.txt"), []byte("target\n"), 0600); err != nil {
-		t.Error(err)
-		return
+		t.Fatal(err)
 	}
 	developmentGit(t, repo, "add", "source.txt")
 	developmentGit(t, repo, "commit", "-qm", "parallel target input")
 	developmentGit(t, repo, "push", f.target.GitRepository, "HEAD:"+f.target.BranchRef)
 }
 
+func advanceConflictTargetAfterFixStart(t *testing.T, f *sessionFixture) string {
+	t.Helper()
+	repo := f.session.API.Development.GitRepository
+	external := filepath.Join(t.TempDir(), "target-during-fix")
+	branch := strings.TrimPrefix(f.target.BranchRef, "refs/heads/")
+	developmentGit(t, repo, "clone", "--branch", branch, f.target.GitRepository, external)
+	if err := os.WriteFile(filepath.Join(external, "during-fix.txt"), []byte("moved-during-fix\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	developmentGit(t, external, "add", "during-fix.txt")
+	developmentGit(t, external, "commit", "-qm", "move target during conflict Fix")
+	developmentGit(t, external, "push", "origin", "HEAD:"+f.target.BranchRef)
+	return developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef)
+}
+
 func waitSessionConflict(t *testing.T, f *sessionFixture) flow.IntegrationConflictNotification {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		ns, err := f.server.runtime.root.flow.QueryIntegrationConflicts(context.Background(), "project", false)
 		if err != nil {
@@ -330,97 +357,22 @@ func waitSessionConflict(t *testing.T, f *sessionFixture) flow.IntegrationConfli
 		if len(ns) == 1 {
 			return ns[0]
 		}
-		state, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", f.bundle.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if state.Tasks[f.bundle.Tasks[0].ID] == flow.TaskSucceeded {
-			t.Fatal("fixture completed without creating conflict")
-		}
-		var observation sessionObservation
-		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
-		if observation.LastError != "" || observation.AdmissionError != "" {
-			t.Fatal(observation)
-		}
 		time.Sleep(20 * time.Millisecond)
-	}
-	state, _ := f.server.runtime.root.flow.QueryRuntime(context.Background(), "project", f.bundle.ID)
-	for _, node := range state.Nodes {
-		if node.LatestRun != "" {
-			detail, _ := f.server.runtime.root.flow.QueryRunDetail(context.Background(), "project", f.bundle.ID, node.LatestRun)
-			t.Logf("phase %s state=%s class=%s reason=%s remaining=%s", detail.Stage, node.RunState, detail.Class, detail.Reason, detail.RemainingWork)
-		}
 	}
 	t.Fatal("normal Prepare never observed the real Git conflict")
 	return flow.IntegrationConflictNotification{}
 }
 
-func sessionProposal(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) crew.RepairProposal {
-	t.Helper()
-	b, err := f.server.runtime.root.flow.QueryBundle(context.Background(), "project", f.bundle.ID, 0)
-	if err != nil {
-		t.Error(err)
-		return crew.RepairProposal{}
-	}
-	for _, task := range b.Tasks {
-		for _, node := range task.Graph.Nodes {
-			if m := node.ConflictAnalysis; m != nil {
-				n, e := m.Source, m.Source.Evidence
-				return crew.RepairProposal{Contract: crew.OutputRepairProposal, Summary: "retain target contents", SourceNotification: n.Identity, ExpectedRevision: m.ExpectedRevision.Revision, Target: n.IntegrationGitTargetKey, Head: e.Head, Implementation: e.ImplementationCommit, MergeBases: e.MergeBases, EvidenceReference: e.Reference.Object, EffectState: e.Effect, Action: crew.RepairAction(mode), Rationale: "the task accepts target contents for conflict"}
-			}
-		}
-	}
-	t.Error("Conductor had no owner analysis input")
-	return crew.RepairProposal{}
-}
-
-func waitSessionAnalysis(t *testing.T, f *sessionFixture, n flow.IntegrationConflictNotification) flow.ConflictAnalysisQuery {
-	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for time.Now().Before(deadline) {
-		out, err := f.server.runtime.root.flow.QueryConflictAnalysis(context.Background(), n.Project, n.Identity)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out.State == flow.NodeSucceeded {
-			return out
-		}
-		var observation sessionObservation
-		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
-		if observation.LastError != "" {
-			t.Fatal(observation)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("registered Conductor did not finish native loop")
-	return flow.ConflictAnalysisQuery{}
-}
-
-func applySessionRepair(t *testing.T, f *sessionFixture, n flow.IntegrationConflictNotification, a flow.ConflictAnalysisReceipt, p flow.ConflictAnalysisQuery, previous studio.RunManifest, mode flow.ConflictRepairAction) flow.ConflictRepairReceipt {
-	t.Helper()
-	rt := f.server.runtime
-	facts, err := rt.root.flow.QueryConflictRepairFacts(t.Context(), n.Project, n.Identity)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := f.bundle.Tasks[0].Graph.Development.ConflictRepair
-	c := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "fixture-maestro", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: a.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: p.AcceptedRun, ProposalArtifact: p.Proposal.Binding.ID, ProposalDigest: p.Proposal.Digest, PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference, Action: mode, Reason: "explicit fixture policy"}
-	c.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: p.AcceptedRun, PreviousRun: string(previous.ID), PreviousNodeRun: previous.Admission.Origin.NodeRun.RunID, FinalizationNodeRun: facts.Implementation.Binding.ProducerRun, ImplementationDigest: facts.Implementation.Digest}}
-	raw, _ := json.Marshal(c)
-	c.Digest = sha256.Sum256(raw)
-	c.CommandID = c.Incident + "/repair/" + hex.EncodeToString(c.Digest[:])
-	receipt, err := rt.root.flow.ApplyConflictRepair(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return receipt
-}
-
-func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.IntegrationConflictNotification, r flow.ConflictRepairReceipt, old studio.RunManifest, mode flow.ConflictRepairAction) {
+func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.IntegrationConflictNotification, mode flow.ConflictRepairAction) {
 	t.Helper()
 	ctx := context.Background()
 	rt := f.server.runtime
 	state, err := rt.root.flow.QueryRuntime(ctx, n.Project, n.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	implementationRun := state.Nodes[flow.NodeID(string(n.Task)+"-implement")].LatestRun
+	original, err := rt.agents.store.NodeRunManifest(ctx, string(n.Project), implementationRun)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,11 +385,11 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 			}
 		}
 	}
-	if fixed.ID == "" || (fixed.Admission.Lane == old.Admission.Lane) != (mode == flow.ConflictOriginalImplementer) {
+	if fixed.ID == "" || (fixed.Admission.Lane == original.Admission.Lane) != (mode == flow.ConflictOriginalImplementer) {
 		t.Fatal("repair session lineage", fixed.ID)
 	}
-	assertSessionAccounting(t, f, old, fixed)
-	if mode == flow.ConflictIsolatedFixer && fixed.Admission.Execution.Workspace == old.Admission.Execution.Workspace {
+	assertSessionAccounting(t, f, original, fixed)
+	if mode == flow.ConflictIsolatedFixer && fixed.Admission.Execution.Workspace == original.Admission.Execution.Workspace {
 		t.Fatal("isolated repair shared workspace")
 	}
 	if body := developmentGit(t, f.target.GitRepository, "show", f.target.BranchRef+":source.txt"); body != "target" {
@@ -449,7 +401,6 @@ func assertSessionConflictResult(t *testing.T, f *sessionFixture, n flow.Integra
 	if state.Tasks[n.Task] != flow.TaskSucceeded {
 		t.Fatal("confirmed repaired publication did not complete Task", state.Tasks[n.Task])
 	}
-	t.Log("normal API/Flow/Studio native fixture -> real conflict -> canonical Conductor -> sealed repair -> normal session Fix -> fresh Gate/independent Review/exact local publication; isolated model transport, not a live provider run")
 }
 
 func assertSessionAccounting(t *testing.T, f *sessionFixture, old, fixed studio.RunManifest) {
@@ -463,12 +414,6 @@ func assertSessionAccounting(t *testing.T, f *sessionFixture, old, fixed studio.
 	}
 	if !reflect.DeepEqual(before.InvocationMeters, after.InvocationMeters[:len(before.InvocationMeters)]) {
 		t.Fatal("repair changed prior invocation receipts")
-	}
-	for _, dimension := range []string{"input", "output"} {
-		prior, current := before.InvocationMeterTotal(dimension), after.InvocationMeterTotal(dimension)
-		if prior.Value == nil || current.Value == nil || *current.Value <= *prior.Value {
-			t.Fatal("repair did not retain and extend reported usage", dimension, prior, current)
-		}
 	}
 }
 

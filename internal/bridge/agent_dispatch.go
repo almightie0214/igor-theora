@@ -27,8 +27,7 @@ type AgentBinding struct {
 	BindProcess            func(context.Context, studio.WorktreeReceipt, studio.ExecutionScope, crew.ResolveRequest) (studio.ExecutionScope, *studio.ToolEffectAuthority, error) `json:"-"`
 	ImplementationPrevious *studio.RunManifest                                                                                                                                   `json:"-"`
 	Development            *DevelopmentBinding
-	FixPreviousLane        *studio.LaneRef         // Trusted predecessor fence; required for fix_assignment inputs.
-	RepairWorkspace        *studio.WorktreeReceipt // Owned conflict repair checkout; current Flow lease is checked separately.
+	FixPreviousLane        *studio.LaneRef // Trusted predecessor fence; required for fix_assignment inputs.
 	ExecutorKey            string
 	Crew                   crew.ResolveRequest
 	Execution              studio.ExecutionScope
@@ -150,7 +149,7 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	}
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err == nil {
-		command, err = a.captureConflictAnalysis(ctx, q, m, command)
+		command, err = a.captureInvestigationResult(ctx, q, m, command)
 	}
 	if err != nil {
 		// An incomplete executor receipt cannot prove absence of effects.

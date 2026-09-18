@@ -174,16 +174,12 @@ func buildDevelopmentRevision(b GoalBundle, g ExecutionGraph, task TaskID, a Dev
 			}
 		}
 		added := make(map[NodeID]bool)
-		if err := appendReviewTriage(next, g, a.Plan); err != nil {
+		if err := appendReviewTriage(next, g, a.Plan, repair); err != nil {
 			return b, err
 		}
 		for _, node := range a.Plan.AddNodes {
 			added[node.ID] = true
 			definition := developmentNodeFor(g, node)
-			if repair != nil && node.Stage == DevelopmentFix {
-				definition.ConflictRepair = repair
-				definition.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal"}
-			}
 			next.Nodes = append(next.Nodes, definition)
 			next.Development.Nodes = append(next.Development.Nodes, DevelopmentNodeBinding{ID: node.ID, Stage: node.Stage, Round: node.Round, BranchID: node.BranchID})
 		}

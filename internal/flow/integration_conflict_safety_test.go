@@ -9,12 +9,14 @@ import (
 )
 
 func TestIntegrationConflictRollback(t *testing.T) {
-	for _, phase := range []string{"notification", "receipt"} {
+	for _, phase := range []string{"notification", "conflict receipt", "receipt"} {
 		t.Run(phase, func(t *testing.T) {
 			r, c := conflictFixture(t, false)
 			before := developmentCounts(t, r)
 			trigger := "CREATE TRIGGER fail_conflict BEFORE INSERT ON flow_integration_conflicts BEGIN SELECT RAISE(ABORT,'notification crash'); END"
-			if phase == "receipt" {
+			if phase == "conflict receipt" {
+				trigger = "CREATE TRIGGER fail_conflict BEFORE INSERT ON flow_integration_conflict_receipts BEGIN SELECT RAISE(ABORT,'conflict receipt crash'); END"
+			} else if phase == "receipt" {
 				trigger = "CREATE TRIGGER fail_conflict BEFORE INSERT ON flow_receipts WHEN NEW.command_id='conflict-result' BEGIN SELECT RAISE(ABORT,'commit crash'); END"
 			}
 			if _, err := r.store.db.Exec(trigger); err != nil {
@@ -85,58 +87,17 @@ func TestIntegrationConflictRejectsForgedEvidence(t *testing.T) {
 	}
 }
 
-func TestIntegrationConflictAckScopeAndAtomicity(t *testing.T) {
+func TestIntegrationConflictCommonReceiptIsSealedWithSource(t *testing.T) {
 	r, c := conflictFixture(t, true)
 	settleConflict(t, r, c)
 	ctx := context.Background()
 	pending, err := r.QueryIntegrationConflicts(ctx, "p", true)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(pending) != 0 {
+		t.Fatal("common Investigation source left a second conflict consumer", pending, err)
 	}
-	n := pending[0]
-	command := AcknowledgeIntegrationConflictCommand{Project: "p", CommandID: "ack", Identity: n.Identity, Revision: n.Revision, Incident: "incident"}
-	for _, name := range []string{"scope", "revision", "identity", "incident"} {
-		t.Run(name, func(t *testing.T) {
-			bad := command
-			switch name {
-			case "scope":
-				bad.Project = "foreign"
-			case "revision":
-				bad.Revision.Revision++
-			case "identity":
-				bad.Identity = "foreign"
-			case "incident":
-				bad.Incident = ""
-			}
-			before := developmentCounts(t, r)
-			if _, err := r.AcknowledgeIntegrationConflict(ctx, bad); err == nil {
-				t.Fatal("invalid ack accepted")
-			}
-			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
-				t.Fatal("invalid ack changed state")
-			}
-		})
-	}
-	if _, err = r.store.db.Exec("CREATE TRIGGER fail_ack BEFORE INSERT ON flow_receipts WHEN NEW.command_id='ack' BEGIN SELECT RAISE(ABORT,'ack crash'); END"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.AcknowledgeIntegrationConflict(ctx, command); err == nil {
-		t.Fatal("ack crash ignored")
-	}
-	again, err := r.QueryIntegrationConflicts(ctx, "p", true)
-	if err != nil || !reflect.DeepEqual(pending, again) {
-		t.Fatal(again, err)
-	}
-	if _, err = r.store.db.Exec("DROP TRIGGER fail_ack"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.AcknowledgeIntegrationConflict(ctx, command); err != nil {
-		t.Fatal(err)
-	}
-	command.CommandID = "new-ack"
-	command.Incident = "another-incident"
-	if _, err = r.AcknowledgeIntegrationConflict(ctx, command); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatal(err)
+	history, err := r.QueryIntegrationConflicts(ctx, "p", false)
+	if err != nil || len(history) != 1 || history[0].Receipt == nil || history[0].Receipt.Identity != history[0].Identity || history[0].Receipt.Incident != history[0].Identity {
+		t.Fatal("sealed conflict source receipt", history, err)
 	}
 	foreign, err := r.QueryIntegrationConflicts(ctx, "foreign", false)
 	if err != nil || len(foreign) != 0 {

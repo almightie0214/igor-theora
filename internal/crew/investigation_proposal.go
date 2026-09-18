@@ -18,10 +18,15 @@ type InvestigationProposal struct {
 	ResumeCondition InvestigationResumeCondition
 	Evidence        []string
 	Prerequisite    *InvestigationPrerequisite `json:",omitempty"`
+	Conflict        *InvestigationConflict     `json:",omitempty"`
 }
 
 type InvestigationPrerequisite struct {
 	Reason, Work, Result, Role, Input, Output string
+}
+
+type InvestigationConflict struct {
+	Action RepairAction
 }
 
 type InvestigationResumeCondition struct {
@@ -42,6 +47,9 @@ func validateInvestigationProposal(p RepairProposal) error {
 			return fmt.Errorf("investigation fields must not be blank")
 		}
 	}
+	if m.Prerequisite != nil && m.Conflict != nil {
+		return fmt.Errorf("investigation supports one domain plan")
+	}
 	if m.Prerequisite != nil {
 		if p.Action != "continue_work" {
 			return fmt.Errorf("prerequisite investigation requires continue_work")
@@ -50,6 +58,15 @@ func validateInvestigationProposal(p RepairProposal) error {
 			if strings.TrimSpace(s) == "" {
 				return fmt.Errorf("prerequisite plan fields must not be blank")
 			}
+		}
+	} else if m.Conflict != nil {
+		if p.Action != "continue_work" {
+			return fmt.Errorf("conflict investigation requires continue_work")
+		}
+		switch m.Conflict.Action {
+		case RepairReprepare, RepairOriginalImplementer, RepairIsolatedFixer:
+		default:
+			return fmt.Errorf("unsupported conflict investigation action")
 		}
 	} else if strings.TrimSpace(m.ResumeCondition.Input) == "" || m.ResumeCondition.Digest == [32]byte{} {
 		return fmt.Errorf("investigation resume condition required")

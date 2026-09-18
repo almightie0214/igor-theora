@@ -4,12 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"slices"
 )
 
-// Only accepted conflict-reprepare authority can carry an external analysis
-// prerequisite into a budget reentry. The immutable repair receipt authenticates
-// its original Prepare; the current graph retains that edge across later reentries.
+type commonConflictAuthority struct {
+	Source   InvestigationSource
+	Analysis InvestigationReceipt
+	Decision InvestigationDecision
+	Plan     InvestigationPlan
+	Proposal ClaimArtifact
+	Run      string
+	Action   ConflictRepairAction
+}
+
+// Only a successfully applied common conflict Investigation may carry its
+// reprepare dependency through a later budget reentry. The original accepted
+// proposal remains immutable evidence; every reentry round must retain the same
+// analysis -> Prepare prerequisite that ApplyInvestigation installed.
 func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]Edge, error) {
 	source, _ := developmentBinding(g, q.Node)
 	var out []Edge
@@ -33,66 +45,100 @@ func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q Executio
 }
 
 func authenticateReentryAnalysis(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, edge Edge, to DevelopmentNodeBinding) error {
-	var material *ConflictAnalysisMaterial
-	for _, n := range g.Nodes {
-		if n.ID == edge.From {
-			material = n.ConflictAnalysis
-		}
-	}
-	if material == nil || material.Source.Project != q.Project || material.Source.Goal != q.Goal || material.Source.Task != q.Task {
-		return ErrDevelopmentExpansion
-	}
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT evidence FROM flow_conflict_repairs WHERE project=? AND task_id=? AND identity=?", q.Project, q.Task, material.Source.Identity).Scan(&raw); err != nil {
-		return err
-	}
-	var repair ConflictRepairReceipt
-	if err := json.Unmarshal(raw, &repair); err != nil {
-		return err
-	}
-	if err := validateReentryRepairLineage(g, repair, material.Source.Identity, edge.From, to); err != nil {
-		return err
-	}
-	return validateReentryAnalysisResult(ctx, tx, q, g, edge.From, material.Source.Identity)
-}
-
-func validateReentryRepairLineage(g ExecutionGraph, repair ConflictRepairReceipt, notification string, analysis NodeID, to DevelopmentNodeBinding) error {
-	if repair.Action != ConflictReprepare || len(repair.Nodes) != 4 || repair.Notification != notification {
-		return ErrDevelopmentExpansion
-	}
-	original, ok := developmentBinding(g, repair.Nodes[0])
-	if !ok || original.Stage != DevelopmentPrepare || original.BranchID != to.BranchID || original.Round > to.Round {
-		return ErrDevelopmentExpansion
-	}
-	if !slices.Contains(g.Edges, Edge{From: analysis, To: original.ID, Kind: RequiresSuccess}) {
-		return ErrDevelopmentExpansion
-	}
-	return nil
-}
-
-func validateReentryAnalysisResult(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, analysis NodeID, notification string) error {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT evidence FROM flow_conflict_analyses WHERE project=? AND task_id=? AND identity=?", q.Project, q.Task, notification).Scan(&raw); err != nil {
-		return err
-	}
-	var receipt ConflictAnalysisReceipt
-	if err := json.Unmarshal(raw, &receipt); err != nil {
-		return err
-	}
-	if receipt.Node != analysis || receipt.Notification != notification {
-		return ErrDevelopmentExpansion
-	}
-	var state string
-	err := tx.QueryRowContext(ctx, `SELECT n.state,r.result FROM flow_nodes n JOIN flow_runs r ON r.project=n.project AND r.id=n.accepted_run_id WHERE n.project=? AND n.graph_id=? AND n.graph_revision=? AND n.id=?`, q.Project, g.Revision.ID, g.Revision.Revision, analysis).Scan(&state, &raw)
+	authority, current, err := acceptedCommonConflictAuthority(ctx, tx, g, edge.From)
 	if err != nil {
 		return err
 	}
-	var result SettleCommand
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return err
-	}
-	if state != string(NodeSucceeded) || result.Class != "success" || result.EffectState != "settled" {
+	if !current || authority.Action != ConflictReprepare || authority.Source.Project != q.Project || authority.Source.Goal != q.Goal || authority.Source.Task != q.Task {
 		return ErrDevelopmentExpansion
 	}
+	return validateReentryInvestigationLineage(g, authority, to)
+}
+
+func acceptedCommonConflictAuthority(ctx context.Context, tx *sql.Tx, g ExecutionGraph, analysis NodeID) (commonConflictAuthority, bool, error) {
+	var out commonConflictAuthority
+	var material *InvestigationMaterial
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == analysis {
+			material = g.Nodes[i].Investigation
+			break
+		}
+	}
+	if material == nil || material.Source.Conflict == nil {
+		return out, false, nil
+	}
+	item, err := readInvestigation(ctx, tx, material.Source.Project, material.Source.Run)
+	if err != nil {
+		return out, false, err
+	}
+	// Old corrected analysis Nodes remain immutable history. Only the receipt that
+	// is still bound to this Investigation source can authorize later lineage.
+	if item.Analysis == nil || item.Analysis.Node != analysis {
+		return out, false, nil
+	}
+	if item.Decision == nil || !item.Decision.Resumed {
+		return out, false, nil
+	}
+	if item.State != NodeSucceeded || item.Run == "" || item.Proposal == nil || item.Analysis.Generation != material.Generation || !reflect.DeepEqual(item.Source, material.Source) {
+		return out, false, ErrDevelopmentExpansion
+	}
+	if item.Decision.Action != "continue_work" || item.Decision.Artifact != item.Proposal.Binding.ID || item.Proposal.Binding.ProducerRun != item.Run {
+		return out, false, ErrDevelopmentExpansion
+	}
+	var envelope struct {
+		Action        string
+		Investigation InvestigationPlan
+	}
+	if json.Unmarshal(item.Proposal.Payload, &envelope) != nil || envelope.Action != "continue_work" || envelope.Investigation.Conflict == nil {
+		return out, false, ErrDevelopmentExpansion
+	}
+	p := envelope.Investigation
+	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != item.Analysis.Revision || item.Decision.Reason != p.Guidance {
+		return out, false, ErrDevelopmentExpansion
+	}
+	action := p.Conflict.Action
+	if action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer {
+		return out, false, ErrDevelopmentExpansion
+	}
+	if err := validateStoredConflictSource(ctx, tx, item.Source, *item.Source.Conflict); err != nil {
+		return out, false, err
+	}
+	out = commonConflictAuthority{Source: item.Source, Analysis: *item.Analysis, Decision: *item.Decision, Plan: p, Proposal: *item.Proposal, Run: item.Run, Action: action}
+	return out, true, nil
+}
+
+func validateReentryInvestigationLineage(g ExecutionGraph, authority commonConflictAuthority, to DevelopmentNodeBinding) error {
+	n := authority.Source.Conflict
+	if n == nil || n.EffectState != "settled" || authority.Source.EffectState != "settled" || g.Development == nil || n.IntegrationGitTargetKey != g.Development.IntegrationGitTargetKey {
+		return ErrDevelopmentExpansion
+	}
+	original, ok := developmentBinding(g, n.Node)
+	if !ok || original.Stage != DevelopmentPrepare || original.BranchID != to.BranchID || original.Round >= to.Round {
+		return ErrDevelopmentExpansion
+	}
+	// ApplyInvestigation creates round N+1 and each approved reentry copies this
+	// prerequisite to the next round. Require the complete retained chain so an
+	// arbitrary external edge cannot be mistaken for conflict-reprepare authority.
+	for round := original.Round + 1; round <= to.Round; round++ {
+		prepare, found := uniqueDevelopmentRoundBinding(g, original.BranchID, round, DevelopmentPrepare)
+		if !found || !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: prepare.ID, Kind: RequiresSuccess}) {
+			return ErrDevelopmentExpansion
+		}
+	}
 	return nil
+}
+
+func uniqueDevelopmentRoundBinding(g ExecutionGraph, branch string, round uint32, stage DevelopmentStage) (DevelopmentNodeBinding, bool) {
+	var out DevelopmentNodeBinding
+	found := false
+	for _, binding := range g.Development.Nodes {
+		if binding.BranchID != branch || binding.Round != round || binding.Stage != stage {
+			continue
+		}
+		if found {
+			return DevelopmentNodeBinding{}, false
+		}
+		out, found = binding, true
+	}
+	return out, found
 }

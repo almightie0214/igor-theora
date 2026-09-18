@@ -158,8 +158,9 @@ B5/B6부터 병렬 구현과 3-way 통합을 제공한다. Flow는 실행 capaci
 → 같은 Flow/Crew/Studio 실행과 Flow 검증·재개
 ```
 
-위 공통 경로의 일반 Maestro 연결은 #351에서, 기존 prerequisite/conflict 지휘 전환은 #352/#353에서
-수행한다. 현재 retry policy와 원본 보존은 유지하며 step/no-progress 횟수 cap을 추가하지 않는다.
+위 공통 경로의 일반 Maestro 연결은 #351에서 이루어졌고, 같은 Task prerequisite와 integration conflict도
+#352/#353에서 common Investigation으로 전환됐다. 현재 retry policy와 원본 보존은 유지하며
+step/no-progress 횟수 cap을 추가하지 않는다.
 
 Maestro는 다음을 선택할 수 있다.
 
@@ -172,7 +173,11 @@ Maestro는 다음을 선택할 수 있다.
 
 의미적 판단은 Maestro Conductor와 필요한 Agent가 수행할 수 있고, 구조적 Graph revision 검증과 실제 write는 Flow가 수행한다.
 
-Bootstrap integration conflict는 Maestro가 처리하는 좁은 예외 경로다. Flow의 durable conflict notification을 받아 Maestro가 복구를 지휘하고, Flow NodeRun으로 Studio가 Conductor 분석·Fixer 수정을 실행한다. 해결 후보의 review/gate/publish는 정상 통합 계약을 따른다.
+Integration conflict는 common Investigation의 좁은 domain variant다. Flow가 durable conflict
+notification과 common Investigation source/receipt를 함께 보존하고 Maestro의 `ReconcileInvestigations`가
+normal Conductor Investigation을 지휘한다. Accepted Fix action은 deterministic `development.triage`가
+real `fix_assignment`를 만든 뒤 ordinary Fix로 실행하고, reprepare는 새 Prepare부터 시작한다. 두 경로 모두
+fresh Prepare/Gate/independent Review와 정상 publish 계약을 따른다.
 현재 [같은 Task 안의 prerequisite 복구](flow-prerequisite-recovery.md)는 구현된 좁은 경로다.
 위 선택지 중 일반 Task supersede·Task 수준의 임의 prerequisite 재설계와 Incident Room 전체는 후속
 범위이며 #343의 구현 범위가 아니다. 전환 전후 source별 단일 소비자와 보존 조건은 공통 계약을 따른다.

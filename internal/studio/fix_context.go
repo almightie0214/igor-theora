@@ -9,7 +9,7 @@ func fixContextBudget(m RunManifest, b BudgetSummary) BudgetSummary {
 	if m.Admission.Fix != nil && m.Admission.Fix.Mode == "isolated_fixer" && b.CheckpointRun != m.ID {
 		b.CheckpointRun = ""
 		b.Checkpoint = ProgressCheckpoint{}
-		b.RemainingWork = "address confirmed review findings"
+		b.RemainingWork = "continue the assigned fix work"
 	}
 	return b
 }

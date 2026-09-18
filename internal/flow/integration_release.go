@@ -58,20 +58,41 @@ func (r Root) SettleIntegrationReservation(ctx context.Context, c SettleIntegrat
 		if err != nil {
 			return err
 		}
-		if out.Released {
-			if _, err = tx.ExecContext(ctx, "INSERT INTO flow_integration_releases(reservation,source_run,evidence) VALUES(?,?,?)", e.Identity, q.RunID, canonicalJSON(out)); err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, "UPDATE flow_integration_queue SET reserved=0 WHERE identity=?", e.Identity); err != nil {
-				return err
-			}
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", c.Project, e.Identity, c.SourceRun, canonicalJSON(out)); err != nil {
+		if err = persistIntegrationReservationSettlement(ctx, tx, c.Project, e, q.RunID, out); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, e.Identity, c.SourceRun, digest, out)
 	})
 	if err != nil {
+		return IntegrationReservationReceipt{}, err
+	}
+	return out, nil
+}
+
+func persistIntegrationReservationSettlement(ctx context.Context, tx *sql.Tx, project ProjectKey, e IntegrationEntry, sourceRun string, out IntegrationReservationReceipt) error {
+	if out.Released {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO flow_integration_releases(reservation,source_run,evidence) VALUES(?,?,?)", e.Identity, sourceRun, canonicalJSON(out)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE flow_integration_queue SET reserved=0 WHERE identity=?", e.Identity); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)", project, e.Identity, sourceRun, canonicalJSON(out))
+	return err
+}
+
+func settleConflictReservation(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) (IntegrationReservationReceipt, error) {
+	c := SettleIntegrationReservationCommand{Project: n.Project, Reservation: n.Reservation, SourceRun: n.RunID, ExpectedRevision: n.Revision}
+	e, q, g, err := integrationSettlementSource(ctx, tx, c)
+	if err != nil {
+		return IntegrationReservationReceipt{}, err
+	}
+	out, err := integrationReservationEffects(ctx, tx, e, g)
+	if err != nil {
+		return IntegrationReservationReceipt{}, err
+	}
+	if err = persistIntegrationReservationSettlement(ctx, tx, n.Project, e, q.RunID, out); err != nil {
 		return IntegrationReservationReceipt{}, err
 	}
 	return out, nil

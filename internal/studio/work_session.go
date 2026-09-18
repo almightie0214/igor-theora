@@ -3,7 +3,6 @@ package studio
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"reflect"
 )
@@ -70,14 +69,6 @@ func workSessionSources(q NodeRunRequest) ([]string, *FixAssignmentMaterial, err
 }
 
 func workSessionAssignment(q NodeRunRequest) (FixAssignmentMaterial, error) {
-	var node struct{ ConflictRepair json.RawMessage }
-	if json.Unmarshal(q.Material.Node, &node) != nil {
-		return FixAssignmentMaterial{}, ErrConflict
-	}
-	if len(node.ConflictRepair) != 0 {
-		a, _, err := conflictFixAssignment(q)
-		return a, err
-	}
 	return fixAssignment(q)
 }
 

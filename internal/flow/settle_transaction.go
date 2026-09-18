@@ -49,6 +49,9 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if err = persistIntegrationConflict(ctx, tx, conflict, next); err != nil {
 		return receipt, decision, err
 	}
+	if err = persistConflictInvestigationSource(ctx, tx, q, c, digest, conflict); err != nil {
+		return receipt, decision, err
+	}
 	if err = settleProjections(ctx, tx, q, s.runtime.policy.Capacity); err != nil {
 		return receipt, decision, err
 	}

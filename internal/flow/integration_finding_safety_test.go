@@ -17,7 +17,7 @@ func TestIntegrationFindingReleaseRollsBackWithResult(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			analysisSQL(t, r, `CREATE TRIGGER fail_finding BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'result-%' BEGIN SELECT RAISE(ABORT,'injected'); END`)
+			findingSQL(t, r, `CREATE TRIGGER fail_finding BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'result-%' BEGIN SELECT RAISE(ABORT,'injected'); END`)
 			if _, err := r.SettleDevelopment(context.Background(), result, app); err == nil {
 				t.Fatal("missing rollback")
 			}
@@ -29,7 +29,7 @@ func TestIntegrationFindingReleaseRollsBackWithResult(t *testing.T) {
 			if err := r.store.db.QueryRow("SELECT count(*) FROM flow_integration_releases").Scan(&releases); err != nil || releases != 0 {
 				t.Fatal(releases, err)
 			}
-			analysisSQL(t, r, "DROP TRIGGER fail_finding")
+			findingSQL(t, r, "DROP TRIGGER fail_finding")
 			if _, err := r.SettleDevelopment(context.Background(), result, app); err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +42,7 @@ func TestIntegrationFindingReleasePreservesUnknownIntent(t *testing.T) {
 	app := developmentApplication(t, r, result)
 	// Retained unresolved intent is deliberately a storage fixture: ordinary
 	// admission cannot publish this finding. Settlement must still fail closed.
-	analysisSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_runs r ON r.project=q.project WHERE r.node_id='seed'`)
+	findingSQL(t, r, `INSERT INTO flow_integration_intents(identity,reservation,project,run_id,state,evidence) SELECT 'retained',q.identity,q.project,r.id,'unknown','retained-evidence' FROM flow_integration_queue q JOIN flow_runs r ON r.project=q.project WHERE r.node_id='seed'`)
 	before := developmentCounts(t, r)
 	if _, err := r.SettleDevelopment(context.Background(), result, app); !errors.Is(err, ErrIntegrationReconciliationRequired) {
 		t.Fatal(err)
@@ -54,6 +54,13 @@ func TestIntegrationFindingReleasePreservesUnknownIntent(t *testing.T) {
 	var evidence, state string
 	if err := r.store.db.QueryRow("SELECT evidence,state FROM flow_integration_intents WHERE identity='retained'").Scan(&evidence, &state); err != nil || evidence != "retained-evidence" || state != "unknown" {
 		t.Fatal(evidence, state, err)
+	}
+}
+
+func findingSQL(t *testing.T, r Root, statement string) {
+	t.Helper()
+	if _, err := r.store.db.Exec(statement); err != nil {
+		t.Fatal(err)
 	}
 }
 

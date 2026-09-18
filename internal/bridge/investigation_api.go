@@ -54,6 +54,7 @@ func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.Inve
 		Action        string
 		Investigation struct {
 			Prerequisite *flow.InvestigationPrerequisite
+			Conflict     *flow.InvestigationConflict
 		}
 	}
 	if item.Proposal == nil || json.Unmarshal(item.Proposal.Payload, &proposal) != nil {
@@ -71,6 +72,13 @@ func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.Inve
 	}
 	if _, err = s.runtime.agents.store.ValidateTaskDelegation(ctx, string(c.Project), s.development.config.API.AuthorityRevision, scope); err != nil {
 		return s.rejectInvestigationAuthority(ctx, c, err)
+	}
+	if proposal.Investigation.Conflict != nil {
+		c.Conflict, err = s.conflictInvestigationOwnerProof(ctx, item, scope, proposal.Investigation.Conflict.Action)
+		if err != nil {
+			return s.rejectInvestigationAuthority(ctx, c, err)
+		}
+		return owner.ApplyInvestigation(ctx, c)
 	}
 	// Same current Crew, budget, effect and actual owned workspace checks as
 	// the existing continuation path; model advice cannot replace them.

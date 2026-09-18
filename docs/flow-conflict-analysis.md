@@ -1,106 +1,73 @@
-# Flow conflict 분석 admission
+# Flow conflict 조사 — common Investigation
 
-이 문서는 Maestro가 소비하는 Flow command, durable analysis identity와 query 경계를 설명한다.
-설계 권한은 [Maestro bootstrap conflict 복구](maestro.md#bootstrap-integration-conflict-복구)에 있다.
-Maestro incident 저장, repair 결정, Studio provider 실행과 Git mutation은 이 API의 책임이 아니다.
+Integration conflict는 별도 analysis lifecycle이 아니라 Flow의 **common Investigation** source다.
+이 문서는 conflict evidence가 common Investigation으로 들어가고 Conductor 결과가 어떻게 인증되는지 설명한다.
 
-## 설정과 요청
+## Source 생성
 
-[ConflictAnalysisPolicy](../internal/flow/conflict_analysis.go)는 신뢰한 graph publisher가
-`DevelopmentGraphTemplate.ConflictAnalysis`에 고정한다. 기존 graph는 이 값이 없으므로 fail closed한다.
+Target-managed Prepare가 정규화된 Git conflict를 반환하면 Flow settlement transaction은 같은 commit에서
+다음을 수행한다.
 
-- `ExecutorKey`: composition이 Crew의 `maestro-conductor` profile로 resolve할 executor key.
-- `BudgetReference`: 승인된 Project 분석 정책의 exact reference.
-- `MaxAnalyses`: 해당 Task에서 admission할 서로 다른 conflict 분석 수. 재전송으로 보충되지 않는다.
-- `Retry`: 기존 NodeRun retry 정책. 분석 admission 수와 Run retry 수는 별개다.
+1. 원 Prepare Run/result와 `IntegrationConflictNotification`을 immutable history로 저장한다.
+2. `InvestigationSource.Conflict`를 `flow_investigations`에 저장한다.
+3. conflict receipt를 source identity에 맞춰 seal한다.
+4. target effect가 settled임이 증명되면 기존 integration reservation을 release한다.
+5. target effect가 unknown이면 reservation/quarantine을 그대로 유지한다.
+6. 원 Prepare/Task는 성공으로 바꾸지 않고 parked/incomplete 상태를 유지한다.
 
-이 정책은 [Agent Run budget](agent-run-budget.md)의 `max_steps`를 설정하지 않는다.
-Tool authority와 역할 모델은 [Crew Conductor snapshot](crew-conductor.md)에서 따로 검증한다.
-Command가 executor, role, scope 확장 또는 새로운 예산 값을 선택할 수는 없다.
+Notification의 H/C/merge-base/reference bytes와 digest는 source evidence다. 이후 현재 Git head가 바뀌어도
+그 원본을 rewrite하지 않는다.
 
-```go
-receipt, err := root.RequestConflictAnalysis(ctx, flow.RequestConflictAnalysisCommand{
-    Project: notification.Project, Goal: notification.Goal, Task: notification.Task,
-    CommandID: durableCommandID, Notification: notification.Identity,
-    Incident: durableMaestroIncidentID,
-    SourceRevision: notification.Revision,
-    ExpectedRevision: currentTask.Graph.Revision,
-    BudgetReference: currentTask.Graph.Development.ConflictAnalysis.BudgetReference,
-})
-```
+`QueryIntegrationConflicts`는 이 durable history를 읽는 query일 뿐 두 번째 consumer가 아니다.
+별도 acknowledgment 명령은 없다.
 
-Fresh admission에는 초기화된 Flow runtime이 필요하다. 소비자는 incident와 원 요청을 자기 store에
-보존한 뒤 요청한다. `SourceRevision`은 notification의 불변 revision이고 `ExpectedRevision`은
-`QueryBundle(ctx, project, goal, 0)`에서 읽은 현재 Task execution revision이다.
-Notification의 H는 conflict 당시 관측이며 현재 Git head 확인을 대신하지 않는다.
+## Investigation admission과 실행
 
-## 원자성과 거부 경계
+Conflict도 일반 source와 동일하게 `RequestInvestigation` → normal `Claim` → Studio Conductor loop →
+`repair_proposal` Artifact 순서를 따른다. Node에는 `Investigation` material만 있고 conflict 전용 analysis
+Node kind는 없다.
 
-[RequestConflictAnalysis](../internal/flow/conflict_analysis.go)는 다음을 한 transaction에 적용한다.
+`ConflictAnalysisPolicy`는 이 경로의 policy 값으로 남는다.
 
-1. 저장된 notification의 Project/Goal/Task, source revision과 현재 execution revision을 대조한다.
-2. source가 현재의 non-retired Prepare이며 동일 Run에서 park되어 있는지 확인한다.
-3. 고정된 budget reference와 Task 분석 횟수, source branch의 Run/effect 정산을 검증한다.
-4. 미정산 target intent, 해당 graph의 active/quarantined slot, stale target reservation을 거부한다.
-5. 분석 Node, 기존 Publish completion으로 향하는 `RequiresSuccess` 대기 edge, 새 graph revision,
-   Node/Task/Goal projection, notification ack, event와 admission/command receipt를 저장한다.
+- `InvestigateStops`: conflict source를 조사 대상으로 허용하는지 정한다.
+- `ExecutorKey`: common Investigation executor를 고정한다.
+- `BudgetReference`, `MaxAnalyses`, `Retry`: 기존 Flow budget/retry fence다.
 
-거부는 새 Node/Run을 만들지 않으며 원래 conflict park와 target 예약을 보존한다. 현재 구현은
-같은 graph에 slot이 남아 있으면 보수적으로 거부한다. Unknown effect의 후속 정산이나 target 예약
-해제는 별도 경계이며 acknowledgment로 우회하지 않는다. Claim 직전에도 source/effect를 재검증한다.
-이때 안전 조건 불충족은 분석 후보만 제외하여 독립 ready 작업을 막지 않는다. 다른 후보가 없으면
-`integration_wait`를 반환하며, DB·무결성 오류는 대기로 숨기지 않고 Claim 오류로 전파한다.
+이 policy는 별도 scheduler나 progress table을 만들지 않는다. Crew가 Conductor Role/Tool authority를,
+Studio가 model/context/tool/workspace execution을 계속 소유한다.
 
-분석 identity는 `commandDigest("conflict_analysis_node", [project, notification])`의 hex에
-`/analysis`를 붙인다. `flow_conflict_analyses`는 notification별 단일 admission을 강제한다.
-같은 command 또는 CommandID만 바뀐 동일 요청은 sealed receipt를 반환한다. Incident, revision,
-budget 등 나머지 내용이 바뀌면 `ErrIdempotencyConflict`로 거부한다. 재전송은 runtime 초기화 전에도
-가능하며 새 graph revision이나 Run 권한을 부여하지 않는다.
+## Proposal과 적용 전 인증
 
-## 실행·결과 조회
+Conductor 제출은 일반 `InvestigationPlan`이며 conflict에 대해서만 bounded `Conflict.Action`을 가진다.
+모델은 Graph ID, raw delta, 새 권한이나 publish authority를 정하지 않는다.
 
-[기존 Claim/DispatchReady](../internal/flow/claim.go)만 분석 Node를 실행할 수 있다. Admission은
-직접 callback, provider 또는 별도 model loop를 호출하지 않는다. `ReadClaimMaterial`의
-`Node.ConflictAnalysis`는 source notification 전체, incident, expected revision과 budget reference를
-exact claim에 전달한다. 초기 `Publish`에 caller가 이 material을 위조하여 넣는 것은 거부한다.
+Flow `ApplyInvestigation`은 exact accepted analysis Run/proposal Artifact/digest와 source result를 대조한다.
+Conflict plan에서는 추가로 현재 graph/policy/scope/effect와 action을 검증한다. Bridge는 Flow가 직접 읽을
+수 없는 현재 target head와 Studio implementation/workspace provenance를 typed owner proof로 조합할 뿐,
+단계를 선택하거나 progress를 기록하지 않는다.
 
-Node contract는 outcome `analyzed`, output port/type `repair_proposal`이다.
-기존 `Settle`이 결과를 저장한다. Flow의 이 단계는 generic Artifact 무결성을 검증하며 제안 내용의
-의미적 승인으로 해석하지 않는다. 신뢰한 Studio adapter는 Crew의 `ValidateRepairProposal`과
-source binding을 검증해야 한다. 분석 Node 성공은 Task 성공이 아니며 기존 Publish completion
-목록과 conflict source park를 보존한다.
+Unsafe/stale proof는 공통 `revise_plan` 결정으로 fail closed한다. 같은 accepted command의 replay는 기존
+common command receipt/decision을 반환하고 Graph를 다시 만들지 않는다.
 
-```go
-observation, err := root.QueryConflictAnalysis(ctx, project, notification.Identity)
-// observation.Receipt: 동일 Node와 admission revision
-// observation.State / AcceptedRun: 현재 projection
-// observation.Proposal: 성공한 accepted Run의 digest-검증된 ClaimArtifact, 아니면 nil
-```
+## 보존해야 할 경계
 
-[QueryConflictAnalysis](../internal/flow/conflict_analysis_query.go)는 reopen 직후 runtime 초기화 없이
-동일 read transaction으로 scope/current projection/accepted payload를 읽는다. 다른 Project의
-notification은 `ErrNotFound`다. 세부 frontier, retry, slot 상태는 기존 `QueryRuntime`으로 읽는다.
+- moved head: Fix action은 stale source head에 적용하지 않는다. `reprepare`는 다음 fresh Prepare가 현재 H를
+  다시 읽는 조건으로 허용할 수 있다.
+- unknown target effect: 조사/계획이 이를 settled로 바꾸거나 reservation을 풀지 않는다.
+- bad source/revision/evidence/authority: 새 repair branch를 만들지 않고 common replan/stop으로 남긴다.
+- analysis 성공: 원 conflict Task 성공이나 Publish 권한이 아니다.
+- restart: common Investigation source/proposal/decision과 기존 Run receipt를 재사용한다. 전용 conflict
+  analysis runner를 선택하지 않는다.
 
-## 검증과 후속 소비 경계
+## 회귀 근거
 
-M7-T15의 base는 `5e891c40beffe4a6f42e364f117956c72ce159fe`다. 변경 owner는
-`internal/flow/conflict_analysis*.go`, graph canonicalization/validation, integration claim/schema다.
-Worker는 commit/head를 만들지 않으며 최종 tree identity와 통합 판정은 relay가 기록한다.
+- `TestConflictInvestigationUsesCommonAnalysis`
+- `TestIntegrationConflictRollback`
+- `TestIntegrationConflictCommonReceiptIsSealedWithSource`
+- `TestInvestigationConflictUnsafeFixReplansWithoutGraphMutation`
+- `TestInvestigationConflictPolicyAndEffectFencesReplan`
+- `TestInvestigationConflictApplyRollsBackGraphWhenDecisionWriteFails`
+- `TestInvestigationApplyStorageFailureAndReopenReplay`
 
-- `go test ./internal/flow -run TestConflictAnalysis -count=1`: admission/replay, 동시 command,
-  claim 중복 방지, Bridge reopen/recovery, stale scope/revision, 소진 budget, unknown effect/intent,
-  forged initial material, accepted-result query와 Publish completion 보존.
-- `TestConflictAnalysisAtomicRollback`: graph/node/event/ack/admission/command write 실패 rollback.
-- `TestConflictAnalysisProcessCrash`: 실제 child process를 commit 전/후 종료하고 SQLite reopen으로
-  partial write 부재와 응답 유실 replay를 확인한다.
-- 구조 gate는 [공통 실행 계약](design/B3-B7-IMPLEMENTATION-PLAN.md#공통-검토와-merge-admission)을 따른다.
-  Windows native 결과이며 다른 플랫폼 native 또는 실제 provider 실행을 의미하지 않는다.
-
-로그는 relay session `M7-T15-5e891c40beff/tmp`의 `analysis-red.log`, `flow-test.log`,
-`adjacent-test.log`, `vet.log`, `structure.json`, `structure.stderr`에 보존한다.
-
-M7-T08은 이 command/query를 Maestro의 durable incident와 연결한다. Studio native loop는 현재
-`repair_proposal`의 원 Role JSON을 보존하고 Bridge가 Crew 형식과 exact Flow source를 검증해
-accepted proposal 정산에 연결한다. 일반 프로젝트의 Conductor binding 및 process peer 연결과
-실제 provider 실행 완료는 별개의 근거가 필요하다. 후속 repair revision은 analysis의 Publish 대기 edge를
-보존하거나 명시적으로 새 completion 경로에 연결해야 하며 과거 analysis 결과를 rewrite하지 않는다.
+Legacy `RequestConflictAnalysis`, `QueryConflictAnalysis`, `Node.ConflictAnalysis`와
+`flow_conflict_analyses`는 현재 contract에 없다.

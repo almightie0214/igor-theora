@@ -2,18 +2,13 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (AgentBinding, error) {
-	material, err := s.rt.root.flow.ReadClaimMaterial(ctx, q)
-	if err != nil {
-		return b, err
-	}
-	if material.Node.ConflictRepair != nil {
-		return s.bindConflictFix(ctx, q, b)
-	}
 	assignment, err := s.rt.root.flow.ReadFixAssignment(ctx, q)
 	if err != nil {
 		return b, err
@@ -26,11 +21,15 @@ func (s *developmentSession) bindFix(ctx context.Context, q flow.ExecutionReques
 		return b, studio.ErrConflict
 	}
 	m, err := s.workSession(ctx, q)
-	if err != nil {
+	if err == nil {
+		b.FixPreviousLane = &source.Admission.Lane
+		return s.bindWorkSession(ctx, q, b, m)
+	}
+	if !errors.Is(err, sql.ErrNoRows) || assignment.Mode != flow.IsolatedFixer {
 		return b, err
 	}
 	b.FixPreviousLane = &source.Admission.Lane
-	return s.bindWorkSession(ctx, q, b, m)
+	return s.claimScratch(ctx, q, b)
 }
 
 func (s *developmentSession) workSession(ctx context.Context, q flow.ExecutionRequest) (studio.RunManifest, error) {

@@ -2,7 +2,7 @@
 
 이 문서는 Conductor의 근거 조사·계획 역할과 snapshot 소비 경계를 설명한다. Flow command admission,
 Maestro policy 결정, Studio Tool 구현·dispatch는 이 설정 계약의 책임이 아니다.
-역할 의미는 [bootstrap conflict 복구](maestro.md#bootstrap-integration-conflict-복구)를 따른다.
+역할 의미는 [integration conflict 복구](maestro.md#integration-conflict-복구)를 따른다.
 
 ## Public boundary
 
@@ -46,15 +46,17 @@ Role 계약은 숫자 step cap을 생성하지 않는다.
 
 ## 소비와 검증 경계
 
-- Flow의 [`IntegrationConflictNotification`](../internal/flow/integration_conflict.go)은 입력 source다.
-  Crew는 Flow 타입·table에 의존하지 않고 supplied opaque reference만 output 계약에 담는다.
+- Flow의 common `InvestigationSource`가 Conductor의 입력 source이며 integration conflict는 그
+  `Conflict` variant다. `IntegrationConflictNotification`은 그 source 안에 보존된 immutable domain
+  evidence다. Crew는 Flow 타입·table에 의존하지 않고 supplied opaque reference만 output 계약에 담는다.
   후속 Flow/Maestro 소비자는 모든 binding을 trusted source와 대조한다.
 - Studio의 기존 native invocation/loop는 `repair_proposal`을 받으며 Crew 정의의 top-level JSON을
-  loop result의 `Submission`에 보존한다. Bridge는 실제 ConflictAnalysis claim, Conductor Role,
-  Crew 형식과 source/revision/H/C/merge-base/evidence/effect를 대조한 뒤 원 proposal payload를
-  Flow에 정산한다. 잘못된 제안은 정산된 교정 대기이며 새 unknown effect로 만들지 않는다.
-  별도 model loop나 write Tool은 추가하지 않는다. Maestro process peer는 분석 요청을 전달하지만
-  일반 프로젝트는 Flow가 생성한 분석 Node를 등록된 Conductor와 기존 dispatch에 연결한다.
+  loop result의 `Submission`에 보존한다. Bridge는 normal Investigation claim과 Conductor Role/Crew
+  형식에 맞춰 원 proposal payload를 Flow에 정산한다. 적용 시 Bridge는 current target head와 Studio
+  lineage 같은 owner observation만 조합하고, Flow가 source/revision/H/C/merge-base/evidence/effect와
+  policy/scope를 다시 검증한다. 잘못된 제안은 정산된 교정 대기이며 새 unknown effect로 만들지 않는다.
+  별도 model loop나 write Tool은 추가하지 않는다. Maestro process peer는 common Investigation 요청을
+  전달하고 Flow가 생성한 Investigation Node를 등록된 Conductor와 기존 dispatch에 연결한다.
   conflict/prerequisite binding은 immutable claim evidence만 전달하고 Tool은 0개이며 Task의 scratch 범위만 예약한다.
   일반 Investigation binding은 원 장애와 고정 입력을 공급하고 별도 scratch를 예약한다. Crew가 허용하면
   기존 `source.read`로 이 Run의 입력·Tool 원문만 조회한다. 계획 형식과 현재 owner 검증은
@@ -63,7 +65,7 @@ Role 계약은 숫자 step cap을 생성하지 않는다.
   역할을 대체하지 않고 실패 사유와 동일한 Task scope를 가진 binding을 유지한다. Flow의 전체
   dependency-ready scope 검사를 통과한 뒤 해당 새 Run만 budget·모델·Tool 실행 전에 admission
   실패로 정산하여 독립 Task는 계속 claim할 수 있다. 이미 승인된 세션의 안전한 승계는 현재 Role
-  조회 실패보다 먼저 기존 owner 경로로 확인한다. 실제 모델 분석·repair까지의
+  조회 실패보다 먼저 기존 owner 경로로 확인한다. 실제 모델 Investigation·후속 Fix까지의
   자동 conflict 실행 성공은 별도의 실행 근거가 필요하다.
 - [`conductor_test.go`](../internal/crew/conductor_test.go)는 실제 역할 파일·JSON 예시,
   snapshot publish/resolve/reopen, 명시적 route 누락 거부와 broad grant의 write/Graph 차단을 검증한다.

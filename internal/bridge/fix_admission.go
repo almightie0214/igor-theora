@@ -13,19 +13,6 @@ func (a *agentRuntime) admitFix(ctx context.Context, q flow.ExecutionRequest, b 
 	if b.FixPreviousLane == nil {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	material, err := a.root.flow.ReadClaimMaterial(ctx, q)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	if material.Node.ConflictRepair != nil {
-		if _, err = a.root.flow.ReadConflictRepair(ctx, q); err != nil {
-			return studio.RunManifest{}, err
-		}
-		if b.RepairWorkspace == nil {
-			return studio.RunManifest{}, studio.ErrConflict
-		}
-		return a.store.AdmitConflictFix(ctx, a.conflictFixCommand(q, b, request, captured))
-	}
 	if _, err := a.root.flow.ReadFixAssignment(ctx, q); err != nil {
 		return studio.RunManifest{}, err
 	}

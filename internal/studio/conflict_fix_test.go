@@ -10,16 +10,18 @@ func conflictFixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManif
 	t.Helper()
 	s, c, old, _ := fixFixture(t, mode)
 	var a FixAssignmentMaterial
-	_ = json.Unmarshal(c.Request.Material.Inputs["assignment"].Payload, &a)
-	proposal := []byte(`{"Action":"repair"}`)
+	if err := json.Unmarshal(c.Request.Material.Inputs["assignment"].Payload, &a); err != nil {
+		t.Fatal(err)
+	}
+	a.Mode = mode
+	a.Lineage.SourceRun = "analysis"
+	a.Review = nil
+	a.Verification = ""
+	a.Conflict = &FixAssignmentConflictSource{Source: "prepare-run", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: sha256.Sum256([]byte("accepted common proposal"))}
+	raw, _ := json.Marshal(a)
 	input := c.Request.Material.Inputs["assignment"]
-	input.Payload, input.Digest = proposal, sha256.Sum256(proposal)
+	input.Payload, input.Digest = raw, sha256.Sum256(raw)
 	c.Request.Material.Inputs["assignment"] = input
-	node := map[string]any{"ID": c.Request.Node, "ConflictRepair": map[string]any{
-		"Command":        map[string]any{"Project": "p", "Goal": "g", "Task": "t", "Action": mode, "Digest": [32]byte{9}, "AnalysisRun": a.Lineage.SourceRun, "ProposalDigest": input.Digest, "Assignment": map[string]any{"Mode": mode, "Lineage": a.Lineage}},
-		"Implementation": json.RawMessage(`{}`), "ImplementationDigest": a.Lineage.ImplementationDigest,
-	}}
-	c.Request.Material.Node, _ = json.Marshal(node)
 	return s, c, old
 }
 
@@ -27,12 +29,20 @@ func TestConflictFixConsumesSealedAssignment(t *testing.T) {
 	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
 		t.Run(mode, func(t *testing.T) {
 			_, c, _ := conflictFixFixture(t, mode)
-			a, digest, err := conflictFixAssignment(c.Request)
-			if err != nil || a.Mode != mode || digest != ([32]byte{9}) {
-				t.Fatal("sealed conflict assignment not consumed", a, digest, err)
+			a, err := fixAssignment(c.Request)
+			if err != nil || a.Mode != mode || a.Lineage.SourceRun == "" || a.Lineage.PreviousRun == "" {
+				t.Fatal("generic fix assignment did not consume sealed conflict material", a, err)
 			}
+			if a.Round < 2 || len(a.Review) != 0 || a.Verification != "" || a.Conflict == nil {
+				t.Fatal("conflict proposal was interpreted as Review authority", a)
+			}
+			a.Conflict.ProposalDigest = [32]byte{}
+			raw, _ := json.Marshal(a)
+			input := c.Request.Material.Inputs["assignment"]
+			input.Payload, input.Digest = raw, sha256.Sum256(raw)
+			c.Request.Material.Inputs["assignment"] = input
 			if _, err := fixAssignment(c.Request); err == nil {
-				t.Fatal("proposal treated as review assignment")
+				t.Fatal("invalid conflict assignment fell through to Review assignment parsing")
 			}
 		})
 	}

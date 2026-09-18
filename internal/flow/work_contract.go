@@ -7,14 +7,9 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 	if g.Development != nil {
 		w.IntegrationGitTargetKey = g.Development.IntegrationGitTargetKey
 	}
-	if n.Investigation != nil || n.ConflictAnalysis != nil {
-		w.Kind, w.Role, w.Output = "analysis", "maestro-conductor", "repair_proposal"
-		if n.Investigation != nil {
-			w.Kind = "investigation"
-		}
-		if n.ConflictAnalysis != nil {
-			w.BudgetReference = n.ConflictAnalysis.BudgetReference
-		} else if g.Development != nil && g.Development.ConflictAnalysis != nil {
+	if n.Investigation != nil {
+		w.Kind, w.Role, w.Output = "investigation", "maestro-conductor", "repair_proposal"
+		if g.Development != nil && g.Development.ConflictAnalysis != nil {
 			w.BudgetReference = g.Development.ConflictAnalysis.BudgetReference
 		}
 		return w
@@ -47,16 +42,6 @@ func developmentWorkContract(stage DevelopmentStage) WorkContract {
 func materialWorkContract(m ClaimMaterial) (WorkContract, error) {
 	w := m.Work
 	if w.Stage != DevelopmentFix {
-		return w, nil
-	}
-	if m.Node.ConflictRepair != nil {
-		if m.Node.ConflictRepair.Command.Action == ConflictOriginalImplementer {
-			a := m.Node.ConflictRepair.Command.Assignment
-			if a == nil || a.Lineage.PreviousNodeRun == "" {
-				return w, ErrInvalidResult
-			}
-			w.Role, w.Output, w.RoleSourceRun = "", "", a.Lineage.PreviousNodeRun
-		}
 		return w, nil
 	}
 	if input, ok := m.Inputs["assignment"]; ok {

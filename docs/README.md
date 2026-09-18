@@ -43,7 +43,7 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 | B4의 context admission·원본 열람·resume/park | [최소 context 계약](context-and-compaction.md#b4-최소-context-admission과-resume) |
 | B5 결과·round expansion·완료 판정의 atomicity | [Graph expansion](graph-execution.md#b5-expansion과-완료-판정) |
 | B5/B6 병렬 Task, 3-way 후보·최종 리뷰·non-force 게시 | [Integration](graph-execution.md#integration), [Task 병렬성](graph-execution.md#task-graph-병렬성) |
-| Bootstrap conflict의 Maestro 지휘와 검토된 해결 후보 게시 | [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구) |
+| Integration conflict의 common Investigation 복구와 검토된 해결 후보 게시 | [Maestro conflict 복구](maestro.md#integration-conflict-복구) |
 | 전체/Goal/Task까지 범위, 선행 완료 때만 Task만, 병렬 admission fence | [Flow 실행 범위](execution-scopes.md) |
 | 목록/Task Graph, 클릭 즉시 선택·상세, 대형 Graph·전체화면·설정 | [UI 설계](ui-design.md), [v2 목업](mockups/README.md) |
 | 승인된 draft publish와 direct DB seed 금지 | [Bridge 입력 경계](bridge-and-goal-authoring.md#기존-task-직접-입력) |

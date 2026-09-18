@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func assertConflictIndependentReview(t *testing.T, s *Store, c ConflictFixCommand, candidate CandidateCommand, ref CandidateReference, resolver RunManifest) {
+func assertConflictIndependentReview(t *testing.T, s *Store, c conflictGitFixture, candidate CandidateCommand, ref CandidateReference, resolver RunManifest) {
 	t.Helper()
 	requireStructuralGateCheckerExecution(t)
 	ctx := context.Background()

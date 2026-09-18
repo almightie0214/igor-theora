@@ -10,8 +10,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-// The automatic executor authenticates provenance and assigns investigation.
-// It does not certify Reviewer claims as facts or grant any new Tool authority.
+// The automatic executor authenticates implementation provenance and asks Flow
+// for the sealed fix assignment. It interprets neither Review nor conflict
+// workflow semantics and grants no new Tool authority.
 func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.ExecutionRequest, _ DevelopmentTaskConfig, settlement *claimSettlement) (flow.SettleReceipt, error) {
 	material, err := s.rt.root.flow.ReadClaimMaterial(ctx, q)
 	if err != nil {
@@ -21,11 +22,11 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	if err = json.Unmarshal(material.Inputs["implementation"].Payload, &reference); err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}
-	target, ok := s.integrationTarget(q.Goal, q.Task)
+	repository, ok := s.developmentRepository(q.Goal, q.Task)
 	if !ok {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, studio.ErrConflict, settlement)
 	}
-	implementation, err := studio.ReadImplementation(ctx, target.GitRepository, reference)
+	implementation, err := studio.ReadImplementation(ctx, repository, reference)
 	if err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}
@@ -33,7 +34,7 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	if err != nil || previous.ID != implementation.Provenance.SourceAgentRun {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, studio.ErrConflict, settlement)
 	}
-	assignment, err := s.rt.root.flow.PrepareReviewCorrections(ctx, q, string(previous.ID), implementation.Provenance.RunID)
+	assignment, err := s.rt.root.flow.PrepareFixAssignment(ctx, q, string(previous.ID), implementation.Provenance.RunID)
 	if err != nil {
 		return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 	}

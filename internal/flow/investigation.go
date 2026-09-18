@@ -22,8 +22,33 @@ type InvestigationSource struct {
 	ResultDigest                       [32]byte
 	Intent                             [32]byte
 	Stop                               *WorkStop
+	Conflict                           *IntegrationConflictNotification `json:",omitempty"`
 	Reason, RemainingWork, EffectState string
 	CheckpointDigest                   [32]byte
+}
+
+func persistConflictInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte, conflict *IntegrationConflictNotification) error {
+	if conflict == nil {
+		return nil
+	}
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	if err != nil {
+		return err
+	}
+	task := lineageTask(snapshot.Bundle, q.Task)
+	n := InvestigationSource{
+		Incident: conflict.Identity, Project: q.Project, Goal: q.Goal, Task: q.Task,
+		Node: q.Node, Run: q.RunID, ResultDigest: digest, Intent: TaskIntentDigest(snapshot.Bundle, task),
+		Conflict: conflict, Reason: "integration_conflict", RemainingWork: c.RemainingWork,
+		EffectState: c.EffectState, CheckpointDigest: sha256.Sum256(c.Checkpoint),
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO flow_investigations(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(n)); err != nil {
+		return err
+	}
+	if _, err = settleConflictReservation(ctx, tx, *conflict); err != nil {
+		return err
+	}
+	return persistConflictReceipt(ctx, tx, IntegrationConflictReceipt{Identity: conflict.Identity, Revision: conflict.Revision, Incident: conflict.Identity})
 }
 
 type InvestigationMaterial struct {
@@ -228,7 +253,7 @@ func investigationSourceParent(g ExecutionGraph, id NodeID) (string, bool) {
 		if node.ID != id {
 			continue
 		}
-		if node.Investigation != nil || node.ConflictAnalysis != nil || node.ConflictRepair != nil {
+		if node.Investigation != nil {
 			return "", false
 		}
 		if node.InvestigationContinuation != nil {

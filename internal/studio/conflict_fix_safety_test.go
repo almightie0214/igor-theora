@@ -2,89 +2,117 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"testing"
 )
 
 func TestConflictFixCannotUseReviewAdmission(t *testing.T) {
-	s, c, _, _ := fixFixture(t, "original_implementer_resume")
-	c.Request.Material.Node = json.RawMessage(`{"ID":"fix","ConflictRepair":{}}`)
+	s, c, _ := conflictFixFixture(t, "original_implementer_resume")
+	mutateConflictFixAssignment(t, &c, func(a *FixAssignmentMaterial) {
+		a.Review = json.RawMessage(`{"Findings":[]}`)
+		a.Verification = "required"
+	})
 	if _, err := s.AdmitFix(context.Background(), c); err == nil {
-		t.Fatal("conflict bypassed dedicated admission")
+		t.Fatal("conflict proposal was accepted as Review authority")
 	}
 }
 
 func TestConflictFixRejectsChangedSealedBindings(t *testing.T) {
-	for _, field := range []string{"Action", "Project", "AnalysisRun", "Digest", "ProposalDigest"} {
-		t.Run(field, func(t *testing.T) {
+	tests := map[string]func(*FixAssignmentMaterial){
+		"mode":                  func(a *FixAssignmentMaterial) { a.Mode = "redesign" },
+		"project":               func(a *FixAssignmentMaterial) { a.Lineage.Project = "foreign" },
+		"analysis":              func(a *FixAssignmentMaterial) { a.Conflict.AnalysisRun = "other-analysis" },
+		"incident":              func(a *FixAssignmentMaterial) { a.Conflict.Incident = "" },
+		"notification":          func(a *FixAssignmentMaterial) { a.Conflict.Notification = "" },
+		"proposal artifact":     func(a *FixAssignmentMaterial) { a.Conflict.ProposalArtifact = "" },
+		"proposal digest":       func(a *FixAssignmentMaterial) { a.Conflict.ProposalDigest = [32]byte{} },
+		"implementation digest": func(a *FixAssignmentMaterial) { a.Lineage.ImplementationDigest = [32]byte{} },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
 			_, c, _ := conflictFixFixture(t, "isolated_fixer")
-			var node map[string]any
-			_ = json.Unmarshal(c.Request.Material.Node, &node)
-			command := node["ConflictRepair"].(map[string]any)["Command"].(map[string]any)
-			if field == "Digest" || field == "ProposalDigest" {
-				command[field] = [32]byte{}
-			} else {
-				command[field] = "forged"
-			}
-			c.Request.Material.Node, _ = json.Marshal(node)
-			if _, _, err := conflictFixAssignment(c.Request); err == nil {
-				t.Fatal("changed command admitted")
+			mutateConflictFixAssignment(t, &c, mutate)
+			if _, err := fixAssignment(c.Request); err == nil {
+				t.Fatal("unsafe generic conflict assignment admitted")
 			}
 		})
 	}
 }
 
-func assertConflictParkResume(t *testing.T, s *Store, c ConflictFixCommand, m RunManifest) {
+func mutateConflictFixAssignment(t *testing.T, c *FixCommand, mutate func(*FixAssignmentMaterial)) {
 	t.Helper()
-	ctx := context.Background()
-	var raw []byte
-	if err := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, m.ID).Scan(&raw); err != nil {
+	input := c.Request.Material.Inputs["assignment"]
+	var assignment FixAssignmentMaterial
+	if err := json.Unmarshal(input.Payload, &assignment); err != nil {
 		t.Fatal(err)
 	}
-	var parked LoopResult
-	if err := json.Unmarshal(raw, &parked); err != nil {
-		t.Fatal(err)
-	}
-	c.Fix.Request.ContinuationRun = c.Fix.Request.RunID
-	c.Fix.Request.RunID = "resumed-fix"
-	c.Fix.Request.Checkpoint, _ = json.Marshal(parked.Progress)
-	resumed, err := s.AdmitConflictFix(ctx, c)
+	mutate(&assignment)
+	raw, err := json.Marshal(assignment)
 	if err != nil {
-		t.Fatal("conflict park resume", err)
+		t.Fatal(err)
 	}
-	if resumed.Admission.Lane != m.Admission.Lane || !resumed.Admission.Fix.Resumed || resumed.Admission.Fix.PreviousRun != m.ID {
-		t.Fatal("lost repair checkpoint lineage")
-	}
+	input.Payload, input.Digest = raw, sha256.Sum256(raw)
+	c.Request.Material.Inputs["assignment"] = input
 }
 
 func TestConflictFixWorkspaceAndEffectFences(t *testing.T) {
+	ctx := context.Background()
 	candidate, port, implementation := candidateFixture(t, "conflict")
 	s, c, old, terminal := conflictGitAdmission(t, "original_implementer_resume", implementation, []byte(`{"proposal":"repair"}`))
 	c.Workspace, c.Lease = implementation.Worktree, port
-	bad := c
-	bad.Lease = WorktreeLeasePort{}
-	if _, err := s.AdmitConflictFix(context.Background(), bad); err == nil {
-		t.Fatal("missing current lease")
-	}
-	bad = c
-	bad.Workspace.Owner = "forged"
-	if _, err := s.AdmitConflictFix(context.Background(), bad); err == nil {
-		t.Fatal("forged ownership")
-	}
-	bad = c
-	bad.Fix.Crew = fixTestCrew(t, c.Fix.Crew, "reviewer")
-	if _, err := s.AdmitConflictFix(context.Background(), bad); err == nil {
+	badFix := c.Fix
+	badFix.Crew = fixTestCrew(t, c.Fix.Crew, "reviewer")
+	if _, err := s.AdmitFix(ctx, badFix); err == nil {
 		t.Fatal("reviewer became resolver")
 	}
-	if _, err := CaptureConflictImplementation(context.Background(), c, candidate.Workspace.BaseCommit); err == nil {
+
+	m, err := s.AdmitFix(ctx, c.Fix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := s.beginLoop(ctx, LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := &LoopOutput{Contract: "implementation_result", Summary: "resolved conflict", Reference: "implementation"}
+	if err = s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil {
+		t.Fatal("conflict source required Review corrections", err)
+	}
+	result.Run, result.ManifestDigest, result.Outcome, result.Output = m.ID, m.Digest, "completed", output
+	if err = s.saveLoop(ctx, &result); err != nil {
+		t.Fatal(err)
+	}
+	command := ImplementationCommand{Worktree: c.Workspace, Commit: implementation.Commit, SourceAgentRun: m.ID, Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-fix", Epoch: c.Fix.Request.Epoch}}
+	if _, err = s.CaptureFixImplementation(ctx, m, c.Workspace, command, WorktreeLeasePort{}); err == nil {
+		t.Fatal("missing current lease")
+	}
+	badWorkspace := c.Workspace
+	badWorkspace.Owner = "forged"
+	badCommand := command
+	badCommand.Worktree = badWorkspace
+	if _, err = s.CaptureFixImplementation(ctx, m, badWorkspace, badCommand, c.Lease); err == nil {
+		t.Fatal("forged ownership")
+	}
+	badManifest := m
+	badManifest.Digest[0]++
+	if _, err = s.CaptureFixImplementation(ctx, badManifest, c.Workspace, command, c.Lease); err == nil {
+		t.Fatal("stale Fix manifest captured implementation")
+	}
+	command.Commit = candidate.Workspace.BaseCommit
+	if _, err = s.CaptureFixImplementation(ctx, m, c.Workspace, command, c.Lease); err == nil {
 		t.Fatal("unrelated commit captured")
 	}
+
+	_, freshPort, implementation := candidateFixture(t, "conflict")
+	s, c, old, terminal = conflictGitAdmission(t, "original_implementer_resume", implementation, []byte(`{"proposal":"repair"}`))
+	c.Workspace, c.Lease = implementation.Worktree, freshPort
 	terminal.Budget.UnsettledEffects = []string{"unknown-repair-effect"}
 	raw, _ := json.Marshal(terminal)
 	if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AdmitConflictFix(context.Background(), c); err == nil {
+	if _, err := s.AdmitFix(ctx, c.Fix); err == nil {
 		t.Fatal("unknown predecessor effect discarded")
 	}
 }

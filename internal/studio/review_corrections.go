@@ -57,15 +57,15 @@ func (s *Store) validateCorrectionSubmission(ctx context.Context, lane LaneRef, 
 		return nil
 	}
 	q := *m.Admission.Origin.NodeRun
-	if _, _, err := conflictFixAssignment(q); err == nil {
+	a, err := fixAssignment(q)
+	if err != nil {
+		return err
+	}
+	if a.Conflict != nil {
 		if len(output.Dispositions) != 0 {
 			return findingCoverageError("conflict repair has no admitted Review finding set")
 		}
 		return nil
-	}
-	a, err := fixAssignment(q)
-	if err != nil {
-		return err
 	}
 	if validateFindingDispositions(a.Review, output.Dispositions) == nil {
 		return nil
@@ -77,6 +77,12 @@ func (s *Store) correctionEvidence(ctx context.Context, m RunManifest, a FixAssi
 	result, err := s.workSessionResult(ctx, m)
 	if err != nil {
 		return nil, err
+	}
+	if a.Conflict != nil {
+		if result.Output == nil || len(result.Output.Dispositions) != 0 {
+			return nil, ErrConflict
+		}
+		return nil, nil
 	}
 	if result.Output == nil || validateFindingDispositions(a.Review, result.Output.Dispositions) != nil {
 		return nil, ErrConflict

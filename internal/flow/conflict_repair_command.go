@@ -1,16 +1,14 @@
 package flow
 
-// ConflictRepairAction is a bounded Maestro request, never a dispatch or publish
-// grant. Flow must authenticate all bindings and persist an atomic receipt before
-// applying a repair through ApplyConflictRepair.
+// ConflictRepairAction is bounded advice inside a common Investigation plan,
+// never a dispatch or publish grant. Flow authenticates all bindings when the
+// common Investigation is applied.
 type ConflictRepairAction string
 
 const (
 	ConflictReprepare           ConflictRepairAction = "reprepare"
 	ConflictOriginalImplementer ConflictRepairAction = "original_implementer_resume"
 	ConflictIsolatedFixer       ConflictRepairAction = "isolated_fixer"
-	ConflictPark                ConflictRepairAction = "park"
-	ConflictUserDecision        ConflictRepairAction = "user_decision"
 )
 
 // ConflictFixAssignment reuses the existing Run/Lane selection and implementation

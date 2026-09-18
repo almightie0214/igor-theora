@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,7 +12,9 @@ import (
 func conflictFixture(t *testing.T, unknown bool) (Root, SettleCommand) {
 	t.Helper()
 	r := integrationRoot(t)
-	integrationReady(t, r, "p", "repo:refs/heads/main", 0)
+	b := integrationBundle("p", "repo:refs/heads/main", 0)
+	b.Tasks[0].Graph.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "conflict-investigation", MaxAnalyses: 3, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
+	integrationReadyBundle(t, r, b)
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "prepare"})
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
@@ -29,6 +32,30 @@ func conflictFixture(t *testing.T, unknown bool) (Root, SettleCommand) {
 		c.Class, c.EffectState = "effect_unknown", "unknown"
 	}
 	return r, c
+}
+
+func TestConflictInvestigationUsesCommonAnalysis(t *testing.T) {
+	r, c := conflictFixture(t, false)
+	settleConflict(t, r, c)
+	items, err := r.QueryInvestigations(t.Context(), c.Project)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	receipt, err := r.RequestInvestigation(t.Context(), InvestigationRequest{Project: c.Project, Source: c.RunID, CommandID: "investigate-conflict"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: items[0].Source.Goal, CommandID: "claim-conflict-investigation"})
+	if err != nil || claim.Request == nil || claim.Request.Node != receipt.Node {
+		t.Fatal(claim, err)
+	}
+	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
+	if err != nil || material.Node.Investigation == nil || material.Node.Investigation.Source.Conflict == nil {
+		t.Fatal("dedicated conflict analysis escaped common workflow", material, err)
+	}
+	if material.Node.Investigation.Source.Conflict.Identity != items[0].Source.Conflict.Identity {
+		t.Fatal("conflict evidence changed", material.Node.Investigation.Source.Conflict)
+	}
 }
 
 func settleConflict(t *testing.T, r Root, c SettleCommand) SettleReceipt {
@@ -51,66 +78,102 @@ func settleConflict(t *testing.T, r Root, c SettleCommand) SettleReceipt {
 	return out
 }
 
-func TestIntegrationConflictDurableNotification(t *testing.T) {
-	for _, unknown := range []bool{false, true} {
-		t.Run(map[bool]string{false: "settled", true: "unknown"}[unknown], func(t *testing.T) {
-			r, c := conflictFixture(t, unknown)
-			receipt := settleConflict(t, r, c)
-			generic, err := r.QueryInvestigations(t.Context(), "p")
-			if err != nil || len(generic) != 0 {
-				t.Fatal("conflict consumed by generic investigation", generic, err)
-			}
-			pending, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
-			if err != nil || len(pending) != 1 {
-				t.Fatal(pending, err)
-			}
-			n := pending[0]
-			if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
-				t.Fatal(n)
-			}
-			assertConflictPark(t, r, c, unknown)
-			r = reopenDevelopmentDatabase(t, r)
-			replay, err := r.SettleDevelopment(context.Background(), c, DevelopmentExpansionApplication{})
-			if err != nil || !reflect.DeepEqual(receipt, replay) {
-				t.Fatal(replay, err)
-			}
-			c.CommandID = "resend"
-			if _, err = r.Settle(context.Background(), c); err != nil {
-				t.Fatal(err)
-			}
-			again, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
-			if err != nil || !reflect.DeepEqual(pending, again) {
-				t.Fatal(again, err)
-			}
-			r = assertConflictAcknowledgmentReplay(t, r, n)
-			assertConflictPark(t, r, c, unknown)
-		})
-	}
+func TestIntegrationConflictCreatesCommonInvestigationAndReleasesSettledReservation(t *testing.T) {
+	assertCommonConflictSource(t, false)
 }
 
-func assertConflictAcknowledgmentReplay(t *testing.T, r Root, n IntegrationConflictNotification) Root {
-	t.Helper()
-	ctx := context.Background()
-	ack := AcknowledgeIntegrationConflictCommand{Project: "p", CommandID: "ack", Identity: n.Identity, Revision: n.Revision, Incident: "maestro-incident"}
-	first, err := r.AcknowledgeIntegrationConflict(ctx, ack)
+func TestIntegrationConflictUnknownEffectKeepsTargetProtected(t *testing.T) {
+	assertCommonConflictSource(t, true)
+}
+
+func TestConflictInvestigationParkReleasesSettledReservationWithoutSuccessor(t *testing.T) {
+	r, c := conflictFixture(t, false)
+	settleConflict(t, r, c)
+	items, err := r.QueryInvestigations(t.Context(), c.Project)
+	if err != nil || len(items) != 1 || items[0].Source.Conflict == nil {
+		t.Fatal(items, err)
+	}
+	source := items[0].Source
+	analysis, err := r.RequestInvestigation(t.Context(), InvestigationRequest{Project: c.Project, Source: source.Run, CommandID: "park-analysis"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: c.Project, Goal: source.Goal, CommandID: "park-analysis-claim"})
+	if err != nil || claim.Request == nil || claim.Request.Node != analysis.Node {
+		t.Fatal(claim, err)
+	}
+	plan := InvestigationPlan{Source: source.Run, ResultDigest: source.ResultDigest, ExpectedRevision: analysis.Revision, Guidance: "operator decision required"}
+	payload, _ := json.Marshal(struct {
+		Action        string
+		Investigation InvestigationPlan
+	}{"user_decision", plan})
+	result := successResult(*claim.Request)
+	result.CommandID, result.ResultID, result.Outcome = "park-analysis-result", "park-analysis-result", "analyzed"
+	result.Outputs = []ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: payload, Digest: sha256.Sum256(payload)}}
+	receipt, err := r.Settle(t.Context(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.QueryBundle(t.Context(), c.Project, source.Goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := r.ApplyInvestigation(t.Context(), InvestigationCommand{
+		Project: c.Project, CommandID: "park-conflict", Source: source.Run,
+		AnalysisRun: claim.Request.RunID, Artifact: receipt.Artifacts["repair_proposal"].ID, Digest: sha256.Sum256(payload),
+	})
+	if err != nil || decision.Resumed || decision.Action != "user_decision" {
+		t.Fatal(decision, err)
+	}
+	after, err := r.QueryBundle(t.Context(), c.Project, source.Goal, 0)
+	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
+		t.Fatal("non-resuming conflict plan created a successor graph", before.Tasks[0].Graph.Revision, after.Tasks[0].Graph.Revision, err)
+	}
+	state, err := r.QueryRuntime(t.Context(), c.Project, source.Goal)
+	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
+		t.Fatal("parked conflict source was completed", state, err)
+	}
+	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
+	if err != nil || len(queue) != 1 || queue[0].Reserved {
+		t.Fatal("settled conflict reservation was not released without a successor", queue, err)
+	}
+}
+
+func assertCommonConflictSource(t *testing.T, unknown bool) {
+	t.Helper()
+	r, c := conflictFixture(t, unknown)
+	receipt := settleConflict(t, r, c)
+	items, err := r.QueryInvestigations(t.Context(), "p")
+	if err != nil || len(items) != 1 || items[0].Source.Run != c.RunID || items[0].Source.Conflict == nil {
+		t.Fatal("common conflict investigation source", items, err)
+	}
+	n := *items[0].Source.Conflict
+	if n.RunID != c.RunID || n.Evidence.Head != strings.Repeat("a", 40) || n.Revision.Revision == 0 || n.IntegrationGitTargetKey != "repo:refs/heads/main" {
+		t.Fatal(n)
+	}
+	pending, err := r.QueryIntegrationConflicts(context.Background(), "p", true)
+	if err != nil || len(pending) != 0 {
+		t.Fatal("common source must be the sole current conflict consumer", pending, err)
+	}
+	all, err := r.QueryIntegrationConflicts(context.Background(), "p", false)
+	if err != nil || len(all) != 1 || all[0].Receipt == nil || all[0].Receipt.Incident != n.Identity {
+		t.Fatal("preserved conflict evidence/receipt", all, err)
+	}
+	assertConflictPark(t, r, c, unknown)
 	r = reopenDevelopmentDatabase(t, r)
-	ack.CommandID = "ack-resend"
-	got, err := r.AcknowledgeIntegrationConflict(ctx, ack)
-	if err != nil || !reflect.DeepEqual(first, got) {
-		t.Fatal(got, err)
+	replay, err := r.SettleDevelopment(context.Background(), c, DevelopmentExpansionApplication{})
+	if err != nil || !reflect.DeepEqual(receipt, replay) {
+		t.Fatal(replay, err)
 	}
-	again, err := r.QueryIntegrationConflicts(ctx, "p", true)
-	if err != nil || len(again) != 0 {
-		t.Fatal(again, err)
+	c.CommandID = "resend"
+	if _, err = r.Settle(context.Background(), c); err != nil {
+		t.Fatal(err)
 	}
-	all, err := r.QueryIntegrationConflicts(ctx, "p", false)
-	if err != nil || len(all) != 1 || all[0].Receipt == nil {
-		t.Fatal(all, err)
+	again, err := r.QueryInvestigations(t.Context(), "p")
+	if err != nil || len(again) != 1 || again[0].Source.ResultDigest != items[0].Source.ResultDigest {
+		t.Fatal("settlement replay duplicated common source", again, err)
 	}
-	return r
+	assertConflictPark(t, r, c, unknown)
 }
 
 func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {
@@ -121,7 +184,7 @@ func assertConflictPark(t *testing.T, r Root, c SettleCommand, unknown bool) {
 		t.Fatal(node, task, run, err)
 	}
 	queue, err := r.QueryIntegrationQueue(context.Background(), "repo:refs/heads/main")
-	if err != nil || len(queue) != 1 || !queue[0].Reserved {
+	if err != nil || len(queue) != 1 || queue[0].Reserved != unknown {
 		t.Fatal(queue, err)
 	}
 	var slots int

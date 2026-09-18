@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"testing"
 
@@ -11,62 +10,39 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func conflictResultAssignment(t *testing.T, r flow.Root, mode flow.ConflictRepairAction, implementation studio.ImplementationReference, previous string) flow.ConflictRepairReceipt {
-	t.Helper()
-	ctx := context.Background()
-	ns, err := r.QueryIntegrationConflicts(ctx, "project", false)
-	if err != nil || len(ns) != 1 {
-		t.Fatal(ns, err)
-	}
-	n := ns[0]
-	analysis, err := r.RequestConflictAnalysis(ctx, flow.RequestConflictAnalysisCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, CommandID: "analysis", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: n.Revision, Incident: "incident", BudgetReference: "budget"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := harnessClaim(t, r, "claim-analysis")
-	c := fakeResult(q)
-	c.Outcome = "analyzed"
-	raw := []byte(`{"proposal":"repair"}`)
-	c.Outputs = []flow.ArtifactOutput{{Port: "repair_proposal", Type: "repair_proposal", Payload: raw, Digest: sha256.Sum256(raw)}}
-	if _, err = r.Settle(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.QueryConflictAnalysis(ctx, n.Project, n.Identity)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ = json.Marshal(implementation)
-	repair := flow.ConflictRepairCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: "incident", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: analysis.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: n.Evidence.Head, AnalysisRun: out.AcceptedRun, ProposalArtifact: out.Proposal.Binding.ID, ProposalDigest: out.Proposal.Digest, PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Action: mode, Reason: "policy_authorized"}
-	// The retained implementation producer is the seed Run in this adapter fixture.
-	repair.Assignment = &flow.ConflictFixAssignment{Mode: flow.FixMode(mode), Lineage: flow.FixLineage{Project: string(n.Project), Goal: string(n.Goal), Task: string(n.Task), SourceRun: out.AcceptedRun, PreviousRun: "previous-studio", PreviousNodeRun: previous, FinalizationNodeRun: "finalization-run", ImplementationDigest: sha256.Sum256(raw)}}
-	raw, _ = json.Marshal(repair)
-	repair.Digest = sha256.Sum256(raw)
-	repair.CommandID = repair.Incident + "/repair/" + hex.EncodeToString(repair.Digest[:])
-	receipt, err := r.ApplyConflictRepair(ctx, repair)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return receipt
-}
-
 func conflictResultBundle() flow.GoalBundle {
 	b := fixSettlementBundle()
 	g := &b.Tasks[0].Graph
-	g.Nodes = append(g.Nodes[:1], g.Nodes[2:]...)
-	g.Development.Nodes = g.Development.Nodes[1:]
+	seed := g.Nodes[0].ID
+	var nodes []flow.Node
+	for _, node := range g.Nodes {
+		if node.ID != flow.NodeID(flow.DevelopmentFix) && node.ID != flow.NodeID(flow.DevelopmentFinalize) {
+			nodes = append(nodes, node)
+		}
+	}
+	g.Nodes = nodes
+	var bindings []flow.DevelopmentNodeBinding
+	for _, binding := range g.Development.Nodes {
+		if binding.Stage != flow.DevelopmentFix && binding.Stage != flow.DevelopmentFinalize {
+			bindings = append(bindings, binding)
+		}
+	}
+	g.Development.Nodes = bindings
 	var edges []flow.Edge
 	for _, e := range g.Edges {
-		if e.To == "fix" || (e.From == "fix" && e.Kind != flow.Consumes) {
+		if e.To == flow.NodeID(flow.DevelopmentFix) || e.From == flow.NodeID(flow.DevelopmentFix) || e.To == flow.NodeID(flow.DevelopmentFinalize) {
 			continue
 		}
-		if e.From == "fix" {
-			e.From = g.Nodes[0].ID
+		if e.From == flow.NodeID(flow.DevelopmentFinalize) && e.Kind == flow.Consumes && e.Output == "implementation" {
+			e.From, e.Output = seed, "implementation"
+		} else if e.From == flow.NodeID(flow.DevelopmentFinalize) {
+			continue
 		}
 		edges = append(edges, e)
 	}
 	g.Edges = edges
 	g.Development.IntegrationGitTargetKey = "repo:refs/heads/main"
-	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{ExecutorKey: "analysis", BudgetReference: "budget", MaxAnalyses: 1, Retry: flow.RetryPolicy{Revision: 1, OnExhausted: flow.ExhaustedPark}}
+	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "analysis", BudgetReference: "budget", MaxAnalyses: 1, Retry: flow.RetryPolicy{Revision: 1, OnExhausted: flow.ExhaustedPark}}
 	g.Development.ConflictRepair = &flow.ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictIsolatedFixer}}
 	return b
 }

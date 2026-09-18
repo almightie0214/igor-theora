@@ -7,13 +7,6 @@ import (
 	"errors"
 )
 
-type AcknowledgeIntegrationConflictCommand struct {
-	Project             ProjectKey
-	CommandID, Identity string
-	Revision            GraphRevision
-	Incident            string
-}
-
 // Receipt confirms durable consumer acceptance only. The incident is an opaque
 // Maestro-owned identity; it grants no NodeRun, effect, or repair authority.
 type IntegrationConflictReceipt struct {
@@ -61,49 +54,6 @@ func (r Root) QueryIntegrationConflicts(ctx context.Context, project ProjectKey,
 		out = append(out, n)
 	}
 	return out, rows.Err()
-}
-
-// AcknowledgeIntegrationConflict seals notification/revision/incident once,
-// together with its command receipt and audit event. Replays with a new command
-// return the same receipt; changed consumer identity or revision fails closed.
-func (r Root) AcknowledgeIntegrationConflict(ctx context.Context, c AcknowledgeIntegrationConflictCommand) (IntegrationConflictReceipt, error) {
-	var out IntegrationConflictReceipt
-	if r.store == nil {
-		return out, ErrRuntimeUnavailable
-	}
-	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
-		return out, err
-	}
-	if !validIntegrationKey(c.Identity) || !validIntegrationKey(c.Incident) {
-		return out, ErrInvalidResult
-	}
-	digest := commandDigest("integration_conflict_ack", c)
-	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &out)
-		if err != nil || found {
-			return err
-		}
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, "SELECT evidence FROM flow_integration_conflicts WHERE project=? AND identity=?", c.Project, c.Identity).Scan(&raw); err != nil {
-			return err
-		}
-		var n IntegrationConflictNotification
-		if err := json.Unmarshal(raw, &n); err != nil {
-			return err
-		}
-		if c.Revision != n.Revision {
-			return ErrRevisionConflict
-		}
-		out = IntegrationConflictReceipt{Identity: c.Identity, Revision: c.Revision, Incident: c.Incident}
-		if err := persistConflictReceipt(ctx, tx, out); err != nil {
-			return err
-		}
-		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Identity, n.RunID, digest, out)
-	})
-	if err != nil {
-		return IntegrationConflictReceipt{}, err
-	}
-	return out, nil
 }
 
 func persistConflictReceipt(ctx context.Context, tx *sql.Tx, want IntegrationConflictReceipt) error {

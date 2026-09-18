@@ -3,44 +3,35 @@ package flow
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"testing"
 )
 
-func TestConfirmedConflictRepairCompletesWithoutRewritingSource(t *testing.T) {
-	r, c := repairFixture(t, ConflictReprepare)
+func TestConfirmedCommonConflictRepairCompletesWithoutRewritingSource(t *testing.T) {
+	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
 	ctx := context.Background()
-	var sourceRun, stateBefore string
+	if decision, err := r.ApplyInvestigation(ctx, command); err != nil || !decision.Resumed {
+		t.Fatal(decision, err)
+	}
+	var stateBefore string
 	var resultBefore []byte
-	ns, err := r.QueryIntegrationConflicts(ctx, c.Project, false)
+	if err := r.store.db.QueryRow(`SELECT state,result FROM flow_runs WHERE project=? AND id=?`, source.Project, source.Run).Scan(&stateBefore, &resultBefore); err != nil {
+		t.Fatal(err)
+	}
+	confirmation := finishCommonConflictBranchForConfirmation(t, r, source.Project, source.Goal)
+	if _, err := r.ConfirmIntegration(ctx, confirmation); err != nil {
+		t.Fatal(err)
+	}
+	current, err := r.QueryRuntime(ctx, source.Project, source.Goal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceRun = ns[0].RunID
-	if err = r.store.db.QueryRow(`SELECT state,result FROM flow_runs WHERE project=? AND id=?`, c.Project, sourceRun).Scan(&stateBefore, &resultBefore); err != nil {
-		t.Fatal(err)
-	}
-	release := conflictReleaseCommand(t, r)
-	release.ExpectedRevision = c.ExpectedRevision
-	if _, err = r.SettleIntegrationReservation(ctx, release); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.ApplyConflictRepair(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	confirmation := finishRepairedBranchForConfirmation(t, r, c)
-	if _, err = r.ConfirmIntegration(ctx, confirmation); err != nil {
-		t.Fatal(err)
-	}
-	current, err := r.QueryRuntime(ctx, c.Project, c.Goal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current.Tasks[c.Task] != TaskSucceeded {
-		t.Fatalf("confirmed repair kept Task %s; source=%s", current.Tasks[c.Task], current.Snapshot.Nodes[ns[0].Node].State)
+	if current.Tasks[source.Task] != TaskSucceeded || current.Snapshot.Nodes[source.Conflict.Node].State != NodeSkipped {
+		t.Fatalf("confirmed common repair kept Task/source active: task=%s source=%s", current.Tasks[source.Task], current.Snapshot.Nodes[source.Conflict.Node].State)
 	}
 	var stateAfter string
 	var resultAfter []byte
-	if err = r.store.db.QueryRow(`SELECT state,result FROM flow_runs WHERE project=? AND id=?`, c.Project, sourceRun).Scan(&stateAfter, &resultAfter); err != nil {
+	if err = r.store.db.QueryRow(`SELECT state,result FROM flow_runs WHERE project=? AND id=?`, source.Project, source.Run).Scan(&stateAfter, &resultAfter); err != nil {
 		t.Fatal(err)
 	}
 	if stateAfter != stateBefore || !bytes.Equal(resultBefore, resultAfter) {
@@ -48,12 +39,12 @@ func TestConfirmedConflictRepairCompletesWithoutRewritingSource(t *testing.T) {
 	}
 }
 
-func finishRepairedBranchForConfirmation(t *testing.T, r Root, c ConflictRepairCommand) ConfirmIntegrationCommand {
+func finishCommonConflictBranchForConfirmation(t *testing.T, r Root, project ProjectKey, goal GoalID) ConfirmIntegrationCommand {
 	t.Helper()
 	ctx := context.Background()
 	var candidate IntegrationCandidateEvidence
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
-		claimed, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "complete-" + string(stage)})
+		claimed, err := r.Claim(ctx, ClaimCommand{Project: project, Goal: goal, CommandID: "complete-common-" + string(stage)})
 		if err != nil || claimed.Request == nil {
 			t.Fatal(claimed, err)
 		}
@@ -66,33 +57,28 @@ func finishRepairedBranchForConfirmation(t *testing.T, r Root, c ConflictRepairC
 			candidate = receipt.Readiness.Command.Candidate
 		}
 	}
-	claimed, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "complete-publish"})
+	claimed, err := r.Claim(ctx, ClaimCommand{Project: project, Goal: goal, CommandID: "complete-common-publish"})
 	if err != nil || claimed.Request == nil {
 		t.Fatal(claimed, err)
 	}
-	return admitConfirmationFixture(t, r, AdmitIntegrationCommand{CommandID: "complete-intent", Request: *claimed.Request, Candidate: candidate})
+	return admitConfirmationFixture(t, r, AdmitIntegrationCommand{CommandID: "complete-common-intent", Request: *claimed.Request, Candidate: candidate})
 }
 
-func TestConfirmedConflictSourceRejectsUnsafeOrUnrelatedHistory(t *testing.T) {
-	r, c := repairFixture(t, ConflictReprepare)
-	receipt, err := r.ApplyConflictRepair(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
+func TestConfirmedCommonConflictSourceRequiresExactActionTargetAndEffects(t *testing.T) {
+	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
+	if decision, err := r.ApplyInvestigation(context.Background(), command); err != nil || !decision.Resumed {
+		t.Fatal(decision, err)
 	}
-	ns, err := r.QueryIntegrationConflicts(context.Background(), c.Project, false)
-	if err != nil {
-		t.Fatal(err)
+	b := mustQueryBundle(t, r, source.Project, source.Goal)
+	g := lineageTask(b, source.Task).Graph
+	authority := commonConflictAuthorityForTest(t, r, g)
+	publish, ok := commonConflictSuccessorPublish(g, authority)
+	if !ok {
+		t.Fatal("common successor publication lineage missing")
 	}
-	b, err := r.QueryBundle(context.Background(), c.Project, c.Goal, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := lineageTask(b, c.Task).Graph
-	publish, _ := developmentBinding(g, receipt.Nodes[len(receipt.Nodes)-1])
-	item := confirmedConflictSource{source: ns[0], repair: receipt}
-	original := DevelopmentExpansionNode{ID: ns[0].Node, Stage: DevelopmentPrepare, Round: 1, BranchID: publish.BranchID, State: NodeParked, RunID: ns[0].RunID, EffectState: "settled"}
-	if !confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, item) {
-		t.Fatal("valid source proof rejected")
+	original := DevelopmentExpansionNode{ID: source.Conflict.Node, Stage: DevelopmentPrepare, Round: 1, BranchID: publish.BranchID, State: NodeParked, RunID: source.Run, EffectState: "settled"}
+	if !confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, authority) {
+		t.Fatal("valid common source proof rejected")
 	}
 	for name, change := range map[string]func(*DevelopmentExpansionNode){
 		"unknown effect": func(n *DevelopmentExpansionNode) { n.EffectState = "unknown" },
@@ -103,9 +89,109 @@ func TestConfirmedConflictSourceRejectsUnsafeOrUnrelatedHistory(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			n := original
 			change(&n)
-			if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{n}}, publish, item) {
+			if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{n}}, publish, authority) {
 				t.Fatal("unsafe history retired")
 			}
 		})
 	}
+	badAction := authority
+	badAction.Action = ConflictOriginalImplementer
+	if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, badAction) {
+		t.Fatal("unproved conflict action retired source")
+	}
+	badTarget := authority
+	conflict := *badTarget.Source.Conflict
+	conflict.IntegrationGitTargetKey = "foreign-target"
+	badTarget.Source.Conflict = &conflict
+	if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, badTarget) {
+		t.Fatal("foreign target retired source")
+	}
+}
+
+func TestConfirmedCommonConflictFixActionsRequireTheirTriageLineage(t *testing.T) {
+	for _, action := range []ConflictRepairAction{ConflictOriginalImplementer, ConflictIsolatedFixer} {
+		t.Run(string(action), func(t *testing.T) {
+			r, command, source, _ := acceptedCommonConflictInvestigation(t, action, []ConflictRepairAction{action})
+			if decision, err := r.ApplyInvestigation(context.Background(), command); err != nil || !decision.Resumed {
+				t.Fatal(decision, err)
+			}
+			b := mustQueryBundle(t, r, source.Project, source.Goal)
+			g := lineageTask(b, source.Task).Graph
+			authority := commonConflictAuthorityForTest(t, r, g)
+			publish, ok := commonConflictSuccessorPublish(g, authority)
+			if !ok {
+				t.Fatal("accepted conflict Fix has no authenticated successor lineage", action)
+			}
+			original := DevelopmentExpansionNode{ID: source.Conflict.Node, Stage: DevelopmentPrepare, Round: 1, BranchID: publish.BranchID, State: NodeParked, RunID: source.Run, EffectState: "settled"}
+			if !confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, authority) {
+				t.Fatal("accepted conflict Fix lineage rejected", action)
+			}
+			forged := authority
+			if action == ConflictOriginalImplementer {
+				forged.Action = ConflictIsolatedFixer
+			} else {
+				forged.Action = ConflictOriginalImplementer
+			}
+			if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, forged) {
+				t.Fatal("different Fix action reused successor lineage", forged.Action)
+			}
+		})
+	}
+}
+
+func TestConfirmedCommonConflictSourceKeepsParkedSourceWithPendingEffects(t *testing.T) {
+	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
+	ctx := context.Background()
+	if decision, err := r.ApplyInvestigation(ctx, command); err != nil || !decision.Resumed {
+		t.Fatal(decision, err)
+	}
+	confirmation := finishCommonConflictBranchForConfirmation(t, r, source.Project, source.Goal)
+	var epoch int64
+	var token string
+	if err := r.store.db.QueryRow(`SELECT epoch,claim_token FROM flow_runs WHERE project=? AND id=?`, source.Project, source.Run).Scan(&epoch, &token); err != nil {
+		t.Fatal(err)
+	}
+	var slot int
+	if err := r.store.db.QueryRow(`SELECT COALESCE(max(slot),0)+1 FROM flow_slots`).Scan(&slot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec(`INSERT INTO flow_slots(slot,project,run_id,epoch,claim_token,state,lease_duration_ns,lease_observed_utc) VALUES(?,?,?,?,?,'quarantined',1,'2026-09-18T00:00:00Z')`, slot, source.Project, source.Run, epoch, token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ConfirmIntegration(ctx, confirmation); err != nil {
+		t.Fatal(err)
+	}
+	current, err := r.QueryRuntime(ctx, source.Project, source.Goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Snapshot.Nodes[source.Conflict.Node].State != NodeParked {
+		t.Fatal("pending source effect was retired", current.Snapshot.Nodes[source.Conflict.Node].State)
+	}
+}
+
+func commonConflictAuthorityForTest(t *testing.T, r Root, g ExecutionGraph) commonConflictAuthority {
+	t.Helper()
+	var out commonConflictAuthority
+	err := r.store.write(context.Background(), func(tx *sql.Tx) error {
+		for _, node := range g.Nodes {
+			if node.Investigation == nil || node.Investigation.Source.Conflict == nil {
+				continue
+			}
+			var found bool
+			var err error
+			out, found, err = acceptedCommonConflictAuthority(context.Background(), tx, g, node.ID)
+			if err != nil {
+				return err
+			}
+			if found {
+				return nil
+			}
+		}
+		return ErrNotFound
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
