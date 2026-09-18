@@ -96,6 +96,9 @@ func validateExecutionOperationResult(source ExecutionOperationSource, receipt [
 	if result.Class != "success" || result.EffectState != "settled" {
 		return ErrInvalidResult
 	}
+	if source.Stage == DevelopmentGate && result.Outcome != string(DevelopmentGatePassed) {
+		return ErrResumeDenied
+	}
 	if err := validateSettlement(result, source.Material.Node); err != nil {
 		return err
 	}
@@ -129,6 +132,8 @@ func executionOperationProducesResult(id string, stage DevelopmentStage) bool {
 		return stage == DevelopmentFinalize
 	case "prepare":
 		return stage == DevelopmentPrepare
+	case "gate":
+		return stage == DevelopmentGate
 	case "seal-submission":
 		return stage == DevelopmentImplement || stage == DevelopmentFix
 	default:

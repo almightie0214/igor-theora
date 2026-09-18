@@ -46,7 +46,19 @@ func (a *agentRuntime) reconcileGateOperation(ctx context.Context, source flow.E
 	if err != nil || observed.Receipt == nil || !observed.EffectsSettled {
 		return err
 	}
+	if observed.Receipt.Outcome == studio.StructuralGatePass {
+		return a.acceptPassedGateResult(ctx, source, b, observed)
+	}
 	return a.confirmOwnerOperation(ctx, source, observed.Reference.Digest)
+}
+
+func (a *agentRuntime) acceptPassedGateResult(ctx context.Context, source flow.ExecutionOperationSource, b AgentBinding, observed studio.GateOperationObservation) error {
+	result, err := developmentGateResult(source.Request, b, observed.Reference, *observed.Receipt)
+	if err != nil {
+		return err
+	}
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Reference.Digest, result)
+	return err
 }
 
 // Receipt replay precedes process approval and operation reservation. It does
@@ -107,6 +119,9 @@ func (a *agentRuntime) consumeStoppedGate(ctx context.Context, source flow.Owner
 		observed, err := studio.ObserveGateOperation(ctx, command)
 		if err != nil || observed.Receipt == nil || !observed.EffectsSettled {
 			return err
+		}
+		if observed.Receipt.Outcome == studio.StructuralGatePass {
+			return a.acceptPassedGateResult(ctx, op, b, observed)
 		}
 		if err = a.confirmOwnerOperation(ctx, op, observed.Reference.Digest); err != nil {
 			return err

@@ -13,6 +13,7 @@ import { testTaskBrowser } from './test-task-browser.mjs';
 import { testGraphBrowser } from './test-graph-browser.mjs';
 import { testScopeBrowser } from './test-scope-browser.mjs';
 import { testRunBrowser } from './test-run-browser.mjs';
+import { testExecutionWakeBrowser } from './test-execution-wake-browser.mjs';
 import { testRunReaderBrowser } from './test-run-reader-browser.mjs';
 import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
 import { testSettingsBrowser } from './test-settings-browser.mjs';
@@ -53,6 +54,7 @@ await once(server, 'listening');
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = spawn(process.env.BROWSER_PATH, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 const exited = once(browser, 'exit');
+console.log(`Browser fixture started: pid=${browser.pid} profile=${profile}`);
 let ws;
 let nextId = 0;
 const pending = new Map();
@@ -112,6 +114,7 @@ try {
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testExecutionWakeBrowser(evaluate, command, scratch);
     await testRunBrowser(evaluate, command);
     await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
@@ -225,6 +228,7 @@ try {
   await evaluate('sessionStorage.clear()');
   await testScopeBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');
+  await testExecutionWakeBrowser(evaluate, command, scratch);
   await testRunBrowser(evaluate, command);
   await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
@@ -272,7 +276,8 @@ try {
     await command('Browser.close').catch(() => {});
     ws.close();
   } else browser.kill();
-  await exited;
+  const [code, signal] = await exited;
+  console.log(`Browser fixture closed: pid=${browser.pid} code=${code} signal=${signal}`);
   for (const request of pending.values()) clearTimeout(request.timer);
   server.close();
   await once(server, 'close');

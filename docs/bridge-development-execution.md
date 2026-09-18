@@ -58,12 +58,17 @@ Git 복구 중에는 기존 Task 자원과 source operation 예약을 유지한�
 workspace를 확인하며 새 할당을 만들지 않는다. 당시 workspace operation이 이미 settled여도
 현재 Run의 quarantine과 admission 부재를 확인한 뒤에만 정산한다. Fix의 retained workspace도
 원 assignment/allocation을 확인하며 같은 operation ID를 직접 재실행해 보호를 우회하지 않는다.
+모델 admission 전 취소도 원 unknown 결과의 `Reason: cancelled`로 보존한다. 취소된
+workspace의 새 Git 효과와 새 Run을 여는 정산은 현재 Task의 명시적 실행 요청을 요구한다.
+원 allocation receipt가 존재하거나 project wake·unpause가 발생한 것만으로 재개하지 않는다.
 Pause·scope·budget·target 통합 fence는 계속 적용된다. `ReconcileWorkspaceOperation`의
 실제 효과 직전 기존 Flow recovery lease와 현재 Crew를 다시 검사한다. 완료 receipt 조회와
 새 mutation의 허가를 혼동하지 않는다. Git 완료 후 Flow commit 실패도 기존 reservation을
 남긴 채 같은 owner receipt로 정산한다. 별도 복구 DB, clone, migration은 없다.
 이후 Graph effect 조회와 통합 자원 정산도 원 result digest에 일치하는 확인 receipt를
 참조한다. 정산된 과거 할당을 다시 unknown으로 누적하거나 빈 자원을 no-effect로 추정하지 않는다.
+원 Agent의 권한 철회·역할 변경은 그 operation의 보호를 유지하는 거절이다. 저장소 조회나
+원본 손상 오류와 구분하며, 이 거절만으로 독립 Agent·Task의 정상 admission까지 중단하지 않는다.
 
 ## Publish와 재개
 
@@ -73,7 +78,7 @@ Staging 중 H 변경은 아직 ref writer를 호출하지 않은 Studio executor
 
 Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 게시 intent의 응답 유실·reopen은 [기존 admission의 publication 확인](../internal/bridge/development_publication_recovery.go)이 원 intent와 pinned target으로 read-only reconciliation을 수행한다. 사용자가 별도 intent ID를 골라 단계 API를 호출하지 않는다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review의 외부 근거 조회 실패는 성공 정산 전에 반환하며 readiness 저장 실패는 Review 정산까지 rollback한다. Review commit 이후에는 재시작한 session의 기존 admission loop가 준비된 Publish를 이어받고 Review를 다시 실행하지 않는다. 미정산 실행 복구를 이 readiness로 우회하지 않는다.
 
-Gate의 이미 완료된 receipt는 현재 approval·process 재실행 전에 원 identity로 회수한다. 결과가 실패인 검사를 새로 실행하려면 [정식 Task 실행 요청](development-session.md)이 필요하다. Flow `ContinueOwnerGate`는 원 구현을 보존한 새 Prepare/Gate/Review/Publish를 같은 semantic round에 등록한다. 원 Gate 결과를 고치거나 `MaxRounds`·budget을 확대하지 않으며, 취소된 원 Run은 그대로 남는다. Bridge는 원 owner 증명을 연결하고 다음 단계와 재개 수락은 Flow가 결정한다.
+Gate의 이미 완료된 receipt는 현재 approval·process 재실행 전에 원 identity로 회수한다. 실제 pass 뒤 Flow 정산이 유실되어 원 Run에 unknown 중단 결과가 남은 경우에도 `AcceptExecutionOperationResult`가 그 결과를 보존한 별도 owner acceptance로 원 producer의 Gate Artifact와 후속 Review를 연결한다. 검사를 재실행하거나 실패 receipt를 pass로 바꾸지 않는다. 결과가 실패인 검사를 새로 실행하려면 [정식 Task 실행 요청](development-session.md)이 필요하다. Flow `ContinueOwnerGate`는 원 구현을 보존한 새 Prepare/Gate/Review/Publish를 같은 semantic round에 등록한다. 원 Gate 결과를 고치거나 `MaxRounds`·budget을 확대하지 않으며, 취소된 원 Run은 그대로 남는다. Bridge는 원 owner 증명을 연결하고 다음 단계와 재개 수락은 Flow가 결정한다.
 
 ## 검증
 

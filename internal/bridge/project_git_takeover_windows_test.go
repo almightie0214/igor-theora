@@ -159,15 +159,15 @@ func TestProjectFinalizationSuspendedReceiptAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
-	accepted := waitProductStoppedGitResult(t, f, source)
-	assertProductStoppedGitAcceptance(t, source, owner.Digest, accepted)
+	accepted := waitProductStoppedOwnerResult(t, f, source)
+	assertProductStoppedOwnerAcceptance(t, source, owner.Digest, accepted)
 	waitProductCompletion(t, f, f.bundle)
 	assertProductStoppedGitHistory(t, f, source, originalClaim)
 	assertConflictTakeoverEvidence(t, f, q.RunID, before)
 	t.Log("suspended finalizer receipt accepted once through ordinary wake; original result/token/epoch preserved, no new claim, one producer Artifact and unchanged source usage")
 }
 
-func assertProductStoppedGitAcceptance(t *testing.T, source flow.ExecutionOperationSource, receipt [32]byte, accepted flow.ExecutionOperationResultReceipt) {
+func assertProductStoppedOwnerAcceptance(t *testing.T, source flow.ExecutionOperationSource, receipt [32]byte, accepted flow.ExecutionOperationResultReceipt) {
 	t.Helper()
 	q := source.Request
 	if accepted.Source.RunState != "suspended" || !reflect.DeepEqual(accepted.Source.Request, q) || !bytes.Equal(accepted.Source.Result, source.Result) || accepted.Source.ResultDigest != source.ResultDigest || accepted.Receipt != receipt || accepted.Result.Class != "success" || accepted.Settlement.RunID != q.RunID || len(accepted.Settlement.Artifacts) != 1 {
@@ -200,7 +200,7 @@ func assertProductStoppedGitAccounting(t *testing.T, f *sessionFixture, q flow.E
 	}
 }
 
-func waitProductStoppedGitResult(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource) flow.ExecutionOperationResultReceipt {
+func waitProductStoppedOwnerResult(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource) flow.ExecutionOperationResultReceipt {
 	t.Helper()
 	q := source.Request
 	deadline := time.Now().Add(15 * time.Second)
@@ -220,7 +220,7 @@ func waitProductStoppedGitResult(t *testing.T, f *sessionFixture, source flow.Ex
 		time.Sleep(20 * time.Millisecond)
 	}
 	logProductCompletionDiagnostics(t, f, f.bundle)
-	t.Fatal("ordinary wake did not accept the original suspended finalizer owner result")
+	t.Fatal("ordinary wake did not accept the original suspended owner result")
 	return flow.ExecutionOperationResultReceipt{}
 }
 

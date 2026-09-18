@@ -47,7 +47,11 @@ func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project
 // These owner decisions retain their original operation/resource protection.
 // They must not turn a blocked checkout into a project-wide dispatch outage.
 func ownerOperationBlocked(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	return errors.Is(err, studio.ErrConflict) || errors.Is(err, studio.ErrGitOwnerUnknown) || errors.Is(err, os.ErrNotExist) ||
+		errors.Is(err, studio.ErrProcessAuthority) ||
 		errors.Is(err, flow.ErrStaleRun) || errors.Is(err, flow.ErrOperationOwnerActive) ||
 		errors.Is(err, flow.ErrOperationProtected) || errors.Is(err, flow.ErrExecutionResumeBlocked) ||
 		errors.Is(err, flow.ErrResumeDenied) || errors.Is(err, flow.ErrIntegrationReconciliationRequired)

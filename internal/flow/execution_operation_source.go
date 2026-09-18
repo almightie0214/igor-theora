@@ -139,6 +139,11 @@ func validateExecutionOperationRecovery(ctx context.Context, tx *sql.Tx, source 
 	if err := validateOperationRecoveryAdmission(ctx, tx, q); err != nil {
 		return err
 	}
+	if source.Operation.ID == "workspace" {
+		if err := requireWorkspaceResumeIntent(ctx, tx, q); err != nil {
+			return err
+		}
+	}
 	return validateOperationRecoveryResources(ctx, tx, source)
 }
 

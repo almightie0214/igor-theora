@@ -62,7 +62,7 @@ func workspaceFixFixture(t *testing.T) (Root, ExecutionRequest) {
 	return r, claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "workspace-fix", Resources: resources})
 }
 
-func stopWorkspaceOperation(t *testing.T, r Root, q ExecutionRequest) (ExecutionOperationSource, WorkspaceOperationReceipt) {
+func stopWorkspaceOperation(t *testing.T, r Root, q ExecutionRequest, reason string) (ExecutionOperationSource, WorkspaceOperationReceipt) {
 	t.Helper()
 	if ok, err := r.ReserveExecutionOperation(t.Context(), q, "workspace", "workspace-repository"); !ok || err != nil {
 		t.Fatal(ok, err)
@@ -72,6 +72,7 @@ func stopWorkspaceOperation(t *testing.T, r Root, q ExecutionRequest) (Execution
 	}
 	result := successResult(q)
 	result.CommandID, result.ResultID = "workspace-owner-stop", "workspace-owner-stop"
+	result.Reason = reason
 	result.Class, result.EffectState, result.Outputs = "effect_unknown", "unknown", nil
 	if _, err := r.Settle(t.Context(), result); err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestWorkspaceOperationOwnerSelectsStoppedImplementAndFixRecovery(t *testing
 				fixture = workspaceFixFixture
 			}
 			r, q := fixture(t)
-			source, receipt := stopWorkspaceOperation(t, r, q)
+			source, receipt := stopWorkspaceOperation(t, r, q, "")
 			workspace, err := r.ReadWorkspaceRecoverySource(t.Context(), q.Project, q.RunID)
 			if err != nil || workspace.Stage != stage {
 				t.Fatal(workspace, err)
@@ -134,7 +135,7 @@ func assertRecoveredWorkspaceNextRun(t *testing.T, r Root, source ExecutionOpera
 
 func TestWorkspaceOperationAcceptanceRollsBackAllReceiptsAndEligibility(t *testing.T) {
 	r, q := workspaceImplementFixture(t)
-	source, receipt := stopWorkspaceOperation(t, r, q)
+	source, receipt := stopWorkspaceOperation(t, r, q, "")
 	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_workspace_accept BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'workspace-operation-%' BEGIN SELECT RAISE(ABORT,'owner receipt write failed'); END`); err != nil {
 		t.Fatal(err)
 	}

@@ -23,8 +23,19 @@ func TestExecutionOperationResultConflictEntersCommonInvestigationWithOriginalFa
 	r, q := ownerPrepareFixture(t)
 	source := stoppedOwnerResult(t, r, q, "prepare", false)
 	result := recoveredConflictResult(t, q)
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("owner conflict confirmation")), result); err != nil {
+	var original []byte
+	if err := r.store.db.QueryRow(`SELECT evidence FROM flow_investigations WHERE project=? AND source=?`, q.Project, q.RunID).Scan(&original); err != nil {
 		t.Fatal(err)
+	}
+	var priorArchives int
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_events WHERE project=? AND run_id=? AND evidence=?`, q.Project, q.RunID, original).Scan(&priorArchives); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("owner conflict confirmation")), result); err != nil {
+			t.Fatal(err)
+		}
+		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_events WHERE project=? AND run_id=? AND evidence=?`, q.Project, q.RunID, original), priorArchives+1, "original Investigation evidence was changed or archived twice")
 	}
 	assertOriginalConflictFailure(t, r, source)
 	queue, err := r.QueryIntegrationQueue(t.Context(), q.Integration.IntegrationGitTargetKey)

@@ -109,7 +109,9 @@ func (a *agentRuntime) validateOperationCrew(ctx context.Context, source flow.Ex
 	}
 	request, err := crew.WorkRequest(current, role, assigned)
 	if err != nil {
-		return err
+		// QueryCurrent validated the stored configuration. This pure selection
+		// can reject a removed employee or changed Role without a store failure.
+		return errors.Join(studio.ErrProcessAuthority, err)
 	}
 	snapshot, err := a.root.crew.Resolve(ctx, request)
 	if err != nil {
