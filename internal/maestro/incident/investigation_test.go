@@ -77,6 +77,30 @@ func TestInvestigationWaitProjectsExistingOwner(t *testing.T) {
 		t.Fatal("unsafe recursive recovery", peer)
 	}
 }
+
+func TestInvestigationHistoricalUserDecisionDoesNotStartAnalysis(t *testing.T) {
+	store, err := OpenProcessStore(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	peer := &investigationPeer{}
+	item := flow.InvestigationQuery{
+		Source:   flow.InvestigationSource{Project: "p", Goal: "g", Task: "t", Run: "source", Incident: "source"},
+		Decision: &flow.InvestigationDecision{Action: "user_decision", Reason: "historical workspace identity unavailable"},
+	}
+	if err = store.Incidents.reconcileInvestigation(t.Context(), peer, item); err != nil {
+		t.Fatal(err)
+	}
+	if peer.requests != 0 || peer.deliveries != 0 {
+		t.Fatal("historical prerequisite projection started recovery work", peer)
+	}
+	observations, err := store.Incidents.QueryProject(t.Context(), "p")
+	if err != nil || len(observations) != 1 || observations[0].State != "waiting_for_user" || observations[0].NextOwner != "operator" {
+		t.Fatal(observations, err)
+	}
+}
+
 func (p *investigationPeer) ReplanInvestigation(context.Context, flow.ReplanInvestigationCommand) (flow.InvestigationReceipt, error) {
 	return flow.InvestigationReceipt{}, errors.New("unexpected replan")
 }

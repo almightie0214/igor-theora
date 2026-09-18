@@ -26,6 +26,18 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 		if e != nil {
 			return e
 		}
+		if item.Decision != nil {
+			return ErrInvestigation
+		}
+		var linked int
+		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_investigations WHERE project=? AND source=?`, c.Project, c.Source).Scan(&linked); e != nil {
+			return e
+		}
+		if linked == 0 {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO flow_investigations(project,source,evidence) VALUES(?,?,?)`, c.Project, c.Source, canonicalJSON(item.Source)); e != nil {
+				return e
+			}
+		}
 		if item.Analysis != nil {
 			out = *item.Analysis
 		} else {
@@ -46,7 +58,18 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 }
 
 func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource, b GoalBundle, g ExecutionGraph) error {
-	if g.Development == nil || g.Development.ConflictAnalysis == nil || !g.Development.ConflictAnalysis.InvestigateStops || TaskIntentDigest(b, lineageTask(b, n.Task)) != n.Intent {
+	if g.Development == nil || g.Development.ConflictAnalysis == nil || TaskIntentDigest(b, lineageTask(b, n.Task)) != n.Intent {
+		return ErrInvestigation
+	}
+	allowed := g.Development.ConflictAnalysis.InvestigateStops
+	if !allowed && g.Development.ConflictRepair != nil && g.Development.ConflictRepair.PrerequisiteRecovery {
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_prerequisites WHERE project=? AND source=?`, n.Project, n.Run).Scan(&count); err != nil {
+			return err
+		}
+		allowed = count == 1
+	}
+	if !allowed {
 		return ErrInvestigation
 	}
 	scope, _, reason, err := scopeClaimAdmission(ctx, tx, n.Project)

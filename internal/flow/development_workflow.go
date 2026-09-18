@@ -23,6 +23,26 @@ type DevelopmentPrepareEvidence struct {
 	ConflictEvidence *IntegrationConflictEvidence `json:",omitempty"`
 }
 
+// DevelopmentFinalizationEvidence is normalized trusted executor evidence.
+// Flow owns the workflow-specific output shape; Bridge only authenticates and
+// converts the Studio receipt into these opaque immutable values.
+type DevelopmentFinalizationEvidence struct {
+	Implementation   DevelopmentImplementationReference
+	Result           string
+	SubmissionDigest [32]byte
+}
+
+type DevelopmentImplementationReference struct {
+	Object string
+	Digest [32]byte
+}
+
+type prerequisiteResolution struct {
+	Implementation   DevelopmentImplementationReference
+	Result           string
+	SubmissionDigest [32]byte
+}
+
 // CompleteDevelopmentSubmissionResult accepts the Studio-sealed model submission.
 // It is not an implementation Artifact; only the deterministic finalizer emits one.
 func CompleteDevelopmentSubmissionResult(base SettleCommand, q ExecutionRequest, stage DevelopmentStage, value any) (SettleCommand, error) {
@@ -35,7 +55,21 @@ func CompleteDevelopmentSubmissionResult(base SettleCommand, q ExecutionRequest,
 	return completeDevelopmentResult(base, q, stage, DevelopmentSubmitted, value)
 }
 
-func CompleteDevelopmentFinalizationResult(base SettleCommand, q ExecutionRequest, value any) (SettleCommand, error) {
+func CompleteDevelopmentFinalizationResult(base SettleCommand, q ExecutionRequest, node Node, evidence DevelopmentFinalizationEvidence) (SettleCommand, error) {
+	if blank(evidence.Implementation.Object) || evidence.Implementation.Digest == [32]byte{} {
+		return base, ErrInvalidResult
+	}
+	var value any = evidence.Implementation
+	if node.PrerequisiteWork != nil {
+		if blank(evidence.Result) || evidence.SubmissionDigest == [32]byte{} {
+			return base, ErrInvalidResult
+		}
+		value = prerequisiteResolution{
+			Implementation:   evidence.Implementation,
+			Result:           evidence.Result,
+			SubmissionDigest: evidence.SubmissionDigest,
+		}
+	}
 	return completeDevelopmentResult(base, q, DevelopmentFinalize, DevelopmentFinalized, value)
 }
 

@@ -13,37 +13,99 @@ var investigationProposalSchema = []submissionField{
 	{"ResumeCondition", "exact input predicate object"}, {"Evidence", "non-empty array of artifact IDs"},
 }
 
+var prerequisiteInvestigationSchema = []submissionField{
+	{"Source", "non-empty string"}, {"ResultDigest", "source result digest"},
+	{"ExpectedRevision", "revision object"}, {"Guidance", "non-empty string"},
+	{"Evidence", "non-empty array of artifact IDs"}, {"Prerequisite", "prerequisite plan object"},
+}
+
+var investigationPrerequisiteSchema = []submissionField{
+	{"Reason", "non-empty string"}, {"Work", "non-empty string"}, {"Result", "non-empty string"},
+	{"Role", "non-empty string"}, {"Input", "non-empty string"}, {"Output", "non-empty string"},
+}
+
 func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMessage) error {
 	if err := validateSubmissionFields(fields, "$", investigationEnvelopeSchema); err != nil {
 		return err
 	}
-	var action string
-	if json.Unmarshal(fields["action"], &action) != nil || (action != "continue_work" && action != "observe" && action != "user_decision") {
-		return invalidSubmission("$.action", "continue_work, observe, or user_decision", "unsupported investigation action")
-	}
-	var m map[string]json.RawMessage
-	if strictNativeJSON(fields["investigation"], &m) != nil {
-		return invalidSubmission("$.investigation", "one object", "invalid investigation")
-	}
-	if err := validateSubmissionFields(m, "$.investigation", investigationProposalSchema); err != nil {
+	if err := validateInvestigationAction(fields["action"]); err != nil {
 		return err
 	}
+	m, prerequisite, err := investigationSubmissionBody(fields["investigation"])
+	if err != nil {
+		return err
+	}
+	var action string
+	_ = json.Unmarshal(fields["action"], &action)
+	if prerequisite && action != "continue_work" {
+		return invalidSubmission("$.action", "continue_work when investigation.Prerequisite is present", "prerequisite investigation cannot use a non-continuation action")
+	}
+	if err = validateInvestigationCore(m); err != nil {
+		return err
+	}
+	if prerequisite {
+		err = validateInvestigationPrerequisite(m["Prerequisite"])
+	} else {
+		err = validateInvestigationCondition(m["ResumeCondition"])
+	}
+	if err != nil {
+		return err
+	}
+	if err = validateSubmissionRevision(m["ExpectedRevision"], "$.investigation.ExpectedRevision"); err != nil {
+		return err
+	}
+	return validateMergeBases(m["Evidence"])
+}
+
+func validateInvestigationAction(raw json.RawMessage) error {
+	var action string
+	if json.Unmarshal(raw, &action) != nil || (action != "continue_work" && action != "observe" && action != "user_decision") {
+		return invalidSubmission("$.action", "continue_work, observe, or user_decision", "unsupported investigation action")
+	}
+	return nil
+}
+
+func investigationSubmissionBody(raw json.RawMessage) (map[string]json.RawMessage, bool, error) {
+	var m map[string]json.RawMessage
+	if strictNativeJSON(raw, &m) != nil {
+		return nil, false, invalidSubmission("$.investigation", "one object", "invalid investigation")
+	}
+	schema := investigationProposalSchema
+	_, prerequisite := m["Prerequisite"]
+	if prerequisite {
+		schema = prerequisiteInvestigationSchema
+	}
+	if err := validateSubmissionFields(m, "$.investigation", schema); err != nil {
+		return nil, false, err
+	}
+	return m, prerequisite, nil
+}
+
+func validateInvestigationCore(m map[string]json.RawMessage) error {
 	for _, name := range []string{"Source", "Guidance"} {
 		var value string
 		if json.Unmarshal(m[name], &value) != nil || len(value) == 0 {
 			return invalidSubmission("$.investigation."+name, "non-empty string", "invalid investigation field")
 		}
 	}
-	if err := validateInvestigationDigest(m["ResultDigest"], "$.investigation.ResultDigest"); err != nil {
+	return validateInvestigationDigest(m["ResultDigest"], "$.investigation.ResultDigest")
+}
+
+func validateInvestigationPrerequisite(raw json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if strictNativeJSON(raw, &fields) != nil {
+		return invalidSubmission("$.investigation.Prerequisite", "one prerequisite plan object", "invalid prerequisite plan")
+	}
+	if err := validateSubmissionFields(fields, "$.investigation.Prerequisite", investigationPrerequisiteSchema); err != nil {
 		return err
 	}
-	if err := validateInvestigationCondition(m["ResumeCondition"]); err != nil {
-		return err
+	for _, field := range investigationPrerequisiteSchema {
+		var value string
+		if json.Unmarshal(fields[field.Name], &value) != nil || value == "" {
+			return invalidSubmission("$.investigation.Prerequisite."+field.Name, field.Expected, "invalid prerequisite plan field")
+		}
 	}
-	if err := validateSubmissionRevision(m["ExpectedRevision"], "$.investigation.ExpectedRevision"); err != nil {
-		return err
-	}
-	return validateMergeBases(m["Evidence"])
+	return nil
 }
 
 func validateInvestigationDigest(raw json.RawMessage, path string) error {

@@ -65,7 +65,7 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 		return flow.SettleCommand{}, err
 	}
 	if found {
-		return flow.CompleteDevelopmentFinalizationResult(agentResultCommand(q), q, receipt.Reference)
+		return completeDevelopmentFinalizationResult(agentResultCommand(q), q, material, submission, receipt.Reference)
 	}
 	manifest, workspace, err := a.store.OpenImplementationSubmission(ctx, submission, lease)
 	if err != nil {
@@ -88,7 +88,16 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return flow.CompleteDevelopmentFinalizationResult(agentResultCommand(q), q, ref)
+	return completeDevelopmentFinalizationResult(agentResultCommand(q), q, material, submission, ref)
+}
+
+func completeDevelopmentFinalizationResult(base flow.SettleCommand, q flow.ExecutionRequest, material flow.ClaimMaterial, submission studio.ImplementationSubmission, ref studio.ImplementationReference) (flow.SettleCommand, error) {
+	evidence := flow.DevelopmentFinalizationEvidence{
+		Implementation:   flow.DevelopmentImplementationReference{Object: ref.Object, Digest: ref.Digest},
+		Result:           submission.Summary,
+		SubmissionDigest: submission.SubmissionDigest,
+	}
+	return flow.CompleteDevelopmentFinalizationResult(base, q, material.Node, evidence)
 }
 
 func finalizationInputChanged(q flow.ExecutionRequest, cause error) flow.SettleCommand {

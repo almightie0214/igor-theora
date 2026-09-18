@@ -7,7 +7,7 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 	if g.Development != nil {
 		w.IntegrationGitTargetKey = g.Development.IntegrationGitTargetKey
 	}
-	if n.Investigation != nil || n.ConflictAnalysis != nil || n.PrerequisiteAnalysis != nil {
+	if n.Investigation != nil || n.ConflictAnalysis != nil {
 		w.Kind, w.Role, w.Output = "analysis", "maestro-conductor", "repair_proposal"
 		if n.Investigation != nil {
 			w.Kind = "investigation"
@@ -21,10 +21,6 @@ func graphWorkContract(g ExecutionGraph, n Node) WorkContract {
 	}
 	if n.ReviewTriage != nil {
 		w.Kind = "deterministic"
-		return w
-	}
-	if n.PrerequisiteWork != nil {
-		w.Kind, w.Role, w.Output = "agent", n.PrerequisiteWork.Role, "implementation_result"
 		return w
 	}
 	if g.Development != nil {

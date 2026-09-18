@@ -54,12 +54,11 @@ type ExecutionGraph struct {
 }
 
 type Node struct {
-	InvestigationContinuation *InvestigationContinuation    `json:",omitempty"`
-	Investigation             *InvestigationMaterial        `json:",omitempty"`
-	PrerequisiteAnalysis      *PrerequisiteAnalysisMaterial `json:",omitempty"`
-	PrerequisiteWork          *PrerequisiteDesign           `json:",omitempty"`
-	PrerequisiteContinuation  *PrerequisiteContinuation     `json:",omitempty"`
-	ReviewTriage              *ReviewTriageMaterial         `json:",omitempty"`
+	InvestigationContinuation *InvestigationContinuation `json:",omitempty"`
+	Investigation             *InvestigationMaterial     `json:",omitempty"`
+	PrerequisiteWork          *PrerequisiteDesign        `json:",omitempty"`
+	PrerequisiteContinuation  *PrerequisiteContinuation  `json:",omitempty"`
+	ReviewTriage              *ReviewTriageMaterial      `json:",omitempty"`
 	ID                        NodeID
 	Key                       NodeKey
 	ExecutorKey               string
