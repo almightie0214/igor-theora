@@ -48,17 +48,19 @@ Process와 Gate는 실제 Flow claim·경로 예약·Crew를 재검증한다. Ga
 
 실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 
-Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
+Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 기존 실행 경로는 새 claim 전에 원 workspace/Gate/Git operation과 receipt를 owner에게 재조회한다. 확정된 결과 회수와 Flow 확인은 현재 작업의 새 효과 실행권과 분리한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
 
 Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
 
-- `/api/development/resume`: 최신 settled parked/budget checkpoint의 명시적 Flow continuation. 새 budget 근거는 누적 소비를 초기화하지 않는다. 자동 crash replay의 side-effect-free 조건은 별개로 유지한다.
-- Prepare/Gate/Review/Publish는 오래된 checkpoint로 resume하지 않는다. 승인 대기 중 정상 종료한 Gate도 `/api/development/integration/query`로 현재 reservation/revision을 조회하고, `integration/settle` 및 `integration/reenter`에 정확한 `SettleIntegrationReservationCommand`와 `ReenterIntegrationCommand`를 제출해 새 Prepare round로 들어간다. 새 candidate의 exact approval은 유효한 Task 위임에서 파생한다. Owner가 unknown을 발견하면 release/reentry를 거부한다.
-- `/api/development/reconcile`: 기존 intent와 configured target의 read-only ref 확인만 수행한다. mutation capability를 재발급하지 않는다. 정상 fresh Git executor가 종료·acknowledgement·exact ref를 확인한 경우에만 그 executor의 local resources를 settled로 정산하고 publication을 확인한다. 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다.
+`POST /api/development/wake`의 기본 body는 `{ "Project": "..." }`다. 이 요청은 기존 session signal로 owner 재관측과 정상 scheduler admission을 요청하며, 취소된 작업의 재시작이나 예산 확대를 승인하지 않는다. 조회 API와 briefing은 이 wake 자체도 호출하지 않는다.
+
+작업 상세의 **중단한 작업 실행 요청**은 같은 endpoint에 `Project`, `Goal`, `Task`, 안정적인 `CommandID`, `ResumeStopped: true` 및 방금 조회한 Task `ExpectedRevision`, `ExpectedScopeRevision`, `ExpectedControlRevision`을 보낸다. Flow의 `RequestExecutionWake`는 현재 그 Task에서 중단된 source와 result digest를 기존 command/event receipt에 고정한다. Run/reservation ID, Gate 증명, `BudgetReference`나 `MaxRounds`를 사용자가 조합하지 않는다. 요청 receipt는 실행 성공이나 미정산 해제 증명이 아니다. 일시정지·scope 철회·현재 권한 불일치·예산 소진을 우회하지 않으며, scope/control 교체 후 이전 요청이 새 실행권으로 부활하지 않는다. 응답 유실은 원 command를 그대로 재전송해 확인한다.
+
+게시 intent의 확인도 정식 wake/실행 경로가 원 intent와 configured target을 사용한다. Mutation capability를 재발급하지 않는다. 정상 Git executor의 종료·acknowledgement·exact ref 근거에 따라 정산하며, 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다. 단계별 workspace/Gate 복구·integration 정산·재진입·checkpoint resume 공개 mutation endpoint는 제공하지 않는다.
 
 Gate의 operational failure는 검사 실패와 effect 불확실성을 구분한다. Studio가 아직 실행에 진입하지 않았거나 실제 process 종료·후손 정리를 확인한 실패는 원 receipt와 이유를 보존한 `parked/settled`다. 취소·출력 불완전·checker 실패 자체는 `effect_unknown`의 근거가 아니다. 기존 slot이나 receipt 저장 실패, 실제 종료·정리 미확인은 계속 unknown이다. Model loop가 이미 정산한 실패·예산 중단 결과도 adapter 오류만으로 unknown으로 덮지 않는다.
 
-작업 상세의 **실패한 검사 다시 시작**은 원 구현을 보존하고 기존 reservation 정산과 fresh-round 재진입을 연결한다. 이미 봉인된 unknown Gate에는 먼저 `/api/development/gate/confirm-stopped`가 Studio의 원 scratch intent/receipt, candidate·approval·configured toolchain을 확인한다. Flow는 원 result digest와 현재 설정/원 claim/retained resource의 동일 범위를 대조하고 별도 confirmation을 기록한다. 원 결과는 수정하지 않는다. 미확인 호출이나 범위 불일치가 있으면 해제하지 않는다. 이 동작은 같은 scope와 허용 round 수를 사용하며 예산·역할·모델 설정을 늘리거나 바꾸지 않는다. HTTP 응답 유실은 동일 정산·재진입 command로 확인한다.
+완료된 Gate receipt의 회수와 같은 Run의 결과 수락 재전송은 자동으로 진행한다. 실패한 검사를 새로 실행하는 경우에는 위 Task 실행 요청이 필요하다. 동일 설정의 결정적 실패를 wake마다 반복하지 않는다. Studio의 원 scratch intent/receipt·candidate·process/descendant 종료를 확인하고 Flow의 `ContinueOwnerGate`가 현재 source/result·Graph·scope/control·미정산 effect를 재검사한다. 원 구현을 입력으로 새 Prepare/Gate/독립 Review/Publish를 정상 scheduler에 등록하되 **semantic round와 repair budget을 증가시키지 않는다**. 새 Prepare가 현재 target head를 다시 관측하므로 이전 candidate/Gate/verdict를 새 성공으로 재사용하지 않는다. 취소된 원 Run과 result는 그대로 보존하고 새 논리적 시도만 생성한다. 미착수 승인 중단에는 실제 operation/receipt를 만들어내지 않는다.
 
 ## 검증 범위
 

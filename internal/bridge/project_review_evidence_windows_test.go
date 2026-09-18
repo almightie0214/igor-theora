@@ -23,7 +23,7 @@ import (
 func beforeProjectReviewSubmission(t *testing.T, f *sessionFixture, before func(context.Context) error) *atomic.Int32 {
 	t.Helper()
 	reviews := &atomic.Int32{}
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+	model := httptest.NewServer(projectBudgetModel(t, func(w http.ResponseWriter, request *http.Request) {
 		raw, err := io.ReadAll(request.Body)
 		var body struct{ Tools []struct{ Name string } }
 		if err != nil || json.Unmarshal(raw, &body) != nil {
@@ -45,7 +45,7 @@ func beforeProjectReviewSubmission(t *testing.T, f *sessionFixture, before func(
 			}
 		}
 		f.model(w, request)
-	}))
+	}, nil))
 	t.Cleanup(model.Close)
 	wire := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{wire, model.Client(), model.URL}})

@@ -62,9 +62,11 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 	result.Outputs[0].Sources = []string{prepare.Request.Inputs["implementation"].ID, prepare.Request.Inputs["target"].ID}
 	settleConflict(t, r, result)
 	r = reopenDevelopmentDatabase(t, r)
-	out, err := r.SettleIntegrationReservation(ctx, conflictReleaseCommand(t, r))
-	if err != nil || !out.Released || len(out.Quarantined) != 0 {
-		t.Fatal(out, err)
+	// Common conflict acceptance already owns release; reopening must preserve
+	// that receipt rather than requesting a second release of an unreserved round.
+	out := automaticConflictRelease(t, r, conflictReleaseCommand(t, r))
+	if !out.Released || len(out.Quarantined) != 0 {
+		t.Fatal(out)
 	}
 }
 

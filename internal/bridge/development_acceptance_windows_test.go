@@ -3,9 +3,11 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +38,7 @@ func TestDevelopmentFullTask(t *testing.T) {
 	if _, err := rt.database.Exec(`UPDATE flow_execution_operations SET state='active' WHERE operation_id='finalize'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.agents.reconcilePendingToolOperations(t.Context(), "project"); err != nil {
+	if err := rt.agents.reconcileExecutionOperations(t.Context(), "project", nil); err != nil {
 		t.Fatal("completed finalization operation did not reconcile", err)
 	}
 	var settledOperations int
@@ -140,7 +142,7 @@ func reopenDevelopmentFlow(t *testing.T, rt *bridgeRuntime) {
 	rt.agents = newAgentRuntime(rt.root)
 }
 
-func TestDevelopmentFinalizerRestoresHandoffForChangedWorkspace(t *testing.T) {
+func TestDevelopmentFinalizerProtectsChangedWorkspaceAndResumesOriginalInput(t *testing.T) {
 	rt, b := developmentRuntimeFixture(t)
 	repo, _, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
@@ -149,25 +151,67 @@ func TestDevelopmentFinalizerRestoresHandoffForChangedWorkspace(t *testing.T) {
 	q := developmentClaim(t, rt, "implement-before-change", developmentResources(bundle, root, repo, target.RepositoryRefKey))
 	executeDevelopmentFixture(t, rt, q, b)
 	workspace := readDevelopmentWorkspace(t, root)
-	if err := os.WriteFile(filepath.Join(workspace.Path, "source.txt"), []byte("foreign change\n"), 0600); err != nil {
+	path := filepath.Join(workspace.Path, "source.txt")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("foreign change\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	b.Development.Stage = flow.DevelopmentFinalize
 	finalizer := developmentClaim(t, rt, "finalize-changed", developmentResources(currentDevelopmentBundle(t, rt), root, repo, target.RepositoryRefKey))
-	receipt := executeDevelopmentFixture(t, rt, finalizer, b)
-	if len(receipt.Artifacts) != 0 {
-		t.Fatal("changed workspace produced implementation", receipt)
+	originalResult := assertChangedFinalizerProtected(t, rt, finalizer, b)
+	if err = os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
 	}
-	var handoffs, quarantined int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_development_handoffs WHERE source_run=?`, q.RunID).Scan(&handoffs); err != nil || handoffs != 1 {
-		t.Fatal("handoff was not restored", handoffs, err)
+	// This owner-action regression complements the real close/reopen Finalize
+	// takeover fixture. Only the fixture restores the original input; recovery
+	// cannot rewrite the caller's changed files to manufacture a matching digest.
+	if err = rt.agents.reconcileExecutionOperations(t.Context(), finalizer.Project, func(context.Context, flow.ExecutionOperationSource) (AgentBinding, error) { return b, nil }); err != nil {
+		t.Fatal("owner could not finish the original protected finalization", err)
 	}
-	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'`, finalizer.RunID).Scan(&quarantined); err != nil || quarantined != 0 {
-		t.Fatal("known pre-effect mismatch was quarantined", quarantined, err)
+	assertChangedFinalizerCompleted(t, rt, finalizer, originalResult)
+	b.Development.Stage = flow.DevelopmentPrepare
+	next := developmentClaim(t, rt, "prepare-restored-input", developmentResources(currentDevelopmentBundle(t, rt), root, repo, target.RepositoryRefKey))
+	if result := executeDevelopmentFixture(t, rt, next, b); len(result.Artifacts) != 1 {
+		t.Fatal("normal workflow did not consume recovered finalization", result)
 	}
-	var activeFinalizations int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='active'`, finalizer.RunID).Scan(&activeFinalizations); err != nil || activeFinalizations != 0 {
-		t.Fatal("rejected input left an active finalization", activeFinalizations, err)
+}
+
+func assertChangedFinalizerProtected(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, b AgentBinding) []byte {
+	t.Helper()
+	_, err := withAgentClaimLease(t.Context(), q, flowClaimLeaseDuration/3, rt.root.flow.RenewLease, func(ctx context.Context, s *claimSettlement) (flow.SettleReceipt, error) {
+		return rt.agents.executeClaim(ctx, q, b, s)
+	})
+	if !errors.Is(err, studio.ErrConflict) {
+		t.Fatal("changed input was not rejected by its owner", err)
+	}
+	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "finalize")
+	if err != nil || source.RunState != "suspended" || source.Operation.State != "unknown" {
+		t.Fatal("possible prospective-index effects were falsely cleared", source, err)
+	}
+	var artifacts, protected, active int
+	if err = rt.database.QueryRow(`SELECT
+(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
+(SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'),
+(SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='active')`, q.RunID, q.RunID, q.RunID).Scan(&artifacts, &protected, &active); err != nil || artifacts != 0 || protected != 1 || active != 1 {
+		t.Fatal("changed workspace lost its original effect protection", artifacts, protected, active, err)
+	}
+	return source.Result
+}
+
+func assertChangedFinalizerCompleted(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest, before []byte) {
+	t.Helper()
+	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "finalize")
+	if err != nil || source.Operation.State != "settled" || !bytes.Equal(before, source.Result) {
+		t.Fatal("completion rewrote original uncertain result", source, err)
+	}
+	var artifacts, completed int
+	if err = rt.database.QueryRow(`SELECT
+(SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
+(SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed')`, q.RunID, q.RunID).Scan(&artifacts, &completed); err != nil || artifacts != 1 || completed != 1 {
+		t.Fatal("original finalizer did not complete exactly once", artifacts, completed, err)
 	}
 }
 

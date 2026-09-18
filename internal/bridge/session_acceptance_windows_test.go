@@ -112,20 +112,46 @@ func sessionBundle() flow.GoalBundle {
 	return b
 }
 
-func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(r.Body)
+func parseSessionModelRequest(raw []byte) (write, done bool, dispositions []studio.FindingDisposition) {
 	var request struct {
 		Tools []struct{ Name string }
-		Input []struct{ Type string }
+		Input []struct {
+			Type    string
+			Content []struct{ Text string }
+		}
 	}
 	_ = json.Unmarshal(raw, &request)
-	write, done := false, false
 	for _, tool := range request.Tools {
 		write = write || tool.Name == "workspace_write"
 	}
 	for _, item := range request.Input {
 		done = done || item.Type == "function_call_output"
+		for _, content := range item.Content {
+			var inputs map[string]struct{ Text string }
+			if json.Unmarshal([]byte(content.Text), &inputs) != nil {
+				continue
+			}
+			var assignment studio.FixAssignmentMaterial
+			if json.Unmarshal([]byte(inputs["assignment"].Text), &assignment) != nil || assignment.Conflict != nil {
+				continue
+			}
+			var review struct{ Findings []struct{ ID string } }
+			if json.Unmarshal(assignment.Review, &review) != nil {
+				continue
+			}
+			// Only a supplied Review finding set calls for dispositions. Initial
+			// implementation and conflict repair have no such source findings.
+			for _, finding := range review.Findings {
+				dispositions = append(dispositions, studio.FindingDisposition{Finding: finding.ID, Status: "applied", Evidence: "verified the source and applied the requested repair"})
+			}
+		}
 	}
+	return write, done, dispositions
+}
+
+func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	write, done, dispositions := parseSessionModelRequest(raw)
 	if write && !done {
 		if strings.Contains(string(raw), "TASK_B") {
 			select {
@@ -149,10 +175,12 @@ func (f *sessionFixture) model(w http.ResponseWriter, r *http.Request) {
 	}
 	output := `{"contract":"findings_and_verdict","summary":"reviewed exact packet","verdict":"pass","findings":[]}`
 	if write {
-		output = `{"contract":"implementation_result","summary":"source written","reference":"not-authority","dispositions":[{"finding":"finding","status":"applied","evidence":"verified the source and applied the requested repair"}]}`
+		submission := studio.LoopOutput{Contract: "implementation_result", Summary: "source written", Dispositions: dispositions}
 		if strings.Contains(string(raw), "revised_artifact") {
-			output = strings.ReplaceAll(output, "implementation_result", "revised_artifact")
+			submission.Contract = "revised_artifact"
 		}
+		value, _ := json.Marshal(submission)
+		output = string(value)
 	} else if f.findings.Load() > 0 {
 		f.findings.Add(-1)
 		finding, _ := json.Marshal(flow.ReviewFinding{ID: "finding", Severity: "P2", Path: "source.txt", StartLine: 1, EndLine: 1, Summary: "add repair record", Detail: "fixture confirmed finding"})

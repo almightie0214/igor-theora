@@ -96,76 +96,6 @@ func readStoppedGateClaim(ctx context.Context, tx *sql.Tx, project ProjectKey, r
 	return out, err
 }
 
-type ConfirmGateStoppedCommand struct {
-	Project        ProjectKey
-	CommandID, Run string
-	ResultDigest   [32]byte
-	Gate           ReviewGateReference
-	Candidate      ReviewCandidateReference
-	Resources      ExecutionResources
-}
-
-// ConfirmGateStopped accepts only the trusted Studio gate owner's sealed process
-// evidence. The host must verify it; no public route accepts caller safety flags.
-// It does not change the original result, issue a gate pass or re-execute anything.
-func (r Root) ConfirmGateStopped(ctx context.Context, c ConfirmGateStoppedCommand) error {
-	if r.store == nil {
-		return ErrRuntimeUnavailable
-	}
-	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
-		return err
-	}
-	if c.Gate.Path == "" || c.Gate.Digest == ([32]byte{}) {
-		return ErrInvalidResult
-	}
-	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
-	digest := commandDigest("gate_stopped", c)
-	scope, err := normalizeResourceScope(c.Resources)
-	if err != nil {
-		return err
-	}
-	return r.store.write(ctx, func(tx *sql.Tx) error {
-		var prior ConfirmGateStoppedCommand
-		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &prior)
-		if err != nil || found {
-			return err
-		}
-		src, err := readGateRecoverySource(ctx, tx, c.Project, c.Run)
-		if err != nil {
-			return err
-		}
-		if src.ResultDigest != c.ResultDigest {
-			return ErrStaleRun
-		}
-		var prep struct{ Candidate *ReviewCandidateReference }
-		if json.Unmarshal(src.Material.Inputs["preparation"].Payload, &prep) != nil || prep.Candidate == nil || *prep.Candidate != c.Candidate {
-			return ErrInvalidResult
-		}
-		unknown, err := unresolvedCalls(ctx, tx, c.Project, c.Run)
-		if err != nil {
-			return err
-		}
-		if unknown {
-			return ErrIntegrationReconciliationRequired
-		}
-		if err = validateGateStoppedResources(ctx, tx, src.Request, scope); err != nil {
-			return err
-		}
-		if err = confirmGateExecutionOperation(ctx, tx, src.Request); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO flow_gate_confirmations(project,run_id,result_digest,evidence) VALUES(?,?,?,?)", c.Project, c.Run, c.ResultDigest[:], canonicalJSON(c)); err != nil {
-			return err
-		}
-		q := src.Request
-		if _, err = tx.ExecContext(ctx, "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'", c.Project, c.Run, q.Epoch, q.ClaimToken); err != nil {
-			return err
-		}
-		return persistCommand(ctx, tx, c.Project, c.CommandID, string(q.Node), c.Run, digest, c)
-	})
-}
-
 func validateGateStoppedResources(ctx context.Context, tx *sql.Tx, q ExecutionRequest, scope ExecutionResources) error {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?", q.Project, q.RunID).Scan(&raw); err != nil {
@@ -179,10 +109,4 @@ func validateGateStoppedResources(ctx context.Context, tx *sql.Tx, q ExecutionRe
 		return ErrIntegrationReconciliationRequired
 	}
 	return nil
-}
-
-func gateStopConfirmed(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
-	var confirmed bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_gate_confirmations c JOIN flow_runs r ON r.project=c.project AND r.id=c.run_id AND r.result_digest=c.result_digest WHERE c.project=? AND c.run_id=?)`, project, run).Scan(&confirmed)
-	return confirmed, err
 }

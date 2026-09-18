@@ -116,6 +116,30 @@ func TestExecutionInterruptionKindsStayDistinct(t *testing.T) {
 	}
 }
 
+func TestExecutionOwnerStopsRequireTaskIntentAndPreserveUnknown(t *testing.T) {
+	for _, cause := range []string{"cancelled", "gate_approval", "structural_gate_operational_failure"} {
+		value := flowInterruption(string(DevelopmentGate), cause, 0)
+		if value.Owner != "operator" || value.NextAction != "request_task_execution" || value.Wake.Automatic || value.Surface != "run" {
+			t.Fatal("owner stop became automatic restart permission", cause, value)
+		}
+	}
+	unknown := flowInterruption(string(DevelopmentGate), "effect_unknown", 0)
+	if unknown.Owner != "studio_effect_owner" || unknown.NextAction != "confirm_exact_effect_receipt" || unknown.Wake.Automatic {
+		t.Fatal("unknown effect stopped requiring physical evidence", unknown)
+	}
+	brief := TaskExecutionBriefing{CurrentRuns: []string{"source"}, RunInterruptions: make(map[string][]ExecutionInterruption)}
+	run := RunHistory{Task: "task", Run: "source", Stage: string(DevelopmentGate), Result: &RunResultObservation{Class: "effect_unknown", EffectState: "unknown", Reason: "cancelled"}}
+	projectRunInterruptions(&brief, "task", []RunHistory{run})
+	values := brief.RunInterruptions["source"]
+	if len(values) != 2 || values[0].NextAction != "request_task_execution" || values[1].NextAction != "confirm_exact_effect_receipt" {
+		t.Fatal("cancellation or original unknown protection disappeared", values)
+	}
+	violation := flowInterruption(string(DevelopmentGate), "gate_repair_required", 0)
+	if violation.NextAction != "review_gate_findings" || violation.Wake.Automatic {
+		t.Fatal("semantic violation treated as operational retry", violation)
+	}
+}
+
 func TestExecutionBriefingKeepsCausalFailedAndRunlessEvidence(t *testing.T) {
 	bundle := validBundle()
 	task := bundle.Tasks[0]

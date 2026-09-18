@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,34 +86,6 @@ func implementationTagPayload(tag string) ([]byte, error) {
 		return nil, errors.New("invalid implementation tag")
 	}
 	return []byte(raw), nil
-}
-
-func retainImplementation(ctx context.Context, repo string, a ImplementationArtifact) (ImplementationReference, error) {
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return ImplementationReference{}, err
-	}
-	ref := ImplementationReference{Digest: sha256.Sum256(raw)}
-	// Git owns object/ref atomicity and fsync ordering; no ad-hoc copy or DB
-	// transaction can substitute for a reachability root understood by Git GC.
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
-	cmd.Stdin = strings.NewReader(implementationTag(a, raw) + "\n")
-	out, err := runWorktreeGit(cmd)
-	if err != nil {
-		return ImplementationReference{}, fmt.Errorf("retain implementation tag: %w: %s", err, out)
-	}
-	ref.Object = strings.TrimSpace(string(out))
-	if !exactGitOID(ref.Object) {
-		return ImplementationReference{}, errors.New("invalid retained tag object")
-	}
-	if err = rejectSymbolicImplementationPin(ctx, repo, ref); err != nil {
-		return ImplementationReference{}, err
-	}
-	_, pinErr := worktreeCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", implementationRef(ref), ref.Object, strings.Repeat("0", len(ref.Object)))
-	if _, err = ReadImplementation(ctx, repo, ref); err != nil {
-		return ImplementationReference{}, errors.Join(pinErr, err)
-	}
-	return ref, nil
 }
 
 func validateImplementationArtifact(ctx context.Context, repo string, a ImplementationArtifact, tag string) error {

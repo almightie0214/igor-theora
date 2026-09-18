@@ -83,7 +83,7 @@ func observeDevelopmentNode(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	n := DevelopmentExpansionNode{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: state.State, EffectState: "settled"}
 	// Runs remain attached to their original immutable revision. Inspect all history
 	// rather than inferring safety from the current projection having no active run.
-	rows, err := tx.QueryContext(ctx, `SELECT id,state,result_digest,result,EXISTS(SELECT 1 FROM flow_gate_confirmations c WHERE c.project=r.project AND c.run_id=r.id AND c.result_digest=r.result_digest) FROM flow_runs r WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision,ordinal`, project, g.Revision.ID, b.ID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,state,result_digest,result FROM flow_runs WHERE project=? AND graph_id=? AND node_id=? ORDER BY graph_revision,ordinal`, project, g.Revision.ID, b.ID)
 	if err != nil {
 		return n, err
 	}
@@ -91,15 +91,13 @@ func observeDevelopmentNode(ctx context.Context, tx *sql.Tx, project ProjectKey,
 	for rows.Next() {
 		var id, runState string
 		var digest, data []byte
-		var confirmed bool
-		if err := rows.Scan(&id, &runState, &digest, &data, &confirmed); err != nil {
+		if err := rows.Scan(&id, &runState, &digest, &data); err != nil {
 			return n, err
 		}
-		workspaceConfirmed, err := workspaceRecoveryConfirmed(ctx, tx, project, id, digest)
+		confirmed, err := executionRecoveryConfirmed(ctx, tx, project, id, digest)
 		if err != nil {
 			return n, err
 		}
-		confirmed = confirmed || workspaceConfirmed
 		n.RunID = id
 		if len(digest) == 32 {
 			copy(n.ResultDigest[:], digest)

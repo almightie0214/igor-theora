@@ -75,8 +75,12 @@ func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationI
 
 // A confirmed leaf reads effect acceptance independently of terminal Run history.
 func loadConfirmedOutputs(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, n *NodeSnapshot) (bool, error) {
+	ownerConfirmed, err := loadOperationConfirmedOutputs(ctx, tx, project, run, n)
+	if err != nil || ownerConfirmed {
+		return ownerConfirmed, err
+	}
 	var confirmed bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.project=? AND i.run_id=? AND s.outcome='ref_confirmed')`, project, run).Scan(&confirmed)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_integration_intents i JOIN flow_integration_settlements s ON s.intent=i.identity WHERE i.project=? AND i.run_id=? AND s.outcome='ref_confirmed')`, project, run).Scan(&confirmed)
 	if err != nil || !confirmed {
 		return false, err
 	}

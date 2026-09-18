@@ -81,35 +81,46 @@ func TestDevelopmentWorkspaceRecoverySameTask(t *testing.T) {
 				t.Fatal(err)
 			}
 			if state == "branch" {
-				developmentGit(t, intent.GitRepository, "worktree", "remove", "--force", "--force", intent.Path)
+				developmentGit(t, intent.GitRepository, "-c", "core.longpaths=true", "worktree", "remove", "--force", "--force", intent.Path)
 			} else {
 				if err = os.WriteFile(filepath.Join(intent.Path, "retained.txt"), []byte("preserved\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			command := sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}
-			path, err := s.recoverWorkspace(ctx, command)
-			if err != nil || path != intent.Path {
-				t.Fatal(path, err)
-			}
-			path, err = s.recoverWorkspace(ctx, command)
-			if err != nil || path != intent.Path {
-				t.Fatal("idempotent recovery", path, err)
+			for range 2 {
+				if err = s.rt.agents.reconcileExecutionOperations(ctx, q.Project, s.operationBinding); err != nil {
+					t.Fatal(err)
+				}
+				receipt, err := s.rt.root.flow.WorkspaceRecovery(ctx, q.Project, q.RunID)
+				if err != nil || receipt.Path != intent.Path {
+					t.Fatal("original allocation recovery", receipt, err)
+				}
 			}
 			after, err := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.RunID)
+			if err != nil || len(before.Operations) != 1 || len(after.Operations) != 0 {
+				t.Fatal("exact operation hold was not released", before.Operations, after.Operations, err)
+			}
+			// Live protection observations change as receipt confirmation succeeds;
+			// immutable Run/result evidence must still compare identically.
+			before.Operations, after.Operations = nil, nil
 			before.Run.SlotState = ""
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatal("original result changed", before, after, err)
 			}
 			assertRecoveredImplementation(t, s, b, q, intent)
 			if state == "registered" {
-				data, err := os.ReadFile(filepath.Join(intent.Path, "retained.txt"))
-				if err != nil || string(data) != "preserved\n" {
-					t.Fatal("original file lost", err)
-				}
+				assertRecoveredWorkspaceFile(t, intent.Path)
 			}
-			t.Log("original result retained; exact slot settled; same Task used original allocation through model, commit and implementation capture")
+			t.Log("original result retained; exact slot settled; same Task used original allocation through model submission")
 		})
+	}
+}
+
+func assertRecoveredWorkspaceFile(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(path, "retained.txt"))
+	if err != nil || string(data) != "preserved\n" {
+		t.Fatal("original file lost", err)
 	}
 }
 
@@ -144,7 +155,7 @@ func TestDevelopmentWorkspaceRecoveryRejectsOtherEffectsAndScope(t *testing.T) {
 		t.Fatal("foreign claim authorized")
 	}
 	s.config.Tasks[0].Stages[flow.DevelopmentImplement].Development.GitRepository = t.TempDir()
-	if _, err = s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}); err == nil {
+	if err = reconcileWorkspaceFixture(ctx, s, q); err == nil {
 		t.Fatal("changed repository recovered")
 	}
 	b.Development.GitRepository = intent.GitRepository
@@ -152,4 +163,18 @@ func TestDevelopmentWorkspaceRecoveryRejectsOtherEffectsAndScope(t *testing.T) {
 	if err != nil || state.Run.SlotState != "quarantined" {
 		t.Fatal(state, err)
 	}
+}
+
+// Negative fixtures inspect the selected owner action directly: the general
+// dispatch loop may retain its hold while continuing unrelated ready work.
+func reconcileWorkspaceFixture(ctx context.Context, s *developmentSession, q flow.ExecutionRequest) error {
+	source, err := s.rt.root.flow.ReadExecutionOperationSource(ctx, q.Project, q.RunID, "workspace")
+	if err != nil {
+		return err
+	}
+	b, err := s.operationBinding(ctx, source)
+	if err != nil {
+		return err
+	}
+	return s.rt.agents.reconcileWorkspaceOperation(ctx, source, b)
 }

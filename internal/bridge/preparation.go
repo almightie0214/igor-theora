@@ -26,6 +26,10 @@ func PrepareIntegrationEvidence(ctx context.Context, q flow.ExecutionRequest, c 
 		}
 	}
 	ref, err := studio.PrepareCandidate(ctx, c, port)
+	return preparationEvidence(q, ref, err)
+}
+
+func preparationEvidence(q flow.ExecutionRequest, ref studio.CandidateReference, err error) (flow.DevelopmentPrepareEvidence, error) {
 	evidence := flow.DevelopmentPrepareEvidence{Candidate: new(flow.ReviewCandidateReference(ref))}
 	if err != nil {
 		var failure *studio.PreparationFailure

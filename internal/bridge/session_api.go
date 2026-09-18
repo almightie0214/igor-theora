@@ -12,14 +12,38 @@ type sessionReconcileCommand struct {
 	Project flow.ProjectKey
 	Goal    flow.GoalID
 	Task    flow.TaskID
-	Intent  string
+}
+
+type sessionWakeCommand struct {
+	Project                 flow.ProjectKey
+	Goal                    flow.GoalID
+	Task                    flow.TaskID
+	CommandID               string
+	ResumeStopped           bool
+	ExpectedRevision        flow.GraphRevision
+	ExpectedScopeRevision   uint64
+	ExpectedControlRevision uint64
 }
 
 func (h *LocalAPI) developmentRoutes(s *developmentSession) {
-	h.sessionRecoveryRoutes(s)
+	h.sessionObservationRoutes(s)
 	h.sessionProcessRoutes(s)
 	h.routes["/api/development/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
-	h.routes["/api/development/wake"] = localRoute{mutation: true, execute: localCommand(func(_ context.Context, _ localQuery) (any, error) { return s.observe(), nil })}
+	h.routes["/api/development/wake"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionWakeCommand) (any, error) {
+		if !c.ResumeStopped {
+			if c.CommandID != "" || c.ExpectedRevision != (flow.GraphRevision{}) || c.ExpectedScopeRevision != 0 || c.ExpectedControlRevision != 0 {
+				return nil, errLocalJSON
+			}
+			return s.observe(), nil
+		}
+		return s.rt.root.flow.RequestExecutionWake(ctx, h.flowCaller(), flow.ExecutionWakeCommand{
+			Project: c.Project, Goal: c.Goal, Task: c.Task, CommandID: c.CommandID,
+			ExpectedRevision: c.ExpectedRevision, ExpectedScopeRevision: c.ExpectedScopeRevision, ExpectedControlRevision: c.ExpectedControlRevision,
+		})
+	})}
+}
+
+func (h *LocalAPI) sessionObservationRoutes(s *developmentSession) {
 	h.routes["/api/development/gates"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -40,36 +64,6 @@ func (h *LocalAPI) developmentRoutes(s *developmentSession) {
 		})
 		return out, nil
 	})}
-	h.routes["/api/development/resume"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ResumeParkedCommand) (any, error) {
-		return s.rt.root.flow.ResumeParked(ctx, c)
-	})}
-	h.routes["/api/development/reconcile"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionReconcileCommand) (any, error) {
-		target, ok := s.integrationTarget(c.Goal, c.Task)
-		if !ok {
-			return nil, studio.ErrConflict
-		}
-		intent, err := s.rt.root.flow.QueryIntegrationIntent(ctx, c.Project, c.Intent)
-		if err != nil {
-			return nil, err
-		}
-		if intent.Request.Goal != c.Goal || intent.Request.Task != c.Task {
-			return nil, studio.ErrConflict
-		}
-		return s.rt.agents.ReconcileDevelopment(ctx, c.Project, c.Intent, target)
-	})}
-}
-
-func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
-	h.routes["/api/development/workspace/recover"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionWorkspaceRecoveryCommand) (any, error) {
-		path, err := s.recoverWorkspace(ctx, c)
-		return struct{ Path string }{path}, err
-	})}
-	h.routes["/api/development/gate/confirm-stopped"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c sessionGateRecoveryCommand) (any, error) {
-		if err := s.confirmGateStopped(ctx, c); err != nil {
-			return nil, err
-		}
-		return struct{ Confirmed bool }{true}, nil
-	})}
 	h.routes["/api/development/integration/query"] = localRoute{execute: localCommand(func(ctx context.Context, c sessionReconcileCommand) (any, error) {
 		target, ok := s.integrationTarget(c.Goal, c.Task)
 		if !ok {
@@ -86,11 +80,5 @@ func (h *LocalAPI) sessionRecoveryRoutes(s *developmentSession) {
 			}
 		}
 		return out, nil
-	})}
-	h.routes["/api/development/integration/settle"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.SettleIntegrationReservationCommand) (any, error) {
-		return s.rt.root.flow.SettleIntegrationReservation(ctx, c)
-	})}
-	h.routes["/api/development/integration/reenter"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ReenterIntegrationCommand) (any, error) {
-		return s.rt.root.flow.ReenterIntegration(ctx, c)
 	})}
 }

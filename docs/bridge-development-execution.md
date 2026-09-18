@@ -37,9 +37,10 @@ Windows에서 `git worktree add`는 checkout child의 `GIT_DIR`에 입력 경로
 receipt·Flow 예약의 절대 물리 경로, Task/Run identity와 branch는 바꾸지 않는다.
 상대 경로도 한계를 넘으면 intent·branch 생성 전에 명시적으로 거부한다.
 
-`POST /api/development/workspace/recover`는 인증된 operator의 `Project`와 원 `Run`만
-받는다. Bridge는 Flow의 최신 suspended Implement·quarantined slot·원래
-`workspace` operation과 Studio의 admission 부재를 확인한다. 원 intent에 기록된
+정식 `DispatchNext`/session dispatch와 `/api/development/wake`는 Flow의
+`PendingExecutionOperations` 및 `ReadExecutionOperationSource`로 원 `workspace`
+operation과 현재 source를 조회한다. Studio `ObserveWorkspaceOperation`은 admission과
+allocation intent/receipt를 분리해 확인한다. 원 intent에 기록된
 base/branch/path, configured source와 실제 Git 등록을 대조한다. Branch만 있으면
 그 branch가 원 base를 가리키고 다른 checkout에 사용되지 않을 때 같은 위치에서
 할당을 완료한다. 이미 등록된 checkout은 owner lock·back pointer·branch·index를
@@ -55,10 +56,12 @@ Git 복구 중에는 기존 Task 자원과 source operation 예약을 유지한�
 후속 claim이 원 workspace를 여는 중 또는 admission 전에 다시 실패해도 원 allocation과
 현재 정산할 operation의 Run을 구분한다. 봉인된 predecessor와 기존 확인 receipt로 원
 workspace를 확인하며 새 할당을 만들지 않는다. 당시 workspace operation이 이미 settled여도
-현재 Run의 quarantine과 admission 부재를 확인한 뒤에만 정산한다.
-Pause·scope·budget·target 통합 fence는 계속 적용된다. 응답 유실은 같은 API 요청으로
-기존 receipt를 확인하며, Git 완료 후 Flow commit 실패도 기존 reservation을 남긴 채
-같은 receipt로 재시도한다. 별도 복구 DB, clone, migration이나 일반 Tool 복구는 없다.
+현재 Run의 quarantine과 admission 부재를 확인한 뒤에만 정산한다. Fix의 retained workspace도
+원 assignment/allocation을 확인하며 같은 operation ID를 직접 재실행해 보호를 우회하지 않는다.
+Pause·scope·budget·target 통합 fence는 계속 적용된다. `ReconcileWorkspaceOperation`의
+실제 효과 직전 기존 Flow recovery lease와 현재 Crew를 다시 검사한다. 완료 receipt 조회와
+새 mutation의 허가를 혼동하지 않는다. Git 완료 후 Flow commit 실패도 기존 reservation을
+남긴 채 같은 owner receipt로 정산한다. 별도 복구 DB, clone, migration은 없다.
 이후 Graph effect 조회와 통합 자원 정산도 원 result digest에 일치하는 확인 receipt를
 참조한다. 정산된 과거 할당을 다시 unknown으로 누적하거나 빈 자원을 no-effect로 추정하지 않는다.
 
@@ -68,7 +71,9 @@ Review pass 정산 전에 Studio candidate·gate·implementation과 configured t
 
 Staging 중 H 변경은 아직 ref writer를 호출하지 않은 Studio executor의 `not_started` evidence로만 기존 head-changed expansion에 전달한다. 새 Prepare는 실제 target H를 다시 관측하고 새 Gate/Review를 거친다. Ref writer 호출 뒤 unknown/error는 head-changed로 추측하지 않는다.
 
-Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 게시 intent의 응답 유실·reopen은 `ReconcileDevelopment(project, intent identity, pinned target)`으로 read-only reconciliation만 수행한다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review의 외부 근거 조회 실패는 성공 정산 전에 반환하며 readiness 저장 실패는 Review 정산까지 rollback한다. Review commit 이후에는 재시작한 session의 기존 admission loop가 준비된 Publish를 이어받고 Review를 다시 실행하지 않는다. 미정산 실행 복구를 이 readiness로 우회하지 않는다.
+Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 exact ref/tree를 읽고 `IntegrationConfirmationCommand`→Flow `ConfirmIntegration`이 성공해야 Task가 완료된다. 게시 intent의 응답 유실·reopen은 [기존 admission의 publication 확인](../internal/bridge/development_publication_recovery.go)이 원 intent와 pinned target으로 read-only reconciliation을 수행한다. 사용자가 별도 intent ID를 골라 단계 API를 호출하지 않는다. 과거 capability를 복원하거나 workspace/target reservation을 강제로 release하지 않는다. Review의 외부 근거 조회 실패는 성공 정산 전에 반환하며 readiness 저장 실패는 Review 정산까지 rollback한다. Review commit 이후에는 재시작한 session의 기존 admission loop가 준비된 Publish를 이어받고 Review를 다시 실행하지 않는다. 미정산 실행 복구를 이 readiness로 우회하지 않는다.
+
+Gate의 이미 완료된 receipt는 현재 approval·process 재실행 전에 원 identity로 회수한다. 결과가 실패인 검사를 새로 실행하려면 [정식 Task 실행 요청](development-session.md)이 필요하다. Flow `ContinueOwnerGate`는 원 구현을 보존한 새 Prepare/Gate/Review/Publish를 같은 semantic round에 등록한다. 원 Gate 결과를 고치거나 `MaxRounds`·budget을 확대하지 않으며, 취소된 원 Run은 그대로 남는다. Bridge는 원 owner 증명을 연결하고 다음 단계와 재개 수락은 Flow가 결정한다.
 
 ## 검증
 

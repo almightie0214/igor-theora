@@ -75,8 +75,8 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 
 func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
 	q := ExecutionRequest{Project: c.Project, RunID: c.SourceRun}
-	var data []byte
-	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.node_id,r.result FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_runs r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.Node, &data)
+	var data, resultDigest []byte
+	err := tx.QueryRowContext(ctx, `SELECT q.goal_id,q.task_id,r.node_id,r.result,r.result_digest FROM flow_integration_queue q JOIN flow_integration_releases x ON x.reservation=q.identity JOIN flow_runs r ON r.project=q.project AND r.id=x.source_run WHERE q.identity=? AND q.project=? AND x.source_run=? AND q.reserved=0`, c.Reservation, c.Project, c.SourceRun).Scan(&q.Goal, &q.Task, &q.Node, &data, &resultDigest)
 	if err != nil {
 		return q, GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, err
 	}
@@ -95,7 +95,7 @@ func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrat
 	if err := json.Unmarshal(data, &result); err != nil {
 		return q, b, g, s, err
 	}
-	confirmed, err := gateStopConfirmed(ctx, tx, c.Project, c.SourceRun)
+	confirmed, err := gateOperationRecoveryConfirmed(ctx, tx, c.Project, c.SourceRun, resultDigest)
 	if err != nil {
 		return q, b, g, s, err
 	}

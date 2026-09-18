@@ -22,8 +22,7 @@ func TestDevelopmentWorkspaceRecoveryRollbackAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}
-	if _, err = s.recoverWorkspace(ctx, command); err == nil {
+	if err = reconcileWorkspaceFixture(ctx, s, q); err == nil {
 		t.Fatal("fault not reached")
 	}
 	if _, err = os.Stat(filepath.Join(filepath.Dir(intent.Path), "receipt.json")); err != nil {
@@ -43,25 +42,20 @@ func TestDevelopmentWorkspaceRecoveryRollbackAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.rt.Close() })
-	api, token, err := s.rt.newLocalAPI(LocalAPIConfig{Project: q.Project, Principal: "operator", AuthorityRevision: "recovery-test", Mutations: true}, "http://127.0.0.1:1456")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(api.Close)
-	api.sessionRecoveryRoutes(s)
-	response := localRequest(t, api, token, "/api/development/workspace/recover", command)
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body.String())
-	}
-	response = localRequest(t, api, token, "/api/development/workspace/recover", command)
-	if response.Code != 200 {
-		t.Fatal("lost response replay", response.Code, response.Body.String())
+	for range 2 {
+		if err = s.rt.agents.reconcileExecutionOperations(ctx, q.Project, s.operationBinding); err != nil {
+			t.Fatal("reopened lost-response reconciliation", err)
+		}
+		receipt, err := s.rt.root.flow.WorkspaceRecovery(ctx, q.Project, q.RunID)
+		if err != nil || receipt.Path != intent.Path {
+			t.Fatal("original allocation receipt", receipt, err)
+		}
 	}
 	state, err := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.RunID)
 	if err != nil || state.Run.SlotState != "" || state.Class != "effect_unknown" {
 		t.Fatal(state, err)
 	}
-	t.Log("receipt-write rollback retained quarantine; reopened normal API completed original receipt and exact slot settlement")
+	t.Log("receipt-write rollback retained quarantine; reopened common admission reconciliation completed original receipt and exact slot settlement")
 }
 
 func TestDevelopmentWorkspaceRecoveryRetainsUnrelatedEffects(t *testing.T) {
@@ -87,7 +81,7 @@ func TestDevelopmentWorkspaceRecoveryRetainsUnrelatedEffects(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
-			if _, err := s.recoverWorkspace(context.Background(), sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}); err == nil {
+			if err := reconcileWorkspaceFixture(context.Background(), s, q); err == nil {
 				t.Fatal("unrelated effect released")
 			}
 			state, err := s.rt.root.flow.QueryRunDetail(context.Background(), q.Project, q.Goal, q.RunID)

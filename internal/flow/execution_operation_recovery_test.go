@@ -72,23 +72,23 @@ func confirmPausedProcessOperation(t *testing.T, r Root, original ExecutionReque
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := ConfirmToolOperationCommand{Project: original.Project, CommandID: "confirm-process", RunID: original.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("Studio exact completed native receipt"))}
+	command := ConfirmExecutionOperationCommand{Project: original.Project, CommandID: "confirm-process", RunID: original.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("Studio exact completed native receipt"))}
 	missing := command
 	missing.CommandID, missing.Receipt = "missing-process-receipt", [32]byte{}
-	if _, err = r.ConfirmToolOperation(ctx, missing); err == nil {
+	if _, err = r.ConfirmExecutionOperation(ctx, missing); err == nil {
 		t.Fatal("missing source receipt accepted")
 	}
-	confirmed, err := r.ConfirmToolOperation(ctx, command)
+	confirmed, err := r.ConfirmExecutionOperation(ctx, command)
 	if err != nil || confirmed.Replayed {
 		t.Fatal(confirmed, err)
 	}
-	confirmed, err = r.ConfirmToolOperation(ctx, command)
+	confirmed, err = r.ConfirmExecutionOperation(ctx, command)
 	if err != nil || !confirmed.Replayed {
 		t.Fatal("receipt replay", confirmed, err)
 	}
 	changed := command
 	changed.CommandID, changed.Receipt = "changed-process-receipt", sha256.Sum256([]byte("different receipt"))
-	if _, err = r.ConfirmToolOperation(ctx, changed); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, err = r.ConfirmExecutionOperation(ctx, changed); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal("conflicting late receipt accepted", err)
 	}
 	return caller, pause
@@ -96,7 +96,7 @@ func confirmPausedProcessOperation(t *testing.T, r Root, original ExecutionReque
 
 func TestExecutionOperationGateConfirmationRetainsOtherEffect(t *testing.T) {
 	ctx := context.Background()
-	r, q, candidate := confirmationGateFixture(t)
+	r, q, _ := confirmationGateFixture(t)
 	if ok, err := r.ReserveExecutionOperation(ctx, q, "unrelated", "gate-repository"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
@@ -109,16 +109,14 @@ func TestExecutionOperationGateConfirmationRetainsOtherEffect(t *testing.T) {
 	if _, err := r.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
-	source, err := r.ReadGateRecoverySource(ctx, q.Project, q.RunID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := ConfirmGateStoppedCommand{Project: q.Project, CommandID: "stop", Run: q.RunID, ResultDigest: source.ResultDigest, Candidate: candidate, Resources: q.Resources, Gate: ReviewGateReference{Path: "owner/receipt", Digest: sha256.Sum256([]byte("receipt"))}}
-	if err = r.ConfirmGateStopped(ctx, c); err == nil {
+	source := readOperationSource(t, r, q, "unrelated")
+	source.Operation.ID = "gate"
+	c := operationConfirmation(source)
+	if _, err := r.ConfirmExecutionOperation(ctx, c); err == nil {
 		t.Fatal("Gate cleanup settled an unrelated effect")
 	}
 	var state string
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&state); err != nil || state != "unknown" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&state); err != nil || state != "unknown" {
 		t.Fatal("original uncertainty changed", state, err)
 	}
 }
@@ -146,8 +144,8 @@ func TestStaleTakeoverReacquiresProjectCapacity(t *testing.T) {
 		t.Fatal("unsettled stale operation was taken over")
 	}
 	operation := ExecutionOperation{ID: "process-a", Key: "repo-a", State: "active"}
-	command := ConfirmToolOperationCommand{Project: a.Project, CommandID: "settle-a", RunID: a.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("completed process a"))}
-	if _, err = reopened.ConfirmToolOperation(ctx, command); err != nil {
+	command := ConfirmExecutionOperationCommand{Project: a.Project, CommandID: "settle-a", RunID: a.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("completed process a"))}
+	if _, err = reopened.ConfirmExecutionOperation(ctx, command); err != nil {
 		t.Fatal(err)
 	}
 	c.CommandID = "takeover-a"
@@ -157,18 +155,18 @@ func TestStaleTakeoverReacquiresProjectCapacity(t *testing.T) {
 	}
 }
 
-func TestToolOperationConfirmationRollsBackAndRetries(t *testing.T) {
+func TestExecutionOperationConfirmationRollsBackAndRetries(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	if ok, err := r.ReserveExecutionOperation(ctx, q, "process-retry", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	command := ConfirmToolOperationCommand{Project: q.Project, CommandID: "confirm-fail", RunID: q.RunID, Operation: ExecutionOperation{ID: "process-retry", Key: "repo", State: "active"}, Receipt: sha256.Sum256([]byte("completed"))}
+	command := ConfirmExecutionOperationCommand{Project: q.Project, CommandID: "confirm-fail", RunID: q.RunID, Operation: ExecutionOperation{ID: "process-retry", Key: "repo", State: "active"}, Receipt: sha256.Sum256([]byte("completed"))}
 	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_confirmation_receipt BEFORE INSERT ON flow_receipts WHEN NEW.command_id='confirm-fail' BEGIN SELECT RAISE(ABORT,'lost confirmation receipt'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ConfirmToolOperation(ctx, command); err == nil {
+	if _, err := r.ConfirmExecutionOperation(ctx, command); err == nil {
 		t.Fatal("injected confirmation failure accepted")
 	}
 	var state string
@@ -179,24 +177,24 @@ func TestToolOperationConfirmationRollsBackAndRetries(t *testing.T) {
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_confirmation_receipt`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ConfirmToolOperation(ctx, command); err != nil {
+	if _, err := r.ConfirmExecutionOperation(ctx, command); err != nil {
 		t.Fatal("confirmation retry failed", err)
 	}
 }
 
-func TestToolOperationNoIntentRequiresStaleEpoch(t *testing.T) {
+func TestExecutionOperationNoIntentRequiresStaleEpoch(t *testing.T) {
 	ctx := context.Background()
 	r, _, c := operationFixture(t)
 	q := claimOperation(t, r, c)
 	if ok, err := r.ReserveExecutionOperation(ctx, q, "file-agent-call", "repo"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	command := ConfirmToolOperationCommand{Project: q.Project, CommandID: "file-not-started", RunID: q.RunID, Operation: ExecutionOperation{ID: "file-agent-call", Key: "repo", State: "active"}, Receipt: sha256.Sum256([]byte("Studio exact no-intent observation")), NotStarted: true}
-	if _, err := r.ConfirmToolOperation(ctx, command); !errors.Is(err, ErrOperationOwnerActive) {
+	command := ConfirmExecutionOperationCommand{Project: q.Project, CommandID: "file-not-started", RunID: q.RunID, Operation: ExecutionOperation{ID: "file-agent-call", Key: "repo", State: "active"}, Receipt: sha256.Sum256([]byte("Studio exact no-intent observation")), NotStarted: true}
+	if _, err := r.ConfirmExecutionOperation(ctx, command); !errors.Is(err, ErrOperationOwnerActive) {
 		t.Fatal("current executor absence was treated as no-effect", err)
 	}
 	reopened := reopenOperationRuntime(t, r)
-	if _, err := reopened.ConfirmToolOperation(ctx, command); err != nil {
+	if _, err := reopened.ConfirmExecutionOperation(ctx, command); err != nil {
 		t.Fatal("stale no-intent operation did not settle", err)
 	}
 	var state string
