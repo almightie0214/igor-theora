@@ -31,6 +31,7 @@ func TestProjectGateNotStarted(t *testing.T) {
 	implementation := conflictTakeoverEvidenceSnapshot(t, f, finalizer)
 	reopenProductNotStartedGate(t, f)
 	assertProductNoStartHeld(t, f, old, originalClaim, "")
+	assertProductGateNextAction(t, f, old, "gate_not_started", "operator", "request_task_execution")
 	resumeProductGateTask(t, f, old, "resume-original-not-started-gate")
 	waitProductCompletion(t, f, f.bundle, 2)
 	next := requireProductNoStartFreshGate(t, f, old, approval)
@@ -98,6 +99,7 @@ func TestProjectGateNoIntentUnproven(t *testing.T) {
 	files := productGitOwnerFiles(t, old.Command.Scratch)
 	reopenProductNotStartedGate(t, f)
 	assertProductNoStartHeld(t, f, old, originalClaim, "")
+	assertProductGateNextAction(t, f, old, "effect_unknown", "studio_effect_owner", "confirm_exact_effect_receipt")
 	wake := requestProductNoStartWake(t, f, old, "request-unproven-gate")
 	assertProductNoStartHeld(t, f, old, originalClaim, wake.CommandID)
 	if !reflect.DeepEqual(files, productGitOwnerFiles(t, old.Command.Scratch)) {
@@ -108,6 +110,30 @@ func TestProjectGateNoIntentUnproven(t *testing.T) {
 		t.Fatal("unknown Gate released its integration reservation", reserved, err)
 	}
 	t.Log("actual existing-slot failure retained unknown operation and reservation across owner reopen and explicit Task wake; absent intent/receipt did not create continuation")
+}
+
+func assertProductGateNextAction(t *testing.T, f *sessionFixture, old productGateRun, cause, owner, action string) {
+	t.Helper()
+	q := old.Source.Request
+	var projection ExecutionProjection
+	f.api(t, "/api/execution/query", ExecutionProjectionRequest{Project: q.Project, Goal: q.Goal, Limit: 100}, &projection)
+	if projection.Flow.Status != "ok" || projection.Flow.Data == nil {
+		t.Fatal("current owner projection unavailable", projection.Flow.Error)
+	}
+	values := projection.Flow.Data.Tasks[q.Task].RunInterruptions[q.RunID]
+	for _, value := range values {
+		if value.Cause != cause {
+			continue
+		}
+		if value.Owner != owner || value.NextAction != action || value.Wake.Automatic {
+			t.Fatal("recorded Gate disposition lost its actual next owner/action", value)
+		}
+		if cause == "gate_not_started" && (value.Wake.Kind != "operator_action" || value.InvestigationRequired) {
+			t.Fatal("known no-start is incorrectly presented as an unspecified investigation", value)
+		}
+		return
+	}
+	t.Fatal("actual Gate interruption missing from the public projection", cause, values)
 }
 
 func productGateReadyForFault(t *testing.T) (*sessionFixture, sessionMaterial) {

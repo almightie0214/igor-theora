@@ -117,7 +117,7 @@ func TestExecutionInterruptionKindsStayDistinct(t *testing.T) {
 }
 
 func TestExecutionOwnerStopsRequireTaskIntentAndPreserveUnknown(t *testing.T) {
-	for _, cause := range []string{"cancelled", "gate_approval", "structural_gate_operational_failure"} {
+	for _, cause := range []string{"cancelled", "gate_approval", "gate_not_started", "structural_gate_operational_failure"} {
 		value := flowInterruption(string(DevelopmentGate), cause, 0)
 		if value.Owner != "operator" || value.NextAction != "request_task_execution" || value.Wake.Automatic || value.Surface != "run" {
 			t.Fatal("owner stop became automatic restart permission", cause, value)

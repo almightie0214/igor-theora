@@ -61,6 +61,10 @@ workspace를 확인하며 새 할당을 만들지 않는다. 당시 workspace op
 모델 admission 전 취소도 원 unknown 결과의 `Reason: cancelled`로 보존한다. 취소된
 workspace의 새 Git 효과와 새 Run을 여는 정산은 현재 Task의 명시적 실행 요청을 요구한다.
 원 allocation receipt가 존재하거나 project wake·unpause가 발생한 것만으로 재개하지 않는다.
+Studio admission이 이미 존재하는 중단은 workspace만 정산해 새 Run을 여는 대상이 아니다.
+현재 admission 관측은 원 workspace acknowledgement를 덮어쓰지 않으며, 해당 작업의 원
+manifest·결과·자원 보호를 유지한 채 모델 owner의 근거 확인을 요구한다. 이 거절 때문에
+독립 Task의 일반 admission까지 중단하지 않는다.
 Pause·scope·budget·target 통합 fence는 계속 적용된다. `ReconcileWorkspaceOperation`의
 실제 효과 직전 기존 Flow recovery lease와 현재 Crew를 다시 검사한다. 완료 receipt 조회와
 새 mutation의 허가를 혼동하지 않는다. Git 완료 후 Flow commit 실패도 기존 reservation을

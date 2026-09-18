@@ -59,6 +59,10 @@ func (a *agentRuntime) reconcileWorkspaceOperation(ctx context.Context, source f
 	if err != nil {
 		return err
 	}
+	if source.RunState == "suspended" && observed.AdmissionPresent {
+		// An admitted owner needs its model evidence, not workspace-only recovery.
+		return flow.ErrResumeDenied
+	}
 	if observed.State == studio.WorkspaceOperationIncomplete {
 		observed, err = studio.ReconcileWorkspaceOperation(ctx, c, observed.Digest, a.operationRecoveryLease(source, b, observed.Intent.Origin))
 		if err != nil {

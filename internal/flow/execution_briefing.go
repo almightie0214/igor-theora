@@ -318,6 +318,11 @@ func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionIn
 func executionOwnerStop(stage, cause string) (ExecutionInterruption, bool) {
 	v := ExecutionInterruption{Stage: stage, Cause: cause, Impact: "task_progress", Owner: "operator", Surface: "run"}
 	switch cause {
+	case "gate_not_started":
+		v.Title = "검사 미착수 · 작업 실행 요청 필요"
+		v.Detail = "검사는 시작되지 않았으며 원 중단 근거는 보존됩니다. 현재 실행 조건을 확인하고 이 작업의 실행을 명시적으로 요청하세요."
+		v.NextAction = "request_task_execution"
+		v.Wake = ExecutionWake{Kind: "operator_action", Condition: "request this stopped Task under current execution scope and control"}
 	case "cancelled", "gate_approval":
 		v.Title = "중단한 작업의 실행 요청 필요"
 		v.Detail = "중단한 시도는 보존됩니다. 현재 승인 범위에서 작업 실행을 명시적으로 요청해야 하며, 미확인 child와 효과의 종료 근거가 필요합니다."

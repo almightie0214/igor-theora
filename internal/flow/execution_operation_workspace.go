@@ -53,6 +53,10 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 	if source.Operation.ID != "workspace" || receipt.Digest == [32]byte{} || receipt.Path == "" {
 		return ErrInvalidResult
 	}
+	if source.RunState == "suspended" && !receipt.NoModelAdmission {
+		// Current admission is a continuation precondition, not a replacement ACK.
+		return ErrResumeDenied
+	}
 	q := source.Request
 	id := "workspace-operation-" + q.RunID
 	if err := validateCommandIdentity(q.Project, id); err != nil {
@@ -121,9 +125,6 @@ func acceptWorkspaceOperation(ctx context.Context, tx *sql.Tx, source ExecutionO
 	q := source.Request
 	if source.RunState != "suspended" {
 		return confirmExecutionOperation(ctx, tx, ConfirmExecutionOperationCommand{Project: q.Project, RunID: q.RunID, CommandID: "workspace-operation-" + q.RunID, Operation: source.Operation, Receipt: receipt.Digest, Source: &source})
-	}
-	if !receipt.NoModelAdmission {
-		return ErrResumeDenied
 	}
 	workspace, err := readWorkspaceRecoverySource(ctx, tx, q.Project, q.RunID)
 	if err != nil {
