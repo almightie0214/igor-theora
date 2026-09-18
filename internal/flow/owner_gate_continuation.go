@@ -196,7 +196,13 @@ func validateOwnerGateReceipt(ctx context.Context, tx *sql.Tx, source OwnerGateS
 	if err != nil {
 		return err
 	}
-	if operation.Operation.State != "settled" || c.ReceiptDigest == [32]byte{} {
+	if operation.Operation.State != "settled" {
+		return ErrIntegrationReconciliationRequired
+	}
+	if ownerGateReservedNotStarted(source, operation, c) {
+		return ownerGateEffectsSettled(ctx, tx, source.Request)
+	}
+	if c.ReceiptDigest == [32]byte{} {
 		return ErrIntegrationReconciliationRequired
 	}
 	var digest []byte
@@ -207,6 +213,21 @@ func validateOwnerGateReceipt(ctx context.Context, tx *sql.Tx, source OwnerGateS
 		return ErrInvalidResult
 	}
 	return ownerGateEffectsSettled(ctx, tx, source.Request)
+}
+
+// The operation reader authenticates the original claim. Only the typed result
+// produced by that same claim can prove the reserved Gate never started. The
+// Bridge has just observed no Studio intent/receipt; absence alone is insufficient.
+func ownerGateReservedNotStarted(source OwnerGateSource, operation ExecutionOperationSource, c ContinueOwnerGateCommand) bool {
+	result, q := source.Result, operation.Request
+	if c.Outcome != "not_started" || c.ReceiptDigest != [32]byte{} || c.Gate != (ReviewGateReference{}) {
+		return false
+	}
+	if result.Class != "parked" || result.EffectState != "settled" || result.Reason != "gate_not_started" {
+		return false
+	}
+	return result.Project == q.Project && result.RunID == q.RunID && result.Epoch == q.Epoch &&
+		result.ClaimToken == q.ClaimToken && operation.ResultDigest == source.ResultDigest
 }
 
 func ownerGateNotStarted(source OwnerGateSource, c ContinueOwnerGateCommand) bool {

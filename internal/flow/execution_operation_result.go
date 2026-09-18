@@ -143,7 +143,8 @@ func executionOperationProducesResult(id string, stage DevelopmentStage) bool {
 
 func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, digest [32]byte, out *SettleReceipt, capacity int) error {
 	q := source.Request
-	if err := validateStoppedOperationResult(ctx, tx, source); err != nil {
+	current, err := validateStoppedOperationResult(ctx, tx, source)
+	if err != nil {
 		return err
 	}
 	decision, err := DecideDevelopmentResult(source.Stage, result)
@@ -157,7 +158,7 @@ func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Execut
 	if err = persistSettlementArtifacts(ctx, tx, q, result, out); err != nil {
 		return err
 	}
-	if err = persistOperationResultProjection(ctx, tx, q, conflict != nil); err != nil {
+	if err = persistOperationResultProjection(ctx, tx, current, conflict != nil); err != nil {
 		return err
 	}
 	accepted := ExecutionOperationResultReceipt{Source: source, Receipt: receipt, Result: canonicalResult(result), Settlement: *out}
@@ -167,25 +168,32 @@ func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Execut
 	if err = persistOperationResultDecision(ctx, tx, source, result, decision, conflict); err != nil {
 		return err
 	}
-	return settleProjections(ctx, tx, q, capacity)
+	return settleProjections(ctx, tx, current, capacity)
 }
 
-func validateStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource) error {
+func validateStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource) (ExecutionRequest, error) {
 	q := source.Request
 	var original SettleCommand
-	if source.RunState != "suspended" || source.CurrentEpoch != q.Epoch || source.CurrentClaimToken != q.ClaimToken || json.Unmarshal(source.Result, &original) != nil {
-		return ErrStaleRun
+	if source.RunState != "suspended" || json.Unmarshal(source.Result, &original) != nil {
+		return q, ErrStaleRun
+	}
+	q, err := readOperationRecoveryClaim(ctx, tx, q, source.CurrentEpoch, source.CurrentClaimToken)
+	if err != nil {
+		return q, err
+	}
+	if original.Project != q.Project || original.RunID != q.RunID || original.Epoch != q.Epoch || original.ClaimToken != q.ClaimToken {
+		return q, ErrStaleRun
 	}
 	if original.Class != "effect_unknown" || original.EffectState != "unknown" || original.Stop != nil || source.ResultDigest == [32]byte{} {
-		return ErrResumeDenied
+		return q, ErrResumeDenied
 	}
 	if err := validateOperationRecoveryNode(ctx, tx, q); err != nil {
-		return err
+		return q, err
 	}
 	if err := validateGateStoppedResources(ctx, tx, q, q.Resources); err != nil {
-		return err
+		return q, err
 	}
-	return ownerGateEffectsSettled(ctx, tx, q)
+	return q, ownerGateEffectsSettled(ctx, tx, q)
 }
 
 func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q ExecutionRequest, conflict bool) error {

@@ -25,6 +25,20 @@ export async function testExecutionWakeBrowser(evaluate, command, scratch) {
       const bundle = { Project: 'wake-project', ID: 'wake-goal', Graph: { ID: 'goal-graph', Revision: 1 }, Tasks: [task] };
       const f = window.wakeFixture = { container, calls: [], posts: [], queries: 0, ordinal: 1, token: 'fixture-auth' };
       f.journal = recoveryStore('execution-wake', JSON.stringify([bundle.Project, bundle.ID, task.ID]));
+      const originalRead = Storage.prototype.getItem, originalWrite = Storage.prototype.setItem;
+      f.restoreStorage = () => { Storage.prototype.getItem = originalRead; Storage.prototype.setItem = originalWrite; };
+      f.failCleanup = kind => {
+        const journalKey = 'theora.recovery:' + JSON.stringify(['execution-wake', JSON.stringify([bundle.Project, bundle.ID, task.ID])]);
+        f.storageFailures = 0;
+        if (kind === 'read') Storage.prototype.getItem = function(key) {
+          if (this === sessionStorage && key === journalKey) { f.storageFailures++; throw Error('cleanup read unavailable'); }
+          return originalRead.call(this, key);
+        };
+        else Storage.prototype.setItem = function(key, value) {
+          if (this === sessionStorage && key === journalKey && JSON.parse(value).pending === null) { f.storageFailures++; throw Error('cleanup write unavailable'); }
+          return originalWrite.call(this, key, value);
+        };
+      };
       const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
       const transport = async (route, options) => {
         const payload = JSON.parse(options.body);
@@ -138,10 +152,52 @@ export async function testExecutionWakeBrowser(evaluate, command, scratch) {
     assert.equal(await evaluate('wakeFixture.controls().retryHidden'), true);
     assert.equal(await evaluate('wakeFixture.journal.read().pending'), null, 'first definitive refusal clears a brand-new request');
 
+    const cleanupChecks = [];
+    for (const failure of ['read', 'clear write']) {
+      const index = await evaluate('wakeFixture.posts.length');
+      await evaluate('wakeFixture.container.querySelector("[data-execution-resume]").click()');
+      await wait('wakeFixture.posts.length === ' + (index + 1));
+      const rejected = await evaluate(`wakeFixture.posts[${index}].payload`);
+      const beforeFailure = await evaluate('wakeFixture.queries');
+      await evaluate(`wakeFixture.failCleanup(${JSON.stringify(failure)}); wakeFixture.deny(${index}, 409)`);
+      await wait('!wakeFixture.controls().retryDisabled && wakeFixture.controls().status.includes("저장 실패") && wakeFixture.queries > ' + beforeFailure);
+      const failedControls = await evaluate('wakeFixture.controls()');
+      assert.equal(await evaluate('wakeFixture.storageFailures'), 1);
+      assert.equal(failedControls.resumeDisabled, true);
+      assert.equal(failedControls.wakeDisabled, true);
+      assert.equal(failedControls.retryHidden, false);
+      assert.match(failedControls.status, /수락되지.*저장 실패/);
+      assert.doesNotMatch(failedControls.status, /원본 응답 미확인/);
+      await evaluate('wakeFixture.restoreStorage()');
+      assert.deepEqual(await evaluate('wakeFixture.journal.read().pending.payload'), rejected);
+      const beforeCleanup = await evaluate('wakeFixture.queries');
+      await evaluate('wakeFixture.container.querySelector("[data-execution-wake-retry]").click()');
+      await wait('wakeFixture.posts.length === ' + (index + 2));
+      assert.deepEqual(await evaluate(`wakeFixture.posts[${index + 1}].payload`), rejected);
+      assert.equal(await evaluate('wakeFixture.controls().retryDisabled'), true);
+      await evaluate(`wakeFixture.deny(${index + 1}, 409)`);
+      await wait('!wakeFixture.controls().resumeDisabled && wakeFixture.queries > ' + beforeCleanup);
+      const resolvedControls = await evaluate('wakeFixture.controls()');
+      assert.equal(resolvedControls.wakeDisabled, false);
+      assert.equal(resolvedControls.retryHidden, true);
+      assert.match(resolvedControls.status, /수락되지/);
+      assert.doesNotMatch(resolvedControls.status, /저장 실패|원본 응답 미확인/);
+      assert.equal(await evaluate('wakeFixture.journal.read().pending'), null);
+      await evaluate('wakeFixture.container.querySelector("[data-execution-resume]").click()');
+      await wait('wakeFixture.posts.length === ' + (index + 3));
+      const fresh = await evaluate(`wakeFixture.posts[${index + 2}].payload`);
+      assert.notEqual(fresh.CommandID, rejected.CommandID);
+      await evaluate(`wakeFixture.accept(${index + 2}, wakeFixture.ordinal + 1)`);
+      await wait('!wakeFixture.controls().resumeDisabled && wakeFixture.controls().retryHidden');
+      cleanupChecks.push({ failure, rejected, fresh, failedControls, resolvedControls });
+    }
+
     const trace = await evaluate('({ calls: wakeFixture.calls, controls: wakeFixture.controls() })');
+    trace.journalCleanup = cleanupChecks;
     await writeFile(path.join(scratch, 'wake-controls-trace.json'), JSON.stringify(trace, null, 2) + '\n');
     console.log('PASS: mounted wake resume/retry clicks, pending disabled/status/visibility, reload-before-response, HTTP 401/re-auth exact replay, late A/B journal preservation, first 409 refusal and real post-wake refresh (fixture owner transport)');
+    console.log('PASS: mounted first-409 journal read/clear-write failures retain rejection visibility; healthy explicit retry clears the old intent and enables a fresh resume');
   } finally {
-    await evaluate('window.wakeFixture?.dispose?.(); window.wakeFixture?.container.remove(); delete window.wakeFixture');
+    await evaluate('window.wakeFixture?.restoreStorage?.(); window.wakeFixture?.dispose?.(); window.wakeFixture?.container.remove(); delete window.wakeFixture');
   }
 }

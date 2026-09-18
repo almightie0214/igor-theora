@@ -117,8 +117,22 @@ func (a *agentRuntime) consumeStoppedGate(ctx context.Context, source flow.Owner
 			return err
 		}
 		observed, err := studio.ObserveGateOperation(ctx, command)
-		if err != nil || observed.Receipt == nil || !observed.EffectsSettled {
+		if err != nil {
 			return err
+		}
+		if observed.Receipt == nil {
+			if observed.Intent != nil {
+				return flow.ErrIntegrationReconciliationRequired
+			}
+			// Current owner absence is only one prerequisite. Flow must also
+			// authenticate its original typed no-start result and settled operation;
+			// no physical receipt or successful Gate is invented at this boundary.
+			c.Outcome = "not_started"
+			_, err = a.root.flow.ContinueOwnerGate(ctx, c)
+			return err
+		}
+		if !observed.EffectsSettled {
+			return flow.ErrIntegrationReconciliationRequired
 		}
 		if observed.Receipt.Outcome == studio.StructuralGatePass {
 			return a.acceptPassedGateResult(ctx, op, b, observed)

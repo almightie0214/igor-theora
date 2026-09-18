@@ -67,28 +67,9 @@ func readStoppedGateClaim(ctx context.Context, tx *sql.Tx, project ProjectKey, r
 		return out, err
 	}
 	copy(out.ResultDigest[:], digest)
-	rows, err := tx.QueryContext(ctx, "SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND command_id IS NOT NULL ORDER BY sequence DESC", project, run)
+	out.Request, err = readRecordedExecutionClaim(ctx, tx, project, run, epoch, token)
 	if err != nil {
 		return out, err
-	}
-	for rows.Next() {
-		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
-			break
-		}
-		var c ClaimReceipt
-		if json.Unmarshal(raw, &c) == nil && c.Request != nil && c.Request.Epoch == epoch && c.Request.ClaimToken == token {
-			out.Request = *c.Request
-			break
-		}
-	}
-	rowErr := rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	if rowErr != nil {
-		return out, rowErr
 	}
 	if out.Request.RunID != run || out.Request.Project != project || len(digest) != 32 {
 		return out, ErrResumeDenied

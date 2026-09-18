@@ -14,12 +14,14 @@ import (
 // Its workspace operation and quarantined slot remain held during Git
 // reconciliation. It is not an execution claim and cannot authorize model work.
 type WorkspaceRecoverySource struct {
-	Request       ExecutionRequest
-	ResultDigest  [32]byte
-	Repository    string
-	AllocationRun string
-	Stage         DevelopmentStage
-	Assignment    *FixAssignment
+	Request           ExecutionRequest
+	CurrentEpoch      int64
+	CurrentClaimToken string
+	ResultDigest      [32]byte
+	Repository        string
+	AllocationRun     string
+	Stage             DevelopmentStage
+	Assignment        *FixAssignment
 }
 
 func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
@@ -36,11 +38,11 @@ func (r Root) ReadWorkspaceRecoverySource(ctx context.Context, project ProjectKe
 
 func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (out WorkspaceRecoverySource, err error) {
 	var raw, result, digest []byte
-	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest FROM flow_execution_operations o
+	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o
  JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
  JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
  WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state IN ('unknown','settled')
- AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest)
+ AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest, &out.CurrentEpoch, &out.CurrentClaimToken)
 	if err != nil {
 		return out, err
 	}
@@ -51,7 +53,10 @@ func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project Projec
 		return out, err
 	}
 	copy(out.ResultDigest[:], digest)
-	q := out.Request
+	q, err := readOperationRecoveryClaim(ctx, tx, out.Request, out.CurrentEpoch, out.CurrentClaimToken)
+	if err != nil {
+		return out, err
+	}
 	out.Stage, out.Assignment, err = validateWorkspaceRecoveryNode(ctx, tx, q, project, run, result)
 	if err != nil {
 		return out, err
@@ -281,7 +286,7 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='workspace'`, q.Project, q.RunID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, c.Source.CurrentEpoch, c.Source.CurrentClaimToken); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, canonicalJSON([]DecisionReason{{Code: "workspace_recovered"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {

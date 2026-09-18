@@ -124,8 +124,10 @@ func validateExecutionOperationRecovery(ctx context.Context, tx *sql.Tx, source 
 	if source.Operation.State != "active" && source.Operation.State != "unknown" {
 		return ErrOperationReplayed
 	}
-	if source.CurrentEpoch != q.Epoch || source.CurrentClaimToken != q.ClaimToken {
-		return ErrStaleRun
+	var err error
+	q, err = readOperationRecoveryClaim(ctx, tx, q, source.CurrentEpoch, source.CurrentClaimToken)
+	if err != nil {
+		return err
 	}
 	if source.RunState != "suspended" && (source.RunState != "running" || q.Epoch >= source.RuntimeEpoch) {
 		return ErrOperationOwnerActive

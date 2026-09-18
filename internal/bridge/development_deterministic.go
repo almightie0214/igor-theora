@@ -175,6 +175,7 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		if errors.As(err, &notStarted) {
 			c := agentResultCommand(q)
 			c.Class, c.EffectState, c.RemainingWork = "parked", "settled", "structural gate did not start: "+err.Error()
+			c.Reason = "gate_not_started"
 			return c, err
 		}
 		return flow.SettleCommand{}, err

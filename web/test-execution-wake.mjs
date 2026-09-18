@@ -283,3 +283,114 @@ await test('journal read and completion write failures remain explicit and recov
     sessionStorage.setItem = originalWrite;
   }
 });
+
+await test('first definitive 409 resolves after journal cleanup failure and storage recovery', async t => {
+  for (const failure of ['read', 'clear write']) await t.test(failure, async () => {
+    stored.clear();
+    const originalRead = sessionStorage.getItem, originalWrite = sessionStorage.setItem;
+    const current = structuredClone(projection), requests = [];
+    let rejectedID, failures = 0;
+    const model = controller(async (route, payload) => {
+      if (route === '/api/execution/query') return structuredClone(current);
+      requests.push(structuredClone(payload));
+      assert.deepEqual(model.wakeRecovery.read().pending.payload, payload, 'every POST retains its exact write-ahead intent');
+      rejectedID ??= payload.CommandID;
+      if (payload.CommandID !== rejectedID) return receipt(payload);
+      if (requests.length === 1) {
+        if (failure === 'read') sessionStorage.getItem = () => { failures++; throw Error('cleanup read unavailable'); };
+        else sessionStorage.setItem = (key, raw) => {
+          if (JSON.parse(raw).pending === null) { failures++; throw Error('cleanup write unavailable'); }
+          originalWrite(key, raw);
+        };
+      }
+      throw Object.assign(Error('scope changed after observation'), { definitive: true, status: 409 });
+    });
+    try {
+      await model.wake(true);
+      assert.equal(failures, 1, 'fault occurs only while completing the definitive refusal');
+      assert.match(model.wakeMessage, /수락되지.*저장 실패/);
+      assert.deepEqual(model.wakePending?.payload, requests[0]);
+      sessionStorage.getItem = originalRead;
+      sessionStorage.setItem = originalWrite;
+      assert.deepEqual(model.wakeRecovery.read().pending.payload, requests[0]);
+      await model.retryWake();
+      assert.deepEqual(requests, [requests[0], requests[0]], 'explicit retry uses the original rejected payload');
+      assert.equal(model.wakePending, null, 'a known first refusal must not become permanently uncertain');
+      assert.equal(model.wakeRecovery.read().pending, null);
+      assert.match(model.wakeMessage, /수락되지/);
+
+      current.Flow.Data.Scope.Revision++;
+      current.Flow.Data.Control.Revision++;
+      const graph = current.Flow.Data.Runtime.Snapshot.Bundle.Tasks[0].Graph;
+      graph.Revision = { ...graph.Revision, Revision: 4, Digest: [4, 5, 6] };
+      await model.wake(true);
+      assert.equal(requests.length, 3, 'a fresh intent is available after cleanup');
+      assert.notEqual(requests[2].CommandID, rejectedID);
+      assert.deepEqual(requests[2].ExpectedRevision, graph.Revision);
+      assert.equal(requests[2].ExpectedScopeRevision, current.Flow.Data.Scope.Revision);
+      assert.equal(requests[2].ExpectedControlRevision, current.Flow.Data.Control.Revision);
+      assert.equal(model.wakePending, null);
+    } finally {
+      sessionStorage.getItem = originalRead;
+      sessionStorage.setItem = originalWrite;
+      model.dispose();
+    }
+  });
+});
+
+await test('earlier transport uncertainty survives a later 409 with journal cleanup failure', async () => {
+  stored.clear();
+  const originalWrite = sessionStorage.setItem, requests = [];
+  let resolved = false;
+  const model = controller(async (route, payload) => {
+    if (route === '/api/execution/query') return structuredClone(projection);
+    requests.push(structuredClone(payload));
+    if (requests.length === 1) throw Error('response lost after owner commit');
+    if (resolved) return receipt(payload);
+    if (requests.length === 2) sessionStorage.setItem = () => { throw Error('cleanup unavailable'); };
+    throw Object.assign(Error('scope changed'), { definitive: true, status: 409 });
+  });
+  try {
+    await model.wake(true);
+    const a = structuredClone(model.wakePending.payload);
+    await model.retryWake();
+    assert.match(model.wakeMessage, /원본 응답 미확인.*저장 실패/);
+    sessionStorage.setItem = originalWrite;
+    await model.retryWake();
+    assert.deepEqual(model.wakePending, { payload: a, unresolved: true });
+    assert.deepEqual(model.wakeRecovery.read().pending, model.wakePending);
+    resolved = true;
+    await model.retryWake();
+    assert.deepEqual(requests, [a, a, a, a]);
+    assert.equal(model.wakePending, null);
+  } finally {
+    sessionStorage.setItem = originalWrite;
+    model.dispose();
+  }
+});
+
+await test('retry after rejected A cleanup failure preserves a newer journal B', async () => {
+  stored.clear();
+  const originalRead = sessionStorage.getItem;
+  let posts = 0;
+  const model = controller(async (route, payload) => {
+    if (route === '/api/execution/query') return structuredClone(projection);
+    posts++;
+    sessionStorage.getItem = () => { throw Error('cleanup read unavailable'); };
+    throw Object.assign(Error('scope changed'), { definitive: true, status: 409 });
+  });
+  try {
+    await model.wake(true);
+    assert.match(model.wakeMessage, /수락되지.*저장 실패/);
+    sessionStorage.getItem = originalRead;
+    const b = { payload: { ...model.wakePending.payload, CommandID: 'newer-journal-command' }, unresolved: false };
+    model.wakeRecovery.write({ pending: b });
+    await model.retryWake();
+    assert.equal(posts, 1, 'stale A does not dispatch after B replaces the journal');
+    assert.deepEqual(model.wakeRecovery.read(), { pending: b }, 'A cleanup does not write B');
+    assert.deepEqual(model.wakePending, { ...b, unresolved: true });
+  } finally {
+    sessionStorage.getItem = originalRead;
+    model.dispose();
+  }
+});

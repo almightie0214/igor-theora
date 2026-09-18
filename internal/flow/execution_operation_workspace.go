@@ -71,8 +71,11 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 	return r.store.write(ctx, func(tx *sql.Tx) error {
 		var prior WorkspaceOperationReceipt
 		found, err := loadCommandReceipt(ctx, tx, q.Project, id, digest, &prior)
-		if err != nil || found {
+		if err != nil || (found && source.RunState == "running") {
 			return err
+		}
+		if found {
+			return acceptPreviouslyConfirmedWorkspace(ctx, tx, source, receipt, r.store.runtime.policy.Capacity)
 		}
 		current, err := readExecutionOperationSource(ctx, tx, q.Project, q.RunID, "workspace")
 		if err != nil {
@@ -89,6 +92,29 @@ func (r Root) AcceptWorkspaceOperation(ctx context.Context, source ExecutionOper
 		}
 		return persistCommand(ctx, tx, q.Project, id, string(q.Node), q.RunID, digest, receipt)
 	})
+}
+
+func acceptPreviouslyConfirmedWorkspace(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt, capacity int) error {
+	q := source.Request
+	accepted, err := readWorkspaceRecovery(ctx, tx, q.Project, q.RunID)
+	if err == nil {
+		if accepted.Path != receipt.Path || accepted.Digest != receipt.Digest || !reflect.DeepEqual(accepted.Source.Request, q) {
+			return ErrIdempotencyConflict
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	current, err := readExecutionOperationSource(ctx, tx, q.Project, q.RunID, "workspace")
+	if err != nil || !reflect.DeepEqual(current, source) {
+		return errors.Join(ErrStaleRun, err)
+	}
+	workspace, err := readWorkspaceRecoverySource(ctx, tx, q.Project, q.RunID)
+	if err != nil {
+		return err
+	}
+	return confirmWorkspaceRecovery(ctx, tx, WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}, q.Resources, capacity)
 }
 
 func acceptWorkspaceOperation(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt WorkspaceOperationReceipt, wanted ExecutionResources, capacity int) error {

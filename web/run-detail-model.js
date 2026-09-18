@@ -97,7 +97,7 @@ export class RunDetailController {
     this.wakeMessage = '실행 요청의 응답을 확인하고 있습니다.';
     this.changed();
     if (this.disposed) return;
-    let next = null, message;
+    let next = null, message, definitivelyRejected = false;
     try {
       const p = pending.payload;
       const receipt = await this.api('/api/development/wake', structuredClone(p));
@@ -108,6 +108,7 @@ export class RunDetailController {
     } catch (error) {
       if (this.disposed) return;
       pending.unresolved = pending.unresolved || !error.definitive;
+      definitivelyRejected = !pending.unresolved;
       next = pending.unresolved ? pending : null;
       message = pending.unresolved
         ? '원본 응답 미확인 · 이전 요청 확인으로 같은 실행 요청의 결과를 조회하세요.'
@@ -123,7 +124,8 @@ export class RunDetailController {
       }
       this.wakeRecovery.write({ pending: next });
     } catch {
-      this.wakePending = { ...pending, unresolved: true };
+      // Failed journal cleanup cannot turn a known refusal into transport uncertainty.
+      this.wakePending = { ...pending, unresolved: !definitivelyRejected };
       this.wakeMessage = message + ' 요청 기록 저장 실패 · 이전 요청 확인으로 같은 요청을 확인하세요.';
       return;
     }
