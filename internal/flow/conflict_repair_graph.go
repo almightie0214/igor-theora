@@ -26,9 +26,14 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 	if err != nil {
 		return b, p, err
 	}
-	// The parked conflict is historical, not a successful control predecessor. The
-	// accepted analysis gates the new branch, with no invented Review outcome.
-	p.AddEdges = append([]Edge{{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}}, p.AddEdges...)
+	// The parked conflict is historical, not a successful control predecessor. A
+	// reprepare is gated directly by the accepted common Investigation. Fix instead
+	// receives a real fix_assignment from the existing deterministic triage runner.
+	if c.Action == ConflictReprepare {
+		p.AddEdges = append([]Edge{{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}}, p.AddEdges...)
+	} else {
+		p.Triage = NodeID(p.Identity + "/triage")
+	}
 	p.CompletionNodes = developmentCompletion(s.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateRepairReplacement(g, p, analysis); err != nil {
 		return b, p, err
@@ -71,7 +76,16 @@ func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analys
 	for _, n := range p.AddNodes {
 		contract, _ := DevelopmentContract(n.Stage)
 		for _, port := range contract.Inputs {
-			edge, err := conflictRepairInput(g, ids, analysis, prepare, review, n.Stage, port.Name)
+			var edge Edge
+			var err error
+			if port.Name == "assignment" {
+				if p.Triage == "" {
+					return nil, ErrConflictRepair
+				}
+				edge = Edge{From: p.Triage, Output: "assignment"}
+			} else {
+				edge, err = conflictRepairInput(g, ids, analysis, prepare, review, n.Stage, port.Name)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -83,9 +97,6 @@ func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analys
 }
 
 func conflictRepairInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, analysis, prepare, review NodeID, stage DevelopmentStage, port string) (Edge, error) {
-	if port == "assignment" {
-		return Edge{From: analysis, Output: "repair_proposal"}, nil
-	}
 	if port == "submission" && ids[DevelopmentFix] != "" {
 		return Edge{From: ids[DevelopmentFix], Output: port}, nil
 	}

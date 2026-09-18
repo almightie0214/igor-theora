@@ -5,44 +5,6 @@ import (
 	"testing"
 )
 
-func TestIntegrationReleaseWaitsForActiveDescendant(t *testing.T) {
-	r, c := analysisFixture(t)
-	receipt, err := r.RequestConflictAnalysis(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "analysis-run"})
-	if err != nil || next.Request == nil {
-		t.Fatal(next, err)
-	}
-	command := conflictReleaseCommand(t, r)
-	command.ExpectedRevision = receipt.Revision
-	if _, err := r.SettleIntegrationReservation(context.Background(), command); err == nil {
-		t.Fatal("active descendant released")
-	}
-}
-
-func TestIntegrationReleaseBeforeConflictAnalysis(t *testing.T) {
-	r, c := analysisFixture(t)
-	out, err := r.SettleIntegrationReservation(context.Background(), conflictReleaseCommand(t, r))
-	if err != nil || !out.Released {
-		t.Fatal(out, err)
-	}
-	receipt, err := r.RequestConflictAnalysis(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)
-	next, err := r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: c.Goal, CommandID: "sibling"})
-	if err != nil || next.Request == nil {
-		t.Fatal(next, err)
-	}
-	analysis, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "diagnose"})
-	if err != nil || analysis.Request == nil || analysis.Request.Node != receipt.Node {
-		t.Fatal(analysis, err)
-	}
-}
-
 func TestIntegrationReleaseRejectsActiveStaleAndForgedSource(t *testing.T) {
 	r, c := conflictFixture(t, false)
 	queue, err := r.QueryIntegrationQueue(context.Background(), "repo:refs/heads/main")

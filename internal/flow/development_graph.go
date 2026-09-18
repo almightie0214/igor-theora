@@ -171,9 +171,6 @@ func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, p Developme
 		}
 		contract.Inputs = append(contract.Inputs, developmentPort("prerequisite", "implementation"))
 	}
-	if n.ConflictRepair != nil && b.Stage == DevelopmentFix {
-		contract.Inputs[0] = Port{Name: "assignment", Type: "repair_proposal"}
-	}
 	var outcomes []string
 	for _, o := range contract.Outcomes {
 		outcomes = append(outcomes, string(o))

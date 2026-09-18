@@ -56,11 +56,7 @@ func validateFixResume(c FixCommand, implementation, prior RunManifest) error {
 		return ErrConflict
 	}
 	f := prior.Admission.Fix
-	digest := q.Material.Inputs["assignment"].Digest
-	if _, conflictDigest, err := conflictFixAssignment(q); err == nil {
-		digest = conflictDigest
-	}
-	if f == nil || f.AssignmentDigest != digest || f.BudgetIdentity != budgetIdentity(implementation.Admission) {
+	if f == nil || f.AssignmentDigest != q.Material.Inputs["assignment"].Digest || f.BudgetIdentity != budgetIdentity(implementation.Admission) {
 		return ErrConflict
 	}
 	if c.Crew.digest != prior.Admission.CrewDigest || c.Execution.Workspace != prior.Admission.Execution.Workspace {

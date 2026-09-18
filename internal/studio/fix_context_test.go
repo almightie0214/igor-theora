@@ -16,21 +16,19 @@ func TestIsolatedFixContextDoesNotExposePredecessorBudgetCheckpoint(t *testing.T
 		t.Fatal(err)
 	}
 	projected := fixContextBudget(m, *terminal.Budget)
-	if projected.CheckpointRun != "" || projected.Checkpoint.Report != "" || projected.RemainingWork != "address confirmed review findings" {
+	if projected.CheckpointRun != "" || projected.Checkpoint.Report != "" || projected.RemainingWork != "continue the assigned fix work" {
 		t.Fatal("private context leaked", projected)
 	}
 	if terminal.Budget.Checkpoint.Report == "" || projected.InputTokens != terminal.Budget.InputTokens {
 		t.Fatal("accounting evidence mutated")
 	}
+	a, err := fixAssignment(c.Request)
+	if err != nil || a.Conflict == nil || len(a.Review) != 0 || m.Admission.Review != nil || m.Admission.Lane == old.Admission.Lane || len(m.Admission.Origin.NodeRun.Checkpoint) != 0 {
+		t.Fatal("isolated conflict Fix exposed predecessor Review/Lane/context", a, m.Admission, err)
+	}
 }
 
-// Unit context fixture uses the current sealed conflict assignment and shared
-// admission mechanism; it does not claim Git workspace or full pipeline validation.
 func admitConflictContextFixture(t *testing.T, s *Store, c FixCommand) (RunManifest, error) {
 	t.Helper()
-	a, digest, err := conflictFixAssignment(c.Request)
-	if err != nil {
-		return RunManifest{}, err
-	}
-	return s.admitAssignedFix(context.Background(), c, a, digest, "resolve integration conflict")
+	return s.AdmitFix(context.Background(), c)
 }

@@ -11,7 +11,13 @@ import (
 	"testing"
 )
 
-func conflictGitAdmission(t *testing.T, mode string, implementation ImplementationCommand, proposal []byte) (*Store, ConflictFixCommand, RunManifest, LoopResult) {
+type conflictGitFixture struct {
+	Fix       FixCommand
+	Workspace WorktreeReceipt
+	Lease     WorktreeLeasePort
+}
+
+func conflictGitAdmission(t *testing.T, mode string, implementation ImplementationCommand, proposal []byte) (*Store, conflictGitFixture, RunManifest, LoopResult) {
 	t.Helper()
 	ctx := context.Background()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "repair.sqlite"))
@@ -45,19 +51,24 @@ func conflictGitAdmission(t *testing.T, mode string, implementation Implementati
 	}
 	next := *q
 	next.Node, next.RunID = "fix", "fix-run"
+	implementation.SourceAgentRun = old.ID
 	implementationRef, err := CaptureImplementation(ctx, implementation, WorktreeLeasePort{Validate: func(context.Context, WorktreeOrigin, string) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(implementationRef)
 	next.Material = &TaskMaterial{GoalObjective: "goal", TaskObjective: "resolve conflict", Inputs: map[string]InputMaterial{}}
-	for name, payload := range map[string][]byte{"implementation": raw, "assignment": proposal} {
+	assignment := FixAssignmentMaterial{Mode: mode, Round: 2, Conflict: &FixAssignmentConflictSource{Source: "prepare-run", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: sha256.Sum256(proposal)}}
+	assignment.Lineage.Project, assignment.Lineage.Goal, assignment.Lineage.Task = next.Project, next.Goal, next.Task
+	assignment.Lineage.SourceRun, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun = "analysis", string(old.ID), q.RunID
+	assignment.Lineage.FinalizationNodeRun, assignment.Lineage.ImplementationDigest = q.RunID, sha256.Sum256(raw)
+	assignmentRaw, _ := json.Marshal(assignment)
+	for name, payload := range map[string][]byte{"implementation": raw, "assignment": assignmentRaw} {
 		next.Material.Inputs[name] = InputMaterial{Binding: json.RawMessage(`{}`), Payload: payload, Digest: sha256.Sum256(payload)}
 	}
 	next.Inputs = json.RawMessage(`{"implementation":{},"assignment":{}}`)
-	lineage := map[string]any{"Project": next.Project, "Goal": next.Goal, "Task": next.Task, "SourceRun": "analysis", "PreviousRun": old.ID, "PreviousNodeRun": q.RunID, "FinalizationNodeRun": q.RunID, "ImplementationDigest": sha256.Sum256(raw)}
-	next.Material.Node, _ = json.Marshal(map[string]any{"ID": next.Node, "ConflictRepair": map[string]any{"Command": map[string]any{"Project": next.Project, "Goal": next.Goal, "Task": next.Task, "Action": mode, "AnalysisRun": "analysis", "Digest": [32]byte{9}, "ProposalDigest": sha256.Sum256(proposal), "Assignment": map[string]any{"Mode": mode, "Lineage": lineage}}, "Implementation": json.RawMessage(`{}`), "ImplementationDigest": sha256.Sum256(raw)}})
-	return s, ConflictFixCommand{Fix: FixCommand{Request: next, Crew: admission.Crew, Budget: admission.Budget, Execution: admission.Execution, PreviousLane: old.Admission.Lane}, SourceAgentRun: old.ID, Finalization: ImplementationFinalization{Node: next.Node, RunID: next.RunID, Epoch: next.Epoch}}, old, terminal
+	next.Material.Node, _ = json.Marshal(map[string]any{"ID": next.Node})
+	return s, conflictGitFixture{Fix: FixCommand{Request: next, Crew: admission.Crew, Budget: admission.Budget, Execution: admission.Execution, PreviousLane: old.Admission.Lane}}, old, terminal
 }
 
 func TestConflictFixActualResolutionAndFreshCandidate(t *testing.T) {
@@ -86,44 +97,82 @@ func testConflictResolution(t *testing.T, mode string) {
 		}
 		c.Fix.Execution.Workspace = c.Workspace.Path
 	}
-	m := assertConflictAdmission(t, s, c, old, mode)
-	assertConflictParkResume(t, s, c, m)
-	fixed := resolveConflictCheckout(t, c, candidate.Workspace.BaseCommit, implementation.Commit)
+	m := assertConflictAdmission(t, s, c, old, terminal, mode)
+	fixed := resolveConflictCheckout(t, s, c, m, candidate.Workspace.BaseCommit, implementation.Commit)
 	assertConflictReprepare(t, s, c, candidate, fixed, m)
 	assertConflictTerminal(t, s, old, terminal)
 }
 
-func assertConflictAdmission(t *testing.T, s *Store, c ConflictFixCommand, old RunManifest, mode string) RunManifest {
-	ctx := context.Background()
-	m, err := s.AdmitConflictFix(ctx, c)
+func assertConflictAdmission(t *testing.T, s *Store, c conflictGitFixture, old RunManifest, terminal LoopResult, mode string) RunManifest {
+	t.Helper()
+	m := admitConflictFix(t, s, c)
+	assertConflictFixIsolation(t, m, old, c, mode)
+	assertConflictFixReplay(t, s, c, m)
+	next := beginConflictFixContinuation(t, s, m, terminal)
+	completeConflictFixLoop(t, s, m, &next)
+	return m
+}
+
+func admitConflictFix(t *testing.T, s *Store, c conflictGitFixture) RunManifest {
+	t.Helper()
+	m, err := s.AdmitFix(context.Background(), c.Fix)
 	if err != nil {
-		t.Fatal(err)
-	}
-	same := m.Admission.Lane == old.Admission.Lane
-	if m.ID == old.ID || same != (mode == "original_implementer_resume") || (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
-		t.Fatal("Run/Lane isolation")
-	}
-	reopened, err := OpenStore(ctx, s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, err := reopened.AdmitConflictFix(ctx, c)
-	if err != nil || !reflect.DeepEqual(m, again) {
-		t.Fatal("reopen replay", err)
-	}
-	next, _, err := s.beginLoop(ctx, LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
-	if err != nil || next.Budget.InputTokens != 123 {
-		t.Fatal("budget reset", next.Budget, err)
-	}
-	next.Run, next.ManifestDigest, next.Outcome = m.ID, m.Digest, "parked"
-	next.Progress = ProgressCheckpoint{Step: 1, Report: "repair checkpoint"}
-	if err = s.saveLoop(ctx, &next); err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
 
-func resolveConflictCheckout(t *testing.T, c ConflictFixCommand, head, oldCommit string) ImplementationReference {
+func assertConflictFixIsolation(t *testing.T, m, old RunManifest, c conflictGitFixture, mode string) {
+	t.Helper()
+	same := m.Admission.Lane == old.Admission.Lane
+	if m.ID == old.ID || m.Admission.Fix == nil || m.Admission.Fix.Mode != mode || same != (mode == "original_implementer_resume") || (len(m.Admission.Origin.NodeRun.Checkpoint) > 0) != same {
+		t.Fatal("generic Fix Run/Lane isolation")
+	}
+	if m.Admission.Execution.Workspace != c.Workspace.Path || (m.Admission.Execution.Workspace == old.Admission.Execution.Workspace) != same {
+		t.Fatal("generic Fix workspace isolation")
+	}
+	if m.Admission.Fix.AssignmentDigest != c.Fix.Request.Material.Inputs["assignment"].Digest {
+		t.Fatal("Fix admission did not bind the real assignment artifact", m.Admission.Fix)
+	}
+}
+
+func assertConflictFixReplay(t *testing.T, s *Store, c conflictGitFixture, m RunManifest) {
+	t.Helper()
+	ctx := context.Background()
+	reopened, err := OpenStore(ctx, s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := reopened.AdmitFix(ctx, c.Fix)
+	if err != nil || !reflect.DeepEqual(m, again) {
+		t.Fatal("reopen replay", err)
+	}
+}
+
+func beginConflictFixContinuation(t *testing.T, s *Store, m RunManifest, terminal LoopResult) LoopResult {
+	t.Helper()
+	next, _, err := s.beginLoop(context.Background(), LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
+	if err != nil || next.Budget.InputTokens != 123 || next.Budget.Identity != terminal.Budget.Identity {
+		t.Fatal("budget reset", next.Budget, err)
+	}
+	return next
+}
+
+func completeConflictFixLoop(t *testing.T, s *Store, m RunManifest, next *LoopResult) {
+	t.Helper()
+	ctx := context.Background()
+	output := &LoopOutput{Contract: "implementation_result", Summary: "resolved authenticated conflict", Reference: "fresh implementation"}
+	if err := s.validateCorrectionSubmission(ctx, m.Admission.Lane, m.ID, output); err != nil {
+		t.Fatal("conflict proposal was treated as admitted Review findings", err)
+	}
+	next.Run, next.ManifestDigest, next.Outcome, next.Output = m.ID, m.Digest, "completed", output
+	next.Progress = ProgressCheckpoint{Step: 1, Report: "repair checkpoint"}
+	if err := s.saveLoop(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func resolveConflictCheckout(t *testing.T, s *Store, c conflictGitFixture, resolver RunManifest, head, oldCommit string) ImplementationReference {
 	ctx := context.Background()
 	// Deterministic local resolver: merge in the owned repair checkout, resolve the
 	// real unmerged file, and commit. No provider or target-ref mutation is used.
@@ -134,18 +183,24 @@ func resolveConflictCheckout(t *testing.T, c ConflictFixCommand, head, oldCommit
 	candidateWrite(t, c.Workspace.Path, "source.txt", "implementation plus target conflict resolved\n")
 	candidateCommit(t, c.Workspace.Path)
 	commit := strings.TrimSpace(worktreeGit(t, c.Workspace.Path, "rev-parse", "HEAD"))
-	fixed, err := CaptureConflictImplementation(ctx, c, commit)
+	command := ImplementationCommand{Worktree: c.Workspace, Commit: commit, SourceAgentRun: resolver.ID, Finalization: ImplementationFinalization{Node: "finalize", RunID: "finalize-fix-run", Epoch: c.Fix.Request.Epoch}}
+	badWorkspace := c.Workspace
+	badWorkspace.Owner = "forged"
+	if _, err := s.CaptureFixImplementation(ctx, resolver, badWorkspace, command, c.Lease); err == nil {
+		t.Fatal("generic Fix capture accepted forged workspace ownership")
+	}
+	fixed, err := s.CaptureFixImplementation(ctx, resolver, c.Workspace, command, c.Lease)
 	if err != nil {
 		t.Fatal(err)
 	}
 	captured, err := ReadImplementation(ctx, c.Workspace.GitRepository, fixed)
-	if err != nil || captured.Provenance.RunID != c.Fix.Request.RunID || captured.Commit == oldCommit {
+	if err != nil || captured.Provenance.RunID != c.Fix.Request.RunID || captured.Provenance.Node != c.Fix.Request.Node || captured.Provenance.SourceAgentRun != resolver.ID || captured.Provenance.FinalizationRunID != command.Finalization.RunID || captured.Provenance.WorktreeOwner != c.Workspace.Owner || captured.Commit == oldCommit || captured.Corrections != nil {
 		t.Fatal("stale implementation lineage", err)
 	}
 	return fixed
 }
 
-func assertConflictReprepare(t *testing.T, s *Store, c ConflictFixCommand, candidate CandidateCommand, fixed ImplementationReference, resolver RunManifest) {
+func assertConflictReprepare(t *testing.T, s *Store, c conflictGitFixture, candidate CandidateCommand, fixed ImplementationReference, resolver RunManifest) {
 	ctx := context.Background()
 	candidateWrite(t, candidate.Workspace.GitRepository, "latest.txt", "head advanced during repair\n")
 	candidateWrite(t, candidate.Workspace.GitRepository, "go.mod", "module fixture\n\ngo 1.26\n")

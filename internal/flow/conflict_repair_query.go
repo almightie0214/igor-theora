@@ -94,8 +94,7 @@ func loadConflictRepairFacts(ctx context.Context, tx *sql.Tx, project ProjectKey
 
 func loadRepairCountBudget(ctx context.Context, tx *sql.Tx, graph ExecutionGraph, out *ConflictRepairFacts) error {
 	if out.Policy != nil {
-		var used uint64
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_conflict_repairs WHERE project=? AND task_id=?`, out.Source.Project, out.Source.Task).Scan(&used)
+		used, err := conflictRepairUsage(ctx, tx, out.Source.Project, out.Source.Task)
 		if err != nil {
 			return err
 		}
@@ -111,6 +110,13 @@ func loadRepairCountBudget(ctx context.Context, tx *sql.Tx, graph ExecutionGraph
 		}
 	}
 	return nil
+}
+
+func conflictRepairUsage(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID) (uint64, error) {
+	var used uint64
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_investigations WHERE project=? AND json_extract(evidence,'$.Task')=?
+		AND json_type(evidence,'$.Conflict')='object' AND json_extract(decision,'$.Resumed')=1`, project, task).Scan(&used)
+	return used, err
 }
 
 func repairSourceIntent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) ([32]byte, error) {
@@ -161,28 +167,4 @@ func repairEffectsCurrent(ctx context.Context, tx *sql.Tx, n IntegrationConflict
 		return false, err
 	}
 	return true, nil
-}
-
-// ConflictRepairReceiptFor permits receipt recovery before rechecking external
-// observations. An already-applied command cannot be repeated as a fresh effect
-// merely because its approval expired or the current head subsequently moved.
-func (r Root) ConflictRepairReceiptFor(ctx context.Context, c ConflictRepairCommand) (out ConflictRepairReceipt, found bool, err error) {
-	if r.store == nil {
-		return out, false, ErrRuntimeUnavailable
-	}
-	if err = validateRepairCommand(c); err != nil {
-		return out, false, err
-	}
-	conn, err := r.store.connection(ctx)
-	if err != nil {
-		return out, false, err
-	}
-	defer conn.Close()
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return out, false, err
-	}
-	defer tx.Rollback()
-	found, err = loadCommandReceipt(ctx, tx, c.Project, c.CommandID, commandDigest("conflict_repair", c), &out)
-	return
 }

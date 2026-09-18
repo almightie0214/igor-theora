@@ -2,24 +2,188 @@ package flow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"reflect"
 	"slices"
 )
 
-func validateConflictRepairGraph(g ExecutionGraph) error {
-	if g.Development == nil || g.Development.ConflictRepair == nil {
-		for _, n := range g.Nodes {
-			if n.ConflictRepair != nil {
-				return ErrConflictRepair
-			}
+func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+	n, _, material, analysis, b, g, snapshot, err := validateInvestigationConflict(ctx, tx, c, item, p, capacity)
+	if err != nil {
+		return err
+	}
+	material.Analysis = analysis
+	next, plan, err := buildConflictRepair(b, g, snapshot, analysis, material)
+	if err != nil {
+		return err
+	}
+	q := ExecutionRequest{Project: n.Project, Goal: n.Goal, Task: n.Task, Node: n.Node, RunID: n.RunID, ExecutionGraph: g.Revision}
+	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
+		return err
+	}
+	if err = settleProjections(ctx, tx, q, capacity); err != nil {
+		return err
+	}
+	// The common Investigation decision/command receipt is the only progress
+	// record for this application; no parallel conflict-progress lifecycle exists.
+	return nil
+}
+
+func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) (IntegrationConflictNotification, ConflictRepairCommand, ConflictRepairMaterial, NodeID, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+	var emptyNotification IntegrationConflictNotification
+	var emptyCommand ConflictRepairCommand
+	var emptyMaterial ConflictRepairMaterial
+	if err := validateConflictInvestigationEnvelope(c, item, p); err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", GoalBundle{}, ExecutionGraph{}, DevelopmentExpansionSnapshot{}, ErrConflictRepair
+	}
+	n := *item.Source.Conflict
+	q := ExecutionRequest{Project: item.Source.Project, Goal: item.Source.Goal, Task: item.Source.Task, Node: item.Source.Node, RunID: item.Source.Run}
+	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	if err = authenticateConflictInvestigation(ctx, tx, item, p, n, b, g); err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	command, err := commonConflictRepairCommand(c, item, p, n, g)
+	if err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	if err = authenticateConflictRepairCommand(ctx, tx, command, n, g, snapshot); err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	implementation, err := repairImplementation(ctx, tx, n)
+	if err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	material := ConflictRepairMaterial{Command: command, Source: n, Implementation: implementation.Binding, ImplementationDigest: implementation.Digest}
+	if err = validateConflictAssignment(command, implementation); err != nil {
+		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
+	}
+	return n, command, material, item.Analysis.Node, b, g, snapshot, nil
+}
+
+func validateConflictInvestigationEnvelope(c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
+	if item.Source.Conflict == nil || p.Conflict == nil || c.Conflict == nil || item.Analysis == nil || item.Proposal == nil || item.State != NodeSucceeded || item.Run != c.AnalysisRun {
+		return ErrConflictRepair
+	}
+	return nil
+}
+
+func authenticateConflictInvestigation(ctx context.Context, tx *sql.Tx, item InvestigationQuery, p InvestigationPlan, n IntegrationConflictNotification, b GoalBundle, g ExecutionGraph) error {
+	if TaskIntentDigest(b, lineageTask(b, n.Task)) != item.Source.Intent {
+		return ErrConflictRepair
+	}
+	sourceIntent, err := repairSourceIntent(ctx, tx, n)
+	if err != nil {
+		return err
+	}
+	if sourceIntent != item.Source.Intent {
+		return ErrConflictRepair
+	}
+	if p.Source != item.Source.Run || p.ResultDigest != item.Source.ResultDigest || p.ExpectedRevision != g.Revision || item.Analysis.Revision != g.Revision || blank(p.Guidance) {
+		return ErrInvestigation
+	}
+	if err = validateCommonConflictAnalysis(g, item); err != nil {
+		return err
+	}
+	if err = validateInvestigationEvidenceReferences(ctx, tx, item, p.Evidence); err != nil {
+		return err
+	}
+	if err = investigationSourceCurrent(ctx, tx, item.Source, g); err != nil {
+		return err
+	}
+	return validateStoredConflictSource(ctx, tx, item.Source, n)
+}
+
+func authenticateConflictRepairCommand(ctx context.Context, tx *sql.Tx, command ConflictRepairCommand, n IntegrationConflictNotification, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot) error {
+	if err := validateRepairSource(command, n, g); err != nil {
+		return err
+	}
+	if err := validateRepairPolicy(ctx, tx, command, g); err != nil {
+		return err
+	}
+	if !repairHeadBinding(command, n) {
+		return ErrConflictRepair
+	}
+	if err := validateAnalysisSource(n, g, snapshot); err != nil {
+		return err
+	}
+	return validateAnalysisEffects(ctx, tx, n, g)
+}
+
+func validateCommonConflictAnalysis(g ExecutionGraph, item InvestigationQuery) error {
+	for _, node := range g.Nodes {
+		if node.ID != item.Analysis.Node {
+			continue
+		}
+		m := node.Investigation
+		if m == nil || m.Generation != item.Analysis.Generation || !reflect.DeepEqual(m.Source, item.Source) {
+			return ErrConflictRepair
 		}
 		return nil
 	}
-	if err := validateRepairPolicyDefinition(*g.Development.ConflictRepair); err != nil {
+	return ErrConflictRepair
+}
+
+func validateStoredConflictSource(ctx context.Context, tx *sql.Tx, source InvestigationSource, n IntegrationConflictNotification) error {
+	if n.Project != source.Project || n.Goal != source.Goal || n.Task != source.Task || n.Node != source.Node || n.RunID != source.Run || source.Incident != n.Identity || source.EffectState != n.EffectState {
+		return ErrConflictRepair
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_integration_conflicts WHERE project=? AND identity=?`, n.Project, n.Identity).Scan(&raw); err != nil {
 		return err
 	}
-	return validateRepairNodeDefinitions(g)
+	var stored IntegrationConflictNotification
+	if json.Unmarshal(raw, &stored) != nil || !reflect.DeepEqual(stored, n) {
+		return ErrConflictRepair
+	}
+	return nil
+}
+
+func commonConflictRepairCommand(c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, n IntegrationConflictNotification, g ExecutionGraph) (ConflictRepairCommand, error) {
+	proof := c.Conflict
+	if proof == nil || !reviewObjectID(proof.CurrentHead) || g.Development == nil || g.Development.ConflictRepair == nil {
+		return ConflictRepairCommand{}, ErrConflictRepair
+	}
+	action := p.Conflict.Action
+	if action != ConflictReprepare && action != ConflictOriginalImplementer && action != ConflictIsolatedFixer {
+		return ConflictRepairCommand{}, ErrConflictRepair
+	}
+	policy := g.Development.ConflictRepair
+	out := ConflictRepairCommand{
+		Project: n.Project, Goal: n.Goal, Task: n.Task, Incident: item.Source.Incident, Notification: n.Identity,
+		SourceRevision: n.Revision, ExpectedRevision: g.Revision, Target: n.IntegrationGitTargetKey, ExpectedHead: proof.CurrentHead,
+		AnalysisRun: item.Run, ProposalArtifact: item.Proposal.Binding.ID, ProposalDigest: item.Proposal.Digest,
+		PolicyReference: policy.PolicyReference, ScopeReference: policy.ScopeReference, AuthorityReference: policy.AuthorityReference, BudgetReference: policy.BudgetReference,
+		Action: action, Reason: "common_investigation",
+	}
+	if action == ConflictReprepare {
+		if proof.Lineage != nil {
+			return ConflictRepairCommand{}, ErrConflictRepair
+		}
+	} else {
+		if proof.Lineage == nil {
+			return ConflictRepairCommand{}, ErrConflictRepair
+		}
+		out.Assignment = &ConflictFixAssignment{Mode: FixMode(action), Lineage: *proof.Lineage}
+	}
+	out.Digest = sha256.Sum256(canonicalJSON(out))
+	out.CommandID = out.Incident + "/repair/" + hex.EncodeToString(out.Digest[:])
+	if err := validateRepairCommand(out); err != nil {
+		return ConflictRepairCommand{}, err
+	}
+	return out, nil
+}
+
+func validateConflictRepairGraph(g ExecutionGraph) error {
+	if g.Development == nil || g.Development.ConflictRepair == nil {
+		return nil
+	}
+	return validateRepairPolicyDefinition(*g.Development.ConflictRepair)
 }
 
 func validateRepairPolicyDefinition(p ConflictRepairPolicy) error {
@@ -39,60 +203,6 @@ func validateRepairPolicyDefinition(p ConflictRepairPolicy) error {
 		seen[action] = true
 	}
 	return nil
-}
-
-func validateRepairNodeDefinitions(g ExecutionGraph) error {
-	for _, n := range g.Nodes {
-		if n.ConflictRepair == nil {
-			continue
-		}
-		binding, ok := developmentBinding(g, n.ID)
-		if !ok || binding.Stage != DevelopmentFix || n.ConflictRepair.Command.Assignment == nil {
-			return ErrConflictRepair
-		}
-		if err := validateRepairCommand(n.ConflictRepair.Command); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateRepairAdmission(ctx context.Context, tx *sql.Tx, c ConflictRepairCommand, n IntegrationConflictNotification, g ExecutionGraph, s DevelopmentExpansionSnapshot) (NodeID, ConflictRepairMaterial, error) {
-	m := ConflictRepairMaterial{Command: c, Source: n}
-	if err := validateRepairSource(c, n, g); err != nil {
-		return "", m, err
-	}
-	analysis, err := validateRepairAnalysis(ctx, tx, c, g)
-	if err != nil {
-		return "", m, err
-	}
-	if c.Action == ConflictPark || c.Action == ConflictUserDecision {
-		if c.Assignment != nil {
-			return "", m, ErrConflictRepair
-		}
-		return analysis, m, nil
-	}
-	if err := validateRepairPolicy(ctx, tx, c, g); err != nil {
-		return "", m, err
-	}
-	if !repairHeadBinding(c, n) {
-		return "", m, ErrConflictRepair
-	}
-	if err := validateAnalysisSource(n, g, s); err != nil {
-		return "", m, err
-	}
-	if err := validateAnalysisEffects(ctx, tx, n, g); err != nil {
-		return "", m, err
-	}
-	implementation, err := repairImplementation(ctx, tx, n)
-	if err != nil {
-		return "", m, err
-	}
-	m.Implementation, m.ImplementationDigest = implementation.Binding, implementation.Digest
-	if err := validateConflictAssignment(c, implementation); err != nil {
-		return "", m, err
-	}
-	return analysis, m, nil
 }
 
 func repairHeadBinding(c ConflictRepairCommand, n IntegrationConflictNotification) bool {
@@ -119,6 +229,9 @@ func validateRepairPolicy(ctx context.Context, tx *sql.Tx, c ConflictRepairComma
 	if p == nil || p.PolicyReference != c.PolicyReference || p.ScopeReference != c.ScopeReference || p.AuthorityReference != c.AuthorityReference || p.BudgetReference != c.BudgetReference || !slices.Contains(p.Allowed, c.Action) {
 		return ErrConflictRepair
 	}
+	if c.Action != ConflictReprepare && g.Development.ReviewTriage == nil {
+		return ErrConflictRepair
+	}
 	scope, err := loadExecutionScope(ctx, tx, c.Project)
 	if err != nil {
 		return err
@@ -126,56 +239,14 @@ func validateRepairPolicy(ctx context.Context, tx *sql.Tx, c ConflictRepairComma
 	if !slices.Contains(scope.Members, ScopeTaskRef{Goal: c.Goal, Task: c.Task}) {
 		return ErrConflictRepair
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM flow_conflict_repairs WHERE project=? AND task_id=?", c.Project, c.Task).Scan(&count); err != nil {
+	count, err := conflictRepairUsage(ctx, tx, c.Project, c.Task)
+	if err != nil {
 		return err
 	}
-	if uint64(count) >= uint64(p.MaxRepairs) {
+	if count >= uint64(p.MaxRepairs) {
 		return ErrConflictRepair
 	}
 	return nil
-}
-
-func validateRepairAnalysis(ctx context.Context, tx *sql.Tx, c ConflictRepairCommand, g ExecutionGraph) (NodeID, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT evidence FROM flow_conflict_analyses WHERE project=? AND identity=? AND task_id=?", c.Project, c.Notification, c.Task).Scan(&raw); err != nil {
-		return "", err
-	}
-	var receipt ConflictAnalysisReceipt
-	if json.Unmarshal(raw, &receipt) != nil {
-		return "", ErrConflictRepair
-	}
-	if !repairAnalysisMatches(g, receipt.Node, c) {
-		return "", ErrConflictRepair
-	}
-	var state, accepted string
-	if err := tx.QueryRowContext(ctx, "SELECT state,COALESCE(accepted_run_id,'') FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", c.Project, g.Revision.ID, g.Revision.Revision, receipt.Node).Scan(&state, &accepted); err != nil {
-		return "", err
-	}
-	if state != string(NodeSucceeded) || accepted != c.AnalysisRun {
-		return "", ErrConflictRepair
-	}
-	outputs, err := readRunArtifacts(ctx, tx, c.Project, accepted)
-	if err != nil {
-		return "", err
-	}
-	artifact, err := readClaimArtifact(ctx, tx, c.Project, outputs["repair_proposal"])
-	if err != nil {
-		return "", err
-	}
-	if artifact.Binding.ID != c.ProposalArtifact || artifact.Digest != c.ProposalDigest {
-		return "", ErrConflictRepair
-	}
-	return receipt.Node, nil
-}
-
-func repairAnalysisMatches(g ExecutionGraph, id NodeID, c ConflictRepairCommand) bool {
-	for _, node := range g.Nodes {
-		if node.ID == id && node.ConflictAnalysis != nil && node.ConflictAnalysis.Incident == c.Incident && node.ConflictAnalysis.Source.Identity == c.Notification {
-			return true
-		}
-	}
-	return false
 }
 
 func repairImplementation(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) (ClaimArtifact, error) {

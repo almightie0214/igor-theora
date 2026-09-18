@@ -9,7 +9,7 @@ import (
 )
 
 func TestIntegrationConflictReentryRejectsUnauthenticatedPrerequisites(t *testing.T) {
-	for _, name := range []string{"unrelated", "analysis-to-gate", "missing-repair", "unaccepted-analysis"} {
+	for _, name := range []string{"unrelated", "analysis-to-gate", "missing-decision", "unaccepted-analysis"} {
 		t.Run(name, func(t *testing.T) {
 			r, c, analysis := conflictReentryFixture(t)
 			err := r.store.write(context.Background(), func(tx *sql.Tx) error {
@@ -27,8 +27,8 @@ func TestIntegrationConflictReentryRejectsUnauthenticatedPrerequisites(t *testin
 							g.Edges = append(g.Edges, Edge{From: analysis, To: n.ID, Kind: RequiresSuccess})
 						}
 					}
-				case "missing-repair":
-					_, err = tx.Exec("DELETE FROM flow_conflict_repairs")
+				case "missing-decision":
+					_, err = tx.Exec("UPDATE flow_investigations SET decision=NULL WHERE project=?", q.Project)
 				case "unaccepted-analysis":
 					_, err = tx.Exec("UPDATE flow_nodes SET state='parked' WHERE id=?", analysis)
 				}
@@ -48,14 +48,18 @@ func TestIntegrationConflictReentryRejectsUnauthenticatedPrerequisites(t *testin
 func TestIntegrationConflictReentryRollbackAndReplay(t *testing.T) {
 	r, c, _ := conflictReentryFixture(t)
 	before := developmentCounts(t, r)
-	analysisSQL(t, r, `CREATE TRIGGER fail_reentry BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE '%-reenter' BEGIN SELECT RAISE(ABORT,'injected'); END`)
+	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_reentry BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE '%-reenter' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.ReenterIntegration(context.Background(), c); err == nil {
 		t.Fatal("missing rollback")
 	}
 	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
 		t.Fatal("partial reentry")
 	}
-	analysisSQL(t, r, "DROP TRIGGER fail_reentry")
+	if _, err := r.store.db.Exec("DROP TRIGGER fail_reentry"); err != nil {
+		t.Fatal(err)
+	}
 	first, err := r.ReenterIntegration(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

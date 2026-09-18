@@ -142,6 +142,27 @@ func (s *developmentSession) integrationTarget(goal flow.GoalID, task flow.TaskI
 	return studio.IntegrationGitTarget{}, false
 }
 
+// Retained implementation objects live in the development source repository,
+// which can differ from the publication target repository/ref. Deterministic
+// assignment producers must authenticate the former, never infer it from target.
+func (s *developmentSession) developmentRepository(goal flow.GoalID, task flow.TaskID) (string, bool) {
+	if s.config.API.Development != nil {
+		repository := s.config.API.Development.GitRepository
+		return repository, repository != ""
+	}
+	for _, c := range s.config.Tasks {
+		if c.Goal != goal || c.Task != task {
+			continue
+		}
+		for _, b := range c.Stages {
+			if b.Development != nil && b.Development.GitRepository != "" {
+				return b.Development.GitRepository, true
+			}
+		}
+	}
+	return "", false
+}
+
 func configuredSessionBinding(c DevelopmentTaskConfig, graph flow.ExecutionGraph, node flow.Node) (AgentBinding, bool) {
 	if graph.Development != nil {
 		for _, stage := range graph.Development.Nodes {

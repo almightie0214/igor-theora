@@ -28,8 +28,8 @@ Receipt replay는 restart 뒤에도 새 owner의 예약을 변경하지 않는�
 남지만 다시 claim하지 않는다. Quarantine 결과도 sealed command receipt이며 reconciliation 후
 재평가에는 새 command identity가 필요하다. 이 API 자체는 unknown effect를 settled로 바꾸지 않는다.
 
-Conflict 분석/repair는 기존 예약 또는 authentic release 기록을 인정한다. 다른 Task의 새 publish
-intent를 과거 conflict의 effect로 오인하지 않으며 자신의 source intent·Run/slot 검증은 유지한다.
+Common conflict Investigation/workflow는 기존 예약 또는 authentic release 기록을 인정한다. 다른 Task의
+새 publish intent를 과거 conflict의 effect로 오인하지 않으며 자신의 source intent·Run/slot 검증은 유지한다.
 [Conflict 수정 후보](conflict-fix-execution.md)가 만든 새 Prepare는 release 이후 기존 queue admission을
 통해 실행된다. Maestro 승인이나 release가 독립 gate/review 또는 exact-ref 확인을 대신하지 않는다.
 
@@ -49,8 +49,9 @@ Command는 release identity/source Run, current graph revision, 새 `BudgetRefer
 Flow는 release 이후에도 현재 Run/effect/intent를 재검사하고 새 revision의 Prepare/Gate/Review/Publish를
 설치한다. 같은 구현 C와 target/specification input만 이어받고 candidate/gate/review는 새 round에서
 생성한다. Studio가 새 Prepare 실행 시 최신 H를 읽는다. 기존 terminal Run/result는 수정하지 않는다.
-Conflict와 review finding은 이 operator 재진입 경로가 아니라 기존 analysis/repair assignment 정책을
-따른다. 새 Publish는 계속 parked이며 exact-ref completion은 후속 owner 경계다.
+Conflict는 common Investigation의 bounded action과 ordinary `fix_assignment`/reprepare 경로를, review
+finding은 기존 Review correction assignment 경로를 따른다. 새 Publish는 계속 parked이며 exact-ref
+completion은 후속 owner 경계다.
 재진입은 초기화된 runtime의 실제 capacity로 projection을 계산한다. 독립 작업의 active/quarantined
 slot도 같은 capacity 관측에 포함하며 `ResumeParked`와 동일한 admission lock으로 runtime 정책을 보호한다.
 

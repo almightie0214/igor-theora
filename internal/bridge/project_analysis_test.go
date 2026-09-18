@@ -40,7 +40,7 @@ func TestAnalysisScopeTracksImmutableConflict(t *testing.T) {
 	if bind() != before {
 		t.Fatal("unchanged analysis scope changed identity")
 	}
-	graph.Nodes[len(graph.Nodes)-1].ConflictAnalysis.Source.Identity = "new-conflict"
+	graph.Nodes[len(graph.Nodes)-1].Investigation.Source.Conflict.Identity = "new-conflict"
 	if bind() == before {
 		t.Fatal("different immutable source reused execution scope")
 	}
@@ -53,7 +53,8 @@ func analysisBindingFixture(t *testing.T) (flow.ExecutionGraph, crew.ConfigRevis
 		t.Fatal("ordinary registration omitted conflict analysis policy")
 	}
 	policy := graph.Development.ConflictAnalysis
-	graph.Nodes = append(graph.Nodes, flow.Node{ID: "analysis", ExecutorKey: policy.ExecutorKey, ConflictAnalysis: &flow.ConflictAnalysisMaterial{BudgetReference: policy.BudgetReference, Source: flow.IntegrationConflictNotification{Project: "p", Goal: "g", Task: "task"}}})
+	source := flow.InvestigationSource{Project: "p", Goal: "g", Task: "task", Run: "source-run", Incident: "source", Conflict: &flow.IntegrationConflictNotification{Identity: "source", Project: "p", Goal: "g", Task: "task"}}
+	graph.Nodes = append(graph.Nodes, flow.Node{ID: "analysis", ExecutorKey: policy.ExecutorKey, Investigation: &flow.InvestigationMaterial{Source: source, Generation: 1}})
 	current := crew.ConfigRevision{Project: "p", Revision: 1, Registry: crew.Registry{Roles: crew.DefaultRoles(), Agents: []crew.Agent{{ID: "conductor", Role: crew.RoleConductor}, {ID: "implementer", Role: crew.RoleImplementer}}}}
 	p := &ProjectDevelopmentConfig{WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir()}
 	return graph, current, p

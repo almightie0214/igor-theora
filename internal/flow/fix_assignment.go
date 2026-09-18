@@ -18,6 +18,15 @@ type FixLineage struct {
 	ImplementationDigest [32]byte
 }
 
+// FixAssignmentConflict identifies the common Investigation that authorized a
+// conflict repair. It is not a ReviewVerdict: the accepted proposal remains
+// analysis evidence and the repaired implementation still requires a fresh Gate
+// and independent Review before publication.
+type FixAssignmentConflict struct {
+	Source, Incident, Notification, AnalysisRun, ProposalArtifact string
+	ProposalDigest                                                [32]byte
+}
+
 // FixAssignment is the current fix_assignment Artifact payload. An assignment
 // producer seals it through ordinary Flow result acceptance before Fix can claim
 // it. Source Review must already be accepted; this pure constructor grants no
@@ -26,12 +35,14 @@ type FixAssignment struct {
 	Mode         FixMode
 	Round        uint32
 	Lineage      FixLineage
-	Review       ReviewVerdict
-	Verification string
+	Review       *ReviewVerdict         `json:",omitempty"`
+	Conflict     *FixAssignmentConflict `json:",omitempty"`
+	Verification string                 `json:",omitempty"`
 }
 
 func NewFixAssignment(v ReviewVerdict, lineage FixLineage, round uint32) (FixAssignment, error) {
-	a := FixAssignment{Round: round, Lineage: lineage, Review: v, Verification: "required", Mode: OriginalImplementerResume}
+	review := v
+	a := FixAssignment{Round: round, Lineage: lineage, Review: &review, Verification: "required", Mode: OriginalImplementerResume}
 	if !validReviewBinding(v.Binding) || v.Verdict != DevelopmentChangesRequested || round < 2 || !validFixLineage(lineage) {
 		return FixAssignment{}, ErrInvalidResult
 	}
@@ -45,6 +56,22 @@ func NewFixAssignment(v ReviewVerdict, lineage FixLineage, round uint32) (FixAss
 	// Detach caller slices; later triage mutation cannot change the returned value.
 	a.Review.Findings = append([]ReviewFinding(nil), v.Findings...)
 	return a, nil
+}
+
+func NewConflictFixAssignment(source FixAssignmentConflict, lineage FixLineage, round uint32, mode FixMode) (FixAssignment, error) {
+	if round < 2 || !validFixLineage(lineage) || (mode != OriginalImplementerResume && mode != IsolatedFixer) {
+		return FixAssignment{}, ErrInvalidResult
+	}
+	for _, id := range []string{source.Source, source.Incident, source.Notification, source.AnalysisRun, source.ProposalArtifact} {
+		if blank(id) {
+			return FixAssignment{}, ErrInvalidResult
+		}
+	}
+	if source.ProposalDigest == [32]byte{} || lineage.SourceRun != source.AnalysisRun {
+		return FixAssignment{}, ErrInvalidResult
+	}
+	copy := source
+	return FixAssignment{Mode: mode, Round: round, Lineage: lineage, Conflict: &copy}, nil
 }
 
 func validFixLineage(l FixLineage) bool {
@@ -63,8 +90,18 @@ func DecodeFixAssignment(raw []byte) (FixAssignment, error) {
 	if err := decodeReviewJSON(raw, &a); err != nil {
 		return a, err
 	}
-	expected, err := NewFixAssignment(a.Review, a.Lineage, a.Round)
-	if err != nil || a.Mode != expected.Mode || a.Verification != "required" {
+	if (a.Review == nil) == (a.Conflict == nil) {
+		return FixAssignment{}, ErrInvalidResult
+	}
+	if a.Review != nil {
+		expected, err := NewFixAssignment(*a.Review, a.Lineage, a.Round)
+		if err != nil || a.Mode != expected.Mode || a.Verification != "required" {
+			return FixAssignment{}, ErrInvalidResult
+		}
+		return expected, nil
+	}
+	expected, err := NewConflictFixAssignment(*a.Conflict, a.Lineage, a.Round, a.Mode)
+	if err != nil || a.Verification != "" {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	return expected, nil

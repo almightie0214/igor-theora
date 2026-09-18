@@ -86,7 +86,11 @@ func missingConductorSession(t *testing.T) (*developmentSession, flow.NodeID) {
 		t.Fatal(ns, err)
 	}
 	n := ns[0]
-	analysis, err := rt.root.flow.RequestConflictAnalysis(ctx, flow.RequestConflictAnalysisCommand{Project: n.Project, Goal: n.Goal, Task: n.Task, CommandID: "missing-conductor-analysis", Notification: n.Identity, SourceRevision: n.Revision, ExpectedRevision: n.Revision, Incident: "missing-conductor", BudgetReference: "budget"})
+	items, err := rt.root.flow.QueryInvestigations(ctx, n.Project)
+	if err != nil || len(items) != 1 || items[0].Source.Conflict == nil || items[0].Source.Conflict.Identity != n.Identity {
+		t.Fatal(items, err)
+	}
+	analysis, err := rt.root.flow.RequestInvestigation(ctx, flow.InvestigationRequest{Project: n.Project, Source: n.RunID, CommandID: "missing-conductor-analysis"})
 	if err != nil {
 		t.Fatal(err)
 	}

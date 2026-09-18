@@ -1,13 +1,26 @@
 # Fix assignment 실행 경계
 
-이 문서는 Flow가 검토가 필요한 review finding을 Fix에 전달하고 Studio가 새 Run을 admission하는 현재 public 계약을 설명한다. 역할 선택의 정본은 [Fix 경로](agents-and-runtime.md#fix-경로)다. Publish·Task 완료와 finding의 사실 판정은 이 배정 경계의 권한이 아니다.
+이 문서는 Flow가 Review correction 또는 accepted conflict Investigation에서 실제 Fix 배정을 만들고 Studio가
+새 Run을 admission하는 현재 public 계약을 설명한다. 역할 선택의 정본은
+[Fix 경로](agents-and-runtime.md#fix-경로)다. Publish·Task 완료와 source 의미의 최종 승인은 이 배정
+경계의 권한이 아니다.
 
 ## Flow: 확인과 고정 입력
 
-- `flow.NewFixAssignment`는 accepted `ReviewVerdict`, `FixLineage`, 다음 round를 받아 현재 `flow.development.fix_assignment` payload를 만든다. Verification은 required이며 원 구현자가 각 지적을 검증할 업무를 배정한다. Reviewer output 자체에는 배정 권한이 없다.
-- 모든 지적은 `original_implementer_resume`로 현재 구현 작성자에게 돌아간다. 지적 종류나 반복 횟수는 직원을 교체하는 권한이 아니다. `DecodeFixAssignment`는 strict JSON과 동일한 선택 규칙으로 payload를 검증한다.
+- `FixAssignment`는 strict source union이다. Review-backed assignment는 accepted `ReviewVerdict`와
+  `FixLineage`를, conflict-backed assignment는 accepted common Investigation source/proposal identity와
+  `FixLineage`를 가진다. `DecodeFixAssignment`는 정확히 한 source만 있는 payload를 허용한다.
+- `flow.NewFixAssignment`는 Review correction용이고 Verification은 required다. 모든 Review finding은
+  `original_implementer_resume`로 현재 implementation 작성자에게 돌아가며 지적 종류/반복 횟수만으로
+  Agent를 바꾸지 않는다.
+- `flow.NewConflictFixAssignment`는 conflict Fix용이다. `Source`, `Incident`, `Notification`,
+  `AnalysisRun`, `ProposalArtifact`, `ProposalDigest`를 pin하며 가짜 `ReviewVerdict`/finding을 만들지 않는다.
 - Assignment producer는 기존 Flow Artifact result API로 payload를 봉인한다. Template composition은 그 producer의 `assignment` output을 새 Fix의 required input에 연결한다. 선행 Artifact가 없으면 Fix를 dispatch하지 않는다.
-- `Root.ReadFixAssignment`는 active claim, source Review의 accepted result, 같은 branch의 다음 round, Review와 Fix가 소비하는 동일 implementation Artifact, Project/Goal/Task를 확인한다. `PreviousNodeRun`은 그 implementation의 Flow producer이고 `PreviousRun`은 대응하는 Studio Run이다. 이름이 비슷한 다른 Run을 선택할 수 없다.
+- `Root.ReadFixAssignment`는 항상 실제 `fix_assignment` Artifact를 읽는다. Review source에서는 accepted
+  Review/result와 round/input을, conflict source에서는 deterministic assignment producer Run과 accepted
+  common Investigation/proposal/source evidence를 인증한다. 두 경로 모두 동일 implementation Artifact와
+  Project/Goal/Task/round lineage를 확인한다. `PreviousNodeRun`은 그 implementation의 Flow producer이고
+  `PreviousRun`은 대응하는 Studio Run이다.
 - Bridge의 Fix success는 claim lease lock 안에서 `SettleDevelopmentResult`로 정산하고 성공한 뒤에만 renewal을 완료 처리한다. Park/unknown effect는 기존 일반 정산 경로를 유지한다.
 - Flow workflow와 kernel이 새 Fix → Prepare → Gate → Review → parked Publish를 atomic expansion한다. Fix의 새 implementation output이 새 Prepare/Review 입력이어야 한다. 이전 verdict를 새 candidate의 pass로 재사용하지 않는다.
 
@@ -26,9 +39,11 @@
 
 `internal/flow/fix_*_test.go`와 `internal/studio/fix_*_test.go`는 원 작성자 배정, accepted source/input fence, replay/reopen, terminal 보존, 누적/unknown usage, private checkpoint 격리를 검증한다. `TestDevelopmentSettlementRoundsAndDownstreamFence`는 새 Fix output 이후 Prepare/Gate/Review와 publish 전 downstream fence를 검증한다. `TestFixRoundExhaustionPreservesCheckpointAndFindings`는 명시 round 소진이 새 Run 재개가 아니라 checkpoint·finding·remaining work를 보존한 park임을 검증한다.
 
-`AdmitFix`는 structured Review에 대한 검증 필요 assignment만 admission한다. Conflict는
-[별도 `AdmitConflictFix` consumer](conflict-fix-execution.md)가 동일 Run/Lane·회계 경계를 재사용한다.
-Gate violation만 있는 입력을 일반 Review assignment로 추측하지 않는다. Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git commit이나 target ref를 게시하지 않는다.
+`AdmitFix`는 Review와 conflict source union을 모두 같은 일반 Fix admission으로 처리한다. Conflict source는
+[Conflict Fix 실행](conflict-fix-execution.md)의 common Investigation provenance를 요구하며 Review finding
+disposition을 요구하지 않는다. Gate violation만 있는 입력을 일반 Review assignment로 추측하지 않는다.
+Candidate capture·Prepare·Gate·Review executor와 workspace lease는 각 기존 owner가 수행하며 이 API가 Git
+commit이나 target ref를 게시하지 않는다.
 
 ## 자동 배정과 지적별 검증 근거
 

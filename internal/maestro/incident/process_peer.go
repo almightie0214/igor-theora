@@ -48,37 +48,6 @@ func (p *processFlowPeer) call(ctx context.Context, route string, input, output 
 	return json.Unmarshal(raw, output)
 }
 
-func (p *processFlowPeer) QueryIntegrationConflicts(ctx context.Context, project flow.ProjectKey, unacknowledged bool) (out []flow.IntegrationConflictNotification, err error) {
-	err = p.call(ctx, "conflicts", struct {
-		Project        flow.ProjectKey
-		Unacknowledged bool
-	}{project, unacknowledged}, &out)
-	return
-}
-func (p *processFlowPeer) QueryBundle(ctx context.Context, project flow.ProjectKey, goal flow.GoalID, revision uint64) (out flow.GoalBundle, err error) {
-	err = p.call(ctx, "bundle", struct {
-		Project  flow.ProjectKey
-		Goal     flow.GoalID
-		Revision uint64
-	}{project, goal, revision}, &out)
-	return
-}
-func (p *processFlowPeer) RequestConflictAnalysis(ctx context.Context, c flow.RequestConflictAnalysisCommand) (out flow.ConflictAnalysisReceipt, err error) {
-	err = p.call(ctx, "analysis/request", c, &out)
-	return
-}
-func (p *processFlowPeer) QueryConflictAnalysis(ctx context.Context, project flow.ProjectKey, source string) (out flow.ConflictAnalysisQuery, err error) {
-	err = p.call(ctx, "analysis/query", struct {
-		Project flow.ProjectKey
-		Command string
-	}{project, source}, &out)
-	return
-}
-func (p *processFlowPeer) ApplyConflictRepair(ctx context.Context, c flow.ConflictRepairCommand) (out flow.ConflictRepairReceipt, err error) {
-	err = p.call(ctx, "repair/apply", c, &out)
-	return
-}
-
 type peerDelivery struct {
 	session peerSession
 	err     error
@@ -157,11 +126,7 @@ func validPeerSession(s peerSession) bool {
 
 func (s *ConflictIncidents) reconcileProcessPeer(ctx context.Context, peer *processFlowPeer) error {
 	project := flow.ProjectKey(peer.session.Project)
-	reconcileErr := s.Reconcile(ctx, peer, project)
-	reconcileErr = errors.Join(reconcileErr, s.ReconcileInvestigations(ctx, peer, project))
-	if !errors.Is(reconcileErr, ErrConflictIncident) {
-		reconcileErr = errors.Join(reconcileErr, s.ReconcileRepairs(ctx, peer, project))
-	}
+	reconcileErr := s.ReconcileInvestigations(ctx, peer, project)
 	data, err := s.QueryProject(ctx, project)
 	if err != nil {
 		return errors.Join(reconcileErr, err)

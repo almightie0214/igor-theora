@@ -113,9 +113,6 @@ func (a *agentRuntime) prepareDevelopmentWorkspace(ctx context.Context, q flow.E
 	}
 	var base string
 	if d.Stage == flow.DevelopmentFix {
-		if m.Node.ConflictRepair != nil {
-			return a.conflictDevelopmentWorkspace(ctx, q, b, m)
-		}
 		assignment, err := a.root.flow.ReadFixAssignment(ctx, q)
 		if err != nil {
 			return studio.WorktreeReceipt{}, err
@@ -253,9 +250,6 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 		}
 		if err == nil {
 			b.Execution.Workspace = workspace.Path
-			if material.Node.ConflictRepair != nil {
-				b.RepairWorkspace = &workspace
-			}
 			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
 			if err != nil {
 				return m, workspace, processAuthority, fmt.Errorf("coding workspace admission: %w", err)
@@ -291,17 +285,6 @@ func (a *agentRuntime) bindToolEffectAuthority(q flow.ExecutionRequest, b AgentB
 }
 
 func (a *agentRuntime) captureDevelopmentFix(ctx context.Context, m studio.RunManifest, w studio.WorktreeReceipt, command studio.ImplementationCommand, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
-	var node flow.Node
-	if m.Admission.Origin.NodeRun == nil || m.Admission.Origin.NodeRun.Material == nil || json.Unmarshal(m.Admission.Origin.NodeRun.Material.Node, &node) != nil {
-		return studio.ImplementationReference{}, studio.ErrConflict
-	}
-	if node.ConflictRepair != nil {
-		ref, err := a.store.CaptureAdmittedConflictImplementation(ctx, m, w, command, lease)
-		if err != nil {
-			err = fmt.Errorf("capture conflict fix: %w", err)
-		}
-		return ref, err
-	}
 	ref, err := a.store.CaptureFixImplementation(ctx, m, w, command, lease)
 	if err != nil {
 		err = fmt.Errorf("capture review fix: %w", err)

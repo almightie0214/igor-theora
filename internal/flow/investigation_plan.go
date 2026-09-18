@@ -10,10 +10,18 @@ type InvestigationPlan struct {
 	ResumeCondition  InvestigationResumeCondition
 	Evidence         []string
 	Prerequisite     *InvestigationPrerequisite `json:",omitempty"`
+	Conflict         *InvestigationConflict     `json:",omitempty"`
 }
 
 type InvestigationPrerequisite struct {
 	Reason, Work, Result, Role, Input, Output string
+}
+
+// InvestigationConflict is the bounded workflow choice for one authenticated
+// integration-conflict source. Flow derives source/head/lineage/node identities
+// from owner evidence; the model never supplies Graph deltas or publish authority.
+type InvestigationConflict struct {
+	Action ConflictRepairAction
 }
 
 // The supported predicate is exact owner-held input content, not an arbitrary

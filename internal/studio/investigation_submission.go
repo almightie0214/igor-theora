@@ -19,6 +19,14 @@ var prerequisiteInvestigationSchema = []submissionField{
 	{"Evidence", "non-empty array of artifact IDs"}, {"Prerequisite", "prerequisite plan object"},
 }
 
+var conflictInvestigationSchema = []submissionField{
+	{"Source", "non-empty string"}, {"ResultDigest", "source result digest"},
+	{"ExpectedRevision", "revision object"}, {"Guidance", "non-empty string"},
+	{"Evidence", "non-empty array of artifact IDs"}, {"Conflict", "conflict repair plan object"},
+}
+
+var investigationConflictSchema = []submissionField{{"Action", "reprepare, original_implementer_resume, or isolated_fixer"}}
+
 var investigationPrerequisiteSchema = []submissionField{
 	{"Reason", "non-empty string"}, {"Work", "non-empty string"}, {"Result", "non-empty string"},
 	{"Role", "non-empty string"}, {"Input", "non-empty string"}, {"Output", "non-empty string"},
@@ -31,20 +39,22 @@ func validateInvestigationSubmission(o *LoopOutput, fields map[string]json.RawMe
 	if err := validateInvestigationAction(fields["action"]); err != nil {
 		return err
 	}
-	m, prerequisite, err := investigationSubmissionBody(fields["investigation"])
+	m, domain, err := investigationSubmissionBody(fields["investigation"])
 	if err != nil {
 		return err
 	}
 	var action string
 	_ = json.Unmarshal(fields["action"], &action)
-	if prerequisite && action != "continue_work" {
-		return invalidSubmission("$.action", "continue_work when investigation.Prerequisite is present", "prerequisite investigation cannot use a non-continuation action")
+	if domain != "" && action != "continue_work" {
+		return invalidSubmission("$.action", "continue_work when a domain plan is present", "domain investigation cannot use a non-continuation action")
 	}
 	if err = validateInvestigationCore(m); err != nil {
 		return err
 	}
-	if prerequisite {
+	if domain == "prerequisite" {
 		err = validateInvestigationPrerequisite(m["Prerequisite"])
+	} else if domain == "conflict" {
+		err = validateInvestigationConflict(m["Conflict"])
 	} else {
 		err = validateInvestigationCondition(m["ResumeCondition"])
 	}
@@ -65,20 +75,29 @@ func validateInvestigationAction(raw json.RawMessage) error {
 	return nil
 }
 
-func investigationSubmissionBody(raw json.RawMessage) (map[string]json.RawMessage, bool, error) {
+func investigationSubmissionBody(raw json.RawMessage) (map[string]json.RawMessage, string, error) {
 	var m map[string]json.RawMessage
 	if strictNativeJSON(raw, &m) != nil {
-		return nil, false, invalidSubmission("$.investigation", "one object", "invalid investigation")
+		return nil, "", invalidSubmission("$.investigation", "one object", "invalid investigation")
 	}
 	schema := investigationProposalSchema
 	_, prerequisite := m["Prerequisite"]
+	_, conflict := m["Conflict"]
+	if prerequisite && conflict {
+		return nil, "", invalidSubmission("$.investigation", "one domain plan", "multiple domain plans are unsupported")
+	}
+	domain := ""
 	if prerequisite {
 		schema = prerequisiteInvestigationSchema
+		domain = "prerequisite"
+	} else if conflict {
+		schema = conflictInvestigationSchema
+		domain = "conflict"
 	}
 	if err := validateSubmissionFields(m, "$.investigation", schema); err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
-	return m, prerequisite, nil
+	return m, domain, nil
 }
 
 func validateInvestigationCore(m map[string]json.RawMessage) error {
@@ -104,6 +123,21 @@ func validateInvestigationPrerequisite(raw json.RawMessage) error {
 		if json.Unmarshal(fields[field.Name], &value) != nil || value == "" {
 			return invalidSubmission("$.investigation.Prerequisite."+field.Name, field.Expected, "invalid prerequisite plan field")
 		}
+	}
+	return nil
+}
+
+func validateInvestigationConflict(raw json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if strictNativeJSON(raw, &fields) != nil {
+		return invalidSubmission("$.investigation.Conflict", "one conflict repair plan object", "invalid conflict plan")
+	}
+	if err := validateSubmissionFields(fields, "$.investigation.Conflict", investigationConflictSchema); err != nil {
+		return err
+	}
+	var action string
+	if json.Unmarshal(fields["Action"], &action) != nil || action != "reprepare" && action != "original_implementer_resume" && action != "isolated_fixer" {
+		return invalidSubmission("$.investigation.Conflict.Action", investigationConflictSchema[0].Expected, "unsupported conflict repair action")
 	}
 	return nil
 }

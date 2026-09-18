@@ -3,9 +3,9 @@
 > 상태: 초기 architecture authority
 
 Maestro와 정상 workflow의 목표 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
-일반 Conductor 조사는 공통 stop과 고정 입력에서 기존 Flow Node로 실행한다. 현재 같은 Task prerequisite와 conflict의 지휘 전환은 각각 #352/#353에서
-연결한다. 그 전까지 해당 source는 기존 소비자 하나만 사용한다. 아래 domain bootstrap 절차는 전환 전 계약이며,
-설계 반영만으로 새 실행 경로나 권한이 활성화되지 않는다.
+일반 Conductor 조사는 공통 stop과 고정 입력에서 기존 Flow Node로 실행한다. 같은 Task prerequisite와
+integration conflict도 같은 common Investigation 경로를 사용한다. Domain별 source/effect 검증은 Flow에
+남지만 Maestro에 별도 analysis/repair lifecycle writer를 두지 않는다.
 
 Maestro는 Igor Theora의 정상 scheduler가 아니다. Bridge process의 생존을 지키고, Flow의 정상 retry/resume 범위로 해결할 수 없는 incident에서 구조적 복구를 지휘한다.
 
@@ -189,29 +189,44 @@ user decisions
 
 ## 복구 행동
 
-### Bootstrap integration conflict 복구
+### Integration conflict 복구
 
-B6부터 최소한의 conflict Conductor 경로를 제공한다. 일반적인 Graph 재설계·Incident Room UI 전체는 C4에서 확장한다.
+Conflict도 일반 Conductor Investigation을 사용한다. 일반적인 Graph 재설계·Incident Room UI 전체를
+이 경로에 섞지 않고, 현재 허용된 conflict action만 typed plan으로 적용한다.
 
 ```text
 Studio가 conflict evidence 반환
-→ Flow가 해당 통합 경로 park + durable notification 기록
-→ Maestro가 conflict incident를 식별하고 분석 실행 요청
+→ Flow가 해당 통합 경로 park + durable notification/common Investigation source/receipt 기록
+→ settled target reservation release (unknown effect는 그대로 보호)
+→ Maestro ReconcileInvestigations가 common Investigation 실행 요청
 → Flow NodeRun으로 Studio가 Conductor 분석 실행
-→ Maestro가 허용된 repair command로 복구 지휘
-→ Flow가 Conflict Repair와 후속 Prepare/Gate/Review 경로 연결
-→ Studio의 Fixer가 별도 workspace에서 새 후보 생성
-→ 독립 review와 structural gate
+→ accepted repair_proposal에 bounded Conflict action 저장
+→ Bridge가 current target head / Studio lineage owner proof만 조합
+→ Flow ApplyInvestigation이 source/revision/policy/scope/effect/head/lineage 재검증
+→ reprepare 또는 deterministic development.triage → ordinary Fix/finalization
+→ fresh Prepare → Gate → 독립 Review
 → Flow의 publish admission → Studio non-force publish / exact ref 확인
 ```
 
-- Evidence에는 Project/Task/NodeRun, candidate/preparation identity, expected target head, implementation commit, merge-base lineage, strategy revision, conflict 종류·경로·원본 reference와 effect 상태를 포함한다. Maestro는 Flow의 현재 revision과 head도 확인한다.
-- Conflict notification은 Flow에 durable하게 남기고 재전송할 수 있다. Maestro의 incident identity와 Flow의 repair command identity를 source conflict에 연결해 crash·중복 전달로 진단/수정 실행을 중복 생성하지 않는다. 각 owner는 자기 record만 쓴다.
-- Conductor는 Crew가 관리하는 역할이며 B4의 Studio Agent loop를 사용한다. Bootstrap에서는 Flow가 claim한 NodeRun으로 분석·수정을 실행하므로 C3 Room Request dispatch나 별도 model/Tool loop를 선행 구현하지 않는다.
-- Maestro는 수정 방향, 원 Implementer 또는 독립 Fixer 선택, 안전한 재준비, park 또는 사용자 판단 필요성을 결정한다. Flow는 source conflict·expected revision·scope·budget·command receipt를 검증한 뒤 명시된 template repair branch를 적용한다.
+- Evidence에는 Project/Task/Prepare Run, implementation commit, target H, merge-base lineage, strategy,
+  conflict 종류·경로·원본 reference/digest와 effect 상태를 포함한다. 원 conflict bytes는 이후 head가
+  바뀌어도 rewrite하지 않는다.
+- Conflict notification과 common Investigation source/receipt는 Flow settlement transaction이 함께
+  저장한다. 별도 acknowledgment나 Maestro conflict progress table은 없다.
+- Conductor는 Crew가 관리하는 역할이며 Studio의 normal Agent loop를 사용한다. 별도 conflict model/Tool
+  runner가 없다.
+- Maestro/Conductor는 원 Implementer Fix, isolated Fixer, fresh reprepare 또는 사용자 판단 같은 bounded
+  방향을 제안한다. Flow가 current revision/policy/scope/effect/head와 source lineage를 다시 검증한 뒤에만
+  workflow delta를 적용한다. Bridge는 이 단계 진행을 해석하지 않는다.
 - Project policy가 허용하는 기존 목표·scope·권한 안의 conflict repair는 매번 사용자 승인을 받지 않고 진행할 수 있다. Goal 의미·권한·integration policy를 바꾸는 행동은 기존 승인 정책을 따른다. 지원하지 않는 일반 Graph 재설계가 필요하면 해당 경로를 park한다.
-- Maestro의 repair 승인은 Reviewer pass가 아니다. Conductor와 Fixer가 만든 결과는 독립 Reviewer가 검토하고 동일 tree의 structural gate를 통과해야 한다. Git 실행과 target ref mutation은 Studio internal executor, Node/Task 완료와 다음 admission은 Flow가 소유한다.
-- Conflict를 조사하는 동안 통합 예약은 effect 정산 뒤 해제하여 다른 독립 Task가 진행할 수 있게 한다. 수정 후보가 재진입할 때에는 최신 head로 다시 준비·검토한다. Unknown effect와 descendant가 남은 자원은 먼저 reconciliation한다.
+- Conflict Fix는 real `flow.development.fix_assignment` Artifact를 normal deterministic triage producer가
+  만든다. 가짜 ReviewVerdict나 `Node.ConflictRepair` authority를 만들지 않는다.
+- Maestro의 결정이나 Fix 성공은 Reviewer pass가 아니다. 수정 결과는 fresh Prepare/Gate/independent
+  Review를 거쳐야 한다. Git 실행과 target ref mutation은 Studio internal executor, Node/Task 완료와
+  다음 admission은 Flow가 소유한다.
+- Known-settled conflict의 target reservation은 common source settlement에서 release되어 조사/model 대기
+  중 같은 target의 독립 candidate 준비/검토를 막지 않는다. Actual publication은 normal reservation과
+  expected-old-head로 직렬화한다. Unknown effect는 먼저 reconciliation한다.
 
 검증에는 conflict 뒤 자동 진단·수정·재검토·게시, 잘못된 scope/revision의 repair 거부, notification/command 재전송, 복구 중 crash와 head 변경, 미검토 해결 결과의 게시 거부 및 독립 Task 진행을 포함한다.
 
@@ -368,7 +383,8 @@ Bridge 종료 뒤 재기동
 process lifecycle와 failure의 structured event
 ```
 
-B6에서는 위 bootstrap conflict 복구에 필요한 durable incident, 최소 Conductor 계약과 Flow repair command 연결을 추가한다. 기존 M2/M3 Task의 완료 조건으로 앞당기지 않는다.
+과거 B6의 conflict 전용 bootstrap 단계는 현재 common Investigation으로 흡수됐다. 현재 contract에는
+dedicated Maestro conflict analysis/repair controller나 Flow repair command lifecycle을 다시 추가하지 않는다.
 
 Manual recovery/restart command는 M2 상세 설계 §7.4에 따라 self-hosting 이후 범위에 둔다. B1의 structured event는 B6의 최소 conflict incident나 후속 일반 durable incident record를 구현했다는 의미가 아니다.
 

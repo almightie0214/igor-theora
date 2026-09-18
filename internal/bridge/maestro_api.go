@@ -29,10 +29,6 @@ func (s *LocalAPIServer) connectMaestro(c LocalAPIConfig) error {
 	s.runtime.agents.setMaestroQuery(c.Project, projection.query)
 	peer.maestroRoutes(s.runtime.root.flow, projection)
 	s.investigationRoutes(peer)
-	peer.routes["/internal/maestro/repair/assessment"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) { return s.assessConflictRepair(ctx, q) })}
-	peer.routes["/internal/maestro/repair/apply"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ConflictRepairCommand) (any, error) {
-		return s.applyMaestroRepair(ctx, c)
-	})}
 	peer.changed = func() {
 		if s.development != nil {
 			s.development.signal.wake()
@@ -58,21 +54,6 @@ func (s *LocalAPIServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *LocalAPI) maestroRoutes(owner flow.Root, projection *maestroProjection) {
-	h.routes["/internal/maestro/conflicts"] = localRoute{execute: localCommand(func(ctx context.Context, q struct {
-		Project        flow.ProjectKey
-		Unacknowledged bool
-	}) (any, error) {
-		return owner.QueryIntegrationConflicts(ctx, q.Project, q.Unacknowledged)
-	})}
-	h.routes["/internal/maestro/bundle"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
-		return owner.QueryBundle(ctx, q.Project, q.Goal, q.Revision)
-	})}
-	h.routes["/internal/maestro/analysis/request"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.RequestConflictAnalysisCommand) (any, error) {
-		return owner.RequestConflictAnalysis(ctx, c)
-	})}
-	h.routes["/internal/maestro/analysis/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
-		return owner.QueryConflictAnalysis(ctx, q.Project, q.Command)
-	})}
 	h.routes["/internal/maestro/observations"] = localRoute{execute: localCommand(func(_ context.Context, c struct {
 		Project flow.ProjectKey
 		Data    []MaestroObservation

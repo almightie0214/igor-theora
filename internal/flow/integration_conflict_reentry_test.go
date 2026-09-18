@@ -11,25 +11,32 @@ import (
 
 func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, NodeID) {
 	t.Helper()
-	r, c := repairFixture(t, ConflictReprepare)
-	analysis, err := r.QueryConflictAnalysis(context.Background(), c.Project, c.Notification)
-	if err != nil {
-		t.Fatal(err)
+	r, command, source, _ := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
+	if decision, err := r.ApplyInvestigation(context.Background(), command); err != nil || !decision.Resumed {
+		t.Fatal(decision, err)
 	}
-	release := conflictReleaseCommand(t, r)
-	release.ExpectedRevision = c.ExpectedRevision
-	if out, err := r.SettleIntegrationReservation(context.Background(), release); err != nil || !out.Released {
-		t.Fatal(out, err)
+	items, err := r.QueryInvestigations(context.Background(), command.Project)
+	if err != nil || len(items) != 1 || items[0].Analysis == nil {
+		t.Fatal(items, err)
 	}
-	repair, err := r.ApplyConflictRepair(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claim, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: c.Goal, CommandID: "repaired-prepare"})
-	if err != nil || claim.Request == nil || claim.Request.Node != repair.Nodes[0] {
+	claim, err := r.Claim(context.Background(), ClaimCommand{Project: command.Project, Goal: source.Goal, CommandID: "repaired-prepare"})
+	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	return r, parkAndReleasePrepare(t, r, *claim.Request, "prepare-budget"), analysis.Receipt.Node
+	binding, _ := developmentBinding(lineageTask(mustQueryBundle(t, r, command.Project, source.Goal), source.Task).Graph, claim.Request.Node)
+	if binding.Stage != DevelopmentPrepare || binding.Round != 2 {
+		t.Fatal(binding)
+	}
+	return r, parkAndReleasePrepare(t, r, *claim.Request, "prepare-budget"), items[0].Analysis.Node
+}
+
+func mustQueryBundle(t *testing.T, r Root, project ProjectKey, goal GoalID) GoalBundle {
+	t.Helper()
+	b, err := r.QueryBundle(context.Background(), project, goal, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {

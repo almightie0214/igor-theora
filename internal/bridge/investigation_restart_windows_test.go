@@ -80,6 +80,17 @@ func installInvestigationFault(t *testing.T, f *sessionFixture, fault string) {
 func restartInvestigationAtReceipt(t *testing.T, f *sessionFixture, fault string, model *httptest.Server) investigationTakeover {
 	t.Helper()
 	saved := awaitInvestigationReceipt(t, f, fault)
+	// The injected crash is one-shot. awaitInvestigationReceipt requires the old
+	// dispatcher to be idle, so remove the fault from the still-open database
+	// before starting the replacement API. Otherwise the replacement session can
+	// reclaim and replay the durable owner result before this test gets a chance to
+	// drop the trigger, faulting the same Flow settlement a second time.
+	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER investigation_fault`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER IF EXISTS investigation_result_fault`); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.server.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -93,12 +104,6 @@ func restartInvestigationAtReceipt(t *testing.T, f *sessionFixture, fault string
 	}
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), model.Client(), model.URL}})
 	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
-	if _, err = f.server.runtime.database.Exec(`DROP TRIGGER investigation_fault`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.server.runtime.database.Exec(`DROP TRIGGER IF EXISTS investigation_result_fault`); err != nil {
-		t.Fatal(err)
-	}
 	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
 	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	return saved

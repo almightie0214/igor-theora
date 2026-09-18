@@ -18,8 +18,14 @@ type FixAssignmentMaterial struct {
 		Project, Goal, Task, SourceRun, PreviousRun, PreviousNodeRun, FinalizationNodeRun string
 		ImplementationDigest                                                              [32]byte
 	}
-	Review       json.RawMessage
-	Verification string
+	Review       json.RawMessage              `json:",omitempty"`
+	Conflict     *FixAssignmentConflictSource `json:",omitempty"`
+	Verification string                       `json:",omitempty"`
+}
+
+type FixAssignmentConflictSource struct {
+	Source, Incident, Notification, AnalysisRun, ProposalArtifact string
+	ProposalDigest                                                [32]byte
 }
 
 type FixCommand struct {
@@ -47,11 +53,15 @@ type FixAdmission struct {
 // without copying private checkpoint/context. Both retain the predecessor budget
 // account, whose terminal/unknown-effect fence is checked again at loop dispatch.
 func (s *Store) AdmitFix(ctx context.Context, c FixCommand) (RunManifest, error) {
-	assignment, err := fixAssignment(c.Request)
+	assignment, digest, conflict, err := fixAssignmentEvidence(c.Request)
 	if err != nil {
 		return RunManifest{}, err
 	}
-	return s.admitAssignedFix(ctx, c, assignment, c.Request.Material.Inputs["assignment"].Digest, "Verify every source review finding against current code and acceptance; apply only justified corrections. Submit one disposition per finding: finding, status (applied/rejected/unresolved), and concrete evidence. Preserve completed work. Unresolved findings are remaining work, not completion.")
+	remaining := "Verify every source review finding against current code and acceptance; apply only justified corrections. Submit one disposition per finding: finding, status (applied/rejected/unresolved), and concrete evidence. Preserve completed work. Unresolved findings are remaining work, not completion."
+	if conflict {
+		remaining = "Resolve the authenticated integration conflict within the assigned scope. Preserve the source implementation and submit a new implementation for fresh Gate and independent Review."
+	}
+	return s.admitAssignedFix(ctx, c, assignment, digest, remaining)
 }
 
 func (s *Store) admitAssignedFix(ctx context.Context, c FixCommand, assignment FixAssignmentMaterial, digest [32]byte, remaining string) (RunManifest, error) {
@@ -95,23 +105,67 @@ func requireFixAdmission(c AdmissionCommand) error {
 }
 
 func fixAssignment(r NodeRunRequest) (FixAssignmentMaterial, error) {
+	a, _, _, err := fixAssignmentEvidence(r)
+	return a, err
+}
+
+func fixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, [32]byte, bool, error) {
+	a, input, err := decodeFixAssignmentEvidence(r)
+	if err != nil {
+		return a, [32]byte{}, false, ErrConflict
+	}
+	if err = validateFixInputLineage(r, a); err != nil {
+		return a, [32]byte{}, false, ErrConflict
+	}
+	conflict, err := validateFixAssignmentSource(a)
+	if err != nil {
+		return a, [32]byte{}, false, ErrConflict
+	}
+	return a, input.Digest, conflict, nil
+}
+
+func decodeFixAssignmentEvidence(r NodeRunRequest) (FixAssignmentMaterial, InputMaterial, error) {
 	var a FixAssignmentMaterial
-	if r.Material == nil || validateReviewFixMaterial(r) != nil {
-		return a, ErrConflict
+	if r.Material == nil || validateFixMaterial(r) != nil {
+		return a, InputMaterial{}, ErrConflict
 	}
 	input, ok := r.Material.Inputs["assignment"]
-	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Round < 2 || a.Verification != "required" {
-		return a, ErrConflict
+	if !ok || json.Unmarshal(input.Payload, &a) != nil || a.Round < 2 {
+		return a, InputMaterial{}, ErrConflict
 	}
 	switch a.Mode {
 	case "original_implementer_resume", "isolated_fixer":
+		return a, input, nil
 	default:
-		return a, ErrConflict
+		return a, InputMaterial{}, ErrConflict
 	}
-	if err := validateFixInputLineage(r, a); err != nil {
-		return a, ErrConflict
+}
+
+func validateFixAssignmentSource(a FixAssignmentMaterial) (bool, error) {
+	if a.Conflict != nil {
+		return true, validateConflictFixAssignment(a)
 	}
-	return a, nil
+	return false, validateReviewFixAssignment(a)
+}
+
+func validateConflictFixAssignment(a FixAssignmentMaterial) error {
+	if len(a.Review) != 0 && string(a.Review) != "null" {
+		return ErrConflict
+	}
+	if a.Verification != "" || !validConflictAssignmentSource(a) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateReviewFixAssignment(a FixAssignmentMaterial) error {
+	if len(a.Review) == 0 || string(a.Review) == "null" {
+		return ErrConflict
+	}
+	if a.Verification != "required" {
+		return ErrConflict
+	}
+	return nil
 }
 
 // Input lineage binds the assignment to this exact work and implementation;
@@ -130,15 +184,21 @@ func validateFixInputLineage(r NodeRunRequest, a FixAssignmentMaterial) error {
 	return nil
 }
 
-func validateReviewFixMaterial(r NodeRunRequest) error {
-	if err := validateTaskMaterial(&r); err != nil {
-		return err
+func validateFixMaterial(r NodeRunRequest) error {
+	return validateTaskMaterial(&r)
+}
+
+func validConflictAssignmentSource(a FixAssignmentMaterial) bool {
+	c := a.Conflict
+	if c == nil || c.ProposalDigest == [32]byte{} || a.Lineage.SourceRun != c.AnalysisRun {
+		return false
 	}
-	var node struct{ ConflictRepair json.RawMessage }
-	if json.Unmarshal(r.Material.Node, &node) != nil || len(node.ConflictRepair) != 0 {
-		return ErrConflict
+	for _, value := range []string{c.Source, c.Incident, c.Notification, c.AnalysisRun, c.ProposalArtifact} {
+		if !validKey(value) {
+			return false
+		}
 	}
-	return nil
+	return true
 }
 
 func validateFixPredecessor(c FixCommand, a FixAssignmentMaterial, m RunManifest) error {

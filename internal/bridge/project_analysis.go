@@ -38,20 +38,11 @@ func projectAnalysisBindings(projectKey crew.ProjectKey, p *ProjectDevelopmentCo
 
 func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentConfig, work flow.WorkRequirement) (AgentBinding, error) {
 	node := work.Material.Node
-	var material any
-	var project flow.ProjectKey
-	var goal flow.GoalID
-	var task flow.TaskID
-	switch {
-	case node.Investigation != nil:
-		material = node.Investigation
-		project, goal, task = node.Investigation.Source.Project, node.Investigation.Source.Goal, node.Investigation.Source.Task
-	case node.ConflictAnalysis != nil:
-		material = node.ConflictAnalysis
-		project, goal, task = node.ConflictAnalysis.Source.Project, node.ConflictAnalysis.Source.Goal, node.ConflictAnalysis.Source.Task
-	default:
+	if node.Investigation == nil {
 		return AgentBinding{}, flow.ErrConflictAnalysis
 	}
+	material := any(node.Investigation)
+	project, goal, task := node.Investigation.Source.Project, node.Investigation.Source.Goal, node.Investigation.Source.Task
 	if work.Work.Role != string(crew.RoleConductor) || work.Work.Output != "repair_proposal" || work.Work.BudgetReference == "" ||
 		project != work.Request.Project || goal != work.Request.Goal || task != work.Request.Task {
 		return AgentBinding{}, flow.ErrConflictAnalysis
@@ -88,7 +79,7 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 	// even when no Conductor exists, then fail only the fresh claimed Run.
 	return AgentBinding{ExecutorKey: node.ExecutorKey, AutoCrew: true,
 		Crew:      crew.ResolveRequest{Project: projectKey},
-		Execution: execution, ContextView: "conflict-analysis",
+			Execution: execution, ContextView: "investigation",
 		Budget:          studio.BudgetSnapshot{Source: budget, Allocation: &budgetplan.Policy{Reference: budget}},
 		BudgetConductor: &crew.ResolveRequest{Project: projectKey},
 		Progress:        studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},
@@ -98,9 +89,6 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 func analysisBindingMaterial(node flow.Node, g flow.ExecutionGraph) (any, flow.ProjectKey, flow.GoalID, flow.TaskID, string) {
 	if m := node.Investigation; m != nil && g.Development != nil && g.Development.ConflictAnalysis != nil {
 		return m, m.Source.Project, m.Source.Goal, m.Source.Task, g.Development.ConflictAnalysis.BudgetReference
-	}
-	if m := node.ConflictAnalysis; m != nil {
-		return m, m.Source.Project, m.Source.Goal, m.Source.Task, m.BudgetReference
 	}
 	return nil, "", "", "", ""
 }
