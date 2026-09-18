@@ -77,7 +77,7 @@ non-force publish
 remote/current ref confirmation
 ```
 
-B5부터 clean 3-way candidate를 준비하고 그 결과에 structural gate와 독립 review를 적용한다. B6는 승인된 exact commit을 non-force로 게시한다. Head가 전진하면 새 candidate를 준비·재검토하고, conflict는 Maestro가 복구를 지휘한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)과 [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구)다.
+B5부터 clean 3-way candidate를 준비하고 그 결과에 structural gate와 독립 review를 적용한다. B6는 승인된 exact commit을 non-force로 게시한다. Head가 전진하면 새 candidate를 준비·재검토하고, conflict는 common Investigation workflow로 복구한다. 정확한 정본은 [Graph integration 계약](graph-execution.md#integration)과 [Maestro conflict 복구](maestro.md#integration-conflict-복구)다.
 
 compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만 Flow kernel의 영구 mandatory validation으로 하드코딩하지 않는다. 이후 검증이 필요해지면 versioned Validation Node로 Graph template에 추가한다. B6-UI의 화면 fixture와 B7의 UI cutover 확인은 해당 milestone의 검증이며 모든 개발 Task에 browser gate를 추가하는 것이 아니다.
 
@@ -97,7 +97,7 @@ compile 또는 작은 smoke run은 Task가 요구할 때 수행할 수 있지만
 | B5 | 여러 계정의 마지막 slot 경쟁, 공유 group, failover/cooldown과 unknown effect 검증. | [계정 acceptance](provider-accounts-and-rotation.md#8-적용-시점과-acceptance) |
 | B5 | 최신 head와 3-way candidate 준비, 동일 결과의 gate·독립 review, 결과·round expansion·completion·receipt의 atomic commit. | [후보 준비](graph-execution.md#b5-후보-준비와-최종-리뷰), [B5 expansion](graph-execution.md#b5-expansion과-완료-판정) |
 | B6 | Target별 통합 순서, prepared/gated/reviewed/published tree 동일성, expected head 조건부 non-force publish와 durable intent/ref reconciliation. | [게시와 복구](graph-execution.md#b6-게시와-복구) |
-| B6 | Conflict notification, 최소 Conductor와 typed repair command, 해결 결과 재검토. 일반 Graph 재설계는 제외. | [Maestro conflict 복구](maestro.md#bootstrap-integration-conflict-복구) |
+| B6 | Conflict notification, common Investigation의 최소 Conductor와 bounded action, deterministic `development.triage` `fix_assignment` 또는 reprepare, 해결 결과의 fresh Prepare/Gate/독립 Review. 일반 Graph 재설계는 제외. | [Maestro conflict 복구](maestro.md#integration-conflict-복구) |
 | B6-UI | 현재 Project의 전체/Goal/종료점 범위, Flow preview·승인·claim fencing와 복수 Goal admission. | [실행 범위](execution-scopes.md) |
 | B6-UI | 목록/Graph, 클릭 즉시 선택·상세, scroll/fullscreen, 이력·Lane·설정. | [UI 설계](ui-design.md), [승인 목업](mockups/README.md) |
 | 모든 입력 경로 | 초기 생성부터 Flow publish command 사용. Direct DB seed 예외 없음. B2는 test harness만 제공. | [Task 입력](bridge-and-goal-authoring.md#기존-task-직접-입력) |
@@ -292,7 +292,7 @@ B5 acceptance는 실제 Run 실행 구간의 중첩, workspace/context 분리, c
 - durable integration intent와 remote/current exact ref confirmation
 - crash 중 `merging` recovery
 - head 변경 시 새 Prepare/Gate/Review round
-- Maestro의 conflict incident·Conductor 분석·typed repair command 연결
+- common Investigation의 conflict source·Conductor 분석·bounded action과 deterministic `development.triage` `fix_assignment`/reprepare 연결
 - 복구·park 시 예약 해제 또는 unknown-effect quarantine
 - publish 확인 뒤 dependent next Task 자동 claim
 
