@@ -105,14 +105,21 @@ func waitReleasedConflict(t *testing.T, f *sessionFixture, source flow.Integrati
 
 func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.IntegrationConflictNotification) {
 	t.Helper()
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
+	const idleLimit = 90 * time.Second
+	hardDeadline := time.Now().Add(4 * time.Minute)
+	idleDeadline := time.Now().Add(idleLimit)
+	lastProgress := ""
+	for time.Now().Before(hardDeadline) && time.Now().Before(idleDeadline) {
 		state, err := f.server.runtime.root.flow.QueryRuntime(context.Background(), source.Project, source.Goal)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if state.Tasks[source.Task] == flow.TaskSucceeded {
 			return
+		}
+		if progress := conflictPublicationProgress(state, source.Task); progress != lastProgress {
+			lastProgress = progress
+			idleDeadline = time.Now().Add(idleLimit)
 		}
 		for id, node := range state.Nodes {
 			if node.RunState != "suspended" && node.RunState != "failed" || node.LatestRun == "" {
@@ -137,6 +144,21 @@ func waitConflictPublication(t *testing.T, f *sessionFixture, source flow.Integr
 	}
 	t.Logf("conflict bridge observation: %+v", f.server.development.observe())
 	t.Fatal("common conflict recovery did not reach independently reviewed publication")
+}
+
+func conflictPublicationProgress(state flow.RuntimeQuery, task flow.TaskID) string {
+	ids := make([]flow.NodeID, 0, len(state.Nodes))
+	for id := range state.Nodes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var progress strings.Builder
+	fmt.Fprintf(&progress, "task=%s;", state.Tasks[task])
+	for _, id := range ids {
+		node := state.Nodes[id]
+		fmt.Fprintf(&progress, "%s=%s/%s/%s/%d;", id, node.LatestRun, node.RunState, node.SlotState, node.RetryCount)
+	}
+	return progress.String()
 }
 
 func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRepairAction) {

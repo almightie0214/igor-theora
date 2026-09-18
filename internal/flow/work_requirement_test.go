@@ -16,7 +16,7 @@ func TestOriginalAuthorCorrectionRetainsRecordedFixerRole(t *testing.T) {
 	if _, err := r.AssignWorkAgent(ctx, source, WorkAgent{Agent: "isolated-writer", Role: "fixer"}); err != nil {
 		t.Fatal(err)
 	}
-	a, err := NewConflictFixAssignment(FixAssignmentConflict{Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "analysis", PreviousRun: "studio-run", PreviousNodeRun: source.RunID, FinalizationNodeRun: "finalization", ImplementationDigest: [32]byte{2}}, 2, OriginalImplementerResume)
+	a, err := NewConflictFixAssignment(FixAssignmentConflict{Source: "conflict-source", Incident: "incident", Notification: "notification", AnalysisRun: "analysis", ProposalArtifact: "proposal", ProposalDigest: [32]byte{1}}, FixLineage{Project: string(source.Project), Goal: string(source.Goal), Task: string(source.Task), SourceRun: "analysis", PreviousRun: "studio-run", PreviousNodeRun: source.RunID, FinalizationNodeRun: "finalization", ImplementationDigest: [32]byte{2}}, 2, OriginalImplementerResume)
 	if err != nil {
 		t.Fatal(err)
 	}
