@@ -9,6 +9,11 @@ type InvestigationPlan struct {
 	Guidance         string
 	ResumeCondition  InvestigationResumeCondition
 	Evidence         []string
+	Prerequisite     *InvestigationPrerequisite `json:",omitempty"`
+}
+
+type InvestigationPrerequisite struct {
+	Reason, Work, Result, Role, Input, Output string
 }
 
 // The supported predicate is exact owner-held input content, not an arbitrary

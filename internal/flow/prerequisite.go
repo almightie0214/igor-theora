@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 )
@@ -13,9 +14,10 @@ var ErrPrerequisite = errors.New("prerequisite_recovery_rejected")
 
 // MissingPrerequisite is a worker report, never a graph edit or authority grant.
 type MissingPrerequisite struct {
-	Summary string
-	Reason  string
-	Resume  string
+	Summary         string
+	Reason          string
+	Resume          string
+	WorkspaceDigest [32]byte
 }
 
 // PrerequisiteSource is checkpoint one: the actual suspended Run and its settled
@@ -49,16 +51,6 @@ type PrerequisiteDesign struct {
 	Output           string
 }
 
-type PrerequisiteCommand struct {
-	Project          ProjectKey
-	CommandID        string
-	Source           string
-	AnalysisRun      string
-	ProposalArtifact string
-	ProposalDigest   [32]byte
-	Design           PrerequisiteDesign
-}
-
 type PrerequisiteReceipt struct {
 	Source   string
 	Node     NodeID
@@ -66,19 +58,8 @@ type PrerequisiteReceipt struct {
 }
 
 type PrerequisiteQuery struct {
-	AcceptedRevision GraphRevision
-	RedesignRun      string
-	Source           PrerequisiteSource
-	Analysis         *PrerequisiteReceipt
-	AcceptedRun      string
-	Proposal         *ClaimArtifact
-	Applied          *PrerequisiteReceipt
-	Released         bool
-}
-
-type PrerequisiteAnalysisMaterial struct {
-	Source           PrerequisiteSource
-	ExpectedRevision GraphRevision
+	Source  PrerequisiteSource
+	Applied *PrerequisiteReceipt
 }
 
 type PrerequisiteContinuation struct {
@@ -97,7 +78,7 @@ func persistPrerequisiteBlock(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if c.Prerequisite == nil {
 		return nil
 	}
-	if c.Class != "parked" || c.Reason != "missing_prerequisite" || c.EffectState != "settled" || len(c.Checkpoint) == 0 {
+	if err := validatePrerequisiteResult(c); err != nil {
 		return ErrPrerequisite
 	}
 	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
@@ -106,9 +87,6 @@ func persistPrerequisiteBlock(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	}
 	binding, ok := developmentBinding(g, q.Node)
 	if !ok || binding.Stage != DevelopmentImplement || binding.Retired {
-		return ErrPrerequisite
-	}
-	if c.Prerequisite.Summary == "" || c.Prerequisite.Reason == "" || c.Prerequisite.Resume == "" {
 		return ErrPrerequisite
 	}
 	if err = prerequisiteSourceEffects(ctx, tx, q, g, s); err != nil {
@@ -151,6 +129,43 @@ func prerequisitePolicy(ctx context.Context, tx *sql.Tx, b GoalBundle, g Executi
 	return nil
 }
 
+func fmtIntent(b GoalBundle, task TaskID) string {
+	return fmt.Sprintf("%x", TaskIntentDigest(b, lineageTask(b, task)))
+}
+
+func (r Root) QueryPrerequisites(ctx context.Context, project ProjectKey) (out []PrerequisiteQuery, err error) {
+	if r.store == nil {
+		return nil, ErrRuntimeUnavailable
+	}
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		rows, e := tx.QueryContext(ctx, `SELECT source FROM flow_prerequisites WHERE project=? ORDER BY source`, project)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		var sources []string
+		for rows.Next() {
+			var source string
+			if e = rows.Scan(&source); e != nil {
+				return e
+			}
+			sources = append(sources, source)
+		}
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		for _, source := range sources {
+			item, e := readPrerequisite(ctx, tx, project, source)
+			if e != nil {
+				return e
+			}
+			out = append(out, item)
+		}
+		return nil
+	})
+	return
+}
+
 func prerequisiteSourceEffects(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, s DevelopmentExpansionSnapshot) error {
 	found := false
 	for _, n := range s.Nodes {
@@ -181,6 +196,9 @@ func validatePrerequisiteResult(c SettleCommand) error {
 		return nil
 	}
 	if c.Class != "parked" || c.Reason != "missing_prerequisite" || c.EffectState != "settled" || len(c.Checkpoint) == 0 {
+		return ErrPrerequisite
+	}
+	if c.Prerequisite.Summary == "" || c.Prerequisite.Reason == "" || c.Prerequisite.Resume == "" || c.Prerequisite.WorkspaceDigest == ([32]byte{}) {
 		return ErrPrerequisite
 	}
 	return validateUTF8Value(reflect.ValueOf(c.Prerequisite), "prerequisite")
@@ -224,8 +242,8 @@ func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionR
 }
 
 func readPrerequisite(ctx context.Context, tx *sql.Tx, project ProjectKey, source string) (out PrerequisiteQuery, err error) {
-	var raw, analysis, applied []byte
-	err = tx.QueryRowContext(ctx, `SELECT evidence,analysis,applied,released FROM flow_prerequisites WHERE project=? AND source=?`, project, source).Scan(&raw, &analysis, &applied, &out.Released)
+	var raw, applied []byte
+	err = tx.QueryRowContext(ctx, `SELECT evidence,applied FROM flow_prerequisites WHERE project=? AND source=?`, project, source).Scan(&raw, &applied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -237,12 +255,6 @@ func readPrerequisite(ctx context.Context, tx *sql.Tx, project ProjectKey, sourc
 	}
 	if out.Source.Project != project || out.Source.Run != source {
 		return out, ErrPrerequisite
-	}
-	if len(analysis) > 0 {
-		out.Analysis = &PrerequisiteReceipt{}
-		if err = json.Unmarshal(analysis, out.Analysis); err != nil {
-			return out, err
-		}
 	}
 	if len(applied) > 0 {
 		out.Applied = &PrerequisiteReceipt{}

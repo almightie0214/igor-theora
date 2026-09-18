@@ -35,6 +35,9 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return flow.SettleCommand{}, executeErr
 	}
 	c, err := normalizeAgentResult(q, m, result, b, executeErr)
+	if err == nil && c.Prerequisite != nil {
+		c.Prerequisite.WorkspaceDigest, err = studio.ObserveWorktreeContentIdentity(ctx, workspace)
+	}
 	if err != nil || c.Class != "success" {
 		return c, fmt.Errorf("development model result: %w", errors.Join(err, executeErr))
 	}
@@ -83,15 +86,11 @@ func (a *agentRuntime) replayOrBindDevelopmentSubmission(ctx context.Context, q 
 }
 
 func completeDevelopmentSubmission(c flow.SettleCommand, q flow.ExecutionRequest, stage flow.DevelopmentStage, submission studio.ImplementationSubmission, material flow.ClaimMaterial) (flow.SettleCommand, error) {
-	var err error
-	c, err = flow.CompleteDevelopmentSubmissionResult(c, q, stage, submission)
+	c, err := flow.CompleteDevelopmentSubmissionResult(c, q, stage, submission)
 	if err != nil {
 		return c, fmt.Errorf("complete development submission: %w", err)
 	}
-	if material.Node.PrerequisiteWork != nil {
-		err = attachPrerequisiteResolution(&c, submission.Summary)
-	}
-	return c, err
+	return c, nil
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {

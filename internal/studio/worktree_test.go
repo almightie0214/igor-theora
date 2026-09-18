@@ -68,6 +68,39 @@ func TestWorktreeIsolationAndReopen(t *testing.T) {
 	}
 }
 
+func TestWorktreeContentIdentityDetectsWorkspaceAndHeadChanges(t *testing.T) {
+	c, port := worktreeFixture(t)
+	ctx := context.Background()
+	w, err := AllocateWorktree(ctx, c, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := ObserveWorktreeContentIdentity(ctx, w)
+	if err != nil || original == ([32]byte{}) {
+		t.Fatal(original, err)
+	}
+	if err = os.WriteFile(filepath.Join(w.Path, "partial.txt"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := ObserveWorktreeContentIdentity(ctx, w)
+	if err != nil || dirty == original {
+		t.Fatal("untracked content change not detected", dirty, err)
+	}
+	if err = os.WriteFile(filepath.Join(w.Path, "source.txt"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := ObserveWorktreeContentIdentity(ctx, w)
+	if err != nil || changed == dirty {
+		t.Fatal("tracked content change not detected", changed, err)
+	}
+	worktreeGit(t, w.Path, "add", "--all")
+	worktreeGit(t, w.Path, "-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "-c", "core.hooksPath=", "commit", "-qm", "advance")
+	advanced, err := ObserveWorktreeContentIdentity(ctx, w)
+	if err != nil || advanced == changed {
+		t.Fatal("HEAD change not detected", advanced, err)
+	}
+}
+
 func TestWorktreeForeignAndIncompleteAllocation(t *testing.T) {
 	for _, state := range []string{"foreign", "intent-only", "git-without-receipt"} {
 		t.Run(state, func(t *testing.T) {

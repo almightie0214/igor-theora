@@ -56,3 +56,22 @@ func TestRepairProposalRejectsInvalidShape(t *testing.T) {
 		})
 	}
 }
+
+func TestPrerequisiteInvestigationRequiresContinueWork(t *testing.T) {
+	m := &InvestigationProposal{
+		Source:       "run",
+		ResultDigest: [32]byte{1},
+		Guidance:     "insert prerequisite",
+		Evidence:     []string{"specification"},
+		Prerequisite: &InvestigationPrerequisite{Reason: "missing", Work: "derive", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"},
+	}
+	m.ExpectedRevision.ID = "graph"
+	m.ExpectedRevision.Revision = 2
+	m.ExpectedRevision.ContentDigest = [32]byte{1}
+	for _, action := range []RepairAction{"observe", RepairUserDecision} {
+		p := RepairProposal{Contract: OutputRepairProposal, Summary: "insert prerequisite", Action: action, Investigation: m}
+		if err := ValidateRepairProposal(p); err == nil {
+			t.Fatal("accepted prerequisite investigation with non-continuation action", action)
+		}
+	}
+}

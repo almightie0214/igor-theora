@@ -9,7 +9,7 @@ import (
 
 const repairSubmissionSample = `{"contract":"repair_proposal","summary":"inspect the conflict","source_notification":"source","expected_revision":2,"target":"target","head":"head","implementation":"commit","merge_bases":["base"],"evidence_reference":"evidence","effect_state":"ended","action":"reprepare","rationale":"preserve scope"}`
 
-const prerequisiteSubmissionSample = `{"contract":"repair_proposal","summary":"insert prerequisite","action":"insert_prerequisite","prerequisite":{"Source":"run","ExpectedRevision":{"ID":"graph","Revision":2,"ContentDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"After":"A","Before":"B","Reason":"missing","Work":"derive","Result":"value","Role":"implementer","Input":"specification","Output":"implementation"}}`
+const prerequisiteInvestigationSubmissionSample = `{"contract":"repair_proposal","summary":"insert prerequisite","action":"continue_work","investigation":{"Source":"run","ResultDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"ExpectedRevision":{"ID":"graph","Revision":2,"ContentDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"Guidance":"insert the missing work","Evidence":["specification"],"Prerequisite":{"Reason":"missing","Work":"derive","Result":"value","Role":"implementer","Input":"specification","Output":"implementation"}}}`
 
 func TestNativeRepairProposalPreservesRoleSubmission(t *testing.T) {
 	r, events := invocationFixture(), invocationEvents()
@@ -37,19 +37,40 @@ func TestNativeRepairProposalPreservesRoleSubmission(t *testing.T) {
 	}
 }
 
+func TestPrerequisiteInvestigationDoesNotRequireResumeCondition(t *testing.T) {
+	output, err := decodeRoleSubmission([]byte(prerequisiteInvestigationSubmissionSample), "repair_proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = validateLoopOutput(output, "repair_proposal"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPrerequisiteInvestigationRequiresContinueWork(t *testing.T) {
+	for _, action := range []string{"observe", "user_decision"} {
+		t.Run(action, func(t *testing.T) {
+			raw := strings.Replace(prerequisiteInvestigationSubmissionSample, `"action":"continue_work"`, `"action":"`+action+`"`, 1)
+			output, err := decodeRoleSubmission([]byte(raw), "repair_proposal")
+			if err == nil {
+				err = validateLoopOutput(output, "repair_proposal")
+			}
+			if err == nil {
+				t.Fatal("accepted prerequisite plan with non-continuation action")
+			}
+		})
+	}
+}
+
 func TestRepairSubmissionReportsExactSchemaIssue(t *testing.T) {
 	for name, tc := range map[string]struct{ raw, path, expected string }{
-		"case variant":         {strings.Replace(repairSubmissionSample, `"contract":`, `"Contract":`, 1), "$.Contract", "a field defined by the admitted Role contract"},
-		"explicit null":        {strings.Replace(repairSubmissionSample, `"summary":"inspect the conflict"`, `"summary":null`, 1), "$.summary", "a non-null field value"},
-		"missing":              {strings.Replace(repairSubmissionSample, `,"target":"target"`, "", 1), "$.target", "non-empty string"},
-		"unknown":              {strings.Replace(repairSubmissionSample, `,"rationale":`, `,"unexpected":true,"rationale":`, 1), "$.unexpected", "only contract, summary, source_notification, expected_revision, target, head, implementation, merge_bases, evidence_reference, effect_state, action, rationale"},
-		"wrong type":           {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":"2"`, 1), "$.expected_revision", "positive integer"},
-		"zero revision":        {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":0`, 1), "$.expected_revision", "positive integer"},
-		"merge base shape":     {strings.Replace(repairSubmissionSample, `"merge_bases":["base"]`, `"merge_bases":[]`, 1), "$.merge_bases", "non-empty array of unique non-empty strings"},
-		"prerequisite missing": {strings.Replace(prerequisiteSubmissionSample, `"After":"A",`, "", 1), "$.prerequisite.After", "non-empty string"},
-		"prerequisite unknown": {strings.Replace(prerequisiteSubmissionSample, `"Output":"implementation"`, `"Unknown":"value","Output":"implementation"`, 1), "$.prerequisite.Unknown", "only Source, ExpectedRevision, After, Before, Reason, Work, Result, Role, Input, Output"},
-		"prerequisite type":    {strings.Replace(prerequisiteSubmissionSample, `"Revision":2`, `"Revision":"2"`, 1), "$.prerequisite.ExpectedRevision.Revision", "positive integer"},
-		"digest shape":         {strings.Replace(prerequisiteSubmissionSample, `"ContentDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`, `"ContentDigest":[1]`, 1), "$.prerequisite.ExpectedRevision.ContentDigest", "array of exactly 32 byte integers with at least one non-zero value"},
+		"case variant":     {strings.Replace(repairSubmissionSample, `"contract":`, `"Contract":`, 1), "$.Contract", "a field defined by the admitted Role contract"},
+		"explicit null":    {strings.Replace(repairSubmissionSample, `"summary":"inspect the conflict"`, `"summary":null`, 1), "$.summary", "a non-null field value"},
+		"missing":          {strings.Replace(repairSubmissionSample, `,"target":"target"`, "", 1), "$.target", "non-empty string"},
+		"unknown":          {strings.Replace(repairSubmissionSample, `,"rationale":`, `,"unexpected":true,"rationale":`, 1), "$.unexpected", "only contract, summary, source_notification, expected_revision, target, head, implementation, merge_bases, evidence_reference, effect_state, action, rationale"},
+		"wrong type":       {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":"2"`, 1), "$.expected_revision", "positive integer"},
+		"zero revision":    {strings.Replace(repairSubmissionSample, `"expected_revision":2`, `"expected_revision":0`, 1), "$.expected_revision", "positive integer"},
+		"merge base shape": {strings.Replace(repairSubmissionSample, `"merge_bases":["base"]`, `"merge_bases":[]`, 1), "$.merge_bases", "non-empty array of unique non-empty strings"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o, err := decodeRoleSubmission([]byte(tc.raw), "repair_proposal")

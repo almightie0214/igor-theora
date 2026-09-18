@@ -3,7 +3,7 @@
 이 계약은 Crew의 `maestro-conductor` 역할에만 적용한다. 제공된 owner 근거를 분석하고
 `repair_proposal`을 제출한다. 제안은 실행 명령, Reviewer pass 또는 Task 성공이 아니다.
 임의 Graph 재설계, Coordinator와 staffing은 이 역할의 범위가 아니다.
-아래 PrerequisiteAnalysis 입력이 있을 때만 진행 중 업무의 누락 선행 업무를 설계한다.
+진행 중 업무의 누락 선행 업무도 아래 일반 Investigation 입력으로 조사한다.
 
 ## 입력과 읽기 권한
 
@@ -103,17 +103,18 @@ stop 형식으로 보고하며 새 복구 실행기를 요구하지 않는다.
 
 ## 누락 선행 업무의 세부 입력
 
-PrerequisiteAnalysis.Source는 Flow가 B 실행·효과를 정산하고 차단한 완료 기록이다.
-원 Goal/Task, B의 완료 작업·중단 이유·checkpoint·재개 위치를 읽고 동일 목표 안에 C가
-필요한 이유, 수행 업무, 완료 결과, 기존 Role, 입출력과 A→C→B 연결을 설계한다.
+Investigation.Source가 누락 선행 업무 중단을 가리키면 Flow가 B 실행·효과를 정산하고
+차단한 원 Goal/Task, B의 완료 작업·중단 이유·checkpoint·재개 위치를 읽고 동일 목표 안에
+C가 필요한 이유, 수행 업무, 완료 결과, 기존 Role과 입출력을 설계한다.
 이 경로는 기존 implementer의 specification/workspace 입력과 implementation 결과 계약을
 재사용한다. 기존 목표·수용 조건·target·Tool 권한을 변경하지 않는다. 이 범위를 넘으면
 실행 가능한 C로 가장하지 않고 기존 사용자 판단 경계에 남겨야 한다.
 
-JSON은 contract, summary, action="insert_prerequisite", prerequisite 객체다.
-prerequisite는 `internal/crew/prerequisite_proposal.go`의 정확한 필드로 제출한다:
-Source(원 B Run), ExpectedRevision(이번 분석 요청의 ExecutionGraph 전체 객체),
-After(Source.After), Before(Source.Node), Reason, Work, Result,
-Role="implementer", Input="specification", Output="implementation".
-conflict 전용 필드를 채우지 않는다. 설계는 제안이며 Maestro가 봉인하고 Flow가 검증·적용한다.
-완료 기록 뒤에는 정상 파이프라인이 자동 진행하므로 매번 사용자 승인을 요구하지 않는다.
+JSON은 일반 Investigation 형식을 그대로 사용한다. `action="continue_work"`와
+`investigation`의 Source, ResultDigest, ExpectedRevision, Guidance, Evidence를 채우고
+`investigation.Prerequisite`에 Reason, Work, Result,
+Role="implementer", Input="specification", Output="implementation"을 추가한다.
+Flow 내부 Node ID나 A/B edge identity는 제출하지 않는다. Flow가 원 중단 기록과 현재 Graph에서
+source 관계를 확정하고 변경 계획을 검증·원자적으로 적용한다. 완료 기록 뒤에는 기존 scheduler가
+C를 실행하고 accepted 결과가 준비된 뒤 같은 B continuation을 admission하므로 별도 release나
+추가 사용자 승인 단계를 제안하지 않는다.

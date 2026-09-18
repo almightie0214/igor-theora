@@ -42,28 +42,15 @@ func (s *ConflictIncidents) ReconcileInvestigations(ctx context.Context, peer In
 }
 
 func (s *ConflictIncidents) reconcileInvestigation(ctx context.Context, peer InvestigationFlow, item flow.InvestigationQuery) error {
-	n := item.Source
-	observation := Observation{Identity: "investigation/" + n.Incident, Source: n.Run, Goal: n.Goal, Task: n.Task, State: IncidentOpen, NextOwner: "maestro-conductor", AnalysisRun: item.Run}
-	if item.Analysis != nil {
-		observation.AnalysisNode = item.Analysis.Node
-		observation.State = IncidentInvestigating
-	}
-	if item.Decision != nil {
-		applyInvestigationObservation(&observation, *item.Decision)
-	}
-	if item.Wait != nil {
-		observation.State = "waiting"
-		observation.AnalysisRun = item.Wait.Run
-		observation.NextOwner = item.Wait.Owner
-		observation.DecisionState = "waiting"
-		observation.DecisionAction = flow.ConflictRepairAction(item.Wait.NextAction)
-		observation.DecisionReason = item.Wait.Reason
-	}
+	n, observation := item.Source, investigationObservation(item)
 	if err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO maestro_investigations(project,source,observation) VALUES(?,?,?) ON CONFLICT(project,source) DO UPDATE SET observation=excluded.observation WHERE maestro_investigations.observation!=excluded.observation`, n.Project, n.Run, mustInvestigationJSON(observation))
 		return err
 	}); err != nil {
 		return err
+	}
+	if item.Decision != nil && item.Analysis == nil {
+		return nil
 	}
 	if item.Analysis == nil {
 		_, err := peer.RequestInvestigation(ctx, flow.InvestigationRequest{Project: n.Project, Source: n.Run, CommandID: n.Run + "/investigation-request"})
@@ -90,6 +77,22 @@ func (s *ConflictIncidents) reconcileInvestigation(ctx context.Context, peer Inv
 		return requestInvestigationWake(ctx, peer, item, item.Run)
 	}
 	return err
+}
+
+func investigationObservation(item flow.InvestigationQuery) Observation {
+	n := item.Source
+	o := Observation{Identity: "investigation/" + n.Incident, Source: n.Run, Goal: n.Goal, Task: n.Task, State: IncidentOpen, NextOwner: "maestro-conductor", AnalysisRun: item.Run}
+	if item.Analysis != nil {
+		o.AnalysisNode, o.State = item.Analysis.Node, IncidentInvestigating
+	}
+	if item.Decision != nil {
+		applyInvestigationObservation(&o, *item.Decision)
+	}
+	if item.Wait != nil {
+		o.State, o.AnalysisRun, o.NextOwner = "waiting", item.Wait.Run, item.Wait.Owner
+		o.DecisionState, o.DecisionAction, o.DecisionReason = "waiting", flow.ConflictRepairAction(item.Wait.NextAction), item.Wait.Reason
+	}
+	return o
 }
 
 func requestInvestigationWake(ctx context.Context, peer InvestigationFlow, item flow.InvestigationQuery, run string) error {

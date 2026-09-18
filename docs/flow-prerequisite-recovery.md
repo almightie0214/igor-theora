@@ -6,9 +6,9 @@ B 시작 전 계획 수정이나 완료된 B의 소급 변경은 다루지 않�
 
 ```text
 B의 일부 작업 → 정산된 중단 보고 → Flow의 B 차단 완료
-→ Maestro가 요청한 Conductor 설계 → 완료 설계 봉인
-→ Flow의 C 등록·A→C→B 연결 변경과 적용 receipt
-→ Flow의 임시 차단 해제 → 기존 scheduler가 C 실행
+→ 공통 Investigation에서 Conductor 조사·계획
+→ Flow가 계획을 검증하고 C 등록·A→C→B 연결 변경·활성화를 원자 적용
+→ 기존 scheduler가 C 실행
 → C 완료 → 같은 B가 C 결과를 받아 기존 업무 계속
 → 새 결과의 Prepare / Gate / 독립 Review / 게시 / 실제 target 확인
 ```
@@ -22,44 +22,48 @@ B의 일부 작업 → 정산된 중단 보고 → Flow의 B 차단 완료
   미정산 효과를 차단 완료로 표시하지 않는다. 복구 위임이 없더라도 정산된 B 중단은 보존한다.
   선행 A의 Node ID는 worker에게 요구하지 않고 Flow가 정본 specification 연결에서 확정한다.
   원 worker의 summary도 중단 이유·재개 위치와 함께 전달해 Conductor가 B의 일부 완료 작업을 읽는다.
-- **C 설계 완료:** Maestro는 Flow의 분석 등록 command를 통해 기존 Conductor를 일반
-  scheduler/Studio 경로로 실행한다. 분석은 원 Goal/Task, B의 문제·재개 위치·checkpoint를
-  읽는다. accepted proposal만 `maestro_prerequisite_designs`에 변경 ID와 함께 봉인한다.
-  아직 완료되지 않은 모델 초안을 적용 자료로 저장하지 않는다. 재시작하면 원 B 차단 기록과
-  기존 분석의 owner 상태/receipt를 확인한다. 완료 응답·수락 근거가 있으면 이를 회수하고,
-  미정산 원격 호출은 기존 owner가 정산한 뒤 설계를 계속한다.
-  source binding이 잘못된 응답은 정산된 분석 park로 보존한다. Flow는 그 실패와 효과·checkpoint를
-  확인한 `RedesignRun`만 관측하고, Maestro의 좁은 재설계 명령이 기존 resume projection으로
-  다음 분석 Run을 자동 준비한다. 기존 Lane·누적 계량은 이어가며 거절된 초안을 완료 설계로
-  사용하지 않는다. 실행 중·미정산·자원 예산 park 또는 이미 완료된 설계는 이 권한으로 재개하지 않는다.
-  최초 분석 등록 receipt는 보존한다. 완료 설계의 revision은 Flow가 accepted Run의 고정 admission에서
-  조회한 값과 대조하며, 적용 시점의 현재 Graph revision 검사는 별도로 유지한다.
-- **변경 적용 완료:** Flow는 exact command receipt를 먼저 조회한다. 신규 적용만 현재
-  Graph revision, 원 업무 intent·위임 policy·scope, accepted Conductor 결과와 정확한 설계,
-  B 및 변경 의존성 범위의 실행·효과를 검사한다. C와 연결 수정, Graph/Node projection,
-  적용 완료 기록과 command receipt를 기존 Flow transaction 안에서 원자적으로 쓴다.
-  C와 B는 적용 중 parked이며 적용 receipt만으로 실행하지 않는다.
-- **차단 해제 완료:** Flow가 적용된 C와 B를 pending으로 되돌리고 해제 receipt를 함께
-  기록한다. 이 명령은 B의 즉시 실행 허가가 아니다. C의 accepted 결과를 기다리는 기존
-  dependency와 Artifact input 검사가 B admission을 제어한다.
+  Studio owner는 정산된 중단 시점의 정확한 HEAD와 tracked/untracked workspace 내용을 묶은 content
+  identity를 함께 보존한다. 계획 적용 전 현재 owned workspace를 다시 관측해 이 identity와 다르면
+  stale workspace로 거절하고 C나 Graph를 만들지 않는다.
+- **C 계획 완료:** Maestro는 Flow의 공통 Investigation 등록 command를 통해 기존 Conductor를
+  일반 scheduler/Studio 경로로 실행한다. 분석은 원 Goal/Task, B의 문제·재개 위치·checkpoint와
+  고정 input을 읽는다. accepted `InvestigationPlan`은 source/result digest, 분석 admission revision,
+  실제로 인용한 input evidence와 typed `Prerequisite` 계획을 가진다. 모델은 Flow 내부 Node ID나
+  edge patch를 만들지 않는다. invalid submission, Tool 실패, owner 관측 대기와 semantic rejection은
+  같은 Investigation correction/replan 경로를 사용한다. 기존 Lane·누적 계량은 이어가며 거절된
+  초안을 완료 계획으로 사용하지 않는다.
+- **변경 적용과 진행:** Maestro는 공통 Investigation command와 receipt만 영속한다. Flow는 exact
+  command receipt를 먼저 조회하고 신규 적용만 현재 Graph revision, 원 업무 intent·위임 policy·scope,
+  accepted Conductor 결과와 evidence, B 및 변경 의존성 범위의 실행·효과를 검사한다. 지원하는
+  implementer/specification/implementation 관계에서 owner가 A와 B를 확정하고 C/finalizer 및 explicit
+  prerequisite input을 만든다. Graph 변경, prerequisite 적용 기록, Investigation decision/command receipt,
+  C와 B의 실행 가능 projection을 같은 Flow transaction에서 원자적으로 기록한다. 별도 prerequisite
+  release command는 없다. B는 C finalizer의 accepted implementation input이 준비되기 전에는 dependency로
+  admission되지 않는다.
 
 정상 실행은 다음 peer 관측/dispatch에서 자동 진행하며 단계별 사용자 승인이나 모델의
-계속 허가를 요구하지 않는다. 저장 실패 시 transaction을 rollback하고 같은 command를
-재전송한다. Flow 적용 후 응답이 유실되면 Maestro는 새 설계를 만들지 않고 봉인된 command를
-전송해 원 receipt를 회수한다. 같은 ID에 다른 payload는 거절한다. 별도 checkpoint framework,
+계속 허가를 요구하지 않는다. 저장 실패 시 transaction을 rollback하고 같은 common command를
+재전송한다. Flow 적용 후 응답이 유실되면 Maestro는 새 계획을 만들지 않고 봉인된 Investigation
+command를 전송해 원 receipt를 회수한다. 같은 ID에 다른 payload는 거절한다. 별도 checkpoint framework,
 중복 방지 framework, planner, scheduler 또는 step cap은 없다.
 
 ## 범위와 권한
 
 현재 좁은 설계는 기존 **implementer** Role의 `specification`·`workspace` 입력과
 `implementation` 결과 계약으로 C 하나를 구성한다. Conductor는 필요 이유, 업무, 완료 결과,
-Role, 입출력, 기존 A와 B 연결을 제안한다. 모델이 임의 Node/Edge 언어를 제출하거나 Flow
-정본을 수정하지 않는다. Flow는 기존 개발 graph validation/확장 저장/CAS를 재사용한다.
+Role과 입출력을 제안한다. 모델이 임의 Node/Edge 언어, A/B identity나 Flow 정본을 제출하지 않는다.
+Flow는 source 관계를 owner 기록에서 확정하고 기존 개발 graph validation/확장 저장/CAS를 재사용한다.
 
 신규 Task 위임에 봉인된 `PrerequisiteRecovery` policy와 현재 실행 scope가 있어야 설계·적용한다.
-Bridge는 실제 Task delegation, 기존 작성자의 현재 Crew 권한, Studio의 실행·계량·workspace
-근거를 확인한다. policy reference 자체는 승인 evidence가 아니다. 기존 DB에는 독립 owner
+Bridge는 공통 Investigation continuation과 동일하게 실제 Task delegation, 기존 작성자의 현재 Crew
+권한, Studio의 실행·계량·workspace 근거를 확인한다. prerequisite proposal을 별도로 해석하거나
+단계별 apply/release API를 조합하지 않는다. policy reference 자체는 승인 evidence가 아니다. 기존 DB에는 독립 owner
 table만 멱등 초기화하며 기존 Task에 새 위임을 자동 추가하거나 과거 row를 변환하지 않는다.
+
+현재 계약 이전에 만들어진 prerequisite row는 기존 bytes·Graph·effect·budget evidence로만 보존한다.
+이를 현재 Investigation source로 투영하거나 현재 파일 상태를 과거 truth처럼 합성하지 않으며,
+옛 prerequisite runner·호환 실행 분기·자동 row 보정도 두지 않는다. 현재 계약에서 실행 가능한 source는
+공통 Investigation source와 exact workspace identity를 함께 기록한 현재 중단뿐이다.
 
 Goal·수용 조건·target 변경, 지원하지 않는 Role·입출력·연결과 stale revision은 적용을 거절해
 B 차단을 유지한다. 추가 Tool은 Crew의 `tool.request` 허용/거부 경계를 사용한다. Maestro가
@@ -72,8 +76,9 @@ B의 원 Node·Run·Artifact·고정 입력을 덮어쓰지 않는다. 다음 Ru
 결과 input 하나를 추가하며, Studio는 나머지 원 input이 동일한지 검증한다.
 
 기존 WorkSession/AdmitWorkContinuation이 같은 Agent·Role·Lane·workspace/worktree와 누적
-budget 계정을 이어간다. C의 새 캡처 결과에는 실제 implementation reference와 `Resolution`
-설명을 함께 보존한다. B는 새 input을 읽고 하던 업무를 계속하며 과거 Run 입력은 그대로다.
+budget 계정을 이어간다. C의 finalizer가 만든 추가 input에는 실제 implementation reference와
+sealed submission의 결과 설명·digest를 함께 보존한다. B는 이 accepted input을 읽고 하던 업무를
+계속하며 과거 Run 입력은 그대로다.
 C 결과나 Maestro 결정은 Review/Gate/게시 허가를 대신하지 않는다.
 
 검증은 정식 API/Flow/Studio/Maestro pipeline의 provider wire fixture와 owner 집중 회귀를

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -59,23 +58,27 @@ func prerequisiteBlockedBundle(t *testing.T, b GoalBundle) (Root, SettleCommand)
 	c.Reason = "missing_prerequisite"
 	c.Checkpoint = []byte("retained B checkpoint")
 	c.RemainingWork = "continue B"
-	c.Prerequisite = &MissingPrerequisite{Summary: "retained partial B work", Reason: "missing calculation", Resume: "continue B"}
+	c.Prerequisite = &MissingPrerequisite{Summary: "retained partial B work", Reason: "missing calculation", Resume: "continue B", WorkspaceDigest: [32]byte{1}}
 	c.Stop = &WorkStop{Reason: "missing calculation", Completed: []string{}, Remaining: []string{"continue B"}, Evidence: []string{"retained B checkpoint"}, ResumeCondition: "prerequisite result is accepted", NextAction: "produce the prerequisite", MissingPrerequisite: c.Prerequisite}
 	return r, c
 }
 
-func acceptPrerequisiteDesign(t *testing.T, r Root, c SettleCommand) PrerequisiteCommand {
+func acceptPrerequisiteInvestigation(t *testing.T, r Root, c SettleCommand) InvestigationCommand {
 	t.Helper()
-	return acceptPrerequisiteDesignWith(t, r, c, nil)
+	return acceptPrerequisiteInvestigationWith(t, r, c, nil)
 }
 
-func acceptPrerequisiteDesignWith(t *testing.T, r Root, c SettleCommand, change func(*PrerequisiteDesign)) PrerequisiteCommand {
+func acceptPrerequisiteInvestigationWith(t *testing.T, r Root, c SettleCommand, change func(*InvestigationPlan)) InvestigationCommand {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	a, err := r.RequestPrerequisiteAnalysis(ctx, PrerequisiteRequest{Project: c.Project, Source: c.RunID, CommandID: c.RunID + "/analysis"})
+	items, err := r.QueryInvestigations(ctx, c.Project)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	a, err := r.RequestInvestigation(ctx, InvestigationRequest{Project: c.Project, Source: c.RunID, CommandID: c.RunID + "/investigation"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +87,18 @@ func acceptPrerequisiteDesignWith(t *testing.T, r Root, c SettleCommand, change 
 	if err != nil || q.Request == nil || q.Request.Node != a.Node {
 		t.Fatal(q, err)
 	}
-	design := PrerequisiteDesign{Source: c.RunID, ExpectedRevision: a.Revision, After: "seed", Before: "B", Reason: "same work", Work: "calculate", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"}
+	material, err := r.ReadClaimMaterial(ctx, *q.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := InvestigationPlan{Source: c.RunID, ResultDigest: items[0].Source.ResultDigest, ExpectedRevision: a.Revision, Guidance: "insert the missing prerequisite in the same task", ResumeCondition: InvestigationResumeCondition{Input: "specification", Digest: material.Inputs["specification"].Digest}, Evidence: []string{q.Request.Inputs["specification"].ID}, Prerequisite: &InvestigationPrerequisite{Reason: "same work", Work: "calculate", Result: "value", Role: "implementer", Input: "specification", Output: "implementation"}}
 	if change != nil {
-		change(&design)
+		change(&plan)
 	}
 	raw := canonicalJSON(struct {
-		Prerequisite PrerequisiteDesign `json:"prerequisite"`
-	}{design})
+		Action        string
+		Investigation InvestigationPlan
+	}{"continue_work", plan})
 	result := successResult(*q.Request)
 	result.CommandID, result.ResultID = "analysis-result", "analysis-result"
 	result.Outcome = "analyzed"
@@ -99,7 +107,7 @@ func acceptPrerequisiteDesignWith(t *testing.T, r Root, c SettleCommand, change 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return PrerequisiteCommand{Project: c.Project, Source: c.RunID, CommandID: c.RunID + "/apply", AnalysisRun: q.Request.RunID, ProposalArtifact: receipt.Artifacts["repair_proposal"].ID, ProposalDigest: sha256.Sum256(raw), Design: design}
+	return InvestigationCommand{Project: c.Project, Source: c.RunID, CommandID: c.RunID + "/apply", AnalysisRun: q.Request.RunID, Artifact: receipt.Artifacts["repair_proposal"].ID, Digest: sha256.Sum256(raw)}
 }
 
 func reopenPrerequisite(t *testing.T, r Root) Root {
@@ -123,31 +131,24 @@ func TestPrerequisiteCheckpointsAndReplay(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, again) {
 		t.Fatal("block replay", again, err)
 	}
-	command := acceptPrerequisiteDesign(t, r, blocked)
+	command := acceptPrerequisiteInvestigation(t, r, blocked)
 	r = reopenPrerequisite(t, r)
-	applied, err := r.ApplyPrerequisite(ctx, command)
+	decision, err := r.ApplyInvestigation(ctx, command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPrerequisiteNoClaim(t, r, "still-blocked")
+	if !decision.Resumed {
+		t.Fatal(decision)
+	}
+	items, err := r.QueryPrerequisites(ctx, command.Project)
+	if err != nil || len(items) != 1 || items[0].Applied == nil {
+		t.Fatal(items, err)
+	}
+	applied := *items[0].Applied
 	r = reopenPrerequisite(t, r)
-	replay, err := r.ApplyPrerequisite(ctx, command)
-	if err != nil || replay != applied {
+	replay, err := r.ApplyInvestigation(ctx, command)
+	if err != nil || replay != decision {
 		t.Fatal("apply replay", replay, err)
-	}
-	changed := command
-	changed.Design.Work = "different"
-	if _, err = r.ApplyPrerequisite(ctx, changed); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatal("changed payload accepted", err)
-	}
-	release := PrerequisiteRequest{Project: command.Project, Source: command.Source, CommandID: "release"}
-	released, err := r.ReleasePrerequisite(ctx, release)
-	if err != nil || !released.Resumed {
-		t.Fatal(released, err)
-	}
-	r = reopenPrerequisite(t, r)
-	if replay, err := r.ReleasePrerequisite(ctx, release); err != nil || replay != released {
-		t.Fatal(replay, err)
 	}
 	assertPrerequisiteContinuation(t, r, blocked, applied)
 }
@@ -201,7 +202,7 @@ func settlePrerequisiteWork(t *testing.T, r Root, b GoalBundle, blocked SettleCo
 		t.Fatal("C finalizer must run", finalizer, err)
 	}
 	finalized := developmentStageResult(*finalizer.Request, DevelopmentFinalize, DevelopmentFinalized, "C-finalized")
-	raw = []byte(`{"Resolution":"calculated value"}`)
+	raw = []byte(`{"Implementation":{"Object":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Digest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"Result":"calculated value","SubmissionDigest":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}`)
 	finalized.Outputs[0].Payload, finalized.Outputs[0].Digest = raw, sha256.Sum256(raw)
 	if _, err = r.SettleDevelopmentResult(ctx, finalized, ""); err != nil {
 		t.Fatal(err)
@@ -223,20 +224,12 @@ func assertPrerequisiteOriginalResult(t *testing.T, r Root, blocked SettleComman
 
 func TestPrerequisiteAcceptedRevisionRemainsAdmissionAfterGraphAdvance(t *testing.T) {
 	r, blocked := prerequisiteBlocked(t)
-	c := acceptPrerequisiteDesign(t, r, blocked)
-	ctx := context.Background()
-	applied, err := r.ApplyPrerequisite(ctx, c)
-	if err != nil {
+	c := acceptPrerequisiteInvestigation(t, r, blocked)
+	if _, err := r.ApplyInvestigation(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	items, err := r.QueryPrerequisites(ctx, c.Project)
-	if err != nil || len(items) != 1 {
+	items, err := r.QueryPrerequisites(context.Background(), c.Project)
+	if err != nil || len(items) != 1 || items[0].Applied == nil || items[0].Applied.Revision.Revision == 0 {
 		t.Fatal(items, err)
-	}
-	if items[0].AcceptedRevision != c.Design.ExpectedRevision || items[0].AcceptedRevision == applied.Revision {
-		t.Fatal("latest graph replaced immutable admission", items[0])
-	}
-	if _, err = r.ApplyPrerequisite(ctx, c); err != nil {
-		t.Fatal("sealed command replay changed", err)
 	}
 }

@@ -23,7 +23,6 @@ const (
 // References are opaque; Crew neither imports Flow types nor reads its store.
 type RepairProposal struct {
 	Investigation      *InvestigationProposal `json:"investigation,omitempty"`
-	Prerequisite       *PrerequisiteProposal  `json:"prerequisite,omitempty"`
 	Contract           OutputContract         `json:"contract"`
 	Summary            string                 `json:"summary"`
 	SourceNotification string                 `json:"source_notification"`
@@ -43,9 +42,6 @@ type RepairProposal struct {
 func ValidateRepairProposal(p RepairProposal) error {
 	if p.Investigation != nil {
 		return validateInvestigationProposal(p)
-	}
-	if p.Prerequisite != nil {
-		return ValidatePrerequisiteProposal(p)
 	}
 	if p.Contract != OutputRepairProposal || p.ExpectedRevision == 0 {
 		return fmt.Errorf("repair proposal requires contract and source revision")

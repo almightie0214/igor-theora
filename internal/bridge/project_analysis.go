@@ -49,9 +49,6 @@ func projectAnalysisCandidate(projectKey crew.ProjectKey, p *ProjectDevelopmentC
 	case node.ConflictAnalysis != nil:
 		material = node.ConflictAnalysis
 		project, goal, task = node.ConflictAnalysis.Source.Project, node.ConflictAnalysis.Source.Goal, node.ConflictAnalysis.Source.Task
-	case node.PrerequisiteAnalysis != nil:
-		material = node.PrerequisiteAnalysis
-		project, goal, task = node.PrerequisiteAnalysis.Source.Project, node.PrerequisiteAnalysis.Source.Goal, node.PrerequisiteAnalysis.Source.Task
 	default:
 		return AgentBinding{}, flow.ErrConflictAnalysis
 	}
@@ -104,9 +101,6 @@ func analysisBindingMaterial(node flow.Node, g flow.ExecutionGraph) (any, flow.P
 	}
 	if m := node.ConflictAnalysis; m != nil {
 		return m, m.Source.Project, m.Source.Goal, m.Source.Task, m.BudgetReference
-	}
-	if m := node.PrerequisiteAnalysis; m != nil && g.Development != nil && g.Development.ConflictAnalysis != nil {
-		return m, m.Source.Project, m.Source.Goal, m.Source.Task, g.Development.ConflictAnalysis.BudgetReference
 	}
 	return nil, "", "", "", ""
 }

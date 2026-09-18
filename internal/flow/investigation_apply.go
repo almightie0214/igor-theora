@@ -59,25 +59,90 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 		if json.Unmarshal(item.Proposal.Payload, &p) != nil {
 			return ErrInvestigation
 		}
-		if p.Action != "continue_work" && p.Action != "observe" && p.Action != "user_decision" {
-			return ErrInvestigation
-		}
-		out = InvestigationDecision{Action: p.Action, Reason: p.Investigation.Guidance, Artifact: c.Artifact, Observation: item.Observation}
-		if p.Action == "continue_work" {
-			if e = applyInvestigationContinuation(ctx, tx, c, item, p.Investigation, r.store.runtime.policy.Capacity); e != nil {
-				return e
-			}
-			out.Resumed = true
+		out, e = applyInvestigationPlan(ctx, tx, c, item, p.Action, p.Investigation, r.store.runtime.policy.Capacity)
+		if e != nil {
+			return e
 		}
 		if _, e = tx.ExecContext(ctx, `UPDATE flow_investigations SET decision=? WHERE project=? AND source=?`, canonicalJSON(out), c.Project, c.Source); e != nil {
 			return e
 		}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Source, c.Source, digest, out)
 	})
-	if errors.Is(err, ErrInvestigation) || errors.Is(err, ErrRevisionConflict) || errors.Is(err, ErrResumeDenied) {
+	if errors.Is(err, ErrInvestigation) || errors.Is(err, ErrPrerequisite) || errors.Is(err, ErrRevisionConflict) || errors.Is(err, ErrResumeDenied) {
 		return r.RejectInvestigation(ctx, c, err.Error())
 	}
 	return
+}
+
+func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan, capacity int) (InvestigationDecision, error) {
+	out := InvestigationDecision{Action: action, Reason: p.Guidance, Artifact: c.Artifact, Observation: item.Observation}
+	if action != "continue_work" && action != "observe" && action != "user_decision" {
+		return out, ErrInvestigation
+	}
+	if action != "continue_work" {
+		if p.Prerequisite != nil {
+			return out, ErrInvestigation
+		}
+		return out, nil
+	}
+	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
+	if err != nil {
+		return out, err
+	}
+	if prerequisite {
+		if p.Prerequisite == nil {
+			return out, ErrPrerequisite
+		}
+		err = applyInvestigationPrerequisite(ctx, tx, c, item, p, capacity)
+	} else {
+		if p.Prerequisite != nil {
+			return out, ErrPrerequisite
+		}
+		err = applyInvestigationContinuation(ctx, tx, c, item, p, capacity)
+	}
+	if err == nil {
+		out.Resumed = true
+	}
+	return out, err
+}
+
+func hasPrerequisiteSource(ctx context.Context, tx *sql.Tx, project ProjectKey, source string) (bool, error) {
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_prerequisites WHERE project=? AND source=?`, project, source).Scan(&count); err != nil {
+		return false, err
+	}
+	return count == 1, nil
+}
+
+func applyInvestigationPrerequisite(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+	if p.Source != c.Source || p.ResultDigest != item.Source.ResultDigest || blank(p.Guidance) || p.Prerequisite == nil {
+		return ErrInvestigation
+	}
+	if err := validateInvestigationEvidenceReferences(ctx, tx, item, p.Evidence); err != nil {
+		return err
+	}
+	domain, err := readPrerequisite(ctx, tx, c.Project, c.Source)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrPrerequisite
+		}
+		return err
+	}
+	d := p.Prerequisite
+	design := PrerequisiteDesign{
+		Source: c.Source, ExpectedRevision: p.ExpectedRevision,
+		After: domain.Source.After, Before: domain.Source.Node,
+		Reason: d.Reason, Work: d.Work, Result: d.Result,
+		Role: d.Role, Input: d.Input, Output: d.Output,
+	}
+	receipt, err := applyPrerequisiteGraph(ctx, tx, c.CommandID, design, domain, capacity)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE flow_prerequisites SET applied=? WHERE project=? AND source=?`, canonicalJSON(receipt), c.Project, c.Source); err != nil {
+		return err
+	}
+	return activatePrerequisiteNodes(ctx, tx, domain.Source, receipt, capacity)
 }
 
 func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
@@ -173,7 +238,26 @@ func validateInvestigationEvidence(ctx context.Context, tx *sql.Tx, item Investi
 	if input.Digest != condition.Digest {
 		return fmt.Errorf("%w: resume condition input digest does not match owner content", ErrInvestigation)
 	}
-	for _, id := range p.Evidence {
+	return validateInvestigationClaimEvidence(ctx, tx, item, claim, p.Evidence)
+}
+
+func validateInvestigationEvidenceReferences(ctx context.Context, tx *sql.Tx, item InvestigationQuery, evidence []string) error {
+	if len(evidence) == 0 {
+		return ErrInvestigation
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND run_id=? AND json_extract(evidence,'$.Request.RunID')=? ORDER BY sequence LIMIT 1`, item.Source.Project, item.Run, item.Run).Scan(&raw); err != nil {
+		return err
+	}
+	var claim ClaimReceipt
+	if json.Unmarshal(raw, &claim) != nil || claim.Request == nil {
+		return ErrInvestigation
+	}
+	return validateInvestigationClaimEvidence(ctx, tx, item, claim, evidence)
+}
+
+func validateInvestigationClaimEvidence(ctx context.Context, tx *sql.Tx, item InvestigationQuery, claim ClaimReceipt, evidence []string) error {
+	for _, id := range evidence {
 		found := false
 		for _, binding := range claim.Request.Inputs {
 			if binding.ID == id {

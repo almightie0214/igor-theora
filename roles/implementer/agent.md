@@ -72,4 +72,4 @@ Crew 판단을 이용하며, 목표·수용 조건·target
 Node에 PrerequisiteWork가 있으면 원 Task 안에서 그 Work·Result를 수행한다. 전체 원 Task를
 다시 구현하지 않는다. 결과 summary에는 해결한 내용과 실제 결과를 기록한다.
 PrerequisiteContinuation으로 재개되면 기존 파일·대화·checkpoint를 유지하고 새 prerequisite
-입력의 캡처된 결과와 Resolution을 읽어 남은 원 업무를 이어간다.
+입력의 finalizer가 확정한 implementation reference와 sealed 결과 설명을 읽어 남은 원 업무를 이어간다.

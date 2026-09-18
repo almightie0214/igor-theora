@@ -43,11 +43,6 @@ func canonicalBundle(b GoalBundle) GoalBundle {
 				m := *n.InvestigationContinuation
 				n.InvestigationContinuation = &m
 			}
-			if n.PrerequisiteAnalysis != nil {
-				m := *n.PrerequisiteAnalysis
-				m.Source.Checkpoint = slices.Clone(m.Source.Checkpoint)
-				n.PrerequisiteAnalysis = &m
-			}
 			if n.PrerequisiteWork != nil {
 				m := *n.PrerequisiteWork
 				n.PrerequisiteWork = &m

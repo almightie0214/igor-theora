@@ -65,7 +65,9 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 
 func persistWorkInterruption(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, digest [32]byte) error {
 	if c.Prerequisite != nil {
-		return persistPrerequisiteBlock(ctx, tx, q, c)
+		if err := persistPrerequisiteBlock(ctx, tx, q, c); err != nil {
+			return err
+		}
 	}
 	return persistInvestigationSource(ctx, tx, q, c, digest)
 }

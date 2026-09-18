@@ -50,7 +50,12 @@ func (s *LocalAPIServer) applyInvestigation(ctx context.Context, c flow.Investig
 func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.InvestigationCommand, item flow.InvestigationQuery) (flow.InvestigationDecision, error) {
 	var prior flow.InvestigationDecision
 	owner := s.runtime.root.flow
-	var proposal struct{ Action string }
+	var proposal struct {
+		Action        string
+		Investigation struct {
+			Prerequisite *flow.InvestigationPrerequisite
+		}
+	}
 	if item.Proposal == nil || json.Unmarshal(item.Proposal.Payload, &proposal) != nil {
 		return prior, flow.ErrInvestigation
 	}
@@ -70,6 +75,22 @@ func (s *LocalAPIServer) applyInvestigationItem(ctx context.Context, c flow.Inve
 	// Same current Crew, budget, effect and actual owned workspace checks as
 	// the existing continuation path; model advice cannot replace them.
 	n := flow.PrerequisiteSource{Project: c.Project, Goal: item.Source.Goal, Task: item.Source.Task, Run: c.Source}
+	if item.Source.Stop != nil && item.Source.Stop.MissingPrerequisite != nil {
+		prerequisites, err := owner.QueryPrerequisites(ctx, c.Project)
+		if err != nil {
+			return prior, err
+		}
+		found := false
+		for _, prerequisite := range prerequisites {
+			if prerequisite.Source.Run == c.Source {
+				n, found = prerequisite.Source, true
+				break
+			}
+		}
+		if !found {
+			return owner.RejectInvestigation(ctx, c, "Current prerequisite owner record is unavailable")
+		}
+	}
 	if err = s.validatePrerequisiteSource(ctx, n, scope); err != nil {
 		return s.rejectInvestigationAuthority(ctx, c, err)
 	}

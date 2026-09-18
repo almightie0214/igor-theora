@@ -71,7 +71,7 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if c.Outcome == string(DevelopmentConflict) {
 		return nil
 	}
-	if (c.Stop == nil && c.Class != "effect_unknown") || c.Prerequisite != nil {
+	if c.Stop == nil && c.Class != "effect_unknown" {
 		return nil
 	}
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
@@ -228,7 +228,7 @@ func investigationSourceParent(g ExecutionGraph, id NodeID) (string, bool) {
 		if node.ID != id {
 			continue
 		}
-		if node.Investigation != nil || node.ConflictAnalysis != nil || node.PrerequisiteAnalysis != nil || node.ConflictRepair != nil {
+		if node.Investigation != nil || node.ConflictAnalysis != nil || node.ConflictRepair != nil {
 			return "", false
 		}
 		if node.InvestigationContinuation != nil {
