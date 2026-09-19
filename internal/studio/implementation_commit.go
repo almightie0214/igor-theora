@@ -150,23 +150,33 @@ func reconcileImplementationCommit(ctx context.Context, r WorktreeReceipt, submi
 		return "", false, nil
 	}
 	if err = validateCommittedSubmission(ctx, r, submission, head); err != nil {
-		return "", false, errors.New("implementation commit state is unknown; preserve workspace for owner reconciliation")
+		// Preserve semantic owner conflicts without classifying Git/IO failures as waits.
+		return "", false, err
 	}
 	return head, true, nil
 }
 
 func validateCommittedSubmission(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, commit string) error {
 	parent, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", commit+"^")
-	if err != nil || parent != submission.SourceHead {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if parent != submission.SourceHead {
+		return ErrConflict
 	}
 	tree, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", commit+"^{tree}")
-	if err != nil || tree != submission.ProspectiveTree {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if tree != submission.ProspectiveTree {
+		return ErrConflict
 	}
 	subject, err := worktreeCommand(ctx, r.Path, "show", "-s", "--format=%s", commit)
-	if err != nil || subject != "Implementation "+r.Origin.RunID {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if subject != "Implementation "+r.Origin.RunID {
+		return ErrConflict
 	}
 	return validateImplementationCheckout(ctx, r, commit)
 }
