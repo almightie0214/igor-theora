@@ -73,5 +73,35 @@ PowerShell에서는 `$env:THEORA_LOG_FORMAT='text'`, cmd에서는 `set THEORA_LO
 
 `TestSupervisedAPIListenerFailureStopsRuntime`과
 `TestSupervisedAPIPreReadyFailureReleasesRuntime`은 listener 실패 및 초기화 실패의 소유권 정산을
-확인한다. 이 검증은 병렬 구현·실제 provider 호출·conflict 분석/수정·최종 Git 통합의 성공을 뜻하지
-않는다. 그 후속 연결과 실행 근거는 [#248](https://github.com/almightie0214/igor-theora/issues/248)에서 추적한다.
+확인한다. 이 두 테스트만으로 병렬 구현·실제 provider 호출·conflict 분석/수정·최종 Git 통합을
+검증했다고 판정하지 않는다. 각 경계의 현재 수용 기준은 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
+
+`TestRealMaestroProcessRestartPreservesPendingWork`는 Windows에서 실제 Maestro·Bridge binary와
+격리된 Git/DB를 사용한다. 정식 HTTP owner command로 Task와 scope 승인을 만든 뒤 Maestro process를
+강제 종료하고, 그 자식 Bridge의 실제 종료를 확인한다. 잘못된 trusted API 설정으로 반복 기동 실패를
+관측한 다음 설정을 복원해 같은 data directory를 다시 연다. 원 Goal/Task/Graph 정의, 승인 revision과
+model admission 오류가 그대로인지 비교한다. 재현 명령은 repository root에서 다음과 같다.
+
+```text
+go test ./internal/maestro -run '^TestRealMaestroProcessRestartPreservesPendingWork$' -count=1
+```
+
+이 fixture는 계정과 provider를 등록하지 않아 model 호출 전 admission 경계에서 멈춘다. 따라서 model
+응답·Tool·Git 효과, unknown usage 또는 실제 운영 계정의 재개를 이 테스트의 통과로 판정하지 않는다.
+그 경계는 owner별 focused 회귀와 별도 허용된 운영 근거로 각각 확인한다.
+
+`TestProductGateReceiptSurvivesRealBridgeCrash`는 Windows의 `theora_fixture` 빌드에서 정식 authoring API와
+production protocol adapter의 wire fixture로 구현·산출물 확정·Gate까지 실행한다. 완료된 Gate의
+owner 영수증과 Flow 정산 사이를 제한된 DB trigger로 중단하고 실행을 일시정지한다. 같은 DB와
+workspace를 실제 Maestro→Bridge process로 열어 Bridge child와 Maestro를 종료·재기동한 뒤, 원 Gate
+Run·epoch·claim과 미정산 operation·모델 호출 횟수·일시정지가 유지되는지 확인한다. 재기동한 supervised
+Bridge가 현재 owner HTTP command로 같은 Run의 영수증을 정산하고 Gate·독립 Review·local Git target
+게시와 Task 완료까지 이어간다. `theora_fixture` 빌드의 Studio network seam만 loopback fixture에
+연결되며 production binary에는 이 seam이 없다.
+
+```text
+go test -tags theora_fixture ./internal/bridge -run '^TestProductGateReceiptSurvivesRealBridgeCrash$' -count=1
+```
+
+wire의 모델 응답과 local Git target은 scripted fixture다. 실제 provider 확인, 운영 계정의 usage와
+외부 게시 대상에서의 결과는 이 검증의 근거가 아니다.

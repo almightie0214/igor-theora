@@ -1,8 +1,6 @@
 # Maestro
 
-> 상태: 초기 architecture authority
-
-Maestro와 정상 workflow의 목표 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
+Maestro와 정상 workflow의 현재 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)을 따른다.
 일반 Conductor 조사는 공통 stop과 고정 입력에서 기존 Flow Node로 실행한다. 같은 Task prerequisite와
 integration conflict도 같은 common Investigation 경로를 사용한다. Domain별 source/effect 검증은 Flow에
 남지만 Maestro에 별도 analysis/repair lifecycle writer를 두지 않는다.
@@ -261,8 +259,8 @@ A의 history와 Artifact를 수정하거나 삭제하지 않는다. A′가 down
 ### prerequisite 삽입
 
 현재 같은 Task 안에서 진행 중 B의 누락 선행 업무 C를 넣는 좁은 경로는
-[prerequisite 복구](flow-prerequisite-recovery.md)가 정한다. #352는 그 기능과 B의 연속성을 유지하며
-업무 정의·진행 해석을 Flow workflow로 전환한다. 다음 Task 수준의 일반 삽입 예시는 별도 후속 범위다.
+[prerequisite 복구](flow-prerequisite-recovery.md)가 정한다. 업무 정의·진행 해석은 Flow workflow가
+소유한다. 다음 Task 수준의 일반 삽입 예시는 별도 후속 범위다.
 
 누락된 Task C가 필요한 경우 새 revision에서 삽입한다.
 
@@ -371,33 +369,7 @@ resource lease state
 - 실행 evidence rewrite
 - 자기 자신의 Tool 권한 확대
 
-## 초기 구현 범위
-
-B1/M2의 첫 Maestro는 다음 process skeleton 범위로 유지한다.
-
-```text
-Bridge child process start/stop/restart
-heartbeat와 exact child identity
-bounded restart loop
-Bridge 종료 뒤 재기동
-process lifecycle와 failure의 structured event
-```
-
-과거 B6의 conflict 전용 bootstrap 단계는 현재 common Investigation으로 흡수됐다. 현재 contract에는
-dedicated Maestro conflict analysis/repair controller나 Flow repair command lifecycle을 다시 추가하지 않는다.
-
-Manual recovery/restart command는 M2 상세 설계 §7.4에 따라 self-hosting 이후 범위에 둔다. B1의 structured event는 B6의 최소 conflict incident나 후속 일반 durable incident record를 구현했다는 의미가 아니다.
-
-그 뒤 self-hosting loop가 돌아가면 C4에서 다음을 확장한다.
-
-```text
-progress-based stuck detection
-Incident Room
-일반 incident를 다루는 Conductor 계약
-Task supersede
-prerequisite insertion
-binary replacement and rollback
-```
-
-위 milestone 설명과 현재 좁은 prerequisite 구현을 구분한다. 이번 실행·복구 재설계의 실제 적용 순서와
-미전환 소비자는 공통 계약의 13단계 지도를 따르며, 일반 Task 재설계·Incident Room 전체를 앞당기지 않는다.
+일반 Investigation이 같은 Flow scheduler를 사용하며, prerequisite와 conflict도 그 command·receipt
+경로로 연결된다. 별도 수동 복구 command, Incident Room 전체, 일반 Task supersede와 binary
+replacement/rollback은 이 경로의 자동 실행 조건이 아니다. 과거 B1–B6/M2–M3 단계의 구현 순서는
+Git 이력에 둔다.
