@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,6 +101,12 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("model never started")
 	}
+	var original flow.RuntimeQuery
+	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &original)
+	run := original.Nodes["B-implement"].LatestRun
+	if run == "" {
+		t.Fatal("blocked model has no original Run")
+	}
 	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause-unknown", ExpectedScopeRevision: 1, Paused: true, Reason: "cancel and preserve unknown"}, nil)
 	if err := f.server.Close(); err != nil {
 		t.Fatal(err)
@@ -108,15 +115,96 @@ func TestSessionShutdownUnknownPreserved(t *testing.T) {
 	f.reopen(t)
 	var state flow.RuntimeQuery
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Observation.QuarantinedSlots < 1 || state.Nodes["B-implement"].SlotState != "quarantined" {
-		t.Fatal("unknown effects lost", state.Nodes)
+	if state.Nodes["B-implement"].LatestRun != run || state.Nodes["B-implement"].RunState == "succeeded" || state.Observation.ActiveSlots != 0 {
+		t.Fatal("old Run or its execution fence changed on reopen", state.Nodes["B-implement"], state.Observation)
 	}
-	run := state.Nodes["B-implement"].LatestRun
+	var control flow.ExecutionControlQuery
+	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
+	if !control.Control.Paused {
+		t.Fatal("pause was lost on reopen", control)
+	}
+	assertShutdownModelEvidence(t, f, run)
 	if _, err := f.server.runtime.root.flow.ResumeParked(context.Background(), flow.ResumeParkedCommand{Project: "project", CommandID: "deny-unknown", ExpectedRun: run, BudgetReference: "not-authority"}); err == nil {
 		t.Fatal("unknown automatically resumed")
 	}
+	assertPausedSessionWake(t, f)
 	if state.Snapshot.Nodes["E-input"].HasHistory {
 		t.Fatal("excluded E started")
 	}
-	t.Log("shutdown drained owner results; reopen kept unknown reservation and excluded membership")
+	t.Log("reopen kept the original Run, unknown usage and local retry evidence; paused wake made no new request")
+}
+
+func assertShutdownModelEvidence(t *testing.T, f *sessionFixture, run string) {
+	t.Helper()
+	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dispatch string
+	if err := f.server.runtime.database.QueryRow(`SELECT dispatch FROM studio_http_intents WHERE run_id=? LIMIT 1`, manifest.ID).Scan(&dispatch); err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := f.server.runtime.agents.store.DispatchEvidence(t.Context(), manifest.Admission.Lane, manifest.ID, dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var budgetRaw []byte
+	if err := f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&budgetRaw); err != nil {
+		t.Fatal(err)
+	}
+	var budget studio.BudgetSummary
+	if err := json.Unmarshal(budgetRaw, &budget); err != nil {
+		t.Fatal(err)
+	}
+	var localAbandon int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE dispatch=? AND kind='retry_disposition'`, dispatch).Scan(&localAbandon); err != nil {
+		t.Fatal(err)
+	}
+	if evidence.OAuth == nil || evidence.OAuth.NoDispatch || evidence.OAuth.Result.Terminal.Effect == "ended" ||
+		localAbandon != 1 || len(budget.ModelRetryCharges) != 1 || budget.InvocationMeterTotal("input").Value != nil {
+		t.Fatal("local model abandonment erased original dispatch or unknown usage", evidence, budget)
+	}
+}
+
+func assertPausedSessionWake(t *testing.T, f *sessionFixture) {
+	t.Helper()
+	session := f.server.development
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		observation := session.observe()
+		if observation.Reason == "execution_paused" && observation.Active == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if observation := session.observe(); observation.Reason != "execution_paused" || observation.Active != 0 {
+		t.Fatal("development loop did not reach a paused wait", observation)
+	}
+	// The public wake returns this pre-wake observation. The live loop replaces
+	// it only after completing its next ordinary dispatch cycle.
+	const marker = "awaiting-test-wake"
+	session.record(marker, nil, nil, 0)
+	var intentsBefore, intentsAfter int
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intentsBefore); err != nil {
+		t.Fatal(err)
+	}
+	var signaled sessionObservation
+	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, &signaled)
+	if signaled.Reason != marker {
+		t.Fatal("wake did not start from the observed paused wait", signaled)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		observation := session.observe()
+		if observation.Reason == "execution_paused" && observation.Active == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if observation := session.observe(); observation.Reason != "execution_paused" || observation.Active != 0 {
+		t.Fatal("live development loop did not finish the wake cycle", observation)
+	}
+	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intentsAfter); err != nil || intentsAfter != intentsBefore {
+		t.Fatal("paused wake dispatched another model call", intentsBefore, intentsAfter, err)
+	}
 }

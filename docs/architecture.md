@@ -1,9 +1,7 @@
 # 전체 아키텍처
 
-> 상태: 초기 architecture authority
-
-실행·복구의 목표 책임과 단계별 적용은 [단일 실행·복구 계약](execution-recovery-contract.md)이 정한다.
-이 문서는 process 배치와 상위 owner를 유지한다. #343의 설계 반영은 후속 구현 완료를 뜻하지 않는다.
+실행·복구의 현재 책임과 검증 경계는 [단일 실행·복구 계약](execution-recovery-contract.md)이 정한다.
+이 문서는 process 배치와 상위 owner를 설명한다.
 
 Igor Theora는 graph-native 실행, 역할별 Agent 협업, 직접 provider model 호출, 자동 integration과 예외 복구를 하나의 제품으로 제공한다. 물리적으로는 작게 시작하되 책임과 writer 경계는 처음부터 분명히 둔다.
 
@@ -67,8 +65,8 @@ Flow는 provider request, prompt, Skill body, Room transcript 또는 Tool wire�
 Flow 안에서 workflow 정의·해석은 업무 의미와 변경안을, kernel은 lifecycle·현재 전제 검증·수락과
 원자적 write를 담당한다. 정상 개발 경로는 `developmentDefinition`에서 단계·Role·입출력·outcome을,
 `CompleteDevelopment*Result`와 `DevelopmentWorkflowApplication`에서 typed 결과와 다음 Graph 변경안을
-정한다. Bridge는 이 결과를 독립 재해석하지 않는다. 별도 writer나 scheduler를 만들지 않으며 실제 이동·삭제 시점은
-[전환 지도](execution-recovery-contract.md#6-13개-단일-pr의-의존성과-완료-경계)를 따른다.
+정한다. Bridge는 이 결과를 독립 재해석하지 않는다. 별도 writer나 scheduler를 만들지 않으며
+[현재 실행·복구 계약](execution-recovery-contract.md#2-책임과-한-번의-실행-경로)을 따른다.
 
 ### Crew
 
