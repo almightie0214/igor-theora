@@ -118,7 +118,7 @@ func acceptOriginalOwnerResult(t *testing.T, r Root, source ExecutionOperationSo
 	t.Helper()
 	q := source.Request
 	digest := sha256.Sum256([]byte("Studio receipt " + q.RunID))
-	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result)
+	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, "")
 	if err != nil || accepted.Artifacts[port].ProducerRun != q.RunID {
 		t.Fatal(source.Stage, accepted, err)
 	}
@@ -126,7 +126,7 @@ func acceptOriginalOwnerResult(t *testing.T, r Root, source ExecutionOperationSo
 	if after.RunState != "suspended" || after.ResultDigest != source.ResultDigest || !bytes.Equal(after.Result, source.Result) || !reflect.DeepEqual(after.Request, q) {
 		t.Fatal("owner acceptance rewrote stopped Run", source.Stage, after)
 	}
-	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result); err != nil || !reflect.DeepEqual(replay, accepted) {
+	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result, ""); err != nil || !reflect.DeepEqual(replay, accepted) {
 		t.Fatal("owner acceptance replay changed Artifact identity", replay, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id=?`, q.Project, q.RunID), 1, "duplicate owner Artifact")
@@ -141,7 +141,7 @@ func TestExecutionOperationResultReceiptFailureRollsBackArtifactAndProtection(t 
 	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_operation_result BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'operation-result-%' BEGIN SELECT RAISE(ABORT,'owner-result receipt failed'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result); err == nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, ""); err == nil {
 		t.Fatal("result receipt failure ignored")
 	}
 	if after := readOperationSource(t, r, q, "prepare"); !reflect.DeepEqual(after, source) {
@@ -152,12 +152,12 @@ func TestExecutionOperationResultReceiptFailureRollsBackArtifactAndProtection(t 
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_operation_result`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result); err != nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, ""); err != nil {
 		t.Fatal(err)
 	}
 	changed := result
 	changed.ResultID = "different-original-receipt"
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, changed); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, changed, ""); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal("changed accepted result replayed", err)
 	}
 }
@@ -171,7 +171,7 @@ func TestExecutionOperationResultCrashAuditPrecedesSameRunTakeover(t *testing.T)
 	r = reopenOperationRuntime(t, r)
 	source := readOperationSource(t, r, q, "prepare")
 	digest := sha256.Sum256([]byte("durable candidate before crash"))
-	if out, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result); err != nil || len(out.Artifacts) != 0 {
+	if out, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, ""); err != nil || len(out.Artifacts) != 0 {
 		t.Fatal("crash receipt advanced Node before ordinary claim", out, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_receipts WHERE project=? AND command_id=?`, q.Project, "operation-result-"+q.RunID), 0, "crash invented accepted success")
@@ -190,7 +190,7 @@ func TestExecutionOperationResultCrashAuditPrecedesSameRunTakeover(t *testing.T)
 		t.Fatal("ordinary claim preceded durable owner confirmation", confirmationSequence, claimSequence, err)
 	}
 	refresh := readOperationSource(t, r, q, "prepare")
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), refresh, digest, result); err != nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), refresh, digest, result, ""); err != nil {
 		t.Fatal("completed crash evidence failed replay after takeover", err)
 	}
 	if _, err := r.ReadWorkspaceRecoverySource(t.Context(), q.Project, q.RunID); !errors.Is(err, sql.ErrNoRows) {
@@ -231,7 +231,7 @@ func TestExecutionOperationResultRejectsStaleMaterialAndForeignInputs(t *testing
 			result := normalizedOwnerResult(t, r, q, DevelopmentPrepare)
 			source := stoppedOwnerResult(t, r, q, "prepare", false)
 			test.mutate(&source, &result)
-			if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("verified receipt")), result); err == nil {
+			if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("verified receipt")), result, ""); err == nil {
 				t.Fatal("stale source or foreign result input accepted")
 			}
 			current := readOperationSource(t, r, q, "prepare")

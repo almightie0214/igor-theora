@@ -18,7 +18,7 @@ func readExecutionOperationResult(ctx context.Context, tx *sql.Tx, project Proje
 	if json.Unmarshal(raw, &out) != nil || out.Source.Request.Project != project || out.Source.Request.RunID != run {
 		return out, ErrInvalidResult
 	}
-	if !equalDigest(digest, executionOperationResultDigest(out.Source.Request, out.Source.Operation, out.Receipt, out.Result)) {
+	if !equalDigest(digest, executionOperationResultDigest(out.Source.Request, out.Source.Operation, out.Receipt, out.Result, out.Assignment)) {
 		return out, ErrInvalidResult
 	}
 	current, err := readExecutionOperationSource(ctx, tx, project, run, out.Source.Operation.ID)
@@ -78,4 +78,16 @@ func operationProducerResult(ctx context.Context, tx *sql.Tx, project ProjectKey
 		return nil, false, err
 	}
 	return canonicalJSON(receipt.Result), true, nil
+}
+
+func readRecoveredGateReport(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, out *RunDetail) error {
+	receipt, err := readExecutionOperationResult(ctx, tx, project, run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.GateReport = parkedGateReport(out.Stage, receipt.Result)
+	return nil
 }

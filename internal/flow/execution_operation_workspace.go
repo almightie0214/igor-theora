@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -15,31 +14,6 @@ type WorkspaceOperationReceipt struct {
 	Path             string
 	Digest           [32]byte
 	NoModelAdmission bool
-}
-
-// A completed allocation is evidence, not permission to restart canceled work.
-// The existing Task wake binds the original result and current graph/control.
-func requireWorkspaceResumeIntent(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	var state string
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &raw); err != nil {
-		return err
-	}
-	if state != "suspended" {
-		return nil
-	}
-	var result SettleCommand
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return err
-	}
-	if result.Reason != "cancelled" {
-		return nil
-	}
-	_, err := readExecutionWake(ctx, tx, q.Project, q.RunID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrResumeDenied
-	}
-	return err
 }
 
 // AcceptWorkspaceOperation chooses the continuation inside the lifecycle owner.

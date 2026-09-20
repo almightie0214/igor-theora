@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 )
 
@@ -18,6 +19,32 @@ type ExecutionWakeCommand struct {
 	ExpectedRevision        GraphRevision
 	ExpectedScopeRevision   uint64
 	ExpectedControlRevision uint64
+}
+
+// A retained owner intent or completed allocation is evidence, not permission
+// to restart cancelled work. Task wake binds the stopped result and current
+// graph/control; a project wake or an unrelated unpause grants no such intent.
+func requireExecutionResumeIntent(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
+	var state string
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT state,result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&state, &raw); err != nil {
+		return err
+	}
+	if state != "suspended" {
+		return nil
+	}
+	var result SettleCommand
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if result.Reason != "cancelled" {
+		return nil
+	}
+	_, err := readExecutionWake(ctx, tx, q.Project, q.RunID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrResumeDenied
+	}
+	return err
 }
 
 type ExecutionWakeSource struct {

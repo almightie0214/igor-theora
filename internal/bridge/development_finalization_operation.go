@@ -72,7 +72,7 @@ func (a *agentRuntime) acceptFinalizationReceipt(ctx context.Context, source flo
 	if err != nil {
 		return err
 	}
-	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, digest, result)
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, digest, result, "")
 	return err
 }
 

@@ -79,6 +79,11 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 			out.Run.Result = &RunResultObservation{settled.Class, settled.Outcome, settled.EffectState, settled.Reason, settled.DecisionReason}
 			out.GateReport = parkedGateReport(out.Stage, settled.SettleCommand)
 		}
+		if out.Stage == DevelopmentGate && out.GateReport == nil {
+			if err = readRecoveredGateReport(ctx, tx, project, run, &out); err != nil {
+				return err
+			}
+		}
 		if out.Operations, err = queryOperationProtections(ctx, tx, project, run); err != nil {
 			return err
 		}

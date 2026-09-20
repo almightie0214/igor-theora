@@ -219,7 +219,7 @@ func TestWorkspacePredecessorAcceptsOnlySameTaskOwnerConfirmedSubmission(t *test
 	if err := validate(q); err == nil {
 		t.Fatal("unconfirmed stopped model became a workspace predecessor")
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("original model submission")), result); err != nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("original model submission")), result, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := validate(q); err != nil {

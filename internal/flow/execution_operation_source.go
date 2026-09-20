@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 )
@@ -141,10 +142,8 @@ func validateExecutionOperationRecovery(ctx context.Context, tx *sql.Tx, source 
 	if err := validateOperationRecoveryAdmission(ctx, tx, q); err != nil {
 		return err
 	}
-	if source.Operation.ID == "workspace" {
-		if err := requireWorkspaceResumeIntent(ctx, tx, q); err != nil {
-			return err
-		}
+	if err := requireExecutionResumeIntent(ctx, tx, q); err != nil {
+		return err
 	}
 	return validateOperationRecoveryResources(ctx, tx, source)
 }
@@ -165,6 +164,19 @@ func validateOperationRecoveryAdmission(ctx context.Context, tx *sql.Tx, q Execu
 		return ErrExecutionResumeBlocked
 	}
 	return validateOperationRecoveryNode(ctx, tx, q)
+}
+
+// Completed evidence may be confirmed automatically, but a cancelled Run may
+// not unlock downstream work until the operator requests this stopped Task.
+func operationResultMayAdvance(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource) (bool, error) {
+	if source.RunState == "running" {
+		return false, nil
+	}
+	err := requireExecutionResumeIntent(ctx, tx, source.Request)
+	if errors.Is(err, ErrResumeDenied) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func validateOperationRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {

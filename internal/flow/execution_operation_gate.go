@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 )
 
@@ -59,4 +60,46 @@ func matchesGateOperationConfirmation(c ConfirmExecutionOperationCommand, source
 		return false
 	}
 	return equalDigest(digest, source.ResultDigest) && c.Source.ResultDigest == source.ResultDigest && bytes.Equal(c.Source.Result, source.Result) && reflect.DeepEqual(c.Source.Request, source.Request)
+}
+
+func validateRecoveredGateRepair(source ExecutionOperationSource, receipt [32]byte, result SettleCommand) error {
+	report := parkedGateReport(source.Stage, result)
+	if report == nil || report.Binding.Gate.Digest != receipt || result.Reason != "gate_repair_required" || result.RemainingWork != GateRepairRequired || result.Outcome != "" {
+		return ErrInvalidResult
+	}
+	return validateSettlement(result, source.Material.Node)
+}
+
+// Recovered business evidence follows the same correction planner as a normally
+// delivered Gate result. Only the planner's source observation is projected as
+// running; the stopped Run and its original result remain immutable.
+func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment NodeID, capacity int) (*GoalBundle, *DevelopmentExpansionApplication, error) {
+	if result.Outcome != string(DevelopmentGateViolation) {
+		return nil, nil, nil
+	}
+	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range snapshot.Nodes {
+		if snapshot.Nodes[i].ID == q.Node {
+			snapshot.Nodes[i].State = NodeRunning
+		}
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: result})
+	if err != nil {
+		return nil, nil, fmt.Errorf("plan recovered Gate correction: %w", err)
+	}
+	if err := validateDevelopmentReplacementBindings(graph, plan); err != nil {
+		return nil, nil, err
+	}
+	application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+	if err != nil {
+		return nil, nil, fmt.Errorf("bind recovered Gate correction: %w", err)
+	}
+	next, err := buildDevelopmentRevision(bundle, graph, q.Task, application, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build recovered Gate correction: %w", err)
+	}
+	return &next, &application, err
 }

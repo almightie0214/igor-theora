@@ -14,7 +14,7 @@ func TestExecutionOperationOwnerResultAfterTakeoverStop(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	digest := sha256.Sum256([]byte("original Prepare owner result"))
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), readOperationSource(t, r, origin, "prepare"), digest, result); err != nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), readOperationSource(t, r, origin, "prepare"), digest, result, ""); err != nil {
 		t.Fatal(err)
 	}
 	r, current := takeoverRecordedOperation(t, r, origin)
@@ -25,12 +25,12 @@ func TestExecutionOperationOwnerResultAfterTakeoverStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := readOperationSource(t, r, origin, "prepare")
-	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result)
+	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, "")
 	if err != nil || len(accepted.Artifacts) != 1 || accepted.Artifacts["preparation"].ProducerRun != origin.RunID {
 		t.Fatal("second interruption stranded the original completed Prepare result", accepted, err)
 	}
 	after := assertStoppedOwnerTakeoverHistory(t, r, source, current)
-	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result); err != nil || !reflect.DeepEqual(replay, accepted) {
+	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result, ""); err != nil || !reflect.DeepEqual(replay, accepted) {
 		t.Fatal("accepted original result failed exact replay", replay, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_slots WHERE project=? AND run_id=? AND state='quarantined'`, origin.Project, origin.RunID), 0, "stopped takeover kept stale quarantine")

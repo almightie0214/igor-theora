@@ -32,7 +32,7 @@ func TestExecutionOperationResultConflictEntersCommonInvestigationWithOriginalFa
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("owner conflict confirmation")), result); err != nil {
+		if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("owner conflict confirmation")), result, ""); err != nil {
 			t.Fatal(err)
 		}
 		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_events WHERE project=? AND run_id=? AND evidence=?`, q.Project, q.RunID, original), priorArchives+1, "original Investigation evidence was changed or archived twice")
@@ -79,7 +79,7 @@ func TestExecutionOperationResultConflictCannotReplaceAdmittedInvestigation(t *t
 	if err := r.store.db.QueryRow(`SELECT evidence FROM flow_investigations WHERE project=? AND source=?`, q.Project, q.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("late conflict")), recoveredConflictResult(t, q)); err == nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, sha256.Sum256([]byte("late conflict")), recoveredConflictResult(t, q), ""); err == nil {
 		t.Fatal("late evidence replaced an admitted investigation")
 	}
 	var after []byte

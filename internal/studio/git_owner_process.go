@@ -49,7 +49,13 @@ func runGitOwnerStep(ctx context.Context, step gitOwnerStep, lease WorktreeLease
 		if !reflect.DeepEqual(prior.Step, step) {
 			return PreparationGitEvidence{}, ErrConflict
 		}
-		return gitOwnerProcessResult(prior.Step, prior.Process)
+		result, err := gitOwnerProcessResult(prior.Step, prior.Process)
+		if err != nil && gitOwnerProcessSettled(prior.Process) {
+			// An authenticated recorded failure requires owner action. It is not
+			// a new infrastructure outage or permission to repeat the command.
+			return result, errors.Join(ErrConflict, err)
+		}
+		return result, err
 	}
 	intent, err := newGitOwnerProcessIntent(ctx, step)
 	if err != nil {

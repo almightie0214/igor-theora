@@ -15,6 +15,7 @@ type ExecutionOperationResultReceipt struct {
 	Source     ExecutionOperationSource
 	Receipt    [32]byte
 	Result     SettleCommand
+	Assignment NodeID
 	Settlement SettleReceipt
 }
 
@@ -22,7 +23,7 @@ type ExecutionOperationResultReceipt struct {
 // deterministic results. A running crash only confirms its effect; ordinary
 // Claim still transfers that same Run. A stopped owner can advance its current
 // Node from a durable receipt without another execution or another Artifact.
-func (r Root) AcceptExecutionOperationResult(ctx context.Context, source ExecutionOperationSource, receipt [32]byte, result SettleCommand) (out SettleReceipt, err error) {
+func (r Root) AcceptExecutionOperationResult(ctx context.Context, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, assignment NodeID) (out SettleReceipt, err error) {
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
 	}
@@ -31,7 +32,7 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 	}
 	q := source.Request
 	id := "operation-result-" + q.RunID
-	digest := executionOperationResultDigest(source.Request, source.Operation, receipt, result)
+	digest := executionOperationResultDigest(source.Request, source.Operation, receipt, result, assignment)
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
@@ -43,9 +44,15 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 		}
 		var confirmed ExecutionOperationConfirmation
 		found, err = loadCommandReceipt(ctx, tx, q.Project, "operation-effect-"+q.RunID, digest, &confirmed)
-		if err != nil || (found && source.RunState == "running") {
-			out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
+		if err != nil {
 			return err
+		}
+		if found {
+			advance, err := operationResultMayAdvance(ctx, tx, source)
+			if err != nil || !advance {
+				out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
+				return err
+			}
 		}
 		current, err := readExecutionOperationSource(ctx, tx, q.Project, q.RunID, source.Operation.ID)
 		if err != nil {
@@ -62,24 +69,32 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 			return err
 		}
 		out = SettleReceipt{RunID: q.RunID, ResultID: result.ResultID, Artifacts: make(map[string]ArtifactBinding)}
-		if source.RunState == "running" {
+		advance, err := operationResultMayAdvance(ctx, tx, source)
+		if err != nil {
+			return err
+		}
+		if !advance {
+			if found {
+				return nil
+			}
 			confirmed = ExecutionOperationConfirmation{Operation: source.Operation, Receipt: receipt}
 			confirmed.Operation.State = "settled"
 			return persistCommand(ctx, tx, q.Project, "operation-effect-"+q.RunID, string(q.Node), q.RunID, digest, confirmed)
 		}
-		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, digest, &out, r.store.runtime.policy.Capacity)
+		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, assignment, digest, &out, r.store.runtime.policy.Capacity)
 	})
 	return out, err
 }
 
-func executionOperationResultDigest(q ExecutionRequest, operation ExecutionOperation, receipt [32]byte, result SettleCommand) [32]byte {
+func executionOperationResultDigest(q ExecutionRequest, operation ExecutionOperation, receipt [32]byte, result SettleCommand, assignment NodeID) [32]byte {
 	operation.State = ""
 	return commandDigest("execution_operation_result", struct {
-		Request   ExecutionRequest
-		Operation ExecutionOperation
-		Receipt   [32]byte
-		Result    SettleCommand
-	}{q, operation, receipt, canonicalResult(result)})
+		Request    ExecutionRequest
+		Operation  ExecutionOperation
+		Receipt    [32]byte
+		Result     SettleCommand
+		Assignment NodeID
+	}{q, operation, receipt, canonicalResult(result), assignment})
 }
 
 func validateExecutionOperationResult(source ExecutionOperationSource, receipt [32]byte, result SettleCommand) error {
@@ -93,11 +108,14 @@ func validateExecutionOperationResult(source ExecutionOperationSource, receipt [
 	if err := validateResultIdentity(result); err != nil {
 		return err
 	}
-	if result.Class != "success" || result.EffectState != "settled" {
+	if result.EffectState != "settled" {
 		return ErrInvalidResult
 	}
-	if source.Stage == DevelopmentGate && result.Outcome != string(DevelopmentGatePassed) {
-		return ErrResumeDenied
+	if result.Class == "parked" {
+		return validateRecoveredGateRepair(source, receipt, result)
+	}
+	if result.Class != "success" {
+		return ErrInvalidResult
 	}
 	if err := validateSettlement(result, source.Material.Node); err != nil {
 		return err
@@ -141,13 +159,13 @@ func executionOperationProducesResult(id string, stage DevelopmentStage) bool {
 	}
 }
 
-func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, digest [32]byte, out *SettleReceipt, capacity int) error {
+func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, assignment NodeID, digest [32]byte, out *SettleReceipt, capacity int) error {
 	q := source.Request
 	current, err := validateStoppedOperationResult(ctx, tx, source)
 	if err != nil {
 		return err
 	}
-	decision, err := DecideDevelopmentResult(source.Stage, result)
+	next, application, err := planRecoveredGateViolation(ctx, tx, current, result, assignment, capacity)
 	if err != nil {
 		return err
 	}
@@ -158,14 +176,17 @@ func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Execut
 	if err = persistSettlementArtifacts(ctx, tx, q, result, out); err != nil {
 		return err
 	}
-	if err = persistOperationResultProjection(ctx, tx, current, conflict != nil); err != nil {
+	if err = persistOperationResultProjection(ctx, tx, current, result, conflict != nil); err != nil {
 		return err
 	}
-	accepted := ExecutionOperationResultReceipt{Source: source, Receipt: receipt, Result: canonicalResult(result), Settlement: *out}
+	if err = persistSettlementExpansion(ctx, tx, current, result, next, application, out, capacity); err != nil {
+		return err
+	}
+	accepted := ExecutionOperationResultReceipt{Source: source, Receipt: receipt, Result: canonicalResult(result), Assignment: assignment, Settlement: *out}
 	if err = persistCommand(ctx, tx, q.Project, "operation-result-"+q.RunID, string(q.Node), q.RunID, digest, accepted); err != nil {
 		return err
 	}
-	if err = persistOperationResultDecision(ctx, tx, source, result, decision, conflict); err != nil {
+	if err = persistOperationResultDecision(ctx, tx, source, result, conflict); err != nil {
 		return err
 	}
 	return settleProjections(ctx, tx, current, capacity)
@@ -196,12 +217,16 @@ func validateStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Exec
 	return q, ownerGateEffectsSettled(ctx, tx, q)
 }
 
-func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q ExecutionRequest, conflict bool) error {
+func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, conflict bool) error {
 	if err := releaseDevelopmentHandoff(ctx, tx, q); err != nil {
 		return err
 	}
 	if !conflict {
-		if _, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state='succeeded',accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state='parked'`, q.RunID, canonicalJSON([]DecisionReason{{Code: "owner_result_confirmed"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
+		state, reason := "succeeded", "owner_result_confirmed"
+		if result.Class == "parked" {
+			state, reason = "parked", result.Reason
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET state=?,accepted_run_id=?,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=? AND state='parked'`, state, q.RunID, canonicalJSON([]DecisionReason{{Code: reason}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
 			return err
 		}
 	}
@@ -209,11 +234,15 @@ func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q Executi
 	return err
 }
 
-func persistOperationResultDecision(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, result SettleCommand, decision DevelopmentDecision, conflict *IntegrationConflictNotification) error {
+func persistOperationResultDecision(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, result SettleCommand, conflict *IntegrationConflictNotification) error {
 	if conflict == nil {
 		return nil
 	}
 	q := source.Request
+	decision, err := DecideDevelopmentResult(source.Stage, result)
+	if err != nil {
+		return err
+	}
 	graph, err := loadHandoffGraph(ctx, tx, q)
 	if err != nil {
 		return err

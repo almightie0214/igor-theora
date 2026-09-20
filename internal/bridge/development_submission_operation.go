@@ -33,6 +33,6 @@ func (a *agentRuntime) acceptSubmissionReceipt(ctx context.Context, source flow.
 	if err != nil {
 		return true, err
 	}
-	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, digest, normalized)
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, digest, normalized, "")
 	return true, err
 }

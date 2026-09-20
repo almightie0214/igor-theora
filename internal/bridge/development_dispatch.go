@@ -86,10 +86,7 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		c.RemainingWork = "reconcile development executor: " + err.Error()
 		// Native process cancellation can return only an ExitError.
 		if ctx.Err() == context.Canceled || errors.Is(err, context.Canceled) {
-			switch b.Development.Stage {
-			case flow.DevelopmentImplement, flow.DevelopmentFix:
-				c.Reason = "cancelled"
-			}
+			c.Reason = "cancelled"
 		}
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

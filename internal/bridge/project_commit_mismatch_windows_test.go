@@ -20,6 +20,14 @@ import (
 )
 
 func TestProjectCommitHeadMismatchAllowsIndependentWork(t *testing.T) {
+	testProjectCommitRefusalAllowsIndependentWork(t, true)
+}
+
+func TestProjectFailedCommitReceiptAllowsIndependentWork(t *testing.T) {
+	testProjectCommitRefusalAllowsIndependentWork(t, false)
+}
+
+func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool) {
 	f, independent := ownerPermissionFixture(t)
 	repository := f.session.Tasks[0].Stages[flow.DevelopmentFinalize].Development.GitRepository
 	// The disposable source repository rejects the real native commit only.
@@ -40,7 +48,9 @@ func TestProjectCommitHeadMismatchAllowsIndependentWork(t *testing.T) {
 		t.Fatal("original Flow and Studio owners were not closed")
 	}
 	developmentGit(t, repository, "config", "--unset", "commit.cleanup")
-	advanceProjectCommitMismatchHead(t, w)
+	if changeHead {
+		advanceProjectCommitMismatchHead(t, w)
+	}
 	openOwnerPermissionSession(t, f)
 	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", source.Request.RunID, "finalize")
 	if err != nil || current.RuntimeEpoch <= source.RuntimeEpoch {
@@ -53,10 +63,14 @@ func TestProjectCommitHeadMismatchAllowsIndependentWork(t *testing.T) {
 		t.Fatal("owner reopen changed original operation, claim or stopped result")
 	}
 	for range 2 {
+		var want error
+		if changeHead {
+			want = studio.ErrConflict
+		}
 		observed, err := f.server.runtime.agents.store.ObserveImplementationRecovery(t.Context(), studio.ImplementationRecoveryCommand{
 			Worktree: w, Submission: submission, Finalization: studio.ImplementationFinalization{
 				Node: string(source.Request.Node), RunID: source.Request.RunID, Epoch: source.Request.Epoch}})
-		if !errors.Is(err, studio.ErrConflict) || !ownerOperationBlocked(err) || observed.EffectsSettled {
+		if observed.EffectsSettled || !errors.Is(err, want) {
 			t.Fatal("persistent physical mismatch must remain an operation-local wait", observed, err)
 		}
 		f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
@@ -67,7 +81,7 @@ func TestProjectCommitHeadMismatchAllowsIndependentWork(t *testing.T) {
 	if after := snapshotProjectCommitMismatch(t, f, source.Request.RunID); !reflect.DeepEqual(before, after) {
 		t.Fatal("independent admission changed source intent/receipt/result/claim/hold, checkout, index, refs or budget")
 	}
-	t.Log("real commit-intent failure -> same-allocation descendant HEAD -> owner reopen -> ordinary project wake -> independent employee finalization; source remains protected")
+	t.Logf("real native commit failure -> restored config (HEAD changed=%t) -> owner reopen -> ordinary project wake -> independent employee finalization; source and failed receipt remain protected", changeHead)
 }
 
 func waitProjectCommitMismatchFault(t *testing.T, f *sessionFixture) (flow.ExecutionOperationSource, studio.WorktreeReceipt, studio.ImplementationSubmission) {

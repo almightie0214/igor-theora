@@ -62,7 +62,7 @@ func (a *agentRuntime) reconcilePreparationOperation(ctx context.Context, source
 	if err != nil {
 		return err
 	}
-	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Digest, result)
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Digest, result, "")
 	return err
 }
 

@@ -23,13 +23,13 @@ func TestExecutionOperationGateResultPreservesOriginalResultAndRollsBack(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, failed); !errors.Is(err, ErrResumeDenied) {
-		t.Fatal("a failed Gate was accepted as a completed passing Gate", err)
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, failed, ""); !errors.Is(err, ErrDevelopmentExpansion) {
+		t.Fatal("a failed Gate without a correction assignment was treated as passing", err)
 	}
 	if _, err := r.store.db.Exec(`CREATE TRIGGER gate_acceptance_fault BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'operation-result-%' BEGIN SELECT RAISE(ABORT,'Gate result acceptance lost'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, result); err == nil {
+	if _, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, result, ""); err == nil {
 		t.Fatal("Gate acceptance ignored durable receipt failure")
 	}
 	if after := readOperationSource(t, r, q, "gate"); !reflect.DeepEqual(after, source) {
