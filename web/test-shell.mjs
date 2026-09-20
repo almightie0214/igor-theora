@@ -13,6 +13,7 @@ import { testTaskBrowser } from './test-task-browser.mjs';
 import { testGraphBrowser } from './test-graph-browser.mjs';
 import { testScopeBrowser } from './test-scope-browser.mjs';
 import { testRunBrowser } from './test-run-browser.mjs';
+import { testExecutionWakeBrowser } from './test-execution-wake-browser.mjs';
 import { testRunReaderBrowser } from './test-run-reader-browser.mjs';
 import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
 import { testSettingsBrowser } from './test-settings-browser.mjs';
@@ -34,7 +35,7 @@ const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
 const allowed = new Set(['recovery-store.js', 'display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'projection-status.js', 'run-evidence.js', 'run-progress.js', 'run-overview.js', 'run-log-batch.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
-for (const asset of ['marked.js', 'MARKED-LICENSE.txt', 'log-text.js', 'log-presentation.js', 'gate-restart.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
+for (const asset of ['marked.js', 'MARKED-LICENSE.txt', 'log-text.js', 'log-presentation.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
   requests.push(req.url);
@@ -53,6 +54,7 @@ await once(server, 'listening');
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = spawn(process.env.BROWSER_PATH, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 const exited = once(browser, 'exit');
+console.log(`Browser fixture started: pid=${browser.pid} profile=${profile}`);
 let ws;
 let nextId = 0;
 const pending = new Map();
@@ -112,6 +114,7 @@ try {
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testExecutionWakeBrowser(evaluate, command, scratch);
     await testRunBrowser(evaluate, command);
     await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
@@ -225,6 +228,7 @@ try {
   await evaluate('sessionStorage.clear()');
   await testScopeBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');
+  await testExecutionWakeBrowser(evaluate, command, scratch);
   await testRunBrowser(evaluate, command);
   await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
@@ -272,7 +276,8 @@ try {
     await command('Browser.close').catch(() => {});
     ws.close();
   } else browser.kill();
-  await exited;
+  const [code, signal] = await exited;
+  console.log(`Browser fixture closed: pid=${browser.pid} code=${code} signal=${signal}`);
   for (const request of pending.values()) clearTimeout(request.timer);
   server.close();
   await once(server, 'close');

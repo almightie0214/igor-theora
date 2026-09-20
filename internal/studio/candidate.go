@@ -77,27 +77,41 @@ func PrepareCandidate(ctx context.Context, c CandidateCommand, port WorktreeLeas
 	if err != nil {
 		return CandidateReference{}, err
 	}
-	if err = writeCandidateRecord(filepath.Join(slot, "intent.json"), c); err != nil {
+	if err = persistCandidatePreparationIntent(c, r, slot); err != nil {
 		return CandidateReference{}, err
 	}
 	if err = validateImplementationCheckout(ctx, r, c.Workspace.BaseCommit); err != nil {
-		return CandidateReference{}, recordPreparationFailure(ctx, c, r, CandidateArtifact{}, implementation, err, slot)
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, CandidateArtifact{}, implementation, err, slot, port)
 	}
-	a, err := mergeCandidate(ctx, c, r, implementation)
+	a, err := mergeCandidate(ctx, c, r, implementation, slot, port)
 	if err != nil {
-		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot, port)
 	}
 	if err = validatePreparedCandidateTarget(ctx, c, a); err != nil {
-		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
+		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot, port)
 	}
-	ref, err := retainCandidate(ctx, r.GitRepository, a)
+	if err = writeCandidateRecord(filepath.Join(slot, "artifact.json"), a); err != nil {
+		return CandidateReference{}, err
+	}
+	ref, err := retainPreparedCandidate(ctx, r, a, slot, port)
 	if err != nil {
-		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
+		return CandidateReference{}, err
 	}
-	if err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), ref); err != nil {
-		return CandidateReference{}, recordPreparationFailure(ctx, c, r, a, implementation, err, slot)
+	if err = validateGitOwnerStep(ctx, gitOwnerStep{Worktree: r, Slot: slot, Name: "prepare"}, port); err != nil {
+		return CandidateReference{}, err
 	}
-	return ref, nil
+	return ref, writeCandidateRecord(filepath.Join(slot, "receipt.json"), ref)
+}
+
+func persistCandidatePreparationIntent(c CandidateCommand, r WorktreeReceipt, slot string) error {
+	if err := writeCandidateRecord(filepath.Join(slot, "intent.json"), c); err != nil {
+		return err
+	}
+	identity, err := identifyGitAllocation(r, slot)
+	if err != nil {
+		return err
+	}
+	return writeCandidateRecord(filepath.Join(slot, "allocation.json"), identity)
 }
 
 func validateCandidateCommand(ctx context.Context, c CandidateCommand) (ImplementationArtifact, error) {

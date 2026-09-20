@@ -55,42 +55,51 @@ type ImplementationReference struct {
 // CaptureImplementation has no Flow database access and does not move HEAD or a
 // published ref. Object writes precede a create-only retention ref; interruption
 // can leave harmless unreferenced objects, never a successful dangling reference.
-// A retry derives the same objects and verifies the existing pin without overwrite.
+// Recovery uses the original capture intent and native Git receipts. Missing
+// child completion remains unknown; completed retention is never dispatched again.
 func CaptureImplementation(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationReference, error) {
+	a, err := implementationCaptureArtifact(ctx, c, port)
+	if err != nil {
+		return ImplementationReference{}, err
+	}
+	return retainCapturedImplementation(ctx, c, a, port)
+}
+
+func implementationCaptureArtifact(ctx context.Context, c ImplementationCommand, port WorktreeLeasePort) (ImplementationArtifact, error) {
 	if !exactGitOID(c.Commit) || port.Validate == nil || !validKey(string(c.SourceAgentRun)) || !validKey(c.Finalization.Node) || !validKey(c.Finalization.RunID) || c.Finalization.Epoch <= 0 {
-		return ImplementationReference{}, errors.New("exact implementation commit and Flow workspace lease required")
+		return ImplementationArtifact{}, errors.New("exact implementation commit and Flow workspace lease required")
 	}
 	r := c.Worktree
 	if err := port.Validate(ctx, r.Origin, r.Path); err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
 	command := WorktreeCommand{Origin: r.Origin, GitRepository: r.GitRepository, Root: filepath.Dir(filepath.Dir(r.Path)), BaseCommit: r.BaseCommit}
 	expected, slot, err := planWorktree(ctx, command)
 	if err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
 	owned, err := reopenWorktree(ctx, slot, expected)
 	if err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
 	if owned != r {
-		return ImplementationReference{}, ErrConflict
+		return ImplementationArtifact{}, ErrConflict
 	}
 	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
 	tree, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", c.Commit+"^{tree}")
 	if err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
 	o := r.Origin
 	a := ImplementationArtifact{Commit: c.Commit, Tree: tree, Base: r.BaseCommit, Provenance: ImplementationProvenance{Project: o.Project, Goal: o.Goal, Task: o.Task, Node: o.Node, RunID: o.RunID, Epoch: o.Epoch, WorktreeOwner: r.Owner, SourceAgentRun: c.SourceAgentRun, FinalizationNode: c.Finalization.Node, FinalizationRunID: c.Finalization.RunID, FinalizationEpoch: c.Finalization.Epoch}}
 	// Recheck after resolving metadata. Exclusive lease/quiescence, not polling,
 	// is the concurrency guarantee against source writers during capture.
 	if err = validateImplementationCheckout(ctx, r, c.Commit); err != nil {
-		return ImplementationReference{}, err
+		return ImplementationArtifact{}, err
 	}
-	return retainImplementation(ctx, r.GitRepository, a)
+	return a, nil
 }
 
 // ReadImplementation reopens exact retained evidence without consulting mutable

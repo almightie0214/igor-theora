@@ -12,10 +12,13 @@ import (
 func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	s, b, original, intent := workspaceRecoveryFixture(t)
 	ctx := context.Background()
-	if _, err := s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: original.Project, Run: original.RunID}); err != nil {
+	if err := s.rt.agents.reconcileExecutionOperations(ctx, original.Project, s.operationBinding); err != nil {
 		t.Fatal(err)
 	}
 	assertRecoveredImplementation(t, s, b, original, intent)
+	b.Development.Stage = flow.DevelopmentFinalize
+	finalize := developmentClaim(t, s.rt, "finalize-after-recovery", map[flow.NodeID]flow.ExecutionResources{flow.NodeID(flow.DevelopmentFinalize): sessionResources(b)})
+	executeDevelopmentFixture(t, s.rt, finalize, b)
 	b.Development.Stage = flow.DevelopmentPrepare
 	b.Development.WorktreeRoot = t.TempDir()
 	bundle := currentDevelopmentBundle(t, s.rt)

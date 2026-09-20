@@ -9,6 +9,12 @@ import { ownerProjectionStatus } from './projection-status.js';
 export function mountRunDetail(container, goal, task, api, previous) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
   root.innerHTML = `<div data-tabs role="tablist" aria-label="태스크 상세 탭"></div>
+    <div class="run-toolbar" aria-label="작업 실행 제어">
+      <button type="button" data-execution-wake>진행 상태 다시 확인</button>
+      <button type="button" data-execution-resume>중단한 작업 실행 요청</button>
+      <button type="button" data-execution-wake-retry hidden>이전 요청 확인</button>
+    </div>
+    <p data-execution-wake-status role="status" aria-live="polite"></p>
     <article data-specification role="tabpanel" id="task-specification-panel" aria-labelledby="run-tab-0" tabindex="0"></article>
     <section data-work-log role="tabpanel" id="run-evidence-panel" aria-labelledby="run-tab-1" tabindex="0" hidden>
       <div class="run-toolbar"><select data-run aria-label="실행 기록"></select></div>
@@ -66,6 +72,11 @@ export function mountRunDetail(container, goal, task, api, previous) {
     select.disabled = (model.loading && !model.backgroundLoading) || !values.length;
   }
   function render() {
+    find('[data-execution-wake]').disabled = model.wakeBusy || Boolean(model.wakePending);
+    find('[data-execution-resume]').disabled = model.wakeBusy || Boolean(model.wakePending) || !model.runs.length;
+    find('[data-execution-wake-retry]').hidden = !model.wakePending;
+    find('[data-execution-wake-retry]').disabled = model.wakeBusy;
+    find('[data-execution-wake-status]').textContent = model.wakeMessage || (model.wakePending ? '이전 실행 요청의 응답을 확인해야 합니다.' : '실행 요청은 현재 승인 범위와 일시정지 상태를 따릅니다.');
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
     options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [`attempt:${attempt}`, `${attempt}번째 시도`])], model.selected);
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
@@ -101,6 +112,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
     progressViews.get(key).mount(panel);
   }
   find('[data-run]').addEventListener('change', event => model.select(event.target.value));
+  find('[data-execution-wake]').addEventListener('click', () => model.wake());
+  find('[data-execution-resume]').addEventListener('click', () => model.wake(true));
+  find('[data-execution-wake-retry]').addEventListener('click', () => model.retryWake());
   renderTab();
   void model.refresh();
   const polling = setInterval(() => { if (tab === 1 && !model.loading && !model.overview.loading) void model.refresh(true); }, 3000);

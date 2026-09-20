@@ -36,7 +36,7 @@ func confirmationGateFixture(t *testing.T) (Root, ExecutionRequest, ReviewCandid
 
 func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 	ctx := context.Background()
-	r, q, candidate := confirmationGateFixture(t)
+	r, q, _ := confirmationGateFixture(t)
 	if ok, err := r.ReserveExecutionOperation(ctx, q, "gate", "gate-repository"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
@@ -53,25 +53,17 @@ func TestConfirmedGateRetainsResultAndReentersFreshPreparation(t *testing.T) {
 	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", q.Project, q.RunID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	source, err := r.ReadGateRecoverySource(ctx, q.Project, q.RunID)
-	if err != nil {
+	source := readOperationSource(t, r, q, "gate")
+	c := operationConfirmation(source)
+	assertGenericGateSourceMismatchRetained(t, r, q)
+	if _, err := r.ConfirmExecutionOperation(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	c := ConfirmGateStoppedCommand{Project: q.Project, CommandID: "confirmed-stop", Run: q.RunID, ResultDigest: source.ResultDigest, Candidate: candidate, Resources: q.Resources, Gate: ReviewGateReference{Path: "owner/receipt", Digest: sha256.Sum256([]byte("receipt"))}}
-	bad := c
-	bad.Candidate.Object = "other"
-	if err = r.ConfirmGateStopped(ctx, bad); err == nil {
-		t.Fatal("other candidate confirmed")
-	}
-	assertGateResourceMismatchRetained(t, r, c, q)
-	if err = r.ConfirmGateStopped(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	if err = r.ConfirmGateStopped(ctx, c); err != nil {
-		t.Fatal("confirmation replay", err)
+	if receipt, err := r.ConfirmExecutionOperation(ctx, c); err != nil || !receipt.Replayed {
+		t.Fatal("confirmation replay", receipt, err)
 	}
 	var after []byte
-	if err = r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
+	if err := r.store.db.QueryRow("SELECT result FROM flow_runs WHERE project=? AND id=?", q.Project, q.RunID).Scan(&after); err != nil || !bytes.Equal(before, after) {
 		t.Fatal("original result changed", err)
 	}
 	assertConfirmedGateFreshReentry(t, r, q)
@@ -95,21 +87,29 @@ func assertConfirmedGateFreshReentry(t *testing.T, r Root, q ExecutionRequest) {
 	}
 }
 
-func assertGateResourceMismatchRetained(t *testing.T, r Root, c ConfirmGateStoppedCommand, q ExecutionRequest) {
+func assertGenericGateSourceMismatchRetained(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
-	ctx := context.Background()
-	for _, scope := range []ExecutionResources{{EffectKeys: []string{"other"}, WritePaths: q.Resources.WritePaths}, {EffectKeys: q.Resources.EffectKeys, WritePaths: []string{t.TempDir()}}} {
-		bad := c
-		bad.Resources = scope
-		if err := r.ConfirmGateStopped(ctx, bad); err == nil {
-			t.Fatal("unconfirmed resources released")
+	for _, mutate := range []func(*ConfirmExecutionOperationCommand){
+		func(c *ConfirmExecutionOperationCommand) { c.Receipt = [32]byte{} },
+		func(c *ConfirmExecutionOperationCommand) { c.Source = nil },
+		func(c *ConfirmExecutionOperationCommand) { c.Source.ResultDigest[0] ^= 1 },
+		func(c *ConfirmExecutionOperationCommand) { c.Source.Request.Resources.EffectKeys = []string{"other"} },
+		func(c *ConfirmExecutionOperationCommand) {
+			c.Source.Request.Resources.WritePaths = []string{t.TempDir()}
+		},
+		func(c *ConfirmExecutionOperationCommand) {
+			input := c.Source.Material.Inputs["preparation"]
+			input.Payload = canonicalJSON(struct{ Candidate ReviewCandidateReference }{ReviewCandidateReference{Object: "foreign-candidate", Digest: sha256.Sum256([]byte("foreign"))}})
+			input.Digest = sha256.Sum256(input.Payload)
+			c.Source.Material.Inputs["preparation"] = input
+		},
+	} {
+		c := operationConfirmation(readOperationSource(t, r, q, "gate"))
+		mutate(&c)
+		if _, err := r.ConfirmExecutionOperation(t.Context(), c); err == nil {
+			t.Fatal("unverified Gate source or receipt accepted")
 		}
-		var slots, confirmations int
-		if err := r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE project=? AND run_id=?", q.Project, q.RunID).Scan(&slots); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.store.db.QueryRow("SELECT count(*) FROM flow_gate_confirmations WHERE project=? AND run_id=?", q.Project, q.RunID).Scan(&confirmations); err != nil || slots != 1 || confirmations != 0 {
-			t.Fatal("partial resource settlement", err)
-		}
+		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID), 1, "unverified receipt released slot")
+		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operation_confirmations WHERE project=? AND run_id=?`, q.Project, q.RunID), 0, "unverified receipt partly persisted")
 	}
 }

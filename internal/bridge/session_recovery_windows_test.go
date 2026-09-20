@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -59,44 +60,36 @@ func (f *sessionFixture) reopen(t *testing.T) {
 }
 
 func TestSessionGateShutdownFreshReentry(t *testing.T) {
-	f := newSessionFixture(t)
-	f.startOnly(t)
-	old := f.waitGate(t)
-	if os.Getenv("THEORA_SESSION_BROWSER") == "1" {
-		f.browser(t, "gate-proposal", map[string]any{"run": old.Run})
-		f.browser(t, "pause", map[string]any{})
-	} else {
-		f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause", ExpectedScopeRevision: 1, Paused: true, Reason: "shutdown waiting approval"}, nil)
+	f := productPipelineFixture(t)
+	registerGateRecoveryTask(t, f)
+	started := waitProductGateBuild(t, f)
+	// Obstruct only this attempt's output in private scratch. The actual build
+	// and Studio validation must produce a non-cancellation failure receipt.
+	if err := os.Mkdir(filepath.Join(started.Command.Scratch, "structural-gate", "structurecheck.exe"), 0700); err != nil {
+		t.Fatal(err)
 	}
+	old := waitProductGateReceipt(t, f)
+	if old.Observed.Cancelled || old.Observed.Receipt.Outcome != studio.StructuralGateOperationalFailure || !old.Observed.Receipt.Build.Activated || old.Observed.Receipt.Check.Activated || old.Source.RunState != "suspended" {
+		t.Fatalf("actual Gate operational failure was not retained: state=%s operation=%s cancelled=%t outcome=%s build=%+v check=%+v", old.Source.RunState, old.Source.Operation.State, old.Observed.Cancelled, old.Observed.Receipt.Outcome, old.Observed.Receipt.Build, old.Observed.Receipt.Check)
+	}
+	finalizer := productStageRun(t, f, flow.DevelopmentFinalize)
+	implementation := conflictTakeoverEvidenceSnapshot(t, f, finalizer)
+	setProductRecoveryPause(t, f, true, "pause-failed-gate")
 	if err := f.server.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.reopen(t)
-	if os.Getenv("THEORA_SESSION_BROWSER") == "1" {
-		f.browser(t, "reconnect", map[string]any{})
-	}
-	var state flow.RuntimeQuery
-	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Nodes["A-structural_gate"].RunState != "suspended" || state.Observation.QuarantinedSlots != 0 {
-		t.Fatal("known no-effect wait was not drained", state.Nodes)
-	}
-	if _, err := f.server.runtime.root.flow.ResumeParked(context.Background(), flow.ResumeParkedCommand{Project: "project", CommandID: "deny-stale-gate", ExpectedRun: old.Run}); err == nil {
+	reopenProductGateFixture(t, f)
+	if _, err := f.server.runtime.root.flow.ResumeParked(t.Context(), flow.ResumeParkedCommand{Project: "project", CommandID: "deny-stale-gate", ExpectedRun: old.Source.Request.RunID}); err == nil {
 		t.Fatal("generic Gate resume admitted")
 	}
-	var queue []flow.IntegrationEntry
-	f.api(t, "/api/development/integration/query", sessionReconcileCommand{Project: "project", Goal: "goal", Task: "A"}, &queue)
-	if len(queue) != 1 {
-		t.Fatal(queue)
-	}
-	revision := state.Snapshot.Bundle.Tasks[0].Graph.Revision
-	f.api(t, "/api/development/integration/settle", flow.SettleIntegrationReservationCommand{Project: "project", CommandID: "release", Reservation: queue[0].Identity, SourceRun: old.Run, ExpectedRevision: revision}, nil)
-	f.api(t, "/api/development/integration/reenter", flow.ReenterIntegrationCommand{Project: "project", CommandID: "fresh-round", Reservation: queue[0].Identity, SourceRun: old.Run, ExpectedRevision: revision, BudgetReference: "operator-fresh-round", MaxRounds: 3}, nil)
-	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "unpause", ExpectedRevision: 1, ExpectedScopeRevision: 1, Reason: "fresh round configured"}, nil)
-	next := f.waitGate(t)
-	if next.Run == old.Run || next.ScopeDigest == old.ScopeDigest || next.ApprovalID != "" {
-		t.Fatal("old capability restored")
-	}
-	t.Log("Gate wait drained; pause persisted; old Gate resume denied; fresh owner reentry generated new approval scope")
+	setProductRecoveryPause(t, f, false, "continue-failed-gate")
+	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	assertProductGateNeedsResume(t, f, old)
+	resumeProductGateTask(t, f, old, "resume-failed-gate")
+	waitProductCompletion(t, f, f.bundle, 2)
+	assertProductGateFreshAttempt(t, f, old)
+	assertConflictTakeoverEvidence(t, f, finalizer, implementation)
+	t.Log("reopen and explicit task wake consumed the stopped Gate owner receipt; a fresh attempt completed with original round, budget and implementation evidence")
 }
 
 func TestSessionShutdownUnknownPreserved(t *testing.T) {

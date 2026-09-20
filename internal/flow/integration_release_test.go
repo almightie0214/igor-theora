@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -30,9 +31,17 @@ func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
 			}
 			settleConflict(t, r, c)
 			command := conflictReleaseCommand(t, r)
-			assertIntegrationReleaseRollback(t, r, command)
-			out, err := r.SettleIntegrationReservation(context.Background(), command)
 			want := len(scope.EffectKeys) > 0 && scope.EffectKeys[0] == "private-checkout"
+			var out IntegrationReservationReceipt
+			var err error
+			if want {
+				// A private unknown scope retains its own quarantine while the
+				// common conflict transaction releases the unrelated target.
+				out = automaticConflictRelease(t, r, command)
+			} else {
+				assertIntegrationReleaseRollback(t, r, command)
+				out, err = r.SettleIntegrationReservation(context.Background(), command)
+			}
 			if err != nil || out.Released != want || len(out.Quarantined) != 1 || out.TargetQuarantined == want {
 				t.Fatal(out, err)
 			}
@@ -51,6 +60,19 @@ func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
 			}
 		})
 	}
+}
+
+func automaticConflictRelease(t *testing.T, r Root, command SettleIntegrationReservationCommand) IntegrationReservationReceipt {
+	t.Helper()
+	var raw []byte
+	if err := r.store.db.QueryRow(`SELECT evidence FROM flow_integration_releases WHERE reservation=? AND source_run=?`, command.Reservation, command.SourceRun).Scan(&raw); err != nil {
+		t.Fatal("common conflict release was not durable", err)
+	}
+	var receipt IntegrationReservationReceipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	return receipt
 }
 
 func assertIntegrationReleaseRollback(t *testing.T, r Root, command SettleIntegrationReservationCommand) {

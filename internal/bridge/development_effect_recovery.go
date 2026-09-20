@@ -4,29 +4,32 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-// Reconcile completed native receipts before Flow considers a new claim. This
-// path is settlement-only: it neither transfers a Run nor creates Studio work.
-func (a *agentRuntime) reconcilePendingToolOperations(ctx context.Context, project flow.ProjectKey) error {
-	pending, err := a.root.flow.PendingToolOperations(ctx, project)
+// Owners expose original receipts before Flow considers a new claim. A binding
+// supplies configured paths; it never grants recovery or mutation authority.
+type operationBinding func(context.Context, flow.ExecutionOperationSource) (AgentBinding, error)
+
+func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project flow.ProjectKey, binding operationBinding) error {
+	pending, err := a.root.flow.PendingExecutionOperations(ctx, project)
 	if err != nil {
 		return err
 	}
 	for _, source := range pending {
-		if source.Operation.ID == "seal-submission" || source.Operation.ID == "finalize" {
-			if err = a.reconcileDevelopmentOperation(ctx, project, source); err != nil {
+		if !strings.HasPrefix(source.Operation.ID, "process-") && !strings.HasPrefix(source.Operation.ID, "file-") {
+			if err = a.reconcileOwnerOperation(ctx, project, source, binding); err != nil && !ownerOperationBlocked(err) {
 				return err
 			}
 			continue
 		}
 		m, err := a.store.NodeRunManifest(ctx, string(project), source.RunID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.Join(studio.ErrConflict, err)
+			continue
 		}
 		if err != nil {
 			return err
@@ -35,27 +38,75 @@ func (a *agentRuntime) reconcilePendingToolOperations(ctx context.Context, proje
 			return err
 		}
 	}
+	if binding != nil {
+		return a.reconcileStoppedOwnerGates(ctx, project, binding)
+	}
 	return nil
 }
 
-func (a *agentRuntime) reconcileDevelopmentOperation(ctx context.Context, project flow.ProjectKey, source flow.PendingToolOperation) error {
-	var digest [32]byte
-	var found bool
-	var err error
-	if source.Operation.ID == "seal-submission" {
-		digest, found, err = a.store.ReconcileImplementationSubmission(ctx, source.RunID)
-	} else {
-		digest, found, err = a.store.ReconcileImplementationFinalization(ctx, source.RunID)
+// These owner decisions retain their original operation/resource protection.
+// They must not turn a blocked checkout into a project-wide dispatch outage.
+func ownerOperationBlocked(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
 	}
-	if err != nil || !found {
+	return errors.Is(err, studio.ErrConflict) || errors.Is(err, studio.ErrGitOwnerUnknown) || errors.Is(err, os.ErrNotExist) ||
+		errors.Is(err, studio.ErrProcessAuthority) ||
+		errors.Is(err, flow.ErrStaleRun) || errors.Is(err, flow.ErrOperationOwnerActive) ||
+		errors.Is(err, flow.ErrOperationProtected) || errors.Is(err, flow.ErrExecutionResumeBlocked) ||
+		errors.Is(err, flow.ErrResumeDenied) || errors.Is(err, flow.ErrIntegrationReconciliationRequired)
+}
+
+func (a *agentRuntime) reconcileOwnerOperation(ctx context.Context, project flow.ProjectKey, pending flow.PendingExecutionOperation, binding operationBinding) error {
+	source, err := a.root.flow.ReadExecutionOperationSource(ctx, project, pending.RunID, pending.Operation.ID)
+	if err != nil {
 		return err
 	}
-	command := flow.ConfirmToolOperationCommand{Project: project, CommandID: source.Operation.ID + "-" + source.RunID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: digest}
-	_, err = a.root.flow.ConfirmToolOperation(ctx, command)
+	if source.Operation.ID == "seal-submission" || source.Operation.ID == "finalize" {
+		found, err := a.reconcileImplementationReceipt(ctx, source)
+		if err != nil || found {
+			return err
+		}
+	}
+	if binding == nil {
+		return nil
+	}
+	b, err := binding(ctx, source)
+	if err != nil {
+		return err
+	}
+	switch source.Operation.ID {
+	case "workspace":
+		return a.reconcileWorkspaceOperation(ctx, source, b)
+	case "gate":
+		return a.reconcileGateOperation(ctx, source, b)
+	case "prepare":
+		return a.reconcilePreparationOperation(ctx, source, b)
+	case "finalize":
+		return a.reconcileFinalizationOperation(ctx, source, b)
+	}
+	return nil
+}
+
+func (a *agentRuntime) reconcileImplementationReceipt(ctx context.Context, source flow.ExecutionOperationSource) (bool, error) {
+	if source.Operation.ID == "seal-submission" {
+		return a.acceptSubmissionReceipt(ctx, source)
+	}
+	digest, found, err := a.store.ReconcileImplementationFinalization(ctx, source.Request.RunID)
+	if err != nil || !found {
+		return found, err
+	}
+	return true, a.acceptFinalizationReceipt(ctx, source, digest)
+}
+
+func (a *agentRuntime) confirmOwnerOperation(ctx context.Context, source flow.ExecutionOperationSource, digest [32]byte) error {
+	q := source.Request
+	command := flow.ConfirmExecutionOperationCommand{Project: q.Project, CommandID: source.Operation.ID + "-" + q.RunID + "-confirm", RunID: q.RunID, Operation: source.Operation, Receipt: digest, Source: &source}
+	_, err := a.root.flow.ConfirmExecutionOperation(ctx, command)
 	return err
 }
 
-func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.ProjectKey, source flow.PendingToolOperation, m studio.RunManifest) error {
+func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.ProjectKey, source flow.PendingExecutionOperation, m studio.RunManifest) error {
 	kind, prefix := "process", "process-"+string(m.ID)+"-"
 	if strings.HasPrefix(source.Operation.ID, "file-") {
 		kind, prefix = "file", "file-"+string(m.ID)+"-"
@@ -76,8 +127,8 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 			if effect.Status == studio.ToolEffectUnknown {
 				return nil
 			}
-			command := flow.ConfirmToolOperationCommand{Project: project, CommandID: source.Operation.ID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: effect.ReceiptDigest}
-			_, err = a.root.flow.ConfirmToolOperation(ctx, command)
+			command := flow.ConfirmExecutionOperationCommand{Project: project, CommandID: source.Operation.ID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: effect.ReceiptDigest}
+			_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)
 			return err
 		}
 		if len(effects) < 100 {
@@ -85,8 +136,8 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 			if err != nil {
 				return err
 			}
-			command := flow.ConfirmToolOperationCommand{Project: project, CommandID: source.Operation.ID + "-not-started", RunID: source.RunID, Operation: source.Operation, Receipt: digest, NotStarted: true}
-			_, err = a.root.flow.ConfirmToolOperation(ctx, command)
+			command := flow.ConfirmExecutionOperationCommand{Project: project, CommandID: source.Operation.ID + "-not-started", RunID: source.RunID, Operation: source.Operation, Receipt: digest, NotStarted: true}
+			_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)
 			if errors.Is(err, flow.ErrOperationOwnerActive) {
 				return nil
 			}

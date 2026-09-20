@@ -3,14 +3,16 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
-	"time"
 )
 
 func preparationFailureRef(ref PreparationFailureReference) string {
@@ -19,11 +21,9 @@ func preparationFailureRef(ref PreparationFailureReference) string {
 
 // The diagnostic graph is never checked out or retained as a valid candidate.
 // It keeps H/C and merge-generated blobs reachable even after target changes.
-func retainPreparationFailure(ctx context.Context, repo, slot string, e PreparationFailureEvidence) (PreparationFailureReference, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
+func retainPreparationFailure(ctx context.Context, slot string, e PreparationFailureEvidence, lease WorktreeLeasePort) (PreparationFailureReference, error) {
 	var ref PreparationFailureReference
-	commit, err := retainFailureGraph(ctx, repo, e)
+	commit, err := retainFailureGraph(ctx, slot, e, lease)
 	if err != nil {
 		return ref, err
 	}
@@ -32,23 +32,27 @@ func retainPreparationFailure(ctx context.Context, repo, slot string, e Preparat
 		return ref, err
 	}
 	ref.Digest = sha256.Sum256(raw)
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
-	cmd.Stdin = strings.NewReader(candidateTag(CandidateArtifact{Commit: commit}, raw) + "\n")
-	out, err := runWorktreeGit(cmd)
-	if err != nil {
-		return ref, fmt.Errorf("retain diagnostic tag: %w: %s", err, out)
+	path := filepath.Join(slot, "failure-tag.txt")
+	if err = writeCaptureTag(path, []byte(candidateTag(CandidateArtifact{Commit: commit}, raw)+"\n")); err != nil {
+		return ref, err
 	}
-	ref.Object = strings.TrimSpace(string(out))
-	if !exactGitOID(ref.Object) {
-		return ref, errors.New("invalid failure tag")
+	step := gitOwnerStep{Worktree: e.Workspace, Slot: slot, Name: "prepare-failure-tag", Repository: e.Workspace.GitRepository, Args: []string{"-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "hash-object", "-t", "tag", "-w", "--", path}}
+	ref.Object, err = gitOwnerCommand(ctx, step, lease)
+	if err != nil || !exactGitOID(ref.Object) {
+		return ref, errors.Join(ErrConflict, err)
 	}
-	if _, err = worktreeCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", preparationFailureRef(ref), ref.Object, strings.Repeat("0", len(ref.Object))); err != nil {
+	step.Name, step.Args = "prepare-failure-pin", []string{"-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", preparationFailureRef(ref), ref.Object, strings.Repeat("0", len(ref.Object))}
+	if _, err = gitOwnerCommand(ctx, step, lease); err != nil {
+		return ref, err
+	}
+	if err = validateGitOwnerStep(ctx, step, lease); err != nil {
 		return ref, err
 	}
 	return ref, writeCandidateRecord(filepath.Join(slot, "failure.json"), ref)
 }
 
-func retainFailureGraph(ctx context.Context, repo string, e PreparationFailureEvidence) (string, error) {
+func retainFailureGraph(ctx context.Context, slot string, e PreparationFailureEvidence, lease WorktreeLeasePort) (string, error) {
+	repo := e.Workspace.GitRepository
 	tree := e.ConflictTree
 	if tree == "" {
 		var err error
@@ -58,30 +62,47 @@ func retainFailureGraph(ctx context.Context, repo string, e PreparationFailureEv
 		}
 	}
 	if len(e.Conflicts) > 0 {
-		var objects strings.Builder
-		fmt.Fprintf(&objects, "040000 tree %s\tresult\x00", tree)
-		for i, entry := range e.Conflicts {
-			// Gitlinks are retained by H/C as links, not local blob objects.
-			if entry.Mode != "160000" {
-				fmt.Fprintf(&objects, "100644 blob %s\tstage-%d\x00", entry.Object, i)
-			}
-		}
-		cmd := newWorktreeGitCommand(ctx, repo, "mktree", "-z")
-		cmd.Stdin = strings.NewReader(objects.String())
-		out, err := runWorktreeGit(cmd)
+		path := filepath.Join(slot, "failure-tree.bin")
+		data, err := failureTreeBytes(tree, e.Conflicts)
 		if err != nil {
-			return "", fmt.Errorf("retain conflict stages: %w: %s", err, out)
+			return "", err
 		}
-		tree = strings.TrimSpace(string(out))
+		if err = writeCaptureTag(path, data); err != nil {
+			return "", err
+		}
+		step := gitOwnerStep{Worktree: e.Workspace, Slot: slot, Name: "prepare-failure-tree", Repository: repo, Args: []string{"hash-object", "-t", "tree", "-w", "--", path}}
+		tree, err = gitOwnerCommand(ctx, step, lease)
+		if err != nil {
+			return "", err
+		}
 	}
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", e.Head, "-p", e.ImplementationCommit)
-	cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
-	cmd.Stdin = strings.NewReader("Studio quarantined preparation evidence\n")
-	out, err := runWorktreeGit(cmd)
-	if err != nil {
-		return "", fmt.Errorf("retain diagnostic graph: %w: %s", err, out)
+	step := gitOwnerStep{Worktree: e.Workspace, Slot: slot, Name: "prepare-failure-commit", Repository: repo, Args: []string{"-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", e.Head, "-p", e.ImplementationCommit, "-m", "Studio quarantined preparation evidence"}, Environment: []string{"GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000"}}
+	return gitOwnerCommand(ctx, step, lease)
+}
+
+func failureTreeBytes(tree string, conflicts []ConflictEntry) ([]byte, error) {
+	type entry struct{ name, mode, object string }
+	entries := []entry{{"result", "40000", tree}}
+	for i, conflict := range conflicts {
+		// Gitlinks remain reachable through H/C; they are not local blobs.
+		if conflict.Mode != "160000" {
+			entries = append(entries, entry{fmt.Sprintf("stage-%d", i), "100644", conflict.Object})
+		}
 	}
-	return strings.TrimSpace(string(out)), nil
+	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
+	var raw []byte
+	for _, item := range entries {
+		if !exactGitOID(item.object) {
+			return nil, ErrConflict
+		}
+		oid, err := hex.DecodeString(item.object)
+		if err != nil {
+			return nil, err
+		}
+		raw = append(raw, []byte(item.mode+" "+item.name+"\x00")...)
+		raw = append(raw, oid...)
+	}
+	return raw, nil
 }
 
 // ReadPreparationFailure reads a sealed receipt without replaying effects or
@@ -136,8 +157,9 @@ func ReadPreparationFailureReference(ctx context.Context, repo string, ref Prepa
 		return e, errors.New("failure retention ref mismatch")
 	}
 	sym := newWorktreeGitCommand(ctx, repo, "symbolic-ref", "--quiet", "--no-recurse", preparationFailureRef(ref))
-	status, _ := runPreparationGit(sym, "symbolic-ref")
-	if status.ExitCode != 1 {
+	_, symErr := runWorktreeGit(sym)
+	var exit *exec.ExitError
+	if !errors.As(symErr, &exit) || exit.ExitCode() != 1 {
 		return e, errors.New("failure retention ref is not direct")
 	}
 	tag, err := worktreeCommand(ctx, repo, "cat-file", "tag", ref.Object)

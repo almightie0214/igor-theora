@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ func TestDevelopmentWorkspaceRecoverySurvivesAdmissionRetry(t *testing.T) {
 func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 	s, b, original, intent := workspaceRecoveryFixture(t)
 	ctx := context.Background()
-	if _, err := s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: original.Project, Run: original.RunID}); err != nil {
+	if err := s.rt.agents.reconcileExecutionOperations(ctx, original.Project, s.operationBinding); err != nil {
 		t.Fatal(err)
 	}
 	next := developmentClaim(t, s.rt, "retry-before-admission", map[flow.NodeID]flow.ExecutionResources{"implement": sessionResources(b)})
@@ -39,12 +40,17 @@ func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 	if err == nil {
 		t.Fatal("admission failure not reached")
 	}
+	wantedState := "settled"
+	if failure == "receipt-read" {
+		wantedState = "unknown"
+	}
+	assertUnadmittedWorkspaceState(t, s, next, wantedState)
 	if failure == "receipt-read" {
 		if err = os.Rename(receiptPath+".retained", receiptPath); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err = s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: next.Project, Run: next.RunID}); err != nil {
+	if err = s.rt.agents.reconcileExecutionOperations(ctx, next.Project, s.operationBinding); err != nil {
 		t.Fatal("second pre-admission failure stranded original workspace", err)
 	}
 	b.AdmissionError = nil
@@ -55,5 +61,16 @@ func testRecoveredAdmissionRetry(t *testing.T, failure string) {
 	m, err := s.rt.agents.store.NodeRunManifest(ctx, string(last.Project), last.RunID)
 	if err != nil || m.Admission.Execution.Workspace != intent.Path {
 		t.Fatal("original workspace not reused", err)
+	}
+}
+
+func assertUnadmittedWorkspaceState(t *testing.T, s *developmentSession, q flow.ExecutionRequest, wanted string) {
+	t.Helper()
+	source, err := s.rt.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, "workspace")
+	if err != nil || source.RunState != "suspended" || source.Operation.State != wanted {
+		t.Fatal("original workspace effect state", source, err)
+	}
+	if _, err = s.rt.agents.store.NodeRunManifest(t.Context(), string(q.Project), q.RunID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("failed pre-admission Run acquired a model", err)
 	}
 }

@@ -45,6 +45,7 @@ type StructuralGateArtifact struct {
 	PolicyDigest       string
 	SoftWarnings       int
 	Error              string
+	Cancelled          bool // Original execution cancellation, distinct from timeout.
 }
 
 type StructuralGateReference struct {
@@ -92,6 +93,7 @@ func (s *Store) ExecuteStructuralGate(ctx context.Context, c StructuralGateComma
 		artifact.Error = err.Error()
 		artifact.Outcome = StructuralGateOperationalFailure
 	}
+	artifact.Cancelled = errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled)
 	return retainStructuralGate(slot, artifact)
 }
 

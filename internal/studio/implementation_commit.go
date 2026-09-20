@@ -18,14 +18,20 @@ func CommitImplementation(ctx context.Context, r WorktreeReceipt, submission Imp
 	if err != nil {
 		return "", err
 	}
-	if commit, ok, err := readImplementationCommitReceipt(ctx, r, submission, slot); err != nil || ok {
-		return commit, err
+	observed, err := ObserveImplementationCommit(ctx, r, submission)
+	if err != nil {
+		return "", err
 	}
-	if commit, ok, err := reconcileImplementationCommit(ctx, r, submission); err != nil || ok {
-		if err == nil {
-			err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), commit)
+	if observed.Commit != "" {
+		if !observed.EffectsSettled {
+			return "", ErrGitOwnerUnknown
 		}
-		return commit, err
+		if observed.Digest == ([32]byte{}) {
+			if err = lease.Validate(ctx, r.Origin, slot); err == nil {
+				err = writeCandidateRecord(filepath.Join(slot, "receipt.json"), observed.Commit)
+			}
+		}
+		return observed.Commit, err
 	}
 	return createImplementationCommit(ctx, r, submission, lease, slot)
 }
@@ -40,11 +46,18 @@ func prepareImplementationCommit(ctx context.Context, r WorktreeReceipt, submiss
 	if err := validateOwnedWorktree(ctx, r); err != nil {
 		return "", err
 	}
-	slot := filepath.Join(filepath.Dir(r.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun))))
+	slot := implementationCommitSlot(r, submission)
 	if err := lease.Validate(ctx, r.Origin, slot); err != nil {
 		return "", err
 	}
-	return slot, ensureImplementationCommitIntent(slot, implementationCommitIntent{Worktree: r, Submission: submission})
+	if err := os.Mkdir(slot, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	identity, err := identifyGitAllocation(r, slot)
+	if err != nil {
+		return "", err
+	}
+	return slot, ensureImplementationCommitIntent(slot, implementationCommitIntent{Worktree: r, Submission: submission, Allocation: identity})
 }
 
 func ensureImplementationCommitIntent(slot string, intent implementationCommitIntent) error {
@@ -64,17 +77,27 @@ func ensureImplementationCommitIntent(slot string, intent implementationCommitIn
 }
 
 func createImplementationCommit(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, lease WorktreeLeasePort, slot string) (string, error) {
-	if _, err := worktreeCommand(ctx, r.Path, "add", "--all", "--", "."); err != nil {
+	if _, err := os.Lstat(filepath.Join(r.GitDir, "index.lock")); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.Join(ErrGitOwnerUnknown, err)
+	}
+	step := gitOwnerStep{Worktree: r, Slot: slot, Name: "implementation-add", Repository: r.Path, Args: []string{"add", "--all", "--", "."}}
+	if _, err := gitOwnerCommand(ctx, step, lease); err != nil {
 		return "", err
 	}
 	if err := lease.Validate(ctx, r.Origin, r.Path); err != nil {
 		return "", err
 	}
-	tree, err := worktreeCommand(ctx, r.Path, "write-tree")
+	step.Name, step.Args = "implementation-tree", []string{"write-tree"}
+	tree, err := gitOwnerCommand(ctx, step, lease)
 	if err != nil || tree != submission.ProspectiveTree {
 		return "", errors.Join(ErrConflict, err)
 	}
-	if _, err := worktreeCommand(ctx, r.Path, "-c", "user.name=Studio", "-c", "user.email=studio@localhost", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--no-verify", "-m", "Implementation "+r.Origin.RunID); err != nil {
+	if err = validateStagedImplementation(ctx, r); err != nil {
+		return "", err
+	}
+	step.Name = "implementation-commit"
+	step.Args = []string{"-c", "user.name=Studio", "-c", "user.email=studio@localhost", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--no-verify", "-m", "Implementation " + r.Origin.RunID}
+	if _, err := gitOwnerCommand(ctx, step, lease); err != nil {
 		return "", err
 	}
 	commit, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", "HEAD^{commit}")
@@ -93,6 +116,11 @@ func createImplementationCommit(ctx context.Context, r WorktreeReceipt, submissi
 type implementationCommitIntent struct {
 	Worktree   WorktreeReceipt
 	Submission ImplementationSubmission
+	Allocation gitAllocationIdentity
+}
+
+func implementationCommitSlot(r WorktreeReceipt, submission ImplementationSubmission) string {
+	return filepath.Join(filepath.Dir(r.Path), fmt.Sprintf("implementation-commit-%x", sha256.Sum256([]byte(submission.NodeRun))))
 }
 
 func readImplementationCommitReceipt(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, slot string) (string, bool, error) {
@@ -122,23 +150,33 @@ func reconcileImplementationCommit(ctx context.Context, r WorktreeReceipt, submi
 		return "", false, nil
 	}
 	if err = validateCommittedSubmission(ctx, r, submission, head); err != nil {
-		return "", false, errors.New("implementation commit state is unknown; preserve workspace for owner reconciliation")
+		// Preserve semantic owner conflicts without classifying Git/IO failures as waits.
+		return "", false, err
 	}
 	return head, true, nil
 }
 
 func validateCommittedSubmission(ctx context.Context, r WorktreeReceipt, submission ImplementationSubmission, commit string) error {
 	parent, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", commit+"^")
-	if err != nil || parent != submission.SourceHead {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if parent != submission.SourceHead {
+		return ErrConflict
 	}
 	tree, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", commit+"^{tree}")
-	if err != nil || tree != submission.ProspectiveTree {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if tree != submission.ProspectiveTree {
+		return ErrConflict
 	}
 	subject, err := worktreeCommand(ctx, r.Path, "show", "-s", "--format=%s", commit)
-	if err != nil || subject != "Implementation "+r.Origin.RunID {
-		return errors.Join(ErrConflict, err)
+	if err != nil {
+		return err
+	}
+	if subject != "Implementation "+r.Origin.RunID {
+		return ErrConflict
 	}
 	return validateImplementationCheckout(ctx, r, commit)
 }

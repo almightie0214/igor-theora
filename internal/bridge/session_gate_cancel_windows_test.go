@@ -3,9 +3,10 @@
 package bridge
 
 import (
-	"context"
+	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,86 +15,167 @@ import (
 )
 
 func TestSessionApprovedGateCancelReentersAndCompletes(t *testing.T) {
-	f := newSessionFixture(t)
-	f.startOnly(t)
-	old := f.waitGate(t)
-	// This file is created by the actual Go child, after process activation. Merely
-	// observing intent/cache directory creation would not test cancellation in flight.
-	marker := filepath.Join(old.Scope.Scratch, "structural-gate", "cache", "README")
-	deadline := time.Now().Add(time.Minute)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatal("fresh Go build never activated", err)
-	}
-	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause-inflight", ExpectedScopeRevision: 1, Paused: true, Reason: "cancel active gate"}, nil)
+	f := productPipelineFixture(t)
+	registerGateRecoveryTask(t, f)
+	started := waitProductGateBuild(t, f)
+	finalizer := productStageRun(t, f, flow.DevelopmentFinalize)
+	implementation := conflictTakeoverEvidenceSnapshot(t, f, finalizer)
+	setProductRecoveryPause(t, f, true, "pause-inflight-gate")
 	if err := f.server.Close(); err != nil {
 		t.Fatal(err)
 	}
-	ref, err := studio.ConfirmStructuralGateStopped(context.Background(), old.Scope.Scratch, old.Scope.Repository, old.Candidate)
-	if err != nil {
-		t.Fatal("owner could not confirm joined process", err)
+	observed, err := studio.ObserveGateOperation(t.Context(), started.Command)
+	if err != nil || observed.Receipt == nil || !observed.EffectsSettled || !observed.Cancelled || !observed.Receipt.Build.Activated || observed.Receipt.Check.Activated || observed.Receipt.Outcome != studio.StructuralGateOperationalFailure {
+		t.Fatal("actual running Gate was not cancelled and joined", observed, err)
 	}
-	evidence, err := studio.ReadStructuralGate(ref)
-	if err != nil || !evidence.Build.Activated || evidence.Outcome != studio.StructuralGateOperationalFailure || evidence.Check.Activated {
-		t.Fatal("did not cancel active build", evidence.Build, err)
+	reopenProductGateFixture(t, f)
+	old, found := currentProductGate(t, f)
+	if !found || old.Source.RunState != "suspended" || !reflect.DeepEqual(old.Observed, observed) {
+		t.Fatal("reopen lost original cancellation evidence", old)
 	}
-	f.reopen(t)
+	setProductRecoveryPause(t, f, false, "unpause-cancelled-gate")
+	// A plain wake has no resume intent. The source remains the exact stopped
+	// attempt, even after the normal owner reconciliation pass has consumed it.
+	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	assertProductGateNeedsResume(t, f, old)
+	resumeProductGateTask(t, f, old, "resume-cancelled-gate")
+	waitProductCompletion(t, f, f.bundle, 2)
+	assertProductGateFreshAttempt(t, f, old)
+	assertConflictTakeoverEvidence(t, f, finalizer, implementation)
+	t.Log("joined cancellation required explicit task resume; fresh Gate/Review/Publish completed with original implementation, semantic round and budget")
+}
+
+func resumeProductGateTask(t *testing.T, f *sessionFixture, old productGateRun, id string) {
+	t.Helper()
+	var control flow.ExecutionControlQuery
+	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
 	var state flow.RuntimeQuery
-	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-	if state.Observation.QuarantinedSlots != 0 || state.Nodes["A-structural_gate"].RunState != "suspended" {
-		t.Fatal("joined cancellation remained unknown", state.Nodes)
+	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
+	command := sessionWakeCommand{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID, CommandID: id, ResumeStopped: true,
+		ExpectedRevision: state.Snapshot.Bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision}
+	var wake flow.ExecutionWakeReceipt
+	f.api(t, "/api/development/wake", command, &wake)
+	if len(wake.Sources) != 1 || wake.Sources[0].Run != old.Source.Request.RunID || wake.Sources[0].ResultDigest != old.Source.ResultDigest {
+		t.Fatal("resume intent did not bind exactly the original stopped source", wake)
 	}
-	implementation := state.Nodes["A-implement"].LatestRun
-	next := reenterCancelledSessionGate(t, f, old, state)
-	awaitReenteredTaskCompletion(t, f, next, implementation)
-}
-
-func reenterCancelledSessionGate(t *testing.T, f *sessionFixture, old sessionGate, state flow.RuntimeQuery) sessionGate {
-	t.Helper()
-	var queue []flow.IntegrationEntry
-	f.api(t, "/api/development/integration/query", sessionReconcileCommand{Project: "project", Goal: "goal", Task: "A"}, &queue)
-	if len(queue) != 1 {
-		t.Fatal(queue)
+	var replay flow.ExecutionWakeReceipt
+	f.api(t, "/api/development/wake", command, &replay)
+	if !reflect.DeepEqual(wake, replay) {
+		t.Fatal("lost-response replay changed explicit resume intent", wake, replay)
 	}
-	revision := state.Snapshot.Bundle.Tasks[0].Graph.Revision
-	f.api(t, "/api/development/integration/settle", flow.SettleIntegrationReservationCommand{Project: "project", CommandID: "release-cancel", Reservation: queue[0].Identity, SourceRun: old.Run, ExpectedRevision: revision}, nil)
-	f.api(t, "/api/development/integration/reenter", flow.ReenterIntegrationCommand{Project: "project", CommandID: "reenter-cancel", Reservation: queue[0].Identity, SourceRun: old.Run, ExpectedRevision: revision, BudgetReference: "authorized-cancel-recovery", MaxRounds: 3}, nil)
-	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "continue-cancel", ExpectedRevision: 1, ExpectedScopeRevision: 1, Reason: "recover joined gate"}, nil)
-	next := f.waitGate(t)
-	if next.Run == old.Run || next.ScopeDigest == old.ScopeDigest {
-		t.Fatal("old execution reused")
-	}
-	return next
-}
-
-func awaitReenteredTaskCompletion(t *testing.T, f *sessionFixture, gate sessionGate, implementation string) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Minute)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		var state flow.RuntimeQuery
-		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: "goal"}, &state)
-		if state.Tasks["A"] == flow.TaskSucceeded {
-			if state.Nodes["A-implement"].LatestRun != implementation {
-				t.Fatal("successful implementation repeated")
+		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
+		for _, binding := range state.Snapshot.Bundle.Tasks[0].Graph.Development.Nodes {
+			if binding.ID == old.Source.Request.Node && binding.Retired {
+				return
 			}
-			head, err := studio.ObserveIntegrationHead(context.Background(), f.target)
-			if err != nil || head != gate.Commit {
-				t.Fatal("target ref differs from reviewed candidate", head, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	logProductCompletionDiagnostics(t, f, f.bundle)
+	t.Fatal("explicit task resume did not install a fresh owner Gate attempt")
+}
+
+func waitProductGateBuild(t *testing.T, f *sessionFixture) productGateRun {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	lastProgress := ""
+	for time.Now().Before(deadline) {
+		observeProductGatePrerequisites(t, f, &lastProgress)
+		current, found := currentProductGate(t, f)
+		if found && current.Observed.Intent != nil {
+			if current.Observed.Receipt != nil {
+				t.Fatal("Gate completed before the actual build interruption", current.Observed)
 			}
-			t.Log("approved running build canceled and joined; fresh Prepare/Gate/Review/Publish completed; implementation retained; exact target ref confirmed")
+			// Only the actual Go child creates this cache file after activation.
+			marker := filepath.Join(current.Command.Scratch, "structural-gate", "cache", "README")
+			if _, err := os.Stat(marker); err == nil {
+				return current
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	logProductCompletionDiagnostics(t, f, f.bundle)
+	t.Fatal("actual Gate build never activated")
+	return productGateRun{}
+}
+
+func setProductRecoveryPause(t *testing.T, f *sessionFixture, paused bool, command string) {
+	t.Helper()
+	var current flow.ExecutionControlQuery
+	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &current)
+	f.api(t, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: command, Paused: paused,
+		ExpectedRevision: current.Control.Revision, ExpectedScopeRevision: current.ScopeRevision, Reason: command}, nil)
+}
+
+func assertProductGateNeedsResume(t *testing.T, f *sessionFixture, old productGateRun) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		sources, err := f.server.runtime.root.flow.QueryOwnerGateSources(t.Context(), "project")
+		if err != nil || len(sources) != 1 || sources[0].Request.RunID != old.Source.Request.RunID || sources[0].ResumeCommand != "" {
+			t.Fatal("plain wake changed the stopped source or manufactured resume intent", sources, err)
+		}
+		var confirmations int
+		if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM flow_execution_operation_confirmations WHERE run_id=? AND operation_id='gate'`, old.Source.Request.RunID).Scan(&confirmations); err != nil {
+			t.Fatal(err)
+		}
+		if confirmations == 1 && f.server.development.observe().Active == 0 {
 			return
 		}
-		var observation sessionObservation
-		f.api(t, "/api/development/query", localQuery{Project: "project"}, &observation)
-		if observation.LastError != "" {
-			t.Fatal(observation)
-		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("fresh pipeline did not complete")
+	t.Fatal("normal wake did not reconcile the stopped Gate receipt")
+}
+
+func assertProductGateFreshAttempt(t *testing.T, f *sessionFixture, old productGateRun) {
+	t.Helper()
+	next, found := currentProductGate(t, f)
+	if !found || next.Source.Request.RunID == old.Source.Request.RunID || next.Observed.Receipt == nil || next.Observed.Receipt.Outcome != studio.StructuralGatePass {
+		t.Fatal("fresh Gate attempt did not complete", next)
+	}
+	before, after := old.Observed.Receipt, next.Observed.Receipt
+	if before.Command.Execution.Scratch == after.Command.Execution.Scratch || before.Command.Execution.ScopeDigest == after.Command.Execution.ScopeDigest || before.Approval.ID == after.Approval.ID {
+		t.Fatal("fresh attempt reused old process capability or scratch", before.Command, after.Command)
+	}
+	assertProductGateStoppedEvidence(t, f, old)
+	assertProductGateRetryPolicy(t, f, old, next)
+	head, err := studio.ObserveIntegrationHead(t.Context(), f.target)
+	if err != nil || head != after.Commit {
+		t.Fatal("published head differs from freshly checked candidate", head, err)
+	}
+}
+
+func assertProductGateStoppedEvidence(t *testing.T, f *sessionFixture, old productGateRun) {
+	t.Helper()
+	original, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", old.Source.Request.RunID, "gate")
+	if err != nil || original.RunState != "suspended" || !bytes.Equal(original.Result, old.Source.Result) || original.ResultDigest != old.Source.ResultDigest {
+		t.Fatal("original stopped Run result was changed", original, err)
+	}
+	retained, err := studio.ObserveGateOperation(t.Context(), old.Command)
+	if err != nil || !reflect.DeepEqual(retained, old.Observed) {
+		t.Fatal("original Gate/process receipt was changed", retained, err)
+	}
+}
+
+func assertProductGateRetryPolicy(t *testing.T, f *sessionFixture, old, next productGateRun) {
+	t.Helper()
+	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", f.bundle.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := state.Snapshot.Bundle.Tasks[0].Graph
+	var prior, current flow.DevelopmentNodeBinding
+	for _, node := range graph.Development.Nodes {
+		if node.ID == old.Source.Request.Node {
+			prior = node
+		}
+		if node.ID == next.Source.Request.Node {
+			current = node
+		}
+	}
+	if !prior.Retired || current.Retired || prior.Round == 0 || current.Round != prior.Round || current.BranchID != prior.BranchID || graph.Development.Policy != f.bundle.Tasks[0].Graph.Development.Policy || !reflect.DeepEqual(next.Source.Material.Node.Policy, old.Source.Material.Node.Policy) {
+		t.Fatal("owner retry changed semantic round or policy", prior, current, graph.Development.Policy)
+	}
 }

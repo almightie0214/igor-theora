@@ -61,7 +61,7 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reopen(t)
-	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
 	time.Sleep(200 * time.Millisecond)
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
@@ -80,7 +80,7 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 		return err
 	})
 	bundle := registerReviewPublicationTask(t, f)
-	gate := f.waitGate(t)
+	f.bundle = bundle
 	var reviewNode flow.NodeID
 	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {
 		if node.Stage == flow.DevelopmentReview {
@@ -88,6 +88,10 @@ func TestProjectReviewPublicationAfterReopen(t *testing.T) {
 		}
 	}
 	state := waitProductReview(t, f, bundle.ID, reviewNode)
+	gate, found := currentProductGate(t, f)
+	if !found || gate.Observed.Receipt == nil {
+		t.Fatal("accepted Review lacks its actual Gate receipt", gate)
+	}
 	var raw []byte
 	if err := f.server.runtime.database.QueryRow("SELECT result FROM flow_runs WHERE id=?", state.Nodes[reviewNode].LatestRun).Scan(&raw); err != nil {
 		t.Fatal(err)
@@ -136,14 +140,14 @@ func waitProductReview(t *testing.T, f *sessionFixture, goal flow.GoalID, review
 	return flow.RuntimeQuery{}
 }
 
-func assertReopenedReviewPublication(t *testing.T, f *sessionFixture, review flow.NodeID, settled flow.SettleCommand, gate sessionGate) {
+func assertReopenedReviewPublication(t *testing.T, f *sessionFixture, review flow.NodeID, settled flow.SettleCommand, gate productGateRun) {
 	t.Helper()
 	var count int
 	if err := f.server.runtime.database.QueryRow("SELECT count(*) FROM flow_runs WHERE node_id=?", review).Scan(&count); err != nil || count != 1 {
 		t.Fatal("Review was re-executed", count, err)
 	}
 	c := settled.ReviewIntegration
-	if developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef) != c.Binding.Commit || developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef+"^{tree}") != c.Binding.Tree || c.Binding.Commit != gate.Commit || c.Binding.Tree != gate.Tree {
+	if developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef) != c.Binding.Commit || developmentGit(t, f.target.GitRepository, "rev-parse", f.target.BranchRef+"^{tree}") != c.Binding.Tree || c.Binding.Commit != gate.Observed.Receipt.Commit || c.Binding.Tree != gate.Observed.Receipt.Tree {
 		t.Fatal("restarted publication differs from exact gated/reviewed candidate")
 	}
 	if err := f.server.runtime.database.QueryRow("SELECT count(*) FROM flow_integration_intents").Scan(&count); err != nil || count != 1 {

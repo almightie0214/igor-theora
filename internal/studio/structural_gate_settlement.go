@@ -2,11 +2,7 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 )
 
@@ -46,35 +42,14 @@ func ReadSettledStructuralGate(ref StructuralGateReference) (StructuralGateArtif
 // ConfirmStructuralGateStopped reads only the configured original slot. It never
 // recreates a missing receipt or infers completion from a missing OS process.
 func ConfirmStructuralGateStopped(ctx context.Context, scratch, repository string, candidate CandidateReference) (StructuralGateReference, error) {
-	slot := filepath.Join(scratch, "structural-gate")
-	raw, err := os.ReadFile(filepath.Join(slot, "receipt.json"))
+	out, err := ObserveGateOperation(ctx, GateOperationCommand{Scratch: scratch, Repository: repository, Candidate: candidate})
 	if err != nil {
 		return StructuralGateReference{}, err
 	}
-	ref := StructuralGateReference{Path: filepath.Join(slot, "receipt.json"), Digest: sha256.Sum256(raw)}
-	a, err := ReadSettledStructuralGate(ref)
-	if err != nil {
-		return StructuralGateReference{}, err
+	if out.Receipt == nil || !out.EffectsSettled {
+		return StructuralGateReference{}, errors.New("structural gate process effects remain unknown")
 	}
-	raw, err = os.ReadFile(filepath.Join(slot, "intent.json"))
-	if err != nil {
-		return StructuralGateReference{}, err
-	}
-	var intent StructuralGateArtifact
-	if json.Unmarshal(raw, &intent) != nil {
-		return StructuralGateReference{}, ErrConflict
-	}
-	if err = validateGateStopBinding(a, intent, scratch, repository, candidate); err != nil {
-		return StructuralGateReference{}, err
-	}
-	original, err := ReadCandidate(ctx, repository, candidate)
-	if err != nil {
-		return StructuralGateReference{}, err
-	}
-	if original.Commit != a.Commit || original.Tree != a.Tree || original.Head != a.Head || original.Preparation != candidateProvenance(a.Command.Workspace) {
-		return StructuralGateReference{}, ErrConflict
-	}
-	return ref, nil
+	return out.Reference, nil
 }
 
 func validateGateStopBinding(a, intent StructuralGateArtifact, scratch, repository string, candidate CandidateReference) error {

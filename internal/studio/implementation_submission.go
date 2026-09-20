@@ -76,7 +76,10 @@ func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifes
 	return out, result, true, err
 }
 
-func (s *Store) ReconcileImplementationSubmission(ctx context.Context, nodeRun string) (digest [32]byte, found bool, err error) {
+// ReadImplementationSubmissionResult returns the original sealed result and its
+// receipt digest. It validates the original manifest and durable terminal result,
+// without reading a mutable checkout or preparing another prospective index.
+func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun string) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
 	var raw []byte
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, nodeRun).Scan(&raw)
@@ -86,20 +89,19 @@ func (s *Store) ReconcileImplementationSubmission(ctx context.Context, nodeRun s
 		return err
 	})
 	if err != nil || len(raw) == 0 {
-		return digest, false, err
+		return submission, result, digest, false, err
 	}
-	var submission ImplementationSubmission
 	if json.Unmarshal(raw, &submission) != nil || submission.NodeRun != nodeRun {
-		return digest, false, ErrConflict
+		return ImplementationSubmission{}, result, digest, false, ErrConflict
 	}
 	m, err := s.NodeRunManifest(ctx, submission.Project, nodeRun)
 	if err != nil {
-		return digest, false, err
+		return ImplementationSubmission{}, result, digest, false, err
 	}
-	if _, err = s.validateImplementationSubmissionReceipt(ctx, m, submission); err != nil {
-		return digest, false, err
+	if result, err = s.validateImplementationSubmissionReceipt(ctx, m, submission); err != nil {
+		return ImplementationSubmission{}, LoopResult{}, digest, false, err
 	}
-	return sha256.Sum256(raw), true, nil
+	return submission, result, sha256.Sum256(raw), true, nil
 }
 
 func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m RunManifest, submission ImplementationSubmission) (LoopResult, error) {

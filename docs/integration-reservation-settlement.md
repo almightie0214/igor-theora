@@ -1,6 +1,6 @@
 # 통합 예약 정산과 재진입
 
-이 문서는 Flow의 target scheduling 예약 정산 public boundary와 검증 근거를 설명한다.
+이 문서는 Flow의 target scheduling 예약 정산 owner boundary와 검증 근거를 설명한다.
 게시 authority 정본은 [integration publish](integration-publish.md), lifecycle 규칙은
 [통합 순서와 worktree](graph-execution.md#통합-순서와-worktree)다. 외부 effect reconciliation이나
 Task completion을 이 API가 대신하지 않는다.
@@ -37,12 +37,17 @@ Common conflict Investigation/workflow는 기존 예약 또는 authentic release
 `ReplaySideEffectFree` interruption과 slot/resource 해제, unresolved call hold 부재를 함께 확인하면
 이를 unknown으로 재분류하지 않는다. Retained slot/resource나 call hold가 있으면 이 예외를 적용하지 않는다.
 
-## Park와 budget 재진입
+## Operational Gate 재실행과 budget 재진입
 
-구조 검사 owner가 확인한 종료는 `ConfirmGateStopped`로 원 Run result digest에 묶인 별도 정산 receipt에 기록한다. 원 result는 보존하고 unknown의 종료 확인 projection만 추가한다. 현재 Gate의 최신 suspended Run, 원 preparation candidate, 미정산 호출 부재와 retained resource의 정확한 범위를 검사한다. 다른 자원이나 원래 범위가 확인되지 않으면 slot을 해제하지 않는다. 정산된 Gate는 아래 기존 fresh-round 경로로 들어가며 검사 성공·review pass·Task 완료로 바뀌지 않는다.
+구조 검사 owner가 확인한 종료는 원 `gate` operation과 Run result digest에 묶인 `ConfirmExecutionOperation` receipt로 기록한다. 원 result는 보존하고 별도 확인 근거로 현재 효과 상태를 해석한다. 완료 receipt 조회·정산과 같은 Run의 완료 결과 수락은 자동으로 이어지지만, 실패한 검사를 새로 실행하는 허가는 아니다. 실제 종료와 candidate·원 operation 범위를 입증하지 못하면 unknown 보호를 유지한다.
+
+정식 Task 실행 요청이 현재 source/result·Graph·scope/control에 고정되면 `ContinueOwnerGate`가 그 요청과 Studio의 원 Gate receipt를 다시 검증한다. 새 Prepare/Gate/Review/Publish는 같은 semantic round와 원 repair budget을 유지한다. 원 구현·입력을 이어받고 현재 head/candidate는 새 Prepare가 관측한다. 원 Gate Run/result를 다시 running으로 만들지 않는다. 기존 effect/slot 보호는 원 source에만 정산하고 다른 Run의 보호는 유지하며, 새 claim의 충돌 검사는 정상 scheduler가 수행한다. 미착수 승인 중단은 없는 operation이나 receipt를 합성하지 않는다.
+
+동일 설정에서 실패한 검사를 무조건 반복하지 않도록 새 operational recheck는 명시적인 Task 실행 요청을 요구한다. 취소된 시도도 같은 요청 없이 재시작되지 않는다. 사용자는 [정식 wake/실행 화면](development-session.md)으로 요청하며 내부 Run·reservation이나 단계별 정산 command를 조합하지 않는다.
 
 Integration stage의 `ResumeParked`는 이전 checkpoint와 candidate binding으로 직접 재개하지 않는다.
-먼저 예약을 정산하고 trusted operator가 `Root.ReenterIntegration(ReenterIntegrationCommand)`을 호출한다.
+의미적 round/budget을 명시적으로 승인하는 내부 owner 경로는 먼저 예약을 정산하고
+`Root.ReenterIntegration(ReenterIntegrationCommand)`을 호출한다. 위 operational recheck는 이 경로를 사용하지 않는다.
 Command는 release identity/source Run, current graph revision, 새 `BudgetReference`와 승인된 총
 `MaxRounds`를 명시한다. 소모 round를 초기화하거나 model output을 budget 권한으로 취급하지 않는다.
 

@@ -24,7 +24,7 @@
 1. 현재 control/scope revision을 사용해 정상 `/api/flow/control` pause receipt를 받는다. Pause는 신규 admission fence이며 진행 중 effect의 종료 증거가 아니다.
 2. control/scope/progress, `/api/execution/query`, `/api/development/query`로 Run·Lane·worktree·epoch·dispatch·checkpoint·target/ref와 active/draining/quarantine 상태를 관측한다. 비원자 query를 원자 snapshot으로 표현하지 않는다.
 3. 원 host의 정상 종료 경로로 admission·HTTP·Tool/process를 join하고 store/lease를 닫는다. 실제 process의 exit·Wait·drain·descendant와 provider/tool effect 정산은 각각 owner receipt로 확인한다. Parent 종료·timeout·slot release만으로 무효과나 안전한 replay를 주장하지 않는다.
-4. 미확정 Git publish는 원 intent의 reservation·Run·target/H/M/tree에 묶인 `/api/development/reconcile` 또는 `bridge.ReconcileIntegrationIntent`로 확인한다. Exact M/tree·정산 근거만 Flow confirmation으로 인정하고 다른/missing/symbolic ref를 blind publish로 보정하지 않는다.
+4. 미확정 Git publish는 정식 실행/wake의 owner reconciliation이 원 intent의 reservation·Run·target/H/M/tree에 묶인 `bridge.ReconcileIntegrationIntent`로 확인한다. Exact M/tree·정산 근거만 Flow confirmation으로 인정하고 다른/missing/symbolic ref를 blind publish로 보정하지 않는다. 사용자가 intent ID를 조합하는 단계별 복구 endpoint는 사용하지 않는다.
 5. `flow.Root.SettleIntegrationReservation`의 scheduling release와 private workspace/provider effect 정산을 구분한다. 이 Git 전용 경로로 일반 `effect_unknown` 실행을 해제하지 않는다. 지원되는 owner 정산·재개 경로가 없으면 보존된 격리 상태에서 후속 수리 대상으로 남긴다.
 6. Source baseline, target OID/tree, C/H/M·gate/review/publication reference, scope/control/policy/Crew/profile, effect/hold, 남은 작업·budget을 checkpoint로 넘긴다. 비밀은 제외한다. Old host의 종료·lease 해제와 이관할 모든 자원의 settled 상태를 확인한 뒤에만 다음 writer가 같은 target/workspace를 사용한다.
 7. AR은 exact ref/checkpoint를 확인해 미완료 작업만 이어받는다. 이미 확인된 publication은 반복하지 않으며 AR queue mutation은 relay 소유다. AR에서 Theora로 돌아올 때도 같은 절차를 따른다. 원 M9/정규 AR 재개는 이번 마감에 포함하지 않는다.

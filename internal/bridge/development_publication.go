@@ -125,24 +125,14 @@ func (a *agentRuntime) settleDevelopmentHeadChange(ctx context.Context, q flow.E
 	return settlement.settleDevelopment(persist, a.root.flow, q, c, "")
 }
 
-// ReconcileDevelopment uses the durable intent after restart, without reissuing
-// the model, staging objects, or restoring mutation capability.
-func (a *agentRuntime) ReconcileDevelopment(ctx context.Context, project flow.ProjectKey, identity string, target studio.IntegrationGitTarget) (flow.IntegrationConfirmationReceipt, error) {
-	ctx, done, err := a.begin(ctx)
-	if err != nil {
-		return flow.IntegrationConfirmationReceipt{}, err
-	}
-	defer done()
-	intent, err := a.root.flow.QueryIntegrationIntent(ctx, project, identity)
-	if err != nil {
-		return flow.IntegrationConfirmationReceipt{}, err
-	}
-	return a.confirmDevelopment(ctx, intent, target)
-}
-
 func (a *agentRuntime) confirmDevelopment(ctx context.Context, intent flow.IntegrationIntent, target studio.IntegrationGitTarget) (flow.IntegrationConfirmationReceipt, error) {
 	evidence, err := ReconcileIntegrationIntent(ctx, intent, target)
 	if err != nil {
+		// A successfully observed different direct ref is an owner wait. Missing
+		// or invalid targets, tree evidence and persistence errors remain errors.
+		if evidence.ObservedHead != "" && evidence.ObservedHead != intent.Candidate.Binding.Commit && evidence.EffectState == "unknown" {
+			err = errors.Join(flow.ErrIntegrationReconciliationRequired, err)
+		}
 		return flow.IntegrationConfirmationReceipt{}, err
 	}
 	command, err := IntegrationConfirmationCommand("development-confirm-"+intent.Identity, intent, evidence)

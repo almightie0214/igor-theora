@@ -36,7 +36,7 @@ func TestDevelopmentWorkspaceRecoveryRejectsReceiptedBrokenIndex(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.recoverWorkspace(ctx, sessionWorkspaceRecoveryCommand{Project: q.Project, Run: q.RunID}); err == nil {
+			if err = reconcileWorkspaceFixture(ctx, s, q); err == nil {
 				t.Fatal("invalid index confirmed")
 			}
 			if _, err = s.rt.root.flow.ReadWorkspaceRecoverySource(ctx, q.Project, q.RunID); err != nil {

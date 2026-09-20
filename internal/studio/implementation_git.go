@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,15 +13,23 @@ import (
 
 func validateImplementationCheckout(ctx context.Context, r WorktreeReceipt, commit string) error {
 	head, err := worktreeCommand(ctx, r.Path, "rev-parse", "--verify", "HEAD")
-	if err != nil || head != commit {
-		return errors.New("implementation commit is not the owned HEAD")
+	if err != nil {
+		return err
+	}
+	if head != commit {
+		return fmt.Errorf("implementation commit is not the owned HEAD: %w", ErrConflict)
 	}
 	shallow, err := worktreeCommand(ctx, r.Path, "rev-parse", "--is-shallow-repository")
-	if err != nil || shallow != "false" {
-		return errors.New("implementation requires complete local Git history")
+	if err != nil {
+		return err
 	}
-	if _, err = os.Stat(filepath.Join(r.CommonDir, "objects", "info", "alternates")); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("implementation cannot retain externally owned alternate objects")
+	if shallow != "false" {
+		return fmt.Errorf("implementation requires complete local Git history: %w", ErrConflict)
+	}
+	if _, err = os.Stat(filepath.Join(r.CommonDir, "objects", "info", "alternates")); err == nil {
+		return fmt.Errorf("implementation cannot retain externally owned alternate objects: %w", ErrConflict)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	// Hidden index flags can make status report clean while tracked bytes differ.
 	entries, err := worktreeCommand(ctx, r.Path, "ls-files", "-v", "-z")
@@ -31,7 +38,7 @@ func validateImplementationCheckout(ctx context.Context, r WorktreeReceipt, comm
 	}
 	for _, entry := range strings.Split(entries, "\x00") {
 		if entry != "" && !strings.HasPrefix(entry, "H ") {
-			return errors.New("implementation has hidden or unmerged index entries")
+			return fmt.Errorf("implementation has hidden or unmerged index entries: %w", ErrConflict)
 		}
 	}
 	status, err := worktreeCommand(ctx, r.Path, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
@@ -39,7 +46,7 @@ func validateImplementationCheckout(ctx context.Context, r WorktreeReceipt, comm
 		return err
 	}
 	if status != "" {
-		return errors.New("implementation has uncaptured staged, dirty, untracked or ignored changes")
+		return fmt.Errorf("implementation has uncaptured staged, dirty, untracked or ignored changes: %w", ErrConflict)
 	}
 	return rejectImplementationGitlinks(ctx, r.Path, commit)
 }
@@ -51,7 +58,7 @@ func rejectImplementationGitlinks(ctx context.Context, repo, commit string) erro
 	}
 	for _, entry := range strings.Split(entries, "\x00") {
 		if strings.HasPrefix(entry, "160000 ") {
-			return errors.New("implementation submodule objects require separate retention")
+			return fmt.Errorf("implementation submodule objects require separate retention: %w", ErrConflict)
 		}
 	}
 	return nil
@@ -87,34 +94,6 @@ func implementationTagPayload(tag string) ([]byte, error) {
 		return nil, errors.New("invalid implementation tag")
 	}
 	return []byte(raw), nil
-}
-
-func retainImplementation(ctx context.Context, repo string, a ImplementationArtifact) (ImplementationReference, error) {
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return ImplementationReference{}, err
-	}
-	ref := ImplementationReference{Digest: sha256.Sum256(raw)}
-	// Git owns object/ref atomicity and fsync ordering; no ad-hoc copy or DB
-	// transaction can substitute for a reachability root understood by Git GC.
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
-	cmd.Stdin = strings.NewReader(implementationTag(a, raw) + "\n")
-	out, err := runWorktreeGit(cmd)
-	if err != nil {
-		return ImplementationReference{}, fmt.Errorf("retain implementation tag: %w: %s", err, out)
-	}
-	ref.Object = strings.TrimSpace(string(out))
-	if !exactGitOID(ref.Object) {
-		return ImplementationReference{}, errors.New("invalid retained tag object")
-	}
-	if err = rejectSymbolicImplementationPin(ctx, repo, ref); err != nil {
-		return ImplementationReference{}, err
-	}
-	_, pinErr := worktreeCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", implementationRef(ref), ref.Object, strings.Repeat("0", len(ref.Object)))
-	if _, err = ReadImplementation(ctx, repo, ref); err != nil {
-		return ImplementationReference{}, errors.Join(pinErr, err)
-	}
-	return ref, nil
 }
 
 func validateImplementationArtifact(ctx context.Context, repo string, a ImplementationArtifact, tag string) error {

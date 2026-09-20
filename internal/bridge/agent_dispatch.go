@@ -112,8 +112,20 @@ func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand
 		return flow.SettleReceipt{}, err
 	}
 	defer done()
-	if err = a.reconcilePendingToolOperations(ctx, claim.Project); err != nil {
+	if err = a.reconcileExecutionOperations(ctx, claim.Project, func(_ context.Context, source flow.ExecutionOperationSource) (AgentBinding, error) {
+		if binding.ExecutorKey != source.Request.ExecutorKey {
+			return AgentBinding{}, nil
+		}
+		return binding, nil
+	}); err != nil {
 		return flow.SettleReceipt{}, err
+	}
+	if binding.Development != nil {
+		if err = a.reconcilePublications(ctx, claim.Project, func(flow.GoalID, flow.TaskID) (studio.IntegrationGitTarget, bool) {
+			return binding.Development.IntegrationGitTarget, true
+		}); err != nil {
+			return flow.SettleReceipt{}, err
+		}
 	}
 	receipt, err := a.root.flow.Claim(ctx, claim)
 	if err != nil {

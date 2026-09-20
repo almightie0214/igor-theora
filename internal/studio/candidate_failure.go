@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -73,28 +73,6 @@ func (e *preparationGitError) Error() string {
 	return fmt.Sprintf("candidate %s: %v", e.evidence.Operation, e.cause)
 }
 func (e *preparationGitError) Unwrap() error { return e.cause }
-
-func preparationCommand(ctx context.Context, repo string, args ...string) (string, error) {
-	e, err := runPreparationGit(newWorktreeGitCommand(ctx, repo, args...), args[0])
-	if err != nil {
-		return "", &preparationGitError{evidence: e, cause: err}
-	}
-	return strings.TrimSpace(string(e.Stdout)), nil
-}
-
-func runPreparationGit(cmd *exec.Cmd, operation string) (PreparationGitEvidence, error) {
-	e := PreparationGitEvidence{Operation: operation, Args: append([]string(nil), cmd.Args[1:]...), ExitCode: -1}
-	var out, diagnostic bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &diagnostic
-	err := cmd.Run()
-	e.Stdout, e.Stderr = out.Bytes(), diagnostic.Bytes()
-	e.Started = cmd.Process != nil
-	if cmd.ProcessState != nil {
-		e.ExitCode = cmd.ProcessState.ExitCode()
-		e.Completed = e.ExitCode >= 0
-	}
-	return e, err
-}
 
 // Only Git's documented exit 1 AND a complete machine-readable conflict result
 // count as a business conflict. Cancellation, malformed output and other exits
@@ -165,7 +143,7 @@ func parseConflictMessages(fields [][]byte) ([]ConflictMessage, error) {
 	return messages, nil
 }
 
-func recordPreparationFailure(ctx context.Context, c CandidateCommand, r WorktreeReceipt, a CandidateArtifact, implementation ImplementationArtifact, cause error, slot string) error {
+func recordPreparationFailure(ctx context.Context, c CandidateCommand, r WorktreeReceipt, a CandidateArtifact, implementation ImplementationArtifact, cause error, slot string, lease WorktreeLeasePort) error {
 	e := PreparationFailureEvidence{Kind: "operational_failure", Effect: "quarantined", Diagnostic: cause.Error(), IntegrationBranchRef: c.IntegrationBranchRef, Head: c.Workspace.BaseCommit, ImplementationCommit: implementation.Commit, Implementation: c.Implementation, Preparation: candidateProvenance(r), Workspace: r, MergeBases: a.MergeBases, Strategy: c.Strategy, GitVersion: a.GitVersion}
 	var gitErr *preparationGitError
 	if errors.As(cause, &gitErr) {
@@ -174,9 +152,15 @@ func recordPreparationFailure(ctx context.Context, c CandidateCommand, r Worktre
 			e.Kind, e.ConflictTree, e.Conflicts, e.Messages = "integration_conflict", gitErr.conflictTree, gitErr.conflicts, gitErr.messages
 		}
 	}
-	// Retention after cancellation must not dispatch another merge. Use a bounded
-	// local-only context to seal diagnostics; failure leaves the intent quarantined.
-	ref, err := retainPreparationFailure(ctx, r.GitRepository, slot, e)
+	// Diagnostic retention is still an effect. Cancellation or revoked authority
+	// cannot start another Git child, even when the failed child already exited.
+	if err := validateGitOwnerStep(ctx, gitOwnerStep{Worktree: r, Slot: slot, Name: "prepare-failure"}, lease); err != nil {
+		return errors.Join(cause, err)
+	}
+	if err := writeCandidateRecord(filepath.Join(slot, "failure-evidence.json"), e); err != nil {
+		return errors.Join(cause, err)
+	}
+	ref, err := retainPreparationFailure(ctx, slot, e, lease)
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("retain preparation failure: %w", err))
 	}

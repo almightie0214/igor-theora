@@ -94,6 +94,9 @@ func completeDevelopmentSubmission(c flow.SettleCommand, q flow.ExecutionRequest
 }
 
 func (a *agentRuntime) developmentWorkspace(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (studio.WorktreeReceipt, error) {
+	if receipt, found, err := a.replayWorkspaceOperation(ctx, q, b); found || err != nil {
+		return receipt, err
+	}
 	var workspace studio.WorktreeReceipt
 	err := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "workspace", func() (bool, error) {
 		var err error

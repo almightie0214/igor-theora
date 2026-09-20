@@ -4,11 +4,13 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func TestDevelopmentHeadChangeRepreparesActualTarget(t *testing.T) {
@@ -46,7 +48,8 @@ func TestDevelopmentHeadChangeRepreparesActualTarget(t *testing.T) {
 	assertDevelopmentPublished(t, rt, repo, base, target, next)
 }
 
-func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
+func pendingPublicationFixture(t *testing.T) (*bridgeRuntime, AgentBinding, flow.IntegrationAdmission, studio.CandidateArtifact, string) {
+	t.Helper()
 	rt, b := developmentRuntimeFixture(t)
 	repo, base, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
@@ -71,6 +74,16 @@ func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rt, b, admission, candidate, base
+}
+
+func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
+	rt, b, admission, candidate, base := pendingPublicationFixture(t)
+	ctx := t.Context()
+	repo, target := b.Development.GitRepository, b.Development.IntegrationGitTarget
+	q := admission.Intent.Request
+	command := flow.AdmitIntegrationCommand{Request: q, CommandID: "lost-publish", Candidate: admission.Intent.Candidate}
+	var err error
 	if _, err = PublishAdmittedIntegration(ctx, &admission, repo, target); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +109,15 @@ func TestDevelopmentLostPublishResponseReconcilesAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if _, err = reopened.agents.ReconcileDevelopment(ctx, "project", admission.Intent.Identity, target); err != nil {
-		t.Fatal(err)
+	// Ordinary dispatch confirms publication before asking Flow for more work.
+	// This completed Goal has no next claim, so ErrConflict is expected.
+	_, err = reopened.agents.DispatchNext(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "publication-after-reopen"}, b)
+	if !errors.Is(err, studio.ErrConflict) {
+		t.Fatal("ordinary dispatch failed before publication reconciliation", err)
 	}
 	assertDevelopmentPublished(t, reopened, repo, base, target, candidate)
+	detail, err := reopened.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.RunID)
+	if err != nil || detail.Run.SlotState != "quarantined" {
+		t.Fatal("ref confirmation discarded unproven private workspace protection", detail, err)
+	}
 }

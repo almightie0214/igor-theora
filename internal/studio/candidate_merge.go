@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, implementation ImplementationArtifact) (CandidateArtifact, error) {
+func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, implementation ImplementationArtifact, slot string, lease WorktreeLeasePort) (CandidateArtifact, error) {
 	a := CandidateArtifact{IntegrationBranchRef: c.IntegrationBranchRef, Head: c.Workspace.BaseCommit, Implementation: c.Implementation, Strategy: c.Strategy, Preparation: candidateProvenance(r)}
 	a.IntegrationGitTarget, a.SourceGitRepository = c.IntegrationGitTarget, c.Workspace.GitRepository
 	identity, err := validateIntegrationSource(ctx, c.Workspace.GitRepository, c.IntegrationGitTarget)
@@ -38,15 +38,16 @@ func mergeCandidate(ctx context.Context, c CandidateCommand, r WorktreeReceipt, 
 	case "fast_forward":
 		a.Commit = implementation.Commit
 	case "merge":
-		a.Commit, err = createCandidateMerge(ctx, r.Path, a.Head, implementation.Commit)
+		a.Commit, err = createCandidateMerge(ctx, r, slot, a.Head, implementation.Commit, lease)
 		if err != nil {
 			return a, err
 		}
 	}
 	// Only the allocated private branch advances. Git materializes the exact tree;
 	// no file copying, target checkout reset, merge hook, or automatic commit runs.
-	if _, err = preparationCommand(ctx, r.Path, "-c", "merge.autoStash=false", "merge", "--ff-only", "--no-edit", "--no-autostash", "--", a.Commit); err != nil {
-		return a, err
+	step := gitOwnerStep{Worktree: r, Slot: slot, Name: "prepare-materialize", Repository: r.Path, Args: []string{"-c", "merge.autoStash=false", "merge", "--ff-only", "--no-edit", "--no-autostash", "--", a.Commit}}
+	if evidence, runErr := runGitOwnerStep(ctx, step, lease); runErr != nil {
+		return a, &preparationGitError{evidence: evidence, cause: runErr}
 	}
 	if err = validateImplementationCheckout(ctx, r, a.Commit); err != nil {
 		return a, err
@@ -100,21 +101,20 @@ func rejectCandidateInfoAttributes(ctx context.Context, repo string) error {
 	return nil
 }
 
-func createCandidateMerge(ctx context.Context, repo, head, commit string) (string, error) {
+func createCandidateMerge(ctx context.Context, r WorktreeReceipt, slot, head, commit string, lease WorktreeLeasePort) (string, error) {
 	// Empty core.attributesFile disables configured and default user attributes;
 	// GIT_ATTR_NOSYSTEM disables installation attributes. Tracked .gitattributes
 	// still participate in Git semantics and are retained with H/C.
-	merge := newWorktreeGitCommand(ctx, repo, "-c", "core.attributesFile=", "-c", "merge.renames=true", "-c", "merge.renameLimit=0", "-c", "merge.directoryRenames=conflict", "-c", "merge.renormalize=false", "merge-tree", "--write-tree", "-z", "-Xfind-renames=50%", "-Xno-renormalize", head, commit)
-	merge.Env = append(merge.Env, "GIT_ATTR_NOSYSTEM=1")
-	evidence, runErr := runPreparationGit(merge, "merge-tree")
+	step := gitOwnerStep{Worktree: r, Slot: slot, Name: "prepare-merge-tree", Repository: r.Path, Environment: []string{"GIT_ATTR_NOSYSTEM=1"}, Args: []string{"-c", "core.attributesFile=", "-c", "merge.renames=true", "-c", "merge.renameLimit=0", "-c", "merge.directoryRenames=conflict", "-c", "merge.renormalize=false", "merge-tree", "--write-tree", "-z", "-Xfind-renames=50%", "-Xno-renormalize", head, commit}}
+	evidence, runErr := runGitOwnerStep(ctx, step, lease)
+	evidence.Operation = "merge-tree"
 	tree, err := parseCandidateMerge(evidence, runErr, ctx.Err() != nil)
 	if err != nil {
 		return "", err
 	}
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", head, "-p", commit)
-	cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
-	cmd.Stdin = strings.NewReader("Studio integration candidate\n")
-	evidence, err = runPreparationGit(cmd, "commit-tree")
+	step.Name, step.Args = "prepare-commit", []string{"-c", "core.fsync=loose-object", "-c", "core.fsyncMethod=fsync", "commit-tree", tree, "-p", head, "-p", commit, "-m", "Studio integration candidate"}
+	step.Environment = []string{"GIT_AUTHOR_NAME=Studio", "GIT_AUTHOR_EMAIL=studio@localhost", "GIT_COMMITTER_NAME=Studio", "GIT_COMMITTER_EMAIL=studio@localhost", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000"}
+	evidence, err = runGitOwnerStep(ctx, step, lease)
 	if err != nil {
 		return "", &preparationGitError{evidence: evidence, cause: err}
 	}

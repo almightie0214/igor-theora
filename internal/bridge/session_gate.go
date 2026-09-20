@@ -32,6 +32,16 @@ type sessionGateScope struct {
 
 func (s *developmentSession) bindGate(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (AgentBinding, error) {
 	b := node.binding
+	if q.ResumeExisting {
+		observed, found, err := s.rt.agents.replayGateOperation(ctx, q, b)
+		if err != nil {
+			return b, err
+		}
+		if found {
+			b.Development.Gate = observed.Receipt.Command
+			return b, nil
+		}
+	}
 	// Gate needs a process principal, but never opens a model admission.
 	if b.Crew.Agent == "" {
 		current, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))

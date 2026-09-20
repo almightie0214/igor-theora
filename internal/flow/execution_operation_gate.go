@@ -4,35 +4,102 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
 )
 
-// The existing Gate owner confirmation is the only authority to reconcile an
-// interrupted Gate operation. Unrelated held effects are never inferred ended
-// from a Gate process receipt. The update and slot release share its transaction.
-func confirmGateExecutionOperation(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	rows, err := tx.QueryContext(ctx, `SELECT operation_id,claim FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`, q.Project, q.RunID)
+// Interpret separately accepted owner evidence without changing the original
+// unknown result. A Gate receipt covers only its exact stopped source and never
+// overrides a sibling operation or unresolved model invocation.
+func executionRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, digest []byte) (bool, error) {
+	confirmed, err := workspaceRecoveryConfirmed(ctx, tx, project, run, digest)
+	if err != nil || confirmed {
+		return confirmed, err
+	}
+	confirmed, err = operationResultEffectsConfirmed(ctx, tx, project, run, digest)
+	if err != nil || confirmed {
+		return confirmed, err
+	}
+	return gateOperationRecoveryConfirmed(ctx, tx, project, run, digest)
+}
+
+func gateOperationRecoveryConfirmed(ctx context.Context, tx *sql.Tx, project ProjectKey, run string, digest []byte) (bool, error) {
+	var raw, receipt []byte
+	err := tx.QueryRowContext(ctx, `SELECT current_claim,receipt_digest FROM flow_execution_operation_confirmations WHERE project=? AND run_id=? AND operation_id='gate'`, project, run).Scan(&raw, &receipt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	for rows.Next() {
-		var id string
-		var raw []byte
-		if err = rows.Scan(&id, &raw); err != nil {
-			break
-		}
-		if id != "gate" || !bytes.Equal(raw, canonicalJSON(q)) {
-			err = ErrIntegrationReconciliationRequired
-			break
-		}
+	var c ConfirmExecutionOperationCommand
+	if json.Unmarshal(raw, &c) != nil || c.Source == nil {
+		return false, nil
 	}
-	readErr := rows.Err()
-	rows.Close()
+	source, err := readExecutionOperationSource(ctx, tx, project, run, "gate")
 	if err != nil {
-		return err
+		return false, err
 	}
-	if readErr != nil {
-		return readErr
+	if !matchesGateOperationConfirmation(c, source, digest, receipt) {
+		return false, nil
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='gate' AND state!='settled'`, q.Project, q.RunID)
-	return err
+	err = ownerGateEffectsSettled(ctx, tx, source.Request)
+	if errors.Is(err, ErrIntegrationReconciliationRequired) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func matchesGateOperationConfirmation(c ConfirmExecutionOperationCommand, source ExecutionOperationSource, digest, receipt []byte) bool {
+	if c.Project != source.Request.Project || c.RunID != source.Request.RunID || c.Operation.ID != "gate" || c.Operation.Key != source.Operation.Key || c.Receipt == [32]byte{} || !equalDigest(receipt, c.Receipt) {
+		return false
+	}
+	if source.Stage != DevelopmentGate || source.Operation.State != "settled" || source.RunState != "suspended" || c.Source.RunState != source.RunState {
+		return false
+	}
+	return equalDigest(digest, source.ResultDigest) && c.Source.ResultDigest == source.ResultDigest && bytes.Equal(c.Source.Result, source.Result) && reflect.DeepEqual(c.Source.Request, source.Request)
+}
+
+func validateRecoveredGateRepair(source ExecutionOperationSource, receipt [32]byte, result SettleCommand) error {
+	report := parkedGateReport(source.Stage, result)
+	if report == nil || report.Binding.Gate.Digest != receipt || result.Reason != "gate_repair_required" || result.RemainingWork != GateRepairRequired || result.Outcome != "" {
+		return ErrInvalidResult
+	}
+	return validateSettlement(result, source.Material.Node)
+}
+
+// Recovered business evidence follows the same correction planner as a normally
+// delivered Gate result. Only the planner's source observation is projected as
+// running; the stopped Run and its original result remain immutable.
+func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment NodeID, capacity int) (*GoalBundle, *DevelopmentExpansionApplication, error) {
+	if result.Outcome != string(DevelopmentGateViolation) {
+		return nil, nil, nil
+	}
+	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range snapshot.Nodes {
+		if snapshot.Nodes[i].ID == q.Node {
+			snapshot.Nodes[i].State = NodeRunning
+		}
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: result})
+	if err != nil {
+		return nil, nil, fmt.Errorf("plan recovered Gate correction: %w", err)
+	}
+	if err := validateDevelopmentReplacementBindings(graph, plan); err != nil {
+		return nil, nil, err
+	}
+	application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+	if err != nil {
+		return nil, nil, fmt.Errorf("bind recovered Gate correction: %w", err)
+	}
+	next, err := buildDevelopmentRevision(bundle, graph, q.Task, application, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build recovered Gate correction: %w", err)
+	}
+	return &next, &application, err
 }

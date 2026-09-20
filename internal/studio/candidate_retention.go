@@ -32,35 +32,6 @@ func rejectSymbolicCandidatePin(ctx context.Context, repo string, ref CandidateR
 	return fmt.Errorf("inspect candidate retention ref: %w: %s", err, out)
 }
 
-// Retention is create-only and indefinite, like implementation retention. M keeps
-// H/C and their merge bases reachable; the implementation's own pin retains its
-// provenance tag. No release API or published ref mutation is exposed.
-func retainCandidate(ctx context.Context, repo string, a CandidateArtifact) (CandidateReference, error) {
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return CandidateReference{}, err
-	}
-	ref := CandidateReference{Digest: sha256.Sum256(raw)}
-	cmd := newWorktreeGitCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "mktag")
-	cmd.Stdin = strings.NewReader(candidateTag(a, raw) + "\n")
-	out, err := runWorktreeGit(cmd)
-	if err != nil {
-		return CandidateReference{}, fmt.Errorf("retain candidate tag: %w: %s", err, out)
-	}
-	ref.Object = strings.TrimSpace(string(out))
-	if !exactGitOID(ref.Object) {
-		return CandidateReference{}, errors.New("invalid candidate tag object")
-	}
-	if err = rejectSymbolicCandidatePin(ctx, repo, ref); err != nil {
-		return CandidateReference{}, err
-	}
-	_, pinErr := worktreeCommand(ctx, repo, "-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync", "update-ref", "--no-deref", candidateRef(ref), ref.Object, strings.Repeat("0", len(ref.Object)))
-	if _, err = ReadCandidate(ctx, repo, ref); err != nil {
-		return CandidateReference{}, errors.Join(pinErr, err)
-	}
-	return ref, nil
-}
-
 // ReadCandidate needs only the approved repository and content-addressed reference,
 // not a live checkout or Store. It verifies canonical metadata and exact Git graph.
 func ReadCandidate(ctx context.Context, repo string, ref CandidateReference) (CandidateArtifact, error) {

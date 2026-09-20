@@ -57,6 +57,10 @@ func ReadWorktreeIntent(ctx context.Context, repo, root string, origin WorktreeO
 func RecoverWorktreeAllocation(ctx context.Context, intent WorktreeReceipt, port WorktreeLeasePort) (WorktreeReceipt, error) {
 	worktreeRecovery.Lock()
 	defer worktreeRecovery.Unlock()
+	return recoverWorktreeAllocation(ctx, intent, port)
+}
+
+func recoverWorktreeAllocation(ctx context.Context, intent WorktreeReceipt, port WorktreeLeasePort) (WorktreeReceipt, error) {
 	r, err := ReadWorktreeIntent(ctx, intent.GitRepository, filepath.Dir(filepath.Dir(intent.Path)), intent.Origin)
 	if err != nil || r != intent {
 		return WorktreeReceipt{}, errors.Join(ErrConflict, err)
@@ -78,7 +82,7 @@ func RecoverWorktreeAllocation(ctx context.Context, intent WorktreeReceipt, port
 		return WorktreeReceipt{}, err
 	}
 	if _, err = os.Lstat(r.Path); errors.Is(err, os.ErrNotExist) {
-		if err = completeUnregisteredWorktree(ctx, r); err != nil {
+		if err = completeUnregisteredWorktree(ctx, r, port); err != nil {
 			return WorktreeReceipt{}, err
 		}
 	} else if err != nil {
@@ -118,7 +122,7 @@ func ValidateWorktreeAllocation(ctx context.Context, r WorktreeReceipt) error {
 	return err
 }
 
-func completeUnregisteredWorktree(ctx context.Context, r WorktreeReceipt) error {
+func completeUnregisteredWorktree(ctx context.Context, r WorktreeReceipt, port WorktreeLeasePort) error {
 	path, err := worktreeAddPath(r)
 	if err != nil {
 		return err
@@ -147,6 +151,9 @@ func completeUnregisteredWorktree(ctx context.Context, r WorktreeReceipt) error 
 			return ErrConflict
 		}
 		args = append(args, "--", path, strings.TrimPrefix(r.WorktreeBranchRef, "refs/heads/"))
+	}
+	if err = port.Validate(ctx, r.Origin, r.Path); err != nil {
+		return err
 	}
 	_, err = worktreeCommand(ctx, r.GitRepository, args...)
 	return err

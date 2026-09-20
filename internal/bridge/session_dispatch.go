@@ -59,7 +59,10 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 	if capacity <= 0 {
 		return nil, 0, nil
 	}
-	if err := s.rt.agents.reconcilePendingToolOperations(ctx, s.config.API.Project); err != nil {
+	if err := s.rt.agents.reconcileExecutionOperations(ctx, s.config.API.Project, s.operationBinding); err != nil {
+		return nil, 0, err
+	}
+	if err := s.rt.agents.reconcilePublications(ctx, s.config.API.Project, s.integrationTarget); err != nil {
 		return nil, 0, err
 	}
 	material, err := s.material(ctx)

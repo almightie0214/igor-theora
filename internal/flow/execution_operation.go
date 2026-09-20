@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -49,6 +50,32 @@ func (r Root) ReserveExecutionOperation(ctx context.Context, q ExecutionRequest,
 		return err
 	})
 	return acquired && err == nil, err
+}
+
+// ValidateExecutionOperation requires the exact current claim and active effect
+// reservation. A dormant repository OperationKey cannot authorize Git metadata
+// access. Studio releases this read transaction before performing its effect.
+func (r Root) ValidateExecutionOperation(ctx context.Context, q ExecutionRequest, id, key string) error {
+	if r.store == nil {
+		return ErrRuntimeUnavailable
+	}
+	return r.store.write(ctx, func(tx *sql.Tx) error {
+		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+			return err
+		}
+		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
+			return err
+		}
+		var raw []byte
+		var effect, state string
+		if err := tx.QueryRowContext(ctx, `SELECT claim,effect_key,state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, id).Scan(&raw, &effect, &state); err != nil {
+			return err
+		}
+		if state != "active" || effect != key || !bytes.Equal(raw, canonicalJSON(q)) {
+			return ErrOperationProtected
+		}
+		return validateResourceCoverage(q.Resources, ExecutionResources{OperationKeys: []string{key}})
+	})
 }
 
 func executionOperationAvailable(ctx context.Context, tx *sql.Tx, q ExecutionRequest, key string) (bool, error) {

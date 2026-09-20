@@ -12,6 +12,12 @@ import (
 )
 
 func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {
+	if evidence, found, err := a.replayPreparationOperation(ctx, q, b); found || err != nil {
+		if err != nil {
+			return flow.SettleCommand{}, err
+		}
+		return flow.CompleteDevelopmentPrepareResult(agentResultCommand(q), q, evidence)
+	}
 	d := b.Development
 	if q.Integration == nil || !q.Integration.Reserved || q.Integration.IntegrationGitTargetKey != d.IntegrationGitTarget.RepositoryRefKey {
 		return flow.SettleCommand{}, flow.ErrInvalidResult
@@ -45,7 +51,7 @@ func (a *agentRuntime) developmentPrepare(ctx context.Context, q flow.ExecutionR
 	return flow.CompleteDevelopmentPrepareResult(agentResultCommand(q), q, evidence)
 }
 
-func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.ExecutionRequest, _ AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
+func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (flow.SettleCommand, error) {
 	var submission studio.ImplementationSubmission
 	if err := developmentInput(material, "submission", &submission); err != nil {
 		return flow.SettleCommand{}, err
@@ -53,12 +59,6 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if q.Handoff == nil || q.Handoff.SourceRun != submission.NodeRun || q.Handoff.SubmissionDigest != material.Inputs["submission"].Digest {
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
-	lease := studio.WorktreeLeasePort{Validate: func(ctx context.Context, origin studio.WorktreeOrigin, path string) error {
-		if origin.Project != submission.Project || origin.Goal != submission.Goal || origin.Task != submission.Task || origin.Node != submission.WorkspaceNode || origin.RunID != submission.WorkspaceNodeRun || origin.Epoch != submission.WorkspaceEpoch {
-			return studio.ErrConflict
-		}
-		return a.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{path}})
-	}}
 	finalization := studio.ImplementationFinalization{Node: string(q.Node), RunID: q.RunID, Epoch: q.Epoch}
 	receipt, found, err := a.store.ReplayImplementationFinalization(ctx, submission, finalization)
 	if err != nil {
@@ -67,15 +67,23 @@ func (a *agentRuntime) developmentFinalize(ctx context.Context, q flow.Execution
 	if found {
 		return completeDevelopmentFinalizationResult(agentResultCommand(q), q, material, submission, receipt.Reference)
 	}
-	manifest, workspace, err := a.store.OpenImplementationSubmission(ctx, submission, lease)
+	workspace, err := a.finalizationWorkspace(ctx, submission, b.Development.GitRepository)
 	if err != nil {
-		return finalizationInputChanged(q, err), nil
+		return flow.SettleCommand{}, err
 	}
+	lease := a.finalizationLease(q, material, b, workspace)
 	started := time.Now()
 	var ref studio.ImplementationReference
-	err = a.withDevelopmentEffect(ctx, q, workspace.GitRepository, "finalize", func() (bool, error) {
+	err = a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "finalize", func() (bool, error) {
 		if _, beginErr := a.store.BeginImplementationFinalization(ctx, submission, finalization); beginErr != nil {
 			return false, beginErr
+		}
+		manifest, checkedWorkspace, openErr := a.store.OpenImplementationSubmission(ctx, submission, lease)
+		if openErr != nil {
+			return false, openErr
+		}
+		if checkedWorkspace != workspace {
+			return false, studio.ErrConflict
 		}
 		var captureErr error
 		ref, captureErr = a.captureFinalizedImplementation(ctx, submission, finalization, manifest, workspace, lease)
@@ -98,14 +106,6 @@ func completeDevelopmentFinalizationResult(base flow.SettleCommand, q flow.Execu
 		SubmissionDigest: submission.SubmissionDigest,
 	}
 	return flow.CompleteDevelopmentFinalizationResult(base, q, material.Node, evidence)
-}
-
-func finalizationInputChanged(q flow.ExecutionRequest, cause error) flow.SettleCommand {
-	c := agentResultCommand(q)
-	c.Class, c.EffectState = "retryable_failure", "settled"
-	c.Reason = "finalization_input_changed"
-	c.RemainingWork = "re-observe the protected workspace before finalization: " + cause.Error()
-	return c
 }
 
 func (a *agentRuntime) captureFinalizedImplementation(ctx context.Context, submission studio.ImplementationSubmission, finalization studio.ImplementationFinalization, manifest studio.RunManifest, workspace studio.WorktreeReceipt, lease studio.WorktreeLeasePort) (studio.ImplementationReference, error) {
@@ -147,6 +147,12 @@ func elapsedMilliseconds(start time.Time) uint64 {
 }
 
 func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {
+	if observed, found, err := a.replayGateOperation(ctx, q, b); found || err != nil {
+		if err != nil {
+			return flow.SettleCommand{}, err
+		}
+		return developmentGateResult(q, b, observed.Reference, *observed.Receipt)
+	}
 	var prepared PreparationArtifact
 	if err := developmentInput(m, "preparation", &prepared); err != nil {
 		return flow.SettleCommand{}, err
@@ -169,6 +175,7 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		if errors.As(err, &notStarted) {
 			c := agentResultCommand(q)
 			c.Class, c.EffectState, c.RemainingWork = "parked", "settled", "structural gate did not start: "+err.Error()
+			c.Reason = "gate_not_started"
 			return c, err
 		}
 		return flow.SettleCommand{}, err
@@ -177,6 +184,11 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
+	return developmentGateResult(q, b, ref, gate)
+}
+
+func developmentGateResult(q flow.ExecutionRequest, b AgentBinding, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
+	var err error
 	if gate.Outcome == studio.StructuralGateOperationalFailure {
 		c := agentResultCommand(q)
 		c.Class, c.EffectState = "effect_unknown", "unknown"

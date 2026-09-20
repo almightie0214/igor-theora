@@ -20,7 +20,9 @@ import (
 )
 
 func productPipelineFixture(t *testing.T, assess ...func(budgetplan.Request) budgetplan.Assessment) *sessionFixture {
-	return newProductPipelineFixture(t, false, assess)
+	// Project coding always derives a process-scoped admission. Provision that
+	// capability in the ordinary product fixture; denial fixtures remain explicit.
+	return newProductPipelineFixture(t, true, assess)
 }
 
 func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetplan.Request) budgetplan.Assessment, configure ...func(*LocalAPIConfig)) *sessionFixture {
@@ -123,12 +125,19 @@ func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing
 
 func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, gateCount ...int) {
 	t.Helper()
+	completed := false
+	defer func() {
+		if !completed {
+			logProductCompletionDiagnostics(t, f, bundle)
+		}
+	}()
 	wantGates := 1
 	if len(gateCount) != 0 {
 		wantGates = gateCount[0]
 	}
 	deadline := time.Now().Add(3 * time.Minute)
 	approved := map[string]bool{}
+	lastProgress := ""
 	for time.Now().Before(deadline) {
 		var gates []sessionGate
 		f.api(t, "/api/development/gates", localQuery{Project: "project"}, &gates)
@@ -144,6 +153,17 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 		}
 		var state flow.RuntimeQuery
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
+		progress, err := json.Marshal(struct {
+			Tasks map[flow.TaskID]flow.TaskState
+			Nodes map[flow.NodeID]flow.NodeRuntimeEvidence
+		}{state.Tasks, state.Nodes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(progress) != lastProgress {
+			t.Logf("product workflow progress: %s", progress)
+			lastProgress = string(progress)
+		}
 		if state.Tasks[bundle.Tasks[0].ID] == flow.TaskSucceeded {
 			var exactGateApprovals int
 			if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_process_approvals WHERE json_extract(payload,'$.Binding.Kind')='gate' AND json_extract(payload,'$.Binding.Task')=?`, string(bundle.Tasks[0].ID)).Scan(&exactGateApprovals); err != nil || exactGateApprovals != wantGates {
@@ -152,6 +172,7 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 			if os.Getenv("THEORA_UI_ACCEPTANCE") == "1" {
 				acceptanceBrowser(t, f.server, f.token, map[string]any{"phase": "product-complete"})
 			}
+			completed = true
 			t.Log("ordinary authored Task -> production project execution -> structural Gate -> independent Review -> confirmed local publication")
 			return
 		}
@@ -166,9 +187,68 @@ func waitProductCompletion(t *testing.T, f *sessionFixture, bundle flow.GoalBund
 	t.Fatal("product pipeline did not finish")
 }
 
+// These are bounded reads of owner evidence. Diagnostics do not settle calls,
+// change the wait deadline or treat model activity as workflow completion.
+func logProductCompletionDiagnostics(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	t.Logf("product session: %+v", f.server.development.observe())
+	state, err := f.server.runtime.root.flow.QueryRuntime(ctx, bundle.Project, bundle.ID)
+	if err != nil {
+		t.Logf("product Flow diagnostics: %v", err)
+	} else {
+		t.Logf("product Flow: goal=%s tasks=%+v nodes=%+v frontier=%+v", state.Goal, state.Tasks, state.Nodes, state.Frontier)
+	}
+	history, err := f.server.runtime.agents.store.QueryExecution(ctx, string(bundle.Project), 0, 10)
+	if err != nil {
+		t.Logf("product Studio diagnostics: %v", err)
+		return
+	}
+	for _, run := range history.Runs {
+		if run.Goal != string(bundle.ID) {
+			continue
+		}
+		t.Logf("product Studio: node=%s node_run=%s agent_run=%s loop=%+v budget=%+v dispatch_errors=%+v", run.Node, run.NodeRun, run.ID, run.Loop, run.Budget, run.Diagnostics)
+		var calls, tools, processes, rejected int
+		var step uint64
+		err := f.server.runtime.database.QueryRowContext(ctx, `SELECT
+		 (SELECT count(*) FROM studio_http_intents WHERE run_id=?),
+		 (SELECT count(*) FROM studio_tool_calls WHERE run_id=?),
+		 (SELECT count(*) FROM studio_process_calls WHERE run_id=?),
+		 (SELECT count(*) FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.kind='submission_processing'),
+		 (SELECT COALESCE(MAX(step),0) FROM studio_progress WHERE run_id=?)`, run.ID, run.ID, run.ID, run.ID, run.ID).Scan(&calls, &tools, &processes, &rejected, &step)
+		t.Logf("product receipts: agent_run=%s model_intents=%d tools=%d processes=%d rejected_submissions=%d latest_step=%d error=%v", run.ID, calls, tools, processes, rejected, step, err)
+		after := uint64(0)
+		if step > 3 {
+			after = step - 3
+		}
+		checkpoints, err := f.server.runtime.agents.store.QueryRunCheckpoints(ctx, run.Lane, run.ID, &after, 3)
+		t.Logf("product latest checkpoints: %+v error=%v", checkpoints, err)
+		if rejected > 0 {
+			var raw []byte
+			err := f.server.runtime.database.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i USING(dispatch) WHERE i.run_id=? AND r.kind='submission_processing' ORDER BY i.rowid DESC LIMIT 1`, run.ID).Scan(&raw)
+			t.Logf("product latest submission processing: %s error=%v", raw, err)
+		}
+	}
+}
+
 func assertProductNodeState(t *testing.T, f *sessionFixture, state flow.RuntimeQuery) {
 	t.Helper()
+	retired := map[flow.NodeID]bool{}
+	for _, task := range state.Snapshot.Bundle.Tasks {
+		if task.Graph.Development != nil {
+			for _, binding := range task.Graph.Development.Nodes {
+				retired[binding.ID] = binding.Retired
+			}
+		}
+	}
 	for node, runtime := range state.Nodes {
+		// Owner continuation preserves stopped history. Only the current path
+		// can block completion; recovery tests separately verify old receipts.
+		if retired[node] {
+			continue
+		}
 		nodeState := state.Snapshot.Nodes[node].State
 		if nodeState != flow.NodeFailed && (nodeState != flow.NodeParked || runtime.RunState != "suspended") {
 			continue

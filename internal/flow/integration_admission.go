@@ -153,8 +153,12 @@ func validateIntegrationProducers(ctx context.Context, tx *sql.Tx, q ExecutionRe
 		if err != nil {
 			return err
 		}
+		raw, accepted, err := operationProducerResult(ctx, tx, q.Project, artifact.Binding.ProducerRun, state, raw)
+		if err != nil {
+			return err
+		}
 		b, ok := developmentBinding(task.Graph, node)
-		if !ok || b.Retired || b.Stage != stage.stage || !integrationOwnsStage(*q.Integration, q.Project, task, b) || graph != q.ExecutionGraph.ID || state != "succeeded" {
+		if !ok || b.Retired || b.Stage != stage.stage || !integrationOwnsStage(*q.Integration, q.Project, task, b) || graph != q.ExecutionGraph.ID || !accepted {
 			return ErrInvalidResult
 		}
 		if err := validateIntegrationProducerResult(raw, fixed, stage.stage, stage.outcome, inputs); err != nil {
