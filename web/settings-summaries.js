@@ -6,10 +6,10 @@ export function mountRoleCards(root, change, action) {
   const cards = document.createElement('div');
   cards.className = 'role-cards';
   const fields = [['Provider', '프로바이더'], ['Model', '모델'], ['Effort', '추론'], ['Tier', '속도']];
-  for (const [id, label] of roles) {
+  for (const [id, label, description] of roles) {
     const card = document.createElement('section');
     card.className = 'role-card'; card.dataset.roleCard = id;
-    card.innerHTML = `<header>${icon('bot')}<div><h3>${label}</h3><p>${id === 'reviewer' ? '독립 검토 · 읽기와 검토' : id === 'fixer' ? '검토 결과를 반영한 수정' : id === 'implementer' ? '작업 구현' : '예외 상황 조율'}</p></div><span data-role-state role="status"></span></header>
+    card.innerHTML = `<header>${icon('bot')}<div><h3>${label}</h3><p>${description}</p></div><span data-role-state role="status"></span></header>
       <div class="role-fields">${fields.map(([key, name]) => `<label for="role-${id}-${key}"><small>${name}</small><select id="role-${id}-${key}" data-role-field="${key}" aria-label="${label} ${name}" disabled></select></label>`).join('')}</div>
       <p data-role-options role="status"></p><p data-role-compare></p>
       <div class="role-actions" hidden><button type="button" data-role-reapply hidden>내 선택을 최신 설정에 다시 적용</button><button type="button" data-role-save>다시 저장</button><button type="button" data-role-reset>변경 취소</button></div>`;

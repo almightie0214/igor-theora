@@ -35,6 +35,11 @@ type sessionNode struct {
 }
 
 func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c DevelopmentSessionConfig) error {
+	if c.API.Development != nil {
+		if err := ensureProjectCrew(ctx, rt.root.crew, crew.ProjectKey(c.API.Project), c.API.Development.GitRepository); err != nil {
+			return err
+		}
+	}
 	for _, route := range c.CallRoutes {
 		if err := rt.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
 			return err

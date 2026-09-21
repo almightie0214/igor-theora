@@ -14,9 +14,10 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
     sessionStorage.clear();
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
+    const { roles } = await import('/role-settings-model.js');
     mountTasks(mountShell(document.querySelector('#app')));
     window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = ''; window.roleCatalogStale = false; window.roleReceipts = {};
-    window.roleConfig = { Project: 'project', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [] }, Contracts: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority' }] };
+    window.roleConfig = { Project: 'project', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: roles.map(([ID]) => ({ ID })), Agents: [] }, Contracts: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority' }] };
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
@@ -55,7 +56,8 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".settingsnav [aria-current=page]").dataset.settingsTab'), 'roles');
   assert.equal(await evaluate('document.activeElement.dataset.settingsPanel'), 'roles');
   assert.equal(await evaluate('document.querySelectorAll("[data-edit-role], #role-mode, #role-accounts, #role-pool, [data-role-form]").length'), 0);
-  assert.equal(await evaluate('document.querySelectorAll(".role-fields select").length'), 16);
+  assert.equal(await evaluate('document.querySelectorAll(".role-fields select").length'), 20);
+  assert.equal(await evaluate('document.querySelector("[data-role-card=budget-conductor] header p").textContent'), '작업 예산 산정');
   assert.equal(await evaluate(`${field('maestro-conductor', 'Model')}.selectedOptions[0].textContent`), 'Observed Model');
   assert.equal(await publications(), 0, 'rendering never publishes');
   assert.equal(await evaluate('document.querySelector("[data-role-card=maestro-conductor] [data-role-options]").textContent'), '', 'supported global account makes the model available');
@@ -73,11 +75,17 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   await ready();
   assert.equal(await publications(), 1, 'valid dropdown change auto-saves');
   assert.deepEqual(await evaluate('roleConfig.Routes.find(r=>r.Role==="implementer")'), { Role: 'implementer', Provider: 'openai', Model: 'observed-model', Protocol: 'codex-oauth', Effort: 'high', Tier: 'priority', RequiredCapabilities: [] });
+  await choose('budget-conductor', 'Provider', 'openai');
+  await choose('budget-conductor', 'Model', 'observed-model');
+  await choose('budget-conductor', 'Effort', 'medium');
+  await ready();
+  assert.equal(await publications(), 2, 'budget conductor dropdown change auto-saves');
+  assert.equal(await evaluate('roleConfig.Routes.find(r=>r.Role==="budget-conductor").Model'), 'observed-model');
   await choose('maestro-conductor', 'Effort', 'medium');
   await ready();
   assert.equal(await evaluate(`${card('maestro-conductor')}.querySelector('[data-role-options]').textContent`), '', 'explicit edit saves the supported global route');
   await choose('implementer', 'Model', 'other');
-  assert.equal(await publications(), 2, 'unsupported effort and Fast cannot silently change');
+  assert.equal(await publications(), 3, 'unsupported effort and Fast cannot silently change');
   assert.equal(await evaluate(`${field('implementer', 'Effort')}.value`), 'high');
   assert.equal(await evaluate(`${field('implementer', 'Tier')}.value`), 'priority');
   await evaluate(`window.roleDraftControl = ${field('implementer', 'Model')}; document.querySelector('[data-settings-tab=general]').click(); document.querySelector('[data-settings-tab=roles]').click()`);
@@ -91,7 +99,7 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   await evaluate('roleInvalid="unsupported_capability"');
   await choose('implementer', 'Model', 'observed-model');
   await ready();
-  assert.equal(await publications(), 2);
+  assert.equal(await publications(), 3);
   assert.match(await evaluate('document.querySelector("[data-role-validation]").textContent'), /사용할 수 없습니다/);
   await evaluate(`roleInvalid=''; roleLost=true; ${card('implementer')}.querySelector('[data-role-save]').click()`);
   await waitFor('!document.querySelector("[data-role-retry]").hidden');

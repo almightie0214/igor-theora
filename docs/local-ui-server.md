@@ -24,6 +24,8 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 `LocalAPIConfig.Development`는 신뢰된 host가 한 번 설정하는 `ProjectDevelopmentConfig`다. 개발 작업 등록에는 이 설정의 Git 통합 대상이 필요하다. 조회·설정 전용 host처럼 대상이 미설정이면 preview/publish가 Template 오류를 반환하고 Graph를 만들지 않는다.
 
+일반 프로젝트 실행을 fresh data directory에서 처음 열어 현재 Project의 Crew revision이 없으면 Crew owner가 `GitRepository`의 production Role 계약과 현재 기본 Agent/Tool authority를 revision 1로 멱등 초기화한다. provider/model route는 만들지 않으며 사용자가 인증된 catalog에서 역할별로 선택한다. 기존 Crew revision·route·receipt가 있으면 초기화하지 않고 그대로 보존한다.
+
 일반 등록된 Task의 구현·수정·리뷰에는 [토큰 감독과 자동 배분](agent-run-budget.md)이 연결된다. 새 업무는 Crew에 등록한 `budget-conductor`의 계약과 역할 모델 설정이 필요하다. 감독은 최초 필요량과 배정 초과 뒤 잔여량을 평가하고 Flow가 배정 원장을 기록한다. 실행 범위 승인 아래 정상 평가·교정마다 추가 승인을 요청하지 않으며, 별도로 설정한 자원 상한과 계정 quota는 계속 적용한다.
 
 - `GitRepository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
