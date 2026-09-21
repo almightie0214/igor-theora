@@ -269,3 +269,19 @@ func (a *agentRuntime) settleAdmissionFailure(ctx context.Context, q flow.Execut
 	}
 	return receipt, cause
 }
+
+func (a *agentRuntime) settleCrewConfigurationFailure(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, cause error, settlement *claimSettlement) (flow.SettleReceipt, error) {
+	c := a.developmentFailureCommand(ctx, q, b.Development.Stage, agentResultCommand(q), cause)
+	if c.EffectState == "settled" && ctx.Err() == nil && b.Crew.Revision != 0 {
+		checkpoint, err := json.Marshal(flow.CrewConfigurationStop{Revision: b.Crew.Revision, Digest: [32]byte(b.Crew.ConfigDigest)})
+		if err != nil {
+			return flow.SettleReceipt{}, err
+		}
+		c.Reason, c.Checkpoint = "crew_configuration_required", checkpoint
+		c.RemainingWork = "configure the current Crew Role route: " + cause.Error()
+	}
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	receipt, err := settlement.settle(persist, a.root.flow, c)
+	return receipt, errors.Join(cause, err)
+}

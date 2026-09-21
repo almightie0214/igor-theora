@@ -145,7 +145,7 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 	case "quota_unavailable", "rate_limited", "capacity_wait":
 		w.Title, w.Detail, w.NextAction, w.Surface = "가용성 대기", "현재 계정 또는 실행 용량의 owner 관측을 기다립니다.", "reevaluate_availability", "accounts"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "availability_changed", Condition: "account or capacity observation changes", Automatic: true}, false
-	case "tool_processing_uncommitted", "submission_processing_uncommitted":
+	case "tool_processing_uncommitted", "submission_processing_uncommitted", "execution_persistence_uncommitted":
 		w.Title, w.Detail, w.NextAction = "근거 저장 실패", "처리 결과 저장이 확정되지 않아 다음 context로 진행하지 않습니다.", "retry_owner_persistence"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "persistence_available", Condition: "owner persistence succeeds", Automatic: true}, false
 	case "account_authentication_required", "account_configuration_required", "account_credentials_unavailable", "credential_refresh_unknown":

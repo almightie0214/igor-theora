@@ -40,6 +40,9 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 		}
 	}()
 	history := privateHistoryProof{mappings: map[string]NativeCallMapping{}}
+	if err = s.proveWorkContinuationHistory(ctx, c, &history); err != nil {
+		return out, err
+	}
 	privateBytes := 0
 	for _, source := range dispatches {
 		material, e := s.privateReplaySource(ctx, c, grant, source, &history)

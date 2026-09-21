@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -41,6 +42,7 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 		return "", err
 	}
 	v.Previous, v.ID = v.ID, ""
+	v.Mappings = slices.Clone(c.Mappings)
 	v.Invocation = &c.Request
 	v.CommonDigest, v.EnvelopeDigest = &wire.CommonDigest, wire.WireDigest
 	v.Observation = out.Context

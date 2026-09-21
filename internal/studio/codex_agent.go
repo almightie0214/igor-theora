@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/internal/budgetplan"
+	"slices"
 	"time"
+
+	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
 // ExecuteCodex owns preparation under the same durable Run and lifetime-budget
@@ -33,7 +35,7 @@ func (e *AgentExecutor) ExecuteCodex(ctx context.Context, c LoopCommand, http *C
 	}
 	defer func() { r.owner = nil; r.cursor = nil }()
 	defer func() {
-		if err != nil && r.owner != nil && !errors.Is(err, ErrRunWaiting) {
+		if err != nil && r.owner != nil && !errors.Is(err, ErrRunWaiting) && !runtimeInvestigationOutcome(r.Outcome) {
 			err = errors.Join(err, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
 		}
 	}()
@@ -79,7 +81,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
-	view, selected, err := e.prepareCodexLoop(ctx, c, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
+	view, selected, err := e.prepareCodexLoop(ctx, c, m, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
 	if err != nil || view.State != "ready" {
 		if errors.Is(err, ErrAccountUnavailable) {
 			r.InvocationOrdinal++
@@ -109,7 +111,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 		}
 		return e.finishAgentLoop(caller, c, r)
 	}
-	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected, briefingApplied: len(c.Briefing) > 0}
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected, briefingApplied: len(c.Briefing) > 0, mappings: slices.Clone(view.Mappings)}
 	return e.executeAgentLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
 }
 
@@ -117,7 +119,7 @@ func validAgentProgress(p ProgressPolicy) bool {
 	return p.Revision != "" && p.WindowSteps > 0 && p.WindowSteps <= 1<<32
 }
 
-func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
+func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, m RunManifest, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}
 	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
@@ -130,7 +132,15 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 	if reservation.ReservationID == "" {
 		return ContextView{}, selected, selectionFailure(ErrAccountUnavailable, "capacity_wait")
 	}
-	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}})
+	content := []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}
+	history, mappings, err := e.store.workContinuationHistory(ctx, m)
+	if err != nil {
+		return ContextView{}, selected, err
+	}
+	if len(history) != 0 {
+		content = history
+	}
+	request, err := e.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: content})
 	if err != nil {
 		return ContextView{}, selected, err
 	}
@@ -145,7 +155,7 @@ func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, bud
 		}
 		checkpoint = string(raw)
 	}
-	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork, Briefing: c.Briefing})
+	view, err := e.store.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Request: request, Checkpoint: checkpoint, RemainingWork: budget.RemainingWork, Briefing: c.Briefing, Mappings: mappings})
 	return view, selected, err
 }
 

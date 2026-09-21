@@ -94,10 +94,10 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		out.OAuth.NoDispatch = true
 		out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
 		if saveErr := e.store.saveDispatch(persist, out); saveErr != nil {
-			return out, saveErr
+			return out, &unsettledDispatchError{cause: saveErr}
 		}
 		if settleErr := e.settle(persist, out); settleErr != nil {
-			return out, settleErr
+			return out, &unsettledDispatchError{cause: errors.Join(err, settleErr)}
 		}
 		return out, err
 	}
@@ -118,11 +118,11 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	out.OAuth.StreamFailure = decoded.StreamFailure
 	out.OAuth.WallMilliseconds = oauthElapsedMilliseconds(started)
 	if err = e.store.saveDispatch(persist, out); err != nil {
-		return out, err
+		return out, &unsettledDispatchError{cause: err}
 	}
 	// Unknown effects also use normalized settlement; Flow retains their hold.
 	if err = e.settle(persist, out); err != nil {
-		return out, err
+		return out, &unsettledDispatchError{cause: err}
 	}
 	if receiveErr != nil {
 		if retry, err := e.retryCheckpointModelCall(persist, c.Lane, c.Run, out.Dispatch); err != nil {
@@ -134,6 +134,11 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 	}
 	return out, nil
 }
+
+type unsettledDispatchError struct{ cause error }
+
+func (e *unsettledDispatchError) Error() string { return e.cause.Error() }
+func (e *unsettledDispatchError) Unwrap() error { return e.cause }
 
 func captureOAuthResponse(out *OAuthDispatchEvidence, decoded CodexDecodedInvocation) error {
 	_, digest, err := CanonicalInvocationEvidence(out.Request, decoded.Events)

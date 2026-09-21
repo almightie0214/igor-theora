@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -134,7 +135,20 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequ
 		r.WaitReasons = toolWaitReasons(cause)
 	}
 	if len(r.WaitReasons) == 0 {
-		r.WaitReasons = []string{"execution_investigation_required"}
+		r.WaitReasons = []string{runtimeInvestigationCode(cause)}
+		var dispatchUnsettled *unsettledDispatchError
+		if ctx.Err() == nil && !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) && !errors.As(cause, &dispatchUnsettled) {
+			r.Outcome, r.Output, r.OutputDigest = r.WaitReasons[0], nil, [32]byte{}
+			if err := s.waitBudgetCheckpoint(persist, c.Run, r, true); err != nil {
+				r.Outcome = "interrupted"
+				return errors.Join(cause, err)
+			}
+			if err := s.saveLoop(persist, r); err != nil {
+				r.Outcome = "interrupted"
+				return errors.Join(cause, err)
+			}
+			return cause
+		}
 	}
 	if err := s.waitBudgetCheckpoint(persist, c.Run, r, true); err != nil {
 		return err
@@ -160,6 +174,19 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequ
 	return ErrRunWaiting
 }
 
+func runtimeInvestigationCode(cause error) string {
+	switch {
+	case errors.Is(cause, ErrConflict):
+		return "runtime_state_conflict"
+	case errors.Is(cause, ErrUnavailable):
+		return "runtime_capability_unavailable"
+	case errors.Is(cause, sql.ErrNoRows):
+		return "runtime_source_missing"
+	default:
+		return "execution_investigation_required"
+	}
+}
+
 func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *CodexExecutor, m RunManifest) (r LoopResult, found bool, err error) {
 	found, err = e.store.acquireLoop(ctx, c)
 	if err != nil || !found {
@@ -167,7 +194,7 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	}
 	r.Run, r.ManifestDigest, r.owner, r.cursor = c.Run, m.Digest, c.Claim, c.cursor
 	defer func() {
-		if err != nil && !errors.Is(err, ErrRunWaiting) {
+		if err != nil && !errors.Is(err, ErrRunWaiting) && !runtimeInvestigationOutcome(r.Outcome) {
 			err = errors.Join(err, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, err))
 		}
 	}()
@@ -193,9 +220,18 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 		return r, true, err
 	}
 	r.ContextView = view.ID
-	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true}
+	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true, mappings: slices.Clone(view.Mappings)}
 	r, err = e.executeAgentLoop(ctx, c, m, *view.Invocation, composer.dispatch, r, e.finishAgentLoop, composer.prepare)
 	return r, true, err
+}
+
+func runtimeInvestigationOutcome(outcome string) bool {
+	switch outcome {
+	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable", "runtime_source_missing":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Store) replayLoopContext(ctx context.Context, c LoopCommand) (v ContextView, err error) {

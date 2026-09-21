@@ -38,8 +38,11 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	if err == nil && c.Prerequisite != nil {
 		c.Prerequisite.WorkspaceDigest, err = studio.ObserveWorktreeContentIdentity(ctx, workspace)
 	}
-	if err != nil || c.Class != "success" {
+	if err != nil {
 		return c, fmt.Errorf("development model result: %w", errors.Join(err, executeErr))
+	}
+	if c.Class != "success" {
+		return c, executeErr
 	}
 	if stage == flow.DevelopmentReview {
 		p := m.Admission.Review

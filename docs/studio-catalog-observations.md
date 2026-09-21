@@ -31,7 +31,9 @@ Verified grant activation은 provider/issuer/workspace의 canonical hash를 quot
 
 공식 [Codex Fast 문서](https://learn.chatgpt.com/docs/agent-configuration/speed)를 2026-09-11 확인했다. Fast는 동일 모델의 처리 속도와 사용량을 바꾸며 effort나 Spark 같은 별도 모델과 독립이다. 문서의 config 값 `fast` 자체는 OAuth wire 증거로 사용하지 않는다. 같은 날 로컬 Codex OAuth 모델 캐시의 공개 모델 필드에서 `service_tiers: [{id: "priority", name: "Fast", ...}]`와 모델 표시 이름을 확인했다. 이는 형태 확인이며 Theora의 특정 계정 entitlement나 live 호출 성공을 증명하지 않는다.
 
-실제 선택은 Studio가 해당 계정의 현재 grant/configuration에 묶어 저장한 fresh observation으로 제한한다. RoleAccounts는 전역 로그인 계정의 Provider/Protocol, 모델 표시 이름/effort/tier metadata를 projection으로 반환하며 private principal/credential은 반환하지 않는다. 연결 해제 계정은 `account_access_denied`, 관측 만료는 `catalog_refresh_required`와 빈 모델 목록으로 표시한다. UI는 name이 Fast인 관측 tier의 정확한 ID를 선택하고 Crew route → 새 Run binding → codec의 `service_tier`에 그대로 전달한다. 표준은 기존 profile대로 tier 생략이다. 미지원 조합은 owner 검증/dispatch에서 거부하며 기존 Run은 소급 변경하지 않는다.
+실제 선택은 Studio가 해당 계정의 현재 grant/configuration에 묶어 저장한 마지막 인증 관측을 사용할 수 있다. RoleAccounts는 전역 로그인 계정의 Provider/Protocol, 모델 표시 이름/effort/tier metadata와 `CatalogStale`을 projection으로 반환하며 private principal/credential은 반환하지 않는다. 연결 해제 계정은 `account_access_denied`로 표시한다. 관측 시각만 오래된 경우 모델 목록을 숨기지 않고 새 관측을 권고한다. UI는 name이 Fast인 관측 tier의 정확한 ID를 선택하고 Crew route → 새 Run binding → codec의 `service_tier`에 그대로 전달한다. 표준은 기존 profile대로 tier 생략이다. 전송 직전 현재 grant와 최신 인증 관측의 모델·옵션·context window를 다시 확인하며 미지원 조합은 거부한다. 기존 Run의 selection 원본은 소급 변경하지 않는다.
+
+선택 이후 최신 catalog가 모델·옵션을 철회한 비전송 거절은 원 context와 reservation을 봉인해 사유를 보존한다. 최신 관측에서 지원이 다시 확인되거나 Crew Role이 지원되는 모델을 선택하면 정식 Task 실행 요청으로 새 Run을 열 수 있다. 같은 지원 불가 관측의 요청은 거절한다. Role 경로만 바뀐 경우 기존 Agent·Role 계약·Tool 권한을 유지하는 Crew 자료만 새 Run에 사용하며, 원 workspace와 누적 budget은 그대로 승계한다.
 
 `TestRoleFastProjectionBindingAndWire`와 `TestCodexProductionExactWireAndReopen`은 관측 metadata, 역할 검증, immutable Run 조립과 실제 encoded/HTTP tier를 합성 fixture로 검증한다. Browser acceptance는 역할 복사 대상별 검증, 지원되지 않는 effort/Fast 보존, 권한·프로젝트 분리와 정확한 command 재전송을 검사한다.
 

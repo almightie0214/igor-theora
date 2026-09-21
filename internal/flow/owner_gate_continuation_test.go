@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func ownerGateFixture(t *testing.T, unknown, approvalOnly bool) (Root, ExecutionRequest, ContinueOwnerGateCommand) {
+func ownerGateFixture(t *testing.T, unknown, approvalOnly bool, preflight ...string) (Root, ExecutionRequest, ContinueOwnerGateCommand) {
 	t.Helper()
 	r, q, _ := confirmationGateFixture(t)
 	gate := ReviewGateReference{Path: "owner/gate-receipt", Digest: sha256.Sum256([]byte("exact operational Gate receipt"))}
@@ -31,6 +31,9 @@ func ownerGateFixture(t *testing.T, unknown, approvalOnly bool) (Root, Execution
 	}
 	if approvalOnly {
 		result.Reason, result.Checkpoint = "gate_approval", nil
+		if len(preflight) != 0 {
+			result.Reason = preflight[0]
+		}
 	}
 	if _, err := r.Settle(t.Context(), result); err != nil {
 		t.Fatal(err)
@@ -48,6 +51,18 @@ func ownerGateFixture(t *testing.T, unknown, approvalOnly bool) (Root, Execution
 		confirmOwnerGateFixture(t, r, q, c.ReceiptDigest)
 	}
 	return r, q, c
+}
+
+func TestOwnerGatePreflightWithoutOperationContinues(t *testing.T) {
+	r, q, c := ownerGateFixture(t, false, true, "executor_preflight_failed")
+	c.ResumeCommand = requestOwnerWake(t, r, q, "restart-after-gate-preflight").CommandID
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
+		t.Fatal("proven no-start Gate preflight had no next action", err)
+	}
+	var operations int
+	if err := r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operations WHERE run_id=?`, q.RunID).Scan(&operations); err != nil || operations != 0 {
+		t.Fatal("preflight continuation invented a Gate effect", operations, err)
+	}
 }
 
 func confirmOwnerGateFixture(t *testing.T, r Root, q ExecutionRequest, digest [32]byte) {

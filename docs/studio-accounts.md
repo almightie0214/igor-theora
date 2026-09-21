@@ -97,6 +97,10 @@ encoded context capacity and budget again before sending. A newer authenticated
 catalog that withdraws the selected model or option blocks the old selection and
 requires a fresh route choice. Dispatch measures the encoded request against the
 latest authenticated context window. Missing context-window evidence still blocks dispatch.
+After a proven no-send refusal, a Task execution request may resume on a supported
+catalog or a new Role model route while retaining the original workspace, completed
+Tool receipts and cumulative budget. A route change keeps the Agent, Role contract
+and Tool authority fixed.
 No provider I/O or credential material is exposed
 by the role-account read.
 

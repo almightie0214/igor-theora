@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // InvocationContextCommand is a portable candidate, not dispatch authority.
@@ -37,7 +38,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
 		return ContextView{}, err
 	}
-	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
+	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Mappings: slices.Clone(c.Mappings)}
 	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Briefing: c.Briefing}
 	if err = s.composeProtected(ctx, command, m, &v); err != nil {
 		return ContextView{}, err

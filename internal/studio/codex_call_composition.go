@@ -254,6 +254,7 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	}
 	next := old
 	next.Previous, next.ID = old.ID, ""
+	next.Mappings = slices.Clone(mappings)
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
 	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, &next)
 	return next, err

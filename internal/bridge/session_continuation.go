@@ -31,7 +31,19 @@ func (s *developmentSession) bindImplementationContinuation(ctx context.Context,
 	if err = s.rt.agents.validateWorkWorkspace(ctx, q, p); err != nil {
 		return b, err
 	}
-	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, p.Session.Admission.Crew, p.Session.Admission.CrewDigest)
+	var routeChange bool
+	if q.ContinuationRun != "" {
+		previous, readErr := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.ContinuationRun)
+		if readErr != nil {
+			return b, readErr
+		}
+		routeChange = previous.Reason == "model_capability_options_unavailable"
+	}
+	if routeChange {
+		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)
+	} else {
+		b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, p.Session.Admission.Crew, p.Session.Admission.CrewDigest)
+	}
 	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
 	b.Budget, b.Execution = p.Session.Admission.Budget, p.Execution
 	b.Development.Workspace, b.ImplementationPrevious = p.Workspace, p.Session

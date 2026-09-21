@@ -106,7 +106,7 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
 		if e != nil {
 			return e
 		}
-		result, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase='terminal' WHERE run_id=? AND result IS NULL`, raw, r.Run)
+		result, e := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase=CASE WHEN ? THEN phase ELSE 'terminal' END WHERE run_id=? AND result IS NULL`, raw, runtimeInvestigationOutcome(r.Outcome), r.Run)
 		if e != nil {
 			return e
 		}

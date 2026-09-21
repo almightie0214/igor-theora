@@ -87,6 +87,9 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 				if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
 					return s.parkSessionInput(ctx, q, settlement, "gate_approval")
 				}
+				if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
+					return s.rt.agents.settleCrewConfigurationFailure(ctx, q, node.binding, err, settlement)
+				}
 				return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 			}
 			return s.rt.agents.executeClaim(ctx, q, binding, settlement)
