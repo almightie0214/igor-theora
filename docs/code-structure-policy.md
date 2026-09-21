@@ -100,12 +100,14 @@ checker는 실제 계산·상한·discovery·예외 규칙 material의 SHA-256 `
 
 ### 4.1 한 lifecycle, 한 writer
 
+아래는 현재 소유권 배치다. 정식 책임 재배치는 [AGENTS의 공통 판단 원칙과 변경 기준](../AGENTS.md#현재-소유권-배치와-변경-기준)을 따른다. 새 owner의 호출·정산 경로와 이전 writer 제거를 함께 검토하며, 기존 이름·배치와의 차이 자체를 위반으로 판정하지 않는다.
+
 - Flow만 Goal·Task·Graph·Node·Edge·NodeRun lifecycle을 쓴다.
 - Crew만 Agent·Role Contract·Skill·Tool Authority 정본을 쓴다.
 - Studio만 Room·Agent Lane·Context View·Model Invocation 정본을 쓴다.
 - Maestro만 Bridge process lifecycle과 exceptional incident orchestration을 지휘한다.
 
-다른 subsystem의 table이나 store를 직접 수정하는 코드는 파일 크기와 무관하게 blocking violation이다. 연결은 command, query, result, receipt와 projection으로 한다.
+다른 owner의 table이나 store를 직접 수정하거나 책임 공백·중복 writer를 만드는 코드는 파일 크기와 무관하게 blocking violation이다. 연결은 command, query, result, receipt와 projection으로 한다. 문서의 owner 이름만 바꾸고 호출부·정산을 누락한 변경은 정식 책임 이전으로 인정하지 않는다.
 
 ### 4.2 결정과 실행 분리
 
