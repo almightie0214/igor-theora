@@ -127,18 +127,59 @@ func TestClassifyToolErrorDistinguishesDenyAndCapability(t *testing.T) {
 	if unavailable.Code != ToolCodeCapabilityUnavailable || unavailable.Code.Correctable() {
 		t.Fatal(unavailable)
 	}
+	staleProfile := classifyToolError(ErrProcessProfileStale)
+	if staleProfile.Code != ToolCodeCapabilityUnavailable || staleProfile.Code.Correctable() {
+		t.Fatal(staleProfile)
+	}
 	wait := &toolWaitError{Reasons: []string{string(ToolCodeDefinitionConflict)}, cause: ErrConflict}
 	if got := toolWaitReasons(wait); !slices.Equal(got, []string{string(ToolCodeDefinitionConflict)}) {
 		t.Fatal(got)
+	}
+	if got := classifyToolError(wait); got.Code != ToolCodeDefinitionConflict {
+		t.Fatal("definition conflict became a persistence failure", got)
 	}
 	if toolWaitReasons(ErrConflict) != nil {
 		t.Fatal("generic conflict became a Tool wait")
 	}
 	query := classifyToolError(errors.New("temporary states query failed"))
-	if query.Code != ToolCodeProcessingUncommitted || query.Code.Correctable() {
+	if query.Code != ToolCodeInvestigationRequired || query.Code.Correctable() || query.Code.NextAction() != "inspect_owner_evidence" {
 		t.Fatal(query)
 	}
-	if got := toolWaitReasons(query); len(got) != 1 || got[0] != string(ToolCodeProcessingUncommitted) {
+	if got := toolWaitReasons(query); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestTransactionBoundaryPreservesPersistenceCause(t *testing.T) {
+	boundary := errors.Join(ErrConflict, &transactionBoundaryError{cause: errors.New("rollback failed")})
+	if got := classifyToolError(toolTransactionPersistenceError(boundary)); got.Code != ToolCodeProcessingUncommitted || !errors.Is(got, ErrConflict) {
+		t.Fatal("Tool transaction boundary lost persistence or conflict evidence", got)
+	}
+	if got := toolWaitReasons(submissionTransactionPersistenceError(boundary)); len(got) != 1 || got[0] != SubmissionCodeProcessingUncommitted {
+		t.Fatal("submission transaction boundary lost persistence evidence", got)
+	}
+}
+
+func TestTemporaryBrokerLossAfterReopenIsCapabilityUnavailable(t *testing.T) {
+	s, _, request := temporaryStudioFixture(t)
+	port := TemporaryToolPort{
+		Request: func(context.Context, RunManifest, string, string, string, string) (TemporaryToolDecision, error) {
+			return TemporaryToolDecision{Grant: "grant", Tool: "workspace.patch", Status: "granted"}, nil
+		},
+		Use: func(_ context.Context, _ RunManifest, _ string, apply func() error) error { return apply() },
+	}
+	s.BindTemporaryTools(port)
+	if _, err := s.DispatchTool(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	s.Shutdown()
+	reopened, err := OpenStore(t.Context(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := ToolCall{Lane: request.Lane, Run: request.Run, Invocation: "after-reopen", ID: "patch", Tool: "workspace.patch", Files: []PatchFile{{Path: "new.txt", Operation: "create", Content: "one"}}}
+	_, err = reopened.DispatchTool(t.Context(), patch)
+	if got := classifyToolError(err); got == nil || got.Code != ToolCodeCapabilityUnavailable || got.Code.Correctable() {
+		t.Fatal("missing temporary Tool broker became Crew denial", got)
 	}
 }

@@ -388,9 +388,7 @@ func TestInvocationTurnTemporaryQueryFailureDoesNotComplete(t *testing.T) {
 	first := dispatchPreparedStream(t, s, c, stream)
 	failQuery = true
 	_, err := s.ConsumeInvocationTurn(context.Background(), c.Lane, c.Run, first.Dispatch)
-	if err == nil || toolWaitReasons(err)[0] != string(ToolCodeProcessingUncommitted) {
-		t.Fatal(err)
-	}
+	requireToolInvestigation(t, err)
 	var extra int
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=? AND call_id<>?`, c.Run, call.ID).Scan(&extra); err != nil || extra != 0 {
 		t.Fatal(extra, err)

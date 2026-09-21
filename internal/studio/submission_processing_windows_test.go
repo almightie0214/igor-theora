@@ -240,6 +240,8 @@ func TestStaleExecutorCannotRecordSubmissionRejection(t *testing.T) {
 	http.transport.endpoint = server.URL
 	if _, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), c, http); err == nil {
 		t.Fatal("stale executor continued")
+	} else if len(toolWaitReasons(err)) != 0 {
+		t.Fatal("stale executor was mislabeled as submission persistence failure", err)
 	}
 	var processing int
 	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE kind='submission_processing'`).Scan(&processing); err != nil || processing != 0 {

@@ -70,10 +70,12 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		return r, err
 	}
 	// Recheck after durable intent, before any external effect.
+	var recheckErr error
 	if err = validateLoopEffect(ctx); err != nil {
 		r.Status = ToolFailed
 		r.Error = "process claim revoked before activation"
 	} else if _, err = s.authorizeProcess(ctx, c, currentAuthority, owned...); err != nil {
+		recheckErr = err
 		r.Status = ToolFailed
 		r.Error = "process admission recheck failed"
 	} else if path, digest, e := resolveProcessExecutable(c.Executable); e != nil {
@@ -92,40 +94,51 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 		_, e := tx.ExecContext(context.WithoutCancel(ctx), `UPDATE studio_process_calls SET receipt=? WHERE run_id=? AND call_id=?`, receipt, c.Run, c.Call)
 		return e
 	})
+	err = toolPersistenceError(err)
 	if err != nil {
 		r.Status = ToolEffectUnknown
+		return r, err
 	}
-	return r, err
+	return r, recheckErr
 }
 
 func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current func(context.Context, ProcessApproval) error, owned ...*WorktreeReceipt) (RunManifest, error) {
-	if current == nil || ctx.Err() != nil {
-		return RunManifest{}, errors.New("current process authority required")
+	if current == nil {
+		return RunManifest{}, ErrProcessAuthority
+	}
+	if err := ctx.Err(); err != nil {
+		return RunManifest{}, err
 	}
 	if err := validateProcessRequest(c); err != nil {
-		return RunManifest{}, err
+		return RunManifest{}, invalidArgument(err.Error(), nil)
 	}
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err != nil {
 		return m, err
 	}
 	if m.Admission.Review != nil {
-		return m, errors.New("Reviewer processes denied")
+		return m, permissionDeniedError(errors.New("Reviewer processes denied"))
 	}
 	var crew struct{ Tools []string }
 	if err = json.Unmarshal(m.Admission.Crew, &crew); err != nil {
 		return m, err
 	}
-	if !slices.Contains(crew.Tools, "process.run") || m.Admission.Approval == nil || m.Admission.Execution.Platform != runtime.GOOS+"/"+runtime.GOARCH {
-		return m, errors.New("process profile or Tool denied")
+	if !slices.Contains(crew.Tools, "process.run") {
+		return m, permissionDeniedError(errors.New("process Tool denied"))
+	}
+	if m.Admission.Approval == nil || m.Admission.Execution.Platform != runtime.GOOS+"/"+runtime.GOARCH {
+		return m, capabilityUnavailableError(errors.New("process profile unavailable"))
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, e := loadAdmissionApproval(ctx, tx, c.Lane.Room.Project, m.Admission.Execution)
+		if errors.Is(e, sql.ErrNoRows) {
+			return capabilityUnavailableError(e)
+		}
 		if e != nil {
 			return e
 		}
 		if a == nil || *a != *m.Admission.Approval {
-			return errors.New("process approval changed")
+			return capabilityUnavailableError(errors.New("process approval changed"))
 		}
 		return validateApproval(a.Payload)
 	})
@@ -135,8 +148,10 @@ func (s *Store) authorizeProcess(ctx context.Context, c processRequest, current 
 	if err = current(ctx, *m.Admission.Approval); err != nil {
 		return m, err
 	}
-	err = validateProcessDirectories(ctx, m.Admission.Execution, owned)
-	return m, err
+	if err = validateProcessDirectories(ctx, m.Admission.Execution, owned); err != nil {
+		return m, capabilityUnavailableError(err)
+	}
+	return m, nil
 }
 
 func validateProcessRequest(c processRequest) error {
@@ -245,7 +260,7 @@ func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh boo
 			return nil
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
-			return e
+			return toolPersistenceError(e)
 		}
 		r.Dispatch, e = newID("process-")
 		if e != nil {
@@ -260,7 +275,8 @@ func (s *Store) processIntent(ctx context.Context, r *processReceipt) (fresh boo
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_process_calls VALUES(?,?,?)`, r.Run, r.Call, data)
 		fresh = e == nil
-		return e
+		return toolPersistenceError(e)
 	})
+	err = toolTransactionPersistenceError(err)
 	return
 }
