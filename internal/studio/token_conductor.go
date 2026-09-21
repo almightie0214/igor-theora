@@ -148,7 +148,7 @@ func parseTokenAssessment(id string, result InvocationResult) (out budgetplan.As
 		return
 	}
 	if out.Request != id {
-		return out, ErrConflict
+		return out, fmt.Errorf("%w: Request must equal %q from the top-level assessment ID; do not use an invocation ID or a Request from History", ErrConflict, id)
 	}
 	return
 }

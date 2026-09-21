@@ -164,6 +164,11 @@ Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·p
 | 모델 응답 유실·stream/decode 중단 | Studio; 원 intent/응답/confirmation, worker checkpoint 또는 별도 supervisor assessment, 미확인 usage | 실제 capability와 budget이 허용한 소비 포기/새 invocation 또는 구체적 중단; late 확인은 원 lineage에만 반영 |
 | unknown Tool/process/Git | Studio 물리 효과 + Flow resource/admission; 원 operation, exact process/descendant, scope·receipt/미정산 | 해당 충돌 자원 보호, owner observe/settle. 확정 evidence/자원 변화 후 재평가; 무관한 조사·작업은 계속 |
 | 오래된 briefing·재개 관측 | Flow/Crew/Studio 각 원본과 관측 시간; WorkRequirement/WorkSession fingerprint | owner 재조회/새 command 또는 명시 중단. TTL만 늘리거나 receipt replay로 새 실행권을 만들지 않음 |
+| 오래된 provider catalog | Studio의 마지막 인증 관측과 현재 grant·route·옵션·context·budget | 관측 시각만으로 unknown effect나 차단을 만들지 않음. 최신 관측을 권고하고, 마지막 유효 근거가 실제 전송 조건을 증명할 때만 사용; 부족한 window·capability는 거절 |
+| Crew Role 경로 누락 | Crew의 실패한 revision·digest, Flow의 원 Run과 미착수 checkpoint | Role 설정을 저장한 뒤 정식 Task 실행 요청. Flow가 새 revision과 현재 scope/control을 확인해 새 Run을 열고 원 미실행 결과를 보존; 같은 설정의 반복 요청은 거절 |
+| 최신 catalog의 모델·옵션 철회 | Studio의 원 selection과 durable 비전송 거절, Flow의 parked 결과, 현재 Crew/Studio 관측 | 지원 가능한 Role 경로나 catalog가 확인되면 정식 Task 실행 요청으로 새 Run을 연다. 원 workspace·완료 Tool·budget은 유지하고, Route만 바뀐 Crew 자료만 좁게 허용한다 |
+| 결정적 단계의 미착수 오류 | Bridge가 확인한 원 operation 부재와 Flow의 settled 결과 | Gate는 기존 owner no-start continuation으로 새 Prepare/Gate를 요청한다. 다른 단계의 원인·입력 결함은 공통 Investigation에 연결하며 효과 성공이나 임의 재실행을 만들지 않는다 |
+| Studio의 미분류 실행 오류 | Studio의 실패 단계, 안전한 오류 범주, 원 Loop·budget·effect 원본 | 동일 관측을 무한 availability wait로 되풀이하지 않고 terminal 조사 결과를 Flow의 공통 Investigation에 연결한다. 미정산 usage/Tool 효과가 있으면 해당 보호를 유지한다 |
 | commit/capture/Flow 수락 유실 | Studio 제출·workspace·Git intent/receipt, Flow acceptance receipt | 원 제출에서 비모델 확정만 재개; 실제 commit/ref/내용 대조 후 정산, unknown이면 보호·조사. 모델 작업을 반복하지 않음 |
 | 진행 중 missing prerequisite | Flow source intent/고정 input·accepted C, Studio B의 일부 작업/정산, Maestro 방향 | 공통 workflow가 같은 Task 안의 C Node와 dependency를 검증·적용; C 수락이 B의 추가 입력을 충족하면 B 계속. stale/위임 밖이면 새 판단 |
 | integration conflict·head 변화 | Studio conflict/ancestry/candidate, Flow source/revision·수락, Maestro 방향 | 공통 분석/수정/확정/새 Prepare·Gate·독립 Review; 게시 직전 head 재검증, unknown publish는 먼저 정산 |

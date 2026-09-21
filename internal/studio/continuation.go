@@ -35,6 +35,7 @@ type ContextView struct {
 	EnvelopeDigest                      [32]byte
 	Observation                         ContextObservation
 	Effects                             []ToolEffect
+	Mappings                            []NativeCallMapping `json:",omitempty"`
 	messages                            []ContextMessage
 	Invocation                          *InvocationRequest    `json:",omitempty"`
 	CommonDigest                        *[32]byte             `json:",omitempty"`

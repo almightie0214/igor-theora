@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fastOption, selectedRoute, selectionIssues, routeModels } from './role-model-picker.js';
+import { fastOption, selectedRoute, selectionIssues, routeModels, catalogNotice } from './role-model-picker.js';
 import { RoleSettingsController } from './role-settings-model.js';
 const model = { ID:'model', DisplayName:'Model', Efforts:['high'], Tiers:['','priority'], TierOptions:[{ID:'priority',Name:'Fast'}] };
 const account = { ID:'a', Provider:'openai', Protocol:'codex-oauth', CatalogRevision:'observed', Models:[model] };
@@ -15,6 +15,8 @@ const foreign = {...account,ID:'foreign',Provider:'other',Models:[{...model,Effo
 assert.deepEqual(routeModels(draft,[foreign,account]).map(m=>m.ID),['model']);
 assert.equal(selectionIssues({...draft,Effort:'low'},[foreign,account]).length,1);
 assert.equal(selectionIssues({...draft,Tier:''},[account]).length,0);
+assert.match(catalogNotice(draft, [{...account,CatalogStale:true}]), /오래된/);
+assert.equal(catalogNotice(draft, [{...account,CatalogStale:true}, account]), '', 'fresh supporting observation clears advisory');
 const standard = selectedRoute({...draft,Tier:''},[account]);
 assert.equal(Object.hasOwn(standard, 'Tier'), false, 'standard speed uses the owner omitempty wire representation');
 const config = { Project: 'p', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: [{ ID: 'implementer' }, { ID: 'reviewer' }] }, Routes: [] };

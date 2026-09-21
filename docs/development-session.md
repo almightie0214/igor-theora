@@ -50,6 +50,10 @@ Process와 Gate는 실제 Flow claim·경로 예약·Crew를 재검증한다. Ga
 
 Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 기존 실행 경로는 새 claim 전에 원 workspace/Gate/Git operation과 receipt를 owner에게 재조회한다. 확정된 결과 회수와 Flow 확인은 현재 작업의 새 효과 실행권과 분리한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
 
+Crew Role 경로가 빠져 fresh claim의 Studio admission 전에 거절되면 Flow는 원 Run을 `crew_configuration_required`/`parked`로 보존하고 workspace operation이나 모델 호출을 만들지 않는다. 현재 Crew revision이 실제로 바뀐 뒤 정식 Task 실행 요청을 받으면 Flow가 원 결과와 scope/control을 확인하고 새 Run을 연다. 원 Run에 Studio admission이 없으므로 이를 모델 continuation으로 가장하지 않는다. 같은 Crew revision의 반복 요청은 재실행하지 않으며 새 Run의 결과가 확인되면 session의 이전 오류 표시는 지운다.
+
+모델 전송 직전 최신 catalog에서 모델·옵션이 철회되면 Studio는 원 reservation의 비전송 거절과 사유를 보존한다. 마지막 catalog나 현재 Crew Role 경로가 다시 지원을 증명한 뒤 정식 Task 실행 요청이 새 Run을 연다. 원 비전송 Run의 workspace·완료 Tool·누적 사용량은 보존하며, Role 경로를 바꿀 때는 같은 Agent·Role·Tool 권한·계약에서 모델 경로만 새로 선택한다. 같은 지원 불가 관측의 Task 실행 요청은 거절한다.
+
 Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admission을 fence하고 실행 취소·HTTP 요청·효과 정산을 join한 뒤 stores와 lease를 닫는다. 실제 미정산 호출/효과와 quarantine은 재시작 뒤에도 보존된다.
 
 `POST /api/development/wake`의 기본 body는 `{ "Project": "..." }`다. 이 요청은 기존 session signal로 owner 재관측과 정상 scheduler admission을 요청하며, 취소된 작업의 재시작이나 예산 확대를 승인하지 않는다. 조회 API와 briefing은 이 wake 자체도 호출하지 않는다.

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,8 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.suspendLoop(ctx, loop, InvocationRequest{}, &result, errors.New("private/path should not escape")); !errors.Is(err, ErrRunWaiting) {
+	cause := fmt.Errorf("private/path should not escape: %w", selectionFailure(ErrAccountUnavailable, "account_authentication_required"))
+	if err = s.suspendLoop(ctx, loop, InvocationRequest{}, &result, cause); !errors.Is(err, ErrRunWaiting) {
 		t.Fatal(err)
 	}
 
@@ -41,17 +43,103 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 
 func assertStudioBriefingRun(t *testing.T, run ExecutionRun) {
 	t.Helper()
-	if run.Loop == nil || run.Loop.State != "waiting" || run.Loop.Wait == nil || run.Loop.Wait.Cause != "execution_reconciliation_required" {
-		t.Fatal("structured wait missing", run)
-	}
-	if run.Loop.Wait.Owner != "studio" || run.Loop.Wait.NextAction != "investigate_preserved_evidence" || run.Loop.Wait.Wake.Kind != "owner_evidence_changed" || !run.Loop.Wait.InvestigationRequired {
-		t.Fatal("unknown wait did not preserve investigation", run.Loop.Wait)
-	}
+	assertStudioBriefingWait(t, run)
 	if run.Budget == nil || run.Budget.ReasoningTokens != nil || run.Budget.CostMicros != nil {
 		t.Fatal("unknown usage became zero", run.Budget)
 	}
 	if run.Workspace.Allocation == "" || run.Workspace.State != "owner_evidence_unavailable" || run.Workspace.ObservedAt.IsZero() {
 		t.Fatal("workspace observation missing", run.Workspace)
+	}
+}
+
+func assertStudioBriefingWait(t *testing.T, run ExecutionRun) {
+	t.Helper()
+	if run.Loop == nil || run.Loop.State != "waiting" || run.Loop.Wait == nil || run.Loop.Wait.Cause != "account_authentication_required" || run.Loop.Wait.Stage == "" {
+		t.Fatal("structured wait missing", run)
+	}
+	if run.Loop.Wait.Owner != "operator" || run.Loop.Wait.NextAction != "review_account_state" || run.Loop.Wait.Wake.Kind != "permission_changed" || run.Loop.Wait.InvestigationRequired {
+		t.Fatal("authentication wait lost its owner action", run.Loop.Wait)
+	}
+}
+
+func TestUnclassifiedRunFailureSealsInvestigationInsteadOfWaiting(t *testing.T) {
+	ctx := t.Context()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "unclassified.sqlite"))
+	command := manifestFixture(t, s)
+	manifest, err := s.Admit(ctx, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := LoopCommand{Run: manifest.ID, Lane: manifest.Admission.Lane}
+	result, _, err := s.beginLoop(ctx, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest = manifest.ID, manifest.Digest
+	stopErr := s.suspendLoop(ctx, loop, InvocationRequest{}, &result, errors.New("private/path internal failure"))
+	if stopErr == nil || errors.Is(stopErr, ErrRunWaiting) {
+		t.Fatal("unclassified failure entered an availability wait", stopErr)
+	}
+	page, err := s.QueryExecution(ctx, "p", 0, 10)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].Loop == nil || page.Runs[0].Loop.State != "terminal" || page.Runs[0].Loop.Wait != nil || result.Outcome != "execution_investigation_required" {
+		t.Fatal("unclassified cause did not seal owner evidence", stopErr, err, result.Outcome, page.Runs[0].Loop)
+	}
+	raw, _ := json.Marshal(page)
+	if strings.Contains(string(raw), "private/path") {
+		t.Fatal("private cause escaped in the public projection")
+	}
+}
+
+func TestUnclassifiedFailureDoesNotSealUnsettledToolEffect(t *testing.T) {
+	ctx := t.Context()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "unsettled-investigation.sqlite"))
+	command := manifestFixture(t, s)
+	manifest, err := s.Admit(ctx, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := LoopCommand{Run: manifest.ID, Lane: manifest.Admission.Lane}
+	result, _, err := s.beginLoop(ctx, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest = manifest.ID, manifest.Digest
+	result.Budget.UnsettledEffects = []string{"original-tool"}
+	if err := s.recordBudget(ctx, manifest.ID, *result.Budget); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.suspendLoop(ctx, loop, InvocationRequest{}, &result, errors.New("unclassified failure")); err == nil || errors.Is(err, ErrRunWaiting) {
+		t.Fatal("unsettled effect was treated as an ordinary wait", err)
+	}
+	page, err := s.QueryExecution(ctx, "p", 0, 10)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].Loop.State == "terminal" || page.Runs[0].Budget.UnsettledEffects != 1 {
+		t.Fatal("unknown Tool effect was marked settled", err)
+	}
+}
+
+func TestUnclassifiedFailurePersistenceKeepsInterruptedFence(t *testing.T) {
+	ctx := t.Context()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "investigation-persist-failure.sqlite"))
+	command := manifestFixture(t, s)
+	manifest, err := s.Admit(ctx, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := LoopCommand{Run: manifest.ID, Lane: manifest.Admission.Lane}
+	result, _, err := s.beginLoop(ctx, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest = manifest.ID, manifest.Digest
+	if _, err = s.db.Exec(`CREATE TRIGGER reject_runtime_investigation BEFORE UPDATE OF result ON studio_loops BEGIN SELECT RAISE(ABORT,'investigation persist failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.suspendLoop(ctx, loop, InvocationRequest{}, &result, errors.New("unclassified failure")); err == nil || result.Outcome != "interrupted" {
+		t.Fatal("failed investigation persistence advertised a settled result", result.Outcome, err)
+	}
+	var state string
+	if err = s.db.QueryRow(`SELECT state FROM studio_loops WHERE run_id=?`, manifest.ID).Scan(&state); err != nil || state != "executing" {
+		t.Fatal("failed persistence changed durable loop state", state, err)
 	}
 }
 
@@ -62,6 +150,13 @@ func assertStudioBriefingRedaction(t *testing.T, page ExecutionQuery, command Ad
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("private owner data leaked", secret)
 		}
+	}
+}
+
+func TestRetiredCatalogWaitNamesRequiredAction(t *testing.T) {
+	wait := executionWaitObservation("run", "dispatch", 1, []string{"model_capability_options_unavailable"})
+	if wait.Owner != "operator" || wait.NextAction != "refresh_or_select_supported_model" || wait.Wake.Kind != "catalog_or_role_changed" || wait.Wake.Automatic {
+		t.Fatal("retired catalog wait lacks an honest recovery condition", wait)
 	}
 }
 

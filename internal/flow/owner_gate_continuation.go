@@ -232,7 +232,7 @@ func ownerGateReservedNotStarted(source OwnerGateSource, operation ExecutionOper
 
 func ownerGateNotStarted(source OwnerGateSource, c ContinueOwnerGateCommand) bool {
 	return c.Outcome == "not_started" && source.Result.Class == "parked" && source.Result.EffectState == "settled" &&
-		source.Result.Reason == "gate_approval" && c.ReceiptDigest == [32]byte{} && c.Gate == (ReviewGateReference{})
+		(source.Result.Reason == "gate_approval" || source.Result.Reason == "executor_preflight_failed") && c.ReceiptDigest == [32]byte{} && c.Gate == (ReviewGateReference{})
 }
 
 func ownerGateEffectsSettled(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {

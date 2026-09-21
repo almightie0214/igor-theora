@@ -84,7 +84,8 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 	if err := oauthDispatchBudget(ctx, tx, c.Run, c.Request); err != nil {
 		return o, err
 	}
-	if err := oauthDispatchCatalog(ctx, tx, c.Request); err != nil {
+	model, err := oauthDispatchCatalog(ctx, tx, c.Request, selected)
+	if err != nil {
 		return o, err
 	}
 	if err := rejectRepeatedContext(ctx, tx, c.Run, wire.WireDigest); err != nil {
@@ -96,7 +97,7 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
 		return o, err
 	}
-	return admitCodexCapacity(ctx, tx, c.Request, wire)
+	return measureCodexCapacity(c.Request, wire, model)
 }
 
 // Selection's observed revision remains unchanged. Only a proven refresh winner
@@ -218,13 +219,37 @@ func oauthDispatchBudget(ctx context.Context, tx *sql.Tx, run AgentRunID, r Invo
 	return nil
 }
 
-func oauthDispatchCatalog(ctx context.Context, tx *sql.Tx, r InvocationRequest) error {
+func oauthDispatchCatalog(ctx context.Context, tx *sql.Tx, r InvocationRequest, selected SelectionReceipt) (CatalogModel, error) {
 	o, err := loadCodexCatalog(ctx, tx, r.RouteRevision)
 	if err != nil {
-		return err
+		return CatalogModel{}, err
 	}
-	_, err = matchCodexCatalog(o, r)
-	return err
+	if err = validateObservationBinding(ctx, tx, o.Binding); err != nil {
+		return CatalogModel{}, err
+	}
+	if _, err = matchCodexCatalog(o, r); err != nil {
+		return CatalogModel{}, err
+	}
+	account, err := accountAt(ctx, tx, AccountID(selected.Binding.Route.Account))
+	if err != nil {
+		return CatalogModel{}, err
+	}
+	choice, err := storedRoleAccount(ctx, tx, account)
+	if err != nil {
+		return CatalogModel{}, err
+	}
+	if choice.Issue != "" {
+		return CatalogModel{}, selectionFailure(ErrAccountUnavailable, choice.Issue)
+	}
+	latest, err := loadCodexCatalog(ctx, tx, choice.CatalogRevision)
+	if err != nil {
+		return CatalogModel{}, err
+	}
+	model, err := matchCodexCatalog(latest, r)
+	if err != nil {
+		return CatalogModel{}, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable")
+	}
+	return model, nil
 }
 
 func validateOAuthAccountSelection(old, current AccountSnapshot, selection SelectionReceipt, binding GrantBinding) error {

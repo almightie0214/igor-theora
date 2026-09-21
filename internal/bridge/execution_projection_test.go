@@ -271,7 +271,7 @@ func TestExecutionBriefingKeepsParallelRunsSeparate(t *testing.T) {
 	}
 	owner := flow.TaskExecutionBriefing{Task: task.ID, State: flow.TaskActive, CurrentRun: "r1", CurrentRuns: []string{"r1", "r2"}, RunInterruptions: map[string][]flow.ExecutionInterruption{"r1": interruptions}}
 	f := flow.ExecutionQuery{Runtime: flow.RuntimeQuery{Snapshot: flow.DecisionSnapshot{Bundle: bundle}}, Tasks: map[flow.TaskID]flow.TaskExecutionBriefing{task.ID: owner}}
-	wait := &studio.ExecutionWaitObservation{Cause: "execution_reconciliation_required", Title: "정산 대기", Owner: "studio", Wake: studio.ExecutionWake{Kind: "receipt_changed"}}
+	wait := &studio.ExecutionWaitObservation{Cause: "execution_investigation_required", Title: "조사 필요", Owner: "studio", Wake: studio.ExecutionWake{Kind: "owner_evidence_changed"}}
 	s := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{ID: "a1", NodeRun: "r1", Goal: string(bundle.ID), Task: string(task.ID), Loop: &studio.ExecutionLoopObservation{Wait: wait}}, {ID: "a2", NodeRun: "r2", Goal: string(bundle.ID), Task: string(task.ID)}}}
 	projection := ExecutionProjection{Flow: ProjectionPart[flow.ExecutionQuery]{Status: "ok", Data: &f}, Studio: ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &s}, Maestro: ProjectionPart[[]MaestroObservation]{Status: "unavailable"}}
 	briefings := composeExecutionBriefings(projection)

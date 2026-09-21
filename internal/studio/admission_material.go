@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 )
 
@@ -162,4 +163,23 @@ func CaptureCrewMaterial(data []byte, digest [32]byte) (CrewMaterial, error) {
 		return out, errors.New("incomplete Crew material")
 	}
 	return CrewMaterial{content: string(data), digest: digest, project: binding.Project, agent: binding.Agent.ID, contractDigest: binding.Contract.Digest}, nil
+}
+
+func (c CrewMaterial) sameAuthorityExceptRoute(other CrewMaterial) bool {
+	if c.project != other.project || c.agent != other.agent || c.contractDigest != other.contractDigest {
+		return false
+	}
+	var before, after map[string]json.RawMessage
+	if json.Unmarshal([]byte(c.content), &before) != nil || json.Unmarshal([]byte(other.content), &after) != nil {
+		return false
+	}
+	var oldRoute, newRoute struct{ Role string }
+	if json.Unmarshal(before["Route"], &oldRoute) != nil || json.Unmarshal(after["Route"], &newRoute) != nil || oldRoute.Role == "" || oldRoute.Role != newRoute.Role {
+		return false
+	}
+	for _, field := range []string{"ConfigRevision", "ConfigDigest", "Route"} {
+		delete(before, field)
+		delete(after, field)
+	}
+	return reflect.DeepEqual(before, after)
 }

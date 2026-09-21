@@ -40,6 +40,16 @@ func tokenAssessmentStream(a budgetplan.Assessment) string {
 	return strings.ReplaceAll(nativeFinalStream(), string(old), string(next))
 }
 
+func TestParseTokenAssessmentRejectsWrongRequestIdentity(t *testing.T) {
+	assessment := budgetplan.Assessment{Request: "model-selected", State: "complete", Evidence: []string{"task"}}
+	raw, _ := json.Marshal(assessment)
+	result := InvocationResult{Content: []InvocationContent{{Kind: "text", Role: "assistant", Text: string(raw)}}, Terminal: InvocationTerminal{Reason: "completed", Delivery: "received", Effect: "ended"}}
+	parsed, err := parseTokenAssessment("owner-request", result)
+	if !errors.Is(err, ErrConflict) || parsed.Request != "model-selected" || !strings.Contains(err.Error(), `Request must equal "owner-request"`) {
+		t.Fatal("wrong request identity must be rejected with actionable correction", parsed.Request, err)
+	}
+}
+
 func readTokenRequest(r *http.Request) (budgetplan.Request, bool) {
 	var body struct {
 		Input []struct{ Content []struct{ Text string } }

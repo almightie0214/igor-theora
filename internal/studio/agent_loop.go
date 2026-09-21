@@ -69,6 +69,9 @@ func (e *AgentExecutor) executeAgentLoop(ctx context.Context, c LoopCommand, m R
 		p.checkpoint = r.Progress
 	}
 	defer func() {
+		if runtimeInvestigationOutcome(r.Outcome) {
+			return // suspendLoop already sealed the no-progress owner result.
+		}
 		if r.Outcome != "waiting" {
 			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
 				r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
@@ -98,7 +101,7 @@ func (e *AgentExecutor) runAgentTurns(ctx context.Context, c LoopCommand, input 
 			return stopErr
 		}
 		if err = e.store.recordLoopBoundary(ctx, c, r, "dispatch"); err != nil {
-			return err
+			return executionPersistenceWait(err)
 		}
 		r.InvocationOrdinal++
 		input.ID = fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal)
@@ -163,9 +166,16 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 		p.observe(&LoopTool{Name: tool.Tool}, result)
 	}
 	if err := e.recordInvocationProgress(ctx, c, invocation, p, r); err != nil {
-		return err
+		return executionPersistenceWait(err)
 	}
-	return e.store.recordLoopBoundary(ctx, c, r, "consume")
+	return executionPersistenceWait(e.store.recordLoopBoundary(ctx, c, r, "consume"))
+}
+
+func executionPersistenceWait(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &toolWaitError{Reasons: []string{"execution_persistence_uncommitted"}, cause: err}
 }
 
 // Re-read accounting written by dispatch settlement; never overwrite it with a

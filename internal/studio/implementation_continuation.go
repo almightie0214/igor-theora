@@ -19,12 +19,15 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) || c.Crew.digest != previous.Admission.CrewDigest {
+	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
 		return RunManifest{}, ErrConflict
 	}
 	result, err := s.workSessionResult(ctx, previous)
 	if err != nil {
 		return RunManifest{}, err
+	}
+	if !continuationCrewAllowed(previous, result, c.Crew) {
+		return RunManifest{}, ErrConflict
 	}
 	c.Budget.PreviousRun = previous.ID
 	if result.Run == "" {
@@ -78,10 +81,42 @@ func (s *Store) validateContinuedCapture(ctx context.Context, q NodeRunRequest, 
 		}
 	} else if err != nil {
 		return err
-	} else if previous.Admission.Execution.Workspace != w.Path || !sameContinuationExecution(m.Admission.Execution, previous.Admission.Execution) || m.Admission.CrewDigest != previous.Admission.CrewDigest {
-		return ErrConflict
+	} else {
+		result, resultErr := s.workSessionResult(ctx, previous)
+		nextCrew, crewErr := CaptureCrewMaterial(m.Admission.Crew, m.Admission.CrewDigest)
+		if resultErr != nil || crewErr != nil || previous.Admission.Execution.Workspace != w.Path || !sameContinuationExecution(m.Admission.Execution, previous.Admission.Execution) || !continuationCrewAllowed(previous, result, nextCrew) {
+			return ErrConflict
+		}
 	}
 	if w.Origin.Project != q.Project || w.Origin.Goal != q.Goal || w.Origin.Task != q.Task || w.Origin.Node != q.Node {
+		return ErrConflict
+	}
+	return nil
+}
+
+func continuationCrewAllowed(previous RunManifest, result LoopResult, next CrewMaterial) bool {
+	if next.digest == previous.Admission.CrewDigest {
+		return true
+	}
+	prior, err := CaptureCrewMaterial(previous.Admission.Crew, previous.Admission.CrewDigest)
+	if err != nil {
+		return false
+	}
+	return result.Outcome == "model_capability_options_unavailable" && prior.sameAuthorityExceptRoute(next)
+}
+
+// ValidateWorkContinuationCrew checks the exact successor material without
+// admitting a Run. Bridge uses it before waking a stopped Flow source.
+func (s *Store) ValidateWorkContinuationCrew(ctx context.Context, project string, previous AgentRunID, next CrewMaterial) error {
+	manifest, err := s.RunManifest(ctx, project, previous)
+	if err != nil {
+		return err
+	}
+	result, err := s.workSessionResult(ctx, manifest)
+	if err != nil {
+		return err
+	}
+	if !continuationCrewAllowed(manifest, result, next) {
 		return ErrConflict
 	}
 	return nil

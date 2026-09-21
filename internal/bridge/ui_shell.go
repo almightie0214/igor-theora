@@ -42,6 +42,7 @@ func (h *LocalAPI) serveShell(w http.ResponseWriter, r *http.Request) bool {
 		"/goal-authoring.js": "text/javascript; charset=utf-8", "/goal-authoring-model.js": "text/javascript; charset=utf-8", "/goal-authoring.css": "text/css; charset=utf-8",
 		"/tasks.js": "text/javascript; charset=utf-8", "/tasks-model.js": "text/javascript; charset=utf-8",
 		"/task-list.js":           "text/javascript; charset=utf-8",
+		"/projection-status.js":   "text/javascript; charset=utf-8",
 		"/display-preferences.js": "text/javascript; charset=utf-8",
 		"/panel-resize.js":        "text/javascript; charset=utf-8",
 		"/panels.css":             "text/css; charset=utf-8",

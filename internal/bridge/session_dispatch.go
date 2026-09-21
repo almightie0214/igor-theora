@@ -35,6 +35,11 @@ type sessionNode struct {
 }
 
 func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c DevelopmentSessionConfig) error {
+	if c.API.Development != nil {
+		if err := ensureProjectCrew(ctx, rt.root.crew, crew.ProjectKey(c.API.Project), c.API.Development.GitRepository); err != nil {
+			return err
+		}
+	}
 	for _, route := range c.CallRoutes {
 		if err := rt.root.flow.ConfigureCallRoute(ctx, route.Route, route.Limits); err != nil {
 			return err
@@ -86,6 +91,9 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 			if err != nil {
 				if ctx.Err() != nil && node.binding.Development != nil && node.binding.Development.Stage == flow.DevelopmentGate {
 					return s.parkSessionInput(ctx, q, settlement, "gate_approval")
+				}
+				if node.binding.Development != nil && node.binding.AdmissionError != nil && err == node.binding.AdmissionError {
+					return s.rt.agents.settleCrewConfigurationFailure(ctx, q, node.binding, err, settlement)
 				}
 				return s.rt.agents.settleAdmissionFailure(ctx, q, err, settlement)
 			}

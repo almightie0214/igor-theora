@@ -16,7 +16,7 @@ Process의 실행 CWD는 승인된 Workspace다. Git Workspace는 allocator 소�
 
 ## 관측과 실패
 
-모델 응답 수신과 Tool 처리 완료는 별개다. malformed 인자·알 수 없는 Tool·Crew 권한 거절은 원 응답 identity에 거절/미실행 처리 결과를 연결하고, 같은 loop의 다음 요청에 교정 입력을 넣는다. 빈 temporary ceiling은 Crew denial이다. broker 미연결·상충 Tool 정의는 Studio 구성 오류이며 모델에게 같은 인자를 고치라고 반복하지 않는다. 이 경로를 근거 없는 `execution_reconciliation_required` 대기로 바꾸지 않는다. 실제 unknown 효과와 저장 실패는 처리 완료가 아니다.
+모델 응답 수신과 Tool 처리 완료는 별개다. malformed 인자·알 수 없는 Tool·Crew 권한 거절은 원 응답 identity에 거절/미실행 처리 결과를 연결하고, 같은 loop의 다음 요청에 교정 입력을 넣는다. 빈 temporary ceiling은 Crew denial이다. broker 미연결·상충 Tool 정의는 Studio 구성 오류이며 모델에게 같은 인자를 고치라고 반복하지 않는다. 이 경로를 근거 없는 효과 정산 대기로 바꾸지 않는다. 미분류 실행 오류는 실제 단계와 안전한 오류 범주를 보존해 `execution_investigation_required` 또는 구체적인 `runtime_*` 결과로 마감하고 공통 조사에 연결한다. 실제 unknown 효과와 저장 실패는 처리 완료가 아니다.
 
 
 Process 환경은 부모 환경을 일괄 상속하지 않는다. Windows에서는 Node/OpenSSL 초기화에 필요한 `SystemRoot`를 Windows API로 조회하여 dispatch intent에 기록하고 child에 전달한다. 부모의 같은 이름 값이나 임의 token/secret 환경 변수는 복사하지 않는다. 이 동작은 OS sandbox나 같은 사용자 credential 파일의 접근 차단을 뜻하지 않는다.

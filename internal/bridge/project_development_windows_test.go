@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -100,6 +102,47 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 		t.Fatal("authored Graph did not bind the trusted integration target")
 	}
 	waitProductCompletion(t, f, bundle)
+}
+
+func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
+	_, _, target := developmentRepository(t)
+	repository, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	config := resolvedTestConfig(t, data)
+	config.ExecutionCapacity = 1
+	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh", Mutations: true, Administrator: true,
+		CrewCeiling: flow.ExecutionLimits{Concurrency: 1}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 1},
+		Development: &ProjectDevelopmentConfig{GitRepository: repository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
+	server, _, err := StartLocalAPI(t.Context(), config, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := server.runtime.root.crew.QueryCurrent(t.Context(), "fresh-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Revision != 1 || !reflect.DeepEqual(current.Registry, crew.DefaultRegistry()) || len(current.Contracts) != len(current.Registry.Roles) || len(current.Routes) != 0 {
+		t.Fatalf("unexpected fresh Crew configuration: %+v", current)
+	}
+	if err = server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, _, err := StartLocalAPI(t.Context(), config, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	after, err := reopened.runtime.root.crew.QueryCurrent(t.Context(), "fresh-project")
+	if err != nil || after.Revision != current.Revision || after.Digest != current.Digest {
+		t.Fatalf("fresh Crew initialization was not idempotent: before=%+v after=%+v error=%v", current, after, err)
+	}
 }
 
 func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing.T) {

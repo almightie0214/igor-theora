@@ -96,7 +96,7 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if c.Outcome == string(DevelopmentConflict) {
 		return nil
 	}
-	if c.Stop == nil && c.Class != "effect_unknown" {
+	if c.Stop == nil && c.Class != "effect_unknown" && c.Reason != "executor_preflight_failed" && !runtimeInvestigationReason(c.Reason) {
 		return nil
 	}
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
@@ -106,6 +106,11 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	// Recovery's own obstruction stays attached to its existing source. The
 	// domain consumers remain the only owners of prerequisite/conflict sources.
 	node := lineageNode(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node)
+	if c.Reason == "executor_preflight_failed" {
+		if binding, ok := developmentBinding(lineageTask(snapshot.Bundle, q.Task).Graph, q.Node); ok && binding.Stage == DevelopmentGate {
+			return nil // Gate has its exact no-start continuation owner.
+		}
+	}
 	if node.Investigation != nil {
 		return persistInvestigationWait(ctx, tx, q, *node.Investigation)
 	}
@@ -124,6 +129,15 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	n.ResultDigest = digest
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_investigations(project,source,evidence) VALUES(?,?,?)`, q.Project, q.RunID, canonicalJSON(n))
 	return err
+}
+
+func runtimeInvestigationReason(reason string) bool {
+	switch reason {
+	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable", "runtime_source_missing":
+		return true
+	default:
+		return false
+	}
 }
 
 func inheritInvestigationIncident(ctx context.Context, tx *sql.Tx, n *InvestigationSource, parent string) error {

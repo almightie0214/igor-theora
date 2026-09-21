@@ -6,7 +6,13 @@ const digest = d => Array.isArray(d) && d.length === 32 && d.every(n => Number.i
 // Compare canonical owner collections without depending on JSON object key order.
 const canonical = value => Array.isArray(value) ? value.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
 const contentMatches = (receipt, payload) => ['Registry', 'Contracts', 'Routes'].every(k => same(canonical(receipt[k] ?? []), canonical(payload[k] ?? [])));
-export const roles = [['implementer', '구현'], ['reviewer', '독립 검토'], ['fixer', '수정'], ['maestro-conductor', '예외 조정']];
+export const roles = [
+  ['implementer', '구현', '작업 구현'],
+  ['reviewer', '독립 검토', '독립 검토 · 읽기와 검토'],
+  ['fixer', '수정', '검토 결과를 반영한 수정'],
+  ['maestro-conductor', '예외 조정', '예외 상황 조율'],
+  ['budget-conductor', '예산 감독', '작업 예산 산정'],
+];
 export function roleDraft(config, role) {
   return copy(config.Routes?.find(r => r.Role === role) ?? { Role: role, Provider: '', Model: '', Protocol: '', Effort: '', Tier: '', RequiredCapabilities: [] });
 }

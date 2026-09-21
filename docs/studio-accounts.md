@@ -89,8 +89,20 @@ unavailable, never zero use or full remaining quota. Operational invocation coun
 are not subscription quota. Catalog or usage failure offers an explicit refresh.
 
 Project role editors use `/api/studio/role/accounts`, a read-only projection of
-labels and observed models. Missing/stale observations require an administrator
-refresh. No provider I/O or credential material is exposed by this read.
+labels and observed models. Missing observations require an administrator refresh.
+An old observation remains selectable when its authenticated account binding,
+model options and required capabilities still match; the projection marks its age
+and recommends refresh. Dispatch checks current grant authority, exact options,
+encoded context capacity and budget again before sending. A newer authenticated
+catalog that withdraws the selected model or option blocks the old selection and
+requires a fresh route choice. Dispatch measures the encoded request against the
+latest authenticated context window. Missing context-window evidence still blocks dispatch.
+After a proven no-send refusal, a Task execution request may resume on a supported
+catalog or a new Role model route while retaining the original workspace, completed
+Tool receipts and cumulative budget. A route change keeps the Agent, Role contract
+and Tool authority fixed.
+No provider I/O or credential material is exposed
+by the role-account read.
 
 Quota waiting is a nonterminal same-Run continuation. Durable Studio wait snapshots
 retain transcript, completed Tools, attempt ordinal and cumulative budget. Flow

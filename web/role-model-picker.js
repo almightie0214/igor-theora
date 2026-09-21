@@ -23,6 +23,10 @@ export function selectionIssues(route, accounts) {
  if (members.some(supported)) return [];
  return ['선택한 범위에서 모델·추론 수준·처리 속도의 지원이 확인되지 않았습니다. 모델 목록과 계정 상태를 확인하세요.'];
 }
+export function catalogNotice(route, accounts) {
+ const supported = routeAccounts(route, accounts).filter(a => !a.Issue && a.CatalogRevision && a.Models?.some(m => m.ID === route.Model && m.Efforts?.includes(route.Effort) && m.Tiers?.includes(route.Tier ?? '')));
+ return supported.length && supported.every(a => a.CatalogStale) ? '오래된 모델 관측을 사용 중입니다. 실제 호출 전에 권한·옵션·context를 확인합니다. 최신 목록은 AI 계정에서 새로고침하세요.' : '';
+}
 export function selectedRoute(draft, accounts) {
  const issues = selectionIssues(draft, accounts);
  if (issues.length) throw new Error(issues.join(' '));

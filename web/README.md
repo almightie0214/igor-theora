@@ -130,7 +130,7 @@ Focused 검증: `node web/test-account-settings.mjs`, 기존 `web/test-shell.mjs
 
 ## Project 역할 모델 설정
 
-[`mountRoleSettings`](role-settings.js)는 설정 → 역할별 모델의 Implementer / Reviewer / Fixer / Conductor 카드에서 네 드롭다운을 한 줄로 제공합니다. 별도 편집 폼 없이 유효한 선택을 자동 저장하며 좁은 화면은 세로로 배치합니다. 기존 Crew registry에 등록된 역할만 편집하며 Agent/Role registry·contracts를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
+[`mountRoleSettings`](role-settings.js)는 설정 → 역할별 모델의 Implementer / Reviewer / Fixer / Conductor / Budget Conductor 카드에서 네 드롭다운을 한 줄로 제공합니다. 별도 편집 폼 없이 유효한 선택을 자동 저장하며 좁은 화면은 세로로 배치합니다. 기존 Crew registry에 등록된 역할만 편집하며 Agent/Role registry·contracts를 복제해 그대로 유지한 채 `/api/crew/publish`로 새 설정 revision을 저장합니다. 최초 Crew registry bootstrap, 전역 account 생성과 관측 갱신은 이 화면의 범위가 아닙니다.
 
 - `/api/crew/current`는 `crew.Root.QueryCurrent`의 최신 설정을 반환합니다. `/api/crew/query`는 계속 exact revision만 조회하며 과거 receipt를 현재 설정으로 대체하지 않습니다.
 - `/api/studio/role/validate`는 `{Project, Revision, Route}`를 받아 Crew의 현재 revision·route shape·Route/Role 요구사항의 합집합과 Studio의 저장된 account/catalog를 검증합니다. Route policy는 provider와 같은 ID·양의 정수 revision·해당 exact rotation policy의 존재를 확인하며, 잘못된 reference는 `invalid_route_policy` 또는 `route_policy_not_found`로 표시합니다. 응답은 같은 Project/revision/route와 `Valid`, allowlisted `Issues`, credential 없는 `Catalogs`입니다. 이 query는 네트워크 관측·credential refresh·capacity 예약·Run 생성을 하지 않습니다.

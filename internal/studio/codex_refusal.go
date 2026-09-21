@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -13,14 +14,18 @@ import (
 func (e *CodexExecutor) refuseUnsentCodex(ctx context.Context, c CodexDispatchCommand, cause error) error {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	view, err := e.store.recordCodexRefusal(persist, c)
+	reason := "invocation_unavailable"
+	if reasons := selectionFailureReasons(cause); len(reasons) != 0 {
+		reason = reasons[0]
+	}
+	view, err := e.store.recordCodexRefusal(persist, c, reason)
 	if err != nil {
 		return cause // no Store proof: preserve the original unresolved boundary
 	}
-	return &codexContextPark{view: view, reason: "invocation_unavailable"}
+	return &codexContextPark{view: view, reason: reason}
 }
 
-func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand) (view string, err error) {
+func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, reason string) (view string, err error) {
 	_, digest, err := CanonicalInvocationRequest(c.Request)
 	if err != nil {
 		return "", err
@@ -38,10 +43,11 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand) 
 			return err
 		}
 		v.Previous, v.ID = v.ID, ""
+		v.Mappings = slices.Clone(c.Mappings)
 		v.Invocation, v.CommonDigest, v.EnvelopeDigest = &c.Request, &digest, [32]byte{}
 		v.Observation = ContextObservation{} // no validated wire measurement
 		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation}
-		parkContext(&v, "invocation_unavailable", "repair unsupported request or account binding; preserve all private material and effects")
+		parkContext(&v, reason, "repair unsupported request or account binding; preserve all private material and effects")
 		if err = saveContextView(ctx, tx, &v); err != nil {
 			return err
 		}

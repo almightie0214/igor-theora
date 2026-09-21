@@ -28,6 +28,11 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	if result.Class != "parked" && result.Class != "budget_exhausted" {
 		return inheritClaimContinuation(ctx, tx, q, run)
 	}
+	if result.Reason == "crew_configuration_required" {
+		// The source stopped before Studio admission. Preserve its Flow history,
+		// but start a new model Run after current Crew preparation succeeds.
+		return nil
+	}
 	q.ContinuationRun = run
 	q.Checkpoint = result.Checkpoint
 	q.RemainingWork = result.RemainingWork

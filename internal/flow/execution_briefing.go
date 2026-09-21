@@ -318,6 +318,34 @@ func flowInterruption(stage, cause string, retryAfter time.Duration) ExecutionIn
 func executionOwnerStop(stage, cause string) (ExecutionInterruption, bool) {
 	v := ExecutionInterruption{Stage: stage, Cause: cause, Impact: "task_progress", Owner: "operator", Surface: "run"}
 	switch cause {
+	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable", "runtime_source_missing":
+		v.Title = "실행 원인 조사 필요"
+		v.Detail = "Studio가 원 단계와 오류 범주를 보존했습니다. 미정산 효과가 있으면 원 receipt를 확인하고, 없으면 현재 설정과 입력을 조사해야 합니다."
+		v.Owner = "maestro-conductor"
+		v.NextAction = "investigate_runtime_cause"
+		v.Wake = ExecutionWake{Kind: "investigation_decision", Condition: "the owner records a validated correction or effect confirmation"}
+	case "model_capability_options_unavailable":
+		v.Title = "모델 지원 확인 필요"
+		v.Detail = "선택한 모델·옵션이 최신 인증 관측에서 지원되지 않아 전송하지 않았습니다. 지원 상태를 갱신하거나 역할 경로를 고친 뒤 이 작업의 실행을 요청하세요."
+		v.NextAction = "refresh_model_or_route_then_request_task_execution"
+		v.Surface = "accounts"
+		v.Wake = ExecutionWake{Kind: "operator_action", Condition: "refresh catalog or Role route, then request this stopped Task"}
+	case "crew_configuration_required":
+		v.Title = "역할 설정 확인 필요"
+		v.Detail = "모델 작업은 시작되지 않았습니다. 필요한 역할 경로를 저장한 뒤 이 작업의 실행을 요청하세요."
+		v.NextAction = "configure_role_then_request_task_execution"
+		v.Surface = "roles"
+		v.Wake = ExecutionWake{Kind: "crew_configuration_changed", Condition: "Crew configuration changes and this Task is requested under current scope"}
+	case "executor_preflight_failed":
+		if stage != string(DevelopmentGate) {
+			v.Title = "실행 전 오류 조사 필요"
+			v.Detail = "외부 효과가 시작되지 않은 오류를 보존했습니다. 원 입력과 현재 설정을 조사해 다음 작업을 결정해야 합니다."
+			v.Owner = "maestro-conductor"
+			v.NextAction = "investigate_preflight_cause"
+			v.Wake = ExecutionWake{Kind: "investigation_decision", Condition: "the owner records a validated correction or continuation"}
+			return v, true
+		}
+		fallthrough
 	case "gate_not_started":
 		v.Title = "검사 미착수 · 작업 실행 요청 필요"
 		v.Detail = "검사는 시작되지 않았으며 원 중단 근거는 보존됩니다. 현재 실행 조건을 확인하고 이 작업의 실행을 명시적으로 요청하세요."

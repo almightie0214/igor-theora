@@ -19,6 +19,15 @@ type ExecutionWakeCommand struct {
 	ExpectedRevision        GraphRevision
 	ExpectedScopeRevision   uint64
 	ExpectedControlRevision uint64
+	CurrentCrew             *CrewConfigurationStop `json:"-"`
+	ProviderReady           bool                   `json:"-"`
+}
+
+// Bridge supplies current Crew owner evidence; the original stopped Run keeps
+// the revision that failed before Studio admission or an external operation.
+type CrewConfigurationStop struct {
+	Revision uint64
+	Digest   [32]byte
 }
 
 // A retained owner intent or completed allocation is evidence, not permission
@@ -86,7 +95,7 @@ func (r Root) RequestExecutionWake(ctx context.Context, caller ExecutionPolicyCa
 		if e != nil || found {
 			return e
 		}
-		out, e = prepareExecutionWake(ctx, tx, caller, c)
+		out, e = prepareExecutionWake(ctx, tx, caller, c, r.store.runtime.policy.Capacity)
 		if e != nil {
 			return e
 		}
@@ -95,7 +104,7 @@ func (r Root) RequestExecutionWake(ctx context.Context, caller ExecutionPolicyCa
 	return out, err
 }
 
-func prepareExecutionWake(ctx context.Context, tx *sql.Tx, caller ExecutionPolicyCaller, c ExecutionWakeCommand) (ExecutionWakeReceipt, error) {
+func prepareExecutionWake(ctx context.Context, tx *sql.Tx, caller ExecutionPolicyCaller, c ExecutionWakeCommand, capacity int) (ExecutionWakeReceipt, error) {
 	var out ExecutionWakeReceipt
 	scope, control, err := ownerContinuationAdmission(ctx, tx, c.Project, c.Goal, c.Task)
 	if err != nil {
@@ -115,19 +124,100 @@ func prepareExecutionWake(ctx context.Context, tx *sql.Tx, caller ExecutionPolic
 	if task.ID != c.Task || task.Graph.Revision != c.ExpectedRevision {
 		return out, ErrRevisionConflict
 	}
-	sources, err := executionWakeSources(ctx, tx, c, task.Graph)
+	candidates, err := executionWakeSources(ctx, tx, c, task.Graph)
 	if err != nil {
 		return out, err
 	}
-	if len(sources) == 0 {
+	if len(candidates) == 0 {
 		return out, ErrResumeDenied
+	}
+	if err := resumeWakePreparations(ctx, tx, c, candidates, capacity); err != nil {
+		return out, err
+	}
+	sources := make([]ExecutionWakeSource, len(candidates))
+	for i := range candidates {
+		sources[i] = candidates[i].Source
 	}
 	return ExecutionWakeReceipt{Kind: "execution_wake", CommandID: c.CommandID, Principal: caller.Principal, AuthorityRevision: caller.AuthorityRevision,
 		Project: c.Project, Goal: c.Goal, Task: c.Task, Revision: task.Graph.Revision, ScopeRevision: scope.Revision, ControlRevision: control.Revision, Sources: sources}, nil
 }
 
-func executionWakeSources(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, g ExecutionGraph) ([]ExecutionWakeSource, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.result_digest FROM flow_runs r
+type executionWakeCandidate struct {
+	Source ExecutionWakeSource
+	Result SettleCommand
+}
+
+func resumeWakePreparations(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, sources []executionWakeCandidate, capacity int) error {
+	configurationStops, configurationResumed := 0, 0
+	for _, candidate := range sources {
+		source, result := candidate.Source, candidate.Result
+		if result.Reason == "model_capability_options_unavailable" {
+			if !c.ProviderReady {
+				return ErrResumeDenied
+			}
+			if err := resumeStoppedPreparationSource(ctx, tx, c, source, "provider-resume-"+source.Run, nil, false, capacity); err != nil {
+				return err
+			}
+			continue
+		}
+		if result.Reason != "crew_configuration_required" {
+			continue
+		}
+		configurationStops++
+		ok, err := resumeCrewConfigurationSource(ctx, tx, c, source, result, capacity)
+		if err != nil {
+			return err
+		}
+		if ok {
+			configurationResumed++
+		}
+	}
+	if configurationStops != configurationResumed {
+		return ErrResumeDenied
+	}
+	return nil
+}
+
+func resumeCrewConfigurationSource(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, source ExecutionWakeSource, result SettleCommand, capacity int) (bool, error) {
+	var prior CrewConfigurationStop
+	if result.Class != "parked" || result.EffectState != "settled" || json.Unmarshal(result.Checkpoint, &prior) != nil || prior.Revision == 0 {
+		return false, ErrInvalidResult
+	}
+	if c.CurrentCrew == nil || c.CurrentCrew.Revision <= prior.Revision || c.CurrentCrew.Digest == prior.Digest {
+		return false, nil
+	}
+	return true, resumeStoppedPreparationSource(ctx, tx, c, source, "crew-resume-"+source.Run, c.CurrentCrew, true, capacity)
+}
+
+func resumeStoppedPreparationSource(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, source ExecutionWakeSource, identity string, current *CrewConfigurationStop, requireNoOperations bool, capacity int) error {
+	var pending int
+	query := `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`
+	if requireNoOperations {
+		query = `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=?`
+	}
+	if err := tx.QueryRowContext(ctx, query, c.Project, source.Run).Scan(&pending); err != nil {
+		return err
+	}
+	if pending != 0 {
+		return ErrResumeDenied
+	}
+	q, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: source.Run})
+	if err != nil {
+		return err
+	}
+	if err := resumeProjection(ctx, tx, q, capacity); err != nil {
+		return err
+	}
+	receipt := ResumeReceipt{Resumed: true, RunID: source.Run}
+	digest := commandDigest("wake_resume", struct {
+		Source ExecutionWakeSource
+		Crew   *CrewConfigurationStop
+	}{source, current})
+	return persistCommand(ctx, tx, c.Project, identity, source.Run, source.Run, digest, receipt)
+}
+
+func executionWakeSources(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, g ExecutionGraph) ([]executionWakeCandidate, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.result_digest,r.result FROM flow_runs r
  JOIN flow_nodes n ON n.project=r.project AND n.graph_id=r.graph_id AND n.id=r.node_id
  WHERE r.project=? AND r.graph_id=? AND n.graph_revision=? AND n.state='parked' AND r.state='suspended'
  AND r.id=(SELECT x.id FROM flow_runs x WHERE x.project=r.project AND x.graph_id=r.graph_id AND x.node_id=r.node_id ORDER BY x.graph_revision DESC,x.ordinal DESC LIMIT 1)
@@ -136,18 +226,18 @@ func executionWakeSources(ctx context.Context, tx *sql.Tx, c ExecutionWakeComman
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ExecutionWakeSource
+	var out []executionWakeCandidate
 	for rows.Next() {
-		var source ExecutionWakeSource
-		var digest []byte
-		if err = rows.Scan(&source.Run, &digest); err != nil {
+		var candidate executionWakeCandidate
+		var digest, result []byte
+		if err = rows.Scan(&candidate.Source.Run, &digest, &result); err != nil {
 			return nil, err
 		}
-		if len(digest) != len(source.ResultDigest) {
+		if len(digest) != len(candidate.Source.ResultDigest) || json.Unmarshal(result, &candidate.Result) != nil {
 			return nil, ErrInvalidResult
 		}
-		copy(source.ResultDigest[:], digest)
-		out = append(out, source)
+		copy(candidate.Source.ResultDigest[:], digest)
+		out = append(out, candidate)
 	}
 	return out, rows.Err()
 }

@@ -28,6 +28,10 @@ func selectionFailureReasons(err error) []string {
 	if errors.As(err, &failure) {
 		return append([]string(nil), failure.Reasons...)
 	}
+	var parked *codexContextPark
+	if errors.As(err, &parked) && parked.reason != "" {
+		return []string{parked.reason}
+	}
 	return nil
 }
 
