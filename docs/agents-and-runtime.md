@@ -82,6 +82,17 @@ Skill Author
 
 거대한 프로젝트 공통 계약을 모든 Agent에게 주입하지 않는다. 각 Role은 자기 작업에 필요한 계약만 가진다.
 
+저장소 개발의 공통 판단 원칙은 [루트 AGENTS.md](../AGENTS.md#설계구현검토의-공통-판단-원칙)에 한 번 둔다.
+Implementer·Reviewer·Fixer는 Role 입력에 그 원문이 없으면 노출된 `workspace.read`로 읽는다.
+Reviewer는 exact candidate에서 읽으며, 읽은 문서나 구현자 설명이 현재 실행 권한을 확대하지 않는다.
+설계 담당의 적용 지점은 [공통 Task 명세](bridge-and-goal-authoring.md#공통-task-명세-골격)이며 별도 Planner Role을 요구하지 않는다.
+
+현재 전달 경로는 Crew의 `LoadRoleContracts` → 게시된 Role snapshot → Studio의 모델 입력이다.
+Role 원문은 포함되지만 AGENTS 원문이나 Markdown 링크의 대상이 자동으로 펼쳐지는 것은 아니다.
+새 Project 초기화는 저장소의 Role을 읽고, 기존 Project는 게시된 Crew snapshot을 사용하므로 파일 수정만으로
+기존 Run의 지침이 교체되지는 않는다. 기존 Project에 적용하려면 Crew의 Role 게시 경로로 반영하고
+이후 admission에서 사용한다. 문서 대조·입력 fixture와 실제 Agent의 판단 결과는 별도 근거로 기록한다.
+
 ```text
 roles/
 ├─ implementer/agent.md
