@@ -3,8 +3,10 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +18,43 @@ import (
 func TestTokenFormatCorrectionReopen(t *testing.T) {
 	for _, fault := range []string{"request", "result", "response"} {
 		t.Run(fault, func(t *testing.T) { testTokenFormatCorrection(t, fault) })
+	}
+}
+
+func TestTokenRequestIdentityCorrection(t *testing.T) {
+	s, c, reserve, request := tokenConductorFixture(t)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		raw, _ := io.ReadAll(r.Body)
+		assessment := checkpointAssessment(request, tokenCheckpointCase{initial: 100}, 1)
+		if calls == 1 {
+			assessment.Request = "previous-assessment"
+		} else {
+			var body struct {
+				Input []struct{ Content []struct{ Text string } }
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Error(err)
+			}
+			found := false
+			for _, item := range body.Input {
+				for _, content := range item.Content {
+					found = found || strings.Contains(content.Text, fmt.Sprintf("Request must equal %q", request.ID))
+				}
+			}
+			if !found {
+				t.Error("correction must identify the expected frozen request")
+			}
+		}
+		fmt.Fprint(w, tokenAssessmentStream(assessment))
+	}))
+	defer server.Close()
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	httpExecutor.transport.endpoint = server.URL
+	assessment, err := NewAgentExecutor(s, reserve).executeTokenConductor(t.Context(), c, httpExecutor, request)
+	if err != nil || calls != 2 || assessment.Request != request.ID {
+		t.Fatal("wrong assessment was accepted or correction failed", calls, assessment.Request, err)
 	}
 }
 
