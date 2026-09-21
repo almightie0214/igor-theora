@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -75,20 +76,7 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 	if errors.Is(err, studio.ErrRunWaiting) {
 		return flow.SettleReceipt{}, err
 	}
-	if err != nil && (c.Class == "" || c.Class == "success") {
-		// A failed Git/process/model adapter is not evidence of no effects. Do not
-		// release its workspace or target reservation on a guessed parked result.
-		if c.RunID == "" {
-			c = agentResultCommand(q)
-		}
-		c.Outputs, c.Outcome = nil, ""
-		c.Class, c.EffectState = "effect_unknown", "unknown"
-		c.RemainingWork = "reconcile development executor: " + err.Error()
-		// Native process cancellation can return only an ExitError.
-		if ctx.Err() == context.Canceled || errors.Is(err, context.Canceled) {
-			c.Reason = "cancelled"
-		}
-	}
+	c = a.developmentFailureCommand(ctx, q, b.Development.Stage, c, err)
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if c.Class != "success" {
@@ -103,6 +91,62 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		c.ReviewIntegration = &candidate
 	}
 	return settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
+}
+
+func (a *agentRuntime) developmentFailureCommand(ctx context.Context, q flow.ExecutionRequest, stage flow.DevelopmentStage, c flow.SettleCommand, err error) flow.SettleCommand {
+	if err != nil && (c.Class == "" || c.Class == "success") {
+		if c.RunID == "" {
+			c = agentResultCommand(q)
+		}
+		c.Outputs, c.Outcome = nil, ""
+		c.Class, c.EffectState = "effect_unknown", "unknown"
+		if a.provenDevelopmentPreflightFailure(ctx, q, stage) {
+			c.Class, c.EffectState, c.Reason = "parked", "settled", "executor_preflight_failed"
+			if stage == flow.DevelopmentImplement || stage == flow.DevelopmentFix || stage == flow.DevelopmentReview {
+				c.Reason = "admission_failed"
+			}
+		}
+		c.RemainingWork = "reconcile development executor: " + err.Error()
+		if c.EffectState == "settled" {
+			c.RemainingWork = "repair development executor: " + err.Error()
+		}
+		// Native process cancellation can return only an ExitError.
+		if ctx.Err() == context.Canceled || errors.Is(err, context.Canceled) {
+			c.Reason = "cancelled"
+		}
+	}
+	return c
+}
+
+// An absent operation is no-start evidence only for this stage's exact owner
+// boundary. A completed operation still needs its original recovery path.
+func (a *agentRuntime) provenDevelopmentPreflightFailure(ctx context.Context, q flow.ExecutionRequest, stage flow.DevelopmentStage) bool {
+	var operation string
+	switch stage {
+	case flow.DevelopmentImplement, flow.DevelopmentFix:
+		operation = "workspace"
+	case flow.DevelopmentPrepare:
+		operation = "prepare"
+	case flow.DevelopmentFinalize:
+		operation = "finalize"
+	case flow.DevelopmentGate:
+		operation = "gate"
+	case flow.DevelopmentReview:
+		// Reviewer admission has no Flow Git/process operation.
+	default:
+		return false
+	}
+	if operation != "" {
+		_, err := a.root.flow.ReadExecutionOperationSource(ctx, q.Project, q.RunID, operation)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+	}
+	if stage == flow.DevelopmentPrepare || stage == flow.DevelopmentFinalize || stage == flow.DevelopmentGate {
+		return true
+	}
+	_, err := a.store.NodeRunManifest(ctx, string(q.Project), q.RunID)
+	return errors.Is(err, sql.ErrNoRows)
 }
 
 func (a *agentRuntime) developmentResult(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {

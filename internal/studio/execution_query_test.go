@@ -41,17 +41,22 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 
 func assertStudioBriefingRun(t *testing.T, run ExecutionRun) {
 	t.Helper()
-	if run.Loop == nil || run.Loop.State != "waiting" || run.Loop.Wait == nil || run.Loop.Wait.Cause != "execution_reconciliation_required" {
-		t.Fatal("structured wait missing", run)
-	}
-	if run.Loop.Wait.Owner != "studio" || run.Loop.Wait.NextAction != "investigate_preserved_evidence" || run.Loop.Wait.Wake.Kind != "owner_evidence_changed" || !run.Loop.Wait.InvestigationRequired {
-		t.Fatal("unknown wait did not preserve investigation", run.Loop.Wait)
-	}
+	assertStudioBriefingWait(t, run)
 	if run.Budget == nil || run.Budget.ReasoningTokens != nil || run.Budget.CostMicros != nil {
 		t.Fatal("unknown usage became zero", run.Budget)
 	}
 	if run.Workspace.Allocation == "" || run.Workspace.State != "owner_evidence_unavailable" || run.Workspace.ObservedAt.IsZero() {
 		t.Fatal("workspace observation missing", run.Workspace)
+	}
+}
+
+func assertStudioBriefingWait(t *testing.T, run ExecutionRun) {
+	t.Helper()
+	if run.Loop == nil || run.Loop.State != "waiting" || run.Loop.Wait == nil || run.Loop.Wait.Cause != "execution_investigation_required" || run.Loop.Wait.Title == "실행 정산 확인 필요" || run.Loop.Wait.Stage == "" {
+		t.Fatal("structured wait missing", run)
+	}
+	if run.Loop.Wait.Owner != "studio" || run.Loop.Wait.NextAction != "investigate_preserved_evidence" || run.Loop.Wait.Wake.Kind != "owner_evidence_changed" || !run.Loop.Wait.InvestigationRequired {
+		t.Fatal("unknown wait did not preserve investigation", run.Loop.Wait)
 	}
 }
 
@@ -62,6 +67,13 @@ func assertStudioBriefingRedaction(t *testing.T, page ExecutionQuery, command Ad
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("private owner data leaked", secret)
 		}
+	}
+}
+
+func TestRetiredCatalogWaitNamesRequiredAction(t *testing.T) {
+	wait := executionWaitObservation("run", "dispatch", 1, []string{"model_capability_options_unavailable"})
+	if wait.Owner != "operator" || wait.NextAction != "refresh_or_select_supported_model" || wait.Wake.Kind != "catalog_or_role_changed" || wait.Wake.Automatic {
+		t.Fatal("retired catalog wait lacks an honest recovery condition", wait)
 	}
 }
 

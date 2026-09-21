@@ -151,8 +151,11 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 	case "account_authentication_required", "account_configuration_required", "account_credentials_unavailable", "credential_refresh_unknown":
 		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "계정 확인 필요", "현재 계정 권한 또는 credential 근거가 필요합니다.", "operator", "review_account_state", "accounts"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "permission_changed", Condition: "account authority or credentials change"}, false
-	case "execution_reconciliation_required":
-		w.Title, w.Detail, w.NextAction = "실행 정산 확인 필요", "원 효과와 사용량을 확인하기 전 새 호출을 시작하지 않습니다.", "investigate_preserved_evidence"
+	case "model_capability_options_unavailable", "catalog_refresh_required":
+		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "모델 지원 확인 필요", "최신 인증 관측에서 선택한 모델·옵션을 확인할 수 없습니다. 계정 관측을 갱신하거나 지원되는 Role 경로를 선택해야 합니다.", "operator", "refresh_or_select_supported_model", "accounts"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "catalog_or_role_changed", Condition: "catalog observation or Role route changes"}, false
+	case "execution_investigation_required":
+		w.Title, w.Detail = "실행 원인 조사 필요", "Studio가 현재 단계의 오류를 분류하지 못했습니다. 원 실행 근거와 가능한 효과를 조사해야 합니다."
 	}
 	return w
 }
