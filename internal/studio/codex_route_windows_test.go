@@ -125,6 +125,94 @@ func TestCodexProductionExactWireAndReopen(t *testing.T) {
 	}
 }
 
+func TestCodexStaleCatalogCanDispatchWithCurrentAuthority(t *testing.T) {
+	s, c, port := productionRouteSetup(t, false)
+	ctx := context.Background()
+	choice, err := s.RoleAccounts(ctx)
+	if err != nil || len(choice.Accounts) != 1 || choice.Accounts[0].CatalogRevision == "" {
+		t.Fatal(choice, err)
+	}
+	revision := choice.Accounts[0].CatalogRevision
+	var catalog CatalogObservation
+	if err := s.readObservation(ctx, "catalog", revision, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	catalog.ObservedAt = time.Now().Add(-catalogMaxAge - time.Hour)
+	catalog.Revision = "expired-catalog-observation"
+	if err := s.recordCatalog(ctx, catalog); err != nil {
+		t.Fatal(err)
+	}
+	choices, err := s.RoleAccounts(ctx)
+	if err != nil || len(choices.Accounts) != 1 || !choices.Accounts[0].CatalogStale {
+		t.Fatal("stale catalog age was hidden", choices, err)
+	}
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "stale-inv", Dispatch: "stale-inv-http"}, port)
+	if err != nil {
+		t.Fatal("stale observation blocked current authority", err)
+	}
+	request, err := s.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Content: []InvocationContent{{ID: "user", Kind: "text", Role: "user", Text: "continue"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.ComposeInvocationContext(ctx, InvocationContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: "checkpoint", RemainingWork: "continue", Request: request})
+	if err != nil || view.State != "ready" {
+		t.Fatal(view.State, err)
+	}
+	c.Selection, c.Request, c.ContextView = selected.ID, *view.Invocation, view.ID
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(nativeFinalStream()))
+	}))
+	defer server.Close()
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	e.transport.endpoint = server.URL
+	if _, err := e.Dispatch(ctx, c); err != nil || calls != 1 {
+		t.Fatal("stale metadata prevented a proven dispatch", calls, err)
+	}
+}
+
+func TestCodexRefreshRevokesOldModelBeforeDispatch(t *testing.T) {
+	s, c, _ := productionRouteFixture(t)
+	ctx := context.Background()
+	var newest CatalogObservation
+	if err := s.readObservation(ctx, "catalog", c.Request.RouteRevision, &newest); err != nil {
+		t.Fatal(err)
+	}
+	newest.Revision = "new-catalog-without-selected-model"
+	newest.ObservedAt = time.Now()
+	newest.Models[0].ID = "replacement-model"
+	if err := s.recordCatalog(ctx, newest); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	if _, err := e.Dispatch(ctx, c); err == nil || calls != 0 {
+		t.Fatal("retired model reached dispatch", calls, err)
+	}
+}
+
+func TestCodexRefreshShrinksContextBeforeDispatch(t *testing.T) {
+	s, c, _ := productionRouteFixture(t)
+	ctx := context.Background()
+	var newest CatalogObservation
+	if err := s.readObservation(ctx, "catalog", c.Request.RouteRevision, &newest); err != nil {
+		t.Fatal(err)
+	}
+	newest.Revision = "new-catalog-with-smaller-window"
+	newest.ObservedAt = time.Now()
+	window := int64(32)
+	newest.Models[0].Context = &CatalogContext{Window: &window}
+	if err := s.recordCatalog(ctx, newest); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	if _, err := e.Dispatch(ctx, c); !errors.Is(err, ErrContextCapacity) || calls != 0 {
+		t.Fatal("old context window admitted oversized wire", calls, err)
+	}
+}
+
 func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 	for _, mode := range []string{"effort", "tier", "required", "protected", "private", "refresh", "configure", "disable", "foreign-catalog", "stale-catalog", "missing-view"} {
 		t.Run(mode, func(t *testing.T) {

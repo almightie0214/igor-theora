@@ -138,7 +138,7 @@ func (s *Store) admitCatalog(ctx context.Context, r CatalogRequest, now time.Tim
 	if err := validateCatalog(o); err != nil {
 		return CatalogRoute{}, err
 	}
-	if o.Scope != r.Scope || !freshCatalogObservation(o.ObservedAt, now) {
+	if o.Scope != r.Scope || o.ObservedAt.After(now) {
 		return CatalogRoute{}, ErrUnavailable
 	}
 	for _, m := range o.Models {

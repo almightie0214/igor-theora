@@ -15,14 +15,14 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
     mountTasks(mountShell(document.querySelector('#app')));
-    window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = ''; window.roleReceipts = {};
+    window.roleCalls = []; window.roleInvalid = ''; window.roleLost = false; window.roleReadonly = false; window.roleAccountIssue = ''; window.roleCatalogStale = false; window.roleReceipts = {};
     window.roleConfig = { Project: 'project', Revision: 1, Digest: Array(32).fill(1), Registry: { Roles: ['implementer', 'reviewer', 'fixer', 'maestro-conductor'].map(ID => ({ ID })), Agents: [] }, Contracts: [], Routes: [{ Role: 'reviewer', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority', RequiredCapabilities: ['text'] }, { Role: 'maestro-conductor', Provider: 'openai', Protocol: 'codex-oauth', Model: 'observed-model', Effort: 'high', Tier: 'priority' }] };
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); roleCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
       else if (route === '/api/settings/query') value = { Project: 'project', Mutations: !roleReadonly };
       else if (route.startsWith('/api/studio/accounts/')) return { ok: false, status: 403, json: async () => ({ Error: 'authority_denied' }) };
-      else if (route === '/api/studio/role/accounts') value = { Project: 'project', Accounts: [{ ID: 'account-a', Name: 'person@example.test', Provider: 'openai', Protocol: 'codex-oauth', Issue: roleAccountIssue, CatalogRevision: 'catalog-refreshed', Models: [{ ID: 'observed-model', DisplayName: 'Observed Model', Efforts: ['medium', 'high'], Tiers: ['', 'priority'], TierOptions: [{ ID: 'priority', Name: 'Fast' }] }, { ID: 'other', DisplayName: '<img src=x>', Efforts: ['low'], Tiers: [''] }] }] };
+      else if (route === '/api/studio/role/accounts') value = { Project: 'project', Accounts: [{ ID: 'account-a', Name: 'person@example.test', Provider: 'openai', Protocol: 'codex-oauth', Issue: roleAccountIssue, CatalogStale: roleCatalogStale, CatalogRevision: 'catalog-refreshed', Models: [{ ID: 'observed-model', DisplayName: 'Observed Model', Efforts: ['medium', 'high'], Tiers: ['', 'priority'], TierOptions: [{ ID: 'priority', Name: 'Fast' }] }, { ID: 'other', DisplayName: '<img src=x>', Efforts: ['low'], Tiers: [''] }] }] };
       else if (route === '/api/crew/current') value = roleConfig;
       else if (route === '/api/studio/role/validate') value = { ...b, Valid: !roleInvalid, Issues: roleInvalid ? [{ Code: roleInvalid }] : [], Catalogs: [] };
       else if (route === '/api/crew/publish') {
@@ -59,6 +59,11 @@ export async function testRoleSettingsBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate(`${field('maestro-conductor', 'Model')}.selectedOptions[0].textContent`), 'Observed Model');
   assert.equal(await publications(), 0, 'rendering never publishes');
   assert.equal(await evaluate('document.querySelector("[data-role-card=maestro-conductor] [data-role-options]").textContent'), '', 'supported global account makes the model available');
+  await evaluate('roleCatalogStale=true; document.querySelector("[data-role-refresh]").click()');
+  await waitFor(`${card('maestro-conductor')}.querySelector('[data-role-options]').textContent.includes('오래된')`);
+  assert.equal(await evaluate(`${field('maestro-conductor', 'Model')}.disabled`), false, 'age alone does not disable a supported model');
+  await evaluate('roleCatalogStale=false; document.querySelector("[data-role-refresh]").click()');
+  await ready();
   await choose('implementer', 'Provider', 'openai');
   assert.equal(await evaluate(`${field('implementer', 'Model')}.querySelector('option[value="foreign-model"]')`), null, 'provider choices isolate models');
   await choose('implementer', 'Model', 'observed-model');

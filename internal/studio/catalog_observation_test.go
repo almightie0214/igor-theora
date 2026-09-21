@@ -61,10 +61,13 @@ func TestCatalogObservationAdmission(t *testing.T) {
 			}
 		})
 	}
-	for _, at := range []time.Time{now.Add(-time.Second), now.Add(catalogMaxAge + time.Second)} {
+	for _, at := range []time.Time{now.Add(-time.Second)} {
 		if _, err := s.admitCatalog(ctx, request, at, []Capability{Text}); !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("stale/future admitted: %v", err)
+			t.Fatalf("future admitted: %v", err)
 		}
+	}
+	if _, err := s.admitCatalog(ctx, request, now.Add(catalogMaxAge+time.Second), []Capability{Text}); err != nil {
+		t.Fatalf("last valid catalog blocked solely by age: %v", err)
 	}
 	if err := s.recordCatalog(ctx, observation); err != nil {
 		t.Fatal(err)
