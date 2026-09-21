@@ -175,6 +175,9 @@ func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolve
 	if cause == nil || len(pending) == 0 {
 		return appendResolvedResults(turn, resolved)
 	}
+	if cause.Code == ToolCodeInvestigationRequired {
+		return turn, cause
+	}
 	if !cause.Code.Correctable() {
 		return turn, &toolWaitError{Reasons: []string{string(cause.Code)}, cause: cause}
 	}

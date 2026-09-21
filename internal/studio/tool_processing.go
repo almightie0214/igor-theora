@@ -19,6 +19,7 @@ const (
 	ToolCodeNotExecuted           ToolProcessingCode = "not_executed"
 	ToolCodeMalformedBinding      ToolProcessingCode = "malformed_call_binding"
 	ToolCodeProcessingUncommitted ToolProcessingCode = "tool_processing_uncommitted"
+	ToolCodeInvestigationRequired ToolProcessingCode = "tool_investigation_required"
 	EvidenceToolProcessing        EvidenceKind       = "tool_processing"
 )
 
@@ -57,128 +58,6 @@ type nativeTurnInspection struct {
 	Binding    *toolCallError
 	Submission error
 	Contract   string
-}
-
-type toolCallError struct {
-	Code    ToolProcessingCode
-	Message string
-	Fields  []ToolFieldIssue
-	cause   error
-}
-
-func (e *toolCallError) Error() string {
-	if e == nil {
-		return ""
-	}
-	if e.cause != nil {
-		return e.cause.Error()
-	}
-	if e.Message != "" {
-		return e.Message
-	}
-	return string(e.Code)
-}
-
-func (e *toolCallError) Unwrap() error { return e.cause }
-
-type toolWaitError struct {
-	Reasons []string
-	cause   error
-}
-
-func (e *toolWaitError) Error() string {
-	if e.cause != nil {
-		return e.cause.Error()
-	}
-	return strings.Join(e.Reasons, ",")
-}
-
-func (e *toolWaitError) Unwrap() error { return e.cause }
-
-func toolWaitReasons(err error) []string {
-	var wait *toolWaitError
-	if errors.As(err, &wait) {
-		return append([]string(nil), wait.Reasons...)
-	}
-	var classified *toolCallError
-	if errors.As(err, &classified) && !classified.Code.Correctable() {
-		return []string{string(classified.Code)}
-	}
-	return nil
-}
-
-func (c ToolProcessingCode) Correctable() bool {
-	switch c {
-	case ToolCodeInvalidArgument, ToolCodeUnknownTool, ToolCodePermissionDenied, ToolCodeNotExecuted, ToolCodeMalformedBinding:
-		return true
-	default:
-		return false
-	}
-}
-
-func (c ToolProcessingCode) NextAction() string {
-	switch c {
-	case ToolCodeInvalidArgument:
-		return "correct_arguments"
-	case ToolCodeUnknownTool, ToolCodePermissionDenied:
-		return "choose_admitted_tool"
-	case ToolCodeNotExecuted:
-		return "wait_for_cause_correction"
-	case ToolCodeMalformedBinding:
-		return "resubmit_native_calls"
-	case ToolCodeCapabilityUnavailable, ToolCodeDefinitionConflict:
-		return "repair_configuration"
-	case ToolCodeProcessingUncommitted:
-		return "retry_processing_persist"
-	default:
-		return "inspect_owner_evidence"
-	}
-}
-
-func invalidArgument(message string, fields []ToolFieldIssue) *toolCallError {
-	return &toolCallError{Code: ToolCodeInvalidArgument, Message: message, Fields: fields}
-}
-
-func unknownToolError(name string) *toolCallError {
-	return &toolCallError{Code: ToolCodeUnknownTool, Message: "unknown Tool " + name}
-}
-
-func permissionDeniedError(cause error) *toolCallError {
-	if cause == nil {
-		cause = errors.New("Tool denied")
-	}
-	return &toolCallError{Code: ToolCodePermissionDenied, Message: cause.Error(), cause: cause}
-}
-
-func capabilityUnavailableError(cause error) *toolCallError {
-	if cause == nil {
-		cause = ErrUnavailable
-	}
-	return &toolCallError{Code: ToolCodeCapabilityUnavailable, Message: "Studio Tool capability is unavailable", cause: cause}
-}
-
-func classifyToolError(err error) *toolCallError {
-	if err == nil {
-		return nil
-	}
-	var classified *toolCallError
-	if errors.As(err, &classified) {
-		return classified
-	}
-	if errors.Is(err, ErrProcessAuthority) {
-		return capabilityUnavailableError(err)
-	}
-	if errors.Is(err, ErrUnavailable) {
-		return capabilityUnavailableError(err)
-	}
-	if strings.Contains(err.Error(), "temporary Tool authority denied") {
-		return permissionDeniedError(err)
-	}
-	switch err.Error() {
-	case "Tool denied", "Reviewer Tool denied":
-		return permissionDeniedError(err)
-	}
-	return &toolCallError{Code: ToolCodeProcessingUncommitted, Message: err.Error(), cause: err}
 }
 
 func processingOutcome(code ToolProcessingCode, call ToolCall, dispatch, message, cause string, fields []ToolFieldIssue) ToolProcessingResult {
@@ -328,8 +207,9 @@ func (s *Store) recordToolProcessingBatch(ctx context.Context, dispatch string, 
 		}
 		return nil
 	})
+	err = toolTransactionPersistenceError(err)
 	if err != nil {
-		return nil, &toolWaitError{Reasons: []string{string(ToolCodeProcessingUncommitted)}, cause: err}
+		return nil, err
 	}
 	return out, nil
 }
@@ -361,13 +241,13 @@ func insertToolProcessingTx(ctx context.Context, tx *sql.Tx, dispatch string, wr
 		return out, json.Unmarshal(stored, &out)
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
-		return ToolResult{}, e
+		return ToolResult{}, toolPersistenceError(e)
 	}
 	if _, e = appendEvidenceTx(ctx, tx, processingEvidence(write.Call, dispatch, write.Outcome, raw)); e != nil {
-		return ToolResult{}, e
+		return ToolResult{}, toolPersistenceError(e)
 	}
 	_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt,source) VALUES(?,?,?,?,?)`, write.Call.Run, write.Call.ID, digest[:], receipt, raw)
-	return out, e
+	return out, toolPersistenceError(e)
 }
 
 func processingEvidence(c ToolCall, dispatch string, outcome ToolProcessingResult, raw []byte) EvidenceCommand {
@@ -382,10 +262,11 @@ func (s *Store) recordResponseProcessing(ctx context.Context, lane LaneRef, run 
 	raw := []byte(malformedBindingGuidance)
 	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		_, e := appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "tool-processing-" + dispatch, Kind: EvidenceToolProcessing, Invocation: invocation, Reference: string(ToolCodeMalformedBinding), Digest: sha256.Sum256(raw)})
-		return e
+		return toolPersistenceError(e)
 	})
+	err = toolTransactionPersistenceError(err)
 	if err != nil {
-		return &toolWaitError{Reasons: []string{string(ToolCodeProcessingUncommitted)}, cause: err}
+		return err
 	}
 	return nil
 }

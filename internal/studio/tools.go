@@ -134,30 +134,7 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 	}
 	digest := sha256.Sum256(data)
 	r := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}
-	fresh := false
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
-		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
-			return e
-		}
-		var old, receipt []byte
-		e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&old, &receipt)
-		if e == nil {
-			if string(old) != string(digest[:]) {
-				return ErrConflict
-			}
-			return json.Unmarshal(receipt, &r)
-		}
-		if !errors.Is(e, sql.ErrNoRows) {
-			return e
-		}
-		receipt, e = json.Marshal(r)
-		if e != nil {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, c.ID, digest[:], receipt)
-		fresh = e == nil
-		return e
-	})
+	fresh, err := s.beginFileToolCall(ctx, c, digest, &r)
 	if err != nil || !fresh {
 		return r, err
 	}
@@ -181,10 +158,39 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 		_, e := tx.ExecContext(persist, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
 		return e
 	})
+	err = toolPersistenceError(err)
 	if err != nil {
 		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, err
 	}
 	return r, nil
+}
+
+func (s *Store) beginFileToolCall(ctx context.Context, c ToolCall, digest [32]byte, r *ToolResult) (fresh bool, err error) {
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if e := fenceToolExecutor(ctx, tx, c.Run, c.ID, false); e != nil {
+			return e
+		}
+		var old, receipt []byte
+		e := tx.QueryRowContext(ctx, `SELECT request_digest,receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.ID).Scan(&old, &receipt)
+		if e == nil {
+			if string(old) != string(digest[:]) {
+				return ErrConflict
+			}
+			return json.Unmarshal(receipt, r)
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return toolPersistenceError(e)
+		}
+		receipt, e = json.Marshal(r)
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, c.ID, digest[:], receipt)
+		fresh = e == nil
+		return toolPersistenceError(e)
+	})
+	err = toolTransactionPersistenceError(err)
+	return
 }
 
 func workspaceMutatingTool(tool string) bool {

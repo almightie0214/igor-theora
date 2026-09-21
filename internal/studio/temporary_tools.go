@@ -186,7 +186,7 @@ func (s *Store) temporaryToolUse(ctx context.Context, m RunManifest, tool string
 		return apply()
 	}
 	if s.temporaryTools == nil || s.temporaryTools.Use == nil {
-		return errors.New("Tool denied")
+		return capabilityUnavailableError(ErrUnavailable)
 	}
 	admissions, err := s.TemporaryToolAdmissions(ctx, m)
 	if err != nil {

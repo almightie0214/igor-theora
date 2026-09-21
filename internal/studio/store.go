@@ -131,6 +131,18 @@ func validateCredentialStorage(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+type transactionBoundaryError struct{ cause error }
+
+func (e *transactionBoundaryError) Error() string { return e.cause.Error() }
+func (e *transactionBoundaryError) Unwrap() error { return e.cause }
+
+func transactionBoundary(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &transactionBoundaryError{cause: err}
+}
+
 func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err error) {
 	s.writer.Lock()
 	defer s.writer.Unlock()
@@ -139,32 +151,32 @@ func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err
 	}
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return err
+		return transactionBoundary(err)
 	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
+	defer func() { err = errors.Join(err, transactionBoundary(conn.Close())) }()
 	if _, err = conn.ExecContext(ctx, "PRAGMA foreign_keys=ON"); err != nil {
-		return err
+		return transactionBoundary(err)
 	}
 	var enabled int
 	if err = conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&enabled); err != nil {
-		return err
+		return transactionBoundary(err)
 	}
 	if enabled != 1 {
-		return errors.New("Studio foreign keys unavailable")
+		return transactionBoundary(errors.New("Studio foreign keys unavailable"))
 	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return transactionBoundary(err)
 	}
 	defer func() {
 		if e := tx.Rollback(); e != nil && !errors.Is(e, sql.ErrTxDone) {
-			err = errors.Join(err, e)
+			err = errors.Join(err, transactionBoundary(e))
 		}
 	}()
 	if err = apply(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return transactionBoundary(tx.Commit())
 }
 
 // Shutdown drains admitted access without closing the borrowed database.

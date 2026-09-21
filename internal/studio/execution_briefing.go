@@ -148,6 +148,9 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 	case "tool_processing_uncommitted", "submission_processing_uncommitted", "execution_persistence_uncommitted":
 		w.Title, w.Detail, w.NextAction = "근거 저장 실패", "처리 결과 저장이 확정되지 않아 다음 context로 진행하지 않습니다.", "retry_owner_persistence"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "persistence_available", Condition: "owner persistence succeeds", Automatic: true}, false
+	case string(ToolCodeCapabilityUnavailable), string(ToolCodeDefinitionConflict):
+		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "Tool 구성 복구 필요", "현재 Tool capability 또는 정의 구성이 실행을 허용하지 않습니다.", "operator", "repair_tool_configuration", "configuration"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "tool_configuration_changed", Condition: "Tool capability, authority, broker or definitions change"}, false
 	case "account_authentication_required", "account_configuration_required", "account_credentials_unavailable", "credential_refresh_unknown":
 		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "계정 확인 필요", "현재 계정 권한 또는 credential 근거가 필요합니다.", "operator", "review_account_state", "accounts"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "permission_changed", Condition: "account authority or credentials change"}, false
