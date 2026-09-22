@@ -24,7 +24,11 @@ Crew의 Reviewer role·contract와 read/diff/review 제출 allowlist를 확인�
 
 Reviewer broker는 source/scratch write와 Agent process를 거부한다. Scratch는 candidate, Git common storage와 등록된 sibling worktree 어느 것과도 겹칠 수 없다. 저장소 아래에서는 host가 예약한 `.theora/scratch/<task-or-run>`만 허용하며 다른 source 하위 경로는 거부한다. Scratch는 host evidence용이며 Reviewer write grant가 아니다. Process profile과 approval을 상속하지 않는다. 보장은 broker의 read-only 정책이지 OS sandbox가 아니며 신뢰된 host/operator의 파일 변경을 막는다는 주장을 하지 않는다. Git 읽기는 Studio 내부 object reader이고 candidate 프로그램을 실행하지 않는다.
 
-Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 후속 executor는 새 Reviewer Run에서 context를 시작하고 다른 Run의 history/native continuation을 수입하지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
+Protected context는 packet을 user evidence로 전달하고 Crew authority와 분리한다. 저장한 원본 바이트는 그대로 유지하며 diff·source·gate stdout/stderr의 UTF-8 내용은 읽을 수 있는 텍스트로 투영한다. Binary 내용은 명시적인 base64 encoding 표시와 함께 보존한다. 새 candidate의 검토는 새 Reviewer 문맥에서 시작한다. 같은 packet의 인증된 continuation은 해당 Reviewer의 Lane·checkpoint·완료 Tool 이력과 누적 예산을 이어받으며, 구현자나 다른 Reviewer의 문맥을 가져오지 않는다. Provider routing·capacity·budget·cancel·unknown-effect 정산은 기존 Studio 경계를 사용해야 한다.
+
+지원 불가로 확정·정산된 모델 경로는 정식 Task 실행 요청 뒤 동일 Agent·Role 계약·Tool 권한의 승인된 경로로만 교정할 수 있다. 원 admission과 exact candidate·Gate·packet은 변경하지 않고 새 Run에 봉인한다. 단순 설정 변경이나 다른 중단 원인은 route 변경 허가가 아니며, 미정산 usage/effect는 기존 재개 fence를 유지한다.
+
+Flow는 해당 Review의 통합 예약이 해제되지 않았고 현재 branch·round의 소유권이 유지될 때만 이 경로 교정을 같은 Review Node에서 허용한다. 예약이 해제됐거나 다른 통합 단계가 중단된 경우에는 기존 fresh-round 경로가 필요하다. 모델 경로 변경만으로 새 Prepare·Gate를 반복할 필요는 없지만, 게시 전 target head 검증과 변경 시 새 검토 의무는 그대로 유지한다.
 
 Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
 

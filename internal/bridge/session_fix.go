@@ -55,11 +55,10 @@ func (s *developmentSession) bindWorkSession(ctx context.Context, q flow.Executi
 	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{w.Path, m.Admission.Execution.Scratch}, OperationKeys: []string{w.GitRepository}}); err != nil {
 		return b, err
 	}
-	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
+	b, err = s.bindContinuationCrew(ctx, q, b, m)
 	if err != nil {
 		return b, err
 	}
-	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
 	b.Budget = m.Admission.Budget
 	b.Development.Workspace = &w
 	b.Execution = m.Admission.Execution

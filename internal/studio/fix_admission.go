@@ -212,7 +212,23 @@ func validateFixPredecessor(c FixCommand, a FixAssignmentMaterial, m RunManifest
 	if a.Mode == "isolated_fixer" {
 		return fixCrew(c.Crew, a.Mode)
 	}
-	if a.Mode == "original_implementer_resume" && (c.Crew.digest != m.Admission.CrewDigest || c.Execution.Workspace != m.Admission.Execution.Workspace) {
+	if a.Mode == "original_implementer_resume" {
+		return validateFixAuthor(c, m)
+	}
+	return nil
+}
+
+func validateFixAuthor(c FixCommand, m RunManifest) error {
+	if c.Execution.Workspace != m.Admission.Execution.Workspace {
+		return ErrConflict
+	}
+	if c.Crew.digest == m.Admission.CrewDigest {
+		return nil
+	}
+	// The artifact author stays fixed. A resumed Fix separately proves
+	// the stopped Fix's route correction in resumeFix.
+	prior, err := CaptureCrewMaterial(m.Admission.Crew, m.Admission.CrewDigest)
+	if err != nil || c.Request.ContinuationRun == "" || !prior.sameAuthorityExceptRoute(c.Crew) {
 		return ErrConflict
 	}
 	return nil

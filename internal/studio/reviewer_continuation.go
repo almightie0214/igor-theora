@@ -28,7 +28,7 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 		return RunManifest{}, err
 	}
 	old := previous.Admission
-	if old.Review == nil || old.CrewDigest != c.Crew.digest {
+	if old.Review == nil {
 		return RunManifest{}, ErrConflict
 	}
 	a, _ := json.Marshal(old.Review)
@@ -39,6 +39,9 @@ func (s *Store) continueReviewer(ctx context.Context, request NodeRunRequest, c 
 	result, err := s.workSessionResult(ctx, previous)
 	if err != nil {
 		return RunManifest{}, err
+	}
+	if !continuationCrewAllowed(previous, result, c.Crew) {
+		return RunManifest{}, ErrConflict
 	}
 	c.Lane, c.Execution, c.ContextView = old.Lane, old.Execution, old.ContextView
 	c.Budget.PreviousRun = previous.ID

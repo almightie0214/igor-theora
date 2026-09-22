@@ -45,7 +45,11 @@ Common conflict Investigation/workflow는 기존 예약 또는 authentic release
 
 동일 설정에서 실패한 검사를 무조건 반복하지 않도록 새 operational recheck는 명시적인 Task 실행 요청을 요구한다. 취소된 시도도 같은 요청 없이 재시작되지 않는다. 사용자는 [정식 wake/실행 화면](development-session.md)으로 요청하며 내부 Run·reservation이나 단계별 정산 command를 조합하지 않는다.
 
-Integration stage의 `ResumeParked`는 이전 checkpoint와 candidate binding으로 직접 재개하지 않는다.
+Integration stage의 일반 `ResumeParked`는 이전 checkpoint와 candidate binding으로 직접 재개하지 않는다.
+예외는 지원 불가 모델로 확정·정산된 Reviewer의 경로 교정이다. Flow가 현재 같은 branch·round의
+미해제 예약을 확인할 때만 같은 Review를 이어가며, Studio는 exact packet과 동일 Agent·계약·권한을
+다시 확인한다. [Reviewer 재개 계약](reviewer-packet.md#권한과-실행-보장)을 따른다. 예약이 해제된
+Review와 다른 통합 단계의 중단에는 이 예외를 적용하지 않는다.
 의미적 round/budget을 명시적으로 승인하는 내부 owner 경로는 먼저 예약을 정산하고
 `Root.ReenterIntegration(ReenterIntegrationCommand)`을 호출한다. 위 operational recheck는 이 경로를 사용하지 않는다.
 Command는 release identity/source Run, current graph revision, 새 `BudgetReference`와 승인된 총

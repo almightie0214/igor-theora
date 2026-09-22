@@ -11,11 +11,8 @@ import (
 
 func (a *agentRuntime) bindContinuedTokenBudget(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, previous studio.RunManifest) error {
 	b.Budget = claimBudget(q.ExecutionPolicy, previous.Admission.Budget)
-	if q.ContinuationRun == "" {
-		return nil
-	}
-	source, err := a.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.ContinuationRun)
-	if err != nil || source.Reason != "model_capability_options_unavailable" {
+	allowed, err := a.continuationRouteChangeAllowed(ctx, q, previous)
+	if err != nil || !allowed {
 		return err
 	}
 	current, err := a.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
@@ -24,6 +21,17 @@ func (a *agentRuntime) bindContinuedTokenBudget(ctx context.Context, q flow.Exec
 	}
 	b.Budget, err = a.continuationSupervisorBudget(ctx, previous, b.Budget, current)
 	return err
+}
+
+// A replacement already has an admitted route. The older parked source does
+// not authorize selecting again after an unrelated configuration publication.
+func (a *agentRuntime) continuationRouteChangeAllowed(ctx context.Context, q flow.ExecutionRequest, previous studio.RunManifest) (bool, error) {
+	origin := previous.Admission.Origin.NodeRun
+	if q.ContinuationRun == "" || origin == nil || origin.RunID != q.ContinuationRun {
+		return false, nil
+	}
+	source, err := a.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.ContinuationRun)
+	return err == nil && source.Reason == "model_capability_options_unavailable", err
 }
 
 func (a *agentRuntime) continuationSupervisorBudget(ctx context.Context, previous studio.RunManifest, budget studio.BudgetSnapshot, current crew.ConfigRevision) (studio.BudgetSnapshot, error) {
