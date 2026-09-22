@@ -72,13 +72,20 @@ func TestConfirmedCommonConflictSourceRequiresExactActionTargetAndEffects(t *tes
 	b := mustQueryBundle(t, r, source.Project, source.Goal)
 	g := lineageTask(b, source.Task).Graph
 	authority := commonConflictAuthorityForTest(t, r, g)
-	publish, ok := commonConflictSuccessorPublish(g, authority)
+	publish, ok := commonConflictSuccessorPublishForTest(g, authority)
 	if !ok {
 		t.Fatal("common successor publication lineage missing")
 	}
 	original := DevelopmentExpansionNode{ID: source.Conflict.Node, Stage: DevelopmentPrepare, Round: 1, BranchID: publish.BranchID, State: NodeParked, RunID: source.Run, EffectState: "settled"}
 	if !confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, authority) {
 		t.Fatal("valid common source proof rejected")
+	}
+	sibling := appendSameRoundIntegrationAttempt(&g, "stale", publish.Round)[DevelopmentPublish]
+	if !confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, publish, authority) {
+		t.Fatal("exact common source proof became ambiguous with same-round sibling")
+	}
+	if confirmedRepairSourceMatches(g, DevelopmentExpansionSnapshot{Nodes: []DevelopmentExpansionNode{original}}, sibling, authority) {
+		t.Fatal("same-round sibling publication completed conflict source")
 	}
 	for name, change := range map[string]func(*DevelopmentExpansionNode){
 		"unknown effect": func(n *DevelopmentExpansionNode) { n.EffectState = "unknown" },
@@ -122,7 +129,7 @@ func TestConfirmedCommonConflictFixActionsRequireTheirTriageLineage(t *testing.T
 			b := mustQueryBundle(t, r, source.Project, source.Goal)
 			g := lineageTask(b, source.Task).Graph
 			authority := commonConflictAuthorityForTest(t, r, g)
-			publish, ok := commonConflictSuccessorPublish(g, authority)
+			publish, ok := commonConflictSuccessorPublishForTest(g, authority)
 			if !ok {
 				t.Fatal("accepted conflict Fix has no authenticated successor lineage", action)
 			}
@@ -198,4 +205,13 @@ func commonConflictAuthorityForTest(t *testing.T, r Root, g ExecutionGraph) comm
 		t.Fatal(err)
 	}
 	return out
+}
+
+func commonConflictSuccessorPublishForTest(g ExecutionGraph, authority commonConflictAuthority) (DevelopmentNodeBinding, bool) {
+	for _, candidate := range g.Development.Nodes {
+		if !candidate.Retired && candidate.Stage == DevelopmentPublish && commonConflictPublishMatches(g, authority, candidate) {
+			return candidate, true
+		}
+	}
+	return DevelopmentNodeBinding{}, false
 }

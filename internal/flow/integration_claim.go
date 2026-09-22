@@ -63,10 +63,11 @@ func integrationOwnsStage(e IntegrationEntry, p ProjectKey, t Task, n Developmen
 	if e.Project != p || e.Task != t.ID || e.Graph != t.Graph.Revision.ID || e.BranchID != n.BranchID || e.Round != n.Round {
 		return false
 	}
-	if n.Stage == DevelopmentPrepare {
-		return e.Prepare == n.ID
+	prepare, ok := integrationAttemptPrepare(t.Graph, integrationIncoming(t.Graph), n)
+	if !ok || prepare.ID != e.Prepare {
+		return false
 	}
-	return e.Reserved
+	return n.Stage == DevelopmentPrepare || e.Reserved
 }
 
 func reserveIntegrationClaim(ctx context.Context, tx *sql.Tx, e *IntegrationEntry) error {

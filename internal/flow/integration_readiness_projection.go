@@ -14,6 +14,10 @@ func preserveIntegrationReadiness(ctx context.Context, tx *sql.Tx, project Proje
 	if binding.Stage != DevelopmentPublish || binding.Retired || !slices.Contains(g.CompletionNodes, binding.ID) {
 		return false, nil
 	}
+	prepare, ok := integrationAttemptPrepare(g, integrationIncoming(g), binding)
+	if !ok {
+		return false, nil
+	}
 	var state NodeState
 	err := tx.QueryRowContext(ctx, "SELECT state FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?", project, g.Revision.ID, g.Revision.Revision, binding.ID).Scan(&state)
 	if err != nil || state != NodePending {
@@ -26,9 +30,9 @@ func preserveIntegrationReadiness(ctx context.Context, tx *sql.Tx, project Proje
 	rows, err := tx.QueryContext(ctx, `SELECT e.evidence,q.identity,q.goal_id,q.task_id FROM flow_events e
  JOIN flow_integration_queue q ON q.project=e.project AND q.identity=e.entity_id
  WHERE e.project=? AND e.run_id IS NULL AND e.command_id IS NOT NULL
- AND q.graph_id=? AND q.integration_git_target_key=? AND q.branch_id=? AND q.round=? AND q.reserved=1
+ AND q.graph_id=? AND q.integration_git_target_key=? AND q.prepare_node=? AND q.reserved=1
  AND NOT EXISTS(SELECT 1 FROM flow_integration_releases x WHERE x.reservation=q.identity)
- AND NOT EXISTS(SELECT 1 FROM flow_integration_intents i WHERE i.reservation=q.identity)`, project, g.Revision.ID, g.Development.IntegrationGitTargetKey, binding.BranchID, binding.Round)
+ AND NOT EXISTS(SELECT 1 FROM flow_integration_intents i WHERE i.reservation=q.identity)`, project, g.Revision.ID, g.Development.IntegrationGitTargetKey, prepare.ID)
 	if err != nil {
 		return false, err
 	}

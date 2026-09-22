@@ -65,3 +65,28 @@ func TestIntegrationPrepareAncestorIncludesTransitiveSuccessEdges(t *testing.T) 
 		t.Fatal("order-only dependency accepted")
 	}
 }
+
+func appendSameRoundIntegrationAttempt(g *ExecutionGraph, prefix string, round uint32) map[DevelopmentStage]DevelopmentNodeBinding {
+	out := make(map[DevelopmentStage]DevelopmentNodeBinding)
+	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview, DevelopmentPublish} {
+		binding := DevelopmentNodeBinding{ID: NodeID(prefix + "-" + string(stage)), Stage: stage, Round: round, BranchID: "main"}
+		out[stage] = binding
+		g.Development.Nodes = append(g.Development.Nodes, binding)
+	}
+	for _, edge := range []Edge{
+		{From: out[DevelopmentPrepare].ID, To: out[DevelopmentGate].ID, Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		{From: out[DevelopmentGate].ID, To: out[DevelopmentReview].ID, Kind: OnOutcome, Outcome: string(DevelopmentGatePassed)},
+		{From: out[DevelopmentReview].ID, To: out[DevelopmentPublish].ID, Kind: OnOutcome, Outcome: string(DevelopmentReviewPassed)},
+		{From: out[DevelopmentPrepare].ID, To: out[DevelopmentGate].ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
+		{From: NodeID(prefix + "-specification"), To: out[DevelopmentReview].ID, Kind: Consumes, Input: "specification", Output: "specification"},
+		{From: NodeID(prefix + "-implementation"), To: out[DevelopmentReview].ID, Kind: Consumes, Input: "implementation", Output: "implementation"},
+		{From: out[DevelopmentPrepare].ID, To: out[DevelopmentReview].ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
+		{From: out[DevelopmentGate].ID, To: out[DevelopmentReview].ID, Kind: Consumes, Input: "gate", Output: "gate"},
+		{From: out[DevelopmentPrepare].ID, To: out[DevelopmentPublish].ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
+		{From: out[DevelopmentGate].ID, To: out[DevelopmentPublish].ID, Kind: Consumes, Input: "gate", Output: "gate"},
+		{From: out[DevelopmentReview].ID, To: out[DevelopmentPublish].ID, Kind: Consumes, Input: "review", Output: "review"},
+	} {
+		g.Edges = append(g.Edges, edge)
+	}
+	return out
+}

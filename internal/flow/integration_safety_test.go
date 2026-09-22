@@ -153,4 +153,16 @@ func TestIntegrationStageOwnershipFailsClosed(t *testing.T) {
 	if integrationOwnsStage(entry, "p", task, DevelopmentNodeBinding{Stage: DevelopmentReview, BranchID: "main", Round: 1}) {
 		t.Fatal("unreserved review accepted")
 	}
+
+	entry.Reserved = true
+	siblingPrepare := DevelopmentNodeBinding{ID: "sibling-prepare", Stage: DevelopmentPrepare, BranchID: "main", Round: 1}
+	siblingGate := DevelopmentNodeBinding{ID: "sibling-gate", Stage: DevelopmentGate, BranchID: "main", Round: 1}
+	task.Graph.Development.Nodes = append(task.Graph.Development.Nodes, siblingPrepare, siblingGate)
+	task.Graph.Edges = append(task.Graph.Edges,
+		Edge{From: siblingPrepare.ID, To: siblingGate.ID, Kind: OnOutcome, Outcome: string(DevelopmentClean)},
+		Edge{From: siblingPrepare.ID, To: siblingGate.ID, Kind: Consumes, Input: "preparation", Output: "preparation"},
+	)
+	if integrationOwnsStage(entry, "p", task, siblingGate) {
+		t.Fatal("same-round sibling attempt accepted")
+	}
 }

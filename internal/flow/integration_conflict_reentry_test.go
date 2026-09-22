@@ -67,6 +67,24 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 	finishConflictReentryReview(t, r, second, analysis)
 }
 
+func TestConflictRepairBindingsIgnoreSameRoundSiblingReview(t *testing.T) {
+	g := integrationBundle("p", "repo/main", 0).Tasks[0].Graph
+	appendSameRoundIntegrationAttempt(&g, "stale", 1)
+	nodes, edges, err := developmentRound("fresh", DevelopmentExpansionNode{Round: 1, BranchID: "main"}, DevelopmentPrepare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := conflictRepairBindings(g, DevelopmentExpansionPlan{AddNodes: nodes, AddEdges: edges}, "", NodeID(DevelopmentPrepare))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edge := range bindings {
+		if edge.Input == "specification" && edge.From != "seed" {
+			t.Fatal("stale same-round review supplied specification", edge)
+		}
+	}
+}
+
 func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentryReceipt, analysis NodeID) {
 	t.Helper()
 	binding := reviewFixtureBinding()

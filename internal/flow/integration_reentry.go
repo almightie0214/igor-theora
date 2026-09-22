@@ -145,7 +145,7 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 		return b, p, ErrResumeDenied
 	}
 	p.Template.MaxRounds = c.MaxRounds
-	prepare, replaced := integrationReentryRound(s, source)
+	prepare, replaced := integrationReentryAttempt(g, s, source)
 	p.ReplaceNodes = replaced
 	if prepare == "" {
 		return b, p, ErrResumeDenied
@@ -201,21 +201,27 @@ func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionP
 	return nil
 }
 
-func integrationReentryRound(s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
-	var prepare NodeID
+func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
+	incoming := integrationIncoming(g)
+	prepare, ok := integrationAttemptPrepare(g, incoming, source)
+	if !ok {
+		return "", nil
+	}
 	var replaced []NodeID
 	for _, n := range s.Nodes {
-		if n.BranchID != source.BranchID || n.Round != source.Round {
+		binding, managed := developmentBinding(g, n.ID)
+		if !managed {
 			continue
 		}
-		if n.Stage == DevelopmentPrepare {
-			prepare = n.ID
+		owner, found := integrationAttemptPrepare(g, incoming, binding)
+		if !found || owner.ID != prepare.ID {
+			continue
 		}
 		if n.State == NodePending || n.State == NodeParked {
 			replaced = append(replaced, n.ID)
 		}
 	}
-	return prepare, replaced
+	return prepare.ID, replaced
 }
 
 // Generic checkpoint resume would reuse stale preparation/gate/review inputs.

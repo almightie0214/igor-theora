@@ -60,12 +60,9 @@ func validateRepairReplacement(g ExecutionGraph, p DevelopmentExpansionPlan, ana
 
 func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analysis, prepare NodeID) ([]Edge, error) {
 	ids := make(map[DevelopmentStage]NodeID)
-	var review NodeID
-	source, _ := developmentBinding(g, prepare)
-	for _, n := range g.Development.Nodes {
-		if !n.Retired && n.Stage == DevelopmentReview && n.BranchID == source.BranchID && n.Round == source.Round {
-			review = n.ID
-		}
+	review, ok := integrationAttemptStage(g, prepare, DevelopmentReview)
+	if !ok {
+		return nil, ErrConflictRepair
 	}
 	for _, n := range p.AddNodes {
 		ids[n.Stage] = n.ID
@@ -82,7 +79,7 @@ func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analys
 				}
 				edge = Edge{From: p.Triage, Output: "assignment"}
 			} else {
-				edge, err = conflictRepairInput(g, ids, analysis, prepare, review, n.Stage, port.Name)
+				edge, err = conflictRepairInput(g, ids, analysis, prepare, review.ID, n.Stage, port.Name)
 			}
 			if err != nil {
 				return nil, err
