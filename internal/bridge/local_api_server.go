@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const localAPIWriteTimeout = 30 * time.Second
+
 // LocalAPIServer owns the loopback listener and optionally its Bridge runtime. It
 // dispatches only with explicit project/development configuration. Embedders
 // deliver its session bearer to the operator
@@ -94,7 +96,7 @@ func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPICon
 		handler.developmentRoutes(s.development)
 		go s.development.run(execution)
 	}
-	s.server = &http.Server{Handler: http.HandlerFunc(s.serveHTTP), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
+	s.server = &http.Server{Handler: http.HandlerFunc(s.serveHTTP), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: localAPIWriteTimeout, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		err := s.server.Serve(listener)

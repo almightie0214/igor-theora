@@ -125,7 +125,14 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 				continue
 			}
 			if effect.Status == studio.ToolEffectUnknown {
-				return nil
+				if source.Operation.State != "active" {
+					return nil
+				}
+				owner, err := a.root.flow.ReadExecutionOperationSource(ctx, project, source.RunID, source.Operation.ID)
+				if err != nil {
+					return err
+				}
+				return a.root.flow.SettleExecutionOperation(ctx, owner.Request, source.Operation.ID, false)
 			}
 			command := flow.ConfirmExecutionOperationCommand{Project: project, CommandID: source.Operation.ID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: effect.ReceiptDigest}
 			_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)

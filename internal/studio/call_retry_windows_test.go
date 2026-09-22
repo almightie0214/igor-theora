@@ -164,6 +164,9 @@ func testCheckpointRecoveryWait(t *testing.T, caps InvocationRecoveryCapabilitie
 	if got := log.Records[0].Recovery; got.Action != action || got.Reason != reason || got.EstimatedTokens != 0 {
 		t.Fatal("wrong capability recovery", got)
 	}
+	if wait, err := s.tokenUsageWaitReason(ctx, c.Run); err != nil || wait != tokenUsageOwnerDecisionWait {
+		t.Fatal("recovery decision was replaced by a generic usage wait", wait, err)
+	}
 }
 
 func testCheckpointModelRetry(t *testing.T, restart bool, phase string) {
@@ -201,9 +204,7 @@ func testCheckpointModelRetry(t *testing.T, restart bool, phase string) {
 		return &http.Response{StatusCode: 200, Body: body, Header: make(http.Header)}, nil
 	})}
 	if restart {
-		if _, err := s.db.Exec(`CREATE TRIGGER interrupt_retry BEFORE INSERT ON studio_http_responses WHEN NEW.kind='retry_disposition' BEGIN SELECT RAISE(ABORT,'crash before retry decision'); END`); err != nil {
-			t.Fatal(err)
-		}
+		installDeferredCommitFailure(t, s, `CREATE TRIGGER interrupt_retry AFTER INSERT ON studio_http_responses WHEN NEW.kind='retry_disposition' BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 	}
 	r, err := NewAgentExecutor(s, port).ExecuteCodex(context.Background(), c, executor)
 	if restart {

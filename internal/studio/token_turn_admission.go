@@ -36,6 +36,16 @@ func (e *AgentExecutor) currentTokenAssessment(ctx context.Context, c LoopComman
 			return false, err
 		}
 		stopped, err := e.superviseTokens(ctx, c, input, r)
+		var refusal *codexSelectionRefusal
+		if errors.As(err, &refusal) {
+			if input.ID != "" && len(r.Dispatches) != 0 {
+				refusal.mappings, err = e.store.selectionRefusalMappings(ctx, c, r)
+				if err != nil {
+					return false, err
+				}
+			}
+			return true, e.store.stopUnsupportedSelection(ctx, c, *input, r, refusal)
+		}
 		if !errors.Is(err, budgetplan.ErrStale) {
 			return stopped, err
 		}

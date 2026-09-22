@@ -219,8 +219,9 @@ func integrationReentryRound(s DevelopmentExpansionSnapshot, source DevelopmentN
 }
 
 // Generic checkpoint resume would reuse stale preparation/gate/review inputs.
-// Integration stages must settle their reservation and enter a fresh round.
-func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
+// Only a settled Reviewer provider refusal can retain the same reserved round;
+// other integration stops must settle their reservation and enter a fresh round.
+func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand) error {
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.graph_id=?`, q.Project, q.ExecutionGraph.ID).Scan(&count)
 	if err != nil || count == 0 {
@@ -237,6 +238,20 @@ func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q Execut
 	}
 	binding, ok := developmentBinding(g, q.Node)
 	if ok && integrationStage(binding.Stage) {
+		return resumeRetainedReviewRoute(ctx, tx, q, g, binding, result)
+	}
+	return nil
+}
+
+func resumeRetainedReviewRoute(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, result SettleCommand) error {
+	if binding.Stage != DevelopmentReview || binding.Retired || result.Class != "parked" || result.Reason != "model_capability_options_unavailable" {
+		return ErrResumeDenied
+	}
+	entry, allowed, err := integrationClaimEntry(ctx, tx, Task{ID: q.Task, Graph: g}, q.Project, q.Node)
+	if err != nil {
+		return err
+	}
+	if !allowed || entry == nil || !entry.Reserved {
 		return ErrResumeDenied
 	}
 	return nil

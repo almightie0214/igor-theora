@@ -3,7 +3,9 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
+	"reflect"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -30,6 +32,13 @@ func (e *AgentExecutor) superviseTokens(ctx context.Context, c LoopCommand, inpu
 	}
 	observation, err := e.store.tokenObservation(ctx, c, r, false)
 	if err != nil {
+		if errors.Is(err, budgetplan.ErrUnknown) {
+			reason, reasonErr := e.store.tokenUsageWaitReason(ctx, c.Run)
+			if reasonErr != nil {
+				return false, reasonErr
+			}
+			return false, tokenWait(reason, err)
+		}
 		return false, err
 	}
 	allocation, err := c.AllocationPort.Read(ctx, observation.Account, *policy)
@@ -94,7 +103,7 @@ func (e *AgentExecutor) applyTokenCheck(ctx context.Context, c LoopCommand, inpu
 func (e *AgentExecutor) applyTokenAdvice(ctx context.Context, c LoopCommand, input *InvocationRequest, r *LoopResult, request budgetplan.Request, assessment budgetplan.Assessment) (bool, error) {
 	grant, err := e.store.grantTokens(ctx, c, r, request, assessment)
 	if err != nil {
-		return false, err
+		return false, tokenGrantError(ctx, c, request, assessment, err)
 	}
 	if grant.Allocation.Decision == "complete" || grant.Allocation.Decision == "recovery_required" {
 		return e.supervisionStop(ctx, c, r, grant.Allocation)
@@ -104,6 +113,24 @@ func (e *AgentExecutor) applyTokenAdvice(ctx context.Context, c LoopCommand, inp
 	}
 	appendBudgetCorrection(input, grant.Allocation)
 	return false, nil
+}
+
+func tokenGrantError(ctx context.Context, c LoopCommand, request budgetplan.Request, assessment budgetplan.Assessment, cause error) error {
+	if errors.Is(cause, budgetplan.ErrStale) || errors.Is(cause, budgetplan.ErrInvalid) || errors.Is(cause, budgetplan.ErrCeiling) || errors.Is(cause, ErrConflict) || errors.Is(cause, ErrUnavailable) {
+		return cause
+	}
+	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+		return tokenWait(tokenAllocationReconciliationWait, cause)
+	}
+	expected, err := budgetplan.Decide(request, assessment)
+	if err != nil {
+		return cause
+	}
+	current, err := c.AllocationPort.Read(ctx, request.Observation.Account, request.Allocation.Policy)
+	if err != nil || !reflect.DeepEqual(current, expected.Allocation) {
+		return cause
+	}
+	return tokenWait(tokenAllocationReconciliationWait, cause)
 }
 
 func appendBudgetCorrection(input *InvocationRequest, a budgetplan.Allocation) {

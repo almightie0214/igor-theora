@@ -31,6 +31,9 @@ func (s *Store) resumeFix(ctx context.Context, c FixCommand, a FixAssignmentMate
 		if json.Unmarshal(raw, &result) != nil || result.Run != prior.ID || result.ManifestDigest != prior.Digest || result.Outcome == "completed" {
 			return ErrConflict
 		}
+		if !continuationCrewAllowed(prior, result, c.Crew) {
+			return ErrConflict
+		}
 		return nil
 	})
 	if err != nil {
@@ -59,7 +62,7 @@ func validateFixResume(c FixCommand, implementation, prior RunManifest) error {
 	if f == nil || f.AssignmentDigest != q.Material.Inputs["assignment"].Digest || f.BudgetIdentity != budgetIdentity(implementation.Admission) {
 		return ErrConflict
 	}
-	if c.Crew.digest != prior.Admission.CrewDigest || c.Execution.Workspace != prior.Admission.Execution.Workspace {
+	if c.Execution.Workspace != prior.Admission.Execution.Workspace {
 		return ErrConflict
 	}
 	return nil

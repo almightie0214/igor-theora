@@ -126,6 +126,10 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	}
 	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
 	if err != nil {
+		var refusal *codexSelectionRefusal
+		if errors.As(err, &refusal) {
+			refusal.mappings = slices.Clone(p.mappings)
+		}
 		return p.agent.store.recordSelectionFailure(ctx, selection, err)
 	}
 	if reservation.ReservationID == "" {

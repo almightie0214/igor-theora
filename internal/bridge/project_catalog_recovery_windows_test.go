@@ -7,6 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
@@ -83,7 +86,7 @@ func assertCatalogWaitAction(t *testing.T, projection ExecutionProjection, origi
 	t.Fatal("catalog refusal lacked a concrete Task action", projection.Briefings)
 }
 
-func waitReplacementModelImplement(t *testing.T, f *sessionFixture, bundle flow.GoalBundle) {
+func waitReplacementModelImplement(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, model string) {
 	t.Helper()
 	var implement flow.NodeID
 	for _, binding := range bundle.Tasks[0].Graph.Development.Nodes {
@@ -105,7 +108,7 @@ func waitReplacementModelImplement(t *testing.T, f *sessionFixture, bundle flow.
 		if state.Nodes[implement].RunState == "succeeded" {
 			manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", latest)
 			var route struct{ Route struct{ Model string } }
-			if err != nil || json.Unmarshal(manifest.Admission.Crew, &route) != nil || route.Route.Model != "unsupported-model" {
+			if err != nil || json.Unmarshal(manifest.Admission.Crew, &route) != nil || route.Route.Model != model {
 				t.Fatal("continued Implementer ignored the new Role model", route.Route.Model, err)
 			}
 			return
@@ -120,9 +123,44 @@ func waitReplacementModelImplement(t *testing.T, f *sessionFixture, bundle flow.
 }
 
 func TestProjectCatalogWithdrawalContinuesWithNewRoleModel(t *testing.T) {
+	for _, beforeSelection := range []bool{false, true} {
+		t.Run(fmt.Sprintf("before-selection-%t", beforeSelection), func(t *testing.T) {
+			assertProjectCatalogReplacement(t, beforeSelection, crew.RoleImplementer)
+		})
+	}
+}
+
+func TestProjectUnsupportedSupervisorContinuesWithNewRoleModel(t *testing.T) {
+	assertProjectCatalogReplacement(t, true, crew.RoleBudgetConductor)
+}
+
+func assertProjectCatalogReplacement(t *testing.T, beforeSelection bool, role crew.RoleID) {
 	f := productPipelineFixture(t)
 	originalCatalog := fixtureCurrentCatalog(t, f)
-	installCatalogWithdrawal(t, f, originalCatalog)
+	if beforeSelection {
+		expanded := originalCatalog
+		expanded.Revision, expanded.ObservedAt = "catalog-before-worker-retirement", time.Now().UTC()
+		retired := originalCatalog.Models[0]
+		retired.ID = "retired-before-selection"
+		expanded.Models = append(append([]studio.CatalogModel(nil), originalCatalog.Models...), retired)
+		if err := insertFixtureCatalog(t.Context(), f, expanded); err != nil {
+			t.Fatal(err)
+		}
+		var configuration crew.ConfigRevision
+		f.api(t, "/api/crew/current", localQuery{Project: "project"}, &configuration)
+		for i := range configuration.Routes {
+			if configuration.Routes[i].Role == role {
+				configuration.Routes[i].Model = "retired-before-selection"
+			}
+		}
+		f.api(t, "/api/crew/publish", crew.PublishCommand{Project: configuration.Project, Command: "retire-initial-worker-route", ExpectedRevision: configuration.Revision, Registry: configuration.Registry, Contracts: configuration.Contracts, Routes: configuration.Routes}, nil)
+		originalCatalog.Revision, originalCatalog.ObservedAt = "catalog-after-worker-retirement", time.Now().UTC()
+		if err := insertFixtureCatalog(t.Context(), f, originalCatalog); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		installCatalogWithdrawal(t, f, originalCatalog)
+	}
 	bundle := publishCatalogRecoveryTask(t, f)
 	original := waitCatalogRefusal(t, f, bundle)
 	var current crew.ConfigRevision
@@ -134,7 +172,7 @@ func TestProjectCatalogWithdrawalContinuesWithNewRoleModel(t *testing.T) {
 	}
 	configured := false
 	for i := range replacement.Routes {
-		if replacement.Routes[i].Role == crew.RoleImplementer {
+		if replacement.Routes[i].Role == role {
 			replacement.Routes[i].Model = "unsupported-model" // Supported by the newly observed catalog.
 			configured = true
 		}
@@ -142,9 +180,11 @@ func TestProjectCatalogWithdrawalContinuesWithNewRoleModel(t *testing.T) {
 	if !configured {
 		t.Fatal("missing current Implementer Role")
 	}
-	expanded := fixtureCurrentCatalog(t, f)
+	expanded := originalCatalog
 	expanded.Revision, expanded.ObservedAt = "catalog-with-both-role-models", time.Now().UTC()
-	expanded.Models = append(expanded.Models, originalCatalog.Models[0])
+	replacementModel := originalCatalog.Models[0]
+	replacementModel.ID = "unsupported-model"
+	expanded.Models = append(append([]studio.CatalogModel(nil), originalCatalog.Models...), replacementModel)
 	if err := insertFixtureCatalog(t.Context(), f, expanded); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +201,11 @@ func TestProjectCatalogWithdrawalContinuesWithNewRoleModel(t *testing.T) {
 	f.api(t, "/api/crew/publish", crew.PublishCommand{Project: current.Project, Command: "select-replacement-model", ExpectedRevision: rejected.Revision, Registry: replacement.Registry, Contracts: replacement.Contracts, Routes: replacement.Routes}, nil)
 	f.api(t, "/api/development/wake", wake, nil)
 	waitCatalogContinuationClaim(t, f, bundle, original)
-	waitReplacementModelImplement(t, f, bundle)
+	model := "unsupported-model"
+	if role == crew.RoleBudgetConductor {
+		model = originalCatalog.Models[0].ID
+	}
+	waitReplacementModelImplement(t, f, bundle, model)
 	waitProductCompletion(t, f, bundle)
 	assertCatalogRecoveryKeptOriginalWork(t, f, bundle, original)
 }
@@ -185,9 +229,21 @@ func denyImplementerTool(t *testing.T, configuration crew.ConfigRevision) crew.C
 }
 
 func TestProjectCatalogWithdrawalAfterToolDoesNotRepeatEffect(t *testing.T) {
+	for _, beforeSelection := range []bool{false, true} {
+		t.Run(fmt.Sprintf("before-selection-%t", beforeSelection), func(t *testing.T) {
+			assertProjectCatalogAfterTool(t, beforeSelection)
+		})
+	}
+}
+
+func assertProjectCatalogAfterTool(t *testing.T, beforeSelection bool) {
 	f := productPipelineFixture(t)
 	catalog := fixtureCurrentCatalog(t, f)
-	installCatalogWithdrawalAt(t, f, catalog, "-inv-2")
+	if beforeSelection {
+		installCatalogWithdrawalAfterResponse(t, f, catalog)
+	} else {
+		installCatalogWithdrawalAt(t, f, catalog, "-inv-2")
+	}
 	bundle := publishCatalogRecoveryTask(t, f)
 	original := waitCatalogRefusal(t, f, bundle)
 	originalManifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", original)
@@ -217,6 +273,25 @@ func TestProjectCatalogWithdrawalAfterToolDoesNotRepeatEffect(t *testing.T) {
 	}
 	assertCatalogRecoveryAccounting(t, f, bundle, originalManifest, beforeReceipt, beforeBudget)
 	assertRecoveredImplementWorkspace(t, f, bundle, originalManifest.Admission.Execution.Workspace, original)
+}
+
+func installCatalogWithdrawalAfterResponse(t *testing.T, f *sessionFixture, catalog studio.CatalogObservation) {
+	t.Helper()
+	var once sync.Once
+	model := httptest.NewServer(projectBudgetModel(t, func(w http.ResponseWriter, r *http.Request) {
+		f.model(w, r)
+		once.Do(func() {
+			catalog.Revision, catalog.ObservedAt = "catalog-withdrawn-after-response", time.Now().UTC()
+			catalog.Models = append([]studio.CatalogModel(nil), catalog.Models...)
+			catalog.Models[0].ID = "unsupported-model"
+			if err := insertFixtureCatalog(r.Context(), f, catalog); err != nil {
+				t.Error(err)
+			}
+		})
+	}, nil))
+	t.Cleanup(model.Close)
+	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), model.Client(), model.URL}})
+	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 }
 
 type toolReceiptBytes struct {

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -21,31 +23,72 @@ type processFlowPeer struct {
 	client  *http.Client
 }
 
+// PeerCallError exposes bounded diagnostics while retaining the original cause
+// for errors.Is/As. The cause may contain private URLs or payloads: never log it.
+type PeerCallError struct {
+	Route, Stage string
+	StatusCode   int
+	cause        error
+}
+
+func (e *PeerCallError) Error() string {
+	reason := "failed"
+	var network net.Error
+	switch {
+	case errors.Is(e.cause, context.Canceled):
+		reason = "canceled"
+	case errors.Is(e.cause, context.DeadlineExceeded) || errors.As(e.cause, &network) && network.Timeout():
+		reason = "timeout"
+	case e.StatusCode != 0:
+		reason = fmt.Sprintf("HTTP %d", e.StatusCode)
+	}
+	return fmt.Sprintf("Maestro Flow peer %s %s: %s", e.Route, e.Stage, reason)
+}
+
+func (e *PeerCallError) Unwrap() error { return e.cause }
+
+func peerCallError(route, stage string, cause error) *PeerCallError {
+	if len(route) > 128 || strings.IndexFunc(route, func(r rune) bool { return r != '/' && r != '-' && (r < 'a' || r > 'z') }) >= 0 {
+		route = "unknown"
+	}
+	return &PeerCallError{Route: route, Stage: stage, cause: cause}
+}
+
+var errPeerResponseTooLarge = errors.New("Maestro Flow peer response too large")
+
 func (p *processFlowPeer) call(ctx context.Context, route string, input, output any) error {
 	raw, err := json.Marshal(input)
 	if err != nil {
-		return err
+		return peerCallError(route, "encode", err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, p.session.Origin+"/internal/maestro/"+route, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return peerCallError(route, "request", err)
 	}
 	request.Header.Set("Origin", p.session.Origin)
 	request.Header.Set("Authorization", "Bearer "+p.session.Bearer)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := p.client.Do(request)
 	if err != nil {
-		return errors.New("Maestro Flow peer unavailable")
+		return peerCallError(route, "transport", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("Maestro Flow peer rejected %s: HTTP %d", route, response.StatusCode)
+		err := peerCallError(route, "status", nil)
+		err.StatusCode = response.StatusCode
+		return err
 	}
 	raw, err = io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(raw) > 4<<20 {
-		return errors.New("Maestro Flow peer response incomplete")
+	if err != nil {
+		return peerCallError(route, "read", err)
 	}
-	return json.Unmarshal(raw, output)
+	if len(raw) > 4<<20 {
+		return peerCallError(route, "read", errPeerResponseTooLarge)
+	}
+	if err := json.Unmarshal(raw, output); err != nil {
+		return peerCallError(route, "decode", err)
+	}
+	return nil
 }
 
 type peerDelivery struct {
@@ -55,7 +98,10 @@ type peerDelivery struct {
 
 // RunProcessPeer consumes the private session stream across Bridge generations.
 // Reconciliation errors are semantic observations, never watchdog restart signals.
-func (s *ConflictIncidents) RunProcessPeer(ctx context.Context, input io.ReadCloser, logger *slog.Logger) error {
+func (s *ConflictIncidents) RunProcessPeer(ctx context.Context, input io.ReadCloser, logger *slog.Logger, requestTimeout time.Duration) error {
+	if requestTimeout <= 0 {
+		return errors.New("peer request timeout must be positive")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	deliveries := make(chan peerDelivery, 1)
 	readDone := make(chan struct{})
@@ -84,7 +130,7 @@ func (s *ConflictIncidents) RunProcessPeer(ctx context.Context, input io.ReadClo
 			if peer != nil {
 				peer.client.CloseIdleConnections()
 			}
-			peer = &processFlowPeer{session: delivery.session, client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+			peer = &processFlowPeer{session: delivery.session, client: &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 			logger.Info("Maestro Flow peer connected", "event", "maestro_peer_connected", "project", delivery.session.Project, "origin", delivery.session.Origin)
 		case <-ticker.C:
 		}

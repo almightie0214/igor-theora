@@ -73,7 +73,7 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	r.cursor = c.cursor
 	if m.Admission.Budget.Allocation != nil {
 		if stopped, err := e.admitWorkerTurn(ctx, c, &InvocationRequest{}, &r); stopped || err != nil {
-			if stopped {
+			if stopped && r.cursor != nil {
 				err = e.finishAgentLoop(ctx, c, &r)
 			}
 			return r, err

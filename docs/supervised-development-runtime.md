@@ -11,7 +11,8 @@ heartbeat·matching shutdown·exact child Wait·restart backoff가 유지된다.
 go build -o <runtime>/maestro.exe ./cmd/maestro
 go build -o <runtime>/bridge.exe ./cmd/bridge
 <runtime>/maestro.exe --bridge-bin <runtime>/bridge.exe --data-dir <data> `
-  --api-config <trusted-api.json> --capacity 2 --port 4173 --local-no-auth
+  --api-config <trusted-api.json> --capacity 2 --port 4173 --local-no-auth `
+  --peer-request-timeout 30s
 ```
 
 `--local-no-auth`는 기존의 명시적인 로컬 개발 모드다. loopback peer, Host/Origin, Project,
@@ -29,6 +30,17 @@ API 기동의 `cmd/maestro` composition은 별도의 Maestro incident store와 p
 Bridge가 만든 별도 peer bearer를 받고, 기존 Flow notification/query/analysis command를 호출한다.
 UI session과 lifecycle stdout에는 이 peer credential을 넣지 않는다. 의미적 오류를 watchdog
 재시작 사유로 바꾸지 않으며 [conflict peer 경계](maestro-conflict-incidents.md#process-경계와-후속-소비)를 따른다.
+
+`--peer-request-timeout`은 Maestro → Flow private HTTP 요청 한 번의 전체 제한이다. 기본값은 `30s`이며,
+연결·응답 header 대기·body 읽기를 모두 포함한다. 양수 Go duration을 사용한다. 예를 들어
+`--peer-request-timeout 45s`로 변경하면 `maestro.Config.PeerRequestTimeout`을 거쳐 실제 process peer의
+HTTP client에 전달된다. `0s`와 음수는 기동 설정 오류다. caller의 더 이른 취소·deadline은 그대로 적용된다.
+이는 provider 호출, heartbeat, restart 또는 다른 HTTP client의 timeout을 바꾸지 않는다.
+
+Bridge는 인증·route·JSON·Project 검사를 통과한 `/internal/maestro/` command의 owner 실행 동안만
+server write deadline을 해제한다. 완료 후 응답 쓰기에는 기존 `30s`를 새로 적용하므로 peer의 전체
+request timeout과 같은 시점에 server write deadline이 만료되는 경쟁을 피한다. 요청 취소·연결 종료는
+owner context에 전달되며 public API, 미인증 요청과 body/header 읽기 deadline은 그대로다.
 
 기본 인증의 신뢰된 host는 상속 pipe를 Maestro의 전체 수명 동안 읽는다. 각 Bridge 세대가 새로운
 `Origin`, `Project`, `Bearer` JSON 한 줄을 이 pipe에 직접 쓴다. Windows는 명시한 handle만 추가로

@@ -48,7 +48,7 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
 	await wait('document.querySelector("[data-run]")?.options.length === 3');
 	const briefingText = await evaluate('document.querySelector("[data-briefing]").textContent');
-	for (const expected of ['작업 재개 briefing','실행 효과 확인 필요','원 장애 실행: original','조사 Node: analysis-node','사용자 판단이 필요합니다','실행 권한']) assert.match(briefingText, new RegExp(expected));
+	for (const expected of ['작업 재개 briefing','실행 효과 확인 필요','studio_effect_owner','confirm_exact_effect_receipt','exact receipt arrives','원 장애 실행: original','조사 Node: analysis-node','사용자 판단이 필요합니다','실행 권한']) assert.match(briefingText, new RegExp(expected));
 	assert.match(briefingText,/crew query_failed.*revision 040506.*stale.*retryable/s);
 	assert.match(briefingText,/근거 실행: Task/);
 	assert.match(briefingText,/입력 미확인/);
@@ -63,7 +63,7 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
   await evaluate('document.querySelector("[data-run]").value="attempt:1"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
   await wait('document.querySelector("[data-operations]")?.textContent.includes("보호 중인 작업과 자원")');
-  assert.match(await evaluate('document.querySelector("[data-operations]").textContent'), /보호 중인 작업과 자원.*exact_owner_receipt/s);
+  assert.match(await evaluate('document.querySelector("[data-operations]").textContent'), /보호 중인 작업과 자원.*exact_owner_receipt.*run_non_conflicting_work/s);
   assert.equal(await evaluate('document.querySelector("[data-operation-status]")?.getAttribute("aria-live")'), 'polite');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-operation-status]").textContent'), /해제/);
   await evaluate('document.querySelector("#run-tab-1").click()');

@@ -165,10 +165,7 @@ func testTokenTransportRetry(t *testing.T, fault string) {
 		} else if fault == "correction" {
 			table, condition = "studio_token_corrections", "1=1"
 		}
-		_, err := s.db.Exec(`CREATE TRIGGER stop_retry BEFORE INSERT ON ` + table + ` WHEN ` + condition + ` BEGIN SELECT RAISE(ABORT,'interrupt before retry'); END`)
-		if err != nil {
-			t.Fatal(err)
-		}
+		installDeferredCommitFailure(t, s, `CREATE TRIGGER stop_retry AFTER INSERT ON `+table+` WHEN `+condition+` BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 	}
 	result, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, c, executor)
 	if fault != "live" {

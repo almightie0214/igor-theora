@@ -48,6 +48,13 @@ func (s *developmentSession) providerWakeReady(ctx context.Context, c sessionWak
 		if !validation.Valid {
 			return flow.ErrResumeDenied
 		}
+		previous, err := s.rt.agents.store.RunManifest(ctx, string(c.Project), agentRun)
+		if err != nil {
+			return err
+		}
+		if _, err := s.rt.agents.continuationSupervisorBudget(ctx, previous, previous.Admission.Budget, configuration); err != nil {
+			return flow.ErrResumeDenied
+		}
 	}
 	return nil
 }

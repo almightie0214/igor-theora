@@ -19,8 +19,7 @@ func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequ
 	if continuing || (b.Development != nil && b.Development.Stage == flow.DevelopmentFix) {
 		previous, err := a.store.WorkSession(ctx, request)
 		if err == nil {
-			b.Budget = claimBudget(q.ExecutionPolicy, previous.Admission.Budget)
-			return nil
+			return a.bindContinuedTokenBudget(ctx, q, b, previous)
 		}
 		if !errors.Is(err, sql.ErrNoRows) || q.ContinuationRun != "" {
 			return err

@@ -67,9 +67,7 @@ func testTokenFormatCorrection(t *testing.T, fault string) {
 	} else if fault == "response" {
 		table, condition = "studio_http_responses", `NEW.dispatch LIKE 'supervisor-format-%'`
 	}
-	if _, err := s.db.Exec(`CREATE TRIGGER format_fault BEFORE INSERT ON ` + table + ` WHEN ` + condition + ` BEGIN SELECT RAISE(ABORT,'format response/request persistence fault'); END`); err != nil {
-		t.Fatal(err)
-	}
+	installDeferredCommitFailure(t, s, `CREATE TRIGGER format_fault AFTER INSERT ON `+table+` WHEN `+condition+` BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

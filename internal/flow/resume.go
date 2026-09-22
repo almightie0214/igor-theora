@@ -99,7 +99,7 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 	if result.Prerequisite != nil {
 		return q, ErrResumeDenied
 	}
-	return q, rejectIntegrationCheckpointResume(ctx, tx, q)
+	return q, rejectIntegrationCheckpointResume(ctx, tx, q, result)
 }
 func resumable(c SettleCommand, budget string) bool {
 	// Explicit operator continuation is distinct from automatic crash replay.

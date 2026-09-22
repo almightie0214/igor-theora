@@ -73,7 +73,7 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		return a.publishDevelopment(ctx, q, b, material, settlement)
 	}
 	c, err := a.developmentResult(ctx, q, b, material)
-	if errors.Is(err, studio.ErrRunWaiting) {
+	if errors.Is(err, studio.ErrRunWaiting) && c.RunID == "" {
 		return flow.SettleReceipt{}, err
 	}
 	c = a.developmentFailureCommand(ctx, q, b.Development.Stage, c, err)

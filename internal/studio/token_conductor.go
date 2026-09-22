@@ -67,6 +67,11 @@ func (e *AgentExecutor) executeTokenConductor(ctx context.Context, c LoopCommand
 		_, err := tx.ExecContext(ctx, `INSERT INTO studio_token_results VALUES(?,?)`, request.ID, raw)
 		return err
 	})
+	err = tokenPersistenceBoundary(err)
+	var persistence *tokenPersistenceError
+	if errors.As(err, &persistence) {
+		err = tokenWait(tokenAssessmentPersistenceWait, err)
+	}
 	return
 }
 
@@ -192,6 +197,7 @@ func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request 
 		_, err := tx.ExecContext(ctx, `INSERT INTO studio_token_requests VALUES(?,?)`, out.ID, raw)
 		return err
 	})
+	err = tokenPersistenceBoundary(err)
 	return
 }
 

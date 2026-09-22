@@ -51,7 +51,7 @@ func (e *AgentExecutor) settleWaitingResponses(ctx context.Context, c LoopComman
 		return err
 	}
 	if err := http.retryCheckpointModelCalls(ctx, c.Lane, c.Run); err != nil {
-		return err
+		return modelRetryRecoveryError(err)
 	}
 	for _, id := range b.SettlementUnsettled {
 		if err := http.drainSettlement(ctx, c.Run, id); err != nil {

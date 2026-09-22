@@ -62,6 +62,18 @@ Investigation은 `internal/maestro/incident` process peer가 담당하지만 Flo
 Bridge generation이 바뀌면 Maestro는 새 authenticated peer endpoint에 다시 연결한다. Peer transport
 오류는 semantic Task failure나 repair decision으로 바꾸지 않는다.
 
+Private HTTP 요청의 전체 timeout은 Maestro 설정 `--peer-request-timeout`에서 전달하며 기본 `30s`다.
+[기동 설정과 Bridge 응답 deadline](supervised-development-runtime.md#기동)을 따른다. 고정 `5s`를 유지하면
+정상적인 owner의 Git 검증도 경계에서 끊길 수 있으므로 설정 가능한 전체 요청 제한을 채택했다.
+Bridge의 공통 write timeout을 늘리는 대신 인증된 private command 실행과 응답 쓰기 시간을 분리한다.
+따라서 다른 요청의 deadline과 owner의 취소·정산 책임은 유지한다.
+
+`PeerCallError`는 안전한 route와 stage(`encode`, `request`, `transport`, `status`, `read`, `decode`),
+HTTP status를 보존한다. 원래 오류는 `Unwrap`으로 연결해 `errors.Is`의 timeout/cancel 판정과
+`errors.As`의 transport·JSON 오류 검사를 유지한다. 오류 문자열·관측 로그에는 원래 URL, bearer,
+요청·응답 body나 원인 문자열을 출력하지 않는다. timeout과 caller cancel은 각각 `timeout`, `canceled`로
+구분하며, 나머지는 stage와 HTTP status로 구분한다. 재시도·receipt replay 정책은 변경하지 않는다.
+
 ## 회귀 근거
 
 - `TestConflictInvestigationUsesCommonAnalysis`

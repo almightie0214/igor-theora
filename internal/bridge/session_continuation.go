@@ -31,20 +31,7 @@ func (s *developmentSession) bindImplementationContinuation(ctx context.Context,
 	if err = s.rt.agents.validateWorkWorkspace(ctx, q, p); err != nil {
 		return b, err
 	}
-	var routeChange bool
-	if q.ContinuationRun != "" {
-		previous, readErr := s.rt.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.ContinuationRun)
-		if readErr != nil {
-			return b, readErr
-		}
-		routeChange = previous.Reason == "model_capability_options_unavailable"
-	}
-	if routeChange {
-		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)
-	} else {
-		b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, p.Session.Admission.Crew, p.Session.Admission.CrewDigest)
-	}
-	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
+	b, err = s.bindContinuationCrew(ctx, q, b, *p.Session)
 	b.Budget, b.Execution = p.Session.Admission.Budget, p.Execution
 	b.Development.Workspace, b.ImplementationPrevious = p.Workspace, p.Session
 	return b, err
@@ -61,10 +48,25 @@ func (s *developmentSession) bindReviewSession(ctx context.Context, q flow.Execu
 	if err = s.rt.root.flow.ValidateExecutionResources(ctx, q, flow.ExecutionResources{WritePaths: []string{m.Admission.Execution.Scratch}}); err != nil {
 		return b, err
 	}
-	b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, m.Admission.Crew, m.Admission.CrewDigest)
-	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
+	b, err = s.bindContinuationCrew(ctx, q, b, m)
 	b.Budget = m.Admission.Budget
 	b.Execution = m.Admission.Execution
+	return b, err
+}
+
+// A settled provider refusal may select the current approved route. Every
+// role's Studio admission still validates the same Agent, contract and authority.
+func (s *developmentSession) bindContinuationCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, previous studio.RunManifest) (AgentBinding, error) {
+	routeChange, err := s.rt.agents.continuationRouteChangeAllowed(ctx, q, previous)
+	if err != nil {
+		return b, err
+	}
+	if routeChange {
+		b, err = s.rt.agents.prepareWorkCrew(ctx, q, b)
+	} else {
+		b.Crew, err = s.rt.root.crew.RestoreRequest(ctx, previous.Admission.Crew, previous.Admission.CrewDigest)
+	}
+	b.AutoCrew, b.AdmissionError, b.BudgetConductor = false, nil, nil
 	return b, err
 }
 

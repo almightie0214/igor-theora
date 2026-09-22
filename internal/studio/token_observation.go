@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -146,23 +147,24 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 // Read under the observation transaction so the grant digest covers the exact
 // broker receipt. Processes and file Tools have different owner journals.
 func tokenToolReceipt(ctx context.Context, tx *sql.Tx, run AgentRunID, call InvocationToolCall) (ToolResult, error) {
-	table := "studio_tool_calls"
-	if call.Name == "process.run" {
-		table = "studio_process_calls"
-	}
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT receipt FROM `+table+` WHERE run_id=? AND call_id=?`, run, call.ID).Scan(&raw); err != nil {
-		return ToolResult{}, err
-	}
+	err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_tool_calls WHERE run_id=? AND call_id=?`, run, call.ID).Scan(&raw)
 	var result ToolResult
-	if call.Name == "process.run" {
+	if err == nil {
+		if err = json.Unmarshal(raw, &result); err != nil {
+			return ToolResult{}, err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) || call.Name != "process.run" {
+		return ToolResult{}, err
+	} else {
+		if err = tx.QueryRowContext(ctx, `SELECT receipt FROM studio_process_calls WHERE run_id=? AND call_id=?`, run, call.ID).Scan(&raw); err != nil {
+			return ToolResult{}, err
+		}
 		var p processReceipt
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return result, err
 		}
 		result = processToolResult(p)
-	} else if err := json.Unmarshal(raw, &result); err != nil {
-		return result, err
 	}
 	if result.Run != run || result.Invocation != call.Invocation || result.Call != call.ID {
 		return ToolResult{}, ErrConflict
