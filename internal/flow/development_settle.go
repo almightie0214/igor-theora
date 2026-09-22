@@ -59,6 +59,10 @@ func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q Execut
 	if err != nil {
 		return nil, err
 	}
+	return planCorrectionAssignment(ctx, tx, q, c, graph, snapshot)
+}
+
+func planCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, graph ExecutionGraph, snapshot DevelopmentExpansionSnapshot) (*DevelopmentExpansionApplication, error) {
 	material, assignment, err := acceptedCorrectionAssignment(ctx, tx, q, c)
 	if err != nil {
 		return nil, err
@@ -134,11 +138,7 @@ func bindAcceptedCorrection(graph ExecutionGraph, p DevelopmentExpansionPlan, tr
 	}
 	bindingPlan := p
 	bindingPlan.Triage = triage
-	analysis := NodeID("")
-	if conflict := material.Conflict; conflict != nil {
-		analysis = conflict.Analysis
-	}
-	bindings, err := conflictRepairBindings(graph, bindingPlan, analysis, prepare)
+	bindings, err := developmentAttemptBindings(graph, bindingPlan, prepare)
 	if err != nil {
 		return nil, fmt.Errorf("bind accepted correction: %w", err)
 	}
@@ -255,7 +255,7 @@ func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	if a.Plan.ExpectedRevision == observed.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(observed) {
 		return nil, ErrRevisionConflict
 	}
-	fresh, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, capacity)
+	fresh, err := planCorrectionAssignment(ctx, tx, q, c, graph, observed)
 	if err != nil {
 		return nil, err
 	}
@@ -264,6 +264,9 @@ func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	}
 	if err = checkDevelopmentPreconditions(DevelopmentExpansionSnapshot{Revision: fresh.Plan.ExpectedRevision}, fresh.Plan, a.Plan); err != nil {
 		return nil, err
+	}
+	if !reflect.DeepEqual(sortValues(fresh.Bindings), sortValues(a.Bindings)) {
+		return nil, ErrDevelopmentExpansion
 	}
 	if err = validateDevelopmentReplacementBindings(graph, a.Plan); err != nil {
 		return nil, err

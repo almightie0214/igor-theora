@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"database/sql"
 	"reflect"
 	"testing"
 )
@@ -28,7 +29,25 @@ func TestIntegrationBudgetReentryStartsFreshPreparation(t *testing.T) {
 	if err != nil || next.Request == nil || next.Request.Node != resumed.Prepare || next.Request.Integration.Round != 1 || next.Request.BudgetReference != c.BudgetReference {
 		t.Fatal(next, err)
 	}
+	assertReentryReviewLineage(t, r, c, resumed.Prepare)
 	assertIntegrationReentryBindings(t, r, *first.Request)
+}
+
+func assertReentryReviewLineage(t *testing.T, r Root, c ReenterIntegrationCommand, prepare NodeID) {
+	t.Helper()
+	b := mustQueryBundle(t, r, c.Project, "goal-id")
+	review, ok := integrationAttemptStage(lineageTask(b, "task-id").Graph, prepare, DevelopmentReview)
+	if !ok {
+		t.Fatal("reentry Review missing")
+	}
+	var q ExecutionRequest
+	err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+		q = ExecutionRequest{Project: c.Project, Node: review.ID}
+		return loadIntegrationReentryLineage(t.Context(), tx, &q)
+	})
+	if err != nil || q.ContinuationRun != c.SourceRun || q.BudgetReference != c.BudgetReference {
+		t.Fatal("Review lost reentry budget lineage", q, err)
+	}
 }
 
 func assertIntegrationReentryBindings(t *testing.T, r Root, source ExecutionRequest) {

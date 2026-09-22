@@ -289,13 +289,13 @@ current revision / accepted result / expansion identity 검증
 - 병렬 sibling Task의 expansion만으로 이미 실행 중인 다른 NodeRun을 stale로 만들지 않는다. Flow는 그 Run의 claim revision, fixed input/policy와 Node binding이 현재 revision lineage에서도 유효한지 검증하고 결과를 수락한다. 실행 중인 Node의 정의·input·권한을 바꾸는 patch는 정당한 revoke/effect 정산 없이 적용하지 않는다. Revision CAS 충돌은 최신 snapshot에서 expansion 계획을 재계산할 사유이며 Agent/Tool 실행을 반복할 근거가 아니다.
 - 동일 result 재전송은 기존 expansion receipt를 반환한다. 다음 round, findings와 event가 중복 생성되지 않는다.
 - 유효하지 않은 expansion은 전체 transaction을 rollback하며 Task 완료나 downstream admission을 남기지 않는다.
-- Review round가 소진됐다고 unresolved findings를 Task 성공으로 바꾸지 않는다. Template의 명시적인 park 또는 Human Input 경로로 이어야 한다.
+- correction round 횟수를 admission이나 완료 근거로 사용하지 않는다. Unresolved findings는 accepted assignment와 Fix successor 경로로 이어지며 실제 scope·authority·effect·resource blocker가 없으면 계속 진행한다.
 - Structural hard violation은 수정이 필요한 업무 outcome이며 통과한 gate로 취급하지 않는다. Gate 실행 자체의 operational failure와 구분한다. Merge conflict는 valid integration candidate를 만들지 않고 checkpoint/evidence를 가진 park로 반환한다.
 - 새 round가 기존 미완료 branch를 대체할 때에는 해당 실행의 effect가 settled인지 확인한 뒤 template-owned pending/parked Node를 `skipped(template_replaced)`로 정산한다. Running 또는 unknown-effect branch는 정리·reconciliation 전까지 대체하지 않는다. 과거 NodeRun과 accepted result는 보존하고 새 revision의 completion leaf를 명시한다.
 - 실제 개발 Task의 completion leaf는 B6의 exact ref 확인을 마친 Publish Integration이다. B5의 candidate 준비·gate·review 성공이나 conflict 진단/수정만으로 Task를 완료하지 않는다. B5 acceptance는 publish 전 대기를 검증하며 fake integration success로 대체하지 않는다.
 - Branch별 completion leaf와 AND semantics는 유지한다. 공통 OR join이 필요하면 별도 typed semantics와 fixture를 추가하며 기존 AND를 조용히 바꾸지 않는다.
 
-B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, 동시 sibling expansion의 revision CAS 충돌과 in-flight result 수락, round exhaustion, 대체 branch의 effect 확인과 다음 Task 조기 claim 방지를 포함한다. B6는 common conflict Investigation decision/command receipt와 publish/head-change 결과에도 같은 원자성·중복 방지 계약을 적용한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 두며 이 확장을 M3 Task의 완료 조건으로 당기지 않는다.
+B5 acceptance에는 결과 정산·expansion commit 전후 crash, 같은 result 재전송, 동시 sibling expansion의 revision CAS 충돌과 in-flight result 수락, 반복 correction, 대체 branch의 effect 확인과 다음 Task 조기 claim 방지를 포함한다. B6는 common conflict Investigation decision/command receipt와 publish/head-change 결과에도 같은 원자성·중복 방지 계약을 적용한다. B2의 `revision_locked`와 정적 완료 판정은 그대로 둔다.
 
 ## 초기 개발 template
 
@@ -307,19 +307,18 @@ Implement
 │  └─ changes_requested → Fix #1 → Prepare / Gate / Review #2
 └─ conflict → park + common Investigation source/receipt
    → Conductor bounded action
-      ├─ Fix → development.triage → fix_assignment → ordinary Fix
-      └─ reprepare
-   → fresh Prepare / Gate / independent Review(next round)
+      ├─ Fix → development.triage → fix_assignment → ordinary Fix(next correction round)
+      └─ reprepare → fresh Prepare / Gate / independent Review(same semantic round)
 ```
 
-Structural hard violation도 Fix 뒤 새 Prepare/Gate/Review로 연결한다. Publish의 `head_changed`는 최신 head를 사용한 새 Prepare/Gate/Review로 연결한다. 위 반복 표기는 설명용이며 실제 Graph에는 새 round Node를 추가한다.
+Structural hard violation도 Gate-backed `fix_assignment`가 수락된 뒤 다음 correction round의 Fix/Prepare/Gate/Review로 연결한다. Publish의 `head_changed`는 최신 head를 사용한 same-round fresh Prepare/Gate/Review attempt로 연결한다. 각 attempt는 새 Node/Run identity와 exact Prepare ancestry를 사용한다.
 
 정책:
 
 - Reviewer는 독립 Room 또는 격리된 Agent Lane을 사용한다.
 - 작은 finding은 원 Implementer Lane을 resume할 수 있다.
 - 구조적 결함, 반복 실패 또는 context 오염은 독립 Fixer Agent를 사용할 수 있다.
-- review round와 반복 head-change/conflict recovery는 명시적 template policy와 budget으로 제어한다. Agent Step의 숨은 전역 상한으로 바꾸지 않는다.
+- correction과 operational recovery는 current scope·authority·effect settlement, resource/provider budget과 no-progress owner로 제어한다. round 또는 Agent Step 횟수는 admission 상한이 아니다.
 - 최종 Reviewer는 최신 integration head와 합친 exact candidate 및 그 structural report를 검토한다.
 - Bootstrap mode에서 structural gate는 필수이며 전체 test/CI를 위한 별도 mandatory validation engine은 두지 않는다.
 - Publish 결과가 remote/current integration ref에서 확인된 뒤에만 해당 Task를 완료하고 그 완료에 의존하는 다음 Task를 admit한다.
@@ -376,7 +375,7 @@ M을 만들 때 3-way merge를 사용해도 target ref의 H → M 갱신은 ance
 - Trusted composition이 외부 candidate·gate·implementation 근거를 먼저 확보한 뒤 Flow가 Review pass 정산과 해당 branch/round의 Publish readiness를 같은 transaction에 기록한다. Commit 뒤 응답 유실·재시작에도 일반 admission이 게시를 이어가며 Review 재실행이나 별도 성공 callback을 요구하지 않는다. 실패하면 두 상태 모두 rollback하고 Git 효과는 transaction 밖에서 실행한다. 상세 계약은 [Flow Publish readiness](integration-publish.md#flow-publish-readiness)를 따른다.
 - 새 mutation 전 durable integration intent에 candidate identity, target ref, expected old head H, M의 commit/tree와 review/gate reference를 저장한다.
 - Expected old head 조건을 실제 ref 갱신 경계에서 검증한다. 별도의 head read 뒤 무조건 push하는 구현이나 internal queue lock만으로 외부 writer와의 경쟁을 막았다고 판단하지 않는다.
-- 아직 게시하지 않은 candidate의 H가 달라졌으면 `head_changed`로 반환하고 새 H를 기준으로 새 Prepare/Gate/Review round를 만든다. 미정산 dispatch가 있으면 head 변경을 새 mutation의 허가로 삼지 않고 effect reconciliation을 먼저 수행한다. Bootstrap에서는 결과 tree가 우연히 같아도 새 preparation의 review/gate binding을 다시 확인한다. 반복 변경이 policy를 소진하면 park한다.
+- 아직 게시하지 않은 candidate의 H가 달라졌으면 `head_changed`로 반환하고 새 H를 기준으로 같은 semantic round의 fresh Prepare/Gate/Review attempt를 만든다. 미정산 dispatch가 있으면 head 변경을 새 mutation의 허가로 삼지 않고 effect reconciliation을 먼저 수행한다. 결과 tree가 우연히 같아도 새 preparation의 review/gate binding을 다시 확인한다.
 - Push 성공 응답만 믿지 않고 target ref가 exact M인지 확인한 뒤 Task 완료와 dependent next admission을 허용한다. No-op도 review/gate와 expected head/ref 확인을 생략하지 않는다.
 - Push 뒤 응답 또는 result commit을 잃으면 intent와 실제 ref를 대조해 이미 수행된 integration을 정산한다. Old Run의 늦은 success를 현재 Run에 적용하지 않고, Flow의 후속 reconciliation command/receipt로 같은 intent의 효과를 한 번만 수락한다. 확인되지 않은 push는 blind replay하지 않으며 effect가 불명확하면 park한다.
 
@@ -392,7 +391,7 @@ Common conflict Investigation이 승인한 reprepare의 Prepare가 budget으로 
 budget 승인으로 재진입할 때는 accepted Investigation의 `RequiresSuccess` 선행 조건을 새 Prepare에도
 보존한다. Flow는 immutable common Investigation decision/receipt, 원 Prepare의 branch/round와 현재
 accepted Investigation Run을 인증하며 무관한 외부 선행 조건을 버리거나 허용하지 않는다.
-Candidate·gate·review Artifact는 새 round에서 다시 생성한다.
+Candidate·gate·review Artifact는 같은 semantic round의 exact fresh attempt에서 다시 생성한다.
 
 예를 들어 A, C, B 순서로 준비되면 W0+A의 후보를 검토·게시해 W1을 만들고, W1+C → W2, W2+B → W3를 같은 조건으로 처리한다. A/B/C가 함께 있어야 유효한 기능이라면 하나의 Task 안의 병렬 Node와 명시적인 AND 입력으로 결합하고, 하나의 후보·최종 리뷰·publish completion을 사용한다. 서로 독립적인 Task의 완료를 암묵적으로 bundle 완료로 바꾸지 않는다.
 

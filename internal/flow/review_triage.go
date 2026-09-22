@@ -186,9 +186,13 @@ func appendReviewCorrectionTriage(next *ExecutionGraph, previous ExecutionGraph,
 	} else {
 		m.Review = p.Source
 	}
+	outcome, err := developmentOutcomeTo(source.Stage, DevelopmentFix)
+	if err != nil {
+		return err
+	}
 	next.Nodes = append(next.Nodes, reviewTriageNode(p.Triage, *previous.Development.ReviewTriage, m))
 	next.Edges = append(next.Edges,
-		Edge{From: p.Source, To: p.Triage, Kind: OnOutcome, Outcome: correctionOutcome(source.Stage)},
+		Edge{From: p.Source, To: p.Triage, Kind: OnOutcome, Outcome: string(outcome)},
 		Edge{From: p.Source, To: p.Triage, Kind: Consumes, Input: input, Output: output},
 		Edge{From: producer, To: p.Triage, Kind: Consumes, Input: "implementation", Output: "implementation"})
 	return appendTriageWaitEdge(next, previous, p)
@@ -207,13 +211,6 @@ func appendTriageWaitEdge(next *ExecutionGraph, previous ExecutionGraph, p Devel
 		}
 	}
 	return ErrDevelopmentExpansion
-}
-
-func correctionOutcome(stage DevelopmentStage) string {
-	if stage == DevelopmentGate {
-		return string(DevelopmentGateViolation)
-	}
-	return string(DevelopmentChangesRequested)
 }
 
 func persistReviewTriage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, p DevelopmentExpansionPlan) error {

@@ -64,8 +64,10 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err := persistDevelopmentRevision(ctx, tx, q, next, p); err != nil {
 			return err
 		}
-		if err := persistIntegrationReentryLineage(ctx, tx, c.Project, p.AddNodes[0].ID, c.SourceRun, c.BudgetReference); err != nil {
-			return err
+		for _, node := range p.AddNodes {
+			if err := persistIntegrationReentryLineage(ctx, tx, c.Project, node.ID, c.SourceRun, c.BudgetReference); err != nil {
+				return err
+			}
 		}
 		if err := settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
 			return err
@@ -79,9 +81,9 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 	return out, nil
 }
 
-func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project ProjectKey, prepare NodeID, sourceRun, budgetReference string) error {
+func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project ProjectKey, node NodeID, sourceRun, budgetReference string) error {
 	lineage := integrationReentryLineage{Kind: "integration_reentry", SourceRun: sourceRun, BudgetReference: budgetReference}
-	_, err := tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, project, prepare, sourceRun, canonicalJSON(lineage))
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, project, node, sourceRun, canonicalJSON(lineage))
 	return err
 }
 
@@ -174,7 +176,7 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 		edge.To = p.AddNodes[0].ID
 		p.AddEdges = append(p.AddEdges, edge)
 	}
-	bindings, err := conflictRepairBindings(g, p, "", prepare)
+	bindings, err := developmentAttemptBindings(g, p, prepare)
 	if err != nil {
 		return b, p, err
 	}
@@ -183,7 +185,7 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 }
 
 // Do not discard external control prerequisites or skip downstream consumers.
-// Accepted local stages remain history; only fresh Artifacts feed the new round.
+// Accepted local stages remain history; only fresh Artifacts feed the new attempt.
 func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding, prerequisites []Edge) error {
 	retired := make(map[NodeID]bool)
 	for _, id := range p.ReplaceNodes {
@@ -231,7 +233,8 @@ func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot,
 
 // Generic checkpoint resume would reuse stale preparation/gate/review inputs.
 // Only a settled Reviewer provider refusal can retain the same reserved round;
-// other integration stops must settle their reservation and enter a fresh round.
+// other integration stops must settle their reservation and enter a fresh
+// operational attempt in the same semantic round.
 func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand) error {
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.graph_id=?`, q.Project, q.ExecutionGraph.ID).Scan(&count)

@@ -74,7 +74,7 @@ func TestConflictRepairBindingsIgnoreSameRoundSiblingReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindings, err := conflictRepairBindings(g, DevelopmentExpansionPlan{AddNodes: nodes, AddEdges: edges}, "", NodeID(DevelopmentPrepare))
+	bindings, err := developmentAttemptBindings(g, DevelopmentExpansionPlan{AddNodes: nodes, AddEdges: edges}, NodeID(DevelopmentPrepare))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -104,7 +104,7 @@ func resumeTarget(ctx context.Context, tx *sql.Tx, c ResumeParkedCommand) (Execu
 func resumable(c SettleCommand, budget string) bool {
 	// Explicit operator continuation is distinct from automatic crash replay.
 	// The latest suspended result must prove settled effects and retain its
-	// checkpoint. Integration stages still require fresh-round reentry below.
+	// checkpoint. Integration stages still require same-round fresh-attempt reentry below.
 	if c.EffectState != "settled" || len(c.Checkpoint) == 0 {
 		return false
 	}

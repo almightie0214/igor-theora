@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -24,6 +25,24 @@ func TestReviewTriageCannotBindForeignAssignmentProducer(t *testing.T) {
 	}
 	current := mustQueryBundle(t, r, b.Project, b.ID)
 	assertExactTriageAssignment(t, current.Tasks[0].Graph, accepted.Expansion.AddNodes[0].ID, a.Plan.Triage)
+}
+
+func TestReviewTriageRejectsSuppliedForeignAssignmentBinding(t *testing.T) {
+	r, source := startDevelopmentSettlement(t, developmentSettlementBundle())
+	_, assignment := prepareCorrectionAssignment(t, r, source)
+	application := developmentApplication(t, r, assignment)
+	for i := range application.Bindings {
+		if application.Bindings[i].Input == "assignment" {
+			application.Bindings[i].From = "seed"
+		}
+	}
+	before := developmentCounts(t, r)
+	if _, err := r.SettleDevelopment(t.Context(), assignment, application); err == nil {
+		t.Fatal("foreign assignment binding accepted")
+	}
+	if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
+		t.Fatalf("foreign binding partially settled: %v -> %v", before, after)
+	}
 }
 
 func assertExactTriageAssignment(t *testing.T, graph ExecutionGraph, fix, triage NodeID) {

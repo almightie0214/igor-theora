@@ -98,7 +98,7 @@ func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionR
 	if err = authenticateConflictFixProducer(ctx, tx, q, producer, assignmentInput.Binding.ProducerRun); err != nil {
 		return err
 	}
-	triage := conflictFixTriage(g, producer)
+	triage := triageMaterial(g, producer)
 	if triage == nil || triage.Conflict == nil || triage.Round != binding.Round || !reflect.DeepEqual(triage.Conflict.Assignment, a) {
 		return ErrInvalidResult
 	}
@@ -129,15 +129,6 @@ func authenticateConflictFixProducer(ctx context.Context, tx *sql.Tx, q Executio
 	}
 	if state != NodeSucceeded || accepted != run {
 		return ErrInvalidResult
-	}
-	return nil
-}
-
-func conflictFixTriage(g ExecutionGraph, producer NodeID) *ReviewTriageMaterial {
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == producer {
-			return g.Nodes[i].ReviewTriage
-		}
 	}
 	return nil
 }

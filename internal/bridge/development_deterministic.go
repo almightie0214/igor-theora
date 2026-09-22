@@ -151,7 +151,7 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		if err != nil {
 			return flow.SettleCommand{}, err
 		}
-		return developmentGateResult(q, b, observed.Reference, *observed.Receipt)
+		return developmentGateResult(q, observed.Reference, *observed.Receipt)
 	}
 	var prepared PreparationArtifact
 	if err := developmentInput(m, "preparation", &prepared); err != nil {
@@ -184,10 +184,10 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return developmentGateResult(q, b, ref, gate)
+	return developmentGateResult(q, ref, gate)
 }
 
-func developmentGateResult(q flow.ExecutionRequest, _ AgentBinding, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
+func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
 	var err error
 	if gate.Outcome == studio.StructuralGateOperationalFailure {
 		c := agentResultCommand(q)

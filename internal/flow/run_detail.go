@@ -34,6 +34,9 @@ type RunDetail struct {
 // material. It explains retained protection without granting recovery authority.
 type OperationProtection struct {
 	ID, Kind, State, Resource, Evidence, OwnerState, RequiredConfirmation string
+	Run, AttemptReference, AttemptState                                   string
+	Round                                                                 uint32
+	Ordinal                                                               int
 	AllowedActions                                                        []string
 }
 
@@ -98,6 +101,7 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 		}
 		out.Run = projected[0]
 		out.Round, out.AttemptReference, out.AttemptState = out.Run.Round, out.Run.AttemptReference, out.Run.AttemptState
+		projectOperationAttempts(out.Operations, out.Run)
 		return nil
 	})
 	if err != nil {

@@ -101,3 +101,35 @@ func TestCorrectionEvidenceIsDurableForReviewer(t *testing.T) {
 		t.Fatal("next Reviewer lost disposition evidence", err)
 	}
 }
+
+func TestGateCorrectionHasNoReviewFindingDisposition(t *testing.T) {
+	s, c, _, _ := gateFixFixture(t)
+	m, err := s.AdmitFix(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := &LoopOutput{Contract: "implementation_result", Summary: "fixed", Reference: "source", Dispositions: []FindingDisposition{{Finding: "f", Status: "applied", Evidence: "fixed"}}}
+	if err = s.validateCorrectionSubmission(t.Context(), m.Admission.Lane, m.ID, output); submissionValidation(err).Code != SubmissionCodeFindingCoverage {
+		t.Fatal("Gate correction accepted Review dispositions", err)
+	}
+	output.Dispositions = nil
+	if err = s.validateCorrectionSubmission(t.Context(), m.Admission.Lane, m.ID, output); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := s.beginLoop(t.Context(), LoopCommand{Run: m.ID, Lane: m.Admission.Lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest, result.Outcome, result.Output = m.ID, m.Digest, "completed", output
+	if err = s.saveLoop(t.Context(), &result); err != nil {
+		t.Fatal(err)
+	}
+	assignment, err := fixAssignment(c.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := s.correctionEvidence(t.Context(), m, assignment)
+	if err != nil || evidence != nil {
+		t.Fatal("Gate correction produced Review evidence", evidence, err)
+	}
+}

@@ -57,7 +57,7 @@ func (s *developmentSession) parkSessionInput(ctx context.Context, q flow.Execut
 	c := agentResultCommand(q)
 	c.Class, c.EffectState = "parked", "settled"
 	c.Checkpoint, _ = json.Marshal(struct{ Waiting string }{kind})
-	c.RemainingWork = "operator input required; integration stages require fresh-round reentry"
+	c.RemainingWork = "operator input required; integration stages require a fresh operational attempt in the same semantic round"
 	c.Reason = kind
 	return s.settleSessionInput(ctx, c, settlement)
 }

@@ -162,7 +162,11 @@ func buildAcceptedDevelopmentCorrection(snapshot DevelopmentExpansionSnapshot, n
 		return DevelopmentExpansionPlan{}, err
 	}
 	if source.Stage == DevelopmentReview || source.Stage == DevelopmentGate {
-		p.AddEdges = append([]Edge{{From: source.ID, To: p.AddNodes[0].ID, Kind: OnOutcome, Outcome: correctionOutcome(source.Stage)}}, p.AddEdges...)
+		outcome, err := developmentOutcomeTo(source.Stage, DevelopmentFix)
+		if err != nil {
+			return DevelopmentExpansionPlan{}, err
+		}
+		p.AddEdges = append([]Edge{{From: source.ID, To: p.AddNodes[0].ID, Kind: OnOutcome, Outcome: string(outcome)}}, p.AddEdges...)
 	}
 	p.CompletionNodes = developmentCompletion(snapshot.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateDevelopmentDelta(snapshot, p); err != nil {

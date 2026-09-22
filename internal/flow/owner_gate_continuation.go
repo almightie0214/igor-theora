@@ -342,7 +342,7 @@ func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpa
 		edge.To = p.AddNodes[0].ID
 		p.AddEdges = append(p.AddEdges, edge)
 	}
-	inputs, err := conflictRepairBindings(g, p, "", q.Integration.Prepare)
+	inputs, err := developmentAttemptBindings(g, p, q.Integration.Prepare)
 	if err != nil {
 		return b, p, err
 	}

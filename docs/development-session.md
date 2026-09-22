@@ -46,7 +46,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 Process와 Gate는 실제 Flow claim·경로 예약·Crew를 재검증한다. Gate는 candidate·checkout·scratch·Go 실행 경로를 고정한다. 같은 manifest의 재개는 기존 receipt를 재검사하며 새로운 Run에는 새로운 파생 receipt를 남긴다. 권한 대기용 승인 화면과 API는 제공하지 않는다.
 
-실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
+실제 Gate hard violation은 정확한 Gate/candidate 근거에 묶인 deterministic triage를 설치한다. triage의 새 Gate-backed assignment가 정산될 때만 Fix successor와 다음 correction round를 설치한다. Review verdict나 이전 assignment를 위조하지 않으며 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 
 Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 기존 실행 경로는 새 claim 전에 원 workspace/Gate/Git operation과 receipt를 owner에게 재조회한다. 확정된 결과 회수와 Flow 확인은 현재 작업의 새 효과 실행권과 분리한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
 

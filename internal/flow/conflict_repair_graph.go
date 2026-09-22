@@ -33,7 +33,7 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 	if err := validateRepairReplacement(g, p, analysis); err != nil {
 		return b, p, err
 	}
-	bindings, err := conflictRepairBindings(g, p, analysis, source.ID)
+	bindings, err := developmentAttemptBindings(g, p, source.ID)
 	if err != nil {
 		return b, p, err
 	}
@@ -55,7 +55,7 @@ func validateRepairReplacement(g ExecutionGraph, p DevelopmentExpansionPlan, ana
 	return validateDevelopmentReplacementBindings(g, p)
 }
 
-func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analysis, prepare NodeID) ([]Edge, error) {
+func developmentAttemptBindings(g ExecutionGraph, p DevelopmentExpansionPlan, prepare NodeID) ([]Edge, error) {
 	ids := make(map[DevelopmentStage]NodeID)
 	review, ok := integrationAttemptStage(g, prepare, DevelopmentReview)
 	if !ok {
@@ -76,7 +76,7 @@ func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analys
 				}
 				edge = Edge{From: p.Triage, Output: "assignment"}
 			} else {
-				edge, err = conflictRepairInput(g, ids, analysis, prepare, review.ID, n.Stage, port.Name)
+				edge, err = developmentAttemptInput(g, ids, prepare, review.ID, n.Stage, port.Name)
 			}
 			if err != nil {
 				return nil, err
@@ -88,7 +88,7 @@ func conflictRepairBindings(g ExecutionGraph, p DevelopmentExpansionPlan, analys
 	return edges, nil
 }
 
-func conflictRepairInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, analysis, prepare, review NodeID, stage DevelopmentStage, port string) (Edge, error) {
+func developmentAttemptInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, prepare, review NodeID, stage DevelopmentStage, port string) (Edge, error) {
 	if port == "submission" && ids[DevelopmentFix] != "" {
 		return Edge{From: ids[DevelopmentFix], Output: port}, nil
 	}
