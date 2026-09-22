@@ -51,6 +51,7 @@ func settlementLineage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, s De
 		return q, Node{}, ErrStaleRun
 	}
 	q.Inputs = fixedInputs
+	q.ExecutorKey = node.ExecutorKey
 	q.ExecutionGraph, q.TaskGraph = task.Graph.Revision, s.Bundle.Graph
 	return q, node, nil
 }
@@ -109,7 +110,7 @@ func sameNodeBinding(oldGraph, newGraph ExecutionGraph, id NodeID) bool {
 		return false
 	}
 	if oldGraph.Development != nil {
-		if newGraph.Development == nil || oldGraph.Development.IntegrationGitTargetKey != newGraph.Development.IntegrationGitTargetKey || !reflect.DeepEqual(oldGraph.Development.Policy, newGraph.Development.Policy) || !reflect.DeepEqual(oldGraph.Development.Executors, newGraph.Development.Executors) {
+		if newGraph.Development == nil || oldGraph.Development.IntegrationGitTargetKey != newGraph.Development.IntegrationGitTargetKey || !reflect.DeepEqual(oldGraph.Development.Executors, newGraph.Development.Executors) {
 			return false
 		}
 	}

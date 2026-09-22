@@ -47,17 +47,17 @@ func (a *agentRuntime) reconcileGateOperation(ctx context.Context, source flow.E
 		return err
 	}
 	if observed.Receipt.Outcome != studio.StructuralGateOperationalFailure {
-		return a.acceptCompletedGateResult(ctx, source, b, observed)
+		return a.acceptCompletedGateResult(ctx, source, observed)
 	}
 	return a.confirmOwnerOperation(ctx, source, observed.Reference.Digest)
 }
 
-func (a *agentRuntime) acceptCompletedGateResult(ctx context.Context, source flow.ExecutionOperationSource, b AgentBinding, observed studio.GateOperationObservation) error {
-	result, err := developmentGateResult(source.Request, b, observed.Reference, *observed.Receipt)
+func (a *agentRuntime) acceptCompletedGateResult(ctx context.Context, source flow.ExecutionOperationSource, observed studio.GateOperationObservation) error {
+	result, err := developmentGateResult(source.Request, observed.Reference, *observed.Receipt)
 	if err != nil {
 		return err
 	}
-	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Reference.Digest, result, b.Development.Assignment)
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Reference.Digest, result, "")
 	return err
 }
 
@@ -135,7 +135,7 @@ func (a *agentRuntime) consumeStoppedGate(ctx context.Context, source flow.Owner
 			return flow.ErrIntegrationReconciliationRequired
 		}
 		if observed.Receipt.Outcome != studio.StructuralGateOperationalFailure {
-			return a.acceptCompletedGateResult(ctx, op, b, observed)
+			return a.acceptCompletedGateResult(ctx, op, observed)
 		}
 		if err = a.confirmOwnerOperation(ctx, op, observed.Reference.Digest); err != nil {
 			return err

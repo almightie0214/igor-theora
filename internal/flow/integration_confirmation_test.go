@@ -93,7 +93,7 @@ func TestIntegrationConfirmationAfterRecoveryPreservesRun(t *testing.T) {
 func TestIntegrationConfirmationNoopAndConcurrentReplay(t *testing.T) {
 	binding := reviewFixtureBinding()
 	binding.Head = binding.Commit
-	r, admission := integrationPublishBindingFixture(t, 3, binding)
+	r, admission := integrationPublishBindingFixture(t, binding)
 	c := admitConfirmationFixture(t, r, admission)
 	var wg sync.WaitGroup
 	for j := 0; j < 8; j++ {

@@ -129,21 +129,9 @@ func assertDevelopmentRoundFollowsDefinition(t *testing.T, source DevelopmentSta
 
 func TestDevelopmentWorkflowBuildsExpansionBindings(t *testing.T) {
 	r, c := developmentSettlementFixture(t)
-	c.Outcome = string(DevelopmentChangesRequested)
-	setReviewFixtureVerdict(&c)
-	bindPassingReviewFixture(t, r, &c)
-
-	plan, err := r.PlanDevelopment(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundle, err := r.QueryBundle(t.Context(), c.Project, "goal-id", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	application, err := DevelopmentWorkflowApplication(bundle.Tasks[0].Graph, plan.Source, plan, "assignment")
-	if err != nil || len(application.Bindings) == 0 {
-		t.Fatalf("application: %+v %v", application, err)
+	application := developmentApplication(t, r, c)
+	if len(application.Bindings) == 0 {
+		t.Fatalf("application: %+v", application)
 	}
 	for _, edge := range application.Bindings {
 		if edge.Kind != Consumes || edge.To == "" || edge.From == "" || edge.Input == "" {

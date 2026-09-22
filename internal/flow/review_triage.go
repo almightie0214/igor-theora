@@ -15,6 +15,7 @@ type DevelopmentTriagePolicy struct {
 }
 type ReviewTriageMaterial struct {
 	Review   NodeID                  `json:",omitempty"`
+	Gate     NodeID                  `json:",omitempty"`
 	Conflict *ConflictTriageMaterial `json:",omitempty"`
 	Round    uint32
 }
@@ -31,6 +32,8 @@ func reviewTriageNode(id NodeID, p DevelopmentTriagePolicy, m ReviewTriageMateri
 	inputs := []Port{developmentPort("implementation", "implementation")}
 	if m.Conflict != nil {
 		inputs = append(inputs, Port{Name: "proposal", Type: "repair_proposal"})
+	} else if m.Gate != "" {
+		inputs = append(inputs, developmentPort("gate", "gate_report"))
 	} else {
 		inputs = append(inputs, developmentPort("review", "review_result"))
 	}
@@ -54,33 +57,55 @@ func validateReviewTriageGraph(g ExecutionGraph) error {
 		if n.ReviewTriage == nil {
 			continue
 		}
-		if policy == nil {
-			return ErrDevelopmentContract
-		}
-		m := n.ReviewTriage
-		if (m.Review == "") == (m.Conflict == nil) {
-			return ErrDevelopmentContract
-		}
-		if m.Conflict == nil {
-			b, ok := developmentBinding(g, m.Review)
-			if !ok || b.Stage != DevelopmentReview || m.Round != b.Round+1 {
-				return ErrDevelopmentContract
-			}
-		} else if err := validateConflictTriageMaterial(g, *m); err != nil {
+		if err := validateReviewTriageNode(g, policy, n); err != nil {
 			return err
-		}
-		expected := reviewTriageNode(n.ID, *policy, *m)
-		expected.Inputs = sortValues(expected.Inputs)
-		if !reflect.DeepEqual(n, expected) {
-			return ErrDevelopmentContract
 		}
 	}
 	return nil
 }
 
+func validateReviewTriageNode(g ExecutionGraph, policy *DevelopmentTriagePolicy, n Node) error {
+	if policy == nil || triageSourceCount(*n.ReviewTriage) != 1 {
+		return ErrDevelopmentContract
+	}
+	m := n.ReviewTriage
+	if m.Conflict != nil {
+		if err := validateConflictTriageMaterial(g, *m); err != nil {
+			return err
+		}
+	} else if !validReviewTriageSource(g, *m) {
+		return ErrDevelopmentContract
+	}
+	expected := reviewTriageNode(n.ID, *policy, *m)
+	expected.Inputs = sortValues(expected.Inputs)
+	if !reflect.DeepEqual(n, expected) {
+		return ErrDevelopmentContract
+	}
+	return nil
+}
+
+func validReviewTriageSource(g ExecutionGraph, m ReviewTriageMaterial) bool {
+	source, stage := m.Review, DevelopmentReview
+	if m.Gate != "" {
+		source, stage = m.Gate, DevelopmentGate
+	}
+	b, ok := developmentBinding(g, source)
+	return ok && b.Stage == stage && m.Round == b.Round+1
+}
+
+func triageSourceCount(m ReviewTriageMaterial) int {
+	count := 0
+	for _, present := range []bool{m.Review != "", m.Gate != "", m.Conflict != nil} {
+		if present {
+			count++
+		}
+	}
+	return count
+}
+
 func validateConflictTriageMaterial(g ExecutionGraph, m ReviewTriageMaterial) error {
 	c := m.Conflict
-	if c == nil || c.Analysis == "" || c.Assignment.Conflict == nil || c.Assignment.Review != nil || c.Assignment.Round != m.Round {
+	if c == nil || c.Analysis == "" || c.Assignment.Conflict == nil || c.Assignment.Review != nil || c.Assignment.Gate != nil || c.Assignment.Round != m.Round {
 		return ErrConflictRepair
 	}
 	expected, err := NewConflictFixAssignment(*c.Assignment.Conflict, c.Assignment.Lineage, m.Round, c.Assignment.Mode)
@@ -107,7 +132,7 @@ func appendReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p Develop
 		}
 		return nil
 	}
-	if previous.Development.ReviewTriage == nil || len(p.AddNodes) == 0 {
+	if previous.Development.ReviewTriage == nil {
 		return ErrDevelopmentExpansion
 	}
 	if repair != nil {
@@ -121,10 +146,14 @@ func appendConflictReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p
 	if c.Assignment == nil || repair.Analysis == "" {
 		return ErrConflictRepair
 	}
+	source, ok := developmentBinding(previous, p.Source)
+	if !ok {
+		return ErrConflictRepair
+	}
 	a, err := NewConflictFixAssignment(FixAssignmentConflict{
 		Source: repair.Source.RunID, Incident: c.Incident, Notification: c.Notification, AnalysisRun: c.AnalysisRun,
 		ProposalArtifact: c.ProposalArtifact, ProposalDigest: c.ProposalDigest,
-	}, c.Assignment.Lineage, p.AddNodes[0].Round, c.Assignment.Mode)
+	}, c.Assignment.Lineage, source.Round+1, c.Assignment.Mode)
 	if err != nil {
 		return ErrConflictRepair
 	}
@@ -138,26 +167,50 @@ func appendConflictReviewTriage(next *ExecutionGraph, previous ExecutionGraph, p
 		Edge{From: repair.Analysis, To: p.Triage, Kind: RequiresSuccess},
 		Edge{From: repair.Analysis, To: p.Triage, Kind: Consumes, Input: "proposal", Output: "repair_proposal"},
 		Edge{From: producer, To: p.Triage, Kind: Consumes, Input: "implementation", Output: "implementation"})
-	return nil
+	return appendTriageWaitEdge(next, previous, p)
 }
 
 func appendReviewCorrectionTriage(next *ExecutionGraph, previous ExecutionGraph, p DevelopmentExpansionPlan) error {
-	var producer NodeID
-	for _, edge := range previous.Edges {
-		if edge.To == p.Source && edge.Kind == Consumes && edge.Input == "implementation" {
-			producer = edge.From
-		}
-	}
+	producer := developmentArtifactProducer(previous, p.Source, "implementation", map[NodeID]bool{})
 	if producer == "" {
 		return ErrDevelopmentExpansion
 	}
-	m := ReviewTriageMaterial{Review: p.Source, Round: p.AddNodes[0].Round}
+	source, ok := developmentBinding(previous, p.Source)
+	if !ok {
+		return ErrDevelopmentExpansion
+	}
+	m := ReviewTriageMaterial{Round: source.Round + 1}
+	input, output := "review", "review"
+	if source.Stage == DevelopmentGate {
+		m.Gate, input, output = p.Source, "gate", "gate"
+	} else {
+		m.Review = p.Source
+	}
+	outcome, err := developmentOutcomeTo(source.Stage, DevelopmentFix)
+	if err != nil {
+		return err
+	}
 	next.Nodes = append(next.Nodes, reviewTriageNode(p.Triage, *previous.Development.ReviewTriage, m))
 	next.Edges = append(next.Edges,
-		Edge{From: p.Source, To: p.Triage, Kind: OnOutcome, Outcome: string(DevelopmentChangesRequested)},
-		Edge{From: p.Source, To: p.Triage, Kind: Consumes, Input: "review", Output: "review"},
+		Edge{From: p.Source, To: p.Triage, Kind: OnOutcome, Outcome: string(outcome)},
+		Edge{From: p.Source, To: p.Triage, Kind: Consumes, Input: input, Output: output},
 		Edge{From: producer, To: p.Triage, Kind: Consumes, Input: "implementation", Output: "implementation"})
-	return nil
+	return appendTriageWaitEdge(next, previous, p)
+}
+
+func appendTriageWaitEdge(next *ExecutionGraph, previous ExecutionGraph, p DevelopmentExpansionPlan) error {
+	source, ok := developmentBinding(previous, p.Source)
+	if !ok {
+		return ErrDevelopmentExpansion
+	}
+	for _, id := range previous.CompletionNodes {
+		binding, ok := developmentBinding(previous, id)
+		if ok && binding.BranchID == source.BranchID && !binding.Retired {
+			next.Edges = append(next.Edges, Edge{From: p.Triage, To: id, Kind: RequiresSuccess})
+			return nil
+		}
+	}
+	return ErrDevelopmentExpansion
 }
 
 func persistReviewTriage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, p DevelopmentExpansionPlan) error {

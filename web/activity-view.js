@@ -3,6 +3,7 @@ import { stageLabel, nodeStage } from './task-graph-model.js';
 import { taskStatus, runStatus } from './task-graph-model.js';
 import { icon } from "./lucide.js";
 import { ownerProjectionStatus } from './projection-status.js';
+import { workflowAttemptLabel } from './run-detail-model.js';
 
 const text = (tag, value, className = "") => {
   const node = document.createElement(tag);
@@ -12,11 +13,10 @@ const text = (tag, value, className = "") => {
 };
 
 function runLabel(run, projection) {
-  const current = projection?.Flow?.Status === 'ok' && projection.Flow.Data?.Runtime?.Nodes?.[run.Node]?.LatestRun === run.Run;
   const task = projection?.Flow?.Data?.Runtime?.Snapshot?.Bundle?.Tasks?.find(task => task.ID === run.Task);
   const node = task?.Graph?.Nodes?.find(node => node.ID === run.Node);
 	const briefing = projection?.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run);
-	return `${current ? (run.State === 'running' ? '현재 실행' : '이 단계의 최신 시도') : '과거 시도'} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · ${run.Ordinal}번째 시도 · ${runStatus(run, briefing?.Interruptions)}`;
+	return `${workflowAttemptLabel(run)} · ${stageLabel(run.Stage || nodeStage(task?.Graph, node))} · 노드 재시도 ${run.Ordinal} · ${runStatus(run, briefing?.Interruptions)}`;
 }
 
 // Execution history is a read-only projection.

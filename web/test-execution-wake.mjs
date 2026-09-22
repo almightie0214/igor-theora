@@ -249,7 +249,7 @@ await test('polling refresh does not cancel a live wake preflight or receipt', a
   assert.equal(queries, 4, 'preflight, two polls and the real post-wake refresh');
   assert.equal(model.wakePending, null);
   assert.equal(model.error, '');
-  assert.deepEqual(model.attempts, [1]);
+  assert.deepEqual(model.attempts.map(attempt => attempt.Key), ['run:stopped']);
 });
 
 await test('journal read and completion write failures remain explicit and recoverable', async () => {

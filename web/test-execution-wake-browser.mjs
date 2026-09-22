@@ -46,7 +46,8 @@ export async function testExecutionWakeBrowser(evaluate, command, scratch) {
         if (options.method !== 'POST' || options.headers.Authorization !== 'Bearer ' + f.token) throw Error('fixture authentication mismatch');
         if (route === '/api/execution/query') {
           f.queries++;
-          const runs = Array.from({ length: f.ordinal }, (_, index) => ({ Run: 'run-' + index, Task: task.ID, Node: 'gate', Ordinal: index + 1 }));
+          const runs = Array.from({ length: f.ordinal }, (_, index) => ({ Run: 'run-' + index, Task: task.ID, Node: 'gate', Ordinal: 1, Round: 1,
+            AttemptReference: 'workflow-attempt:wake' + (index + 1), AttemptState: index + 1 === f.ordinal ? 'current' : 'historical' }));
           return reply({ Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle } }, Runs: runs,
             Scope: { Revision: 4 }, Control: { Revision: 2, Paused: false } } }, Studio: { Status: 'ok', Data: { Runs: [] } } });
         }
@@ -117,7 +118,7 @@ export async function testExecutionWakeBrowser(evaluate, command, scratch) {
     assert.equal(await evaluate('wakeFixture.calls.at(-1).authorization'), 'Bearer renewed-fixture-auth');
     assert.equal(await evaluate('wakeFixture.queries'), beforeRetry, 'retry performs no new preflight');
     await evaluate('wakeFixture.accept(2, 2)');
-    await wait('wakeFixture.controls().attempts.includes("attempt:2") && !wakeFixture.controls().resumeDisabled');
+    await wait('wakeFixture.controls().attempts.includes("attempt:workflow-attempt:wake2") && !wakeFixture.controls().resumeDisabled');
     assert.equal(await evaluate('wakeFixture.queries'), beforeRetry + 1, 'matching receipt triggers the real refresh');
     assert.equal(await evaluate('wakeFixture.controls().retryHidden'), true);
     assert.equal(await evaluate('wakeFixture.controls().wakeDisabled'), false);
@@ -141,7 +142,7 @@ export async function testExecutionWakeBrowser(evaluate, command, scratch) {
     await wait('wakeFixture.posts.length === 5');
     assert.deepEqual(await evaluate('wakeFixture.posts[4].payload'), b);
     await evaluate('wakeFixture.accept(4, 3)');
-    await wait('wakeFixture.controls().attempts.includes("attempt:3") && !wakeFixture.controls().resumeDisabled');
+    await wait('wakeFixture.controls().attempts.includes("attempt:workflow-attempt:wake3") && !wakeFixture.controls().resumeDisabled');
 
     await evaluate('wakeFixture.container.querySelector("[data-execution-resume]").click()');
     await wait('wakeFixture.posts.length === 6');

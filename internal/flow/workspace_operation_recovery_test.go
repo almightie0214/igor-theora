@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -24,37 +23,11 @@ func workspaceImplementFixture(t *testing.T) (Root, ExecutionRequest) {
 
 func workspaceFixFixture(t *testing.T) (Root, ExecutionRequest) {
 	t.Helper()
-	b := fixTriageBundle()
-	r, c := startDevelopmentSettlement(t, b)
-	app := developmentApplication(t, r, c)
-	for i := range app.Bindings {
-		if app.Bindings[i].Input == "assignment" {
-			app.Bindings[i].From = "triage"
-		}
-	}
-	if _, err := r.SettleDevelopment(t.Context(), c, app); err != nil {
-		t.Fatal(err)
-	}
-	triage := claimOperation(t, r, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "triage"})
-	var v ReviewVerdict
-	if err := json.Unmarshal(c.Outputs[0].Payload, &v); err != nil {
-		t.Fatal(err)
-	}
-	producer := seedProducer(t, r, c.Project)
-	assignment, err := NewFixAssignment(v, FixLineage{Project: string(c.Project), Goal: string(b.ID), Task: string(b.Tasks[0].ID), SourceRun: c.RunID, PreviousRun: "studio-original-author", PreviousNodeRun: producer, FinalizationNodeRun: producer, ImplementationDigest: sha256.Sum256([]byte("implementation"))}, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := canonicalJSON(assignment)
-	gate := reviewFixturePayload("gate")
-	result := successResult(triage)
-	result.CommandID, result.ResultID = "workspace-triage-result", "workspace-triage-result"
-	result.Outputs = []ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}, {Port: "gate", Type: "flow.development.gate_report", Payload: gate, Digest: sha256.Sum256(gate)}}
-	if _, err := r.Settle(t.Context(), result); err != nil {
-		t.Fatal(err)
-	}
+	b := developmentSettlementBundle()
+	r, source := startDevelopmentSettlement(t, b)
+	accepted := settleCorrectionAssignment(t, r, source)
 	resources := make(map[NodeID]ExecutionResources)
-	for _, node := range app.Plan.AddNodes {
+	for _, node := range accepted.Expansion.AddNodes {
 		if node.Stage == DevelopmentFix {
 			resources[node.ID] = ExecutionResources{WritePaths: []string{t.TempDir()}, OperationKeys: []string{"workspace-repository"}}
 		}
@@ -94,7 +67,7 @@ func TestWorkspaceOperationOwnerSelectsStoppedImplementAndFixRecovery(t *testing
 			if err != nil || workspace.Stage != stage {
 				t.Fatal(workspace, err)
 			}
-			if stage == DevelopmentFix && (workspace.Assignment == nil || workspace.Assignment.Lineage.PreviousNodeRun == q.RunID || workspace.Assignment.Lineage.PreviousRun != "studio-original-author") {
+			if stage == DevelopmentFix && (workspace.Assignment == nil || workspace.Assignment.Lineage.PreviousNodeRun == q.RunID || workspace.Assignment.Lineage.PreviousRun != "studio-implementer") {
 				t.Fatal("Fix did not authenticate distinct predecessor ownership", workspace)
 			}
 			admitted := receipt

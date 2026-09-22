@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -19,27 +20,30 @@ type ExecutionEvent struct {
 }
 
 type RunHistory struct {
-	Stage          string
-	Run            string
-	Task           TaskID
-	Node           NodeID
-	Graph          GraphID
-	Revision       uint64
-	Ordinal        int
-	State          string
-	SlotState      string
-	Result         *RunResultObservation
-	Stop           *PublicWorkStop `json:",omitempty"`
-	StopDigest     [32]byte
-	RemainingWork  string
-	Checkpoint     *ExecutionEvidenceReference `json:",omitempty"`
-	Inputs         []ExecutionEvidenceReference
-	Artifacts      []ExecutionEvidenceReference
-	Lineage        RunExecutionLineage
-	LineageDigest  [32]byte
-	BriefingDigest [32]byte
-	Operations     []OperationProtection
-	fixedInputs    []byte
+	Stage            string
+	Run              string
+	Task             TaskID
+	Node             NodeID
+	Graph            GraphID
+	Revision         uint64
+	Ordinal          int
+	Round            uint32
+	AttemptReference string
+	AttemptState     string
+	State            string
+	SlotState        string
+	Result           *RunResultObservation
+	Stop             *PublicWorkStop `json:",omitempty"`
+	StopDigest       [32]byte
+	RemainingWork    string
+	Checkpoint       *ExecutionEvidenceReference `json:",omitempty"`
+	Inputs           []ExecutionEvidenceReference
+	Artifacts        []ExecutionEvidenceReference
+	Lineage          RunExecutionLineage
+	LineageDigest    [32]byte
+	BriefingDigest   [32]byte
+	Operations       []OperationProtection
+	fixedInputs      []byte
 }
 
 // Public result facts only; claim authority and private checkpoints stay internal.
@@ -77,7 +81,7 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 		if out.Resources, e = executionCallResources(ctx, tx, project); e != nil {
 			return e
 		}
-		if out.Runs, e = executionRuns(ctx, tx, project, goal); e != nil {
+		if out.Runs, e = executionRuns(ctx, tx, project, goal, runtime); e != nil {
 			return e
 		}
 		if out.Scope, e = loadExecutionScope(ctx, tx, project); e != nil && !errors.Is(e, ErrNotFound) {
@@ -116,7 +120,7 @@ func (r Root) QueryExecution(ctx context.Context, project ProjectKey, goal GoalI
 	return out, nil
 }
 
-func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) ([]RunHistory, error) {
+func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, runtime RuntimeQuery) ([]RunHistory, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),r.result,r.checkpoint,g.definition,r.fixed_inputs
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
@@ -168,7 +172,120 @@ func executionRuns(ctx context.Context, tx *sql.Tx, project ProjectKey, goal Goa
 	for i := range out {
 		out[i].Operations = operations[out[i].Run]
 	}
+	if err := projectWorkflowAttempts(ctx, tx, project, goal, runtime, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+type workflowAttemptReservation struct {
+	identity string
+	reserved bool
+}
+
+func projectWorkflowAttempts(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, runtime RuntimeQuery, runs []RunHistory) error {
+	reservations, active, err := workflowAttemptReservations(ctx, tx, project, goal)
+	if err != nil {
+		return err
+	}
+	return projectRunWorkflowAttempts(project, runtime, runs, reservations, active)
+}
+
+func workflowAttemptReservations(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID) (map[string]workflowAttemptReservation, map[TaskID]bool, error) {
+	reservations := make(map[string]workflowAttemptReservation)
+	active := make(map[TaskID]bool)
+	rows, err := tx.QueryContext(ctx, `SELECT identity,task_id,graph_id,prepare_node,reserved FROM flow_integration_queue WHERE project=? AND goal_id=?`, project, goal)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var identity string
+		var task TaskID
+		var graph GraphID
+		var prepare NodeID
+		var reserved bool
+		if err := rows.Scan(&identity, &task, &graph, &prepare, &reserved); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		reservations[string(task)+"\x00"+string(graph)+"\x00"+string(prepare)] = workflowAttemptReservation{identity: identity, reserved: reserved}
+		active[task] = active[task] || reserved
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	return reservations, active, nil
+}
+
+func projectRunWorkflowAttempts(project ProjectKey, runtime RuntimeQuery, runs []RunHistory, reservations map[string]workflowAttemptReservation, active map[TaskID]bool) error {
+	graphs := make(map[TaskID]ExecutionGraph, len(runtime.Snapshot.Bundle.Tasks))
+	incoming := make(map[TaskID]map[NodeID][]NodeID, len(runtime.Snapshot.Bundle.Tasks))
+	retired := make(map[TaskID]map[NodeID]bool, len(runtime.Snapshot.Bundle.Tasks))
+	prepares := make(map[TaskID]map[NodeID]DevelopmentNodeBinding, len(runtime.Snapshot.Bundle.Tasks))
+	for _, task := range runtime.Snapshot.Bundle.Tasks {
+		graph, history := executionAttemptGraph(task.Graph)
+		graphs[task.ID], incoming[task.ID], retired[task.ID] = graph, integrationIncoming(graph), history
+		prepares[task.ID] = make(map[NodeID]DevelopmentNodeBinding)
+	}
+	for i := range runs {
+		graph, ok := graphs[runs[i].Task]
+		if !ok {
+			continue
+		}
+		binding, ok := developmentBinding(graph, runs[i].Node)
+		if !ok {
+			continue
+		}
+		runs[i].Round = binding.Round
+		if integrationStage(binding.Stage) {
+			prepare, cached := prepares[runs[i].Task][runs[i].Node]
+			if !cached {
+				prepare, ok = integrationAttemptPrepare(graph, incoming[runs[i].Task], binding)
+				if ok {
+					prepare.Retired = retired[runs[i].Task][prepare.ID]
+					prepares[runs[i].Task][runs[i].Node] = prepare
+				}
+			}
+			if prepare.ID != "" {
+				reservation := reservations[string(runs[i].Task)+"\x00"+string(graph.Revision.ID)+"\x00"+string(prepare.ID)]
+				digest := commandDigest("public_workflow_attempt", []string{string(project), string(runs[i].Task), string(graph.Revision.ID), string(prepare.ID), reservation.identity})
+				runs[i].AttemptReference = fmt.Sprintf("workflow-attempt:%x", digest[:12])
+				runs[i].AttemptState = "historical"
+				if !prepare.Retired && (reservation.reserved || !active[runs[i].Task]) {
+					runs[i].AttemptState = "current"
+				}
+			}
+		}
+		projectOperationAttempts(runs[i].Operations, runs[i])
+	}
+	return nil
+}
+
+func projectOperationAttempts(operations []OperationProtection, run RunHistory) {
+	for i := range operations {
+		operations[i].Run, operations[i].Round, operations[i].Ordinal = run.Run, run.Round, run.Ordinal
+		operations[i].AttemptReference, operations[i].AttemptState = run.AttemptReference, run.AttemptState
+	}
+}
+
+func executionAttemptGraph(graph ExecutionGraph) (ExecutionGraph, map[NodeID]bool) {
+	history := make(map[NodeID]bool)
+	if graph.Development == nil {
+		return graph, history
+	}
+	copyGraph := graph
+	development := *graph.Development
+	development.Nodes = append([]DevelopmentNodeBinding(nil), graph.Development.Nodes...)
+	for i := range development.Nodes {
+		history[development.Nodes[i].ID] = development.Nodes[i].Retired
+		development.Nodes[i].Retired = false
+	}
+	copyGraph.Development = &development
+	return copyGraph, history
 }
 
 func hydrateExecutionRunBriefings(ctx context.Context, tx *sql.Tx, project ProjectKey, tasks map[TaskID]TaskExecutionBriefing, runs []RunHistory) error {

@@ -36,8 +36,15 @@ func (r Root) PlanDevelopment(ctx context.Context, c SettleCommand) (Development
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
-		q, _, err := r.store.settlementRun(ctx, tx, c)
+		q, node, err := r.store.settlementRun(ctx, tx, c)
 		if err != nil {
+			return err
+		}
+		if node.ReviewTriage != nil {
+			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, r.store.runtime.policy.Capacity)
+			if err == nil {
+				plan = application.Plan
+			}
 			return err
 		}
 		_, _, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
@@ -65,7 +72,7 @@ func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	if graph.Development == nil {
 		return s.Bundle, graph, snapshot, ErrDevelopmentExpansion
 	}
-	snapshot.Revision, snapshot.Template = graph.Revision, graph.Development.Policy
+	snapshot.Revision = graph.Revision
 	snapshot.ReviewTriage = graph.Development.ReviewTriage
 	snapshot.CompletionNodes = graph.CompletionNodes
 	for _, binding := range graph.Development.Nodes {

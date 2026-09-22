@@ -37,7 +37,7 @@ func TestDevelopmentWorkspaceRecoveryAllowsIntegrationReentry(t *testing.T) {
 	if err != nil || !settled.Released || len(settled.Quarantined) != 0 {
 		t.Fatal("confirmed workspace resurrected as unknown", settled, err)
 	}
-	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Reservation: release.Reservation, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph, BudgetReference: "fixture-fresh-round", MaxRounds: 3})
+	_, err = s.rt.root.flow.ReenterIntegration(ctx, flow.ReenterIntegrationCommand{Project: gate.Project, CommandID: "reenter-after-recovery", Reservation: release.Reservation, SourceRun: gate.RunID, ExpectedRevision: gate.ExecutionGraph, BudgetReference: "fixture-fresh-round"})
 	if err != nil {
 		t.Fatal("confirmed workspace blocked fresh round", err)
 	}

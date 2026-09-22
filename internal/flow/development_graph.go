@@ -12,7 +12,6 @@ type DevelopmentGraphTemplate struct {
 	IntegrationGitTargetKey string
 	ConflictAnalysis        *ConflictAnalysisPolicy `json:",omitempty"`
 	ConflictRepair          *ConflictRepairPolicy   `json:",omitempty"`
-	Policy                  DevelopmentTemplatePolicy
 	Nodes                   []DevelopmentNodeBinding
 	Executors               []DevelopmentExecutor
 }
@@ -49,7 +48,7 @@ func canonicalDevelopment(d *DevelopmentGraphTemplate) *DevelopmentGraphTemplate
 		p := *d.ReviewTriage
 		triage = &p
 	}
-	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationGitTargetKey: d.IntegrationGitTargetKey, ConflictAnalysis: analysis, ConflictRepair: repair, Policy: d.Policy, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
+	return &DevelopmentGraphTemplate{ReviewTriage: triage, IntegrationGitTargetKey: d.IntegrationGitTargetKey, ConflictAnalysis: analysis, ConflictRepair: repair, Nodes: sortValues(d.Nodes), Executors: sortValues(d.Executors)}
 }
 
 func developmentBinding(g ExecutionGraph, id NodeID) (DevelopmentNodeBinding, bool) {
@@ -71,7 +70,7 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 	if d == nil {
 		return nil
 	}
-	if d.Policy.MaxRounds == 0 || len(d.Nodes) == 0 {
+	if len(d.Nodes) == 0 {
 		return ErrDevelopmentExpansion
 	}
 	executors, err := validateDevelopmentExecutors(d.Executors)
@@ -89,7 +88,7 @@ func validateDevelopmentGraph(g ExecutionGraph) error {
 			return ErrDevelopmentExpansion
 		}
 		seen[n.ID] = true
-		if err := validateDevelopmentDefinition(n, binding, d.Policy, executors[binding.Stage]); err != nil {
+		if err := validateDevelopmentDefinition(n, binding, executors[binding.Stage]); err != nil {
 			return err
 		}
 	}
@@ -156,9 +155,9 @@ func validateDevelopmentExecutors(values []DevelopmentExecutor) (map[Development
 	return executors, nil
 }
 
-func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, p DevelopmentTemplatePolicy, executor DevelopmentExecutor) error {
+func validateDevelopmentDefinition(n Node, b DevelopmentNodeBinding, executor DevelopmentExecutor) error {
 	observation := DevelopmentExpansionNode{ID: b.ID, Stage: b.Stage, Round: b.Round, BranchID: b.BranchID, State: NodePending}
-	if err := validateDevelopmentExpansionNode(observation, p.MaxRounds); err != nil {
+	if err := validateDevelopmentExpansionNode(observation); err != nil {
 		return err
 	}
 	contract, err := DevelopmentContract(b.Stage)

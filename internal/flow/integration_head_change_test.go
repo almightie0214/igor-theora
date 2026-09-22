@@ -11,12 +11,7 @@ import (
 
 func headChangeFixture(t *testing.T) (Root, SettleCommand, IntegrationIntent) {
 	t.Helper()
-	return headChangeRoundsFixture(t, 3)
-}
-
-func headChangeRoundsFixture(t *testing.T, rounds uint32) (Root, SettleCommand, IntegrationIntent) {
-	t.Helper()
-	r, c := integrationPublishRoundsFixture(t, rounds)
+	r, c := integrationPublishFixture(t)
 	a, err := r.AdmitIntegration(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +49,7 @@ func TestIntegrationHeadChangeAtomicSettlementAndReplay(t *testing.T) {
 		t.Fatal(intent, err)
 	}
 	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.IntegrationGitTargetKey)
-	if err != nil || len(queue) != 2 || queue[0].Reserved || !queue[1].Reserved || queue[1].Round != 2 {
+	if err != nil || len(queue) != 2 || queue[0].Reserved || !queue[1].Reserved || queue[1].Round != 1 {
 		t.Fatal(queue, err)
 	}
 	assertHeadChangeRevision(t, r, i, p)
@@ -139,7 +134,7 @@ func TestIntegrationHeadChangePlansFreshReviewRound(t *testing.T) {
 		t.Fatalf("head change did not create a fresh round: %+v", p)
 	}
 	for i, n := range p.AddNodes {
-		if n.Stage != stages[i] || n.Round != 2 {
+		if n.Stage != stages[i] || n.Round != 1 {
 			t.Fatalf("wrong round: %+v", n)
 		}
 	}
@@ -149,4 +144,71 @@ func TestIntegrationHeadChangePlansFreshReviewRound(t *testing.T) {
 	if len(p.CompletionNodes) != 1 || p.CompletionNodes[0] == admission.Request.Node {
 		t.Fatal("old Publish remains a completion leaf")
 	}
+}
+
+func TestIntegrationHeadChangeRepeatedAttemptsStayInSourceRound(t *testing.T) {
+	r, first, original := headChangeFixture(t)
+	firstPlan, err := r.PlanDevelopment(t.Context(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.SettleDevelopment(t.Context(), first, DevelopmentExpansionApplication{Plan: firstPlan}); err != nil {
+		t.Fatal(err)
+	}
+
+	binding := original.Candidate.Binding
+	binding.Head = strings.Repeat("e", 40)
+	binding.Candidate = ReviewCandidateReference{Object: "second-preparation", Digest: sha256.Sum256([]byte("second preparation"))}
+	publish := settleHeadChangeAttemptToPublish(t, r, original.Request.Project, original.Request.Goal, "second", binding)
+	candidate := *reviewIntegrationFixture(*publish, binding)
+	admitted, err := r.AdmitIntegration(t.Context(), AdmitIntegrationCommand{CommandID: "second-intent", Request: *publish, Candidate: candidate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := developmentStageResult(*publish, DevelopmentPublish, DevelopmentHeadChanged, "second-head-change")
+	evidence := IntegrationHeadChangeEvidence{Intent: admitted.Intent.Identity, Reservation: admitted.Intent.Reservation, Binding: binding,
+		IntegrationGitTargetKey: candidate.IntegrationGitTargetKey, IntegrationBranchRef: candidate.IntegrationBranchRef,
+		ObservedHead: strings.Repeat("f", 40), NotStarted: true}
+	second.Outputs[0].Payload = canonicalJSON(evidence)
+	second.Outputs[0].Digest = sha256.Sum256(second.Outputs[0].Payload)
+	secondPlan, err := r.PlanDevelopment(t.Context(), second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.SettleDevelopment(t.Context(), second, DevelopmentExpansionApplication{Plan: secondPlan}); err != nil {
+		t.Fatal(err)
+	}
+
+	queue, err := r.QueryIntegrationQueue(t.Context(), candidate.IntegrationGitTargetKey)
+	if err != nil || len(queue) != 3 {
+		t.Fatal(queue, err)
+	}
+	seen := make(map[NodeID]bool)
+	for _, entry := range queue {
+		if entry.Round != 1 || seen[entry.Prepare] {
+			t.Fatal("head change reused an attempt or consumed a semantic round", queue)
+		}
+		seen[entry.Prepare] = true
+	}
+}
+
+func settleHeadChangeAttemptToPublish(t *testing.T, r Root, project ProjectKey, goal GoalID, prefix string, binding ReviewBinding) *ExecutionRequest {
+	t.Helper()
+	for i, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
+		claim, err := r.Claim(t.Context(), ClaimCommand{Project: project, Goal: goal, CommandID: prefix + "-" + string(stage)})
+		if err != nil || claim.Request == nil {
+			t.Fatal(claim, err)
+		}
+		outcome := []DevelopmentOutcome{DevelopmentClean, DevelopmentGatePassed, DevelopmentReviewPassed}[i]
+		result := developmentStageResult(*claim.Request, stage, outcome, prefix+"-result-"+string(stage))
+		setNewHeadReviewPayload(t, r, &result, stage, binding)
+		if _, err = r.SettleDevelopment(t.Context(), result, developmentApplication(t, r, result)); err != nil {
+			t.Fatal(stage, err)
+		}
+	}
+	publish, err := r.Claim(t.Context(), ClaimCommand{Project: project, Goal: goal, CommandID: prefix + "-publish"})
+	if err != nil || publish.Request == nil || publish.Request.Integration.Round != 1 {
+		t.Fatal(publish, err)
+	}
+	return publish.Request
 }

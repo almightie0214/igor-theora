@@ -27,7 +27,7 @@ func developerLoopPolicy() *flow.RetryPolicy {
 }
 
 func developerLoopTask(id string) flow.Task {
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "local-target", ReviewTriage: &flow.DevelopmentTriagePolicy{ExecutorKey: "fixture", Policy: *developerLoopPolicy()}}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-graph"), Revision: 1}, Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: "local-target", ReviewTriage: &flow.DevelopmentTriagePolicy{ExecutorKey: "fixture", Policy: *developerLoopPolicy()}}}
 	seed := flow.Node{ID: flow.NodeID(id + "-seed"), Key: flow.NodeKey(id + "-seed"), ExecutorKey: "fixture", Outcomes: []string{"done"}, Policy: developerLoopPolicy()}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {
 		seed.Outputs = append(seed.Outputs, flow.Port{Name: p.name, Type: "flow.development." + p.kind})

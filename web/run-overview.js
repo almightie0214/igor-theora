@@ -15,10 +15,10 @@ export class RunOverview {
     const runs = new Map(this.owner.runs.map(run => [run.Run, run]));
     const pages = [...this.pages.values()].filter(page => {
       const run = runs.get(page.Manifest.NodeRun);
-      return run && (this.selected === ALL_RUNS || this.selected === `attempt:${run.Ordinal}`);
+      return run && this.owner.matches(run);
     });
     const events = pages.flatMap(page => page.Events.map(event => ({ ...event, Executor: page.Executor,
-      Section: `${runs.get(page.Manifest.NodeRun).Ordinal}번째 시도 · ${stageLabel(runs.get(page.Manifest.NodeRun).Stage)}` })));
+      Section: `${this.owner.label(runs.get(page.Manifest.NodeRun))} · ${stageLabel(runs.get(page.Manifest.NodeRun).Stage)} · 노드 재시도 ${runs.get(page.Manifest.NodeRun).Ordinal}` })));
     events.sort((a, b) => (a.RecordedAt || '').localeCompare(b.RecordedAt || '') || a.Run.localeCompare(b.Run) || a.Sequence - b.Sequence);
     return { Events: events, More: pages.some(page => page.More) };
   }

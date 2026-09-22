@@ -8,7 +8,7 @@ import (
 func repairFixFixture(t *testing.T) DevelopmentExpansionRequest {
 	t.Helper()
 	r := expansionFixture(t)
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}

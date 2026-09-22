@@ -27,6 +27,7 @@ export function renderBriefing(panel, briefing) {
   const facts = text('dl'), workspace = briefing.Workspace, budget = briefing.Budget, recovery = briefing.Recovery || {};
 	const values = [
 	  ['목표', briefing.Work?.Goal], ['작업', briefing.Work?.Task], ['작업 명세', briefing.Work?.Specification], ['현재 단계', briefing.Work?.Stage],
+	  ['semantic round', briefing.Round || '해당 없음'], ['workflow attempt', briefing.AttemptReference ? `${briefing.AttemptReference} · ${briefing.AttemptState === 'current' ? '현재' : '과거'}` : '해당 없음'], ['node retry', briefing.NodeRetry || '미보고'],
     ['완료 조건', (briefing.Work?.Completion || []).join(', ')], ['남은 일', (briefing.Progress?.Remaining || []).join(', ')],
     ['검증된 완료물', (briefing.Progress?.Verified || []).map(item => item.Reference).join(', ')],
 	  ['작업자 완료 주장', (briefing.Progress?.ModelClaims || []).join(', ')],
@@ -76,10 +77,10 @@ export function renderOperations(panel, operations = []) {
   region.append(text('h4', '보호 중인 작업과 자원'));
   for (const operation of operations) {
     const card = text('section'); card.className = 'result-card operation-card';
-    const attempt = operation.Ordinal ? `${operation.Ordinal}번째 시도 · ` : '';
+    const attempt = operation.AttemptReference ? `${operation.AttemptReference} · ${operation.AttemptState === 'current' ? '현재' : '과거'} · ` : '';
     card.append(text('h5', `${attempt}${operation.Kind || 'operation'} · ${operation.ID}`));
     const facts = text('dl');
-    for (const [label, value] of [['상태', operation.State], ['보호 자원', operation.Resource], ['근거', operation.Evidence], ['현재 owner', operation.OwnerState], ['필요한 확인', operation.RequiredConfirmation], ['허용된 다른 행동', (operation.AllowedActions || []).join(', ')]]) {
+    for (const [label, value] of [['semantic round', operation.Round || '해당 없음'], ['node retry', operation.Ordinal || '미보고'], ['상태', operation.State], ['보호 자원', operation.Resource], ['근거', operation.Evidence], ['현재 owner', operation.OwnerState], ['필요한 확인', operation.RequiredConfirmation], ['허용된 다른 행동', (operation.AllowedActions || []).join(', ')]]) {
       facts.append(text('dt', label), text('dd', value || '미보고'));
     }
     card.append(facts); region.append(card);

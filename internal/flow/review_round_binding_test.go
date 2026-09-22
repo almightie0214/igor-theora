@@ -20,9 +20,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	r, previous := startDevelopmentSettlement(t, b)
 	ctx := context.Background()
-	if _, err := r.SettleDevelopment(ctx, previous, developmentApplication(t, r, previous)); err != nil {
-		t.Fatal(err)
-	}
+	settleCorrectionAssignment(t, r, previous)
 	binding := reviewFixtureBinding()
 	binding.Candidate.Digest = sha256.Sum256([]byte("fixed candidate"))
 	binding.Commit, binding.Tree = binding.Tree, binding.Commit

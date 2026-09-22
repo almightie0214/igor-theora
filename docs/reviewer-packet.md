@@ -28,7 +28,7 @@ Protected context는 packet을 user evidence로 전달하고 Crew authority와 �
 
 지원 불가로 확정·정산된 모델 경로는 정식 Task 실행 요청 뒤 동일 Agent·Role 계약·Tool 권한의 승인된 경로로만 교정할 수 있다. 원 admission과 exact candidate·Gate·packet은 변경하지 않고 새 Run에 봉인한다. 단순 설정 변경이나 다른 중단 원인은 route 변경 허가가 아니며, 미정산 usage/effect는 기존 재개 fence를 유지한다.
 
-Flow는 해당 Review의 통합 예약이 해제되지 않았고 현재 branch·round의 소유권이 유지될 때만 이 경로 교정을 같은 Review Node에서 허용한다. 예약이 해제됐거나 다른 통합 단계가 중단된 경우에는 기존 fresh-round 경로가 필요하다. 모델 경로 변경만으로 새 Prepare·Gate를 반복할 필요는 없지만, 게시 전 target head 검증과 변경 시 새 검토 의무는 그대로 유지한다.
+Flow는 해당 Review의 통합 예약이 해제되지 않았고 현재 branch·round의 소유권이 유지될 때만 이 경로 교정을 같은 Review Node에서 허용한다. 예약이 해제됐거나 다른 통합 단계가 중단된 경우에는 같은 semantic round의 fresh operational attempt가 필요하다. 모델 경로 변경만으로 새 Prepare·Gate를 반복할 필요는 없지만, 게시 전 target head 검증과 변경 시 새 검토 의무는 그대로 유지한다.
 
 Native `workspace.read`는 `path`와 선택적인 `offset`/`limit` 쌍을 받는다. 범위는 byte 단위이며 limit은 1–32768이다. Reviewer는 큰 source를 나누어 exact tree에서 다시 읽을 수 있다. `workspace.diff`/`review.submit` authority 이름을 인정하는 것과 broker 실행 지원은 구분하며, 현재 이 broker가 제공하는 Reviewer Tool은 `workspace.read`뿐이다. Diff는 packet에 포함되고 structured verdict 수락은 별도의 [Flow acceptance 경계](review-verdict-acceptance.md)다.
 

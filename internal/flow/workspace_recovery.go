@@ -168,8 +168,15 @@ func authenticateWorkspaceReviewAssignment(ctx context.Context, tx *sql.Tx, q Ex
 		return err
 	}
 	prior, ok := developmentBinding(graph, source)
-	if !ok || prior.Stage != DevelopmentReview || prior.BranchID != binding.BranchID || prior.Round+1 != binding.Round || a.Review == nil {
+	expectedStage := DevelopmentReview
+	if a.Gate != nil {
+		expectedStage = DevelopmentGate
+	}
+	if !ok || prior.Stage != expectedStage || prior.BranchID != binding.BranchID || prior.Round+1 != binding.Round || (a.Review == nil && a.Gate == nil) {
 		return ErrInvalidResult
+	}
+	if a.Gate != nil {
+		return matchGateFixSource(raw, inputs, m.Inputs["implementation"].Binding, *a.Gate)
 	}
 	return matchFixSource(raw, inputs, m.Inputs["implementation"].Binding, *a.Review)
 }

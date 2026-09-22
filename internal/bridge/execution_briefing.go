@@ -75,21 +75,25 @@ type BriefingRevalidation struct {
 }
 
 type ExecutionBriefing struct {
-	Task            flow.TaskID
-	Run             string
-	AgentRun        studio.AgentRunID
-	State           flow.TaskState
-	Work            BriefingWork
-	Progress        BriefingProgress
-	History         BriefingHistory
-	EvidenceSummary BriefingEvidenceSummary
-	Workspace       *studio.ExecutionWorkspaceObservation `json:",omitempty"`
-	Effects         []flow.OperationProtection
-	Budget          *studio.ExecutionBudgetObservation `json:",omitempty"`
-	Interruptions   []BriefingInterruption
-	Recovery        BriefingRecovery
-	Sources         []BriefingSource
-	Revalidation    BriefingRevalidation
+	Task             flow.TaskID
+	Run              string
+	AgentRun         studio.AgentRunID
+	Round            uint32
+	AttemptReference string
+	AttemptState     string
+	NodeRetry        int
+	State            flow.TaskState
+	Work             BriefingWork
+	Progress         BriefingProgress
+	History          BriefingHistory
+	EvidenceSummary  BriefingEvidenceSummary
+	Workspace        *studio.ExecutionWorkspaceObservation `json:",omitempty"`
+	Effects          []flow.OperationProtection
+	Budget           *studio.ExecutionBudgetObservation `json:",omitempty"`
+	Interruptions    []BriefingInterruption
+	Recovery         BriefingRecovery
+	Sources          []BriefingSource
+	Revalidation     BriefingRevalidation
 }
 
 func composeExecutionBriefings(projection ExecutionProjection) []ExecutionBriefing {
@@ -159,6 +163,7 @@ func briefingRunHistory(runs []flow.RunHistory, task flow.TaskID, run string) *f
 }
 
 func addFlowRunBriefing(brief *ExecutionBriefing, task flow.Task, history flow.RunHistory) {
+	brief.Round, brief.AttemptReference, brief.AttemptState, brief.NodeRetry = history.Round, history.AttemptReference, history.AttemptState, history.Ordinal
 	brief.Work.Stage = history.Stage
 	for _, node := range task.Graph.Nodes {
 		if node.ID == history.Node {

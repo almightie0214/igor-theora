@@ -192,7 +192,7 @@ func validateRepairPolicyDefinition(p ConflictRepairPolicy) error {
 			return ErrConflictRepair
 		}
 	}
-	if p.MaxRepairs == 0 || len(p.Allowed) == 0 {
+	if len(p.Allowed) == 0 {
 		return ErrConflictRepair
 	}
 	seen := map[ConflictRepairAction]bool{}
@@ -237,13 +237,6 @@ func validateRepairPolicy(ctx context.Context, tx *sql.Tx, c ConflictRepairComma
 		return err
 	}
 	if !slices.Contains(scope.Members, ScopeTaskRef{Goal: c.Goal, Task: c.Task}) {
-		return ErrConflictRepair
-	}
-	count, err := conflictRepairUsage(ctx, tx, c.Project, c.Task)
-	if err != nil {
-		return err
-	}
-	if count >= uint64(p.MaxRepairs) {
 		return ErrConflictRepair
 	}
 	return nil

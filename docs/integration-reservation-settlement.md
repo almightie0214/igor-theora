@@ -50,13 +50,12 @@ Integration stage의 일반 `ResumeParked`는 이전 checkpoint와 candidate bin
 미해제 예약을 확인할 때만 같은 Review를 이어가며, Studio는 exact packet과 동일 Agent·계약·권한을
 다시 확인한다. [Reviewer 재개 계약](reviewer-packet.md#권한과-실행-보장)을 따른다. 예약이 해제된
 Review와 다른 통합 단계의 중단에는 이 예외를 적용하지 않는다.
-의미적 round/budget을 명시적으로 승인하는 내부 owner 경로는 먼저 예약을 정산하고
+정산된 integration 중단을 다시 실행하는 내부 owner 경로는 먼저 예약을 정산하고
 `Root.ReenterIntegration(ReenterIntegrationCommand)`을 호출한다. 위 operational recheck는 이 경로를 사용하지 않는다.
-Command는 release identity/source Run, current graph revision, 새 `BudgetReference`와 승인된 총
-`MaxRounds`를 명시한다. 소모 round를 초기화하거나 model output을 budget 권한으로 취급하지 않는다.
+Command는 release identity/source Run과 current graph revision을 고정한다. budget 중단의 continuation이면 새 trusted `BudgetReference`를 연결하지만 이전 사용량을 초기화하지 않으며 model output을 budget 권한으로 취급하지 않는다.
 
 Flow는 release 이후에도 현재 Run/effect/intent를 재검사하고 새 revision의 Prepare/Gate/Review/Publish를
-설치한다. 같은 구현 C와 target/specification input만 이어받고 candidate/gate/review는 새 round에서
+설치한다. 같은 구현 C와 target/specification input만 이어받고 candidate/gate/review는 같은 semantic round의 새 attempt에서
 생성한다. Studio가 새 Prepare 실행 시 최신 H를 읽는다. 기존 terminal Run/result는 수정하지 않는다.
 Conflict는 common Investigation의 bounded action과 ordinary `fix_assignment`/reprepare 경로를, review
 finding은 기존 Review correction assignment 경로를 따른다. 새 Publish는 계속 parked이며 exact-ref
@@ -76,8 +75,8 @@ Base: `949336ecc1a6c043eb462049a3bcd052ed714201`. 구현은 `internal/flow/integ
   active ordinary analysis descendant와 미정산 publish effect를 실패 폐쇄한다.
 - `TestIntegrationReleaseBeforeConflictAnalysis`, `TestIntegrationReleasedConflictAnalysisAndRepair`,
   `TestConflictRepairFixedCandidateKeepsReviewAndPublishFences`: 조사/repair와 두 수정 배정의 fresh Prepare.
-- `TestIntegrationBudgetReentryStartsFreshPreparation`, `TestIntegrationParkedGateRequiresFreshRound`:
-  head-change exhaustion/Run budget park, 새 round 입력, 이전 terminal history 보존.
+- `TestIntegrationBudgetReentryStartsFreshPreparation`, `TestIntegrationParkedGateRequiresFreshAttempt`:
+  Run budget park, same-round fresh 입력, 누적 budget lineage와 이전 terminal history 보존.
 
 Windows native evidence는 relay session `M7-T12-949336ecc1a6/tmp`에 보존한다.
 `release-red.log`는 API 구현 전 실패, `release-green.log`/`flow-final.log`는 focused/Flow 검증이다.

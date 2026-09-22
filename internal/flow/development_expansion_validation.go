@@ -21,7 +21,7 @@ func validateDevelopmentExpansion(r DevelopmentExpansionRequest) (map[NodeID]Dev
 		if _, exists := nodes[n.ID]; exists {
 			return nil, ErrDevelopmentExpansion
 		}
-		if err := validateDevelopmentExpansionNode(n, g.Template.MaxRounds); err != nil {
+		if err := validateDevelopmentExpansionNode(n); err != nil {
 			return nil, err
 		}
 		nodes[n.ID] = n
@@ -43,14 +43,11 @@ func validateDevelopmentRevision(g DevelopmentExpansionSnapshot) error {
 	if blank(string(g.Revision.ID)) || g.Revision.Revision == 0 || g.Revision.Revision == ^uint64(0) {
 		return ErrDevelopmentExpansion
 	}
-	if g.Template.MaxRounds == 0 {
-		return ErrDevelopmentExpansion
-	}
 	return nil
 }
 
-func validateDevelopmentExpansionNode(n DevelopmentExpansionNode, maxRounds uint32) error {
-	if blank(string(n.ID)) || n.Round == 0 || n.Round > maxRounds || blank(n.BranchID) {
+func validateDevelopmentExpansionNode(n DevelopmentExpansionNode) error {
+	if blank(string(n.ID)) || n.Round == 0 || blank(n.BranchID) {
 		return ErrDevelopmentExpansion
 	}
 	if _, err := DevelopmentContract(n.Stage); err != nil {
@@ -162,7 +159,7 @@ func developmentReplacement(g DevelopmentExpansionSnapshot, nodes map[NodeID]Dev
 		if n.BranchID != nodes[source].BranchID || n.Round != nodes[source].Round || n.EffectState != "settled" {
 			return nil, ErrDevelopmentExpansion
 		}
-		if n.State != NodePending && n.State != NodeParked {
+		if !replaceableDevelopmentState(n.State) {
 			return nil, ErrDevelopmentExpansion
 		}
 		replaced[id] = true
@@ -181,6 +178,13 @@ func developmentReplacement(g DevelopmentExpansionSnapshot, nodes map[NodeID]Dev
 		return nil, ErrDevelopmentExpansion
 	}
 	return sortValues(ids), nil
+}
+
+// A two-step correction leaves the old not-taken integration path skipped
+// while its deterministic triage produces the assignment. Those settled
+// descendants are still the exact closure the accepted assignment replaces.
+func replaceableDevelopmentState(state NodeState) bool {
+	return state == NodePending || state == NodeParked || state == NodeSkipped
 }
 
 // Check generated IDs as well as the input DAG: a replay must use its durable

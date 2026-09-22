@@ -24,19 +24,28 @@ type commonConflictAuthority struct {
 // analysis -> Prepare prerequisite that ApplyInvestigation installed.
 func integrationReentryPrerequisites(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]Edge, error) {
 	source, _ := developmentBinding(g, q.Node)
+	incoming := integrationIncoming(g)
+	prepare, ok := integrationAttemptPrepare(g, incoming, source)
+	if !ok {
+		return nil, ErrDevelopmentExpansion
+	}
 	var out []Edge
 	for _, edge := range g.Edges {
 		to, managed := developmentBinding(g, edge.To)
-		if !managed || to.Retired || to.BranchID != source.BranchID || to.Round != source.Round || edge.Kind == Consumes {
+		if !managed || to.Retired || edge.Kind == Consumes {
+			continue
+		}
+		owner, found := integrationAttemptPrepare(g, incoming, to)
+		if !found || owner.ID != prepare.ID {
 			continue
 		}
 		if _, local := developmentBinding(g, edge.From); local {
 			continue
 		}
-		if edge.Kind != RequiresSuccess || to.Stage != DevelopmentPrepare {
+		if edge.Kind != RequiresSuccess || edge.To != prepare.ID {
 			return nil, ErrDevelopmentExpansion
 		}
-		if err := authenticateReentryAnalysis(ctx, tx, q, g, edge, to); err != nil {
+		if err := authenticateReentryAnalysis(ctx, tx, q, g, edge, prepare); err != nil {
 			return nil, err
 		}
 		out = append(out, edge)
@@ -122,32 +131,11 @@ func validateReentryInvestigationLineage(g ExecutionGraph, authority commonConfl
 		return ErrDevelopmentExpansion
 	}
 	original, ok := developmentBinding(g, n.Node)
-	if !ok || original.Stage != DevelopmentPrepare || original.BranchID != to.BranchID || original.Round >= to.Round {
+	if !ok || original.Stage != DevelopmentPrepare || original.ID == to.ID || original.BranchID != to.BranchID || original.Round > to.Round {
 		return ErrDevelopmentExpansion
 	}
-	// ApplyInvestigation creates round N+1 and each approved reentry copies this
-	// prerequisite to the next round. Require the complete retained chain so an
-	// arbitrary external edge cannot be mistaken for conflict-reprepare authority.
-	for round := original.Round + 1; round <= to.Round; round++ {
-		prepare, found := uniqueDevelopmentRoundBinding(g, original.BranchID, round, DevelopmentPrepare)
-		if !found || !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: prepare.ID, Kind: RequiresSuccess}) {
-			return ErrDevelopmentExpansion
-		}
+	if !slices.Contains(g.Edges, Edge{From: authority.Analysis.Node, To: to.ID, Kind: RequiresSuccess}) {
+		return ErrDevelopmentExpansion
 	}
 	return nil
-}
-
-func uniqueDevelopmentRoundBinding(g ExecutionGraph, branch string, round uint32, stage DevelopmentStage) (DevelopmentNodeBinding, bool) {
-	var out DevelopmentNodeBinding
-	found := false
-	for _, binding := range g.Development.Nodes {
-		if binding.BranchID != branch || binding.Round != round || binding.Stage != stage {
-			continue
-		}
-		if found {
-			return DevelopmentNodeBinding{}, false
-		}
-		out, found = binding, true
-	}
-	return out, found
 }

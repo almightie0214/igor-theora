@@ -30,10 +30,23 @@ func (r Root) PrepareFixAssignment(ctx context.Context, q ExecutionRequest, impl
 	if m.Node.ReviewTriage == nil {
 		return FixAssignment{}, ErrDevelopmentContract
 	}
+	if m.Node.ReviewTriage.Gate != "" {
+		return prepareGateFixAssignment(q, m, implementationRun, sourceNodeRun)
+	}
 	if m.Node.ReviewTriage.Conflict == nil {
 		return prepareReviewFixAssignment(q, m, implementationRun, sourceNodeRun)
 	}
 	return prepareConflictFixAssignment(q, m, implementationRun, sourceNodeRun)
+}
+
+func prepareGateFixAssignment(q ExecutionRequest, m ClaimMaterial, implementationRun, sourceNodeRun string) (FixAssignment, error) {
+	var report ReviewGateEvidence
+	if err := decodeReviewJSON(m.Inputs["gate"].Payload, &report); err != nil {
+		return FixAssignment{}, err
+	}
+	implementation := m.Inputs["implementation"]
+	l := FixLineage{Project: string(q.Project), Goal: string(q.Goal), Task: string(q.Task), SourceRun: m.Inputs["gate"].Binding.ProducerRun, PreviousRun: implementationRun, PreviousNodeRun: sourceNodeRun, FinalizationNodeRun: implementation.Binding.ProducerRun, ImplementationDigest: implementation.Digest}
+	return NewGateFixAssignment(report, l, m.Node.ReviewTriage.Round)
 }
 
 func prepareReviewFixAssignment(q ExecutionRequest, m ClaimMaterial, implementationRun, sourceNodeRun string) (FixAssignment, error) {
@@ -71,6 +84,7 @@ func prepareConflictFixAssignment(q ExecutionRequest, m ClaimMaterial, implement
 func matchesConflictFixAssignmentRequest(q ExecutionRequest, t ReviewTriageMaterial, a FixAssignment, implementationRun, sourceNodeRun string) bool {
 	return a.Conflict != nil &&
 		a.Review == nil &&
+		a.Gate == nil &&
 		a.Round == t.Round &&
 		a.Lineage.Project == string(q.Project) &&
 		a.Lineage.Goal == string(q.Goal) &&

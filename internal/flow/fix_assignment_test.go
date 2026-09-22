@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -20,5 +21,19 @@ func TestFixAssignmentConfirmedRouting(t *testing.T) {
 	}
 	if _, err := NewFixAssignment(v, FixLineage{}, 2); err == nil {
 		t.Fatal("unconfirmed finding accepted")
+	}
+}
+
+func TestGateFixAssignmentIsTypedAndSealed(t *testing.T) {
+	report := ReviewGateEvidence{Binding: reviewFixtureBinding(), Outcome: "hard_violation"}
+	lineage := FixLineage{Project: "p", Goal: "g", Task: "t", SourceRun: "gate", PreviousRun: "implementer", PreviousNodeRun: "implementation-run", FinalizationNodeRun: "finalization-run", ImplementationDigest: [32]byte{1}}
+	a, err := NewGateFixAssignment(report, lineage, 2)
+	if err != nil || a.Gate == nil || a.Review != nil || a.Conflict != nil {
+		t.Fatalf("gate assignment: %+v %v", a, err)
+	}
+	raw, _ := json.Marshal(a)
+	decoded, err := DecodeFixAssignment(raw)
+	if err != nil || decoded.Gate == nil || decoded.Lineage.SourceRun != "gate" {
+		t.Fatalf("decoded gate assignment: %+v %v", decoded, err)
 	}
 }

@@ -49,7 +49,7 @@ func TestIntegrationUnknownIntentNeverReleases(t *testing.T) {
 	}
 }
 
-func TestIntegrationParkedGateRequiresFreshRound(t *testing.T) {
+func TestIntegrationParkedGateRequiresFreshAttempt(t *testing.T) {
 	r, q := integrationPreparedGate(t)
 	result := successResult(q)
 	result.CommandID, result.ResultID = "budget-result", "budget-result"
@@ -68,7 +68,7 @@ func TestIntegrationParkedGateRequiresFreshRound(t *testing.T) {
 	if err != nil || !out.Released {
 		t.Fatal(out, err)
 	}
-	c := ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "new-budget", MaxRounds: 3}
+	c := ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "new-budget"}
 	receipt, err := r.ReenterIntegration(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

@@ -61,7 +61,7 @@ func (s *Store) validateCorrectionSubmission(ctx context.Context, lane LaneRef, 
 	if err != nil {
 		return err
 	}
-	if a.Conflict != nil {
+	if a.Conflict != nil || (len(a.Gate) != 0 && string(a.Gate) != "null") {
 		if len(output.Dispositions) != 0 {
 			return findingCoverageError("conflict repair has no admitted Review finding set")
 		}
@@ -78,7 +78,7 @@ func (s *Store) correctionEvidence(ctx context.Context, m RunManifest, a FixAssi
 	if err != nil {
 		return nil, err
 	}
-	if a.Conflict != nil {
+	if a.Conflict != nil || (len(a.Gate) != 0 && string(a.Gate) != "null") {
 		if result.Output == nil || len(result.Output.Dispositions) != 0 {
 			return nil, ErrConflict
 		}

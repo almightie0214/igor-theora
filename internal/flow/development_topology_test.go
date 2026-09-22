@@ -107,21 +107,33 @@ func TestDevelopmentSettlementRejectsIndirectControlReplacement(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			b := developmentIndirectBranchBundle(incoming)
-			r, c := startDevelopmentSettlement(t, b)
-			c.Outcome = string(DevelopmentGateViolation)
+			r, source := startDevelopmentSettlement(t, b)
+			source.Outcome = string(DevelopmentGateViolation)
 			port := developmentPort("gate", "gate_report")
-			c.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: []byte("violation"), Digest: sha256.Sum256([]byte("violation"))}}
-			a := developmentApplication(t, r, c)
+			payload := reviewFixtureGatePayload("hard_violation")
+			source.Outputs = []ArtifactOutput{{Port: port.Name, Type: port.Type, Payload: payload, Digest: sha256.Sum256(payload)}}
+			triage, assignment := prepareCorrectionAssignment(t, r, source)
+			a := developmentApplication(t, r, assignment)
 			before := developmentCounts(t, r)
-			if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrDevelopmentExpansion) {
+			ids := []NodeID{NodeID(DevelopmentReview), triage.Expansion.Triage, "review-a", "ordinary", "gate-b", "review-b", "publish-b"}
+			states := make(map[NodeID]string, len(ids))
+			for _, id := range ids {
+				var state string
+				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, triage.Expansion.NextRevision).Scan(&state); err != nil {
+					t.Fatal(err)
+				}
+				states[id] = state
+			}
+			_, err := r.SettleDevelopment(t.Context(), assignment, a)
+			if !errors.Is(err, ErrDevelopmentExpansion) {
 				t.Errorf("unsafe replacement accepted: %v", err)
 			}
 			if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
 				t.Errorf("partial acceptance: %v -> %v", before, after)
 			}
-			for id, want := range map[NodeID]string{NodeID(DevelopmentReview): "running", "review-a": "pending", "ordinary": "pending", "gate-b": "pending", "review-b": "pending", "publish-b": "parked"} {
+			for id, want := range states {
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, a.Plan.ExpectedRevision.Revision).Scan(&state); err != nil || state != want {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_nodes WHERE id=? AND graph_revision=?", id, triage.Expansion.NextRevision).Scan(&state); err != nil || state != want {
 					t.Errorf("%s: %s, want %s: %v", id, state, want, err)
 				}
 			}

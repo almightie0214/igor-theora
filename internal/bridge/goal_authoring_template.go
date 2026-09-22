@@ -2,14 +2,12 @@ package bridge
 
 import "github.com/almightie0214/igor-theora/internal/flow"
 
-const defaultDevelopmentMaxRounds uint32 = 15
-
 // The supported bootstrap development contract. This static definition grants
 // no workspace, Tool or publishing authority. Trusted session configuration must
 // bind its input/stage executors before the separately approved scope can run.
 func authoringDevelopmentGraph(id, target string) flow.ExecutionGraph {
 	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: flow.GraphID(id + "-execution"), Revision: 1},
-		Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: defaultDevelopmentMaxRounds}, IntegrationGitTargetKey: target}}
+		Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: target}}
 	policy := flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	g.Development.ConflictAnalysis = &flow.ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "development.conflict-analysis", BudgetReference: "development-conflict-analysis", MaxAnalyses: 3, Retry: policy}
 	g.Development.ReviewTriage = &flow.DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: policy}

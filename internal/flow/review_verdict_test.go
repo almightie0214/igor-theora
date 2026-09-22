@@ -32,7 +32,7 @@ func TestReviewRejectsChangedBindingAndFindings(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r, c := developmentSettlementFixture(t)
+			r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 			var v ReviewVerdict
 			if err := json.Unmarshal(c.Outputs[0].Payload, &v); err != nil {
 				t.Fatal(err)
@@ -58,7 +58,7 @@ func assertReviewRejected(t *testing.T, r Root, c SettleCommand) {
 }
 
 func TestReviewPassCannotHideFindings(t *testing.T) {
-	r, c := developmentSettlementFixture(t)
+	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 	var verdict ReviewVerdict
 	if err := json.Unmarshal(c.Outputs[0].Payload, &verdict); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestReviewGateViolationCannotPass(t *testing.T) {
 }
 
 func TestReviewUnicodeAliasCannotHideFindingsAtomically(t *testing.T) {
-	r, c := developmentSettlementFixture(t)
+	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 	var verdict ReviewVerdict
 	if err := json.Unmarshal(c.Outputs[0].Payload, &verdict); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestReviewUnicodeAliasCannotHideFindingsAtomically(t *testing.T) {
 }
 
 func TestReviewJSONRejectsAmbiguity(t *testing.T) {
-	r, c := developmentSettlementFixture(t)
+	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 	raw := string(c.Outputs[0].Payload)
 	for _, payload := range []string{
 		raw + `{}`, strings.Replace(raw, `"Verdict":`, `"verdict":"pass","Verdict":`, 1),
@@ -127,7 +127,7 @@ func TestReviewJSONRejectsAmbiguity(t *testing.T) {
 }
 
 func TestReviewSealedVerdictSurvivesReopen(t *testing.T) {
-	r, c := developmentSettlementFixture(t)
+	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 	c.Outcome = "pass"
 	setReviewFixtureVerdict(&c)
 	bindPassingReviewFixture(t, r, &c)
@@ -163,7 +163,7 @@ func TestReviewSealedVerdictSurvivesReopen(t *testing.T) {
 }
 
 func TestReviewRejectsMalformedVerdictAtomically(t *testing.T) {
-	r, c := developmentSettlementFixture(t)
+	r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 	c.Outputs[0].Payload = []byte(`{"verdict":"maybe"}`)
 	c.Outputs[0].Digest = sha256.Sum256(c.Outputs[0].Payload)
 	a := developmentApplication(t, r, c)

@@ -21,7 +21,6 @@ type ConflictRepairFacts struct {
 	Target                           ClaimArtifact
 	WithinScope                      bool
 	EffectsSettled                   bool
-	RemainingRepairs                 uint32
 	IntentDigest, SourceIntentDigest [32]byte
 }
 
@@ -86,37 +85,10 @@ func loadConflictRepairFacts(ctx context.Context, tx *sql.Tx, project ProjectKey
 	if err = loadRepairScope(ctx, tx, &out); err != nil {
 		return out, err
 	}
-	if err = loadRepairCountBudget(ctx, tx, graph, &out); err != nil {
-		return out, err
+	if out.Policy != nil {
+		out.Policy.Allowed = slices.Clone(out.Policy.Allowed)
 	}
 	return out, nil
-}
-
-func loadRepairCountBudget(ctx context.Context, tx *sql.Tx, graph ExecutionGraph, out *ConflictRepairFacts) error {
-	if out.Policy != nil {
-		used, err := conflictRepairUsage(ctx, tx, out.Source.Project, out.Source.Task)
-		if err != nil {
-			return err
-		}
-		out.Policy.Allowed = slices.Clone(out.Policy.Allowed)
-		if used < uint64(out.Policy.MaxRepairs) {
-			out.RemainingRepairs = out.Policy.MaxRepairs - uint32(used)
-		}
-		binding, ok := developmentBinding(graph, out.Source.Node)
-		if !ok || binding.Round >= graph.Development.Policy.MaxRounds {
-			out.RemainingRepairs = 0
-		} else {
-			out.RemainingRepairs = min(out.RemainingRepairs, graph.Development.Policy.MaxRounds-binding.Round)
-		}
-	}
-	return nil
-}
-
-func conflictRepairUsage(ctx context.Context, tx *sql.Tx, project ProjectKey, task TaskID) (uint64, error) {
-	var used uint64
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_investigations WHERE project=? AND json_extract(evidence,'$.Task')=?
-		AND json_type(evidence,'$.Conflict')='object' AND json_extract(decision,'$.Resumed')=1`, project, task).Scan(&used)
-	return used, err
 }
 
 func repairSourceIntent(ctx context.Context, tx *sql.Tx, n IntegrationConflictNotification) ([32]byte, error) {

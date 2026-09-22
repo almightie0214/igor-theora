@@ -9,19 +9,22 @@ import (
 )
 
 // ReenterIntegrationCommand is trusted operator budget approval, never model
-// output. MaxRounds is an explicitly approved total, not a reset of consumed
-// rounds. Old review/checkpoint evidence cannot resume a released publication path.
+// output.
 type ReenterIntegrationCommand struct {
 	Project                                            ProjectKey
 	CommandID, Reservation, SourceRun, BudgetReference string
 	ExpectedRevision                                   GraphRevision
-	MaxRounds                                          uint32
 }
 
 type IntegrationReentryReceipt struct {
 	Reservation string
 	Revision    GraphRevision
 	Prepare     NodeID
+}
+
+type integrationReentryLineage struct {
+	Kind                       string
+	SourceRun, BudgetReference string
 }
 
 func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationCommand) (IntegrationReentryReceipt, error) {
@@ -61,6 +64,11 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		if err := persistDevelopmentRevision(ctx, tx, q, next, p); err != nil {
 			return err
 		}
+		for _, node := range p.AddNodes {
+			if err := persistIntegrationReentryLineage(ctx, tx, c.Project, node.ID, c.SourceRun, c.BudgetReference); err != nil {
+				return err
+			}
+		}
 		if err := settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
 			return err
 		}
@@ -71,6 +79,12 @@ func (r Root) ReenterIntegration(ctx context.Context, c ReenterIntegrationComman
 		return IntegrationReentryReceipt{}, err
 	}
 	return out, nil
+}
+
+func persistIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, project ProjectKey, node NodeID, sourceRun, budgetReference string) error {
+	lineage := integrationReentryLineage{Kind: "integration_reentry", SourceRun: sourceRun, BudgetReference: budgetReference}
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, project, node, sourceRun, canonicalJSON(lineage))
+	return err
 }
 
 func integrationReentrySource(ctx context.Context, tx *sql.Tx, c ReenterIntegrationCommand) (ExecutionRequest, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
@@ -140,17 +154,16 @@ func validateIntegrationReentry(result SettleCommand, s DevelopmentExpansionSnap
 
 func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []Edge) (GoalBundle, DevelopmentExpansionPlan, error) {
 	source, _ := developmentBinding(g, q.Node)
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
-	if source.Retired || source.Round >= c.MaxRounds || c.MaxRounds < s.Template.MaxRounds {
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
+	if source.Retired {
 		return b, p, ErrResumeDenied
 	}
-	p.Template.MaxRounds = c.MaxRounds
-	prepare, replaced := integrationReentryRound(s, source)
+	prepare, replaced := integrationReentryAttempt(g, s, source)
 	p.ReplaceNodes = replaced
 	if prepare == "" {
 		return b, p, ErrResumeDenied
 	}
-	nodes, edges, err := developmentRound(p.Identity, DevelopmentExpansionNode{ID: q.Node, Round: source.Round, BranchID: source.BranchID}, DevelopmentPrepare)
+	nodes, edges, err := developmentOperationalAttempt(p.Identity, source.Round, source.BranchID)
 	if err != nil {
 		return b, p, err
 	}
@@ -163,22 +176,16 @@ func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpans
 		edge.To = p.AddNodes[0].ID
 		p.AddEdges = append(p.AddEdges, edge)
 	}
-	bindings, err := conflictRepairBindings(g, p, "", prepare)
+	bindings, err := developmentAttemptBindings(g, p, prepare)
 	if err != nil {
 		return b, p, err
-	}
-	b = canonicalBundle(b)
-	for i := range b.Tasks {
-		if b.Tasks[i].ID == q.Task {
-			b.Tasks[i].Graph.Development.Policy.MaxRounds = c.MaxRounds
-		}
 	}
 	next, err := buildDevelopmentRevision(b, g, q.Task, DevelopmentExpansionApplication{Plan: p, Bindings: bindings}, nil)
 	return next, p, err
 }
 
 // Do not discard external control prerequisites or skip downstream consumers.
-// Accepted local stages remain history; only fresh Artifacts feed the new round.
+// Accepted local stages remain history; only fresh Artifacts feed the new attempt.
 func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionPlan, source DevelopmentNodeBinding, prerequisites []Edge) error {
 	retired := make(map[NodeID]bool)
 	for _, id := range p.ReplaceNodes {
@@ -201,26 +208,33 @@ func validateIntegrationReentryClosure(g ExecutionGraph, p DevelopmentExpansionP
 	return nil
 }
 
-func integrationReentryRound(s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
-	var prepare NodeID
+func integrationReentryAttempt(g ExecutionGraph, s DevelopmentExpansionSnapshot, source DevelopmentNodeBinding) (NodeID, []NodeID) {
+	incoming := integrationIncoming(g)
+	prepare, ok := integrationAttemptPrepare(g, incoming, source)
+	if !ok {
+		return "", nil
+	}
 	var replaced []NodeID
 	for _, n := range s.Nodes {
-		if n.BranchID != source.BranchID || n.Round != source.Round {
+		binding, managed := developmentBinding(g, n.ID)
+		if !managed {
 			continue
 		}
-		if n.Stage == DevelopmentPrepare {
-			prepare = n.ID
+		owner, found := integrationAttemptPrepare(g, incoming, binding)
+		if !found || owner.ID != prepare.ID {
+			continue
 		}
 		if n.State == NodePending || n.State == NodeParked {
 			replaced = append(replaced, n.ID)
 		}
 	}
-	return prepare, replaced
+	return prepare.ID, replaced
 }
 
 // Generic checkpoint resume would reuse stale preparation/gate/review inputs.
 // Only a settled Reviewer provider refusal can retain the same reserved round;
-// other integration stops must settle their reservation and enter a fresh round.
+// other integration stops must settle their reservation and enter a fresh
+// operational attempt in the same semantic round.
 func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand) error {
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_integration_queue q WHERE q.project=? AND q.graph_id=?`, q.Project, q.ExecutionGraph.ID).Scan(&count)

@@ -3,18 +3,14 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
-	"reflect"
 	"testing"
 	"time"
 )
 
-func integrationFindingFixture(t *testing.T, stage DevelopmentStage, maxRounds ...uint32) (Root, SettleCommand) {
+func integrationFindingFixture(t *testing.T, stage DevelopmentStage) (Root, SettleCommand) {
 	t.Helper()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo/main", 0)
-	if len(maxRounds) != 0 {
-		b.Tasks[0].Graph.Development.Policy.MaxRounds = maxRounds[0]
-	}
 	integrationReadyBundle(t, r, b)
 	for _, current := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: string(current)})
@@ -27,7 +23,7 @@ func integrationFindingFixture(t *testing.T, stage DevelopmentStage, maxRounds .
 		}
 		result := developmentStageResult(*claim.Request, current, outcome, "result-"+string(current))
 		if outcome == DevelopmentGateViolation {
-			result.Outputs[0].Payload = reviewFixtureGatePayload("violation")
+			result.Outputs[0].Payload = reviewFixtureGatePayload("hard_violation")
 			result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 		}
 		if current == stage {
@@ -41,63 +37,28 @@ func integrationFindingFixture(t *testing.T, stage DevelopmentStage, maxRounds .
 	return Root{}, SettleCommand{}
 }
 
-func TestIntegrationFindingRoundExhaustionReleasesTarget(t *testing.T) {
-	for _, stage := range []DevelopmentStage{DevelopmentGate, DevelopmentReview} {
-		t.Run(string(stage), func(t *testing.T) {
-			r, result := integrationFindingFixture(t, stage, 1)
-			app := developmentApplication(t, r, result)
-			integrationReady(t, r, "sibling", "repo/main", 0)
-
-			first, err := r.SettleDevelopment(t.Context(), result, app)
-			if err != nil || first.Expansion.ParkReason != "round_exhausted" || len(first.Expansion.AddNodes) != 0 {
-				t.Fatal(first, err)
-			}
-			r = reopenDevelopmentDatabase(t, r)
-			replay, err := r.SettleDevelopment(t.Context(), result, DevelopmentExpansionApplication{})
-			if err != nil || !reflect.DeepEqual(first, replay) {
-				t.Fatal(replay, err)
-			}
-			if err := r.Initialize(t.Context(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
-				t.Fatal(err)
-			}
-			sibling, err := r.Claim(t.Context(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling-prepare"})
-			if err != nil || sibling.Request == nil {
-				t.Fatalf("exhausted finding strands independent target waiter: %+v %v", sibling, err)
-			}
-			var state string
-			if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE project='p' AND id='task-id'").Scan(&state); err != nil || state != "parked" {
-				t.Fatal("exhausted task resumed", state, err)
-			}
-		})
-	}
-}
-
 func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 	for _, stage := range []DevelopmentStage{DevelopmentGate, DevelopmentReview} {
 		t.Run(string(stage), func(t *testing.T) {
 			r, result := integrationFindingFixture(t, stage)
-			app := developmentApplication(t, r, result)
 			integrationReady(t, r, "sibling", "repo/main", 0)
-			first, err := r.SettleDevelopment(context.Background(), result, app)
-			if err != nil {
-				t.Fatal(err)
-			}
+			first := settleCorrectionAssignment(t, r, result)
 			r = reopenDevelopmentDatabase(t, r)
-			replay, err := r.SettleDevelopment(context.Background(), result, DevelopmentExpansionApplication{})
-			if err != nil || !reflect.DeepEqual(first, replay) {
+			replay, err := r.SettleDevelopmentResult(context.Background(), result, "")
+			if err != nil || replay.Expansion == nil || replay.Expansion.Triage == "" {
 				t.Fatal(replay, err)
 			}
 			if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
-			finishFindingFix(t, r, app.Plan)
+			finishFindingFix(t, r, *first.Expansion)
 			sibling, err := r.Claim(context.Background(), ClaimCommand{Project: "sibling", Goal: "goal-id", CommandID: "sibling-prepare"})
 			if err != nil || sibling.Request == nil {
 				t.Fatalf("settled finding strands independent target waiter: %+v %v", sibling, err)
 			}
 			parkAndReleasePrepare(t, r, *sibling.Request, "sibling-park")
 			next, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "fresh-prepare"})
-			if err != nil || next.Request == nil || next.Request.Node != app.Plan.AddNodes[2].ID || next.Request.Integration.Round != 2 {
+			if err != nil || next.Request == nil || next.Request.Node != first.Expansion.AddNodes[2].ID || next.Request.Integration.Round != 2 {
 				t.Fatalf("repaired Prepare cannot acquire fresh reservation: %+v %v", next, err)
 			}
 		})
@@ -141,5 +102,5 @@ func parkAndReleasePrepare(t *testing.T, r Root, q ExecutionRequest, id string) 
 	if err != nil || !out.Released {
 		t.Fatal(out, err)
 	}
-	return ReenterIntegrationCommand{Project: q.Project, CommandID: id + "-reenter", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: revision, BudgetReference: "approved-more", MaxRounds: 5}
+	return ReenterIntegrationCommand{Project: q.Project, CommandID: id + "-reenter", Reservation: q.Integration.Identity, SourceRun: q.RunID, ExpectedRevision: revision, BudgetReference: "approved-more"}
 }

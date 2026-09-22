@@ -23,48 +23,70 @@ func (r Root) ReadFixAssignment(ctx context.Context, q ExecutionRequest) (FixAss
 	if a.Lineage.Project != string(q.Project) || a.Lineage.Goal != string(q.Goal) || a.Lineage.Task != string(q.Task) || a.Lineage.FinalizationNodeRun != material.Inputs["implementation"].Binding.ProducerRun || a.Lineage.ImplementationDigest != material.Inputs["implementation"].Digest {
 		return FixAssignment{}, ErrInvalidResult
 	}
-	err = r.store.write(ctx, func(tx *sql.Tx) error {
-		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
-			return err
-		}
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT definition FROM flow_graphs WHERE project=? AND id=? AND revision=? AND task_id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Task).Scan(&raw); err != nil {
-			return err
-		}
-		var g ExecutionGraph
-		if json.Unmarshal(raw, &g) != nil {
-			return ErrInvalidResult
-		}
-		binding, ok := developmentBinding(g, q.Node)
-		if !ok || binding.Stage != DevelopmentFix || binding.Round != a.Round {
-			return ErrInvalidResult
-		}
-		if a.Conflict != nil {
-			return authenticateConflictFixSource(ctx, tx, q, g, binding, material, a)
-		}
-		if a.Review == nil {
-			return ErrInvalidResult
-		}
-		var source NodeID
-		var inputs []byte
-		if err := tx.QueryRowContext(ctx, `SELECT node_id,result,fixed_inputs FROM flow_runs WHERE project=? AND id=? AND graph_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.ExecutionGraph.ID).Scan(&source, &raw, &inputs); err != nil {
-			return err
-		}
-		prior, ok := developmentBinding(g, source)
-		if !ok || prior.Stage != DevelopmentReview || prior.BranchID != binding.BranchID || prior.Round+1 != binding.Round {
-			return ErrInvalidResult
-		}
-		return matchFixSource(raw, inputs, material.Inputs["implementation"].Binding, *a.Review)
-	})
+	err = r.store.write(ctx, func(tx *sql.Tx) error { return authenticateFixAssignment(ctx, tx, q, material, a) })
 	if err != nil {
 		return FixAssignment{}, err
 	}
 	return a, nil
 }
 
+func authenticateFixAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, material ClaimMaterial, a FixAssignment) error {
+	if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
+		return err
+	}
+	g, err := readFixGraph(ctx, tx, q)
+	if err != nil {
+		return err
+	}
+	binding, ok := developmentBinding(g, q.Node)
+	if !ok || binding.Stage != DevelopmentFix || binding.Round != a.Round {
+		return ErrInvalidResult
+	}
+	if a.Conflict != nil {
+		return authenticateConflictFixSource(ctx, tx, q, g, binding, material, a)
+	}
+	return authenticateReviewOrGateFix(ctx, tx, q, g, binding, material, a)
+}
+
+func readFixGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (ExecutionGraph, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT definition FROM flow_graphs WHERE project=? AND id=? AND revision=? AND task_id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Task).Scan(&raw); err != nil {
+		return ExecutionGraph{}, err
+	}
+	var g ExecutionGraph
+	if json.Unmarshal(raw, &g) != nil {
+		return ExecutionGraph{}, ErrInvalidResult
+	}
+	return g, nil
+}
+
+func authenticateReviewOrGateFix(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, material ClaimMaterial, a FixAssignment) error {
+	if a.Review == nil && a.Gate == nil {
+		return ErrInvalidResult
+	}
+	var source NodeID
+	var raw, inputs []byte
+	if err := tx.QueryRowContext(ctx, `SELECT node_id,result,fixed_inputs FROM flow_runs WHERE project=? AND id=? AND graph_id=? AND state='succeeded'`, q.Project, a.Lineage.SourceRun, q.ExecutionGraph.ID).Scan(&source, &raw, &inputs); err != nil {
+		return err
+	}
+	prior, ok := developmentBinding(g, source)
+	expectedStage := DevelopmentReview
+	if a.Gate != nil {
+		expectedStage = DevelopmentGate
+	}
+	if !ok || prior.Stage != expectedStage || prior.BranchID != binding.BranchID || prior.Round+1 != binding.Round {
+		return ErrInvalidResult
+	}
+	implementation := material.Inputs["implementation"].Binding
+	if a.Gate != nil {
+		return matchGateFixSource(raw, inputs, implementation, *a.Gate)
+	}
+	return matchFixSource(raw, inputs, implementation, *a.Review)
+}
+
 func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, material ClaimMaterial, a FixAssignment) error {
 	source := a.Conflict
-	if source == nil || a.Review != nil {
+	if source == nil || a.Review != nil || a.Gate != nil {
 		return ErrInvalidResult
 	}
 	assignmentInput := material.Inputs["assignment"]
@@ -76,7 +98,7 @@ func authenticateConflictFixSource(ctx context.Context, tx *sql.Tx, q ExecutionR
 	if err = authenticateConflictFixProducer(ctx, tx, q, producer, assignmentInput.Binding.ProducerRun); err != nil {
 		return err
 	}
-	triage := conflictFixTriage(g, producer)
+	triage := triageMaterial(g, producer)
 	if triage == nil || triage.Conflict == nil || triage.Round != binding.Round || !reflect.DeepEqual(triage.Conflict.Assignment, a) {
 		return ErrInvalidResult
 	}
@@ -107,15 +129,6 @@ func authenticateConflictFixProducer(ctx context.Context, tx *sql.Tx, q Executio
 	}
 	if state != NodeSucceeded || accepted != run {
 		return ErrInvalidResult
-	}
-	return nil
-}
-
-func conflictFixTriage(g ExecutionGraph, producer NodeID) *ReviewTriageMaterial {
-	for i := range g.Nodes {
-		if g.Nodes[i].ID == producer {
-			return g.Nodes[i].ReviewTriage
-		}
 	}
 	return nil
 }
@@ -226,6 +239,22 @@ func matchFixSource(raw, inputs []byte, implementation ArtifactBinding, expected
 	}
 	var verdict ReviewVerdict
 	if decodeReviewJSON(result.Outputs[0].Payload, &verdict) != nil || !reflect.DeepEqual(verdict, expected) {
+		return ErrInvalidResult
+	}
+	return nil
+}
+
+func matchGateFixSource(raw, inputs []byte, implementation ArtifactBinding, expected ReviewGateEvidence) error {
+	var fixed map[string]ArtifactBinding
+	if json.Unmarshal(inputs, &fixed) != nil || fixed["implementation"] != implementation {
+		return ErrInvalidResult
+	}
+	var result SettleCommand
+	if json.Unmarshal(raw, &result) != nil || result.Outcome != string(DevelopmentGateViolation) || len(result.Outputs) != 1 {
+		return ErrInvalidResult
+	}
+	var report ReviewGateEvidence
+	if decodeReviewJSON(result.Outputs[0].Payload, &report) != nil || !reflect.DeepEqual(report, expected) {
 		return ErrInvalidResult
 	}
 	return nil

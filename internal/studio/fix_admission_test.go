@@ -75,6 +75,22 @@ func fixFixture(t *testing.T, mode string) (*Store, FixCommand, RunManifest, Loo
 	return s, FixCommand{Request: q, Crew: c.Crew, Budget: c.Budget, Execution: c.Execution, PreviousLane: c.Lane}, old, result
 }
 
+func gateFixFixture(t *testing.T) (*Store, FixCommand, RunManifest, LoopResult) {
+	t.Helper()
+	s, c, old, result := fixFixture(t, "original_implementer_resume")
+	var assignment FixAssignmentMaterial
+	if err := json.Unmarshal(c.Request.Material.Inputs["assignment"].Payload, &assignment); err != nil {
+		t.Fatal(err)
+	}
+	assignment.Review = nil
+	assignment.Gate = json.RawMessage(`{"Outcome":"hard_violation"}`)
+	raw, _ := json.Marshal(assignment)
+	input := c.Request.Material.Inputs["assignment"]
+	input.Payload, input.Digest = raw, sha256.Sum256(raw)
+	c.Request.Material.Inputs["assignment"] = input
+	return s, c, old, result
+}
+
 func TestFixAdmissionRoutesAndCumulativeBudget(t *testing.T) {
 	for _, mode := range []string{"original_implementer_resume"} {
 		t.Run(mode, func(t *testing.T) {
@@ -124,5 +140,24 @@ func TestFixAdmissionRejectsReviewerAndUnknownEffect(t *testing.T) {
 	}
 	if _, err := s.AdmitFix(context.Background(), c); err == nil {
 		t.Fatal("unknown effect discarded")
+	}
+}
+
+func TestGateFixAssignmentRequiresOneTypedSource(t *testing.T) {
+	_, c, _, _ := gateFixFixture(t)
+	if _, err := fixAssignment(c.Request); err != nil {
+		t.Fatal("Gate-backed assignment rejected", err)
+	}
+	var assignment FixAssignmentMaterial
+	if err := json.Unmarshal(c.Request.Material.Inputs["assignment"].Payload, &assignment); err != nil {
+		t.Fatal(err)
+	}
+	assignment.Review = json.RawMessage(`{"Findings":[]}`)
+	raw, _ := json.Marshal(assignment)
+	input := c.Request.Material.Inputs["assignment"]
+	input.Payload, input.Digest = raw, sha256.Sum256(raw)
+	c.Request.Material.Inputs["assignment"] = input
+	if _, err := fixAssignment(c.Request); err == nil {
+		t.Fatal("assignment with Review and Gate sources accepted")
 	}
 }

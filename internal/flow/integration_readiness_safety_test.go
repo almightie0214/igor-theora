@@ -48,7 +48,7 @@ func TestIntegrationReadinessRequiresTrustedEvidence(t *testing.T) {
 		t.Fatal("missing external evidence accepted")
 	}
 	assertReviewReadinessUnsettled(t, r, c)
-	targetless, result := developmentSettlementFixture(t)
+	targetless, result := startDevelopmentSettlement(t, developmentSettlementBundle())
 	result.ReviewIntegration = &IntegrationCandidateEvidence{Binding: reviewFixtureBinding()}
 	if _, err := targetless.SettleDevelopment(context.Background(), result, developmentApplication(t, targetless, result)); err == nil {
 		t.Fatal("evidence on unrelated result accepted")

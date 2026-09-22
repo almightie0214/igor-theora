@@ -27,12 +27,12 @@ Flow의 `internal/flow/development.go`는 개발 stage의 현재 단일 port·ou
 
 `preparation_result`는 clean candidate 또는 conflict evidence를 담는 결과 port다. conflict에 candidate가 있다는 뜻이 아니다. Gate/Review도 실행 성공과 업무 판정을 구분하는 결과 port를 사용한다. operational failure와 unknown effect는 이 업무 outcome 경로에서 거부하며 기존 failure/effect owner에 남긴다.
 
-Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion owner가 정규화할 입력이다. 서로 배타적인 Gate violation과 Review changes_requested를 AND로 연결하지 않는다. 기존 Graph AND/skip 및 branch completion 규칙은 수정하지 않았다.
+Fix의 `fix_assignment`는 선택된 Gate/Review finding 또는 accepted conflict proposal을 후속 expansion owner가 정규화한 입력이다. source 결과 정산은 deterministic triage만 설치하고, triage의 assignment 결과와 `Round+1` Fix successor를 같은 Flow transaction에서 수락한다. 서로 배타적인 Gate violation과 Review changes_requested를 AND로 연결하지 않는다.
 
 ## 실패 폐쇄와 다음 연결
 
 - conflict는 `integration_conflict` park다.
-- Gate violation, changes_requested, Fix 결과, head_changed는 후속 round가 아직 연결되지 않았으므로 `expansion_unavailable` park다.
+- Gate violation과 changes_requested의 순수 판정은 assignment가 아직 수락되지 않았으므로 `expansion_unavailable` park다. Durable settlement는 triage를 설치하고 accepted assignment가 새 correction round를 연다. Fix 결과는 이미 설치된 같은 correction chain을 이어가며, head_changed는 같은 semantic round의 fresh operational attempt를 만든다.
 - 순수 Review pass 결정은 `integration_readiness_required`로 Publish 준비를 요구한다. Target이 고정된 Graph의 실제 정산은 외부 candidate 근거를 검증하고 같은 transaction에서 readiness를 기록한다. 주장된 `ref_confirmed`는 exact-ref 확인을 대체하지 않으며 fake Publish success는 없다.
 - Implement/clean/Gate pass의 `TaskActive`는 순수 계약의 중간 판정일 뿐 실행 가능성이나 Task 성공을 선언하지 않는다.
 - 이 API는 payload의 Git identity, gate report, reviewer verdict를 인증하지 않는다. 개발 Graph는 `DevelopmentGraphTemplate`으로 소유권과 executor를 고정하고 `Root.SettleDevelopmentResult`로 workflow 계획과 성공 결과를 정산한다. 일반 `Root.Settle`은 해당 stage의 성공 결과를 거부하며 operational failure는 기존 failure 경계에 남긴다. 일반 B2 Graph 동작은 유지한다.
@@ -44,13 +44,14 @@ Fix의 `fix_assignment`는 선택된 gate/review finding을 후속 expansion own
 `internal/flow/development_expansion.go`의 `PlanDevelopmentExpansion(DevelopmentExpansionRequest)`는 완전한 `DevelopmentExpansionSnapshot`, source Node identity, 정규화한 `SettleCommand`로 다음 변경 계획을 계산한다. I/O나 mutable global state가 없으며 result 수락·Graph 게시·dispatch API가 아니다. 검증은 `development_expansion_validation.go`가 소유한다.
 
 - Snapshot은 execution graph의 template control topology와 현재 state/effect/owner 관측이다. 기존 `ExecutionGraph`와 달리 Artifact `Consumes` binding이나 executor 권한을 담지 않으며 일반 `Root.Publish`에 넣을 수 없다. `DevelopmentExpansionNode.Stage`의 port 계약은 `DevelopmentContract`에서 읽는다.
-- authoring 기본값은 `DevelopmentTemplatePolicy{MaxRounds: 15}`이며 예산 정책을 Graph에 고정한다. `MaxRounds`는 최초 round를 포함하며 NodeRun retry 예산과 별개다. `DevelopmentExpansionNode.BranchID`는 실제 branch 소유권 identity로 repair round 사이에 유지한다. 계약 버전이나 다른 template 선택자가 아니다. CAS용 `GraphRevision`은 그대로 유지한다. 운영 복구와 의미적 Review/Fix round의 분리는 [#323](https://github.com/almightie0214/igor-theora/issues/323)의 후속 수정 범위이며, 현재 기본값 15는 그 결함을 제거하지 않는 운용 여유다.
-- `Identity`는 project, execution Graph ID, source Node와 BranchID, 기존 `canonicalResult`/`commandDigest("result", ...)`의 result digest, template policy로 결정한다. command 재전송 ID와 관측 Graph revision은 identity에 들어가지 않는다. 따라서 sibling revision CAS 후 재계획해도 같은 새 Node ID를 사용한다. 설치된 round의 중복 제출은 durable receipt owner가 먼저 처리해야 하며 planner는 ID 충돌을 거부한다.
-- `changes_requested`와 `gate_violation`은 `Fix → Prepare → Gate → Review → Publish`의 새 round 및 typed `OnOutcome` control Edge를 만든다. Fix assignment는 해당 source finding의 정규화 입력이며, 서로 배타적인 Gate/Review 결과를 AND로 묶지 않는다. 실제 input Artifact binding과 Fixer 배정은 후속 owner의 책임이다.
-- source의 전체 downstream closure가 같은 BranchID·round의 settled pending/parked branch일 때만 `ReplaceNodes`와 `ReplaceReason: template_replaced`를 낸다. Running, unknown/missing effect, terminal history, 다른 branch 소유권, sibling에서 들어오는 공유 AND dependency는 거부한다. 과거 NodeRun/result와 독립 sibling completion leaf를 유지한다.
+- `Round`는 correction lineage와 telemetry다. accepted `fix_assignment`와 그 assignment를 소비하는 Fix successor가 설치될 때만 증가한다. head change, owner-confirmed Gate continuation, integration re-entry와 conflict reprepare는 source round를 유지한 fresh attempt다. 횟수 자체는 admission·park·terminal authority가 아니다.
+- `DevelopmentExpansionNode.BranchID`는 실제 branch 소유권 identity다. 계약 버전이나 template 선택자가 아니며 CAS용 `GraphRevision`도 그대로 유지한다.
+- `Identity`는 project, execution Graph ID, source Node와 BranchID, 기존 `canonicalResult`/`commandDigest("result", ...)`의 result digest로 결정한다. command 재전송 ID와 관측 Graph revision은 identity에 들어가지 않는다. sibling revision CAS 후 재계획해도 같은 Node ID를 사용하며 durable receipt가 exact replay를 먼저 반환한다.
+- `changes_requested`와 `gate_violation`의 source settlement는 source-bound triage만 만든다. triage assignment settlement가 `Fix → Finalize → Prepare → Gate → Review → Publish`의 새 correction round와 typed input/control Edge를 설치한다. Gate/Review/conflict assignment는 서로 다른 typed source를 유지한다.
+- source의 전체 downstream closure가 같은 BranchID·round의 settled pending/parked/skipped branch일 때만 `ReplaceNodes`와 `ReplaceReason: template_replaced`를 낸다. Running, unknown/missing effect, succeeded terminal history, 다른 branch 소유권, sibling에서 들어오는 공유 AND dependency는 거부한다. 과거 NodeRun/result와 독립 sibling completion leaf를 유지한다.
 - 생성된 round의 Fix `fixed` 결과는 동일 BranchID·round의 pending/settled Prepare로 향하는 typed `fixed` Edge가 있으면 추가 expansion 없이 `TaskActive`를 반환한다. 유효한 후속이 없으면 `expansion_unavailable` park를 유지한다. 다른 incoming AND dependency의 admission 판정은 바꾸지 않으며 독립 `DecideDevelopmentResult`도 기존 fail-closed 동작을 유지한다.
 - source는 해당 Run의 running 또는 동일 digest가 봉인된 succeeded 상태여야 한다. outcome/output/type/digest, identity, topology/cycle, completion leaf와 생성 ID 충돌을 검사한다. 실패 시 부분 plan 없이 error를 반환한다. 실제 Run claim·권한·payload evidence 인증은 수행하지 않는다.
-- Round exhaustion은 `round_exhausted`, merge conflict는 `integration_conflict`, 순수 Review pass 계획은 `integration_readiness_required`를 남긴다. 모두 source와 result digest로 findings/checkpoint evidence를 가리키며 기존 completion을 보존한다. 새 round의 Publish는 parked leaf로 설치한 뒤 동일한 Review 정산 transaction의 readiness 검증으로 준비를 해제한다. 계획 자체가 Task success나 publication 권한을 만들지 않는다.
+- merge conflict는 `integration_conflict`, 순수 Review pass 계획은 `integration_readiness_required`를 남긴다. 실제 차단은 scope/control, cancellation, authority, effect settlement, resource/provider budget과 no-progress owner가 보고한다. 새 correction 또는 operational attempt의 Publish는 parked leaf로 설치한 뒤 해당 attempt의 exact Review 정산에서 readiness를 검증한다.
 
 소비 예시는 `internal/flow/development_expansion_test.go`의 `expansionFixture`와 `TestDevelopmentExpansionDeterministicRound`다. 결과의 `ExpectedRevision`·`SnapshotDigest`는 transaction 재검증 입력이고 `NextRevision`은 게시할 revision 번호다. `Root.SettleDevelopmentResult`는 exact replay를 먼저 반환하고 fresh source result/Artifact·evidence, stage input binding, Graph revision, replacement skip, completion/frontier, event/receipt를 **한 transaction**에 반영한다. 순수 `DevelopmentDecision`의 기존 `expansion_unavailable` fail-closed 동작은 유지한다. CAS 충돌은 계획 재계산 사유이지 Agent/Tool 재실행 사유가 아니다.
 

@@ -14,8 +14,8 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 	result.CommandID, result.ClaimToken, result.Epoch = "command", "claim", 1
 	return DevelopmentExpansionRequest{
 		Graph: DevelopmentExpansionSnapshot{
-			Revision: GraphRevision{ID: "graph", Revision: 1},
-			Template: DevelopmentTemplatePolicy{MaxRounds: 3},
+			ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "triage"},
+			Revision:     GraphRevision{ID: "graph", Revision: 1},
 			Nodes: []DevelopmentExpansionNode{
 				{ID: "review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: NodeRunning, RunID: "run"},
 				{ID: "publish", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: NodeParked, EffectState: "settled"},
@@ -30,12 +30,12 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 func TestDevelopmentExpansionDeterministicRound(t *testing.T) {
 	request := expansionFixture(t)
 	before := canonicalJSON(request)
-	plan, err := PlanDevelopmentExpansion(request)
+	plan, err := planAcceptedDevelopmentCorrection(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Result.CommandID = "redelivery"
-	again, err := PlanDevelopmentExpansion(request)
+	again, err := planAcceptedDevelopmentCorrection(request)
 	if err != nil || !reflect.DeepEqual(plan, again) {
 		t.Fatalf("redelivery changed plan: %+v %v", again, err)
 	}
@@ -52,7 +52,7 @@ func TestDevelopmentExpansionDeterministicRound(t *testing.T) {
 	}
 	// Returned slices do not alias the request, and replanning observes no global state.
 	plan.CompletionNodes[0] = "mutated"
-	third, err := PlanDevelopmentExpansion(request)
+	third, err := planAcceptedDevelopmentCorrection(request)
 	if err != nil || !reflect.DeepEqual(third, again) {
 		t.Fatal("shared plan storage")
 	}
@@ -96,7 +96,7 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 		{"operational failure", func(r *DevelopmentExpansionRequest) { r.Result.Class = "retryable_failure" }},
 		{"source effect unknown", func(r *DevelopmentExpansionRequest) { r.Result.EffectState = "unknown" }},
 		{"missing branch identity", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].BranchID = "" }},
-		{"zero round budget", func(r *DevelopmentExpansionRequest) { r.Graph.Template.MaxRounds = 0 }},
+		{"zero round", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].Round = 0 }},
 		{"invalid identity", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.ID = GraphID(string([]byte{0xff})) }},
 		{"revision overflow", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.Revision = ^uint64(0) }},
 	}
@@ -104,7 +104,7 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := expansionFixture(t)
 			tc.mutate(&r)
-			plan, err := PlanDevelopmentExpansion(r)
+			plan, err := planAcceptedDevelopmentCorrection(r)
 			if err == nil || !reflect.DeepEqual(plan, DevelopmentExpansionPlan{}) {
 				t.Fatalf("unsafe partial plan: %+v %v", plan, err)
 			}
@@ -115,7 +115,7 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 func TestDevelopmentExpansionRejectsCycle(t *testing.T) {
 	r := expansionFixture(t)
 	r.Graph.Edges = append(r.Graph.Edges, Edge{From: "publish", To: "review", Kind: RequiresSuccess})
-	_, err := PlanDevelopmentExpansion(r)
+	_, err := planAcceptedDevelopmentCorrection(r)
 	var validation *ValidationError
 	if !errors.As(err, &validation) || validation.Code != CycleDetected {
 		t.Fatalf("cycle: %v", err)
@@ -128,15 +128,12 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 		outcome DevelopmentOutcome
 		reason  string
 	}{
-		{DevelopmentReview, DevelopmentChangesRequested, "round_exhausted"},
-		{DevelopmentGate, DevelopmentGateViolation, "round_exhausted"},
 		{DevelopmentPrepare, DevelopmentConflict, "integration_conflict"},
 		{DevelopmentReview, DevelopmentReviewPassed, "integration_readiness_required"},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.outcome), func(t *testing.T) {
 			r := expansionFixture(t)
-			r.Graph.Template.MaxRounds = 1
 			r.Graph.Nodes[0].Stage = tc.stage
 			result := developmentResult(t, tc.stage, tc.outcome)
 			r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
@@ -156,6 +153,17 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 	}
 }
 
+func TestDevelopmentExpansionAcceptsPositiveRoundWithoutCeiling(t *testing.T) {
+	r := expansionFixture(t)
+	for i := range r.Graph.Nodes {
+		r.Graph.Nodes[i].Round = 16
+	}
+	p, err := planAcceptedDevelopmentCorrection(r)
+	if err != nil || len(p.AddNodes) == 0 || p.AddNodes[0].Round != 17 {
+		t.Fatalf("round 16 correction: %+v %v", p, err)
+	}
+}
+
 func TestDevelopmentExpansionGateAndSiblingIsolation(t *testing.T) {
 	r := expansionFixture(t)
 	r.Graph.Nodes[0].Stage = DevelopmentGate
@@ -164,7 +172,7 @@ func TestDevelopmentExpansionGateAndSiblingIsolation(t *testing.T) {
 	r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
 	r.Graph.Nodes = append(r.Graph.Nodes, DevelopmentExpansionNode{ID: "sibling", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: NodeRunning, EffectState: "unknown"})
 	r.Graph.CompletionNodes = append(r.Graph.CompletionNodes, "sibling")
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,13 +182,13 @@ func TestDevelopmentExpansionGateAndSiblingIsolation(t *testing.T) {
 	// Set-like input ordering must not affect the plan or its snapshot digest.
 	r.Graph.Nodes[0], r.Graph.Nodes[2] = r.Graph.Nodes[2], r.Graph.Nodes[0]
 	r.Graph.CompletionNodes[0], r.Graph.CompletionNodes[1] = r.Graph.CompletionNodes[1], r.Graph.CompletionNodes[0]
-	again, err := PlanDevelopmentExpansion(r)
+	again, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil || !reflect.DeepEqual(p, again) {
 		t.Fatalf("order-dependent: %v", err)
 	}
 	r.Graph.Edges = append(r.Graph.Edges, Edge{From: "sibling", To: "publish", Kind: RequiresSuccess})
 	r.Graph.CompletionNodes = []NodeID{"publish"}
-	if _, err := PlanDevelopmentExpansion(r); err == nil {
+	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("replaced shared AND branch")
 	}
 }
@@ -195,7 +203,7 @@ func TestDevelopmentExpansionFullGateBranch(t *testing.T) {
 	}
 	result := developmentResult(t, DevelopmentGate, DevelopmentGateViolation)
 	r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +220,7 @@ func TestDevelopmentExpansionFullGateBranch(t *testing.T) {
 
 func TestDevelopmentExpansionMultipleRoundsPreserveHistory(t *testing.T) {
 	r := expansionFixture(t)
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +237,7 @@ func TestDevelopmentExpansionMultipleRoundsPreserveHistory(t *testing.T) {
 	}
 	r.Graph.Nodes[6].State, r.Graph.Nodes[6].RunID = NodeRunning, r.Result.RunID
 	before := canonicalJSON(r)
-	next, err := PlanDevelopmentExpansion(r)
+	next, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,34 +264,34 @@ func TestDevelopmentExpansionRejectsTopologyAndIDCollisions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := expansionFixture(t)
 			tc.mutate(&r)
-			if _, err := PlanDevelopmentExpansion(r); err == nil {
+			if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 				t.Fatal("invalid topology accepted")
 			}
 		})
 	}
 	r := expansionFixture(t)
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	collision := p.AddNodes[0]
 	collision.State = NodeSkipped
 	r.Graph.Nodes = append(r.Graph.Nodes, collision)
-	if _, err := PlanDevelopmentExpansion(r); err == nil {
+	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("overwrote installed node identity")
 	}
 }
 
 func TestDevelopmentExpansionBranchIdentityIsNotContractVersion(t *testing.T) {
 	r := expansionFixture(t)
-	original, err := PlanDevelopmentExpansion(r)
+	original, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range r.Graph.Nodes {
 		r.Graph.Nodes[i].BranchID = "another-task-branch"
 	}
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,25 +307,25 @@ func TestDevelopmentExpansionBranchIdentityIsNotContractVersion(t *testing.T) {
 
 func TestDevelopmentExpansionIdentityAndAcceptedSource(t *testing.T) {
 	r := expansionFixture(t)
-	p, err := PlanDevelopmentExpansion(r)
+	p, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.Graph.Revision.Revision++
 	r.Graph.Nodes[0].State = NodeSucceeded
 	r.Graph.Nodes[0].ResultDigest = p.ResultDigest
-	again, err := PlanDevelopmentExpansion(r)
+	again, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil || p.Identity != again.Identity || !reflect.DeepEqual(p.AddNodes, again.AddNodes) {
 		t.Fatalf("CAS replan changed identity: %v", err)
 	}
 	r.Graph.Nodes[0].ResultDigest = [32]byte{}
-	if _, err := PlanDevelopmentExpansion(r); err == nil {
+	if _, err := planAcceptedDevelopmentCorrection(r); err == nil {
 		t.Fatal("accepted different sealed result")
 	}
 	r = expansionFixture(t)
 	r.Result.Outputs[0].Payload = []byte("new findings")
 	r.Result.Outputs[0].Digest = sha256.Sum256(r.Result.Outputs[0].Payload)
-	changed, err := PlanDevelopmentExpansion(r)
+	changed, err := planAcceptedDevelopmentCorrection(r)
 	if err != nil || changed.Identity == p.Identity {
 		t.Fatal("different evidence reused identity")
 	}

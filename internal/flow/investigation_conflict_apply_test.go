@@ -20,7 +20,7 @@ func TestInvestigationConflictReprepareApplyReplayUsesCommonReceipt(t *testing.T
 	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
 		t.Fatal("conflict workflow revision", after.Tasks[0].Graph.Revision, err)
 	}
-	assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentPrepare)
+	assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentPrepare, 1)
 	// External owner proof is intentionally excluded from the durable command
 	// digest. Fresh application authenticated it above; receipt recovery must not
 	// turn later mutable owner observations into a new effect or block replay.
@@ -38,10 +38,6 @@ func TestInvestigationConflictReprepareApplyReplayUsesCommonReceipt(t *testing.T
 		t.Fatal("replay appended another round", replayed.Tasks[0].Graph.Revision, err)
 	}
 	assertNoLegacyConflictRepairProgress(t, r)
-	facts, err := r.QueryConflictRepairFacts(t.Context(), command.Project, source.Conflict.Identity)
-	if err != nil || facts.RemainingRepairs != 1 {
-		t.Fatal("common repair budget not consumed", facts.RemainingRepairs, err)
-	}
 }
 
 func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T) {
@@ -50,11 +46,19 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 	if err != nil || !decision.Resumed {
 		t.Fatal(decision, err)
 	}
+	triage, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
+	if err != nil || triage.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
+		t.Fatal(triage.Tasks[0].Graph.Revision, err)
+	}
+	assignment := claimCorrectionAssignment(t, r, command.Project, "conflict-triage", "conflict-assignment", "conflict-assignment")
+	if _, err := r.SettleDevelopmentResult(t.Context(), assignment, ""); err != nil {
+		t.Fatal("conflict triage assignment", err)
+	}
 	after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
+	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+2 {
 		t.Fatal(after.Tasks[0].Graph.Revision, err)
 	}
-	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix)
+	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix, 2)
 	assertCommonConflictFixAssignment(t, after.Tasks[0].Graph, fix, command)
 	assertNoLegacyConflictRepairProgress(t, r)
 }
@@ -160,48 +164,6 @@ func TestInvestigationConflictPolicyAndEffectFencesReplan(t *testing.T) {
 	})
 }
 
-func TestInvestigationConflictRoundExhaustionAddsNoSuccessorAndKeepsSettledRelease(t *testing.T) {
-	r, command, source, before := acceptedCommonConflictInvestigation(t, ConflictOriginalImplementer, []ConflictRepairAction{ConflictOriginalImplementer}, commonConflictInvestigationOptions{maxRounds: 1})
-	facts, err := r.QueryConflictRepairFacts(t.Context(), command.Project, source.Conflict.Identity)
-	if err != nil || facts.RemainingRepairs != 0 {
-		t.Fatal("round-exhausted conflict still reported repair capacity", facts.RemainingRepairs, err)
-	}
-	decision, err := r.ApplyInvestigation(t.Context(), command)
-	if err != nil || decision.Resumed || decision.Action != "revise_plan" {
-		t.Fatal("round-exhausted conflict did not stay on the common replan path", decision, err)
-	}
-	after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision != before.Tasks[0].Graph.Revision {
-		t.Fatal("round exhaustion created a successor graph", after.Tasks[0].Graph.Revision, before.Tasks[0].Graph.Revision, err)
-	}
-	assertNoSuccessorDevelopmentRound(t, after.Tasks[0].Graph)
-	assertRoundExhaustedConflictState(t, r, command, source)
-	if replay, err := r.ApplyInvestigation(t.Context(), command); err != nil || replay != decision {
-		t.Fatal("round-exhaustion rejection did not replay", replay, err)
-	}
-}
-
-func assertNoSuccessorDevelopmentRound(t *testing.T, graph ExecutionGraph) {
-	t.Helper()
-	for _, binding := range graph.Development.Nodes {
-		if !binding.Retired && binding.Round > 1 {
-			t.Fatal("round exhaustion created successor development work", binding)
-		}
-	}
-}
-
-func assertRoundExhaustedConflictState(t *testing.T, r Root, command InvestigationCommand, source InvestigationSource) {
-	t.Helper()
-	state, err := r.QueryRuntime(t.Context(), command.Project, source.Goal)
-	if err != nil || state.Snapshot.Nodes[source.Node].State != NodeParked || state.Tasks[source.Task] == TaskSucceeded {
-		t.Fatal("round-exhausted conflict source was completed", state, err)
-	}
-	queue, err := r.QueryIntegrationQueue(t.Context(), source.Conflict.IntegrationGitTargetKey)
-	if err != nil || len(queue) != 1 || queue[0].Reserved {
-		t.Fatal("settled conflict reservation leaked at round exhaustion", queue, err)
-	}
-}
-
 func TestInvestigationConflictApplyRollsBackGraphWhenDecisionWriteFails(t *testing.T) {
 	r, command, source, before := acceptedCommonConflictInvestigation(t, ConflictReprepare, []ConflictRepairAction{ConflictReprepare})
 	if _, err := r.store.db.Exec(`CREATE TRIGGER reject_common_conflict_decision BEFORE UPDATE OF decision ON flow_investigations WHEN NEW.project='p' BEGIN SELECT RAISE(ABORT,'reject decision'); END`); err != nil {
@@ -225,8 +187,7 @@ func TestInvestigationConflictApplyRollsBackGraphWhenDecisionWriteFails(t *testi
 }
 
 type commonConflictInvestigationOptions struct {
-	unknown   bool
-	maxRounds uint32
+	unknown bool
 }
 
 func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairAction, allowed []ConflictRepairAction, options ...commonConflictInvestigationOptions) (Root, InvestigationCommand, InvestigationSource, GoalBundle) {
@@ -235,11 +196,8 @@ func acceptedCommonConflictInvestigation(t *testing.T, action ConflictRepairActi
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo:refs/heads/main", 0)
 	g := &b.Tasks[0].Graph
-	if option.maxRounds != 0 {
-		g.Development.Policy.MaxRounds = option.maxRounds
-	}
 	g.Development.ConflictAnalysis = &ConflictAnalysisPolicy{InvestigateStops: true, ExecutorKey: "maestro-conductor", BudgetReference: "conflict-investigation", MaxAnalyses: 4, Retry: RetryPolicy{Revision: 1, OnExhausted: ExhaustedPark}}
-	g.Development.ConflictRepair = &ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "repair-budget", MaxRepairs: 2, Allowed: allowed}
+	g.Development.ConflictRepair = &ConflictRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "repair-budget", Allowed: allowed}
 	g.Development.ReviewTriage = &DevelopmentTriagePolicy{ExecutorKey: "development.triage", Policy: *g.Nodes[0].Policy}
 	integrationReadyBundle(t, r, b)
 	source, evidence := settleCommonConflictInvestigationSource(t, r, b, option)
@@ -345,12 +303,12 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 	return command
 }
 
-func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage) Node {
+func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage, round uint32) Node {
 	t.Helper()
 	var firstNode Node
 	found := false
 	for _, binding := range g.Development.Nodes {
-		if binding.Retired || binding.Round != 2 {
+		if binding.Retired || binding.Round != round {
 			continue
 		}
 		if binding.Stage == first {

@@ -16,7 +16,7 @@ func prerequisiteBundle() GoalBundle {
 	p := *g.Nodes[0].Policy
 	g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: DevelopmentImplement, ExecutorKey: "implementer", Policy: p})
 	g.Development.ConflictAnalysis = &ConflictAnalysisPolicy{ExecutorKey: "conductor", BudgetReference: "analysis", MaxAnalyses: 3, Retry: p}
-	g.Development.ConflictRepair = &ConflictRepairPolicy{PrerequisiteRecovery: true, PolicyReference: "policy", ScopeReference: fmtIntent(b, b.Tasks[0].ID), AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []ConflictRepairAction{ConflictOriginalImplementer}}
+	g.Development.ConflictRepair = &ConflictRepairPolicy{PrerequisiteRecovery: true, PolicyReference: "policy", ScopeReference: fmtIntent(b, b.Tasks[0].ID), AuthorityReference: "authority", BudgetReference: "budget", Allowed: []ConflictRepairAction{ConflictOriginalImplementer}}
 	n := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B", Stage: DevelopmentImplement})
 	finalizer := developmentNodeFor(*g, DevelopmentExpansionNode{ID: "B-finalize", Stage: DevelopmentFinalize})
 	g.Nodes = append(g.Nodes, n, finalizer)

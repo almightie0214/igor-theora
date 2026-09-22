@@ -46,7 +46,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 
 Process와 Gate는 실제 Flow claim·경로 예약·Crew를 재검증한다. Gate는 candidate·checkout·scratch·Go 실행 경로를 고정한다. 같은 manifest의 재개는 기존 receipt를 재검사하며 새로운 Run에는 새로운 파생 receipt를 남긴다. 권한 대기용 승인 화면과 API는 제공하지 않는다.
 
-실제 Gate hard violation에 별도의 trusted assignment producer가 구성되지 않았으면 자동 수정을 시작하지 않는다. 정확한 Gate/candidate 근거를 `GateRepairCheckpoint`에 남긴 `parked/settled` 상태이며 Run 상세의 `RemainingWork`와 `GateReport`로 조회할 수 있다. Review verdict나 assignment를 위조하지 않고, operator의 독립적인 repair 승인 뒤 기존 reservation 정산·fresh-round 재진입 경계를 사용한다. 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
+실제 Gate hard violation은 정확한 Gate/candidate 근거에 묶인 deterministic triage를 설치한다. triage의 새 Gate-backed assignment가 정산될 때만 Fix successor와 다음 correction round를 설치한다. Review verdict나 이전 assignment를 위조하지 않으며 미정산 실행으로 방치하거나 quarantine으로 오인하지 않는다.
 
 Session은 빈 frontier에서 owner 변경을 기다리며 Flow가 관측한 다음 retry 시각에만 timer를 설정한다. 기존 실행 경로는 새 claim 전에 원 workspace/Gate/Git operation과 receipt를 owner에게 재조회한다. 확정된 결과 회수와 Flow 확인은 현재 작업의 새 효과 실행권과 분리한다. 운영자가 외부 owner command를 적용한 embedder는 `/api/development/wake`로 재관측을 요청할 수 있다. `/api/development/query`는 현재 admission 오류와 마지막 실행 오류를 분리해 표시한다. 이 관측은 실행 상태 정본을 대체하지 않는다.
 
@@ -60,7 +60,7 @@ Pause는 새 admission만 막고 기존 실행을 drain한다. 종료는 admissi
 
 workspace 할당 뒤 최초 모델 admission 전에 취소된 Implement/Fix와 deterministic Finalize·Prepare도 같은 규칙을 따른다. 원 파일·index·allocation receipt와 unknown 중단 결과를 유지하고, 명시적 현재 Task 실행 요청 전에는 남은 Git 효과나 다음 업무를 허용하지 않는다. 완료 receipt의 물리 효과 확인은 자동으로 기록할 수 있지만 후속 업무의 실행권은 아니다. 일시정지 뒤 unpause는 이전 요청을 다시 유효하게 만들지 않는다.
 
-작업 상세의 **중단한 작업 실행 요청**은 같은 endpoint에 `Project`, `Goal`, `Task`, 안정적인 `CommandID`, `ResumeStopped: true` 및 방금 조회한 Task `ExpectedRevision`, `ExpectedScopeRevision`, `ExpectedControlRevision`을 보낸다. Flow의 `RequestExecutionWake`는 현재 그 Task에서 중단된 source와 result digest를 기존 command/event receipt에 고정한다. Run/reservation ID, Gate 증명, `BudgetReference`나 `MaxRounds`를 사용자가 조합하지 않는다. 요청 receipt는 실행 성공이나 미정산 해제 증명이 아니다. 일시정지·scope 철회·현재 권한 불일치·예산 소진을 우회하지 않으며, scope/control 교체 후 이전 요청이 새 실행권으로 부활하지 않는다. 응답 유실은 원 command를 그대로 재전송해 확인한다.
+작업 상세의 **중단한 작업 실행 요청**은 같은 endpoint에 `Project`, `Goal`, `Task`, 안정적인 `CommandID`, `ResumeStopped: true` 및 방금 조회한 Task `ExpectedRevision`, `ExpectedScopeRevision`, `ExpectedControlRevision`을 보낸다. Flow의 `RequestExecutionWake`는 현재 그 Task에서 중단된 source와 result digest를 기존 command/event receipt에 고정한다. Run/reservation ID, Gate 증명이나 `BudgetReference`를 사용자가 조합하지 않는다. 요청 receipt는 실행 성공이나 미정산 해제 증명이 아니다. 일시정지·scope 철회·현재 권한 불일치·예산 소진을 우회하지 않으며, scope/control 교체 후 이전 요청이 새 실행권으로 부활하지 않는다. 응답 유실은 원 command를 그대로 재전송해 확인한다.
 
 게시 intent의 확인도 정식 wake/실행 경로가 원 intent와 configured target을 사용한다. Mutation capability를 재발급하지 않는다. 정상 Git executor의 종료·acknowledgement·exact ref 근거에 따라 정산하며, 재시작의 ref observation만으로 private workspace/unknown effect를 해제하지 않는다. 단계별 workspace/Gate 복구·integration 정산·재진입·checkpoint resume 공개 mutation endpoint는 제공하지 않는다.
 

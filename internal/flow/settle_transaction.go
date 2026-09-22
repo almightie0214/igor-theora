@@ -85,6 +85,9 @@ func persistSettlementExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 		return err
 	}
 	receipt.Expansion = &expansion.Plan
+	if triageMaterial(lineageTask(*next, q.Task).Graph, q.Node) != nil {
+		return nil
+	}
 	var err error
 	receipt.Readiness, err = settleReviewReadiness(ctx, tx, q, c, *next, capacity)
 	return err

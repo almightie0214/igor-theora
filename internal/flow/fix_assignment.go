@@ -36,8 +36,18 @@ type FixAssignment struct {
 	Round        uint32
 	Lineage      FixLineage
 	Review       *ReviewVerdict         `json:",omitempty"`
+	Gate         *ReviewGateEvidence    `json:",omitempty"`
 	Conflict     *FixAssignmentConflict `json:",omitempty"`
 	Verification string                 `json:",omitempty"`
+}
+
+func NewGateFixAssignment(report ReviewGateEvidence, lineage FixLineage, round uint32) (FixAssignment, error) {
+	gate := report
+	a := FixAssignment{Round: round, Lineage: lineage, Gate: &gate, Verification: "required", Mode: OriginalImplementerResume}
+	if report.Outcome != "hard_violation" || !validReviewBinding(report.Binding) || round < 2 || !validFixLineage(lineage) {
+		return FixAssignment{}, ErrInvalidResult
+	}
+	return a, nil
 }
 
 func NewFixAssignment(v ReviewVerdict, lineage FixLineage, round uint32) (FixAssignment, error) {
@@ -90,11 +100,18 @@ func DecodeFixAssignment(raw []byte) (FixAssignment, error) {
 	if err := decodeReviewJSON(raw, &a); err != nil {
 		return a, err
 	}
-	if (a.Review == nil) == (a.Conflict == nil) {
+	if countFixAssignmentSources(a) != 1 {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	if a.Review != nil {
 		expected, err := NewFixAssignment(*a.Review, a.Lineage, a.Round)
+		if err != nil || a.Mode != expected.Mode || a.Verification != "required" {
+			return FixAssignment{}, ErrInvalidResult
+		}
+		return expected, nil
+	}
+	if a.Gate != nil {
+		expected, err := NewGateFixAssignment(*a.Gate, a.Lineage, a.Round)
 		if err != nil || a.Mode != expected.Mode || a.Verification != "required" {
 			return FixAssignment{}, ErrInvalidResult
 		}
@@ -105,4 +122,14 @@ func DecodeFixAssignment(raw []byte) (FixAssignment, error) {
 		return FixAssignment{}, ErrInvalidResult
 	}
 	return expected, nil
+}
+
+func countFixAssignmentSources(a FixAssignment) int {
+	count := 0
+	for _, present := range []bool{a.Review != nil, a.Gate != nil, a.Conflict != nil} {
+		if present {
+			count++
+		}
+	}
+	return count
 }

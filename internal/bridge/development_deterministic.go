@@ -151,7 +151,7 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		if err != nil {
 			return flow.SettleCommand{}, err
 		}
-		return developmentGateResult(q, b, observed.Reference, *observed.Receipt)
+		return developmentGateResult(q, observed.Reference, *observed.Receipt)
 	}
 	var prepared PreparationArtifact
 	if err := developmentInput(m, "preparation", &prepared); err != nil {
@@ -184,10 +184,10 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return developmentGateResult(q, b, ref, gate)
+	return developmentGateResult(q, ref, gate)
 }
 
-func developmentGateResult(q flow.ExecutionRequest, b AgentBinding, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
+func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
 	var err error
 	if gate.Outcome == studio.StructuralGateOperationalFailure {
 		c := agentResultCommand(q)
@@ -200,12 +200,5 @@ func developmentGateResult(q flow.ExecutionRequest, b AgentBinding, ref studio.S
 		return c, err
 	}
 	evidence := flow.ReviewGateEvidence{Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(gate.Candidate), Gate: flow.ReviewGateReference(ref), Head: gate.Head, Commit: gate.Commit, Tree: gate.Tree}, Outcome: string(gate.Outcome)}
-	if gate.Outcome == studio.StructuralGateViolation && b.Development.Assignment == "" {
-		c := agentResultCommand(q)
-		c.Class, c.EffectState, c.RemainingWork = "parked", "settled", flow.GateRepairRequired
-		c.Reason = "gate_repair_required"
-		c.Checkpoint, err = json.Marshal(flow.GateRepairCheckpoint{Reason: flow.GateRepairRequired, Gate: evidence})
-		return c, err
-	}
 	return flow.CompleteDevelopmentGateResult(agentResultCommand(q), q, evidence)
 }

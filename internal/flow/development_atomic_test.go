@@ -40,7 +40,7 @@ func TestDevelopmentSettlementRollback(t *testing.T) {
 				statements := map[string]string{
 					"revision":   fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_graphs WHEN NEW.revision=%d BEGIN SELECT RAISE(ABORT,'crash before revision'); END", a.Plan.NextRevision),
 					"projection": fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE UPDATE ON flow_tasks WHEN NEW.graph_revision=%d BEGIN SELECT RAISE(ABORT,'crash before projection'); END", a.Plan.NextRevision),
-					"receipt":    "CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_receipts WHEN NEW.command_id='review-result' BEGIN SELECT RAISE(ABORT,'crash before commit'); END",
+					"receipt":    fmt.Sprintf("CREATE TRIGGER fail_expansion BEFORE INSERT ON flow_receipts WHEN NEW.command_id='%s' BEGIN SELECT RAISE(ABORT,'crash before commit'); END", c.CommandID),
 				}
 				if _, err := r.store.db.Exec(statements[phase]); err != nil {
 					t.Fatal(err)
@@ -135,7 +135,7 @@ func TestDevelopmentSettlementRequiresAtomicBoundary(t *testing.T) {
 func TestDevelopmentSettlementDoesNotCompleteBeforePublication(t *testing.T) {
 	for _, outcome := range []string{"pass", "changes_requested"} {
 		t.Run(outcome, func(t *testing.T) {
-			r, c := developmentSettlementFixture(t)
+			r, c := startDevelopmentSettlement(t, developmentSettlementBundle())
 			ctx := context.Background()
 			c.Outcome = outcome
 			setReviewFixtureVerdict(&c)

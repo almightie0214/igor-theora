@@ -10,7 +10,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     window.readerCount=120;window.readerFail=false;window.readerCalls=[];
     const task={ID:'t',Description:'설계서',Graph:{Nodes:[]}};
     const goal={Bundle:{Project:'reader',ID:'g',Graph:{ID:'graph',Revision:1},Tasks:[task]}};
-    const runs=[{Run:'input',Task:'t',Node:'input',Ordinal:1,Stage:'input'},{Run:'impl',Task:'t',Node:'impl',Ordinal:1,Stage:'implement'},{Run:'retry',Task:'t',Node:'impl',Ordinal:2,Stage:'implement'}];
+    const runs=[{Run:'input',Task:'t',Node:'input',Ordinal:1,Round:1,AttemptReference:'workflow-attempt:a1a1',AttemptState:'historical',Stage:'input'},{Run:'impl',Task:'t',Node:'impl',Ordinal:1,Round:1,AttemptReference:'workflow-attempt:a1a1',AttemptState:'historical',Stage:'implement'},{Run:'retry',Task:'t',Node:'impl',Ordinal:1,Round:1,AttemptReference:'workflow-attempt:b2b2',AttemptState:'current',Stage:'implement'}];
     const bindings=runs.map(r=>({ID:'agent-'+r.Run,NodeRun:r.Run,Goal:'g',Task:'t',Node:r.Node}));
     const api=async(route,q)=>{
       readerCalls.push([route,q]);if(readerFail)throw Error('HTTP 401');
@@ -32,12 +32,12 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('readerCalls.filter(([r])=>r==="/api/run/logs/query")[0][1].Sources.length'),3);
   assert.equal(await evaluate('document.querySelector(".progress-log script")'),null);
   await evaluate('document.querySelector(".progress-log").scrollTop=0');
-  await wait('document.querySelector(".progress-section").textContent==="1번째 시도 · 작업 준비"');
+  await wait('document.querySelector(".progress-section").textContent.includes("workflow-attempt:a1a1")');
   await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight');
-  await wait('document.querySelector(".progress-section").textContent==="2번째 시도 · 모델 구현"');
+  await wait('document.querySelector(".progress-section").textContent.includes("workflow-attempt:b2b2")');
   const cachedFilter = await evaluate(`(async()=>{
     const before=readerCalls.length,select=document.querySelector('[data-run]');
-    select.value='attempt:1';select.dispatchEvent(new Event('change'));
+    select.value='attempt:workflow-attempt:a1a1';select.dispatchEvent(new Event('change'));
     await Promise.resolve();
     return {calls:readerCalls.length-before,outputs:document.querySelectorAll('.progress-log .readable-output').length};
   })()`);
@@ -52,15 +52,15 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),200);
   await evaluate('window.readerDelay=true;window.readerRelease=null');
   await wait('typeof readerRelease==="function"');
-  await evaluate('document.querySelector("[data-run]").value="attempt:2";document.querySelector("[data-run]").dispatchEvent(new Event("change"));readerRelease()');
+  await evaluate('document.querySelector("[data-run]").value="attempt:workflow-attempt:b2b2";document.querySelector("[data-run]").dispatchEvent(new Event("change"));readerRelease()');
   await wait('document.querySelectorAll(".progress-log .readable-output").length===125');
   assert.doesNotMatch(await evaluate('document.querySelector(".progress-log").textContent'),/input d0|impl d0/);
   await evaluate('readerFail=true');
   await wait('document.querySelector("[data-run-status]").textContent.includes("HTTP 401")');
-  assert.equal(await evaluate('document.querySelector("[data-run]").value'),'attempt:2');
+  assert.equal(await evaluate('document.querySelector("[data-run]").value'),'attempt:workflow-attempt:b2b2');
   await evaluate('readerFail=false;readerDispose();document.querySelector("#app").replaceChildren();readerDispose=readerMount()');
   await wait('document.querySelectorAll(".progress-log .readable-output").length===125');
-  assert.equal(await evaluate('document.querySelector("[data-run]").value'),'attempt:2');
+  assert.equal(await evaluate('document.querySelector("[data-run]").value'),'attempt:workflow-attempt:b2b2');
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
   const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});

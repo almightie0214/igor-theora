@@ -48,14 +48,16 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	for _, input := range q.Inputs {
 		c.Outputs[0].Sources = append(c.Outputs[0].Sources, input.ID)
 	}
-	return s.settleSessionInput(ctx, c, settlement)
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return settlement.settleDevelopment(persist, s.rt.root.flow, q, c, q.Node)
 }
 
 func (s *developmentSession) parkSessionInput(ctx context.Context, q flow.ExecutionRequest, settlement *claimSettlement, kind string) (flow.SettleReceipt, error) {
 	c := agentResultCommand(q)
 	c.Class, c.EffectState = "parked", "settled"
 	c.Checkpoint, _ = json.Marshal(struct{ Waiting string }{kind})
-	c.RemainingWork = "operator input required; integration stages require fresh-round reentry"
+	c.RemainingWork = "operator input required; integration stages require a fresh operational attempt in the same semantic round"
 	c.Reason = kind
 	return s.settleSessionInput(ctx, c, settlement)
 }
