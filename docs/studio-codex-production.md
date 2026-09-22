@@ -172,6 +172,13 @@ records a durable wait reason and next action rather than sending a replacement.
 Late response or usage evidence remains attached to the original invocation and
 cannot consume Tools, replace a continuation head, or mint execution authority.
 
+An HTTP 401 is not a response-format error. After such a token-supervision attempt,
+Studio does not create a correction invocation while the selected account remains
+active and auth-ready with the same credential revision; it waits with
+`account_authentication_required`. Disabling or disconnecting that account, or changing
+its credential revision, permits the frozen assessment to resume in a new
+invocation and select an eligible account.
+
 `ComposeInvocationContext` projects protected task objectives/input/authority and
 unresolved Tool effects before the loop. Overflow parks without dropping them;
 resume requires a smaller changed view with fixed scope and output policy. The current contract
