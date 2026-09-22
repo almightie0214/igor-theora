@@ -21,7 +21,7 @@ Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다
 
 ## Findings와 expansion
 
-`Assignment`는 기존 Graph 안의 **confirmed assignment producer NodeID**다. Bridge는 이를 `SettleDevelopmentResult`에 전달할 뿐 다음 Node나 `Consumes` lineage를 계산하지 않는다. Flow workflow가 현재 Graph producer와 새 Node를 연결하고 kernel이 원자적으로 수락한다. `NewFixAssignment`의 confirmed classification은 별도 trusted triage owner가 생산한다. 자동 severity→권한 추론이나 Reviewer 자신의 assignment 승인은 없다. Gate violation만으로 Review-backed Fix assignment를 위조하지 않는다.
+Review/Gate finding과 conflict Fix action의 source settlement는 Flow가 deterministic triage를 설치한다. Bridge triage executor는 exact source와 implementation provenance를 `PrepareFixAssignment`로 인증하고 sealed assignment 결과만 제출한다. Flow가 그 assignment Artifact와 `Round+1` Fix successor를 같은 transaction에서 수락하며 Bridge는 다음 Node나 `Consumes` lineage를 계산하지 않는다. 자동 severity→권한 추론이나 Reviewer 자신의 assignment 승인은 없다. Gate violation은 Gate-backed assignment를 사용하며 Review verdict를 위조하지 않는다.
 
 Fix admission은 기존 `ReadFixAssignment`와 `AdmitFix`를 사용한다. `FixPreviousLane`은 trusted predecessor fence다. Local finding은 기존 Crew/Lane/workspace를 유지하고 `Workspace` ownership receipt를 현재 lease로 검증한다. Structural/context/repeated finding은 Fixer 역할과 새 독립 worktree/Lane을 사용한다. `CaptureFixImplementation`은 ownership receipt를 바꾸지 않고 새 Artifact의 provenance만 현재 admitted Fix Run에 묶는다. Budget account·unknown effect·private continuation 규칙은 기존 Fix owner가 유지한다. Isolated Fix의 재개·대체 시도는 Flow가 인증한 `ContinuationRun`/`ReplacedRuns` manifest와 supplied `Workspace` receipt로 이전 checkout을 선택하며 새 checkout을 할당하지 않는다. Studio는 모델 호출 전에 allocation receipt와 실제 Git registration을 다시 검증한다. Capture는 fixed implementation Artifact의 predecessor provenance/owner 및 commit ancestry를 확인하므로 최초 allocation Base로 되돌린 checkout을 새 Fix로 수락하지 않는다.
 
@@ -91,9 +91,9 @@ Update acknowledgement는 완료가 아니다. `ReconcileIntegrationIntent`로 e
 
 Gate의 이미 완료된 receipt는 현재 approval·process 재실행 전에 원 identity로 회수한다. 실제 pass 뒤 Flow 정산이 유실되어 원 Run에 unknown 중단 결과가 남은 경우에도 `AcceptExecutionOperationResult`가 그 결과를 보존한 별도 owner acceptance로 원 producer의 Gate Artifact와 후속 Review를 연결한다.
 
-실제 `hard_violation`도 같은 owner acceptance로 회수한다. 수정 배정이 없으면 원 Gate 보고서를 보존한 운영자 repair 대기로 남고, 배정이 있으면 기존 Flow correction planner가 원 보고서와 배정을 사용한다. 배정 identity는 결과 receipt의 멱등성 입력에 포함한다. 중단 Run의 원 result·claim은 변경하지 않으며 공개 Run 상세는 별도로 수락된 repair 보고서를 함께 표시한다. 검사를 재실행하거나 실패 receipt를 pass로 바꾸지 않고, 다른 미정산 효과가 없을 때만 해당 격리 slot을 해제한다.
+실제 `hard_violation`도 같은 owner acceptance로 회수한다. Flow는 원 Gate 보고서에 묶인 pending triage를 설치하고, 새 Gate-backed assignment가 정산될 때만 Fix successor를 연다. 결과와 assignment receipt는 각각 exact replay되며 중단 Run의 원 result·claim은 변경하지 않는다. 공개 Run 상세는 별도로 수락된 repair 보고서를 함께 표시한다. 검사를 재실행하거나 실패 receipt를 pass로 바꾸지 않고, 다른 미정산 효과가 없을 때만 해당 격리 slot을 해제한다.
 
-운영 오류나 미착수 검사를 새로 실행하려면 [정식 Task 실행 요청](development-session.md)이 필요하다. Flow `ContinueOwnerGate`는 원 구현을 보존한 새 Prepare/Gate/Review/Publish를 같은 semantic round에 등록한다. 원 Gate 결과를 고치거나 `MaxRounds`·budget을 확대하지 않으며, 취소된 원 Run은 그대로 남는다. Bridge는 원 owner 증명을 연결하고 다음 단계와 재개 수락은 Flow가 결정한다.
+운영 오류나 미착수 검사를 새로 실행하려면 [정식 Task 실행 요청](development-session.md)이 필요하다. Flow `ContinueOwnerGate`는 원 구현을 보존한 새 Prepare/Gate/Review/Publish를 같은 semantic round에 등록한다. 원 Gate 결과나 누적 budget을 초기화하지 않으며, 취소된 원 Run은 그대로 남는다. Bridge는 원 owner 증명을 연결하고 다음 단계와 재개 수락은 Flow가 결정한다.
 
 ## 검증
 

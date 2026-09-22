@@ -6,8 +6,8 @@ receipt와 progress owner는 common Investigation/Flow kernel 하나다.
 
 ## 입력과 authority
 
-Trusted development graph는 `ConflictRepairPolicy`에 policy/scope/authority/budget reference,
-허용 action과 `MaxRepairs`를 고정한다. `DevelopmentTemplatePolicy.MaxRounds`도 별도로 적용한다.
+Trusted development graph는 `ConflictRepairPolicy`에 policy/scope/authority/budget reference와
+허용 action을 고정한다. 횟수 count는 repair admission authority가 아니며 실제 resource budget과 current scope·effect·authority를 각각 검증한다.
 
 accepted conflict plan은 다음을 임의로 바꿀 수 없다.
 
@@ -28,8 +28,8 @@ source/policy/graph/effect를 함께 검증한다. 모델 proposal이나 Bridge 
 
 ### `reprepare`
 
-accepted Investigation에서 fresh Prepare → Gate → Review → Publish round를 만든다. source conflict의
-implementation/evidence는 보존하며 이전 preparation/gate/review Artifact를 새 round에 재사용하지 않는다.
+accepted Investigation에서 source semantic round를 유지한 fresh Prepare → Gate → Review → Publish attempt를 만든다. source conflict의
+implementation/evidence는 보존하며 이전 preparation/gate/review Artifact를 새 attempt에 재사용하지 않는다.
 
 ### `original_implementer_resume` / `isolated_fixer`
 
@@ -44,6 +44,8 @@ common Investigation
 → ordinary finalization
 → fresh Prepare → Gate → independent Review → Publish
 ```
+
+triage의 sealed `fix_assignment`가 수락되고 Fix successor가 설치되는 transaction에서만 semantic round가 증가한다.
 
 Fix Node의 input contract는 항상 `flow.development.fix_assignment`다. Conflict 때문에
 `repair_proposal`을 직접 Fix assignment로 사용하지 않고, `Node.ConflictRepair` metadata도 만들지 않는다.

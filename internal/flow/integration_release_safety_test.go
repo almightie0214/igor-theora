@@ -49,7 +49,7 @@ func TestIntegrationUnknownIntentNeverReleases(t *testing.T) {
 	}
 }
 
-func TestIntegrationParkedGateRequiresFreshRound(t *testing.T) {
+func TestIntegrationParkedGateRequiresFreshAttempt(t *testing.T) {
 	r, q := integrationPreparedGate(t)
 	result := successResult(q)
 	result.CommandID, result.ResultID = "budget-result", "budget-result"
