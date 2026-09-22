@@ -124,7 +124,7 @@ func newAcceptedCorrectionPlan(snapshot DevelopmentExpansionSnapshot, triage, so
 		Source NodeID
 		Result [32]byte
 	}{snapshot.Revision, triage, sourceID, digest})
-	return DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: sourceID, ResultDigest: digest, Template: snapshot.Template, ExpectedRevision: snapshot.Revision, SnapshotDigest: developmentSnapshotDigest(snapshot), NextRevision: snapshot.Revision.Revision + 1, TaskState: TaskActive}
+	return DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: sourceID, ResultDigest: digest, ExpectedRevision: snapshot.Revision, SnapshotDigest: developmentSnapshotDigest(snapshot), NextRevision: snapshot.Revision.Revision + 1, TaskState: TaskActive}
 }
 
 func bindAcceptedCorrection(graph ExecutionGraph, p DevelopmentExpansionPlan, triage, sourceID NodeID, material ReviewTriageMaterial) (*DevelopmentExpansionApplication, error) {

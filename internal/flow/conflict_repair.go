@@ -13,7 +13,6 @@ var ErrConflictRepair = errors.New("conflict_repair_admission_rejected")
 type ConflictRepairPolicy struct {
 	PrerequisiteRecovery                                                 bool `json:",omitempty"`
 	PolicyReference, ScopeReference, AuthorityReference, BudgetReference string
-	MaxRepairs                                                           uint32
 	Allowed                                                              []ConflictRepairAction
 }
 

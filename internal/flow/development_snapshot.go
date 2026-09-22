@@ -72,7 +72,7 @@ func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	if graph.Development == nil {
 		return s.Bundle, graph, snapshot, ErrDevelopmentExpansion
 	}
-	snapshot.Revision, snapshot.Template = graph.Revision, graph.Development.Policy
+	snapshot.Revision = graph.Revision
 	snapshot.ReviewTriage = graph.Development.ReviewTriage
 	snapshot.CompletionNodes = graph.CompletionNodes
 	for _, binding := range graph.Development.Nodes {

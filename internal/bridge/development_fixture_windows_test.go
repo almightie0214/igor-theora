@@ -116,7 +116,7 @@ func developmentRepository(t *testing.T) (string, string, studio.IntegrationGitT
 
 func developmentBundle() flow.GoalBundle {
 	b := flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "develop and publish exact reviewed candidate", Graph: flow.GraphRevision{ID: "tasks", Revision: 1}}
-	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "task-graph", Revision: 1}, Development: &flow.DevelopmentGraphTemplate{Policy: flow.DevelopmentTemplatePolicy{MaxRounds: 3}, IntegrationGitTargetKey: "target"}}
+	g := flow.ExecutionGraph{Revision: flow.GraphRevision{ID: "task-graph", Revision: 1}, Development: &flow.DevelopmentGraphTemplate{IntegrationGitTargetKey: "target"}}
 	policy := &flow.RetryPolicy{Revision: 1, MaxRetries: 1, OnExhausted: flow.ExhaustedPark}
 	input := flow.Node{ID: "input", Key: "input", ExecutorKey: "input", Policy: policy, Outcomes: []string{"done"}}
 	for _, p := range []struct{ name, kind string }{{"specification", "task_specification"}, {"workspace", "workspace_receipt"}, {"target", "integration_target"}} {

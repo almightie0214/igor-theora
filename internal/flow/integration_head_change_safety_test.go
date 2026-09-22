@@ -9,7 +9,7 @@ import (
 )
 
 func TestIntegrationHeadChangeAtRoundLimitStartsFreshAttempt(t *testing.T) {
-	r, c, i := headChangeRoundsFixture(t, 1)
+	r, c, i := headChangeFixture(t)
 	ctx := context.Background()
 	p, err := r.PlanDevelopment(ctx, c)
 	if err != nil || p.TaskState != TaskActive || len(p.AddNodes) != 4 {

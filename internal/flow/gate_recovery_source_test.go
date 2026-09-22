@@ -77,7 +77,7 @@ func assertConfirmedGateFreshReentry(t *testing.T, r Root, q ExecutionRequest) {
 	if err != nil || !out.Released || len(out.Quarantined) != 0 {
 		t.Fatal(out, err)
 	}
-	reentered, err := r.ReenterIntegration(ctx, ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "authorized-recovery", MaxRounds: 3})
+	reentered, err := r.ReenterIntegration(ctx, ReenterIntegrationCommand{Project: q.Project, CommandID: "reenter", Reservation: release.Reservation, SourceRun: q.RunID, ExpectedRevision: q.ExecutionGraph, BudgetReference: "authorized-recovery"})
 	if err != nil {
 		t.Fatal(err)
 	}

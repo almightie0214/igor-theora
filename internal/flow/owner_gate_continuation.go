@@ -322,7 +322,7 @@ func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpa
 		Result  [32]byte
 	}{q.Project, q.RunID, source.ResultDigest})
 	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: q.Node, ResultDigest: source.ResultDigest,
-		Template: s.Template, ExpectedRevision: g.Revision, SnapshotDigest: developmentSnapshotDigest(s), NextRevision: g.Revision.Revision + 1,
+		ExpectedRevision: g.Revision, SnapshotDigest: developmentSnapshotDigest(s), NextRevision: g.Revision.Revision + 1,
 		TaskState: TaskActive, ReplaceReason: "owner_gate_continuation"}
 	var err error
 	p.ReplaceNodes, err = ownerGateReplacements(s, binding)

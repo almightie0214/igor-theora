@@ -9,13 +9,11 @@ import (
 )
 
 // ReenterIntegrationCommand is trusted operator budget approval, never model
-// output. MaxRounds remains in the current command contract until its contract
-// cleanup, but operational re-entry does not use it as admission authority.
+// output.
 type ReenterIntegrationCommand struct {
 	Project                                            ProjectKey
 	CommandID, Reservation, SourceRun, BudgetReference string
 	ExpectedRevision                                   GraphRevision
-	MaxRounds                                          uint32
 }
 
 type IntegrationReentryReceipt struct {
@@ -154,7 +152,7 @@ func validateIntegrationReentry(result SettleCommand, s DevelopmentExpansionSnap
 
 func buildIntegrationReentry(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionSnapshot, q ExecutionRequest, c ReenterIntegrationCommand, digest [32]byte, prerequisites []Edge) (GoalBundle, DevelopmentExpansionPlan, error) {
 	source, _ := developmentBinding(g, q.Node)
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(digest[:]), Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "integration_reentry"}
 	if source.Retired {
 		return b, p, ErrResumeDenied
 	}

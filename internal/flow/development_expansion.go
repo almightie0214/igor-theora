@@ -9,13 +9,6 @@ import (
 
 var ErrDevelopmentExpansion = errors.New("invalid_development_expansion")
 
-// DevelopmentTemplatePolicy is pinned with the graph, not selected by a result.
-// MaxRounds includes round 1; the current stage contract is updated in place.
-// RetryPolicy still controls attempts within a node, independently of this budget.
-type DevelopmentTemplatePolicy struct {
-	MaxRounds uint32
-}
-
 // DevelopmentExpansionNode is template topology/lineage, not a dispatchable Node.
 // Stage refers to DevelopmentContract's ports. RunID and ResultDigest describe
 // the source's active or accepted run. EffectState must be explicitly settled
@@ -40,7 +33,6 @@ type DevelopmentExpansionNode struct {
 type DevelopmentExpansionSnapshot struct {
 	ReviewTriage    *DevelopmentTriagePolicy
 	Revision        GraphRevision
-	Template        DevelopmentTemplatePolicy
 	Nodes           []DevelopmentExpansionNode
 	Edges           []Edge
 	CompletionNodes []NodeID
@@ -64,7 +56,6 @@ type DevelopmentExpansionPlan struct {
 	Identity         string
 	Source           NodeID
 	ResultDigest     [32]byte
-	Template         DevelopmentTemplatePolicy
 	ExpectedRevision GraphRevision
 	SnapshotDigest   [32]byte
 	NextRevision     uint64
@@ -78,7 +69,7 @@ type DevelopmentExpansionPlan struct {
 }
 
 // PlanDevelopmentExpansion plans finding repairs and head_changed reprepare rounds.
-// Conflict, exhausted rounds and ref confirmation remain evidence-linked parks. Fixed
+// Conflict and ref confirmation remain evidence-linked parks. Fixed
 // continues an installed successor; other outcomes retain the stage decision. This
 // does not accept a result, authenticate domain payloads, access a store or run
 // an executor; Root.Settle and the static B2 graph API remain unchanged.
@@ -97,17 +88,16 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
 	}
 	identity := commandDigest("development_expansion", struct {
-		Project  ProjectKey
-		Graph    GraphID
-		Source   NodeID
-		Branch   string
-		Result   [32]byte
-		Template DevelopmentTemplatePolicy
-	}{r.Result.Project, r.Graph.Revision.ID, r.Source, source.BranchID, digest, r.Graph.Template})
+		Project ProjectKey
+		Graph   GraphID
+		Source  NodeID
+		Branch  string
+		Result  [32]byte
+	}{r.Result.Project, r.Graph.Revision.ID, r.Source, source.BranchID, digest})
 	p := DevelopmentExpansionPlan{
 		Identity: hex.EncodeToString(identity[:]), Source: r.Source, ResultDigest: digest,
-		Template: r.Graph.Template, ExpectedRevision: r.Graph.Revision,
-		SnapshotDigest: developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1,
+		ExpectedRevision: r.Graph.Revision,
+		SnapshotDigest:   developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1,
 		CompletionNodes: sortValues(r.Graph.CompletionNodes), TaskState: decision.TaskState, ParkReason: decision.ParkReason,
 	}
 	if r.Result.Outcome == string(DevelopmentHeadChanged) {
@@ -123,10 +113,6 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 }
 
 func planDevelopmentCorrection(r DevelopmentExpansionRequest, _ map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
-	if source.Round >= r.Graph.Template.MaxRounds {
-		p.TaskState, p.ParkReason = TaskParked, "round_exhausted"
-		return p, nil
-	}
 	if r.Graph.ReviewTriage == nil {
 		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
 	}
@@ -155,21 +141,17 @@ func planAcceptedDevelopmentCorrection(r DevelopmentExpansionRequest) (Developme
 		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
 	}
 	identity := commandDigest("development_expansion", struct {
-		Project  ProjectKey
-		Graph    GraphID
-		Source   NodeID
-		Branch   string
-		Result   [32]byte
-		Template DevelopmentTemplatePolicy
-	}{r.Result.Project, r.Graph.Revision.ID, r.Source, source.BranchID, digest, r.Graph.Template})
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: r.Source, ResultDigest: digest, Template: r.Graph.Template, ExpectedRevision: r.Graph.Revision, SnapshotDigest: developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1, TaskState: TaskActive}
+		Project ProjectKey
+		Graph   GraphID
+		Source  NodeID
+		Branch  string
+		Result  [32]byte
+	}{r.Result.Project, r.Graph.Revision.ID, r.Source, source.BranchID, digest})
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: r.Source, ResultDigest: digest, ExpectedRevision: r.Graph.Revision, SnapshotDigest: developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1, TaskState: TaskActive}
 	return buildAcceptedDevelopmentCorrection(r.Graph, nodes, source, p)
 }
 
 func buildAcceptedDevelopmentCorrection(snapshot DevelopmentExpansionSnapshot, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
-	if source.Round >= snapshot.Template.MaxRounds {
-		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
-	}
 	replaced, err := developmentReplacement(snapshot, nodes, source.ID)
 	if err != nil {
 		return DevelopmentExpansionPlan{}, fmt.Errorf("replace accepted correction: %w", err)

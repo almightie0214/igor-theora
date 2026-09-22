@@ -110,7 +110,7 @@ func sameNodeBinding(oldGraph, newGraph ExecutionGraph, id NodeID) bool {
 		return false
 	}
 	if oldGraph.Development != nil {
-		if newGraph.Development == nil || oldGraph.Development.IntegrationGitTargetKey != newGraph.Development.IntegrationGitTargetKey || !reflect.DeepEqual(oldGraph.Development.Policy, newGraph.Development.Policy) || !reflect.DeepEqual(oldGraph.Development.Executors, newGraph.Development.Executors) {
+		if newGraph.Development == nil || oldGraph.Development.IntegrationGitTargetKey != newGraph.Development.IntegrationGitTargetKey || !reflect.DeepEqual(oldGraph.Development.Executors, newGraph.Development.Executors) {
 			return false
 		}
 	}

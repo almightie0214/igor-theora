@@ -66,8 +66,9 @@ func assertAuthoringBundle(t *testing.T, owner flow.Root, b flow.GoalBundle) {
 		if task.Description == "" {
 			t.Fatal("Task content lost")
 		}
-		if task.Graph.Development.Policy.MaxRounds != defaultDevelopmentMaxRounds {
-			t.Fatalf("development round default: %d", task.Graph.Development.Policy.MaxRounds)
+		raw, err := json.Marshal(task.Graph)
+		if err != nil || strings.Contains(string(raw), "MaxRounds") {
+			t.Fatalf("obsolete round ceiling in current graph: %s %v", raw, err)
 		}
 	}
 	scope, err := owner.QueryExecutionScope(context.Background(), b.Project)

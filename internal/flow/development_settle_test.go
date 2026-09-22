@@ -20,7 +20,7 @@ func developmentSettlementBundle() GoalBundle {
 		seed.Outputs = append(seed.Outputs, developmentPort(kind, types[kind]))
 	}
 	g.Nodes, g.Edges = []Node{seed}, nil
-	g.Development = &DevelopmentGraphTemplate{Policy: DevelopmentTemplatePolicy{MaxRounds: 3}, ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *seed.Policy}}
+	g.Development = &DevelopmentGraphTemplate{ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *seed.Policy}}
 	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish, DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate} {
 		g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: stage, ExecutorKey: "opaque", Policy: *seed.Policy})
 	}

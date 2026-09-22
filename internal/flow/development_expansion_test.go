@@ -16,7 +16,6 @@ func expansionFixture(t *testing.T) DevelopmentExpansionRequest {
 		Graph: DevelopmentExpansionSnapshot{
 			ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "triage"},
 			Revision:     GraphRevision{ID: "graph", Revision: 1},
-			Template:     DevelopmentTemplatePolicy{MaxRounds: 3},
 			Nodes: []DevelopmentExpansionNode{
 				{ID: "review", Stage: DevelopmentReview, Round: 1, BranchID: "branch", State: NodeRunning, RunID: "run"},
 				{ID: "publish", Stage: DevelopmentPublish, Round: 1, BranchID: "branch", State: NodeParked, EffectState: "settled"},
@@ -97,7 +96,7 @@ func TestDevelopmentExpansionRejectsUnsafeReplacement(t *testing.T) {
 		{"operational failure", func(r *DevelopmentExpansionRequest) { r.Result.Class = "retryable_failure" }},
 		{"source effect unknown", func(r *DevelopmentExpansionRequest) { r.Result.EffectState = "unknown" }},
 		{"missing branch identity", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].BranchID = "" }},
-		{"zero round budget", func(r *DevelopmentExpansionRequest) { r.Graph.Template.MaxRounds = 0 }},
+		{"zero round", func(r *DevelopmentExpansionRequest) { r.Graph.Nodes[0].Round = 0 }},
 		{"invalid identity", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.ID = GraphID(string([]byte{0xff})) }},
 		{"revision overflow", func(r *DevelopmentExpansionRequest) { r.Graph.Revision.Revision = ^uint64(0) }},
 	}
@@ -129,15 +128,12 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 		outcome DevelopmentOutcome
 		reason  string
 	}{
-		{DevelopmentReview, DevelopmentChangesRequested, "round_exhausted"},
-		{DevelopmentGate, DevelopmentGateViolation, "round_exhausted"},
 		{DevelopmentPrepare, DevelopmentConflict, "integration_conflict"},
 		{DevelopmentReview, DevelopmentReviewPassed, "integration_readiness_required"},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.outcome), func(t *testing.T) {
 			r := expansionFixture(t)
-			r.Graph.Template.MaxRounds = 1
 			r.Graph.Nodes[0].Stage = tc.stage
 			result := developmentResult(t, tc.stage, tc.outcome)
 			r.Result.Outcome, r.Result.Outputs = result.Outcome, result.Outputs
@@ -154,6 +150,17 @@ func TestDevelopmentExpansionParkEvidence(t *testing.T) {
 				t.Fatal("lost evidence/completion")
 			}
 		})
+	}
+}
+
+func TestDevelopmentExpansionAcceptsPositiveRoundWithoutCeiling(t *testing.T) {
+	r := expansionFixture(t)
+	for i := range r.Graph.Nodes {
+		r.Graph.Nodes[i].Round = 16
+	}
+	p, err := planAcceptedDevelopmentCorrection(r)
+	if err != nil || len(p.AddNodes) == 0 || p.AddNodes[0].Round != 17 {
+		t.Fatalf("round 16 correction: %+v %v", p, err)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 func TestIntegrationBudgetReentryStartsFreshPreparation(t *testing.T) {
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo/main", 0)
-	b.Tasks[0].Graph.Development.Policy.MaxRounds = 1
 	integrationReadyBundle(t, r, b)
 	first, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "initial-prepare"})
 	if err != nil || first.Request == nil {

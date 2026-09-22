@@ -147,8 +147,8 @@ func assertOwnerGateSemanticRound(t *testing.T, r Root, q ExecutionRequest, oldG
 		t.Fatal(err)
 	}
 	graph := lineageTask(after, q.Task).Graph
-	if graph.Development.Policy != oldGraph.Development.Policy || !reflect.DeepEqual(graph.Development.ConflictRepair, oldGraph.Development.ConflictRepair) {
-		t.Fatal("operational retry changed semantic repair or budget policy")
+	if !reflect.DeepEqual(graph.Development.ConflictRepair, oldGraph.Development.ConflictRepair) {
+		t.Fatal("operational retry changed repair authority")
 	}
 	added := 0
 	for _, binding := range graph.Development.Nodes {

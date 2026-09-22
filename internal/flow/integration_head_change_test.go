@@ -11,12 +11,7 @@ import (
 
 func headChangeFixture(t *testing.T) (Root, SettleCommand, IntegrationIntent) {
 	t.Helper()
-	return headChangeRoundsFixture(t, 3)
-}
-
-func headChangeRoundsFixture(t *testing.T, rounds uint32) (Root, SettleCommand, IntegrationIntent) {
-	t.Helper()
-	r, c := integrationPublishRoundsFixture(t, rounds)
+	r, c := integrationPublishFixture(t)
 	a, err := r.AdmitIntegration(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

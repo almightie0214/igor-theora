@@ -13,17 +13,12 @@ import (
 // grants publication authority by editing lifecycle projections.
 func integrationPublishFixture(t *testing.T) (Root, AdmitIntegrationCommand) {
 	t.Helper()
-	return integrationPublishRoundsFixture(t, 3)
+	return integrationPublishBindingFixture(t, reviewFixtureBinding())
 }
 
-func integrationPublishRoundsFixture(t *testing.T, rounds uint32) (Root, AdmitIntegrationCommand) {
+func integrationPublishBindingFixture(t *testing.T, binding ReviewBinding) (Root, AdmitIntegrationCommand) {
 	t.Helper()
-	return integrationPublishBindingFixture(t, rounds, reviewFixtureBinding())
-}
-
-func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, AdmitIntegrationCommand) {
-	t.Helper()
-	r, ready := integrationReadinessFixture(t, rounds, binding)
+	r, ready := integrationReadinessFixture(t, binding)
 	ctx := context.Background()
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "publish-claim"})
 	if err != nil || claim.Request == nil {
@@ -32,11 +27,10 @@ func integrationPublishBindingFixture(t *testing.T, rounds uint32, binding Revie
 	return r, AdmitIntegrationCommand{CommandID: "intent", Request: *claim.Request, Candidate: ready.Candidate}
 }
 
-func integrationReadinessFixture(t *testing.T, rounds uint32, binding ReviewBinding) (Root, ReadyIntegrationCommand) {
+func integrationReadinessFixture(t *testing.T, binding ReviewBinding) (Root, ReadyIntegrationCommand) {
 	t.Helper()
 	r := integrationRoot(t)
 	b := integrationBundle("p", "repo/main", 0)
-	b.Tasks[0].Graph.Development.Policy.MaxRounds = rounds
 	return integrationReadinessBundleFixture(t, r, b, binding)
 }
 

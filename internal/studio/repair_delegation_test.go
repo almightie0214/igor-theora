@@ -16,7 +16,7 @@ func TestRepairDelegationNilHasCanonicalScopeEncoding(t *testing.T) {
 	if err != nil || string(raw) != want || ProcessDelegationScopeDigest(scope) != sha256.Sum256([]byte(want)) {
 		t.Fatal("nil repair changed the canonical Task scope", string(raw), err)
 	}
-	scope.Repair = &DelegatedRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", MaxRepairs: 2, Allowed: []string{"reprepare"}}
+	scope.Repair = &DelegatedRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: "authority", BudgetReference: "budget", Allowed: []string{"reprepare"}}
 	if ProcessDelegationScopeDigest(scope) == sha256.Sum256([]byte(want)) {
 		t.Fatal("repair addition did not change scope identity")
 	}
@@ -32,7 +32,7 @@ func TestRepairDelegationRequiresExplicitGrantAndRetainsPolicy(t *testing.T) {
 	if _, err = s.ValidateTaskDelegation(ctx, c.Project, caller.PolicyRevision, c.Scope); err != nil {
 		t.Fatal("Task without repairs became unavailable", err)
 	}
-	c.Scope.Repair = &DelegatedRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: caller.PolicyRevision, BudgetReference: "budget", MaxRepairs: 2, Allowed: []string{"reprepare", "original_implementer_resume"}}
+	c.Scope.Repair = &DelegatedRepairPolicy{PolicyReference: "policy", ScopeReference: "scope", AuthorityReference: caller.PolicyRevision, BudgetReference: "budget", Allowed: []string{"reprepare", "original_implementer_resume"}}
 	if _, err = s.ValidateTaskDelegation(ctx, c.Project, caller.PolicyRevision, c.Scope); !errors.Is(err, ErrDelegationUnavailable) {
 		t.Fatal("repair authority appeared without operator approval", err)
 	}

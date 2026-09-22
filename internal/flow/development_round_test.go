@@ -5,57 +5,60 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"testing"
-	"time"
 )
 
-func TestDevelopmentSettlementRoundsAndDownstreamFence(t *testing.T) {
+func TestDevelopmentSettlementContinuesBeyondFifteenCorrections(t *testing.T) {
 	b := developmentSettlementBundle()
-	b.Tasks[0].Graph.Development.Policy.MaxRounds = 2
 	downstream := validBundle().Tasks[0]
 	downstream.ID, downstream.Key = "downstream", "downstream"
 	downstream.Graph.Revision.ID = "downstream-graph"
 	b.Tasks = append(b.Tasks, downstream)
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	r, c := startDevelopmentSettlement(t, b)
-	ctx := context.Background()
-	first := settleCorrectionAssignment(t, r, c)
-	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
-	outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentChangesRequested}
-	for i, stage := range stages {
-		claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: fmt.Sprintf("round-claim-%d", i)})
-		if err != nil || claim.Request == nil || claim.Request.Node != first.Expansion.AddNodes[i].ID {
-			t.Fatalf("%s claim: %+v %v", stage, claim, err)
-		}
-		result := developmentStageResult(*claim.Request, stage, outcomes[i], fmt.Sprintf("round-result-%d", i))
-		receipt, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result))
-		if err != nil {
-			t.Fatalf("%s settle: %v", stage, err)
-		}
-		if i == 4 && (receipt.Expansion.ParkReason != "round_exhausted" || len(receipt.Expansion.AddNodes) != 0) {
-			t.Fatalf("exhaustion: %+v", receipt)
-		}
+	for correction := 1; correction <= 16; correction++ {
+		c = runDevelopmentCorrection(t, r, c, b.ID, correction)
 	}
-	assertDevelopmentExhaustion(t, r, b)
-}
-
-func assertDevelopmentExhaustion(t *testing.T, r Root, b GoalBundle) {
-	t.Helper()
 	ctx := context.Background()
-	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	current, err := r.QueryBundle(ctx, b.Project, b.ID, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "after-exhaustion"})
-	if err != nil || claim.Request != nil {
-		t.Fatalf("early downstream/publish: %+v %v", claim, err)
+	found := false
+	for _, binding := range lineageTask(current, "task-id").Graph.Development.Nodes {
+		found = found || binding.Round == 17
+	}
+	if !found {
+		t.Fatal("round 17 lineage missing")
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='task-id'").Scan(&state); err != nil || state != "parked" {
-		t.Fatalf("exhaustion task: %s %v", state, err)
+	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='task-id'").Scan(&state); err != nil || state != "active" {
+		t.Fatalf("correction task: %s %v", state, err)
 	}
 	if err := r.store.db.QueryRow("SELECT state FROM flow_tasks WHERE id='downstream'").Scan(&state); err != nil || state != "pending" {
 		t.Fatalf("downstream: %s %v", state, err)
 	}
+}
+
+func runDevelopmentCorrection(t *testing.T, r Root, source SettleCommand, goal GoalID, correction int) SettleCommand {
+	t.Helper()
+	receipt := settleCorrectionAssignment(t, r, source)
+	if receipt.Expansion.AddNodes[0].Round != uint32(correction+1) {
+		t.Fatalf("correction %d round: %+v", correction, receipt.Expansion)
+	}
+	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
+	outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentChangesRequested}
+	for i, stage := range stages {
+		id := fmt.Sprintf("correction-%d-%s", correction, stage)
+		claim, err := r.Claim(t.Context(), ClaimCommand{Project: source.Project, Goal: goal, CommandID: id + "-claim"})
+		if err != nil || claim.Request == nil || claim.Request.Node != receipt.Expansion.AddNodes[i].ID {
+			t.Fatalf("%s claim: %+v %v", id, claim, err)
+		}
+		source = developmentStageResult(*claim.Request, stage, outcomes[i], id+"-result")
+		if _, err := r.SettleDevelopment(t.Context(), source, developmentApplication(t, r, source)); err != nil {
+			t.Fatalf("%s settle: %v", id, err)
+		}
+	}
+	return source
 }
 
 func developmentStageResult(q ExecutionRequest, stage DevelopmentStage, outcome DevelopmentOutcome, id string) SettleCommand {

@@ -19,7 +19,7 @@ func TestAuthorRepairPolicyBindsCurrentIntentAndAuthority(t *testing.T) {
 	for _, task := range command.Bundle.Tasks {
 		p := task.Graph.Development.ConflictRepair
 		digest := flow.TaskIntentDigest(command.Bundle, task)
-		if p == nil || p.ScopeReference != hex.EncodeToString(digest[:]) || p.AuthorityReference != "host-authority" || p.MaxRepairs != task.Graph.Development.Policy.MaxRounds-1 {
+		if p == nil || p.ScopeReference != hex.EncodeToString(digest[:]) || p.AuthorityReference != "host-authority" || p.BudgetReference != "conflict-repairs:"+hex.EncodeToString(digest[:]) {
 			t.Fatal("unbound repair policy", p)
 		}
 		if !reflect.DeepEqual(p.Allowed, []flow.ConflictRepairAction{flow.ConflictOriginalImplementer, flow.ConflictReprepare}) {

@@ -9,11 +9,8 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 		nodes[node.ID] = node
 	}
 	source := nodes[m.Source.Node]
-	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(c.Digest[:]), Source: source.ID, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "conflict_repaired"}
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(c.Digest[:]), Source: source.ID, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "conflict_repaired"}
 	if c.Action != ConflictReprepare {
-		if source.Round >= s.Template.MaxRounds {
-			return b, p, ErrConflictRepair
-		}
 		p.Triage = NodeID(p.Identity + "/triage")
 		p.CompletionNodes = sortValues(s.CompletionNodes)
 		next, err := buildDevelopmentRevision(b, g, c.Task, DevelopmentExpansionApplication{Plan: p}, &m)

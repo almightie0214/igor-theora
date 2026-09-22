@@ -13,7 +13,6 @@ import (
 type DelegatedRepairPolicy struct {
 	PrerequisiteRecovery                                                 bool `json:",omitempty"`
 	PolicyReference, ScopeReference, AuthorityReference, BudgetReference string
-	MaxRepairs                                                           uint32
 	Allowed                                                              []string
 }
 
@@ -35,7 +34,7 @@ func validateDelegatedRepair(p *DelegatedRepairPolicy) error {
 			return ErrConflict
 		}
 	}
-	if p.MaxRepairs == 0 || len(p.Allowed) == 0 {
+	if len(p.Allowed) == 0 {
 		return ErrConflict
 	}
 	seen := map[string]bool{}
