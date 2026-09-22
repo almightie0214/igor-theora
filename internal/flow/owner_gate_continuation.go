@@ -329,7 +329,7 @@ func planOwnerGateContinuation(b GoalBundle, g ExecutionGraph, s DevelopmentExpa
 	if err != nil {
 		return b, p, err
 	}
-	p.AddNodes, p.AddEdges, err = ownerGateAttemptNodes(p.Identity, binding)
+	p.AddNodes, p.AddEdges, err = developmentOperationalAttempt(p.Identity, binding.Round, binding.BranchID)
 	if err != nil {
 		return b, p, err
 	}
@@ -368,26 +368,6 @@ func ownerGateReplacements(s DevelopmentExpansionSnapshot, source DevelopmentNod
 		return nil, ErrResumeDenied
 	}
 	return out, nil
-}
-
-func ownerGateAttemptNodes(identity string, source DevelopmentNodeBinding) ([]DevelopmentExpansionNode, []Edge, error) {
-	stages, outcomes, err := developmentWorkflowPath(DevelopmentPrepare)
-	if err != nil {
-		return nil, nil, err
-	}
-	var nodes []DevelopmentExpansionNode
-	var edges []Edge
-	for i, stage := range stages {
-		n := DevelopmentExpansionNode{ID: NodeID(identity + "/" + string(stage)), Stage: stage, Round: source.Round, BranchID: source.BranchID, State: NodePending, EffectState: "settled"}
-		if i == len(stages)-1 {
-			n.State = NodeParked
-		}
-		if i > 0 {
-			edges = append(edges, Edge{From: nodes[i-1].ID, To: n.ID, Kind: OnOutcome, Outcome: string(outcomes[i-1])})
-		}
-		nodes = append(nodes, n)
-	}
-	return nodes, edges, nil
 }
 
 // Reuse every external prerequisite of the actual source path. The predecessor

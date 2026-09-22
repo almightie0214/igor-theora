@@ -24,7 +24,7 @@ func conflictReentryFixture(t *testing.T) (Root, ReenterIntegrationCommand, Node
 		t.Fatal(claim, err)
 	}
 	binding, _ := developmentBinding(lineageTask(mustQueryBundle(t, r, command.Project, source.Goal), source.Task).Graph, claim.Request.Node)
-	if binding.Stage != DevelopmentPrepare || binding.Round != 2 {
+	if binding.Stage != DevelopmentPrepare || binding.Round != 1 {
 		t.Fatal(binding)
 	}
 	return r, parkAndReleasePrepare(t, r, *claim.Request, "prepare-budget"), items[0].Analysis.Node
@@ -53,9 +53,9 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	assertConflictReentryTopology(t, r, out.Prepare, analysis, 3)
+	assertConflictReentryTopology(t, r, out.Prepare, analysis, 1)
 	claim, err := r.Claim(context.Background(), ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "reentry-prepare"})
-	if err != nil || claim.Request == nil || claim.Request.Node != out.Prepare || claim.Request.Integration.Round != 3 {
+	if err != nil || claim.Request == nil || claim.Request.Node != out.Prepare || claim.Request.Integration.Round != 1 {
 		t.Fatal(claim, err)
 	}
 	// The prerequisite must survive more than one approved budget reentry.
@@ -70,7 +70,7 @@ func TestIntegrationConflictReprepareBudgetReentry(t *testing.T) {
 func TestConflictRepairBindingsIgnoreSameRoundSiblingReview(t *testing.T) {
 	g := integrationBundle("p", "repo/main", 0).Tasks[0].Graph
 	appendSameRoundIntegrationAttempt(&g, "stale", 1)
-	nodes, edges, err := developmentRound("fresh", DevelopmentExpansionNode{Round: 1, BranchID: "main"}, DevelopmentPrepare)
+	nodes, edges, err := developmentOperationalAttempt("fresh", 1, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentr
 	producers := make(map[string]string)
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {
 		claim, err := r.Claim(context.Background(), ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "fresh-" + string(stage)})
-		if err != nil || claim.Request == nil || claim.Request.Integration.Round != 4 {
+		if err != nil || claim.Request == nil || claim.Request.Integration.Round != 1 {
 			t.Fatal(claim, err)
 		}
 		q := *claim.Request
@@ -109,7 +109,7 @@ func finishConflictReentryReview(t *testing.T, r Root, reentry IntegrationReentr
 			t.Fatal(err)
 		}
 	}
-	assertConflictReentryTopology(t, r, reentry.Prepare, analysis, 4)
+	assertConflictReentryTopology(t, r, reentry.Prepare, analysis, 1)
 }
 
 func assertConflictReentryTopology(t *testing.T, r Root, prepare, analysis NodeID, round uint32) {

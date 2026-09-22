@@ -22,13 +22,9 @@ type IntegrationHeadChangeEvidence struct {
 }
 
 func planIntegrationHeadChange(r DevelopmentExpansionRequest, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
-	if source.Round >= r.Graph.Template.MaxRounds {
-		p.TaskState, p.ParkReason = TaskParked, "round_exhausted"
-		return p, nil
-	}
 	// Reuse the template chain without a Fix: C has not changed. The old Publish
 	// stays historical succeeded, but ceases to be a completion leaf.
-	nodes, edges, err := developmentRound(p.Identity, source, DevelopmentPrepare)
+	nodes, edges, err := developmentOperationalAttempt(p.Identity, source.Round, source.BranchID)
 	if err != nil {
 		return DevelopmentExpansionPlan{}, err
 	}

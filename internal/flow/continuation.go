@@ -14,7 +14,7 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 	var run string
 	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision<=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&run, &data)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return loadIntegrationReentryLineage(ctx, tx, q)
 	}
 	if err != nil {
 		return err
@@ -50,6 +50,26 @@ func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) erro
 		return err
 	}
 	q.BudgetReference = receipt.BudgetReference
+	return nil
+}
+
+func loadIntegrationReentryLineage(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='integration_reentry' ORDER BY sequence DESC LIMIT 1`, q.Project, q.Node).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var lineage integrationReentryLineage
+	if err = json.Unmarshal(data, &lineage); err != nil {
+		return err
+	}
+	if lineage.Kind != "integration_reentry" || blank(lineage.SourceRun) || !validIntegrationKey(lineage.BudgetReference) {
+		return &IntegrityError{q.Node, "invalid integration reentry lineage"}
+	}
+	q.ContinuationRun, q.BudgetReference = lineage.SourceRun, lineage.BudgetReference
 	return nil
 }
 

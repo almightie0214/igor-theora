@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-func TestIntegrationHeadChangeExhaustionNeverCompletesTask(t *testing.T) {
+func TestIntegrationHeadChangeAtRoundLimitStartsFreshAttempt(t *testing.T) {
 	r, c, i := headChangeRoundsFixture(t, 1)
 	ctx := context.Background()
 	p, err := r.PlanDevelopment(ctx, c)
-	if err != nil || p.ParkReason != "round_exhausted" || len(p.AddNodes) != 0 {
+	if err != nil || p.TaskState != TaskActive || len(p.AddNodes) != 4 {
 		t.Fatal(p, err)
 	}
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{Plan: p}); err != nil {
@@ -22,7 +22,10 @@ func TestIntegrationHeadChangeExhaustionNeverCompletesTask(t *testing.T) {
 	if _, err = r.SettleDevelopment(ctx, c, DevelopmentExpansionApplication{}); err != nil {
 		t.Fatal(err)
 	}
-	assertDevelopmentExhaustion(t, r, GoalBundle{Project: c.Project, ID: i.Request.Goal})
+	queue, err := r.QueryIntegrationQueue(ctx, i.Candidate.IntegrationGitTargetKey)
+	if err != nil || len(queue) != 2 || queue[1].Round != 1 {
+		t.Fatal(queue, err)
+	}
 }
 
 func TestIntegrationHeadChangeReceiptFailureRollsBackAllWrites(t *testing.T) {

@@ -10,10 +10,10 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 	}
 	source := nodes[m.Source.Node]
 	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(c.Digest[:]), Source: source.ID, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, Template: s.Template, SnapshotDigest: developmentSnapshotDigest(s), TaskState: TaskActive, ReplaceReason: "conflict_repaired"}
-	if source.Round >= s.Template.MaxRounds {
-		return b, p, ErrConflictRepair
-	}
 	if c.Action != ConflictReprepare {
+		if source.Round >= s.Template.MaxRounds {
+			return b, p, ErrConflictRepair
+		}
 		p.Triage = NodeID(p.Identity + "/triage")
 		p.CompletionNodes = sortValues(s.CompletionNodes)
 		next, err := buildDevelopmentRevision(b, g, c.Task, DevelopmentExpansionApplication{Plan: p}, &m)
@@ -24,7 +24,7 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 		return b, p, err
 	}
 	p.ReplaceNodes = replaced
-	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, DevelopmentPrepare)
+	p.AddNodes, p.AddEdges, err = developmentOperationalAttempt(p.Identity, source.Round, source.BranchID)
 	if err != nil {
 		return b, p, err
 	}

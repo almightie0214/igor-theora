@@ -197,6 +197,14 @@ func developmentSnapshotDigest(g DevelopmentExpansionSnapshot) [32]byte {
 }
 
 func developmentRound(identity string, source DevelopmentExpansionNode, start DevelopmentStage) ([]DevelopmentExpansionNode, []Edge, error) {
+	return developmentAttemptNodes(identity, source.Round+1, source.BranchID, start)
+}
+
+func developmentOperationalAttempt(identity string, round uint32, branchID string) ([]DevelopmentExpansionNode, []Edge, error) {
+	return developmentAttemptNodes(identity, round, branchID, DevelopmentPrepare)
+}
+
+func developmentAttemptNodes(identity string, round uint32, branchID string, start DevelopmentStage) ([]DevelopmentExpansionNode, []Edge, error) {
 	stages, outcomes, err := developmentWorkflowPath(start)
 	if err != nil {
 		return nil, nil, err
@@ -205,7 +213,7 @@ func developmentRound(identity string, source DevelopmentExpansionNode, start De
 	edges := make([]Edge, 0, len(stages)-1)
 	for i, stage := range stages {
 		id := NodeID(identity + "/" + string(stage))
-		node := DevelopmentExpansionNode{ID: id, Stage: stage, Round: source.Round + 1, BranchID: source.BranchID, State: NodePending, EffectState: "settled"}
+		node := DevelopmentExpansionNode{ID: id, Stage: stage, Round: round, BranchID: branchID, State: NodePending, EffectState: "settled"}
 		if i == len(stages)-1 {
 			node.State = NodeParked
 		}

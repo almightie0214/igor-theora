@@ -20,7 +20,7 @@ func TestInvestigationConflictReprepareApplyReplayUsesCommonReceipt(t *testing.T
 	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
 		t.Fatal("conflict workflow revision", after.Tasks[0].Graph.Revision, err)
 	}
-	assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentPrepare)
+	assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentPrepare, 1)
 	// External owner proof is intentionally excluded from the durable command
 	// digest. Fresh application authenticated it above; receipt recovery must not
 	// turn later mutable owner observations into a new effect or block replay.
@@ -62,7 +62,7 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+2 {
 		t.Fatal(after.Tasks[0].Graph.Revision, err)
 	}
-	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix)
+	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix, 2)
 	assertCommonConflictFixAssignment(t, after.Tasks[0].Graph, fix, command)
 	assertNoLegacyConflictRepairProgress(t, r)
 }
@@ -353,12 +353,12 @@ func acceptCommonConflictAnalysis(t *testing.T, r Root, b GoalBundle, source Inv
 	return command
 }
 
-func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage) Node {
+func assertCommonConflictStages(t *testing.T, g ExecutionGraph, first DevelopmentStage, round uint32) Node {
 	t.Helper()
 	var firstNode Node
 	found := false
 	for _, binding := range g.Development.Nodes {
-		if binding.Retired || binding.Round != 2 {
+		if binding.Retired || binding.Round != round {
 			continue
 		}
 		if binding.Stage == first {
