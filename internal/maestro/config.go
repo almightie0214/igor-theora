@@ -9,17 +9,24 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
-// Config contains fixed absolute paths needed to start the supervisor.
+const DefaultPeerRequestTimeout = 30 * time.Second
+
+// Config contains fixed process paths and the private peer request budget.
 type Config struct {
-	BridgeBin string
-	DataDir   string
-	API       *APIConfig
+	BridgeBin          string
+	DataDir            string
+	API                *APIConfig
+	PeerRequestTimeout time.Duration
 }
 
 // ResolveConfig fixes and validates process paths before supervisor startup.
-func ResolveConfig(bridgeBin, dataDir string) (Config, error) {
+func ResolveConfig(bridgeBin, dataDir string, peerRequestTimeout time.Duration) (Config, error) {
+	if peerRequestTimeout <= 0 {
+		return Config{}, errors.New("peer request timeout must be positive")
+	}
 	executable := ""
 	if bridgeBin == "" {
 		var err error
@@ -36,7 +43,7 @@ func ResolveConfig(bridgeBin, dataDir string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{BridgeBin: resolvedBridge, DataDir: resolvedData}, nil
+	return Config{BridgeBin: resolvedBridge, DataDir: resolvedData, PeerRequestTimeout: peerRequestTimeout}, nil
 }
 
 func resolveBridgePath(bridgeBin, executable string) (string, error) {

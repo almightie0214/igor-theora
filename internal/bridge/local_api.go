@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -184,7 +185,7 @@ func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route lo
 		http.Error(w, "Project denied", 403)
 		return
 	}
-	out, err := route.execute(r.Context(), raw)
+	out, err := executeLocalCommand(w, r, route, raw)
 	if route.mutation && h.changed != nil {
 		h.changed()
 	}
@@ -194,6 +195,25 @@ func (h *LocalAPI) serveCommand(w http.ResponseWriter, r *http.Request, route lo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// Authentication, route and Project validation precede this call. The private
+// peer's total request timeout governs owner work; retain the server's write
+// budget for sending the response after that work finishes.
+func executeLocalCommand(w http.ResponseWriter, r *http.Request, route localRoute, raw []byte) (out any, err error) {
+	if !strings.HasPrefix(r.URL.Path, "/internal/maestro/") {
+		return route.execute(r.Context(), raw)
+	}
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return nil, err
+	}
+	defer func() {
+		if restoreErr := controller.SetWriteDeadline(time.Now().Add(localAPIWriteTimeout)); restoreErr != nil && !errors.Is(restoreErr, http.ErrNotSupported) {
+			err = errors.Join(err, restoreErr)
+		}
+	}()
+	return route.execute(r.Context(), raw)
 }
 
 var errLocalJSON = errors.New("invalid command JSON")

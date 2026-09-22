@@ -32,6 +32,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 	flags.SetOutput(io.Discard)
 	bridgeBin := flags.String("bridge-bin", "", "exact Bridge binary path")
 	dataDir := flags.String("data-dir", "", "Bridge data directory")
+	peerTimeout := flags.Duration("peer-request-timeout", maestro.DefaultPeerRequestTimeout, "total private Flow peer request timeout")
 	api := bindAPIOptions(flags)
 	if err := flags.Parse(arguments); err != nil {
 		logFailure(logger, "maestro_invocation_failed", "parse arguments", "invalid_argument", err)
@@ -49,7 +50,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 		logFailure(logger, "maestro_invocation_failed", "validate arguments", "invalid_argument", errEmptyDataDirectory)
 		return 2
 	}
-	config, err := maestro.ResolveConfig(*bridgeBin, *dataDir)
+	config, err := maestro.ResolveConfig(*bridgeBin, *dataDir, *peerTimeout)
 	if err != nil {
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2

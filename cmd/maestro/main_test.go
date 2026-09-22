@@ -18,6 +18,18 @@ func TestRunRejectsUnknownArgumentWithJSONDiagnostic(t *testing.T) {
 	assertLogRecord(t, stderr.Bytes(), "maestro", "maestro_invocation_failed")
 }
 
+func TestRunRejectsInvalidPeerRequestTimeout(t *testing.T) {
+	for _, value := range []string{"0s", "-1s", "invalid"} {
+		var stderr bytes.Buffer
+		if exit := run([]string{"--peer-request-timeout", value}, &stderr); exit != 2 {
+			t.Fatalf("timeout %s: exit = %d", value, exit)
+		}
+		if !bytes.Contains(stderr.Bytes(), []byte("timeout")) {
+			t.Fatalf("missing timeout diagnostic: %s", stderr.String())
+		}
+	}
+}
+
 func TestRunRejectsExplicitEmptyBridgeBinary(t *testing.T) {
 	var stderr bytes.Buffer
 	if exit := run([]string{"--bridge-bin", ""}, &stderr); exit != 2 {

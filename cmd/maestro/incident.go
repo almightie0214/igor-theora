@@ -28,7 +28,7 @@ func startIncidentPeer(ctx context.Context, c *maestro.Config, logger *slog.Logg
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := store.Incidents.RunProcessPeer(ctx, reader, logger); err != nil && ctx.Err() == nil {
+		if err := store.Incidents.RunProcessPeer(ctx, reader, logger, c.PeerRequestTimeout); err != nil && ctx.Err() == nil {
 			logger.Error("Maestro conflict peer stopped", "event", "maestro_peer_failed", "error", err.Error())
 		}
 	}()

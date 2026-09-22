@@ -9,20 +9,21 @@ import (
 	"sync"
 	"testing"
 
-	maestro "github.com/almightie0214/igor-theora/internal/maestro/incident"
+	"github.com/almightie0214/igor-theora/internal/maestro"
+	"github.com/almightie0214/igor-theora/internal/maestro/incident"
 )
 
-func startProductMaestroPeer(t *testing.T, session []byte, observed ...io.Writer) *maestro.ConflictIncidents {
+func startProductMaestroPeer(t *testing.T, session []byte, observed ...io.Writer) *incident.ConflictIncidents {
 	t.Helper()
 	incidents, stop := startProductMaestroPeerAt(t, session, t.TempDir(), observed...)
 	t.Cleanup(stop)
 	return incidents
 }
 
-func startProductMaestroPeerAt(t *testing.T, session []byte, directory string, observed ...io.Writer) (*maestro.ConflictIncidents, func()) {
+func startProductMaestroPeerAt(t *testing.T, session []byte, directory string, observed ...io.Writer) (*incident.ConflictIncidents, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	store, err := maestro.OpenProcessStore(ctx, directory)
+	store, err := incident.OpenProcessStore(ctx, directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,7 @@ func startProductMaestroPeerAt(t *testing.T, session []byte, directory string, o
 		logOutput = observed[0]
 	}
 	go func() {
-		done <- store.Incidents.RunProcessPeer(ctx, reader, slog.New(slog.NewTextHandler(logOutput, nil)))
+		done <- store.Incidents.RunProcessPeer(ctx, reader, slog.New(slog.NewTextHandler(logOutput, nil)), maestro.DefaultPeerRequestTimeout)
 	}()
 	if _, err = writer.Write(session); err != nil {
 		t.Fatal(err)
