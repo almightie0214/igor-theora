@@ -12,8 +12,8 @@ export async function testRunBrowser(evaluate, command) {
     window.detailCalls = [];
     window.detailOwnerState = {old:'retained',new:'retained'};
     const operation = Run => ({ID:'shared-very-long-operation-identity',Kind:'process',State:'unknown',Resource:'resource:0123456789abcdef0123456789abcdef',Evidence:'operation:fedcba9876543210',OwnerState:window.detailOwnerState[Run],RequiredConfirmation:'exact_owner_receipt',AllowedActions:['read_preserved_evidence','run_non_conflicting_work']});
-    const run = (Run, Ordinal) => ({ Run, Ordinal, Task: 't', Node: 'review', Graph: 'eg', Revision: 1, State: 'succeeded' });
-    const runs = [run('old',1), run('new',2)];
+    const run = (Run, AttemptReference, AttemptState) => ({ Run, Ordinal: 1, Round: 3, AttemptReference, AttemptState, Task: 't', Node: 'review', Graph: 'eg', Revision: 1, State: 'succeeded' });
+    const runs = [run('old','workflow-attempt:a1a1','historical'), run('new','workflow-attempt:b2b2','current')];
     const bundle = { Project: 'p', ID: 'g', Key: 'goal', Objective: 'Run history fixture', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Key: 'task', Objective: 'Review task', Graph: { Nodes: [{ ID: 'review', Key: 'Review' }] } }], Edges: [] };
     bundle.Tasks.push({ ID: 'other', Key: 'other', Objective: 'Other task', Graph: { Nodes: [{ ID: 'other-node', Key: 'Other' }] } });
     bundle.Tasks[0].Description = '설계 목적: 실행 이력과 검토 결과를 확인합니다.\\n입력: <script>설계 원문</script>\\n완료 조건: 현재 실행과 과거 실행의 로그를 구별합니다.';
@@ -21,7 +21,7 @@ export async function testRunBrowser(evaluate, command) {
       detailCalls.push([route,q]);
       if (route === '/api/flow/tasks/query') return { Project: 'p', Goals: [{ Bundle: bundle, State: 'active', Tasks: { t: 'succeeded' } }] };
       if (route === '/api/flow/runtime/query') return { Snapshot: { Bundle: bundle }, Frontier: { Nodes: {} }, Nodes: {} };
-	  if (route === '/api/execution/query') return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs.map(r => ({...r,Operations:[operation(r.Run)]})), Runtime: { Snapshot: { Bundle: bundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } }, Briefings: [{Task:'t',Run:'new',AgentRun:'agent-new',State:'parked',Work:{Goal:'Run history fixture',Task:'Review task',Stage:'review',Completion:['reviewed'],Inputs:[]},Progress:{ModelClaims:['review finished'],Verified:[],Remaining:['confirm evidence']},Workspace:{State:'observed_non_atomic',Allocation:'allocation:abc',BaseCommit:'a'.repeat(40),HeadCommit:'b'.repeat(40),Dirty:true},Budget:{InputTokens:10,OutputTokens:2,ReasoningTokens:null,CostMicros:null,UnknownUsage:1,Input:{Unknown:true},Output:{Unknown:false}},Interruptions:[{Cause:'effect_unknown',Title:'실행 효과 확인 필요',Detail:'정확한 receipt를 확인하세요.',Impact:'repository',Owner:'studio_effect_owner',NextAction:'confirm_exact_effect_receipt',Wake:{Condition:'exact receipt arrives'},Reported:{Reason:'worker report',NextAction:'inspect'}}],Recovery:{Status:'ok',Linked:true,Total:1,Runs:[{Identity:'investigation/original',Source:'original',AnalysisNode:'analysis-node',State:'investigating',DecisionState:'applied',DecisionAction:'user_decision',DecisionReason:'승인된 근거가 부족합니다.'}]},Sources:[{Owner:'flow',Status:'ok',ObservedAt:'2026-09-16T00:00:00Z',Revision:[1,2,3]},{Owner:'crew',Status:'query_failed',ObservedAt:'2026-09-16T00:00:01Z',Revision:[4,5,6],Stale:true,Retryable:true}],Revalidation:{ExecutionAuthority:false}}] };
+	  if (route === '/api/execution/query') return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs.map(r => ({...r,Operations:[operation(r.Run)]})), Runtime: { Snapshot: { Bundle: bundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } }, Briefings: [{Task:'t',Run:'new',AgentRun:'agent-new',Round:3,AttemptReference:'workflow-attempt:b2b2',AttemptState:'current',NodeRetry:1,State:'parked',Work:{Goal:'Run history fixture',Task:'Review task',Stage:'review',Completion:['reviewed'],Inputs:[]},Progress:{ModelClaims:['review finished'],Verified:[],Remaining:['confirm evidence']},Workspace:{State:'observed_non_atomic',Allocation:'allocation:abc',BaseCommit:'a'.repeat(40),HeadCommit:'b'.repeat(40),Dirty:true},Budget:{InputTokens:10,OutputTokens:2,ReasoningTokens:null,CostMicros:null,UnknownUsage:1,Input:{Unknown:true},Output:{Unknown:false}},Interruptions:[{Cause:'effect_unknown',Title:'실행 효과 확인 필요',Detail:'정확한 receipt를 확인하세요.',Impact:'repository',Owner:'studio_effect_owner',NextAction:'confirm_exact_effect_receipt',Wake:{Condition:'exact receipt arrives'},Reported:{Reason:'worker report',NextAction:'inspect'}}],Recovery:{Status:'ok',Linked:true,Total:1,Runs:[{Identity:'investigation/original',Source:'original',AnalysisNode:'analysis-node',State:'investigating',DecisionState:'applied',DecisionAction:'user_decision',DecisionReason:'승인된 근거가 부족합니다.'}]},Sources:[{Owner:'flow',Status:'ok',ObservedAt:'2026-09-16T00:00:00Z',Revision:[1,2,3]},{Owner:'crew',Status:'query_failed',ObservedAt:'2026-09-16T00:00:01Z',Revision:[4,5,6],Stale:true,Retryable:true}],Revalidation:{ExecutionAuthority:false}}] };
       if (route === '/api/run/query') return { Project: 'p', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 3, Artifacts: [{ Binding: { ID: 'findings-'+q.Run, Type: 'flow.development.review_result', ProducerRun: q.Run }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '<img src=x onerror=alert(1)>', Path: 'web/example.js', StartLine: 2, EndLine: 3, Detail: 'Fix the missing result' }], Commit: 'M-'+q.Run } }] };
       if (route === '/api/run/logs/query') return {Pages:q.Sources.map(source=>({Manifest:{ID:source.Agent,NodeRun:source.Run,Goal:'g',Task:'t',Node:'review'},Executor:'reviewer',Next:1,More:false,Refreshed:source.Refresh.length,Events:source.After?[]:[{Sequence:1,Run:source.Agent,Reference:'dispatch/dispatch-'+source.Run+'/response'}],Logs:[{Run:source.Agent,Dispatch:'dispatch-'+source.Run,Response:true,NoDispatch:window.detailNoDispatch||false,Result:window.detailNoDispatch?null:{invocation:source.Run},Events:[{id:'event-old',kind:'content',content:{role:'assistant',text:'<script>private HTML is text</script>'}}]}]}))};
       if (route === '/api/run/messages/submit') {
@@ -61,9 +61,11 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-work-log]").hidden'), true);
   assert.match(await evaluate('document.querySelector("[data-specification]").textContent'), /설계 목적:.*실행 이력/s);
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
-  await evaluate('document.querySelector("[data-run]").value="attempt:1"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
+  await evaluate('document.querySelector("[data-run]").value="attempt:workflow-attempt:a1a1"; document.querySelector("[data-run]").dispatchEvent(new Event("change"))');
   await wait('document.querySelector("[data-operations]")?.textContent.includes("보호 중인 작업과 자원")');
   assert.match(await evaluate('document.querySelector("[data-operations]").textContent'), /보호 중인 작업과 자원.*exact_owner_receipt.*run_non_conflicting_work/s);
+  assert.match(await evaluate('document.querySelector("[data-operations]").textContent'), /workflow-attempt:a1a1.*과거/s);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-operations]").textContent'), /workflow-attempt:b2b2/);
   assert.equal(await evaluate('document.querySelector("[data-operation-status]")?.getAttribute("aria-live")'), 'polite');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-operation-status]").textContent'), /해제/);
   await evaluate('document.querySelector("#run-tab-1").click()');
@@ -72,7 +74,7 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('var h=document.querySelector(".task-detail-title").getBoundingClientRect(), c=document.querySelector("[data-close-detail]").getBoundingClientRect(); Math.abs(h.top-c.top)<16'), true);
   const desktopShot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
   await writeFile(path.join(process.env.TASK_TMP, 'task-detail-desktop.png'), Buffer.from(desktopShot.data, 'base64'));
-  assert.match(await evaluate('document.querySelector("[data-run]").selectedOptions[0].textContent'), /1번째 시도/);
+  assert.match(await evaluate('document.querySelector("[data-run]").selectedOptions[0].textContent'), /라운드 3.*workflow-attempt:a1a1.*과거/);
   assert.equal(await evaluate('document.querySelector("[data-panel] script")'), null);
   assert.equal(await evaluate('document.querySelector("[data-results], [data-notes], [data-run-identity], [data-refresh-runs], .progress-log > details")'), null);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-work-log]").innerText'), /모델 호출 기록|응답·출력 읽기|실행 결과·검토|에이전트에게 메모|보고 있는 기록|새 기록 확인|자동 따라가기/);
@@ -84,18 +86,19 @@ export async function testRunBrowser(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
 	assert.equal(await evaluate('document.querySelector(".operation-card")?.scrollWidth <= document.querySelector(".operation-card")?.clientWidth'), true);
-	await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:2"; select.dispatchEvent(new Event("change"))');
+	await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:workflow-attempt:b2b2"; select.dispatchEvent(new Event("change"))');
 	await wait('!!document.querySelector(".execution-briefing")');
+	assert.match(await evaluate('document.querySelector(".execution-briefing").textContent'), /semantic round.*3.*workflow attempt.*workflow-attempt:b2b2.*현재.*node retry.*1/s);
 	assert.equal(await evaluate('document.querySelector(".execution-briefing")?.scrollWidth <= document.querySelector(".execution-briefing")?.clientWidth'), true);
 	await evaluate('document.querySelector("#run-tab-1").click(); document.querySelector(".execution-briefing .result-card").scrollIntoView({block:"center"})');
 	const investigationNarrow = await command('Page.captureScreenshot', { captureBeyondViewport: true });
 	await writeFile(path.join(process.env.TASK_TMP, 'investigation-320.png'), Buffer.from(investigationNarrow.data, 'base64'));
-	await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:1"; select.dispatchEvent(new Event("change"))');
+	await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:workflow-attempt:a1a1"; select.dispatchEvent(new Event("change"))');
   await evaluate('window.detailOwnerState.old="active_execution"; document.querySelector("#run-tab-1").click()');
   await wait('document.querySelector("[data-operation-status]")?.textContent.includes("retained에서 active_execution")');
   await evaluate('document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-run]")?.options.length === 3 && !document.querySelector("[data-run]").disabled');
-  assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'attempt:1');
+  assert.equal(await evaluate('document.querySelector("[data-run]").value'), 'attempt:workflow-attempt:a1a1');
   assert.equal(await evaluate('detailCalls.every(([r])=>r.endsWith("/query"))'), true);
   assert.equal(await evaluate('["/api/execution/query", "/api/run/logs/query"].every(route => detailCalls.some(([r]) => r === route))'), true);
   assert.equal(await evaluate('detailCalls.some(([r]) => r === "/api/run/checkpoints/query" || r.includes("/messages/"))'), false);

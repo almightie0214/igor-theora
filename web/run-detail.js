@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { RunDetailController } from './run-detail-model.js';
+import { RunDetailController, workflowAttemptLabel } from './run-detail-model.js';
 import { renderBriefing, renderOperations, text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
@@ -78,10 +78,10 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-execution-wake-retry]').disabled = model.wakeBusy;
     find('[data-execution-wake-status]').textContent = model.wakeMessage || (model.wakePending ? '이전 실행 요청의 응답을 확인해야 합니다.' : '실행 요청은 현재 승인 범위와 일시정지 상태를 따릅니다.');
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
-    options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [`attempt:${attempt}`, `${attempt}번째 시도`])], model.selected);
+	options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [attempt.Key, workflowAttemptLabel(attempt)])], model.selected);
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
-	  const operations = model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal })));
-	const visibleRuns = new Set(model.runs.filter(run => model.selected === ALL_RUNS || model.selected === `attempt:${run.Ordinal}`).map(run => run.Run));
+	const operations = model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState })));
+	const visibleRuns = new Set(model.runs.filter(run => model.matches(run)).map(run => run.Run));
 	const briefings = (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run)));
 	const nextBriefingKey = JSON.stringify(briefings);
 	if (nextBriefingKey !== briefingKey) {
@@ -132,11 +132,11 @@ function operationTransition(previous, current) {
   const after = new Map(current.map(operation => [key(operation), operation]));
   for (const operation of current) {
     const old = before.get(key(operation));
-    const label = `${operation.Ordinal}번째 시도 ${operation.ID}`;
+    const label = `${operation.AttemptReference || operation.Run} · 노드 재시도 ${operation.Ordinal} · ${operation.ID}`;
     if (!old) return `${label} 보호가 추가되었습니다.`;
     if (old.OwnerState !== operation.OwnerState) return `${label} owner가 ${old.OwnerState}에서 ${operation.OwnerState}(으)로 바뀌었습니다.`;
     if (old.State !== operation.State) return `${label} 상태가 ${old.State}에서 ${operation.State}(으)로 바뀌었습니다.`;
   }
-  for (const operation of previous) if (!after.has(key(operation))) return `${operation.Ordinal}번째 시도 ${operation.ID} 보호가 해제되었습니다.`;
+  for (const operation of previous) if (!after.has(key(operation))) return `${operation.AttemptReference || operation.Run} · 노드 재시도 ${operation.Ordinal} · ${operation.ID} 보호가 해제되었습니다.`;
   return '';
 }

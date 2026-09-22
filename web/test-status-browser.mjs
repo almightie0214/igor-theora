@@ -26,8 +26,8 @@ export async function testStatusBrowser(evaluate, command, scratch) {
       const reason = codes[statusScenario], wait = ['resource','pause','dependency'].includes(statusScenario);
       const state = wait ? 'active' : 'parked';
       const result = {Class:statusScenario === 'budget' ? reason : ['auth','laterauth'].includes(statusScenario) ? 'effect_unknown' : 'parked',Reason:reason,EffectState:['auth','laterauth'].includes(statusScenario) ? 'unknown':'settled'};
-      const run = {Run:'current',Task:'t',Node:'n',Graph:'exec',Revision:1,Ordinal:2,State:wait?'running':'suspended',SlotState:['auth','laterauth'].includes(statusScenario)?'quarantined':'',Result:wait?null:result};
-      const old = {...run,Run:'old',Ordinal:1,State:'suspended',SlotState:'',Result:{Class:'parked',Reason:'context_capacity_exceeded',EffectState:'settled'}};
+      const run = {Run:'current',Task:'t',Node:'n',Graph:'exec',Revision:1,Ordinal:1,Round:1,AttemptReference:'workflow-attempt:status-current',AttemptState:'current',State:wait?'running':'suspended',SlotState:['auth','laterauth'].includes(statusScenario)?'quarantined':'',Result:wait?null:result};
+      const old = {...run,Run:'old',AttemptReference:'workflow-attempt:status-old',AttemptState:'historical',State:'suspended',SlotState:'',Result:{Class:'parked',Reason:'context_capacity_exceeded',EffectState:'settled'}};
 		const titles = {budget:'예산 소진',context:'컨텍스트 한도 초과',auth:'계정 인증 필요',laterauth:'계정 인증 필요',preauth:'계정 인증 필요',admission:'실행 조건 확인 필요',gate:'검증 수정 필요',integration:'게시 결과 확인 필요',resource:'자원 대기',pause:'사용자 일시정지',dependency:'선행 대기'};
 		const surfaces = {auth:'accounts',laterauth:'accounts',preauth:'accounts',context:'roles',budget:'execution',admission:'execution',gate:'run',integration:'run',pause:'scope'};
 		const details = {budget:'실행 설정과 승인된 reserve를 확인하세요.',context:'모델·컨텍스트 설정을 확인하세요.',auth:'계정 인증과 미확정 효과를 확인 전 재실행하지 마세요.',laterauth:'계정 인증과 미확정 효과를 확인 전 재실행하지 마세요.',preauth:'계정 인증을 확인하세요.',admission:'실행 설정을 확인하세요.',gate:'개발 세션의 검증 보고서를 확인하세요.',integration:'개발 세션에서 대상 ref를 확인하고 다시 게시하지 마세요.',resource:'Flow가 자원 해제를 기다립니다.',pause:'승인 범위에서 재개하며 진행 중인 실행은 즉시 취소되지 않습니다.',dependency:'선행 accepted result를 기다립니다.'};
@@ -62,8 +62,8 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     if (scenario === 'auth') assert.match(current,/재실행하지/);
     await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
     await evaluate('document.querySelector("#run-tab-1").click()');
-    await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:1"; select.dispatchEvent(new Event("change"))');
-    await wait('document.querySelector("[data-run]").selectedOptions[0].textContent.includes("번째 시도")');
+    await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:workflow-attempt:status-old"; select.dispatchEvent(new Event("change"))');
+    await wait('document.querySelector("[data-run]").selectedOptions[0].textContent.includes("workflow-attempt:status-old")');
     if (scenario === 'auth' || scenario === 'context') {
       const screenshot = await command('Page.captureScreenshot',{captureBeyondViewport:true});
       await writeFile(path.join(scratch,`status-${scenario}-detail.png`),Buffer.from(screenshot.data,'base64'));

@@ -2,12 +2,17 @@ import { recoveryStore } from './recovery-store.js';
 import { ALL_RUNS, RunOverview } from './run-overview.js';
 import { ownerProjectionStatus } from './projection-status.js';
 
+export const workflowAttemptKey = run => run.AttemptReference ? `attempt:${run.AttemptReference}` : `run:${run.Run}`;
+export const workflowAttemptLabel = run => run.AttemptReference
+  ? `라운드 ${run.Round} · 워크플로 시도 ${run.AttemptReference} · ${run.AttemptState === 'current' ? '현재' : '과거'}`
+  : `개별 실행 ${run.Run}`;
+
 export class RunDetailController {
   constructor(project, goal, task, graph, api, changed = () => {}) {
     Object.assign(this, { project, goal, task, graph, api, changed, runs: [], selected: ALL_RUNS, error: '', generation: 0, disposed: false });
     this.overview = new RunOverview(this);
     this.recovery = recoveryStore('run-selection', JSON.stringify([project, goal, task]));
-    try { const saved = this.recovery.read(); if (saved?.selected === ALL_RUNS || /^attempt:[1-9]\d*$/.test(saved?.selected)) this.selected = saved.selected; } catch {}
+    try { const saved = this.recovery.read(); if (saved?.selected === ALL_RUNS || typeof saved?.selected === 'string' && /^(attempt:workflow-attempt:[0-9a-f]+|run:.+)$/.test(saved.selected)) this.selected = saved.selected; } catch {}
     this.wakeRecovery = recoveryStore('execution-wake', JSON.stringify([project, goal, task]));
     this.wakePending = null; this.wakeMessage = ''; this.wakeBusy = false;
     try {
@@ -18,9 +23,18 @@ export class RunDetailController {
     catch { this.wakeMessage = '이전 실행 요청 기록을 읽지 못했습니다.'; }
   }
   dispose() { this.disposed = true; this.generation++; }
-  get attempts() { return [...new Set(this.runs.map(run => run.Ordinal))].sort((a, b) => a - b); }
+  get attempts() {
+    const attempts = new Map();
+    for (const run of this.runs) {
+      const key = workflowAttemptKey(run);
+      if (!attempts.has(key)) attempts.set(key, { Key: key, ...run });
+    }
+    return [...attempts.values()];
+  }
+  matches(run) { return this.selected === ALL_RUNS || this.selected === workflowAttemptKey(run); }
+  label(run) { return workflowAttemptLabel(run); }
   select(id) {
-    if (this.disposed || id !== ALL_RUNS && !this.attempts.some(attempt => id === `attempt:${attempt}`)) return;
+    if (this.disposed || id !== ALL_RUNS && !this.attempts.some(attempt => id === attempt.Key)) return;
     this.selected = id;
     try { this.recovery.write({ selected: id }); } catch {}
     // This is a local filter. In-flight task-wide reads retain their generation.

@@ -7,7 +7,11 @@ assert.match(ownerProjectionStatus('Studio',{Status:'unavailable'}),/연결이 �
 assert.match(ownerProjectionStatus('Studio',{Status:'not_found',Retryable:false}),/기록이 없습니다.*자동 재시도 대상이 아닙니다/);
 assert.match(ownerProjectionStatus('Studio',{Status:'query_failed',Retryable:true,Stale:true}),/실패.*다시 조회.*stale/);
 
-const runs = [{Run:'input',Task:'t',Node:'input',Ordinal:1,Stage:'input'}, {Run:'impl',Task:'t',Node:'impl',Ordinal:1,Stage:'implement'}, {Run:'retry',Task:'t',Node:'impl',Ordinal:2,Stage:'implement'}];
+const runs = [
+  {Run:'input',Task:'t',Node:'input',Ordinal:1,Stage:'prepare_integration',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
+  {Run:'impl',Task:'t',Node:'impl',Ordinal:1,Stage:'review',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
+  {Run:'retry',Task:'t',Node:'impl',Ordinal:1,Stage:'prepare_integration',Round:1,AttemptReference:'workflow-attempt:bbbb',AttemptState:'current'},
+];
 const bindings = runs.map(run => ({ID:`a-${run.Run}`,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
 const projection = {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:{Project:'p',ID:'g',Graph:{ID:'gg',Revision:1}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
 let requests = [], release, delay = false;
@@ -26,18 +30,18 @@ const api = async (route, q) => {
 const model = new RunDetailController('p','g','t',{ID:'gg',Revision:1},api);
 await model.refresh();
 assert.equal(model.selected,'@all');
-assert.deepEqual(model.attempts,[1,2]);
+assert.deepEqual(model.attempts.map(attempt => attempt.Key),['attempt:workflow-attempt:aaaa','attempt:workflow-attempt:bbbb']);
 assert.equal(model.overview.agent.Events.length,3);
 assert.equal(requests.length,2,'one projection and one combined body request');
-model.select('attempt:1');
-assert.equal(model.overview.agent.Events.length,2,'preparation and implementation share attempt 1');
-model.select('attempt:2');
+model.select('attempt:workflow-attempt:aaaa');
+assert.equal(model.overview.agent.Events.length,2,'exact Prepare ancestry groups one workflow attempt');
+model.select('attempt:workflow-attempt:bbbb');
 assert.equal(model.overview.agent.Events.length,1);
 assert.equal(requests.length,2,'filtering does not fetch again');
 model.overview.loadedAt=0; delay=true;
 const loading=model.overview.moreEvents();
-model.select('attempt:1'); release(); await loading;
-assert.equal(model.selected,'attempt:1','filter does not cancel task-wide loading');
+model.select('attempt:workflow-attempt:aaaa'); release(); await loading;
+assert.equal(model.selected,'attempt:workflow-attempt:aaaa','filter does not cancel task-wide loading');
 model.overview.loadedAt=0;
 const disposed=model.overview.moreEvents();
 model.dispose(); release(); await disposed;
@@ -63,4 +67,4 @@ assert.equal(batchCalls,4);
 assert.equal(logs.size,3);
 owner.api=async()=>({Pages:[{...page({Agent:bindings[0].ID,Refresh:[]}),Manifest:{...bindings[0],Task:'foreign'}}]});
 await assert.rejects(()=>loadLogBatch(owner,[bindings[0]],new Map(),new Map(),()=>true,()=>{}),/identity/);
-console.log('PASS: all-first batching, attempt filters, continuation, identity and selection fences');
+console.log('PASS: all-first batching, exact workflow-attempt filters, continuation, identity and selection fences');

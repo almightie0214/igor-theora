@@ -22,6 +22,8 @@ type RunDetail struct {
 	Run                                   RunHistory
 	Stage                                 DevelopmentStage
 	Round                                 uint32
+	AttemptReference                      string
+	AttemptState                          string
 	Executor                              string
 	ResultID, Class, Outcome, EffectState string
 	Artifacts                             []RunArtifactDetail
@@ -44,7 +46,7 @@ type RunArtifactDetail struct {
 
 func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalID, run string) (out RunDetail, err error) {
 	out.Project, out.Goal = project, goal
-	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, _ RuntimeQuery) error {
+	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
 		var definition, result []byte
 		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),g.definition,r.result
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
@@ -87,7 +89,16 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 		if out.Operations, err = queryOperationProtections(ctx, tx, project, run); err != nil {
 			return err
 		}
-		return readRunDetailArtifacts(ctx, tx, project, run, &out)
+		if err = readRunDetailArtifacts(ctx, tx, project, run, &out); err != nil {
+			return err
+		}
+		projected := []RunHistory{out.Run}
+		if err = projectWorkflowAttempts(ctx, tx, project, goal, runtime, projected); err != nil {
+			return err
+		}
+		out.Run = projected[0]
+		out.Round, out.AttemptReference, out.AttemptState = out.Run.Round, out.Run.AttemptReference, out.Run.AttemptState
+		return nil
 	})
 	if err != nil {
 		return RunDetail{}, err
