@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -31,9 +33,11 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return flow.SettleCommand{}, err
 	}
 	result, executeErr := a.executeCodex(ctx, q, loop)
-	if errors.Is(executeErr, studio.ErrRunWaiting) {
-		return flow.SettleCommand{}, executeErr
+	waiting, classified := a.classifyDevelopmentWait(ctx, q, m, &result, executeErr)
+	if waiting {
+		return flow.SettleCommand{}, classified
 	}
+	executeErr = classified
 	c, err := normalizeAgentResult(q, m, result, b, executeErr)
 	if err == nil && c.Prerequisite != nil {
 		c.Prerequisite.WorkspaceDigest, err = studio.ObserveWorktreeContentIdentity(ctx, workspace)
@@ -62,6 +66,47 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 		return c, fmt.Errorf("seal development submission: %w", err)
 	}
 	return completeDevelopmentSubmission(c, q, stage, submission, material)
+}
+
+func (a *agentRuntime) classifyDevelopmentWait(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest, result *studio.LoopResult, cause error) (bool, error) {
+	if !errors.Is(cause, studio.ErrRunWaiting) {
+		return false, cause
+	}
+	if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
+		return true, cause
+	}
+	return false, errors.Join(cause, a.classifyCanceledDevelopmentWait(ctx, q, manifest, result))
+}
+
+func (a *agentRuntime) classifyCanceledDevelopmentWait(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest, result *studio.LoopResult) error {
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	pending, err := a.root.flow.PendingExecutionOperations(readCtx, q.Project)
+	if err != nil {
+		result.Outcome = "interrupted"
+		return err
+	}
+	for _, operation := range pending {
+		if operation.RunID != q.RunID {
+			continue
+		}
+		if operation.Operation.State == "active" && (strings.HasPrefix(operation.Operation.ID, "process-") || strings.HasPrefix(operation.Operation.ID, "file-")) {
+			if err := a.reconcileToolOperation(readCtx, q.Project, operation, manifest); err != nil {
+				result.Outcome = "interrupted"
+				return err
+			}
+			current, err := a.root.flow.ReadExecutionOperationSource(readCtx, q.Project, q.RunID, operation.Operation.ID)
+			if err != nil {
+				result.Outcome = "interrupted"
+				return err
+			}
+			operation.Operation = current.Operation
+		}
+		if operation.Operation.State == "unknown" {
+			result.Outcome = "effect_unknown"
+		}
+	}
+	return nil
 }
 
 func (a *agentRuntime) replayOrBindDevelopmentSubmission(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial, m studio.RunManifest, workspace studio.WorktreeReceipt, authority *studio.ToolEffectAuthority) (flow.SettleCommand, *studio.ToolEffectAuthority, bool, error) {

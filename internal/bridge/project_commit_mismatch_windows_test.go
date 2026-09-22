@@ -97,12 +97,19 @@ func assertUnknownEffectProjectionAllowsIndependentWork(t *testing.T, f *session
 	var projection ExecutionProjection
 	f.api(t, "/api/execution/query", ExecutionProjectionRequest{Project: q.Project, Goal: q.Goal, Limit: 100}, &projection)
 	brief := findRunBriefing(t, projection, q.Task, q.RunID)
+	matches := 0
 	for _, interruption := range brief.Interruptions {
-		if interruption.Cause == "effect_unknown" && interruption.Owner == "studio_effect_owner" && interruption.NextAction == "confirm_exact_effect_receipt" && interruption.Wake.Kind == "receipt_changed" && interruption.Wake.Condition == "exact effect receipt or owner confirmation arrives" && !interruption.Wake.Automatic {
-			return
+		if interruption.Cause != "effect_unknown" {
+			continue
+		}
+		matches++
+		if interruption.Owner != "studio_effect_owner" || interruption.NextAction != "confirm_exact_effect_receipt" || interruption.Wake.Kind != "receipt_changed" || interruption.Wake.Condition != "exact effect receipt or owner confirmation arrives" || interruption.Wake.Automatic {
+			t.Fatal("execution API exposed contradictory unknown-effect guidance", interruption)
 		}
 	}
-	t.Fatal("execution API did not expose the unknown-effect owner, next action and wake condition", brief.Interruptions)
+	if matches != 1 {
+		t.Fatal("execution API must expose one unknown-effect owner, next action and wake condition", brief.Interruptions)
+	}
 }
 
 func waitProjectCommitMismatchFault(t *testing.T, f *sessionFixture) (flow.ExecutionOperationSource, studio.WorktreeReceipt, studio.ImplementationSubmission) {

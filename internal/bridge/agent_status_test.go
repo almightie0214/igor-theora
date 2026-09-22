@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -27,5 +28,40 @@ func TestNormalizedStatusReasonPreservesIndependentEffects(t *testing.T) {
 				t.Fatal("operational stop became semantic failure", c)
 			}
 		}
+	}
+}
+
+func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	known := uint64(1)
+	measure := studio.InvocationMeasure{Value: &known, Unit: "tokens", Inclusion: "total", Source: "wire"}
+	knownUsage := studio.InvocationUsage{Input: measure, Output: measure, CacheRead: measure, CacheWrite: measure, Reasoning: measure}
+	for _, tc := range []struct {
+		name        string
+		budget      studio.BudgetSummary
+		wantUnknown bool
+	}{
+		{name: "cost_unsettled", budget: studio.BudgetSummary{CostUnsettled: []string{"invocation"}}, wantUnknown: true},
+		{name: "reasoning_unsettled", budget: studio.BudgetSummary{ReasoningUnsettled: []string{"invocation"}}, wantUnknown: true},
+		{name: "unknown_invocation_usage", budget: studio.BudgetSummary{InvocationMeters: []studio.InvocationMeterReceipt{{Invocation: "unknown"}}}, wantUnknown: true},
+		{name: "known_invocation_usage", budget: studio.BudgetSummary{InvocationMeters: []studio.InvocationMeterReceipt{{Invocation: "known", Usage: knownUsage}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "waiting", Budget: &tc.budget}
+			c, err := normalizeAgentResult(q, m, r, AgentBinding{}, studio.ErrRunWaiting)
+			if err != nil || c.Reason != "waiting" || c.BudgetEvidence == "" {
+				t.Fatal(c, err)
+			}
+			if tc.name == "unknown_invocation_usage" && !strings.Contains(c.BudgetEvidence, `"InvocationMeters"`) {
+				t.Fatal("unknown meter missing from budget evidence", c.BudgetEvidence)
+			}
+			if got := c.Class == "effect_unknown" && c.EffectState == "unknown"; got != tc.wantUnknown {
+				t.Fatalf("unknown=%t, want %t: %+v", got, tc.wantUnknown, c)
+			}
+			if !tc.wantUnknown && (c.Class != "parked" || c.EffectState != "settled") {
+				t.Fatal(c)
+			}
+		})
 	}
 }
