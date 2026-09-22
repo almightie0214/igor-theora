@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,10 +79,30 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 	approveOwnerPermissionTasks(t, f, true)
 	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
 	waitOwnerPermissionIndependent(t, f, independent)
+	assertUnknownEffectProjectionAllowsIndependentWork(t, f, source)
 	if after := snapshotProjectCommitMismatch(t, f, source.Request.RunID); !reflect.DeepEqual(before, after) {
 		t.Fatal("independent admission changed source intent/receipt/result/claim/hold, checkout, index, refs or budget")
 	}
 	t.Logf("real native commit failure -> restored config (HEAD changed=%t) -> owner reopen -> ordinary project wake -> independent employee finalization; source and failed receipt remain protected", changeHead)
+}
+
+func assertUnknownEffectProjectionAllowsIndependentWork(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource) {
+	t.Helper()
+	q := source.Request
+	var detail flow.RunDetail
+	f.api(t, "/api/run/query", localRunQuery{Project: q.Project, Goal: q.Goal, Run: q.RunID}, &detail)
+	if len(detail.Operations) != 1 || detail.Operations[0].State != "unknown" || detail.Operations[0].RequiredConfirmation != "exact_owner_receipt" || !slices.Contains(detail.Operations[0].AllowedActions, "run_non_conflicting_work") {
+		t.Fatal("run API did not expose the retained operation and allowed independent work", detail.Operations)
+	}
+	var projection ExecutionProjection
+	f.api(t, "/api/execution/query", ExecutionProjectionRequest{Project: q.Project, Goal: q.Goal, Limit: 100}, &projection)
+	brief := findRunBriefing(t, projection, q.Task, q.RunID)
+	for _, interruption := range brief.Interruptions {
+		if interruption.Cause == "effect_unknown" && interruption.Owner == "studio_effect_owner" && interruption.NextAction == "confirm_exact_effect_receipt" && interruption.Wake.Kind == "receipt_changed" && interruption.Wake.Condition == "exact effect receipt or owner confirmation arrives" && !interruption.Wake.Automatic {
+			return
+		}
+	}
+	t.Fatal("execution API did not expose the unknown-effect owner, next action and wake condition", brief.Interruptions)
 }
 
 func waitProjectCommitMismatchFault(t *testing.T, f *sessionFixture) (flow.ExecutionOperationSource, studio.WorktreeReceipt, studio.ImplementationSubmission) {
