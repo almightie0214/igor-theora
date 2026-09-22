@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -56,6 +58,95 @@ func TestTokenRequestIdentityCorrection(t *testing.T) {
 	if err != nil || calls != 2 || assessment.Request != request.ID {
 		t.Fatal("wrong assessment was accepted or correction failed", calls, assessment.Request, err)
 	}
+}
+
+func TestTokenAuthenticationFailureWaitsForCredentialRepair(t *testing.T) {
+	s, c, reserve, request := tokenConductorFixture(t)
+	ctx := t.Context()
+	observedAccount(t, s, "alternate")
+	id, selected, account, evidence := tokenAuthenticationFailureFixture(t, s, c, reserve, request)
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	var err error
+	if retried, err := httpExecutor.retryCheckpointModelCall(ctx, c.Lane, c.Run, evidence.Dispatch); err != nil || !retried {
+		t.Fatal("missing durable retry disposition", retried, err)
+	}
+	if _, err = s.prepareTokenCorrection(ctx, c, request.ID, id); !errors.Is(err, ErrAccountUnavailable) || !slices.Contains(selectionFailureReasons(err), "account_authentication_required") {
+		t.Fatal("unchanged credential admitted another supervisor request", err)
+	}
+	disabled, err := s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disable-rejected-credential", ID: account.ID, ExpectedRevision: account.Revision, Action: "disable"})
+	if err != nil || disabled.Active {
+		t.Fatal("credential repair did not disable account", disabled.Active, err)
+	}
+	correction, err := s.prepareTokenCorrection(ctx, c, request.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserve.AuthorizeFailure = func(context.Context, FailureAdmission) error { return nil }
+	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"}, reserve)
+	if err != nil || next.Binding.Route.Account == selected.Binding.Route.Account {
+		t.Fatal("repaired route did not select the alternate account", next.Binding.Route.Account, err)
+	}
+}
+
+func TestTokenAuthenticationFailureResumesAfterCredentialRepair(t *testing.T) {
+	s, c, reserve, request := tokenConductorFixture(t)
+	ctx := t.Context()
+	id, _, account, evidence := tokenAuthenticationFailureFixture(t, s, c, reserve, request)
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{})
+	if retried, err := httpExecutor.retryCheckpointModelCall(ctx, c.Lane, c.Run, evidence.Dispatch); err != nil || !retried {
+		t.Fatal("missing durable retry disposition", retried, err)
+	}
+	grant := fixtureGrant(account.Spec.Name)
+	payload, _ := json.Marshal(codexGrantPayload{Access: "fixture-access", Refresh: "fixture-refresh", RefreshedAt: time.Now().Unix()})
+	grant.payload = NewCredentialInput(payload)
+	repaired, err := s.activateVerifiedGrant(ctx, activationFor(account, "repair-rejected-credential"), grant)
+	if err != nil || repaired.CredentialRevision == account.CredentialRevision {
+		t.Fatal("credential repair did not replace the rejected credential", err)
+	}
+	if _, err = s.observeCodex(ctx, repaired, observationClient(t, nil)); err != nil {
+		t.Fatal(err)
+	}
+	correction, err := s.prepareTokenCorrection(ctx, c, request.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserve.AuthorizeFailure = func(context.Context, FailureAdmission) error { return nil }
+	next, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: correction, Dispatch: correction + "-http"}, reserve)
+	if err != nil || next.Binding.Route.Account != string(account.ID) || next.CredentialRevision != repaired.CredentialRevision {
+		t.Fatal("repaired credential was not selected", next.Binding.Route.Account, next.CredentialRevision, err)
+	}
+}
+
+func tokenAuthenticationFailureFixture(t *testing.T, s *Store, c LoopCommand, reserve ReservationPort, request budgetplan.Request) (string, SelectionReceipt, AccountSnapshot, DispatchEvidence) {
+	t.Helper()
+	ctx := t.Context()
+	id := "supervisor-" + request.ID
+	selected, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http"}, reserve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := s.prepareTokenRequest(ctx, c, request, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := s.Account(ctx, AccountID(selected.Binding.Route.Account))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := EncodeCodexInvocation(input, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, evidence, err := s.beginOAuthDispatch(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: input}, wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence.Status = http.StatusUnauthorized
+	evidence.OAuth.HTTPError = &CodexHTTPError{Type: "authentication_error", Code: "invalid_api_key"}
+	if err = s.saveDispatch(ctx, evidence); err != nil {
+		t.Fatal(err)
+	}
+	return id, selected, account, evidence
 }
 
 func testTokenFormatCorrection(t *testing.T, fault string) {

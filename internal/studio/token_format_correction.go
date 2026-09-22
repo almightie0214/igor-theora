@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -107,6 +108,9 @@ func tokenCorrectionFeedback(ctx context.Context, tx *sql.Tx, run AgentRunID, ev
 		return "", err
 	}
 	if retried {
+		if err := requireTokenCredentialRepair(ctx, tx, evidence); err != nil {
+			return "", err
+		}
 		return "The previous attempt at " + previous + " did not yield a usable assessment. Its remote effect and usage remain recorded separately. Evaluate the same frozen input in this new attempt; do not infer a previous decision or change the request ID. " + tokenAssessmentShape, nil
 	}
 	_, invalid := parseTokenAssessment(event, evidence.OAuth.Result)
@@ -114,6 +118,24 @@ func tokenCorrectionFeedback(ctx context.Context, tx *sql.Tx, run AgentRunID, ev
 		return "", ErrConflict
 	}
 	return "Your previous response at " + previous + " was received and settled but failed the response contract: " + invalid.Error() + ". Re-evaluate the same frozen input and return a corrected response with the exact field types. Do not change the request ID, claim allocation authority, or repeat completed work. " + tokenAssessmentShape, nil
+}
+
+func requireTokenCredentialRepair(ctx context.Context, tx *sql.Tx, evidence DispatchEvidence) error {
+	if evidence.Status != http.StatusUnauthorized || evidence.OAuth == nil {
+		return nil
+	}
+	grant := evidence.OAuth.Grant
+	account, err := accountAt(ctx, tx, grant.Account)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if account.Spec.Active && account.Spec.Auth == AuthReady && account.CredentialRevision == grant.CredentialRevision {
+		return selectionFailure(ErrAccountUnavailable, "account_authentication_required")
+	}
+	return nil
 }
 
 func (e *AgentExecutor) admitTokenAttempt(ctx context.Context, c LoopCommand, invocation string) error {
