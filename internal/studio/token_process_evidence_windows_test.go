@@ -34,3 +34,25 @@ func TestTokenObservationReadsProcessOwnerReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTokenObservationReadsRejectedProcessProcessingReceipt(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	call := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: "process-rejected-inv", ID: "process-rejected-call", Tool: "process.run"}
+	want, err := s.recordToolProcessing(t.Context(), call, "process-rejected-dispatch", processingOutcome(ToolCodeInvalidArgument, call, "process-rejected-dispatch", "invalid process admission", "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.transaction(t.Context(), func(tx *sql.Tx) error {
+		got, err := tokenToolReceipt(t.Context(), tx, c.Run, InvocationToolCall{ID: call.ID, Invocation: call.Invocation, Name: call.Tool})
+		if err != nil {
+			return err
+		}
+		if got.Status != want.Status || got.Error != want.Error || string(got.Output) != string(want.Output) {
+			t.Fatal(got, want)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
