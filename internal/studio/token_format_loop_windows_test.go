@@ -15,9 +15,7 @@ import (
 func TestTokenFormatCorrectionResumesSameAgentLoop(t *testing.T) {
 	s, c, reserve := configuredProductionRoute(t, false, func(c *AdmissionCommand, r *admittedRoute) { tokenPolicyFixture(t, c, r) })
 	ctx := context.Background()
-	if _, err := s.db.Exec(`CREATE TRIGGER stop_before_format BEFORE INSERT ON studio_token_corrections BEGIN SELECT RAISE(ABORT,'retain malformed response before correction'); END`); err != nil {
-		t.Fatal(err)
-	}
+	installDeferredCommitFailure(t, s, `CREATE TRIGGER stop_before_format AFTER INSERT ON studio_token_corrections BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 	ledger := tokenCheckpointLedger{}
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 2}, AllocationPort: &TokenAllocationPort{Read: ledger.read, Grant: ledger.grant}}
 	supervisors, workers := 0, 0

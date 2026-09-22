@@ -10,6 +10,33 @@ import (
 	"slices"
 )
 
+const modelRetryPersistenceWait = "model_retry_persistence_uncommitted"
+
+type modelRetryPersistenceError struct{ cause error }
+
+func (e *modelRetryPersistenceError) Error() string { return e.cause.Error() }
+func (e *modelRetryPersistenceError) Unwrap() error { return e.cause }
+
+func modelRetryPersistenceBoundary(cause error) error {
+	var boundary *transactionBoundaryError
+	if errors.As(cause, &boundary) {
+		return &modelRetryPersistenceError{cause: cause}
+	}
+	return cause
+}
+
+func modelRetryWait(cause error) error {
+	return &toolWaitError{Reasons: []string{modelRetryPersistenceWait}, cause: cause}
+}
+
+func modelRetryRecoveryError(cause error) error {
+	var persistence *modelRetryPersistenceError
+	if errors.As(cause, &persistence) {
+		return modelRetryWait(cause)
+	}
+	return cause
+}
+
 // A checkpoint retry disposition abandons one unfinished model attempt. It is
 // not a provider termination/usage confirmation and never alters its evidence.
 type checkpointRetryDisposition struct {
@@ -128,6 +155,7 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 		retry, err = recordCheckpointRetry(ctx, tx, run, dispatch, kind, out, raw, e.recovery)
 		return err
 	})
+	err = modelRetryPersistenceBoundary(err)
 	if err != nil || !retry {
 		return retry, err
 	}
@@ -178,7 +206,10 @@ func recordCheckpointRetry(ctx context.Context, tx *sql.Tx, run AgentRunID, disp
 		return false, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'model-retry',COALESCE(MAX(sequence),0)+1,'retry_disposition',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, body, responseDigest(body), dispatch)
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func recordCheckpointRecoveryWait(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch, kind string, raw []byte, decision checkpointRecoveryDecision) error {
@@ -199,7 +230,10 @@ func recordCheckpointRecoveryWait(ctx context.Context, tx *sql.Tx, run AgentRunI
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'model-recovery',COALESCE(MAX(sequence),0)+1,'recovery_decision',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, body, responseDigest(body), dispatch)
-	return err
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func checkpointRetryCharge(b BudgetSummary, out DispatchEvidence) (modelRetryCharge, bool) {

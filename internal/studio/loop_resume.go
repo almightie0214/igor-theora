@@ -134,10 +134,7 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, input Invocation
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	r.Outcome, r.WaitReasons = "waiting", selectionFailureReasons(cause)
-	if len(r.WaitReasons) == 0 {
-		r.WaitReasons = toolWaitReasons(cause)
-	}
+	r.Outcome, r.WaitReasons = "waiting", runtimeWaitReasons(cause)
 	if len(r.WaitReasons) == 0 {
 		r.WaitReasons = []string{runtimeInvestigationCode(cause)}
 		var dispatchUnsettled *unsettledDispatchError
@@ -176,6 +173,15 @@ func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, input Invocation
 		*c.cursor++
 	}
 	return ErrRunWaiting
+}
+
+func runtimeWaitReasons(cause error) []string {
+	for _, reasons := range [][]string{selectionFailureReasons(cause), toolWaitReasons(cause), tokenWaitReasons(cause)} {
+		if len(reasons) != 0 {
+			return reasons
+		}
+	}
+	return nil
 }
 
 func runtimeInvestigationCode(cause error) string {

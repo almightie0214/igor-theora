@@ -148,6 +148,21 @@ func executionWaitObservation(run AgentRunID, phase string, cursor int64, reason
 	case "tool_processing_uncommitted", "submission_processing_uncommitted", "execution_persistence_uncommitted":
 		w.Title, w.Detail, w.NextAction = "근거 저장 실패", "처리 결과 저장이 확정되지 않아 다음 context로 진행하지 않습니다.", "retry_owner_persistence"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "persistence_available", Condition: "owner persistence succeeds", Automatic: true}, false
+	case modelRetryPersistenceWait:
+		w.Title, w.Detail, w.Owner, w.NextAction = "재시도 근거 저장 확인 필요", "보존된 retry disposition 저장을 확인한 뒤 실행 owner를 다시 시작해야 합니다.", "studio", "restore_persistence_then_restart_execution"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "operator_action", Condition: "retry persistence is restored and the execution owner restarts"}, false
+	case tokenAssessmentPersistenceWait:
+		w.Title, w.Detail, w.Owner, w.NextAction = "감독 결과 저장 확인 필요", "보존된 token assessment의 저장을 다시 확인한 뒤 같은 Run을 재개합니다.", "studio", "restore_persistence_then_restart_execution"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "operator_action", Condition: "Studio persistence is restored and the execution owner restarts"}, false
+	case tokenUsageReconciliationWait:
+		w.Title, w.Detail, w.NextAction = "사용량 정산 대기", "원 invocation의 실제 사용량 receipt를 기다립니다.", "confirm_original_usage"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "usage_receipt_changed", Condition: "the original invocation usage is confirmed", Automatic: true}, false
+	case tokenUsageOwnerDecisionWait:
+		w.Title, w.Detail, w.Owner, w.NextAction = "사용량 결정 확인 필요", "보존된 call recovery decision의 담당·다음 행동을 확인해야 합니다.", "operator", "review_call_recovery_decision"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "operator_action", Condition: "the recorded recovery decision or usage evidence changes"}, false
+	case tokenAllocationReconciliationWait:
+		w.Title, w.Detail, w.Owner, w.NextAction = "예산 배정 확인 필요", "Flow의 보존 allocation을 다시 읽어 grant 적용 여부를 확인합니다.", "flow", "reconcile_allocation_then_restart_execution"
+		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "operator_action", Condition: "the Flow allocation is reconciled and the execution owner restarts"}, false
 	case string(ToolCodeCapabilityUnavailable), string(ToolCodeDefinitionConflict):
 		w.Title, w.Detail, w.Owner, w.NextAction, w.Surface = "Tool 구성 복구 필요", "현재 Tool capability 또는 정의 구성이 실행을 허용하지 않습니다.", "operator", "repair_tool_configuration", "configuration"
 		w.Wake, w.InvestigationRequired = ExecutionWake{Kind: "tool_configuration_changed", Condition: "Tool capability, authority, broker or definitions change"}, false

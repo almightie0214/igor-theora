@@ -84,9 +84,7 @@ func testTokenElapsedTelemetry(t *testing.T, phase string) {
 
 func injectTimeAssessmentFault(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.db.Exec(`CREATE TRIGGER fixture_time_assessment_fault BEFORE INSERT ON studio_token_results BEGIN SELECT RAISE(ABORT,'fixture paid response before assessment storage'); END`); err != nil {
-		t.Error(err)
-	}
+	installDeferredCommitFailure(t, s, `CREATE TRIGGER fixture_time_assessment_fault AFTER INSERT ON studio_token_results BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 }
 
 func assertTimeAssessmentOutcome(t *testing.T, phase string, result LoopResult, err error, workers, supervisors, grants int) {

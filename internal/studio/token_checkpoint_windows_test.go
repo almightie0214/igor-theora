@@ -131,7 +131,7 @@ func (l *tokenCheckpointLedger) read(_ context.Context, _ string, policy budgetp
 func (l *tokenCheckpointLedger) grant(_ context.Context, request budgetplan.Request, assessment budgetplan.Assessment, guard func(func() error) error) (budgetplan.Grant, error) {
 	if l.fault == "before" && len(l.grants) == 1 && !l.faulted {
 		l.faulted = true
-		return budgetplan.Grant{}, errors.New("fixture: interruption before Flow grant")
+		return budgetplan.Grant{}, fmt.Errorf("fixture: interruption before Flow grant: %w", context.Canceled)
 	}
 	var out budgetplan.Grant
 	err := guard(func() error { var err error; out, err = budgetplan.Decide(request, assessment); return err })
@@ -152,10 +152,7 @@ func injectTokenResponseFault(t *testing.T, s *Store, name string, ordinal int) 
 	if name != "cached-response-reopen" || ordinal != 2 {
 		return
 	}
-	_, err := s.db.Exec(`CREATE TRIGGER fixture_token_result_fault BEFORE INSERT ON studio_token_results BEGIN SELECT RAISE(ABORT,'fixture response persisted before assessment interruption'); END`)
-	if err != nil {
-		t.Error(err)
-	}
+	installDeferredCommitFailure(t, s, `CREATE TRIGGER fixture_token_result_fault AFTER INSERT ON studio_token_results BEGIN INSERT INTO deferred_failure VALUES(1,99); END`)
 }
 
 func assertTokenCheckpointOutcome(t *testing.T, tc tokenCheckpointCase, result LoopResult, err error, workers, assessments int, grants []budgetplan.Grant) {

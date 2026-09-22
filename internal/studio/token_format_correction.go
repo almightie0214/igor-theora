@@ -31,6 +31,10 @@ func (e *AgentExecutor) correctTokenAssessment(ctx context.Context, c LoopComman
 			return budgetplan.Assessment{}, err
 		}
 		out, err := e.tokenAssessmentAttempt(ctx, c, http, request, id)
+		var persistence *tokenPersistenceError
+		if errors.As(err, &persistence) {
+			return out, tokenWait(tokenAssessmentPersistenceWait, err)
+		}
 		var invalid *tokenFormatError
 		if !errors.As(err, &invalid) {
 			if err == nil {
@@ -38,6 +42,10 @@ func (e *AgentExecutor) correctTokenAssessment(ctx context.Context, c LoopComman
 			}
 			retried, retryErr := e.store.retriedModelCall(ctx, c.Run, id+"-http")
 			if retryErr != nil {
+				var retryPersistence *modelRetryPersistenceError
+				if errors.As(retryErr, &retryPersistence) {
+					return out, modelRetryWait(retryErr)
+				}
 				return out, retryErr
 			}
 			if !retried {
@@ -46,6 +54,10 @@ func (e *AgentExecutor) correctTokenAssessment(ctx context.Context, c LoopComman
 		}
 		id, err = e.store.prepareTokenCorrection(ctx, c, request.ID, id)
 		if err != nil {
+			var persistence *tokenPersistenceError
+			if errors.As(err, &persistence) {
+				return out, tokenWait(tokenAssessmentPersistenceWait, err)
+			}
 			return out, err
 		}
 	}
@@ -82,6 +94,7 @@ func (s *Store) prepareTokenCorrection(ctx context.Context, c LoopCommand, event
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_token_corrections(invocation,event,previous,feedback) VALUES(?,?,?,?) ON CONFLICT(previous) DO NOTHING`, id, event, previous, feedback)
 		return err
 	})
+	err = tokenPersistenceBoundary(err)
 	return
 }
 
