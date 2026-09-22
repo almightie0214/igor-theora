@@ -117,6 +117,10 @@ func approveBudgetLimits(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, s
 	changed := string(limits) != string(budgetLimits(s.Limits))
 	if r.BudgetReference == "" || r.BudgetReference == s.ApprovalReference {
 		if exists && changed {
+			if supervisorRouteContinuation(ctx, tx, a, s.Limits) {
+				s.Limits = a.Budget
+				return nil
+			}
 			return ErrConflict
 		}
 		return nil

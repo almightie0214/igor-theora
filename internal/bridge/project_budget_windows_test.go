@@ -5,6 +5,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,25 @@ func TestProjectTokenMissingConductorBlocksOnlyNewAdmission(t *testing.T) {
 	var calls int
 	if err := f.server.runtime.database.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&calls); err != nil || calls != 0 {
 		t.Fatal("configuration failure dispatched a model call", calls, err)
+	}
+}
+
+func TestSupportedRetainedSupervisorDoesNotRequireCurrentAgent(t *testing.T) {
+	f := productPipelineFixture(t)
+	var current crew.ConfigRevision
+	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &current)
+	b := projectStageBinding("project", f.server.development.config.API.Development, flow.DevelopmentImplement)
+	b.Crew = crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest}
+	b.BudgetConductor = &crew.ResolveRequest{Project: current.Project, Revision: current.Revision, ConfigDigest: current.Digest}
+	if err := f.server.runtime.agents.bindBudgetConductor(t.Context(), &b); err != nil {
+		t.Fatal(err)
+	}
+	previous := studio.RunManifest{Admission: studio.AdmissionSnapshot{Budget: b.Budget}}
+	removeProjectConductor(t, f)
+	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &current)
+	retained, err := f.server.runtime.agents.continuationSupervisorBudget(t.Context(), previous, b.Budget, current)
+	if err != nil || !reflect.DeepEqual(retained, b.Budget) {
+		t.Fatal("supported retained supervisor was replaced or blocked", err)
 	}
 }
 

@@ -33,6 +33,10 @@ func (e *AgentExecutor) CompleteContextPark(ctx context.Context, lane LaneRef, r
 		}
 		return r, nil
 	}
+	if v.Rejected.Selection {
+		err = e.store.completeSelectionRefusal(ctx, c, &r, v)
+		return r, err
+	}
 	if v.Rejected.Preparation {
 		return e.completeCodexPreparation(ctx, c, r, v)
 	}

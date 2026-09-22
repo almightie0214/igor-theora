@@ -324,6 +324,8 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 
 ### 예산과 점검 단위
 
+모델·옵션 지원 불가가 Studio의 비전송 거절과 정산된 Run 결과로 확정된 경우, 정식 Task 재개는 현재 승인된 Crew 설정의 감독 route를 사용할 수 있다. 기존 감독 route가 계속 지원되면 원 snapshot을 유지한다. 지원되지 않는 경우에만 이전 감독과 동일 Agent·Role·계약·Tool 권한이며 route 외 예산 필드와 Flow 배정 정책이 모두 같은 교정을 허용한다. 새 admission에 교정된 감독 snapshot을 봉인하고, 원 admission·assessment snapshot·배정 원장·누적 사용량·strict 상한·미정산 효과를 변경하지 않는다. 단순 재시작이나 다른 중단 원인은 감독 교체 권한이 아니다.
+
 작업 단계(Project/Goal/Task/Node)의 누적 토큰 사용량을 기준으로 점검한다. 새로운 Invocation, 계정 교체, NodeRun 재시도와 Agent Run 재시작은 누적값을 초기화하지 않는다. 일반 작업에는 경과 시간만을 이유로 한 종료 한도를 두지 않는다.
 
 최초 배정은 실행 시작 시 해당 단계의 목표·완료 조건과 실행 계획을 바탕으로 목표 달성까지 필요한 전체 토큰을 추산한 값이다. checkpoint를 미리 정해 토큰을 분할 배정하지 않으며 checkpoint별 예상 사용량이나 선형 소비 곡선을 만들지 않는다. 모든 작업에 같은 초기량을 지급하거나 일정량씩 반복 충전하지 않는다. 상위 Goal 전체의 잔여 작업을 각 Node에 중복 배정하지 않는다.

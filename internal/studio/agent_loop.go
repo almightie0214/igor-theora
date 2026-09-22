@@ -69,8 +69,8 @@ func (e *AgentExecutor) executeAgentLoop(ctx context.Context, c LoopCommand, m R
 		p.checkpoint = r.Progress
 	}
 	defer func() {
-		if runtimeInvestigationOutcome(r.Outcome) {
-			return // suspendLoop already sealed the no-progress owner result.
+		if c.CodexComposition && r.cursor == nil {
+			return // The owner already sealed this stop and released its loop fence.
 		}
 		if r.Outcome != "waiting" {
 			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {

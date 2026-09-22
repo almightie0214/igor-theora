@@ -127,7 +127,11 @@ func (s *Store) recordLoopBoundary(ctx context.Context, c LoopCommand, r *LoopRe
 	})
 }
 
-func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, _ InvocationRequest, r *LoopResult, cause error) error {
+func (s *Store) suspendLoop(ctx context.Context, c LoopCommand, input InvocationRequest, r *LoopResult, cause error) error {
+	var refusal *codexSelectionRefusal
+	if errors.As(cause, &refusal) && refusal.command.Invocation == fmt.Sprintf("%s-inv-%d", c.Run, r.InvocationOrdinal) && ctx.Err() == nil {
+		return s.stopUnsupportedSelection(ctx, c, input, r, refusal)
+	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	r.Outcome, r.WaitReasons = "waiting", selectionFailureReasons(cause)

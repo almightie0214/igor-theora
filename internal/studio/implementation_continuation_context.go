@@ -37,6 +37,9 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 		return ContextView{}, false, err
 	}
 	if head.Invocation == nil {
+		if head.Rejected != nil && head.Rejected.Selection {
+			return s.workContinuationContext(ctx, previous)
+		}
 		return ContextView{}, false, ErrConflict
 	}
 	return head, true, nil

@@ -12,6 +12,7 @@ import (
 // HTTP intent and cannot be mistaken for an unknown transport outcome.
 type ContextRejection struct {
 	Preparation bool `json:",omitempty"`
+	Selection   bool `json:",omitempty"`
 	Dispatch    string
 	Reservation ReservationResult
 	Grant       GrantBinding

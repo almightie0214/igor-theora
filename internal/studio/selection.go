@@ -202,6 +202,9 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	}
 	candidates, err := s.selectionCandidates(ctx, c, route, port)
 	if err != nil {
+		if reasons := selectionFailureReasons(err); len(reasons) == 1 && reasons[0] == "model_capability_options_unavailable" {
+			return out, &codexSelectionRefusal{command: c, cause: err}
+		}
 		return out, err
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
