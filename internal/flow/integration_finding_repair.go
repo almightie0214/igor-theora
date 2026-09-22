@@ -6,10 +6,10 @@ import (
 )
 
 // Accepted findings finish the old candidate path. Release its scheduling turn
-// atomically with Fix installation; fresh Prepare joins normal readiness order
-// after Fix completes. A result never proves other retained effects safe.
+// atomically with settlement; a repair round, when available, joins normal
+// readiness order after Fix completes. A result never proves other retained effects safe.
 func releaseIntegrationFindingRound(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, b GoalBundle, p DevelopmentExpansionPlan) error {
-	if len(p.AddNodes) == 0 || (c.Outcome != string(DevelopmentChangesRequested) && c.Outcome != string(DevelopmentGateViolation)) {
+	if c.Outcome != string(DevelopmentChangesRequested) && c.Outcome != string(DevelopmentGateViolation) {
 		return nil
 	}
 	g := lineageTask(b, q.Task).Graph
