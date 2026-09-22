@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestDevelopmentSettlementConcurrentReplayAndClaim(t *testing.T) {
@@ -104,14 +105,29 @@ func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
 	if canonicalBundle(canonical).Graph.ContentDigest != digest {
 		t.Fatal("borrowed template mutated")
 	}
-	r, c := developmentSettlementFixture(t)
-	current, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
+	r, err := Open(t.Context(), fileDatabase(t, storePath(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = r.Publish(t.Context(), PublishCommand{Project: canonical.Project, CommandID: "publish-static", Bundle: canonical}); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	approveClaimFixture(t, r, canonical.Project)
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: canonical.Project, Goal: canonical.ID, CommandID: "lock-static"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	current, err := r.QueryBundle(context.Background(), canonical.Project, "goal-id", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := current.Graph.Revision
 	current.Graph.Revision++
 	current.Tasks[0].Graph.Revision.Revision++
-	if _, err := r.Publish(context.Background(), PublishCommand{Project: c.Project, CommandID: "static-replace", ExpectedCurrentRevision: 1, Bundle: current}); !errors.Is(err, ErrRevisionLocked) {
+	if _, err := r.Publish(context.Background(), PublishCommand{Project: canonical.Project, CommandID: "static-replace", ExpectedCurrentRevision: expected, Bundle: current}); !errors.Is(err, ErrRevisionLocked) {
 		t.Fatalf("static replacement unlocked: %v", err)
 	}
 }

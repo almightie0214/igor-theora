@@ -13,27 +13,25 @@ func buildConflictRepair(b GoalBundle, g ExecutionGraph, s DevelopmentExpansionS
 	if source.Round >= s.Template.MaxRounds {
 		return b, p, ErrConflictRepair
 	}
+	if c.Action != ConflictReprepare {
+		p.Triage = NodeID(p.Identity + "/triage")
+		p.CompletionNodes = sortValues(s.CompletionNodes)
+		next, err := buildDevelopmentRevision(b, g, c.Task, DevelopmentExpansionApplication{Plan: p}, &m)
+		return next, p, err
+	}
 	replaced, err := developmentReplacement(s, nodes, source.ID)
 	if err != nil {
 		return b, p, err
 	}
 	p.ReplaceNodes = replaced
-	start := DevelopmentFix
-	if c.Action == ConflictReprepare {
-		start = DevelopmentPrepare
-	}
-	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, start)
+	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, DevelopmentPrepare)
 	if err != nil {
 		return b, p, err
 	}
 	// The parked conflict is historical, not a successful control predecessor. A
 	// reprepare is gated directly by the accepted common Investigation. Fix instead
 	// receives a real fix_assignment from the existing deterministic triage runner.
-	if c.Action == ConflictReprepare {
-		p.AddEdges = append([]Edge{{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}}, p.AddEdges...)
-	} else {
-		p.Triage = NodeID(p.Identity + "/triage")
-	}
+	p.AddEdges = append([]Edge{{From: analysis, To: p.AddNodes[0].ID, Kind: RequiresSuccess}}, p.AddEdges...)
 	p.CompletionNodes = developmentCompletion(s.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
 	if err := validateRepairReplacement(g, p, analysis); err != nil {
 		return b, p, err

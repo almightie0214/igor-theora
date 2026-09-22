@@ -51,6 +51,7 @@ func settlementLineage(ctx context.Context, tx *sql.Tx, q ExecutionRequest, s De
 		return q, Node{}, ErrStaleRun
 	}
 	q.Inputs = fixedInputs
+	q.ExecutorKey = node.ExecutorKey
 	q.ExecutionGraph, q.TaskGraph = task.Graph.Revision, s.Bundle.Graph
 	return q, node, nil
 }

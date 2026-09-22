@@ -2,8 +2,6 @@ package flow
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"testing"
 )
 
@@ -16,59 +14,16 @@ func seedProducer(t *testing.T, r Root, project ProjectKey) string {
 	return id
 }
 
-func fixTriageBundle() GoalBundle {
-	b := developmentSettlementBundle()
-	g := &b.Tasks[0].Graph
-	triage := g.Nodes[0]
-	triage.ID, triage.Key = "triage", "triage"
-	triage.Inputs = []Port{developmentPort("review", "review_result")}
-	triage.Outputs = []Port{developmentPort("assignment", "fix_assignment"), developmentPort("gate", "gate_report")}
-	for i := range g.Edges {
-		if g.Edges[i].To == NodeID(DevelopmentPublish) && g.Edges[i].Input == "gate" {
-			g.Edges[i].From = "triage"
-		}
-	}
-	g.Nodes = append(g.Nodes, triage)
-	g.Edges = append(g.Edges, Edge{From: NodeID(DevelopmentReview), To: "triage", Kind: Consumes, Output: "review", Input: "review"})
-	return b
-}
-
 func TestFixClaimAuthenticatesAcceptedReviewAndNewRound(t *testing.T) {
-	b := fixTriageBundle()
+	b := developmentSettlementBundle()
 	r, c := startDevelopmentSettlement(t, b)
 	ctx := context.Background()
-	app := developmentApplication(t, r, c)
-	for i := range app.Bindings {
-		if app.Bindings[i].Input == "assignment" {
-			app.Bindings[i].From = "triage"
-		}
+	triage, assignment := prepareCorrectionAssignment(t, r, c)
+	accepted, err := r.SettleDevelopmentResult(ctx, assignment, triage.Expansion.Triage)
+	if err != nil || accepted.Expansion == nil || len(accepted.Expansion.AddNodes) == 0 || accepted.Expansion.AddNodes[0].Round != 2 {
+		t.Fatal("accepted triage assignment did not install the new round", accepted, err)
 	}
-	if _, err := r.SettleDevelopment(ctx, c, app); err != nil {
-		t.Fatal(err)
-	}
-	claim, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "triage"})
-	if err != nil || claim.Request == nil || claim.Request.Node != "triage" {
-		t.Fatal(claim, err)
-	}
-	var v ReviewVerdict
-	if err := json.Unmarshal(c.Outputs[0].Payload, &v); err != nil {
-		t.Fatal(err)
-	}
-	producer := seedProducer(t, r, c.Project)
-	assignment, err := NewFixAssignment(v, FixLineage{Project: string(c.Project), Goal: string(b.ID), Task: string(b.Tasks[0].ID), SourceRun: c.RunID, PreviousRun: "studio-implementer", PreviousNodeRun: producer, FinalizationNodeRun: producer, ImplementationDigest: sha256.Sum256([]byte("implementation"))}, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(assignment)
-	result := successResult(*claim.Request)
-	result.CommandID, result.ResultID = "triage-result", "triage-result"
-	result.Outputs = []ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
-	gate := reviewFixturePayload("gate")
-	result.Outputs = append(result.Outputs, ArtifactOutput{Port: "gate", Type: "flow.development.gate_report", Payload: gate, Digest: sha256.Sum256(gate)})
-	if _, err := r.Settle(ctx, result); err != nil {
-		t.Fatal(err)
-	}
-	fix, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "fix"})
+	fix, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: b.ID, CommandID: "fix-claim"})
 	if err != nil || fix.Request == nil {
 		t.Fatal(fix, err)
 	}

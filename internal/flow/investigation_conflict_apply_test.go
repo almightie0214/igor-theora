@@ -50,8 +50,16 @@ func TestInvestigationConflictFixUsesCommonAnalysisAndOwnerLineage(t *testing.T)
 	if err != nil || !decision.Resumed {
 		t.Fatal(decision, err)
 	}
+	triage, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
+	if err != nil || triage.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
+		t.Fatal(triage.Tasks[0].Graph.Revision, err)
+	}
+	assignment := claimCorrectionAssignment(t, r, command.Project, "conflict-triage", "conflict-assignment", "conflict-assignment")
+	if _, err := r.SettleDevelopmentResult(t.Context(), assignment, ""); err != nil {
+		t.Fatal("conflict triage assignment", err)
+	}
 	after, err := r.QueryBundle(t.Context(), command.Project, source.Goal, 0)
-	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+1 {
+	if err != nil || after.Tasks[0].Graph.Revision.Revision != before.Tasks[0].Graph.Revision.Revision+2 {
 		t.Fatal(after.Tasks[0].Graph.Revision, err)
 	}
 	fix := assertCommonConflictStages(t, after.Tasks[0].Graph, DevelopmentFix)

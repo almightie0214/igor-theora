@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -121,32 +122,69 @@ func PlanDevelopmentExpansion(r DevelopmentExpansionRequest) (DevelopmentExpansi
 	return planDevelopmentCorrection(r, nodes, source, p)
 }
 
-func planDevelopmentCorrection(r DevelopmentExpansionRequest, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
+func planDevelopmentCorrection(r DevelopmentExpansionRequest, _ map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
 	if source.Round >= r.Graph.Template.MaxRounds {
 		p.TaskState, p.ParkReason = TaskParked, "round_exhausted"
 		return p, nil
 	}
-	replaced, err := developmentReplacement(r.Graph, nodes, r.Source)
+	if r.Graph.ReviewTriage == nil {
+		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
+	}
+	// The source result records evidence only. The semantic correction is
+	// installed when this deterministic producer's sealed assignment settles.
+	p.Triage = NodeID(p.Identity + "/triage")
+	p.TaskState, p.ParkReason = TaskActive, ""
+	p.CompletionNodes = sortValues(r.Graph.CompletionNodes)
+	return p, nil
+}
+
+func planAcceptedDevelopmentCorrection(r DevelopmentExpansionRequest) (DevelopmentExpansionPlan, error) {
+	nodes, err := validateDevelopmentExpansion(r)
 	if err != nil {
 		return DevelopmentExpansionPlan{}, err
 	}
+	source := nodes[r.Source]
+	if _, err := DecideDevelopmentResult(source.Stage, r.Result); err != nil {
+		return DevelopmentExpansionPlan{}, err
+	}
+	if r.Result.Outcome != string(DevelopmentChangesRequested) && r.Result.Outcome != string(DevelopmentGateViolation) {
+		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
+	}
+	digest := commandDigest("result", canonicalResult(r.Result))
+	if source.State == NodeSucceeded && source.ResultDigest != digest {
+		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
+	}
+	identity := commandDigest("development_expansion", struct {
+		Project  ProjectKey
+		Graph    GraphID
+		Source   NodeID
+		Branch   string
+		Result   [32]byte
+		Template DevelopmentTemplatePolicy
+	}{r.Result.Project, r.Graph.Revision.ID, r.Source, source.BranchID, digest, r.Graph.Template})
+	p := DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: r.Source, ResultDigest: digest, Template: r.Graph.Template, ExpectedRevision: r.Graph.Revision, SnapshotDigest: developmentSnapshotDigest(r.Graph), NextRevision: r.Graph.Revision.Revision + 1, TaskState: TaskActive}
+	return buildAcceptedDevelopmentCorrection(r.Graph, nodes, source, p)
+}
+
+func buildAcceptedDevelopmentCorrection(snapshot DevelopmentExpansionSnapshot, nodes map[NodeID]DevelopmentExpansionNode, source DevelopmentExpansionNode, p DevelopmentExpansionPlan) (DevelopmentExpansionPlan, error) {
+	if source.Round >= snapshot.Template.MaxRounds {
+		return DevelopmentExpansionPlan{}, ErrDevelopmentExpansion
+	}
+	replaced, err := developmentReplacement(snapshot, nodes, source.ID)
+	if err != nil {
+		return DevelopmentExpansionPlan{}, fmt.Errorf("replace accepted correction: %w", err)
+	}
 	p.ReplaceNodes, p.ReplaceReason = replaced, "template_replaced"
-	p.TaskState, p.ParkReason = TaskActive, ""
 	p.AddNodes, p.AddEdges, err = developmentRound(p.Identity, source, DevelopmentFix)
 	if err != nil {
 		return DevelopmentExpansionPlan{}, err
 	}
-	entry, err := developmentOutcomeTo(source.Stage, DevelopmentFix)
-	if err != nil {
-		return DevelopmentExpansionPlan{}, err
+	if source.Stage == DevelopmentReview || source.Stage == DevelopmentGate {
+		p.AddEdges = append([]Edge{{From: source.ID, To: p.AddNodes[0].ID, Kind: OnOutcome, Outcome: correctionOutcome(source.Stage)}}, p.AddEdges...)
 	}
-	p.AddEdges = append([]Edge{{From: source.ID, To: p.AddNodes[0].ID, Kind: OnOutcome, Outcome: string(entry)}}, p.AddEdges...)
-	if source.Stage == DevelopmentReview && r.Graph.ReviewTriage != nil {
-		p.Triage = NodeID(p.Identity + "/triage")
-	}
-	p.CompletionNodes = developmentCompletion(r.Graph.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
-	if err := validateDevelopmentDelta(r.Graph, p); err != nil {
-		return DevelopmentExpansionPlan{}, err
+	p.CompletionNodes = developmentCompletion(snapshot.CompletionNodes, replaced, p.AddNodes[len(p.AddNodes)-1].ID)
+	if err := validateDevelopmentDelta(snapshot, p); err != nil {
+		return DevelopmentExpansionPlan{}, fmt.Errorf("validate accepted correction: %w", err)
 	}
 	return p, nil
 }

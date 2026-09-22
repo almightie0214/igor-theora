@@ -19,6 +19,7 @@ type FixAssignmentMaterial struct {
 		ImplementationDigest                                                              [32]byte
 	}
 	Review       json.RawMessage              `json:",omitempty"`
+	Gate         json.RawMessage              `json:",omitempty"`
 	Conflict     *FixAssignmentConflictSource `json:",omitempty"`
 	Verification string                       `json:",omitempty"`
 }
@@ -149,7 +150,7 @@ func validateFixAssignmentSource(a FixAssignmentMaterial) (bool, error) {
 }
 
 func validateConflictFixAssignment(a FixAssignmentMaterial) error {
-	if len(a.Review) != 0 && string(a.Review) != "null" {
+	if (len(a.Review) != 0 && string(a.Review) != "null") || (len(a.Gate) != 0 && string(a.Gate) != "null") {
 		return ErrConflict
 	}
 	if a.Verification != "" || !validConflictAssignmentSource(a) {
@@ -159,7 +160,9 @@ func validateConflictFixAssignment(a FixAssignmentMaterial) error {
 }
 
 func validateReviewFixAssignment(a FixAssignmentMaterial) error {
-	if len(a.Review) == 0 || string(a.Review) == "null" {
+	review := len(a.Review) != 0 && string(a.Review) != "null"
+	gate := len(a.Gate) != 0 && string(a.Gate) != "null"
+	if review == gate {
 		return ErrConflict
 	}
 	if a.Verification != "required" {

@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
+	"fmt"
 	"reflect"
 )
 
@@ -28,9 +30,16 @@ func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, applicatio
 // consuming another semantic round.
 func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assignment NodeID) (SettleReceipt, error) {
 	return r.settle(ctx, c, nil, func(ctx context.Context, tx *sql.Tx, c SettleCommand) (*DevelopmentExpansionApplication, error) {
-		q, _, err := r.store.settlementRun(ctx, tx, c)
+		q, node, err := r.store.settlementRun(ctx, tx, c)
 		if err != nil {
 			return nil, err
+		}
+		if node.ReviewTriage != nil {
+			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, r.store.runtime.policy.Capacity)
+			if err != nil {
+				return nil, err
+			}
+			return application, nil
 		}
 		_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
 		if err != nil {
@@ -45,6 +54,150 @@ func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assi
 	})
 }
 
+func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, capacity int) (*DevelopmentExpansionApplication, error) {
+	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return nil, err
+	}
+	material, assignment, err := acceptedCorrectionAssignment(ctx, tx, q, c)
+	if err != nil {
+		return nil, err
+	}
+	sourceID, source, nodes, err := acceptedCorrectionSource(graph, snapshot, *material.Node.ReviewTriage, assignment)
+	if err != nil {
+		return nil, err
+	}
+	p := newAcceptedCorrectionPlan(snapshot, q.Node, sourceID, c)
+	p, err = buildAcceptedDevelopmentCorrection(snapshot, nodes, source, p)
+	if err != nil {
+		return nil, fmt.Errorf("build accepted correction: %w", err)
+	}
+	return bindAcceptedCorrection(graph, p, q.Node, sourceID, *material.Node.ReviewTriage)
+}
+
+func acceptedCorrectionAssignment(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) (ClaimMaterial, FixAssignment, error) {
+	material, err := readClaimDefinition(ctx, tx, q)
+	if err == nil {
+		material, err = readClaimInputs(ctx, tx, q, material)
+	}
+	if err != nil {
+		return ClaimMaterial{}, FixAssignment{}, err
+	}
+	if material.Node.ReviewTriage == nil || len(c.Outputs) != 1 || c.Outputs[0].Port != "assignment" {
+		return ClaimMaterial{}, FixAssignment{}, ErrDevelopmentExpansion
+	}
+	assignment, err := DecodeFixAssignment(c.Outputs[0].Payload)
+	if err != nil {
+		return ClaimMaterial{}, FixAssignment{}, err
+	}
+	expected, err := expectedTriageAssignment(q, material, assignment)
+	if err != nil || !reflect.DeepEqual(expected, assignment) {
+		return ClaimMaterial{}, FixAssignment{}, ErrInvalidResult
+	}
+	return material, assignment, nil
+}
+
+func acceptedCorrectionSource(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, triage ReviewTriageMaterial, assignment FixAssignment) (NodeID, DevelopmentExpansionNode, map[NodeID]DevelopmentExpansionNode, error) {
+	sourceID, err := correctionSourceNode(g, triage)
+	if err != nil {
+		return "", DevelopmentExpansionNode{}, nil, err
+	}
+	nodes := make(map[NodeID]DevelopmentExpansionNode)
+	var source DevelopmentExpansionNode
+	for _, node := range snapshot.Nodes {
+		nodes[node.ID] = node
+		if node.ID == sourceID {
+			source = node
+		}
+	}
+	if source.ID == "" || source.Round+1 != assignment.Round {
+		return "", DevelopmentExpansionNode{}, nil, ErrDevelopmentExpansion
+	}
+	return sourceID, source, nodes, nil
+}
+
+func newAcceptedCorrectionPlan(snapshot DevelopmentExpansionSnapshot, triage, sourceID NodeID, c SettleCommand) DevelopmentExpansionPlan {
+	digest := commandDigest("result", canonicalResult(c))
+	identity := commandDigest("development_correction", struct {
+		Graph  GraphRevision
+		Triage NodeID
+		Source NodeID
+		Result [32]byte
+	}{snapshot.Revision, triage, sourceID, digest})
+	return DevelopmentExpansionPlan{Identity: hex.EncodeToString(identity[:]), Source: sourceID, ResultDigest: digest, Template: snapshot.Template, ExpectedRevision: snapshot.Revision, SnapshotDigest: developmentSnapshotDigest(snapshot), NextRevision: snapshot.Revision.Revision + 1, TaskState: TaskActive}
+}
+
+func bindAcceptedCorrection(graph ExecutionGraph, p DevelopmentExpansionPlan, triage, sourceID NodeID, material ReviewTriageMaterial) (*DevelopmentExpansionApplication, error) {
+	prepare, err := correctionPrepare(graph, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	bindingPlan := p
+	bindingPlan.Triage = triage
+	analysis := NodeID("")
+	if conflict := material.Conflict; conflict != nil {
+		analysis = conflict.Analysis
+	}
+	bindings, err := conflictRepairBindings(graph, bindingPlan, analysis, prepare)
+	if err != nil {
+		return nil, fmt.Errorf("bind accepted correction: %w", err)
+	}
+	return &DevelopmentExpansionApplication{Plan: p, Bindings: bindings}, nil
+}
+
+func correctionPrepare(g ExecutionGraph, source NodeID) (NodeID, error) {
+	binding, ok := developmentBinding(g, source)
+	if !ok {
+		return "", ErrDevelopmentExpansion
+	}
+	if binding.Stage == DevelopmentPrepare {
+		return source, nil
+	}
+	for _, edge := range g.Edges {
+		if edge.To == source && edge.Kind == Consumes && edge.Input == "preparation" {
+			prepare, ok := developmentBinding(g, edge.From)
+			if ok && prepare.Stage == DevelopmentPrepare && prepare.BranchID == binding.BranchID && prepare.Round == binding.Round {
+				return prepare.ID, nil
+			}
+		}
+	}
+	return "", ErrDevelopmentExpansion
+}
+
+func expectedTriageAssignment(q ExecutionRequest, material ClaimMaterial, assignment FixAssignment) (FixAssignment, error) {
+	if material.Node.ReviewTriage.Conflict != nil {
+		return prepareConflictFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+	}
+	if material.Node.ReviewTriage.Gate != "" {
+		return prepareGateFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+	}
+	return prepareReviewFixAssignment(q, material, assignment.Lineage.PreviousRun, assignment.Lineage.PreviousNodeRun)
+}
+
+func correctionSourceNode(g ExecutionGraph, triage ReviewTriageMaterial) (NodeID, error) {
+	if triage.Review != "" {
+		return triage.Review, nil
+	}
+	if triage.Gate != "" {
+		return triage.Gate, nil
+	}
+	for _, node := range g.Nodes {
+		if triage.Conflict != nil && node.ID == triage.Conflict.Analysis && node.Investigation != nil {
+			return node.Investigation.Source.Node, nil
+		}
+	}
+	return "", ErrConflictRepair
+}
+
+func triageMaterial(g ExecutionGraph, id NodeID) *ReviewTriageMaterial {
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == id {
+			return g.Nodes[i].ReviewTriage
+		}
+	}
+	return nil
+}
+
 func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int) (*GoalBundle, error) {
 	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
 	if err != nil {
@@ -52,10 +205,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	}
 	_, managed := developmentBinding(lineageTask(s.Bundle, q.Task).Graph, q.Node)
 	if !managed {
-		if a != nil {
-			return nil, ErrDevelopmentExpansion
-		}
-		return nil, nil
+		return prepareTriageSettlement(ctx, tx, q, c, a, capacity, s.Bundle)
 	}
 	// Ref acceptance belongs to the trusted intent reconciliation command, never
 	// an executor/model's generic success assertion.
@@ -91,6 +241,55 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	}
 	next, err := buildDevelopmentRevision(b, g, q.Task, *a, nil)
 	return &next, err
+}
+
+func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int, snapshot GoalBundle) (*GoalBundle, error) {
+	apply, err := validateTriageSettlement(lineageTask(snapshot, q.Task).Graph, q.Node, c, a)
+	if err != nil || !apply {
+		return nil, err
+	}
+	b, graph, observed, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	if err != nil {
+		return nil, err
+	}
+	if a.Plan.ExpectedRevision == observed.Revision && a.Plan.SnapshotDigest != developmentSnapshotDigest(observed) {
+		return nil, ErrRevisionConflict
+	}
+	fresh, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, capacity)
+	if err != nil {
+		return nil, err
+	}
+	if a.Plan.ExpectedRevision == fresh.Plan.ExpectedRevision && a.Plan.SnapshotDigest != fresh.Plan.SnapshotDigest {
+		return nil, ErrRevisionConflict
+	}
+	if err = checkDevelopmentPreconditions(DevelopmentExpansionSnapshot{Revision: fresh.Plan.ExpectedRevision}, fresh.Plan, a.Plan); err != nil {
+		return nil, err
+	}
+	if err = validateDevelopmentReplacementBindings(graph, a.Plan); err != nil {
+		return nil, err
+	}
+	next, err := buildDevelopmentRevision(b, graph, q.Task, *a, nil)
+	return &next, err
+}
+
+func validateTriageSettlement(g ExecutionGraph, node NodeID, c SettleCommand, a *DevelopmentExpansionApplication) (bool, error) {
+	if triageMaterial(g, node) == nil {
+		if a != nil {
+			return false, ErrDevelopmentExpansion
+		}
+		return false, nil
+	}
+	assigned := c.Class == "success" && c.EffectState == "settled" && c.Outcome == "assigned"
+	if a == nil {
+		if assigned {
+			return false, ErrDevelopmentExpansion
+		}
+		return false, nil
+	}
+	if !assigned {
+		return false, ErrDevelopmentExpansion
+	}
+	return true, nil
 }
 
 func replanDevelopmentSettlement(g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, source NodeID, c SettleCommand, a *DevelopmentExpansionApplication) error {
@@ -143,6 +342,9 @@ func validateDevelopmentReplacementBindings(g ExecutionGraph, plan DevelopmentEx
 			return ErrDevelopmentExpansion
 		}
 		if !retired[edge.To] || retired[edge.From] || edge.From == plan.Source {
+			continue
+		}
+		if edge.Kind == RequiresSuccess && triageMaterial(g, edge.From) != nil {
 			continue
 		}
 		// Only Artifact context producers have an existing boundary contract.

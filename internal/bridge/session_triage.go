@@ -48,7 +48,9 @@ func (s *developmentSession) executeSessionTriage(ctx context.Context, q flow.Ex
 	for _, input := range q.Inputs {
 		c.Outputs[0].Sources = append(c.Outputs[0].Sources, input.ID)
 	}
-	return s.settleSessionInput(ctx, c, settlement)
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return settlement.settleDevelopment(persist, s.rt.root.flow, q, c, q.Node)
 }
 
 func (s *developmentSession) parkSessionInput(ctx context.Context, q flow.ExecutionRequest, settlement *claimSettlement, kind string) (flow.SettleReceipt, error) {

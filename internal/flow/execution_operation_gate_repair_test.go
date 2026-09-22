@@ -63,32 +63,40 @@ func assertRecoveredGateRepairProjection(t *testing.T, r Root, q ExecutionReques
 func TestRecoveredGateViolationUsesExistingCorrectionWorkflow(t *testing.T) {
 	r, q, candidate := recoveredCorrectionGateFixture(t)
 	source := interruptOwnerGateResult(t, r, q)
-	evidence := ReviewGateEvidence{Binding: ReviewBinding{Candidate: candidate, Gate: ReviewGateReference{Path: "owner/gate.json", Digest: sha256.Sum256([]byte("violation"))}}, Outcome: "hard_violation"}
+	binding := reviewFixtureBinding()
+	binding.Candidate = candidate
+	binding.Gate = ReviewGateReference{Path: "owner/gate.json", Digest: sha256.Sum256([]byte("violation"))}
+	evidence := ReviewGateEvidence{Binding: binding, Outcome: "hard_violation"}
 	result, err := CompleteDevelopmentGateResult(successResult(q), q, evidence)
 	if err != nil {
 		t.Fatal(err)
 	}
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, evidence.Binding.Gate.Digest, result, "seed")
-	if err != nil || accepted.Expansion == nil || accepted.Artifacts["gate"].ProducerRun != q.RunID {
+	if err != nil || accepted.Expansion == nil || accepted.Expansion.Triage == "" || len(accepted.Expansion.AddNodes) != 0 || accepted.Artifacts["gate"].ProducerRun != q.RunID {
 		t.Fatal("missing original Gate report and correction plan", accepted, err)
-	}
-	fixes := 0
-	for _, node := range accepted.Expansion.AddNodes {
-		if node.Stage == DevelopmentFix {
-			fixes++
-		}
-	}
-	if fixes != 1 {
-		t.Fatal("normal correction planner did not add one Fix", accepted.Expansion)
 	}
 	after := readOperationSource(t, r, q, "gate")
 	if !bytes.Equal(after.Result, source.Result) || after.ResultDigest != source.ResultDigest || after.CurrentClaimToken != source.CurrentClaimToken {
 		t.Fatal("correction rewrote original stopped Gate")
 	}
-	assertGateCorrectionReplay(t, r, after, evidence.Binding.Gate.Digest, result, accepted)
+	assignment := claimCorrectionAssignment(t, r, q.Project, "gate-triage", "gate-assignment", "gate-assignment")
+	correction, err := r.SettleDevelopmentResult(t.Context(), assignment, accepted.Expansion.Triage)
+	if err != nil || correction.Expansion == nil {
+		t.Fatal("Gate triage assignment was not accepted", correction, err)
+	}
+	fixes := 0
+	for _, node := range correction.Expansion.AddNodes {
+		if node.Stage == DevelopmentFix {
+			fixes++
+		}
+	}
+	if fixes != 1 {
+		t.Fatal("normal correction planner did not add one Fix", correction.Expansion)
+	}
+	assertGateCorrectionReplay(t, r, after, evidence.Binding.Gate.Digest, result, accepted, correction.Expansion.NextRevision)
 }
 
-func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSource, digest [32]byte, result SettleCommand, accepted SettleReceipt) {
+func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSource, digest [32]byte, result SettleCommand, accepted SettleReceipt, revision uint64) {
 	t.Helper()
 	q := after.Request
 	if replay, err := r.AcceptExecutionOperationResult(t.Context(), after, digest, result, "seed"); err != nil || !reflect.DeepEqual(replay, accepted) {
@@ -98,7 +106,7 @@ func assertGateCorrectionReplay(t *testing.T, r Root, after ExecutionOperationSo
 		t.Fatal("changed assignment replay was accepted", err)
 	}
 	runtime, err := r.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || runtime.Snapshot.Bundle.Tasks[0].Graph.Revision.Revision != accepted.Expansion.NextRevision {
+	if err != nil || runtime.Snapshot.Bundle.Tasks[0].Graph.Revision.Revision != revision {
 		t.Fatal("correction graph revision drifted", err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID), 1, "duplicate Gate artifact")

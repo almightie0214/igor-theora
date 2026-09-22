@@ -162,7 +162,7 @@ func developmentReplacement(g DevelopmentExpansionSnapshot, nodes map[NodeID]Dev
 		if n.BranchID != nodes[source].BranchID || n.Round != nodes[source].Round || n.EffectState != "settled" {
 			return nil, ErrDevelopmentExpansion
 		}
-		if n.State != NodePending && n.State != NodeParked {
+		if !replaceableDevelopmentState(n.State) {
 			return nil, ErrDevelopmentExpansion
 		}
 		replaced[id] = true
@@ -181,6 +181,13 @@ func developmentReplacement(g DevelopmentExpansionSnapshot, nodes map[NodeID]Dev
 		return nil, ErrDevelopmentExpansion
 	}
 	return sortValues(ids), nil
+}
+
+// A two-step correction leaves the old not-taken integration path skipped
+// while its deterministic triage produces the assignment. Those settled
+// descendants are still the exact closure the accepted assignment replaces.
+func replaceableDevelopmentState(state NodeState) bool {
+	return state == NodePending || state == NodeParked || state == NodeSkipped
 }
 
 // Check generated IDs as well as the input DAG: a replay must use its durable

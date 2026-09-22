@@ -57,7 +57,7 @@ func (a *agentRuntime) acceptCompletedGateResult(ctx context.Context, source flo
 	if err != nil {
 		return err
 	}
-	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Reference.Digest, result, b.Development.Assignment)
+	_, err = a.root.flow.AcceptExecutionOperationResult(ctx, source, observed.Reference.Digest, result, "")
 	return err
 }
 

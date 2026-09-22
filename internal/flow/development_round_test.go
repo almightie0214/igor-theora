@@ -18,10 +18,7 @@ func TestDevelopmentSettlementRoundsAndDownstreamFence(t *testing.T) {
 	b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	r, c := startDevelopmentSettlement(t, b)
 	ctx := context.Background()
-	first, err := r.SettleDevelopment(ctx, c, developmentApplication(t, r, c))
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := settleCorrectionAssignment(t, r, c)
 	stages := []DevelopmentStage{DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview}
 	outcomes := []DevelopmentOutcome{DevelopmentSubmitted, DevelopmentFinalized, DevelopmentClean, DevelopmentGatePassed, DevelopmentChangesRequested}
 	for i, stage := range stages {

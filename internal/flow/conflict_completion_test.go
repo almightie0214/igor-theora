@@ -115,6 +115,10 @@ func TestConfirmedCommonConflictFixActionsRequireTheirTriageLineage(t *testing.T
 			if decision, err := r.ApplyInvestigation(context.Background(), command); err != nil || !decision.Resumed {
 				t.Fatal(decision, err)
 			}
+			assignment := claimCorrectionAssignment(t, r, source.Project, "conflict-triage", "conflict-assignment", "conflict-assignment")
+			if _, err := r.SettleDevelopmentResult(t.Context(), assignment, ""); err != nil {
+				t.Fatal("conflict triage assignment", err)
+			}
 			b := mustQueryBundle(t, r, source.Project, source.Goal)
 			g := lineageTask(b, source.Task).Graph
 			authority := commonConflictAuthorityForTest(t, r, g)

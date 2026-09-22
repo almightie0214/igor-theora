@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -18,7 +20,7 @@ func developmentSettlementBundle() GoalBundle {
 		seed.Outputs = append(seed.Outputs, developmentPort(kind, types[kind]))
 	}
 	g.Nodes, g.Edges = []Node{seed}, nil
-	g.Development = &DevelopmentGraphTemplate{Policy: DevelopmentTemplatePolicy{MaxRounds: 3}}
+	g.Development = &DevelopmentGraphTemplate{Policy: DevelopmentTemplatePolicy{MaxRounds: 3}, ReviewTriage: &DevelopmentTriagePolicy{ExecutorKey: "operator-triage", Policy: *seed.Policy}}
 	for _, stage := range []DevelopmentStage{DevelopmentReview, DevelopmentPublish, DevelopmentFix, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate} {
 		g.Development.Executors = append(g.Development.Executors, DevelopmentExecutor{Stage: stage, ExecutorKey: "opaque", Policy: *seed.Policy})
 	}
@@ -46,7 +48,60 @@ func developmentSettlementBundle() GoalBundle {
 
 func developmentSettlementFixture(t *testing.T) (Root, SettleCommand) {
 	t.Helper()
-	return startDevelopmentSettlement(t, developmentSettlementBundle())
+	r, review := startDevelopmentSettlement(t, developmentSettlementBundle())
+	_, result := prepareCorrectionAssignment(t, r, review)
+	return r, result
+}
+
+func prepareCorrectionAssignment(t *testing.T, r Root, source SettleCommand) (SettleReceipt, SettleCommand) {
+	t.Helper()
+	receipt, err := r.SettleDevelopmentResult(t.Context(), source, "")
+	if err != nil || receipt.Expansion == nil || receipt.Expansion.Triage == "" {
+		t.Fatal("review triage settlement", receipt, err)
+	}
+	result := claimCorrectionAssignment(t, r, source.Project, source.CommandID+"-triage", source.CommandID+"-assignment", source.ResultID+"-assignment")
+	return receipt, result
+}
+
+func claimCorrectionAssignment(t *testing.T, r Root, project ProjectKey, claimID, commandID, resultID string) SettleCommand {
+	t.Helper()
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: project, Goal: "goal-id", CommandID: claimID})
+	if err != nil || claim.Request == nil {
+		t.Fatal("triage claim", claim, err)
+	}
+	material, err := r.ReadClaimMaterial(t.Context(), *claim.Request)
+	if err != nil || material.Node.ReviewTriage == nil {
+		t.Fatal(err)
+	}
+	previousRun, previousNodeRun := "studio-implementer", seedProducer(t, r, project)
+	if material.Node.ReviewTriage.Conflict != nil {
+		previousRun = material.Node.ReviewTriage.Conflict.Assignment.Lineage.PreviousRun
+		previousNodeRun = material.Node.ReviewTriage.Conflict.Assignment.Lineage.PreviousNodeRun
+	}
+	assignment, err := r.PrepareFixAssignment(t.Context(), *claim.Request, previousRun, previousNodeRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(assignment)
+	result := successResult(*claim.Request)
+	result.CommandID, result.ResultID, result.Outcome = commandID, resultID, "assigned"
+	result.Outputs = []ArtifactOutput{{Port: "assignment", Type: "flow.development.fix_assignment", Payload: raw, Digest: sha256.Sum256(raw)}}
+	for _, input := range claim.Request.Inputs {
+		result.Outputs[0].Sources = append(result.Outputs[0].Sources, input.ID)
+	}
+	return result
+}
+
+func settleCorrectionAssignment(t *testing.T, r Root, source SettleCommand) SettleReceipt {
+	t.Helper()
+	_, result := prepareCorrectionAssignment(t, r, source)
+	var err error
+	receipt := SettleReceipt{}
+	receipt, err = r.SettleDevelopmentResult(t.Context(), result, "")
+	if err != nil {
+		t.Fatal("correction assignment settlement", err)
+	}
+	return receipt
 }
 
 func startDevelopmentSettlement(t *testing.T, b GoalBundle) (Root, SettleCommand) {
@@ -100,6 +155,20 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 
 func developmentApplication(t *testing.T, r Root, c SettleCommand) DevelopmentExpansionApplication {
 	t.Helper()
+	if c.Outcome == "assigned" {
+		var application *DevelopmentExpansionApplication
+		if err := r.store.write(t.Context(), func(tx *sql.Tx) error {
+			q, _, err := r.store.settlementRun(t.Context(), tx, c)
+			if err != nil {
+				return err
+			}
+			application, err = planCorrectionAssignmentExpansion(t.Context(), tx, q, c, r.store.runtime.policy.Capacity)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return *application
+	}
 	p, err := r.PlanDevelopment(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
