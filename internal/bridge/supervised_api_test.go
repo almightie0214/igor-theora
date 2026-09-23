@@ -88,6 +88,22 @@ func TestSupervisedAPIPreReadyFailureReleasesRuntime(t *testing.T) {
 	}
 }
 
+func TestSupervisedAPIClassifiesTrustedProjectConfigurationFailure(t *testing.T) {
+	config := resolvedTestConfig(t, t.TempDir())
+	config.ExecutionCapacity = 1
+	api := LocalAPIConfig{
+		Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
+		Development: &ProjectDevelopmentConfig{},
+	}
+	input, control := io.Pipe()
+	defer control.Close()
+	err := RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, io.Discard, nil)
+	if !errors.Is(err, ErrInvalidConfiguration) {
+		t.Fatalf("RunWithAPI() error = %v, want invalid configuration classification", err)
+	}
+	assertLeaseReleased(t, config)
+}
+
 type failingSessionWriter struct{}
 
 func (failingSessionWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

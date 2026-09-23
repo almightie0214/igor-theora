@@ -53,8 +53,9 @@ type supervisorDependencies struct {
 }
 
 type classifiedFailure struct {
-	reason string
-	err    error
+	reason    string
+	permanent bool
+	err       error
 }
 
 func (failure classifiedFailure) Error() string { return failure.err.Error() }
@@ -95,6 +96,9 @@ func runSupervisor(
 			failureReason = "start_failure"
 			logStartFailure(maestroLogger, generation, spawnID, err)
 		}
+		if permanentFailure(err) {
+			return awaitConfigurationCorrection(ctx, maestroLogger, generation, err, failureReason)
+		}
 		now := dependencies.clock.Now()
 		healthySince := time.Time{}
 		failureAt := now
@@ -122,6 +126,19 @@ func runSupervisor(
 			generation++
 		}
 	}
+}
+
+func awaitConfigurationCorrection(
+	ctx context.Context,
+	logger *slog.Logger,
+	generation uint64,
+	err error,
+	failureReason string,
+) error {
+	logRestartDeferred(logger, generation, err, failureReason)
+	<-ctx.Done()
+	logStoppedWithoutChild(logger)
+	return nil
 }
 
 type generationResult struct {
@@ -234,12 +251,29 @@ func logRestartExhausted(
 	)
 }
 
+func logRestartDeferred(logger *slog.Logger, generation uint64, err error, failureReason string) {
+	logger.Error("Bridge restart deferred",
+		"event", "bridge_restart_deferred",
+		"error", err.Error(),
+		"operation", "restart bridge child",
+		"reason", failureReason,
+		"generation", generation,
+		"configuration_owner", "bridge_configuration",
+		"reevaluate_after", "configuration_change_and_maestro_restart",
+	)
+}
+
 func classifiedFailureReason(err error) string {
 	var failure classifiedFailure
 	if errors.As(err, &failure) && failure.reason != "" {
 		return failure.reason
 	}
 	return "child_failure"
+}
+
+func permanentFailure(err error) bool {
+	var failure classifiedFailure
+	return errors.As(err, &failure) && failure.permanent
 }
 
 func logStoppedWithoutChild(logger *slog.Logger) {

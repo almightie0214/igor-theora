@@ -401,7 +401,7 @@ func TestKillRequestCannotEraseNaturalNonzeroWaitEvidence(t *testing.T) {
 	waitForFile(t, filepath.Join(dataDir, "natural-exit.ready"))
 	time.Sleep(100 * time.Millisecond)
 
-	disposition, killErr := killExactChild(child, testLogger(io.Discard))
+	disposition, killErr := killExactChild(child)
 	if killErr != nil {
 		t.Fatalf("killExactChild() error = %v", killErr)
 	}

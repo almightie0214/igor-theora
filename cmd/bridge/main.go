@@ -65,6 +65,10 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 		err = bridge.Run(ctx, config, logger, stdin, stdout)
 	}
 	if err != nil {
+		if errors.Is(err, bridge.ErrInvalidConfiguration) {
+			logConfigurationFailure(logger, mode, err)
+			return 2
+		}
 		logger.Error("operation failed",
 			"event", "bridge_failed",
 			"error", err.Error(),
@@ -74,6 +78,17 @@ func run(arguments []string, stdin io.ReadCloser, stdout, stderr io.Writer) int 
 		return 1
 	}
 	return 0
+}
+
+func logConfigurationFailure(logger *slog.Logger, operation string, err error) {
+	logger.Error("configuration failed",
+		"event", "bridge_configuration_failed",
+		"error", err.Error(),
+		"operation", operation,
+		"reason", "invalid_configuration",
+		"configuration_owner", "bridge_configuration",
+		"reevaluate_after", "configuration_change_and_maestro_restart",
+	)
 }
 
 // Mode selection validates the mutually exclusive host contracts before any

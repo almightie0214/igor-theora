@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/bridge"
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
@@ -173,16 +174,19 @@ func registerSupervisedTask(t *testing.T, session apiSession) {
 	var preview flow.ExecutionScopePreview
 	postAPI(t, session, "/api/flow/scope/preview", map[string]any{"Project": "project", "Selection": flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview, 200)
 	postAPI(t, session, "/api/flow/scope/approve", map[string]any{"Project": "project", "CommandID": "approval", "Selection": preview.Selection, "ExpectedGraphs": preview.Graphs, "PreviewDigest": preview.CandidateDigest}, nil, 200)
-	var observation struct{ AdmissionError string }
+	var observation struct {
+		Active                            int
+		Reason, LastError, AdmissionError string
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		postAPI(t, session, "/api/development/query", map[string]any{"Project": "project"}, &observation, 200)
-		if observation.AdmissionError != "" {
+		if observation.AdmissionError != "" || observation.LastError != "" {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("configured development loop did not observe missing Crew/account configuration")
+	t.Fatalf("configured development loop did not observe missing Crew/account configuration: %+v", observation)
 }
 
 func querySupervisedTasks(t *testing.T, session apiSession) flow.TaskListProjection {
@@ -206,6 +210,16 @@ func supervisedProjectFixture(t *testing.T) bridge.LocalAPIConfig {
 		}
 	}
 	git(repo, "init", "-b", "main")
+	for _, role := range crew.DefaultRoles() {
+		path := filepath.Join(repo, "roles", string(role.ID), "agent.md")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# "+string(role.ID)+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(repo, "add", "roles")
 	git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial")
 	git(target, "init", "--bare")
 	git(repo, "push", target, "main")
