@@ -1,8 +1,8 @@
 # Bootstrap 로드맵
 
-M4→M10→M5 순서의 구현·보완·마감을 마쳤고 현재 첫 미완료는 **M6-T01**이다. [M10 통합 검토·마감 근거](handoff/M10-T13-REVIEW.md)는 원13건 보완과 발견된 연결부 수정의 검증 계보를 보존한다. 승인된 T39 live와 post-T25 전체 리뷰는 재사용하며, 기존 승인에 따라 M6→M7→M8→M9를 진행한다. B0–B7 제품 단계와 Task ID는 바꾸지 않는다.
+이 문서는 B0–B7 bootstrap의 설계와 수용 경계를 보존한다. 현재 구현 순서와 전환 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)을 따르며, 아래 과거 Task 순서를 현재 큐로 사용하지 않는다. [M10 통합 검토·마감 근거](handoff/M10-T13-REVIEW.md)는 당시 검증 계보를 보존한다.
 
-> 상태: 초기 implementation roadmap
+> 상태: 완료된 bootstrap 설계 기록
 
 목표는 완성된 제품을 한 번에 만드는 것이 아니라, 기존 Auto Relay를 외부 개발 harness로 사용해 Igor Theora의 최소 self-hosting loop를 먼저 살리는 것이다.
 
@@ -396,7 +396,7 @@ Goal/Task를 만들기 전에도 Studio Room 요청을 실행한다. Chat 전용
 
 최소 완료 조건은 보완 Task → 독립 리뷰·통합 → 새 Gate pass → Goal 완료의 실제 흐름, 미승인 범위 확대 차단, stale/중복 결과와 crash의 조기 완료 방지, 기존 Goal 이력 보존이다. 증거 부족·기준 충돌·보완 정책 소진은 사용자 판단 대기로 남긴다. 상세한 범위와 acceptance는 후속 계획을 따른다.
 
-C4 일반 복구, C6 Improvement Analyst와 sub-agent 기능은 선행 조건이 아니다. B0–B7·B6-UI·M2/M3 완료 규칙과 현재 Task queue는 그대로이며, 지금 Gate 전용 schema·빈 API·별도 실행 계층을 추가하지 않는다. `Task까지` 실행을 Goal Gate나 보완 작업으로 암묵적으로 확대하지 않는다.
+C4 일반 복구, C6 Improvement Analyst와 sub-agent 기능은 bootstrap 선행 조건이 아니었다. B0–B7·B6-UI·M2/M3 완료 규칙은 당시 수용 근거로 보존한다. 현재 작업 순서는 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)을 따르며, 지금 Gate 전용 schema·빈 API·별도 실행 계층을 추가하지 않는다. `Task까지` 실행을 Goal Gate나 보완 작업으로 암묵적으로 확대하지 않는다.
 
 ### C4 — Maestro incident semantics
 
@@ -505,4 +505,4 @@ integration and next task
 
 이 문서는 고정 release plan이 아니다. Maestro와 Improvement Analyst가 만든 Proposal 또는 사용자 Design Room을 통해 새 Goal/Task Graph revision으로 발전할 수 있다.
 
-그러나 첫 self-hosting 완료 조건을 달성하기 전에는 critical path에 직접 필요하지 않은 기능을 끼워 넣지 않는다. 작업 순서와 완료 표시는 [Task queue](handoff/TASKS.md)가 관리하며 설계 계약 정리만으로 queue를 전진시키지 않는다.
+Bootstrap 당시에는 첫 self-hosting 완료 조건에 직접 필요하지 않은 기능을 critical path에 넣지 않았다. 과거 실행 순서와 완료 표시는 [Task queue](handoff/TASKS.md)에 보존하고, 현재 우선순위와 전환 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서만 변경한다.

@@ -6,7 +6,7 @@ Igor Theora는 사용자와 여러 전문 Agent가 함께 목표를 설계하고
 
 이 저장소는 기존 Auto Relay, Igor-sir, Igor-Thrago를 직접 확장하는 저장소가 아니다. 세 프로젝트에서 검증된 실행·모델·도구·기억·복구 개념을 참고하되, 복잡해진 기존 lifecycle과 호환성을 이어받지 않고 새 구조로 시작한다.
 
-현재 상태는 **architecture/bootstrap**이다.
+현재 상태는 **self-hosting 실사용 복귀 검증**이다. 현재 우선순위와 전환 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)을 따른다.
 
 ## 제품 구조
 
@@ -101,7 +101,7 @@ B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. 
 
 새 코어의 초기 구현은 기존 Auto Relay를 외부 개발 harness로 사용할 수 있다. 새 Igor Theora가 자기 Task를 구현·리뷰·통합하고 다음 Task를 시작할 수 있게 되는 시점에 self-hosting으로 전환한다.
 
-구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. [진행 현황](docs/handoff/STATUS.md)의 2026-09-08 기준 M1–M4, M10(13/13), M5/B4(46/46)는 마감 완료다. 승인된 T39 live와 post-T25 전체 리뷰를 재사용하고, [M10 최종 통합 검토·수정 검증·게시](docs/handoff/M10-T13-REVIEW.md)를 마쳤다. 다음 작업은 **M6-T01**이며 이후 M6→M7→M8→M9 순서로 진행한다.
+구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. 이 README에는 현재 Task, 완료 개수나 commit을 중복 기록하지 않는다. 과거 bootstrap 실행 근거는 [진행 현황](docs/handoff/STATUS.md)과 연결된 Issue·PR에서 조회한다.
 
 ## 문서
 
