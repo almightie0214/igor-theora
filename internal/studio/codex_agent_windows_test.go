@@ -123,6 +123,36 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 }
 
 func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
+	f := terminalPreparationRecoveryFixture(t)
+	ctx := context.Background()
+	settled := 0
+	http := newTestCodexExecutor(f.store, fixtureDispatchPort{Settle: func(_ context.Context, got ReservationResult, evidence DispatchEvidence) error {
+		if got != f.reservation || evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
+			t.Fatalf("invalid no-send evidence: %+v %+v", got, evidence)
+		}
+		settled++
+		return nil
+	}})
+	replayed, err := NewAgentExecutor(f.store, f.reserve).ExecuteCodex(ctx, LoopCommand{Lane: f.command.Lane, Run: f.command.Run, Progress: f.command.Progress}, http)
+	if err != nil || !reflect.DeepEqual(replayed, f.result) || settled != 1 {
+		t.Fatalf("recovery result=%+v settled=%d err=%v", replayed, settled, err)
+	}
+	view, err := f.store.ContextHead(ctx, f.command.Lane, f.command.Run)
+	if err != nil || view.Rejected == nil || !view.Rejected.Preparation || view.Rejected.Reservation != f.reservation {
+		t.Fatal("missing terminal no-send evidence", view, err)
+	}
+}
+
+type terminalPreparationFixture struct {
+	store       *Store
+	command     LoopCommand
+	reserve     ReservationPort
+	reservation ReservationResult
+	result      LoopResult
+}
+
+func terminalPreparationRecoveryFixture(t *testing.T) terminalPreparationFixture {
+	t.Helper()
 	s, c, reserve := productionRouteSetup(t, false)
 	ctx := context.Background()
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}, CodexComposition: true}
@@ -151,22 +181,7 @@ func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
 	if err = s.saveLoop(ctx, &result); err != nil {
 		t.Fatal("terminal preparation", err)
 	}
-	settled := 0
-	http := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(_ context.Context, got ReservationResult, evidence DispatchEvidence) error {
-		if got != reservation || evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
-			t.Fatalf("invalid no-send evidence: %+v %+v", got, evidence)
-		}
-		settled++
-		return nil
-	}})
-	replayed, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: command.Progress}, http)
-	if err != nil || !reflect.DeepEqual(replayed, result) || settled != 1 {
-		t.Fatalf("recovery result=%+v settled=%d err=%v", replayed, settled, err)
-	}
-	view, err := s.ContextHead(ctx, c.Lane, c.Run)
-	if err != nil || view.Rejected == nil || !view.Rejected.Preparation || view.Rejected.Reservation != reservation {
-		t.Fatal("missing terminal no-send evidence", view, err)
-	}
+	return terminalPreparationFixture{s, command, reserve, reservation, result}
 }
 
 func TestCodexPreparationCapacityNoSend(t *testing.T) {
