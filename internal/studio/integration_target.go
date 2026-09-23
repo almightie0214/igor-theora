@@ -29,6 +29,13 @@ func ObserveIntegrationHead(ctx context.Context, target IntegrationGitTarget) (s
 	return observeIntegrationRef(ctx, target)
 }
 
+// ValidateIntegrationSource requires a physical top-level checkout separate
+// from the pinned target before a caller performs local setup.
+func ValidateIntegrationSource(ctx context.Context, repository string, target IntegrationGitTarget) error {
+	_, err := validateIntegrationSource(ctx, repository, target)
+	return err
+}
+
 func validateIntegrationSource(ctx context.Context, repository string, target IntegrationGitTarget) (string, error) {
 	path, err := physicalDirectory(repository)
 	if err != nil || path != repository {
