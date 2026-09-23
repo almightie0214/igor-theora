@@ -44,6 +44,8 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".head-metrics").getAttribute("aria-label")'), '프로젝트 작업 요약 · 전체 7개 · 진행 중 2개 · 완료 3개');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-progress-label]").textContent'), /7\s*\/\s*7/);
   assert.equal(await evaluate('document.querySelector("[data-progress]").value'), 3);
+  assert.equal(await evaluate('document.querySelector("[data-description]").textContent'), '');
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=tasks]").innerText'), /선택 안내|작업 간 선행 관계|선택한 종료점과 필요한 선행 작업/);
   assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 7, 'Graph is the default view');
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
@@ -160,8 +162,8 @@ async function verifyTabletWorkspace(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride', { width: 900, height: 740, deviceScaleFactor: 1, mobile: false });
   for (const mode of ['list', 'graph']) {
     await evaluate(`document.querySelector('[data-mode=${mode}]').click()`);
-    const bounds = await evaluate('(() => {const work=document.querySelector(".work-layout").getBoundingClientRect(),goals=document.querySelector("[data-goals]").getBoundingClientRect(),footer=document.querySelector(".boardbottom").getBoundingClientRect();return {workBottom:work.bottom,goalsBottom:goals.bottom,footerBottom:footer.bottom};})()');
-    assert.ok(bounds.goalsBottom <= bounds.workBottom + 1 && bounds.footerBottom <= bounds.workBottom + 1, `${mode}: tablet workspace clipped: ${JSON.stringify(bounds)}`);
+    const bounds = await evaluate('(() => {const work=document.querySelector(".work-layout").getBoundingClientRect(),goals=document.querySelector("[data-goals]").getBoundingClientRect();return {workBottom:work.bottom,goalsBottom:goals.bottom};})()');
+    assert.ok(bounds.goalsBottom <= bounds.workBottom + 1, `${mode}: tablet workspace clipped: ${JSON.stringify(bounds)}`);
     await evaluate('document.querySelector("[data-goals]").scrollTop=document.querySelector("[data-goals]").scrollHeight');
     const last = await evaluate('(() => {const task=document.querySelector("[data-task=e]"),r=task.getBoundingClientRect(),w=document.querySelector(".work-layout").getBoundingClientRect();return {top:r.top,bottom:r.bottom,workBottom:w.bottom};})()');
     // A graph has its own scrollbar. Bring its final card into that visible

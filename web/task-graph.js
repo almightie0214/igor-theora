@@ -279,7 +279,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     const cards = new Map(tasks.map(task => {
       const card = button(goal, task); card.classList.add('graph-card');
       card.querySelector('[data-selected]').classList.add('sr-only');
-      card.querySelector('[data-relation]').classList.add('sr-only');
       const incoming = (goal.Bundle.Edges || []).filter(e => e.To === task.ID);
       const names = incoming.map(e => goal.Bundle.Tasks.find(t => t.ID === e.From)?.Objective || e.From);
       card.append(element('span', names.length ? `선행 작업: ${names.join(', ')}. 완료 후 진행합니다.` : '선행 작업 없음.', 'sr-only'));
@@ -339,8 +338,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     });
     for (const card of cards.values()) resize.observe(card, { box: 'border-box' });
     viewports.push({ ...viewport, dispose() { resize.disconnect(); viewport.dispose(); } });
-    const legend = element('p', '✓ 선택 종료점 · 옅은 강조와 연결선: 함께 실행할 선행 경로 · 점선 외곽: 의존성상 병렬 가능', 'graph-legend');
-    container.append(viewport.root, legend);
+    container.append(viewport.root);
     return container;
   }
 
