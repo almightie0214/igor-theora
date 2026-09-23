@@ -55,7 +55,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-specification]") !== null');
   const endpoints = await evaluate('document.querySelector("[data-endpoints]").textContent');
   await evaluate('document.querySelectorAll(".goal-nav")[2].click()');
-  assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 3);
   assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /필터에 가려진 선택 1개/);
   assert.equal(await evaluate('document.querySelector("#task-goal-filter").value'), 'g2');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
@@ -72,7 +72,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await command('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   await evaluate('document.querySelector("#task-goal-filter").value = ""; document.querySelector("#task-goal-filter").dispatchEvent(new Event("change"))');
-  assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 5, 'Narrow layouts can clear the sidebar filter');
+  assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 7, 'Narrow layouts can clear the sidebar filter');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-open-connect]").click(); document.querySelector("[data-technical-import]").click()');
   assert.equal(await evaluate('document.querySelector(".task-intake").open && document.activeElement.id === "task-draft"'), true);
@@ -88,7 +88,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-list-status]").textContent.includes("갱신 필요")');
   assert.equal(await evaluate('document.querySelector("[data-task-count]").textContent'), '7', 'Stale totals remain tied to the retained snapshot');
   assert.equal(await evaluate('document.querySelector(".freshness").hidden'), false);
-  assert.equal(await evaluate('workspaceCalls.every(route => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(route))'), true);
+  assert.equal(await evaluate('workspaceCalls.every(route => ["/api/development/query", "/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(route))'), true, JSON.stringify(await evaluate('workspaceCalls')));
   await evaluate('workspaceOffline = false; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector(".freshness").hidden');
   for (const [width, theme] of [[1440, 'paper'], [1440, 'slate'], [320, 'paper']]) {
@@ -138,13 +138,13 @@ async function verifyGoalFocus(evaluate, command, scratch) {
 }
 
 async function verifyPrimaryHover(evaluate, command) {
-  const point = await evaluate('(() => {const b=document.querySelector("[data-scope-preview]"),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,disabled:b.disabled};})()');
+  const point = await evaluate('(() => {const b=document.querySelector("[data-scope-start]"),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,disabled:b.disabled};})()');
   assert.equal(point.disabled, false);
   await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
   for (const theme of ['paper', 'slate', 'midnight', 'graphite', 'forest', 'sand', 'rose', 'lavender', 'ocean', 'contrast']) {
     const result = await evaluate(`(() => {
       document.documentElement.dataset.theme = '${theme}';
-      const button = document.querySelector('[data-scope-preview]'), style = getComputedStyle(button);
+      const button = document.querySelector('[data-scope-start]'), style = getComputedStyle(button);
       const luminance = color => {
         const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; });
         return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;

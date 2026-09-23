@@ -105,6 +105,11 @@ try {
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testGraphBrowser(evaluate, command);
     assert.deepEqual(errors, []);
+  } else if (process.env.WORKSPACE_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testWorkspaceBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
   } else if (process.env.SCOPE_UX_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
