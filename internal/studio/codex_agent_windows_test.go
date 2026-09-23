@@ -122,6 +122,45 @@ func TestCodexPreparationConcurrentCancelRecovery(t *testing.T) {
 	}
 }
 
+func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
+	s, c, reserve := productionRouteSetup(t, false)
+	ctx := context.Background()
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}, CodexComposition: true}
+	result, fresh, err := s.beginLoop(ctx, command)
+	if err != nil || !fresh {
+		t.Fatal("begin loop", fresh, err)
+	}
+	invocation := fmt.Sprintf("%s-inv-1", c.Run)
+	selected, reservation, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: invocation, Dispatch: invocation + "-http"}, reserve)
+	if err != nil || reservation.ReservationID == "" {
+		t.Fatal("selection", selected.ID, reservation, err)
+	}
+	manifest, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Run, result.ManifestDigest, result.InvocationOrdinal, result.Outcome = c.Run, manifest.Digest, 1, "execution_investigation_required"
+	if err = s.saveLoop(ctx, &result); err != nil {
+		t.Fatal("terminal preparation", err)
+	}
+	settled := 0
+	http := newTestCodexExecutor(s, fixtureDispatchPort{Settle: func(_ context.Context, got ReservationResult, evidence DispatchEvidence) error {
+		if got != reservation || evidence.OAuth == nil || !evidence.OAuth.NoDispatch {
+			t.Fatalf("invalid no-send evidence: %+v %+v", got, evidence)
+		}
+		settled++
+		return nil
+	}})
+	replayed, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: command.Progress}, http)
+	if err != nil || !reflect.DeepEqual(replayed, result) || settled != 1 {
+		t.Fatalf("recovery result=%+v settled=%d err=%v", replayed, settled, err)
+	}
+	view, err := s.ContextHead(ctx, c.Lane, c.Run)
+	if err != nil || view.Rejected == nil || !view.Rejected.Preparation || view.Rejected.Reservation != reservation {
+		t.Fatal("missing terminal no-send evidence", view, err)
+	}
+}
+
 func TestCodexPreparationCapacityNoSend(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false, strings.Repeat("large protected objective ", 12000))
 	settled := 0

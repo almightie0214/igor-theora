@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // Pre-existing selections/context/intents belong to their original execution.
@@ -81,11 +82,11 @@ func (s *Store) preparationReservation(ctx context.Context, c LoopCommand, port 
 func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort, reasons []string) (v ContextView, err error) {
 	reservation, err := s.preparationReservation(ctx, c, port)
 	if err != nil {
-		return v, err
+		return v, fmt.Errorf("recover terminal reservation: %w", err)
 	}
 	m, err := s.Manifest(ctx, c.Lane, c.Run)
 	if err != nil {
-		return v, err
+		return v, fmt.Errorf("recover terminal manifest: %w", err)
 	}
 	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Codex preparation refused before HTTP", RemainingWork: "repair preparation or context and admit a new Run"}
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
@@ -123,6 +124,65 @@ func (s *Store) refuseCodexPreparation(ctx context.Context, c LoopCommand, port 
 		return nil
 	})
 	return
+}
+
+// A terminal preparation failure can survive a process restart after Flow
+// reserved the call but before Studio admitted an HTTP intent. The immutable
+// selection plus absence of an intent is exact no-send evidence; recover only
+// that narrow state and leave every dispatched or nonterminal attempt fenced.
+func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopCommand, port ReservationPort) (v ContextView, err error) {
+	persist, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ctx = persist
+	reservation, err := s.preparationReservation(ctx, c, port)
+	if err != nil {
+		return v, err
+	}
+	if reservation.ReservationID == "" {
+		return v, ErrConflict
+	}
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return v, err
+	}
+	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Codex terminal preparation recovered before HTTP", RemainingWork: "resume from the preserved work checkpoint"}
+	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		var raw, terminal []byte
+		var state, phase string
+		if err := tx.QueryRowContext(ctx, `SELECT request,result,state,phase FROM studio_loops WHERE run_id=?`, c.Run).Scan(&raw, &terminal, &state, &phase); err != nil {
+			return fmt.Errorf("recover terminal loop: %w", err)
+		}
+		var saved LoopResult
+		if !sameLoopCaller(raw, mustJSON(c), true) || json.Unmarshal(terminal, &saved) != nil || state != "terminal" || phase != "prepare" || !runtimeInvestigationOutcome(saved.Outcome) {
+			return ErrConflict
+		}
+		var intents int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE run_id=? OR dispatch=?`, c.Run, reservation.Binding.Dispatch).Scan(&intents); err != nil {
+			return fmt.Errorf("recover terminal intents: %w", err)
+		}
+		if intents != 0 {
+			return ErrConflict
+		}
+		v.PreparationReasons = []string{saved.Outcome}
+		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation, Preparation: true}
+		parkContext(&v, "preparation_unavailable", "resume from the preserved work checkpoint after no-send settlement")
+		if err := saveContextView(ctx, tx, &v); err != nil {
+			return fmt.Errorf("recover terminal context: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO studio_context_heads VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, c.Run, v.ID); err != nil {
+			return fmt.Errorf("recover terminal context head: %w", err)
+		}
+		if err := saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "terminal-preparation/"+v.ID, "studio-context:"+v.ID); err != nil {
+			return fmt.Errorf("recover terminal settlement: %w", err)
+		}
+		return nil
+	})
+	return v, err
+}
+
+func mustJSON(value any) []byte {
+	raw, _ := json.Marshal(value)
+	return raw
 }
 
 func checkCodexPreparation(ctx context.Context, tx *sql.Tx, c LoopCommand) error {
