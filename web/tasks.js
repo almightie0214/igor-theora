@@ -69,12 +69,11 @@ export function mountTasks(shell) {
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const scope = mountScope(shell, root);
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
-  window.addEventListener('theora-owner-change', () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
   const accounts = mountAccountSettings(shell);
   const rotation = mountRotationSettings(shell);
-  const activity = mountActivity(shell);
+  const activity = mountActivity(shell, refreshWorkspace);
   const authoring = mountGoalAuthoring(root, () => model.refresh());
   let currentPage = 'work';
   shell.onViewChange((page, section) => {
@@ -82,11 +81,20 @@ export function mountTasks(shell) {
     if (!model) return;
     const queries = { roles: roles.refresh, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
+    if (page === 'history') void refreshWorkspace();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
   const laneMessages = new Map();
   const graph = taskGraphView(shell, root, next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
+  async function refreshWorkspace() {
+    if (!model) return 'disconnected';
+    const previous = model.snapshot;
+    await model.refresh();
+    if (previous === model.snapshot) await graph.refresh();
+    return model.freshness;
+  }
+  window.addEventListener('theora-owner-change', refreshWorkspace);
   const taskList = taskListView(graph);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -156,9 +164,9 @@ export function mountTasks(shell) {
   }
   function render() {
     if (!model) return;
-    const failedRefresh = listRefreshInFlight && !model.refreshing && ['stale', 'error'].includes(model.freshness);
+    const refreshFinished = listRefreshInFlight && !model.refreshing;
     listRefreshInFlight = model.refreshing;
-    if (failedRefresh) graph.replace(model.snapshot);
+    if (refreshFinished && snapshot === model.snapshot && model.freshness !== 'current') void graph.refresh();
     shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : '목록을 불러오는 중이거나 갱신하지 못했습니다. 연결 상태를 확인하고 새로고침하세요.');
     find('[data-submit]').disabled = model.busy || model.refreshing || model.command.state === 'pending';
     find('#task-draft').readOnly = model.command.state === 'pending';
@@ -233,11 +241,11 @@ export function mountTasks(shell) {
   });
   find('#task-draft').addEventListener('input', savePosition);
   find('[data-retry]').addEventListener('click', () => model.retry());
-  find('[data-refresh]').addEventListener('click', () => model.refresh());
+  find('[data-refresh]').addEventListener('click', refreshWorkspace);
   find('#task-search').addEventListener('input', renderList);
   const polling = setInterval(() => {
     if (!root.isConnected) { clearInterval(polling); return; }
-    if (model && currentPage === 'work' && !document.hidden) void model.refresh(true);
+    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void model.refresh(true);
   }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

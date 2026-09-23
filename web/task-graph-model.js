@@ -72,7 +72,7 @@ export function taskStatus(goal, task, projection) {
 	  const message = ownerProjectionStatus('Flow', flow);
 	  return { state: goal.Tasks?.[task], codes: [], interruptions: [], surfaces: [], summary: lifecycleLabel(goal.Tasks?.[task]), text: `${lifecycleLabel(goal.Tasks?.[task])} · ${message}` };
 	}
-  const matching = flow?.Status === 'ok' && bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
+  const matching = flow?.Status === 'ok' && !flow.Stale && bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
 	const briefings = matching ? (projection.Briefings || []).filter(item => item.Task === task) : [];
 	const state = goal.Tasks?.[task];
 	const interruptions = [...new Map(briefings.flatMap(item => item.Interruptions || []).map(item => [`${item.Run || 'task'}\u0000${item.Stage || ''}\u0000${item.Cause || ''}`, item])).values()];
@@ -81,7 +81,7 @@ export function taskStatus(goal, task, projection) {
   const compact = titles.slice(0, 2).join(' / ') + (titles.length > 2 ? ` 외 ${titles.length - 2}개` : '');
   const explanation = interruptions.length
 	  ? interruptions.map(item => `${item.Title || '중단 근거 확인 필요'} · ${item.Detail || 'owner 상세를 확인하세요.'} 현재 담당: ${item.Owner || '미연결'}. 다음 행동: ${item.NextAction || '미연결'}. 재평가 조건: ${wakeDescription(item.Wake)}.`).join(' ')
-    : matching ? (terminalTasks.includes(state) ? '현재 owner 결과입니다.' : 'owner가 보고한 중단 없음 · 새 실행 가능 여부는 현재 조건에서 다시 검증합니다.') : projection ? '현재 Flow 목록 상태입니다. execution owner 근거는 사용할 수 없습니다.' : 'execution owner 근거 조회 전 · 상세를 열거나 목록을 새로고침하세요.';
+    : matching ? (terminalTasks.includes(state) ? '현재 owner 결과입니다.' : 'owner가 보고한 중단 없음 · 새 실행 가능 여부는 현재 조건에서 다시 검증합니다.') : projection ? ownerProjectionStatus('Flow', flow) || '현재 Flow 목록 상태입니다. execution owner 근거는 사용할 수 없습니다.' : 'execution owner 근거 조회 전 · 상세를 열거나 목록을 새로고침하세요.';
   return { state, codes, interruptions, surfaces: [...new Set(interruptions.map(item => item.Surface).filter(Boolean))], summary: `${lifecycleLabel(state)}${compact ? ` · ${compact}` : ''}`, text: `${lifecycleLabel(state)} · ${explanation}` };
 }
 

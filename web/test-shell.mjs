@@ -116,6 +116,13 @@ try {
     await evaluate('window.originalFetch = window.fetch');
     await testScopeBrowser(evaluate, command);
     assert.deepEqual(errors, []);
+  } else if (process.env.RUN_DETAIL_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testRunBrowser(evaluate, command);
+    await evaluate('sessionStorage.clear()');
+    await testStatusBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }

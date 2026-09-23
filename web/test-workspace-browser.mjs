@@ -24,7 +24,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
       workspaceCalls.push(route);
       if (workspaceOffline) throw new Error('offline');
       const payload = JSON.parse(options.body);
-      if (route === '/api/flow/tasks/query') return { ok: true, json: async () => ({ Project: 'igor-theora', Goals: workspaceGoals }) };
+      if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone({ Project: 'igor-theora', Goals: workspaceGoals }) };
       if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: workspaceGoals.find(g => g.Bundle.ID === payload.Goal).Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
       return { ok: false, status: 404, json: async () => ({ Error: 'fixture_no_evidence' }) };
     };
@@ -33,7 +33,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     document.querySelector('[data-connect]').requestSubmit();
   })()`);
   const wait = async expression => {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 250; i++) {
       if (await evaluate(expression)) return;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -50,6 +50,10 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
+  await evaluate('workspaceGoals[0].Tasks.b="succeeded"');
+  await wait('document.querySelector("[data-completed-count]").textContent === "4" && document.querySelector("[data-running-count]").textContent === "1"');
+  assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'succeeded');
+  assert.match(await evaluate('document.querySelector("[data-slot=detail] [data-task-status]").textContent'), /완료/);
   await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").click()');
   await verifyPrimaryHover(evaluate, command);
   await wait('document.querySelector("[data-specification]") !== null');

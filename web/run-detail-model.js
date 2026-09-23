@@ -23,6 +23,16 @@ export class RunDetailController {
     catch { this.wakeMessage = '이전 실행 요청 기록을 읽지 못했습니다.'; }
   }
   dispose() { this.disposed = true; this.generation++; }
+  invalidateEvidence() {
+    if (this.disposed) return;
+    this.generation++;
+    this.loading = false;
+    this.backgroundLoading = false;
+    this.evidenceAvailable = false;
+    this.error = 'Flow 목록이 변경되어 실행 근거를 다시 확인합니다.';
+    this.changed();
+    void this.refresh(true);
+  }
   get attempts() {
     const attempts = new Map();
     for (const run of this.runs) {

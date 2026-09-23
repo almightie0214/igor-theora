@@ -97,6 +97,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
   async function refreshStatuses(next) {
     ++statusGeneration;
     observations.clear();
+    paintStatuses();
     if (!queryEvidence || !next) return;
     await Promise.all(next.Goals.map(async goal => {
       try {
@@ -344,6 +345,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
 
   return {
     button, graph, bindTask, updateSelection, status,
+    refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);
       try { const saved = recovery.read(); if (saved) { for (const id of saved.selected ?? []) selected.add(id); active = saved.active; } } catch {}
@@ -365,7 +367,11 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
         const sameDetail = task && previousTask && JSON.stringify([previousGoal.Bundle.Graph, previousTask]) === JSON.stringify([goal.Bundle.Graph, task]);
-        if (task) { if (!sameDetail || detailIdentity !== taskIdentity(goal.Bundle.ID, task.ID)) void detail(goal, task); shell.restoreDetail?.(); }
+        if (task) {
+          if (!sameDetail || detailIdentity !== taskIdentity(goal.Bundle.ID, task.ID)) void detail(goal, task);
+          else disposeDetail.invalidate?.();
+          shell.restoreDetail?.();
+        }
         else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();

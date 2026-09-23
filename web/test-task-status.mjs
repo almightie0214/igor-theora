@@ -28,6 +28,10 @@ assert.match(runStatus({ State: 'suspended' }, [interruption('work_blocked', '�
 
 const mismatch = projection([]); mismatch.Flow.Data.Runtime.Snapshot.Bundle = { ...goal.Bundle, Graph: { ID: 'gg', Revision: 2 } };
 assert.match(taskStatus(goal, 't', mismatch).text, /근거.*사용할 수 없/);
+const stale = projection([interruption('effect_unknown', '오래된 중단', '이전 근거')]); stale.Flow.Stale = true;
+const staleStatus = taskStatus(goal, 't', stale);
+assert.equal(staleStatus.interruptions.length, 0);
+assert.match(staleStatus.text, /stale/);
 
 // The whole pipeline stays visible; historical success cannot hide a new round.
 const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {

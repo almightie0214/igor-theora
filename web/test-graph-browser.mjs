@@ -26,7 +26,7 @@ export async function testGraphBrowser(evaluate, command) {
         return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
           Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'capacity_wait' }] } } }, Nodes: {} }) };
       }
-      return { ok: true, json: async () => ({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
+      return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
     };
     document.querySelector('#task-project').value = 'p';
     document.querySelector('#task-bearer').value = 'fixture';

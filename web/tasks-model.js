@@ -56,22 +56,25 @@ export class TaskController {
   async refresh(background = false) {
     // A publish receipt arriving during an older query must trigger a later
     // owner read, rather than treating that in-flight snapshot as its refresh.
-    if (this.refreshing) { this.refreshAgain = true; return; }
+    if (this.refreshing) { if (background) return; this.refreshAgain = true; return this.refreshPromise; }
     this.refreshing = true;
     if (!background || !this.snapshot) this.freshness = this.snapshot ? 'stale' : 'loading';
     this.changed();
-    try {
-      const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });
-      if (snapshot?.Project !== this.project || !Array.isArray(snapshot.Goals)) throw new Error('잘못된 owner projection');
-      this.snapshot = snapshot;
-      this.freshness = 'current';
-    } catch {
-      this.freshness = this.snapshot ? 'stale' : 'error';
-    } finally {
-      this.refreshing = false;
-      this.changed();
-      if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); }
-    }
+    this.refreshPromise = (async () => {
+      try {
+        const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });
+        if (snapshot?.Project !== this.project || !Array.isArray(snapshot.Goals)) throw new Error('잘못된 owner projection');
+        if (JSON.stringify(snapshot) !== JSON.stringify(this.snapshot)) this.snapshot = snapshot;
+        this.freshness = 'current';
+      } catch {
+        this.freshness = this.snapshot ? 'stale' : 'error';
+      } finally {
+        this.refreshing = false;
+        this.changed();
+        if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); }
+      }
+    })();
+    return this.refreshPromise;
   }
 
   async submit(raw) {
