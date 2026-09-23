@@ -146,6 +146,7 @@ func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopComma
 		return v, err
 	}
 	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Codex terminal preparation recovered before HTTP", RemainingWork: "resume from the preserved work checkpoint"}
+	expected, _ := json.Marshal(c)
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		var raw, terminal []byte
 		var state, phase string
@@ -153,11 +154,11 @@ func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopComma
 			return fmt.Errorf("recover terminal loop: %w", err)
 		}
 		var saved LoopResult
-		if !sameLoopCaller(raw, mustJSON(c), true) || json.Unmarshal(terminal, &saved) != nil || state != "terminal" || phase != "prepare" || !runtimeInvestigationOutcome(saved.Outcome) {
+		if !sameLoopCaller(raw, expected, true) || json.Unmarshal(terminal, &saved) != nil || state != "terminal" || phase != "prepare" || !runtimeInvestigationOutcome(saved.Outcome) {
 			return ErrConflict
 		}
 		var intents int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE run_id=? OR dispatch=?`, c.Run, reservation.Binding.Dispatch).Scan(&intents); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents WHERE dispatch=?`, reservation.Binding.Dispatch).Scan(&intents); err != nil {
 			return fmt.Errorf("recover terminal intents: %w", err)
 		}
 		if intents != 0 {
@@ -178,11 +179,6 @@ func (s *Store) recoverTerminalCodexPreparation(ctx context.Context, c LoopComma
 		return nil
 	})
 	return v, err
-}
-
-func mustJSON(value any) []byte {
-	raw, _ := json.Marshal(value)
-	return raw
 }
 
 func checkCodexPreparation(ctx context.Context, tx *sql.Tx, c LoopCommand) error {

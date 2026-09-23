@@ -130,6 +130,14 @@ func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatal("begin loop", fresh, err)
 	}
+	priorInvocation := fmt.Sprintf("%s-supervisor", c.Run)
+	prior, _, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: priorInvocation, Dispatch: priorInvocation + "-http"}, reserve)
+	if err != nil {
+		t.Fatal("prior selection", err)
+	}
+	if _, err = s.db.Exec(`INSERT INTO studio_http_intents(dispatch,run_id,selection,evidence) VALUES(?,?,?,?)`, prior.Binding.Dispatch, c.Run, prior.ID, []byte(`{}`)); err != nil {
+		t.Fatal("prior intent", err)
+	}
 	invocation := fmt.Sprintf("%s-inv-1", c.Run)
 	selected, reservation, err := s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: invocation, Dispatch: invocation + "-http"}, reserve)
 	if err != nil || reservation.ReservationID == "" {
