@@ -82,6 +82,32 @@ func TestScopePreviewOutsideUnknownEffectAndNoReservation(t *testing.T) {
 	}
 }
 
+func TestScopePreviewTargetIgnoresUnrelatedBrokenProjection(t *testing.T) {
+	r, b := previewFixture(t)
+	other := otherScopeGoal().Bundle
+	if _, err := r.Publish(context.Background(), PublishCommand{Project: b.Project, CommandID: "other", Bundle: other}); err != nil {
+		t.Fatal(err)
+	}
+	approvePolicyFixture(t, r, b.Project)
+	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
+	if _, err := r.ApproveExecutionScope(context.Background(), scopeApprovalDraft(t, r, request, "selected-scope")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec("DELETE FROM flow_nodes WHERE project=? AND task_id=?", b.Project, other.Tasks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.PreviewExecutionScope(context.Background(), request)
+	if err != nil || len(p.Decision.Required) != 3 || len(p.Graphs) != 2 {
+		t.Fatal(p, err)
+	}
+	if work, err := r.QueryAdmissionWork(context.Background(), b.Project); err != nil || len(work) == 0 {
+		t.Fatal(work, err)
+	}
+	if _, err = r.PreviewExecutionScope(context.Background(), ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}); err == nil {
+		t.Fatal("project-wide preview accepted broken projection")
+	}
+}
+
 func TestScopePreviewSnapshotSurvivesConcurrentPublish(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
@@ -101,7 +127,7 @@ func TestScopePreviewSnapshotSurvivesConcurrentPublish(t *testing.T) {
 		}
 		return time.Now()
 	}
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, b.Project, &clock)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, b.Project, ExecutionScopeSelection{Mode: ScopeProject}, &clock)
 	if err != nil || len(snapshot.Goals) != 1 {
 		t.Fatal(snapshot, err)
 	}

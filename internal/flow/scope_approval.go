@@ -128,18 +128,14 @@ func validateScopeApprovalEncoding(c ApproveExecutionScopeCommand) error {
 
 func validateScopeApproval(ctx context.Context, tx *sql.Tx, c ApproveExecutionScopeCommand, request ScopePreviewRequest, rt *runtimeState) (ExecutionScopePreview, error) {
 	var out ExecutionScopePreview
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, c.Project, rt)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, c.Project, request.Selection, rt)
 	if err != nil {
 		return out, err
 	}
 	if snapshot.Revision != c.ExpectedScopeRevision || snapshot.Revision >= math.MaxInt64 {
 		return out, ErrScopePreviewStale
 	}
-	var graphs []ScopeGraphRevision
-	for _, goal := range snapshot.Goals {
-		graphs = append(graphs, ScopeGraphRevision{Goal: goal.Snapshot.Bundle.ID, Graph: goal.Snapshot.Bundle.Graph})
-	}
-	if !reflect.DeepEqual(sortValues(graphs), c.ExpectedGraphs) {
+	if !reflect.DeepEqual(sortValues(snapshot.Graphs), c.ExpectedGraphs) {
 		return out, ErrScopePreviewStale
 	}
 	out, err = buildScopePreview(request, snapshot)

@@ -124,7 +124,7 @@ func TestScopePreviewProjectPolicySnapshotConsistency(t *testing.T) {
 		}
 		return time.Now()
 	}
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, b.Project, &clock)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, b.Project, ExecutionScopeSelection{Mode: ScopeProject}, &clock)
 	if err != nil || !reflect.DeepEqual(snapshot.Policy, policy) || snapshot.ProjectAvailable != 2 || snapshot.Observation.ActiveSlots != 0 {
 		t.Fatal("mixed policy/slot snapshot", snapshot, err)
 	}
