@@ -27,7 +27,7 @@ func (r Root) QueryAdmissionWork(ctx context.Context, project ProjectKey) (out [
 }
 
 func loadAdmissionWork(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *runtimeState) ([]WorkRequirement, error) {
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, project, rt)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, project, ExecutionScopeSelection{}, rt)
 	if err != nil {
 		return nil, err
 	}

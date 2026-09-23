@@ -67,6 +67,7 @@ type ExecutionScopePreview struct {
 // revision/membership come from durable approval, never from a caller.
 type scopePreviewSnapshot struct {
 	Goals            []RuntimeQuery
+	Graphs           []ScopeGraphRevision
 	Observation      DecisionObservation
 	Revision         uint64
 	Control          ExecutionControlReceipt
@@ -91,9 +92,7 @@ func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (Exe
 		members[task.Ref] = true
 	}
 	p.Change = scopeChange(s.Revision, s.Members, members)
-	for _, g := range s.Goals {
-		p.Graphs = append(p.Graphs, ScopeGraphRevision{Goal: g.Snapshot.Bundle.ID, Graph: g.Snapshot.Bundle.Graph})
-	}
+	p.Graphs = append([]ScopeGraphRevision(nil), s.Graphs...)
 	p.ExistingRuns = append([]ScopeExistingRun(nil), s.Runs...)
 	for i := range p.ExistingRuns {
 		p.ExistingRuns[i].Included = members[p.ExistingRuns[i].Ref]
@@ -210,9 +209,10 @@ func scopePreviewDigest(p ExecutionScopePreview, s scopePreviewSnapshot, resourc
 		Control        ExecutionControlReceipt
 		Change         ScopeChange
 		Goals          []semanticGoal
+		Graphs         []ScopeGraphRevision
 		Runs           []ScopeExistingRun
 		Resources      map[GoalID]map[NodeID]ExecutionResources
 		PolicyApproved bool
 		Budget         ExecutionBudget
-	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(runs), resources, s.Policy.Revision != 0, s.Policy.Limits.Budget}))
+	}{"scope-preview", p.Decision.Project, p.Selection, p.ScopeRevision, p.Control, p.Change, goals, sortValues(s.Graphs), sortValues(runs), resources, s.Policy.Revision != 0, s.Policy.Limits.Budget}))
 }

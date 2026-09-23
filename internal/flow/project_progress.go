@@ -55,7 +55,7 @@ func (r Root) QueryExecutionScopeProgress(ctx context.Context, project ProjectKe
 			err = errors.Join(err, e)
 		}
 	}()
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, project, &s.runtime)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, project, ExecutionScopeSelection{Mode: ScopeProject}, &s.runtime)
 	if err != nil {
 		return out, err
 	}

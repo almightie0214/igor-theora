@@ -46,7 +46,7 @@ func (r Root) PreviewExecutionScope(ctx context.Context, request ScopePreviewReq
 			err = errors.Join(err, e)
 		}
 	}()
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, request.Project, &s.runtime)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, request.Project, request.Selection, &s.runtime)
 	if err != nil {
 		return out, err
 	}
@@ -78,13 +78,16 @@ func normalizePreviewResources(in map[GoalID]map[NodeID]ExecutionResources) (map
 	return out, nil
 }
 
-func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKey, rt *runtimeState) (scopePreviewSnapshot, error) {
+func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKey, selection ExecutionScopeSelection, rt *runtimeState) (scopePreviewSnapshot, error) {
 	s := scopePreviewSnapshot{Observation: DecisionObservation{Capacity: rt.policy.Capacity}}
 	active, err := loadExecutionScope(ctx, tx, project)
 	if err != nil {
 		return s, err
 	}
 	s.Revision, s.Members = active.Revision, active.Members
+	if selection.Mode == "" {
+		selection = scopeSelectionForMembers(s.Members)
+	}
 	s.Policy, s.ProjectAvailable, err = loadExecutionPolicyAvailability(ctx, tx, project)
 	if err != nil {
 		return s, err
@@ -93,16 +96,21 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 	if err != nil {
 		return s, err
 	}
-	goals, err := loadScopeGoalIDs(ctx, tx, project)
+	graphs, err := loadScopeGoalInventory(ctx, tx, project)
 	if err != nil {
 		return s, err
 	}
+	s.Graphs = graphs
 	// Freeze the monotonic observation once across Goals without resetting retry
 	// anchors. The shallow copy intentionally shares the runtime's retry map.
 	clock := *rt
 	now := rt.policy.Now()
 	clock.policy.Now = func() time.Time { return now }
-	for _, goal := range goals {
+	for _, graph := range graphs {
+		if !scopeGoalSelected(selection, graph.Goal) {
+			continue
+		}
+		goal := graph.Goal
 		var q RuntimeQuery
 		q.Snapshot, q.Observation, err = loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: goal}, rt.policy.Capacity)
 		if err != nil {
@@ -130,28 +138,64 @@ func loadScopePreviewSnapshot(ctx context.Context, tx *sql.Tx, project ProjectKe
 	return s, err
 }
 
-func loadScopeGoalIDs(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]GoalID, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,state FROM flow_goals WHERE project=? AND graph_id IS NOT NULL ORDER BY id`, project)
+func loadScopeGoalInventory(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ScopeGraphRevision, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.graph_id,o.graph_revision,g.content_digest,o.state
+ FROM flow_goals o LEFT JOIN flow_graphs g ON g.project=o.project AND g.id=o.graph_id AND g.revision=o.graph_revision
+ WHERE o.project=? AND o.graph_id IS NOT NULL ORDER BY o.id`, project)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var goals []GoalID
+	var graphs []ScopeGraphRevision
 	for rows.Next() {
-		var id GoalID
+		var graph ScopeGraphRevision
+		var digest []byte
 		var state string
-		if err := rows.Scan(&id, &state); err != nil {
+		if err := rows.Scan(&graph.Goal, &graph.Graph.ID, &graph.Graph.Revision, &digest, &state); err != nil {
 			return nil, err
 		}
+		if len(digest) != len(graph.Graph.ContentDigest) {
+			return nil, &IntegrityError{Detail: "current Goal Graph missing from scope inventory"}
+		}
+		copy(graph.Graph.ContentDigest[:], digest)
 		switch state {
 		case string(GoalActive), string(GoalParked), string(GoalSucceeded), string(GoalFailed):
-			goals = append(goals, id)
+			graphs = append(graphs, graph)
 		case "draft", "canceled", "superseded":
 		default:
 			return nil, &IntegrityError{Detail: "unknown current Goal state in scope preview"}
 		}
 	}
-	return goals, rows.Err()
+	return graphs, rows.Err()
+}
+
+func scopeGoalSelected(selection ExecutionScopeSelection, goal GoalID) bool {
+	if selection.Mode == ScopeProject {
+		return true
+	}
+	for _, selected := range selection.Goals {
+		if selected == goal {
+			return true
+		}
+	}
+	for _, endpoint := range selection.Endpoints {
+		if endpoint.Goal == goal {
+			return true
+		}
+	}
+	return false
+}
+
+func scopeSelectionForMembers(members []ScopeTaskRef) ExecutionScopeSelection {
+	selection := ExecutionScopeSelection{Mode: ScopeGoals}
+	seen := map[GoalID]bool{}
+	for _, member := range members {
+		if !seen[member.Goal] {
+			selection.Goals = append(selection.Goals, member.Goal)
+			seen[member.Goal] = true
+		}
+	}
+	return selection
 }
 
 func loadScopeExistingRuns(ctx context.Context, tx *sql.Tx, project ProjectKey) ([]ScopeExistingRun, error) {

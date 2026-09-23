@@ -75,7 +75,7 @@ func prepareFreshProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, r
 	clock := *rt
 	now := rt.policy.Now()
 	clock.policy.Now = func() time.Time { return now }
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, c.Project, &clock)
+	snapshot, err := loadScopePreviewSnapshot(ctx, tx, c.Project, ExecutionScopeSelection{}, &clock)
 	if err != nil {
 		return empty, "", err
 	}
