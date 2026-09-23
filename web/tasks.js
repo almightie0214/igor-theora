@@ -75,7 +75,9 @@ export function mountTasks(shell) {
   const rotation = mountRotationSettings(shell);
   const activity = mountActivity(shell);
   const authoring = mountGoalAuthoring(root, () => model.refresh());
+  let currentPage = 'work';
   shell.onViewChange((page, section) => {
+    currentPage = page;
     if (!model) return;
     const queries = { roles: roles.refresh, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
@@ -229,5 +231,6 @@ export function mountTasks(shell) {
   find('[data-retry]').addEventListener('click', () => model.retry());
   find('[data-refresh]').addEventListener('click', () => model.refresh());
   find('#task-search').addEventListener('input', renderList);
+  setInterval(() => { if (model && currentPage === 'work' && !document.hidden) void model.refresh(true); }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

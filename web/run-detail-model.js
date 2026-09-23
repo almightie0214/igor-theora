@@ -9,7 +9,7 @@ export const workflowAttemptLabel = run => run.AttemptReference
 
 export class RunDetailController {
   constructor(project, goal, task, graph, api, changed = () => {}) {
-    Object.assign(this, { project, goal, task, graph, api, changed, runs: [], selected: ALL_RUNS, error: '', generation: 0, disposed: false });
+    Object.assign(this, { project, goal, task, graph, api, changed, runs: [], selected: ALL_RUNS, error: '', evidenceAvailable: false, generation: 0, disposed: false });
     this.overview = new RunOverview(this);
     this.recovery = recoveryStore('run-selection', JSON.stringify([project, goal, task]));
     try { const saved = this.recovery.read(); if (saved?.selected === ALL_RUNS || typeof saved?.selected === 'string' && /^(attempt:workflow-attempt:[0-9a-f]+|run:.+)$/.test(saved.selected)) this.selected = saved.selected; } catch {}
@@ -49,10 +49,12 @@ export class RunDetailController {
 	  if (generation !== this.generation) return;
 	  this.projection = next;
 	  if (next.Flow?.Status !== 'ok') throw Error(ownerProjectionStatus('Flow', next.Flow) || 'Flow 조회 실패');
+	  if (next.Flow.Stale) throw Error('Flow execution 근거가 stale입니다. 다시 조회하세요.');
 	  const bundle = next.Flow?.Data?.Runtime?.Snapshot?.Bundle;
 	  if (bundle?.Project !== this.project || bundle.ID !== this.goal || bundle.Graph.ID !== this.graph.ID || bundle.Graph.Revision !== this.graph.Revision) throw Error('Flow Graph revision 불일치 · 목록을 새로고침하세요.');
       this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task);
-    } catch (error) { if (generation === this.generation) this.error = error.message; }
+      this.evidenceAvailable = true;
+    } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; } }
     finally { if (generation === this.generation) { this.loading = false; this.changed(); } }
     if (generation === this.generation && !this.error) await this.overview.moreEvents();
   }

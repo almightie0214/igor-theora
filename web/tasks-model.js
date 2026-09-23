@@ -53,12 +53,12 @@ export class TaskController {
     recoverCommand(this, 'tasks');
   }
 
-  async refresh() {
+  async refresh(background = false) {
     // A publish receipt arriving during an older query must trigger a later
     // owner read, rather than treating that in-flight snapshot as its refresh.
     if (this.refreshing) { this.refreshAgain = true; return; }
     this.refreshing = true;
-    this.freshness = this.snapshot ? 'stale' : 'loading';
+    if (!background || !this.snapshot) this.freshness = this.snapshot ? 'stale' : 'loading';
     this.changed();
     try {
       const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });

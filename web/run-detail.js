@@ -80,9 +80,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
 	options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [attempt.Key, workflowAttemptLabel(attempt)])], model.selected);
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
-	const operations = model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState })));
+	const operations = model.evidenceAvailable ? model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState }))) : [];
 	const visibleRuns = new Set(model.runs.filter(run => model.matches(run)).map(run => run.Run));
-	const briefings = (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run)));
+	const briefings = model.evidenceAvailable ? (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run))) : [];
 	const nextBriefingKey = JSON.stringify(briefings);
 	if (nextBriefingKey !== briefingKey) {
 		briefingKey = nextBriefingKey;

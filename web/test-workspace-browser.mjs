@@ -17,8 +17,8 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
       Project: 'igor-theora', ID: 'g1', Key: 'WORKSPACE', Objective: '더 나은 작업 공간 만들기', Graph: { ID: 'graph-1', Revision: 1 },
       Tasks: [task('a', 'TASK A', '작업 공간 기반 정리'), task('b', 'TASK B', '그래프와 실행 흐름'), task('c', 'TASK C', '역할별 모델과 계정 설정'), task('d', 'TASK D', '독립 검토와 통합')],
       Edges: [{ From: 'a', To: 'b', Kind: 'requires_success' }, { From: 'a', To: 'c', Kind: 'requires_success' }, { From: 'b', To: 'd', Kind: 'requires_success' }, { From: 'c', To: 'd', Kind: 'requires_success' }]
-    } }, { State: 'pending', Tasks: { e: 'pending' }, Bundle: {
-      Project: 'igor-theora', ID: 'g2', Key: 'NEXT', Objective: '다음 목표 준비', Graph: { ID: 'graph-2', Revision: 1 }, Tasks: [task('e', 'TASK E', '다음 개선 과제 정리')], Edges: []
+    } }, { State: 'pending', Tasks: { e: 'pending', f: 'succeeded', g: 'succeeded' }, Bundle: {
+      Project: 'igor-theora', ID: 'g2', Key: 'NEXT', Objective: '다음 목표 준비', Graph: { ID: 'graph-2', Revision: 1 }, Tasks: [task('e', 'TASK E', '다음 개선 과제 정리'), task('f', 'TASK F', '검증 완료'), task('g', 'TASK G', '정리 완료')], Edges: []
     } }];
     window.fetch = async (route, options) => {
       workspaceCalls.push(route);
@@ -39,10 +39,12 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     }
     assert.fail(expression);
   };
-  await wait('document.querySelectorAll("[data-task]").length === 5 && !document.querySelector(".connection-panel").open');
-  assert.deepEqual(await evaluate('["goal", "task", "running"].map(k => document.querySelector("[data-" + k + "-count]").textContent)'), ['2', '5', '2']);
-  assert.equal(await evaluate('document.querySelector("[data-progress]").value'), 1);
-  assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 5, 'Graph is the default view');
+  await wait('document.querySelectorAll("[data-task]").length === 7 && !document.querySelector(".connection-panel").open');
+  assert.deepEqual(await evaluate('["goal", "task", "running", "completed"].map(k => document.querySelector("[data-" + k + "-count]").textContent)'), ['2', '7', '2', '3']);
+  assert.equal(await evaluate('document.querySelector(".head-metrics").getAttribute("aria-label")'), '프로젝트 작업 요약 · 전체 7개 · 진행 중 2개 · 완료 3개');
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-progress-label]").textContent'), /7\s*\/\s*7/);
+  assert.equal(await evaluate('document.querySelector("[data-progress]").value'), 3);
+  assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 7, 'Graph is the default view');
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
@@ -82,7 +84,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".connection-panel").open && document.activeElement.id === "task-project"'), true);
   await evaluate('document.querySelector(".connection-panel").open = false; workspaceOffline = true; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-list-status]").textContent.includes("갱신 필요")');
-  assert.equal(await evaluate('document.querySelector("[data-task-count]").textContent'), '5', 'Stale totals remain tied to the retained snapshot');
+  assert.equal(await evaluate('document.querySelector("[data-task-count]").textContent'), '7', 'Stale totals remain tied to the retained snapshot');
   assert.equal(await evaluate('document.querySelector(".freshness").hidden'), false);
   assert.equal(await evaluate('workspaceCalls.every(route => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(route))'), true);
   await evaluate('workspaceOffline = false; document.querySelector("[data-refresh]").click()');
