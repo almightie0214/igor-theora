@@ -54,6 +54,7 @@ export function mountTasks(shell) {
   const locationStore = recoveryStore('location', 'tab');
   try { find('#task-project').value = locationStore.read()?.project || ''; } catch {}
   let snapshot;
+  let listRefreshInFlight = false;
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
@@ -155,6 +156,9 @@ export function mountTasks(shell) {
   }
   function render() {
     if (!model) return;
+    const failedRefresh = listRefreshInFlight && !model.refreshing && ['stale', 'error'].includes(model.freshness);
+    listRefreshInFlight = model.refreshing;
+    if (failedRefresh) graph.replace(model.snapshot);
     shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : '목록을 불러오는 중이거나 갱신하지 못했습니다. 연결 상태를 확인하고 새로고침하세요.');
     find('[data-submit]').disabled = model.busy || model.refreshing || model.command.state === 'pending';
     find('#task-draft').readOnly = model.command.state === 'pending';
@@ -231,6 +235,9 @@ export function mountTasks(shell) {
   find('[data-retry]').addEventListener('click', () => model.retry());
   find('[data-refresh]').addEventListener('click', () => model.refresh());
   find('#task-search').addEventListener('input', renderList);
-  setInterval(() => { if (model && currentPage === 'work' && !document.hidden) void model.refresh(true); }, 3000);
+  const polling = setInterval(() => {
+    if (!root.isConnected) { clearInterval(polling); return; }
+    if (model && currentPage === 'work' && !document.hidden) void model.refresh(true);
+  }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

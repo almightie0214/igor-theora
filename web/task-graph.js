@@ -49,7 +49,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       return projection;
     } catch (error) {
       if (version === statusGeneration && requests.get(body.Goal) === request) {
-        observations.delete(body.Goal); paintStatuses();
+        observations.set(body.Goal, { Flow: { Status: 'query_failed', Retryable: true, Stale: true } }); paintStatuses();
       }
       throw error;
     }
@@ -357,6 +357,8 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     },
     afterRender() { for (const viewport of viewports) viewport.restore(); },
     replace(next) {
+      const previousGoal = snapshot?.Goals.find(g => g.Bundle.ID === active?.goal);
+      const previousTask = previousGoal?.Bundle.Tasks.find(t => t.ID === active?.task);
       snapshot = next;
       void refreshStatuses(next);
       // Keep draft endpoints even when hidden or removed; never silently approve
@@ -364,7 +366,8 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       if (active && next) {
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
-        if (task) { void detail(goal, task); shell.restoreDetail?.(); }
+        const sameDetail = task && previousTask && JSON.stringify([previousGoal.Bundle.Graph, previousTask]) === JSON.stringify([goal.Bundle.Graph, task]);
+        if (task) { if (!sameDetail || detailIdentity !== taskIdentity(goal.Bundle.ID, task.ID)) void detail(goal, task); shell.restoreDetail?.(); }
         else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();

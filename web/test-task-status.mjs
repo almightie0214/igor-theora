@@ -9,7 +9,7 @@ const projection = (interruptions = [], state = 'parked') => ({
 const interruption = (Cause, Title, Detail, Surface = 'run') => ({ Cause, Title, Detail, Owner: 'owner', NextAction: 'owner action', Surface, Wake: { Condition: 'owner evidence changes' } });
 
 assert.match(taskStatus(goal, 't').text, /조회 전/);
-assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Stale:true}}).text,/Flow 조회에 실패.*다시 조회.*stale/);
+assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Stale:true}}).text,/Flow 조회 실패.*다시 조회.*stale/);
 assert.match(taskStatus(goal, 't', projection([interruption('budget_exhausted', '예산 소진', '실행 설정을 확인하세요.', 'execution')])).text, /예산 소진.*실행 설정/);
 assert.match(taskStatus(goal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '확인 전 재실행하지 마세요.')])).text, /재실행하지/);
 assert.match(taskStatus(goal, 't', projection([interruption('waiting_dependency', '선행 대기', 'accepted result를 기다립니다.')])).text, /선행/);
