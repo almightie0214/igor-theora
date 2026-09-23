@@ -20,10 +20,10 @@ export function mountRunDetail(container, goal, task, api, previous) {
       <div class="run-toolbar"><select data-run aria-label="실행 기록"></select></div>
 	  <p data-run-status role="status"></p>
 	  <p data-studio-status></p>
-	  <div data-briefing></div>
-	  <p data-operation-status role="status" aria-live="polite"></p>
-      <div data-operations></div>
+      <p data-current-briefing role="status"></p>
       <div data-panel><div data-log-content></div></div>
+      <details data-briefing-details><summary>실행 근거 상세</summary><div data-briefing></div></details>
+      <details data-operation-details><summary>보호 중인 작업과 자원</summary><p data-operation-status role="status" aria-live="polite"></p><div data-operations></div></details>
     </section>`;
   container.append(root);
   const find = selector => root.querySelector(selector);
@@ -83,6 +83,12 @@ export function mountRunDetail(container, goal, task, api, previous) {
 	const operations = model.evidenceAvailable ? model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState }))) : [];
 	const visibleRuns = new Set(model.runs.filter(run => model.matches(run)).map(run => run.Run));
 	const briefings = model.evidenceAvailable ? (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run))) : [];
+	const selectionChanged = operationSelection !== model.selected;
+	if (selectionChanged) {
+	  find('[data-briefing-details]').open = false;
+	  find('[data-operation-details]').open = false;
+	}
+	find('[data-current-briefing]').textContent = currentBriefingSummary(briefings);
 	const nextBriefingKey = JSON.stringify(briefings);
 	if (nextBriefingKey !== briefingKey) {
 		briefingKey = nextBriefingKey;
@@ -92,7 +98,6 @@ export function mountRunDetail(container, goal, task, api, previous) {
     const nextOperationKey = JSON.stringify(operations);
     if (nextOperationKey !== operationKey) {
       operationKey = nextOperationKey;
-      const selectionChanged = operationSelection !== model.selected;
       operationSelection = model.selected;
       find('[data-operation-status]').textContent = selectionChanged ? operationViewSummary(operations) : operationTransition(previousOperations, operations);
       previousOperations = operations.map(operation => ({ ...operation }));
@@ -119,6 +124,11 @@ export function mountRunDetail(container, goal, task, api, previous) {
   void model.refresh();
   const polling = setInterval(() => { if (tab === 1 && !model.loading && !model.overview.loading) void model.refresh(true); }, 3000);
   return () => { clearInterval(polling); model.dispose(); for (const view of progressViews.values()) view.dispose(); return { selected: model.selected }; };
+}
+
+function currentBriefingSummary(briefings) {
+  const interruption = briefings.find(briefing => briefing.AttemptState === 'current')?.Interruptions?.[0];
+  return interruption ? `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}` : '';
 }
 
 function operationViewSummary(operations) {
