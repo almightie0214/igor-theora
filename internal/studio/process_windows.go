@@ -116,7 +116,8 @@ func createProcessChild(ctx context.Context, c processRequest, r *processReceipt
 	}
 	si := windows.StartupInfoEx{}
 	si.Cb = uint32(unsafe.Sizeof(si))
-	si.Flags = windows.STARTF_USESTDHANDLES
+	si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
+	si.ShowWindow = windows.SW_HIDE
 	si.StdInput = handles[0]
 	si.StdOutput = handles[1]
 	si.StdErr = handles[2]
@@ -152,6 +153,6 @@ func createProcessChild(ctx context.Context, c processRequest, r *processReceipt
 	if err = ctx.Err(); err != nil {
 		return pi, err
 	}
-	err = windows.CreateProcess(exe, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT, &env[0], dir, &si.StartupInfo, &pi)
+	err = windows.CreateProcess(exe, line, nil, nil, true, windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_NO_WINDOW, &env[0], dir, &si.StartupInfo, &pi)
 	return pi, err
 }
