@@ -27,13 +27,10 @@ func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
 		if !filepath.IsAbs(path) {
 			return errors.New("project execution requires absolute directories")
 		}
-		physical, err := filepath.EvalSymlinks(path)
-		if err != nil || physical != filepath.Clean(path) {
-			return errors.New("project execution requires existing physical directories")
-		}
-		info, err := os.Stat(path)
-		if err != nil || !info.IsDir() {
-			return errors.New("project execution directory unavailable")
+	}
+	for _, path := range []string{c.GitRepository, c.IntegrationGitTarget.GitRepository} {
+		if err := validateProjectDirectory(path); err != nil {
+			return err
 		}
 	}
 	if !filepath.IsAbs(c.GoExecutable) {
@@ -45,6 +42,57 @@ func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
 	}
 	if target != c.IntegrationGitTarget {
 		return errors.New("project integration target pin changed")
+	}
+	if err = studio.ValidateIntegrationSource(context.Background(), c.GitRepository, target); err != nil {
+		return err
+	}
+	roots := []string{c.WorktreeRoot, c.ScratchRoot}
+	for _, path := range roots {
+		if err := validateProjectDirectoryAncestor(path); err != nil {
+			return err
+		}
+	}
+	for _, path := range roots {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return err
+		}
+		if err := validateProjectDirectory(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateProjectDirectoryAncestor(path string) error {
+	ancestor := filepath.Clean(path)
+	for {
+		info, err := os.Lstat(ancestor)
+		if err == nil {
+			physical, physicalErr := filepath.EvalSymlinks(ancestor)
+			if !info.IsDir() || physicalErr != nil || physical != ancestor {
+				return errors.New("project execution requires existing physical directories")
+			}
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return errors.New("project execution requires existing physical directories")
+		}
+		next := filepath.Dir(ancestor)
+		if next == ancestor {
+			return errors.New("project execution requires existing physical directories")
+		}
+		ancestor = next
+	}
+}
+
+func validateProjectDirectory(path string) error {
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil || physical != filepath.Clean(path) {
+		return errors.New("project execution requires existing physical directories")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return errors.New("project execution directory unavailable")
 	}
 	return nil
 }
