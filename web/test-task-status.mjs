@@ -9,10 +9,14 @@ const projection = (interruptions = [], state = 'parked') => ({
 const interruption = (Cause, Title, Detail, Surface = 'run') => ({ Cause, Title, Detail, Owner: 'owner', NextAction: 'owner action', Surface, Wake: { Condition: 'owner evidence changes' } });
 
 assert.match(taskStatus(goal, 't').text, /조회 전/);
-assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Stale:true}}).text,/Flow 조회에 실패.*다시 조회.*stale/);
+assert.match(taskStatus(goal,'t',{Flow:{Status:'query_failed',Retryable:true,Stale:true}}).text,/Flow 조회 실패.*다시 조회.*stale/);
 assert.match(taskStatus(goal, 't', projection([interruption('budget_exhausted', '예산 소진', '실행 설정을 확인하세요.', 'execution')])).text, /예산 소진.*실행 설정/);
 assert.match(taskStatus(goal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '확인 전 재실행하지 마세요.')])).text, /재실행하지/);
 assert.match(taskStatus(goal, 't', projection([interruption('waiting_dependency', '선행 대기', 'accepted result를 기다립니다.')])).text, /선행/);
+const activeGoal = { ...goal, Tasks: { t: 'active' } };
+const historical = taskStatus(activeGoal, 't', projection([interruption('effect_unknown', '효과 확인 필요', '이전 실행을 확인하세요.')], 'parked'));
+assert.equal(historical.state, 'active');
+assert.match(historical.text, /^진행 중.*효과 확인 필요/);
 const scheduled = interruption('retry_wait','재시도 대기','기다립니다.'); scheduled.Wake = {Condition:'retry eligibility',RetryAfter:5_000_000_000};
 assert.match(taskStatus(goal,'t',projection([scheduled])).text,/5초 후 재평가/);
 assert.deepEqual(taskStatus(goal, 't', projection([interruption('account_authentication_required', '계정 인증 필요', '로그인하세요.', 'accounts')])).surfaces, ['accounts']);
@@ -23,7 +27,11 @@ assert.equal(runStatus({ State: 'suspended' }), '실행 중단');
 assert.match(runStatus({ State: 'suspended' }, [interruption('work_blocked', '중단 근거 확인 필요', 'owner 근거를 확인하세요.')]), /중단 근거/);
 
 const mismatch = projection([]); mismatch.Flow.Data.Runtime.Snapshot.Bundle = { ...goal.Bundle, Graph: { ID: 'gg', Revision: 2 } };
-assert.match(taskStatus(goal, 't', mismatch).text, /조회 전|조회 실패/);
+assert.match(taskStatus(goal, 't', mismatch).text, /근거.*사용할 수 없/);
+const stale = projection([interruption('effect_unknown', '오래된 중단', '이전 근거')]); stale.Flow.Stale = true;
+const staleStatus = taskStatus(goal, 't', stale);
+assert.equal(staleStatus.interruptions.length, 0);
+assert.match(staleStatus.text, /stale/);
 
 // The whole pipeline stays visible; historical success cannot hide a new round.
 const progressGoal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: {

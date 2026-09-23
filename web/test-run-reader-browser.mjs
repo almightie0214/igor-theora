@@ -31,9 +31,9 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('document.querySelectorAll(".progress-log .readable-output").length===360');
   assert.equal(await evaluate('readerCalls.filter(([r])=>r==="/api/run/logs/query")[0][1].Sources.length'),3);
   assert.equal(await evaluate('document.querySelector(".progress-log script")'),null);
-  await evaluate('document.querySelector(".progress-log").scrollTop=0');
+  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=0;v.dispatchEvent(new Event("scroll"))');
   await wait('document.querySelector(".progress-section").textContent.includes("workflow-attempt:a1a1")');
-  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight');
+  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight;v.dispatchEvent(new Event("scroll"))');
   await wait('document.querySelector(".progress-section").textContent.includes("workflow-attempt:b2b2")');
   const cachedFilter = await evaluate(`(async()=>{
     const before=readerCalls.length,select=document.querySelector('[data-run]');
@@ -42,7 +42,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     return {calls:readerCalls.length-before,outputs:document.querySelectorAll('.progress-log .readable-output').length};
   })()`);
   assert.deepEqual(cachedFilter,{calls:0,outputs:240});
-  await evaluate('window.readerNode=document.querySelector(".progress-log .readable-output");document.querySelector(".progress-log").scrollTop=200');
+  await evaluate('window.readerNode=document.querySelector(".progress-log .readable-output");var v=document.querySelector(".progress-log");v.scrollTop=200;v.dispatchEvent(new Event("scroll"))');
   await wait('document.querySelector(".progress-log").scrollTop===200');
   await evaluate('readerCount=125');
   await wait('document.querySelectorAll(".progress-log .readable-output").length===250');

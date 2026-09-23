@@ -48,9 +48,10 @@ model.dispose(); release(); await disposed;
 assert.equal(model.overview.pages.size,3);
 delay=false;
 const bad=new RunDetailController('p','g','t',{ID:'gg',Revision:2},api);
-await bad.refresh(); assert.match(bad.error,/revision/);
+await bad.refresh(); assert.match(bad.error,/revision/); assert.equal(bad.evidenceAvailable,false);
 const unavailable=new RunDetailController('p','g','t',{ID:'gg',Revision:1},async()=>({Flow:{Status:'not_found',Retryable:false}}));
-await unavailable.refresh(); assert.match(unavailable.error,/Flow 기록이 없습니다.*자동 재시도 대상이 아닙니다/);
+unavailable.runs = structuredClone(runs); unavailable.projection = structuredClone(projection);
+await unavailable.refresh(); assert.match(unavailable.error,/Flow 기록이 없습니다.*자동 재시도 대상이 아닙니다/); assert.equal(unavailable.evidenceAvailable,false);
 
 // Byte-sized continuations advance immediately; duplicate dispatch IDs remain per-agent.
 let batchCalls=0;

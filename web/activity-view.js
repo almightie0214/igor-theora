@@ -20,11 +20,12 @@ function runLabel(run, projection) {
 }
 
 // Execution history is a read-only projection.
-export function mountActivity(shell) {
+export function mountActivity(shell, prepare = async () => 'current') {
   const history = shell.slot("history");
   history.className = "activity-page";
   history.innerHTML = `<div class="activity-toolbar"><label>목표<select data-history-goal><option value="">목표 선택</option></select></label><button type="button" data-history-refresh disabled>${icon("refresh-cw")}실행 기록 조회</button></div><p data-history-status role="status">프로젝트와 목표를 선택하세요.</p><div data-history-runs class="history-list"></div>`;
   let recovery, restoredGoal = '';
+  let taskSnapshot;
   let project,
     api,
     generation = 0,
@@ -35,6 +36,7 @@ export function mountActivity(shell) {
   async function refreshHistory() {
     const goal = picker.value;
     if (!api || !goal) return;
+    const lifecycleFreshness = await prepare();
     const request = ++historyRequest,
       session = generation;
     historyStatus.textContent = "실행 기록 조회 중";
@@ -64,6 +66,7 @@ export function mountActivity(shell) {
       table.innerHTML =
         "<thead><tr><th>작업</th><th>단계</th><th>현재 작업 상태·이유</th><th>이 실행의 상태</th><th>시도 구분</th></tr></thead>";
       const body = document.createElement("tbody");
+      const currentGoal = lifecycleFreshness === 'current' ? taskSnapshot?.Goals?.find(item => item.Bundle.ID === goal) : undefined;
       for (const run of projection.Flow.Data.Runs) {
         const task = projection.Flow.Data.Runtime?.Snapshot?.Bundle?.Tasks?.find(t => t.ID === run.Task);
         const stage = task?.Graph?.Nodes?.find(n => n.ID === run.Node);
@@ -71,7 +74,7 @@ export function mountActivity(shell) {
         row.append(
           text("td", task?.Objective || '작업 이름 확인 불가'),
           text('td', stageLabel(nodeStage(task?.Graph, stage))),
-			text("td", projection.Flow.Data.Runtime?.Snapshot?.Bundle ? taskStatus({ Bundle: projection.Flow.Data.Runtime.Snapshot.Bundle }, run.Task, projection).text : '현재 작업 상태 미확인'),
+			text("td", currentGoal ? taskStatus(currentGoal, run.Task, projection).text : '현재 작업 상태 미확인'),
 			text("td", runStatus(run, projection.Briefings?.find(item => item.Task === run.Task && item.Run === run.Run)?.Interruptions)),
           text("td", `${runLabel(run, projection)} · 시작 시각 미보고`),
         );
@@ -106,6 +109,7 @@ export function mountActivity(shell) {
       historyButton.disabled = !picker.value;
     },
     snapshot(snapshot) {
+      taskSnapshot = snapshot;
       const selected = picker.value || restoredGoal; restoredGoal = '';
       picker.replaceChildren(new Option("목표 선택", ""));
       for (const goal of snapshot?.Goals || [])

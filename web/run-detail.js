@@ -5,10 +5,12 @@ import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { ALL_RUNS } from './run-overview.js';
 import { ownerProjectionStatus } from './projection-status.js';
+import { lifecycleLabel } from './task-graph-model.js';
 
 export function mountRunDetail(container, goal, task, api, previous) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
-  root.innerHTML = `<div data-tabs role="tablist" aria-label="태스크 상세 탭"></div>
+  root.innerHTML = `<p class="task-detail-current"><strong>현재 상태</strong> <span data-task-status></span></p>
+    <div data-tabs role="tablist" aria-label="태스크 상세 탭"></div>
     <div class="run-toolbar" aria-label="작업 실행 제어">
       <button type="button" data-execution-wake>진행 상태 다시 확인</button>
       <button type="button" data-execution-resume>중단한 작업 실행 요청</button>
@@ -20,13 +22,17 @@ export function mountRunDetail(container, goal, task, api, previous) {
       <div class="run-toolbar"><select data-run aria-label="실행 기록"></select></div>
 	  <p data-run-status role="status"></p>
 	  <p data-studio-status></p>
-	  <div data-briefing></div>
-	  <p data-operation-status role="status" aria-live="polite"></p>
-      <div data-operations></div>
+      <p data-current-briefing role="status"></p>
       <div data-panel><div data-log-content></div></div>
+      <details data-briefing-details><summary>실행 근거 상세</summary><div data-briefing></div></details>
+      <details data-operation-details><summary>보호 중인 작업과 자원</summary><p data-operation-status role="status" aria-live="polite"></p><div data-operations></div></details>
     </section>`;
   container.append(root);
   const find = selector => root.querySelector(selector);
+  const taskState = find('[data-task-status]');
+  taskState.dataset.taskStatus = task.ID;
+  taskState.dataset.goal = goal.Bundle.ID;
+  taskState.textContent = lifecycleLabel(goal.Tasks?.[task.ID]);
   const tabs = ['상세정보', '작업 로그'];
   find('[data-specification]').append(logText(task.Description?.trim() ? task.Description : '등록된 설계서가 없습니다.'));
   let tab = 0;
@@ -80,9 +86,16 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
 	options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [attempt.Key, workflowAttemptLabel(attempt)])], model.selected);
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
-	const operations = model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState })));
+	const operations = model.evidenceAvailable ? model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState }))) : [];
 	const visibleRuns = new Set(model.runs.filter(run => model.matches(run)).map(run => run.Run));
-	const briefings = (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run)));
+	const briefings = model.evidenceAvailable ? (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run))) : [];
+	const selectionChanged = operationSelection !== model.selected;
+	if (selectionChanged) {
+	  find('[data-briefing-details]').open = false;
+	  find('[data-operation-details]').open = false;
+	  operationSelection = model.selected;
+	}
+	find('[data-current-briefing]').textContent = currentBriefingSummary(briefings);
 	const nextBriefingKey = JSON.stringify(briefings);
 	if (nextBriefingKey !== briefingKey) {
 		briefingKey = nextBriefingKey;
@@ -92,8 +105,6 @@ export function mountRunDetail(container, goal, task, api, previous) {
     const nextOperationKey = JSON.stringify(operations);
     if (nextOperationKey !== operationKey) {
       operationKey = nextOperationKey;
-      const selectionChanged = operationSelection !== model.selected;
-      operationSelection = model.selected;
       find('[data-operation-status]').textContent = selectionChanged ? operationViewSummary(operations) : operationTransition(previousOperations, operations);
       previousOperations = operations.map(operation => ({ ...operation }));
       const operationPanel = find('[data-operations]'); operationPanel.replaceChildren(); renderOperations(operationPanel, operations);
@@ -118,7 +129,14 @@ export function mountRunDetail(container, goal, task, api, previous) {
   renderTab();
   void model.refresh();
   const polling = setInterval(() => { if (tab === 1 && !model.loading && !model.overview.loading) void model.refresh(true); }, 3000);
-  return () => { clearInterval(polling); model.dispose(); for (const view of progressViews.values()) view.dispose(); return { selected: model.selected }; };
+  const dispose = () => { clearInterval(polling); model.dispose(); for (const view of progressViews.values()) view.dispose(); return { selected: model.selected }; };
+  dispose.invalidate = () => model.invalidateEvidence();
+  return dispose;
+}
+
+function currentBriefingSummary(briefings) {
+  const interruption = briefings.filter(briefing => briefing.AttemptState === 'current').flatMap(briefing => briefing.Interruptions || [])[0];
+  return interruption ? `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}` : '';
 }
 
 function operationViewSummary(operations) {

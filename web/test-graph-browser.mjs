@@ -19,14 +19,14 @@ export async function testGraphBrowser(evaluate, command) {
         Runtime: { Snapshot: { Bundle: graphBundle }, Tasks: { a: 'succeeded', b: 'parked', c: 'active', d: 'pending' },
           Frontier: { Nodes: { 'b-implement': { Task: 'b', Reasons: [{ Code: 'budget_exhausted' }] } } }, Nodes: {} },
         Scope: { Revision: 1, Members: ['a','b','c','d'].map(Task => ({ Goal: 'g', Task })) }, Control: {}, Runs: []
-      } } }) };
+      } }, Briefings: [{ Task: 'b', State: 'parked', Interruptions: [{ Cause: 'budget_exhausted', Title: '예산 소진', Detail: '실행 설정을 확인하세요.' }] }] }) };
       if (route.endsWith('/runtime/query')) {
         if (window.pendingRuntime) return new Promise(resolve => pendingRuntime.push(resolve));
         if (runtimeFails) throw new Error('offline');
         return { ok: true, json: async () => ({ Snapshot: { Bundle: graphBundle },
           Frontier: { Nodes: { 'b-implement': { Task: 'b', State: 'waiting', Reasons: [{ Code: 'capacity_wait' }] } } }, Nodes: {} }) };
       }
-      return { ok: true, json: async () => ({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
+      return { ok: true, json: async () => structuredClone({ Project: 'p', Goals: [{ Bundle: graphBundle, State: 'active', Tasks: { a: 'succeeded', b: 'pending', c: 'running', d: 'pending' } }] }) };
     };
     document.querySelector('#task-project').value = 'p';
     document.querySelector('#task-bearer').value = 'fixture';
@@ -55,6 +55,8 @@ export async function testGraphBrowser(evaluate, command) {
   assert.match(await evaluate('document.querySelector("[data-task=a]").textContent'), /선행/);
   assert.match(await evaluate('document.querySelector("[data-task=c]").textContent'), /병렬 가능/);
   assert.match(await evaluate('document.querySelector("[data-task=d]").textContent'), /후속/);
+  assert.equal(await evaluate('[...document.querySelectorAll(".graph-card [data-relation]")].filter(node => node.textContent).every(node => !node.classList.contains("sr-only"))'), true, 'selected-Task relations stay visible without a legend');
+  assert.equal(await evaluate('document.querySelector(".graph-legend")'), null);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=detail]").innerText'), /Source overlap|admission|NodeRun/);
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-task=b] [data-task-detail]").click()');
   assert.equal(await evaluate('document.querySelectorAll("[data-endpoint-check]:checked").length'), 0, 'detail leaves endpoints unchanged');

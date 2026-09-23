@@ -10,7 +10,7 @@ import {
 export { themes };
 
 const pages = {
-  work: ["작업 공간", "목표에서 실행까지, 흐름을 한눈에."],
+  work: ["작업 공간", ""],
   history: ["실행 기록", "작업과 에이전트의 실행 기록을 확인합니다."],
   settings: ["설정", "AI 서비스 로그인, 표시 설정과 프로젝트 실행 정책."],
 };
@@ -38,7 +38,7 @@ export function mountShell(root) {
       </aside>
       <main id="workspace" tabindex="-1">
         <header class="topbar"><div class="breadcrumb">${icon("folder")}<span>작업 공간</span>${icon("chevron-right")}<strong data-project-crumb>프로젝트 연결</strong></div><div class="topbar-actions"><button type="button" class="connection-button" data-open-connect>프로젝트 연결</button><button type="button" data-new-goal>${icon("plus")}새 목표 등록</button></div></header>
-        <header class="page-header"><div><h1 tabindex="-1">작업 공간</h1><p data-description>${pages.work[1]}</p></div><div class="head-metrics" aria-label="프로젝트 작업 요약"><div><strong data-goal-count>—</strong><small>목표</small></div><div><strong data-task-count>—</strong><small>작업</small></div><div><strong data-running-count>—</strong><small>진행 중 작업</small></div></div></header>
+        <header class="page-header"><div><h1 tabindex="-1">작업 공간</h1><p data-description>${pages.work[1]}</p></div><div class="head-metrics" aria-label="프로젝트 작업 요약"><div><strong data-goal-count>—</strong><small>현재 프로젝트 목표</small></div><div><strong data-task-count>—</strong><small>전체 Task</small></div><div><strong data-running-count>—</strong><small>실행 중 Task</small></div><div><strong data-completed-count>—</strong><small>완료 Task</small></div></div></header>
         <div class="freshness" role="status" aria-live="polite"><strong data-freshness>데이터 미연결</strong><span data-freshness-reason>프로젝트 연결 후 작업을 조회할 수 있습니다.</span></div>
         <section data-view="work" class="work-page" aria-label="작업 공간">
           <section class="scope-bar" aria-label="실행 범위"><div data-slot="scope"></div></section>
@@ -210,10 +210,12 @@ function renderOverview(root, snapshot, filter, select) {
     goal.Bundle.Tasks.map((task) => goal.Tasks[task.ID]),
   );
   const completed = states.filter((state) => state === "succeeded").length;
+  const running = states.filter((state) => state === "active").length;
   for (const [key, count] of [
     ["goal", goals.length],
     ["task", states.length],
-    ["running", states.filter((state) => state === "active").length],
+    ["running", running],
+    ["completed", completed],
   ])
     root.querySelector(`[data-${key}-count]`).textContent = snapshot
       ? String(count)
@@ -222,8 +224,11 @@ function renderOverview(root, snapshot, filter, select) {
     ? String(states.length)
     : "";
   root.querySelector("[data-progress-label]").textContent = snapshot
-    ? `${completed} / ${states.length}개 완료`
+    ? `전체 ${states.length}개 · 진행 중 ${running}개 · 완료 ${completed}개`
     : "작업 조회 전";
+  root.querySelector(".head-metrics").setAttribute("aria-label", snapshot
+    ? `프로젝트 작업 요약 · 전체 ${states.length}개 · 진행 중 ${running}개 · 완료 ${completed}개`
+    : "프로젝트 작업 요약");
   root.querySelector("[data-progress]").max = Math.max(1, states.length);
   root.querySelector("[data-progress]").value = completed;
   const container = root.querySelector("[data-goal-nav]");

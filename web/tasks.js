@@ -39,8 +39,8 @@ export function mountTasks(shell) {
       <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
       <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
     </div>
-    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"><option value="">모든 목표</option></select><details class="workspace-help"><summary>선택 안내</summary><p>종료점 체크박스로 여러 작업을 추가·해제합니다. 작업 이름은 상세를 엽니다. 체크박스는 Space 또는 터치로도 조작할 수 있습니다. 검색과 목표 필터는 표시만 바꾸며 실행 범위에 영향을 주지 않습니다.</p></details><p data-list-status role="status">목록 조회 전</p></div>
-    <div data-goals></div><div class="boardbottom">${icon("git-branch")}작업 간 선행 관계<span>선택한 종료점과 필요한 선행 작업을 확인하세요.</span></div>`;
+    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"><option value="">모든 목표</option></select><p data-list-status role="status">목록 조회 전</p></div>
+    <div data-goals></div>`;
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
   find('[data-technical-import]').addEventListener('click', () => {
@@ -54,6 +54,7 @@ export function mountTasks(shell) {
   const locationStore = recoveryStore('location', 'tab');
   try { find('#task-project').value = locationStore.read()?.project || ''; } catch {}
   let snapshot;
+  let listRefreshInFlight = false;
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
@@ -68,22 +69,32 @@ export function mountTasks(shell) {
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const scope = mountScope(shell, root);
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
-  window.addEventListener('theora-owner-change', () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
   const accounts = mountAccountSettings(shell);
   const rotation = mountRotationSettings(shell);
-  const activity = mountActivity(shell);
+  const activity = mountActivity(shell, refreshWorkspace);
   const authoring = mountGoalAuthoring(root, () => model.refresh());
+  let currentPage = 'work';
   shell.onViewChange((page, section) => {
+    currentPage = page;
     if (!model) return;
     const queries = { roles: roles.refresh, execution: settings.refresh, accounts: accounts.refresh, rotation: rotation.refresh };
     if (page === 'settings') void queries[section]?.();
+    if (page === 'history') void refreshWorkspace();
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
   const laneMessages = new Map();
   const graph = taskGraphView(shell, root, next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
+  async function refreshWorkspace() {
+    if (!model) return 'disconnected';
+    const previous = model.snapshot;
+    await model.refresh();
+    if (previous === model.snapshot) await graph.refresh();
+    return model.freshness;
+  }
+  window.addEventListener('theora-owner-change', refreshWorkspace);
   const taskList = taskListView(graph);
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -153,6 +164,9 @@ export function mountTasks(shell) {
   }
   function render() {
     if (!model) return;
+    const refreshFinished = listRefreshInFlight && !model.refreshing;
+    listRefreshInFlight = model.refreshing;
+    if (refreshFinished && snapshot === model.snapshot && model.freshness !== 'current') void graph.refresh();
     shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : '목록을 불러오는 중이거나 갱신하지 못했습니다. 연결 상태를 확인하고 새로고침하세요.');
     find('[data-submit]').disabled = model.busy || model.refreshing || model.command.state === 'pending';
     find('#task-draft').readOnly = model.command.state === 'pending';
@@ -227,7 +241,11 @@ export function mountTasks(shell) {
   });
   find('#task-draft').addEventListener('input', savePosition);
   find('[data-retry]').addEventListener('click', () => model.retry());
-  find('[data-refresh]').addEventListener('click', () => model.refresh());
+  find('[data-refresh]').addEventListener('click', refreshWorkspace);
   find('#task-search').addEventListener('input', renderList);
+  const polling = setInterval(() => {
+    if (!root.isConnected) { clearInterval(polling); return; }
+    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void model.refresh(true);
+  }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

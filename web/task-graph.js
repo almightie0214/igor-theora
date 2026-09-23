@@ -49,7 +49,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       return projection;
     } catch (error) {
       if (version === statusGeneration && requests.get(body.Goal) === request) {
-        observations.delete(body.Goal); paintStatuses();
+        observations.set(body.Goal, { Flow: { Status: 'query_failed', Retryable: true, Stale: true } }); paintStatuses();
       }
       throw error;
     }
@@ -97,6 +97,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
   async function refreshStatuses(next) {
     ++statusGeneration;
     observations.clear();
+    paintStatuses();
     if (!queryEvidence || !next) return;
     await Promise.all(next.Goals.map(async goal => {
       try {
@@ -279,7 +280,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     const cards = new Map(tasks.map(task => {
       const card = button(goal, task); card.classList.add('graph-card');
       card.querySelector('[data-selected]').classList.add('sr-only');
-      card.querySelector('[data-relation]').classList.add('sr-only');
       const incoming = (goal.Bundle.Edges || []).filter(e => e.To === task.ID);
       const names = incoming.map(e => goal.Bundle.Tasks.find(t => t.ID === e.From)?.Objective || e.From);
       card.append(element('span', names.length ? `선행 작업: ${names.join(', ')}. 완료 후 진행합니다.` : '선행 작업 없음.', 'sr-only'));
@@ -339,13 +339,13 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     });
     for (const card of cards.values()) resize.observe(card, { box: 'border-box' });
     viewports.push({ ...viewport, dispose() { resize.disconnect(); viewport.dispose(); } });
-    const legend = element('p', '✓ 선택 종료점 · 옅은 강조와 연결선: 함께 실행할 선행 경로 · 점선 외곽: 의존성상 병렬 가능', 'graph-legend');
-    container.append(viewport.root, legend);
+    container.append(viewport.root);
     return container;
   }
 
   return {
     button, graph, bindTask, updateSelection, status,
+    refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);
       try { const saved = recovery.read(); if (saved) { for (const id of saved.selected ?? []) selected.add(id); active = saved.active; } } catch {}
@@ -357,6 +357,8 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     },
     afterRender() { for (const viewport of viewports) viewport.restore(); },
     replace(next) {
+      const previousGoal = snapshot?.Goals.find(g => g.Bundle.ID === active?.goal);
+      const previousTask = previousGoal?.Bundle.Tasks.find(t => t.ID === active?.task);
       snapshot = next;
       void refreshStatuses(next);
       // Keep draft endpoints even when hidden or removed; never silently approve
@@ -364,7 +366,12 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       if (active && next) {
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
-        if (task) { void detail(goal, task); shell.restoreDetail?.(); }
+        const sameDetail = task && previousTask && JSON.stringify([previousGoal.Bundle.Graph, previousTask]) === JSON.stringify([goal.Bundle.Graph, task]);
+        if (task) {
+          if (!sameDetail || detailIdentity !== taskIdentity(goal.Bundle.ID, task.ID)) void detail(goal, task);
+          else disposeDetail.invalidate?.();
+          shell.restoreDetail?.();
+        }
         else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
       }
       updateSelection();
