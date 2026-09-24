@@ -125,14 +125,9 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 				continue
 			}
 			if effect.Status == studio.ToolEffectUnknown {
-				if source.Operation.State != "active" {
-					return nil
-				}
-				owner, err := a.root.flow.ReadExecutionOperationSource(ctx, project, source.RunID, source.Operation.ID)
-				if err != nil {
-					return err
-				}
-				return a.root.flow.SettleExecutionOperation(ctx, owner.Request, source.Operation.ID, false)
+				// An intent is also unknown while its executor is still running.
+				// Only the original executor or exact cleanup evidence can end it.
+				return nil
 			}
 			command := flow.ConfirmExecutionOperationCommand{Project: project, CommandID: source.Operation.ID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: effect.ReceiptDigest}
 			_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)

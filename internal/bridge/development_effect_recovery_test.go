@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func TestUnknownToolReceiptRepairsActiveFlowOperation(t *testing.T) {
+func TestUnknownToolIntentDoesNotReclassifyLiveOperation(t *testing.T) {
 	_, _, rt := localAPIFixture(t, false)
 	harnessPublish(t, rt.root.flow)
 	claim, err := rt.root.flow.Claim(t.Context(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "active-process", ReplayClass: flow.ReplaySideEffectFree, Resources: map[flow.NodeID]flow.ExecutionResources{"produce": {OperationKeys: []string{"resource"}}}})
@@ -31,10 +31,9 @@ func TestUnknownToolReceiptRepairsActiveFlowOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	source, err := rt.root.flow.ReadExecutionOperationSource(t.Context(), run.Project, run.RunID, operation)
-	if err != nil || source.Operation.State != "unknown" || source.RunState != "running" {
+	if err != nil || source.Operation.State != "active" || source.RunState != "running" {
 		t.Fatal(source, err)
 	}
-	pending.Operation.State = "unknown"
 	if err = rt.agents.reconcileToolOperation(t.Context(), run.Project, pending, manifest); err != nil {
 		t.Fatal("unknown replay changed the owner result", err)
 	}

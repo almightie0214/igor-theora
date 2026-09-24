@@ -42,7 +42,7 @@ func (f *sessionFixture) waitGate(t *testing.T) sessionGate {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("Gate did not reach actual approval wait")
+	t.Fatal("Gate did not reach actual approval wait", f.server.development.observe())
 	return sessionGate{}
 }
 

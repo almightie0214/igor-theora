@@ -61,14 +61,14 @@ type sessionMaterial struct {
 }
 
 func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
-	if capacity <= 0 {
-		return nil, 0, nil
-	}
 	if err := s.rt.agents.reconcileExecutionOperations(ctx, s.config.API.Project, s.operationBinding); err != nil {
 		return nil, 0, err
 	}
 	if err := s.rt.agents.reconcilePublications(ctx, s.config.API.Project, s.integrationTarget); err != nil {
 		return nil, 0, err
+	}
+	if capacity <= 0 {
+		return nil, time.Second, nil
 	}
 	material, err := s.material(ctx)
 	if err != nil {

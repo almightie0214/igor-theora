@@ -56,7 +56,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 		developmentGit(t, repo, "clone", "--no-local", repo, source)
 		root, scratch := t.TempDir(), t.TempDir()
 		c := DevelopmentTaskConfig{Goal: f.bundle.ID, Task: task.ID, Stages: map[flow.DevelopmentStage]AgentBinding{}, GoExecutable: goPath, InputNode: flow.NodeID(string(task.ID) + "-input"), InputExecutor: "input", Specification: "write a unique source record for " + string(task.ID), TriageExecutor: "operator-triage"}
-		for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish, flow.DevelopmentFix} {
+		for _, stage := range []flow.DevelopmentStage{flow.DevelopmentImplement, flow.DevelopmentFinalize, flow.DevelopmentPrepare, flow.DevelopmentGate, flow.DevelopmentReview, flow.DevelopmentPublish, flow.DevelopmentFix} {
 			next := b
 			next.Execution.Scratch = scratch
 			next.Development = &DevelopmentBinding{Stage: stage, GitRepository: source, IntegrationGitTarget: target, WorktreeRoot: root}
