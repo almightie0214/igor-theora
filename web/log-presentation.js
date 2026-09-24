@@ -92,6 +92,35 @@ function target(call) {
   return [args.path, args.source, args.tool].find(value => typeof value === 'string') || '';
 }
 
+function toolSummary(call, destination) {
+  const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
+  let label = tools[call.name]?.[0] || '도구 사용';
+  let summaryTarget = destination;
+  if (call.name === 'workspace.patch') {
+    const count = Array.isArray(args.files) ? args.files.filter(file => typeof file?.path === 'string').length : 0;
+    label = count ? `파일 ${count}개 수정` : label;
+  } else if (call.name === 'process.run') {
+    const executable = String(args.executable || '').split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+    const commandArgs = Array.isArray(args.args) ? args.args.map(String) : [];
+    summaryTarget = '';
+    if (['rg', 'grep'].includes(executable) || executable === 'git' && commandArgs[0] === 'grep') {
+      label = '관련 코드 찾기';
+      const searchArgs = executable === 'git' ? commandArgs.slice(1) : commandArgs;
+      if (searchArgs.length > 1 && !searchArgs.at(-1).startsWith('-')) summaryTarget = searchArgs.at(-1);
+    }
+    else if (executable === 'go' && commandArgs[0] === 'test'
+      || ['npm', 'pnpm', 'yarn', 'bun'].includes(executable) && commandArgs.some(value => ['test', 'check', 'lint'].includes(value))
+      || executable === 'node' && commandArgs.some(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))) {
+      label = '검사 실행';
+      summaryTarget = executable === 'go' ? commandArgs.find(value => /^\.{1,2}[\\/]/.test(value))
+        : executable === 'node' ? commandArgs.find(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))
+          : commandArgs.find(value => /^(test|check|lint)(:|$)/.test(value));
+      summaryTarget ||= '';
+    }
+  }
+  return summaryTarget ? `${label} · ${summaryTarget}` : label;
+}
+
 function clock(value) {
   const time = node('time', '—', 'log-time');
   const date = value ? new Date(value) : null;
@@ -123,10 +152,9 @@ function toolRow(call, result, context) {
   const row = node('details', undefined, 'log-entry log-tool');
   const destination = target(call);
   const actor = { 'development.implement': '구현', 'development.review': '검토', 'development.fix': '수정' }[context.speaker] || context.speaker || '에이전트';
-  const source = actor + ' › ' + call.name;
-  row.append(header(context, source, destination || label, result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
+  row.append(header(context, actor, toolSummary(call, destination), result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
   const body = node('div', undefined, 'log-tool-output');
-  body.append(node('div', label, 'log-output-label'));
+  body.append(node('div', `원본 도구 기록 · ${call.name || label}`, 'log-output-label'));
   if (destination) body.append(node('pre', destination, 'log-code log-command'));
   if (result) {
     row.classList.toggle('log-error', result.status !== 'succeeded');
