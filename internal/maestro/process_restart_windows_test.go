@@ -41,7 +41,7 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 	before := querySupervisedTasks(t, initial)
 	var approved flow.ExecutionScopeReceipt
 	postAPI(t, initial, "/api/flow/scope/query", map[string]any{"Project": "project"}, &approved, 200)
-	_ = awaitProcessAdmissionError(t, initial)
+	awaitProcessAdmissionFailure(t, initial)
 	beforeRuntime := querySupervisedRuntime(t, initial, before.Goals[0].Bundle.ID)
 	first.killAndWait(t)
 
@@ -79,15 +79,18 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 
 func assertPermanentConfigurationFailure(t *testing.T, output *safeBuffer) {
 	t.Helper()
-	raw := output.Bytes()
-	records := decodeLogLines(t, raw)
-	if bytes.Contains(raw, []byte(`"event":"bridge_ready"`)) {
-		t.Fatal("broken config reported ready")
+	records := decodeLogLines(t, output.Bytes())
+	spawned, invalid := 0, false
+	for _, record := range records {
+		if record["event"] == "bridge_spawned" {
+			spawned++
+		}
+		if record["event"] == "bridge_ready" || record["event"] == "bridge_restarting" ||
+			record["event"] == "bridge_restart_exhausted" || record["reason"] == "settlement_failure" {
+			invalid = true
+		}
 	}
-	if bytes.Count(raw, []byte(`"event":"bridge_spawned"`)) != 1 ||
-		bytes.Contains(raw, []byte(`"event":"bridge_restarting"`)) ||
-		bytes.Contains(raw, []byte(`"event":"bridge_restart_exhausted"`)) ||
-		bytes.Contains(raw, []byte(`"reason":"settlement_failure"`)) {
+	if spawned != 1 || invalid {
 		t.Fatalf("permanent configuration failure was retried or mis-settled: %#v", records)
 	}
 	deferred := findLogEvent(t, records, "bridge_restart_deferred")
@@ -104,22 +107,18 @@ func querySupervisedRuntime(t *testing.T, session apiSession, goal flow.GoalID) 
 	return runtime
 }
 
-func awaitProcessAdmissionError(t *testing.T, session apiSession) string {
+func awaitProcessAdmissionFailure(t *testing.T, session apiSession) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var observation struct{ AdmissionError, LastError string }
 		postAPI(t, session, "/api/development/query", map[string]any{"Project": "project"}, &observation, 200)
-		if observation.AdmissionError != "" {
-			return observation.AdmissionError
-		}
-		if observation.LastError != "" {
-			return observation.LastError
+		if observation.AdmissionError != "" || observation.LastError != "" {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("fixture did not reach the model admission boundary")
-	return ""
 }
 
 type processMaestroFixture struct {
