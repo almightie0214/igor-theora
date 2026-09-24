@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 )
@@ -50,6 +51,7 @@ type checkpointRetryDisposition struct {
 	NextAction     string
 	Capabilities   InvocationRecoveryCapabilities
 	Charge         modelRetryCharge
+	Policy         BudgetSnapshot
 }
 
 // This is a supervisory debit, never provider usage or a remote output bound.
@@ -81,6 +83,7 @@ type checkpointRecoveryDecision struct {
 	Purpose, Action, Reason, NextAction string
 	Capabilities                        InvocationRecoveryCapabilities
 	Charge                              modelRetryCharge
+	Policy                              BudgetSnapshot
 }
 
 func decideCheckpointRecovery(b BudgetSummary, out DispatchEvidence, caps InvocationRecoveryCapabilities) checkpointRecoveryDecision {
@@ -88,7 +91,7 @@ func decideCheckpointRecovery(b BudgetSummary, out DispatchEvidence, caps Invoca
 	if out.OAuth != nil && out.OAuth.Request.OutputContract == "token_assessment" {
 		purpose = "token_supervision"
 	}
-	d := checkpointRecoveryDecision{Purpose: purpose, Action: "wait_for_evidence", Reason: "recovery_capability_unavailable", NextAction: "configure_recovery_or_wait"}
+	d := checkpointRecoveryDecision{Purpose: purpose, Action: "wait_for_evidence", Reason: "recovery_capability_unavailable", NextAction: "configure_recovery_or_wait", Policy: b.Limits}
 	if out.OAuth == nil || out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect == "ended" {
 		d.Action, d.Reason, d.NextAction = "consume_original", "original_attempt_settled", "consume_original_result"
 		return d
@@ -177,6 +180,9 @@ func checkpointAttemptComplete(ctx context.Context, tx *sql.Tx, run AgentRunID, 
 }
 
 func recordCheckpointRetry(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch, kind string, out DispatchEvidence, raw []byte, caps InvocationRecoveryCapabilities) (bool, error) {
+	if found, err := checkpointRetryRecord(ctx, tx, run, dispatch); err != nil || found {
+		return found, err
+	}
 	head, b, err := loadCallBudget(ctx, tx, run)
 	if err != nil {
 		return false, err
@@ -185,10 +191,7 @@ func recordCheckpointRetry(ctx context.Context, tx *sql.Tx, run AgentRunID, disp
 	if decision.Action != "abandon_and_retry" {
 		return false, recordCheckpointRecoveryWait(ctx, tx, run, dispatch, kind, raw, decision)
 	}
-	if found, err := checkpointRetryRecord(ctx, tx, run, dispatch); err != nil || found {
-		return found, err
-	}
-	d := checkpointRetryDisposition{run, dispatch, kind, responseDigest(raw), decision.Purpose, decision.Action, decision.Reason, decision.NextAction, decision.Capabilities, decision.Charge}
+	d := checkpointRetryDisposition{run, dispatch, kind, responseDigest(raw), decision.Purpose, decision.Action, decision.Reason, decision.NextAction, decision.Capabilities, decision.Charge, decision.Policy}
 	body, err := json.Marshal(d)
 	if err != nil {
 		return false, err
@@ -213,13 +216,16 @@ func recordCheckpointRetry(ctx context.Context, tx *sql.Tx, run AgentRunID, disp
 }
 
 func recordCheckpointRecoveryWait(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch, kind string, raw []byte, decision checkpointRecoveryDecision) error {
-	d := checkpointRetryDisposition{run, dispatch, kind, responseDigest(raw), decision.Purpose, decision.Action, decision.Reason, decision.NextAction, decision.Capabilities, decision.Charge}
+	d := checkpointRetryDisposition{run, dispatch, kind, responseDigest(raw), decision.Purpose, decision.Action, decision.Reason, decision.NextAction, decision.Capabilities, decision.Charge, decision.Policy}
 	body, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
+	// The assessment identity changes only with its policy, capability or source
+	// evidence. Reobservation preserves every prior decision without duplicates.
+	id := fmt.Sprintf("model-recovery-%x", responseDigest(body))
 	var existing []byte
-	err = tx.QueryRowContext(ctx, `SELECT evidence FROM studio_http_responses WHERE dispatch=? AND record_id='model-recovery'`, dispatch).Scan(&existing)
+	err = tx.QueryRowContext(ctx, `SELECT evidence FROM studio_http_responses WHERE dispatch=? AND record_id=?`, dispatch, id).Scan(&existing)
 	if err == nil {
 		if !bytes.Equal(existing, body) {
 			return ErrConflict
@@ -229,7 +235,7 @@ func recordCheckpointRecoveryWait(ctx context.Context, tx *sql.Tx, run AgentRunI
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'model-recovery',COALESCE(MAX(sequence),0)+1,'recovery_decision',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, body, responseDigest(body), dispatch)
+	_, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,?,COALESCE(MAX(sequence),0)+1,'recovery_decision',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, id, body, responseDigest(body), dispatch)
 	if err != nil {
 		return err
 	}
@@ -303,8 +309,8 @@ func (e *CodexExecutor) retryCheckpointModelCalls(ctx context.Context, lane Lane
 	rows, err := e.store.db.QueryContext(ctx, `SELECT i.dispatch FROM studio_http_intents i
  LEFT JOIN studio_http_responses response ON response.dispatch=i.dispatch AND response.kind='response'
  LEFT JOIN studio_http_responses retry ON retry.dispatch=i.dispatch AND retry.kind='retry_disposition'
-	LEFT JOIN studio_http_responses recovery ON recovery.dispatch=i.dispatch AND recovery.kind='recovery_decision'
-	WHERE i.run_id=? AND retry.dispatch IS NULL AND recovery.dispatch IS NULL
+	WHERE i.run_id=? AND retry.dispatch IS NULL
+ AND NOT EXISTS(SELECT 1 FROM studio_http_responses confirmed WHERE confirmed.dispatch=i.dispatch AND confirmed.kind='confirmation' AND json_extract(confirmed.evidence,'$.Effect') IN ('ended','not_dispatched'))
  AND (response.dispatch IS NULL OR COALESCE(json_extract(response.evidence,'$.OAuth.Result.terminal.effect'),'')<>'ended')
  ORDER BY i.rowid`, run)
 	if err != nil {

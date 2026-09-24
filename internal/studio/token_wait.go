@@ -54,7 +54,13 @@ func tokenWaitReasons(err error) []string {
 
 func (s *Store) tokenUsageWaitReason(ctx context.Context, run AgentRunID) (string, error) {
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch WHERE i.run_id=? AND r.kind='recovery_decision' ORDER BY r.rowid DESC LIMIT 1`, run).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `SELECT r.evidence FROM studio_http_responses r JOIN studio_http_intents i ON i.dispatch=r.dispatch
+ WHERE i.run_id=? AND r.kind='recovery_decision'
+ AND NOT EXISTS(SELECT 1 FROM studio_http_responses resolved WHERE resolved.dispatch=r.dispatch
+  AND (resolved.kind='retry_disposition'
+   OR (resolved.kind='confirmation' AND json_extract(resolved.evidence,'$.Effect') IN ('ended','not_dispatched'))
+   OR (resolved.kind='response' AND json_extract(resolved.evidence,'$.OAuth.Result.terminal.effect')='ended')))
+ ORDER BY r.rowid DESC LIMIT 1`, run).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tokenUsageReconciliationWait, nil
 	}

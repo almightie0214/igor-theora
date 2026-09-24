@@ -73,6 +73,7 @@ const MaxOwnerBriefingBytes = 64 * 1024
 
 type OwnerBriefingEnvelope struct {
 	Classification     string
+	Observation        string `json:",omitempty"`
 	NodeRun            string
 	AgentRun           AgentRunID
 	ExecutionAuthority bool

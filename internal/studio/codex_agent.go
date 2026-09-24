@@ -62,22 +62,12 @@ func (e *AgentExecutor) resumeOrBeginCodexLoop(ctx context.Context, c LoopComman
 		return r, err
 	}
 	r.Run, r.ManifestDigest, r.owner, r.cursor = c.Run, m.Digest, c.Claim, c.cursor
-	if err = refreshOwnerBriefing(ctx, &c); err != nil {
+	if err = e.store.refreshOwnerBriefing(ctx, &c, m); err != nil {
 		return r, err
 	}
 	return e.executeCodexPrepared(ctx, c, m, http, r)
 }
 
-func refreshOwnerBriefing(ctx context.Context, c *LoopCommand) error {
-	if c.BriefingPort == nil {
-		return nil
-	}
-	briefing, err := c.BriefingPort(ctx)
-	if err == nil {
-		c.Briefing = briefing
-	}
-	return err
-}
 func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand, m RunManifest, http *CodexExecutor, r LoopResult) (LoopResult, error) {
 	r.Run, r.ManifestDigest, r.Outcome = c.Run, m.Digest, "interrupted"
 	r.owner = c.Claim
