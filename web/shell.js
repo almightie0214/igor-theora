@@ -37,11 +37,11 @@ export function mountShell(root) {
         </div>
       </aside>
       <main id="workspace" tabindex="-1">
-        <header class="topbar"><div class="breadcrumb">${icon("folder")}<span>작업 공간</span>${icon("chevron-right")}<strong data-project-crumb>프로젝트 연결</strong></div><div class="topbar-actions"><button type="button" class="connection-button" data-open-connect>프로젝트 연결</button><button type="button" data-new-goal>${icon("plus")}새 목표 등록</button></div></header>
+        <header class="topbar"><div class="breadcrumb">${icon("folder")}<span>작업 공간</span>${icon("chevron-right")}<strong data-project-crumb>프로젝트 연결</strong></div><div class="topbar-actions"><div data-slot="scope-project"></div><button type="button" class="connection-button" data-open-connect>프로젝트 연결</button><button type="button" data-new-goal>${icon("plus")}새 목표 등록</button></div></header>
         <header class="page-header"><div><h1 tabindex="-1">작업 공간</h1><p data-description>${pages.work[1]}</p></div><div class="head-metrics" aria-label="프로젝트 작업 요약"><div><strong data-goal-count>—</strong><small>현재 프로젝트 목표</small></div><div><strong data-task-count>—</strong><small>전체 Task</small></div><div><strong data-running-count>—</strong><small>실행 중 Task</small></div><div><strong data-completed-count>—</strong><small>완료 Task</small></div></div></header>
         <div class="freshness" role="status" aria-live="polite"><strong data-freshness>데이터 미연결</strong><span data-freshness-reason>프로젝트 연결 후 작업을 조회할 수 있습니다.</span></div>
         <section data-view="work" class="work-page" aria-label="작업 공간">
-          <section class="scope-bar" aria-label="실행 범위"><div data-slot="scope"></div></section>
+          <div data-slot="execution-actions" hidden></div>
           <div class="work-layout"><section class="task-area" aria-label="목표와 작업"><div data-slot="tasks"></div></section><section class="detail-area" aria-labelledby="detail-heading" hidden><header class="inspector-heading"><span class="eyebrow">TASK INSPECTOR</span><button class="iconbutton" data-close-detail type="button" aria-label="상세 닫기">${icon("x")}</button><h2 id="detail-heading" class="sr-only" tabindex="-1">작업 상세</h2></header><div data-slot="detail"></div></section></div>
         </section>
         <section data-view="history" class="pagecontent" aria-label="Agent 및 실행 이력" hidden><div data-slot="history" class="empty-state"><h2>실행 이력 조회 전</h2><p>프로젝트 연결 후 현재·과거 실행을 조회할 수 있습니다.</p></div></section>
@@ -117,9 +117,10 @@ export function mountShell(root) {
     root.querySelector("#theme-choice").focus();
   });
   const detail = root.querySelector(".detail-area");
-  function closeDetail() {
+  function closeDetail(restoreFocus = true) {
     detail.hidden = true; detailOpen = false; saveNavigation();
     panels.detailChanged(false);
+    if (!restoreFocus) return;
     if (detailTrigger?.isConnected && detailTrigger.getClientRects().length)
       detailTrigger.focus({ preventScroll: true });
     else
@@ -233,20 +234,16 @@ function renderOverview(root, snapshot, filter, select) {
   root.querySelector("[data-progress]").value = completed;
   const container = root.querySelector("[data-goal-nav]");
   container.replaceChildren();
-  for (const [index, goal] of [null, ...goals].entries()) {
-    const id = goal?.Bundle.ID || "";
+  for (const [index, goal] of goals.entries()) {
+    const id = goal.Bundle.ID;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "goal-nav";
     button.setAttribute("aria-pressed", String(id === filter));
-    button.innerHTML = index
-      ? `<span class="goalindex">${String(index).padStart(2, "0")}</span><span class="goalnav-copy"><strong></strong><small></small></span>`
-      : `${icon("folder")}<span class="goalnav-copy"><strong>모든 목표</strong></span><small>${goals.length}</small>`;
-    if (goal) {
-      button.querySelector("strong").textContent = goal.Bundle.Objective;
-      button.querySelector(".goalnav-copy small").textContent =
-        `${goal.Bundle.Tasks.filter((task) => goal.Tasks[task.ID] === "succeeded").length}/${goal.Bundle.Tasks.length} 완료`;
-    }
+    button.innerHTML = `<span class="goalindex">${String(index + 1).padStart(2, "0")}</span><span class="goalnav-copy"><strong></strong><small></small></span>`;
+    button.querySelector("strong").textContent = goal.Bundle.Objective;
+    button.querySelector(".goalnav-copy small").textContent =
+      `${goal.Bundle.Tasks.filter((task) => goal.Tasks[task.ID] === "succeeded").length}/${goal.Bundle.Tasks.length} 완료`;
     button.addEventListener("click", () => select(id));
     container.append(button);
   }

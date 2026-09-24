@@ -1,24 +1,23 @@
 // Read-only aggregation keeps each Studio cursor and request bound to its Run.
 import { loadLogBatch } from './run-log-batch.js';
-import { stageLabel } from './task-graph-model.js';
-export const ALL_RUNS = '@all';
-
+import { userStage } from './task-graph-model.js';
 export class RunOverview {
   constructor(owner) {
     this.owner = owner;
     this.pages = new Map();
     this.logs = new Map();
-    this.agentID = ALL_RUNS;
   }
-  get selected() { return this.owner.selected; }
-  get agent() {
+  get timeline() {
     const runs = new Map(this.owner.runs.map(run => [run.Run, run]));
     const pages = [...this.pages.values()].filter(page => {
       const run = runs.get(page.Manifest.NodeRun);
-      return run && this.owner.matches(run);
+      return Boolean(run);
     });
-    const events = pages.flatMap(page => page.Events.map(event => ({ ...event, Executor: page.Executor,
-      Section: `${this.owner.label(runs.get(page.Manifest.NodeRun))} · ${stageLabel(runs.get(page.Manifest.NodeRun).Stage)} · 노드 재시도 ${runs.get(page.Manifest.NodeRun).Ordinal}` })));
+    const events = pages.flatMap(page => {
+      const run = runs.get(page.Manifest.NodeRun), stage = userStage(run.Stage);
+      return page.Events.map(event => ({ ...event, Executor: page.Executor, Stage: stage.key, StageLabel: stage.label,
+        Round: run.Round }));
+    });
     events.sort((a, b) => (a.RecordedAt || '').localeCompare(b.RecordedAt || '') || a.Sequence - b.Sequence || a.Run.localeCompare(b.Run));
     return { Events: events, More: pages.some(page => page.More) };
   }

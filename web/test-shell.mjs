@@ -13,7 +13,6 @@ import { testTaskBrowser } from './test-task-browser.mjs';
 import { testGraphBrowser } from './test-graph-browser.mjs';
 import { testScopeBrowser } from './test-scope-browser.mjs';
 import { testRunBrowser } from './test-run-browser.mjs';
-import { testExecutionWakeBrowser } from './test-execution-wake-browser.mjs';
 import { testRunReaderBrowser } from './test-run-reader-browser.mjs';
 import { testLaneMessagesBrowser } from './test-lane-messages-browser.mjs';
 import { testSettingsBrowser } from './test-settings-browser.mjs';
@@ -31,6 +30,8 @@ import { testPanelsBrowser } from './test-panels-browser.mjs';
 // go to the caller's task scratch directory, never into the source tree.
 assert.ok(process.env.BROWSER_PATH, 'Set BROWSER_PATH to Chromium/Edge');
 assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
+const sliceFlags = ['SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
+assert.ok(sliceFlags.length <= 1, `Set only one focused browser selector: ${sliceFlags.join(', ')}`);
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
@@ -94,7 +95,19 @@ try {
   });
   await command('Runtime.enable');
   await command('Page.enable');
-  if (process.env.LOG_LAYOUT_ONLY) {
+  if (process.env.SHELL_BOOTSTRAP_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    assert.equal(await evaluate('document.querySelector("[aria-current=page]").dataset.page'), 'work');
+    assert.equal(await evaluate('document.querySelector("[data-scope-start]")'), null);
+    assert.match(await evaluate('document.querySelector(".freshness").textContent'), /미연결/);
+    assert.deepEqual(errors, []);
+  } else if (process.env.LOG_PRESENTATION_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testLogPresentationBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
+  } else if (process.env.LOG_LAYOUT_ONLY) {
     await command('Page.navigate', {url:origin});
     for(let i=0;i<100;i++){if(await evaluate('!!document.querySelector("[data-page]")'))break;await new Promise(r=>setTimeout(r,50));}
     await testPanelsBrowser(evaluate, command, scratch);
@@ -116,6 +129,11 @@ try {
     await evaluate('window.originalFetch = window.fetch');
     await testScopeBrowser(evaluate, command);
     assert.deepEqual(errors, []);
+  } else if (process.env.RUN_READER_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testRunReaderBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
   } else if (process.env.RUN_DETAIL_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -126,7 +144,6 @@ try {
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
-    await testExecutionWakeBrowser(evaluate, command, scratch);
     await testRunBrowser(evaluate, command);
     await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);
@@ -169,7 +186,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(await evaluate('document.querySelector("[aria-current=page]").dataset.page'), 'work');
-  assert.equal(await evaluate('document.querySelector("[data-scope-preview]").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("[data-scope-start]")'), null);
   assert.match(await evaluate('document.querySelector(".freshness").textContent'), /미연결/);
   // Real keyboard events: skip link, native navigation activation, focused title.
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -240,7 +257,6 @@ try {
   await evaluate('sessionStorage.clear()');
   await testScopeBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');
-  await testExecutionWakeBrowser(evaluate, command, scratch);
   await testRunBrowser(evaluate, command);
   await testRunReaderBrowser(evaluate, command, scratch);
     await testLogPresentationBrowser(evaluate, command, scratch);

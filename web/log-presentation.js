@@ -1,7 +1,10 @@
 import { logText } from './log-text.js';
 
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
-const statuses = { succeeded: '완료', failed: '실패', effect_unknown: '실행 효과 확인 필요' };
+const statuses = { succeeded: '완료', failed: '⚠ 실패', effect_unknown: '⚠ 실행 효과 확인 필요' };
+const roleLabels = { assistant: '에이전트 메시지', user: '사용자 메시지', tool: 'Tool', system: '시스템' };
+export const roleLabel = value => roleLabels[value] || value || '역할 미보고';
+const speakerLabel = value => ({ 'development.implement': '구현', 'development.review': '검토', 'development.fix': '수정' }[value] || value || '에이전트');
 const usageLabels = { input: '입력', output: '출력', cache_read: '캐시 읽기', cache_write: '캐시 쓰기', reasoning: '추론' };
 const nextActions = {
   correct_arguments: '같은 실행에서 필드 근거에 맞게 인자를 고치세요.',
@@ -28,14 +31,14 @@ export function renderLogBody(panel, log, context = {}) {
   const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status, output: r.Output, error: r.Error, output_encoding: r.OutputEncoding, size: r.Size, truncated: r.Truncated, code: r.Code, next_action: r.NextAction, effect: r.Effect }]));
   for (const c of contents) if (c.result && !results.has(c.result.call)) results.set(c.result.call, c.result);
   const calls = new Set(contents.filter(c => c.call).map(c => c.call.id));
-  for (const content of contents) {
+  for (const [index, content] of contents.entries()) {
     if (content.text) {
-      const name = content.role === 'user' ? '사용자' : context.speaker || '에이전트';
+      const name = content.role === 'user' ? '사용자' : speakerLabel(context.speaker);
       const body = submittedText(content.text, log.OutputContract);
-      panel.append(messageRow(body, { ...context, speaker: name }));
+      panel.append(messageRow(body, { ...context, speaker: name }, '', content.role || 'assistant', content.id || `text-${index}`));
     }
-    if (content.call) { panel.append(toolRow(content.call, results.get(content.call.id), context)); }
-    if (content.result && !calls.has(content.result.call)) { panel.append(toolRow({ name: '도구', arguments: {} }, content.result, context)); }
+    if (content.call) { panel.append(toolRow(content.call, results.get(content.call.id), context, content.call.id || `call-${index}`)); }
+    if (content.result && !calls.has(content.result.call)) { panel.append(toolRow({ name: '도구', arguments: {} }, content.result, context, content.result.call || `result-${index}`)); }
   }
   const partials = new Map();
   const complete = new Set(contents.map(c => c.id));
@@ -43,8 +46,8 @@ export function renderLogBody(panel, log, context = {}) {
     if (event.kind !== 'delta' || complete.has(event.item)) continue;
     partials.set(event.item, (partials.get(event.item) || '') + (event.delta || ''));
   }
-  for (const partial of partials.values()) {
-    panel.append(messageRow(partial, context, log.Response ? '일부 응답' : '수신 중'));
+  for (const [item, partial] of partials) {
+    panel.append(messageRow(partial, context, log.Response ? '일부 응답' : '수신 중', 'assistant', item));
   }
   if (!contents.length && !partials.size && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
   renderCallRecords(message, log.Records);
@@ -138,20 +141,26 @@ function header(context, source, preview, status = '', expandable = true) {
   head.title = source + ' · ' + preview;
   return head;
 }
-function messageRow(body, context, status = '') {
-  const row = node('details', undefined, 'log-entry readable-output log-message');
-  const rendered = logText(body);
-  const preview = rendered.cloneNode(true);
-  preview.querySelectorAll('br').forEach(br => br.replaceWith(' '));
-  preview.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,th,td,pre').forEach(block => block.append(' '));
-  row.append(header(context, context.speaker || '에이전트', preview.textContent.replace(/\s+/g,' ').trim(), status), rendered);
+function markRecord(row, context, speaker, role, key) {
+  row.dataset.logRecord = `${context.record || 'log'}:${key}`;
+  row.dataset.speaker = speaker;
+  row.dataset.role = role;
+  row.dataset.stageLabel = context.stageLabel || '';
+  row.dataset.round = context.round ?? '';
   return row;
 }
-function toolRow(call, result, context) {
+function messageRow(body, context, status = '', role = 'assistant', key = 'message') {
+  const row = node('div', undefined, 'log-entry readable-output log-message');
+  const rendered = logText(body);
+  const speaker = speakerLabel(context.speaker);
+  row.append(header(context, speaker, roleLabel(role), status, false), rendered);
+  return markRecord(row, context, speaker, role, key);
+}
+function toolRow(call, result, context, key = 'tool') {
   const [label] = tools[call.name] || [call.name || '도구'];
   const row = node('details', undefined, 'log-entry log-tool');
   const destination = target(call);
-  const actor = { 'development.implement': '구현', 'development.review': '검토', 'development.fix': '수정' }[context.speaker] || context.speaker || '에이전트';
+  const actor = speakerLabel(context.speaker);
   row.append(header(context, actor, toolSummary(call, destination), result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
   const body = node('div', undefined, 'log-tool-output');
   body.append(node('div', `원본 도구 기록 · ${call.name || label}`, 'log-output-label'));
@@ -168,9 +177,11 @@ function toolRow(call, result, context) {
     if (result.truncated) body.append(node('p', '일부 출력 · 원본의 앞부분만 표시됩니다.'));
   } else body.append(node('p', '도구 호출 요청됨 · 결과 대기'));
   row.append(body);
-  return row;
+  return markRecord(row, context, actor, 'tool', key);
 }
 export function notice(panel, value, error = false, context = {}) {
   const row = node('div', undefined, error ? 'log-notice log-error' : 'log-notice');
-  row.append(header(context, context.speaker || 'Studio', value, '', false)); panel.append(row);
+  const speaker = context.speaker || 'Studio';
+  const key = context.key || `notice-${panel.querySelectorAll('[data-log-record]').length}`;
+  row.append(header(context, speaker, value, '', false)); panel.append(markRecord(row, context, speaker, 'system', key));
 }

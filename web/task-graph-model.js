@@ -3,36 +3,53 @@ import { ownerProjectionStatus, wakeDescription } from './projection-status.js';
 // Presentation relations only. Neither layout nor reachability grants admission.
 export const taskIdentity = (goal, task) => JSON.stringify([goal, task]);
 
-export function selectEndpoint(selected, identity) {
-  if (selected.has(identity)) selected.delete(identity);
-  else selected.add(identity);
-}
-
-export function relations(bundle, task) {
-  const walk = reverse => {
-    const seen = new Set([task]), pending = [task];
-    while (pending.length) {
-      const current = pending.pop();
-      for (const edge of bundle.Edges || []) {
-        const from = reverse ? edge.To : edge.From, to = reverse ? edge.From : edge.To;
-        if (from === current && !seen.has(to)) { seen.add(to); pending.push(to); }
-      }
-    }
-    seen.delete(task);
-    return seen;
-  };
-  const before = walk(true), after = walk(false);
-  return {
-    before: bundle.Tasks.filter(t => before.has(t.ID)).map(t => t.ID),
-    after: bundle.Tasks.filter(t => after.has(t.ID)).map(t => t.ID),
-    parallel: bundle.Tasks.filter(t => t.ID !== task && !before.has(t.ID) && !after.has(t.ID)).map(t => t.ID),
-  };
-}
-
 const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
 export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '산출물 확정', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';
 export const nodeStage = (graph, node) => graph?.Development?.Nodes?.find(binding => binding.ID === node?.ID)?.Stage || node?.Key;
+
+export const userStages = [
+  { key: 'implementation', label: '구현' },
+  { key: 'verification', label: '검증' },
+  { key: 'review', label: '검토' },
+  { key: 'correction', label: '수정' },
+  { key: 'integration', label: '통합' },
+];
+
+const userStageKeys = {
+  input: 'implementation', implement: 'implementation', finalize_implementation: 'implementation',
+  prepare_integration: 'verification', structural_gate: 'verification',
+  review: 'review', triage: 'review', review_triage: 'review',
+  fix: 'correction', publish_integration: 'integration',
+};
+
+export function userStage(value) {
+  const stage = String(value || '').toLowerCase().replace(/^development[./]/, '').replaceAll('-', '_').split('/').at(-1);
+  const key = userStageKeys[stage] || 'unknown';
+  return key === 'unknown' ? { key, label: '알 수 없는 단계' } : userStages.find(item => item.key === key);
+}
+
+export function taskStageProgress(goal, task, runtime) {
+  const bundle = runtime?.Snapshot?.Bundle;
+  const matching = bundle?.Project === goal.Bundle.Project && bundle?.ID === goal.Bundle.ID && bundle?.Graph?.ID === goal.Bundle.Graph.ID && bundle?.Graph?.Revision === goal.Bundle.Graph.Revision;
+  const graph = (matching ? bundle : goal.Bundle).Tasks?.find(item => item.ID === task)?.Graph;
+  const stages = new Map(userStages.map(stage => [stage.key, []]));
+  for (const node of graph?.Nodes || []) {
+    const binding = graph.Development?.Nodes?.find(item => item.ID === node.ID);
+    if (binding?.Retired) continue;
+    const stage = userStage(binding?.Stage || node.Key);
+    const live = matching ? runtime.Frontier?.Nodes?.[node.ID] : undefined;
+    const state = stage.key === 'unknown' ? 'unknown' : live?.Task === task ? live.State || 'unknown' : 'unknown';
+    if (!stages.has(stage.key)) stages.set(stage.key, []);
+    stages.get(stage.key).push(state);
+  }
+  const order = [...userStages, { key: 'unknown', label: '알 수 없는 단계' }];
+  return order.filter(stage => stage.key !== 'unknown' || stages.has(stage.key)).map(stage => {
+    const states = stages.get(stage.key) || [];
+    const state = ['running', 'active', 'parked', 'failed', 'pending', 'unknown', 'succeeded', 'skipped'].find(value => states.includes(value)) || 'unknown';
+    return { stage: stage.key, label: stage.label, state, text: `${stage.label} · ${states.length ? lifecycleLabel(state) : '단계 근거 없음'}` };
+  });
+}
 
 // Summarize declared stages, retaining only the latest live round per branch.
 // This is a presentation sequence, not a replacement for Flow dependencies.

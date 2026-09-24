@@ -39,14 +39,17 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     }
     assert.fail(expression);
   };
-  await wait('document.querySelectorAll("[data-task]").length === 7 && !document.querySelector(".connection-panel").open');
+  await wait('document.querySelectorAll("[data-task]").length === 4 && !document.querySelector(".connection-panel").open');
   assert.deepEqual(await evaluate('["goal", "task", "running", "completed"].map(k => document.querySelector("[data-" + k + "-count]").textContent)'), ['2', '7', '2', '3']);
   assert.equal(await evaluate('document.querySelector(".head-metrics").getAttribute("aria-label")'), '프로젝트 작업 요약 · 전체 7개 · 진행 중 2개 · 완료 3개');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-progress-label]").textContent'), /7\s*\/\s*7/);
   assert.equal(await evaluate('document.querySelector("[data-progress]").value'), 3);
   assert.equal(await evaluate('document.querySelector("[data-description]").textContent'), '');
+  assert.equal(await evaluate('document.querySelector("#task-goal-filter").value'), 'g1', 'first Goal becomes the stable workspace context');
+  assert.equal(await evaluate('document.querySelectorAll("#task-goal-filter option").length'), 2);
+  assert.equal(await evaluate('document.querySelectorAll(".scope-bar, [data-endpoint-check], [data-endpoints], [data-relation]").length'), 0);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=tasks]").innerText'), /선택 안내|작업 간 선행 관계|선택한 종료점과 필요한 선행 작업/);
-  assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 7, 'Graph is the default view');
+  assert.equal(await evaluate('document.querySelectorAll("foreignObject").length'), 4, 'selected Goal Graph is the default view');
   await verifyTabletWorkspace(evaluate, command);
   await verifyGoalFocus(evaluate, command, scratch);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
@@ -54,29 +57,25 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-completed-count]").textContent === "4" && document.querySelector("[data-running-count]").textContent === "1"');
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.state'), 'succeeded');
   assert.match(await evaluate('document.querySelector("[data-slot=detail] [data-task-status]").textContent'), /완료/);
-  await evaluate('document.querySelector("[data-task=b] [data-endpoint-check]").click()');
-  await verifyPrimaryHover(evaluate, command);
   await wait('document.querySelector("[data-specification]") !== null');
-  const endpoints = await evaluate('document.querySelector("[data-endpoints]").textContent');
-  await evaluate('document.querySelectorAll(".goal-nav")[2].click()');
+  await evaluate('document.querySelectorAll("[role=tab]")[1].click()');
+  await evaluate('[...document.querySelectorAll(".goal-nav")].find(button => button.textContent.includes("다음 목표 준비")).click()');
   assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 3);
-  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /필터에 가려진 선택 1개/);
+  assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), true, 'Goal switch closes a Task from the previous Goal');
   assert.equal(await evaluate('document.querySelector("#task-goal-filter").value'), 'g2');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
-  await evaluate('document.querySelector("[data-mode=list]").click(); document.querySelector("[data-task=e] [data-endpoint-check]").scrollIntoView({block:"center"})');
+  await evaluate('document.querySelector("[data-mode=list]").click(); document.querySelector("[data-task=e] [data-task-detail]").scrollIntoView({block:"center"})');
+  assert.ok(await evaluate('document.querySelector(".task-row-body").getBoundingClientRect().width') >= 120, 'Task title keeps usable width at 320px');
   await command('Emulation.setTouchEmulationEnabled', { enabled: true });
-  const touch = await evaluate('(() => {const r=document.querySelector("[data-task=e] [data-endpoint-check]").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
+  const touch = await evaluate('(() => {const r=document.querySelector("[data-task=e] [data-task-detail]").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
   await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
   await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await wait('document.querySelector("[data-task=e] [data-endpoint-check]").checked');
-  assert.match(await evaluate('document.querySelector("[data-endpoints]").textContent'), /종료점 2개.*가려진 선택 1개/);
-  await evaluate('document.querySelector("[data-mode=graph]").click()');
-  assert.equal(await evaluate('document.querySelector("[data-task=e] [data-endpoint-check]").checked'), true, 'cross-Goal touch selection survives view switch');
-  await evaluate('document.querySelector("[data-task=e] [data-endpoint-check]").click()');
+  await wait('!document.querySelector(".detail-area").hidden');
   await command('Emulation.setTouchEmulationEnabled', { enabled: false });
-
-  await evaluate('document.querySelector("#task-goal-filter").value = ""; document.querySelector("#task-goal-filter").dispatchEvent(new Event("change"))');
-  assert.equal(await evaluate('document.querySelectorAll("[data-task]").length'), 7, 'Narrow layouts can clear the sidebar filter');
+  await evaluate('[...document.querySelectorAll(".goal-nav")].find(button => button.textContent.includes("더 나은 작업 공간 만들기")).click()');
+  assert.equal(await evaluate('document.querySelector("[data-mode=list]").getAttribute("aria-pressed")'), 'true', 'view mode survives Goal changes');
+  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
+  assert.equal(await evaluate('document.querySelectorAll("[role=tab]")[1].getAttribute("aria-selected")'), 'true', 'Task detail tab restores after returning');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await evaluate('document.querySelector("[data-close-detail]").click(); document.querySelector("[data-open-connect]").click(); document.querySelector("[data-technical-import]").click()');
   assert.equal(await evaluate('document.querySelector(".task-intake").open && document.activeElement.id === "task-draft"'), true);
@@ -92,7 +91,7 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-list-status]").textContent.includes("갱신 필요")');
   assert.equal(await evaluate('document.querySelector("[data-task-count]").textContent'), '7', 'Stale totals remain tied to the retained snapshot');
   assert.equal(await evaluate('document.querySelector(".freshness").hidden'), false);
-  assert.equal(await evaluate('workspaceCalls.every(route => ["/api/development/query", "/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query"].includes(route))'), true, JSON.stringify(await evaluate('workspaceCalls')));
+  assert.equal(await evaluate('workspaceCalls.every(route => route.endsWith("/query") || route === "/api/flow/scope/progress")'), true, 'navigation and selection issue read-only queries only: ' + JSON.stringify(await evaluate('workspaceCalls')));
   await evaluate('workspaceOffline = false; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector(".freshness").hidden');
   for (const [width, theme] of [[1440, 'paper'], [1440, 'slate'], [320, 'paper']]) {
@@ -104,12 +103,12 @@ export async function testWorkspaceBrowser(evaluate, command, scratch) {
     await writeFile(path.join(scratch, `workspace-fixture-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
   }
   await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false });
-  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click(); document.querySelector("[data-zoom-fit]").click(); window.scrollTo(0, 0); document.activeElement.blur()');
+  await evaluate('document.querySelector("[data-mode=graph]").click(); document.querySelector("[data-task=b] [data-task-detail]").click(); document.querySelector("[data-zoom-fit]").click(); window.scrollTo(0, 0); document.activeElement.blur()');
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const detailShot = await command('Page.captureScreenshot', { captureBeyondViewport: false });
   await writeFile(path.join(scratch, 'workspace-fixture-detail.png'), Buffer.from(detailShot.data, 'base64'));
   await evaluate('window.fetch = workspaceFetch; document.documentElement.dataset.theme = "paper"');
-  console.log('PASS: snapshot totals, default Graph, Goal filters including 320px reset, selection retention, connection/intake focus, stale summary, no mutation; 3 fixture screenshots');
+  console.log('PASS: selected-Goal workspace, Task recovery, endpoint-free navigation, 320px access, stale summary, no mutation; 3 fixture screenshots');
 }
 
 async function verifyGoalFocus(evaluate, command, scratch) {
@@ -141,27 +140,6 @@ async function verifyGoalFocus(evaluate, command, scratch) {
   await evaluate('document.documentElement.dataset.theme = "paper"; document.querySelector("[data-mode=graph]").click()');
 }
 
-async function verifyPrimaryHover(evaluate, command) {
-  const point = await evaluate('(() => {const b=document.querySelector("[data-scope-start]"),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,disabled:b.disabled};})()');
-  assert.equal(point.disabled, false);
-  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
-  for (const theme of ['paper', 'slate', 'midnight', 'graphite', 'forest', 'sand', 'rose', 'lavender', 'ocean', 'contrast']) {
-    const result = await evaluate(`(() => {
-      document.documentElement.dataset.theme = '${theme}';
-      const button = document.querySelector('[data-scope-start]'), style = getComputedStyle(button);
-      const luminance = color => {
-        const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; });
-        return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
-      };
-      const a = luminance(style.color), b = luminance(style.backgroundColor);
-      return { hover: button.matches(':hover'), contrast: (Math.max(a,b)+.05)/(Math.min(a,b)+.05) };
-    })()`);
-    assert.ok(result.hover && result.contrast >= 4.5, `${theme}: primary hover contrast ${result.contrast}`);
-  }
-  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await evaluate('document.documentElement.dataset.theme = "paper"');
-}
-
 async function verifyTabletWorkspace(evaluate, command) {
   await command('Emulation.setDeviceMetricsOverride', { width: 900, height: 740, deviceScaleFactor: 1, mobile: false });
   for (const mode of ['list', 'graph']) {
@@ -169,7 +147,7 @@ async function verifyTabletWorkspace(evaluate, command) {
     const bounds = await evaluate('(() => {const work=document.querySelector(".work-layout").getBoundingClientRect(),goals=document.querySelector("[data-goals]").getBoundingClientRect();return {workBottom:work.bottom,goalsBottom:goals.bottom};})()');
     assert.ok(bounds.goalsBottom <= bounds.workBottom + 1, `${mode}: tablet workspace clipped: ${JSON.stringify(bounds)}`);
     await evaluate('document.querySelector("[data-goals]").scrollTop=document.querySelector("[data-goals]").scrollHeight');
-    const last = await evaluate('(() => {const task=document.querySelector("[data-task=e]"),r=task.getBoundingClientRect(),w=document.querySelector(".work-layout").getBoundingClientRect();return {top:r.top,bottom:r.bottom,workBottom:w.bottom};})()');
+    const last = await evaluate('(() => {const task=document.querySelector("[data-task=d]"),r=task.getBoundingClientRect(),w=document.querySelector(".work-layout").getBoundingClientRect();return {top:r.top,bottom:r.bottom,workBottom:w.bottom};})()');
     // A graph has its own scrollbar. Bring its final card into that visible
     // viewport without scrolling the application or relying on clipped parents.
     if (mode === 'list') assert.ok(last.top >= 0 && last.bottom <= last.workBottom, 'Final list Task is reachable');

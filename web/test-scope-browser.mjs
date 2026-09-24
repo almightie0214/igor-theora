@@ -7,7 +7,8 @@ export async function testScopeBrowser(evaluate, command) {
       if (await evaluate(expression)) return;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.fail(`Timed out: ${expression}`);
+    const state = await evaluate('({project:document.querySelector("[data-scope-control=project]")?.innerText,list:document.querySelector("[data-list-status]")?.textContent,connect:document.querySelector("[data-connect-status]")?.textContent,calls:scopeCalls.slice(-10).map(([route])=>route)})');
+    assert.fail(`Timed out: ${expression} ${JSON.stringify(state)}`);
   };
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async () => {
@@ -15,7 +16,8 @@ export async function testScopeBrowser(evaluate, command) {
     const { mountTasks } = await import('/tasks.js');
     mountTasks(mountShell(document.querySelector('#app')));
     window.scopeCalls = []; window.scopeRevision = 0; window.pauseRevision = 0; window.paused = false;
-    window.scopeFailure = ''; window.scopeHold = false; window.scopeEndpointMode = 'until';
+    window.scopeFailure = ''; window.scopeHold = false; window.scopeReplace = false; window.scopeTaskFailure = false;
+    window.taskStates = { A: 'succeeded', B: 'pending', D: 'pending', G: 'parked' };
     const ref = Task => ({ Goal: 'goal', Task });
     window.scopeRef = ref;
     const graph = { ID: 'graph', Revision: 1 };
@@ -25,12 +27,13 @@ export async function testScopeBrowser(evaluate, command) {
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); scopeCalls.push([route, body]);
       let value;
-      if (route.endsWith('/tasks/query')) value = { Project: 'project', Goals: [{ Bundle: bundle, State: 'active', Tasks: { A: 'succeeded', B: 'active', D: 'pending', G: 'parked' } }] };
+      if (route === '/api/development/query') value = { Project: 'project' };
+      else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project: 'project', Goals: [{ Bundle: bundle, State: Object.values(taskStates).includes('active') ? 'active' : 'pending', Tasks: { ...taskStates } }] }; }
       else if (route.endsWith('/runtime/query')) value = { Snapshot: { Bundle: bundle }, Nodes: {} };
       else if (route === '/api/execution/query') value = { Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle }, Nodes: {} }, Runs: [] } }, Studio: { Status: 'ok', Data: { Runs: [] } } };
       else if (route.endsWith('/scope/preview')) value = {
-        Policy: { Revision: 1 }, Decision: { Project: 'project', Targets: [ref('D')], Required: [{ Ref: ref('B'), Automatic: true, State: 'active', ActiveRuns: [{ Run: 'run-b' }] }, { Ref: ref('D'), State: 'pending' }], Reused: [{ Ref: ref('A'), Graph: graph }], Endpoints: [{ Ref: ref('D'), Mode: scopeEndpointMode }] },
-        Selection: body.Selection, Graphs: [{ Goal: 'goal', Graph: graph }], ScopeRevision: scopeRevision, CandidateDigest: Array(32).fill(5), Change: { Kind: scopeRevision ? 'replace' : 'add', Added: [ref('D')], Removed: [ref('G')] }, ExistingRuns: runs,
+        Policy: { Revision: 1 }, Decision: { Project: 'project', Targets: [ref('D')], Required: [{ Ref: ref('B'), Automatic: true, State: 'pending' }, { Ref: ref('D'), State: 'pending' }], Reused: [{ Ref: ref('A'), Graph: graph }], Endpoints: [{ Ref: ref('D'), Mode: 'until' }] },
+        Selection: body.Selection, Graphs: [{ Goal: 'goal', Graph: graph }], ScopeRevision: scopeRevision, CandidateDigest: Array(32).fill(5), Change: { Kind: scopeReplace ? 'replace' : 'add', Added: [ref('D')], Removed: scopeReplace ? [ref('G')] : [] }, ExistingRuns: runs,
         Nodes: [{ Ref: ref('D'), Node: 'D-node', State: 'parked', Reasons: [{ Code: 'node_parked' }, { Code: 'resource_wait' }] }], ClaimCandidates: [] };
       else if (route.endsWith('/scope/query')) value = { Project: 'project', CommandID: 'current-scope', Revision: scopeRevision, Members: scopeRevision ? [ref('B'), ref('D')] : [] };
       else if (route.endsWith('/scope/progress')) value = { Project: 'project', ScopeRevision: scopeRevision, Complete: false, Remaining: [ref('D')], Goals: [{ Goal: 'goal', State: 'active', RemainingTasks: 3, ExcludedRemainingTasks: 1 }] };
@@ -43,7 +46,8 @@ export async function testScopeBrowser(evaluate, command) {
           if (scopeHold) await new Promise(resolve => { window.releaseScope = resolve; });
           scopeRevision = body.ExpectedScopeRevision + 1;
           value = { Project: 'project', CommandID: body.CommandID, Revision: scopeRevision, Selection: body.Selection, Graphs: body.ExpectedGraphs, PreviewDigest: body.PreviewDigest };
-        } else { pauseRevision = body.ExpectedRevision + 1; paused = body.Paused; value = { Project: 'project', CommandID: body.CommandID, Revision: pauseRevision, ScopeRevision: scopeRevision, Paused: paused }; }
+        } else if (route === '/api/flow/control') { pauseRevision = body.ExpectedRevision + 1; paused = body.Paused; value = { Project: 'project', CommandID: body.CommandID, Revision: pauseRevision, ScopeRevision: scopeRevision, Paused: paused }; }
+        else value = {};
       }
       return { ok: true, json: async () => value };
     };
@@ -52,22 +56,64 @@ export async function testScopeBrowser(evaluate, command) {
     document.querySelector('[data-connect]').requestSubmit();
   })()`);
   await waitFor('document.querySelectorAll("[data-task]").length === 4');
-  await evaluate('document.querySelector("[data-task=D] [data-endpoint-check]").click()');
-  assert.equal(await evaluate('scopeCalls.some(([route]) => route.includes("scope"))'), false, 'selection never previews/approves');
-  assert.equal(await evaluate('document.querySelector("[data-preview-panel]")'), null);
-  assert.doesNotMatch(await evaluate('document.querySelector("[data-slot=scope]").innerText'), /유효 기간|기술 진단/);
-  await evaluate('document.querySelector("[data-scope-start]").click(); document.querySelector("[data-scope-start]").click()');
-  await waitFor('scopeRevision === 1 && !document.querySelector("[data-scope-start]").disabled');
+  await waitFor('!!document.querySelector("[data-scope-start=project]") && !!document.querySelector("[data-scope-start=goal]")');
+  assert.equal(await evaluate('scopeCalls.filter(([route]) => route.endsWith("/approve")).length'), 0, 'navigation never approves');
+  await evaluate('document.querySelector("[data-scope-start=project]").click()');
+  await waitFor('scopeRevision === 1');
+  assert.deepEqual(await evaluate('scopeCalls.find(([r]) => r.endsWith("/approve"))[1].Selection'), { Mode:'project' });
   assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).length'), 1);
-  assert.equal(await evaluate('scopeCalls.some(([r]) => r.includes("permission") || r.includes("delegation"))'), false);
-  await evaluate('scopeFailure="lost"; document.querySelector("[data-scope-start]").click()');
+  await evaluate('scopeFailure="lost"; document.querySelector("[data-scope-start=goal]").click()');
   await waitFor('!document.querySelector("[data-scope-retry]").hidden');
-  assert.equal(await evaluate('document.querySelector("[data-scope-start]").disabled'), true);
+  assert.equal(await evaluate('[...document.querySelectorAll("[data-scope-start]")].every(button => button.disabled)'), true);
   const original = await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).at(-1)[1]');
   await evaluate('scopeFailure=""; document.querySelector("[data-scope-retry]").click()');
   await waitFor('scopeRevision === 2');
   assert.deepEqual(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).at(-1)[1]'), original);
+  assert.deepEqual(original.Selection, { Mode:'goals', Goals:['goal'] });
+  await evaluate('document.querySelector("[data-task=D] [data-task-detail]").click(); scopeReplace=true; document.querySelector("[data-scope-start=task]").click()');
+  await waitFor('!!document.querySelector("[data-scope-confirm]")');
+  assert.match(await evaluate('document.querySelector("[data-scope-control=task]").innerText'), /G/);
+  assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).length'), 3);
+  await evaluate('document.querySelector("[data-scope-confirm]").click()');
+  await waitFor('scopeRevision === 3');
+  assert.deepEqual(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).at(-1)[1].Selection'), { Mode:'through_tasks', Endpoints:[{ Goal:'goal', Task:'D' }] });
+  await evaluate('taskStates.B="active"; document.querySelector("[data-refresh]").click()');
+  await waitFor('document.querySelectorAll("[data-scope-stop]:disabled").length >= 2');
+  const beforeStop = await evaluate('scopeCalls.length');
+  await evaluate('document.querySelector("[data-scope-stop]").click()');
+  assert.equal(await evaluate('scopeCalls.length'), beforeStop, 'disabled placeholders have no handler or request');
+  await evaluate('taskStates.B="pending";taskStates.G="succeeded";scopeTaskFailure=true;document.querySelector("[data-refresh]").click()');
+  await waitFor('document.querySelector("[data-list-status]").textContent.includes("갱신 필요")');
+  assert.equal(await evaluate('document.querySelector("[data-scope-start]")'), null, 'stale Task projection disables mutations even when scope owners are current');
+  assert.match(await evaluate('document.querySelector("[data-scope-control=project]").innerText'), /owner 상태를 새로 확인/);
+  await evaluate('scopeTaskFailure=false;document.querySelector("[data-refresh]").click()');
+  await waitFor('document.querySelector("[data-list-status]").textContent.includes("목표 1개")');
+  await evaluate('scopeFailure="forbidden";document.querySelector("[data-scope-start=project]").click()');
+  await waitFor('document.querySelector("[data-scope-control=project]").innerText.includes("실행 권한")');
+  await evaluate('scopeFailure="";document.querySelector("#task-bearer").value="renewed";document.querySelector("[data-connect]").requestSubmit()');
+  await waitFor('!!document.querySelector("[data-scope-start=project]")');
+  await evaluate('scopeFailure="lost";document.querySelector("[data-scope-start=goal]").click()');
+  await waitFor('!!document.querySelector("[data-scope-retry]")');
+  await evaluate('scopeFailure="";document.querySelector("#task-bearer").value="renewed-again";document.querySelector("[data-connect]").requestSubmit()');
+  await waitFor('!!document.querySelector("[data-scope-retry]")');
+  const renewalReplayCount = await evaluate('scopeCalls.filter(([route])=>route.endsWith("/approve")).length');
+  await evaluate('document.querySelector("[data-scope-retry]").click()');
+  await waitFor(`scopeCalls.filter(([route])=>route.endsWith("/approve")).length === ${renewalReplayCount + 1}`);
   await command('Emulation.setDeviceMetricsOverride', { width:320, height:900, deviceScaleFactor:1, mobile:false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-  console.log('PASS: one-click execution, no permission panel, duplicate suppression, exact retry and 320px layout');
+  const recovered = await evaluate(`(async()=>{
+    const payload={Project:'project',CommandID:'recovered-command',Selection:{Mode:'project'},ExpectedScopeRevision:scopeRevision,ExpectedGraphs:[{Goal:'goal',Graph:{ID:'graph',Revision:1}}],PreviewDigest:Array(32).fill(5)};
+    sessionStorage.setItem('theora.recovery:'+JSON.stringify(['scope-command','project']),JSON.stringify({command:{route:'/api/flow/scope/approve',payload}}));
+    document.querySelector('#app').replaceChildren();
+    const {mountShell}=await import('/shell.js'),{mountTasks}=await import('/tasks.js');
+    mountTasks(mountShell(document.querySelector('#app')));
+    document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value='renewed';document.querySelector('[data-connect]').requestSubmit();
+    return payload;
+  })()`);
+  await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-retry]")');
+  assert.match(await evaluate('document.querySelector("[data-scope-control=project]").innerText'),/결과 확인 필요/);
+  await evaluate('document.querySelector("[data-scope-control=project] [data-scope-retry]").click()');
+  await waitFor('scopeCalls.filter(([route])=>route.endsWith("/approve")).at(-1)[1].CommandID === "recovered-command"');
+  assert.deepEqual(await evaluate('scopeCalls.filter(([route])=>route.endsWith("/approve")).at(-1)[1]'), recovered);
+  console.log('PASS: exact target starts, frozen replay, replacement confirmation, inert stop placeholders and 320px layout');
 }

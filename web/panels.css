@@ -32,7 +32,7 @@ html, body, #app { height: 100%; min-height: 0; overflow: hidden; }
 .detail-area .task-detail-title { display: flex; align-items: baseline; gap: 10px; padding-right: 32px; flex: 0 0 auto; }
 .detail-area .task-detail-key { flex: 0 0 auto; }
 .detail-area .run-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.detail-area .run-detail [role="tablist"], .detail-area .run-toolbar { flex: 0 0 auto; }
+.detail-area .run-detail [role="tablist"] { flex: 0 0 auto; }
 .detail-area [data-specification] { min-height: 0; overflow: auto; }
 .detail-area [data-work-log]:not([hidden]), .detail-area [data-panel], .detail-area [data-log-content], .detail-area .progress-reader { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .detail-area .progress-log { flex: 1; min-height: 0; max-height: none; }

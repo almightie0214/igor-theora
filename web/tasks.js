@@ -6,13 +6,13 @@ import { mountActivity } from './activity-view.js';
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
 import { taskListView } from './task-list.js';
-import { mountScope } from './scope.js';
 import { mountProjectSettings } from './project-settings.js';
 import { mountRoleSettings } from './role-settings.js';
 import { mountAccountSettings } from './account-settings.js';
 import { mountRotationSettings } from './rotation-settings.js';
 import { mountGoalAuthoring } from './goal-authoring.js';
 import { mountDevelopmentSession } from './development-session.js';
+import { mountScope } from './scope.js';
 
 // Only the list subtree is replaced on refresh. Draft text, focus, filters and
 // collapsed Goal identities survive owner snapshot replacement and navigation.
@@ -39,7 +39,7 @@ export function mountTasks(shell) {
       <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
       <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
     </div>
-    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"><option value="">모든 목표</option></select><p data-list-status role="status">목록 조회 전</p></div>
+    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"></select><p data-list-status role="status">목록 조회 전</p><div data-slot="scope-goal"></div></div>
     <div data-goals></div>`;
   root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
@@ -59,15 +59,19 @@ export function mountTasks(shell) {
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
   let goalFilter = '';
+  const scope = mountScope(shell);
   function filterGoal(id) {
+    const sidebarFocused = document.activeElement?.closest('.goal-nav');
     goalFilter = id;
     find('#task-goal-filter').value = id;
+    graph.selectGoal(id);
+    scope.selectGoal(id);
     shell.setOverview(model?.snapshot, id);
     renderList();
+    if (sidebarFocused) document.querySelector('.goal-nav[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
   shell.onGoalSelect(filterGoal);
   find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
-  const scope = mountScope(shell, root);
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
@@ -85,12 +89,11 @@ export function mountTasks(shell) {
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  const laneMessages = new Map();
-  const graph = taskGraphView(shell, root, next => scope.endpoints(next), (route, body) => api(route, body), laneMessages);
+  const graph = taskGraphView(shell, root, (route, body) => api(route, body), (goal, task) => scope.selectTask(goal, task));
   async function refreshWorkspace() {
     if (!model) return 'disconnected';
     const previous = model.snapshot;
-    await model.refresh();
+    await Promise.all([model.refresh(), scope.refresh()]);
     if (previous === model.snapshot) await graph.refresh();
     return model.freshness;
   }
@@ -154,7 +157,6 @@ export function mountTasks(shell) {
     }
     graph.updateSelection();
     graph.afterRender();
-    scope.markGraph();
     if (focusIdentity) {
       const row = [...container.querySelectorAll('.task-row')].find(row => row.dataset.identity === focusIdentity);
       row?.querySelectorAll('button, input')[focusIndex]?.focus({ preventScroll: true });
@@ -178,16 +180,19 @@ export function mountTasks(shell) {
     const labels = { idle: '', pending: '등록 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted: '등록했습니다.', rejected: '등록하지 못했습니다. 입력 내용과 권한을 확인하세요.' };
     find('[data-command]').textContent = commandStatus(model);
     find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `목표 ${model.snapshot?.Goals.length ?? 0}개` }[model.freshness];
+    scope.snapshot(model.snapshot, model.freshness);
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
       execution.snapshot(snapshot);
       const picker = find('#task-goal-filter');
-      picker.replaceChildren(new Option('모든 목표', ''));
+      picker.replaceChildren();
       for (const goal of snapshot?.Goals || []) picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
-      if (goalFilter && ![...picker.options].some(option => option.value === goalFilter)) picker.append(new Option('현재 목록에 없는 Goal', goalFilter));
+      if (![...picker.options].some(option => option.value === goalFilter)) goalFilter = snapshot?.Goals[0]?.Bundle.ID || '';
       picker.value = goalFilter;
-      shell.setOverview(snapshot, goalFilter); graph.replace(snapshot); scope.snapshot(snapshot); renderList();
+      graph.selectGoal(goalFilter);
+      scope.selectGoal(goalFilter);
+      shell.setOverview(snapshot, goalFilter); graph.replace(snapshot); renderList();
     }
   }
   async function connect(project, bearer) {
@@ -205,8 +210,8 @@ export function mountTasks(shell) {
       graph.restore(project);
     }
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
-    authoring.connect(project, (route, body) => api(route, body));
     scope.connect(project, (route, body) => api(route, body));
+    authoring.connect(project, (route, body) => api(route, body));
     settings.connect(project, (route, body) => api(route, body));
     roles.connect(project, (route, body) => api(route, body));
     accounts.connect(project, (route, body) => api(route, body));
@@ -215,7 +220,7 @@ export function mountTasks(shell) {
     execution.connect(project, (route, body) => api(route, body));
     shell.setProject(project);
     find('[data-connect-status]').textContent = '프로젝트를 연결하는 중입니다.';
-    await model.refresh();
+    await Promise.all([model.refresh(), scope.refresh()]);
     shell.refreshView();
     if (model.freshness === 'current') find('.connection-panel').open = false;
   }

@@ -11,7 +11,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     };
     document.querySelector('#task-bearer').value = 'fixture';
     document.querySelector('[data-connect]').requestSubmit();`);
-  await wait('document.querySelectorAll(".task-graph-scroll").length === 4');
+  await wait('document.querySelectorAll(".task-graph-scroll").length === 1');
   for (const width of [320, 1440]) for (const fullscreen of [false, true]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('.app-shell').requestFullscreen = undefined;
@@ -19,7 +19,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     if (fullscreen) await evaluate('document.querySelector("[data-fullscreen]").click()');
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const before = await evaluate(`(() => {
-      const v = document.querySelectorAll('.task-graph-scroll')[3];
+      const v = document.querySelector('.task-graph-scroll');
       v.scrollTo(140, 260);
       v.scrollIntoView({ block: 'center' });
       const task = v.querySelector('[data-task=t17] [data-task-detail]');
@@ -30,7 +30,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     const after = await evaluate(`(() => {
       const h = document.querySelector('#selected-task-heading'), b = h.getBoundingClientRect();
-      const v = document.querySelectorAll('.task-graph-scroll')[3];
+      const v = document.querySelector('.task-graph-scroll');
       return { visible: b.top >= -1 && b.bottom <= innerHeight + 1 && b.left >= -1 && b.right <= innerWidth + 1,
         bounds: [b.top, b.bottom, b.left, b.right], focused: document.activeElement === h,
         graph: [v.scrollLeft, v.scrollTop, v.querySelector('svg').getAttribute('width')] };
@@ -80,7 +80,6 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-zoom-reset]');
   await evaluate(`document.querySelector('.task-graph-scroll').scrollTo(180, 300)`);
   const before = await position();
-  await click('[data-task=t0] [data-endpoint-check]');
   await click('[data-task=t0] [data-task-detail]');
   assert.deepEqual(await position(), before, 'detail opening retains Graph coordinates');
   await click('[data-close-detail]');
@@ -104,17 +103,14 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-mode=graph]');
   await click('.goal-group summary');
   await wait(`document.querySelector('.task-graph-scroll').scrollTop === ${zoomed[1]}`);
-  await click('[data-task=t39] [data-endpoint-check]');
   await click('[data-task=t39] [data-task-detail]');
   await click('[data-close-detail]');
   await click('[data-zoom-selection]');
-  assert.equal(await evaluate('document.activeElement.matches("[data-task=t39] [data-endpoint-check]")'), true);
+  assert.equal(await evaluate('document.activeElement.matches("[data-task=t39] [data-task-detail]")'), true);
   assert.equal(await evaluate(`(() => {
     const v = document.querySelector('.task-graph-scroll').getBoundingClientRect(), n = document.querySelector('[data-task=t39]').getBoundingClientRect();
     return n.left >= v.left && n.right <= v.right && n.top >= v.top && n.bottom <= v.bottom;
   })()`), true, 'selection movement locates the selected Task without changing zoom');
-  const draft = await evaluate('document.querySelector("[data-endpoints]").textContent');
-  const scope = await evaluate('document.querySelector("[data-slot=scope]").textContent');
   // Rejected browser fullscreen must leave a usable app-wide fallback.
   await evaluate(`document.querySelector('.app-shell').requestFullscreen = async () => { throw new Error('denied'); }`);
   await click('[data-fullscreen]');
@@ -147,9 +143,7 @@ export async function testViewportBrowser(evaluate, command) {
   await wait('document.fullscreenElement === document.querySelector(".app-shell")');
   await evaluate('document.exitFullscreen()');
   await wait('!document.querySelector(".app-shell").classList.contains("graph-fullscreen")');
-  assert.equal(await evaluate('document.querySelector("[data-endpoints]").textContent'), draft);
-  assert.equal(await evaluate('document.querySelector("[data-slot=scope]").textContent'), scope);
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true);
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { ScopeController, endpointLabel, scopeMark } from './scope-model.js';
+import { ScopeController, scopeSelection, scopeTargetState } from './scope-model.js';
 
 const ref = Task => ({ Goal: 'g', Task });
 const preview = (mode = 'until') => ({
+  Policy: { Revision: 1 },
   Decision: { Project: 'p', Targets: [ref('D')], Required: [{ Ref: ref('B'), Automatic: true, State: 'active' }, { Ref: ref('D'), State: 'pending' }], Reused: [{ Ref: ref('A') }], Endpoints: [{ Ref: ref('D'), Mode: mode }] },
   Selection: { Mode: 'through_tasks', Endpoints: [ref('D')] }, Graphs: [{ Goal: 'g', Graph: { ID: 'graph', Revision: 3 } }],
   ScopeRevision: 2, CandidateDigest: Array(32).fill(4), Change: { Kind: 'replace', Added: [ref('D')], Removed: [ref('G')] },
@@ -10,32 +11,33 @@ const preview = (mode = 'until') => ({
 });
 const calls = [];
 let failure, pendingPreview;
+let nextPreview = preview();
 const model = new ScopeController('p', async (route, body) => {
   calls.push([route, structuredClone(body)]);
-  if (route.endsWith('/preview')) return pendingPreview ? await pendingPreview : preview();
+  if (route.endsWith('/preview')) return pendingPreview ? await pendingPreview : { ...nextPreview, Selection: body.Selection };
   if (route.endsWith('/approve')) {
     if (failure) throw failure;
     return { Project: 'p', CommandID: body.CommandID, Revision: 3, PreviewDigest: body.PreviewDigest, Selection: body.Selection, Graphs: body.ExpectedGraphs };
-  }
-  if (route.endsWith('/control')) {
-    if (failure) throw failure;
-    return { Project: 'p', CommandID: body.CommandID, Revision: 5, ScopeRevision: 2, Paused: body.Paused };
   }
   if (route.endsWith('/control/query')) return { Control: { Project: 'p', Revision: 4, Paused: true }, ScopeRevision: 2, ExistingRuns: preview().ExistingRuns };
   if (route.endsWith('/progress')) return { Project: 'p', ScopeRevision: 2, Complete: false, Goals: [] };
   return { Project: 'p', Revision: 2, Members: [ref('B')] };
 }, () => {}, () => 'command-1');
+assert.deepEqual(scopeSelection({ kind: 'project' }), { Mode: 'project' });
+assert.deepEqual(scopeSelection({ kind: 'goal', goal: 'g' }), { Mode: 'goals', Goals: ['g'] });
+assert.deepEqual(scopeSelection({ kind: 'task', goal: 'g', task: 'D' }), { Mode: 'through_tasks', Endpoints: [ref('D')] });
+const snapshot = { Goals: [{ Bundle: { ID: 'g', Tasks: ['A', 'B', 'D'].map(ID => ({ ID })) }, Tasks: { A: 'succeeded', B: 'active', D: 'pending' } }] };
+assert.equal(scopeTargetState(snapshot, { kind: 'project' }, { freshness: 'current', command: { state: 'idle' } }).kind, 'active');
+assert.equal(scopeTargetState(snapshot, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).kind, 'active');
+assert.equal(scopeTargetState(snapshot, { kind: 'task', goal: 'g', task: 'D' }, { freshness: 'current', command: { state: 'idle' } }).kind, 'start');
+assert.equal(scopeTargetState(snapshot, { kind: 'task', goal: 'g', task: 'D' }, { freshness: 'current', command: { state: 'idle' } }, 'stale').kind, 'unknown');
+assert.equal(scopeTargetState({ Goals: [{ Bundle: { ID: 'g', Tasks: [{ ID: 'D' }] }, Tasks: { D: 'failed' } }] }, { kind: 'task', goal: 'g', task: 'D' }, { freshness: 'current', command: { state: 'idle' } }).kind, 'blocked');
+assert.equal(scopeTargetState({ Goals: [{ Bundle: { ID: 'g', Tasks: [{ ID: 'D' }, { ID: 'E' }] }, Tasks: { D: 'pending' } }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).kind, 'unknown');
+assert.equal(scopeTargetState(snapshot, { kind: 'task', goal: 'g', task: 'D' }, { freshness: 'stale', command: { state: 'idle' } }).kind, 'unknown');
 model.setSelection(preview().Selection);
 assert.equal(calls.length, 0, 'selection is local only');
 await model.loadPreview();
 assert.equal(calls.length, 1, 'preview never approves or claims');
-assert.equal(endpointLabel(preview().Decision.Endpoints[0]), 'g / D까지 실행');
-assert.equal(endpointLabel(preview('only').Decision.Endpoints[0]), 'g / D만 실행');
-assert.equal(endpointLabel(preview('already_complete').Decision.Endpoints[0]), 'g / D · 이미 완료');
-assert.equal(scopeMark(preview(), ref('B')), '자동 선행');
-assert.equal(scopeMark(preview(), ref('A')), '✓ 완료 재사용');
-assert.equal(scopeMark(preview(), ref('G')), '범위 밖');
-assert.equal(scopeMark(preview(), ref('D')), '종료점');
 failure = new Error('response lost');
 await model.approve();
 assert.equal(model.command.state, 'pending');
@@ -54,6 +56,16 @@ assert.equal(original.ExpectedScopeRevision, 2);
 assert.deepEqual(original.ExpectedGraphs, preview().Graphs);
 assert.deepEqual(original.PreviewDigest, preview().CandidateDigest);
 assert.equal(model.preview, null, 'accepted receipt is not an active preview');
+nextPreview = { ...preview(), Change: { Kind: 'replace', Added: [ref('D')], Removed: [ref('G')] } };
+model.unfinished = item => item.Task === 'G';
+await model.start(scopeSelection({ kind: 'task', goal: 'g', task: 'D' }), { kind: 'task', goal: 'g', task: 'D' });
+assert.deepEqual(model.confirmation.removed, [ref('G')]);
+assert.equal(calls.filter(([r]) => r.endsWith('/approve')).length, 3, 'replacement does not approve before confirmation');
+model.setSelection(scopeSelection({ kind: 'project' }));
+assert.deepEqual(model.selection, scopeSelection({ kind: 'task', goal: 'g', task: 'D' }), 'confirmation freezes the initiating selection');
+await model.confirmReplacement();
+assert.equal(model.command.state, 'accepted');
+assert.deepEqual(calls.filter(([r]) => r.endsWith('/approve')).at(-1)[1].Selection, scopeSelection({ kind: 'task', goal: 'g', task: 'D' }));
 await model.loadPreview();
 failure = Object.assign(new Error('scope_preview_stale'), { definitive: true });
 await model.approve();
@@ -61,23 +73,24 @@ assert.equal(model.command.state, 'rejected');
 assert.equal(model.preview, null, 'stale preview requires explicit refresh and new approval');
 await model.refresh();
 assert.equal(model.control.Control.Paused, true);
-failure = Object.assign(new Error('execution_resume_blocked'), { definitive: true });
-await model.setPaused(false, 'operator resume');
-assert.equal(model.command.state, 'rejected');
-assert.equal(model.control.Control.Paused, true, 'no optimistic resume');
-assert.deepEqual(model.command.payload, { Project: 'p', CommandID: 'command-1', ExpectedRevision: 4, ExpectedScopeRevision: 2, Paused: false, Reason: 'operator resume' });
-failure = null;
-await model.refresh();
-await model.setPaused(true, 'drain');
-assert.equal(model.command.state, 'accepted');
 assert.equal(model.control.ExistingRuns.length, 2, 'drain retains outside/quarantined runs');
+model.command = { state: 'rejected', reason: 'HTTP 403', retryable: false };
+model.authorizationRenewed();
+assert.deepEqual(model.command, { state: 'idle' }, 'renewed credentials clear only a definitive authorization rejection');
+model.command = { state: 'pending', reason: 'HTTP 401', retryable: true };
+model.authorizationRenewed();
+assert.equal(model.command.state, 'pending', 'renewal never clears an uncertain command');
+model.command = { state: 'idle' };
 let resolve;
 pendingPreview = new Promise(done => { resolve = done; });
-const loading = model.loadPreview();
-model.setSelection({ Mode: 'goals', Goals: ['g'] });
-resolve(preview());
+nextPreview = { ...preview(), Change: { Kind: 'add', Added: [ref('D')], Removed: [] } };
+const loading = model.start(scopeSelection({ kind: 'project' }), { kind: 'project' });
+await Promise.resolve();
+await model.start(scopeSelection({ kind: 'goal', goal: 'g' }), { kind: 'goal', goal: 'g' });
+resolve({ ...preview(), Selection: scopeSelection({ kind: 'project' }), Change: { Kind: 'add', Added: [ref('D')], Removed: [] } });
 await loading;
-assert.equal(model.preview, null, 'late preview cannot approve a changed draft');
+assert.deepEqual(model.command.payload.Selection, scopeSelection({ kind: 'project' }), 'late clicks cannot replace the initiating target');
+assert.equal(calls.filter(([route]) => route.endsWith('/preview')).at(-1)[1].Selection.Mode, 'project');
 assert.ok(calls.every(([route]) => !route.includes('claim') && !route.includes('dispatch')));
 // Independent queries cannot claim to be one atomic state when scope revisions differ.
 const inconsistent = new ScopeController('p', async route => {

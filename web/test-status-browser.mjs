@@ -19,7 +19,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     mountTasks(mountShell(document.querySelector('#app')));
     window.statusFetch = fetch; window.statusCalls = []; window.statusOffline = false;
     window.statusBundle = {Project:'p',ID:'g',Key:'RECOVERY',Objective:'실행 중단 이유와 다음 행동',Graph:{ID:'graph',Revision:1},
-      Tasks:[{ID:'t',Key:'TASK 01',Objective:'중단한 작업 이어서 확인하기',Graph:{Nodes:[{ID:'n',Key:'구현'}]}}],Edges:[]};
+      Tasks:[{ID:'t',Key:'TASK 01',Objective:'중단한 작업 이어서 확인하기',Graph:{Revision:{ID:'exec',Revision:1},Nodes:[{ID:'n',Key:'implement'}]}}],Edges:[]};
     window.statusScenario = 'budget';
 	window.statusProjection = () => {
       const codes = {budget:'budget_exhausted',context:'context_capacity_exceeded',auth:'effect_unknown',laterauth:'effect_unknown',preauth:'preparation_unavailable',admission:'admission_failed',gate:'gate_repair_required',integration:'publication_confirmation_required',resource:'capacity_wait',pause:'execution_paused',dependency:'waiting_dependency'};
@@ -62,8 +62,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     if (scenario === 'auth') assert.match(current,/재실행하지/);
     await evaluate('document.querySelector("[data-task=t] [data-task-detail]").click()');
     await evaluate('document.querySelector("#run-tab-1").click()');
-    await evaluate('var select=document.querySelector("[data-run]"); select.value="attempt:workflow-attempt:status-old"; select.dispatchEvent(new Event("change"))');
-    await wait('document.querySelector("[data-run]").selectedOptions[0].textContent.includes("workflow-attempt:status-old")');
+    await wait('!document.querySelector("[data-run]")');
     if (scenario === 'auth' || scenario === 'context') {
       const screenshot = await command('Page.captureScreenshot',{captureBeyondViewport:true});
       await writeFile(path.join(scratch,`status-${scenario}-detail.png`),Buffer.from(screenshot.data,'base64'));
@@ -84,7 +83,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
   await evaluate('statusOffline=true; document.querySelector("[data-refresh]").click()');
   await wait('document.querySelector("[data-task-status=t]").title.includes("조회 실패")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task-status=t]").title'),/선행 대기/);
-  assert.equal(await evaluate('statusCalls.every(r=>["/api/development/query","/api/flow/tasks/query","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/run/agent/query","/api/run/logs/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
+  assert.equal(await evaluate('statusCalls.every(r=>["/api/development/query","/api/flow/tasks/query","/api/flow/scope/query","/api/flow/control/query","/api/flow/scope/progress","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/run/agent/query","/api/run/logs/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));
   await evaluate('window.fetch=statusFetch');
   console.log('PASS: eleven stop scenarios share graph/list/detail/history state, historical cause isolation, auth effect fence, failed-read invalidation; 3 screenshots');
 }

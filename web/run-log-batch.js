@@ -1,5 +1,5 @@
 export const logKey = (agent, dispatch) => JSON.stringify([agent, dispatch]);
-const dispatchOf = event => /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '')?.[1];
+export const dispatchOf = event => /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '')?.[1];
 function pendingLog(log) {
   const calls = (log.Result?.content || []).filter(content => content.call);
   return (!log.Response && !log.NoDispatch) || calls.some(content => !(log.ToolResults || []).some(result => result.Call === content.call.id && ['succeeded', 'failed'].includes(result.Status)));

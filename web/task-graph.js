@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { taskIdentity, selectEndpoint, relations, graphLayout, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
+import { taskIdentity, graphLayout, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
 import { icon } from './lucide.js';
@@ -18,14 +18,13 @@ const svgElement = (tag, attributes) => {
 const stateGlyphs = { succeeded: 'circle-check', active: 'activity', running: 'activity', pending: 'clock', failed: 'info', parked: 'pause', skipped: 'circle-minus' };
 let canvasIdentity = 0;
 
-// Shares draft identities between list and Graph. All execution evidence is read
-// through the owner API; selection never publishes, previews or approves a scope.
-export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvidence, laneMessages) {
+// Shares Task identities between list and Graph. Navigation reads owner state;
+// opening a Task never publishes, previews or approves execution.
+export function taskGraphView(shell, root, queryEvidence, selectTask = () => {}) {
   let disposeDetail = () => {};
-  let detailIdentity, detailState;
-  const selected = new Set();
+  let detailIdentity;
   let recovery;
-  function persist() { try { recovery?.write({ selected:[...selected], active }); } catch {} }
+  function persist() { try { recovery?.write({ active }); } catch {} }
   const viewportStates = new Map();
   let viewports = [];
   let snapshot, active, statusGeneration = 0;
@@ -121,101 +120,42 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       });
       container.append(button);
     }
-		if (value.surfaces.includes('scope')) {
-      const button = element('button', '승인 범위·일시정지 제어 확인'); button.type = 'button';
-      button.addEventListener('click', () => {
-        const scope = shell.slot('scope');
-        for (const details of scope.querySelectorAll('details')) details.open = true;
-        scope.scrollIntoView({ block: 'nearest' }); scope.querySelector('button:not(:disabled)')?.focus();
-      });
-      container.append(button);
-    }
-  }
-  const draft = element('div', '실행할 마지막 작업을 선택하세요.');
-  draft.dataset.endpoints = '';
-  draft.tabIndex = -1; draft.setAttribute('role', 'group'); draft.setAttribute('aria-label', '초안 종료점 선택');
-  shell.slot('scope').querySelector('[data-endpoint-slot]').append(draft);
-
-  function selectionEdited() {
-    persist();
-    updateSelection();
-    selectionChanged([...selected].map(id => { const [Goal, Task] = JSON.parse(id); return { Goal, Task }; }));
+		if (value.surfaces.includes('scope')) container.append(element('p', '실행 조건을 다시 확인하세요.'));
   }
 
   function updateSelection() {
-    const paths = draftPaths();
     for (const viewport of viewports) viewport.updateSelection();
-    const visible = new Set([...root.querySelectorAll('[data-task]')].map(node => node.dataset.identity));
-    const hidden = [...selected].filter(id => !visible.has(id)).length;
-    draft.replaceChildren(element('p', `선택한 종료점 ${selected.size}개${hidden ? ` · 필터에 가려진 선택 ${hidden}개` : ''}`));
-    const clear = element('button', '전체 선택 해제'); clear.type = 'button'; clear.dataset.clearEndpoints = '';
-    clear.disabled = !selected.size;
-    clear.addEventListener('click', () => { selected.clear(); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
-    draft.append(clear);
-    for (const id of selected) {
-      const [goalID, taskID] = JSON.parse(id);
-      const goal = snapshot?.Goals.find(g => g.Bundle.ID === goalID);
-      const task = goal?.Bundle.Tasks.find(t => t.ID === taskID);
-      const remove = element('button', `${task?.Objective || '목록에 없는 작업'}${visible.has(id) ? '' : ' · 필터에 가려짐'} · 해제`);
-      remove.type = 'button'; remove.dataset.removeEndpoint = id;
-      remove.addEventListener('click', () => { selected.delete(id); selectionEdited(); (selected.size ? draft.querySelector('[data-clear-endpoints]') : draft).focus(); });
-      draft.append(remove);
-    }
     for (const button of root.querySelectorAll('[data-task]')) {
-      const chosen = selected.has(button.dataset.identity);
-      const predecessor = !chosen && paths.get(button.dataset.goal)?.has(button.dataset.task);
-      button.dataset.draftPredecessor = String(Boolean(predecessor));
-      button.dataset.endpointSelected = String(chosen);
-      button.querySelector('[data-endpoint-check]').checked = chosen;
-      button.querySelector('[data-selected]').textContent = button.classList.contains('task-row') ? (chosen ? '선택한 종료점' : '') : chosen ? '✓ 종료점' : '종료점 미선택';
-      if (predecessor) button.querySelector('[data-selected]').textContent = '종료점의 선행';
-      if (button.classList.contains('graph-card')) button.querySelector('[data-selected]').classList.toggle('sr-only', !predecessor);
-      const goal = snapshot?.Goals.find(g => g.Bundle.ID === button.dataset.goal);
-      const r = active && goal && active.goal === goal.Bundle.ID ? relations(goal.Bundle, active.task) : null;
-      button.querySelector('[data-relation]').textContent = !r ? '' : button.dataset.task === active.task ? '상세 기준 Task' : r.before.includes(button.dataset.task) ? '← 선행' : r.after.includes(button.dataset.task) ? '→ 후속' : '∥ 의존성상 병렬 가능';
-      button.dataset.relation = !r ? '' : button.dataset.task === active.task ? 'current' : r.before.includes(button.dataset.task) ? 'before' : r.after.includes(button.dataset.task) ? 'after' : 'parallel';
+      const current = button.dataset.goal === active?.goal && button.dataset.task === active?.task;
+      button.dataset.selectedTask = String(current);
+      const control = button.querySelector('[data-task-detail]');
+      if (current) control.setAttribute('aria-current', 'true'); else control.removeAttribute('aria-current');
     }
     paintEdges();
   }
 
-  // Dependency hints for the draft, never Flow scope/admission evidence.
-  function draftPaths() {
-    const paths = new Map();
-    for (const goal of snapshot?.Goals || []) {
-      const included = new Set();
-      for (const task of goal.Bundle.Tasks) {
-        if (!selected.has(taskIdentity(goal.Bundle.ID, task.ID))) continue;
-        included.add(task.ID);
-        for (const id of relations(goal.Bundle, task.ID).before) included.add(id);
-      }
-      paths.set(goal.Bundle.ID, included);
-    }
-    return paths;
-  }
-
   function paintEdges() {
-    const paths = draftPaths();
     for (const canvas of root.querySelectorAll('[data-task-canvas]')) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
       for (const line of canvas.querySelectorAll('.task-edge')) {
         line.dataset.completed = String(status(goal, line.dataset.from).state === 'succeeded' && status(goal, line.dataset.to).state === 'succeeded');
-        line.dataset.related = String(paths.get(goal.Bundle.ID).has(line.dataset.from) && paths.get(goal.Bundle.ID).has(line.dataset.to));
       }
     }
   }
 
   function detail(goal, task) {
-    const previous = disposeDetail();
+    disposeDetail();
     const identity = taskIdentity(goal.Bundle.ID, task.ID);
-    detailState = identity === detailIdentity ? previous : undefined;
     detailIdentity = identity;
     const container = shell.slot('detail');
     const heading = element('h3', undefined, 'task-detail-title');
     heading.id = 'selected-task-heading'; heading.tabIndex = -1;
     heading.append(element('span', task.Key, 'task-detail-key'), element('span', task.Objective));
-    container.replaceChildren(heading);
-    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe, detailState, laneMessages);
+    const actions = element('div'); actions.dataset.slot = 'scope-task';
+    container.replaceChildren(heading, actions);
+    selectTask(goal.Bundle.ID, task.ID);
+    if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe);
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();
   }
@@ -230,11 +170,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     stateBadge.append(stateIcon, stateText);
     body.append(element('strong', task.Objective), stateBadge);
     node.append(body);
-    for (const name of ['selected', 'relation']) { const label = element('span'); label.dataset[name] = ''; node.append(label); }
-    const label = element('label', undefined, 'endpoint-check');
-    const check = element('input'); check.type = 'checkbox'; check.dataset.endpointCheck = '';
-    check.setAttribute('aria-label', `${goal.Bundle.Objective} / ${task.Objective} 종료점`);
-    label.append(check, document.createTextNode('종료점')); node.append(label);
     bindTask(node, goal, task);
     return node;
   }
@@ -256,9 +191,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     stateText.title = value.text;
     stateText.setAttribute('aria-label', value.text);
     paintProgress(node);
-    node.querySelector('[data-endpoint-check]').addEventListener('change', () => {
-      selectEndpoint(selected, node.dataset.identity); selectionEdited();
-    });
     for (const body of node.querySelectorAll('[data-task-detail]')) {
       body.addEventListener('keydown', event => {
         if (!['Enter', ' '].includes(event.key)) return;
@@ -279,7 +211,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     const container = element('div');
     const cards = new Map(tasks.map(task => {
       const card = button(goal, task); card.classList.add('graph-card');
-      card.querySelector('[data-selected]').classList.add('sr-only');
       const incoming = (goal.Bundle.Edges || []).filter(e => e.To === task.ID);
       const names = incoming.map(e => goal.Bundle.Tasks.find(t => t.ID === e.From)?.Objective || e.From);
       card.append(element('span', names.length ? `선행 작업: ${names.join(', ')}. 완료 후 진행합니다.` : '선행 작업 없음.', 'sr-only'));
@@ -316,8 +247,8 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     if (!viewportStates.has(identity)) viewportStates.set(identity, { zoom: 1, left: 0, top: 0 });
     const viewport = graphViewport(svg, viewportStates.get(identity), canvas => {
       const nodes = [...canvas.querySelectorAll('[data-task]')];
-      return nodes.find(node => selected.has(node.dataset.identity) && node.dataset.goal === active?.goal && node.dataset.task === active?.task)
-        || nodes.find(node => selected.has(node.dataset.identity));
+      const node = nodes.find(node => node.dataset.goal === active?.goal && node.dataset.task === active?.task);
+      return node;
     });
     // Text wraps with the actual browser font. Re-route when owner status or
     // scope labels change card height, preserving the user's viewport state.
@@ -348,8 +279,20 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
     refresh() { return refreshStatuses(snapshot); },
     restore(project) {
       recovery = recoveryStore('graph-selection',project);
-      try { const saved = recovery.read(); if (saved) { for (const id of saved.selected ?? []) selected.add(id); active = saved.active; } } catch {}
-      selectionEdited();
+      try { active = recovery.read()?.active; } catch {}
+      updateSelection();
+    },
+    selectGoal(goal) {
+      if (!active || active.goal === goal) return;
+      disposeDetail();
+      disposeDetail = () => {};
+      detailIdentity = undefined;
+      active = undefined;
+      selectTask();
+      persist();
+      shell.slot('detail').replaceChildren();
+      shell.closeDetail(false);
+      updateSelection();
     },
     beforeRender() {
       for (const viewport of viewports) viewport.dispose();
@@ -361,8 +304,6 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
       const previousTask = previousGoal?.Bundle.Tasks.find(t => t.ID === active?.task);
       snapshot = next;
       void refreshStatuses(next);
-      // Keep draft endpoints even when hidden or removed; never silently approve
-      // a different scope. A later preview validates their exact owner identities.
       if (active && next) {
         const goal = next.Goals.find(g => g.Bundle.ID === active.goal);
         const task = goal?.Bundle.Tasks.find(t => t.ID === active.task);
@@ -372,7 +313,7 @@ export function taskGraphView(shell, root, selectionChanged = () => {}, queryEvi
           else disposeDetail.invalidate?.();
           shell.restoreDetail?.();
         }
-        else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다. 초안 종료점은 유지되며 새 preview에서 검증해야 합니다.')); }
+        else { disposeDetail(); shell.slot('detail').replaceChildren(element('p', '선택 Task가 현재 projection에 없습니다.')); }
       }
       updateSelection();
     },

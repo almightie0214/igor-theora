@@ -17,21 +17,12 @@ export function taskListView(graph) {
     const identity = taskIdentity(goal.Bundle.ID, task.ID);
     const item = element('li', undefined, 'task-row');
     const main = element('div', undefined, 'task-row-main');
-    const endpoint = element('label', undefined, 'task-row-check');
-    const check = element('input'); check.type = 'checkbox'; check.dataset.endpointCheck = '';
-    check.setAttribute('aria-label', `${goal.Bundle.Objective} / ${task.Objective} 종료점`);
-    endpoint.append(check);
     const body = element('button', undefined, 'task-row-body');
     body.type = 'button'; body.dataset.taskDetail = '';
     body.setAttribute('aria-label', `${task.Objective} 상세 열기`);
     const title = element('span', undefined, 'task-row-title');
     title.append(element('span', task.Key, 'task-row-key'), element('span', task.Objective, 'task-row-name'));
     const hint = element('span', undefined, 'task-row-hint');
-    for (const name of ['selected', 'scopeMark', 'relation']) {
-      const label = element('span'); label.dataset[name] = '';
-      if (name === 'relation') label.className = 'sr-only';
-      hint.append(label);
-    }
     body.append(title, hint);
     const state = element('span', undefined, 'task-row-state');
     const glyph = element('span'); glyph.dataset.stateIcon = '';
@@ -62,7 +53,7 @@ export function taskListView(graph) {
       paintExpansion();
     });
     paintExpansion();
-    main.append(endpoint, body, state, deps, toggle);
+    main.append(body, state, deps, toggle);
     item.append(main, panel);
     graph.bindTask(item, goal, task);
     return item;
@@ -87,7 +78,7 @@ export function taskListView(graph) {
       const table = element('div', undefined, 'task-list-table');
       const columns = element('div', undefined, 'task-list-columns');
       columns.setAttribute('aria-hidden', 'true');
-      for (const text of ['', 'Task', '현재 상태', '선행', '']) columns.append(element('span', text));
+      for (const text of ['Task', '현재 상태', '선행', '']) columns.append(element('span', text));
       const list = element('ul'); list.setAttribute('aria-label', `${goal.Bundle.Objective} Task 목록`);
       list.append(...tasks.map(task => row(goal, task)));
       table.append(columns, list);
