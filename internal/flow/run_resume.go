@@ -47,6 +47,10 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 // resumableClaims projects the same expired owners that Project claim may
 // transfer, without minting a new epoch/token or changing their durable state.
 func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) ([]ExecutionRequest, error) {
+	holds, err := loadProjectExecutionHolds(ctx, tx, c.Project)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
  WHERE r.project=? AND r.state='running'
  AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id
@@ -80,11 +84,8 @@ func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope Exec
 		if !slices.Contains(scope.Members, ScopeTaskRef{Goal: q.Goal, Task: q.Task}) {
 			continue
 		}
-		held, err := effectiveExecutionHold(ctx, tx, q.Project, q.Goal, q.Task)
-		if err != nil {
-			return nil, err
-		}
-		if held {
+		target := ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}
+		if len(effectiveExecutionHolds(target, holds)) != 0 {
 			continue
 		}
 		q.ResumeExisting = true

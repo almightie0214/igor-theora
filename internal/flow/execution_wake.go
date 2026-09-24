@@ -161,7 +161,6 @@ func executionStartSources(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 }
 
 func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionStartReceipt, error) {
-	var out ExecutionStartReceipt
 	var raw, digest []byte
 	err := tx.QueryRowContext(ctx, `SELECT e.evidence,r.result_digest FROM flow_events e
  JOIN flow_runs r ON r.project=e.project AND r.id=? AND r.state='suspended'
@@ -172,20 +171,11 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
  AND EXISTS(SELECT 1 FROM json_each(e.evidence,'$.Sources') s WHERE json_extract(s.value,'$.Run')=r.id)
  ORDER BY e.sequence DESC LIMIT 1`, run, project).Scan(&raw, &digest)
 	if err != nil {
-		return out, err
+		return ExecutionStartReceipt{}, err
 	}
-	if json.Unmarshal(raw, &out) != nil || out.Kind != "execution_start" || out.Target.Project != project {
-		return out, ErrInvalidResult
-	}
-	var source ExecutionStartSource
-	for _, candidate := range out.Sources {
-		if candidate.Run == run {
-			source = candidate
-			break
-		}
-	}
-	if source.Run == "" || !equalDigest(digest, source.ResultDigest) {
-		return out, sql.ErrNoRows
+	out, err := decodeExecutionStartSource(raw, digest, project, run)
+	if err != nil {
+		return ExecutionStartReceipt{}, err
 	}
 	scope, err := loadExecutionScope(ctx, tx, project)
 	if err != nil {
@@ -193,8 +183,7 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
 	}
 	var goal GoalID
 	var task TaskID
-	var graph GraphRevision
-	if err = tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id,t.graph_id,t.graph_revision FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task, &graph.ID, &graph.Revision); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT t.goal_id,t.id FROM flow_runs r JOIN flow_tasks t ON t.project=r.project AND t.graph_id=r.graph_id WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task); err != nil {
 		return out, err
 	}
 	ref := ScopeTaskRef{Goal: goal, Task: task}
@@ -214,6 +203,18 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
 	}
 	if hold.Active || hold.Generation != out.HoldGeneration {
 		return out, sql.ErrNoRows
+	}
+	return out, nil
+}
+
+func decodeExecutionStartSource(raw, digest []byte, project ProjectKey, run string) (ExecutionStartReceipt, error) {
+	var out ExecutionStartReceipt
+	if json.Unmarshal(raw, &out) != nil || out.Kind != "execution_start" || out.Target.Project != project {
+		return ExecutionStartReceipt{}, ErrInvalidResult
+	}
+	index := slices.IndexFunc(out.Sources, func(source ExecutionStartSource) bool { return source.Run == run })
+	if index < 0 || !equalDigest(digest, out.Sources[index].ResultDigest) {
+		return ExecutionStartReceipt{}, sql.ErrNoRows
 	}
 	return out, nil
 }

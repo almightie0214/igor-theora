@@ -47,6 +47,7 @@ type store struct {
 	writer    sync.Mutex
 	admission sync.Mutex
 	stopMu    sync.Mutex
+	stopID    uint64
 	stopEvent func(ExecutionStopEvent)
 	runtime   runtimeState
 	closed    bool // guarded by writer; shutdown rejects even receipt replays

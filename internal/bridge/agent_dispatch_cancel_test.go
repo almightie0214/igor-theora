@@ -62,7 +62,7 @@ func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 }
 
 func TestOldStopSignalCannotCancelTakeoverToken(t *testing.T) {
-	rt := &agentRuntime{dispatches: make(map[dispatchKey]context.CancelFunc)}
+	rt := &agentRuntime{dispatches: make(map[flow.ExecutionDispatch]context.CancelFunc)}
 	old := flow.ExecutionRequest{Project: "project", Goal: "goal", Task: "task", RunID: "run", Epoch: 1, ClaimToken: "old"}
 	current := old
 	current.Epoch, current.ClaimToken = 2, "current"

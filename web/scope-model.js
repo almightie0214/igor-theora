@@ -2,6 +2,7 @@ import { recoverCommand } from './recovery-store.js';
 
 const copy = value => structuredClone(value);
 const sameTarget = (left, right) => left?.Kind === right?.Kind && (left?.Goal || '') === (right?.Goal || '') && (left?.Task || '') === (right?.Task || '');
+const targetKey = target => `${target?.Kind || ''}\u0000${target?.Goal || ''}\u0000${target?.Task || ''}`;
 const validDigest = value => Array.isArray(value) && value.length === 32 && value.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
 
 export function executionTarget(target) {
@@ -30,14 +31,14 @@ export function scopeTargetState(projection, target, controller) {
 // A lost response keeps the exact original command locked until explicit replay.
 export class ScopeController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, projection: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, initiator: null });
+    Object.assign(this, { project, api, changed, commandID, projection: null, controls: new Map(), command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, initiator: null });
     recoverCommand(this, 'scope');
     if (this.command.state === 'pending' && !['/api/execution/control/start', '/api/execution/control/stop', '/api/flow/control'].includes(this.command.route)) {
       this.command = { state: 'rejected', reason: '현재 실행 제어 계약으로 다시 요청하세요.' };
     }
   }
   get locked() { return this.busy || this.refreshing || this.command.state === 'pending'; }
-  owner(target) { return this.projection?.Targets?.find(item => sameTarget(item.Target, executionTarget(target))); }
+  owner(target) { return this.controls.get(targetKey(executionTarget(target))); }
 
   async refresh() {
     if (this.refreshing) { this.refreshAgain = true; return; }
@@ -48,6 +49,7 @@ export class ScopeController {
       const projection = await this.api('/api/execution/control/query', { Project: this.project });
       if (projection?.Project !== this.project || !Array.isArray(projection.Targets) || projection.Pause?.Project !== this.project) throw new Error('owner projection 불일치');
       this.projection = projection;
+      this.controls = new Map(projection.Targets.map(item => [targetKey(item.Target), item]));
       this.freshness = 'current';
     } catch { this.freshness = this.projection ? 'stale' : 'error'; }
     finally {

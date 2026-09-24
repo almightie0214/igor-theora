@@ -46,13 +46,22 @@ func DispatchIdentity(q ExecutionRequest) ExecutionDispatch {
 
 // ObserveExecutionStops connects Flow's committed stop receipt to Bridge's
 // transient cancellation registry. The observer must not call back into Flow.
-func (r Root) ObserveExecutionStops(observer func(ExecutionStopEvent)) {
+func (r Root) ObserveExecutionStops(observer func(ExecutionStopEvent)) func() {
 	if r.store == nil {
-		return
+		return func() {}
 	}
 	r.store.stopMu.Lock()
+	r.store.stopID++
+	id := r.store.stopID
 	r.store.stopEvent = observer
 	r.store.stopMu.Unlock()
+	return func() {
+		r.store.stopMu.Lock()
+		if r.store.stopID == id {
+			r.store.stopEvent = nil
+		}
+		r.store.stopMu.Unlock()
+	}
 }
 
 func (r Root) notifyExecutionStop(event ExecutionStopEvent) {
@@ -182,12 +191,10 @@ func (b *DispatchBatch) start(ctx context.Context, i int, execute func(context.C
 	result := make(chan DispatchResult, 1)
 	b.Runs[i].Cancel, b.Runs[i].Done = cancel, result
 	q := b.Runs[i].Request
-	b.active.Add(1)
-	go func() {
-		defer b.active.Done()
+	b.active.Go(func() {
 		defer cancel()
 		defer close(result)
 		receipt, err := execute(ctx, q)
 		result <- DispatchResult{Receipt: receipt, Err: err}
-	}()
+	})
 }

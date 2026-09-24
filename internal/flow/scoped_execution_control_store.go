@@ -24,7 +24,12 @@ func loadExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget) 
 	if err != nil {
 		return out, err
 	}
-	if err = json.Unmarshal(raw, &out); err != nil {
+	return decodeExecutionHold(target, active, raw)
+}
+
+func decodeExecutionHold(target ExecutionTarget, active bool, raw []byte) (ExecutionStopReceipt, error) {
+	var out ExecutionStopReceipt
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return ExecutionStopReceipt{}, err
 	}
 	digest := out.Digest
@@ -36,6 +41,29 @@ func loadExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget) 
 	}
 	out.Active = active
 	return out, nil
+}
+
+func loadProjectExecutionHolds(ctx context.Context, tx *sql.Tx, project ProjectKey) (map[ExecutionTarget]ExecutionStopReceipt, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT kind,goal_id,task_id,active,stop_receipt FROM flow_execution_holds WHERE project=?`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	holds := make(map[ExecutionTarget]ExecutionStopReceipt)
+	for rows.Next() {
+		target := ExecutionTarget{Project: project}
+		var active bool
+		var raw []byte
+		if err = rows.Scan(&target.Kind, &target.Goal, &target.Task, &active, &raw); err != nil {
+			return nil, err
+		}
+		hold, err := decodeExecutionHold(target, active, raw)
+		if err != nil {
+			return nil, err
+		}
+		holds[target] = hold
+	}
+	return holds, rows.Err()
 }
 
 func persistExecutionHold(ctx context.Context, tx *sql.Tx, receipt ExecutionStopReceipt) error {
@@ -97,14 +125,15 @@ func effectiveExecutionHold(ctx context.Context, tx *sql.Tx, project ProjectKey,
 }
 
 func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, ready []NodeDecision) ([]NodeDecision, int, error) {
+	holds, err := loadProjectExecutionHolds(ctx, tx, project)
+	if err != nil {
+		return nil, 0, err
+	}
 	available := make([]NodeDecision, 0, len(ready))
 	heldCount := 0
 	for _, candidate := range ready {
-		held, err := effectiveExecutionHold(ctx, tx, project, goal, candidate.Task)
-		if err != nil {
-			return nil, 0, err
-		}
-		if held {
+		target := ExecutionTarget{Kind: TargetTask, Project: project, Goal: goal, Task: candidate.Task}
+		if len(effectiveExecutionHolds(target, holds)) != 0 {
 			heldCount++
 			continue
 		}

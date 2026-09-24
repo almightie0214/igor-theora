@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"math"
-	"reflect"
 	"slices"
 	"unicode/utf8"
 )
@@ -39,14 +38,14 @@ func (target ExecutionTarget) canonical() (ExecutionTarget, error) {
 			target.Kind = TargetProject
 		}
 	}
-	valid := !blank(target.Project) && utf8.ValidString(string(target.Project))
+	valid := validExecutionTargetID(target.Project)
 	switch target.Kind {
 	case TargetProject:
 		valid = valid && target.Goal == "" && target.Task == ""
 	case TargetGoal:
-		valid = valid && !blank(target.Goal) && utf8.ValidString(string(target.Goal)) && target.Task == ""
+		valid = valid && validExecutionTargetID(target.Goal) && target.Task == ""
 	case TargetTask:
-		valid = valid && !blank(target.Goal) && !blank(target.Task) && utf8.ValidString(string(target.Goal)) && utf8.ValidString(string(target.Task))
+		valid = valid && validExecutionTargetID(target.Goal) && validExecutionTargetID(target.Task)
 	default:
 		valid = false
 	}
@@ -54,6 +53,10 @@ func (target ExecutionTarget) canonical() (ExecutionTarget, error) {
 		return ExecutionTarget{}, invalid(InvalidScope, "execution_target", "canonical Project, Goal, or Task required")
 	}
 	return target, nil
+}
+
+func validExecutionTargetID[S ~string](value S) bool {
+	return !blank(value) && utf8.ValidString(string(value))
 }
 
 type ExecutionStartMode string
@@ -239,7 +242,7 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		if err != nil {
 			return err
 		}
-		if preview.HoldGeneration != command.ExpectedHoldGeneration || preview.ScopeRevision != command.ExpectedScopeRevision || !reflect.DeepEqual(preview.Graphs, command.ExpectedGraphs) || preview.Digest != command.PreviewDigest {
+		if !executionStartPreviewMatches(preview, command) {
 			return ErrExecutionStartStale
 		}
 		hold, err := loadExecutionHold(ctx, tx, command.Target)
@@ -286,6 +289,13 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		return ExecutionStartReceipt{}, err
 	}
 	return out, nil
+}
+
+func executionStartPreviewMatches(preview ExecutionStartPreview, command StartExecutionCommand) bool {
+	return preview.HoldGeneration == command.ExpectedHoldGeneration &&
+		preview.ScopeRevision == command.ExpectedScopeRevision &&
+		slices.Equal(preview.Graphs, command.ExpectedGraphs) &&
+		preview.Digest == command.PreviewDigest
 }
 
 func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, command StopExecutionCommand) (out ExecutionStopReceipt, err error) {
@@ -411,125 +421,4 @@ func (r Root) QueryExecutionTarget(ctx context.Context, caller ExecutionPolicyCa
 	scope, err := loadExecutionScope(ctx, tx, target.Project)
 	out.ScopeRevision = scope.Revision
 	return out, err
-}
-
-func buildExecutionStartPreview(ctx context.Context, tx *sql.Tx, request ExecutionStartPreviewRequest, rt *runtimeState) (ExecutionStartPreview, error) {
-	selection := ExecutionScopeSelection{Mode: ScopeProject}
-	if request.Target.Kind != TargetProject {
-		selection = ExecutionScopeSelection{Mode: ScopeGoals, Goals: []GoalID{request.Target.Goal}}
-	}
-	snapshot, err := loadScopePreviewSnapshot(ctx, tx, request.Target.Project, selection, rt)
-	if err != nil {
-		return ExecutionStartPreview{}, err
-	}
-	var decisions []DecisionSnapshot
-	for _, goal := range snapshot.Goals {
-		decisions = append(decisions, goal.Snapshot)
-	}
-	index, goals, err := indexScopeSnapshots(request.Target.Project, decisions)
-	if err != nil {
-		return ExecutionStartPreview{}, err
-	}
-	members, exists, completed, waiting, running := startTargetMembership(request, index, goals)
-	if !exists {
-		return ExecutionStartPreview{}, ErrNotFound
-	}
-	hold, err := loadExecutionHold(ctx, tx, request.Target)
-	if err != nil {
-		return ExecutionStartPreview{}, err
-	}
-	blockers, err := loadEffectiveExecutionHolds(ctx, tx, request.Target)
-	if err != nil {
-		return ExecutionStartPreview{}, err
-	}
-	blockers = slices.DeleteFunc(blockers, func(blocker ExecutionTarget) bool { return blocker == request.Target })
-	preview := ExecutionStartPreview{Target: request.Target, Mode: request.Mode, HoldGeneration: hold.Generation, ScopeRevision: snapshot.Revision, Graphs: sortValues(snapshot.Graphs), Members: members, HoldBlockers: blockers}
-	approved := make(map[ScopeTaskRef]bool, len(snapshot.Members))
-	for _, ref := range snapshot.Members {
-		approved[ref] = true
-	}
-	for _, ref := range members {
-		if !approved[ref] {
-			preview.Added = append(preview.Added, ref)
-		}
-	}
-	if len(blockers) != 0 {
-		preview.Blockers = append(preview.Blockers, "execution_held")
-	}
-	if snapshot.Control.Paused {
-		preview.Blockers = append(preview.Blockers, "execution_paused")
-	}
-	if waiting {
-		preview.Blockers = append(preview.Blockers, "waiting_dependency")
-	}
-	slices.Sort(preview.Blockers)
-	switch {
-	case request.Target.Kind == TargetProject && len(index) == 0:
-		preview.Disposition = StartEmpty
-	case completed:
-		preview.Disposition = StartCompleted
-	case len(preview.Blockers) != 0:
-		preview.Disposition = StartAcceptedBlocked
-	case running:
-		preview.Disposition = StartAlreadyRunning
-	default:
-		preview.Disposition = StartAccepted
-	}
-	preview.Digest = commandDigest("execution_start_preview", preview)
-	return preview, nil
-}
-
-func startTargetMembership(request ExecutionStartPreviewRequest, index map[ScopeTaskRef]scopeTask, goals map[GoalID]bool) (members []ScopeTaskRef, exists, completed, waiting, running bool) {
-	target := request.Target
-	switch target.Kind {
-	case TargetProject:
-		exists = true
-		for ref, task := range index {
-			if task.state != TaskSucceeded {
-				members = append(members, ref)
-			}
-			running = running || len(scopeActiveRuns(task)) != 0
-		}
-		completed = len(index) != 0 && len(members) == 0
-	case TargetGoal:
-		exists = goals[target.Goal]
-		for ref, task := range index {
-			if ref.Goal != target.Goal {
-				continue
-			}
-			if task.state != TaskSucceeded {
-				members = append(members, ref)
-			}
-			running = running || len(scopeActiveRuns(task)) != 0
-		}
-		completed = exists && len(members) == 0
-	case TargetTask:
-		ref := ScopeTaskRef{Goal: target.Goal, Task: target.Task}
-		task, ok := index[ref]
-		exists = ok
-		if !ok {
-			break
-		}
-		running = len(scopeActiveRuns(task)) != 0
-		completed = task.state == TaskSucceeded
-		if !completed {
-			members = append(members, ref)
-		}
-		if request.Mode == StartThroughTask {
-			for ancestor := range scopeAncestors(task.parents, index) {
-				if index[ancestor].state != TaskSucceeded {
-					members = append(members, ancestor)
-				}
-			}
-		} else {
-			for ancestor := range scopeAncestors(task.parents, index) {
-				waiting = waiting || index[ancestor].state != TaskSucceeded
-			}
-		}
-	}
-	set := make(map[ScopeTaskRef]bool, len(members))
-	for _, ref := range members {
-		set[ref] = true
-	}
-	return sortedScopeRefs(set), exists, completed, waiting, running
 }

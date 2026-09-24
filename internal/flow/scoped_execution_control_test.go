@@ -55,11 +55,9 @@ func TestScopedExecutionStartIsAdditiveAndFenced(t *testing.T) {
 		t.Fatal(goalPreview.Members, projectPreview.Members)
 	}
 
-	exact, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{
-		Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "d"}, Mode: StartExact,
-	})
-	if err != nil || !reflect.DeepEqual(exact.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}}) || len(exact.Added) != 1 {
-		t.Fatal(exact, err)
+	exact := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "d"}, StartExact)
+	if !reflect.DeepEqual(exact.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}}) || len(exact.Added) != 1 {
+		t.Fatal(exact)
 	}
 	started := startFromPreview(t, r, caller, exact, "start-exact-d")
 	if started.Disposition != StartAcceptedBlocked || !reflect.DeepEqual(started.Blockers, []string{"waiting_dependency"}) {
@@ -74,36 +72,51 @@ func TestScopedExecutionStartIsAdditiveAndFenced(t *testing.T) {
 	if _, err = r.StartExecution(t.Context(), caller, changed); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatal(err)
 	}
-	scope, err := r.QueryExecutionScope(t.Context(), b.Project)
-	if err != nil || !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
-		t.Fatal(scope, err)
+	scope := mustExecutionScope(t, r, b.Project)
+	if !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
+		t.Fatal(scope)
 	}
+}
 
-	through, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{
-		Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "d"}, Mode: StartThroughTask,
-	})
-	if err != nil || !reflect.DeepEqual(through.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}}) {
-		t.Fatal(through, err)
+func TestScopedExecutionThroughStartAndStalePreview(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	other := otherScopeGoal().Bundle
+	if _, err := r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-other", Bundle: other}); err != nil {
+		t.Fatal(err)
+	}
+	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeGoals, Goals: []GoalID{other.ID}}}
+	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approve-other")); err != nil {
+		t.Fatal(err)
+	}
+	through := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "d"}, StartThroughTask)
+	if !reflect.DeepEqual(through.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}}) {
+		t.Fatal(through)
 	}
 	startFromPreview(t, r, caller, through, "start-through-d")
-	scope, err = r.QueryExecutionScope(t.Context(), b.Project)
-	if err != nil || !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
-		t.Fatal(scope, err)
+	scope := mustExecutionScope(t, r, b.Project)
+	if !reflect.DeepEqual(scope.Members, []ScopeTaskRef{{Goal: b.ID, Task: "a"}, {Goal: b.ID, Task: "b"}, {Goal: b.ID, Task: "d"}, {Goal: other.ID, Task: other.Tasks[0].ID}}) {
+		t.Fatal(scope)
 	}
 
-	stale, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: ExecutionTarget{Project: b.Project}, Mode: StartExact})
+	stale := mustStartPreview(t, r, caller, ExecutionTarget{Project: b.Project}, StartExact)
+	if _, err := r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-third", Bundle: thirdScopeGoal()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.StartExecution(t.Context(), caller, StartExecutionCommand{Target: stale.Target, CommandID: "stale", Mode: stale.Mode, ExpectedHoldGeneration: stale.HoldGeneration, ExpectedScopeRevision: stale.ScopeRevision, ExpectedGraphs: stale.Graphs, PreviewDigest: stale.Digest, Reason: "stale preview"}); !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
+	}
+	if _, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "missing"}, CommandID: "missing-stop", Reason: "invalid target"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func mustExecutionScope(t *testing.T, r Root, project ProjectKey) ExecutionScopeReceipt {
+	t.Helper()
+	scope, err := r.QueryExecutionScope(t.Context(), project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish-third", Bundle: thirdScopeGoal()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = r.StartExecution(t.Context(), caller, StartExecutionCommand{Target: stale.Target, CommandID: "stale", Mode: stale.Mode, ExpectedHoldGeneration: stale.HoldGeneration, ExpectedScopeRevision: stale.ScopeRevision, ExpectedGraphs: stale.Graphs, PreviewDigest: stale.Digest, Reason: "stale preview"}); !errors.Is(err, ErrExecutionStartStale) {
-		t.Fatal(err)
-	}
-	if _, err = r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Project: b.Project, Goal: b.ID, Task: "missing"}, CommandID: "missing-stop", Reason: "invalid target"}); !errors.Is(err, ErrNotFound) {
-		t.Fatal(err)
-	}
+	return scope
 }
 
 func TestScopedExecutionNestedHoldsAndIndependentCandidate(t *testing.T) {
@@ -153,33 +166,21 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	q := *claim.Request
 	target := ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}
 	stop := StopExecutionCommand{Target: target, CommandID: "stop-live", Reason: "operator stop"}
-	first, err := r.StopExecution(t.Context(), caller, stop)
-	if err != nil || first.Generation != 1 || !reflect.DeepEqual(first.Runs, []string{q.RunID}) {
-		t.Fatal(first, err)
+	first := mustStopExecution(t, r, caller, stop)
+	if first.Generation != 1 || !reflect.DeepEqual(first.Runs, []string{q.RunID}) {
+		t.Fatal(first)
 	}
-	replay, err := r.StopExecution(t.Context(), caller, stop)
-	if err != nil || !reflect.DeepEqual(first, replay) {
-		t.Fatal(replay, err)
+	replay := mustStopExecution(t, r, caller, stop)
+	if !reflect.DeepEqual(first, replay) {
+		t.Fatal(replay)
 	}
 	stop.CommandID = "stop-live-again"
 	stop.ExpectedGeneration = first.Generation
-	again, err := r.StopExecution(t.Context(), caller, stop)
-	if err != nil || again.Generation != first.Generation {
-		t.Fatal(again, err)
+	again := mustStopExecution(t, r, caller, stop)
+	if again.Generation != first.Generation {
+		t.Fatal(again)
 	}
-	if _, err = r.CurrentCallOrigin(t.Context(), q.Project, q.RunID); !errors.Is(err, ErrExecutionHeld) {
-		t.Fatal(err)
-	}
-	if _, err = r.ReadClaimMaterial(t.Context(), q); !errors.Is(err, ErrExecutionHeld) {
-		t.Fatal(err)
-	}
-	if err = r.ValidateExecutionResources(t.Context(), q, ExecutionResources{}); !errors.Is(err, ErrExecutionHeld) {
-		t.Fatal(err)
-	}
-	claimAuthority := ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-	if err = r.WithExecutionClaim(t.Context(), claimAuthority, func() error { return nil }); !errors.Is(err, ErrExecutionHeld) {
-		t.Fatal(err)
-	}
+	requireExecutionHeld(t, r, q)
 	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
 	takeover, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "takeover"})
 	if err != nil || takeover.Request != nil {
@@ -190,9 +191,9 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	startFromPreview(t, r, caller, preview, "start-live")
 	stop.CommandID = "new-generation"
 	stop.ExpectedGeneration = first.Generation
-	second, err := r.StopExecution(t.Context(), caller, stop)
-	if err != nil || second.Generation != first.Generation+1 {
-		t.Fatal(second, err)
+	second := mustStopExecution(t, r, caller, stop)
+	if second.Generation != first.Generation+1 {
+		t.Fatal(second)
 	}
 	bad := stop
 	bad.Reason = "changed payload"
@@ -201,6 +202,32 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	}
 	stale := StopExecutionCommand{Target: target, CommandID: "stale-generation", ExpectedGeneration: first.Generation, Reason: "stale"}
 	if _, err = r.StopExecution(t.Context(), caller, stale); !errors.Is(err, ErrExecutionStartStale) {
+		t.Fatal(err)
+	}
+}
+
+func mustStopExecution(t *testing.T, r Root, caller ExecutionPolicyCaller, command StopExecutionCommand) ExecutionStopReceipt {
+	t.Helper()
+	receipt, err := r.StopExecution(t.Context(), caller, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
+func requireExecutionHeld(t *testing.T, r Root, q ExecutionRequest) {
+	t.Helper()
+	if _, err := r.CurrentCallOrigin(t.Context(), q.Project, q.RunID); !errors.Is(err, ErrExecutionHeld) {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadClaimMaterial(t.Context(), q); !errors.Is(err, ErrExecutionHeld) {
+		t.Fatal(err)
+	}
+	if err := r.ValidateExecutionResources(t.Context(), q, ExecutionResources{}); !errors.Is(err, ErrExecutionHeld) {
+		t.Fatal(err)
+	}
+	authority := ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+	if err := r.WithExecutionClaim(t.Context(), authority, func() error { return nil }); !errors.Is(err, ErrExecutionHeld) {
 		t.Fatal(err)
 	}
 }
