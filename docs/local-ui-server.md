@@ -16,7 +16,20 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 서버는 여전히 IPv4 loopback에만 bind한다. 실제 peer가 loopback인지 확인하고 정확한 Host/Origin, cross-site 거부, Project fence, mutation/admin 권한과 owner CAS 검사를 유지한다. 이 모드는 다른 로컬 프로세스의 접근을 구분하지 않으므로 외부 공개·reverse proxy·SSH 포워딩에 사용하지 않는다. SSH/외부 챗봇의 인증은 별도 후속 설계다. 기본값은 우회 꺼짐이며 JSON 설정이나 HTTP 요청으로 우회를 켤 수 없다.
 
-개인용 `start-theora.bat`은 같은 로컬 인증 우회 모드로 Maestro와 Bridge를 build하고 [정식 감시 경로](supervised-development-runtime.md)로 실행한다. 배치파일과 `.theora/`는 `.gitignore`에 포함한다. 원본 저장소의 `.theora/runtime`에 바이너리, `.theora/config/api-config.json`에 설정, `.theora/data`에 운영 DB를 둔다. 수동 worktree·임시 자료·보존 자료도 각각 `.theora/worktrees`, `.theora/scratch`, `.theora/archive` 아래에서 관리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
+정식 로컬 진입점은 Windows PowerShell 5.1 호환 tracked launcher다. Git과 Go가 `PATH`에 있어야 하며, fresh Theora clone의 루트에서 다음을 실행한다.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1
+```
+
+인자가 없으면 Theora checkout을 자체 프로젝트로 사용한다. 다른 프로젝트를 bootstrap하려면 linked worktree가 아닌 물리적 top-level checkout의 절대 경로와 Project identity를 둘 다 지정한다.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
+  -ProjectRoot 'C:\absolute\project' -Project 'project-identity'
+```
+
+launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born branch를 가리키는 project `HEAD`를 검사하고, 비밀이 없는 `.theora/config/api-config.json`과 별도의 bare `.theora/data/integration.git`를 한 번만 생성해 물리 identity와 full `refs/heads/...`를 pin한다. 바이너리는 `.theora/runtime`, owner DB는 `.theora/data`, Task 자료는 `.theora/worktrees`와 `.theora/scratch`에 두며 필요한 루트는 시작 중 생성한다. 설정이 이미 있으면 일반 시작은 그대로 재사용하지만 setup을 직접 다시 실행하면 중단한다. 설정 없이 target만 남았거나 target identity가 바뀐 경우에도 자동 덮어쓰기·채택·재 pin하지 않으므로, 오류에 표시된 경로를 먼저 점검해 수동 보관하거나 정리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
 
 `cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. `APIConfig.Development`가 있으면 같은 exclusive runtime에서 기존 [개발 세션](development-session.md)을 시작한다. UI에서 일반 등록한 Task는 저장된 역할·모델 설정과 프로젝트 실행 경로를 사용하며, 실행 범위 승인 뒤 구현·구조 검사·독립 검토·통합으로 진행한다. `Development`가 없는 조회·설정 전용 host는 실행하지 않는다. 기존 scope·Run·미정산 effect를 삭제하거나 완료로 바꾸지 않는다.
 
@@ -24,15 +37,18 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 `LocalAPIConfig.Development`는 신뢰된 host가 한 번 설정하는 `ProjectDevelopmentConfig`다. 개발 작업 등록에는 이 설정의 Git 통합 대상이 필요하다. 조회·설정 전용 host처럼 대상이 미설정이면 preview/publish가 Template 오류를 반환하고 Graph를 만들지 않는다.
 
-일반 프로젝트 실행을 fresh data directory에서 처음 열어 현재 Project의 Crew revision이 없으면 Crew owner가 `GitRepository`의 production Role 계약과 현재 기본 Agent/Tool authority를 revision 1로 멱등 초기화한다. provider/model route는 만들지 않으며 사용자가 인증된 catalog에서 역할별로 선택한다. 기존 Crew revision·route·receipt가 있으면 초기화하지 않고 그대로 보존한다.
+일반 프로젝트 실행을 fresh data directory에서 처음 열어 현재 Project의 Crew revision이 없으면 Crew owner가 target `GitRepository`가 아닌 별도의 `RoleContractRepository`에서 production Role 계약을 읽고, 현재 기본 Agent/Tool authority와 함께 revision 1로 멱등 초기화한다. tracked launcher가 생성한 설정에서 이 repository는 Theora checkout이다. provider·account·model·effort·tier나 Role route는 만들지 않으며 사용자가 인증된 catalog에서 역할별로 선택한다. 기존 Crew revision·route·receipt가 있으면 계약 파일을 다시 읽거나 초기화하지 않고 그대로 보존한다.
 
 일반 등록된 Task의 구현·수정·리뷰에는 [토큰 감독과 자동 배분](agent-run-budget.md)이 연결된다. 새 업무는 Crew에 등록한 `budget-conductor`의 계약과 역할 모델 설정이 필요하다. 감독은 최초 필요량과 배정 초과 뒤 잔여량을 평가하고 Flow가 배정 원장을 기록한다. 실행 범위 승인 아래 정상 평가·교정마다 추가 승인을 요청하지 않으며, 별도로 설정한 자원 상한과 계정 quota는 계속 적용한다.
 
 - `GitRepository`: physical source checkout. 연결된 Git worktree가 아닌 원본 checkout을 사용한다.
+- `RoleContractRepository`: fresh Crew에 사용할 Theora production Role 계약의 절대 경로. target repository와 분리하며 target에 `roles/`가 없어도 된다.
 - `WorktreeRoot`, `ScratchRoot`: trusted host가 지정한 allocation/scratch 루트. Bridge는 source checkout과 pinned target을 먼저 검증한 뒤 없는 루트를 멱등 생성하고 실제 physical path를 다시 확인한다. Task별 실제 경로는 Studio가 만들고 Flow가 예약한다.
 - `IntegrationGitTarget`: `studio.PinIntegrationGitTarget`으로 얻어 보존한 pin. `RepositoryRefKey`는 Flow의 내부 repository/ref 식별자, `GitRepository`는 physical bare repository, `BranchRef`는 통합 반영 브랜치다. 같은 경로의 디렉터리가 교체돼 identity가 달라지면 시작을 거부하며 자동으로 다시 pin하지 않는다.
 - `GoExecutable`: 구조 검사에 사용할 절대 Go 실행 파일 경로.
 - 구현·수정 작업의 process 도구는 기본 전체 액세스로 제공하며, 별도 승인이나 유효 기간을 요구하지 않는다.
+
+일반 target은 `roles/` 없이도 bootstrap과 Crew 설정까지 진행할 수 있다. 다만 현재 개발 실행의 mandatory structural gate는 target checkout의 `cmd/structurecheck`를 build하므로, 이 명령이 없는 target은 구현·수정·리뷰 파이프라인을 완료할 수 없다.
 
 Goal/Task ID, 단계별 binding, 역할 prompt, 모델 또는 account ID를 이 설정에 반복 작성하지 않는다. 새 Task의 설명은 일반 입력 폼에서 받고, 역할의 Agent와 현재 모델은 Crew에서 읽는다. 같은 Role의 여러 Agent가 있으면 신규 배정은 Crew의 identity 정렬 순서로 선택하며 기존 업무의 배정은 유지한다. 같은 source/root의 독립 Task는 Studio가 계획하고 Flow가 예약한 별도 Task 영역에서 병렬 구현한다. 실제 Git/process 공유 효과는 각 실행 구간에만 예약하고 target 후보 검사·독립 리뷰·통합은 순차 진행한다. 세부 수명과 미정산 경계는 [운영 개발 세션](development-session.md)을 따른다.
 

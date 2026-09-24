@@ -7,6 +7,16 @@ heartbeat·matching shutdown·exact child Wait·restart backoff가 유지된다.
 
 ## 기동
 
+정식 Windows PowerShell 5.1 진입점은 tracked launcher다. Git과 Go가 `PATH`에 있는 fresh Theora clone의 루트에서 실행하면 자체 checkout을 target으로 setup하고 아래 Maestro 감시 경로를 build·시작한다.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1
+```
+
+다른 물리적 top-level checkout을 target으로 사용하려면 `-ProjectRoot <absolute checkout> -Project <identity>`를 함께 준다. launcher는 `.theora/config/api-config.json`이 없을 때만 setup을 실행해 별도 bare `.theora/data/integration.git`와 pin을 생성한다. 설정은 한 번만 생성하고, setup은 기존 설정·target 잔여·detached 또는 unborn `HEAD`를 덮어쓰거나 자동 복구하지 않고 중단한다. 생성된 `RoleContractRepository`는 target과 별개인 Theora checkout이며 provider·account·model·effort·tier를 선택하지 않는다. 일반 target은 bootstrap할 수 있지만 후속 개발 실행에는 현재 `cmd/structurecheck`가 필요하다.
+
+아래는 설정·data 경로를 이미 관리하는 host의 수동 동등 기동이다.
+
 ```powershell
 go build -o <runtime>/maestro.exe ./cmd/maestro
 go build -o <runtime>/bridge.exe ./cmd/bridge
@@ -59,7 +69,7 @@ WARN은 노란색, ERROR는 빨간색이며 Windows 콘솔의 ANSI 지원을 활
 stderr를 파일이나 pipe로 보내면 전체 JSON 로그를 유지한다. `THEORA_LOG_FORMAT=text`는
 리다이렉트에도 읽기 쉬운 텍스트를, `THEORA_LOG_FORMAT=json`은 터미널에도 JSON을 강제한다.
 PowerShell에서는 `$env:THEORA_LOG_FORMAT='text'`, cmd에서는 `set THEORA_LOG_FORMAT=text`로 설정한다.
-`start-theora.bat`도 이 설정을 따른다.
+tracked `scripts/start-theora.ps1`도 이 설정을 따른다.
 
 ## 종료와 재시작
 

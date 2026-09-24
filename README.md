@@ -103,6 +103,23 @@ B5부터 독립 Task는 각자 worktree에서 실제로 동시에 실행한다. 
 
 구현 순서와 완료 조건은 [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)에서 추적한다. 이 README에는 현재 Task, 완료 개수나 commit을 중복 기록하지 않는다. 과거 bootstrap 실행 근거는 [진행 현황](docs/handoff/STATUS.md)과 연결된 Issue·PR에서 조회한다.
 
+## Windows 로컬 시작
+
+Windows PowerShell 5.1에서 Git과 Go를 `PATH`에 두고, fresh clone 루트에서 다음 명령을 실행한다.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1
+```
+
+인자가 없으면 Theora checkout을 자체 프로젝트로 사용한다. 다른 현재 Git checkout을 초기화하려면 물리적 절대 경로와 Project identity를 둘 다 지정한다.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
+  -ProjectRoot 'C:\absolute\project' -Project 'project-identity'
+```
+
+첫 실행은 비밀이 없는 `.theora/config/api-config.json`과 별도의 bare target `.theora/data/integration.git`를 만들고, runtime·worktree·scratch·data를 `.theora/` 아래에 둔다. 설정은 한 번만 생성하며 기존 설정을 덮어쓰거나 target 잔여를 자동 채택·재 pin하지 않는다. Role 계약은 target과 별개인 Theora checkout에서 읽고 provider·account·model·effort·tier는 자동 선택하지 않는다. 일반 target의 bootstrap과 Crew 설정은 가능하지만, 후속 개발 실행은 현재 target에 `cmd/structurecheck`가 있어야 한다. 자세한 계약은 [로컬 운영 UI 서버](docs/local-ui-server.md)와 [supervised 개발 runtime](docs/supervised-development-runtime.md)을 따른다.
+
 ## 문서
 
 - [문서 안내](docs/README.md)

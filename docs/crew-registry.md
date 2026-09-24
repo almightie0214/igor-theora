@@ -30,10 +30,11 @@ Query와 Resolve는 exact revision/digest를 검증하고 detached 값을 반환
 저장소는 owner가 초기화한다. 기존 자료의 변환이나 소비 0 보정은 지원하지 않는다.
 
 일반 프로젝트 실행은 현재 Project revision이 없을 때만 Crew의 현재 기본 Registry와
-production `roles/<role>/agent.md` 계약을 `initialize-project-crew` command로 발행한다.
+target `GitRepository`와 별개인 신뢰된 `RoleContractRepository`의 production
+`roles/<role>/agent.md` 계약을 `initialize-project-crew` command로 발행한다.
 implementer, reviewer, fixer, maestro-conductor, budget-conductor Agent와 현재 Tool ceiling을
 포함하고 provider/model route는 비워 둔다. 계약 파일이 없거나 유효하지 않으면 기동을 실패시키며,
-기존 revision·route·receipt가 있으면 초기화하거나 덮어쓰지 않는다.
+기존 revision·route·receipt가 있으면 계약 repository를 다시 읽지도, 초기화하거나 덮어쓰지도 않는다.
 
 ## 선택 Role 계약 snapshot
 
