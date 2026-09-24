@@ -47,7 +47,12 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 // resumableClaims projects the same expired owners that Project claim may
 // transfer, without minting a new epoch/token or changing their durable state.
 func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) ([]ExecutionRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id WHERE r.project=? AND r.state='running' AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id) AND NOT EXISTS(SELECT 1 FROM flow_execution_operations operation WHERE operation.project=r.project AND operation.run_id=r.id AND operation.state!='settled') AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
+	rows, err := tx.QueryContext(ctx, `SELECT e.evidence FROM flow_runs r JOIN flow_events e ON e.project=r.project AND e.run_id=r.id
+ WHERE r.project=? AND r.state='running'
+ AND NOT EXISTS(SELECT 1 FROM flow_integration_intents intent WHERE intent.project=r.project AND intent.run_id=r.id
+ AND NOT EXISTS(SELECT 1 FROM flow_integration_settlements settlement WHERE settlement.intent=intent.identity))
+ AND e.sequence=(SELECT MAX(x.sequence) FROM flow_events x WHERE x.project=r.project AND x.run_id=r.id
+ AND json_extract(x.evidence,'$.Request.RunID')=r.id) ORDER BY r.id`, c.Project)
 	if err != nil {
 		return nil, err
 	}

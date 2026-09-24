@@ -177,7 +177,7 @@ func pathContains(parent, child string) bool {
 func loadExecutionResources(ctx context.Context, tx *sql.Tx) ([]ExecutionResources, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT resources,0 FROM flow_execution_resources
 	 UNION ALL SELECT resources,0 FROM flow_development_handoffs WHERE claimed_run IS NULL
-	 UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations WHERE state!='settled'`)
+	 UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)),1 FROM flow_execution_operations o WHERE `+executionOperationLocalHold)
 	if err != nil {
 		return nil, err
 	}

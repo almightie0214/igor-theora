@@ -210,8 +210,8 @@ func validateOperationRecoveryResources(ctx context.Context, tx *sql.Tx, source 
 	q := source.Request
 	rows, err := tx.QueryContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project!=? OR run_id!=?
  UNION ALL SELECT resources FROM flow_development_handoffs WHERE claimed_run IS NULL
- UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)) FROM flow_execution_operations
- WHERE state!='settled' AND (project!=? OR run_id!=? OR operation_id!=?)`, q.Project, q.RunID, q.Project, q.RunID, source.Operation.ID)
+ UNION ALL SELECT json_object('EffectKeys',json_array(effect_key)) FROM flow_execution_operations o
+ WHERE `+executionOperationLocalHold+` AND (project!=? OR run_id!=? OR operation_id!=?)`, q.Project, q.RunID, q.Project, q.RunID, source.Operation.ID)
 	if err != nil {
 		return err
 	}

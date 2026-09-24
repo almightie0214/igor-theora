@@ -41,6 +41,11 @@ func (r Root) ReserveExecutionOperation(ctx context.Context, q ExecutionRequest,
 		if count != 0 {
 			return ErrOperationReplayed
 		}
+		if processExecutionOperationID(id) {
+			if err := validateExecutionProcessAvailable(ctx, tx, q, key); err != nil {
+				return err
+			}
+		}
 		available, err := executionOperationAvailable(ctx, tx, q, key)
 		if err != nil || !available {
 			return err
@@ -80,7 +85,7 @@ func (r Root) ValidateExecutionOperation(ctx context.Context, q ExecutionRequest
 
 func executionOperationAvailable(ctx context.Context, tx *sql.Tx, q ExecutionRequest, key string) (bool, error) {
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations WHERE effect_key=? AND state!='settled'`, key).Scan(&count); err != nil || count != 0 {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations o WHERE o.effect_key=? AND `+executionOperationLocalHold, key).Scan(&count); err != nil || count != 0 {
 		return false, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
@@ -104,6 +109,9 @@ func (r Root) ValidateExecutionOperationAvailable(ctx context.Context, q Executi
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	return r.store.write(ctx, func(tx *sql.Tx) error {
+		if err := r.store.validateCallOrigin(ctx, tx, ReserveCallCommand{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}); err != nil {
+			return err
+		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}

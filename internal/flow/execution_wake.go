@@ -191,7 +191,7 @@ func resumeCrewConfigurationSource(ctx context.Context, tx *sql.Tx, c ExecutionW
 
 func resumeStoppedPreparationSource(ctx context.Context, tx *sql.Tx, c ExecutionWakeCommand, source ExecutionWakeSource, identity string, current *CrewConfigurationStop, requireNoOperations bool, capacity int) error {
 	var pending int
-	query := `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`
+	query := `SELECT count(*) FROM flow_execution_operations o WHERE project=? AND run_id=? AND ` + executionOperationLocalHold
 	if requireNoOperations {
 		query = `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=?`
 	}
