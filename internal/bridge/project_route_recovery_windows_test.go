@@ -46,9 +46,7 @@ func setupMissingRoleRouteTask(t *testing.T, f *sessionFixture) (flow.GoalBundle
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ab", 32), Title: "Recover missing route", Template: "development", Tasks: []GoalDraftTask{{Title: "finish work", Content: "write a source record and publish after review"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "route-recovery-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "fixture"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "route-recovery-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "route-recovery-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
 	return list.Goals[0].Bundle, routes, missing

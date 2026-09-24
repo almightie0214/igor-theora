@@ -92,6 +92,7 @@ type ExecutionBriefing struct {
 	Budget           *studio.ExecutionBudgetObservation `json:",omitempty"`
 	Interruptions    []BriefingInterruption
 	Recovery         BriefingRecovery
+	Control          *flow.ExecutionTargetQuery `json:",omitempty"`
 	Sources          []BriefingSource
 	Revalidation     BriefingRevalidation
 }

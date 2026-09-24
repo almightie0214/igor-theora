@@ -20,7 +20,7 @@ export async function testScopeBrowser(evaluate, command) {
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'A', To: 'B', Kind: 'dependency' }],
       Tasks: ['A', 'B'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
     const target = (Kind, Goal='', Task='') => ({ Kind, Project:'project', Goal, Task });
-    const item = (Target, Action) => ({ Target, Action, Reason: Action === 'start' ? 'scope_required' : 'execution_enabled', Disposition:'accepted', Blockers:[],
+    const item = (Target, Action) => ({ Target, Action, Through:Target.Kind === 'task', Reason: Action === 'start' ? 'scope_required' : 'execution_enabled', Disposition:'accepted', Blockers:[],
       Intent:{ State:Action === 'start' ? 'not_started' : 'started', Generation:generations[Target.Kind] || 0 }, Local:{State:Action === 'stop' ? 'running' : 'idle'}, Recovery:{State:'ready'}, Effects:{State:'unconfirmed'}, Usage:{State:'unconfirmed'} });
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); scopeCalls.push([route, structuredClone(body)]);
@@ -49,6 +49,13 @@ export async function testScopeBrowser(evaluate, command) {
   await waitFor('!!document.querySelector("[data-scope-start]") && !!document.querySelector("[data-scope-pause]")');
   assert.equal(await evaluate('scopeCalls.some(([route])=>route.includes("/start")||route.includes("/stop"))'), false, 'navigation and initial queries never mutate');
 
+  await evaluate('actions.project="stop"');
+  await new Promise(resolve => setTimeout(resolve, 3200));
+  await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
+  await evaluate('actions.project="start"');
+  await new Promise(resolve => setTimeout(resolve, 3200));
+  await waitFor('!!document.querySelector("[data-scope-control=project] [data-scope-start]")');
+
   await evaluate('document.querySelector("[data-scope-control=goal] [data-scope-start]").click()');
   await waitFor('scopeCalls.some(([route])=>route.endsWith("/start"))');
   const goalStart = await evaluate('scopeCalls.find(([route])=>route.endsWith("/start"))[1]');
@@ -62,6 +69,8 @@ export async function testScopeBrowser(evaluate, command) {
   await evaluate('actions.B="stop";window.dispatchEvent(new Event("theora-owner-change"))');
   await waitFor('!!document.querySelector("[data-task=B] [data-scope-stop]")');
   assert.equal(await evaluate('document.querySelectorAll("[data-task=B] [data-scope-stop]").length'), 1, 'one stop action only');
+  await evaluate('document.querySelector("[data-task=B] [data-scope-stop]").focus();window.dispatchEvent(new Event("theora-owner-change"))');
+  await waitFor('document.activeElement?.dataset.scopeStop !== undefined');
   await evaluate('scopeFailure="lost";document.querySelector("[data-task=B] [data-scope-stop]").click()');
   await waitFor('!!document.querySelector("[data-scope-retry]")');
   const original = await evaluate('scopeCalls.filter(([route])=>route.endsWith("/stop")).at(-1)[1]');

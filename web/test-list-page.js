@@ -26,12 +26,6 @@ let observationMode = 'current';
 window.fetch = async (route, options) => {
   const body = JSON.parse(options.body); calls.push([route, body]);
   const goal = fixture.Goals.find(g => g.Bundle.ID === body.Goal);
-  if (route === '/api/flow/scope/preview') return { ok: true, json: async () => ({
-    Decision: { Project: fixture.Project,
-      Required: [{ Ref: { Goal: 'g1', Task: 'C' }, Automatic: true }, ...body.Selection.Endpoints.filter(ref => ref.Task !== 'A').map(Ref => ({ Ref }))],
-      Reused: [{ Ref: { Goal: 'g1', Task: 'A' } }], Endpoints: body.Selection.Endpoints.map(Ref => ({ Ref, Mode: 'until' })),
-    }, Selection: body.Selection, Graphs: [], ScopeRevision: 0, CandidateDigest: Array(32).fill(1), Change: { Kind: 'add' },
-  }) };
   if (route === '/api/flow/tasks/query') return { ok: true, json: async () => structuredClone(fixture) };
   if (route === '/api/flow/runtime/query') return { ok: true, json: async () => ({ Snapshot: { Bundle: goal.Bundle }, Frontier: { Nodes: {} }, Nodes: {} }) };
   if (route === '/api/execution/query') {

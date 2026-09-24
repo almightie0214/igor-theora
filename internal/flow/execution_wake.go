@@ -50,33 +50,51 @@ type executionStartCandidate struct {
 // prepareExecutionStartRecovery runs inside StartExecution after membership is
 // installed and the target's own hold is cleared. Child and ancestor holds are
 // rechecked per source so one blocked branch cannot stall safe siblings.
-func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, capacity int) ([]ExecutionStartSource, error) {
+func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, capacity int) ([]ExecutionStartSource, []ExecutionStartSourceBlocker, error) {
 	candidates, err := executionStartSources(ctx, tx, command.Target.Project, members)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var sources []ExecutionStartSource
+	var blockers []ExecutionStartSourceBlocker
 	for _, candidate := range candidates {
 		held, err := effectiveExecutionHold(ctx, tx, command.Target.Project, candidate.Ref.Goal, candidate.Ref.Task)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if held {
+			blockers = append(blockers, ExecutionStartSourceBlocker{Run: candidate.Source.Run, Reason: "execution_held"})
 			continue
 		}
 		if err = prepareExecutionStartSource(ctx, tx, command, candidate, capacity); err != nil {
-			return nil, err
+			if errors.Is(err, ErrResumeDenied) {
+				blockers = append(blockers, ExecutionStartSourceBlocker{Run: candidate.Source.Run, Reason: candidate.Result.Reason})
+				continue
+			}
+			return nil, nil, err
 		}
 		sources = append(sources, candidate.Source)
 	}
-	return sources, nil
+	return sources, blockers, nil
+}
+
+func attachExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, capacity int, receipt *ExecutionStartReceipt) error {
+	var err error
+	receipt.Sources, receipt.SourceBlockers, err = prepareExecutionStartRecovery(ctx, tx, command, members, capacity)
+	if err != nil || len(receipt.SourceBlockers) == 0 {
+		return err
+	}
+	receipt.Blockers = append(receipt.Blockers, "source_blocked")
+	slices.Sort(receipt.Blockers)
+	receipt.Disposition = StartAcceptedBlocked
+	return nil
 }
 
 func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate, capacity int) error {
 	result := candidate.Result
 	switch result.Reason {
 	case "model_capability_options_unavailable":
-		if !command.ProviderReady {
+		if !command.ProviderReadyRuns[candidate.Source.Run] {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)
@@ -187,7 +205,7 @@ func readExecutionStartSource(ctx context.Context, tx *sql.Tx, project ProjectKe
 		return out, err
 	}
 	ref := ScopeTaskRef{Goal: goal, Task: task}
-	if scope.Revision != out.ScopeRevision || !slices.Contains(scope.Members, ref) || !slices.Contains(out.Members, ref) {
+	if !slices.Contains(scope.Members, ref) || !slices.Contains(out.Members, ref) {
 		return out, sql.ErrNoRows
 	}
 	held, err := effectiveExecutionHold(ctx, tx, project, goal, task)

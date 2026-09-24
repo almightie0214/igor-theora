@@ -13,6 +13,7 @@ const sameTarget = (a, b) => a && b && a.kind === b.kind && taskIdentity(a.goal,
 export function mountScope(shell) {
   let model;
   const mounted = new Set();
+  const pendingFocus = new WeakMap();
   const host = kind => shell.slot(`scope-${kind}`);
 
   function button(label, action, name, primary = false) {
@@ -25,6 +26,10 @@ export function mountScope(shell) {
   }
   function renderControl(root, target, compact = false) {
     if (!root) return;
+    const focused = root.contains(document.activeElement)
+      ? document.activeElement.getAttributeNames().find(name => name.startsWith('data-scope-'))
+      : '';
+    if (focused) pendingFocus.set(root, focused);
     root.replaceChildren();
     root.dataset.scopeControl = target?.kind || '';
     if (!model || !target) return;
@@ -32,10 +37,10 @@ export function mountScope(shell) {
     const controls = element(compact ? 'span' : 'div', undefined, 'target-actions');
     if (state.action === 'start') {
       controls.append(button(state.Intent?.State === 'stopped' ? '재개' : '시작', () => model.start(target), 'scopeStart', true));
-      if (target.kind === 'task') controls.append(button('여기까지 실행', () => model.start(target, 'through_task'), 'scopeThrough'));
     } else if (state.action === 'stop') {
       controls.append(button('정지', () => model.stop(target), 'scopeStop'));
     }
+    if (state.Through) controls.append(button('여기까지 실행', () => model.start(target, 'through_task'), 'scopeThrough'));
     if (target.kind === 'project' && model.freshness === 'current') {
       controls.append(button(model.projection?.Pause?.Paused ? 'Admission 재개' : 'Admission 일시정지', () => model.togglePause(), 'scopePause'));
     }
@@ -47,6 +52,12 @@ export function mountScope(shell) {
       const retry = button('저장 결과 다시 확인', () => model.retry(), 'scopeRetry');
       retry.disabled = model.busy;
       root.append(retry);
+    }
+    const nextFocus = pendingFocus.get(root);
+    const nextControl = nextFocus ? root.querySelector(`[${nextFocus}]`) : null;
+    if (nextControl) {
+      nextControl.focus({ preventScroll: true });
+      pendingFocus.delete(root);
     }
   }
   function render() {

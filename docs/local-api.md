@@ -35,8 +35,6 @@ Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, bro
 | `/api/flow/publish` | `flow.PublishCommand` → `Root.Publish`; 최초 Goal/Task 입력과 교체 모두 동일 command |
 | `/api/flow/bundle/query` | `Goal`, `Revision` → `QueryBundle` |
 | `/api/flow/runtime/query` | `Goal` → `QueryRuntime` |
-| `/api/flow/scope/preview` | `Project`, `Selection` → `PreviewExecutionScope` |
-| `/api/flow/scope/approve` | `Project`, `CommandID`, `Selection`, `ExpectedScopeRevision`, `ExpectedGraphs`, `PreviewDigest` → `ApproveExecutionScope` |
 | `/api/flow/scope/query` | `QueryExecutionScope` |
 | `/api/flow/scope/progress` | `QueryExecutionScopeProgress` |
 | `/api/flow/policy` | `flow.UpdateExecutionPolicyCommand` → `UpdateExecutionPolicy` |

@@ -22,19 +22,23 @@ import (
 // approval. It does not replace the operational Git binary or seed owner facts.
 func TestNativeWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f := newWorkspaceCancelFixture(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	var nativeErr error
 	binding := nativeWorkspaceFailureBinding(t, f, func(ctx context.Context, path string) error {
-		nativeErr = nativeWorkspaceCancelGit(t, ctx, path, cancel)
+		nativeErr = nativeWorkspaceCancelGit(t, ctx, path, func() {
+			q := f.claims[0]
+			caller := flow.ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "fixture"}
+			if _, err := f.rt.root.flow.StopExecution(t.Context(), caller, flow.StopExecutionCommand{Target: flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-native-workspace", Reason: "fixture scoped stop"}); err != nil {
+				t.Fatal(err)
+			}
+		})
 		return fmt.Errorf("native Git BindProcess fault: %w", nativeErr)
 	})
-	first, err := f.rt.agents.DispatchNext(ctx, f.claim("native-cancel-after-workspace"), binding)
+	first, err := f.rt.agents.DispatchNext(t.Context(), f.claim("native-cancel-after-workspace"), binding)
 	if !errors.Is(err, nativeErr) || first.RunID == "" || len(f.claims) != 1 {
 		t.Fatalf("native pre-model failure did not settle: receipt=%+v claims=%d err=%v", first, len(f.claims), err)
 	}
-	if ctx.Err() != context.Canceled || errors.Is(err, context.Canceled) {
-		t.Fatalf("expected canceled parent with only the wrapped native ExitError: context=%v err=%v", ctx.Err(), err)
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("expected only the wrapped native ExitError: %v", err)
 	}
 	original := nativeWorkspaceCancelSource(t, f, first.RunID, "cancelled")
 	workspace := f.workspaces[0]

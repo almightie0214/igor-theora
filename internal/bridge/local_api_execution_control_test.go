@@ -10,7 +10,7 @@ import (
 )
 
 func TestLocalAPIExecutionControlRoutes(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t, true)
 	bundle := harnessBundle()
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: bundle.Project, CommandID: "publish-control", Bundle: bundle})
 
@@ -20,13 +20,18 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	if preview.Target.Kind != flow.TargetGoal || len(preview.Members) != len(bundle.Tasks) {
 		t.Fatal("Goal preview did not freeze every current Task", preview)
 	}
-	start := localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", localExecutionStartCommand{
+	startCommand := localExecutionStartCommand{
 		Project: bundle.Project, Kind: flow.TargetGoal, Goal: bundle.ID, CommandID: "start-goal", Mode: preview.Mode,
 		ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs,
 		PreviewDigest: preview.Digest, Reason: "start current Goal inventory",
-	})
+	}
+	start := localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", startCommand)
 	if start.Target != preview.Target || !reflect.DeepEqual(start.Members, preview.Members) {
 		t.Fatal("start receipt changed the frozen preview", start)
+	}
+	rt.root.crew.Shutdown()
+	if replay := localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", startCommand); !reflect.DeepEqual(replay, start) {
+		t.Fatal("start receipt replay depended on current Crew state", replay, start)
 	}
 
 	stop := localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
@@ -38,7 +43,7 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	if task.Action != "start" || task.Reason != "self_stopped" || task.Intent.State != "stopped" || task.Intent.Generation != stop.Generation {
 		t.Fatal("projection lost owner action or intent", task)
 	}
-	if task.Local.State == "terminated" || task.Effects.State == "settled" || task.Usage.State == "settled" {
+	if task.Local.State == "terminated" || task.Effects.State != "none" || task.Usage.State != "none" {
 		t.Fatal("stop fabricated local termination or effect/usage settlement", task)
 	}
 
@@ -89,4 +94,16 @@ func findExecutionControlTarget(t *testing.T, projection ExecutionControlProject
 	}
 	t.Fatalf("missing target %+v in %+v", target, projection.Targets)
 	return ExecutionTargetControl{}
+}
+
+func localStartTarget(t *testing.T, api *LocalAPI, token string, target flow.ExecutionTarget, id string, mode flow.ExecutionStartMode) flow.ExecutionStartReceipt {
+	t.Helper()
+	preview := localResult[flow.ExecutionStartPreview](t, api, token, "/api/execution/control/preview", localExecutionStartPreview{
+		Project: target.Project, Kind: target.Kind, Goal: target.Goal, Task: target.Task, Mode: mode,
+	})
+	return localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", localExecutionStartCommand{
+		Project: target.Project, Kind: target.Kind, Goal: target.Goal, Task: target.Task, CommandID: id, Mode: preview.Mode,
+		ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs,
+		PreviewDigest: preview.Digest, Reason: "test scoped start",
+	})
 }

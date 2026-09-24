@@ -41,7 +41,8 @@ func assertCancelledWorkspaceProtected(t *testing.T, r Root, source ExecutionOpe
 		r.ConfirmWorkspaceRecovery(t.Context(), WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}),
 	}
 	for i, err := range checks {
-		if !errors.Is(err, ErrResumeDenied) {
+		blocked := errors.Is(err, ErrResumeDenied) || i < 2 && errors.Is(err, ErrExecutionHeld)
+		if !blocked {
 			t.Fatalf("canceled workspace path %d bypassed current Task intent: %v", i, err)
 		}
 	}

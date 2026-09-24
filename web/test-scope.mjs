@@ -9,7 +9,7 @@ const projection = {
   Project: 'p', ScopeRevision: 0, Pause: { Project: 'p', Revision: 0, Paused: false },
   Targets: [
     { Target: { Kind: 'project', Project: 'p' }, Action: 'start', Reason: 'scope_required', Intent: { State: 'not_started' }, Local: { State: 'idle' }, Recovery: { State: 'ready' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
-    { Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'stop', Reason: 'execution_enabled', Intent: { State: 'started', Generation: 0 }, Local: { State: 'running' }, Recovery: { State: 'running' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
+    { Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'stop', Through: true, Reason: 'execution_enabled', Intent: { State: 'started', Generation: 0 }, Local: { State: 'running' }, Recovery: { State: 'running' }, Effects: { State: 'unconfirmed' }, Usage: { State: 'unconfirmed' } },
   ],
 };
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).action, 'stop');
@@ -33,6 +33,8 @@ await model.start({ kind: 'project' });
 assert.deepEqual(calls.slice(1, 3).map(([route]) => route), ['/api/execution/control/preview', '/api/execution/control/start']);
 assert.equal(calls[2][1].CommandID, 'command-1');
 assert.deepEqual(calls[2][1].PreviewDigest, Array(32).fill(1));
+await model.start({ kind: 'task', goal: 'g', task: 'A' }, 'through_task');
+assert.equal(calls.filter(([route]) => route.endsWith('/start')).at(-1)[1].Mode, 'through_task');
 
 failure = 'lost';
 await model.stop({ kind: 'task', goal: 'g', task: 'A' });

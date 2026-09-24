@@ -60,7 +60,9 @@ export class ScopeController {
   }
 
   async start(target, mode = 'exact') {
-    if (this.locked || this.freshness !== 'current' || this.owner(target)?.Action !== 'start') return;
+    const owner = this.owner(target);
+    const allowed = mode === 'through_task' ? owner?.Through : owner?.Action === 'start';
+    if (this.locked || this.freshness !== 'current' || !allowed) return;
     this.initiator = copy(target);
     this.busy = true;
     this.changed();

@@ -38,14 +38,13 @@ func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
 	if err != nil || len(bundle.Tasks) != 2 {
 		t.Fatalf("owner publish: %+v %v", bundle, err)
 	}
-	preview := localResult[flow.ExecutionScopePreview](t, api, token, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}})
-	approve := localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}
-	scope := localResult[flow.ExecutionScopeReceipt](t, api, token, "/api/flow/scope/approve", approve)
-	if scope.Revision != 1 {
-		t.Fatal(scope)
+	start := localStartTarget(t, api, token, flow.ExecutionTarget{Kind: flow.TargetProject, Project: "project"}, "scope", flow.StartExact)
+	if start.ScopeRevision != 1 {
+		t.Fatal(start)
 	}
-	approve.CommandID = "stale-scope"
-	if w := localRequest(t, api, token, "/api/flow/scope/approve", approve); w.Code != 409 {
+	preview := localResult[flow.ExecutionStartPreview](t, api, token, "/api/execution/control/preview", localExecutionStartPreview{Project: "project", Kind: flow.TargetProject})
+	stale := localExecutionStartCommand{Project: "project", Kind: flow.TargetProject, CommandID: "stale-scope", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration, ExpectedScopeRevision: preview.ScopeRevision + 1, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "stale"}
+	if w := localRequest(t, api, token, "/api/execution/control/start", stale); w.Code != 409 {
 		t.Fatalf("stale scope: %d", w.Code)
 	}
 	policy := flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "operator budget"}

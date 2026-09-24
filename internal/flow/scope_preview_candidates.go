@@ -26,7 +26,7 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 	for _, task := range p.Decision.Required {
 		members[task.Ref] = true
 	}
-	executionHolds, err := loadProjectExecutionHolds(ctx, tx, request.Project)
+	executionHolds, err := loadActiveExecutionHolds(ctx, tx, request.Project)
 	if err != nil {
 		return err
 	}

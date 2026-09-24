@@ -139,6 +139,13 @@ func validateExecutionOperationRecovery(ctx context.Context, tx *sql.Tx, source 
 	if err := validateResourceCoverage(q.Resources, wanted); err != nil {
 		return err
 	}
+	held, err := effectiveExecutionHold(ctx, tx, q.Project, q.Goal, q.Task)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrExecutionHeld
+	}
 	if err := validateOperationRecoveryAdmission(ctx, tx, q); err != nil {
 		return err
 	}

@@ -203,6 +203,10 @@ func assertWorkerOwnerBriefing(t *testing.T, runtime *agentRuntime, run flow.Exe
 	if json.Unmarshal(raw, &envelope) != nil || envelope.NodeRun != run.RunID || envelope.AgentRun != manifest.ID || envelope.ExecutionAuthority || !strings.Contains(string(envelope.Evidence), `"Run":"`+run.RunID+`"`) {
 		t.Fatal("worker briefing missing or unfenced", string(raw))
 	}
+	var briefing ExecutionBriefing
+	if json.Unmarshal(envelope.Evidence, &briefing) != nil || briefing.Control == nil || briefing.Control.Target.Goal != run.Goal || briefing.Control.Target.Task != run.Task {
+		t.Fatal("worker briefing missing scoped control context", string(envelope.Evidence))
+	}
 }
 
 func assertBriefingReopen(t *testing.T, api *LocalAPI, rt *bridgeRuntime, before ExecutionBriefing, run flow.ExecutionRequest) {

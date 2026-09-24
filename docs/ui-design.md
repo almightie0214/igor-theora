@@ -56,7 +56,7 @@ Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Ta
 
 Goal 시작은 마지막 Task를 추정하지 않는다. Task `시작/재개`는 그 Task만 승인하며, 별도 `여기까지 실행`이 미완료 선행 closure를 preview한다. 완료된 Task를 다시 실행하지 않는다.
 
-`실행`은 `/api/flow/scope/preview`의 owner 판정을 먼저 읽고 같은 selection, scope/Graph revision과 digest를 `/api/flow/scope/approve`에 제출한다. replacement preview가 미완료 Task를 제외하면 제외 대상을 initiating control 곁에 표시하고 두 번째 명시 확인을 요구한다. 요청 중에는 initiating target과 selection을 고정하고 모든 compact start control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
+`시작/재개`와 `여기까지 실행`은 `/api/execution/control/preview`의 target inventory, hold generation, scope/Graph revision과 digest를 `/api/execution/control/start`에 그대로 제출한다. 시작은 기존 membership을 제거하지 않는다. 요청 중에는 initiating target과 mode를 고정하고 compact mutation control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
 
 owner projection이 `stop`을 허용한 대상은 하나의 `중지`를 표시한다. self hold가 있으면 `시작/재개`, 상위 hold·stale·unknown·unauthorized·command pending이면 mutation을 숨기고 이유를 표시한다. Project admission pause는 별도 control이며 stop으로 재사용하지 않는다. `중지됨 · 이전 효과/usage 미확정`과 local 종료 확인 필요를 동시에 표시할 수 있다.
 

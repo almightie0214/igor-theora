@@ -47,7 +47,7 @@ func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope 
 // resumableClaims projects the same expired owners that Project claim may
 // transfer, without minting a new epoch/token or changing their durable state.
 func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) ([]ExecutionRequest, error) {
-	holds, err := loadProjectExecutionHolds(ctx, tx, c.Project)
+	holds, err := loadActiveExecutionHolds(ctx, tx, c.Project)
 	if err != nil {
 		return nil, err
 	}

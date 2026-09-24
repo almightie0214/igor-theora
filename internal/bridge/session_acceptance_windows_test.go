@@ -221,10 +221,8 @@ func (f *sessionFixture) start(t *testing.T) {
 	}
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "session-publish", Bundle: f.bundle}, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "session-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "local fixture"}, nil)
-	selection := flow.ExecutionScopeSelection{Mode: flow.ScopeThroughTasks, Endpoints: []flow.ScopeTaskRef{{Goal: "goal", Task: "B"}, {Goal: "goal", Task: "C"}, {Goal: "goal", Task: "D"}}}
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: selection}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "session-scope", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "session-scope")
+	startSessionExecution(t, f.server, command)
 }
 
 func TestSessionProductionRefill(t *testing.T) {

@@ -74,7 +74,7 @@ func TestLocalAPIRejectsMalformedAndUnsafeRoutes(t *testing.T) {
 		{"trailing", "POST", "/api/flow/control", "application/json", `{"Project":"project"} {}`, 400},
 		{"invalid-utf8", "POST", "/api/flow/control", "application/json", "{\"Project\":\"project\",\"Reason\":\"\xff\"}", 400},
 		{"caller-forgery", "POST", "/api/flow/control", "application/json", `{"Project":"project","Operator":true}`, 400},
-		{"client-resources", "POST", "/api/flow/scope/preview", "application/json", `{"Project":"project","Resources":{}}`, 400},
+		{"client-resources", "POST", "/api/execution/control/preview", "application/json", `{"Project":"project","Kind":"project","Resources":{}}`, 400},
 		{"query-token", "POST", "/api/flow/control?token=secret", "application/json", `{"Project":"project"}`, 404},
 		{"direct-success", "POST", "/api/flow/settle", "application/json", `{"Project":"project"}`, 404},
 		{"claim", "POST", "/api/flow/claim", "application/json", `{"Project":"project"}`, 404},

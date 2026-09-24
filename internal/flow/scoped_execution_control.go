@@ -103,12 +103,17 @@ type StartExecutionCommand struct {
 	PreviewDigest          [32]byte
 	Reason                 string
 	CurrentCrew            *CrewConfigurationStop `json:"-"`
-	ProviderReady          bool                   `json:"-"`
+	ProviderReadyRuns      map[string]bool        `json:"-"`
 }
 
 type ExecutionStartSource struct {
 	Run          string
 	ResultDigest [32]byte
+}
+
+type ExecutionStartSourceBlocker struct {
+	Run    string
+	Reason string
 }
 
 type ExecutionStartReceipt struct {
@@ -123,6 +128,7 @@ type ExecutionStartReceipt struct {
 	Added          []ScopeTaskRef
 	StoppedRuns    []string
 	Sources        []ExecutionStartSource
+	SourceBlockers []ExecutionStartSourceBlocker
 	Disposition    string
 	Blockers       []string
 	Principal      string
@@ -209,28 +215,13 @@ func (r Root) PreviewExecutionStart(ctx context.Context, caller ExecutionPolicyC
 }
 
 func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, command StartExecutionCommand) (out ExecutionStartReceipt, err error) {
-	request, err := normalizeStartRequest(ExecutionStartPreviewRequest{Target: command.Target, Mode: command.Mode})
+	request, command, digest, err := prepareStartExecutionCommand(caller, command)
 	if err != nil {
 		return out, err
-	}
-	command.Target, command.Mode = request.Target, request.Mode
-	command.ExpectedGraphs = sortValues(command.ExpectedGraphs)
-	if err = caller.validate(command.Target.Project); err != nil {
-		return out, err
-	}
-	if err = validateCommandIdentity(command.Target.Project, command.CommandID); err != nil {
-		return out, err
-	}
-	if blank(command.Reason) || !utf8.ValidString(command.Reason) {
-		return out, invalid(InvalidPolicy, "execution_start.reason", "operator reason required")
 	}
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
 	}
-	digest := commandDigest("start_execution", struct {
-		Principal string
-		Command   StartExecutionCommand
-	}{caller.Principal, command})
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
@@ -272,8 +263,7 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		if err = clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration); err != nil {
 			return err
 		}
-		out.Sources, err = prepareExecutionStartRecovery(ctx, tx, command, all, r.store.runtime.policy.Capacity)
-		if err != nil {
+		if err = attachExecutionStartRecovery(ctx, tx, command, preview.Members, r.store.runtime.policy.Capacity, &out); err != nil {
 			return err
 		}
 		if err = persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out); err != nil {
@@ -289,6 +279,29 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 		return ExecutionStartReceipt{}, err
 	}
 	return out, nil
+}
+
+func prepareStartExecutionCommand(caller ExecutionPolicyCaller, command StartExecutionCommand) (ExecutionStartPreviewRequest, StartExecutionCommand, [32]byte, error) {
+	request, err := normalizeStartRequest(ExecutionStartPreviewRequest{Target: command.Target, Mode: command.Mode})
+	if err != nil {
+		return request, command, [32]byte{}, err
+	}
+	command.Target, command.Mode = request.Target, request.Mode
+	command.ExpectedGraphs = sortValues(command.ExpectedGraphs)
+	if err = caller.validate(command.Target.Project); err != nil {
+		return request, command, [32]byte{}, err
+	}
+	if err = validateCommandIdentity(command.Target.Project, command.CommandID); err != nil {
+		return request, command, [32]byte{}, err
+	}
+	if blank(command.Reason) || !utf8.ValidString(command.Reason) {
+		return request, command, [32]byte{}, invalid(InvalidPolicy, "execution_start.reason", "operator reason required")
+	}
+	digest := commandDigest("start_execution", struct {
+		Principal string
+		Command   StartExecutionCommand
+	}{caller.Principal, command})
+	return request, command, digest, nil
 }
 
 func executionStartPreviewMatches(preview ExecutionStartPreview, command StartExecutionCommand) bool {
@@ -327,6 +340,10 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 			return err
 		}
 		if found {
+			current, loadErr := loadExecutionHold(ctx, tx, command.Target)
+			if loadErr != nil || !current.Active || current.Generation != out.Generation {
+				return loadErr
+			}
 			dispatches, err = loadExecutionTargetDispatches(ctx, tx, command.Target)
 			return err
 		}
@@ -383,6 +400,18 @@ func (r Root) QueryExecutionTarget(ctx context.Context, caller ExecutionPolicyCa
 	if err = caller.validate(target.Project); err != nil {
 		return out, err
 	}
+	return r.queryExecutionTarget(ctx, target)
+}
+
+func (r Root) QueryExecutionTargetEvidence(ctx context.Context, target ExecutionTarget) (out ExecutionTargetQuery, err error) {
+	target, err = target.canonical()
+	if err != nil {
+		return out, err
+	}
+	return r.queryExecutionTarget(ctx, target)
+}
+
+func (r Root) queryExecutionTarget(ctx context.Context, target ExecutionTarget) (out ExecutionTargetQuery, err error) {
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
 	}

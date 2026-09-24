@@ -160,12 +160,12 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 		t.Fatal("current policy differs from the originally saved UI receipt")
 	}
 	scope := decodeAcceptance[struct {
-		Command localScopeApproval
-		Receipt flow.ExecutionScopeReceipt
+		Command localExecutionStartCommand
+		Receipt flow.ExecutionStartReceipt
 	}](t, records["scope"])
-	got := localResult[flow.ExecutionScopeReceipt](t, api, token, "/api/flow/scope/approve", scope.Command)
+	got := localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", scope.Command)
 	current := localResult[flow.ExecutionScopeReceipt](t, api, token, "/api/flow/scope/query", localQuery{Project: "project"})
-	if !reflect.DeepEqual(scope.Receipt, got) || !reflect.DeepEqual(got, current) {
+	if !reflect.DeepEqual(scope.Receipt, got) || !reflect.DeepEqual(got.Members, current.Members) {
 		t.Fatal("UI scope receipt differs from replay/current scope")
 	}
 }

@@ -44,7 +44,19 @@ func decodeExecutionHold(target ExecutionTarget, active bool, raw []byte) (Execu
 }
 
 func loadProjectExecutionHolds(ctx context.Context, tx *sql.Tx, project ProjectKey) (map[ExecutionTarget]ExecutionStopReceipt, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT kind,goal_id,task_id,active,stop_receipt FROM flow_execution_holds WHERE project=?`, project)
+	return loadExecutionHolds(ctx, tx, project, false)
+}
+
+func loadActiveExecutionHolds(ctx context.Context, tx *sql.Tx, project ProjectKey) (map[ExecutionTarget]ExecutionStopReceipt, error) {
+	return loadExecutionHolds(ctx, tx, project, true)
+}
+
+func loadExecutionHolds(ctx context.Context, tx *sql.Tx, project ProjectKey, activeOnly bool) (map[ExecutionTarget]ExecutionStopReceipt, error) {
+	query := `SELECT kind,goal_id,task_id,active,stop_receipt FROM flow_execution_holds WHERE project=?`
+	if activeOnly {
+		query += ` AND active=1`
+	}
+	rows, err := tx.QueryContext(ctx, query, project)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +137,7 @@ func effectiveExecutionHold(ctx context.Context, tx *sql.Tx, project ProjectKey,
 }
 
 func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, ready []NodeDecision) ([]NodeDecision, int, error) {
-	holds, err := loadProjectExecutionHolds(ctx, tx, project)
+	holds, err := loadActiveExecutionHolds(ctx, tx, project)
 	if err != nil {
 		return nil, 0, err
 	}

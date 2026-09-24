@@ -227,6 +227,13 @@ func (r Root) ValidateWorkspaceRecovery(ctx context.Context, source WorkspaceRec
 		if err := validateResourceCoverage(source.Request.Resources, wanted); err != nil {
 			return err
 		}
+		held, err := effectiveExecutionHold(ctx, tx, source.Request.Project, source.Request.Goal, source.Request.Task)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrExecutionHeld
+		}
 		if err := validateOperationRecoveryAdmission(ctx, tx, source.Request); err != nil {
 			return err
 		}

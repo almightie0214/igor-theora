@@ -17,10 +17,7 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "triage-publish", Bundle: f.bundle}, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "triage-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "triage-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "triage-scope"))
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		var observation sessionObservation

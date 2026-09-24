@@ -259,9 +259,7 @@ BEGIN SELECT RAISE(ABORT,'publication stopped after intent before Git'); END`); 
 	}
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("91", 32), Title: "Unrelated work", Template: "development", Tasks: []GoalDraftTask{{Title: "independent", Content: "write another independent source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "include-independent", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "include-independent"))
 	var tasks flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &tasks)
 	var other flow.GoalBundle

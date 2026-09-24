@@ -156,6 +156,39 @@ func TestScopedExecutionNestedHoldsAndIndependentCandidate(t *testing.T) {
 	}
 }
 
+func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
+	r, bundle, caller := scopedControlFixture(t)
+	other := otherScopeGoal().Bundle
+	if _, err := r.Publish(t.Context(), PublishCommand{Project: bundle.Project, CommandID: "publish-parked-sibling", Bundle: other}); err != nil {
+		t.Fatal(err)
+	}
+	request := ScopePreviewRequest{Project: bundle.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
+	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "approve-parked-sibling")); err != nil {
+		t.Fatal(err)
+	}
+	var parked ExecutionRequest
+	for i := range 2 {
+		claim, err := r.ClaimProject(t.Context(), ProjectClaimCommand{Project: bundle.Project, CommandID: "sibling-claim-" + string(rune('0'+i))})
+		if err != nil || claim.Request == nil {
+			t.Fatal(claim, err)
+		}
+		if claim.Request.Goal == other.ID {
+			parked = *claim.Request
+			settleProviderRefusal(t, r, parked)
+		}
+	}
+	if parked.RunID == "" {
+		t.Fatal("fixture did not claim independent sibling")
+	}
+	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: "d"}, StartExact)
+	command := startCommand(preview, "start-only-d")
+	command.ProviderReadyRuns = map[string]bool{parked.RunID: true}
+	start, err := r.StartExecution(t.Context(), caller, command)
+	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
+		t.Fatal("exact Task start resumed approved sibling", start, err)
+	}
+}
+
 func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 	r, b, caller := scopedControlFixture(t)
 	approveClaimFixture(t, r, b.Project)
@@ -266,6 +299,31 @@ func TestScopedExecutionStopClaimRace(t *testing.T) {
 		if err != nil || after.Request != nil || after.Reason != "execution_held" {
 			t.Fatal(after, err)
 		}
+	}
+}
+
+func TestScopedExecutionStopReplayDoesNotCancelRestartedAuthority(t *testing.T) {
+	r, b, caller := scopedControlFixture(t)
+	approveClaimFixture(t, r, b.Project)
+	claim, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim-before-stop"})
+	if err != nil || claim.Request == nil {
+		t.Fatal(claim, err)
+	}
+	q := *claim.Request
+	var events []ExecutionStopEvent
+	unsubscribe := r.ObserveExecutionStops(func(event ExecutionStopEvent) { events = append(events, event) })
+	defer unsubscribe()
+	command := StopExecutionCommand{Target: ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task}, CommandID: "stop-before-restart", Reason: "operator stop"}
+	mustStopExecution(t, r, caller, command)
+	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, command.Target, StartExact), "restart-after-stop")
+	r.store.runtime.deadlines[q.RunID] = r.store.runtime.policy.Now()
+	restarted, err := r.Claim(t.Context(), ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "restart-claim"})
+	if err != nil || restarted.Request == nil || restarted.Request.RunID != q.RunID || restarted.Request.ClaimToken == q.ClaimToken {
+		t.Fatal(restarted, err)
+	}
+	mustStopExecution(t, r, caller, command)
+	if len(events) != 2 || len(events[0].Dispatches) != 1 || len(events[1].Dispatches) != 0 {
+		t.Fatal("historical stop replay targeted restarted authority", events)
 	}
 }
 

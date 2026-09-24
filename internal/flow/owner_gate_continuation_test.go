@@ -274,14 +274,14 @@ func TestOwnerGateContinuationRejectsStaleOrUnverifiedProof(t *testing.T) {
 	}
 }
 
-func TestExecutionWakeScopeReplacementInvalidatesStoppedIntent(t *testing.T) {
+func TestExecutionStartSurvivesUnrelatedScopeRevision(t *testing.T) {
 	r, q, c := ownerGateFixture(t, true, false)
 	c.StartCommand = requestOwnerStart(t, r, q, "before-scope-change").CommandID
 	request := ScopePreviewRequest{Project: q.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
 	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "replace-current-scope")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
-		t.Fatal("previous observed scope authorized a new Gate", err)
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
+		t.Fatal("unrelated scope revision revoked current Task start", err)
 	}
 }
