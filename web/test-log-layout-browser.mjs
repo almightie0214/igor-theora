@@ -56,7 +56,6 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelector(".detail-area").getBoundingClientRect().width'),1000);
   await evaluate('const s=document.createElement("span");s.className="sr-only";s.style.top="1600px";s.tabIndex=-1;document.querySelector(".app-shell").append(s);s.scrollIntoView();s.remove()');
   assert.equal(await evaluate('document.querySelector(".app-shell").scrollTop'),0,'focus must not scroll the clipped shell');
-  await evaluate('document.querySelector(".app-shell").requestFullscreen=()=>Promise.reject(Error("fixture"));document.querySelector("[data-fullscreen]").click()');await frame();
   assert.equal(await evaluate('document.documentElement.scrollHeight<=innerHeight'),true);
   await evaluate('document.documentElement.dataset.theme="graphite";document.querySelector(".log-tool summary").click();document.querySelector(".progress-log").scrollTop=400');await frame();
   const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});

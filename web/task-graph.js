@@ -1,5 +1,5 @@
 import { recoveryStore } from './recovery-store.js';
-import { taskIdentity, graphLayout, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
+import { taskIdentity, graphLayout, predecessorTasks, taskStatus, lifecycleLabel, taskProgress } from './task-graph-model.js';
 import { graphViewport } from './graph-viewport.js';
 import { mountRunDetail } from './run-detail.js';
 import { icon } from './lucide.js';
@@ -20,13 +20,19 @@ let canvasIdentity = 0;
 
 // Shares Task identities between list and Graph. Navigation reads owner state;
 // opening a Task never publishes, previews or approves execution.
-export function taskGraphView(shell, root, queryEvidence, selectTask = () => {}) {
+export function taskGraphView(shell, root, queryEvidence, mountScope = () => {}) {
   let disposeDetail = () => {};
   let detailIdentity;
+  let expandedGoal;
   let recovery;
   function persist() { try { recovery?.write({ active }); } catch {} }
   const viewportStates = new Map();
   let viewports = [];
+  function viewNodes(selector) {
+    const nodes = new Set(root.querySelectorAll(selector));
+    for (const viewport of viewports) for (const node of viewport.root.querySelectorAll(selector)) nodes.add(node);
+    return [...nodes];
+  }
   let snapshot, active, statusGeneration = 0;
   const observations = new Map();
 	const status = (goal, task) => {
@@ -54,7 +60,7 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
     }
   }
   function paintStatuses() {
-    for (const label of [...root.querySelectorAll('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
+    for (const label of [...viewNodes('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === label.dataset.goal);
       if (goal) {
         const value = status(goal, label.dataset.taskStatus);
@@ -69,7 +75,7 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
         }
       }
     }
-    for (const row of root.querySelectorAll('.task-row')) paintProgress(row);
+    for (const row of viewNodes('.task-row')) paintProgress(row);
     paintEdges();
     if (active) paintRecovery();
   }
@@ -124,10 +130,13 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
   }
 
   function updateSelection() {
-    for (const viewport of viewports) viewport.updateSelection();
-    for (const button of root.querySelectorAll('[data-task]')) {
+    const activeGoal = snapshot?.Goals.find(item => item.Bundle.ID === active?.goal);
+    const predecessors = activeGoal ? predecessorTasks(activeGoal.Bundle, active?.task) : new Set();
+    for (const button of viewNodes('[data-task]')) {
       const current = button.dataset.goal === active?.goal && button.dataset.task === active?.task;
+      const predecessor = button.dataset.goal === active?.goal && predecessors.has(button.dataset.task);
       button.dataset.selectedTask = String(current);
+      button.dataset.taskPredecessor = String(predecessor);
       const control = button.querySelector('[data-task-detail]');
       if (current) control.setAttribute('aria-current', 'true'); else control.removeAttribute('aria-current');
     }
@@ -135,11 +144,13 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
   }
 
   function paintEdges() {
-    for (const canvas of root.querySelectorAll('[data-task-canvas]')) {
+    for (const canvas of viewNodes('[data-task-canvas]')) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
+      const predecessors = goal.Bundle.ID === active?.goal ? predecessorTasks(goal.Bundle, active?.task) : new Set();
       for (const line of canvas.querySelectorAll('.task-edge')) {
         line.dataset.completed = String(status(goal, line.dataset.from).state === 'succeeded' && status(goal, line.dataset.to).state === 'succeeded');
+        line.dataset.selectedPath = String(predecessors.has(line.dataset.from) && (predecessors.has(line.dataset.to) || line.dataset.to === active?.task));
       }
     }
   }
@@ -152,9 +163,7 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
     const heading = element('h3', undefined, 'task-detail-title');
     heading.id = 'selected-task-heading'; heading.tabIndex = -1;
     heading.append(element('span', task.Key, 'task-detail-key'), element('span', task.Objective));
-    const actions = element('div'); actions.dataset.slot = 'scope-task';
-    container.replaceChildren(heading, actions);
-    selectTask(goal.Bundle.ID, task.ID);
+    container.replaceChildren(heading);
     if (queryEvidence) disposeDetail = mountRunDetail(container, goal, task, observe);
     else container.append(element('p', task.Description || '등록된 설계서가 없습니다.'));
     paintRecovery();
@@ -179,6 +188,10 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
     node.dataset.task = task.ID;
     node.dataset.goal = goal.Bundle.ID;
     node.dataset.identity = taskIdentity(goal.Bundle.ID, task.ID);
+    const actions = element('div', undefined, 'task-start-control');
+    mountScope(actions, { kind: 'task', goal: goal.Bundle.ID, task: task.ID });
+    const row = node.querySelector('.task-row-main');
+    if (row) row.append(actions); else node.append(actions);
     const value = status(goal, task.ID);
     node.dataset.state = value.state || 'unknown';
     node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');
@@ -198,7 +211,6 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
         if (!event.repeat) body.click();
       });
       body.addEventListener('click', () => {
-        for (const viewport of viewports) viewport.capturePosition();
         active = { goal: goal.Bundle.ID, task: task.ID }; persist();
         updateSelection();
         void detail(goal, task);
@@ -245,11 +257,8 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
     }
     const identity = taskIdentity(goal.Bundle.Project, goal.Bundle.ID);
     if (!viewportStates.has(identity)) viewportStates.set(identity, { zoom: 1, left: 0, top: 0 });
-    const viewport = graphViewport(svg, viewportStates.get(identity), canvas => {
-      const nodes = [...canvas.querySelectorAll('[data-task]')];
-      const node = nodes.find(node => node.dataset.goal === active?.goal && node.dataset.task === active?.task);
-      return node;
-    });
+    const viewport = graphViewport(svg, viewportStates.get(identity), (viewportRoot, button) => shell.expandGraph(viewportRoot, button));
+    viewport.root.dataset.goal = goal.Bundle.ID;
     // Text wraps with the actual browser font. Re-route when owner status or
     // scope labels change card height, preserving the user's viewport state.
     const resize = new ResizeObserver(() => {
@@ -282,23 +291,19 @@ export function taskGraphView(shell, root, queryEvidence, selectTask = () => {})
       try { active = recovery.read()?.active; } catch {}
       updateSelection();
     },
-    selectGoal(goal) {
-      if (!active || active.goal === goal) return;
-      disposeDetail();
-      disposeDetail = () => {};
-      detailIdentity = undefined;
-      active = undefined;
-      selectTask();
-      persist();
-      shell.slot('detail').replaceChildren();
-      shell.closeDetail(false);
-      updateSelection();
-    },
     beforeRender() {
+      expandedGoal = shell.expandedGraph();
       for (const viewport of viewports) viewport.dispose();
       viewports = [];
     },
-    afterRender() { for (const viewport of viewports) viewport.restore(); },
+    afterRender() {
+      for (const viewport of viewports) viewport.restore();
+      if (!expandedGoal) return;
+      const viewport = viewports.find(item => item.root.dataset.goal === expandedGoal);
+      if (viewport) shell.replaceGraph(viewport.root, viewport.root.querySelector('[data-graph-expand]'));
+      else shell.closeGraph(false);
+      expandedGoal = undefined;
+    },
     replace(next) {
       const previousGoal = snapshot?.Goals.find(g => g.Bundle.ID === active?.goal);
       const previousTask = previousGoal?.Bundle.Tasks.find(t => t.ID === active?.task);

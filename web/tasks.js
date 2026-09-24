@@ -39,9 +39,8 @@ export function mountTasks(shell) {
       <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
       <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
     </div>
-    <div class="goal-filter-row"><label class="sr-only" for="task-goal-filter">표시할 목표</label><select id="task-goal-filter"></select><p data-list-status role="status">목록 조회 전</p><div data-slot="scope-goal"></div></div>
+    <p class="list-status-row" data-list-status role="status">목록 조회 전</p>
     <div data-goals></div>`;
-  root.querySelector('.boardtools').append(shell.fullscreenControl);
   const find = selector => root.querySelector(selector);
   find('[data-technical-import]').addEventListener('click', () => {
     find('.connection-panel').open = false;
@@ -58,20 +57,7 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
-  let goalFilter = '';
   const scope = mountScope(shell);
-  function filterGoal(id) {
-    const sidebarFocused = document.activeElement?.closest('.goal-nav');
-    goalFilter = id;
-    find('#task-goal-filter').value = id;
-    graph.selectGoal(id);
-    scope.selectGoal(id);
-    shell.setOverview(model?.snapshot, id);
-    renderList();
-    if (sidebarFocused) document.querySelector('.goal-nav[aria-pressed="true"]')?.focus({ preventScroll: true });
-  }
-  shell.onGoalSelect(filterGoal);
-  find('#task-goal-filter').addEventListener('change', event => filterGoal(event.target.value));
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
@@ -89,7 +75,7 @@ export function mountTasks(shell) {
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  const graph = taskGraphView(shell, root, (route, body) => api(route, body), (goal, task) => scope.selectTask(goal, task));
+  const graph = taskGraphView(shell, root, (route, body) => api(route, body), (host, target) => scope.mount(host, target));
   async function refreshWorkspace() {
     if (!model) return 'disconnected';
     const previous = model.snapshot;
@@ -107,7 +93,7 @@ export function mountTasks(shell) {
   });
   function savePosition() {
     if (!recovery) return;
-    try { recovery.write({ goalFilter, search:find('#task-search').value, collapsed:[...collapsed], raw:find('#task-draft').value }); }
+    try { recovery.write({ search:find('#task-search').value, collapsed:[...collapsed], raw:find('#task-draft').value }); }
     catch { find('[data-connect-status]').textContent = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
   }
   function renderList() {
@@ -134,7 +120,6 @@ export function mountTasks(shell) {
     let count = 0;
     for (const goal of model.snapshot.Goals) {
       const b = goal.Bundle;
-      if (goalFilter && goalFilter !== b.ID) continue;
       const tasks = matches(b) ? b.Tasks : b.Tasks.filter(matches);
       if (!matches(b) && !tasks.length) continue;
       count++;
@@ -150,11 +135,15 @@ export function mountTasks(shell) {
       const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
       const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = mode === 'list' ? `${tasks.length}` : `${lifecycleLabel(goal.State)} · 작업 ${tasks.length}/${b.Tasks.length}개`;
       if (mode === 'list') meta.setAttribute('aria-label', `${tasks.length}/${b.Tasks.length} Task`);
-      summary.append(title, meta);
+      const actions = document.createElement('span'); actions.className = 'goal-start-control';
+      const finalTask = b.Tasks.at(-1);
+      if (finalTask) scope.mount(actions, { kind: 'goal', goal: b.ID, task: finalTask.ID });
+      summary.append(title, meta, actions);
       group.append(summary);
       group.append(mode === 'graph' ? graph.graph(goal, tasks) : taskList.render(goal, tasks));
       container.append(group);
     }
+    scope.render();
     graph.updateSelection();
     graph.afterRender();
     if (focusIdentity) {
@@ -185,14 +174,7 @@ export function mountTasks(shell) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
       execution.snapshot(snapshot);
-      const picker = find('#task-goal-filter');
-      picker.replaceChildren();
-      for (const goal of snapshot?.Goals || []) picker.append(new Option(goal.Bundle.Objective, goal.Bundle.ID));
-      if (![...picker.options].some(option => option.value === goalFilter)) goalFilter = snapshot?.Goals[0]?.Bundle.ID || '';
-      picker.value = goalFilter;
-      graph.selectGoal(goalFilter);
-      scope.selectGoal(goalFilter);
-      shell.setOverview(snapshot, goalFilter); graph.replace(snapshot); renderList();
+      shell.setOverview(snapshot); graph.replace(snapshot); renderList();
     }
   }
   async function connect(project, bearer) {
@@ -206,7 +188,7 @@ export function mountTasks(shell) {
     api = createAPI(bearer);
     if (!model) {
       recovery = recoveryStore('workspace', project);
-      try { const saved = recovery.read(); if (saved) { goalFilter = saved.goalFilter || ''; find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
+      try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
       graph.restore(project);
     }
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);

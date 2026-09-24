@@ -8,11 +8,11 @@
 
 아이콘은 직접 제작하지 않고 Lucide의 무료 SVG를 `lucide.js`에 원형 그대로 bundle했다. 고정 upstream revision과 출처는 해당 파일 상단, ISC/MIT 고지는 `LUCIDE-LICENSE.txt`에 보존한다. 런타임에 CDN·외부 폰트·아이콘 서버 요청은 없다.
 
-기본 보기는 첫 Goal을 선택한 Task Graph다. Sidebar Goal과 작업 영역의 Goal 선택기는 같은 선택 Goal을 공유하고 Graph/list는 그 Goal의 Task만 표시한다. 검색, Goal 이동, 보기 전환과 Task 열기는 read-only다. 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수는 자동 갱신한 마지막 Flow 목록 snapshot에서만 파생한다. 카드·상세 lifecycle도 같은 snapshot을 사용하며 execution projection은 중단·복구 근거만 보강한다. active는 provider 호출 중이라는 뜻이 아니다. 조회 전에는 수치를 `—`, 갱신 실패 시에는 기존 snapshot과 freshness 경고를 표시한다.
+기본 보기는 작업 공간의 모든 Goal을 펼친 Task Graph다. Goal은 각각 접고 펼칠 수 있고 sticky summary가 현재 Goal을 표시한다. 검색, Goal disclosure, 보기 전환과 Task 열기는 read-only다. 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수는 자동 갱신한 마지막 Flow 목록 snapshot에서만 파생한다. 카드·상세 lifecycle도 같은 snapshot을 사용하며 execution projection은 중단·복구 근거만 보강한다. active는 provider 호출 중이라는 뜻이 아니다. 조회 전에는 수치를 `—`, 갱신 실패 시에는 기존 snapshot과 freshness 경고를 표시한다.
 
-상단의 프로젝트 연결·새 Goal은 별도의 연결 양식·PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project·선택 Goal·선택 Task에는 각 대상 곁의 compact 실행 control을 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel과 pause/drain control은 일반 작업 공간에 mount하지 않는다. 전체화면 버튼은 Task toolbar에 있다.
+상단의 프로젝트 연결·새 Goal은 별도의 연결 양식·PublishCommand draft 영역을 펼치고 입력으로 focus를 이동한다. 연결 성공 시 연결 양식을 접으며 draft나 pending 원본은 화면 이동으로 제거하지 않는다. Project control은 topbar에, Goal·Task compact 실행 control은 각 workspace 행에 둔다. 큰 scope bar, endpoint checkbox/draft, 승인 evidence/resource panel과 pause/drain control은 일반 작업 공간에 mount하지 않는다. 전체 화면은 각 Graph toolbar에서 앱 내부 overlay를 연다.
 
-`shell.setOverview(snapshot, filter)`는 수치와 Goal 탐색 projection만 표시하며, `onGoalSelect(callback)`은 Task view의 선택 Goal에 연결한다. Shell은 선택·실행 command를 생성하지 않는다. `test-workspace-browser.mjs`가 선택 Goal 탐색, Graph/list와 Task 복구, endpoint-free DOM, read-only navigation, stale/focus와 320px 접근을 검증한다.
+`shell.setOverview(snapshot)`은 Project/Goal/Task 수치만 표시한다. Shell은 Goal 목록, Task 선택이나 실행 command를 생성하지 않는다. `test-workspace-browser.mjs`가 전체 Goal disclosure, sticky summary, Graph/list와 Task 복구, endpoint-free DOM, read-only navigation, stale/focus와 320px 접근을 검증한다.
 
 `test-layout-browser.mjs`는 설정 메뉴의 단일 패널 표시·draft 보존·모바일 레이아웃을 검사하고 각 화면 PNG를 남긴다. 선택적으로 `THEORA_UI_REFERENCE`에 사용자 HTML의 절대 경로를 주면 테스트 서버에서만 reference를 열어 동일한 1920×946 viewport의 일반 설정 카드 위치·크기를 비교한다. Reference HTML은 제품 자산으로 embed하지 않는다. `test-activity-browser.mjs`는 새 읽기 화면의 owner identity·안전한 문자열·늦은 Goal 응답 거부와 mutation 부재를 확인한다.
 
@@ -26,7 +26,7 @@
 
 `main.js`의 `mountShell(root)` 반환값을 소비해 owner view를 연결한다.
 
-- `slot(name)`: `scope-project`, `tasks`, `detail`, `history`, `role-settings`, `project-settings`, `global-settings`, `rotation-settings` 등의 stable DOM container. Goal과 Task control은 Task view 안의 `scope-goal`, `scope-task` slot을 사용한다. 화면 이동은 container를 재생성하지 않는다.
+- `slot(name)`: `scope-project`, `tasks`, `detail`, `history`, `role-settings`, `project-settings`, `global-settings`, `rotation-settings` 등의 stable DOM container. Goal과 Task control은 Task view가 각 행에 mount한다. 화면 이동은 container를 재생성하지 않는다.
 - `setProject(identity)`: 현재 Project 표시만 변경한다. HTML로 해석하지 않는다.
 - `navigate('work' | 'history' | 'settings')`: 해당 영역을 보이고 제목으로 focus를 이동한다. scope/selection/Run을 변경하지 않는다.
 - `openDetail(trigger)` / `closeDetail()`: 상세 표시와 focus 복귀만 소유한다. 실제 선택은 Task view가 소유한다. 좁은 화면은 작업 영역 위의 비모달 상세로 전환한다. 닫기 버튼과 상세 내부 Escape를 제공하고 owner dialog/popover의 Escape는 가로채지 않는다.
@@ -47,29 +47,29 @@
 - 목록은 `POST /api/flow/tasks/query`에 `{"Project":"<current-project>"}`를 보내 [`flow.QueryTaskList`](../internal/flow/task_list.go)의 `TaskListProjection{Project, Goals}`를 읽는다. 각 Goal은 `Bundle`, `State`, `Tasks`(Task ID→lifecycle state)를 포함한다. 현재 정의·상태는 하나의 read-only owner transaction에서 읽으며 등록 직후에도 새 snapshot으로 교체한다. UI에만 존재하는 목록 정본이나 실행 scheduler는 없다.
 - 조회 실패 시 기존 목록은 `이전 목록 · 갱신 필요`로 남긴다. 새로고침·같은 Project 인증 갱신·화면 전환은 draft, 검색과 접기를 보존한다. 다른 Project로 바꾸려면 새 화면을 사용한다. 검색과 접기는 API mutation·active scope를 바꾸지 않는다. 실행 preview는 아래 별도 scope view 경계이며 과거 Run은 아래 상세 view에서 조회한다.
 
-## 선택 Goal의 Task Graph와 목록
+## 작업 공간 Goal·Task Graph와 목록
 
-[`task-graph.js`](task-graph.js)의 `taskGraphView`와 [`task-list.js`](task-list.js)는 동일한 목록 snapshot에서 선택 Goal의 `Bundle.Tasks`/`Bundle.Edges`만 렌더링한다. 내부 Execution Graph Node는 Task dependency Graph에 섞지 않는다. Task 본문 버튼의 클릭/Enter/Space는 선택과 상세 열기만 수행하며 preview나 approve를 호출하지 않는다. Goal 이동으로 다른 Goal의 Task 상세는 닫지만 view mode와 Task별 tab/log 복구 상태는 유지한다. endpoint checkbox, 다중 선택 draft와 관계 강조 DOM은 없다.
+[`tasks.js`](tasks.js)는 sidebar Goal 목록과 dropdown 없이 모든 Goal을 native `details`로 렌더링한다. 여러 Goal을 함께 펼칠 수 있고 sticky summary가 현재 Goal을 표시한다. [`task-graph.js`](task-graph.js)의 `taskGraphView`와 [`task-list.js`](task-list.js)는 각 Goal의 `Bundle.Tasks`/`Bundle.Edges`를 렌더링하며 내부 Execution Graph Node는 섞지 않는다. Task 본문 버튼의 클릭/Enter/Space는 선택과 상세 열기만 수행하고, 선택 Task와 `predecessorTasks`가 찾은 직접·간접 선행 Task를 서로 다른 강도로 표시한다. 선택은 preview나 approve를 호출하지 않는다.
 
-[`task-graph-model.js`](task-graph-model.js)의 `relations`는 Task Edge의 전이 선행/후속과 같은 Goal 안에서 서로 도달하지 않는 병렬 관계만 계산한다. 열은 배리어가 아니고 관계는 ready/admission 권한이 아니다. Arrow와 Edge kind 텍스트는 실제 Task dependency이며 resource 대기나 내부 stage를 가짜 Edge로 추가하지 않는다. `graphLayout`은 인접 열 사이의 연결을 카드 사이에 두고, 열을 건너뛰는 Edge는 카드 위의 개별 통로로 우회한다. 같은 Task로 들어오는 화살표는 서로 다른 연결 위치를 사용한다. SVG 위치 속성을 사용하므로 inline style을 허용하지 않는 기존 CSP도 유지한다.
+[`task-graph-model.js`](task-graph-model.js)의 `predecessorTasks`는 역방향 transitive dependency를 계산한다. Task view는 선택 강조에, scope presentation은 같은 endpoint의 미완료 선행 Task가 있는지 판정하는 데 사용한다. 실제 closure·순서·ready/admission은 계속 Flow preview가 소유한다. Arrow와 Edge kind 텍스트는 실제 Task dependency이며 resource 대기나 내부 stage를 가짜 Edge로 추가하지 않는다. `graphLayout`은 인접 열 사이의 연결을 카드 사이에 두고, 열을 건너뛰는 Edge는 카드 위의 개별 통로로 우회한다. 같은 Task로 들어오는 화살표는 서로 다른 연결 위치를 사용한다.
 
 상세는 `POST /api/flow/runtime/query`의 [`flow.RuntimeQuery`](../internal/flow/query.go)를 읽는다. Goal/Project/Graph revision을 대조하고 이전 선택의 늦은 응답을 무시한다. Frontier/Node evidence의 reason code, 현재 NodeRun·slot 상태만 표시하고 조회 실패·revision 불일치는 미확인으로 남긴다. `capacity_wait`/`resource_wait`와 `integration_wait`는 별도 이유로 표시한다. 이 query는 trusted physical resource의 전체 가용성이나 계정별 호출 대기를 확정하지 않으며 현재 시작 후보도 UI가 계산하지 않는다. Source overlap 분석 필드가 없으므로 위험은 **미보고**다. 같은 source path 수정 예정은 통합 충돌 위험이지 물리 자원 잠금이나 dependency가 아니다.
 
 ## Graph viewport와 전체화면
 
-[`graph-viewport.js`](graph-viewport.js)의 `graphViewport`는 렌더링된 SVG node/edge의 `getBBox()`와 여백으로 `viewBox`·canvas 크기를 계산한다. Task 수 상한이나 자동 축소는 없다. Goal별 두 축 scroll 영역과 확대/축소, 100%, 명시적 전체 맞춤, 선택 Task로 이동을 제공한다. 선택 이동은 현재 상세 기준의 선택 Task를 우선하며, 없으면 해당 Goal의 첫 선택 Task로 이동한다. 필터로 숨긴 선택은 변경하지 않으며 이동 버튼만 비활성화한다.
+[`graph-viewport.js`](graph-viewport.js)의 `graphViewport`는 렌더링된 SVG node/edge의 `getBBox()`와 여백으로 `viewBox`·canvas 크기를 계산한다. Task 수 상한이나 자동 축소는 없다. 내부 scroll은 숨기고 빈 배경 pointer drag로 pan하며 wheel은 pointer 위치를 기준으로 확대·축소한다. Control은 축소, 확대, 100%, 전체 맞춤, 전체 화면 다섯 개다.
 
-`taskGraphView`의 `beforeRender`/`afterRender`는 DOM 교체 전 위치를 저장하고 새 Graph에 복구한다. Project/Goal identity별 zoom/scroll은 view의 메모리에만 보존하며 목록 전환, 접기, owner refresh와 상세 변경으로 초기화하지 않는다. 숨겨진 viewport는 위치를 덮어쓰지 않고 `ResizeObserver`로 다시 보일 때 복구한다. Canvas가 작아지거나 화면이 넓어지면 가능한 scroll 범위로 제한한다. 상세 focus 복귀에는 `preventScroll`을 사용해 offscreen 종료점으로 Graph를 강제 이동하지 않는다. 상세를 열 때는 제목에 focus를 준 뒤 `scrollIntoView`로 제목과 focus outline을 표시한다. 제목은 Graph의 형제 영역이므로 바깥 페이지/fullscreen 컨테이너만 이동한다. 브라우저 회귀는 320px/1440px에서 아래쪽 Goal의 키보드 선택 후 제목 가시성·focus와 Graph 내부 좌표/zoom 보존을 일반 화면과 fullscreen에서 함께 검사한다.
+`taskGraphView`의 `beforeRender`/`afterRender`는 Project/Goal identity별 pan/zoom을 view 메모리에 보존한다. 목록 전환, 접기, owner refresh, 상세 변경과 overlay 왕복으로 초기화하지 않는다. `ResizeObserver`는 card 높이와 viewport 크기가 바뀌면 실제 bounds를 다시 적용한다. 상세 focus 복귀에는 `preventScroll`을 사용한다.
 
-[`graph-fullscreen.js`](graph-fullscreen.js)의 `mountGraphFullscreen`은 `.app-shell`에 native fullscreen을 요청한다. 거부·미지원이면 넓은 앱 레이아웃과 fallback 안내를 유지한다. Sidebar·장식 제목만 숨기고 scope·Graph·상세 DOM은 유지한다. 복귀 버튼/Esc와 native `fullscreenchange`로 돌아가며 열린 modal/popover의 Esc는 먼저 owner/native handler가 처리한다. 상세 닫기는 전체화면과 독립적이다. 어느 viewport 조작도 scope/Run command, browser storage 또는 새 실행을 만들지 않는다.
+[`graph-fullscreen.js`](graph-fullscreen.js)의 `mountGraphFullscreen`은 선택한 live viewport DOM을 앱 내부 modal overlay로 옮기고 닫을 때 원래 위치로 돌려놓는다. Native Fullscreen API는 호출하지 않는다. 닫기/`Esc`는 opener focus를 복구하고 열린 modal의 `Esc`는 먼저 해당 modal이 처리한다. 어느 viewport 조작도 scope/Run command, browser storage 또는 새 실행을 만들지 않는다.
 
-Graph/list의 선택 callback은 [`scope.js`](scope.js)에 선택 Task identity만 전달해 compact Task control을 배치한다. 선택 자체는 API를 호출하지 않는다. Task 진척은 아래의 현재 Graph/revision reader가 소유한다.
+Graph/list의 선택은 상세와 dependency 강조만 갱신한다. 각 Goal·Task compact control은 [`scope.js`](scope.js)의 같은 controller에 target을 직접 mount하며 선택 자체는 API를 호출하지 않는다. Task 진척은 아래의 현재 Graph/revision reader가 소유한다.
 
 ## 대상별 실행 시작과 정지 placeholder
 
-`mountScope(shell)`은 Project·선택 Goal·선택 Task의 세 위치에 하나의 `ScopeController`를 공유한다. waiting/pending 대상에는 `실행`, active 대상에는 handler 없는 disabled `정지`와 `긴급정지`, 그 밖에는 owner-backed 상태 안내만 표시한다. Project/Goal은 descendant 상태를 집계하고 Task는 자신만 판정한다. stale/unknown/unauthorized/pending 상태에서는 mutation control을 표시하지 않는다.
+`mountScope(shell)`은 Project와 모든 Goal·Task control에 하나의 `ScopeController`를 공유한다. waiting/pending 대상에는 `실행`, active 대상에는 handler 없는 disabled `정지`와 `긴급정지`를 표시한다. Goal·Task control은 hover/focus에서 드러나며 stale/unknown/unauthorized/pending 상태에서는 mutation control을 표시하지 않는다.
 
-- `실행`은 target을 Project `{Mode:"project"}`, Goal `{Mode:"goals", Goals:[Goal]}`, Task `{Mode:"through_tasks", Endpoints:[{Goal,Task}]}`로 고정하고 `/api/flow/scope/preview`를 호출한다. [`scope-model.js`](scope-model.js)의 `ScopeController`는 owner `Decision`, `Selection`, `Graphs`, `ScopeRevision`, `CandidateDigest`, `Change`를 소비하며 closure나 claim 후보를 재계산하지 않는다.
+- `실행`은 target을 Project `{Mode:"project"}` 또는 Task `{Mode:"through_tasks", Endpoints:[{Goal,Task}]}`로 고정한다. Goal control은 `Bundle.Tasks`의 마지막 Task를 같은 Task endpoint로 전달하므로 Goal 실행과 마지막 Task 실행이 동일하다. [`scope-model.js`](scope-model.js)의 `ScopeController`는 `/api/flow/scope/preview`의 owner `Decision`, `Selection`, `Graphs`, `ScopeRevision`, `CandidateDigest`, `Change`를 소비하며 dependency closure·순서·claim 후보를 재계산하지 않는다.
 - Add preview는 같은 action 안에서 승인하고, replacement가 미완료 Task를 제거하면 initiating control 곁에 대상을 표시한 뒤 두 번째 명시 확인을 요구한다. `/api/flow/scope/approve`에는 exact selection, expected scope/Graph revision, digest와 새 `CommandID`를 전달한다. `accepted`는 일치하는 owner receipt이며 Run 시작·예약·성공을 뜻하지 않는다.
 - `/api/flow/scope/query`, `/api/flow/control/query`, `/api/flow/scope/progress`는 각자 owner snapshot이다. scope revision이 엇갈리면 current 상태로 합치지 않고 재조회를 요구한다. 이전 snapshot은 stale로 남고 mutation control을 비활성화한다. 승인 membership과 receipt, scope 완료와 Goal lifecycle/전체·제외 잔여량을 구분한다. Control query의 범위 밖 Run·quarantined slot도 drain 목록에 보존한다.
 - `/api/flow/control`의 pause/resume endpoint와 owner contract는 backend에 남지만 일반 작업 공간은 이를 mount하지 않고 stop 의미로 재사용하지 않는다. active target의 placeholder는 `#380에서 정지 명령을 연결할 예정입니다.`라고 설명하며 클릭 요청을 만들지 않는다. #380이 command·receipt·settlement를 정의하기 전에는 enabled stop을 주장하지 않는다.
@@ -164,7 +164,7 @@ $env:LOG_PRESENTATION_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_PRE
 $env:LOG_LAYOUT_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_LAYOUT_ONLY
 ```
 
-`WORKSPACE_ONLY`는 Project → selected Goal → Task Graph/list, state recovery, endpoint-free read-only navigation과 320px을 검사한다. `GRAPH_ONLY`는 Task dependency Graph와 no-mutation selection을, `SCOPE_UX_ONLY`는 exact Project/Goal/Task start, replacement confirmation, replay lock과 request 없는 disabled stop placeholder를 검사한다. `RUN_READER_ONLY`는 current Graph/revision, compact stage와 round navigation, 하나의 full log, follow/unread, late-insert anchor와 expansion을 검사한다. `LOG_PRESENTATION_ONLY`와 `LOG_LAYOUT_ONLY`는 safe Markdown, speaker/role/stage/round grouping, Tool action/target/result, 오류, sticky context와 narrow layout을 검사한다. 필요하면 `RUN_UI_ONLY=1`로 이 reader/presentation slice를 함께 실행할 수 있다.
+`WORKSPACE_ONLY`는 Project의 모든 Goal disclosure와 sticky 제목, Graph/list state recovery, endpoint-free read-only navigation과 320px을 검사한다. `GRAPH_ONLY`는 Task dependency Graph와 no-mutation selection을, `SCOPE_UX_ONLY`는 exact Project/Goal/Task start, replacement confirmation, replay lock과 request 없는 disabled stop placeholder를 검사한다. `RUN_READER_ONLY`는 current Graph/revision, compact stage와 round navigation, 하나의 full log, follow/unread, late-insert anchor와 expansion을 검사한다. `LOG_PRESENTATION_ONLY`와 `LOG_LAYOUT_ONLY`는 safe Markdown, speaker/role/stage/round grouping, Tool action/target/result, 오류, sticky context와 narrow layout을 검사한다. 필요하면 `RUN_UI_ONLY=1`로 이 reader/presentation slice를 함께 실행할 수 있다.
 
 기존 execution wake/resume UI test는 현재 Task reader 회귀면이 아니다. Reader는 해당 control이 없음을 `test-run-browser.mjs`에서 확인하며, backend execution-control endpoint와 owner contract는 별도 Flow/Bridge 검증에 남는다. Focused browser fixture는 실제 backend 전체 실행 acceptance나 full suite 성공을 대신하지 않는다.
 
@@ -174,7 +174,7 @@ $env:LOG_LAYOUT_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_LAYOUT_ON
 
 설정은 저장 중/저장됨/수정 중/충돌/결과 확인 필요를 구분한다. 전송 전 미확정 요청 보관에 실패하면 전송을 막는다. 새로고침 중이던 요청은 미확정으로 복원하고, 결과 다시 확인으로 동일 payload와 identity를 사용한다. 조회 snapshot만으로 저장됨을 표시하지 않는다. 실행 권한은 원래 Approval 내용으로 owner receipt를 대조하며 만료·회수 상태는 현재 owner query로 표시한다. 이전 미승인 preview는 복원하지 않고 이전 승인 기간을 갱신하지 않는다.
 
-실행·계정 선택 정책과 역할 초안은 기준 revision을 보존한다. 충돌 화면은 최신 값과 내 입력을 함께 보여주며 다시 적용은 초안의 기준만 바꾸고 자동 저장하지 않는다. 역할에서는 편집한 모델 선택만 최신 역할에 적용하여 현재 추가 요구사항을 유지한다. 화면/설정 탭·검색·선택 Goal·Graph/list mode·선택 Task·Task tab·log scroll/follow/expansion과 접힘 상태도 대상 identity별로 복원하며 owner 데이터를 다시 읽기 전 실행 권한으로 사용하지 않는다. 다른 프로젝트 이동은 초안을 보관한 후 새 문서에서 재인증하여 이전 응답과 화면을 격리한다.
+실행·계정 선택 정책과 역할 초안은 기준 revision을 보존한다. 충돌 화면은 최신 값과 내 입력을 함께 보여주며 다시 적용은 초안의 기준만 바꾸고 자동 저장하지 않는다. 역할에서는 편집한 모델 선택만 최신 역할에 적용하여 현재 추가 요구사항을 유지한다. 화면/설정 탭·검색·Goal disclosure·Graph/list mode·선택 Task·Task tab·log scroll/follow/expansion과 접힘 상태도 대상 identity별로 복원하며 owner 데이터를 다시 읽기 전 실행 권한으로 사용하지 않는다. 다른 프로젝트 이동은 초안을 보관한 후 새 문서에서 재인증하여 이전 응답과 화면을 격리한다.
 
 `test-recovery.mjs`와 `test-recovery-browser.mjs`는 응답 유실→재인증/새로고침→같은 결과 확인, 충돌 비교/명시 재적용, 저장소 실패, 프로젝트·Lane 격리와 OAuth 제외를 검증한다. `TestUIRecoveryAcceptance`는 실제 Bridge·Flow 저장 후 응답 유실, 페이지 새로고침, 만료 인증 재시도와 재인증을 거쳐 동일 receipt와 단일 정책 revision을 검증한다.
 

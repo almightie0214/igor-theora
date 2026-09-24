@@ -1,7 +1,8 @@
 // Viewport state is presentation-only and lives in the owning Task view, not
 // browser storage. SVG dimensions/viewBox keep the strict style CSP unchanged.
-export function graphViewport(svg, state, selectedTask) {
+export function graphViewport(svg, state, expand) {
   const root = document.createElement('div');
+  root.className = 'graph-viewport';
   const toolbar = document.createElement('div');
   toolbar.className = 'graph-toolbar';
   toolbar.setAttribute('role', 'group');
@@ -10,26 +11,14 @@ export function graphViewport(svg, state, selectedTask) {
   scroll.className = 'task-graph-scroll';
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Task Graph · 두 축 스크롤');
+  scroll.setAttribute('aria-label', 'Task Graph · 배경을 드래그해 이동하고 휠로 확대·축소');
   scroll.append(svg);
   root.append(toolbar, scroll);
   const level = document.createElement('output');
   level.dataset.zoomLevel = '';
   level.setAttribute('aria-label', 'Graph 확대 비율');
-  let bounds, restoredPosition;
+  let bounds, drag;
   function visible() { return scroll.isConnected && scroll.clientWidth > 0 && scroll.clientHeight > 0; }
-  function save() {
-    if (!visible()) return;
-    // Browser clamping during a temporary smaller projection is not user input.
-    // Keep the requested position so a later owner status can restore it.
-    if (restoredPosition?.left === scroll.scrollLeft && restoredPosition?.top === scroll.scrollTop) return;
-    rememberPosition();
-  }
-  function rememberPosition() {
-    state.left = scroll.scrollLeft;
-    state.top = scroll.scrollTop;
-    restoredPosition = undefined;
-  }
   function restore() {
     if (!visible()) return;
     if (!bounds) {
@@ -45,19 +34,17 @@ export function graphViewport(svg, state, selectedTask) {
     }
     svg.setAttribute('width', bounds.width * state.zoom);
     svg.setAttribute('height', bounds.height * state.zoom);
+    svg.style.transform = `translate(${state.left}px, ${state.top}px)`;
     level.textContent = `${Math.round(state.zoom * 100)}%`;
-    scroll.scrollTo(state.left, state.top);
-    restoredPosition = { left: scroll.scrollLeft, top: scroll.scrollTop };
   }
-  function zoom(next, fit = false) {
+  function zoom(next, x = scroll.clientWidth / 2, y = scroll.clientHeight / 2) {
     if (!visible()) return;
     restore();
     const ratio = next / state.zoom;
-    state.left = fit ? 0 : (scroll.scrollLeft + scroll.clientWidth / 2) * ratio - scroll.clientWidth / 2;
-    state.top = fit ? 0 : (scroll.scrollTop + scroll.clientHeight / 2) * ratio - scroll.clientHeight / 2;
+    state.left = x - (x - state.left) * ratio;
+    state.top = y - (y - state.top) * ratio;
     state.zoom = next;
     restore();
-    rememberPosition();
   }
   function control(name, label, action) {
     const button = document.createElement('button');
@@ -74,25 +61,44 @@ export function graphViewport(svg, state, selectedTask) {
   control('zoomReset', '100%', () => zoom(1));
   control('zoomFit', '전체 맞춤', () => {
     restore();
-    if (bounds) zoom(Math.min(scroll.clientWidth / bounds.width, scroll.clientHeight / bounds.height), true);
+    if (!bounds) return;
+    state.zoom = Math.min(scroll.clientWidth / bounds.width, scroll.clientHeight / bounds.height);
+    state.left = (scroll.clientWidth - bounds.width * state.zoom) / 2;
+    state.top = (scroll.clientHeight - bounds.height * state.zoom) / 2;
+    restore();
   });
-  const move = control('zoomSelection', '선택 Task로 이동', () => {
-    const task = selectedTask(svg);
-    if (!task || !visible()) return;
-    const card = task.getBoundingClientRect(), viewport = scroll.getBoundingClientRect();
-    scroll.scrollBy(card.left + card.width / 2 - viewport.left - scroll.clientWidth / 2,
-      card.top + card.height / 2 - viewport.top - scroll.clientHeight / 2);
-    rememberPosition();
-    task.querySelector('[data-task-detail]').focus({ preventScroll: true });
+  const expanded = control('graphExpand', '전체 화면', () => expand(root, expanded));
+  scroll.addEventListener('wheel', event => {
+    if (!event.deltaY) return;
+    event.preventDefault();
+    const rect = scroll.getBoundingClientRect();
+    zoom(Math.max(0.1, Math.min(3, state.zoom * (event.deltaY < 0 ? 1.1 : 0.9))), event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  scroll.addEventListener('pointerdown', event => {
+    if (drag || event.button !== 0 || event.target.closest('foreignObject, button')) return;
+    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: state.left, top: state.top };
+    scroll.setPointerCapture(event.pointerId);
+    scroll.dataset.dragging = 'true';
   });
-  scroll.addEventListener('scroll', save);
+  scroll.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.pointerId || !scroll.hasPointerCapture(event.pointerId)) return;
+    state.left = drag.left + event.clientX - drag.x;
+    state.top = drag.top + event.clientY - drag.y;
+    restore();
+  });
+  const endDrag = event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (scroll.hasPointerCapture(event.pointerId)) scroll.releasePointerCapture(event.pointerId);
+    drag = undefined;
+    delete scroll.dataset.dragging;
+  };
+  scroll.addEventListener('pointerup', endDrag);
+  scroll.addEventListener('pointercancel', endDrag);
   const observer = new ResizeObserver(restore);
   observer.observe(scroll);
   return {
     root, restore,
-    capturePosition() { if (visible()) rememberPosition(); },
     remeasure() { bounds = undefined; restore(); },
-    updateSelection() { move.disabled = !selectedTask(svg); },
-    dispose() { save(); observer.disconnect(); },
+    dispose() { observer.disconnect(); },
   };
 }

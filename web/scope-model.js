@@ -1,4 +1,5 @@
 import { recoverCommand } from './recovery-store.js';
+import { predecessorTasks } from './task-graph-model.js';
 const copy = value => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameSelection = (a, b) => a?.Mode === b?.Mode && (a.Mode === 'project' || (a.Mode === 'goals'
@@ -8,12 +9,14 @@ const revision = value => Number.isSafeInteger(value) && value >= 0;
 export const refLabel = ref => `${ref.Goal} / ${ref.Task}`;
 export function scopeSelection(target) {
   if (target.kind === 'project') return { Mode: 'project' };
-  if (target.kind === 'goal') return { Mode: 'goals', Goals: [target.goal] };
   return { Mode: 'through_tasks', Endpoints: [{ Goal: target.goal, Task: target.task }] };
 }
 function targetTasks(snapshot, target) {
   const goals = target.kind === 'project' ? snapshot?.Goals || [] : (snapshot?.Goals || []).filter(goal => goal.Bundle.ID === target.goal);
-  return goals.flatMap(goal => goal.Bundle.Tasks.filter(task => target.kind !== 'task' || task.ID === target.task).map(task => ({ state: goal.Tasks?.[task.ID], goal: goal.Bundle.ID, task: task.ID })));
+  return goals.flatMap(goal => {
+    const targets = target.task ? predecessorTasks(goal.Bundle, target.task).add(target.task) : null;
+    return goal.Bundle.Tasks.filter(task => !targets || targets.has(task.ID)).map(task => ({ state: goal.Tasks?.[task.ID], goal: goal.Bundle.ID, task: task.ID }));
+  });
 }
 export function scopeTargetState(snapshot, target, controller, targetFreshness = 'current') {
   const reason = controller?.command?.reason || '';
