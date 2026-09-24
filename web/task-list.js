@@ -69,8 +69,7 @@ export function taskListView(graph, mountScope = () => {}) {
     const title = element('strong', goal.Bundle.Objective, 'goal-title');
     const meta = element('span', `${graphMode ? `${lifecycleLabel(goal.State)} · ` : ''}Task ${tasks.length}/${goal.Bundle.Tasks.length}`, 'goal-meta');
     const actions = element('span', undefined, 'goal-start-control');
-    const finalTask = goal.Bundle.Tasks.at(-1);
-    if (finalTask) mountScope(actions, { kind: 'goal', goal: goal.Bundle.ID, task: finalTask.ID });
+    if (goal.Bundle.Tasks.length) mountScope(actions, { kind: 'goal', goal: goal.Bundle.ID });
     heading.append(glyph, title, meta, actions);
     section.append(heading);
     if (graphMode) {

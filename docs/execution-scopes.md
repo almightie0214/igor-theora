@@ -10,21 +10,26 @@ Flow가 실행 범위의 정본, preview 계산, 승인 receipt, scope revision�
 
 초기에는 Project별 활성 실행 범위를 하나의 versioned record로 표시한다. 이것은 전역 단일 active Task를 뜻하지 않는다. 그 범위 안의 여러 Goal/Task/NodeRun을 기존 Flow capacity와 자원 예약에 따라 병렬 실행한다. 범위 밖에서 이미 실행 중인 Run과 미정산 effect도 숨기지 않는다.
 
-## 2. 세 가지 선택 방식
+## 2. 시작 대상과 두 가지 Task 의미
 
-| 선택 | 최초 승인 시 계산할 대상 |
+| 선택 | 시작 receipt에 고정할 대상 |
 | --- | --- |
 | 현재 Project 전체 | 현재 Project의 등록·승인된 Goal에 속한 미완료 Task |
-| 선택한 Goal | 선택한 하나 이상의 Goal에 속한 미완료 Task |
+| 선택한 Goal | 선택한 Goal의 현재 미완료 Task 전체 |
+| 선택한 Task | 그 Task 하나. 미완료 선행은 대기 이유로 표시 |
 | 선택한 Task까지 | 하나 이상의 종료점과, 그 완료에 필요한 미완료 선행 Task의 합집합 |
 
 전체는 모든 Project나 이후 생길 작업을 뜻하지 않는다. Draft, canceled/superseded 작업과 승인 후 새로 등록된 Goal/Task를 자동 추가하지 않는다. Park, pause, budget exhaustion과 권한 제한은 범위 선택만으로 해제되지 않는다.
 
 검색·Goal 접기·상태 필터는 화면 표시만 바꾼다. 현재 보이는 항목을 실행 대상으로 암묵적으로 간주하지 않는다. 새 범위 승인 없이 화면 필터가 active scope를 바꾸어서는 안 된다.
 
-## 3. 기본 동작은 Task까지 실행
+Project·Goal·Task의 `시작/재개`는 기존 scope membership을 교체하지 않고 위 대상을 더한다. Project·Goal inventory와 Graph digest는 start preview에 고정하며 이후 publish된 Task를 자동 승인하지 않는다. 시작은 target 자신의 중지 hold만 해제하고 상위·하위의 독립 hold와 Project admission pause를 유지한다.
 
-사용자는 종료점을 선택하고 Flow가 필요한 선행 범위를 계산한다. 별도의 선행 조건 무시 모드나 실행 불가능한 Task만 선택해 대기시키는 단독 실행 모드는 만들지 않는다.
+Project·Goal·Task의 `중지`는 target hold generation과 현재 exact Run authority를 Flow command receipt에 먼저 기록한다. 그 뒤 Bridge가 일치하는 Run/epoch/token context에 취소를 전달한다. 새 claim·takeover·모델·Tool·Git admission은 자기 또는 상위 hold를 통과할 수 없다. stop receipt나 cancel callback만으로 local process 종료, provider 종료, effect/usage 정산 또는 업무 완료를 주장하지 않는다.
+
+## 3. Task 시작과 `여기까지 실행`
+
+일반 Task `시작/재개`는 Task 하나를 승인하고 미완료 선행을 `waiting_dependency`로 표시한다. 사용자가 `여기까지 실행`을 선택한 경우에만 Flow가 필요한 선행 closure를 preview하고 함께 승인한다. 두 조작은 payload와 화면 label을 공유하지 않는다.
 
 ```text
 A → B → D

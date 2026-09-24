@@ -77,6 +77,130 @@ func (h *LocalAPI) executionRoutes(rt *bridgeRuntime) {
 	h.routes["/api/execution/query"] = localRoute{execute: localCommand(func(ctx context.Context, q ExecutionProjectionRequest) (any, error) {
 		return h.queryExecution(ctx, rt, q)
 	})}
+	h.routes["/api/execution/control/preview"] = localRoute{execute: localCommand(func(ctx context.Context, c localExecutionStartPreview) (any, error) {
+		return rt.root.flow.PreviewExecutionStart(ctx, h.flowCaller(), flow.ExecutionStartPreviewRequest{
+			Target: localExecutionTarget(c.Project, c.Kind, c.Goal, c.Task), Mode: c.Mode,
+		})
+	})}
+	h.routes["/api/execution/control/start"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localExecutionStartCommand) (any, error) {
+		command := flow.StartExecutionCommand{Target: localExecutionTarget(c.Project, c.Kind, c.Goal, c.Task), CommandID: c.CommandID, Mode: c.Mode,
+			ExpectedHoldGeneration: c.ExpectedHoldGeneration, ExpectedScopeRevision: c.ExpectedScopeRevision,
+			ExpectedGraphs: c.ExpectedGraphs, PreviewDigest: c.PreviewDigest, Reason: c.Reason}
+		return (&developmentSession{rt: rt}).startExecution(ctx, h.flowCaller(), command)
+	})}
+	h.routes["/api/execution/control/stop"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localExecutionStopCommand) (any, error) {
+		return rt.root.flow.StopExecution(ctx, h.flowCaller(), flow.StopExecutionCommand{
+			Target: localExecutionTarget(c.Project, c.Kind, c.Goal, c.Task), CommandID: c.CommandID,
+			ExpectedGeneration: c.ExpectedGeneration, Reason: c.Reason,
+		})
+	})}
+	h.routes["/api/execution/control/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
+		return h.queryExecutionControls(ctx, rt.root.flow, q.Project)
+	})}
+}
+
+type ExecutionControlObservation struct {
+	State      string
+	Reason     string `json:",omitempty"`
+	Generation uint64 `json:",omitzero"`
+}
+
+type ExecutionTargetControl struct {
+	Target      flow.ExecutionTarget
+	Action      string
+	Reason      string
+	Disposition string
+	Blockers    []string
+	Intent      ExecutionControlObservation
+	Local       ExecutionControlObservation
+	Recovery    ExecutionControlObservation
+	Effects     ExecutionControlObservation
+	Usage       ExecutionControlObservation
+}
+
+type ExecutionControlProjection struct {
+	Project       flow.ProjectKey
+	ScopeRevision uint64
+	Pause         flow.ExecutionControlReceipt
+	Targets       []ExecutionTargetControl
+}
+
+func (h *LocalAPI) queryExecutionControls(ctx context.Context, owner flow.Root, project flow.ProjectKey) (ExecutionControlProjection, error) {
+	list, err := owner.QueryTaskList(ctx, project)
+	if err != nil {
+		return ExecutionControlProjection{}, err
+	}
+	pause, err := owner.QueryExecutionControl(ctx, h.flowCaller(), project)
+	if err != nil {
+		return ExecutionControlProjection{}, err
+	}
+	out := ExecutionControlProjection{Project: project, Pause: pause.Control, ScopeRevision: pause.ScopeRevision}
+	targets := []flow.ExecutionTarget{{Kind: flow.TargetProject, Project: project}}
+	states := make(map[flow.ExecutionTarget][]flow.TaskState)
+	for _, goal := range list.Goals {
+		goalTarget := flow.ExecutionTarget{Kind: flow.TargetGoal, Project: project, Goal: goal.Bundle.ID}
+		targets = append(targets, goalTarget)
+		for _, task := range goal.Bundle.Tasks {
+			target := flow.ExecutionTarget{Kind: flow.TargetTask, Project: project, Goal: goal.Bundle.ID, Task: task.ID}
+			targets = append(targets, target)
+			state := goal.Tasks[task.ID]
+			states[target] = []flow.TaskState{state}
+			states[goalTarget] = append(states[goalTarget], state)
+			states[targets[0]] = append(states[targets[0]], state)
+		}
+	}
+	for _, target := range targets {
+		query, err := owner.QueryExecutionTarget(ctx, h.flowCaller(), target)
+		if err != nil {
+			return ExecutionControlProjection{}, err
+		}
+		preview, err := owner.PreviewExecutionStart(ctx, h.flowCaller(), flow.ExecutionStartPreviewRequest{Target: target})
+		if err != nil {
+			return ExecutionControlProjection{}, err
+		}
+		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, preview))
+	}
+	return out, nil
+}
+
+func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, preview flow.ExecutionStartPreview) ExecutionTargetControl {
+	item := ExecutionTargetControl{Target: target, Disposition: preview.Disposition, Blockers: preview.Blockers}
+	active, complete := false, len(states) != 0
+	for _, state := range states {
+		active = active || state == flow.TaskActive
+		complete = complete && state == flow.TaskSucceeded
+	}
+	switch {
+	case query.Hold.Active:
+		item.Action, item.Reason = "start", "self_stopped"
+		item.Intent = ExecutionControlObservation{State: "stopped", Reason: query.Hold.Reason, Generation: query.Hold.Generation}
+		item.Recovery = ExecutionControlObservation{State: "waiting_for_start", Reason: "self_stopped"}
+		if len(query.Hold.Runs) == 0 {
+			item.Local = ExecutionControlObservation{State: "no_managed_execution"}
+		} else {
+			item.Local = ExecutionControlObservation{State: "termination_unknown", Reason: "stop_delivered_exit_unconfirmed"}
+		}
+	case len(query.Blockers) != 0:
+		item.Action, item.Reason = "none", "ancestor_stopped"
+		item.Intent = ExecutionControlObservation{State: "blocked", Reason: "ancestor_stopped"}
+		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting", Reason: "ancestor_stopped"}
+	case complete || preview.Disposition == flow.StartEmpty:
+		item.Action, item.Reason = "none", preview.Disposition
+		item.Intent, item.Local, item.Recovery = ExecutionControlObservation{State: "complete"}, ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "complete"}
+	case active || len(preview.Added) == 0:
+		item.Action, item.Reason = "stop", "execution_enabled"
+		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
+		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "ready"}
+		if active {
+			item.Local.State, item.Recovery.State = "running", "running"
+		}
+	default:
+		item.Action, item.Reason = "start", "scope_required"
+		item.Intent, item.Local, item.Recovery = ExecutionControlObservation{State: "not_started"}, ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "ready"}
+	}
+	item.Effects = ExecutionControlObservation{State: "unconfirmed", Reason: "query_exact_run_evidence"}
+	item.Usage = ExecutionControlObservation{State: "unconfirmed", Reason: "query_exact_run_evidence"}
+	return item
 }
 
 func (h *LocalAPI) queryExecution(ctx context.Context, rt *bridgeRuntime, q ExecutionProjectionRequest) (ExecutionProjection, error) {

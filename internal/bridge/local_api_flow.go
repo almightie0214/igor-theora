@@ -22,6 +22,42 @@ type localScopeApproval struct {
 	PreviewDigest         [32]byte
 }
 
+type localExecutionStartPreview struct {
+	Project flow.ProjectKey
+	Kind    flow.ExecutionTargetKind
+	Goal    flow.GoalID `json:",omitempty"`
+	Task    flow.TaskID `json:",omitempty"`
+	Mode    flow.ExecutionStartMode
+}
+
+type localExecutionStartCommand struct {
+	Project                flow.ProjectKey
+	Kind                   flow.ExecutionTargetKind
+	Goal                   flow.GoalID `json:",omitempty"`
+	Task                   flow.TaskID `json:",omitempty"`
+	CommandID              string
+	Mode                   flow.ExecutionStartMode
+	ExpectedHoldGeneration uint64
+	ExpectedScopeRevision  uint64
+	ExpectedGraphs         []flow.ScopeGraphRevision
+	PreviewDigest          [32]byte
+	Reason                 string
+}
+
+type localExecutionStopCommand struct {
+	Project            flow.ProjectKey
+	Kind               flow.ExecutionTargetKind
+	Goal               flow.GoalID `json:",omitempty"`
+	Task               flow.TaskID `json:",omitempty"`
+	CommandID          string
+	ExpectedGeneration uint64
+	Reason             string
+}
+
+func localExecutionTarget(project flow.ProjectKey, kind flow.ExecutionTargetKind, goal flow.GoalID, task flow.TaskID) flow.ExecutionTarget {
+	return flow.ExecutionTarget{Kind: kind, Project: project, Goal: goal, Task: task}
+}
+
 func (h *LocalAPI) flowRoutes(owner flow.Root) {
 	h.authoringRoutes(owner)
 	h.routes["/api/flow/publish"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.PublishCommand) (any, error) {

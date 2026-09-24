@@ -118,6 +118,10 @@ restart·route 변경·new Run·recovery는 누적 소비나 미정산 효과를
 
 ### 3.4 command, 중단과 재평가
 
+Project·Goal·Task의 실행 의도와 중지는 Flow의 scoped execution control이 소유한다. stop은 durable hold와 현재 exact Run authority를 먼저 commit한 뒤 Bridge의 Run/epoch/token cancellation registry에 전달한다. start는 frozen preview membership을 더하고 자기 hold만 해제하며, stopped source/result digest를 같은 receipt에 묶어 기존 same-Run recovery를 연다.
+
+cancel 전달, local process/descendant 종료, recovery readiness와 과거 effect/usage certainty는 별도 관측이다. stop receipt나 registry 부재만으로 local 종료를 확정하지 않는다. 반대로 remote effect/usage unknown만으로 확인된 local 종료를 영구 처리 중으로 표시하지 않는다. 일반 wake는 owner 재관측 신호이며 start/stop 권한을 만들거나 해제하지 않는다.
+
 새 owner command는 stable identity, payload digest, source checkpoint/receipt, expected revision,
 대상 scope와 현재 권한·budget·resource 전제에 결합한다. 동일 ID/동일 payload의 replay는 원 receipt를
 반환하고 동일 ID/다른 payload는 충돌이다. 기존 receipt 조회와 **새 효과**의 현재 전제 검사를 분리한다.

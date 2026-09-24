@@ -67,12 +67,12 @@ Graph/list의 선택은 상세와 dependency 강조만 갱신한다. 각 Goal·T
 
 ## 대상별 실행 시작과 정지 placeholder
 
-`mountScope(shell)`은 Project와 모든 Goal·Task control에 하나의 `ScopeController`를 공유한다. waiting/pending 대상에는 `실행`, active 대상에는 handler 없는 disabled `정지`와 `긴급정지`를 표시한다. Goal·Task control은 hover/focus에서 드러나며 stale/unknown/unauthorized/pending 상태에서는 mutation control을 표시하지 않는다.
+`mountScope(shell)`은 Project와 모든 Goal·Task control에 하나의 `ScopeController`를 공유한다. owner projection의 action에 따라 `시작/재개` 또는 하나의 `중지`를 표시한다. Goal·Task control은 hover/focus에서 드러나며 stale/unknown/unauthorized/pending 상태에서는 mutation control을 표시하지 않는다.
 
-- `실행`은 target을 Project `{Mode:"project"}` 또는 Task `{Mode:"through_tasks", Endpoints:[{Goal,Task}]}`로 고정한다. Goal control은 `Bundle.Tasks`의 마지막 Task를 같은 Task endpoint로 전달하므로 Goal 실행과 마지막 Task 실행이 동일하다. [`scope-model.js`](scope-model.js)의 `ScopeController`는 `/api/flow/scope/preview`의 owner `Decision`, `Selection`, `Graphs`, `ScopeRevision`, `CandidateDigest`, `Change`를 소비하며 dependency closure·순서·claim 후보를 재계산하지 않는다.
+- `시작/재개`는 Project·Goal·Task target을 `/api/execution/control/preview`로 고정하고 같은 hold/scope/Graph/digest를 `/start`에 제출한다. Goal은 현재 미완료 Task 전체이며 마지막 Task를 추정하지 않는다. Task의 `여기까지 실행`만 `Mode:"through_task"`를 사용한다.
 - Add preview는 같은 action 안에서 승인하고, replacement가 미완료 Task를 제거하면 initiating control 곁에 대상을 표시한 뒤 두 번째 명시 확인을 요구한다. `/api/flow/scope/approve`에는 exact selection, expected scope/Graph revision, digest와 새 `CommandID`를 전달한다. `accepted`는 일치하는 owner receipt이며 Run 시작·예약·성공을 뜻하지 않는다.
 - `/api/flow/scope/query`, `/api/flow/control/query`, `/api/flow/scope/progress`는 각자 owner snapshot이다. scope revision이 엇갈리면 current 상태로 합치지 않고 재조회를 요구한다. 이전 snapshot은 stale로 남고 mutation control을 비활성화한다. 승인 membership과 receipt, scope 완료와 Goal lifecycle/전체·제외 잔여량을 구분한다. Control query의 범위 밖 Run·quarantined slot도 drain 목록에 보존한다.
-- `/api/flow/control`의 pause/resume endpoint와 owner contract는 backend에 남지만 일반 작업 공간은 이를 mount하지 않고 stop 의미로 재사용하지 않는다. active target의 placeholder는 `#380에서 정지 명령을 연결할 예정입니다.`라고 설명하며 클릭 요청을 만들지 않는다. #380이 command·receipt·settlement를 정의하기 전에는 enabled stop을 주장하지 않는다.
+- `/api/flow/control`은 Project admission pause로 별도 mount한다. `/api/execution/control/stop`은 durable target hold를 먼저 기록하고 exact live dispatch cancellation을 전달한다. UI는 local 종료, recovery와 effect/usage certainty를 합쳐 성공으로 표시하지 않는다.
 - 응답 유실·timeout·5xx·receipt 불일치는 `pending`으로 남기며 모든 compact start control을 잠근다. initiating target과 selection을 고정하고 같은 payload/CommandID의 exact retry만 허용한다. 인증은 메모리에만 두고 미확정 command는 전송 전에 Project별 sessionStorage에 보관한다. snapshot만으로 성공을 확정하거나 새 identity를 만들지 않는다.
 
 Local API preview는 trusted physical resource 입력을 받지 않는 resource-free query다. UI는 이를 workspace·provider/account 가용성이나 실행권으로 과장하지 않는다. 일반 작업 공간에서 resource/evidence 관리 panel을 제거해도 backend endpoint나 보존 자료를 삭제하거나 미정산 상태를 성공 처리하지 않는다. Scope 승인 뒤 scheduler를 시작하거나 Task event로 정지시키는 UI loop는 없다.
@@ -182,7 +182,7 @@ $env:LOG_LAYOUT_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_LAYOUT_ON
 
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 
-`scope-model.js`의 `start()`가 선택한 작업의 최신 Flow preview를 읽고 동일 digest로 실행 범위를 저장한다. 작업별 승인 패널과 기술 진단을 표시하지 않는다. 선택 변경·중복 클릭·응답 유실을 검증하며, 유실 시 기존 command만 재전송한다.
+`scope-model.js`의 `start()`가 target preview를 읽고 동일 digest로 additive membership과 실행 의도를 저장한다. `stop()`도 exact generation/command를 사용한다. 선택 변경·중복 클릭·응답 유실을 검증하며, 유실 시 기존 command만 재전송한다.
 
 운영 UI 전체에서 원본 JSON을 펼치는 기술 진단과 기술 정보 탭을 제공하지 않는다. 작업 상세·진행 로그·메모·계정 선택 기록 모두에 적용한다. 우측 패널은 Task 코드·제목과 `개요`/`진척` 두 탭으로 구성한다. `개요`는 Task.Description 원문을 표시하고 `진척`은 compact stage/round navigation과 한 개의 연속 chronological log를 제공한다. attempt/history filter, wake/resume toolbar, 별도 실행 evidence/resource/검토·메모 panel은 포함하지 않는다.
 
