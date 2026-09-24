@@ -1,7 +1,8 @@
 # Windows PowerShell 5.1 launcher for the supervised local Theora runtime.
 param(
     [string]$ProjectRoot = '',
-    [string]$Project = ''
+    [string]$Project = '',
+    [ValidateRange(1, 65535)][int]$Port = 4173
 )
 $ErrorActionPreference = 'Stop'
 
@@ -31,9 +32,9 @@ try {
     & go build -o $bridge ./cmd/bridge
     if ($LASTEXITCODE -ne 0) { throw 'Bridge build failed.' }
 
-    Write-Host 'Open http://127.0.0.1:4173/ in a browser.'
+    Write-Host "Open http://127.0.0.1:$Port/ in a browser."
     Write-Host 'Keep this window open. Press Ctrl+C to stop the server.'
-    & $maestro --bridge-bin $bridge --data-dir (Join-Path $stateRoot 'data') --api-config $configPath --capacity 3 --port 4173 --local-no-auth
+    & $maestro --bridge-bin $bridge --data-dir (Join-Path $stateRoot 'data') --api-config $configPath --capacity 3 --port $Port --local-no-auth
     if ($LASTEXITCODE -ne 0) { throw 'Theora stopped with an error.' }
 } finally {
     Pop-Location

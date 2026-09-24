@@ -31,6 +31,8 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
 
 launcher는 설정이 없을 때만 setup을 호출한다. setup은 direct born branch를 가리키는 project `HEAD`를 검사하고, 비밀이 없는 `.theora/config/api-config.json`과 별도의 bare `.theora/data/integration.git`를 한 번만 생성해 물리 identity와 full `refs/heads/...`를 pin한다. 바이너리는 `.theora/runtime`, owner DB는 `.theora/data`, Task 자료는 `.theora/worktrees`와 `.theora/scratch`에 두며 필요한 루트는 시작 중 생성한다. 설정이 이미 있으면 일반 시작은 그대로 재사용하지만 setup을 직접 다시 실행하면 중단한다. 설정 없이 target만 남았거나 target identity가 바뀐 경우에도 자동 덮어쓰기·채택·재 pin하지 않으므로, 오류에 표시된 경로를 먼저 점검해 수동 보관하거나 정리한다. 서버 창에서 Ctrl+C로 종료한다. 아래 비공개 인증 전달 절차는 우회를 켜지 않은 모드에만 적용한다.
 
+기본 port는 4173이다. 이미 사용 중이면 `-Port <available-port>`로 현재 실행의 loopback port만 바꾼다. JSON 설정과 저장된 Project 상태는 바꾸지 않는다.
+
 `cmd/theora-ui`는 기존 Bridge의 `StartLocalAPI`를 사용해 UI와 실제 Flow/Crew/Studio API를 같은 loopback origin에서 제공한다. `APIConfig.Development`가 있으면 같은 exclusive runtime에서 기존 [개발 세션](development-session.md)을 시작한다. UI에서 일반 등록한 Task는 저장된 역할·모델 설정과 프로젝트 실행 경로를 사용하며, 실행 범위 승인 뒤 구현·구조 검사·독립 검토·통합으로 진행한다. `Development`가 없는 조회·설정 전용 host는 실행하지 않는다. 기존 scope·Run·미정산 effect를 삭제하거나 완료로 바꾸지 않는다.
 
 ## 프로젝트 실행 연결
