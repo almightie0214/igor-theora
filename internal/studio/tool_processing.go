@@ -17,6 +17,7 @@ const (
 	ToolCodeCapabilityUnavailable ToolProcessingCode = "tool_capability_unavailable"
 	ToolCodeDefinitionConflict    ToolProcessingCode = "tool_definition_conflict"
 	ToolCodeNotExecuted           ToolProcessingCode = "not_executed"
+	ToolCodeResourceProtected     ToolProcessingCode = "resource_protected"
 	ToolCodeMalformedBinding      ToolProcessingCode = "malformed_call_binding"
 	ToolCodeProcessingUncommitted ToolProcessingCode = "tool_processing_uncommitted"
 	ToolCodeInvestigationRequired ToolProcessingCode = "tool_investigation_required"

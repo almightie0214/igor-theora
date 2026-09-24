@@ -27,6 +27,10 @@
 
 ## 진행과 판단 경계
 
+Tool 중단 안내는 원 효과의 성공·미실행 증거가 아니다. 원 workspace의 partial effect를
+재관찰하고 완료 Tool을 반복하지 않으며 충돌 없는 수정을 계속한다. 보호된 process·외부
+게시를 새 identity로 재전송하거나 로컬 종료만으로 원격 효과가 끝났다고 판단하지 않는다.
+
 Studio의 progress/budget-conductor 교정을 반영하며 step 횟수만으로 종료하지 않는다.
 명시적인 자원 한도, 취소, 미정산 효과 때문에 계속할 수 없으면 checkpoint·남은 일·원인을
 보존한다. 일상 복구는 Studio/Flow 경로를 따르고 원래 목표·업무 범위·추가 권한의 변경이

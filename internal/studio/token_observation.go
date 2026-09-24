@@ -131,15 +131,23 @@ func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchE
 		if item.Call == nil {
 			continue
 		}
-		result, err := tokenToolReceipt(ctx, tx, AgentRunID(dispatch.Reservation.Binding.AgentRun), *item.Call)
+		run := AgentRunID(dispatch.Reservation.Binding.AgentRun)
+		consumed, err := toolConsumptionTx(ctx, tx, run, item.Call.Invocation, item.Call.ID)
+		result := consumed.Original
+		var consumption *InvocationContent
+		if err == nil {
+			consumption = &consumed.Content
+		} else if errors.Is(err, sql.ErrNoRows) {
+			result, err = tokenToolReceipt(ctx, tx, run, *item.Call)
+		}
 		if err != nil {
 			return err
 		}
-		if result.Status == ToolEffectUnknown {
+		if result.Status == ToolEffectUnknown && consumption == nil {
 			return budgetplan.ErrUnknown
 		}
 		output, encoding := toolResultText(result.Output)
-		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: output, OutputEncoding: encoding, Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error})
+		work.ToolResults = append(work.ToolResults, tokenToolEvidence{Run: result.Run, Invocation: result.Invocation, Call: result.Call, Status: result.Status, Text: output, OutputEncoding: encoding, Digest: result.Digest, Size: result.Size, Truncated: result.Truncated, Error: result.Error, Consumption: consumption})
 	}
 	return nil
 }
@@ -175,6 +183,7 @@ func tokenToolReceipt(ctx context.Context, tx *sql.Tx, run AgentRunID, call Invo
 // Text is a readable projection; the exact bytes and digest remain in the
 // original Tool receipt. JSON's implicit base64 encoding is not model context.
 type tokenToolEvidence struct {
+	Consumption      *InvocationContent `json:",omitempty"`
 	Run              AgentRunID
 	Invocation, Call string
 	Status           ToolStatus

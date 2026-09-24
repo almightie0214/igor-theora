@@ -103,7 +103,7 @@ func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMappi
 		}
 		return map[string]any{"type": "function_call", "id": found.NativeItem, "call_id": found.NativeCall, "name": name, "arguments": nativeArgumentSource(c.Call.Arguments)}, nil
 	}
-	if c.Result.Status == ToolEffectUnknown {
+	if c.Result.Status == ToolEffectUnknown && c.Result.Consumption == "" {
 		return nil, ErrUnavailable
 	}
 	output, _ := json.Marshal(c.Result)

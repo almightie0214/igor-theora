@@ -408,7 +408,10 @@ frozen assessment에 새 형식 교정 invocation을 연결한다. `studio_token
 정산 근거는 보존하고 새 invocation을 같은 frozen assessment에 연결한다. 스트림 해석 실패도
 이 경로로 재시도하며, 중간 저장 실패 뒤 재개할 때도 기존 HTTP intent를 다시 전송하지 않는다.
 새 시도 연결은 owner가 원 evidence에 결합된 retry disposition을 확인한 뒤 기록한다.
-엄격한 token/cost 상한, 미정산 Tool 효과, quota·자원 admission과 사용자 취소는 기존 경계를 유지한다.
+엄격한 token/cost 상한, quota·자원 admission과 사용자 취소는 기존 경계를 유지한다. 미완결 Tool은
+원 effect와 처리 disposition을 구분하여 관측하며 충돌 자원만 보호한다. 과거 model recovery wait는
+현재 정책·capability·evidence로 재평가하고 이미 수락한 retry를 재과금하지 않는다. 구체적인
+소비·재관측 규칙은 [공통 실행 재개](execution-resume.md)를 따른다.
 감독 재시도 차감액은 원장에 보존하되 `token_supervision` 사용량과 마찬가지로 워커의 소비·표본·
 work/meter digest에서 제외하여 감독 자체의 재시도가 평가 입력을 낡게 만들지 않도록 한다.
 교정 요청 생성·응답·평가 저장 사이에 중단돼도 저장된 시도를 이어 사용하며, 원 호출을 다시

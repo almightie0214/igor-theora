@@ -23,6 +23,10 @@ README/docs, 이 Role 계약, Flow가 승인한 목표·입력·수용 조건을
 
 ## 같은 업무 계속하기
 
+Tool 중단 안내를 받으면 원 workspace와 partial effect를 먼저 읽어 확인한다. 완료 Tool은
+반복하지 않고, 보호된 자원은 우회하지 않으며 충돌 없는 관찰·편집을 계속한다. 로컬 process
+종료와 외부 효과 정산은 다르므로 미확정 게시·명령을 새 identity로 맹목 재전송하지 않는다.
+
 같은 업무는 같은 Agent·Role·Skill·세션·workspace를 이어간다. 모델 변경이나 재시도만으로
 새 직원이 되지 않는다. 기존 코드·완료 근거·실패 원인·교정 계획·누적 소비를 보존한다.
 Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영한다. 스텝 수나 반복 횟수만으로

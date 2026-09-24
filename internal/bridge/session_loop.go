@@ -114,7 +114,10 @@ func (s *developmentSession) run(ctx context.Context) {
 		}
 		var retry <-chan time.Time
 		var timer *time.Timer
-		if delay > 0 && err == nil {
+		if err != nil {
+			delay = time.Second
+		}
+		if delay > 0 {
 			timer = time.NewTimer(delay)
 			retry = timer.C
 		}

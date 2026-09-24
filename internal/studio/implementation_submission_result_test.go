@@ -13,6 +13,16 @@ import (
 
 func sealedSubmissionResultFixture(t *testing.T) (*Store, WorktreeReceipt, ImplementationSubmission, LoopResult) {
 	t.Helper()
+	s, w, m, result, lease := submissionResultSourceFixture(t, nil)
+	submission, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, w, submission, result
+}
+
+func submissionResultSourceFixture(t *testing.T, prepare func(*Store, RunManifest)) (*Store, WorktreeReceipt, RunManifest, LoopResult, WorktreeLeasePort) {
+	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "submission.sqlite"))
 	c := manifestFixture(t, s)
 	c.Crew = fixTestCrew(t, c.Crew, "implementer")
@@ -32,16 +42,15 @@ func sealedSubmissionResultFixture(t *testing.T) (*Store, WorktreeReceipt, Imple
 	if err != nil {
 		t.Fatal(err)
 	}
+	if prepare != nil {
+		prepare(s, m)
+	}
 	result.Run, result.ManifestDigest, result.Outcome = m.ID, m.Digest, "submitted"
 	result.Output = &LoopOutput{Contract: "implementation_result", Summary: "sealed source"}
 	if err = s.saveLoop(t.Context(), &result); err != nil {
 		t.Fatal(err)
 	}
-	submission, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s, w, submission, result
+	return s, w, m, result, lease
 }
 
 func TestImplementationSubmissionResultReadsSealedOwnerWithoutWorkspace(t *testing.T) {

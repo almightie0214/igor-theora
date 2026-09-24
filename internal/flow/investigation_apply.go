@@ -209,7 +209,7 @@ func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c Investiga
 		return err
 	}
 	var pending int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled'`, c.Project, c.Source).Scan(&pending); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_execution_operations o WHERE project=? AND run_id=? AND `+executionOperationLocalHold, c.Project, c.Source).Scan(&pending); err != nil {
 		return err
 	}
 	if pending != 0 {

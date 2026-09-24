@@ -110,6 +110,12 @@ restart·route 변경·new Run·recovery는 누적 소비나 미정산 효과를
 가능성, 실제 unknown Tool/process/Git에는 model-only 포기 규칙을 적용하지 않는다.
 로컬 점유 해제, 원격 상태의 불확실성, usage 보완과 충돌 자원 보호는 각각 남긴다.
 
+미완결 Tool의 원 receipt와 그것을 다음 context에 전달한 처리 상태도 구분한다. Studio는
+소비 당시 원문·digest와 중단 안내를 불변 보존하며 완료 효과를 재실행하지 않는다. Flow는
+검증된 로컬 writer 종료 근거로 해당 자원을 해제할 수 있지만 역사적 unknown을 settled로
+바꾸지 않는다. 임의 process의 network 효과와 Git 게시 대상은 별도 보호를 유지한다.
+구체적인 저장·재관측 경계는 [공통 실행 재개](execution-resume.md)를 따른다.
+
 ### 3.4 command, 중단과 재평가
 
 새 owner command는 stable identity, payload digest, source checkpoint/receipt, expected revision,
@@ -163,7 +169,7 @@ Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·p
 | invalid Role final·업무 blocker | Crew 형식, Studio 처리, workflow 의미, Flow 수락; 원 final/coverage/binding·checkpoint·남은 일 | 같은 Agent/Lane의 교정 또는 역할 공통 stop; 새 입력/교정/정책·승인 변화로 재평가. 가짜 구현 ref·성공 없음 |
 | 모델 응답 유실·stream/decode 중단 | Studio; 원 intent/응답/confirmation, worker checkpoint 또는 별도 supervisor assessment, 미확인 usage | 실제 capability와 budget이 허용한 소비 포기/새 invocation 또는 구체적 중단; late 확인은 원 lineage에만 반영 |
 | unknown Tool/process/Git | Studio 물리 효과 + Flow resource/admission; 원 operation, exact process/descendant, scope·receipt/미정산 | 해당 충돌 자원 보호, owner observe/settle. 확정 evidence/자원 변화 후 재평가; 무관한 조사·작업은 계속 |
-| 오래된 briefing·재개 관측 | Flow/Crew/Studio 각 원본과 관측 시간; WorkRequirement/WorkSession fingerprint | owner 재조회/새 command 또는 명시 중단. TTL만 늘리거나 receipt replay로 새 실행권을 만들지 않음 |
+| 오래된 briefing·재개 관측 | Flow/Crew/Studio 각 원본과 관측 시간; WorkRequirement/WorkSession fingerprint | 부가 관측은 stale/조회 불가를 표시하고 기존 session에서 재조회. 필수 원본 손상은 별도로 차단하며 receipt replay로 새 실행권을 만들지 않음 |
 | 오래된 provider catalog | Studio의 마지막 인증 관측과 현재 grant·route·옵션·context·budget | 관측 시각만으로 unknown effect나 차단을 만들지 않음. 최신 관측을 권고하고, 마지막 유효 근거가 실제 전송 조건을 증명할 때만 사용; 부족한 window·capability는 거절 |
 | Crew Role 경로 누락 | Crew의 실패한 revision·digest, Flow의 원 Run과 미착수 checkpoint | Role 설정을 저장한 뒤 정식 Task 실행 요청. Flow가 새 revision과 현재 scope/control을 확인해 새 Run을 열고 원 미실행 결과를 보존; 같은 설정의 반복 요청은 거절 |
 | 최신 catalog의 모델·옵션 철회 | Studio의 선택 전 거절 또는 원 selection과 durable 비전송 거절, Flow의 parked 결과, 현재 Crew/Studio 관측 | Worker·감독 모두 선택 전에 지원 불가가 확정되면 일반 가용성 대기에 묶지 않는다. 지원 가능한 Role 경로나 catalog가 확인되면 정식 Task 실행 요청으로 새 Run을 연다. 원 workspace·완료 Tool·budget은 유지하고, 동일 Agent·계약·권한에서 Route만 바뀐 Crew 자료만 좁게 허용한다 |

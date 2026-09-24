@@ -214,7 +214,7 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 	if err = e.store.waitBudgetCheckpoint(ctx, c.Run, &r, false); err != nil {
 		return r, true, err
 	}
-	if err = refreshOwnerBriefing(ctx, &c); err != nil {
+	if err = e.store.refreshOwnerBriefing(ctx, &c, m); err != nil {
 		return r, true, err
 	}
 	view, err := e.store.replayLoopContext(ctx, c)

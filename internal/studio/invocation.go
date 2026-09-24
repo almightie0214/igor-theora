@@ -29,6 +29,7 @@ type InvocationToolCall struct {
 }
 
 type InvocationToolResult struct {
+	Consumption    string     `json:"consumption,omitempty"`
 	Call           string     `json:"call"`
 	Invocation     string     `json:"invocation"`
 	Status         ToolStatus `json:"status"`

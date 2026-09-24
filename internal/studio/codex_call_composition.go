@@ -76,9 +76,6 @@ func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input
 			break
 		}
 	}
-	if len(p.command.Briefing) > 0 && !briefing {
-		return false, ErrConflict
-	}
 	*input = cloneInvocationRequest(*head.Invocation)
 	if briefing {
 		p.briefingSkip = input.ID

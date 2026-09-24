@@ -92,9 +92,10 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 			}
 			reopened := reopenOperationRuntime(t, r)
 			c.CommandID = "before-owner-confirmation"
-			blocked, err := reopened.Claim(t.Context(), c)
-			if err != nil || blocked.Request != nil {
-				t.Fatal("unsettled owner taken over", blocked, err)
+			current := claimOperation(t, reopened, c)
+			assertSameRunOwnerTakeover(t, q, current)
+			if err := reopened.ValidateExecutionOperationAvailable(t.Context(), current, "repo"); !errors.Is(err, ErrOperationProtected) {
+				t.Fatal("takeover released original operation", err)
 			}
 			source := readOperationSource(t, reopened, q, id)
 			command := operationConfirmation(source)
@@ -102,9 +103,6 @@ func TestExecutionOperationCrashReceiptPermitsOnlyOrdinarySameRunTakeover(t *tes
 				t.Fatal(err)
 			}
 			assertCrashOperationPreservesOriginalRun(t, reopened, q, id)
-			c.CommandID = "ordinary-takeover"
-			current := claimOperation(t, reopened, c)
-			assertSameRunOwnerTakeover(t, q, current)
 			if ok, err := reopened.ReserveExecutionOperation(t.Context(), current, id, "repo"); ok || !errors.Is(err, ErrOperationReplayed) {
 				t.Fatal("original effect reserved twice", ok, err)
 			}
@@ -238,15 +236,22 @@ func TestExecutionOperationRecoveryRacesOrdinaryClaim(t *testing.T) {
 	var claim ClaimReceipt
 	var claimErr error
 	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		validation = r.ValidateExecutionOperationRecovery(context.Background(), source, q.Resources)
-	}()
-	go func() { defer wg.Done(); claim, claimErr = r.Claim(context.Background(), c) }()
+	})
+	wg.Go(func() { claim, claimErr = r.Claim(context.Background(), c) })
 	wg.Wait()
-	if validation != nil || claimErr != nil || claim.Request != nil {
-		t.Fatal("claim bypassed retained operation during recovery", validation, claim, claimErr)
+	if claimErr != nil || claim.Request == nil {
+		t.Fatal("observation takeover denied", claim, claimErr)
+	}
+	if validation != nil && !errors.Is(validation, ErrStaleRun) {
+		t.Fatal("unexpected recovery race failure", validation)
+	}
+	if err := r.ValidateExecutionOperationAvailable(t.Context(), *claim.Request, "repo"); !errors.Is(err, ErrOperationProtected) {
+		t.Fatal("takeover bypassed retained operation during recovery", err)
+	}
+	if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrStaleRun) {
+		t.Fatal("old recovery snapshot survived takeover", err)
 	}
 }
 

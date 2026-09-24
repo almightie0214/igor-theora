@@ -8,6 +8,11 @@ type processExit struct {
 	Err    error
 }
 
+// Stdio drain and command success are independent of local writer lifetime.
+func processWriterEnded(r processReceipt) bool {
+	return r.Activated && r.Exited && r.DescendantsCleared && r.WaitError == "" && r.DescendantError == ""
+}
+
 // Only this owner waits and publishes exit evidence. A stop request or failed
 // signal never substitutes for Wait; descendant settlement remains separate.
 func settleProcess(ctx context.Context, r *processReceipt, wait func() processExit, stop func() error) {

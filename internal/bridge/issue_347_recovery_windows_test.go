@@ -11,6 +11,13 @@ import (
 )
 
 func TestProductionProcessReceiptReconcilesBeforeClaim(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		t.Run(map[bool]string{false: "direct", true: "full-session"}[full], func(t *testing.T) { testProductionProcessReceiptReconciliation(t, full) })
+	}
+}
+
+func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
+	t.Helper()
 	ctx := context.Background()
 	rt, binding := developmentRuntimeWithReview(t, nil, true)
 	repo, _, target := developmentRepository(t)
@@ -41,7 +48,14 @@ func TestProductionProcessReceiptReconcilesBeforeClaim(t *testing.T) {
 	if err := rt.database.QueryRow(`SELECT (SELECT count(*) FROM flow_runs),(SELECT count(*) FROM studio_process_calls)`).Scan(&runsBefore, &processesBefore); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "reconcile-before-next-claim"}, binding)
+	if full {
+		session := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: q.Project}}}
+		if _, _, err := session.dispatch(ctx, 0); err != nil {
+			t.Fatal("full session reconciliation", err)
+		}
+	} else {
+		_, _ = rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "reconcile-before-next-claim"}, binding)
+	}
 	if err := rt.database.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, operation).Scan(&state); err != nil || state != "settled" {
 		t.Fatal("pre-admission reconciliation did not settle exact receipt", state, err)
 	}

@@ -16,8 +16,9 @@ Studio의 `studio_loops`는 상태, 처리 단계, CAS cursor, 관측한 Flow cl
 checkpoint 원본 참조와 digest, 대기 이유를 보유한다. 대화·응답·Tool 결과·usage의
 새 정본 사본은 만들지 않는다. 원본 context에서 순서대로 deterministic replay하고
 저장된 응답과 Tool 결과를 소비한다. 기존 durable intent identity는 중복 효과를
-막는다. intent만 남으면 owner 확인을 기다리며 timeout이나 계정 변경으로 미실행을
-추정하지 않는다. checkpoint보다 최신인 원본도 같은 소비 경로로 반영한다.
+막는다. 미완결 Tool은 원 효과를 unknown으로 보존하면서 중단 사실을 context로 소비한다.
+timeout이나 계정 변경으로 미실행을 추정하지 않는다. checkpoint보다 최신인 원본도 같은
+소비 경로로 반영하며, 첫 progress 이전에도 initial manifest/context에서 복원한다.
 복원 시작 view와 새 호출의 갱신 기준은 구분한다. 저장 이력 복원이 끝나면 현재 head를 읽고 다음 호출을 준비한다. 준비 중 head만 바뀌면 최신 head를 다시 읽어 같은 준비를 재시도하며, 같은 invocation의 요청과 wire가 이미 동일하게 저장됐으면 그 view를 재사용한다. 고정 Flow claim과 Studio cursor는 매 저장 transaction에서 확인한다. 실행 권한 상실이나 요청 identity 불일치는 head 경쟁으로 재시도하지 않는다. 이미 예약된 같은 호출의 재개 검사에서는 현재 실행 권한을 먼저 검증한 뒤, 원래 예약의 옛 epoch/token과 현재 실행자의 token을 동일성 조건으로 혼동하지 않는다. 원래 reservation binding은 수정하지 않으며 invocation·dispatch·route·active 상태는 계속 대조한다.
 
 Flow의 claim/epoch/lease/slot은 실행 권한의 정본이다. Studio cursor는 그 권한을
@@ -50,7 +51,15 @@ usage-only 보완과 같은 종료 사실의 반복 확인은 새 Flow action을
 예산 admission은 구분한다. 완료 이력은 Lane·identity·digest와 원 정산을 검증해 읽으며
 현재 Tool 권한이나 무관한 unknown operation을 다시 요구하지 않는다. 새 Tool/process/Git
 효과만 현재 claim·권한과 접촉할 resource를 직전에 검사한다. unknown operation은 해당
-resource를 유지하지만 stale/quarantined 로컬 slot은 새 executor capacity를 소비하지 않는다.
+자원의 실제 충돌만 보호하며 stale/quarantined 로컬 slot은 새 executor capacity를 소비하지 않는다.
+
+`flow_execution_operation_releases`는 원 claim·operation·local key와 Studio receipt digest에
+결합된 로컬 자원 해제 근거다. process 종료와 descendant 정리, 또는 동기 파일 writer의
+반환이 확인되면 원 효과를 unknown으로 남긴 채 해당 로컬 점유만 해제한다. 실행 중인
+intent, lease 만료와 취소 요청만으로는 해제하지 않는다. 기존 operation identity의 재전송은
+계속 금지하며, 신뢰된 로컬 process profile은 network 효과가 가능하므로 그 미확정 operation은
+같은 key의 새 process/Gate를 보호한다. 파일 재관찰·허용된 편집과 독립 자원은 진행할 수 있다.
+Git 게시의 미확정 intent는 기존 target reservation과 원 결과 확인 경로를 유지한다.
 
 정확한 늦은 file/process Tool receipt의 정산은 실행 claim을 발급하는 동작이 아니다. Flow의 기존
 operation confirmation은 claim 전 원 operation·Studio receipt digest를 idempotently 대조하고 pause,
@@ -60,7 +69,7 @@ scope 철회 또는 다른 실행의 capacity 점유 중에도 그 operation만 
 예약 뒤 effect 전 crash를 no-effect로 정산한다. 현재 epoch의 intent 부재는 진행 중일 수 있으므로 해제하지 않는다.
 
 현재 schema를 직접 수정하며 schema bump, migration, 자동 보정 또는 구형 실행
-분기는 없다. 개발 DB 재생성은 승인된 환경의 일회성 설정 재입력 작업이다.
+분기는 없다. 독립 consumption/release 관계는 기존 DB에도 owner가 멱등 초기화한다.
 계정·역할·credential 원본을 보존하며 실행·진단 이력을 현재 형식으로 변환하지 않는다.
 
 호출의 immutable reservation binding과 현재 실행 claim은 별도 인자로 전달한다.
@@ -91,6 +100,31 @@ Tool intent 뒤 실행 전 claim이 회수되면 원래 Tool owner가 확인한 
 
 작업 또는 감독 모델 시도가 `ended` 결과와 자기 목적의 완료 근거를 만들지 못했고 현재 adapter가 model-only 로컬 포기를 지원하면 Studio는 원본 intent와, 있으면 response·실패 진단을 그대로 보존하고 `retry_disposition`을 추가한다. `abandoned`는 그 미완결 시도의 소비를 포기한다는 뜻이며 원격 종료·미실행·사용량 0의 확인이 아니다. intent만 남은 중단과 response header·stream·decode 어느 단계에서 끝난 중단도 같은 판정을 사용한다. strict token/cost cap처럼 불확실성 정책이 허용하지 않거나 recovery capability가 없으면 `recovery_decision`에 실제 이유와 다음 행동을 남기고 원 reservation·unknown meter를 유지한다.
 
+대기 기록은 영구 거부 캐시가 아니다. 현재 정책·adapter capability·원 evidence가 달라지면
+같은 owner가 재평가하고 그 조합의 digest로 새 결정을 추가한다. 동일 관측은 중복 기록하지
+않으며 이미 수락한 retry는 과거 결정을 회수한다. retry나 확정 종료로 해결된 대기 기록은
+현재 대기 사유로 다시 표시하지 않는다.
+
 Studio는 미확인 usage meter와 보수적인 재시도 charge를 남기고 기존 정산 action으로 Flow의 원래 reservation에 `abandoned`를 전달한다. Flow는 로컬 호출 점유만 해제한다. 새 모델 요청은 현재 claim과 계정·예산 admission을 다시 거쳐 새 invocation identity로 시작한다. 이전 checkpoint까지의 대화와 완료된 Tool receipt를 재생하므로 파일·작업 공간을 초기화하거나 완료 Tool을 중복 실행하지 않는다. 원격에서 이전 생성이 끝났다는 보장은 하지 않으며 사후 provider 확인은 별도 confirmation으로 추가할 수 있다.
 
 이미 `ended` 모델 결과가 있거나 목적 owner의 완료 근거가 있으면 이 경로를 적용하지 않는다. 미정산 Tool·process·Git 효과에는 model-only 포기를 적용하지 않는다. live dispatch와 같은 Run의 재기동 복구는 동일한 판정·command receipt·정산 경로를 사용한다. 명시적인 token/cost 상한은 미확인 사용량을 0으로 간주해 우회하지 않는다. 감독 예산의 사용량 불확실성 처리는 [Agent Run 예산](agent-run-budget.md)의 모델 재시도 차감 정책을 따른다.
+
+## 미완결 Tool 소비와 session 재관측
+
+`studio_tool_consumptions`는 원 Run/response/call에 대한 처리 기록이다. 소비 당시 원 physical
+receipt의 exact bytes·digest와 provider 형식의 중단 안내를 불변 저장한다. `EffectReceipt`와
+`Consumption` 참조를 분리하며 원 physical receipt를 성공·확정 실패로 바꾸지 않는다. 다음
+context, private-source 검증, progress·token 관측은 이미 소비한 기록을 재사용한다. 늦은 원
+receipt가 갱신돼도 과거 context가 바뀌거나 중단 안내가 누적되지 않는다. 현재 물리 효과와
+과거 소비는 Run log에서 구분된다. 실제로 소비하지 않은 unknown은 이 참조로 우회할 수 없다.
+
+구현 산출물의 seal·원 제출 읽기·local Git 확정도 소비한 중단과 확인된 로컬 writer 종료를
+인정한다. 과거 효과의 unknown만으로 안정된 workspace 확정을 영구 차단하지 않는다. 소비
+기록이나 종료 근거가 없으면 계속 거절하며, 로컬 산출물 확정이 원 process의 외부 효과 정산이나
+새 process/Gate·게시 권한을 뜻하지 않는다.
+
+부가 briefing 조회 실패는 원 관측을 stale로 표시하거나 조회 불가를 전달한다. 필수
+manifest/context의 손상과 실제 저장 실패는 별도로 거절한다. 기존 Bridge session은 fresh
+capacity와 독립적으로 receipt를 수집하고, 조회 오류·미완결 복구·full capacity에서는 기존
+timer로 재관측한다. idle admission 전체에 새 polling daemon을 붙이지 않는다. 재관측이나
+예산 변경은 사용자 중지를 해제하지 않으며 #380의 명시적 제어 연결도 같은 owner 경로를 사용한다.

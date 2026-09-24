@@ -138,17 +138,15 @@ func TestStaleTakeoverReacquiresProjectCapacity(t *testing.T) {
 	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
-	c.CommandID = "current-b"
-	b := claimOperation(t, reopened, c)
-	if b.RunID == a.RunID {
-		t.Fatal("unsettled stale operation was taken over")
-	}
+	c.CommandID = "current-a"
+	current := claimOperation(t, reopened, c)
+	assertTransferredClaim(t, a, current)
 	operation := ExecutionOperation{ID: "process-a", Key: "repo-a", State: "active"}
 	command := ConfirmExecutionOperationCommand{Project: a.Project, CommandID: "settle-a", RunID: a.RunID, Operation: operation, Receipt: sha256.Sum256([]byte("completed process a"))}
 	if _, err = reopened.ConfirmExecutionOperation(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	c.CommandID = "takeover-a"
+	c.CommandID = "fresh-b"
 	blocked, err := reopened.Claim(ctx, c)
 	if err != nil || blocked.Request != nil || blocked.Reason != "capacity_wait" {
 		t.Fatal("stale takeover exceeded Project capacity", blocked, err)

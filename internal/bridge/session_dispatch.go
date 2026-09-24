@@ -61,16 +61,20 @@ type sessionMaterial struct {
 }
 
 func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
-	if capacity <= 0 {
-		return nil, 0, nil
-	}
 	if err := s.rt.agents.reconcileExecutionOperations(ctx, s.config.API.Project, s.operationBinding); err != nil {
 		return nil, 0, err
 	}
 	if err := s.rt.agents.reconcilePublications(ctx, s.config.API.Project, s.integrationTarget); err != nil {
 		return nil, 0, err
 	}
+	if capacity <= 0 {
+		return nil, time.Second, nil
+	}
 	material, err := s.material(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	material.retryAfter, err = s.recoveryRetryAfter(ctx, material.retryAfter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -101,6 +105,21 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 		})
 	})
 	return batch, material.retryAfter, err
+}
+
+func (s *developmentSession) recoveryRetryAfter(ctx context.Context, delay time.Duration) (time.Duration, error) {
+	operations, err := s.rt.root.flow.PendingExecutionOperations(ctx, s.config.API.Project)
+	if err != nil {
+		return delay, err
+	}
+	publications, err := s.rt.root.flow.PendingIntegrationIntents(ctx, s.config.API.Project)
+	if err != nil {
+		return delay, err
+	}
+	if len(operations)+len(publications) != 0 && (delay == 0 || delay > time.Second) {
+		return time.Second, nil
+	}
+	return delay, nil
 }
 
 // Prepare only Flow's dependency-ready candidates. The digest is checked in the

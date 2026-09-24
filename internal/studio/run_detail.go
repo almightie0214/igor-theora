@@ -111,6 +111,7 @@ func (s *Store) QueryRunLog(ctx context.Context, lane LaneRef, run AgentRunID, d
 // Broker results are separate from provider output. Only read receipts for calls
 // observed in this exact dispatch; this query never executes or settles a tool.
 type RunLogToolResult struct {
+	Consumption                                                           *InvocationContent `json:",omitempty"`
 	Call, Status, Output, OutputEncoding, Error, Code, NextAction, Effect string
 	Correctable                                                           bool `json:",omitempty"`
 	Size                                                                  int
@@ -141,6 +142,12 @@ func (s *Store) runLogToolResults(ctx context.Context, run AgentRunID, events []
 		}
 		body, encoding := toolResultText(r.Output)
 		item := RunLogToolResult{Call: r.Call, Status: string(r.Status), Output: body, OutputEncoding: encoding, Error: r.Error, Size: r.Size, Truncated: r.Truncated}
+		consumed, err := s.consumedTool(ctx, run, call.Invocation, call.ID)
+		if err == nil {
+			item.Consumption = &consumed.Content
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
 		var processing ToolProcessingResult
 		if json.Unmarshal(r.Output, &processing) == nil && processing.Stage == "preflight" && processing.Code != "" {
 			item.Code, item.NextAction, item.Effect, item.Correctable = string(processing.Code), processing.NextAction, processing.Effect, processing.Correctable
