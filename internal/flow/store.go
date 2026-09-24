@@ -46,6 +46,8 @@ type store struct {
 	db        *sql.DB
 	writer    sync.Mutex
 	admission sync.Mutex
+	stopMu    sync.Mutex
+	stopEvent func(ExecutionStopEvent)
 	runtime   runtimeState
 	closed    bool // guarded by writer; shutdown rejects even receipt replays
 }

@@ -294,11 +294,15 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 		Principal string
 		Command   StopExecutionCommand
 	}{caller.Principal, command})
+	var dispatches []ExecutionDispatch
 	r.store.admission.Lock()
-	defer r.store.admission.Unlock()
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, command.Target.Project, command.CommandID, digest, &out)
-		if err != nil || found {
+		if err != nil {
+			return err
+		}
+		if found {
+			dispatches, err = loadExecutionTargetDispatches(ctx, tx, command.Target)
 			return err
 		}
 		exists, err := executionTargetExists(ctx, tx, command.Target)
@@ -327,6 +331,10 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 				return err
 			}
 		}
+		dispatches, err = loadExecutionTargetDispatches(ctx, tx, command.Target)
+		if err != nil {
+			return err
+		}
 		out = ExecutionStopReceipt{Target: command.Target, CommandID: command.CommandID, Generation: generation, Active: true, Runs: runs, Principal: caller.Principal, AuthorityRevision: caller.AuthorityRevision, Reason: command.Reason}
 		out.Digest = commandDigest("execution_stop_snapshot", out)
 		if err = persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out); err != nil {
@@ -334,9 +342,11 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 		}
 		return persistExecutionHold(ctx, tx, out)
 	})
+	r.store.admission.Unlock()
 	if err != nil {
 		return ExecutionStopReceipt{}, err
 	}
+	r.notifyExecutionStop(ExecutionStopEvent{Target: out.Target, Generation: out.Generation, Dispatches: dispatches})
 	return out, nil
 }
 

@@ -28,7 +28,7 @@ func (a *agentRuntime) DispatchReady(ctx context.Context, command flow.DispatchC
 		return nil, err
 	}
 	batch, err := a.root.flow.DispatchReady(ctx, command, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
-		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+		return a.withDispatch(ctx, q, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
 			binding := bindings[q.Node]
 			if binding.Development != nil {
 				return a.executeDevelopment(execution, q, binding, settlement)

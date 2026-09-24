@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -59,4 +60,40 @@ func TestOAuthCancellationAfterIntentReopensNoDispatch(t *testing.T) {
 	if _, err = e.Dispatch(ctx, c); err == nil {
 		t.Fatal("duplicate intent accepted")
 	}
+}
+
+func TestOAuthCancellationDuringTransportKeepsUnknownEffect(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	entered := make(chan struct{})
+	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+		if out.OAuth.NoDispatch || out.OAuth.Result.Terminal.Effect != "" {
+			t.Error("transport cancellation fabricated terminal evidence")
+		}
+		return nil
+	}})
+	e.transport.client = &http.Client{Transport: cancellationRoundTrip{entered}}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan DispatchEvidence, 1)
+	go func() {
+		out, _ := e.Dispatch(ctx, c)
+		done <- out
+	}()
+	<-entered
+	cancel()
+	out := <-done
+	var retries int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_http_responses WHERE dispatch=? AND kind='retry_disposition'`, out.Dispatch).Scan(&retries); err != nil {
+		t.Fatal(err)
+	}
+	if retries != 0 {
+		t.Fatal("operator cancellation authorized a model retry")
+	}
+}
+
+type cancellationRoundTrip struct{ entered chan struct{} }
+
+func (transport cancellationRoundTrip) RoundTrip(request *http.Request) (*http.Response, error) {
+	close(transport.entered)
+	<-request.Context().Done()
+	return nil, request.Context().Err()
 }

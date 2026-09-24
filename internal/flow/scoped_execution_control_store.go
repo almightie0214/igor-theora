@@ -156,6 +156,28 @@ func loadExecutionTargetRuns(ctx context.Context, tx *sql.Tx, target ExecutionTa
 	return out, nil
 }
 
+func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]ExecutionDispatch, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT g.goal_id,g.task_id,r.id,r.epoch,r.claim_token
+ FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
+ WHERE r.project=? AND r.state='running' ORDER BY g.goal_id,g.task_id,r.id`, target.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExecutionDispatch
+	for rows.Next() {
+		dispatch := ExecutionDispatch{Project: target.Project}
+		if err := rows.Scan(&dispatch.Goal, &dispatch.Task, &dispatch.RunID, &dispatch.Epoch, &dispatch.ClaimToken); err != nil {
+			return nil, err
+		}
+		if targetIncludes(target, ScopeTaskRef{Goal: dispatch.Goal, Task: dispatch.Task}) {
+			out = append(out, dispatch)
+		}
+	}
+	return out, rows.Err()
+}
+
 func executionTargetExists(ctx context.Context, tx *sql.Tx, target ExecutionTarget) (bool, error) {
 	if target.Kind == TargetProject {
 		return true, nil

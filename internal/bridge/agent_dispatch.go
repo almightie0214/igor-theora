@@ -48,8 +48,22 @@ type agentRuntime struct {
 	stopped        bool
 	active         sync.WaitGroup
 	cancels        map[uint64]context.CancelFunc
+	dispatches     map[dispatchKey]context.CancelFunc
 	next           uint64
 	maestroQueries map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error)
+}
+
+type dispatchKey struct {
+	project flow.ProjectKey
+	goal    flow.GoalID
+	task    flow.TaskID
+	run     string
+	epoch   int64
+	token   string
+}
+
+func exactDispatchKey(dispatch flow.ExecutionDispatch) dispatchKey {
+	return dispatchKey{project: dispatch.Project, goal: dispatch.Goal, task: dispatch.Task, run: dispatch.RunID, epoch: dispatch.Epoch, token: dispatch.ClaimToken}
 }
 
 func (a *agentRuntime) setMaestroQuery(project flow.ProjectKey, query func(context.Context, flow.ProjectKey) ([]MaestroObservation, error)) {
@@ -75,7 +89,60 @@ func (a *agentRuntime) queryMaestro(ctx context.Context, project flow.ProjectKey
 }
 
 func newAgentRuntime(root Root) *agentRuntime {
-	return &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(root.studio, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
+	runtime := &agentRuntime{root: root, store: root.studio, executor: studio.NewAgentExecutor(root.studio, selectionReservationPort(root.flow)), codex: studio.NewCodexExecutor(root.studio, agentDispatchPort(root.flow)), cancels: make(map[uint64]context.CancelFunc), dispatches: make(map[dispatchKey]context.CancelFunc), maestroQueries: make(map[flow.ProjectKey]func(context.Context, flow.ProjectKey) ([]MaestroObservation, error))}
+	root.flow.ObserveExecutionStops(runtime.cancelStopped)
+	return runtime
+}
+
+func (a *agentRuntime) trackDispatch(ctx context.Context, q flow.ExecutionRequest) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	key := exactDispatchKey(flow.DispatchIdentity(q))
+	a.mu.Lock()
+	if a.stopped {
+		cancel()
+	} else {
+		a.dispatches[key] = cancel
+	}
+	a.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		delete(a.dispatches, key)
+		a.mu.Unlock()
+	}
+}
+
+func (a *agentRuntime) registerDispatch(ctx context.Context, q flow.ExecutionRequest) (context.Context, func(), error) {
+	execution, done := a.trackDispatch(ctx, q)
+	dispatch := flow.DispatchIdentity(q)
+	held, err := a.root.flow.ExecutionDispatchHeld(ctx, dispatch)
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	if held {
+		a.cancelStopped(flow.ExecutionStopEvent{Dispatches: []flow.ExecutionDispatch{dispatch}})
+	}
+	return execution, done, nil
+}
+
+func (a *agentRuntime) cancelStopped(event flow.ExecutionStopEvent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, dispatch := range event.Dispatches {
+		if cancel := a.dispatches[exactDispatchKey(dispatch)]; cancel != nil {
+			cancel()
+		}
+	}
+}
+
+func (a *agentRuntime) withDispatch(ctx context.Context, q flow.ExecutionRequest, work func(context.Context, *claimSettlement) (flow.SettleReceipt, error)) (flow.SettleReceipt, error) {
+	execution, done, err := a.registerDispatch(ctx, q)
+	if err != nil {
+		return flow.SettleReceipt{}, err
+	}
+	defer done()
+	return withAgentClaimLease(execution, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, work)
 }
 
 func (a *agentRuntime) begin(ctx context.Context) (context.Context, func(), error) {
@@ -98,6 +165,9 @@ func (a *agentRuntime) Stop() {
 	a.mu.Lock()
 	a.stopped = true
 	for _, cancel := range a.cancels {
+		cancel()
+	}
+	for _, cancel := range a.dispatches {
 		cancel()
 	}
 	a.mu.Unlock()
@@ -135,7 +205,7 @@ func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand
 		return flow.SettleReceipt{}, studio.ErrConflict
 	}
 	q := *receipt.Request
-	return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+	return a.withDispatch(ctx, q, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
 		return a.executeClaim(execution, q, binding, settlement)
 	})
 }
