@@ -145,6 +145,10 @@ export async function testViewportBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), false, 'owner refresh keeps the overlay open');
   assert.deepEqual(await position(), overlayState, 'owner refresh preserves overlay pan and zoom');
   assert.deepEqual(await selectionState(), selectedBefore, 'owner refresh preserves selected Task and predecessor emphasis');
+  await click('.graph-overlay [data-task=t31] [data-task-detail]');
+  const selectedInOverlay = await selectionState();
+  assert.deepEqual(selectedInOverlay.selected, ['t31'], 'selection repaints inside the reparented Graph');
+  assert.ok(selectedInOverlay.predecessors > 0 && selectedInOverlay.paths > 0, 'predecessor cards and edges repaint inside the overlay');
   const escape = async () => {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -157,7 +161,7 @@ export async function testViewportBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), true);
   assert.equal(await evaluate('document.activeElement.matches("[data-graph-expand]")'), true);
   assert.deepEqual(await position(), overlayState, 'overlay round trip preserves Graph state');
-  assert.deepEqual(await selectionState(), selectedBefore, 'overlay round trip preserves dependency context');
+  assert.deepEqual(await selectionState(), selectedInOverlay, 'overlay round trip preserves dependency context');
   await evaluate('document.querySelector("#viewport-modal-fixture").remove()');
   await click('[data-graph-expand]');
   await click('[data-graph-close]');

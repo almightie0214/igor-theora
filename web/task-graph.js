@@ -28,6 +28,11 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
   function persist() { try { recovery?.write({ active }); } catch {} }
   const viewportStates = new Map();
   let viewports = [];
+  function viewNodes(selector) {
+    const nodes = new Set(root.querySelectorAll(selector));
+    for (const viewport of viewports) for (const node of viewport.root.querySelectorAll(selector)) nodes.add(node);
+    return [...nodes];
+  }
   let snapshot, active, statusGeneration = 0;
   const observations = new Map();
 	const status = (goal, task) => {
@@ -55,7 +60,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
     }
   }
   function paintStatuses() {
-    for (const label of [...root.querySelectorAll('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
+    for (const label of [...viewNodes('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === label.dataset.goal);
       if (goal) {
         const value = status(goal, label.dataset.taskStatus);
@@ -70,7 +75,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
         }
       }
     }
-    for (const row of root.querySelectorAll('.task-row')) paintProgress(row);
+    for (const row of viewNodes('.task-row')) paintProgress(row);
     paintEdges();
     if (active) paintRecovery();
   }
@@ -127,7 +132,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
   function updateSelection() {
     const activeGoal = snapshot?.Goals.find(item => item.Bundle.ID === active?.goal);
     const predecessors = activeGoal ? predecessorTasks(activeGoal.Bundle, active?.task) : new Set();
-    for (const button of root.querySelectorAll('[data-task]')) {
+    for (const button of viewNodes('[data-task]')) {
       const current = button.dataset.goal === active?.goal && button.dataset.task === active?.task;
       const predecessor = button.dataset.goal === active?.goal && predecessors.has(button.dataset.task);
       button.dataset.selectedTask = String(current);
@@ -139,7 +144,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
   }
 
   function paintEdges() {
-    for (const canvas of root.querySelectorAll('[data-task-canvas]')) {
+    for (const canvas of viewNodes('[data-task-canvas]')) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === canvas.dataset.goal);
       if (!goal) continue;
       const predecessors = goal.Bundle.ID === active?.goal ? predecessorTasks(goal.Bundle, active?.task) : new Set();

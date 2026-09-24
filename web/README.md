@@ -51,7 +51,7 @@
 
 [`tasks.js`](tasks.js)는 sidebar Goal 목록과 dropdown 없이 모든 Goal을 native `details`로 렌더링한다. 여러 Goal을 함께 펼칠 수 있고 sticky summary가 현재 Goal을 표시한다. [`task-graph.js`](task-graph.js)의 `taskGraphView`와 [`task-list.js`](task-list.js)는 각 Goal의 `Bundle.Tasks`/`Bundle.Edges`를 렌더링하며 내부 Execution Graph Node는 섞지 않는다. Task 본문 버튼의 클릭/Enter/Space는 선택과 상세 열기만 수행하고, 선택 Task와 `predecessorTasks`가 찾은 직접·간접 선행 Task를 서로 다른 강도로 표시한다. 선택은 preview나 approve를 호출하지 않는다.
 
-[`task-graph-model.js`](task-graph-model.js)의 `predecessorTasks`는 선택 강조에만 쓰이는 역방향 transitive dependency를 계산한다. 열은 배리어가 아니고 강조는 ready/admission 권한이 아니다. Arrow와 Edge kind 텍스트는 실제 Task dependency이며 resource 대기나 내부 stage를 가짜 Edge로 추가하지 않는다. `graphLayout`은 인접 열 사이의 연결을 카드 사이에 두고, 열을 건너뛰는 Edge는 카드 위의 개별 통로로 우회한다. 같은 Task로 들어오는 화살표는 서로 다른 연결 위치를 사용한다.
+[`task-graph-model.js`](task-graph-model.js)의 `predecessorTasks`는 역방향 transitive dependency를 계산한다. Task view는 선택 강조에, scope presentation은 같은 endpoint의 미완료 선행 Task가 있는지 판정하는 데 사용한다. 실제 closure·순서·ready/admission은 계속 Flow preview가 소유한다. Arrow와 Edge kind 텍스트는 실제 Task dependency이며 resource 대기나 내부 stage를 가짜 Edge로 추가하지 않는다. `graphLayout`은 인접 열 사이의 연결을 카드 사이에 두고, 열을 건너뛰는 Edge는 카드 위의 개별 통로로 우회한다. 같은 Task로 들어오는 화살표는 서로 다른 연결 위치를 사용한다.
 
 상세는 `POST /api/flow/runtime/query`의 [`flow.RuntimeQuery`](../internal/flow/query.go)를 읽는다. Goal/Project/Graph revision을 대조하고 이전 선택의 늦은 응답을 무시한다. Frontier/Node evidence의 reason code, 현재 NodeRun·slot 상태만 표시하고 조회 실패·revision 불일치는 미확인으로 남긴다. `capacity_wait`/`resource_wait`와 `integration_wait`는 별도 이유로 표시한다. 이 query는 trusted physical resource의 전체 가용성이나 계정별 호출 대기를 확정하지 않으며 현재 시작 후보도 UI가 계산하지 않는다. Source overlap 분석 필드가 없으므로 위험은 **미보고**다. 같은 source path 수정 예정은 통합 충돌 위험이지 물리 자원 잠금이나 dependency가 아니다.
 
@@ -164,7 +164,7 @@ $env:LOG_PRESENTATION_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_PRE
 $env:LOG_LAYOUT_ONLY='1'; node web/test-shell.mjs; Remove-Item Env:LOG_LAYOUT_ONLY
 ```
 
-`WORKSPACE_ONLY`는 Project → selected Goal → Task Graph/list, state recovery, endpoint-free read-only navigation과 320px을 검사한다. `GRAPH_ONLY`는 Task dependency Graph와 no-mutation selection을, `SCOPE_UX_ONLY`는 exact Project/Goal/Task start, replacement confirmation, replay lock과 request 없는 disabled stop placeholder를 검사한다. `RUN_READER_ONLY`는 current Graph/revision, compact stage와 round navigation, 하나의 full log, follow/unread, late-insert anchor와 expansion을 검사한다. `LOG_PRESENTATION_ONLY`와 `LOG_LAYOUT_ONLY`는 safe Markdown, speaker/role/stage/round grouping, Tool action/target/result, 오류, sticky context와 narrow layout을 검사한다. 필요하면 `RUN_UI_ONLY=1`로 이 reader/presentation slice를 함께 실행할 수 있다.
+`WORKSPACE_ONLY`는 Project의 모든 Goal disclosure와 sticky 제목, Graph/list state recovery, endpoint-free read-only navigation과 320px을 검사한다. `GRAPH_ONLY`는 Task dependency Graph와 no-mutation selection을, `SCOPE_UX_ONLY`는 exact Project/Goal/Task start, replacement confirmation, replay lock과 request 없는 disabled stop placeholder를 검사한다. `RUN_READER_ONLY`는 current Graph/revision, compact stage와 round navigation, 하나의 full log, follow/unread, late-insert anchor와 expansion을 검사한다. `LOG_PRESENTATION_ONLY`와 `LOG_LAYOUT_ONLY`는 safe Markdown, speaker/role/stage/round grouping, Tool action/target/result, 오류, sticky context와 narrow layout을 검사한다. 필요하면 `RUN_UI_ONLY=1`로 이 reader/presentation slice를 함께 실행할 수 있다.
 
 기존 execution wake/resume UI test는 현재 Task reader 회귀면이 아니다. Reader는 해당 control이 없음을 `test-run-browser.mjs`에서 확인하며, backend execution-control endpoint와 owner contract는 별도 Flow/Bridge 검증에 남는다. Focused browser fixture는 실제 backend 전체 실행 acceptance나 full suite 성공을 대신하지 않는다.
 
