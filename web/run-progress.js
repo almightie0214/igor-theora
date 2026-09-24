@@ -17,7 +17,7 @@ export function createProgressView(model, identity) {
   const empty = text('p', '아직 작업 로그가 없습니다.'); viewport.append(empty); root.append(section, status, newer, viewport);
   const entries = new Map();
   let follow = saved.follow !== false, top = Number(saved.top) || 0;
-  let disposed = false, busy = false, restoring = true, frame = 0, writtenTop = 0, unread = 0;
+  let disposed = false, busy = false, restoring = true, frame = 0, writtenTop = 0, unread = 0, more = false;
   const run = model.selected, agent = model.agentID;
   const ownsSelection = () => !disposed && model.selected === run && model.agentID === agent;
   const visible = () => ownsSelection() && root.isConnected && viewport.getClientRects().length > 0;
@@ -25,7 +25,7 @@ export function createProgressView(model, identity) {
   const showActivity = () => {
     newer.hidden = !unread;
     newer.textContent = unread ? `새 기록 ${unread}건 · 최신으로 이동` : '';
-    status.textContent = model.error ? `작업 로그 조회 실패 · ${model.error}` : model.agent?.More ? '작업 로그의 남은 기록을 이어 받는 중입니다.' : '';
+    status.textContent = model.error ? `작업 로그 조회 실패 · ${model.error}` : more ? '작업 로그의 남은 기록을 이어 받는 중입니다.' : '';
   };
   function position() {
     if (!visible()) return;
@@ -79,8 +79,10 @@ export function createProgressView(model, identity) {
   }
   function update() {
     if (!ownsSelection()) return;
+    const agent = model.agent;
+    more = agent?.More || false;
     let activity = 0;
-    for (const event of model.agent?.Events || []) {
+    for (const event of agent?.Events || []) {
       const match = /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '');
       if (!match && ['invocation', 'usage'].includes(event.Kind)) continue;
       const key = JSON.stringify([event.Run, match ? match[1] : `event:${event.Sequence}`]);
@@ -115,7 +117,7 @@ export function createProgressView(model, identity) {
       await model.moreEvents(true);
       if (!visible() || model.error) return;
       update();
-      if (!model.agent?.More) { restoring = false; position(); }
+      if (!more) { restoring = false; position(); }
     } finally { busy = false; showActivity(); }
   }
   const timer = setInterval(() => { void poll(); }, 1000);

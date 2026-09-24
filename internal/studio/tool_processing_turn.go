@@ -209,6 +209,7 @@ func appendResolvedResults(turn InvocationTurn, resolved []resolvedCall) (Invoca
 		if !item.has {
 			continue
 		}
+		turn.calls = append(turn.calls, item.planned.Call)
 		if err := appendInvocationToolResult(&turn, item.planned.Call, item.receipt); err != nil {
 			return turn, err
 		}

@@ -75,4 +75,9 @@ func TestRepeatedFailureInvestigationPreservesConcreteCause(t *testing.T) {
 	if err != nil || c.Reason != r.Outcome || c.RemainingWork != r.Progress.Report || c.Class != "parked" || c.EffectState != "settled" {
 		t.Fatal(c, err)
 	}
+	r.Budget.UnsettledEffects = []string{"process"}
+	c, err = normalizeAgentResult(q, m, r, AgentBinding{}, nil)
+	if err != nil || c.Class != "effect_unknown" || c.EffectState != "unknown" || c.RemainingWork != r.Progress.Report {
+		t.Fatal("investigation cause lost behind effect fence", c, err)
+	}
 }
