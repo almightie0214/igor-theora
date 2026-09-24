@@ -17,9 +17,7 @@ func registerReviewPublicationTask(t *testing.T, f *sessionFixture) flow.GoalBun
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ad", 32), Title: "Review publication recovery", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "defaults", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "product default"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
 	return list.Goals[0].Bundle
@@ -61,7 +59,7 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reopen(t)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	time.Sleep(200 * time.Millisecond)
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {

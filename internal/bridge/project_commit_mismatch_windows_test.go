@@ -74,10 +74,10 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 		if observed.EffectsSettled || !errors.Is(err, want) {
 			t.Fatal("persistent physical mismatch must remain an operation-local wait", observed, err)
 		}
-		f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+		f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	}
 	approveOwnerPermissionTasks(t, f, true)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitOwnerPermissionIndependent(t, f, independent)
 	assertUnknownEffectProjectionAllowsIndependentWork(t, f, source)
 	if after := snapshotProjectCommitMismatch(t, f, source.Request.RunID); !reflect.DeepEqual(before, after) {

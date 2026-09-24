@@ -41,6 +41,13 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		return out, ErrStaleRun
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrExecutionHeld
+		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}
@@ -49,7 +56,7 @@ func (r Root) AssignWorkAgent(ctx context.Context, q ExecutionRequest, proposed 
 		}
 		var goal GoalID
 		var task TaskID
-		err := tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &out.Agent, &out.Role)
+		err = tx.QueryRowContext(ctx, `SELECT goal,task,agent,role FROM flow_work_agents WHERE project=? AND graph_id=? AND node_id=?`, q.Project, q.ExecutionGraph.ID, q.Node).Scan(&goal, &task, &out.Agent, &out.Role)
 		if err == nil {
 			if goal != q.Goal || task != q.Task || out.Role != proposed.Role {
 				return ErrInvalidResult

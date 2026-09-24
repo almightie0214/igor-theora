@@ -60,6 +60,13 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 // snapshot that will persist its slot and resources. Waits never edit graph edges.
 func prepareClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes map[NodeID]ExecutionResources, rt *runtimeState) (ExecutionRequest, string, error) {
 	var request ExecutionRequest
+	blockers, err := loadEffectiveExecutionHolds(ctx, tx, ExecutionTarget{Project: c.Project, Goal: c.Goal})
+	if err != nil {
+		return request, "", err
+	}
+	if len(blockers) != 0 {
+		return request, "execution_held", nil
+	}
 	if reason, err := executionPauseAdmission(ctx, tx, c.Project); err != nil || reason != "" {
 		return request, reason, err
 	}
@@ -88,7 +95,14 @@ func prepareFreshClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scopes m
 	if err != nil {
 		return request, "", err
 	}
-	included, reason := scopeClaimCandidates(scope, c.Goal, d.Ready, o)
+	ready, heldCount, err := filterExecutionHeldCandidates(ctx, tx, c.Project, c.Goal, d.Ready)
+	if err != nil {
+		return request, "", err
+	}
+	if len(d.Ready) != 0 && len(ready) == 0 && heldCount != 0 {
+		return request, "execution_held", nil
+	}
+	included, reason := scopeClaimCandidates(scope, c.Goal, ready, o)
 	if reason != "" {
 		return request, reason, nil
 	}

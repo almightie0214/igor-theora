@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -31,7 +30,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", sessionWakeCommand{Project: "project"})
+	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stopID := "workspace-takeover-cancel-current-claim"
@@ -49,30 +48,17 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	f.reopen(t)
 	f.plainWake(t, "takeover-plain-wake-after-reopen", stopped, files)
 	workspaceTakeoverNoBudget(t, f)
-	// An accepted Task command is historical evidence after the operator changes
-	// control. Replaying its receipt must not supply fresh execution permission.
-	oldCommand := workspaceTakeoverWakeCommand(t, f, "takeover-intent-before-control-change")
-	oldWake := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", oldCommand)
-	workspaceTakeoverAssertWake(t, oldWake, stopped)
 	f.pause(t, true, "takeover-pause-after-intent")
 	workspaceTakeoverPlainHold(t, f, "takeover-plain-while-paused", stopped, files)
 	f.pause(t, false, "takeover-unpause-invalidates-intent")
-	if replay := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", oldCommand); !reflect.DeepEqual(replay, oldWake) {
-		t.Fatal("historical Task command replay changed its receipt")
-	}
 	workspaceTakeoverPlainHold(t, f, "takeover-stale-intent-dispatch", stopped, files)
-	staleCommand := oldCommand
-	staleCommand.CommandID = "takeover-old-control-new-command"
-	if response := localRequest(t, f.api, f.token, "/api/development/wake", staleCommand); response.Code != http.StatusConflict {
-		t.Fatal("obsolete control revision accepted as fresh Task intent", response.Code, response.Body.String())
-	}
 	if after := workspaceTakeoverArchive(t, f, stopped, originID, stopID); !reflect.DeepEqual(after, archive) {
 		t.Fatal("reopen/plain wake/control changes rewrote original claims, owner ACK or confirmation")
 	}
 
-	command := workspaceTakeoverWakeCommand(t, f, "takeover-current-task-resume")
-	wake := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", command)
-	workspaceTakeoverAssertWake(t, wake, stopped)
+	command := workspaceTakeoverStartCommand(t, f, "takeover-current-task-resume")
+	start := startRuntimeExecution(t, f.rt, f.session, f.api, command)
+	workspaceTakeoverAssertStart(t, start, stopped)
 	resumeID := "takeover-resume-new-run"
 	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim(resumeID), workspaceTakeoverCancelBinding(t, f, resumeID, nil))
 	if err != nil {
@@ -86,8 +72,8 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 		t.Fatal("replacement rewrote original operation/claim/receipt/result evidence")
 	}
 	before := workspaceCancelBudget(t, f.rt)
-	if replay := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", command); !reflect.DeepEqual(replay, wake) {
-		t.Fatal("lost-response replay changed the current Task wake receipt")
+	if replay := startRuntimeExecution(t, f.rt, f.session, f.api, command); !reflect.DeepEqual(replay, start) {
+		t.Fatal("lost-response replay changed the current Task start receipt")
 	}
 	if after := workspaceCancelBudget(t, f.rt); !reflect.DeepEqual(before, after) {
 		t.Fatal("Task wake replay changed cumulative owner usage")
@@ -224,27 +210,22 @@ func workspaceTakeoverAssertACKOrdering(t *testing.T, f *workspaceCancelFixture,
 	}
 }
 
-func workspaceTakeoverWakeCommand(t *testing.T, f *workspaceCancelFixture, id string) sessionWakeCommand {
+func workspaceTakeoverStartCommand(t *testing.T, f *workspaceCancelFixture, id string) flow.StartExecutionCommand {
 	t.Helper()
-	current, err := f.rt.root.flow.QueryExecutionControl(t.Context(), f.api.flowCaller(), "project")
-	if err != nil {
-		t.Fatal(err)
-	}
 	bundle := currentDevelopmentBundle(t, f.rt)
-	return sessionWakeCommand{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: id, ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: current.ScopeRevision, ExpectedControlRevision: current.Control.Revision}
+	return runtimeStartCommand(t, f.rt, f.api, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, id)
 }
 
-func workspaceTakeoverAssertWake(t *testing.T, wake flow.ExecutionWakeReceipt, stopped flow.ExecutionOperationSource) {
+func workspaceTakeoverAssertStart(t *testing.T, start flow.ExecutionStartReceipt, stopped flow.ExecutionOperationSource) {
 	t.Helper()
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != stopped.Request.RunID || wake.Sources[0].ResultDigest != stopped.ResultDigest {
-		t.Fatal("typed Task wake did not bind the actual canceled takeover result", wake)
+	if len(start.Sources) != 1 || start.Sources[0].Run != stopped.Request.RunID || start.Sources[0].ResultDigest != stopped.ResultDigest {
+		t.Fatal("typed Task start did not bind the actual canceled takeover result", start)
 	}
 }
 
 func workspaceTakeoverPlainHold(t *testing.T, f *workspaceCancelFixture, id string, stopped flow.ExecutionOperationSource, files map[string][32]byte) {
 	t.Helper()
-	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", sessionWakeCommand{Project: "project"})
+	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
 	receipt, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), workspaceTakeoverCancelBinding(t, f, id, nil))
 	if !errors.Is(err, studio.ErrConflict) || receipt.RunID != "" {
 		t.Fatal("plain wake admitted a canceled takeover using obsolete Task intent", receipt, err)

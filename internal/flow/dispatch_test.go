@@ -63,6 +63,23 @@ func TestDispatchReadyOverlapsAndIsolatesCancellation(t *testing.T) {
 	batch.Wait()
 }
 
+func TestExecutionStopObserverUnsubscribeKeepsNewerObserver(t *testing.T) {
+	r, _ := resourceRuntime(t)
+	first, second := 0, 0
+	unsubscribeFirst := r.ObserveExecutionStops(func(ExecutionStopEvent) { first++ })
+	unsubscribeSecond := r.ObserveExecutionStops(func(ExecutionStopEvent) { second++ })
+	unsubscribeFirst()
+	r.notifyExecutionStop(ExecutionStopEvent{})
+	if first != 0 || second != 1 {
+		t.Fatal("older unsubscribe removed the current observer", first, second)
+	}
+	unsubscribeSecond()
+	r.notifyExecutionStop(ExecutionStopEvent{})
+	if second != 1 {
+		t.Fatal("unsubscribed observer received a stop", second)
+	}
+}
+
 func TestDispatchReadyFailureAndCapacity(t *testing.T) {
 	for _, concurrency := range []int{1, 4} {
 		t.Run(fmt.Sprint(concurrency), func(t *testing.T) {

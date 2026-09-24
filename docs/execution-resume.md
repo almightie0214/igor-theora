@@ -127,4 +127,6 @@ receipt가 갱신돼도 과거 context가 바뀌거나 중단 안내가 누적�
 manifest/context의 손상과 실제 저장 실패는 별도로 거절한다. 기존 Bridge session은 fresh
 capacity와 독립적으로 receipt를 수집하고, 조회 오류·미완결 복구·full capacity에서는 기존
 timer로 재관측한다. idle admission 전체에 새 polling daemon을 붙이지 않는다. 재관측이나
-예산 변경은 사용자 중지를 해제하지 않으며 #380의 명시적 제어 연결도 같은 owner 경로를 사용한다.
+예산 변경은 사용자 중지를 해제하지 않는다. Project·Goal·Task의 명시적 재개는 `execution_start`
+receipt가 exact stopped source/result digest를 현재 target membership과 묶은 경우에만 같은 owner
+경로를 연다. 일반 wake, Project unpause, scope 변경과 과거 start replay는 이 권한을 만들지 않는다.

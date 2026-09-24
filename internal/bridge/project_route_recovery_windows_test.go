@@ -46,9 +46,7 @@ func setupMissingRoleRouteTask(t *testing.T, f *sessionFixture) (flow.GoalBundle
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("ab", 32), Title: "Recover missing route", Template: "development", Tasks: []GoalDraftTask{{Title: "finish work", Content: "write a source record and publish after review"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "route-recovery-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "fixture"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "route-recovery-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "route-recovery-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
 	return list.Goals[0].Bundle, routes, missing
@@ -109,17 +107,14 @@ func assertMissingRoleRouteAction(t *testing.T, f *sessionFixture, bundle flow.G
 
 func requestMissingRoleRouteWake(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, projection ExecutionProjection, missing crew.ConfigRevision, routes []crew.RoleRoutePreference) {
 	t.Helper()
-	currentCrew := &flow.CrewConfigurationStop{Revision: missing.Revision, Digest: [32]byte(missing.Digest)}
-	tooEarly := flow.ExecutionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "unchanged-role-wake", CurrentCrew: currentCrew,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	if _, err := f.server.runtime.root.flow.RequestExecutionWake(t.Context(), f.server.handler.flowCaller(), tooEarly); !errors.Is(err, flow.ErrResumeDenied) {
+	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
+	tooEarly := sessionStartCommand(t, f.server, target, "unchanged-role-start")
+	if _, err := f.server.development.startExecution(t.Context(), f.server.handler.flowCaller(), tooEarly); !errors.Is(err, flow.ErrResumeDenied) {
 		t.Fatal("unchanged Role route reopened the same failure", err)
 	}
 	update := crew.PublishCommand{Project: missing.Project, Command: "restore-implementer-route", ExpectedRevision: missing.Revision, Registry: missing.Registry, Contracts: missing.Contracts, Routes: routes}
 	f.api(t, "/api/crew/publish", update, nil)
-	wake := sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-after-route-repair", ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	f.api(t, "/api/development/wake", wake, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, target, "resume-after-route-repair"))
 	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) && f.server.development.observe().LastError != "" {
 		time.Sleep(20 * time.Millisecond)

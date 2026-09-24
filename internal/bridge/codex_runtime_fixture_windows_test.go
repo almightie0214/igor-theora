@@ -68,11 +68,16 @@ func TestProductionBridgeSharedQuotaStopAndOriginalReceipt(t *testing.T) {
 		t.Fatal("manifest", err)
 	}
 	assertSharedQuotaHeld(t, rt, admission, one, two)
-	if err = rt.Close(); err != nil {
+	origin := admission.Origin.NodeRun
+	caller := flow.ExecutionPolicyCaller{Project: flow.ProjectKey(origin.Project), Principal: "operator", Operator: true, AuthorityRevision: "fixture"}
+	if _, err = rt.root.flow.StopExecution(ctx, caller, flow.StopExecutionCommand{Target: flow.ExecutionTarget{Project: flow.ProjectKey(origin.Project), Goal: flow.GoalID(origin.Goal), Task: flow.TaskID(origin.Task)}, CommandID: "stop-live-http", Reason: "fixture scoped stop"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = <-done; err != nil && !errors.Is(err, studio.ErrRunWaiting) {
 		t.Fatal("stop settlement did not drain", err)
+	}
+	if err = rt.Close(); err != nil {
+		t.Fatal(err)
 	}
 	rt, err = openRuntime(ctx, config)
 	if err != nil {

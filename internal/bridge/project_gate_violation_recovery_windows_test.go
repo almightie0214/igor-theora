@@ -40,14 +40,14 @@ BEGIN SELECT RAISE(ABORT,'lost Gate acknowledgement with durable stopped result'
 	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER gate_receipt_fault`); err != nil {
 		t.Fatal(err)
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	deadline := time.Now().Add(15 * time.Second)
 	var detail flow.RunDetail
 	for time.Now().Before(deadline) {
 		f.api(t, "/api/run/query", localRunQuery{Project: "project", Goal: old.Source.Request.Goal, Run: old.Source.Request.RunID}, &detail)
 		if detail.GateReport != nil {
 			assertRecoveredGateViolation(t, f, old, detail)
-			f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+			f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 			assertRecoveredGateViolation(t, f, old, detail)
 			if after := productGitOwnerFiles(t, old.Command.Scratch); !reflect.DeepEqual(after, files) {
 				t.Fatal("recovery reran the checker or changed original child/approval/receipt evidence")

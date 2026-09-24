@@ -48,6 +48,11 @@ func (a *agentRuntime) ownerBriefing(ctx context.Context, q flow.ExecutionReques
 		if brief.Run != q.RunID || brief.AgentRun != manifest.ID {
 			continue
 		}
+		control, err := a.root.flow.QueryExecutionTargetEvidence(ctx, flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task})
+		if err != nil {
+			return nil, err
+		}
+		brief.Control = &control
 		evidence, err := json.Marshal(workerExecutionBriefing(brief))
 		if err != nil {
 			return nil, err

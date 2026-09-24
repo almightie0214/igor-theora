@@ -36,6 +36,8 @@ func localErrorCode(err error) (int, string) {
 		return 409, "execution_policy_stale"
 	case errors.Is(err, flow.ErrExecutionControlStale):
 		return 409, "execution_control_stale"
+	case errors.Is(err, flow.ErrExecutionStartStale):
+		return 409, "execution_start_stale"
 	case errors.Is(err, flow.ErrExecutionResumeBlocked):
 		return 409, "execution_resume_blocked"
 	case errors.Is(err, studio.ErrProcessProfileStale):

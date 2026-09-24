@@ -179,9 +179,7 @@ func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	f.bundle = command.Bundle
 	f.api(t, "/api/flow/publish", command, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "conflict common workflow fixture"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "scope"))
 }
 
 type conflictModelHooks struct {

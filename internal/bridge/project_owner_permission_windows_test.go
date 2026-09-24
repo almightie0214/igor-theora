@@ -58,7 +58,7 @@ BEGIN SELECT RAISE(ABORT,'owner permission fault before Begin'); END`); err != n
 				t.Fatal(err)
 			}
 			approveOwnerPermissionTasks(t, f, true)
-			f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+			f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 			waitOwnerPermissionIndependent(t, f, other)
 			after := snapshotOwnerPermission(t, f, source.Request.RunID)
 			saveOwnerPermissionEvidence(t, mode+"-after", after)
@@ -174,13 +174,13 @@ func publishOwnerPermissionCrew(t *testing.T, f *sessionFixture, mode string) {
 
 func approveOwnerPermissionTasks(t *testing.T, f *sessionFixture, independent bool) {
 	t.Helper()
-	selection := flow.ExecutionScopeSelection{Mode: flow.ScopeThroughTasks, Endpoints: []flow.ScopeTaskRef{{Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID}}}
+	target := flow.ExecutionTarget{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID}
+	mode := flow.StartThroughTask
 	if independent {
-		selection = flow.ExecutionScopeSelection{Mode: flow.ScopeProject}
+		target, mode = flow.ExecutionTarget{Project: "project"}, flow.StartExact
 	}
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: selection}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: fmt.Sprintf("permission-scope-%t", independent), Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	command := sessionStartCommandMode(t, f.server, target, fmt.Sprintf("permission-scope-%t", independent), mode)
+	startSessionExecution(t, f.server, command)
 }
 
 func waitOwnerPermissionFault(t *testing.T, f *sessionFixture) flow.ExecutionOperationSource {

@@ -102,7 +102,7 @@ func waitProductPublicationFault(t *testing.T, f *sessionFixture, failure string
 // completed projection; the caller separately checks the durable acceptance.
 func wakePublicationSession(t *testing.T, f *sessionFixture) {
 	t.Helper()
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		observation := f.server.development.observe()
@@ -259,9 +259,7 @@ BEGIN SELECT RAISE(ABORT,'publication stopped after intent before Git'); END`); 
 	}
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("91", 32), Title: "Unrelated work", Template: "development", Tasks: []GoalDraftTask{{Title: "independent", Content: "write another independent source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "include-independent", Selection: preview.Selection, ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "include-independent"))
 	var tasks flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &tasks)
 	var other flow.GoalBundle
@@ -273,7 +271,7 @@ BEGIN SELECT RAISE(ABORT,'publication stopped after intent before Git'); END`); 
 	if other.ID == "" {
 		t.Fatal("independent authored Goal missing")
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitUnrelatedPublicationWork(t, f, other)
 	assertPublicationAcceptedOnce(t, f, intent, 0)
 	pending, err := f.server.runtime.root.flow.PendingIntegrationIntents(t.Context(), "project")

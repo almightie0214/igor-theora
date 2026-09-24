@@ -54,17 +54,11 @@ func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f.plainWake(t, "plain-wake-after-unpause", original, files)
 	f.plainWake(t, "duplicate-plain-wake", original, files)
 
-	current, err := f.rt.root.flow.QueryExecutionControl(t.Context(), f.api.flowCaller(), original.Request.Project)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bundle := currentDevelopmentBundle(t, f.rt)
-	command := sessionWakeCommand{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID,
-		CommandID: "explicit-workspace-resume", ResumeStopped: true, ExpectedRevision: bundle.Tasks[0].Graph.Revision,
-		ExpectedScopeRevision: current.ScopeRevision, ExpectedControlRevision: current.Control.Revision}
-	wake := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", command)
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != first.RunID || wake.Sources[0].ResultDigest != original.ResultDigest {
-		t.Fatal("explicit Task request did not bind the actual canceled result", wake)
+	command := runtimeStartCommand(t, f.rt, f.api, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "explicit-workspace-resume")
+	start := startRuntimeExecution(t, f.rt, f.session, f.api, command)
+	if len(start.Sources) != 1 || start.Sources[0].Run != first.RunID || start.Sources[0].ResultDigest != original.ResultDigest {
+		t.Fatal("explicit Task start did not bind the actual canceled result", start)
 	}
 	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim("explicit-resume-dispatch"), f.processBinding(t, nil))
 	if err != nil {
@@ -72,8 +66,8 @@ func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	}
 	f.assertResumed(t, original, workspace, files, completed)
 	before := workspaceCancelBudget(t, f.rt)
-	if replay := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", command); !reflect.DeepEqual(replay, wake) {
-		t.Fatal("lost-response replay changed the accepted Task wake", replay, wake)
+	if replay := startRuntimeExecution(t, f.rt, f.session, f.api, command); !reflect.DeepEqual(replay, start) {
+		t.Fatal("lost-response replay changed the accepted Task start", replay, start)
 	}
 	if after := workspaceCancelBudget(t, f.rt); !reflect.DeepEqual(before, after) {
 		t.Fatal("wake replay changed accumulated usage")
@@ -238,7 +232,7 @@ func (f *workspaceCancelFixture) pause(t *testing.T, paused bool, id string) {
 
 func (f *workspaceCancelFixture) plainWake(t *testing.T, id string, original flow.ExecutionOperationSource, files map[string][32]byte) {
 	t.Helper()
-	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", sessionWakeCommand{Project: "project"})
+	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
 	receipt, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), f.processBinding(t, nil))
 	if !errors.Is(err, studio.ErrConflict) || receipt.RunID != "" {
 		t.Errorf("%s admitted canceled work: receipt=%+v err=%v", id, receipt, err)
@@ -265,8 +259,9 @@ func (f *workspaceCancelFixture) assertStopped(t *testing.T, original flow.Execu
 	if err != nil || state.Snapshot.Nodes["implement"].State != flow.NodeParked || state.Nodes["implement"].LatestRun != original.Request.RunID || state.Nodes["implement"].SlotState != "quarantined" {
 		t.Fatalf("canceled Node lost its parked protection: %+v err=%v", state.Nodes["implement"], err)
 	}
-	if _, err := f.rt.root.flow.QueryExecutionWake(t.Context(), "project", original.Request.RunID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal("plain wake manufactured explicit Task intent", err)
+	var starts int
+	if err := f.rt.database.QueryRow(`SELECT count(*) FROM flow_events WHERE project='project' AND json_extract(evidence,'$.Kind')='execution_start' AND EXISTS(SELECT 1 FROM json_each(evidence,'$.Sources') source WHERE json_extract(source.value,'$.Run')=?)`, original.Request.RunID).Scan(&starts); err != nil || starts != 0 {
+		t.Fatal("plain wake manufactured explicit Task intent", starts, err)
 	}
 	counts := workspaceCancelCounts(t, f.rt)
 	if counts != ([5]int{}) || f.wire.calls.Load() != 0 || len(f.claims) != 1 {

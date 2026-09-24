@@ -58,7 +58,7 @@ func TestConflictProductionReceiptTakeover(t *testing.T) {
 	bindModel()
 	_, stopNextMaestro := startProductMaestroPeerAt(t, nextPeer.Bytes(), maestroDir, prerequisiteTestLog{t})
 	t.Cleanup(stopNextMaestro)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitConflictPublication(t, f, source)
 
 	assertInvestigationTakeover(t, f, saved)

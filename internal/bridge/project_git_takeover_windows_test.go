@@ -158,7 +158,7 @@ func TestProjectFinalizationSuspendedReceiptAcceptance(t *testing.T) {
 	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER git_takeover_settlement_fault`); err != nil {
 		t.Fatal(err)
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	accepted := waitProductStoppedOwnerResult(t, f, source)
 	assertProductStoppedOwnerAcceptance(t, source, owner.Digest, accepted)
 	waitProductCompletion(t, f, f.bundle)
@@ -413,7 +413,7 @@ func reopenProductGitTakeover(t *testing.T, f *sessionFixture, source flow.Execu
 			t.Fatal(err)
 		}
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), q.Project, q.RunID, source.Operation.ID)

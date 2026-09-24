@@ -51,14 +51,14 @@ Task 카드와 목록 행의 본문 버튼은 클릭/Enter/Space로 해당 Task 
 Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Task의 `실행`은 hover와 keyboard focus에서 표시한다. owner snapshot이 waiting/pending이면 다음의 기존 selection으로 `ScopeController.start()`를 호출한다.
 
 - Project: `{Mode: "project"}`
-- Goal: Goal의 마지막 Task를 endpoint로 한 `{Mode: "through_tasks", Endpoints: [{Goal, Task}]}`
+- Goal: 해당 Goal의 현재 미완료 Task inventory
 - Task: `{Mode: "through_tasks", Endpoints: [{Goal, Task}]}`
 
-Goal 실행과 마지막 Task 실행은 같은 endpoint를 제출한다. 미완료 선행 Task의 closure·순서·ready 판정은 Flow가 수행하며 UI는 Task별 요청을 만들거나 완료된 선행 Task를 다시 실행하지 않는다.
+Goal 시작은 마지막 Task를 추정하지 않는다. Task `시작/재개`는 그 Task만 승인하며, 별도 `여기까지 실행`이 미완료 선행 closure를 preview한다. 완료된 Task를 다시 실행하지 않는다.
 
-`실행`은 `/api/flow/scope/preview`의 owner 판정을 먼저 읽고 같은 selection, scope/Graph revision과 digest를 `/api/flow/scope/approve`에 제출한다. replacement preview가 미완료 Task를 제외하면 제외 대상을 initiating control 곁에 표시하고 두 번째 명시 확인을 요구한다. 요청 중에는 initiating target과 selection을 고정하고 모든 compact start control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
+`시작/재개`와 `여기까지 실행`은 `/api/execution/control/preview`의 target inventory, hold generation, scope/Graph revision과 digest를 `/api/execution/control/start`에 그대로 제출한다. 시작은 기존 membership을 제거하지 않는다. 요청 중에는 initiating target과 mode를 고정하고 compact mutation control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
 
-active 대상은 `실행` 대신 disabled `정지`와 `긴급정지`를 표시하고 `#380에서 정지 명령을 연결할 예정입니다.`라고 안내한다. 두 버튼에는 handler가 없고 API 요청을 보내지 않는다. 현재 존재하는 Project pause/resume나 Task wake backend를 stop 의미로 재사용하지 않는다. parked/failed/stopped, stale/unknown, unauthorized, command pending은 mutation control 없이 owner-backed 다음 행동이나 재확인 안내만 표시한다.
+owner projection이 `stop`을 허용한 대상은 하나의 `중지`를 표시한다. self hold가 있으면 `시작/재개`, 상위 hold·stale·unknown·unauthorized·command pending이면 mutation을 숨기고 이유를 표시한다. Project admission pause는 별도 control이며 stop으로 재사용하지 않는다. `중지됨 · 이전 효과/usage 미확정`과 local 종료 확인 필요를 동시에 표시할 수 있다.
 
 ## 4. Task 진행과 전체 작업 로그
 
@@ -78,7 +78,7 @@ Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 A
 
 일반 Task reader는 실행 evidence 상세, protected resource, manifest/checkpoint/artifact binding/receipt 원문, NodeRun identifier, attempt/history filter, wake/resume toolbar와 raw JSON을 표시하지 않는다. 사용자 행동이 필요한 중단은 현재 owner, 원인과 다음 행동만 짧게 표시한다. 해당 backend query와 보존 자료는 삭제하지 않으며 기존 권한·정산·복구 계약도 바꾸지 않는다.
 
-#380은 정지/긴급정지 command·receipt와 enabled 전환을 맡는다. #394는 Task Run과 내부 실행 모델의 변경 여부를 맡는다. 이 화면은 과거 Task run·Graph revision·semantic lineage·임의 retry history 탐색을 새로 제공하지 않는다.
+#394는 Task Run과 내부 실행 모델의 변경 여부를 맡는다. 이 화면은 과거 Task run·Graph revision·semantic lineage·임의 retry history 탐색을 새로 제공하지 않는다.
 
 ## 6. 대형 Graph, 확대와 전체화면
 
@@ -177,7 +177,7 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 최소 UI는 local 운영을 기본으로 하고 명시 설정 없이 외부 interface에 노출하지 않는다. Origin/session 검증과 mutation 권한을 두며 local browser라는 이유로 외부 웹페이지의 명령을 신뢰하지 않는다. 런타임 제어·credential 입력·Git 관련 명령은 server-side 정책과 receipt를 거친다.
 
-기존 `/api/flow/control`의 pause/resume backend와 owner 정산 계약은 유지하지만 일반 작업 공간에는 그 control을 mount하지 않고 #380 stop placeholder에 연결하지 않는다. 상태 직접 편집, 임의 success, blind replay와 unknown 자원 강제 회수는 제공하지 않는다. 상세 오류는 빈 화면 대신 재시도 가능한 조회 오류와 action 불가 이유로 표현한다.
+기존 `/api/flow/control`의 pause/resume은 Project admission pause로 별도 표시한다. scoped stop과 섞지 않는다. 상태 직접 편집, 임의 success, blind replay와 unknown 자원 강제 회수는 제공하지 않는다. 상세 오류는 빈 화면 대신 재시도 가능한 조회 오류와 action 불가 이유로 표현한다.
 
 일반 작업 공간은 개발 세션 상태·원시 JSON·수동 갱신·승인 범위·protected resource·실행 evidence panel을 표시하지 않는다. 필요한 owner 상태와 검토·정산 안내는 compact progress 또는 짧은 다음 행동으로만 표시한다. 관련 backend endpoint와 owner 자료는 그대로 존재하며 화면 제거를 삭제·정산·성공 처리로 해석하지 않는다. 미확정 시작 요청은 같은 command로 결과를 확인하며 기존 round 한도·예산·역할·모델을 변경하지 않는다.
 
@@ -185,15 +185,15 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 1. 현재 Project의 모든 Goal이 한 full-width table에 표시되고 `Goal N / Tasks N` header와 현재 Task의 Goal row가 스크롤 중 고정된다. List mode는 여러 Goal, Graph mode는 정확히 한 Goal만 펼치며 Task 선택은 mutation 요청을 만들지 않는다.
 2. Graph는 Task dependency만 표시하며 선택 Task와 모든 선행 Task를 다른 강도로 강조한다. Endpoint draft, 내부 stage node와 resource edge를 만들지 않고 320px에서도 Goal·Task control에 접근할 수 있다.
-3. Project·Goal·Task의 waiting 상태는 exact target `실행`만 제공한다. Goal과 마지막 Task는 같은 endpoint를 보내며 active 상태는 handler 없는 disabled `정지`·`긴급정지`만 제공한다.
-4. Start preview/approval은 owner selection, Graph/scope revision, digest와 receipt를 대조한다. replacement는 제외되는 미완료 Task를 두 번째 명시 확인하고, 응답 유실은 동일 command만 replay한다.
+3. Project·Goal·Task는 owner action에 따라 `시작/재개` 또는 하나의 `중지`를 제공한다. Task의 `여기까지 실행`은 direct start와 분리한다.
+4. Start preview/receipt는 owner target/mode, hold generation, Graph/scope revision과 digest를 대조한다. 기존 membership은 유지하며 응답 유실은 동일 command만 replay한다.
 5. `개요`/`진척` 두 탭과 bounded 구현·검증·검토·수정·통합 상태를 확인한다. 검토·수정 round picker와 다른 stage 직접 이동은 같은 전체 로그를 유지한다.
 6. 작업 로그가 owner chronology를 보존하고 speaker·role·stage·round로 연속 group을 만들며 Markdown, Tool action/target/result, 긴 출력과 오류를 안전하게 표시한다.
 7. 자동 갱신·늦은 과거 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. 좁은 화면은 indentation과 보조 열을 먼저 줄인다.
 8. 실행 evidence/resource/NodeRun/attempt/wake-resume panel이 일반 Task reader에 없고 owner 중단 안내만 남는다. 이 제거는 backend endpoint나 저장 자료의 삭제를 뜻하지 않는다.
 9. Graph는 table 안의 한 row에서 내부 scrollbar 없이 drag와 pointer 기준 wheel zoom을 제공한다. 다섯 control 중 전체 화면은 Graph만 담는 앱 내부 overlay를 열고 자동 fit·중앙 정렬한다. Overlay 안에는 네 viewport control과 닫기만 남고 owner refresh와 닫기 왕복에서 선택·선행 강조·pan/zoom을 보존한다.
 
-UI fixture와 실제 backend acceptance를 구분한다. Focused browser/model assertion은 #379 회귀면을 검증하지만 전체 backend 실행이나 full suite 성공을 뜻하지 않는다. #380 정지 wiring, #394 실행 모델 변경, 과거 run 탐색, backend 자료 삭제, Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 변경의 완료 조건이 아니다.
+UI fixture와 실제 backend acceptance를 구분한다. Focused browser/model assertion은 scoped control 회귀면을 검증하지만 전체 backend 실행이나 full suite 성공을 뜻하지 않는다. #394 실행 모델 변경, 과거 run 탐색, backend 자료 삭제, Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 변경의 완료 조건이 아니다.
 
 ### 저장·재접속 복구
 

@@ -234,7 +234,7 @@ BEGIN SELECT RAISE(ABORT,'submission takeover fault holding downstream admission
 			t.Fatal(err)
 		}
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 }
 
 func awaitProductSubmissionHandoff(t *testing.T, f *sessionFixture, before productSubmissionCrash) flow.ExecutionOperationSource {
@@ -434,7 +434,7 @@ func finishProductSubmission(t *testing.T, f *sessionFixture, before productSubm
 	assertProductSubmissionWorkspace(t, f, before.Evidence.Manifest, workspace, false)
 	// Duplicate ordinary delivery is allowed; it must not create a second model
 	// execution, submission, finalization, Artifact or charge.
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	assertProductSubmissionEvidence(t, f, charged)
 }
 
@@ -443,7 +443,7 @@ func releaseProductSubmissionFinalizer(t *testing.T, f *sessionFixture) {
 	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER submission_downstream_fault`); err != nil {
 		t.Fatal(err)
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		observation := f.server.development.observe()

@@ -60,7 +60,7 @@ BEGIN SELECT RAISE(ABORT,'crash before Gate Flow result'); END`,
 			t.Fatal(err)
 		}
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	awaitProductGateTakeoverClaim(t, f, old)
 	waitProductCompletion(t, f, f.bundle)
 	assertProductGateTakeover(t, f, old, raw)
@@ -90,9 +90,7 @@ func registerGateRecoveryTask(t *testing.T, f *sessionFixture) {
 	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("74", 32), Title: "Gate recovery", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write a unique source record"}}}
 	f.api(t, "/api/authoring/publish", draft, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "gate-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "production Gate recovery"}, nil)
-	var preview flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &preview)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "gate-scope", Selection: preview.Selection, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "gate-scope"))
 	var list flow.TaskListProjection
 	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
 	if len(list.Goals) != 1 || len(list.Goals[0].Bundle.Tasks) != 1 {

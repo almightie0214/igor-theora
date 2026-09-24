@@ -26,9 +26,13 @@ func observeScopeCandidates(ctx context.Context, tx *sql.Tx, request ScopePrevie
 	for _, task := range p.Decision.Required {
 		members[task.Ref] = true
 	}
+	executionHolds, err := loadActiveExecutionHolds(ctx, tx, request.Project)
+	if err != nil {
+		return err
+	}
 	var candidates []scopeCandidate
 	for _, q := range s.Goals {
-		next, err := observeScopeGoal(ctx, tx, request, q, members, held, p)
+		next, err := observeScopeGoal(ctx, tx, request, q, members, held, executionHolds, p)
 		if err != nil {
 			return err
 		}
@@ -109,16 +113,10 @@ func selectScopeCandidates(candidates []scopeCandidate, held []ExecutionResource
 	}
 }
 
-func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, q RuntimeQuery, members map[ScopeTaskRef]bool, held []ExecutionResources, p *ExecutionScopePreview) ([]scopeCandidate, error) {
+func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, q RuntimeQuery, members map[ScopeTaskRef]bool, held []ExecutionResources, executionHolds map[ExecutionTarget]ExecutionStopReceipt, p *ExecutionScopePreview) ([]scopeCandidate, error) {
 	b := q.Snapshot.Bundle
 	// Parallel dependency readiness is separate from current physical availability.
-	dependency := q.Snapshot
-	dependency.Nodes = make(map[NodeID]NodeSnapshot, len(q.Snapshot.Nodes))
-	for id, n := range q.Snapshot.Nodes {
-		n.RetryNotBefore = 0
-		dependency.Nodes[id] = n
-	}
-	parallel, err := DecideFrontier(request.Project, b.ID, dependency, DecisionObservation{Capacity: 1})
+	parallel, err := DecideFrontier(request.Project, b.ID, scopeDependencySnapshot(q.Snapshot), DecisionObservation{Capacity: 1})
 	if err != nil {
 		return nil, err
 	}
@@ -132,9 +130,17 @@ func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewReque
 		if !members[ref] {
 			continue
 		}
+		target := ExecutionTarget{Kind: TargetTask, Project: request.Project, Goal: b.ID, Task: task.ID}
+		targetHeld := len(effectiveExecutionHolds(target, executionHolds)) != 0
 		for _, node := range task.Graph.Nodes {
 			n := ScopePreviewNode{Ref: ref, Node: node.ID, State: frontier.Nodes[node.ID].State, Reasons: append([]DecisionReason(nil), frontier.Nodes[node.ID].Reasons...), Evidence: q.Nodes[node.ID], DependencyReady: parallel.Nodes[node.ID].Ready}
 			n.Reasons = append(n.Reasons, n.Evidence.Reasons...)
+			if targetHeld {
+				n.Reasons = append(n.Reasons, DecisionReason{Code: "execution_held"})
+				sortReasons(n.Reasons)
+				p.Nodes = append(p.Nodes, n)
+				continue
+			}
 			if n.State == NodeFailed {
 				n.Reasons = append(n.Reasons, DecisionReason{Code: "failed"})
 			}
@@ -161,6 +167,16 @@ func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewReque
 		}
 	}
 	return candidates, nil
+}
+
+func scopeDependencySnapshot(snapshot DecisionSnapshot) DecisionSnapshot {
+	dependency := snapshot
+	dependency.Nodes = make(map[NodeID]NodeSnapshot, len(snapshot.Nodes))
+	for id, node := range snapshot.Nodes {
+		node.RetryNotBefore = 0
+		dependency.Nodes[id] = node
+	}
+	return dependency
 }
 
 func previewNodeResource(ctx context.Context, tx *sql.Tx, request ScopePreviewRequest, goal GoalID, task Task, node NodeID, ready bool, held []ExecutionResources, preview *ScopePreviewNode) (ExecutionResources, []ExecutionResources, *ExecutionResources, bool, error) {

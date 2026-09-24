@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -19,6 +21,101 @@ type DispatchCommand struct {
 type DispatchResult struct {
 	Receipt SettleReceipt
 	Err     error
+}
+
+// ExecutionDispatch is one exact live executor authority. It is transient
+// delivery identity, not a public control target or a new source of authority.
+type ExecutionDispatch struct {
+	Project    ProjectKey
+	Goal       GoalID
+	Task       TaskID
+	RunID      string
+	Epoch      int64
+	ClaimToken string
+}
+
+type ExecutionStopEvent struct {
+	Target     ExecutionTarget
+	Generation uint64
+	Dispatches []ExecutionDispatch
+}
+
+func DispatchIdentity(q ExecutionRequest) ExecutionDispatch {
+	return ExecutionDispatch{Project: q.Project, Goal: q.Goal, Task: q.Task, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
+}
+
+// ObserveExecutionStops connects Flow's committed stop receipt to Bridge's
+// transient cancellation registry. The observer must not call back into Flow.
+func (r Root) ObserveExecutionStops(observer func(ExecutionStopEvent)) func() {
+	if r.store == nil {
+		return func() {}
+	}
+	r.store.stopMu.Lock()
+	r.store.stopID++
+	id := r.store.stopID
+	r.store.stopEvent = observer
+	r.store.stopMu.Unlock()
+	return func() {
+		r.store.stopMu.Lock()
+		if r.store.stopID == id {
+			r.store.stopEvent = nil
+		}
+		r.store.stopMu.Unlock()
+	}
+}
+
+func (r Root) notifyExecutionStop(event ExecutionStopEvent) {
+	r.store.stopMu.Lock()
+	observer := r.store.stopEvent
+	r.store.stopMu.Unlock()
+	if observer != nil {
+		observer(event)
+	}
+}
+
+// ExecutionDispatchHeld authenticates the exact live dispatch before checking
+// its durable self/ancestor hold. A replaced epoch or token is stale, not held.
+func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispatch) (held bool, err error) {
+	if r.store == nil {
+		return false, ErrRuntimeUnavailable
+	}
+	s := r.store
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if s.closed {
+		return false, ErrRuntimeUnavailable
+	}
+	conn, err := s.connection(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var goal GoalID
+	var task TaskID
+	var stopped bool
+	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d
+  WHERE d.project=r.project AND d.run_id=r.id AND d.epoch=r.epoch AND d.claim_token=r.claim_token) FROM flow_runs r
+ JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
+ WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=?`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken).Scan(&goal, &task, &stopped)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrStaleRun
+	}
+	if err != nil {
+		return false, err
+	}
+	if goal != dispatch.Goal || task != dispatch.Task {
+		return false, ErrStaleRun
+	}
+	if stopped {
+		return true, nil
+	}
+	return effectiveExecutionHold(ctx, tx, dispatch.Project, goal, task)
 }
 
 // DispatchedRun owns a private cancellation context and a single buffered result.
@@ -99,12 +196,10 @@ func (b *DispatchBatch) start(ctx context.Context, i int, execute func(context.C
 	result := make(chan DispatchResult, 1)
 	b.Runs[i].Cancel, b.Runs[i].Done = cancel, result
 	q := b.Runs[i].Request
-	b.active.Add(1)
-	go func() {
-		defer b.active.Done()
+	b.active.Go(func() {
 		defer cancel()
 		defer close(result)
 		receipt, err := execute(ctx, q)
 		result <- DispatchResult{Receipt: receipt, Err: err}
-	}()
+	})
 }

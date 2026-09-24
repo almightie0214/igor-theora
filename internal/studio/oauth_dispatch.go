@@ -125,6 +125,9 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		return out, &unsettledDispatchError{cause: err}
 	}
 	if receiveErr != nil {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
 		if retry, err := e.retryCheckpointModelCall(persist, c.Lane, c.Run, out.Dispatch); err != nil {
 			return out, modelRetryRecoveryError(err)
 		} else if retry {

@@ -104,6 +104,8 @@ export function mountTasks(shell) {
     container.dataset.mode = mode;
     const focused = document.activeElement;
     const focusedRow = focused?.closest('.task-row');
+    const focusedTask = focused?.closest('[data-task]');
+    const focusedScopeAction = focused?.getAttributeNames().find(name => name.startsWith('data-scope-'));
     const focusedGoal = focused?.closest('[data-goal]')?.dataset.goal;
     const focusIdentity = focusedRow?.dataset.identity;
     const focusIndex = focusedRow ? [...focusedRow.querySelectorAll('button, input')].indexOf(focused) : -1;
@@ -141,6 +143,10 @@ export function mountTasks(shell) {
     if (focusIdentity) {
       const row = [...container.querySelectorAll('.task-row')].find(row => row.dataset.identity === focusIdentity);
       row?.querySelectorAll('button, input')[focusIndex]?.focus({ preventScroll: true });
+    }
+    else if (focusedTask && focusedScopeAction) {
+      const selector = `[data-goal="${CSS.escape(focusedTask.dataset.goal)}"][data-task="${CSS.escape(focusedTask.dataset.task)}"] [${focusedScopeAction}]`;
+      container.querySelector(selector)?.focus({ preventScroll: true });
     }
     else if (focusedGoal) container.querySelector(`[data-goal="${CSS.escape(focusedGoal)}"] > summary`)?.focus({ preventScroll: true });
     container.scrollTop = scrollTop;
@@ -224,7 +230,7 @@ export function mountTasks(shell) {
   find('#task-search').addEventListener('input', renderList);
   const polling = setInterval(() => {
     if (!root.isConnected) { clearInterval(polling); return; }
-    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void model.refresh(true);
+    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh()]);
   }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

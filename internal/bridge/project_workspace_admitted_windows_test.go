@@ -42,12 +42,12 @@ func TestProjectWorkspaceAdmittedTakeoverAllowsIndependentWork(t *testing.T) {
 	}
 	reopenAdmittedWorkspaceSession(t, f)
 	approveOwnerPermissionTasks(t, f, true)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	finishAdmittedWorkspaceIndependent(t, f, other)
 	if after := snapshotAdmittedWorkspace(t, f, stopped); !reflect.DeepEqual(before, after) {
 		t.Fatal("independent execution changed the admitted owner's original evidence or protection")
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	if batch, _, err := f.server.development.dispatch(t.Context(), 1); err != nil {
 		t.Fatal("duplicate ordinary wake failed on the retained workspace acknowledgement", err)
 	} else if batch != nil {

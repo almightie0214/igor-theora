@@ -80,7 +80,7 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 	}
 	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
 	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
-		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
+		return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
 			node, ok := material.bindings[sessionNodeKey{q.Goal, q.Node}]
 			if !ok {
 				return s.rt.agents.settleAdmissionFailure(ctx, q, errors.New("unconfigured executor"), settlement)

@@ -227,10 +227,17 @@ func (r Root) ValidateWorkspaceRecovery(ctx context.Context, source WorkspaceRec
 		if err := validateResourceCoverage(source.Request.Resources, wanted); err != nil {
 			return err
 		}
+		held, err := effectiveExecutionHold(ctx, tx, source.Request.Project, source.Request.Goal, source.Request.Task)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrExecutionHeld
+		}
 		if err := validateOperationRecoveryAdmission(ctx, tx, source.Request); err != nil {
 			return err
 		}
-		if err := requireExecutionResumeIntent(ctx, tx, source.Request); err != nil {
+		if err := requireExecutionStartIntent(ctx, tx, source.Request); err != nil {
 			return err
 		}
 		return validateOperationRecoveryResources(ctx, tx, ExecutionOperationSource{Request: source.Request, Operation: ExecutionOperation{ID: "workspace", Key: source.Repository}})
@@ -284,7 +291,7 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 	if err = validateResourceCoverage(q.Resources, wanted); err != nil {
 		return err
 	}
-	if err = requireExecutionResumeIntent(ctx, tx, q); err != nil {
+	if err = requireExecutionStartIntent(ctx, tx, q); err != nil {
 		return err
 	}
 	if err = persistWorkspaceOperationConfirmation(ctx, tx, c); err != nil {

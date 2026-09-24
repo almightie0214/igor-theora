@@ -100,7 +100,7 @@ func (a *agentRuntime) reconcileStoppedOwnerGates(ctx context.Context, project f
 
 func (a *agentRuntime) consumeStoppedGate(ctx context.Context, source flow.OwnerGateSource, binding operationBinding) error {
 	q := source.Request
-	c := flow.ContinueOwnerGateCommand{Project: q.Project, CommandID: fmt.Sprintf("owner-gate-%s-%x", q.RunID, source.ResultDigest), SourceRun: q.RunID, ExpectedRevision: source.Revision, ResultDigest: source.ResultDigest, ResumeCommand: source.ResumeCommand}
+	c := flow.ContinueOwnerGateCommand{Project: q.Project, CommandID: fmt.Sprintf("owner-gate-%s-%x", q.RunID, source.ResultDigest), SourceRun: q.RunID, ExpectedRevision: source.Revision, ResultDigest: source.ResultDigest, StartCommand: source.StartCommand}
 	op, err := a.root.flow.ReadExecutionOperationSource(ctx, q.Project, q.RunID, "gate")
 	if errors.Is(err, sql.ErrNoRows) {
 		c.Outcome = "not_started"

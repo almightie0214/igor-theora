@@ -59,7 +59,7 @@ func TestProductGateReceiptSurvivesRealBridgeCrash(t *testing.T) {
 	assertProcessGateRun(t, third.origin, f.bundle.ID, old.Source.Request.RunID)
 	control := assertProcessPaused(t, third.origin)
 	processCommand(t, third.origin, "/api/flow/control", flow.SetExecutionPausedCommand{Project: "project", CommandID: "continue-after-process-fault", ExpectedRevision: control.Control.Revision, ExpectedScopeRevision: control.ScopeRevision, Reason: "continue-after-process-fault"}, nil)
-	processCommand(t, third.origin, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	processCommand(t, third.origin, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitProcessProductCompletion(t, third.origin, f.bundle, old.Source.Request.RunID)
 	host.killMaestro(t, third.handle)
 

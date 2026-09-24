@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestWorkspaceOperationCancellationRequiresCurrentTaskWake(t *testing.T) {
+func TestWorkspaceOperationCancellationRequiresCurrentTaskStart(t *testing.T) {
 	for name, fixture := range map[string]func(*testing.T) (Root, ExecutionRequest){"implement": workspaceImplementFixture, "fix": workspaceFixFixture} {
 		t.Run(name, func(t *testing.T) {
 			r, q := fixture(t)
@@ -16,10 +16,10 @@ func TestWorkspaceOperationCancellationRequiresCurrentTaskWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertCancelledWorkspaceProtected(t, r, source, receipt, workspace)
-			wake := requestOwnerWake(t, r, q, "cancelled-workspace-continue")
-			withdrawWorkspaceWake(t, r, q, wake)
+			start := requestOwnerStart(t, r, q, "cancelled-workspace-continue")
+			withdrawWorkspaceStart(t, r, q, start)
 			assertCancelledWorkspaceProtected(t, r, source, receipt, workspace)
-			requestOwnerWake(t, r, q, "current-workspace-continue")
+			requestOwnerStart(t, r, q, "current-workspace-continue")
 			if err := r.ValidateWorkspaceRecovery(t.Context(), workspace, receipt.Path); err != nil {
 				t.Fatal("current Task intent did not permit original workspace recovery", err)
 			}
@@ -41,7 +41,8 @@ func assertCancelledWorkspaceProtected(t *testing.T, r Root, source ExecutionOpe
 		r.ConfirmWorkspaceRecovery(t.Context(), WorkspaceRecoveryReceipt{Source: workspace, Path: receipt.Path, Digest: receipt.Digest}),
 	}
 	for i, err := range checks {
-		if !errors.Is(err, ErrResumeDenied) {
+		blocked := errors.Is(err, ErrResumeDenied) || i < 2 && errors.Is(err, ErrExecutionHeld)
+		if !blocked {
 			t.Fatalf("canceled workspace path %d bypassed current Task intent: %v", i, err)
 		}
 	}
@@ -52,16 +53,12 @@ func assertCancelledWorkspaceProtected(t *testing.T, r Root, source ExecutionOpe
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_receipts WHERE project=? AND (command_id=? OR command_id=?)`, q.Project, "workspace-operation-"+q.RunID, "workspace-recovered-"+q.RunID), 0, "blocked cancellation persisted workspace eligibility")
 }
 
-func withdrawWorkspaceWake(t *testing.T, r Root, q ExecutionRequest, wake ExecutionWakeReceipt) {
+func withdrawWorkspaceStart(t *testing.T, r Root, q ExecutionRequest, start ExecutionStartReceipt) {
 	t.Helper()
 	caller := ownerWakeCaller(q)
-	pause, err := r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: q.Project, CommandID: "withdraw-workspace-intent",
-		ExpectedScopeRevision: wake.ScopeRevision, ExpectedRevision: wake.ControlRevision, Paused: true, Reason: "withdraw resume intent"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: q.Project, CommandID: "unpause-without-workspace-intent",
-		ExpectedScopeRevision: wake.ScopeRevision, ExpectedRevision: pause.Revision, Reason: "allow unrelated work"}); err != nil {
+	_, err := r.StopExecution(t.Context(), caller, StopExecutionCommand{Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task},
+		CommandID: "withdraw-workspace-intent", Reason: "withdraw start intent"})
+	if err != nil || start.CommandID == "" {
 		t.Fatal(err)
 	}
 }

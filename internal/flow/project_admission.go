@@ -51,6 +51,13 @@ func (r Root) ClaimProject(ctx context.Context, c ProjectClaimCommand) (ClaimRec
 
 func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resources map[GoalID]map[NodeID]ExecutionResources, rt *runtimeState) (ExecutionRequest, string, error) {
 	var empty ExecutionRequest
+	blockers, err := loadEffectiveExecutionHolds(ctx, tx, ExecutionTarget{Project: c.Project})
+	if err != nil {
+		return empty, "", err
+	}
+	if len(blockers) != 0 {
+		return empty, "execution_held", nil
+	}
 	if reason, err := executionPauseAdmission(ctx, tx, c.Project); err != nil || reason != "" {
 		return empty, reason, err
 	}

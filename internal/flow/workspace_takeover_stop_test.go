@@ -21,7 +21,7 @@ func TestWorkspaceOperationTakeoverCancellationKeepsOriginalReceipt(t *testing.T
 	if err := r.AcceptWorkspaceOperation(t.Context(), source, owner); !errors.Is(err, ErrResumeDenied) {
 		t.Fatal("old allocation receipt bypassed the stopped claim's explicit intent", err)
 	}
-	requestOwnerWake(t, r, next, "resume-workspace-after-takeover-stop")
+	requestOwnerStart(t, r, next, "resume-workspace-after-takeover-stop")
 	workspace, err := r.ReadWorkspaceRecoverySource(t.Context(), origin.Project, origin.RunID)
 	if err != nil || !reflect.DeepEqual(workspace.Request, origin) {
 		t.Fatal("current canceled claim could not recover its original allocation", workspace, err)

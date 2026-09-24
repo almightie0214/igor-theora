@@ -54,18 +54,20 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
     await evaluate(`window.visualFixture=${JSON.stringify(fixture)};
       window.fetch=async (route,options)=>{
         const body=JSON.parse(options.body), b=visualFixture.Goals.find(g=>g.Bundle.ID===body.Goal)?.Bundle;
-        if(route.endsWith('/scope/preview')) return {ok:true,json:async()=>({
-          Decision:{Project:'p',Required:[{Ref:{Goal:'g1',Task:'B'},Automatic:true},{Ref:{Goal:'g1',Task:'D'}}],
-            Reused:[{Ref:{Goal:'g1',Task:'A'}}],Endpoints:[{Ref:{Goal:'g1',Task:'D'},Mode:'until'}]},
-          Selection:body.Selection,Graphs:[],ScopeRevision:0,CandidateDigest:Array(32).fill(1),Change:{Kind:'add'}})};
+        if(route==='/api/execution/control/query') {
+          const target=(Kind,Goal='',Task='')=>({Kind,Project:'p',Goal,Task});
+          const item=Target=>({Target,Action:'start',Through:Target.Kind==='task',Reason:'scope_required',Disposition:'accepted',Blockers:[],Intent:{State:'not_started',Generation:0},Local:{State:'idle'},Recovery:{State:'ready'},Effects:{State:'none'},Usage:{State:'none'}});
+          return {ok:true,json:async()=>({Project:'p',ScopeRevision:0,Pause:{Project:'p',Revision:0,Paused:false},Targets:[item(target('project')),...visualFixture.Goals.flatMap(g=>[item(target('goal',g.Bundle.ID)),...g.Bundle.Tasks.map(t=>item(target('task',g.Bundle.ID,t.ID)))])]})};
+        }
         const data=route==='/api/flow/tasks/query'?visualFixture:
-          route==='/api/flow/runtime/query'?{Snapshot:{Bundle:b},Frontier:{Nodes:{}},Nodes:{}}:{};
+          route==='/api/flow/runtime/query'?{Snapshot:{Bundle:b},Frontier:{Nodes:{}},Nodes:{}}:
+          route==='/api/execution/query'?{Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:b},Frontier:{Nodes:{}},Nodes:{}},Runs:[]}},Studio:{Status:'unavailable'}}:{};
         return {ok:true,json:async()=>data};
       };
       document.querySelector('#task-project').value='p'; document.querySelector('#task-bearer').value='fixture';
       document.querySelector('[data-connect]').requestSubmit()`);
     await wait(`document.querySelectorAll('[data-task]').length===${count === 'selfhost' ? 14 : count}`);
-    await evaluate(`document.querySelector('[data-task=D] [data-endpoint-check]').click();document.querySelector('[data-task=D] [data-task-detail]').click();document.querySelector('[data-close-detail]').click()`);
+    await evaluate(`document.querySelector('[data-task=D] [data-task-detail]').click();document.querySelector('[data-close-detail]').click()`);
     if (!process.env.GRAPH_BASELINE) {
       await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
       metrics.push({ dataset: count, ...await inspectGraph(evaluate) });
@@ -78,22 +80,6 @@ export async function testGraphVisual(evaluate, command, scratch, origin) {
     assert.equal(await evaluate('document.querySelectorAll(".task-list-table .graph-card").length'), 0);
     await shot(`actual-${count}-list`, '[data-goals]');
     await evaluate(`document.querySelector('[data-mode=graph]').click()`);
-    if (!process.env.GRAPH_BASELINE) {
-      await evaluate(`document.querySelector('[data-scope-preview]').click()`);
-      await wait(`document.querySelector('[data-task=B]').dataset.scopeMembership==='자동 선행'`);
-      await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-      metrics.push({dataset:count,scope:'preview',...await inspectGraph(evaluate)});
-      assert.ok(await evaluate(`document.querySelectorAll('.task-edge[data-scope=included]').length>0`));
-      // Expanded preview evidence occupies vertical space. Capture its graph in
-      // a taller viewport, and verify the crop is not hidden by an outer scroller.
-      await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1600, deviceScaleFactor: 1, mobile: false });
-      await evaluate(`document.querySelector('.task-graph-scroll').scrollIntoView({block:'start'})`);
-      await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-      const visible = await evaluate(`(() => {const c=document.querySelector('.task-graph-scroll').getBoundingClientRect(),p=document.querySelector('[data-goals]').getBoundingClientRect();return [c.top,p.top,c.top+420,p.bottom];})()`);
-      assert.ok(visible[0]>=visible[1]-1&&visible[2]<=visible[3]+1, 'scope capture is visible inside its outer scroll area: '+visible);
-      await evaluate(`document.querySelector('.task-graph-scroll').scrollTo(0,0)`);
-      await shot(`actual-${count}-scope`, '.task-graph-scroll');
-    }
   }
   await writeFile(path.join(scratch, 'graph-geometry.json'), JSON.stringify(metrics, null, 2));
   // A single side-by-side image per dataset can be embedded directly in the PR.

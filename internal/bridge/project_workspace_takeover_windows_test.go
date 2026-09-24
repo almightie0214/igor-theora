@@ -52,7 +52,7 @@ BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 			t.Fatal(err)
 		}
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitProductCompletion(t, f, f.bundle)
 	assertWorkspaceTakeover(t, f, source, command, before, raw)
 }
@@ -138,7 +138,7 @@ func assertWorkspaceTakeoverAccounting(t *testing.T, f *sessionFixture, source f
 	if err = f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&budget); err != nil || !json.Valid(budget) {
 		t.Fatal("retained usage is missing", err)
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	var after []byte
 	if err = f.server.runtime.database.QueryRow(`SELECT summary FROM studio_budget_accounts WHERE head=?`, manifest.ID).Scan(&after); err != nil || !bytes.Equal(budget, after) {
 		t.Fatal("duplicate wake rewrote cumulative usage", err)

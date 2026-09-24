@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
-	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 // Browser acceptance is opt-in, not a mandatory production execution node.
@@ -42,18 +41,16 @@ func TestUIBackendAcceptance(t *testing.T) {
 	configured := acceptanceBrowser(t, s, token, map[string]any{"phase": "configure", "publish": publish})
 	assertBrowserReceipts(t, s, configured, publish)
 	request := harnessClaim(t, s.runtime.root.flow, "ui-acceptance-claim")
-	manifest := admitDetailFixture(t, s.runtime, request)
-	message := acceptanceBrowser(t, s, token, map[string]any{"phase": "message", "run": request.RunID, "agent": manifest.ID})
+	message := acceptanceBrowser(t, s, token, map[string]any{"phase": "message"})
 	api, bearer := acceptanceAPI(t, s)
-	q := localRunQuery{Project: "project", Goal: "goal", Run: request.RunID, Agent: manifest.ID, Limit: 100}
-	messages := assertBrowserPauseAndMessage(t, api, bearer, message["pause"], q)
+	q := localRunQuery{Project: "project", Goal: "goal", Run: request.RunID, Limit: 100}
+	assertBrowserPause(t, api, bearer, message["pause"])
 	result := fakeResult(request)
 	result.Class, result.EffectState, result.Outputs = "effect_unknown", "unknown", nil
 	if _, err = s.runtime.root.flow.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
 	before := localResult[flow.RunDetail](t, api, bearer, "/api/run/query", q)
-	beforeAgent := localResult[studio.RunDetail](t, api, bearer, "/api/run/agent/query", q)
 	api.Close()
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
@@ -62,25 +59,21 @@ func TestUIBackendAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acceptanceBrowser(t, s, token, map[string]any{"phase": "reconnect", "run": request.RunID, "agent": manifest.ID})
+	acceptanceBrowser(t, s, token, map[string]any{"phase": "reconnect"})
 	api, bearer = acceptanceAPI(t, s)
 	after := localResult[flow.RunDetail](t, api, bearer, "/api/run/query", q)
-	afterAgent := localResult[studio.RunDetail](t, api, bearer, "/api/run/agent/query", q)
-	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(beforeAgent, afterAgent) {
-		t.Fatal("restart/UI queries rewrote existing Run or manifest evidence")
-	}
-	if got := localResult[localLaneMessages](t, api, bearer, "/api/run/messages/query", q); !reflect.DeepEqual(messages, got) {
-		t.Fatal("restart changed pending message evidence")
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("restart/UI queries rewrote existing Run evidence")
 	}
 	assertBrowserReceipts(t, s, configured, publish)
 	claim, err := s.runtime.root.flow.Claim(ctx, flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "after-restart"})
 	if err != nil || claim.Request != nil || claim.Reason != "execution_paused" {
 		t.Fatalf("restart bypassed pause: %+v %v", claim, err)
 	}
-	t.Log("native UI -> real loopback API -> durable Flow/Studio receipts; restart preserves pause, scope, unknown effect, Run manifest and waiting journal")
+	t.Log("native UI -> real loopback API -> durable Flow receipts; restart preserves pause, scope, unknown effect and Run evidence")
 }
 
-func assertBrowserPauseAndMessage(t *testing.T, api *LocalAPI, bearer string, raw json.RawMessage, q localRunQuery) localLaneMessages {
+func assertBrowserPause(t *testing.T, api *LocalAPI, bearer string, raw json.RawMessage) {
 	t.Helper()
 	pause := decodeAcceptance[struct {
 		Command flow.SetExecutionPausedCommand
@@ -90,16 +83,6 @@ func assertBrowserPauseAndMessage(t *testing.T, api *LocalAPI, bearer string, ra
 	if !reflect.DeepEqual(pause.Receipt, gotPause) || !gotPause.Paused {
 		t.Fatal("UI pause receipt differs from durable owner replay")
 	}
-	messages := localResult[localLaneMessages](t, api, bearer, "/api/run/messages/query", q)
-	if len(messages.Entries) != 1 || messages.Entries[0].State != "waiting" {
-		t.Fatal("UI message must be journaled once, not marked delivered")
-	}
-	m := messages.Entries[0]
-	replay := localResult[studio.LaneMessageReceipt](t, api, bearer, "/api/run/messages/submit", localLaneMessage{Project: q.Project, Goal: q.Goal, Run: q.Run, Agent: q.Agent, Command: m.Command, Kind: m.Kind, Body: m.Body})
-	if replay != m {
-		t.Fatal("message replay changed receipt")
-	}
-	return messages
 }
 
 func acceptanceAPI(t *testing.T, s *LocalAPIServer) (*LocalAPI, string) {
@@ -160,12 +143,12 @@ func assertBrowserReceipts(t *testing.T, s *LocalAPIServer, records map[string]j
 		t.Fatal("current policy differs from the originally saved UI receipt")
 	}
 	scope := decodeAcceptance[struct {
-		Command localScopeApproval
-		Receipt flow.ExecutionScopeReceipt
+		Command localExecutionStartCommand
+		Receipt flow.ExecutionStartReceipt
 	}](t, records["scope"])
-	got := localResult[flow.ExecutionScopeReceipt](t, api, token, "/api/flow/scope/approve", scope.Command)
+	got := localResult[flow.ExecutionStartReceipt](t, api, token, "/api/execution/control/start", scope.Command)
 	current := localResult[flow.ExecutionScopeReceipt](t, api, token, "/api/flow/scope/query", localQuery{Project: "project"})
-	if !reflect.DeepEqual(scope.Receipt, got) || !reflect.DeepEqual(got, current) {
+	if !reflect.DeepEqual(scope.Receipt, got) || !reflect.DeepEqual(got.Members, current.Members) {
 		t.Fatal("UI scope receipt differs from replay/current scope")
 	}
 }

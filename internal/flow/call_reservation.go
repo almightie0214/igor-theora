@@ -96,6 +96,13 @@ func (s *store) validateCallOrigin(ctx context.Context, tx *sql.Tx, c ReserveCal
 	if state != "running" || epoch != c.Epoch || token != c.ClaimToken {
 		return ErrStaleRun
 	}
+	held, err := effectiveExecutionHoldForRun(ctx, tx, c.Project, c.RunID)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrExecutionHeld
+	}
 	deadline, ok := s.runtime.deadlines[c.RunID]
 	if !ok || !s.runtime.policy.Now().Before(deadline) {
 		return ErrStaleRun

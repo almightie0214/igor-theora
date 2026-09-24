@@ -21,9 +21,7 @@ func (f *sessionFixture) startOnly(t *testing.T) {
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "one-publish", Bundle: f.bundle}, nil)
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
-	var p flow.ExecutionScopePreview
-	f.api(t, "/api/flow/scope/preview", localScopePreview{Project: "project", Selection: flow.ExecutionScopeSelection{Mode: flow.ScopeProject}}, &p)
-	f.api(t, "/api/flow/scope/approve", localScopeApproval{Project: "project", CommandID: "one-scope", Selection: p.Selection, ExpectedGraphs: p.Graphs, PreviewDigest: p.CandidateDigest}, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "one-scope"))
 }
 
 func (f *sessionFixture) waitGate(t *testing.T) sessionGate {
@@ -84,7 +82,7 @@ func TestSessionGateShutdownFreshReentry(t *testing.T) {
 		t.Fatal("generic Gate resume admitted")
 	}
 	setProductRecoveryPause(t, f, false, "continue-failed-gate")
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	assertProductGateNeedsResume(t, f, old)
 	resumeProductGateTask(t, f, old, "resume-failed-gate")
 	waitProductCompletion(t, f, f.bundle, 2)
@@ -189,7 +187,7 @@ func assertPausedSessionWake(t *testing.T, f *sessionFixture) {
 		t.Fatal(err)
 	}
 	var signaled sessionObservation
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, &signaled)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, &signaled)
 	if signaled.Reason != marker {
 		t.Fatal("wake did not start from the observed paused wait", signaled)
 	}
