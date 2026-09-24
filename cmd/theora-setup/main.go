@@ -113,11 +113,8 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 	state := filepath.Join(in.TheoraRoot, ".theora")
 	configPath := filepath.Join(state, "config", "api-config.json")
 	targetPath := filepath.Join(state, "data", "integration.git")
-	if _, err = os.Lstat(configPath); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("configuration already exists; inspect it instead of overwriting: %s", configPath)
-	}
-	if _, err = os.Lstat(targetPath); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("integration target exists without configuration; archive or remove it after inspection: %s", targetPath)
+	if err = requireAbsentSetupState(configPath, targetPath); err != nil {
+		return "", err
 	}
 	for _, path := range []string{filepath.Dir(configPath), filepath.Dir(targetPath), filepath.Join(state, "runtime")} {
 		if err = os.MkdirAll(path, 0700); err != nil {
@@ -153,6 +150,16 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 		return "", err
 	}
 	return configPath, nil
+}
+
+func requireAbsentSetupState(configPath, targetPath string) error {
+	if _, err := os.Lstat(configPath); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("configuration already exists; inspect it instead of overwriting: %s", configPath)
+	}
+	if _, err := os.Lstat(targetPath); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("integration target exists without configuration; archive or remove it after inspection: %s", targetPath)
+	}
+	return nil
 }
 
 func physicalDirectory(path string) (string, error) {

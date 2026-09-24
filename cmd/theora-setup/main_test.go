@@ -24,12 +24,8 @@ func TestPrepareCreatesPinnedConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	development := config.Development
-	if config.Project != "sample" || config.Principal != "local-operator" || config.AuthorityRevision != "fresh-clone-bootstrap" || !config.Mutations || !config.Administrator || len(config.TemporaryTools) != 0 || config.CrewCeiling.Concurrency != localCapacity || config.ProjectCeiling.Concurrency != localCapacity {
-		t.Fatalf("unexpected host authority: %+v", config)
-	}
-	if development == nil || development.GitRepository != projectRoot || development.RoleContractRepository != theoraRoot || development.WorktreeRoot != filepath.Join(theoraRoot, ".theora", "worktrees") || development.ScratchRoot != filepath.Join(theoraRoot, ".theora", "scratch") {
-		t.Fatalf("unexpected development config: %+v", development)
-	}
+	assertHostConfig(t, config)
+	assertDevelopmentConfig(t, development, theoraRoot, projectRoot)
 	branch := strings.TrimSpace(runGit(t, projectRoot, "symbolic-ref", "HEAD"))
 	sourceHead := strings.TrimSpace(runGit(t, projectRoot, "rev-parse", "HEAD"))
 	if targetHead := strings.TrimSpace(runGit(t, development.IntegrationGitTarget.GitRepository, "rev-parse", branch)); targetHead != sourceHead {
@@ -38,6 +34,29 @@ func TestPrepareCreatesPinnedConfiguration(t *testing.T) {
 	pinned, err := studio.PinIntegrationGitTarget(context.Background(), "sample:"+branch, development.IntegrationGitTarget.GitRepository, branch)
 	if err != nil || pinned != development.IntegrationGitTarget {
 		t.Fatalf("unexpected target pin: %+v error=%v", development.IntegrationGitTarget, err)
+	}
+}
+
+func assertHostConfig(t *testing.T, config bridge.LocalAPIConfig) {
+	t.Helper()
+	if config.Project != "sample" || config.Principal != "local-operator" || config.AuthorityRevision != "fresh-clone-bootstrap" || !config.Mutations || !config.Administrator {
+		t.Fatalf("unexpected host identity or authority: %+v", config)
+	}
+	if len(config.TemporaryTools) != 0 || config.CrewCeiling.Concurrency != localCapacity || config.ProjectCeiling.Concurrency != localCapacity {
+		t.Fatalf("unexpected host limits: %+v", config)
+	}
+}
+
+func assertDevelopmentConfig(t *testing.T, development *bridge.ProjectDevelopmentConfig, theoraRoot, projectRoot string) {
+	t.Helper()
+	if development == nil {
+		t.Fatal("missing development config")
+	}
+	if development.GitRepository != projectRoot || development.RoleContractRepository != theoraRoot {
+		t.Fatalf("unexpected development repositories: %+v", development)
+	}
+	if development.WorktreeRoot != filepath.Join(theoraRoot, ".theora", "worktrees") || development.ScratchRoot != filepath.Join(theoraRoot, ".theora", "scratch") {
+		t.Fatalf("unexpected development roots: %+v", development)
 	}
 }
 
