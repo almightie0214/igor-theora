@@ -21,7 +21,7 @@ func ensureProjectCrew(ctx context.Context, owner crew.Root, project crew.Projec
 	}
 	contracts, err := crew.LoadRoleContracts(repository, ids)
 	if err != nil {
-		return err
+		return invalidConfiguration(err)
 	}
 	_, err = owner.Publish(ctx, crew.PublishCommand{Project: project, Command: "initialize-project-crew", Registry: registry, Contracts: contracts})
 	return err

@@ -44,11 +44,14 @@ func RunWithAPI(ctx context.Context, config Config, api LocalAPIConfig, logger *
 }
 
 func openAPIRuntime(ctx context.Context, config Config, api LocalAPIConfig, logger *slog.Logger, private io.Writer) (*bridgeRuntime, error) {
+	if err := validateLocalAPIConfig(api); err != nil {
+		return nil, invalidConfiguration(err)
+	}
 	var development *DevelopmentSessionConfig
 	if api.Development != nil {
 		development = &DevelopmentSessionConfig{API: api, Capacity: config.ExecutionCapacity}
 		if err := validateSessionConfig(*development); err != nil {
-			return nil, err
+			return nil, invalidConfiguration(err)
 		}
 	}
 	rt, err := openRuntime(ctx, config)

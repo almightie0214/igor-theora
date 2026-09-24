@@ -65,6 +65,32 @@ func TestRunReportsResourceInitializationFailure(t *testing.T) {
 	}
 }
 
+func TestRunClassifiesTrustedAPIConfigurationFailure(t *testing.T) {
+	apiPath := filepath.Join(t.TempDir(), "api.json")
+	if err := os.WriteFile(apiPath, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	input, keepOpen := io.Pipe()
+	defer keepOpen.Close()
+	var stderr bytes.Buffer
+	exit := run([]string{
+		"--data-dir", t.TempDir(), "--spawn-id", commandTestSpawnID,
+		"--api-config", apiPath, "--capacity", "1", "--local-no-auth",
+	}, input, io.Discard, &stderr)
+	if exit != 2 {
+		t.Fatalf("run() exit = %d, want permanent configuration exit 2; stderr = %s", exit, stderr.String())
+	}
+	var record map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(stderr.Bytes()), &record); err != nil {
+		t.Fatalf("stderr is not JSON: %v: %s", err, stderr.String())
+	}
+	if record["event"] != "bridge_configuration_failed" || record["reason"] != "invalid_configuration" ||
+		record["configuration_owner"] != "bridge_configuration" ||
+		record["reevaluate_after"] != "configuration_change_and_maestro_restart" {
+		t.Fatalf("record = %#v", record)
+	}
+}
+
 func TestRunAcceptsRequiredArguments(t *testing.T) {
 	command := `{"v":1,"type":"shutdown","spawn_id":"` + commandTestSpawnID + `","reason":"maestro_stop"}` + "\n"
 	var stdout bytes.Buffer

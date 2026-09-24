@@ -130,6 +130,35 @@ func TestObservedTerminalExitSettlesWithoutPostExitShutdownWrite(t *testing.T) {
 	}
 }
 
+func TestKillFailureAfterWaitIsAnExitRaceNotSettlementFailure(t *testing.T) {
+	binary := buildBridgeFixture(t, "bridge-fixture")
+	dataDir := filepath.Join(t.TempDir(), "natural-nonzero")
+	child, err := startChild(
+		Config{BridgeBin: binary, DataDir: dataDir},
+		1,
+		strings.Repeat("a", 32),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeChildPipes(child)
+	waitForFile(t, filepath.Join(dataDir, "natural-exit.ready"))
+	if err := child.command.Wait(); err == nil {
+		t.Fatal("fixture exit was reported successful")
+	}
+	output := newSafeBuffer()
+	if err := settleKillFailure(child, testLogger(output), errors.New("TerminateProcess: Access is denied")); err != nil {
+		t.Fatalf("settleKillFailure() error = %v, want observed exit race", err)
+	}
+	records := decodeLogLines(t, output.Bytes())
+	findLogEvent(t, records, "bridge_kill_race_settled")
+	for _, record := range records {
+		if record["event"] == "bridge_health_failed" && record["reason"] == "settlement_failure" {
+			t.Fatalf("kill race became settlement failure: %#v", records)
+		}
+	}
+}
+
 type terminalChildFixture struct {
 	child               *childRecord
 	logger              *slog.Logger

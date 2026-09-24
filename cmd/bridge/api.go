@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 
@@ -33,21 +33,21 @@ func (o *supervisedAPIOptions) requested() bool {
 
 func runSupervisedAPI(ctx context.Context, config bridge.Config, options *supervisedAPIOptions, handle uint64, logger *slog.Logger, input io.ReadCloser, output io.Writer) error {
 	if options.path == "" || options.capacity < 1 || options.bypass == (handle != 0) {
-		return errors.New("supervised API requires config, capacity and either private pipe or local-no-auth")
+		return fmt.Errorf("%w: supervised API requires config, capacity and either private pipe or local-no-auth", bridge.ErrInvalidConfiguration)
 	}
 	api, err := bridge.ReadLocalAPIConfig(options.path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", bridge.ErrInvalidConfiguration, err)
 	}
 	config.ExecutionCapacity = options.capacity
 	api.LocalAuthBypass, api.ListenPort = options.bypass, options.port
 	if options.maestroChannel != 0 {
 		if options.maestroChannel == handle {
-			return errors.New("Maestro and UI session channels must differ")
+			return fmt.Errorf("%w: Maestro and UI session channels must differ", bridge.ErrInvalidConfiguration)
 		}
 		channel, err := privateSessionChannel(options.maestroChannel)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %v", bridge.ErrInvalidConfiguration, err)
 		}
 		defer channel.Close()
 		api.MaestroSession = channel
@@ -56,7 +56,7 @@ func runSupervisedAPI(ctx context.Context, config bridge.Config, options *superv
 	if !options.bypass {
 		channel, err := privateSessionChannel(handle)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %v", bridge.ErrInvalidConfiguration, err)
 		}
 		defer channel.Close()
 		private = channel

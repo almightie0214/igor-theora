@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -42,7 +41,8 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 	before := querySupervisedTasks(t, initial)
 	var approved flow.ExecutionScopeReceipt
 	postAPI(t, initial, "/api/flow/scope/query", map[string]any{"Project": "project"}, &approved, 200)
-	originalError := awaitProcessAdmissionError(t, initial)
+	awaitProcessAdmissionFailure(t, initial)
+	beforeRuntime := querySupervisedRuntime(t, initial, before.Goals[0].Bundle.ID)
 	first.killAndWait(t)
 
 	// A broken trusted config is an operational startup failure, not evidence
@@ -51,10 +51,8 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed := startProcessMaestro(t, maestroBinary, bridgeBinary, dataDir, apiPath)
-	waitForGenerationEvent(t, failed.output, 4, "bridge_restart_exhausted")
-	if strings.Contains(string(failed.output.Bytes()), `"event":"bridge_ready"`) {
-		t.Fatal("broken config reported ready")
-	}
+	waitForGenerationEvent(t, failed.output, 1, "bridge_restart_deferred")
+	assertPermanentConfigurationFailure(t, failed.output)
 	failed.killAndWait(t)
 	if err := os.WriteFile(apiPath, raw, 0600); err != nil {
 		t.Fatal(err)
@@ -71,25 +69,56 @@ func TestRealMaestroProcessRestartPreservesPendingWork(t *testing.T) {
 	if scope.Revision != approved.Revision || scope.Revision != 1 {
 		t.Fatal("original execution approval changed", approved, scope)
 	}
-	if currentError := awaitProcessAdmissionError(t, current); currentError != originalError {
-		t.Fatal("unsupported model admission changed its next-action evidence", originalError, currentError)
+	afterRuntime := querySupervisedRuntime(t, current, after.Goals[0].Bundle.ID)
+	if !reflect.DeepEqual(beforeRuntime.Nodes, afterRuntime.Nodes) ||
+		!reflect.DeepEqual(beforeRuntime.Tasks, afterRuntime.Tasks) {
+		t.Fatal("preserved Run evidence changed across configuration correction", beforeRuntime, afterRuntime)
 	}
 	resumed.killAndWait(t)
 }
 
-func awaitProcessAdmissionError(t *testing.T, session apiSession) string {
+func assertPermanentConfigurationFailure(t *testing.T, output *safeBuffer) {
+	t.Helper()
+	records := decodeLogLines(t, output.Bytes())
+	spawned, invalid := 0, false
+	for _, record := range records {
+		if record["event"] == "bridge_spawned" {
+			spawned++
+		}
+		if record["event"] == "bridge_ready" || record["event"] == "bridge_restarting" ||
+			record["event"] == "bridge_restart_exhausted" || record["reason"] == "settlement_failure" {
+			invalid = true
+		}
+	}
+	if spawned != 1 || invalid {
+		t.Fatalf("permanent configuration failure was retried or mis-settled: %#v", records)
+	}
+	deferred := findLogEvent(t, records, "bridge_restart_deferred")
+	if deferred["configuration_owner"] != "bridge_configuration" ||
+		deferred["reevaluate_after"] != "configuration_change_and_maestro_restart" {
+		t.Fatalf("deferred restart record = %#v", deferred)
+	}
+}
+
+func querySupervisedRuntime(t *testing.T, session apiSession, goal flow.GoalID) flow.RuntimeQuery {
+	t.Helper()
+	var runtime flow.RuntimeQuery
+	postAPI(t, session, "/api/flow/runtime/query", map[string]any{"Project": "project", "Goal": goal}, &runtime, 200)
+	return runtime
+}
+
+func awaitProcessAdmissionFailure(t *testing.T, session apiSession) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		var observation struct{ AdmissionError string }
+		var observation struct{ AdmissionError, LastError string }
 		postAPI(t, session, "/api/development/query", map[string]any{"Project": "project"}, &observation, 200)
-		if observation.AdmissionError != "" {
-			return observation.AdmissionError
+		if observation.AdmissionError != "" || observation.LastError != "" {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("fixture did not reach the model admission boundary")
-	return ""
 }
 
 type processMaestroFixture struct {

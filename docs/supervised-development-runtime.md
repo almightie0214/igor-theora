@@ -71,6 +71,15 @@ PowerShell에서는 `$env:THEORA_LOG_FORMAT='text'`, cmd에서는 `set THEORA_LO
   복구와 Studio의 기존 실행·미정산 effect 검증을 사용한다. process 재시작 자체가 업무나 호출을
   완료 처리하거나 원격 호출을 다시 보내는 근거는 아니다.
 - 시작 실패, 사용 중인 port, 비공개 전달 실패는 `ready` 성공으로 보고하지 않으며 연 자원을 반환한다.
+- 신뢰된 API·Project 기동 설정이 결정적으로 잘못되면 Bridge는 `invalid_configuration`으로 종료한다.
+  Maestro는 이를 process crash와 구분해 첫 세대에서 `bridge_restart_deferred`를 기록하고 같은 입력을
+  반복 실행하지 않는다. 로그의 `configuration_owner=bridge_configuration`과
+  `reevaluate_after=configuration_change_and_maestro_restart`에 따라 설정 owner가 입력을 고친 뒤
+  기존 Maestro를 정상 중지하고 같은 data directory로 다시 기동한다. DB·Run·scope·receipt와 실제
+  미정산 effect는 초기화하거나 성공 처리하지 않는다.
+- exact Bridge child 종료와 kill이 경합하면 Maestro는 `Wait` receipt가 실제 child 종료를 확인한 뒤에만
+  kill 오류를 `bridge_kill_race_settled`로 낮춘다. `Wait`이 끝나지 않은 살아 있는 child와 Studio가
+  소유한 descendant·미정산 effect 보호는 그대로 유지한다.
 
 `StartLocalAPI`/`StartDevelopmentSession`은 library·국소 fixture host를 위한 독립 수명 API를 유지한다.
 기존 `theora-ui`와 `start-local-ui.ps1`은 이 standalone host를 사용하므로 Maestro의 감시 근거로

@@ -118,6 +118,7 @@ func TestSupervisorExhaustsBoundedGenerationsForHealthFailures(t *testing.T) {
 		{mode: "no-ready", reason: "startup_timeout", readyTimeout: 20 * time.Millisecond, heartbeatTimeout: time.Second},
 		{mode: "no-heartbeat", reason: "heartbeat_timeout", readyTimeout: 2 * time.Second, heartbeatTimeout: 20 * time.Millisecond},
 		{mode: "mismatch", reason: "invalid_protocol", readyTimeout: 2 * time.Second, heartbeatTimeout: time.Second},
+		{mode: "exit-two", reason: "invalid_protocol", readyTimeout: 2 * time.Second, heartbeatTimeout: time.Second},
 	} {
 		t.Run(test.mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())

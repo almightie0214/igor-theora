@@ -148,7 +148,7 @@ func awaitStopReceipt(
 			collectReadyWait(&receipt.observation, waitDone)
 			if !receipt.observation.waited {
 				protocolState.startKill()
-				receipt.killResult, receipt.killErr = killExactChild(child, logger)
+				receipt.killResult, receipt.killErr = killExactChild(child)
 				_ = child.stdin.Close()
 				receipt.observation.waitErr = <-waitDone
 				receipt.observation.waited = true
@@ -156,6 +156,7 @@ func awaitStopReceipt(
 			}
 		}
 	}
+	receipt.killErr = settleKillFailure(child, logger, receipt.killErr)
 	_ = child.stdin.Close()
 	if !commandJoined {
 		<-attempt.done

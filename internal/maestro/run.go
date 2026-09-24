@@ -54,10 +54,11 @@ func settleObservedChild(
 	var killErr error
 	if !observation.waited {
 		protocolState.startKill()
-		killResult, killErr = killExactChild(child, logger)
+		killResult, killErr = killExactChild(child)
 		observation.waitErr = <-waitDone
 		observation.waited = true
 	}
+	killErr = settleKillFailure(child, logger, killErr)
 	exitedByExpectedSignal := killResult == killDelivered && waitConfirmsForceKill(child)
 	waitErr := waitSettlementError(
 		observation.waitErr,
@@ -81,10 +82,14 @@ func settleObservedChild(
 	result := errors.Join(observation.outcome, joinedProtocolErr, logErr, killErr, waitErr)
 	if result != nil {
 		reason := observation.failureReason
+		permanent := bridgeConfigurationExit(child)
+		if permanent {
+			reason = "invalid_configuration"
+		}
 		if reason == "" && protocolErr != nil {
 			reason = "invalid_protocol"
 		}
-		return classifiedFailure{reason: reason, err: result}
+		return classifiedFailure{reason: reason, permanent: permanent, err: result}
 	}
 	return nil
 }
@@ -303,7 +308,7 @@ const (
 	killProcessDone
 )
 
-func killExactChild(child *childRecord, logger *slog.Logger) (killDisposition, error) {
+func killExactChild(child *childRecord) (killDisposition, error) {
 	err := child.process.Kill()
 	if err == nil {
 		return killDelivered, nil
@@ -311,13 +316,33 @@ func killExactChild(child *childRecord, logger *slog.Logger) (killDisposition, e
 	if errors.Is(err, os.ErrProcessDone) {
 		return killProcessDone, nil
 	}
+	return killNotAttempted, err
+}
+
+func settleKillFailure(child *childRecord, logger *slog.Logger, err error) error {
+	if err == nil {
+		return nil
+	}
+	if child.command.ProcessState != nil {
+		logger.Info("Bridge kill raced with child exit",
+			"event", "bridge_kill_race_settled",
+			"operation", "kill exact bridge child",
+			"reason", "child_already_exited",
+		)
+		return nil
+	}
 	logger.Error("Bridge kill failed",
 		"event", "bridge_health_failed",
 		"error", err.Error(),
 		"operation", "kill exact bridge child",
 		"reason", "settlement_failure",
 	)
-	return killNotAttempted, fmt.Errorf("kill exact bridge child: %w", err)
+	return fmt.Errorf("kill exact bridge child: %w", err)
+}
+
+func bridgeConfigurationExit(child *childRecord) bool {
+	return child != nil && child.configurationFailure && child.command != nil &&
+		child.command.ProcessState != nil && child.command.ProcessState.ExitCode() == 2
 }
 
 func logChildFailure(logger *slog.Logger, err error, operation, reason string) {
