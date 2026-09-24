@@ -118,6 +118,11 @@ context, private-source 검증, progress·token 관측은 이미 소비한 기�
 receipt가 갱신돼도 과거 context가 바뀌거나 중단 안내가 누적되지 않는다. 현재 물리 효과와
 과거 소비는 Run log에서 구분된다. 실제로 소비하지 않은 unknown은 이 참조로 우회할 수 없다.
 
+구현 산출물의 seal·원 제출 읽기·local Git 확정도 소비한 중단과 확인된 로컬 writer 종료를
+인정한다. 과거 효과의 unknown만으로 안정된 workspace 확정을 영구 차단하지 않는다. 소비
+기록이나 종료 근거가 없으면 계속 거절하며, 로컬 산출물 확정이 원 process의 외부 효과 정산이나
+새 process/Gate·게시 권한을 뜻하지 않는다.
+
 부가 briefing 조회 실패는 원 관측을 stale로 표시하거나 조회 불가를 전달한다. 필수
 manifest/context의 손상과 실제 저장 실패는 별도로 거절한다. 기존 Bridge session은 fresh
 capacity와 독립적으로 receipt를 수집하고, 조회 오류·미완결 복구·full capacity에서는 기존

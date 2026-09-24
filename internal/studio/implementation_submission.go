@@ -257,7 +257,12 @@ func (s *Store) validateSubmissionEffects(ctx context.Context, m RunManifest) er
 		}
 		for _, effect := range effects {
 			if effect.Status == ToolEffectUnknown {
-				return errors.New("implementation submission has unknown Tool or child effect")
+				if !effect.LocalWriterEnded {
+					return errors.New("implementation submission has an unconfirmed local writer")
+				}
+				if _, err := s.consumedTool(ctx, m.ID, effect.Invocation, effect.Call); err != nil {
+					return errors.Join(errors.New("implementation submission has an unconsumed Tool interruption"), err)
+				}
 			}
 		}
 		if len(effects) < 100 {

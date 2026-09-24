@@ -41,7 +41,7 @@ type ToolCall struct {
 	Args                          []string
 }
 type ToolResult struct {
-	WriterEnded bool
+	WriterEnded bool `json:",omitzero"`
 	Run         AgentRunID
 	Invocation  string
 	Call        string
