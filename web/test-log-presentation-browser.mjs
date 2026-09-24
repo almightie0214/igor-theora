@@ -38,8 +38,8 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
   assert.doesNotMatch(result.tools[1].header, /process\.run|git status/);
   assert.equal(result.tools[1].open, false);
   assert.match(result.tools[1].body, /git status --short.*executable not found.*일부 출력/s);
-  assert.match(result.tools[2].header, /관련 코드 찾기완료/);
-  assert.doesNotMatch(result.tools[2].header, /rg AttemptState/);
+  assert.match(result.tools[2].header, /관련 코드 찾기 · web완료/);
+  assert.doesNotMatch(result.tools[2].header, /rg|AttemptState/);
   assert.match(result.tools[3].header, /검사 실행 · \.\/internal\/flow완료/);
   assert.doesNotMatch(result.tools[3].header, /go test|TestExecutionAttempt/);
   assert.match(result.tools[4].header, /결과 대기/);

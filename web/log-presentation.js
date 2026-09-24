@@ -103,7 +103,11 @@ function toolSummary(call, destination) {
     const executable = String(args.executable || '').split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
     const commandArgs = Array.isArray(args.args) ? args.args.map(String) : [];
     summaryTarget = '';
-    if (['rg', 'grep'].includes(executable) || executable === 'git' && commandArgs[0] === 'grep') label = '관련 코드 찾기';
+    if (['rg', 'grep'].includes(executable) || executable === 'git' && commandArgs[0] === 'grep') {
+      label = '관련 코드 찾기';
+      const searchArgs = executable === 'git' ? commandArgs.slice(1) : commandArgs;
+      if (searchArgs.length > 1 && !searchArgs.at(-1).startsWith('-')) summaryTarget = searchArgs.at(-1);
+    }
     else if (executable === 'go' && commandArgs[0] === 'test'
       || ['npm', 'pnpm', 'yarn', 'bun'].includes(executable) && commandArgs.some(value => ['test', 'check', 'lint'].includes(value))
       || executable === 'node' && commandArgs.some(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))) {
