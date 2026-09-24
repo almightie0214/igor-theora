@@ -70,6 +70,10 @@ func prepare(ctx context.Context, o setupOptions) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("Theora root: %w", err)
 	}
+	configPath, targetPath := setupStatePaths(theoraRoot)
+	if err = requireAbsentSetupState(configPath, targetPath); err != nil {
+		return "", err
+	}
 	projectRoot := o.ProjectRoot
 	if projectRoot == "" {
 		projectRoot = theoraRoot
@@ -113,8 +117,7 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 		return "", errors.New("project HEAD must contain a commit")
 	}
 	state := filepath.Join(in.TheoraRoot, ".theora")
-	configPath := filepath.Join(state, "config", "api-config.json")
-	targetPath := filepath.Join(state, "data", "integration.git")
+	configPath, targetPath := setupStatePaths(in.TheoraRoot)
 	if err = requireAbsentSetupState(configPath, targetPath); err != nil {
 		return "", err
 	}
@@ -152,6 +155,11 @@ func createConfiguration(ctx context.Context, in setupInputs) (string, error) {
 		return "", err
 	}
 	return configPath, nil
+}
+
+func setupStatePaths(theoraRoot string) (string, string) {
+	state := filepath.Join(theoraRoot, ".theora")
+	return filepath.Join(state, "config", "api-config.json"), filepath.Join(state, "data", "integration.git")
 }
 
 func requireAbsentSetupState(configPath, targetPath string) error {

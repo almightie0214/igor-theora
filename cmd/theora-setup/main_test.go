@@ -75,6 +75,10 @@ func TestPrepareRefusesExistingState(t *testing.T) {
 	if _, err = prepare(t.Context(), o); err == nil || !strings.Contains(err.Error(), "configuration already exists") {
 		t.Fatal("existing configuration was not rejected", err)
 	}
+	o.ProjectRoot = filepath.Join(t.TempDir(), "missing")
+	if _, err = prepare(t.Context(), o); err == nil || !strings.Contains(err.Error(), configPath) {
+		t.Fatal("existing configuration did not take precedence", err)
+	}
 	after, _ := os.ReadFile(configPath)
 	if string(after) != string(original) {
 		t.Fatal("existing configuration changed")

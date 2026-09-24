@@ -33,13 +33,17 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
 	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
+	roleRepository, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2},
-		Development: &ProjectDevelopmentConfig{GitRepository: repo, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
+		Development: &ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	for _, set := range configure {
 		set(&api)
 	}

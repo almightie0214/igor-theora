@@ -16,6 +16,10 @@ $runtimeRoot = Join-Path $stateRoot 'runtime'
 
 Push-Location $theoraRoot
 try {
+    if ((Test-Path -LiteralPath $configPath -PathType Leaf) -and ($ProjectRoot -or $Project)) {
+        throw 'ProjectRoot and Project are setup-only; existing configuration is authoritative.'
+    }
+
     if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
         $setup = @('run', './cmd/theora-setup', '--theora-root', $theoraRoot)
         if ($ProjectRoot) { $setup += @('--project-root', $ProjectRoot) }
