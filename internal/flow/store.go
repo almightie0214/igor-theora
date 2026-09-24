@@ -32,9 +32,12 @@ var executionPolicySchemaSQL string
 //go:embed execution_control_schema.sql
 var executionControlSchemaSQL string
 
+//go:embed scoped_execution_control_schema.sql
+var scopedExecutionControlSchemaSQL string
+
 var errInvalidSchema = errors.New("invalid Flow storage schema")
 
-var currentSchema = schemacheck.New(schemaSQL + callSchemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema)
+var currentSchema = schemacheck.New(schemaSQL + callSchemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema)
 
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a
 // configured connection, including reads. Configuring db.Exec once is unsafe:
@@ -71,7 +74,7 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		if _, err := tx.Exec(executionPolicySchemaSQL); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(executionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema); err != nil {
+		if _, err := tx.Exec(executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema); err != nil {
 			return err
 		}
 		if err := currentSchema.Verify(ctx, tx); err != nil {

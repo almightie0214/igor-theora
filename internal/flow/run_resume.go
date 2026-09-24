@@ -80,6 +80,13 @@ func resumableClaims(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope Exec
 		if !slices.Contains(scope.Members, ScopeTaskRef{Goal: q.Goal, Task: q.Task}) {
 			continue
 		}
+		held, err := effectiveExecutionHold(ctx, tx, q.Project, q.Goal, q.Task)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			continue
+		}
 		q.ResumeExisting = true
 		out = append(out, q)
 	}

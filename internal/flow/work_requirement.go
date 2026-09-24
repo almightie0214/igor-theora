@@ -166,6 +166,13 @@ func (r Root) QueryWorkRequirement(ctx context.Context, q ExecutionRequest) (out
 		if s.runtime.epoch == 0 || s.runtime.epoch != q.Epoch {
 			return ErrStaleRun
 		}
+		held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrExecutionHeld
+		}
 		if err := authenticateMaterialClaim(ctx, tx, q); err != nil {
 			return err
 		}

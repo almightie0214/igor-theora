@@ -132,9 +132,19 @@ func observeScopeGoal(ctx context.Context, tx *sql.Tx, request ScopePreviewReque
 		if !members[ref] {
 			continue
 		}
+		targetHeld, err := effectiveExecutionHold(ctx, tx, request.Project, b.ID, task.ID)
+		if err != nil {
+			return nil, err
+		}
 		for _, node := range task.Graph.Nodes {
 			n := ScopePreviewNode{Ref: ref, Node: node.ID, State: frontier.Nodes[node.ID].State, Reasons: append([]DecisionReason(nil), frontier.Nodes[node.ID].Reasons...), Evidence: q.Nodes[node.ID], DependencyReady: parallel.Nodes[node.ID].Ready}
 			n.Reasons = append(n.Reasons, n.Evidence.Reasons...)
+			if targetHeld {
+				n.Reasons = append(n.Reasons, DecisionReason{Code: "execution_held"})
+				sortReasons(n.Reasons)
+				p.Nodes = append(p.Nodes, n)
+				continue
+			}
 			if n.State == NodeFailed {
 				n.Reasons = append(n.Reasons, DecisionReason{Code: "failed"})
 			}

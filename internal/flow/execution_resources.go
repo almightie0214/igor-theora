@@ -291,6 +291,13 @@ func (r Root) ValidateExecutionResources(ctx context.Context, q ExecutionRequest
 		return err
 	}
 	defer tx.Rollback()
+	held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrExecutionHeld
+	}
 	if err = authenticateMaterialClaim(ctx, tx, q); err != nil {
 		return err
 	}

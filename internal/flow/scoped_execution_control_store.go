@@ -1,0 +1,172 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+)
+
+func loadExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget) (ExecutionStopReceipt, error) {
+	target, err := target.canonical()
+	if err != nil {
+		return ExecutionStopReceipt{}, err
+	}
+	out := ExecutionStopReceipt{Target: target}
+	var raw []byte
+	var active bool
+	err = tx.QueryRowContext(ctx, `SELECT active,stop_receipt FROM flow_execution_holds
+ WHERE project=? AND kind=? AND goal_id=? AND task_id=?`, target.Project, target.Kind, target.Goal, target.Task).Scan(&active, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal(raw, &out); err != nil {
+		return ExecutionStopReceipt{}, err
+	}
+	digest := out.Digest
+	out.Digest = [32]byte{}
+	expected := commandDigest("execution_stop_snapshot", out)
+	out.Digest = digest
+	if out.Target != target || out.Generation == 0 || !out.Active || digest != expected {
+		return ExecutionStopReceipt{}, &IntegrityError{Detail: "execution hold identity or digest mismatch"}
+	}
+	out.Active = active
+	return out, nil
+}
+
+func persistExecutionHold(ctx context.Context, tx *sql.Tx, receipt ExecutionStopReceipt) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO flow_execution_holds(project,kind,goal_id,task_id,generation,active,stop_receipt)
+ VALUES(?,?,?,?,?,1,?) ON CONFLICT(project,kind,goal_id,task_id) DO UPDATE SET
+ generation=excluded.generation,active=1,stop_receipt=excluded.stop_receipt`, receipt.Target.Project, receipt.Target.Kind, receipt.Target.Goal, receipt.Target.Task, receipt.Generation, canonicalJSON(receipt))
+	return err
+}
+
+func clearExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget, generation uint64) error {
+	result, err := tx.ExecContext(ctx, `UPDATE flow_execution_holds SET active=0
+ WHERE project=? AND kind=? AND goal_id=? AND task_id=? AND generation=? AND active=1`, target.Project, target.Kind, target.Goal, target.Task, generation)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 && generation != 0 {
+		return ErrExecutionStartStale
+	}
+	return nil
+}
+
+func executionTargetAncestors(target ExecutionTarget) []ExecutionTarget {
+	project := ExecutionTarget{Kind: TargetProject, Project: target.Project}
+	if target.Kind == TargetProject {
+		return []ExecutionTarget{project}
+	}
+	goal := ExecutionTarget{Kind: TargetGoal, Project: target.Project, Goal: target.Goal}
+	if target.Kind == TargetGoal {
+		return []ExecutionTarget{project, goal}
+	}
+	return []ExecutionTarget{project, goal, target}
+}
+
+func loadEffectiveExecutionHolds(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]ExecutionTarget, error) {
+	target, err := target.canonical()
+	if err != nil {
+		return nil, err
+	}
+	var blockers []ExecutionTarget
+	for _, candidate := range executionTargetAncestors(target) {
+		hold, err := loadExecutionHold(ctx, tx, candidate)
+		if err != nil {
+			return nil, err
+		}
+		if hold.Active {
+			blockers = append(blockers, candidate)
+		}
+	}
+	return blockers, nil
+}
+
+func effectiveExecutionHold(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, task TaskID) (bool, error) {
+	blockers, err := loadEffectiveExecutionHolds(ctx, tx, ExecutionTarget{Project: project, Goal: goal, Task: task})
+	return len(blockers) != 0, err
+}
+
+func filterExecutionHeldCandidates(ctx context.Context, tx *sql.Tx, project ProjectKey, goal GoalID, ready []NodeDecision) ([]NodeDecision, int, error) {
+	available := make([]NodeDecision, 0, len(ready))
+	heldCount := 0
+	for _, candidate := range ready {
+		held, err := effectiveExecutionHold(ctx, tx, project, goal, candidate.Task)
+		if err != nil {
+			return nil, 0, err
+		}
+		if held {
+			heldCount++
+			continue
+		}
+		available = append(available, candidate)
+	}
+	return available, heldCount, nil
+}
+
+func effectiveExecutionHoldForRun(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
+	var goal GoalID
+	var task TaskID
+	err := tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id FROM flow_runs r
+ JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ WHERE r.project=? AND r.id=?`, project, run).Scan(&goal, &task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrStaleRun
+	}
+	if err != nil {
+		return false, err
+	}
+	return effectiveExecutionHold(ctx, tx, project, goal, task)
+}
+
+func targetIncludes(target ExecutionTarget, ref ScopeTaskRef) bool {
+	switch target.Kind {
+	case TargetProject:
+		return true
+	case TargetGoal:
+		return target.Goal == ref.Goal
+	case TargetTask:
+		return target.Goal == ref.Goal && target.Task == ref.Task
+	default:
+		return false
+	}
+}
+
+func loadExecutionTargetRuns(ctx context.Context, tx *sql.Tx, target ExecutionTarget) ([]string, error) {
+	runs, err := loadScopeExistingRuns(ctx, tx, target.Project)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, run := range runs {
+		if targetIncludes(target, run.Ref) {
+			out = append(out, run.Run)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func executionTargetExists(ctx context.Context, tx *sql.Tx, target ExecutionTarget) (bool, error) {
+	if target.Kind == TargetProject {
+		return true, nil
+	}
+	query := `SELECT EXISTS(SELECT 1 FROM flow_goals WHERE project=? AND id=?)`
+	args := []any{target.Project, target.Goal}
+	if target.Kind == TargetTask {
+		query = `SELECT EXISTS(SELECT 1 FROM flow_tasks WHERE project=? AND goal_id=? AND id=?)`
+		args = append(args, target.Task)
+	}
+	var exists bool
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&exists)
+	return exists, err
+}

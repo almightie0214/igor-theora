@@ -43,6 +43,13 @@ func (s *store) authenticateIntegrationClaim(ctx context.Context, tx *sql.Tx, q 
 	if s.runtime.epoch == 0 || q.Epoch != s.runtime.epoch || q.Integration == nil {
 		return ErrStaleRun
 	}
+	held, err := effectiveExecutionHoldForRun(ctx, tx, q.Project, q.RunID)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrExecutionHeld
+	}
 	deadline, ok := s.runtime.deadlines[q.RunID]
 	if !ok || !s.runtime.policy.Now().Before(deadline) {
 		return ErrStaleRun
