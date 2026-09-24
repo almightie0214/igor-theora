@@ -48,6 +48,10 @@ export async function testGraphBrowser(evaluate, command) {
   await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
   await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
+  assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.selectedTask'), 'true');
+  assert.equal(await evaluate('document.querySelector("[data-task=a]").dataset.taskPredecessor'), 'true');
+  assert.equal(await evaluate('document.querySelector("[data-task=c]").dataset.taskPredecessor'), 'false');
+  assert.equal(await evaluate('document.querySelectorAll(".task-edge[data-selected-path=true]").length'), 1);
   await wait('document.querySelector("[data-specification]") !== null');
   assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
   assert.equal(await evaluate('document.querySelector(".graph-legend")'), null);

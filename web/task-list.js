@@ -78,7 +78,7 @@ export function taskListView(graph) {
       const table = element('div', undefined, 'task-list-table');
       const columns = element('div', undefined, 'task-list-columns');
       columns.setAttribute('aria-hidden', 'true');
-      for (const text of ['Task', '현재 상태', '선행', '']) columns.append(element('span', text));
+      for (const text of ['Task', '현재 상태', '선행', '실행', '']) columns.append(element('span', text));
       const list = element('ul'); list.setAttribute('aria-label', `${goal.Bundle.Objective} Task 목록`);
       list.append(...tasks.map(task => row(goal, task)));
       table.append(columns, list);

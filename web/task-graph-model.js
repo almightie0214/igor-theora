@@ -3,6 +3,18 @@ import { ownerProjectionStatus, wakeDescription } from './projection-status.js';
 // Presentation relations only. Neither layout nor reachability grants admission.
 export const taskIdentity = (goal, task) => JSON.stringify([goal, task]);
 
+export function predecessorTasks(bundle, task) {
+  const result = new Set(), pending = [task];
+  while (pending.length) {
+    const next = pending.pop();
+    for (const edge of bundle.Edges || []) if (edge.To === next && !result.has(edge.From)) {
+      result.add(edge.From);
+      pending.push(edge.From);
+    }
+  }
+  return result;
+}
+
 const lifecycleLabels = { pending: '대기', active: '진행 중', running: '실행 중', parked: '중단 · 확인 필요', succeeded: '완료', failed: '실패', skipped: '건너뜀', superseded: '새 작업으로 대체됨' };
 export const lifecycleLabel = state => lifecycleLabels[state] || '상태 미확인';
 export const stageLabel = value => ({ implement: '모델 구현', finalize_implementation: '산출물 확정', review: '독립 검토', fix: '모델 수정', prepare: '통합 준비', 'prepare-integration': '통합 준비', prepare_integration: '통합 준비', gate: '구조 검사', 'structural-gate': '구조 검사', structural_gate: '구조 검사', publish: '게시', publish_integration: '통합 게시', integrate: '통합', input: '작업 준비', 'maestro-conductor': '예외 조정' })[String(value || '').toLowerCase().replace(/^development\./, '')] || '작업 단계';

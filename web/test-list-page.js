@@ -69,7 +69,7 @@ if (params.has('narrow')) {
   for (const id of ['B', 'C']) row(id).querySelector('[data-task-expand]').click();
   row('F').querySelector('[data-task-detail]').click(); click('[data-close-detail]');
   // Match the supplied screenshot's board-only presentation without changing production defaults.
-  if (!params.has('frame')) $('.app-shell').classList.add('graph-fullscreen');
+  if (!params.has('frame')) $('.app-shell').classList.add('test-frame-expanded');
   $('#test-result').textContent = '준비 완료 · 실행 API는 fixture로 대체됨';
   $('#run-checks').onclick = async () => {
     const results = [];

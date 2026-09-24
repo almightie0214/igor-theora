@@ -11,20 +11,17 @@ async function testDetailVisibility(evaluate, command, wait) {
     };
     document.querySelector('#task-bearer').value = 'fixture';
     document.querySelector('[data-connect]').requestSubmit();`);
-  await wait('document.querySelectorAll(".task-graph-scroll").length === 1');
-  for (const width of [320, 1440]) for (const fullscreen of [false, true]) {
+  await wait('document.querySelectorAll(".task-graph-scroll").length === 4');
+  for (const width of [320, 1440]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`document.querySelector('.app-shell').requestFullscreen = undefined;
-      document.querySelector('[data-close-detail]').click();`);
-    if (fullscreen) await evaluate('document.querySelector("[data-fullscreen]").click()');
+    await evaluate(`document.querySelector('[data-close-detail]').click();`);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const before = await evaluate(`(() => {
       const v = document.querySelector('.task-graph-scroll');
-      v.scrollTo(140, 260);
       v.scrollIntoView({ block: 'center' });
       const task = v.querySelector('[data-task=t17] [data-task-detail]');
       task.focus({ preventScroll: true });
-      return [v.scrollLeft, v.scrollTop, v.querySelector('svg').getAttribute('width')];
+      return [v.querySelector('svg').style.transform, v.querySelector('svg').getAttribute('width')];
     })()`);
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -33,14 +30,13 @@ async function testDetailVisibility(evaluate, command, wait) {
       const v = document.querySelector('.task-graph-scroll');
       return { visible: b.top >= -1 && b.bottom <= innerHeight + 1 && b.left >= -1 && b.right <= innerWidth + 1,
         bounds: [b.top, b.bottom, b.left, b.right], focused: document.activeElement === h,
-        graph: [v.scrollLeft, v.scrollTop, v.querySelector('svg').getAttribute('width')] };
+        graph: [v.querySelector('svg').style.transform, v.querySelector('svg').getAttribute('width')] };
     })()`);
-    assert.equal(after.visible, true, `detail heading visible after keyboard selection: width=${width}, fullscreen=${fullscreen}, bounds=${after.bounds}`);
+    assert.equal(after.visible, true, `detail heading visible after keyboard selection: width=${width}, bounds=${after.bounds}`);
     assert.equal(after.focused, true);
-    assert.deepEqual(after.graph, before, 'revealing detail only scrolls outer page/fullscreen, not the Graph');
-    if (fullscreen) await evaluate('document.querySelector("[data-fullscreen]").click()');
+    assert.deepEqual(after.graph, before, 'revealing detail does not move or zoom the Graph');
   }
-  console.log('PASS: narrow/desktop lower Goal keyboard detail visibility and Graph coordinate retention, page/fullscreen');
+  console.log('PASS: narrow/desktop lower Goal keyboard detail visibility and Graph coordinate retention');
 }
 
 // Uses the same read-only transport fixture as the Task Graph browser tests.
@@ -63,9 +59,11 @@ export async function testViewportBrowser(evaluate, command) {
   };
   await wait('document.querySelectorAll("foreignObject").length === 40');
   const click = selector => evaluate(`document.querySelector('${selector}').click()`);
-  const position = () => evaluate(`(() => { const v = document.querySelector('.task-graph-scroll'); return [v.scrollLeft, v.scrollTop]; })()`);
+  const position = () => evaluate(`(() => { const svg = document.querySelector('.task-graph-scroll svg'); return [svg.style.transform, svg.getAttribute('width')]; })()`);
   assert.equal(await evaluate('!!document.querySelector("[data-zoom-in]")'), true, 'Graph must offer explicit zoom controls');
-  assert.deepEqual(await evaluate(`(() => { const v = document.querySelector('.task-graph-scroll'); return [v.scrollWidth > v.clientWidth, v.scrollHeight > v.clientHeight]; })()`), [true, true]);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.task-graph-scroll')).overflow`), 'hidden', 'Graph has no internal scrollbars');
+  assert.equal(await evaluate('document.querySelectorAll(".graph-toolbar button").length'), 5);
+  assert.equal(await evaluate('document.querySelector("[data-zoom-selection]")'), null);
   assert.equal(await evaluate('document.querySelector("[data-zoom-level]").textContent'), '100%');
   assert.equal(await evaluate(`(() => {
     const svg = document.querySelector('.task-graph-scroll svg'), b = svg.getBBox(), v = svg.viewBox.baseVal;
@@ -76,9 +74,25 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-zoom-out]');
   assert.equal(await evaluate('document.querySelector("[data-zoom-level]").textContent'), '100%');
   await click('[data-zoom-fit]');
-  assert.equal(await evaluate(`(() => { const v = document.querySelector('.task-graph-scroll'); return v.scrollWidth <= v.clientWidth + 1 && v.scrollHeight <= v.clientHeight + 1; })()`), true, 'fit is explicit and covers both axes');
+  assert.equal(await evaluate(`(() => { const v=document.querySelector('.task-graph-scroll').getBoundingClientRect(),s=document.querySelector('.task-graph-scroll svg').getBoundingClientRect();return s.width<=v.width+1&&s.height<=v.height+1; })()`), true, 'fit is explicit and covers both axes');
   await click('[data-zoom-reset]');
-  await evaluate(`document.querySelector('.task-graph-scroll').scrollTo(180, 300)`);
+  const dragPoint = await evaluate(`(() => {const r=document.querySelector('.task-graph-scroll').getBoundingClientRect();return {x:r.right-16,y:r.bottom-16};})()`);
+  await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...dragPoint, button: 'left', clickCount: 1 });
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragPoint.x - 90, y: dragPoint.y - 70, button: 'left', buttons: 1 });
+  await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragPoint.x - 90, y: dragPoint.y - 70, button: 'left', clickCount: 1 });
+  const dragged = await position();
+  assert.notEqual(dragged[0], 'translate(0px, 0px)', 'empty-background drag pans the Graph');
+  assert.equal(await evaluate(`(() => {const button=document.querySelector('[data-task=t0] [data-task-detail]'),svg=document.querySelector('.task-graph-scroll svg'),before=svg.style.transform;for(const type of ['pointerdown','pointermove','pointerup'])button.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:9,button:0,clientX:type==='pointerdown'?20:80,clientY:type==='pointerdown'?20:80}));return svg.style.transform===before;})()`), true, 'dragging a Task control does not pan the Graph');
+  assert.equal(await evaluate(`(() => {
+    const v=document.querySelector('.task-graph-scroll'), svg=v.querySelector('svg'), before=svg.style.transform, captured=new Set();
+    v.setPointerCapture=id=>captured.add(id);v.hasPointerCapture=id=>captured.has(id);v.releasePointerCapture=id=>captured.delete(id);
+    const fire=(type,id,x,y)=>v.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:id,button:0,clientX:x,clientY:y}));
+    fire('pointerdown',1,20,20);fire('pointerdown',2,200,200);fire('pointermove',2,260,260);
+    const secondIgnored=svg.style.transform===before;fire('pointermove',1,40,45);const firstMoved=svg.style.transform!==before;
+    fire('pointerup',2,260,260);const continued=svg.style.transform;fire('pointermove',1,50,55);const secondReleaseIgnored=svg.style.transform!==continued;
+    fire('pointerup',1,50,55);delete v.setPointerCapture;delete v.hasPointerCapture;delete v.releasePointerCapture;
+    return secondIgnored&&firstMoved&&secondReleaseIgnored;
+  })()`), true, 'one pointer owns each pan gesture');
   const before = await position();
   await click('[data-task=t0] [data-task-detail]');
   assert.deepEqual(await position(), before, 'detail opening retains Graph coordinates');
@@ -93,7 +107,7 @@ export async function testViewportBrowser(evaluate, command) {
   const zoomed = await position();
   await click('[data-mode=list]');
   await click('[data-mode=graph]');
-  assert.deepEqual(await position(), zoomed, 'list round trip restores both scroll axes');
+  assert.deepEqual(await position(), zoomed, 'list round trip restores pan and zoom');
   assert.equal(await evaluate('document.querySelector("[data-zoom-level]").textContent'), '125%');
   await click('[data-refresh]');
   await wait('!document.querySelector("[data-refresh]").disabled');
@@ -102,50 +116,55 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-mode=list]');
   await click('[data-mode=graph]');
   await click('.goal-group summary');
-  await wait(`document.querySelector('.task-graph-scroll').scrollTop === ${zoomed[1]}`);
+  await wait(`document.querySelector('.task-graph-scroll svg').style.transform === ${JSON.stringify(zoomed[0])}`);
+  const wheelPoint = await evaluate(`(() => {const r=document.querySelector('.task-graph-scroll').getBoundingClientRect();return {x:r.x+r.width*.3,y:r.y+r.height*.4};})()`);
+  const graphPoint = () => evaluate(`(() => {const v=document.querySelector('.task-graph-scroll'),svg=v.querySelector('svg'),p=svg.createSVGPoint(),r=v.getBoundingClientRect();p.x=${wheelPoint.x};p.y=${wheelPoint.y};const q=p.matrixTransform(svg.getScreenCTM().inverse());return [q.x,q.y];})()`);
+  const horizontalWheelZoom = await evaluate('document.querySelector("[data-zoom-level]").textContent');
+  await command('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheelPoint, deltaX: 120, deltaY: 0 });
+  assert.equal(await evaluate('document.querySelector("[data-zoom-level]").textContent'), horizontalWheelZoom, 'horizontal wheel input does not zoom');
+  const pointedBefore = await graphPoint();
+  await command('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheelPoint, deltaX: 0, deltaY: -120 });
+  const pointedAfter = await graphPoint();
+  assert.ok(Math.abs(pointedBefore[0] - pointedAfter[0]) < 1 && Math.abs(pointedBefore[1] - pointedAfter[1]) < 1, 'wheel zoom keeps the pointed Graph coordinate stable');
+
   await click('[data-task=t39] [data-task-detail]');
   await click('[data-close-detail]');
-  await click('[data-zoom-selection]');
-  assert.equal(await evaluate('document.activeElement.matches("[data-task=t39] [data-task-detail]")'), true);
-  assert.equal(await evaluate(`(() => {
-    const v = document.querySelector('.task-graph-scroll').getBoundingClientRect(), n = document.querySelector('[data-task=t39]').getBoundingClientRect();
-    return n.left >= v.left && n.right <= v.right && n.top >= v.top && n.bottom <= v.bottom;
-  })()`), true, 'selection movement locates the selected Task without changing zoom');
-  // Rejected browser fullscreen must leave a usable app-wide fallback.
-  await evaluate(`document.querySelector('.app-shell').requestFullscreen = async () => { throw new Error('denied'); }`);
-  await click('[data-fullscreen]');
-  await wait('document.querySelector(".app-shell").classList.contains("graph-fullscreen")');
-  assert.equal(await evaluate('getComputedStyle(document.querySelector(".sidebar")).display'), 'none');
-  assert.equal(await evaluate('getComputedStyle(document.querySelector(".page-header")).display'), 'none');
-  assert.match(await evaluate('document.querySelector("[data-fullscreen-status]").textContent'), /앱/);
+  const selectionState = () => evaluate(`(() => ({selected:[...document.querySelectorAll('[data-selected-task=true]')].map(n=>n.dataset.task),predecessors:document.querySelectorAll('[data-task-predecessor=true]').length,paths:document.querySelectorAll('.task-edge[data-selected-path=true]').length}))()`);
+  const selectedBefore = await selectionState();
+  await evaluate(`window.fullscreenRequests=0;document.querySelector('.app-shell').requestFullscreen=()=>{fullscreenRequests++;}`);
+  await click('[data-graph-expand]');
+  await wait('!document.querySelector(".graph-overlay").hidden');
+  assert.equal(await evaluate('!!document.querySelector(".graph-overlay .task-graph-scroll")'), true);
+  assert.equal(await evaluate('document.querySelector(".graph-overlay .sidebar")'), null, 'overlay contains only Graph presentation');
+  assert.equal(await evaluate('[...document.querySelectorAll(".graph-overlay .graph-toolbar button")].filter(button=>button.getClientRects().length).length'), 4);
+  for (const control of ['zoom-out', 'zoom-in', 'zoom-reset', 'zoom-fit']) await click(`.graph-overlay [data-${control}]`);
+  const overlayState = await position();
+  await evaluate(`graphBundle.Tasks[0].Objective += ' refreshed'`);
+  await click('[data-refresh]');
+  await wait('document.querySelector(".graph-overlay").textContent.includes("Task 0 refreshed")');
+  assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), false, 'owner refresh keeps the overlay open');
+  assert.deepEqual(await position(), overlayState, 'owner refresh preserves overlay pan and zoom');
+  assert.deepEqual(await selectionState(), selectedBefore, 'owner refresh preserves selected Task and predecessor emphasis');
   const escape = async () => {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   };
-  await evaluate(`const dialog = document.createElement('dialog'); dialog.id = 'viewport-modal-fixture'; dialog.innerHTML = '<button>Modal fixture</button>'; document.querySelector('.app-shell').append(dialog); dialog.showModal();`);
+  await evaluate(`const dialog = document.createElement('dialog'); dialog.id = 'viewport-modal-fixture'; dialog.innerHTML = '<button>Modal fixture</button>'; document.querySelector('.graph-overlay').append(dialog); dialog.showModal();`);
   await escape();
   assert.equal(await evaluate('document.querySelector("#viewport-modal-fixture").open'), false, 'modal closes first');
-  assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), true);
+  assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), false);
   await escape();
-  assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), false);
-  assert.equal(await evaluate('document.activeElement.matches("[data-fullscreen]")'), true);
-  await evaluate('document.querySelector("#viewport-modal-fixture").remove(); document.querySelector(".app-shell").requestFullscreen = undefined');
-  await click('[data-fullscreen]');
-  assert.match(await evaluate('document.querySelector("[data-fullscreen-status]").textContent'), /앱/);
-
-  await click('[data-task=t39] [data-task-detail]');
-  await click('[data-close-detail]');
-  assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("graph-fullscreen")'), true, 'detail closes independently');
-  await click('[data-fullscreen]');
-  // Exercise the real native API with browser user activation, then external exit.
-  await evaluate('delete document.querySelector(".app-shell").requestFullscreen');
-  await command('Runtime.evaluate', { expression: 'document.querySelector("[data-fullscreen]").click()', userGesture: true });
-  await wait('document.fullscreenElement === document.querySelector(".app-shell")');
-  await evaluate('document.exitFullscreen()');
-  await wait('!document.querySelector(".app-shell").classList.contains("graph-fullscreen")');
+  assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), true);
+  assert.equal(await evaluate('document.activeElement.matches("[data-graph-expand]")'), true);
+  assert.deepEqual(await position(), overlayState, 'overlay round trip preserves Graph state');
+  assert.deepEqual(await selectionState(), selectedBefore, 'overlay round trip preserves dependency context');
+  await evaluate('document.querySelector("#viewport-modal-fixture").remove()');
+  await click('[data-graph-expand]');
+  await click('[data-graph-close]');
+  assert.equal(await evaluate('fullscreenRequests'), 0, 'native fullscreen is never requested');
   assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);
-  console.log('PASS: 40 Task bounding box, two-axis scroll, explicit zoom/fit/selection, retained viewport, fullscreen fallback/native exit/modal-first Esc, no mutation');
+  console.log('PASS: 40 Task bounds, single-pointer drag/wheel viewport, five normal controls, four overlay controls, retained live state, no native fullscreen or mutation');
 }

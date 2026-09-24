@@ -30,8 +30,6 @@ export function mountShell(root) {
         <div class="projectbox"><span class="projectglyph">i</span><div><strong data-project>미지정</strong><small>Personal workspace</small></div>${icon("lock-keyhole")}</div>
         <p class="navsection">WORKSPACE</p>
         <nav class="primarynav" aria-label="주요 화면">${navigation.map(([id, glyph, title]) => `<button type="button" data-page="${id}" ${id === "work" ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${title}</span><small data-nav-count="${id}"></small></button>`).join("")}</nav>
-        <div class="goalnav-heading"><p class="navsection">목표</p><button class="iconbutton" type="button" data-add-goal aria-label="새 목표 등록">${icon("plus")}</button></div>
-        <div data-goal-nav><p class="sidebar-empty">프로젝트를 연결하면 목표가 표시됩니다.</p></div>
         <div class="sidebar-footer"><div class="project-progress"><p class="navsection">작업 진행</p><p data-progress-label>작업 조회 전</p><progress data-progress max="1" value="0" aria-label="완료 작업 비율"></progress></div>
           <div class="userrow"><span class="avatar">M</span><div><strong>My workspace</strong><small>Local workspace</small></div><button type="button" class="iconbutton" data-open-theme aria-label="테마 선택">${icon("sun")}</button></div>
         </div>
@@ -55,17 +53,10 @@ export function mountShell(root) {
     .prepend(root.querySelector(".freshness"));
   const slot = (name) => root.querySelector(`[data-slot="${name}"]`);
   const settings = mountSettingsNavigation(root);
-  // Fullscreen control is mounted into the board toolbar by the Task view.
-  const fullscreenControl = document.createElement("div");
-  fullscreenControl.className = "fullscreen-toolbar";
-  fullscreenControl.innerHTML = `<button type="button" class="iconbutton" data-fullscreen aria-pressed="false" aria-label="Graph 전체화면">${icon("maximize")}</button><p data-fullscreen-status role="status"></p>`;
-  slot("tasks").append(fullscreenControl);
   const fullscreen = mountGraphFullscreen(root);
   const panels = mountPanelResize(root);
   const locationStore = recoveryStore('navigation', 'tab');
-  let page = "work",
-    detailTrigger,
-    goalSelected = () => {};
+  let page = "work", detailTrigger;
   let viewChanged = () => {};
   let localConnection = false, detailOpen = false;
   const saveNavigation = () => { try { locationStore.write({ page, section:settings.current(), detailOpen }); } catch {} };
@@ -107,7 +98,7 @@ export function mountShell(root) {
     root
       .querySelector(selector)
       .addEventListener("click", () => openForm(".connection-panel"));
-  for (const selector of ["[data-new-goal]", "[data-add-goal]"])
+  for (const selector of ["[data-new-goal]"])
     root
       .querySelector(selector)
       .addEventListener("click", () => { navigate("work"); root.querySelector(".connection-panel").open = false; root.querySelector("[data-open-authoring]")?.click(); });
@@ -125,7 +116,7 @@ export function mountShell(root) {
       detailTrigger.focus({ preventScroll: true });
     else
       root
-        .querySelector(fullscreen.active() ? "[data-fullscreen]" : "h1")
+        .querySelector(fullscreen.active() ? "[data-graph-expand]" : "h1")
         .focus({ preventScroll: true });
   }
   root
@@ -155,10 +146,10 @@ export function mountShell(root) {
     navigate,
     closeDetail,
     settings: settings.select,
-    fullscreenControl,
-    onGoalSelect(callback) {
-      goalSelected = callback;
-    },
+    expandGraph: fullscreen.open,
+    closeGraph: fullscreen.close,
+    replaceGraph: fullscreen.replace,
+    expandedGraph: fullscreen.goal,
     restoreDetail() { if (detailOpen) { detail.hidden = false; panels.detailChanged(true); } },
     openDetail(trigger) {
       detailTrigger = trigger;
@@ -182,12 +173,7 @@ export function mountShell(root) {
       ])
         root.querySelector(selector).textContent = project || "미지정";
     },
-    setOverview(snapshot, filter = "") {
-      renderOverview(root, snapshot, filter, (id) => {
-        navigate("work");
-        goalSelected(id);
-      });
-    },
+    setOverview(snapshot) { renderOverview(root, snapshot); },
     setFreshness(state, reason = "") {
       const labels = {
         disconnected: "데이터 미연결",
@@ -205,7 +191,7 @@ export function mountShell(root) {
   };
 }
 
-function renderOverview(root, snapshot, filter, select) {
+function renderOverview(root, snapshot) {
   const goals = snapshot?.Goals || [];
   const states = goals.flatMap((goal) =>
     goal.Bundle.Tasks.map((task) => goal.Tasks[task.ID]),
@@ -232,19 +218,4 @@ function renderOverview(root, snapshot, filter, select) {
     : "프로젝트 작업 요약");
   root.querySelector("[data-progress]").max = Math.max(1, states.length);
   root.querySelector("[data-progress]").value = completed;
-  const container = root.querySelector("[data-goal-nav]");
-  container.replaceChildren();
-  for (const [index, goal] of goals.entries()) {
-    const id = goal.Bundle.ID;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "goal-nav";
-    button.setAttribute("aria-pressed", String(id === filter));
-    button.innerHTML = `<span class="goalindex">${String(index + 1).padStart(2, "0")}</span><span class="goalnav-copy"><strong></strong><small></small></span>`;
-    button.querySelector("strong").textContent = goal.Bundle.Objective;
-    button.querySelector(".goalnav-copy small").textContent =
-      `${goal.Bundle.Tasks.filter((task) => goal.Tasks[task.ID] === "succeeded").length}/${goal.Bundle.Tasks.length} 완료`;
-    button.addEventListener("click", () => select(id));
-    container.append(button);
-  }
 }

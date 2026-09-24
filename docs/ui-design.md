@@ -6,9 +6,9 @@
 
 ## 1. 목적과 범위
 
-사용자가 DB를 직접 수정하지 않고 현재 Project에서 Goal을 선택하고, 그 Goal의 Task 관계와 내용을 읽고, 선택한 Project·Goal·Task에서 작업을 시작하며 진행과 로그를 확인할 수 있어야 한다.
+사용자가 DB를 직접 수정하지 않고 현재 Project의 모든 Goal을 탐색하고, 각 Goal의 Task 관계와 내용을 읽고, Project·Goal·Task에서 작업을 시작하며 진행과 로그를 확인할 수 있어야 한다.
 
-B6-UI는 최소 작업 등록, 선택 Goal의 목록/Task Graph, 대상별 실행 시작, `개요`/`진척` 상세, 연속 작업 로그, 역할별 모델과 전역 계정/rotation 설정을 포함한다. AI와 목표를 만드는 전체 Design Room은 C3, 고급 제품 화면과 시각화는 C8, sub-agent 증원·재위임은 B7 이후다. 기존 M2/M3 Task의 구현 범위를 당기지 않는다.
+B6-UI는 최소 작업 등록, 작업 공간의 Goal별 목록/Task Graph, 대상별 실행 시작, `개요`/`진척` 상세, 연속 작업 로그, 역할별 모델과 전역 계정/rotation 설정을 포함한다. AI와 목표를 만드는 전체 Design Room은 C3, 고급 제품 화면과 시각화는 C8, sub-agent 증원·재위임은 B7 이후다. 기존 M2/M3 Task의 구현 범위를 당기지 않는다.
 
 B6-UI는 기존 B6 다음, B7 이전의 추가 작업 묶음 이름이다. 이미 부여한 B0–B7/M1–M3 번호나 relay-owned Task 상태를 재작성하지 않는다.
 
@@ -18,9 +18,9 @@ B6-UI는 기존 B6 다음, B7 이전의 추가 작업 묶음 이름이다. 이�
 Project / 업무 탐색
 ├─ 작업 공간
 │  ├─ 현재 Project와 Project 실행
-│  ├─ 선택 Goal과 Goal 실행
-│  ├─ 선택 Goal의 Task Graph 또는 목록
-│  └─ 선택 Task 실행과 개요/진척
+│  ├─ 모든 Goal disclosure와 Goal 실행
+│  ├─ Goal별 Task Graph 또는 목록
+│  └─ Task 실행과 선택 Task 개요/진척
 ├─ 실행 기록
 └─ 설정
    ├─ Project: 역할별 모델, 동시성·예산·실행 정책
@@ -28,13 +28,13 @@ Project / 업무 탐색
    └─ 표시: 테마
 ```
 
-업무 탐색, Task 작업 영역, 상세를 하나의 웹 애플리케이션 레이아웃에 둔다. Agent를 별도 floating 도구 창으로 중복 표시하지 않는다. 기본 Graph node는 선택 Goal의 Task이며 Edge는 Task dependency만 나타낸다. 내부 실행 단계와 NodeRun은 Graph에 섞지 않는다.
+업무 탐색, Task 작업 영역, 상세를 하나의 웹 애플리케이션 레이아웃에 둔다. Agent를 별도 floating 도구 창으로 중복 표시하지 않는다. 각 Graph node는 해당 Goal의 Task이며 Edge는 Task dependency만 나타낸다. 내부 실행 단계와 NodeRun은 Graph에 섞지 않는다.
 
-목록과 Graph는 같은 선택 Goal, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 이동은 read-only이며 실행 preview나 승인을 요청하지 않는다. 다른 Goal로 이동하면 그 Goal 밖의 열린 Task를 닫되 Task별 상세 탭과 로그 읽기 상태는 복구할 수 있게 보존한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
+목록과 Graph는 같은 Goal disclosure, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 접기는 read-only이며 실행 preview나 승인을 요청하지 않는다. Task별 상세 탭과 로그 읽기 상태는 재진입할 때 복구한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
 
-초기 보기는 첫 Goal을 선택한 Task Graph다. Sidebar와 작업 영역의 Goal 선택기는 같은 선택 Goal을 공유하며 목록/Graph 전환은 Goal과 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
+초기 보기는 모든 Goal을 펼친 Task Graph다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
 
-프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project·선택 Goal·선택 Task의 compact 실행 control은 각 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft·관계 강조, 승인 evidence/resource 관리 panel은 작업 공간에 두지 않는다. Paper의 보라색 accent와 점선 canvas, 어두운 Slate/Midnight/Graphite와 나머지 테마는 같은 presentation token을 사용한다.
+프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
 화면 틀은 목업처럼 sidebar·topbar·content·footer로 분리하고 전체 문서 대신 content가 스크롤한다. 설정은 왼쪽 세부 메뉴와 한 개 content 열을 사용한다. 일반, 실행·예산, Provider 계정, Rotation 정책, 테마 중 선택한 패널만 표시하며 각 패널의 입력·pending 상태는 mount된 view가 유지한다. 일반 화면에 모든 편집 폼을 펼치거나 Project/전역 설정을 두 열로 나란히 배치하지 않는다. 역할 요약은 카드, 전역 계정은 표, Rotation 선택은 세 정책 카드로 표시한다.
 
@@ -42,15 +42,19 @@ Project / 업무 탐색
 
 ## 3. 탐색과 대상별 실행
 
-Task 카드와 목록 행의 본문 버튼은 클릭/Enter/Space로 해당 Task 상세만 연다. Graph와 목록은 Task-to-Task dependency와 owner 상태를 표시하지만 endpoint checkbox, 다중 종료점 draft, 실행 관계 강조는 제공하지 않는다. Goal 선택, 검색, 보기 전환, 상세 열기와 닫기는 API mutation을 만들지 않는다.
+사이드바 Goal 목록과 Goal 선택 dropdown은 두지 않는다. 작업 공간은 모든 Goal을 세로 disclosure로 표시하고 여러 Goal을 동시에 펼칠 수 있다. Goal summary는 목록 스크롤 중 상단에 고정되며 다음 Goal 구간에서 교체된다.
+
+Task 카드와 목록 행의 본문 버튼은 클릭/Enter/Space로 해당 Task 상세만 연다. Graph와 목록은 Task-to-Task dependency와 owner 상태를 표시하지만 endpoint checkbox와 다중 종료점 draft는 제공하지 않는다. Task를 선택하면 해당 Task는 강하게, 직접·간접 선행 Task와 연결 Edge는 연하게 강조한다. Goal 접기, 검색, 보기 전환, Task 선택과 상세 열기·닫기는 API mutation을 만들지 않는다.
 
 목록은 Task Key·제목, 현재 상태와 직접 선행 관계를 읽기 쉽게 표시한다. Graph는 동일 Task identity와 dependency Edge만 렌더링한다. 선택 Task는 목록/Graph에서 텍스트·테두리·`aria-current`로 구분하고, 내부 실행 단계는 compact 상태로만 보조 표시한다. 미조회 owner 상태를 완료로 추정하거나 resource 대기를 dependency Edge로 만들지 않는다.
 
-Project, 선택 Goal, 선택 Task에는 각각 그 대상을 위한 control이 있다. owner snapshot이 waiting/pending이면 `실행`만 표시하고 다음의 기존 selection으로 `ScopeController.start()`를 호출한다.
+Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Task의 `실행`은 hover와 keyboard focus에서 표시한다. owner snapshot이 waiting/pending이면 다음의 기존 selection으로 `ScopeController.start()`를 호출한다.
 
 - Project: `{Mode: "project"}`
-- Goal: `{Mode: "goals", Goals: [선택 Goal]}`
+- Goal: Goal의 마지막 Task를 endpoint로 한 `{Mode: "through_tasks", Endpoints: [{Goal, Task}]}`
 - Task: `{Mode: "through_tasks", Endpoints: [{Goal, Task}]}`
+
+Goal 실행과 마지막 Task 실행은 같은 endpoint를 제출한다. 미완료 선행 Task의 closure·순서·ready 판정은 Flow가 수행하며 UI는 Task별 요청을 만들거나 완료된 선행 Task를 다시 실행하지 않는다.
 
 `실행`은 `/api/flow/scope/preview`의 owner 판정을 먼저 읽고 같은 selection, scope/Graph revision과 digest를 `/api/flow/scope/approve`에 제출한다. replacement preview가 미완료 Task를 제외하면 제외 대상을 initiating control 곁에 표시하고 두 번째 명시 확인을 요구한다. 요청 중에는 initiating target과 selection을 고정하고 모든 compact start control을 잠근다. 응답 유실은 새 command를 만들지 않고 저장한 동일 payload와 CommandID로만 결과를 다시 확인한다.
 
@@ -78,19 +82,19 @@ Flow만 Goal·Task·Graph와 실행 범위 lifecycle을 변경하고 Studio만 A
 
 ## 6. 대형 Graph, 확대와 전체화면
 
-14개/28개 예시는 목업의 시험 데이터이며 제품의 Task 수 상한이 아니다. 실제 node/edge bounding box로 canvas 크기를 계산하고 가로·세로 스크롤을 제공한다. Task 수가 늘었다고 읽을 수 없는 크기로 자동 축소하지 않는다.
+14개/28개 예시는 목업의 시험 데이터이며 제품의 Task 수 상한이 아니다. 실제 node/edge bounding box로 canvas 크기를 계산한다. Graph 내부 스크롤바는 두지 않고 빈 배경 drag로 이동하며 pointer 위치를 기준으로 wheel 확대·축소한다. Task 수가 늘었다고 읽을 수 없는 크기로 자동 축소하지 않는다.
 
 Task 카드는 재제공 목업의 184px 너비·124px 기본 높이·12px 제목과 54px 열 간격을 사용한다. 긴 제목과 상태는 생략하지 않고 실제 렌더링 높이를 측정하여 카드와 열 배치를 늘린다. 분기·합류 열은 세로 중앙에 배치하고 선행 위치를 기준으로 안정적으로 정렬한다. 인접 열은 곡선과 화살표로 연결하며 여러 열을 건너는 간선은 카드 위의 별도 경로와 측면 통로로 우회한다. 열은 표시용 의존 깊이이며 같은 열의 완료를 기다리는 실행 barrier가 아니다.
 
-카드에는 작업 이름·짧은 owner 상태와 상세 열기 control을 표시한다. 원문 Task dependency는 연결선과 접근 가능한 설명으로 제공하며 내부 실행 단계나 resource 관계를 Graph Edge로 만들지 않는다. 선택·상태가 갱신되어 카드 높이가 바뀌면 연결선도 다시 계산하고 scroll/zoom은 보존한다.
+카드에는 작업 이름·짧은 owner 상태, 상세 열기와 hover/focus 실행 control을 표시한다. 원문 Task dependency는 연결선과 접근 가능한 설명으로 제공하며 내부 실행 단계나 resource 관계를 Graph Edge로 만들지 않는다. 선택·상태가 갱신되어 카드 높이가 바뀌면 연결선도 다시 계산하고 pan/zoom은 보존한다.
 
-수동 확대·축소, 100%, 전체 맞춤, 선택 Task로 이동을 제공한다. 화면 갱신, 상세 열기/닫기와 보기 전환 때 가능한 범위에서 scroll/zoom을 보존한다. 사용자가 전체 맞춤을 요청한 때에만 전체 크기에 맞춘다.
+Graph control은 축소, 확대, 100%, 전체 맞춤, 전체 화면 다섯 개만 제공한다. 데이터 새로고침은 별도 작업 공간 control이다. 화면 갱신, 상세 열기/닫기와 보기 전환 때 pan/zoom을 보존하고 사용자가 전체 맞춤을 요청한 때에만 전체 크기에 맞춘다.
 
-전체화면은 sidebar와 장식용 제목을 숨기고 Goal·Task Graph·상세와 대상별 control DOM을 유지한다. Browser fullscreen이 거부되면 넓은 앱 레이아웃으로 대체한다. Esc 또는 복귀 버튼으로 돌아오며 modal이 열린 경우 modal부터 닫는다. 상세는 독립적으로 닫을 수 있다. 전체화면은 선택이나 실행 상태를 바꾸지 않는다.
+전체 화면은 native Fullscreen API를 호출하지 않고 선택한 Graph viewport DOM만 앱 내부 overlay로 옮긴다. Overlay에는 Graph, 네 viewport control과 닫기만 표시한다. 닫기 또는 `Esc`로 원래 Goal 구간에 돌려놓고 opener focus, Task 선택, 선행 강조와 pan/zoom을 보존한다. 열린 modal이 있으면 `Esc`는 modal을 먼저 닫는다.
 
 ## 7. Task 상세와 로그
 
-우측 상세 패널 상단에는 선택한 Task의 코드와 제목, compact Task 실행 control을 닫기 버튼과 함께 표시한다. 그 아래 탭은 `개요`와 `진척` 두 개다. 패널 바깥 스크롤 없이 본문 또는 로그 viewport가 남은 높이 안에서 스크롤한다. 상태·선행·후속·내부 단계 설명을 탭 위에 반복하거나 실행 관리 panel을 다시 만들지 않는다.
+우측 상세 패널 상단에는 선택한 Task의 코드와 제목을 닫기 버튼과 함께 표시한다. Task 실행 control은 목록 행과 Graph 카드에 둔다. 그 아래 탭은 `개요`와 `진척` 두 개다. 패널 바깥 스크롤 없이 본문 또는 로그 viewport가 남은 높이 안에서 스크롤한다. 상태·선행·후속·내부 단계 설명을 탭 위에 반복하거나 실행 관리 panel을 다시 만들지 않는다.
 
 `개요`는 Flow가 저장한 해당 Task의 `Description` 원문과 줄바꿈을 보존해 읽기용으로 표시한다. 본문이 없으면 `등록된 설계서가 없습니다`로 표시하며 제목이나 실행 상태를 설계서로 대신하지 않는다. 실행 조회 실패가 개요 표시를 막지 않는다.
 
@@ -179,14 +183,15 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 ## 10. 작업 공간 acceptance
 
-1. 현재 Project → 선택 Goal → Task Graph/list를 이동하고 Task를 열어도 mutation 요청이 발생하지 않는다. Goal 이동은 다른 Goal의 열린 Task를 닫고 돌아오면 mode·tab·읽기 위치를 복구한다.
-2. Graph는 Task dependency만 표시하며 endpoint draft, 내부 stage node와 resource edge를 만들지 않는다. 320px에서도 Goal·Task control에 접근할 수 있다.
-3. Project·Goal·Task의 waiting 상태는 exact target `실행`만 제공한다. active 상태는 handler 없는 disabled `정지`·`긴급정지`와 #380 안내만 제공한다.
+1. 현재 Project의 모든 Goal을 workspace에서 접고 펼치며 Task를 선택해도 mutation 요청이 발생하지 않는다. Scroll 중 sticky Goal 제목이 현재 구간을 표시하고 mode·Task tab·읽기 위치를 복구한다.
+2. Graph는 Task dependency만 표시하며 선택 Task와 모든 선행 Task를 다른 강도로 강조한다. Endpoint draft, 내부 stage node와 resource edge를 만들지 않고 320px에서도 Goal·Task control에 접근할 수 있다.
+3. Project·Goal·Task의 waiting 상태는 exact target `실행`만 제공한다. Goal과 마지막 Task는 같은 endpoint를 보내며 active 상태는 handler 없는 disabled `정지`·`긴급정지`만 제공한다.
 4. Start preview/approval은 owner selection, Graph/scope revision, digest와 receipt를 대조한다. replacement는 제외되는 미완료 Task를 두 번째 명시 확인하고, 응답 유실은 동일 command만 replay한다.
 5. `개요`/`진척` 두 탭과 bounded 구현·검증·검토·수정·통합 상태를 확인한다. 검토·수정 round picker와 다른 stage 직접 이동은 같은 전체 로그를 유지한다.
 6. 작업 로그가 owner chronology를 보존하고 speaker·role·stage·round로 연속 group을 만들며 Markdown, Tool action/target/result, 긴 출력과 오류를 안전하게 표시한다.
 7. 자동 갱신·늦은 과거 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. 좁은 화면은 indentation과 보조 열을 먼저 줄인다.
 8. 실행 evidence/resource/NodeRun/attempt/wake-resume panel이 일반 Task reader에 없고 owner 중단 안내만 남는다. 이 제거는 backend endpoint나 저장 자료의 삭제를 뜻하지 않는다.
+9. Graph는 내부 scrollbar 없이 drag와 pointer 기준 wheel zoom을 제공하고, 다섯 control 중 전체 화면은 Graph만 담는 앱 내부 overlay를 연다. Overlay 안에는 네 viewport control과 닫기만 남고 owner refresh와 닫기 왕복에서 선택·선행 강조·pan/zoom을 보존한다.
 
 UI fixture와 실제 backend acceptance를 구분한다. Focused browser/model assertion은 #379 회귀면을 검증하지만 전체 backend 실행이나 full suite 성공을 뜻하지 않는다. #380 정지 wiring, #394 실행 모델 변경, 과거 run 탐색, backend 자료 삭제, Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 변경의 완료 조건이 아니다.
 

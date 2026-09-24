@@ -22,7 +22,7 @@ export async function testScopeBrowser(evaluate, command) {
     window.scopeRef = ref;
     const graph = { ID: 'graph', Revision: 1 };
     const bundle = { Project: 'project', ID: 'goal', Key: 'goal', Objective: 'Goal', Graph: graph, Edges: [{ From: 'B', To: 'D', Kind: 'dependency' }],
-      Tasks: ['A', 'B', 'D', 'G'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
+      Tasks: ['A', 'B', 'G', 'D'].map(ID => ({ ID, Key: ID, Objective: ID, Graph: { Revision: graph, Nodes: [{ ID: ID + '-node' }], CompletionNodes: [ID + '-node'] } })) };
     const runs = [{ Ref: ref('B'), Run: 'run-b', Node: 'B-node', Included: true, State: 'running', SlotState: 'active' }, { Ref: ref('G'), Run: 'unknown-g', Node: 'G-node', Included: false, State: 'unknown_effect', SlotState: 'quarantined' }];
     window.fetch = async (route, options) => {
       const body = JSON.parse(options.body); scopeCalls.push([route, body]);
@@ -57,22 +57,29 @@ export async function testScopeBrowser(evaluate, command) {
   })()`);
   await waitFor('document.querySelectorAll("[data-task]").length === 4');
   await waitFor('!!document.querySelector("[data-scope-start=project]") && !!document.querySelector("[data-scope-start=goal]")');
+  await command('Emulation.setDeviceMetricsOverride', { width:320, height:900, deviceScaleFactor:1, mobile:false });
+  assert.equal(await evaluate(`(() => {const button=document.querySelector('[data-task=D] [data-scope-start=task]');button.focus();return getComputedStyle(button.closest('.task-start-control')).opacity;})()`), '1', 'keyboard focus reveals Task start at 320px');
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await command('Emulation.setDeviceMetricsOverride', { width:1440, height:1000, deviceScaleFactor:1, mobile:false });
   assert.equal(await evaluate('scopeCalls.filter(([route]) => route.endsWith("/approve")).length'), 0, 'navigation never approves');
   await evaluate('document.querySelector("[data-scope-start=project]").click()');
   await waitFor('scopeRevision === 1');
   assert.deepEqual(await evaluate('scopeCalls.find(([r]) => r.endsWith("/approve"))[1].Selection'), { Mode:'project' });
   assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).length'), 1);
+  assert.equal(await evaluate(`(() => { const button=document.querySelector('[data-scope-start=goal]');button.focus();return getComputedStyle(button.closest('.goal-start-control')).opacity; })()`), '1', 'keyboard focus reveals Goal start');
+  const goalOpen = await evaluate('document.querySelector(".goal-group").open');
   await evaluate('scopeFailure="lost"; document.querySelector("[data-scope-start=goal]").click()');
+  assert.equal(await evaluate('document.querySelector(".goal-group").open'), goalOpen, 'Goal start does not toggle the disclosure');
   await waitFor('!document.querySelector("[data-scope-retry]").hidden');
   assert.equal(await evaluate('[...document.querySelectorAll("[data-scope-start]")].every(button => button.disabled)'), true);
   const original = await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).at(-1)[1]');
   await evaluate('scopeFailure=""; document.querySelector("[data-scope-retry]").click()');
   await waitFor('scopeRevision === 2');
   assert.deepEqual(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).at(-1)[1]'), original);
-  assert.deepEqual(original.Selection, { Mode:'goals', Goals:['goal'] });
-  await evaluate('document.querySelector("[data-task=D] [data-task-detail]").click(); scopeReplace=true; document.querySelector("[data-scope-start=task]").click()');
+  assert.deepEqual(original.Selection, { Mode:'through_tasks', Endpoints:[{ Goal:'goal', Task:'D' }] });
+  await evaluate('document.querySelector("[data-task=D] [data-task-detail]").click(); scopeReplace=true; document.querySelector("[data-task=D] [data-scope-start=task]").click()');
   await waitFor('!!document.querySelector("[data-scope-confirm]")');
-  assert.match(await evaluate('document.querySelector("[data-scope-control=task]").innerText'), /G/);
+  assert.match(await evaluate('document.querySelector("[data-task=D] [data-scope-control=task]").innerText'), /G/);
   assert.equal(await evaluate('scopeCalls.filter(([r]) => r.endsWith("/approve")).length'), 3);
   await evaluate('document.querySelector("[data-scope-confirm]").click()');
   await waitFor('scopeRevision === 3');

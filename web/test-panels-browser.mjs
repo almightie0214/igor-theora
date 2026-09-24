@@ -52,9 +52,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     await writeFile(path.join(scratch, `panels-${viewport}.png`), Buffer.from(screenshot.data, 'base64'));
   }
   await command('Emulation.setDeviceMetricsOverride', { width: 960, height: 900, deviceScaleFactor: 1, mobile: false });
-  await evaluate('document.querySelector(".app-shell").requestFullscreen = () => Promise.reject(Error("fixture"))');
-  for (const state of ['normal', 'fullscreen']) {
-    if (state === 'fullscreen') await click('[data-fullscreen]');
+  for (const state of ['normal']) {
     await frame();
     const before = await evaluate(`(() => { const d=document.querySelector('.detail-area'), s=document.querySelector('.panel-separator-right'); d.scrollTop=100; return {height:d.clientHeight, width:d.clientWidth, scroll:d.scrollTop, direction:getComputedStyle(d.parentElement).flexDirection, disabled:s.getAttribute('aria-disabled'), handleWidth:s.clientWidth}; })()`);
     assert.equal(before.direction, 'row', `${state} at 960px`);
@@ -65,7 +63,7 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
     assert.equal(after.height, before.height);
     assert.equal(after.scroll, before.scroll);
   }
-  await click('[data-fullscreen]'); await resetWidths();
+  await resetWidths();
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await frame();
   await key('left', 'End'); assert.equal(await width('left'), 360);
@@ -100,11 +98,8 @@ export async function testPanelsBrowser(evaluate, command, scratch) {
   await command('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   assert.equal(await width('right'), 303);
   assert.equal(await evaluate('document.querySelector(".app-shell").classList.contains("resizing-panels")'), false);
-  await evaluate('document.querySelector(".app-shell").requestFullscreen = () => Promise.reject(Error("fixture"))');
-  await click('[data-fullscreen]'); await frame();
   await click('[data-close-detail]'); await reopenDetail();
   assert.equal(await evaluate('document.querySelector("#panel-draft") === panelDraft'), true);
-  await click('[data-fullscreen]');
   await click('[data-page=settings]'); await click('[data-page=work]');
   assert.equal(await evaluate('document.querySelector("#panel-draft") === panelDraft'), true);
   await click('[data-mode=list]');

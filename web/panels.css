@@ -11,14 +11,12 @@
 .app-shell.panels-stacked .work-layout .task-area { flex: none; width: 100%; min-height: 450px; }
 .panel-separator[aria-disabled="true"] { cursor: default; touch-action: auto; width: 100%; min-height: 24px; flex-basis: 24px; }
 .panel-separator[aria-disabled="true"]::after { top: 10px; left: calc(50% - 22px); width: 44px; height: 4px; }
-.graph-fullscreen .panel-separator-left { display: none; }
 @media (max-width: 700px) {
   .app-shell { display: block; }
   .app-shell .panel-separator-left { height: 24px; }
   .app-shell .work-layout { flex-direction: column-reverse; }
   .app-shell .detail-area { width: 100%; flex: 0 0 auto; max-height: 65dvh; }
   .app-shell .work-layout .task-area { flex: none; width: 100%; min-height: 450px; }
-  .app-shell.graph-fullscreen { display: flex; }
 }
 
 /* The viewport is owned by the shell; only its work/detail regions scroll. */
@@ -44,6 +42,4 @@ html, body, #app { height: 100%; min-height: 0; overflow: hidden; }
   .app-shell > main { flex: 1; min-height: 0; overflow: auto; }
   .app-shell .work-page { min-height: 0; flex: 1 0 500px; }
   .app-shell .work-layout { overflow: auto; }
-  .app-shell.graph-fullscreen > main { overflow: hidden; }
-  .app-shell.graph-fullscreen .work-page { flex: 1; min-height: 0; }
 }
