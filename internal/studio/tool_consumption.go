@@ -109,7 +109,7 @@ func interruptionContent(response string, result ToolResult, digest [32]byte) (I
 		return InvocationContent{}, err
 	}
 	item := turn.Content[0]
-	output, encoding := toolResultText(result.Output)
+	output, encoding := item.Result.Output, item.Result.OutputEncoding
 	notice, err := json.Marshal(struct {
 		ToolProcessingResult
 		OriginalOutput         string `json:"original_output"`

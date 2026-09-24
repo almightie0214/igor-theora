@@ -41,6 +41,8 @@ CREATE TRIGGER IF NOT EXISTS flow_execution_operation_release_delete
 -- Local conflict follows cleanup evidence; process dispatch also protects any
 -- unresolved external effects. Replace the state-only index without row changes.
 DROP INDEX IF EXISTS flow_execution_operation_hold;
+CREATE INDEX IF NOT EXISTS flow_execution_operation_pending_key
+ ON flow_execution_operations(effect_key) WHERE state!='settled';
 CREATE TRIGGER IF NOT EXISTS flow_execution_operation_insert_hold
  BEFORE INSERT ON flow_execution_operations WHEN NEW.state!='settled' AND EXISTS (
  SELECT 1 FROM flow_execution_operations o WHERE o.effect_key=NEW.effect_key AND o.state!='settled'
