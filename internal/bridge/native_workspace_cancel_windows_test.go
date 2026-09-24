@@ -48,17 +48,11 @@ func TestNativeWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f.pause(t, false, "native-unpause-without-resume")
 	f.plainWake(t, "native-plain-wake-after-unpause", original, files)
 
-	current, err := f.rt.root.flow.QueryExecutionControl(t.Context(), f.api.flowCaller(), original.Request.Project)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bundle := currentDevelopmentBundle(t, f.rt)
-	command := sessionWakeCommand{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID,
-		CommandID: "explicit-native-workspace-resume", ResumeStopped: true, ExpectedRevision: bundle.Tasks[0].Graph.Revision,
-		ExpectedScopeRevision: current.ScopeRevision, ExpectedControlRevision: current.Control.Revision}
-	wake := localResult[flow.ExecutionWakeReceipt](t, f.api, f.token, "/api/development/wake", command)
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != first.RunID || wake.Sources[0].ResultDigest != original.ResultDigest {
-		t.Fatal("explicit Task wake lost its actual native cancellation source", wake)
+	command := runtimeStartCommand(t, f.rt, f.api, flow.ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "explicit-native-workspace-resume")
+	start := startRuntimeExecution(t, f.rt, f.session, f.api, command)
+	if len(start.Sources) != 1 || start.Sources[0].Run != first.RunID || start.Sources[0].ResultDigest != original.ResultDigest {
+		t.Fatal("explicit Task start lost its actual native cancellation source", start)
 	}
 	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim("explicit-native-resume-dispatch"), f.processBinding(t, nil))
 	if err != nil {

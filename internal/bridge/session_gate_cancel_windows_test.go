@@ -36,7 +36,7 @@ func TestSessionApprovedGateCancelReentersAndCompletes(t *testing.T) {
 	setProductRecoveryPause(t, f, false, "unpause-cancelled-gate")
 	// A plain wake has no resume intent. The source remains the exact stopped
 	// attempt, even after the normal owner reconciliation pass has consumed it.
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	assertProductGateNeedsResume(t, f, old)
 	resumeProductGateTask(t, f, old, "resume-cancelled-gate")
 	waitProductCompletion(t, f, f.bundle, 2)
@@ -47,22 +47,16 @@ func TestSessionApprovedGateCancelReentersAndCompletes(t *testing.T) {
 
 func resumeProductGateTask(t *testing.T, f *sessionFixture, old productGateRun, id string) {
 	t.Helper()
-	var control flow.ExecutionControlQuery
-	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
+	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID}, id)
+	start := startSessionExecution(t, f.server, command)
+	if len(start.Sources) != 1 || start.Sources[0].Run != old.Source.Request.RunID || start.Sources[0].ResultDigest != old.Source.ResultDigest {
+		t.Fatal("start intent did not bind exactly the original stopped source", start)
+	}
+	replay := startSessionExecution(t, f.server, command)
+	if !reflect.DeepEqual(start, replay) {
+		t.Fatal("lost-response replay changed explicit start intent", start, replay)
+	}
 	var state flow.RuntimeQuery
-	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
-	command := sessionWakeCommand{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID, CommandID: id, ResumeStopped: true,
-		ExpectedRevision: state.Snapshot.Bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision}
-	var wake flow.ExecutionWakeReceipt
-	f.api(t, "/api/development/wake", command, &wake)
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != old.Source.Request.RunID || wake.Sources[0].ResultDigest != old.Source.ResultDigest {
-		t.Fatal("resume intent did not bind exactly the original stopped source", wake)
-	}
-	var replay flow.ExecutionWakeReceipt
-	f.api(t, "/api/development/wake", command, &replay)
-	if !reflect.DeepEqual(wake, replay) {
-		t.Fatal("lost-response replay changed explicit resume intent", wake, replay)
-	}
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
@@ -114,7 +108,7 @@ func assertProductGateNeedsResume(t *testing.T, f *sessionFixture, old productGa
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		sources, err := f.server.runtime.root.flow.QueryOwnerGateSources(t.Context(), "project")
-		if err != nil || len(sources) != 1 || sources[0].Request.RunID != old.Source.Request.RunID || sources[0].ResumeCommand != "" {
+		if err != nil || len(sources) != 1 || sources[0].Request.RunID != old.Source.Request.RunID || sources[0].StartCommand != "" {
 			t.Fatal("plain wake changed the stopped source or manufactured resume intent", sources, err)
 		}
 		var confirmations int

@@ -20,7 +20,7 @@ func TestWorkspaceOperationAdmittedTakeoverKeepsOriginalAcknowledgement(t *testi
 	if err := r.AcceptWorkspaceOperation(t.Context(), source, receipt); !errors.Is(err, ErrResumeDenied) {
 		t.Fatal("admitted work must be an owner-local refusal, not a changed acknowledgement", err)
 	}
-	requestOwnerWake(t, r, current, "admitted-takeover-task-request")
+	requestOwnerStart(t, r, current, "admitted-takeover-task-request")
 	if err := r.AcceptWorkspaceOperation(t.Context(), source, receipt); !errors.Is(err, ErrResumeDenied) {
 		t.Fatal("Task intent treated an admitted Run as workspace-only recovery", err)
 	}

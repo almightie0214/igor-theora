@@ -105,7 +105,7 @@ func restartInvestigationAtReceipt(t *testing.T, f *sessionFixture, fault string
 	studio.UseCodexFixtureTransport(f.server.runtime.agents.store, &http.Client{Transport: developmentWire{newProductionWireFixture(t), model.Client(), model.URL}})
 	f.server.runtime.agents = newAgentRuntime(f.server.runtime.root)
 	startProductMaestroPeer(t, peer.Bytes(), prerequisiteTestLog{t})
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	return saved
 }
 

@@ -60,7 +60,7 @@ BEGIN SELECT RAISE(ABORT,'crash before Gate Flow result'); END`,
 			t.Fatal(err)
 		}
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	awaitProductGateTakeoverClaim(t, f, old)
 	waitProductCompletion(t, f, f.bundle)
 	assertProductGateTakeover(t, f, old, raw)

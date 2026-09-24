@@ -102,7 +102,7 @@ func waitProductPublicationFault(t *testing.T, f *sessionFixture, failure string
 // completed projection; the caller separately checks the durable acceptance.
 func wakePublicationSession(t *testing.T, f *sessionFixture) {
 	t.Helper()
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		observation := f.server.development.observe()
@@ -273,7 +273,7 @@ BEGIN SELECT RAISE(ABORT,'publication stopped after intent before Git'); END`); 
 	if other.ID == "" {
 		t.Fatal("independent authored Goal missing")
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitUnrelatedPublicationWork(t, f, other)
 	assertPublicationAcceptedOnce(t, f, intent, 0)
 	pending, err := f.server.runtime.root.flow.PendingIntegrationIntents(t.Context(), "project")

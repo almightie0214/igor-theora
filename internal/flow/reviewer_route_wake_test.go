@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestReviewerProviderWakeRetainsReservedRound(t *testing.T) {
+func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
 	for _, scenario := range []string{"held", "released", "other-stop", "provider-not-ready"} {
 		t.Run(scenario, func(t *testing.T) {
 			r, stopped := integrationReviewFixture(t)
@@ -39,7 +39,7 @@ func TestReviewerProviderWakeRetainsReservedRound(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err = r.RequestExecutionWake(t.Context(), ownerWakeCaller(original), providerWakeCommand(t, r, original, "wake-review", scenario != "provider-not-ready"))
+			_, err = r.StartExecution(t.Context(), ownerWakeCaller(original), providerStartCommand(t, r, original, "start-review", scenario != "provider-not-ready"))
 			if scenario != "held" {
 				if scenario == "other-stop" {
 					_, err = r.ResumeParked(t.Context(), ResumeParkedCommand{Project: original.Project, CommandID: "resume-review", ExpectedRun: original.RunID})

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -55,7 +54,7 @@ func ownerGateFixture(t *testing.T, unknown, approvalOnly bool, preflight ...str
 
 func TestOwnerGatePreflightWithoutOperationContinues(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, true, "executor_preflight_failed")
-	c.ResumeCommand = requestOwnerWake(t, r, q, "restart-after-gate-preflight").CommandID
+	c.StartCommand = requestOwnerStart(t, r, q, "restart-after-gate-preflight").CommandID
 	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
 		t.Fatal("proven no-start Gate preflight had no next action", err)
 	}
@@ -83,22 +82,19 @@ func ownerWakeCaller(q ExecutionRequest) ExecutionPolicyCaller {
 	return ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "owner-wake", CrewCeiling: limits, ProjectCeiling: limits}
 }
 
-func requestOwnerWake(t *testing.T, r Root, q ExecutionRequest, id string) ExecutionWakeReceipt {
+func requestOwnerStart(t *testing.T, r Root, q ExecutionRequest, id string) ExecutionStartReceipt {
 	t.Helper()
-	control, err := r.QueryExecutionControl(t.Context(), ownerWakeCaller(q), q.Project)
+	preview, err := r.PreviewExecutionStart(t.Context(), ownerWakeCaller(q), ExecutionStartPreviewRequest{
+		Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
+	start, err := r.StartExecution(t.Context(), ownerWakeCaller(q), startCommand(preview, id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wake, err := r.RequestExecutionWake(t.Context(), ownerWakeCaller(q), ExecutionWakeCommand{Project: q.Project, Goal: q.Goal, Task: q.Task,
-		CommandID: id, ExpectedRevision: lineageTask(bundle, q.Task).Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return wake
+	return start
 }
 
 func retainedOwnerGateResult(t *testing.T, r Root, q ExecutionRequest) []byte {
@@ -117,7 +113,7 @@ func TestOwnerGateContinuationPreservesSemanticRoundAndHistory(t *testing.T) {
 			if _, err := r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
 				t.Fatal("operational recheck repeated without a new Task request", err)
 			}
-			c.ResumeCommand = requestOwnerWake(t, r, q, "request-operational-recheck").CommandID
+			c.StartCommand = requestOwnerStart(t, r, q, "request-operational-recheck").CommandID
 			before := retainedOwnerGateResult(t, r, q)
 			bundle, _ := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
 			oldGraph := lineageTask(bundle, q.Task).Graph
@@ -165,36 +161,29 @@ func assertOwnerGateSemanticRound(t *testing.T, r Root, q ExecutionRequest, oldG
 	}
 }
 
-func TestOwnerGateCancellationRequiresExplicitTaskWake(t *testing.T) {
+func TestOwnerGateCancellationRequiresExplicitTaskStart(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, false)
 	c.Cancelled = true
 	if _, err := r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
 		t.Fatal("canceled source restarted automatically", err)
 	}
-	wake := requestOwnerWake(t, r, q, "operator-requests-current-task")
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != q.RunID || wake.Sources[0].ResultDigest != c.ResultDigest {
-		t.Fatal("operator intent not bound to stopped source", wake)
+	start := requestOwnerStart(t, r, q, "operator-requests-current-task")
+	if len(start.Sources) != 1 || start.Sources[0].Run != q.RunID || start.Sources[0].ResultDigest != c.ResultDigest {
+		t.Fatal("operator intent not bound to stopped source", start)
 	}
-	observed, err := r.QueryExecutionWake(t.Context(), q.Project, q.RunID)
-	if err != nil || observed.CommandID != wake.CommandID {
-		t.Fatal(observed, err)
-	}
-	c.ResumeCommand = wake.CommandID
-	if _, err = r.ContinueOwnerGate(t.Context(), c); err != nil {
+	c.StartCommand = start.CommandID
+	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
 	var oldState string
-	if err = r.store.db.QueryRow(`SELECT state FROM flow_runs WHERE id=?`, q.RunID).Scan(&oldState); err != nil || oldState != "suspended" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_runs WHERE id=?`, q.RunID).Scan(&oldState); err != nil || oldState != "suspended" {
 		t.Fatal("old canceled Run resurrected", oldState, err)
-	}
-	if _, err = r.QueryExecutionWake(t.Context(), q.Project, q.RunID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal("old request retained current restart authority", err)
 	}
 }
 
 func TestOwnerGateApprovalStopDoesNotInventOperation(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, true)
-	c.ResumeCommand = requestOwnerWake(t, r, q, "restart-after-approval-stop").CommandID
+	c.StartCommand = requestOwnerStart(t, r, q, "restart-after-approval-stop").CommandID
 	if _, err := r.ContinueOwnerGate(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +195,7 @@ func TestOwnerGateApprovalStopDoesNotInventOperation(t *testing.T) {
 
 func TestOwnerGateContinuationAtomicReceiptFailure(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, false)
-	c.ResumeCommand = requestOwnerWake(t, r, q, "request-before-storage-fault").CommandID
+	c.StartCommand = requestOwnerStart(t, r, q, "request-before-storage-fault").CommandID
 	before := retainedOwnerGateResult(t, r, q)
 	if _, err := r.store.db.Exec(`CREATE TRIGGER owner_gate_receipt_fault BEFORE INSERT ON flow_receipts WHEN NEW.command_id='continue-owner-gate' BEGIN SELECT RAISE(ABORT,'lost continuation receipt'); END`); err != nil {
 		t.Fatal(err)
@@ -233,30 +222,22 @@ func TestOwnerGateContinuationAtomicReceiptFailure(t *testing.T) {
 func TestExecutionWakeControlChangeInvalidatesIntentButNotReceipt(t *testing.T) {
 	r, q, c := ownerGateFixture(t, false, false)
 	c.Cancelled = true
-	wake := requestOwnerWake(t, r, q, "stopped-task-request")
+	start := requestOwnerStart(t, r, q, "stopped-task-request")
 	caller := ownerWakeCaller(q)
 	pause, err := r.SetExecutionPaused(context.Background(), caller, SetExecutionPausedCommand{Project: q.Project, CommandID: "pause-after-request",
-		ExpectedScopeRevision: wake.ScopeRevision, ExpectedRevision: wake.ControlRevision, Paused: true, Reason: "withdraw continuation"})
+		ExpectedScopeRevision: start.ScopeRevision, ExpectedRevision: 0, Paused: true, Reason: "withdraw continuation"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.ResumeCommand = wake.CommandID
+	c.StartCommand = start.CommandID
 	if _, err = r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
 		t.Fatal("stale task intent bypassed pause", err)
 	}
 	if _, err = r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: q.Project, CommandID: "unpause-without-restart",
-		ExpectedScopeRevision: wake.ScopeRevision, ExpectedRevision: pause.Revision, Reason: "ordinary work may continue"}); err != nil {
+		ExpectedScopeRevision: start.ScopeRevision, ExpectedRevision: pause.Revision, Reason: "ordinary work may continue"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.QueryExecutionWake(t.Context(), q.Project, q.RunID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal("control replacement revived old canceled work", err)
-	}
-	replay, err := r.RequestExecutionWake(t.Context(), caller, ExecutionWakeCommand{Project: q.Project, Goal: q.Goal, Task: q.Task,
-		CommandID: wake.CommandID, ExpectedRevision: wake.Revision, ExpectedScopeRevision: wake.ScopeRevision, ExpectedControlRevision: wake.ControlRevision})
-	if err != nil || !reflect.DeepEqual(replay, wake) {
-		t.Fatal("historical operator receipt no longer replayed", replay, err)
-	}
-	c.ResumeCommand = requestOwnerWake(t, r, q, "new-current-task-request").CommandID
+	c.StartCommand = requestOwnerStart(t, r, q, "new-current-task-request").CommandID
 	if _, err = r.ContinueOwnerGate(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -271,14 +252,14 @@ func TestOwnerGateContinuationRejectsStaleOrUnverifiedProof(t *testing.T) {
 		{"graph", func(c *ContinueOwnerGateCommand) { c.ExpectedRevision.Revision++ }},
 		{"receipt", func(c *ContinueOwnerGateCommand) { c.ReceiptDigest[0] ^= 1 }},
 		{"gate-binding", func(c *ContinueOwnerGateCommand) { c.Gate.Digest[0] ^= 1 }},
-		{"missing-intent", func(c *ContinueOwnerGateCommand) { c.ResumeCommand = "" }},
-		{"different-intent", func(c *ContinueOwnerGateCommand) { c.ResumeCommand = "another-task-request" }},
+		{"missing-intent", func(c *ContinueOwnerGateCommand) { c.StartCommand = "" }},
+		{"different-intent", func(c *ContinueOwnerGateCommand) { c.StartCommand = "another-task-request" }},
 		{"pass", func(c *ContinueOwnerGateCommand) { c.Outcome = "pass" }},
 		{"violation", func(c *ContinueOwnerGateCommand) { c.Outcome = "violation" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, q, c := ownerGateFixture(t, false, false)
-			c.ResumeCommand = requestOwnerWake(t, r, q, "current-intent").CommandID
+			c.StartCommand = requestOwnerStart(t, r, q, "current-intent").CommandID
 			before := retainedOwnerGateResult(t, r, q)
 			expected := c.ExpectedRevision
 			tc.mutate(&c)
@@ -295,15 +276,12 @@ func TestOwnerGateContinuationRejectsStaleOrUnverifiedProof(t *testing.T) {
 
 func TestExecutionWakeScopeReplacementInvalidatesStoppedIntent(t *testing.T) {
 	r, q, c := ownerGateFixture(t, true, false)
-	c.ResumeCommand = requestOwnerWake(t, r, q, "before-scope-change").CommandID
+	c.StartCommand = requestOwnerStart(t, r, q, "before-scope-change").CommandID
 	request := ScopePreviewRequest{Project: q.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
 	if _, err := r.ApproveExecutionScope(t.Context(), scopeApprovalDraft(t, r, request, "replace-current-scope")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ContinueOwnerGate(t.Context(), c); !errors.Is(err, ErrExecutionResumeBlocked) {
 		t.Fatal("previous observed scope authorized a new Gate", err)
-	}
-	if _, err := r.QueryExecutionWake(t.Context(), q.Project, q.RunID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal("old source request still considered current", err)
 	}
 }

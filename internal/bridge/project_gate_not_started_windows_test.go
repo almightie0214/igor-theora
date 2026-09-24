@@ -257,7 +257,7 @@ func reopenProductNotStartedGate(t *testing.T, f *sessionFixture) {
 		t.Fatal("Studio owner was not reopened")
 	}
 	setProductRecoveryPause(t, f, false, "unpause-without-no-start-resume")
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 }
 
 func assertProductGateOwnerAbsent(t *testing.T, old productGateRun) {
@@ -306,7 +306,7 @@ func assertProductNoStartHeld(t *testing.T, f *sessionFixture, old productGateRu
 		t.Fatal(err)
 	}
 	sources, err := f.server.runtime.root.flow.QueryOwnerGateSources(t.Context(), "project")
-	if err != nil || len(sources) != 1 || sources[0].Request.RunID != old.Source.Request.RunID || sources[0].ResumeCommand != resume || sources[0].ResultDigest != old.Source.ResultDigest || productStageRun(t, f, flow.DevelopmentGate) != old.Source.Request.RunID {
+	if err != nil || len(sources) != 1 || sources[0].Request.RunID != old.Source.Request.RunID || sources[0].StartCommand != resume || sources[0].ResultDigest != old.Source.ResultDigest || productStageRun(t, f, flow.DevelopmentGate) != old.Source.Request.RunID {
 		t.Fatal("wake changed the parked Gate without complete current no-start proof", sources, err)
 	}
 	current, err := f.server.runtime.root.flow.ReadExecutionOperationSource(t.Context(), "project", old.Source.Request.RunID, "gate")
@@ -317,21 +317,15 @@ func assertProductNoStartHeld(t *testing.T, f *sessionFixture, old productGateRu
 	assertProductGateNoStartRecords(t, f, old, claim)
 }
 
-func requestProductNoStartWake(t *testing.T, f *sessionFixture, old productGateRun, id string) flow.ExecutionWakeReceipt {
+func requestProductNoStartWake(t *testing.T, f *sessionFixture, old productGateRun, id string) flow.ExecutionStartReceipt {
 	t.Helper()
-	var control flow.ExecutionControlQuery
-	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
-	var state flow.RuntimeQuery
-	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: f.bundle.ID}, &state)
-	command := sessionWakeCommand{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID, CommandID: id, ResumeStopped: true,
-		ExpectedRevision: state.Snapshot.Bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision}
-	var wake, replay flow.ExecutionWakeReceipt
-	f.api(t, "/api/development/wake", command, &wake)
-	f.api(t, "/api/development/wake", command, &replay)
-	if len(wake.Sources) != 1 || wake.Sources[0].Run != old.Source.Request.RunID || wake.Sources[0].ResultDigest != old.Source.ResultDigest || !reflect.DeepEqual(wake, replay) {
-		t.Fatal("explicit Task request lost original source or stable replay", wake, replay)
+	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project", Goal: f.bundle.ID, Task: f.bundle.Tasks[0].ID}, id)
+	start := startSessionExecution(t, f.server, command)
+	replay := startSessionExecution(t, f.server, command)
+	if len(start.Sources) != 1 || start.Sources[0].Run != old.Source.Request.RunID || start.Sources[0].ResultDigest != old.Source.ResultDigest || !reflect.DeepEqual(start, replay) {
+		t.Fatal("explicit Task start lost original source or stable replay", start, replay)
 	}
-	return wake
+	return start
 }
 
 func assertProductGateFreshStages(t *testing.T, f *sessionFixture, old productGateRun) {

@@ -30,11 +30,11 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 	assertNoSyntheticSessionError(t, f, original)
 	projection := localExecutionProjection(t, f, bundle.ID)
 	assertCatalogWaitAction(t, projection, original)
-	wake := sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-after-catalog-refresh", ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
+	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
+	command := sessionStartCommand(t, f.server, target, "resume-after-catalog-refresh")
 	var configuration crew.ConfigRevision
 	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &configuration)
-	if err := f.server.development.providerWakeReady(t.Context(), wake, configuration); !errors.Is(err, flow.ErrResumeDenied) {
+	if err := f.server.development.providerStartReady(t.Context(), target, configuration); !errors.Is(err, flow.ErrResumeDenied) {
 		t.Fatal("unchanged unsupported catalog became a retry permission", err)
 	}
 	restored := catalog
@@ -42,8 +42,7 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 	if err := insertFixtureCatalog(t.Context(), f, restored); err != nil {
 		t.Fatal(err)
 	}
-	var accepted flow.ExecutionWakeReceipt
-	f.api(t, "/api/development/wake", wake, &accepted)
+	accepted := startSessionExecution(t, f.server, command)
 	waitCatalogContinuationClaim(t, f, bundle, original)
 	waitProductCompletion(t, f, bundle)
 	detail, err := f.server.runtime.root.flow.QueryRunDetail(t.Context(), "project", bundle.ID, original)
@@ -51,8 +50,7 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 		t.Fatal("original no-send result was replaced", detail, err)
 	}
 	assertCatalogRecoveryKeptOriginalWork(t, f, bundle, original)
-	var replay flow.ExecutionWakeReceipt
-	f.api(t, "/api/development/wake", wake, &replay)
+	replay := startSessionExecution(t, f.server, command)
 	if !reflect.DeepEqual(accepted, replay) {
 		t.Fatal("wake response replay changed after completion", accepted, replay)
 	}
@@ -192,14 +190,13 @@ func assertProjectCatalogReplacement(t *testing.T, beforeSelection bool, role cr
 	f.api(t, "/api/crew/publish", crew.PublishCommand{Project: current.Project, Command: "change-route-and-authority", ExpectedRevision: current.Revision, Registry: changedAuthority.Registry, Contracts: changedAuthority.Contracts, Routes: changedAuthority.Routes}, nil)
 	var rejected crew.ConfigRevision
 	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &rejected)
-	projection := localExecutionProjection(t, f, bundle.ID)
-	wake := sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-with-replacement-model", ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	if err := f.server.development.providerWakeReady(t.Context(), wake, rejected); !errors.Is(err, flow.ErrResumeDenied) {
+	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
+	command := sessionStartCommand(t, f.server, target, "resume-with-replacement-model")
+	if err := f.server.development.providerStartReady(t.Context(), target, rejected); !errors.Is(err, flow.ErrResumeDenied) {
 		t.Fatal("Crew authority change passed provider wake", err)
 	}
 	f.api(t, "/api/crew/publish", crew.PublishCommand{Project: current.Project, Command: "select-replacement-model", ExpectedRevision: rejected.Revision, Registry: replacement.Registry, Contracts: replacement.Contracts, Routes: replacement.Routes}, nil)
-	f.api(t, "/api/development/wake", wake, nil)
+	startSessionExecution(t, f.server, command)
 	waitCatalogContinuationClaim(t, f, bundle, original)
 	model := "unsupported-model"
 	if role == crew.RoleBudgetConductor {
@@ -261,10 +258,8 @@ func assertProjectCatalogAfterTool(t *testing.T, beforeSelection bool) {
 	if err = insertFixtureCatalog(t.Context(), f, restored); err != nil {
 		t.Fatal(err)
 	}
-	projection := localExecutionProjection(t, f, bundle.ID)
-	wake := sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-after-tool-catalog-refresh", ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	f.api(t, "/api/development/wake", wake, nil)
+	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, target, "resume-after-tool-catalog-refresh"))
 	waitCatalogContinuationClaim(t, f, bundle, original)
 	waitProductCompletion(t, f, bundle)
 	var totalTools int

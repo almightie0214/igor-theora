@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -10,15 +11,32 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
+// startExecution is the one Bridge preparation path for scoped start. Flow owns
+// source binding and resumption; Bridge supplies only current Crew/provider facts.
+func (s *developmentSession) startExecution(ctx context.Context, caller flow.ExecutionPolicyCaller, command flow.StartExecutionCommand) (flow.ExecutionStartReceipt, error) {
+	configuration, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(command.Target.Project))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return flow.ExecutionStartReceipt{}, err
+	}
+	if err := s.providerStartReady(ctx, command.Target, configuration); err != nil {
+		return flow.ExecutionStartReceipt{}, err
+	}
+	if err == nil {
+		command.CurrentCrew = &flow.CrewConfigurationStop{Revision: configuration.Revision, Digest: [32]byte(configuration.Digest)}
+	}
+	command.ProviderReady = true
+	return s.rt.root.flow.StartExecution(ctx, caller, command)
+}
+
 // A stopped no-send call can open a new Run only when a current approved Role
 // route is supported by Studio's latest authenticated account observation.
-func (s *developmentSession) providerWakeReady(ctx context.Context, c sessionWakeCommand, configuration crew.ConfigRevision) error {
-	stopped, err := s.providerWakeStops(ctx, c)
+func (s *developmentSession) providerStartReady(ctx context.Context, target flow.ExecutionTarget, configuration crew.ConfigRevision) error {
+	stopped, err := s.providerStartStops(ctx, target)
 	if err != nil || len(stopped) == 0 {
 		return err
 	}
 	for _, run := range stopped {
-		material, agentRun, err := s.providerStopMaterial(ctx, c.Project, run)
+		material, agentRun, err := s.providerStopMaterial(ctx, target.Project, run)
 		if err != nil {
 			return err
 		}
@@ -35,7 +53,7 @@ func (s *developmentSession) providerWakeReady(ctx context.Context, c sessionWak
 		if err != nil {
 			return err
 		}
-		if err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(c.Project), agentRun, captured); err != nil {
+		if err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(target.Project), agentRun, captured); err != nil {
 			if errors.Is(err, studio.ErrConflict) {
 				return flow.ErrResumeDenied
 			}
@@ -48,7 +66,7 @@ func (s *developmentSession) providerWakeReady(ctx context.Context, c sessionWak
 		if !validation.Valid {
 			return flow.ErrResumeDenied
 		}
-		previous, err := s.rt.agents.store.RunManifest(ctx, string(c.Project), agentRun)
+		previous, err := s.rt.agents.store.RunManifest(ctx, string(target.Project), agentRun)
 		if err != nil {
 			return err
 		}
@@ -59,13 +77,16 @@ func (s *developmentSession) providerWakeReady(ctx context.Context, c sessionWak
 	return nil
 }
 
-func (s *developmentSession) providerWakeStops(ctx context.Context, c sessionWakeCommand) ([]string, error) {
-	query, err := s.rt.root.flow.QueryExecution(ctx, c.Project, c.Goal, 0, 1)
+func (s *developmentSession) providerStartStops(ctx context.Context, target flow.ExecutionTarget) ([]string, error) {
+	if target.Kind != flow.TargetTask {
+		return nil, nil
+	}
+	query, err := s.rt.root.flow.QueryExecution(ctx, target.Project, target.Goal, 0, 1)
 	if err != nil {
 		return nil, err
 	}
 	current := make(map[string]bool)
-	for _, run := range query.Tasks[c.Task].CurrentRuns {
+	for _, run := range query.Tasks[target.Task].CurrentRuns {
 		current[run] = true
 	}
 	var stopped []string

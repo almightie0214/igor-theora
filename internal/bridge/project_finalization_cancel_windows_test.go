@@ -48,7 +48,7 @@ func TestProjectCancelledFinalizationRequiresExplicitTaskWake(t *testing.T) {
 		t.Fatal("original native commit did not settle", observed, err)
 	}
 	for range 2 {
-		f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+		f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 		time.Sleep(100 * time.Millisecond)
 		if after := productGitOwnerFiles(t, filepath.Dir(w.Path), filepath.Join(w.GitDir, "index"), filepath.Join(w.GitDir, "HEAD")); !reflect.DeepEqual(after, files) {
 			t.Fatal("plain wake performed new capture/owner writes after cancellation")
@@ -63,14 +63,8 @@ func TestProjectCancelledFinalizationRequiresExplicitTaskWake(t *testing.T) {
 
 func resumeCancelledFinalization(t *testing.T, f *sessionFixture, source flow.ExecutionOperationSource, w studio.WorktreeReceipt, commit string) {
 	t.Helper()
-	var control flow.ExecutionControlQuery
-	f.api(t, "/api/flow/control/query", localQuery{Project: "project"}, &control)
-	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), source.Request.Project, source.Request.Goal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := sessionWakeCommand{Project: "project", Goal: source.Request.Goal, Task: source.Request.Task, CommandID: "resume-cancelled-finalization", ResumeStopped: true, ExpectedRevision: state.Snapshot.Bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision}
-	f.api(t, "/api/development/wake", command, nil)
+	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project", Goal: source.Request.Goal, Task: source.Request.Task}, "resume-cancelled-finalization")
+	startSessionExecution(t, f.server, command)
 	accepted := waitProductStoppedOwnerResult(t, f, source)
 	_, owner := productFinalizationRecoveryReceipt(t, f, source)
 	assertProductStoppedOwnerAcceptance(t, source, owner.Digest, accepted)

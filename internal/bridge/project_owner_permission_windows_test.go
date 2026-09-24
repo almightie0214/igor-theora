@@ -58,7 +58,7 @@ BEGIN SELECT RAISE(ABORT,'owner permission fault before Begin'); END`); err != n
 				t.Fatal(err)
 			}
 			approveOwnerPermissionTasks(t, f, true)
-			f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+			f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 			waitOwnerPermissionIndependent(t, f, other)
 			after := snapshotOwnerPermission(t, f, source.Request.RunID)
 			saveOwnerPermissionEvidence(t, mode+"-after", after)

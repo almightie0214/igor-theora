@@ -177,13 +177,8 @@ func wakeRoleRoute(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, old 
 		}
 	}
 	f.api(t, "/api/crew/publish", crew.PublishCommand{Project: current.Project, Command: "repair-role-route", ExpectedRevision: current.Revision, Registry: current.Registry, Contracts: current.Contracts, Routes: current.Routes}, nil)
-	projection := localExecutionProjection(t, f, bundle.ID)
-	state, err := f.server.runtime.root.flow.QueryRuntime(t.Context(), "project", bundle.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-role-route", ResumeStopped: true,
-		ExpectedRevision: state.Snapshot.Bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}, nil)
+	command := sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}, "resume-role-route")
+	startSessionExecution(t, f.server, command)
 }
 
 func awaitRoleRouteSuccess(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, old studio.RunManifest) studio.RunManifest {

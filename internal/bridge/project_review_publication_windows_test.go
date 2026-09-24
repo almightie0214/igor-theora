@@ -61,7 +61,7 @@ func TestProjectReviewReadinessAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reopen(t)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	time.Sleep(200 * time.Millisecond)
 	f.api(t, "/api/flow/runtime/query", localQuery{Project: "project", Goal: bundle.ID}, &state)
 	for _, node := range bundle.Tasks[0].Graph.Development.Nodes {

@@ -84,7 +84,7 @@ func TestSessionGateShutdownFreshReentry(t *testing.T) {
 		t.Fatal("generic Gate resume admitted")
 	}
 	setProductRecoveryPause(t, f, false, "continue-failed-gate")
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	assertProductGateNeedsResume(t, f, old)
 	resumeProductGateTask(t, f, old, "resume-failed-gate")
 	waitProductCompletion(t, f, f.bundle, 2)
@@ -189,7 +189,7 @@ func assertPausedSessionWake(t *testing.T, f *sessionFixture) {
 		t.Fatal(err)
 	}
 	var signaled sessionObservation
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, &signaled)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, &signaled)
 	if signaled.Reason != marker {
 		t.Fatal("wake did not start from the observed paused wait", signaled)
 	}

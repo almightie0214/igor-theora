@@ -109,17 +109,14 @@ func assertMissingRoleRouteAction(t *testing.T, f *sessionFixture, bundle flow.G
 
 func requestMissingRoleRouteWake(t *testing.T, f *sessionFixture, bundle flow.GoalBundle, projection ExecutionProjection, missing crew.ConfigRevision, routes []crew.RoleRoutePreference) {
 	t.Helper()
-	currentCrew := &flow.CrewConfigurationStop{Revision: missing.Revision, Digest: [32]byte(missing.Digest)}
-	tooEarly := flow.ExecutionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "unchanged-role-wake", CurrentCrew: currentCrew,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	if _, err := f.server.runtime.root.flow.RequestExecutionWake(t.Context(), f.server.handler.flowCaller(), tooEarly); !errors.Is(err, flow.ErrResumeDenied) {
+	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
+	tooEarly := sessionStartCommand(t, f.server, target, "unchanged-role-start")
+	if _, err := f.server.development.startExecution(t.Context(), f.server.handler.flowCaller(), tooEarly); !errors.Is(err, flow.ErrResumeDenied) {
 		t.Fatal("unchanged Role route reopened the same failure", err)
 	}
 	update := crew.PublishCommand{Project: missing.Project, Command: "restore-implementer-route", ExpectedRevision: missing.Revision, Registry: missing.Registry, Contracts: missing.Contracts, Routes: routes}
 	f.api(t, "/api/crew/publish", update, nil)
-	wake := sessionWakeCommand{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID, CommandID: "resume-after-route-repair", ResumeStopped: true,
-		ExpectedRevision: bundle.Tasks[0].Graph.Revision, ExpectedScopeRevision: projection.Flow.Data.Scope.Revision, ExpectedControlRevision: projection.Flow.Data.Control.Revision}
-	f.api(t, "/api/development/wake", wake, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, target, "resume-after-route-repair"))
 	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) && f.server.development.observe().LastError != "" {
 		time.Sleep(20 * time.Millisecond)

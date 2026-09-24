@@ -41,7 +41,7 @@ BEGIN SELECT RAISE(ABORT,'lost Gate acknowledgement with durable stopped result'
 	if _, err := f.server.runtime.database.Exec(`DROP TRIGGER gate_receipt_fault`); err != nil {
 		t.Fatal(err)
 	}
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	accepted := waitProductStoppedOwnerResult(t, f, old.Source)
 	assertProductStoppedOwnerAcceptance(t, old.Source, old.Observed.Reference.Digest, accepted)
 	waitProductCompletion(t, f, f.bundle)
@@ -50,7 +50,7 @@ BEGIN SELECT RAISE(ABORT,'lost Gate acknowledgement with durable stopped result'
 		t.Fatal("completed Gate replay changed native child, approval or receipt evidence")
 	}
 	assertConflictTakeoverEvidence(t, f, finalizer, implementation)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	assertProductStoppedGateHistory(t, f, old, originalClaim)
 	t.Log("actual passing Gate accepted once after suspended settlement and owner reopen; original result/claim/receipt retained, no second Gate or model/Tool/usage charge, original candidate published")
 }

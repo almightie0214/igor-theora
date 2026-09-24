@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestTaskWakeContinuesSettledProviderRefusal(t *testing.T) {
+func TestTaskStartContinuesSettledProviderRefusal(t *testing.T) {
 	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
 	if err != nil {
@@ -33,32 +33,30 @@ func TestTaskWakeContinuesSettledProviderRefusal(t *testing.T) {
 	if _, err := r.Settle(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.RequestExecutionWake(ctx, ownerWakeCaller(q), providerWakeCommand(t, r, q, "provider-not-ready", false)); !errors.Is(err, ErrResumeDenied) {
+	if _, err := r.StartExecution(ctx, ownerWakeCaller(q), providerStartCommand(t, r, q, "provider-not-ready", false)); !errors.Is(err, ErrResumeDenied) {
 		t.Fatal("missing Studio readiness resumed provider work", err)
 	}
-	wake, err := r.RequestExecutionWake(ctx, ownerWakeCaller(q), providerWakeCommand(t, r, q, "provider-wake", true))
+	startCommand := providerStartCommand(t, r, q, "provider-start", true)
+	start, err := r.StartExecution(ctx, ownerWakeCaller(q), startCommand)
 	if err != nil {
 		t.Fatal(err)
 	}
 	second, err := r.Claim(ctx, ClaimCommand{Project: bundle.Project, Goal: bundle.ID, CommandID: "second"})
 	if err != nil || second.Request == nil || second.Request.RunID == q.RunID || second.Request.ContinuationRun != q.RunID {
-		t.Fatal("operator wake did not continue exact model work", second, err)
+		t.Fatal("operator start did not continue exact model work", second, err)
 	}
-	if replay, err := r.RequestExecutionWake(ctx, ownerWakeCaller(q), providerWakeCommand(t, r, q, "provider-wake", true)); err != nil || !reflect.DeepEqual(replay, wake) {
-		t.Fatal("wake response replay changed", replay, wake)
+	if replay, err := r.StartExecution(ctx, ownerWakeCaller(q), startCommand); err != nil || !reflect.DeepEqual(replay, start) {
+		t.Fatal("start response replay changed", replay, start)
 	}
 }
 
-func providerWakeCommand(t *testing.T, r Root, q ExecutionRequest, id string, ready bool) ExecutionWakeCommand {
+func providerStartCommand(t *testing.T, r Root, q ExecutionRequest, id string, ready bool) StartExecutionCommand {
 	t.Helper()
-	control, err := r.QueryExecutionControl(t.Context(), ownerWakeCaller(q), q.Project)
+	preview, err := r.PreviewExecutionStart(t.Context(), ownerWakeCaller(q), ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := r.QueryBundle(t.Context(), q.Project, q.Goal, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ExecutionWakeCommand{Project: q.Project, Goal: q.Goal, Task: q.Task, CommandID: id, ProviderReady: ready,
-		ExpectedRevision: lineageTask(bundle, q.Task).Graph.Revision, ExpectedScopeRevision: control.ScopeRevision, ExpectedControlRevision: control.Control.Revision}
+	command := startCommand(preview, id)
+	command.ProviderReady = ready
+	return command
 }

@@ -99,17 +99,27 @@ type StartExecutionCommand struct {
 	ExpectedGraphs         []ScopeGraphRevision
 	PreviewDigest          [32]byte
 	Reason                 string
+	CurrentCrew            *CrewConfigurationStop `json:"-"`
+	ProviderReady          bool                   `json:"-"`
+}
+
+type ExecutionStartSource struct {
+	Run          string
+	ResultDigest [32]byte
 }
 
 type ExecutionStartReceipt struct {
+	Kind           string
 	Target         ExecutionTarget
 	CommandID      string
 	Mode           ExecutionStartMode
 	HoldGeneration uint64
 	ScopeRevision  uint64
+	Graphs         []ScopeGraphRevision
 	Members        []ScopeTaskRef
 	Added          []ScopeTaskRef
 	StoppedRuns    []string
+	Sources        []ExecutionStartSource
 	Disposition    string
 	Blockers       []string
 	Principal      string
@@ -255,17 +265,22 @@ func (r Root) StartExecution(ctx context.Context, caller ExecutionPolicyCaller, 
 			}
 			revision++
 		}
-		out = ExecutionStartReceipt{Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: revision, Members: all, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
+		out = ExecutionStartReceipt{Kind: "execution_start", Target: command.Target, CommandID: command.CommandID, Mode: command.Mode, HoldGeneration: hold.Generation, ScopeRevision: revision, Graphs: preview.Graphs, Members: all, Added: preview.Added, StoppedRuns: hold.Runs, Disposition: preview.Disposition, Blockers: preview.Blockers, Principal: caller.Principal, Reason: command.Reason}
+		if err = clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration); err != nil {
+			return err
+		}
+		out.Sources, err = prepareExecutionStartRecovery(ctx, tx, command, all, r.store.runtime.policy.Capacity)
+		if err != nil {
+			return err
+		}
 		if err = persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out); err != nil {
 			return err
 		}
-		if len(preview.Added) != 0 {
-			next := ExecutionScopeReceipt{Project: command.Target.Project, CommandID: command.CommandID, Revision: revision, Selection: scope.Selection, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: all, Change: ScopeChange{Kind: "add", Added: preview.Added, Retained: scope.Members}}
-			if err = persistExecutionScope(ctx, tx, next); err != nil {
-				return err
-			}
+		if len(preview.Added) == 0 {
+			return nil
 		}
-		return clearExecutionHold(ctx, tx, command.Target, command.ExpectedHoldGeneration)
+		next := ExecutionScopeReceipt{Project: command.Target.Project, CommandID: command.CommandID, Revision: revision, Selection: scope.Selection, Graphs: preview.Graphs, PreviewDigest: preview.Digest, Members: all, Change: ScopeChange{Kind: "add", Added: preview.Added, Retained: scope.Members}}
+		return persistExecutionScope(ctx, tx, next)
 	})
 	if err != nil {
 		return ExecutionStartReceipt{}, err

@@ -13,12 +13,12 @@ import (
 // its operation already settled or approval stopped before an operation existed.
 // Bridge binds physical owner evidence; only Flow selects the workflow source.
 type OwnerGateSource struct {
-	Request       ExecutionRequest
-	Material      ClaimMaterial
-	Result        SettleCommand
-	ResultDigest  [32]byte
-	Revision      GraphRevision
-	ResumeCommand string
+	Request      ExecutionRequest
+	Material     ClaimMaterial
+	Result       SettleCommand
+	ResultDigest [32]byte
+	Revision     GraphRevision
+	StartCommand string
 }
 
 type ContinueOwnerGateCommand struct {
@@ -29,7 +29,7 @@ type ContinueOwnerGateCommand struct {
 	Gate                        ReviewGateReference
 	Outcome                     string
 	Cancelled                   bool
-	ResumeCommand               string
+	StartCommand                string
 }
 
 type OwnerGateContinuationReceipt struct {
@@ -106,9 +106,9 @@ func readOwnerGateSource(ctx context.Context, tx *sql.Tx, project ProjectKey, ru
 		return out, err
 	}
 	out.Revision = graph.Revision
-	wake, err := readExecutionWake(ctx, tx, project, run)
+	start, err := readExecutionStartSource(ctx, tx, project, run)
 	if err == nil {
-		out.ResumeCommand = wake.CommandID
+		out.StartCommand = start.CommandID
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
@@ -177,7 +177,7 @@ func validateOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source Owner
 	if _, _, err := ownerContinuationAdmission(ctx, tx, q.Project, q.Goal, q.Task); err != nil {
 		return err
 	}
-	if c.ResumeCommand == "" || c.ResumeCommand != source.ResumeCommand {
+	if c.StartCommand == "" || c.StartCommand != source.StartCommand {
 		return ErrExecutionResumeBlocked
 	}
 	return validateOwnerGateReceipt(ctx, tx, source, c)

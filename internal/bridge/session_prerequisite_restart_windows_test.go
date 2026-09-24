@@ -53,7 +53,7 @@ func TestPrerequisiteProductionReceiptTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	startProductMaestroPeer(t, nextPeer.Bytes(), prerequisiteTestLog{t})
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	waitPrerequisitePublication(t, f)
 	assertInvestigationTakeover(t, f, saved)
 	assertPrerequisiteTakeoverEvidence(t, f, saved.Run, finalizationEvidence)

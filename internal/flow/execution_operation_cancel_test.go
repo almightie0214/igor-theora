@@ -32,11 +32,11 @@ func TestCancelledGitOperationRequiresCurrentTaskIntent(t *testing.T) {
 			if after := readOperationSource(t, r, q, operation); !reflect.DeepEqual(after, source) {
 				t.Fatal("refused recovery changed original protected source")
 			}
-			wake := requestOwnerWake(t, r, q, "allow-cancelled-git")
+			start := requestOwnerStart(t, r, q, "allow-cancelled-git")
 			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); err != nil {
 				t.Fatal("current intent did not authorize owner recovery", err)
 			}
-			withdrawWorkspaceWake(t, r, q, wake)
+			withdrawWorkspaceStart(t, r, q, start)
 			if err := r.ValidateExecutionOperationRecovery(t.Context(), source, q.Resources); !errors.Is(err, ErrResumeDenied) {
 				t.Fatal("unpause revived withdrawn cancelled-work intent", err)
 			}
@@ -74,7 +74,7 @@ func TestCancelledOwnerReceiptConfirmsEffectsWithoutAdvancingWork(t *testing.T) 
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_receipts WHERE command_id=?`, "operation-result-"+q.RunID), 0, "cancelled work gained semantic acceptance")
 	assertDevelopmentRunSlot(t, r, q.RunID, "quarantined")
-	requestOwnerWake(t, r, q, "continue-completed-owner")
+	requestOwnerStart(t, r, q, "continue-completed-owner")
 	accepted, err := r.AcceptExecutionOperationResult(t.Context(), source, digest, result, "")
 	if err != nil || accepted.Artifacts["preparation"].ProducerRun != q.RunID {
 		t.Fatal("explicit continuation did not consume original receipt", accepted, err)

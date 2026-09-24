@@ -32,7 +32,7 @@ func TestProjectUnknownProcessAllowsIndependentWork(t *testing.T) {
 	}
 	openOwnerPermissionSession(t, f)
 	approveOwnerPermissionTasks(t, f, true)
-	f.api(t, "/api/development/wake", sessionWakeCommand{Project: "project"}, nil)
+	f.api(t, "/api/development/wake", localQuery{Project: "project"}, nil)
 	source := unknownProcessSource(t, f, manifest, operation)
 	waitOwnerPermissionIndependent(t, f, independent)
 	assertUnknownEffectProjectionAllowsIndependentWork(t, f, source)

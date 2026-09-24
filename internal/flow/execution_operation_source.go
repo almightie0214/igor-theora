@@ -142,7 +142,7 @@ func validateExecutionOperationRecovery(ctx context.Context, tx *sql.Tx, source 
 	if err := validateOperationRecoveryAdmission(ctx, tx, q); err != nil {
 		return err
 	}
-	if err := requireExecutionResumeIntent(ctx, tx, q); err != nil {
+	if err := requireExecutionStartIntent(ctx, tx, q); err != nil {
 		return err
 	}
 	return validateOperationRecoveryResources(ctx, tx, source)
@@ -172,7 +172,7 @@ func operationResultMayAdvance(ctx context.Context, tx *sql.Tx, source Execution
 	if source.RunState == "running" {
 		return false, nil
 	}
-	err := requireExecutionResumeIntent(ctx, tx, source.Request)
+	err := requireExecutionStartIntent(ctx, tx, source.Request)
 	if errors.Is(err, ErrResumeDenied) {
 		return false, nil
 	}
