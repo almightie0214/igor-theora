@@ -11,14 +11,14 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
     localStorage.clear();sessionStorage.clear();
     const shell=mountShell(document.querySelector('#app')); shell.openDetail(document.querySelector('[data-mode=graph]'));
     const panel=document.createElement('div');panel.className='run-detail';shell.slot('detail').append(panel);
-    const log={Dispatch:'d',Response:true,Result:{content:[{call:{id:'c',name:'process.run',arguments:{executable:'powershell.exe',args:['-Command','long command '.repeat(60)]}}}]},ToolResults:[{Call:'c',Status:'succeeded',Output:'line of output\\n'.repeat(200)}]};
+    const log={Dispatch:'d',Response:true,Result:{content:[{call:{id:'c',name:'workspace.read',arguments:{path:'long/path/'.repeat(60)}}}]},ToolResults:[{Call:'c',Status:'succeeded',Output:'line of output\\n'.repeat(200)}]};
     const model={selected:'r',agentID:'a',agent:{Executor:'구현 에이전트',Events:[{Run:'a',Sequence:1,Reference:'dispatch/d/response',RecordedAt:'2026-09-15T01:02:03Z'}]},moreEvents:async()=>{},logs:new Map([[JSON.stringify(['a','d']),log]])};
     window.logLayoutView=createProgressView(model,'sticky-test'); logLayoutView.mount(panel);
     window.logLayoutModel=model;
   })()`);
   for (let i=0;i<100;i++) { if(await evaluate('!!document.querySelector(".log-tool summary")')) break; await new Promise(r=>setTimeout(r,20)); }
   const closed = await evaluate(`(() => {const h=document.querySelector('.log-tool summary'),p=h.querySelector('.log-preview');return {time:h.querySelector('time').dateTime,clock:h.querySelector('time').textContent,source:h.querySelector('.log-source').textContent,preview:p.textContent,height:h.clientHeight,ellipsis:getComputedStyle(p).textOverflow,nowrap:getComputedStyle(p).whiteSpace,overflow:p.scrollWidth>p.clientWidth};})()`);
-  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.equal(closed.source,'구현 에이전트'); assert.match(closed.preview,/^명령 실행 · powershell\.exe/); assert.doesNotMatch(closed.preview,/process\.run/);
+  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.equal(closed.source,'구현 에이전트'); assert.match(closed.preview,/^파일 읽기 · long\/path\//); assert.doesNotMatch(closed.preview,/workspace\.read/);
   assert.equal(closed.ellipsis,'ellipsis');assert.equal(closed.nowrap,'nowrap');assert.equal(closed.overflow,true);assert.ok(closed.height<=32);
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'opening must keep header visible');

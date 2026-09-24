@@ -109,6 +109,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
 }
 
 function currentBriefingSummary(briefings) {
-  const interruption = briefings.filter(briefing => briefing.AttemptState === 'current').flatMap(briefing => briefing.Interruptions || [])[0];
-  return interruption ? `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}` : '';
+  const messages = briefings
+    .filter(briefing => briefing.AttemptState === 'current' || !briefing.Run)
+    .flatMap(briefing => briefing.Interruptions || [])
+    .map(interruption => `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}`);
+  return [...new Set(messages)].join('\n');
 }

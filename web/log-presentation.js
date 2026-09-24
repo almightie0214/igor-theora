@@ -95,18 +95,26 @@ function target(call) {
 function toolSummary(call, destination) {
   const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
   let label = tools[call.name]?.[0] || '도구 사용';
+  let summaryTarget = destination;
   if (call.name === 'workspace.patch') {
     const count = Array.isArray(args.files) ? args.files.filter(file => typeof file?.path === 'string').length : 0;
     label = count ? `파일 ${count}개 수정` : label;
   } else if (call.name === 'process.run') {
     const executable = String(args.executable || '').split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
     const commandArgs = Array.isArray(args.args) ? args.args.map(String) : [];
+    summaryTarget = '';
     if (['rg', 'grep'].includes(executable) || executable === 'git' && commandArgs[0] === 'grep') label = '관련 코드 찾기';
     else if (executable === 'go' && commandArgs[0] === 'test'
       || ['npm', 'pnpm', 'yarn', 'bun'].includes(executable) && commandArgs.some(value => ['test', 'check', 'lint'].includes(value))
-      || executable === 'node' && commandArgs.some(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))) label = '검사 실행';
+      || executable === 'node' && commandArgs.some(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))) {
+      label = '검사 실행';
+      summaryTarget = executable === 'go' ? commandArgs.find(value => /^\.{1,2}[\\/]/.test(value))
+        : executable === 'node' ? commandArgs.find(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))
+          : commandArgs.find(value => /^(test|check|lint)(:|$)/.test(value));
+      summaryTarget ||= '';
+    }
   }
-  return destination ? `${label} · ${destination}` : label;
+  return summaryTarget ? `${label} · ${summaryTarget}` : label;
 }
 
 function clock(value) {
