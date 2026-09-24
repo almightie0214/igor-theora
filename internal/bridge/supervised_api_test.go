@@ -8,6 +8,7 @@ import (
 	"net"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -130,7 +131,7 @@ func TestSupervisedAPIInitializesFreshCrewFromSeparateRoleRepository(t *testing.
 		t.Fatal(err)
 	}
 	current, err := server.runtime.root.crew.QueryCurrent(t.Context(), "project")
-	if err != nil || current.Revision != 1 || len(current.Contracts) != len(crew.DefaultRegistry().Roles) || len(current.Routes) != 0 {
+	if err != nil || current.Revision != 1 || !reflect.DeepEqual(current.Registry, crew.DefaultRegistry()) || len(current.Contracts) != len(current.Registry.Roles) || len(current.Routes) != 0 {
 		t.Fatalf("unexpected fresh Crew configuration: %+v, error=%v", current, err)
 	}
 	if err = server.Close(); err != nil {

@@ -94,7 +94,9 @@ func prepare(ctx context.Context, o setupOptions) (string, error) {
 	if err = validateSourceCheckout(ctx, gitPath, projectRoot); err != nil {
 		return "", err
 	}
-	return createConfiguration(ctx, setupInputs{gitPath, goPath, theoraRoot, projectRoot, project})
+	return createConfiguration(ctx, setupInputs{
+		Git: gitPath, Go: goPath, TheoraRoot: theoraRoot, ProjectRoot: projectRoot, Project: project,
+	})
 }
 
 type setupInputs struct {
