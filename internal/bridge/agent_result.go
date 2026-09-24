@@ -42,6 +42,9 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		return c, nil
 	}
 	if executeErr != nil {
+		if r.Progress.Action == "investigate" && strings.TrimSpace(r.Progress.Report) != "" {
+			c.RemainingWork = r.Progress.Report
+		}
 		return c, nil
 	}
 	switch r.Outcome {

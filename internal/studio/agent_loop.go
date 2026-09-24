@@ -120,6 +120,10 @@ func (e *AgentExecutor) runAgentTurns(ctx context.Context, c LoopCommand, input 
 			return turnErr
 		}
 		if err = e.observeInvocationTurn(ctx, c, input.ID, turn, p, r); err != nil {
+			var repeated *repeatedToolFailureError
+			if errors.As(err, &repeated) {
+				return e.handleInvocationCallFailure(ctx, c, input, "", err, r)
+			}
 			return err
 		}
 		if finished, err := e.advanceInvocationInput(ctx, c, &input, turn, r); finished || err != nil {
@@ -154,7 +158,11 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 		if item.Call == nil {
 			continue
 		}
-		tool := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: item.Call.Invocation, ID: item.Call.ID, Tool: item.Call.Name}
+		tool, err := decodeNativeTool(*item.Call)
+		if err != nil {
+			return err
+		}
+		tool.Lane, tool.Run = c.Lane, c.Run
 		result, err := e.store.toolReceiptByCall(ctx, c.Run, tool)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -163,12 +171,20 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 			return err
 		}
 		r.Calls = append(r.Calls, tool.ID)
-		p.observe(&LoopTool{Name: tool.Tool}, result)
+		p.observe(tool, result)
 	}
 	if err := e.recordInvocationProgress(ctx, c, invocation, p, r); err != nil {
-		return executionPersistenceWait(err)
+		return progressObservationError(err)
 	}
 	return executionPersistenceWait(e.store.recordLoopBoundary(ctx, c, r, "consume"))
+}
+
+func progressObservationError(err error) error {
+	var repeated *repeatedToolFailureError
+	if errors.As(err, &repeated) {
+		return err
+	}
+	return executionPersistenceWait(err)
 }
 
 func executionPersistenceWait(err error) error {

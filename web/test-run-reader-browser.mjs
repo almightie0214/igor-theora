@@ -48,8 +48,12 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('document.querySelectorAll(".progress-log .readable-output").length===250');
   assert.equal(await evaluate('readerNode===document.querySelector(".progress-log .readable-output")'),true);
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),200);
+  assert.match(await evaluate('document.querySelector("[data-new-records]").textContent'),/새 기록 10건/);
+  await evaluate('document.querySelector("[data-new-records]").click();window.readerLatestTop=document.querySelector(".progress-log").scrollTop');
+  assert.equal(await evaluate('document.querySelector("[data-new-records]").hidden'),true);
+  assert.equal(await evaluate('Math.ceil(document.querySelector(".progress-log").scrollTop+document.querySelector(".progress-log").clientHeight)>=document.querySelector(".progress-log").scrollHeight'),true);
   await evaluate('document.querySelector("#run-tab-0").click();document.querySelector("#run-tab-1").click()');
-  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),200);
+  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),await evaluate('readerLatestTop'));
   await evaluate('window.readerDelay=true;window.readerRelease=null');
   await wait('typeof readerRelease==="function"');
   await evaluate('document.querySelector("[data-run]").value="attempt:workflow-attempt:b2b2";document.querySelector("[data-run]").dispatchEvent(new Event("change"));readerRelease()');

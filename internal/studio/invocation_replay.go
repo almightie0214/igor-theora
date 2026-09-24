@@ -73,11 +73,14 @@ func (e *AgentExecutor) recordInvocationProgress(ctx context.Context, c LoopComm
 			return ErrConflict
 		}
 		r.Progress, p.checkpoint = checkpoint, checkpoint
-		return nil
+		return progressActionError(checkpoint)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	r.Progress = p.advance(r, invocation)
-	return e.store.saveProgress(ctx, c.Lane, c.Run, r.Progress)
+	if err := e.store.saveProgress(ctx, c.Lane, c.Run, r.Progress); err != nil {
+		return err
+	}
+	return progressActionError(r.Progress)
 }
