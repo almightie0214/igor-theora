@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { RunDetailController } from './run-detail-model.js';
+import { RunDetailController, workflowAttemptLabel } from './run-detail-model.js';
 import { loadLogBatch } from './run-log-batch.js';
 import { ownerProjectionStatus } from './projection-status.js';
 
@@ -12,6 +12,9 @@ const runs = [
   {Run:'impl',Task:'t',Node:'impl',Ordinal:1,Stage:'review',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
   {Run:'retry',Task:'t',Node:'impl',Ordinal:1,Stage:'prepare_integration',Round:1,AttemptReference:'workflow-attempt:bbbb',AttemptState:'current'},
 ];
+assert.match(workflowAttemptLabel(runs[0]), /이전 계보/);
+assert.match(workflowAttemptLabel(runs[2]), /현행 계보/);
+assert.doesNotMatch(workflowAttemptLabel(runs[2]), /현재/);
 const bindings = runs.map(run => ({ID:`a-${run.Run}`,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
 const projection = {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:{Project:'p',ID:'g',Graph:{ID:'gg',Revision:1}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
 let requests = [], release, delay = false;

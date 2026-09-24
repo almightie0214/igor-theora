@@ -17,8 +17,8 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
     window.logLayoutModel=model;
   })()`);
   for (let i=0;i<100;i++) { if(await evaluate('!!document.querySelector(".log-tool summary")')) break; await new Promise(r=>setTimeout(r,20)); }
-  const closed = await evaluate(`(() => {const h=document.querySelector('.log-tool summary'),p=h.querySelector('.log-preview');return {time:h.querySelector('time').dateTime,clock:h.querySelector('time').textContent,source:h.querySelector('.log-source').textContent,height:h.clientHeight,ellipsis:getComputedStyle(p).textOverflow,nowrap:getComputedStyle(p).whiteSpace,overflow:p.scrollWidth>p.clientWidth};})()`);
-  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.match(closed.source,/구현 에이전트.*process.run/);
+  const closed = await evaluate(`(() => {const h=document.querySelector('.log-tool summary'),p=h.querySelector('.log-preview');return {time:h.querySelector('time').dateTime,clock:h.querySelector('time').textContent,source:h.querySelector('.log-source').textContent,preview:p.textContent,height:h.clientHeight,ellipsis:getComputedStyle(p).textOverflow,nowrap:getComputedStyle(p).whiteSpace,overflow:p.scrollWidth>p.clientWidth};})()`);
+  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.equal(closed.source,'구현 에이전트'); assert.match(closed.preview,/^명령 실행 · powershell\.exe/); assert.doesNotMatch(closed.preview,/process\.run/);
   assert.equal(closed.ellipsis,'ellipsis');assert.equal(closed.nowrap,'nowrap');assert.equal(closed.overflow,true);assert.ok(closed.height<=32);
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'opening must keep header visible');

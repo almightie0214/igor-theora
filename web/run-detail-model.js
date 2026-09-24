@@ -4,7 +4,7 @@ import { ownerProjectionStatus } from './projection-status.js';
 
 export const workflowAttemptKey = run => run.AttemptReference ? `attempt:${run.AttemptReference}` : `run:${run.Run}`;
 export const workflowAttemptLabel = run => run.AttemptReference
-  ? `라운드 ${run.Round} · 워크플로 시도 ${run.AttemptReference} · ${run.AttemptState === 'current' ? '현재' : '과거'}`
+  ? `라운드 ${run.Round} · 워크플로 시도 ${run.AttemptReference} · ${run.AttemptState === 'current' ? '현행 계보' : '이전 계보'}`
   : `개별 실행 ${run.Run}`;
 
 export class RunDetailController {

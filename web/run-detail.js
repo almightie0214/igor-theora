@@ -1,6 +1,6 @@
 import { recoveryStore } from './recovery-store.js';
 import { RunDetailController, workflowAttemptLabel } from './run-detail-model.js';
-import { renderBriefing, renderOperations, text as el } from './run-evidence.js';
+import { text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { ALL_RUNS } from './run-overview.js';
@@ -24,8 +24,6 @@ export function mountRunDetail(container, goal, task, api, previous) {
 	  <p data-studio-status></p>
       <p data-current-briefing role="status"></p>
       <div data-panel><div data-log-content></div></div>
-      <details data-briefing-details><summary>실행 근거 상세</summary><div data-briefing></div></details>
-      <details data-operation-details><summary>보호 중인 작업과 자원</summary><p data-operation-status role="status" aria-live="polite"></p><div data-operations></div></details>
     </section>`;
   container.append(root);
   const find = selector => root.querySelector(selector);
@@ -60,10 +58,6 @@ export function mountRunDetail(container, goal, task, api, previous) {
     if (tab === 1) renderPanel();
   }
 	const optionKeys = new Map();
-	let briefingKey = '';
-	let operationKey = '';
-  let operationSelection = model.selected;
-  let previousOperations = [];
   function options(selector, values, selected) {
     const select = find(selector);
     const missing = selected && !values.some(([value]) => value === selected) ? selected : '';
@@ -86,29 +80,9 @@ export function mountRunDetail(container, goal, task, api, previous) {
     find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
 	options('[data-run]', [[ALL_RUNS, '전체 보기'], ...model.attempts.map(attempt => [attempt.Key, workflowAttemptLabel(attempt)])], model.selected);
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
-	const operations = model.evidenceAvailable ? model.runs.filter(run => model.matches(run)).flatMap(run => (run.Operations || []).map(operation => ({ ...operation, Run: run.Run, Ordinal: run.Ordinal, Round: run.Round, AttemptReference: run.AttemptReference, AttemptState: run.AttemptState }))) : [];
 	const visibleRuns = new Set(model.runs.filter(run => model.matches(run)).map(run => run.Run));
 	const briefings = model.evidenceAvailable ? (model.projection?.Briefings || []).filter(item => item.Task === model.task && (!item.Run || visibleRuns.has(item.Run))) : [];
-	const selectionChanged = operationSelection !== model.selected;
-	if (selectionChanged) {
-	  find('[data-briefing-details]').open = false;
-	  find('[data-operation-details]').open = false;
-	  operationSelection = model.selected;
-	}
 	find('[data-current-briefing]').textContent = currentBriefingSummary(briefings);
-	const nextBriefingKey = JSON.stringify(briefings);
-	if (nextBriefingKey !== briefingKey) {
-		briefingKey = nextBriefingKey;
-		const briefingPanel = find('[data-briefing]'); briefingPanel.replaceChildren();
-		for (const briefing of briefings) renderBriefing(briefingPanel, briefing);
-	}
-    const nextOperationKey = JSON.stringify(operations);
-    if (nextOperationKey !== operationKey) {
-      operationKey = nextOperationKey;
-      find('[data-operation-status]').textContent = selectionChanged ? operationViewSummary(operations) : operationTransition(previousOperations, operations);
-      previousOperations = operations.map(operation => ({ ...operation }));
-      const operationPanel = find('[data-operations]'); operationPanel.replaceChildren(); renderOperations(operationPanel, operations);
-    }
     renderPanel();
   }
   let panelKey = '';
@@ -137,24 +111,4 @@ export function mountRunDetail(container, goal, task, api, previous) {
 function currentBriefingSummary(briefings) {
   const interruption = briefings.filter(briefing => briefing.AttemptState === 'current').flatMap(briefing => briefing.Interruptions || [])[0];
   return interruption ? `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}` : '';
-}
-
-function operationViewSummary(operations) {
-  return operations.length ? `선택한 보기에서 보호 기록 ${operations.length}건을 표시합니다.` : '선택한 보기에 보호 기록이 없습니다.';
-}
-
-function operationTransition(previous, current) {
-  if (!previous.length) return current.length ? `보호 기록 ${current.length}건을 현재 owner 근거로 표시합니다.` : '';
-  const key = operation => `${operation.Run}\u0000${operation.ID}`;
-  const before = new Map(previous.map(operation => [key(operation), operation]));
-  const after = new Map(current.map(operation => [key(operation), operation]));
-  for (const operation of current) {
-    const old = before.get(key(operation));
-    const label = `${operation.AttemptReference || operation.Run} · 노드 재시도 ${operation.Ordinal} · ${operation.ID}`;
-    if (!old) return `${label} 보호가 추가되었습니다.`;
-    if (old.OwnerState !== operation.OwnerState) return `${label} owner가 ${old.OwnerState}에서 ${operation.OwnerState}(으)로 바뀌었습니다.`;
-    if (old.State !== operation.State) return `${label} 상태가 ${old.State}에서 ${operation.State}(으)로 바뀌었습니다.`;
-  }
-  for (const operation of previous) if (!after.has(key(operation))) return `${operation.AttemptReference || operation.Run} · 노드 재시도 ${operation.Ordinal} · ${operation.ID} 보호가 해제되었습니다.`;
-  return '';
 }
