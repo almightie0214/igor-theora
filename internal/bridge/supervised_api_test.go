@@ -8,11 +8,13 @@ import (
 	"net"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/bridgewire"
+	"github.com/almightie0214/igor-theora/internal/crew"
 )
 
 func TestSupervisedAPIListenerFailureStopsRuntime(t *testing.T) {
@@ -105,8 +107,12 @@ func TestSupervisedAPIClassifiesTrustedAPIIdentityFailure(t *testing.T) {
 	assertLeaseReleased(t, config)
 }
 
-func TestSupervisedAPIClassifiesMissingProjectRoleContracts(t *testing.T) {
+func TestSupervisedAPIInitializesFreshCrewFromSeparateRoleRepository(t *testing.T) {
 	_, candidate, _ := preparationFixture(t)
+	roleRepository, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
@@ -116,17 +122,63 @@ func TestSupervisedAPIClassifiesMissingProjectRoleContracts(t *testing.T) {
 	api := LocalAPIConfig{
 		Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
 		Development: &ProjectDevelopmentConfig{
-			GitRepository: candidate.Workspace.GitRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(),
+			GitRepository: candidate.Workspace.GitRepository, RoleContractRepository: roleRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(),
 			IntegrationGitTarget: candidate.IntegrationGitTarget, GoExecutable: filepath.Clean(goPath),
 		},
 	}
-	input, control := io.Pipe()
-	defer control.Close()
-	err = RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, io.Discard, nil)
-	if !errors.Is(err, ErrInvalidConfiguration) {
-		t.Fatalf("RunWithAPI() error = %v, want missing Role contracts classified as invalid configuration", err)
+	server, _, err := StartLocalAPI(t.Context(), config, api)
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertLeaseReleased(t, config)
+	current, err := server.runtime.root.crew.QueryCurrent(t.Context(), "project")
+	if err != nil || current.Revision != 1 || !reflect.DeepEqual(current.Registry, crew.DefaultRegistry()) || len(current.Contracts) != len(current.Registry.Roles) || len(current.Routes) != 0 {
+		t.Fatalf("unexpected fresh Crew configuration: %+v, error=%v", current, err)
+	}
+	if err = server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	api.Development.RoleContractRepository = filepath.Join(t.TempDir(), "unavailable")
+	reopened, _, err := StartLocalAPI(t.Context(), config, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	after, err := reopened.runtime.root.crew.QueryCurrent(t.Context(), "project")
+	if err != nil || after.Revision != current.Revision || after.Digest != current.Digest {
+		t.Fatalf("existing Crew was not reused without Role files: before=%+v after=%+v error=%v", current, after, err)
+	}
+}
+
+func TestSupervisedAPIRejectsInvalidFreshRoleContractRepository(t *testing.T) {
+	_, candidate, _ := preparationFixture(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, repository := range map[string]string{
+		"empty":    "",
+		"relative": "roles",
+		"missing":  filepath.Join(t.TempDir(), "missing"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := resolvedTestConfig(t, t.TempDir())
+			config.ExecutionCapacity = 1
+			api := LocalAPIConfig{
+				Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
+				Development: &ProjectDevelopmentConfig{
+					GitRepository: candidate.Workspace.GitRepository, RoleContractRepository: repository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(),
+					IntegrationGitTarget: candidate.IntegrationGitTarget, GoExecutable: filepath.Clean(goPath),
+				},
+			}
+			input, control := io.Pipe()
+			defer control.Close()
+			err = RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, io.Discard, nil)
+			if !errors.Is(err, ErrInvalidConfiguration) {
+				t.Fatalf("RunWithAPI() error = %v, want invalid Role contract repository classification", err)
+			}
+			assertLeaseReleased(t, config)
+		})
+	}
 }
 
 type failingSessionWriter struct{}
