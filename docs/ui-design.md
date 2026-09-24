@@ -186,7 +186,7 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 1. 현재 Project의 모든 Goal이 한 full-width table에 표시되고 `Goal N / Tasks N` header와 현재 Task의 Goal row가 스크롤 중 고정된다. List mode는 여러 Goal, Graph mode는 정확히 한 Goal만 펼치며 Task 선택은 mutation 요청을 만들지 않는다.
 2. Graph는 Task dependency만 표시하며 선택 Task와 모든 선행 Task를 다른 강도로 강조한다. Endpoint draft, 내부 stage node와 resource edge를 만들지 않고 320px에서도 Goal·Task control에 접근할 수 있다.
 3. Project·Goal·Task는 owner action에 따라 `시작/재개` 또는 하나의 `중지`를 제공한다. Task의 `여기까지 실행`은 direct start와 분리한다.
-4. Start preview/approval은 owner selection, Graph/scope revision, digest와 receipt를 대조한다. replacement는 제외되는 미완료 Task를 두 번째 명시 확인하고, 응답 유실은 동일 command만 replay한다.
+4. Start preview/receipt는 owner target/mode, hold generation, Graph/scope revision과 digest를 대조한다. 기존 membership은 유지하며 응답 유실은 동일 command만 replay한다.
 5. `개요`/`진척` 두 탭과 bounded 구현·검증·검토·수정·통합 상태를 확인한다. 검토·수정 round picker와 다른 stage 직접 이동은 같은 전체 로그를 유지한다.
 6. 작업 로그가 owner chronology를 보존하고 speaker·role·stage·round로 연속 group을 만들며 Markdown, Tool action/target/result, 긴 출력과 오류를 안전하게 표시한다.
 7. 자동 갱신·늦은 과거 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. 좁은 화면은 indentation과 보조 열을 먼저 줄인다.

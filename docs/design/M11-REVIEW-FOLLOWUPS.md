@@ -45,7 +45,7 @@ M8-T23에서 아래 두 finding을 source와 owner command 재현으로 확인�
   2. 여러 Goal의 후보 합계는 global 여유와 Project 여유 중 작은 값 이하이며 quarantine·상한 이하로 축소·가용성 회복을 포함한다. 선택된 Goal만 점유를 세어서는 안 된다.
   3. 모든 명시적 zero budget 차원과 policy 미승인을 검사한다. Policy 변경 후 재조회 결과는 current receipt와 맞고, pause·dependency·resource 이유를 숨기지 않는다.
   4. Preview read-only, capacity 변동 시 digest 안정성, semantic 변경 시 stale 승인, 과거 command replay와 Run/usage 보존을 유지한다. Budget 정책의 의미 변경에 대한 digest 처리가 필요하면 기존 승인 계약에 맞춰 근거를 명시한다.
-  5. Bridge `/api/flow/policy` → `/api/flow/scope/preview`와 실제 owner `Claim`/`ClaimProject`를 대조하는 HTTP regression을 추가한다. UI에 별도 policy 판정 로직을 두지 않는다.
+  5. Bridge `/api/flow/policy` → `/api/execution/control/preview`·`start`와 실제 owner `Claim`/`ClaimProject`를 대조하는 HTTP regression을 추가한다. UI에 별도 policy 판정 로직을 두지 않는다.
 - Focused 검증: 새 policy/preview regression 및 `go test ./internal/flow -run "TestScopePreview|TestScopeApproval|TestScopeClaim|TestExecutionPolicy|TestExecutionControl|TestProjectAdmission" -count=1`, `go test ./internal/bridge -run "TestLocalAPI|TestExecutionProjection" -count=1`. 별도 독립 재검토와 fresh 구조 gate는 공통 완료 조건이다.
 
 ### M11-T02

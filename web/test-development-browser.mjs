@@ -16,12 +16,9 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-reason').value = 'local native session acceptance'; document.querySelector('[data-policy-form]').requestSubmit()`);
     await wait('document.querySelector("[data-policy-current]").textContent.includes("revision 1")');
     await click('[data-page=work]');
-    await click('[data-task=B]');
-    await evaluate(`for (const id of ['C','D']) document.querySelector('[data-task='+id+']').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
-    await click('[data-scope-preview]');
-    await wait('!document.querySelector("[data-scope-approve]").disabled');
-    await click('[data-scope-approve]');
-    await wait('document.querySelector("[data-scope-command]").textContent.includes("accepted")');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
+    await click('[data-scope-control=project] [data-scope-start]');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
     return { configured: true };
   }
   if (input.phase === 'gate' || input.phase === 'gate-proposal') {
@@ -41,14 +38,13 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await writeFile(path.join(process.env.TASK_TMP, 'session-gate.png'), Buffer.from(screenshot.data,'base64'));
     return { approved: true };
   }
-  await click('[data-scope-refresh]');
-  await wait('document.querySelector("[data-scope-freshness]").textContent.includes("Owner 조회 snapshot")');
+  await wait('!!document.querySelector("[data-scope-control=project] [data-scope-pause]")');
   if (input.phase === 'pause') {
-    await evaluate(`document.querySelector('#scope-pause-reason').value='native pause and restart'; document.querySelector('#scope-pause-reason').dispatchEvent(new Event('input')); document.querySelector('[data-scope-pause]').click()`);
-    await wait('document.querySelector("[data-scope-active]").textContent.includes("일시정지")');
+    await click('[data-scope-control=project] [data-scope-pause]');
+    await wait('document.querySelector("[data-scope-control=project] [data-scope-pause]").textContent.includes("재개")');
     return { paused:true };
   }
-  assert.match(await evaluate('document.querySelector("[data-scope-active]").textContent'), /일시정지/);
+  assert.match(await evaluate('document.querySelector("[data-scope-control=project] [data-scope-pause]").textContent'), /재개/);
   await mountDevelopmentFixture(evaluate, input);
   await wait('!document.querySelector("[data-session-status]").textContent.includes("연결 전")');
   return { reconnected:true };

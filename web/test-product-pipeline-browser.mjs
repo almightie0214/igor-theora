@@ -24,10 +24,9 @@ export async function testProductPipelineBrowser(input, { evaluate, wait, comman
     await click('[data-publish-goal]');
     await wait('document.querySelectorAll("[data-task]").length === 1');
     await click('[data-close-authoring]');
-    await click('[data-endpoint-check]'); await click('[data-scope-preview]');
-    await wait('!document.querySelector("[data-scope-approve]").disabled');
-    await click('[data-scope-approve]');
-    await wait('document.querySelector("[data-scope-command]").textContent.includes("저장됨")');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
+    await click('[data-scope-control=project] [data-scope-start]');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-stop]")');
     await shot('registered');
     return { registered: true };
   }

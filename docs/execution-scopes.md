@@ -83,7 +83,7 @@ Focused 검증은 `go test ./internal/flow -run TestExecutionScope -count=1`이�
 이 boundary는 Run/예약·receipt·revision을 쓰지 않는다. 일관된 Project 조회와 digest,
 durable 승인은 아래 owner boundary가 제공하며 production claim은 §5의 transaction fence를 소비한다.
 
-## 4. Preview와 승인
+## 4. Start preview와 receipt
 
 Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
 
@@ -91,11 +91,11 @@ Flow preview는 하나의 일관된 snapshot에서 다음을 반환한다.
 - 실제 미완료 대상, 자동 포함된 선행 Task, 재사용할 완료 evidence.
 - 이미 실행 중인 포함 대상과 범위 밖 실행, 대기/실패/park 이유.
 - dependency상 병렬 가능한 관계와 현재 capacity/resource 조건의 claim 후보.
-- candidate digest와 명시적인 실행 범위 추가/교체 결과.
+- target hold generation, candidate digest와 기존 membership에 더할 대상.
 
-Preview는 자원 예약이나 실행권이 아니다. 승인 command는 Project-scoped command identity, preview digest와 expected scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. 단순 capacity 변동은 대기 이유를 갱신하고 실제 claim/호출 예약에서 다시 검사한다.
+Preview는 자원 예약이나 실행권이 아니다. start command는 Project-scoped command identity, preview digest와 expected hold/scope/Graph revision을 받는다. 같은 command 재전송은 같은 receipt를 반환한다. 현재 상태에서 대상이나 의미가 바뀌면 갱신된 preview를 요구한다. 단순 capacity 변동은 대기 이유를 갱신하고 실제 claim/호출 예약에서 다시 검사한다.
 
-카드 클릭과 UI의 선택은 draft 변경일 뿐이다. 사용자가 실행 버튼을 누르기 전에 Run을 만들지 않는다. 실행 버튼은 최신 preview query와 exact digest를 사용하는 승인 command를 순서대로 호출하며 별도 확인 화면을 요구하지 않는다. 최초 선택과 이미 승인된 active scope는 화면에서 구분한다.
+카드 클릭과 UI의 선택은 표시 변경일 뿐이다. 사용자가 시작 버튼을 누르기 전에 Run을 만들지 않는다. 시작 버튼은 최신 target preview와 exact digest를 사용하는 additive start command를 순서대로 호출한다. 이미 승인된 Task를 제거하는 replacement 경로는 없다.
 
 ### Flow preview query boundary
 

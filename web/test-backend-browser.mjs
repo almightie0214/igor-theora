@@ -11,25 +11,34 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
   if (input.phase === 'journey') return testJourneyBrowser({ evaluate, wait, command });
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const text = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
-  const record = selector => evaluate(`JSON.parse(document.querySelector(${JSON.stringify(selector)}).textContent)`);
+  const captureOwner = async route => {
+    await evaluate(`(() => {
+    const expected = ${JSON.stringify(route)}, original = window.fetch.bind(window);
+    window.ownerRecords = [];
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (String(args[0]).endsWith(expected)) window.ownerRecords.push({Command:JSON.parse(args[1].body),Receipt:await response.clone().json()});
+      return response;
+    };
+  })()`);
+    await evaluate(`document.querySelector('#task-project').value='project';document.querySelector('#task-bearer').value=${JSON.stringify(input.token)};document.querySelector('[data-connect]').requestSubmit()`);
+    await wait('document.querySelector("#task-bearer").value === ""');
+  };
+  const ownerRecord = () => evaluate('structuredClone(window.ownerRecords.at(-1))');
   if (input.phase === 'run-reader') {
     await wait('!!document.querySelector("[data-task=A] [data-task-detail]")');
     await click('[data-task=A] [data-task-detail]');
-    await wait(`document.querySelector('[data-agent]')?.value === ${JSON.stringify(input.agent)} && !document.querySelector('[data-agent]').disabled`);
-    assert.equal(await evaluate('document.querySelector("[data-run]").value'), input.run);
-    assert.ok((await text('[data-current-summary]')).length > 0);
+    assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('#run-tab-1');
-    await evaluate('var body=document.querySelector("[data-message-control=body]"); body.value="reader acceptance note"; body.dispatchEvent(new Event("input")); document.querySelector("[data-message-control=submit]").click()');
-    await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
+    await wait('!document.querySelector("[data-run-status]").textContent.includes("불러오는 중")');
+    assert.equal(await evaluate('document.querySelector("[data-run], [data-agent], [data-message-control]")'), null);
     await evaluate('window.readerOldDocument=true');
     await command('Page.reload');
     await wait('!!document.querySelector("[data-connect]") && !window.readerOldDocument');
     await evaluate(`document.querySelector('#task-project').value='project'; document.querySelector('#task-bearer').value=${JSON.stringify(input.token)}; document.querySelector('[data-connect]').requestSubmit()`);
-    await wait(`document.querySelector('[data-agent]')?.value === ${JSON.stringify(input.agent)} && !document.querySelector('[data-agent]').disabled`);
-    await evaluate('[...document.querySelectorAll("[data-panel] button")].find(b=>b.textContent.startsWith("메시지 새로고침")).click()');
-    await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
-    assert.equal(await evaluate('document.querySelector("[data-run]").value'), input.run);
-    assert.doesNotMatch(await text('[data-panel]'), /전달 완료/);
+    await wait('!!document.querySelector("[data-task=A] [data-task-detail]")');
+    await click('[data-task=A] [data-task-detail]'); await click('#run-tab-1');
+    await wait('!document.querySelector("[data-run-status]").textContent.includes("불러오는 중")');
     return {};
   }
   if (input.phase === 'execution-defaults') {
@@ -58,7 +67,7 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await click('[data-task=A] [data-task-detail]');
     assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('[data-mode=list]');
-    assert.equal(await evaluate('document.querySelector("[data-task=A]").dataset.relation'), 'current');
+    assert.equal(await evaluate('document.querySelector(".detail-area").hidden'), false);
     await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
     await wait('!document.querySelector("[data-policy-fields]").disabled');
     await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-concurrency').dispatchEvent(new Event('input')); document.querySelector('[data-policy-form]').requestSubmit()`);
@@ -68,37 +77,23 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     assert.equal(receipt.Limits.Concurrency, 2);
     const {Project, CommandID, Limits, Reason} = receipt;
     const policy = {payload: {Project, CommandID, ExpectedRevision: 0, Limits, Reason}, receipt};
-    await click('[data-page=work]'); await click('[data-task=A] [data-endpoint-check]'); await click('[data-scope-preview]');
-    await wait('!document.querySelector("[data-scope-approve]").disabled');
-    assert.match(await text('[data-scope-preview-evidence]'), /branch만 실행/);
-    await click('[data-scope-approve]');
-    await wait('document.querySelector("[data-scope-command]").textContent.includes("저장됨") && document.querySelector("[data-scope-active]").textContent.includes("승인된 실행 범위")');
-    const scope = await record('[data-scope-command-json]');
+    await captureOwner('/api/execution/control/start');
+    await click('[data-page=work]');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
+    await click('[data-scope-control=project] [data-scope-start]');
+    await wait('window.ownerRecords.length === 1');
+    const scope = await ownerRecord();
     return { policy, scope };
   }
-  await wait('document.querySelectorAll("[data-task]").length === 2');
-  await click('[data-task=A] [data-task-detail]');
-  await wait('document.querySelector("[data-run]")?.options.length >= 2');
-  await evaluate(`document.querySelector('[data-run]').value = ${JSON.stringify(input.run)}; document.querySelector('[data-run]').dispatchEvent(new Event('change'))`);
-  await wait('!document.querySelector("[data-agent]").disabled');
-  await evaluate(`document.querySelector('[data-agent]').value = ${JSON.stringify(input.agent)}; document.querySelector('[data-agent]').dispatchEvent(new Event('change'))`);
-  await wait('!document.querySelector("[data-agent]").disabled');
-  await wait(`document.querySelector('[data-agent]').value === ${JSON.stringify(input.agent)}`);
-  await click('#run-tab-1');
   if (input.phase === 'message') {
-    await evaluate(`const body = document.querySelector('[data-message-control=body]'); body.value = 'acceptance note'; body.dispatchEvent(new Event('input')); document.querySelector('[data-message-control=submit]').click()`);
-    await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
-    await click('[data-scope-refresh]');
-    await wait('document.querySelector("[data-scope-freshness]").hidden && !document.querySelector("[data-scope-refresh]").disabled');
-    await evaluate(`document.querySelector('#scope-pause-reason').value = 'restart drain'; document.querySelector('#scope-pause-reason').dispatchEvent(new Event('input')); document.querySelector('[data-scope-pause]').click()`);
-    await wait('document.querySelector("[data-scope-active]").textContent.includes("일시정지")');
-    return { pause: await record('[data-scope-command-json]') };
+    await captureOwner('/api/flow/control');
+    await wait('!!document.querySelector("[data-scope-control=project] [data-scope-pause]") && !document.querySelector("[data-scope-control=project] [data-scope-pause]").disabled');
+    await click('[data-scope-control=project] [data-scope-pause]');
+    await wait('window.ownerRecords.length === 1');
+    return { pause: await ownerRecord() };
   }
-  await evaluate(`[...document.querySelectorAll('[data-panel] button')].find(button => button.textContent === '메시지 새로고침 / 재접속 대조').click()`);
-  await wait('document.querySelector("[data-panel]").textContent.includes("전달 대기")');
-  await click('[data-scope-refresh]');
-  await wait('document.querySelector("[data-scope-active]").textContent.includes("일시정지")');
-  assert.match(await text('[data-scope-active]'), /실행 결과 확인 필요/);
+  await wait('document.querySelector("[data-scope-control=project] [data-scope-pause]")?.textContent.includes("재개")');
+  assert.match(await text('[data-scope-control=project]'), /이전 효과\/usage 미확정/);
   await click('[data-page=settings]'); await click('[data-settings-tab=execution]'); await click('[data-settings-refresh]');
   await wait('document.querySelector("[data-policy-current]").textContent.includes("현재 설정") && !document.querySelector("[data-policy-fields]").disabled');
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });

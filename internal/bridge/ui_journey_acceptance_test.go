@@ -23,22 +23,37 @@ func TestUIJourneyAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	want := journeyBundle()
+	if _, err = s.runtime.root.flow.Publish(ctx, flow.PublishCommand{Project: "project", CommandID: "journey-publish", Bundle: want}); err != nil {
+		t.Fatal(err)
+	}
 	acceptanceBrowser(t, s, token, map[string]any{"phase": "journey"})
 	list, err := s.runtime.root.flow.QueryTaskList(ctx, "project")
 	if err != nil || len(list.Goals) != 1 {
 		t.Fatalf("one real registered Goal: %+v %v", list, err)
 	}
 	b := list.Goals[0].Bundle
-	if b.Objective != "핵심 사용자 흐름 검증" || len(b.Tasks) != 4 || len(b.Edges) != 3 {
-		t.Fatalf("ordinary form did not preserve titles/tasks/dependencies: %+v", b)
+	if b.Objective != want.Objective || len(b.Tasks) != 4 || len(b.Edges) != 3 {
+		t.Fatalf("browser journey changed published goal shape: %+v", b)
 	}
 	api, bearer := acceptanceAPI(t, s)
 	scope := localResult[flow.ExecutionScopeReceipt](t, api, bearer, "/api/flow/scope/query", localQuery{Project: "project"})
 	if scope.Revision != 1 || len(scope.Members) != 4 {
-		t.Fatalf("overlapping endpoints must produce four unique members: %+v", scope)
+		t.Fatalf("through-Task start must produce four unique members: %+v", scope)
 	}
 	assertJourneyTopology(t, b, scope)
-	t.Log("real form -> Flow Goal/dependencies -> two overlapping endpoints -> four-member approved scope; production assets and AX naming/reflow captured")
+	t.Log("published Goal/dependencies -> through-Task start -> four-member scope; production assets and AX naming/reflow captured")
+}
+
+func journeyBundle() flow.GoalBundle {
+	tasks := []flow.Task{
+		{ID: "A", Key: "a", Objective: "A 조사", Graph: authoringDevelopmentGraph("A", "repo/main")},
+		{ID: "B", Key: "b", Objective: "B 구현", Graph: authoringDevelopmentGraph("B", "repo/main")},
+		{ID: "C", Key: "c", Objective: "C 검증", Graph: authoringDevelopmentGraph("C", "repo/main")},
+		{ID: "D", Key: "d", Objective: "D 통합", Graph: authoringDevelopmentGraph("D", "repo/main")},
+	}
+	return flow.GoalBundle{Project: "project", ID: "goal", Key: "goal", Objective: "핵심 사용자 흐름 검증", Graph: flow.GraphRevision{ID: "goal-tasks", Revision: 1}, Tasks: tasks,
+		Edges: []flow.TaskEdge{{From: "A", To: "D", Kind: flow.RequiresSuccess}, {From: "B", To: "D", Kind: flow.RequiresSuccess}, {From: "C", To: "D", Kind: flow.RequiresSuccess}}}
 }
 
 func assertJourneyTopology(t *testing.T, b flow.GoalBundle, scope flow.ExecutionScopeReceipt) {
@@ -72,8 +87,5 @@ func assertJourneyTopology(t *testing.T, b flow.GoalBundle, scope flow.Execution
 	}
 	if got := labels(scope.Members); !reflect.DeepEqual(got, []string{"A 조사", "B 구현", "C 검증", "D 통합"}) {
 		t.Fatalf("approved member identities (including duplicates): %v", got)
-	}
-	if scope.Selection.Mode != flow.ScopeThroughTasks || !reflect.DeepEqual(labels(scope.Selection.Endpoints), []string{"B 구현", "D 통합"}) {
-		t.Fatalf("approved endpoint selection: %+v", scope.Selection)
 	}
 }
