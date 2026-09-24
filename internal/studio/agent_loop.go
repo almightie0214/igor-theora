@@ -113,13 +113,17 @@ func (e *AgentExecutor) runAgentTurns(ctx context.Context, c LoopCommand, input 
 			continue
 		}
 		if callErr != nil {
-			return e.handleInvocationCallFailure(ctx, c, input, id, callErr, r)
+			return e.handleLoopFailure(ctx, c, input, callErr, r)
 		}
 		turn, turnErr := e.store.consumeInvocationResponse(ctx, c, input, id)
 		if turnErr != nil {
 			return turnErr
 		}
 		if err = e.observeInvocationTurn(ctx, c, input.ID, turn, p, r); err != nil {
+			var repeated *repeatedToolFailureError
+			if errors.As(err, &repeated) {
+				return e.handleLoopFailure(ctx, c, input, err, r)
+			}
 			return err
 		}
 		if finished, err := e.advanceInvocationInput(ctx, c, &input, turn, r); finished || err != nil {
@@ -150,11 +154,7 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 		r.ContextView, p.checkpoint.ContextView = view.ID, view.ID
 	}
 	p.checkpoint.Signal = "no_new_material"
-	for _, item := range turn.Content {
-		if item.Call == nil {
-			continue
-		}
-		tool := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: item.Call.Invocation, ID: item.Call.ID, Tool: item.Call.Name}
+	for _, tool := range turn.calls {
 		result, err := e.store.toolReceiptByCall(ctx, c.Run, tool)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -163,12 +163,20 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 			return err
 		}
 		r.Calls = append(r.Calls, tool.ID)
-		p.observe(&LoopTool{Name: tool.Tool}, result)
+		p.observe(tool, result)
 	}
 	if err := e.recordInvocationProgress(ctx, c, invocation, p, r); err != nil {
-		return executionPersistenceWait(err)
+		return progressObservationError(err)
 	}
 	return executionPersistenceWait(e.store.recordLoopBoundary(ctx, c, r, "consume"))
+}
+
+func progressObservationError(err error) error {
+	var repeated *repeatedToolFailureError
+	if errors.As(err, &repeated) {
+		return err
+	}
+	return executionPersistenceWait(err)
 }
 
 func executionPersistenceWait(err error) error {
@@ -212,7 +220,7 @@ func (e *AgentExecutor) finishAgentLoop(ctx context.Context, c LoopCommand, r *L
 	return e.store.saveLoop(persist, r)
 }
 
-func (e *AgentExecutor) handleInvocationCallFailure(ctx context.Context, c LoopCommand, input InvocationRequest, id string, cause error, r *LoopResult) error {
+func (e *AgentExecutor) handleLoopFailure(ctx context.Context, c LoopCommand, input InvocationRequest, cause error, r *LoopResult) error {
 	if c.CodexComposition {
 		return e.store.suspendLoop(ctx, c, input, r, cause)
 	}

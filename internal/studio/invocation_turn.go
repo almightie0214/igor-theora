@@ -15,6 +15,7 @@ type InvocationTurn struct {
 	Content []InvocationContent
 	Output  *LoopOutput
 	Private []InvocationPrivateRef
+	calls   []ToolCall
 }
 
 // ConsumeInvocationTurn reads durable HTTP evidence rather than trusting model text

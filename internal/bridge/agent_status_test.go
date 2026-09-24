@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -63,5 +64,20 @@ func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
 				t.Fatal(c)
 			}
 		})
+	}
+}
+
+func TestRepeatedFailureInvestigationPreservesConcreteCause(t *testing.T) {
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "execution_investigation_required", Budget: &studio.BudgetSummary{}, Progress: studio.ProgressCheckpoint{Action: "investigate", Report: "Investigate repeated process.run failure: rows 0"}}
+	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, errors.New("repeated tool failure"))
+	if err != nil || c.Reason != r.Outcome || c.RemainingWork != r.Progress.Report || c.Class != "parked" || c.EffectState != "settled" {
+		t.Fatal(c, err)
+	}
+	r.Budget.UnsettledEffects = []string{"process"}
+	c, err = normalizeAgentResult(q, m, r, AgentBinding{}, nil)
+	if err != nil || c.Class != "effect_unknown" || c.EffectState != "unknown" || c.RemainingWork != r.Progress.Report {
+		t.Fatal("investigation cause lost behind effect fence", c, err)
 	}
 }
