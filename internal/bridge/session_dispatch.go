@@ -36,7 +36,7 @@ type sessionNode struct {
 
 func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c DevelopmentSessionConfig) error {
 	if c.API.Development != nil {
-		if err := ensureProjectCrew(ctx, rt.root.crew, crew.ProjectKey(c.API.Project), c.API.Development.GitRepository); err != nil {
+		if err := ensureProjectCrew(ctx, rt.root.crew, crew.ProjectKey(c.API.Project), c.API.Development.RoleContractRepository); err != nil {
 			return err
 		}
 	}

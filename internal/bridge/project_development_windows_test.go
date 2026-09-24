@@ -105,8 +105,8 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 }
 
 func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
-	_, _, target := developmentRepository(t)
-	repository, err := filepath.Abs(filepath.Join("..", ".."))
+	repository, _, target := developmentRepository(t)
+	roleRepository, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{Concurrency: 1}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 1},
-		Development: &ProjectDevelopmentConfig{GitRepository: repository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
+		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: roleRepository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	server, _, err := StartLocalAPI(t.Context(), config, api)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +134,7 @@ func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	if err = server.Close(); err != nil {
 		t.Fatal(err)
 	}
+	api.Development.RoleContractRepository = filepath.Join(t.TempDir(), "unavailable")
 	reopened, _, err := StartLocalAPI(t.Context(), config, api)
 	if err != nil {
 		t.Fatal(err)

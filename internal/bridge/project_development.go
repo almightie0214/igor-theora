@@ -15,11 +15,12 @@ import (
 // ProjectDevelopmentConfig is trusted host configuration shared by newly
 // authored Tasks. It contains no Goal IDs, role prompts or model selections.
 type ProjectDevelopmentConfig struct {
-	GitRepository        string
-	WorktreeRoot         string
-	ScratchRoot          string
-	IntegrationGitTarget studio.IntegrationGitTarget
-	GoExecutable         string
+	GitRepository          string
+	RoleContractRepository string
+	WorktreeRoot           string
+	ScratchRoot            string
+	IntegrationGitTarget   studio.IntegrationGitTarget
+	GoExecutable           string
 }
 
 func validateProjectDevelopment(c *ProjectDevelopmentConfig) error {
