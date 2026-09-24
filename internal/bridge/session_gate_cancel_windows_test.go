@@ -175,7 +175,7 @@ func assertProductGateRetryPolicy(t *testing.T, f *sessionFixture, old, next pro
 			current = node
 		}
 	}
-	if !prior.Retired || current.Retired || prior.Round == 0 || current.Round != prior.Round || current.BranchID != prior.BranchID || graph.Development.Policy != f.bundle.Tasks[0].Graph.Development.Policy || !reflect.DeepEqual(next.Source.Material.Node.Policy, old.Source.Material.Node.Policy) {
-		t.Fatal("owner retry changed semantic round or policy", prior, current, graph.Development.Policy)
+	if !prior.Retired || current.Retired || prior.Round == 0 || current.Round != prior.Round || current.BranchID != prior.BranchID || !reflect.DeepEqual(graph.Development.Executors, f.bundle.Tasks[0].Graph.Development.Executors) || !reflect.DeepEqual(next.Source.Material.Node.Policy, old.Source.Material.Node.Policy) {
+		t.Fatal("owner retry changed semantic round or policy", prior, current, graph.Development.Executors)
 	}
 }
