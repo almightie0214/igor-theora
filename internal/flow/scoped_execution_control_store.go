@@ -219,6 +219,26 @@ func loadExecutionTargetDispatches(ctx context.Context, tx *sql.Tx, target Execu
 	return out, rows.Err()
 }
 
+func persistStoppedDispatches(ctx context.Context, tx *sql.Tx, dispatches []ExecutionDispatch) error {
+	for _, dispatch := range dispatches {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO flow_execution_stopped_dispatches
+ (project,run_id,epoch,claim_token) VALUES(?,?,?,?)`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func persistExecutionStop(ctx context.Context, tx *sql.Tx, command StopExecutionCommand, digest [32]byte, receipt ExecutionStopReceipt, dispatches []ExecutionDispatch) error {
+	if err := persistStoppedDispatches(ctx, tx, dispatches); err != nil {
+		return err
+	}
+	if err := persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, receipt); err != nil {
+		return err
+	}
+	return persistExecutionHold(ctx, tx, receipt)
+}
+
 func executionTargetExists(ctx context.Context, tx *sql.Tx, target ExecutionTarget) (bool, error) {
 	if target.Kind == TargetProject {
 		return true, nil

@@ -97,10 +97,12 @@ func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispa
 	defer tx.Rollback()
 	var goal GoalID
 	var task TaskID
-	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id FROM flow_runs r
+	var stopped bool
+	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d
+  WHERE d.project=r.project AND d.run_id=r.id AND d.epoch=r.epoch AND d.claim_token=r.claim_token) FROM flow_runs r
  JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
  JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
- WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=?`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken).Scan(&goal, &task)
+ WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=?`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken).Scan(&goal, &task, &stopped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStaleRun
 	}
@@ -109,6 +111,9 @@ func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispa
 	}
 	if goal != dispatch.Goal || task != dispatch.Task {
 		return false, ErrStaleRun
+	}
+	if stopped {
+		return true, nil
 	}
 	return effectiveExecutionHold(ctx, tx, dispatch.Project, goal, task)
 }

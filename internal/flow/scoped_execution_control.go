@@ -379,10 +379,7 @@ func (r Root) StopExecution(ctx context.Context, caller ExecutionPolicyCaller, c
 		}
 		out = ExecutionStopReceipt{Target: command.Target, CommandID: command.CommandID, Generation: generation, Active: true, Runs: runs, Principal: caller.Principal, AuthorityRevision: caller.AuthorityRevision, Reason: command.Reason}
 		out.Digest = commandDigest("execution_stop_snapshot", out)
-		if err = persistCommand(ctx, tx, command.Target.Project, command.CommandID, string(command.Target.Project), "", digest, out); err != nil {
-			return err
-		}
-		return persistExecutionHold(ctx, tx, out)
+		return persistExecutionStop(ctx, tx, command, digest, out, dispatches)
 	})
 	r.store.admission.Unlock()
 	if err != nil {

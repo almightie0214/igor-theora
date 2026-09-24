@@ -57,8 +57,34 @@ func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lateDone()
 	assertContextCanceled(t, lateCtx)
+	lateDone()
+
+	target := flow.ExecutionTarget{Project: first.Project, Goal: first.Goal, Task: first.Task}
+	preview, err := rt.root.flow.PreviewExecutionStart(t.Context(), caller, flow.ExecutionStartPreviewRequest{Target: target, Mode: flow.StartExact})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = rt.root.flow.StartExecution(t.Context(), caller, flow.StartExecutionCommand{
+		Target: target, CommandID: "restart-a", Mode: preview.Mode, ExpectedHoldGeneration: preview.HoldGeneration,
+		ExpectedScopeRevision: preview.ScopeRevision, ExpectedGraphs: preview.Graphs, PreviewDigest: preview.Digest, Reason: "test explicit restart",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rt, err = openRuntime(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterStartCtx, afterStartDone, err := rt.agents.registerDispatch(t.Context(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer afterStartDone()
+	assertContextCanceled(t, afterStartCtx)
 }
 
 func TestOldStopSignalCannotCancelTakeoverToken(t *testing.T) {

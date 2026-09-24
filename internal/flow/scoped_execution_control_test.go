@@ -321,6 +321,11 @@ func TestScopedExecutionStopReplayDoesNotCancelRestartedAuthority(t *testing.T) 
 	if err != nil || restarted.Request == nil || restarted.Request.RunID != q.RunID || restarted.Request.ClaimToken == q.ClaimToken {
 		t.Fatal(restarted, err)
 	}
+	var stopped int
+	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_stopped_dispatches
+ WHERE project=? AND run_id=? AND epoch=? AND claim_token=?`, q.Project, q.RunID, q.Epoch, q.ClaimToken).Scan(&stopped); err != nil || stopped != 0 {
+		t.Fatal("takeover retained obsolete dispatch fence", stopped, err)
+	}
 	mustStopExecution(t, r, caller, command)
 	if len(events) != 2 || len(events[0].Dispatches) != 1 || len(events[1].Dispatches) != 0 {
 		t.Fatal("historical stop replay targeted restarted authority", events)
