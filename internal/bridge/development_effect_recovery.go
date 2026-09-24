@@ -127,7 +127,7 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 			if effect.Status == studio.ToolEffectUnknown {
 				// An intent is also unknown while its executor is still running.
 				// Only the original executor or exact cleanup evidence can end it.
-				return nil
+				return a.releaseToolWriter(ctx, project, source, effect)
 			}
 			command := flow.ConfirmExecutionOperationCommand{Project: project, CommandID: source.Operation.ID + "-confirm", RunID: source.RunID, Operation: source.Operation, Receipt: effect.ReceiptDigest}
 			_, err = a.root.flow.ConfirmExecutionOperation(ctx, command)
@@ -147,4 +147,15 @@ func (a *agentRuntime) reconcileToolOperation(ctx context.Context, project flow.
 		}
 		cursor = effects[len(effects)-1].Dispatch
 	}
+}
+
+func (a *agentRuntime) releaseToolWriter(ctx context.Context, project flow.ProjectKey, source flow.PendingExecutionOperation, effect studio.ToolEffect) error {
+	if !effect.LocalWriterEnded {
+		return nil
+	}
+	owner, err := a.root.flow.ReadExecutionOperationSource(ctx, project, source.RunID, source.Operation.ID)
+	if err != nil {
+		return err
+	}
+	return a.root.flow.ReleaseExecutionOperationResources(ctx, flow.ReleaseExecutionOperationResourcesCommand{Request: owner.Request, CommandID: source.Operation.ID + "-local-release", OperationID: source.Operation.ID, Key: source.Operation.Key, Receipt: effect.ReceiptDigest})
 }

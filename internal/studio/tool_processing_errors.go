@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// A protected effect can be avoided by choosing a nonconflicting Tool. This
+// reports an admission denial, never completion of the original operation.
+var ErrToolResourceProtected = errors.New("Tool resource protected by an unresolved operation")
+
 type toolCallError struct {
 	Code    ToolProcessingCode
 	Message string
@@ -55,7 +59,7 @@ func toolWaitReasons(err error) []string {
 
 func (c ToolProcessingCode) Correctable() bool {
 	switch c {
-	case ToolCodeInvalidArgument, ToolCodeUnknownTool, ToolCodePermissionDenied, ToolCodeNotExecuted, ToolCodeMalformedBinding:
+	case ToolCodeInvalidArgument, ToolCodeUnknownTool, ToolCodePermissionDenied, ToolCodeNotExecuted, ToolCodeMalformedBinding, ToolCodeResourceProtected:
 		return true
 	default:
 		return false
@@ -70,6 +74,8 @@ func (c ToolProcessingCode) NextAction() string {
 		return "choose_admitted_tool"
 	case ToolCodeNotExecuted:
 		return "wait_for_cause_correction"
+	case ToolCodeResourceProtected:
+		return "observe_original_effect_or_choose_nonconflicting_tool"
 	case ToolCodeMalformedBinding:
 		return "resubmit_native_calls"
 	case ToolCodeCapabilityUnavailable, ToolCodeDefinitionConflict:
@@ -106,6 +112,9 @@ func capabilityUnavailableError(cause error) *toolCallError {
 func classifyToolError(err error) *toolCallError {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrToolResourceProtected) {
+		return &toolCallError{Code: ToolCodeResourceProtected, Message: ErrToolResourceProtected.Error(), cause: err}
 	}
 	var classified *toolCallError
 	if errors.As(err, &classified) {

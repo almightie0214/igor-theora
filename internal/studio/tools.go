@@ -41,15 +41,16 @@ type ToolCall struct {
 	Args                          []string
 }
 type ToolResult struct {
-	Run        AgentRunID
-	Invocation string
-	Call       string
-	Status     ToolStatus
-	Output     []byte
-	Digest     [32]byte
-	Size       int
-	Truncated  bool
-	Error      string
+	WriterEnded bool
+	Run         AgentRunID
+	Invocation  string
+	Call        string
+	Status      ToolStatus
+	Output      []byte
+	Digest      [32]byte
+	Size        int
+	Truncated   bool
+	Error       string
 }
 
 // DispatchTool checks the immutable Crew allowlist even for direct calls. Durable
@@ -145,6 +146,7 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 		source, err = s.executeFileTool(ctx, m, c)
 	}
 	source = fileToolResult(c, &r, source, err)
+	r.WriterEnded = true // The synchronous writer returned; partial effects remain unknown.
 	if !attempted {
 		r.Status = ToolFailed
 	} // This intent owner never entered the filesystem effect.

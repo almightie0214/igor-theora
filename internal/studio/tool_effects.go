@@ -12,6 +12,7 @@ import (
 // ToolEffect is a bounded, source-linked projection of a durable receipt, never
 // an instruction to repeat an operation. Unknown includes an intent without result.
 type ToolEffect struct {
+	LocalWriterEnded bool
 	// Dispatch is the Run-scoped journal cursor; ExecutorDispatch links process stdio.
 	Dispatch               string
 	ExecutorDispatch       string
@@ -166,6 +167,7 @@ func decodeToolEffect(r *ToolEffect, raw, digest []byte) error {
 		r.ExecutorDispatch = p.Dispatch
 		r.RequestDigest = p.RequestDigest
 		r.Status = p.Status
+		r.LocalWriterEnded = processWriterEnded(p)
 	} else {
 		var p ToolResult
 		if e := json.Unmarshal(raw, &p); e != nil {
@@ -176,6 +178,7 @@ func decodeToolEffect(r *ToolEffect, raw, digest []byte) error {
 		}
 		r.Invocation = p.Invocation
 		r.Status = p.Status
+		r.LocalWriterEnded = p.WriterEnded
 		copy(r.RequestDigest[:], digest)
 	}
 	if r.Status != ToolSucceeded && r.Status != ToolFailed && r.Status != ToolEffectUnknown {

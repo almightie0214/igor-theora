@@ -74,6 +74,10 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 	if err != nil {
 		return nil, 0, err
 	}
+	material.retryAfter, err = s.recoveryRetryAfter(ctx, material.retryAfter)
+	if err != nil {
+		return nil, 0, err
+	}
 	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
 	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
 		return withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, s.rt.root.flow.RenewLease, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
@@ -101,6 +105,21 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 		})
 	})
 	return batch, material.retryAfter, err
+}
+
+func (s *developmentSession) recoveryRetryAfter(ctx context.Context, delay time.Duration) (time.Duration, error) {
+	operations, err := s.rt.root.flow.PendingExecutionOperations(ctx, s.config.API.Project)
+	if err != nil {
+		return delay, err
+	}
+	publications, err := s.rt.root.flow.PendingIntegrationIntents(ctx, s.config.API.Project)
+	if err != nil {
+		return delay, err
+	}
+	if len(operations)+len(publications) != 0 && (delay == 0 || delay > time.Second) {
+		return time.Second, nil
+	}
+	return delay, nil
 }
 
 // Prepare only Flow's dependency-ready candidates. The digest is checked in the

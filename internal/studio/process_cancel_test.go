@@ -33,4 +33,17 @@ func TestProcessNativeTimeout(t *testing.T) {
 	if err != nil || again.Dispatch != r.Dispatch || again.PID != r.PID || again.StopReason != r.StopReason {
 		t.Fatalf("replay: %+v %v", again, err)
 	}
+	assertStoppedProcessReopens(t, s, c)
+}
+
+func assertStoppedProcessReopens(t *testing.T, s *Store, c processRequest) {
+	t.Helper()
+	reopened, err := OpenStore(t.Context(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, err := reopened.ToolEffects(t.Context(), c.Lane, c.Run, "", 10)
+	if err != nil || len(effects) != 1 || !effects[0].LocalWriterEnded || effects[0].Status != ToolEffectUnknown {
+		t.Fatal("local cleanup was confused with effect settlement", effects, err)
+	}
 }
