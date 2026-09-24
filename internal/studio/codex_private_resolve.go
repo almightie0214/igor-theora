@@ -180,6 +180,13 @@ func requirePrivateHistoryItem(history []InvocationContent, want InvocationConte
 }
 
 func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, call InvocationToolCall) (out InvocationContent, err error) {
+	consumed, err := s.consumedTool(ctx, run, call.Invocation, call.ID)
+	if err == nil {
+		return consumed.Content, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return out, err
+	}
 	result, err := s.toolReceiptByCall(ctx, run, ToolCall{ID: call.ID, Tool: call.Name, Invocation: call.Invocation})
 	if err != nil {
 		return out, err

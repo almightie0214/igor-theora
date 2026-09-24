@@ -155,7 +155,7 @@ func (e *AgentExecutor) observeInvocationTurn(ctx context.Context, c LoopCommand
 	}
 	p.checkpoint.Signal = "no_new_material"
 	for _, tool := range turn.calls {
-		result, err := e.store.toolReceiptByCall(ctx, c.Run, tool)
+		result, err := e.store.observedToolReceipt(ctx, c.Run, tool)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

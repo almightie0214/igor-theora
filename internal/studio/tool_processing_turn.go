@@ -8,9 +8,10 @@ import (
 )
 
 type resolvedCall struct {
-	planned plannedNativeCall
-	receipt ToolResult
-	has     bool
+	planned  plannedNativeCall
+	receipt  ToolResult
+	consumed *InvocationContent
+	has      bool
 }
 
 func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation string, inspection nativeTurnInspection, authority *ToolEffectAuthority, turn InvocationTurn) (InvocationTurn, error) {
@@ -47,6 +48,17 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 	for i := range calls {
 		calls[i].Call.Lane, calls[i].Call.Run = lane, run
 		resolved[i].planned = calls[i]
+		consumed, err := s.consumedTool(ctx, run, calls[i].Call.Invocation, calls[i].Call.ID)
+		if err == nil {
+			if err := validateConsumptionCall(consumed, calls[i].Call, dispatch); err != nil {
+				return turn, err
+			}
+			resolved[i].receipt, resolved[i].has, resolved[i].consumed = consumed.Original, true, &consumed.Content
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return turn, err
+		}
 		receipt, err := s.lookupToolReceipt(ctx, run, calls[i].Call)
 		if errors.Is(err, sql.ErrNoRows) {
 			pending = append(pending, i)
@@ -56,7 +68,12 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 			return turn, classifyToolError(err)
 		}
 		if receipt.Status == ToolEffectUnknown {
-			return turn, ErrConflict
+			consumed, err := s.consumeInterruptedTool(ctx, calls[i].Call, dispatch)
+			if err != nil {
+				return turn, err
+			}
+			receipt = consumed.Original
+			resolved[i].consumed = &consumed.Content
 		}
 		resolved[i].receipt, resolved[i].has = receipt, true
 	}
@@ -86,7 +103,12 @@ func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispat
 			return s.finishCallError(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, err, turn)
 		}
 		if result.Status == ToolEffectUnknown {
-			return turn, ErrConflict
+			consumed, err := s.consumeInterruptedTool(ctx, call, dispatch)
+			if err != nil {
+				return turn, err
+			}
+			result = consumed.Original
+			resolved[index].consumed = &consumed.Content
 		}
 		resolved[index].receipt, resolved[index].has = result, true
 	}
@@ -210,6 +232,10 @@ func appendResolvedResults(turn InvocationTurn, resolved []resolvedCall) (Invoca
 			continue
 		}
 		turn.calls = append(turn.calls, item.planned.Call)
+		if item.consumed != nil {
+			turn.Content = append(turn.Content, *item.consumed)
+			continue
+		}
 		if err := appendInvocationToolResult(&turn, item.planned.Call, item.receipt); err != nil {
 			return turn, err
 		}

@@ -82,6 +82,13 @@ func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContex
 		}
 		for _, effect := range v.Effects {
 			if effect.Status == ToolEffectUnknown {
+				_, err := toolConsumptionTx(ctx, tx, v.Run, effect.Invocation, effect.Call)
+				if err == nil {
+					continue
+				}
+				if !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
 				parkContext(v, string(EffectUnknown), "reconcile unresolved Tool effects before resume")
 				break
 			}
