@@ -63,8 +63,8 @@ type LocalAPI struct {
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
-	if !localOwnerIdentity(string(c.Project)) || !localOwnerIdentity(c.Principal) || !localOwnerIdentity(c.AuthorityRevision) {
-		return nil, "", errors.New("local API requires Project, principal and authority revision")
+	if err := validateLocalAPIConfig(c); err != nil {
+		return nil, "", err
 	}
 	// Detach pointer-valued budgets from the host's configuration.
 	bypass, port := c.LocalAuthBypass, c.ListenPort
@@ -91,6 +91,16 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	h.resourceRoutes(rt)
 	h.temporaryToolRoutes(rt)
 	return h, token, nil
+}
+
+func validateLocalAPIConfig(c LocalAPIConfig) error {
+	if !localOwnerIdentity(string(c.Project)) || !localOwnerIdentity(c.Principal) || !localOwnerIdentity(c.AuthorityRevision) {
+		return errors.New("local API requires Project, principal and authority revision")
+	}
+	if c.ListenPort < 0 || c.ListenPort > 65535 {
+		return errors.New("invalid loopback port")
+	}
+	return nil
 }
 
 // The shared session must satisfy Studio ProcessCaller/validKey as well as

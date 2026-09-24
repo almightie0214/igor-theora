@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -88,18 +90,41 @@ func TestSupervisedAPIPreReadyFailureReleasesRuntime(t *testing.T) {
 	}
 }
 
-func TestSupervisedAPIClassifiesTrustedProjectConfigurationFailure(t *testing.T) {
+func TestSupervisedAPIClassifiesTrustedAPIIdentityFailure(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
 	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{
-		Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
-		Development: &ProjectDevelopmentConfig{},
+		Project: "project", AuthorityRevision: "policy", LocalAuthBypass: true,
 	}
 	input, control := io.Pipe()
 	defer control.Close()
 	err := RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, io.Discard, nil)
 	if !errors.Is(err, ErrInvalidConfiguration) {
 		t.Fatalf("RunWithAPI() error = %v, want invalid configuration classification", err)
+	}
+	assertLeaseReleased(t, config)
+}
+
+func TestSupervisedAPIClassifiesMissingProjectRoleContracts(t *testing.T) {
+	_, candidate, _ := preparationFixture(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := resolvedTestConfig(t, t.TempDir())
+	config.ExecutionCapacity = 1
+	api := LocalAPIConfig{
+		Project: "project", Principal: "operator", AuthorityRevision: "policy", LocalAuthBypass: true,
+		Development: &ProjectDevelopmentConfig{
+			GitRepository: candidate.Workspace.GitRepository, WorktreeRoot: t.TempDir(), ScratchRoot: t.TempDir(),
+			IntegrationGitTarget: candidate.IntegrationGitTarget, GoExecutable: filepath.Clean(goPath),
+		},
+	}
+	input, control := io.Pipe()
+	defer control.Close()
+	err = RunWithAPI(context.Background(), config, api, newTestLogger(io.Discard), input, io.Discard, nil)
+	if !errors.Is(err, ErrInvalidConfiguration) {
+		t.Fatalf("RunWithAPI() error = %v, want missing Role contracts classified as invalid configuration", err)
 	}
 	assertLeaseReleased(t, config)
 }

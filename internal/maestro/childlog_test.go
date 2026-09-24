@@ -2,6 +2,7 @@ package maestro
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,17 @@ func TestDrainChildLogsPassesValidLineByteForByte(t *testing.T) {
 	}
 	if diagnostics.Len() != 0 {
 		t.Fatalf("unexpected diagnostic = %s", diagnostics.Bytes())
+	}
+}
+
+func TestDrainChildLogsRecordsConfigurationFailureReceipt(t *testing.T) {
+	child := &childRecord{pid: 42, spawnID: "0123456789abcdef0123456789abcdef"}
+	line := []byte(`{"time":"2026-01-01T00:00:00Z","level":"ERROR","component":"bridge","event":"bridge_configuration_failed","pid":42,"spawn_id":"0123456789abcdef0123456789abcdef","reason":"invalid_configuration"}` + "\n")
+	if err := drainChildLogs(bytes.NewReader(line), io.Discard, testLogger(io.Discard), child); err != nil {
+		t.Fatal(err)
+	}
+	if !child.configurationFailure {
+		t.Fatal("identity-validated configuration failure receipt was not recorded")
 	}
 }
 

@@ -24,26 +24,27 @@ const (
 )
 
 type childRecord struct {
-	command          *exec.Cmd
-	process          *os.Process
-	pid              int
-	spawnID          string
-	generation       uint64
-	stdin            io.WriteCloser
-	stdout           *os.File
-	stderr           *os.File
-	clock            monotonicClock
-	cancellation     *generationCancellation
-	started          time.Time
-	heartbeatMu      sync.Mutex
-	healthySince     time.Time
-	lastHeartbeat    time.Time
-	failureAt        time.Time
-	healthUpdated    chan struct{}
-	healthMonitoring bool
-	startupTimeout   time.Duration
-	heartbeatTimeout time.Duration
-	healthFailure    error
+	command              *exec.Cmd
+	process              *os.Process
+	pid                  int
+	spawnID              string
+	generation           uint64
+	stdin                io.WriteCloser
+	stdout               *os.File
+	stderr               *os.File
+	clock                monotonicClock
+	cancellation         *generationCancellation
+	started              time.Time
+	heartbeatMu          sync.Mutex
+	healthySince         time.Time
+	lastHeartbeat        time.Time
+	failureAt            time.Time
+	healthUpdated        chan struct{}
+	healthMonitoring     bool
+	startupTimeout       time.Duration
+	heartbeatTimeout     time.Duration
+	healthFailure        error
+	configurationFailure bool
 }
 
 func newSpawnID() (string, error) {

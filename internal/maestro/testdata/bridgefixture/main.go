@@ -82,6 +82,8 @@ func main() {
 	case "natural-nonzero":
 		_ = os.WriteFile(filepath.Join(dataDir, "natural-exit.ready"), []byte("ready"), 0o600)
 		os.Exit(7)
+	case "exit-two":
+		os.Exit(2)
 	case "unknown-field":
 		fmt.Fprintf(os.Stdout, `{"unexpected":true,"type":"ready","spawn_id":%s,"seq":0}`+"\n", strconv.Quote(spawnID))
 		hold()

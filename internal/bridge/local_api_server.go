@@ -47,8 +47,8 @@ func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 }
 
 func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig, development *DevelopmentSessionConfig) (*LocalAPIServer, string, error) {
-	if apiConfig.ListenPort < 0 || apiConfig.ListenPort > 65535 {
-		return nil, "", errors.New("invalid loopback port")
+	if err := validateLocalAPIConfig(apiConfig); err != nil {
+		return nil, "", err
 	}
 	rt, err := openRuntime(ctx, runtimeConfig)
 	if err != nil {
@@ -64,8 +64,8 @@ func startLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPI
 // serveLocalAPI borrows already-open owners. The caller chooses who closes the
 // runtime before any goroutine starts; the supervised lifecycle retains ownership.
 func serveLocalAPI(ctx context.Context, rt *bridgeRuntime, apiConfig LocalAPIConfig, development *DevelopmentSessionConfig, closeRuntime func() error) (*LocalAPIServer, string, error) {
-	if apiConfig.ListenPort < 0 || apiConfig.ListenPort > 65535 {
-		return nil, "", errors.New("invalid loopback port")
+	if err := validateLocalAPIConfig(apiConfig); err != nil {
+		return nil, "", err
 	}
 	if development != nil {
 		if err := configureDevelopmentRuntime(ctx, rt, *development); err != nil {

@@ -341,7 +341,8 @@ func settleKillFailure(child *childRecord, logger *slog.Logger, err error) error
 }
 
 func bridgeConfigurationExit(child *childRecord) bool {
-	return child != nil && child.command != nil && child.command.ProcessState != nil && child.command.ProcessState.ExitCode() == 2
+	return child != nil && child.configurationFailure && child.command != nil &&
+		child.command.ProcessState != nil && child.command.ProcessState.ExitCode() == 2
 }
 
 func logChildFailure(logger *slog.Logger, err error, operation, reason string) {

@@ -28,12 +28,16 @@ func drainChildLogs(reader io.Reader, sink io.Writer, logger *slog.Logger, child
 		if err != nil && !errors.Is(err, io.EOF) {
 			return fmt.Errorf("read bridge stderr: %w", err)
 		}
+		fields, reason := childLogFields(line, err, child)
 		if len(line) > maxLogLineSize {
 			logInvalidChildLine(logger, line, "oversized_line")
-		} else if reason := invalidChildLogReason(line, err, child); reason != "" {
+		} else if reason != "" {
 			logInvalidChildLine(logger, line, reason)
-		} else if _, writeErr := sink.Write(line); writeErr != nil {
-			return fmt.Errorf("pass through bridge stderr: %w", writeErr)
+		} else {
+			recordChildLog(fields, child)
+			if _, writeErr := sink.Write(line); writeErr != nil {
+				return fmt.Errorf("pass through bridge stderr: %w", writeErr)
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -50,33 +54,40 @@ func discardLogRemainder(reader *bufio.Reader) {
 	}
 }
 
-func invalidChildLogReason(line []byte, readErr error, child *childRecord) string {
+func childLogFields(line []byte, readErr error, child *childRecord) (map[string]json.RawMessage, string) {
 	if errors.Is(readErr, io.EOF) || !bytes.HasSuffix(line, []byte{'\n'}) {
-		return "unterminated_line"
+		return nil, "unterminated_line"
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(bytes.TrimSuffix(line, []byte{'\n'}), &fields); err != nil || fields == nil {
-		return "malformed_json"
+		return nil, "malformed_json"
 	}
 	for _, name := range []string{"time", "level", "component", "event", "pid", "spawn_id"} {
 		value, ok := fields[name]
 		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return "missing_required_field"
+			return nil, "missing_required_field"
 		}
 	}
 	for _, name := range []string{"time", "level", "component", "event", "spawn_id"} {
 		if !jsonString(fields[name]) {
-			return "invalid_required_field"
+			return nil, "invalid_required_field"
 		}
 	}
 	if !jsonStringEquals(fields["component"], "bridge") || !jsonStringEquals(fields["spawn_id"], child.spawnID) {
-		return "identity_mismatch"
+		return nil, "identity_mismatch"
 	}
 	var pid int
 	if err := json.Unmarshal(fields["pid"], &pid); err != nil || pid != child.pid {
-		return "identity_mismatch"
+		return nil, "identity_mismatch"
 	}
-	return ""
+	return fields, ""
+}
+
+func recordChildLog(fields map[string]json.RawMessage, child *childRecord) {
+	if jsonStringEquals(fields["event"], "bridge_configuration_failed") &&
+		jsonStringEquals(fields["reason"], "invalid_configuration") {
+		child.configurationFailure = true
+	}
 }
 
 func jsonString(encoded json.RawMessage) bool {
