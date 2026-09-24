@@ -17,11 +17,12 @@ export function createProgressView(model, identity) {
   const empty = text('p', '아직 작업 로그가 없습니다.'); viewport.append(empty); root.append(section, status, newer, viewport);
   const entries = new Map();
   let follow = saved.follow !== false, top = Number(saved.top) || 0;
-  let disposed = false, busy = false, restoring = true, frame = 0, writtenTop = 0, unread = 0, more = false;
+  let disposed = false, busy = false, restoring = true, frame = 0, writtenTop = 0, unread = Number(saved.unread) || 0, more = false;
+  let latest = Number(saved.latest) || 0, hasHistory = Number.isSafeInteger(saved.latest);
   const run = model.selected, agent = model.agentID;
   const ownsSelection = () => !disposed && model.selected === run && model.agentID === agent;
   const visible = () => ownsSelection() && root.isConnected && viewport.getClientRects().length > 0;
-  const persist = () => { if (!restoring) try { store.write({ follow, top }); } catch {} };
+  const persist = () => { if (!restoring) try { store.write({ follow, top, unread, latest }); } catch {} };
   const showActivity = () => {
     newer.hidden = !unread;
     newer.textContent = unread ? `새 기록 ${unread}건 · 최신으로 이동` : '';
@@ -82,6 +83,7 @@ export function createProgressView(model, identity) {
     const agent = model.agent;
     more = agent?.More || false;
     let activity = 0;
+    let nextLatest = latest;
     for (const event of agent?.Events || []) {
       const match = /^dispatch\/(.+)\/(intent|response|usage)$/.exec(event.Reference || '');
       if (!match && ['invocation', 'usage'].includes(event.Kind)) continue;
@@ -91,22 +93,24 @@ export function createProgressView(model, identity) {
       if (!entry) {
         const host = text('div');
         host.dataset.section = event.Section || '작업 로그';
-        entry = { host, agent: event.Run, speaker: event.Executor, dispatch: match?.[1], time: event.RecordedAt || '', signature: '' };
+        entry = { host, agent: event.Run, speaker: event.Executor, dispatch: match?.[1], time: event.RecordedAt || '', sequence: event.Sequence, signature: '' };
         entries.set(key, entry); viewport.append(host);
         fresh = true;
         if (!match) notice(host, eventLabel(event), false, { time: entry.time, speaker: 'Studio' });
       }
       const log = match && model.logs.get(logKey(event.Run, match[1]));
       const changed = log ? updateLog(entry, log) : false;
-      if (fresh || changed) activity++;
+      if ((fresh || changed) && (!hasHistory || event.Sequence > latest)) activity++;
+      nextLatest = Math.max(nextLatest, event.Sequence || 0);
     }
     if (model.pages) {
-      const ordered = [...entries.values()].sort((a, b) => a.time.localeCompare(b.time));
+      const ordered = [...entries.values()].sort((a, b) => a.time.localeCompare(b.time) || a.sequence - b.sequence || a.agent.localeCompare(b.agent));
       ordered.forEach((entry, index) => { if (viewport.children[index + 1] !== entry.host) viewport.insertBefore(entry.host, viewport.children[index + 1] || null); });
     }
     empty.hidden = entries.size > 0;
-    if (!restoring && !follow) unread += activity;
+    if (hasHistory && !follow) unread += activity;
     if (follow) unread = 0;
+    latest = nextLatest; hasHistory = true;
     showActivity();
     position();
   }

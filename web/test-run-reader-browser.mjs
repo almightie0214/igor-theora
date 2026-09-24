@@ -74,6 +74,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await evaluate('readerFail=false;readerDispose();document.querySelector("#app").replaceChildren();readerDispose=readerMount()');
   await wait('document.querySelectorAll(".progress-log .readable-output").length===126');
   assert.equal(await evaluate('document.querySelector("[data-run]").value'),'attempt:workflow-attempt:b2b2');
+  assert.match(await evaluate('document.querySelector("[data-new-records]").textContent'),/새 기록 1건/);
   await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
   const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});

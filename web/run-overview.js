@@ -19,7 +19,7 @@ export class RunOverview {
     });
     const events = pages.flatMap(page => page.Events.map(event => ({ ...event, Executor: page.Executor,
       Section: `${this.owner.label(runs.get(page.Manifest.NodeRun))} · ${stageLabel(runs.get(page.Manifest.NodeRun).Stage)} · 노드 재시도 ${runs.get(page.Manifest.NodeRun).Ordinal}` })));
-    events.sort((a, b) => (a.RecordedAt || '').localeCompare(b.RecordedAt || '') || a.Run.localeCompare(b.Run) || a.Sequence - b.Sequence);
+    events.sort((a, b) => (a.RecordedAt || '').localeCompare(b.RecordedAt || '') || a.Sequence - b.Sequence || a.Run.localeCompare(b.Run));
     return { Events: events, More: pages.some(page => page.More) };
   }
   async moreEvents() {

@@ -135,6 +135,26 @@ func TestFailureTrackingKeepsAlternatingSignaturesAndClearsOnSuccess(t *testing.
 	}
 }
 
+func TestCorrectedRecurrenceOutranksAnotherRepeatedFailure(t *testing.T) {
+	p := newProgressTracker(ProgressPolicy{Revision: "test", WindowSteps: 2}, "view")
+	r := LoopResult{}
+	a := ToolCall{Tool: "process.run", Executable: "node", Args: []string{"a.mjs"}}
+	b := ToolCall{Tool: "process.run", Executable: "node", Args: []string{"b.mjs"}}
+	p.observe(a, ToolResult{Status: ToolFailed, Output: []byte("failure a")})
+	p.advance(&r, "inv-1")
+	p.observe(a, ToolResult{Status: ToolFailed, Output: []byte("failure a")})
+	if got := p.advance(&r, "inv-2"); got.Action != "correct" {
+		t.Fatalf("missing correction for A: %+v", got)
+	}
+	p.observe(b, ToolResult{Status: ToolFailed, Output: []byte("failure b")})
+	p.advance(&r, "inv-3")
+	p.observe(b, ToolResult{Status: ToolFailed, Output: []byte("failure b")})
+	p.observe(a, ToolResult{Status: ToolFailed, Output: []byte("failure a")})
+	if got := p.advance(&r, "inv-4"); got.Action != "investigate" || !strings.Contains(got.FailureTarget, "a.mjs") {
+		t.Fatalf("uncorrected B masked corrected A: %+v", got)
+	}
+}
+
 func TestTruncatedFailuresDoNotFormStableSignature(t *testing.T) {
 	p := newProgressTracker(ProgressPolicy{Revision: "test", WindowSteps: 1}, "view")
 	r := LoopResult{}

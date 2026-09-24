@@ -143,7 +143,7 @@ func (p *progressTracker) observeFailure(target [32]byte, label string, result T
 	}
 	state := &c.FailureStates[index]
 	state.Repeats++
-	if c.WindowRepeated {
+	if c.WindowRepeated && (!state.Corrected || c.FailureCorrected) {
 		return
 	}
 	c.FailureTarget, c.FailureTargetDigest, c.FailureSignature = label, target, signature
