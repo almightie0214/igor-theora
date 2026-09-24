@@ -14,7 +14,7 @@ for (let profile = 0; profile < 2; profile++) {
     await wait('!document.querySelector("#role-implementer-Provider").disabled');
     const before = await evaluate('performance.timeOrigin');
     await command('Page.reload');
-    await wait(`performance.timeOrigin !== ${before} && document.querySelector('[data-project]')?.textContent === ${JSON.stringify(project)} && !document.querySelector('[data-refresh]').disabled`);
+    await wait(`performance.timeOrigin !== ${before} && document.querySelector('[data-project]')?.textContent === ${JSON.stringify(project)} && document.querySelector('[data-list-status]').textContent.includes('목표')`);
     await evaluate('document.querySelector("[data-open-connect]").click()');
     assert.equal(await evaluate('document.querySelector("[data-settings-panel=general]").hidden'), false);
     assert.equal(await evaluate('document.querySelector(".connection-panel").open'), false);

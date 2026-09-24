@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 async function testDetailVisibility(evaluate, command, wait) {
   // Several owner Goal projections put the chosen Task below the detail panel
@@ -11,7 +13,7 @@ async function testDetailVisibility(evaluate, command, wait) {
     };
     document.querySelector('#task-bearer').value = 'fixture';
     document.querySelector('[data-connect]').requestSubmit();`);
-  await wait('document.querySelectorAll(".task-graph-scroll").length === 4');
+  await wait('document.querySelectorAll(".task-graph-scroll").length === 1');
   for (const width of [320, 1440]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('[data-close-detail]').click();`);
@@ -40,7 +42,7 @@ async function testDetailVisibility(evaluate, command, wait) {
 }
 
 // Uses the same read-only transport fixture as the Task Graph browser tests.
-export async function testViewportBrowser(evaluate, command) {
+export async function testViewportBrowser(evaluate, command, scratch) {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(() => {
     document.querySelector('[data-close-detail]').click();
@@ -48,7 +50,7 @@ export async function testViewportBrowser(evaluate, command) {
       Tasks: Array.from({ length: 40 }, (_, i) => ({ ID: 't' + i, Key: 't' + i, Objective: 'Task ' + i, Graph: { Nodes: [] } })),
       Edges: Array.from({ length: 32 }, (_, i) => ({ From: 't' + i, To: 't' + (i + 8), Kind: 'requires_success' }))
     };
-    document.querySelector('[data-refresh]').click();
+    window.dispatchEvent(new Event('theora-owner-change'));
   })()`);
   const wait = async expression => {
     for (let i = 0; i < 100; i++) {
@@ -109,13 +111,9 @@ export async function testViewportBrowser(evaluate, command) {
   await click('[data-mode=graph]');
   assert.deepEqual(await position(), zoomed, 'list round trip restores pan and zoom');
   assert.equal(await evaluate('document.querySelector("[data-zoom-level]").textContent'), '125%');
-  await click('[data-refresh]');
-  await wait('!document.querySelector("[data-refresh]").disabled');
+  await evaluate('window.dispatchEvent(new Event("theora-owner-change"))');
+  await wait('document.querySelector("[data-list-status]").textContent.includes("목표")');
   assert.deepEqual(await position(), zoomed, 'owner refresh retains viewport');
-  await click('.goal-group summary');
-  await click('[data-mode=list]');
-  await click('[data-mode=graph]');
-  await click('.goal-group summary');
   await wait(`document.querySelector('.task-graph-scroll svg').style.transform === ${JSON.stringify(zoomed[0])}`);
   const wheelPoint = await evaluate(`(() => {const r=document.querySelector('.task-graph-scroll').getBoundingClientRect();return {x:r.x+r.width*.3,y:r.y+r.height*.4};})()`);
   const graphPoint = () => evaluate(`(() => {const v=document.querySelector('.task-graph-scroll'),svg=v.querySelector('svg'),p=svg.createSVGPoint(),r=v.getBoundingClientRect();p.x=${wheelPoint.x};p.y=${wheelPoint.y};const q=p.matrixTransform(svg.getScreenCTM().inverse());return [q.x,q.y];})()`);
@@ -134,13 +132,17 @@ export async function testViewportBrowser(evaluate, command) {
   await evaluate(`window.fullscreenRequests=0;document.querySelector('.app-shell').requestFullscreen=()=>{fullscreenRequests++;}`);
   await click('[data-graph-expand]');
   await wait('!document.querySelector(".graph-overlay").hidden');
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
   assert.equal(await evaluate('!!document.querySelector(".graph-overlay .task-graph-scroll")'), true);
   assert.equal(await evaluate('document.querySelector(".graph-overlay .sidebar")'), null, 'overlay contains only Graph presentation');
   assert.equal(await evaluate('[...document.querySelectorAll(".graph-overlay .graph-toolbar button")].filter(button=>button.getClientRects().length).length'), 4);
+  assert.equal(await evaluate(`(() => {const viewport=document.querySelector('.graph-overlay .task-graph-scroll').getBoundingClientRect(),canvas=document.querySelector('.graph-overlay .task-graph-scroll svg').getBoundingClientRect();return canvas.width<=viewport.width+1&&canvas.height<=viewport.height+1&&Math.abs((canvas.top+canvas.bottom-viewport.top-viewport.bottom)/2)<2;})()`), true, 'expanded Graph fits and centers in the available viewport');
+  const overlayShot = await command('Page.captureScreenshot', { captureBeyondViewport: false });
+  await writeFile(path.join(scratch, 'graph-overlay.png'), Buffer.from(overlayShot.data, 'base64'));
   for (const control of ['zoom-out', 'zoom-in', 'zoom-reset', 'zoom-fit']) await click(`.graph-overlay [data-${control}]`);
   const overlayState = await position();
   await evaluate(`graphBundle.Tasks[0].Objective += ' refreshed'`);
-  await click('[data-refresh]');
+  await evaluate('window.dispatchEvent(new Event("theora-owner-change"))');
   await wait('document.querySelector(".graph-overlay").textContent.includes("Task 0 refreshed")');
   assert.equal(await evaluate('document.querySelector(".graph-overlay").hidden'), false, 'owner refresh keeps the overlay open');
   assert.deepEqual(await position(), overlayState, 'owner refresh preserves overlay pan and zoom');

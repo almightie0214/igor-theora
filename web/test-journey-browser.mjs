@@ -16,7 +16,7 @@ export async function testJourneyBrowser({ evaluate, wait, command }) {
   await evaluate('document.querySelector("[data-policy-form]").requestSubmit()');
   await wait('document.querySelector("[data-settings-command]").textContent.includes("저장됨") && !document.querySelector("[data-policy-fields]").disabled');
   await shot('defaults');
-  await click('[data-page=work]'); await click('[data-new-goal]');
+  await click('[data-page=work]'); await click('[data-open-authoring]');
   await wait('document.querySelector("#goal-template").options.length > 0');
   await evaluate(`(() => {
     const input = (field, value) => { const el = document.querySelector('[data-field="'+field+'"]'); el.value=value; el.dispatchEvent(new Event('input')); };

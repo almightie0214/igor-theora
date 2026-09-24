@@ -55,7 +55,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-task-status=t]")?.title.includes("예산 소진")');
   const cases = [['budget','예산 소진','실행 설정'],['context','컨텍스트 한도 초과','모델·컨텍스트'],['auth','계정 인증 필요','계정 인증'],['laterauth','계정 인증 필요','계정 인증'],['preauth','계정 인증 필요','계정 인증'],['admission','실행 조건 확인 필요','실행 설정'],['gate','검증 수정 필요','개발 세션'],['integration','게시 결과 확인 필요','개발 세션'],['resource','자원 대기',null],['pause','사용자 일시정지','승인 범위'],['dependency','선행 대기',null]];
   for (const [scenario, expected, action] of cases) {
-    await evaluate(`statusScenario=${JSON.stringify(scenario)}; document.querySelector('[data-page=work]').click(); document.querySelector('[data-refresh]').click()`);
+    await evaluate(`statusScenario=${JSON.stringify(scenario)}; document.querySelector('[data-page=work]').click(); window.dispatchEvent(new Event('theora-owner-change'))`);
     await wait(`document.querySelector('[data-task-status=t]').title.includes(${JSON.stringify(expected)})`);
     const current = await evaluate('document.querySelector("[data-task-status=t]").title');
     if (scenario === 'budget') assert.doesNotMatch(current,/실패|컨텍스트/);
@@ -80,7 +80,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
     }
     await evaluate('document.querySelector("[data-page=work]").click(); document.querySelector("[data-mode=graph]").click()');
   }
-  await evaluate('statusOffline=true; document.querySelector("[data-refresh]").click()');
+  await evaluate('statusOffline=true; window.dispatchEvent(new Event("theora-owner-change"))');
   await wait('document.querySelector("[data-task-status=t]").title.includes("조회 실패")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task-status=t]").title'),/선행 대기/);
   assert.equal(await evaluate('statusCalls.every(r=>["/api/development/query","/api/flow/tasks/query","/api/flow/scope/query","/api/flow/control/query","/api/flow/scope/progress","/api/execution/query","/api/flow/runtime/query","/api/run/query","/api/run/agent/query","/api/run/logs/query","/api/studio/accounts/query","/api/studio/accounts/connections"].includes(r))'),true,JSON.stringify(await evaluate('statusCalls')));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { testViewportBrowser } from './test-viewport-browser.mjs';
 import { testGraphResize } from './test-graph-resize-browser.mjs';
 
-export async function testGraphBrowser(evaluate, command) {
+export async function testGraphBrowser(evaluate, command, scratch) {
   await evaluate(`(async () => {
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
@@ -47,7 +47,14 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector(".scope-bar")'), null, 'large scope panel is absent');
   await wait('document.querySelector("[data-task=b]").textContent.includes("예산 소진")');
   assert.doesNotMatch(await evaluate('document.querySelector("[data-task=b]").textContent'), /parked|실패/);
-  await evaluate('document.querySelector("[data-task=b] [data-task-detail]").click()');
+  await evaluate('document.querySelector("[data-zoom-fit]").click()');
+  const paddingHit = await evaluate(`(() => {const card=document.querySelector('[data-task=d]'),r=card.getBoundingClientRect(),points=[[r.right-5,r.bottom-5],[r.left+5,r.bottom-5],[r.right-5,r.top+5]];for(const [x,y] of points){const target=document.elementFromPoint(x,y);if(target?.closest('[data-task=d]')===card&&!target.closest('button, a, input, select, textarea'))return {x,y};}return null;})()`);
+  assert.ok(paddingHit, 'Graph fixture exposes real non-interactive card padding');
+  await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...paddingHit, button: 'left', clickCount: 1 });
+  await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...paddingHit, button: 'left', clickCount: 1 });
+  assert.equal(await evaluate('document.querySelector("[data-task=d]").dataset.selectedTask'), 'true', 'Graph node padding selects the Task');
+  assert.match(await evaluate('document.querySelector(".task-detail-title").textContent'), /Task d/);
+  await evaluate('document.querySelector("[data-task=b]").click()');
   assert.equal(await evaluate('document.querySelector("[data-task=b]").dataset.selectedTask'), 'true');
   assert.equal(await evaluate('document.querySelector("[data-task=a]").dataset.taskPredecessor'), 'true');
   assert.equal(await evaluate('document.querySelector("[data-task=c]").dataset.taskPredecessor'), 'false');
@@ -76,7 +83,7 @@ export async function testGraphBrowser(evaluate, command) {
       { From: 'b', To: 'c', Kind: 'requires_success' },
       { From: 'a', To: 'c', Kind: 'requires_success' }
     ] };
-    document.querySelector('[data-refresh]').click();`);
+    window.dispatchEvent(new Event('theora-owner-change'));`);
   await wait('document.querySelectorAll("foreignObject").length === 3');
   const routing = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('foreignObject')].map(n => n.getBBox());
@@ -97,7 +104,7 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(routing.distinct, true, 'A→C must have its own visible route');
   assert.ok(routing.arrowSeparation > 10, 'B→C and A→C arrowheads must be separated');
   await evaluate(`graphBundle.Tasks[1].Objective='긴 작업 제목 / very-long-unbroken-identity-'.repeat(16);
-    document.querySelector('[data-refresh]').click()`);
+    window.dispatchEvent(new Event('theora-owner-change'))`);
   await wait(`document.querySelector('[data-task=b] strong').textContent.length > 400`);
   await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
   assert.equal(await evaluate(`(() => {
@@ -108,7 +115,7 @@ export async function testGraphBrowser(evaluate, command) {
   assert.equal(await evaluate(`document.querySelector('[data-goals]').innerText.includes('requires_success')`), false);
   assert.match(await evaluate(`document.querySelector('[data-task=c]').textContent`), /선행 작업: 긴 작업 제목.*Task a/);
   await testGraphResize(evaluate, command);
-  await testViewportBrowser(evaluate, command);
+  await testViewportBrowser(evaluate, command, scratch);
   await evaluate('window.fetch = savedFetch');
   console.log('PASS: Task dependency Graph, endpoint-free navigation, details, resource reason/error, no execution, narrow layout');
 }

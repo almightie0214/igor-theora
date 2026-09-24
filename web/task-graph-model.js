@@ -2,6 +2,8 @@ import { ownerProjectionStatus, wakeDescription } from './projection-status.js';
 
 // Presentation relations only. Neither layout nor reachability grants admission.
 export const taskIdentity = (goal, task) => JSON.stringify([goal, task]);
+const taskOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const sortTasks = tasks => [...tasks].sort((a, b) => taskOrder.compare(a.Key || a.ID, b.Key || b.ID));
 
 export function predecessorTasks(bundle, task) {
   const result = new Set(), pending = [task];

@@ -40,6 +40,7 @@ export function mountGraphFullscreen(root) {
     overlay.hidden = false;
     app.inert = true;
     closeButton.focus({ preventScroll: true });
+    requestAnimationFrame(() => viewport?.querySelector('[data-zoom-fit]')?.click());
   }
 
   function replace(nextViewport, button) {

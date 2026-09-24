@@ -192,6 +192,9 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
     mountScope(actions, { kind: 'task', goal: goal.Bundle.ID, task: task.ID });
     const row = node.querySelector('.task-row-main');
     if (row) row.append(actions); else node.append(actions);
+    (row || node).addEventListener('click', event => {
+      if (!event.target.closest('button, a, input, select, textarea')) node.querySelector('[data-task-detail]').click();
+    });
     const value = status(goal, task.ID);
     node.dataset.state = value.state || 'unknown';
     node.querySelector('[data-state-icon]').innerHTML = icon(stateGlyphs[value.state] || 'info');

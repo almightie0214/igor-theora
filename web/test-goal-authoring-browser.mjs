@@ -18,12 +18,13 @@ export async function testGoalAuthoringBrowser(evaluate, command, scratch) {
     };
     const app = mountTasks(mountShell(document.querySelector('#app')));
     await app.connectLocal('author-project');
-    document.querySelector('[data-new-goal]').click();
+    document.querySelector('[data-open-authoring]').click();
   })()`);
   const wait = async expr => {
     for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await new Promise(r => setTimeout(r, 20)); }
     assert.fail(expr);
   };
+  await wait('document.querySelector("[data-authoring-body]").open && document.activeElement.id === "authoring-heading"');
   await wait('document.querySelector("#goal-template").options.length === 1');
   assert.match(await evaluate('document.querySelector(\'[data-field="Tasks.0.Content"]\').value'), /## 완료 조건/);
   await evaluate(`(() => {

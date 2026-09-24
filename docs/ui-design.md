@@ -32,7 +32,7 @@ Project / 업무 탐색
 
 목록과 Graph는 같은 Goal disclosure, 선택 Task와 owner projection을 사용한다. 보기 전환·검색·Task 열기·Goal 접기는 read-only이며 실행 preview나 승인을 요청하지 않는다. Task별 상세 탭과 로그 읽기 상태는 재진입할 때 복구한다. 좁은 viewport에서는 상세를 닫을 수 있는 반응형 영역으로 바꾸고 Goal·Task 탐색을 계속 제공한다.
 
-초기 보기는 모든 Goal을 펼친 Task Graph다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
+초기 Graph 보기는 복구한 Goal 하나, 복구값이 없으면 첫 Goal 하나만 펼친다. Sidebar Goal 목록과 Goal 선택기는 없고 목록/Graph 전환은 Goal disclosure와 Task 복구 상태를 보존한다. 상단에는 마지막 Flow 목록 snapshot의 현재 Project Goal, 전체 Task, `active` Task와 `succeeded` Task 수를 각각 표시한다. 진행 중 Task 수는 현재 provider 호출 수나 예약 수가 아니다. Flow 목록은 작업 화면이 활성인 동안 자동 갱신하며 조회 전에는 `—`, 갱신 실패 시에는 기존 snapshot 전체와 freshness 경고를 함께 유지한다. 카드·상세의 현재 lifecycle도 같은 목록 snapshot을 사용하고 execution projection의 중단·복구 근거는 현재 lifecycle과 분리한다.
 
 프로젝트 연결과 새 Goal 입력은 상단 버튼에서 펼친다. 연결 성공 후 양식은 접고 입력·pending 원본은 유지한다. Project와 각 Goal·Task의 compact 실행 control은 대상 곁에 둔다. 큰 실행 범위 바, endpoint checkbox·draft, 승인 evidence/resource 관리 panel과 장식용 점 배경은 작업 공간에 두지 않는다. Paper의 보라색 accent와 어두운 Slate/Midnight/Graphite를 포함한 테마는 같은 presentation token을 사용한다.
 
@@ -42,11 +42,11 @@ Project / 업무 탐색
 
 ## 3. 탐색과 대상별 실행
 
-사이드바 Goal 목록과 Goal 선택 dropdown은 두지 않는다. 작업 공간은 모든 Goal을 세로 disclosure로 표시하고 여러 Goal을 동시에 펼칠 수 있다. Goal summary는 목록 스크롤 중 상단에 고정되며 다음 Goal 구간에서 교체된다.
+사이드바 Goal 목록과 Goal 선택 dropdown은 두지 않는다. List와 Graph는 같은 full-width table, Goal row와 고정 header를 사용한다. Header는 `Goal N / Tasks N`으로 현재 owner projection의 전체 개수를 표시한다. List mode는 여러 Goal을 펼칠 수 있고 현재 보이는 Task가 속한 Goal row를 header 아래에 고정한다. Graph mode는 Goal 하나만 열어 table 안에 Graph row 하나와 toolbar 하나만 표시한다.
 
 Task 카드와 목록 행의 본문 버튼은 클릭/Enter/Space로 해당 Task 상세만 연다. Graph와 목록은 Task-to-Task dependency와 owner 상태를 표시하지만 endpoint checkbox와 다중 종료점 draft는 제공하지 않는다. Task를 선택하면 해당 Task는 강하게, 직접·간접 선행 Task와 연결 Edge는 연하게 강조한다. Goal 접기, 검색, 보기 전환, Task 선택과 상세 열기·닫기는 API mutation을 만들지 않는다.
 
-목록은 Task Key·제목, 현재 상태와 직접 선행 관계를 읽기 쉽게 표시한다. Graph는 동일 Task identity와 dependency Edge만 렌더링한다. 선택 Task는 목록/Graph에서 텍스트·테두리·`aria-current`로 구분하고, 내부 실행 단계는 compact 상태로만 보조 표시한다. 미조회 owner 상태를 완료로 추정하거나 resource 대기를 dependency Edge로 만들지 않는다.
+상단 toolbar는 새 목표 등록, 작업 검색, 목록/Graph 전환을 한 row에 둔다. `작업 흐름` 제목과 수동 새로고침 control은 표시하지 않고 owner polling과 owner-change event로 갱신한다. Table header, Goal row와 Task row는 서로 다른 배경과 border로 구분한다. Goal은 Task보다 큰 제목과 강한 배경의 상위 row이며, list mode는 각 Goal 아래 Task row를 들여쓴다. Task는 Key의 숫자를 자연수 순서로 정렬하고 Key·제목, 현재 상태와 직접 선행 관계를 표시한다. Goal row의 빈 영역은 disclosure를, Task row의 빈 영역은 Task 선택을 실행한다. Graph는 선택한 Goal 하나의 동일 Task identity와 dependency Edge만 table 안에 렌더링하며 node의 여백을 포함한 카드 전체가 선택 영역이다. 선택 Task는 목록/Graph에서 텍스트·테두리·`aria-current`로 구분하고, 내부 실행 단계는 compact 상태로만 보조 표시한다. 미조회 owner 상태를 완료로 추정하거나 resource 대기를 dependency Edge로 만들지 않는다.
 
 Project와 각 Goal·Task에는 그 대상을 위한 control이 있다. Goal·Task의 `실행`은 hover와 keyboard focus에서 표시한다. owner snapshot이 waiting/pending이면 다음의 기존 selection으로 `ScopeController.start()`를 호출한다.
 
@@ -88,9 +88,9 @@ Task 카드는 재제공 목업의 184px 너비·124px 기본 높이·12px 제�
 
 카드에는 작업 이름·짧은 owner 상태, 상세 열기와 hover/focus 실행 control을 표시한다. 원문 Task dependency는 연결선과 접근 가능한 설명으로 제공하며 내부 실행 단계나 resource 관계를 Graph Edge로 만들지 않는다. 선택·상태가 갱신되어 카드 높이가 바뀌면 연결선도 다시 계산하고 pan/zoom은 보존한다.
 
-Graph control은 축소, 확대, 100%, 전체 맞춤, 전체 화면 다섯 개만 제공한다. 데이터 새로고침은 별도 작업 공간 control이다. 화면 갱신, 상세 열기/닫기와 보기 전환 때 pan/zoom을 보존하고 사용자가 전체 맞춤을 요청한 때에만 전체 크기에 맞춘다.
+Graph control은 선택한 Goal의 Graph row 상단에 축소, 확대, 100%, 전체 맞춤, 전체 화면 다섯 개를 한 번만 제공한다. 화면 갱신, 상세 열기/닫기와 보기 전환 때 Goal별 pan/zoom을 보존한다.
 
-전체 화면은 native Fullscreen API를 호출하지 않고 선택한 Graph viewport DOM만 앱 내부 overlay로 옮긴다. Overlay에는 Graph, 네 viewport control과 닫기만 표시한다. 닫기 또는 `Esc`로 원래 Goal 구간에 돌려놓고 opener focus, Task 선택, 선행 강조와 pan/zoom을 보존한다. 열린 modal이 있으면 `Esc`는 modal을 먼저 닫는다.
+전체 화면은 native Fullscreen API를 호출하지 않고 선택한 Graph viewport DOM만 앱 내부 overlay로 옮긴다. 열 때 Graph를 가용 viewport에 맞추고 세로·가로 중앙에 배치한다. Overlay에는 Graph, 네 viewport control과 닫기만 표시한다. 닫기 또는 `Esc`로 원래 Goal row에 돌려놓고 opener focus, Task 선택, 선행 강조와 overlay에서 조정한 pan/zoom을 보존한다. 열린 modal이 있으면 `Esc`는 modal을 먼저 닫는다.
 
 ## 7. Task 상세와 로그
 
@@ -183,7 +183,7 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 
 ## 10. 작업 공간 acceptance
 
-1. 현재 Project의 모든 Goal을 workspace에서 접고 펼치며 Task를 선택해도 mutation 요청이 발생하지 않는다. Scroll 중 sticky Goal 제목이 현재 구간을 표시하고 mode·Task tab·읽기 위치를 복구한다.
+1. 현재 Project의 모든 Goal이 한 full-width table에 표시되고 `Goal N / Tasks N` header와 현재 Task의 Goal row가 스크롤 중 고정된다. List mode는 여러 Goal, Graph mode는 정확히 한 Goal만 펼치며 Task 선택은 mutation 요청을 만들지 않는다.
 2. Graph는 Task dependency만 표시하며 선택 Task와 모든 선행 Task를 다른 강도로 강조한다. Endpoint draft, 내부 stage node와 resource edge를 만들지 않고 320px에서도 Goal·Task control에 접근할 수 있다.
 3. Project·Goal·Task의 waiting 상태는 exact target `실행`만 제공한다. Goal과 마지막 Task는 같은 endpoint를 보내며 active 상태는 handler 없는 disabled `정지`·`긴급정지`만 제공한다.
 4. Start preview/approval은 owner selection, Graph/scope revision, digest와 receipt를 대조한다. replacement는 제외되는 미완료 Task를 두 번째 명시 확인하고, 응답 유실은 동일 command만 replay한다.
@@ -191,7 +191,7 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 6. 작업 로그가 owner chronology를 보존하고 speaker·role·stage·round로 연속 group을 만들며 Markdown, Tool action/target/result, 긴 출력과 오류를 안전하게 표시한다.
 7. 자동 갱신·늦은 과거 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. 좁은 화면은 indentation과 보조 열을 먼저 줄인다.
 8. 실행 evidence/resource/NodeRun/attempt/wake-resume panel이 일반 Task reader에 없고 owner 중단 안내만 남는다. 이 제거는 backend endpoint나 저장 자료의 삭제를 뜻하지 않는다.
-9. Graph는 내부 scrollbar 없이 drag와 pointer 기준 wheel zoom을 제공하고, 다섯 control 중 전체 화면은 Graph만 담는 앱 내부 overlay를 연다. Overlay 안에는 네 viewport control과 닫기만 남고 owner refresh와 닫기 왕복에서 선택·선행 강조·pan/zoom을 보존한다.
+9. Graph는 table 안의 한 row에서 내부 scrollbar 없이 drag와 pointer 기준 wheel zoom을 제공한다. 다섯 control 중 전체 화면은 Graph만 담는 앱 내부 overlay를 열고 자동 fit·중앙 정렬한다. Overlay 안에는 네 viewport control과 닫기만 남고 owner refresh와 닫기 왕복에서 선택·선행 강조·pan/zoom을 보존한다.
 
 UI fixture와 실제 backend acceptance를 구분한다. Focused browser/model assertion은 #379 회귀면을 검증하지만 전체 backend 실행이나 full suite 성공을 뜻하지 않는다. #380 정지 wiring, #394 실행 모델 변경, 과거 run 탐색, backend 자료 삭제, Full Design Room, sub-agent, 범용 Graph 편집기와 multi-project scheduler는 이번 변경의 완료 조건이 아니다.
 

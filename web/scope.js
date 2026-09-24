@@ -93,7 +93,9 @@ export function mountScope(shell) {
       render();
     },
     mount(root, value) {
-      root.addEventListener('click', event => event.stopPropagation());
+      root.addEventListener('click', event => {
+        if (event.target.closest('button, a, input, select, textarea')) event.stopPropagation();
+      });
       const item = { root, target: structuredClone(value) };
       mounted.add(item);
       renderControl(root, item.target, true);

@@ -26,6 +26,7 @@ export function mountGoalAuthoring(root, refreshed) {
     <button type="button" data-close-authoring>취소 · 초안 보관</button></dialog>`;
   root.prepend(panel);
   const find = s => panel.querySelector(s);
+  const opener = find('[data-open-authoring]');
   let model;
   let displayedDraft;
   const status = find('[data-authoring-status]');
@@ -142,13 +143,13 @@ export function mountGoalAuthoring(root, refreshed) {
     const input = find(`[data-field="${key}"]`); input.setAttribute('aria-describedby', `error-${key}`);
     input.addEventListener('input', () => { model.draft[key] = input.value; model.edit(); clearErrors(); renderState(); });
   }
-  find('[data-open-authoring]').addEventListener('click', async () => {
+  opener.addEventListener('click', async () => {
     find('[data-authoring-body]').hidden = false; find('[data-authoring-body]').showModal(); find('h2').focus();
     if (!model) { status.textContent = '프로젝트를 먼저 연결하세요.'; find('[data-draft-fields]').disabled = true; return; }
     render(); if (!model.templates.length) await model.load();
   });
   find('[data-authoring-body]').addEventListener('cancel', () => { find('[data-authoring-body]').hidden = true; });
-  find('[data-close-authoring]').addEventListener('click', () => { find('[data-authoring-body]').close(); find('[data-authoring-body]').hidden = true; find('[data-open-authoring]').focus(); });
+  find('[data-close-authoring]').addEventListener('click', () => { find('[data-authoring-body]').close(); find('[data-authoring-body]').hidden = true; opener.focus(); });
   find('[data-add-task]').addEventListener('click', () => {
     if (!model || model.locked) return;
     model.draft.Tasks.push(model.newTask()); model.edit(); renderTasks(); renderState();
@@ -165,7 +166,7 @@ export function mountGoalAuthoring(root, refreshed) {
   find('[data-reconcile-goal]').addEventListener('click', () => model.publish());
   find('[data-reload-templates]').addEventListener('click', () => model?.load());
   find('[data-new-goal]').addEventListener('click', () => model.newDraft());
-  return { connect(project, api) {
+  return { opener, connect(project, api) {
     if (!model) model = new GoalAuthoring(project, api, render, refreshed);
     if (!find('[data-authoring-body]').hidden) { render(); if (!model.templates.length) void model.load(); }
   } };

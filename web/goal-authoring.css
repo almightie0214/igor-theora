@@ -1,4 +1,4 @@
-.goal-authoring { padding: 12px 18px; border-bottom: 1px solid var(--line, #ddd); }
+.goal-authoring { padding: 0; border: 0; }
 .goal-authoring [data-authoring-body] { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; overflow: auto; margin: auto; padding: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
 .goal-authoring dialog::backdrop { background: #18213b66; }
 .goal-authoring fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
@@ -15,4 +15,4 @@
 .goal-authoring [data-review-content] p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .goal-authoring button { margin: 4px 4px 4px 0; }
 .goal-authoring [data-authoring-review] { padding: 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
-@media (max-width: 520px) { .goal-authoring { padding: 10px; } .goal-authoring .authoring-task { padding: 10px; } }
+@media (max-width: 520px) { .goal-authoring .authoring-task { padding: 10px; } }

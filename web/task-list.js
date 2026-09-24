@@ -1,4 +1,4 @@
-import { taskIdentity } from './task-graph-model.js';
+import { lifecycleLabel, sortTasks, taskIdentity } from './task-graph-model.js';
 import { icon } from './lucide.js';
 
 const element = (tag, text, className) => {
@@ -10,7 +10,7 @@ const element = (tag, text, className) => {
 let expansionID = 0;
 
 // Page-session disclosure state is independent of filtering and graph selection.
-export function taskListView(graph) {
+export function taskListView(graph, mountScope = () => {}) {
   const expanded = new Set();
 
   function row(goal, task) {
@@ -59,6 +59,45 @@ export function taskListView(graph) {
     return item;
   }
 
+  function group(goal, tasks, state) {
+    const graphMode = state.mode === 'graph';
+    const section = element('details', undefined, 'goal-table-group');
+    section.dataset.goal = goal.Bundle.ID;
+    section.open = graphMode ? state.graphGoal === goal.Bundle.ID : !state.collapsed.has(goal.Bundle.ID);
+    const heading = element('summary', undefined, 'goal-table-row');
+    const glyph = element('span', undefined, 'goal-row-glyph'); glyph.innerHTML = icon('chevron-right');
+    const title = element('strong', goal.Bundle.Objective, 'goal-title');
+    const meta = element('span', `${graphMode ? `${lifecycleLabel(goal.State)} · ` : ''}Task ${tasks.length}/${goal.Bundle.Tasks.length}`, 'goal-meta');
+    const actions = element('span', undefined, 'goal-start-control');
+    const finalTask = goal.Bundle.Tasks.at(-1);
+    if (finalTask) mountScope(actions, { kind: 'goal', goal: goal.Bundle.ID, task: finalTask.ID });
+    heading.append(glyph, title, meta, actions);
+    section.append(heading);
+    if (graphMode) {
+      heading.addEventListener('click', event => {
+        if (event.target.closest('button, a, input, select, textarea')) return;
+        event.preventDefault();
+        if (!section.open) state.onGoal(goal.Bundle.ID, true);
+      });
+      if (section.open) {
+        const graphRow = element('div', undefined, 'goal-graph-row');
+        graphRow.append(graph.graph(goal, tasks));
+        section.append(graphRow);
+      }
+    } else {
+      const list = element('ul', undefined, 'goal-task-rows');
+      list.setAttribute('aria-label', `${goal.Bundle.Objective} Task 목록`);
+      list.append(...sortTasks(tasks).map(task => row(goal, task)));
+      section.addEventListener('toggle', () => {
+        if (!section.isConnected) return;
+        if (section.open) state.collapsed.delete(goal.Bundle.ID); else state.collapsed.add(goal.Bundle.ID);
+        state.onGoal(goal.Bundle.ID, section.open);
+      });
+      section.append(list);
+    }
+    return section;
+  }
+
   function expansion(task) {
     const panel = element('div', undefined, 'task-row-expansion');
     const flow = element('div', undefined, 'task-mini-flow');
@@ -74,14 +113,9 @@ export function taskListView(graph) {
   }
 
   return {
-    render(goal, tasks) {
+    render(groups, state) {
       const table = element('div', undefined, 'task-list-table');
-      const columns = element('div', undefined, 'task-list-columns');
-      columns.setAttribute('aria-hidden', 'true');
-      for (const text of ['Task', '현재 상태', '선행', '실행', '']) columns.append(element('span', text));
-      const list = element('ul'); list.setAttribute('aria-label', `${goal.Bundle.Objective} Task 목록`);
-      list.append(...tasks.map(task => row(goal, task)));
-      table.append(columns, list);
+      table.append(...groups.map(({ goal, tasks }) => group(goal, tasks, state)));
       return table;
     },
   };

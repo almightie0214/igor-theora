@@ -30,7 +30,7 @@ import { testPanelsBrowser } from './test-panels-browser.mjs';
 // go to the caller's task scratch directory, never into the source tree.
 assert.ok(process.env.BROWSER_PATH, 'Set BROWSER_PATH to Chromium/Edge');
 assert.ok(process.env.TASK_TMP, 'Set TASK_TMP to relay paths.tmp');
-const sliceFlags = ['SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
+const sliceFlags = ['SHELL_BOOTSTRAP_ONLY','LOG_PRESENTATION_ONLY','LOG_LAYOUT_ONLY','TASK_LIST_ONLY','GRAPH_ONLY','WORKSPACE_ONLY','GOAL_AUTHORING_ONLY','SCOPE_UX_ONLY','RUN_READER_ONLY','RUN_DETAIL_ONLY','RUN_UI_ONLY','EXECUTION_UX_ONLY','GRAPH_VISUAL_ONLY'].filter(name => process.env[name]);
 assert.ok(sliceFlags.length <= 1, `Set only one focused browser selector: ${sliceFlags.join(', ')}`);
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
@@ -113,15 +113,25 @@ try {
     await testPanelsBrowser(evaluate, command, scratch);
     await testLogLayoutBrowser(evaluate, command, scratch);
     assert.deepEqual(errors,[]);
+  } else if (process.env.TASK_LIST_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testTaskBrowser(evaluate, command);
+    assert.deepEqual(errors, []);
   } else if (process.env.GRAPH_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
-    await testGraphBrowser(evaluate, command);
+    await testGraphBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.WORKSPACE_ONLY) {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testWorkspaceBrowser(evaluate, command, scratch);
+    assert.deepEqual(errors, []);
+  } else if (process.env.GOAL_AUTHORING_ONLY) {
+    await command('Page.navigate', { url: origin });
+    for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    await testGoalAuthoringBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.SCOPE_UX_ONLY) {
     await command('Page.navigate', { url: origin });
@@ -253,7 +263,7 @@ try {
   await testTaskBrowser(evaluate, command);
 
   await evaluate('sessionStorage.clear()');
-  await testGraphBrowser(evaluate, command);
+  await testGraphBrowser(evaluate, command, scratch);
   await evaluate('sessionStorage.clear()');
   await testScopeBrowser(evaluate, command);
   await evaluate('sessionStorage.clear()');

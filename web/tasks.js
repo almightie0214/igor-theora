@@ -1,5 +1,4 @@
 import { recoveryStore, commandStatus } from './recovery-store.js';
-import { lifecycleLabel } from './task-graph-model.js';
 import { readDisplayPreferences, saveDisplayPreferences } from './display-preferences.js';
 import { icon } from './lucide.js';
 import { mountActivity } from './activity-view.js';
@@ -35,11 +34,10 @@ export function mountTasks(shell) {
       <button type="button" data-validate>Draft 검증</button><button type="submit" data-submit disabled class="primary">Flow에 등록</button><p id="draft-validation" role="status"></p>
     </form></details>
     <div class="command-status" role="status" aria-live="polite" hidden><p data-command>등록 command 없음</p><button type="button" data-retry hidden>등록 결과 다시 확인</button></div>
-    <div class="boardtools"><h2>${icon("workflow")}작업 흐름</h2><div class="task-search">${icon("search")}<label class="sr-only" for="task-search">목표·작업 검색</label><input id="task-search" type="search" placeholder="작업 검색"></div>
-      <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div>
-      <button type="button" class="iconbutton" data-refresh disabled aria-label="목록 새로고침" title="새로고침">${icon("refresh-cw")}</button>
+    <div class="boardtools"><div class="task-search">${icon("search")}<label class="sr-only" for="task-search">목표·작업 검색</label><input id="task-search" type="search" placeholder="작업 검색"></div>
+      <div class="view-toggle" role="group" aria-label="작업 보기"><button type="button" data-mode="list" aria-pressed="false">${icon("list")}목록</button><button type="button" data-mode="graph" aria-pressed="true">${icon("workflow")}그래프</button></div><span class="sr-only" data-list-status role="status">목록 조회 전</span>
     </div>
-    <p class="list-status-row" data-list-status role="status">목록 조회 전</p>
+    <div class="task-list-columns" data-table-header aria-hidden="true"><span data-table-count>Goal 0 / Tasks 0</span><span>현재 상태</span><span>선행</span><span>실행</span><span></span></div>
     <div data-goals></div>`;
   const find = selector => root.querySelector(selector);
   find('[data-technical-import]').addEventListener('click', () => {
@@ -49,7 +47,7 @@ export function mountTasks(shell) {
   });
   const collapsed = new Set();
   const listPositions = new Map();
-  let model, recovery;
+  let model, recovery, graphGoal = '';
   const locationStore = recoveryStore('location', 'tab');
   try { find('#task-project').value = locationStore.read()?.project || ''; } catch {}
   let snapshot;
@@ -65,6 +63,9 @@ export function mountTasks(shell) {
   const rotation = mountRotationSettings(shell);
   const activity = mountActivity(shell, refreshWorkspace);
   const authoring = mountGoalAuthoring(root, () => model.refresh());
+  authoring.opener.className = 'primary';
+  authoring.opener.innerHTML = `${icon('plus')}새 목표 등록`;
+  find('.boardtools').prepend(authoring.opener);
   let currentPage = 'work';
   shell.onViewChange((page, section) => {
     currentPage = page;
@@ -84,7 +85,7 @@ export function mountTasks(shell) {
     return model.freshness;
   }
   window.addEventListener('theora-owner-change', refreshWorkspace);
-  const taskList = taskListView(graph);
+  const taskList = taskListView(graph, (host, target) => scope.mount(host, target));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     saveDisplayPreferences({ mode });
@@ -93,56 +94,47 @@ export function mountTasks(shell) {
   });
   function savePosition() {
     if (!recovery) return;
-    try { recovery.write({ search:find('#task-search').value, collapsed:[...collapsed], raw:find('#task-draft').value }); }
+    try { recovery.write({ search:find('#task-search').value, collapsed:[...collapsed], graphGoal, raw:find('#task-draft').value }); }
     catch { find('[data-connect-status]').textContent = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
   }
   function renderList() {
-    savePosition();
     const container = find('[data-goals]');
+    const renderedMode = container.dataset.mode;
     if (container.dataset.mode) listPositions.set(container.dataset.mode, container.scrollTop);
     container.dataset.mode = mode;
     const focused = document.activeElement;
     const focusedRow = focused?.closest('.task-row');
+    const focusedGoal = focused?.closest('[data-goal]')?.dataset.goal;
     const focusIdentity = focusedRow?.dataset.identity;
     const focusIndex = focusedRow ? [...focusedRow.querySelectorAll('button, input')].indexOf(focused) : -1;
     const scrollTop = listPositions.get(mode) || 0;
     // Native details.toggle is queued; capture current DOM state before a search
     // can replace it, and ignore late events from detached groups.
-    for (const group of container.querySelectorAll('.goal-group')) {
+    for (const group of renderedMode === 'list' ? container.querySelectorAll('.goal-table-group') : []) {
       if (group.open) collapsed.delete(group.dataset.goal);
       else collapsed.add(group.dataset.goal);
     }
+    savePosition();
     graph.beforeRender();
     container.replaceChildren();
     if (!model?.snapshot) return;
     const query = find('#task-search').value.trim().toLocaleLowerCase();
     const matches = item => [item.ID, item.Key, item.Objective].some(value => value.toLocaleLowerCase().includes(query));
-    let count = 0;
+    const groups = [];
     for (const goal of model.snapshot.Goals) {
       const b = goal.Bundle;
       const tasks = matches(b) ? b.Tasks : b.Tasks.filter(matches);
       if (!matches(b) && !tasks.length) continue;
-      count++;
-      const group = document.createElement('details');
-      group.className = mode === 'list' ? 'goal-group goal-list-group' : 'goal-group';
-      group.dataset.goal = b.ID;
-      group.open = !collapsed.has(b.ID);
-      group.addEventListener('toggle', () => {
-        if (!group.isConnected) return;
-        if (group.open) collapsed.delete(b.ID); else collapsed.add(b.ID); savePosition();
-      });
-      const summary = document.createElement('summary');
-      const title = document.createElement('span'); title.className = 'goal-title'; title.textContent = b.Objective;
-      const meta = document.createElement('span'); meta.className = 'goal-meta'; meta.textContent = mode === 'list' ? `${tasks.length}` : `${lifecycleLabel(goal.State)} · 작업 ${tasks.length}/${b.Tasks.length}개`;
-      if (mode === 'list') meta.setAttribute('aria-label', `${tasks.length}/${b.Tasks.length} Task`);
-      const actions = document.createElement('span'); actions.className = 'goal-start-control';
-      const finalTask = b.Tasks.at(-1);
-      if (finalTask) scope.mount(actions, { kind: 'goal', goal: b.ID, task: finalTask.ID });
-      summary.append(title, meta, actions);
-      group.append(summary);
-      group.append(mode === 'graph' ? graph.graph(goal, tasks) : taskList.render(goal, tasks));
-      container.append(group);
+      groups.push({ goal, tasks });
     }
+    if (mode === 'graph' && !groups.some(({ goal }) => goal.Bundle.ID === graphGoal)) graphGoal = groups[0]?.goal.Bundle.ID || '';
+    if (groups.length) container.append(taskList.render(groups, {
+      mode, collapsed, graphGoal,
+      onGoal(goal, open) {
+        if (mode === 'graph' && open && graphGoal !== goal) { graphGoal = goal; savePosition(); renderList(); }
+        else savePosition();
+      },
+    }));
     scope.render();
     graph.updateSelection();
     graph.afterRender();
@@ -150,8 +142,9 @@ export function mountTasks(shell) {
       const row = [...container.querySelectorAll('.task-row')].find(row => row.dataset.identity === focusIdentity);
       row?.querySelectorAll('button, input')[focusIndex]?.focus({ preventScroll: true });
     }
+    else if (focusedGoal) container.querySelector(`[data-goal="${CSS.escape(focusedGoal)}"] > summary`)?.focus({ preventScroll: true });
     container.scrollTop = scrollTop;
-    if (!count) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '등록된 목표와 작업이 없습니다.';
+    if (!groups.length) container.textContent = model.snapshot.Goals.length ? '검색 결과가 없습니다. 필터를 지우면 전체 목록을 볼 수 있습니다.' : '등록된 목표와 작업이 없습니다.';
   }
   function render() {
     if (!model) return;
@@ -161,7 +154,6 @@ export function mountTasks(shell) {
     shell.setFreshness(model.freshness, model.freshness === 'current' ? '' : '목록을 불러오는 중이거나 갱신하지 못했습니다. 연결 상태를 확인하고 새로고침하세요.');
     find('[data-submit]').disabled = model.busy || model.refreshing || model.command.state === 'pending';
     find('#task-draft').readOnly = model.command.state === 'pending';
-    find('[data-refresh]').disabled = model.refreshing;
     find('[data-retry]').hidden = !model.command.retryable;
     find('[data-retry]').disabled = model.busy;
     const c = model.command;
@@ -169,6 +161,7 @@ export function mountTasks(shell) {
     const labels = { idle: '', pending: '등록 결과를 확인하지 못했습니다. 결과 다시 확인을 누르세요.', accepted: '등록했습니다.', rejected: '등록하지 못했습니다. 입력 내용과 권한을 확인하세요.' };
     find('[data-command]').textContent = commandStatus(model);
     find('[data-list-status]').textContent = { disconnected: '목록 조회 전', loading: '목록 조회 중', stale: '이전 목록 · 갱신 필요', error: '목록 조회 실패 · 인증을 확인하고 다시 조회하세요.', current: `목표 ${model.snapshot?.Goals.length ?? 0}개` }[model.freshness];
+    find('[data-table-count]').textContent = `Goal ${model.snapshot?.Goals.length ?? 0} / Tasks ${model.snapshot?.Goals.reduce((sum, goal) => sum + goal.Bundle.Tasks.length, 0) ?? 0}`;
     scope.snapshot(model.snapshot, model.freshness);
     if (snapshot !== model.snapshot) {
       snapshot = model.snapshot;
@@ -188,7 +181,7 @@ export function mountTasks(shell) {
     api = createAPI(bearer);
     if (!model) {
       recovery = recoveryStore('workspace', project);
-      try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
+      try { const saved = recovery.read(); if (saved) { find('#task-search').value = saved.search || ''; find('#task-draft').value = saved.raw || ''; graphGoal = saved.graphGoal || ''; for (const id of saved.collapsed ?? []) collapsed.add(id); } locationStore.write({ project }); } catch { find('[data-connect-status]').textContent = '저장한 초안을 읽지 못했습니다.'; }
       graph.restore(project);
     }
     if (!model) model = new TaskController(project, (route, body) => api(route, body), render);
@@ -228,7 +221,6 @@ export function mountTasks(shell) {
   });
   find('#task-draft').addEventListener('input', savePosition);
   find('[data-retry]').addEventListener('click', () => model.retry());
-  find('[data-refresh]').addEventListener('click', refreshWorkspace);
   find('#task-search').addEventListener('input', renderList);
   const polling = setInterval(() => {
     if (!root.isConnected) { clearInterval(polling); return; }
