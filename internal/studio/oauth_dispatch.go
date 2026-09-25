@@ -101,7 +101,7 @@ func (e *CodexExecutor) dispatchIntent(ctx context.Context, c CodexDispatchComma
 		}
 		return out, err
 	}
-	decoded, status, receiveErr := e.transport.execute(ctx, c.Request, wire.Body, string(access), workspace)
+	decoded, status, receiveErr := e.transport.execute(ctx, c.Request, wire.Body, string(access), workspace, nil)
 	clear(access)
 	out.Status = status
 	// A fresh detached persistence window starts after network I/O.

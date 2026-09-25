@@ -16,10 +16,13 @@ func TestCodexNativeToolNamePolicyWireAndDecode(t *testing.T) {
 		t.Fatal("invalid native name on wire")
 	}
 	var p CodexSSEParser
+	if err = p.Start(r, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err = p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace.read", "workspace_read"))); err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Finish(r)
+	out, err := p.Finish()
 	if err != nil || out.Result.Content[1].Call.Name != "workspace.read" {
 		t.Fatal("canonical authority not restored", err)
 	}
@@ -48,10 +51,13 @@ func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
 	r := codecRequest()
 	for _, name := range []string{"workspace_read", "workspace.read", "other"} {
 		var p CodexSSEParser
+		if err := p.Start(r, nil); err != nil {
+			t.Fatal(err)
+		}
 		if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace_read", name))); err != nil {
 			t.Fatal(err)
 		}
-		out, err := p.Finish(r)
+		out, err := p.Finish()
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -82,10 +88,13 @@ func TestCodexNativeToolNamesRejectCollisionAndUnknown(t *testing.T) {
 func TestCodexNativeNameResultMappingRejectsContradiction(t *testing.T) {
 	r := codecRequest()
 	var p CodexSSEParser
+	if err := p.Start(r, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.Feed([]byte(strings.ReplaceAll(codecStream(), "workspace.read", "workspace_read"))); err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Finish(r)
+	out, err := p.Finish()
 	if err != nil {
 		t.Fatal(err)
 	}

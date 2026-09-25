@@ -116,7 +116,7 @@ func (p *CodexSSEParser) observeBytes(chunk []byte) {
 }
 
 func (p *CodexSSEParser) failureAt(phase string, raw []byte, err error) error {
-	p.failure = codexStreamFailure(phase, len(p.frames), raw, err)
+	p.failure = codexStreamFailure(phase, p.frameCount, raw, err)
 	return err
 }
 
@@ -126,7 +126,7 @@ func (p *CodexSSEParser) diagnose(out CodexDecodedInvocation, phase string, err 
 		d = p.failure
 	}
 	if d == nil {
-		d = codexStreamFailure(phase, len(p.frames), nil, err)
+		d = codexStreamFailure(phase, p.frameCount, nil, err)
 	}
 	detached := *d
 	d = &detached
