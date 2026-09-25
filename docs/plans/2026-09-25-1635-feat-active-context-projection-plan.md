@@ -260,7 +260,7 @@ stateDiagram-v2
 
 | Scope | Command | Done signal |
 | --- | --- | --- |
-| Projection, active work and source reopen | `go test ./internal/studio -run 'Test(ActiveInvocationProjection|ActiveWorkProjection|ActiveHistoryAppendStable|DynamicContextDoesNotAccumulate|InvocationProjectionSourceReopen|InvocationProjectionPreservesUnresolved|ToolResultTextPreservesExactBytes)$' -count=1` | bounded H append, D replacement, digest, exact-open와 unresolved group tests pass |
+| Projection, active work and source reopen | `go test ./internal/studio -run 'Test(ActiveInvocationProjection|ActiveWorkProjection|ActiveHistoryAppendStable|DynamicContextDoesNotAccumulate|ToolSourceReopensFileAndProcessEvidence|InvocationProjectionPreservesUnresolved|ToolResultTextPreservesExactBytes)$' -count=1` | bounded H append, D replacement, digest, exact-open와 unresolved group tests pass |
 | Loop, private continuation and recovery | `go test ./internal/studio -run 'Test(CodexPrivateProjectionBinding|CodexAgentLoopUsesExactProtectedRequest|CodexPrivatePolicyActorToolToFinal|ContextRebaseAfterHistoryReplay)$' -count=1` | multi-turn, private replay, crash/reopen tests pass |
 | Existing adjacent regressions | `go test ./internal/studio -run 'Test(InvocationTurnConsumesNativeToolResult|FlowInputProtectedUserWireOnResume|EncodedContextCountsSchemaEscapingAndPrivate)$' -count=1` | current invocation, protected input and encoding behavior remains valid |
 | Production pipeline fixture | `go test ./internal/bridge -run 'TestProductionNodeRunCompactPrivateTerminal$' -tags theora_fixture -count=1` | minimum official NodeRun path completes with bounded context |

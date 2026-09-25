@@ -222,19 +222,38 @@ func TestActiveHistoryAppendStable(t *testing.T) {
 
 func TestDynamicContextDoesNotAccumulate(t *testing.T) {
 	r := invocationFixture()
+	r.Scope.Provider, r.Scope.Protocol = "openai", CodexProtocol
+	r.CapabilityRevision, r.Effort = CodexProtocol, "medium"
 	stable := append([]InvocationContent(nil), r.Content...)
+	var previous CodexEncodedInvocation
 	for _, decision := range []string{"current-one", "current-two", "current-three"} {
 		work := ActiveWork{State: ActiveWorkUpdate{Decisions: []string{decision}}}
 		work.Digest, _ = activeWorkDigest(work.State)
 		if err := protectActiveWork(&r, &work); err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Content) != len(stable)+1 || !reflect.DeepEqual(r.Content[1:], stable) {
+		if len(r.Content) != len(stable)+1 || !reflect.DeepEqual(r.Content[:len(stable)], stable) {
 			t.Fatal("P/B/H changed while per-invocation D was replaced")
 		}
 		want, err := activeWorkContext(&work)
-		if err != nil || !reflect.DeepEqual(r.Content[0], want) {
+		if err != nil || !reflect.DeepEqual(r.Content[len(r.Content)-1], want) {
 			t.Fatal("D did not contain exactly the current ActiveWork", err)
 		}
+		wire, err := EncodeCodexInvocation(r, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if previous.Body != nil {
+			assertDynamicEnvelopeSuffix(t, previous.Body, wire.Body)
+		}
+		previous = wire
+	}
+}
+
+func assertDynamicEnvelopeSuffix(t *testing.T, before, after []byte) {
+	t.Helper()
+	left, right := bytes.Index(before, []byte("active_work")), bytes.Index(after, []byte("active_work"))
+	if left < 0 || right < 0 || !bytes.Equal(before[:left], after[:right]) {
+		t.Fatal("D replacement changed encoded P/B/H prefix bytes")
 	}
 }

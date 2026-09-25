@@ -401,7 +401,7 @@ func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
 		if err != nil {
 			return err
 		}
-		content = append([]InvocationContent{item}, content...)
+		content = append(content, item)
 	}
 	input.Content = content
 	return nil
