@@ -12,8 +12,8 @@ func TestLoopOutputPreservesFindingsPresence(t *testing.T) {
 	for _, output := range []LoopOutput{
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}},
 		{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "fail", Findings: []string{reviewFindingSample}},
-		{Contract: "implementation_result", Summary: "implemented", Reference: "artifact-1"},
-		{Contract: "revised_artifact", Summary: "revised", Reference: "artifact-2"},
+		{Contract: "implementation_result", Summary: "implemented"},
+		{Contract: "revised_artifact", Summary: "revised"},
 	} {
 		t.Run(output.Contract, func(t *testing.T) {
 			raw, err := json.Marshal(output)
@@ -57,5 +57,28 @@ func TestReviewSubmissionValidatesFindingWireShape(t *testing.T) {
 				t.Fatal("invalid Reviewer finding accepted")
 			}
 		})
+	}
+}
+
+func TestReviewLearningSidecarFailureLeavesCoreVerdictUsable(t *testing.T) {
+	raw := []byte(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"learning_decisions":[{"id":"missing-fields"}]}`)
+	output, err := decodeRoleSubmission(raw, "findings_and_verdict")
+	if err != nil || validateLoopOutput(output, "findings_and_verdict") != nil {
+		t.Fatal("malformed optional learning decision rejected core verdict", err)
+	}
+	if len(output.LearningDecisions) != 0 || len(output.LearningDiagnostics) != 1 {
+		t.Fatal("malformed learning decision was not isolated", output)
+	}
+}
+
+func TestReviewSubmissionValidatesLearningDecisionBindings(t *testing.T) {
+	valid := LearningReviewDecision{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Decision: "needs_evidence"}
+	if err := validateLoopOutput(&LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningReviewDecision{valid}}, "findings_and_verdict"); err != nil {
+		t.Fatal(err)
+	}
+	for _, decisions := range [][]LearningReviewDecision{{{ID: valid.ID, CandidateDigest: valid.CandidateDigest, EvidenceDigest: valid.EvidenceDigest, Decision: "later"}}, {valid, valid}} {
+		if err := validateLoopOutput(&LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}, LearningDecisions: decisions}, "findings_and_verdict"); err == nil {
+			t.Fatal("invalid learning decision accepted")
+		}
 	}
 }

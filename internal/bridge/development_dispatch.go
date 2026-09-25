@@ -90,7 +90,11 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 		}
 		c.ReviewIntegration = &candidate
 	}
-	return settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
+	receipt, settleErr := settlement.settleDevelopment(persist, a.root.flow, q, c, b.Development.Assignment)
+	if settleErr == nil {
+		_ = a.reconcileKnowledge(persist, q.Project)
+	}
+	return receipt, settleErr
 }
 
 func (a *agentRuntime) developmentFailureCommand(ctx context.Context, q flow.ExecutionRequest, stage flow.DevelopmentStage, c flow.SettleCommand, err error) flow.SettleCommand {

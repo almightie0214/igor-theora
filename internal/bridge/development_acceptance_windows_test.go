@@ -289,7 +289,7 @@ func reviewDevelopmentFixture(t *testing.T, rt *bridgeRuntime, b AgentBinding, i
 	}
 	executeDevelopmentFixture(t, rt, q, b)
 	d.Stage = flow.DevelopmentReview
-	b.Crew.Agent, b.Crew.Tools = crew.AgentID(crew.RoleReviewer), []crew.ToolID{"workspace.read"}
+	b.Crew.Agent, b.Crew.Tools = crew.AgentID(crew.RoleReviewer), []crew.ToolID{"context.search", "source.read", "workspace.read"}
 	b.Execution.Scratch = t.TempDir()
 	q = developmentClaim(t, rt, id+"-review", nil)
 	executeDevelopmentFixture(t, rt, q, b)

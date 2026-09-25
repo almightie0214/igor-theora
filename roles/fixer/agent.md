@@ -63,3 +63,9 @@ resume_condition, next_action을 모두 담는다. 이는 revised_artifact 성�
 
 성공 예시는 `{"contract":"revised_artifact","summary":"실제 수정과 검증 결과"}`이며,
 Review assignment에서 Verification=required이면 여기에 dispositions를 추가한다.
+
+새롭고 재사용 가능한 조건부 교훈이 있을 때만 `learning_candidates`를 0–3개 선택적으로
+추가한다. 각 후보는 `lesson`, `when`, `action`, `limits`, 실제 owner가 제공한
+`evidence_refs`, `counterevidence_refs`를 포함한다. 사용한 owner reference는
+`learning_use_refs`에 선택적으로 보고할 수 있으나 reference를 만들거나 권한·검증 성공으로
+승격하지 않는다. 후보나 사용 보고가 없으면 두 필드를 생략한다.

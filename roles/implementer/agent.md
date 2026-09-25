@@ -48,6 +48,12 @@ Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영�
 {"contract":"implementation_result","summary":"실제 구현과 검증 결과"}
 ```
 
+새롭고 재사용 가능한 조건부 교훈이 있을 때만 `learning_candidates`를 0–3개 선택적으로
+추가한다. 각 후보는 `lesson`, `when`, `action`, `limits`, 실제 owner가 제공한
+`evidence_refs`, `counterevidence_refs`를 포함한다. 사용한 owner reference는
+`learning_use_refs`에 선택적으로 보고할 수 있으나 reference를 만들거나 권한·검증 성공으로
+승격하지 않는다. 후보나 사용 보고가 없으면 두 필드를 생략한다.
+
 FixAssignment의 Verification이 required이면 최종 객체에 dispositions 배열도 포함한다.
 모든 source finding ID마다 finding, status(applied 또는 rejected), evidence를 정확히 한 번
 기록한다. evidence에는 코드·관측·검증에 근거한 이유를 담는다. 누락·중복·알 수 없는 ID·빈 근거나

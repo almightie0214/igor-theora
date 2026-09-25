@@ -80,7 +80,7 @@ func toolAllowed(id ToolID, role RoleID, a ToolAuthority, s ToolScopes) bool {
 	if role == RoleBudgetConductor {
 		return false
 	}
-	if role == RoleReviewer && !slices.Contains([]ToolID{"workspace.read", "workspace.diff", "review.submit"}, id) {
+	if role == RoleReviewer && !slices.Contains([]ToolID{"context.search", "source.read", "workspace.read", "workspace.diff", "review.submit"}, id) {
 		return false
 	}
 	// Bootstrap Conductor proposes repairs; even broader configured grants cannot

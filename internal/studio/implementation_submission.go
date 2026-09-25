@@ -21,6 +21,12 @@ type ImplementationSubmission struct {
 	WorkspaceNode, WorkspaceNodeRun    string
 	WorkspaceEpoch                     int64
 	SourceHead, ProspectiveTree        string
+	LearningCandidates                 [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
+	LearningCandidateCount             uint8                                             `json:",omitzero"`
+	LearningUses                       [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
+	LearningUseCount                   uint8                                             `json:",omitzero"`
+	LearningDiagnostics                [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
+	LearningDiagnosticCount            uint8                                             `json:",omitzero"`
 	Generation                         [32]byte
 }
 
@@ -42,12 +48,17 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
 		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceNode: w.Origin.Node, WorkspaceNodeRun: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
 	}
+	candidates, uses, diagnostics, err := s.sealLearningSidecars(ctx, m, terminal)
+	if err != nil {
+		return ImplementationSubmission{}, err
+	}
+	setLearningSubmissionBindings(&out, candidates, uses, diagnostics)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return ImplementationSubmission{}, err
 	}
 	out.Generation = sha256.Sum256(raw)
-	return s.persistImplementationSubmission(ctx, out)
+	return s.persistImplementationSubmission(ctx, out, candidates, uses)
 }
 
 func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifest, w WorktreeReceipt) (ImplementationSubmission, LoopResult, bool, error) {
@@ -80,9 +91,17 @@ func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifes
 // receipt digest. It validates the original manifest and durable terminal result,
 // without reading a mutable checkout or preparing another prospective index.
 func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun string) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
+	return s.readImplementationSubmissionResult(ctx, nodeRun, false)
+}
+
+func (s *Store) readImplementationSubmissionResult(ctx context.Context, value string, byAgent bool) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
 	var raw []byte
+	query := `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`
+	if byAgent {
+		query = `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`
+	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, nodeRun).Scan(&raw)
+		err := tx.QueryRowContext(ctx, query, value).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -91,10 +110,14 @@ func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun 
 	if err != nil || len(raw) == 0 {
 		return submission, result, digest, false, err
 	}
-	if json.Unmarshal(raw, &submission) != nil || submission.NodeRun != nodeRun {
+	if json.Unmarshal(raw, &submission) != nil {
 		return ImplementationSubmission{}, result, digest, false, ErrConflict
 	}
-	m, err := s.NodeRunManifest(ctx, submission.Project, nodeRun)
+	wrongSource := !byAgent && submission.NodeRun != value || byAgent && string(submission.AgentRun) != value
+	if wrongSource {
+		return ImplementationSubmission{}, result, digest, false, ErrConflict
+	}
+	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
 	if err != nil {
 		return ImplementationSubmission{}, result, digest, false, err
 	}
@@ -107,6 +130,9 @@ func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun 
 func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m RunManifest, submission ImplementationSubmission) (LoopResult, error) {
 	if !validImplementationSubmissionGeneration(submission) || !implementationSubmissionManifestMatches(m, submission) {
 		return LoopResult{}, ErrConflict
+	}
+	if err := s.validateStoredLearningReceipts(ctx, submission); err != nil {
+		return LoopResult{}, err
 	}
 	result, err := s.workSessionResult(ctx, m)
 	if err != nil || !implementationSubmissionTerminalMatches(result, submission) {
@@ -166,7 +192,7 @@ func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *NodeRunReques
 	return m.Admission.Execution.Workspace == w.Path && w.Origin.Project == q.Project && w.Origin.Goal == q.Goal && w.Origin.Task == q.Task && w.Owner != ""
 }
 
-func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission) (ImplementationSubmission, error) {
+func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission, candidates []LearningCandidateReceipt, uses []LearningUseReceipt) (ImplementationSubmission, error) {
 	raw, err := json.Marshal(submission)
 	if err != nil {
 		return ImplementationSubmission{}, err
@@ -178,9 +204,12 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, submission 
 			if string(old) != string(raw) {
 				return ErrConflict
 			}
-			return nil
+			return validateStoredLearningReceiptsTx(ctx, tx, submission)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err = persistLearningReceiptsTx(ctx, tx, submission, candidates, uses); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_submissions VALUES(?,?,?,?,?)`, submission.AgentRun, submission.NodeRun, submission.ManifestDigest[:], submission.SubmissionDigest[:], raw)
@@ -192,8 +221,8 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, submission 
 // OpenImplementationSubmission rebinds the opaque Flow Artifact to Studio's
 // original manifest, terminal output, Tool receipts, and allocation evidence.
 func (s *Store) OpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) (RunManifest, WorktreeReceipt, error) {
-	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
-		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	if err := s.validateOpenImplementationSubmission(ctx, submission, lease); err != nil {
+		return RunManifest{}, WorktreeReceipt{}, err
 	}
 	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
 	if err != nil || !implementationSubmissionManifestMatches(m, submission) {
@@ -224,6 +253,13 @@ func (s *Store) OpenImplementationSubmission(ctx context.Context, submission Imp
 		}
 	}
 	return m, w, nil
+}
+
+func (s *Store) validateOpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) error {
+	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
+		return ErrConflict
+	}
+	return s.validateStoredLearningReceipts(ctx, submission)
 }
 
 func validImplementationSubmissionGeneration(submission ImplementationSubmission) bool {

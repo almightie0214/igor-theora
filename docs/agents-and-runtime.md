@@ -185,7 +185,7 @@ Studio는 추가 Tool admission을 append-only로 보존하고 다음 모델 호
 | Agent Role | 주요 Tool |
 | --- | --- |
 | Implementer | workspace read/write, diff, process run, node result submit |
-| Reviewer | workspace read/diff, review submit |
+| Reviewer | workspace read/diff, `context.search`, historical `source.read`, review submit |
 | Fixer | workspace read/write, process run, revised Artifact submit |
 | Challenger | Room read, question/challenge submit |
 | Improvement Analyst | execution evidence read, proposal/issue submit |
@@ -432,12 +432,12 @@ Reviewer Role Contract
 
 ```text
 Implementer private Lane
-구현자의 설계 합리화
+Project-readable projection이 없는 구현자 설명
 이전 Reviewer의 결론
 “완료했다”는 자기 보고
 ```
 
-Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane을 열람시키지 않는다.
+Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane을 열람시키지 않는다. Flow가 발행한 lesson과 Studio의 Project-readable 설명은 공통 검색·읽기로 제공할 수 있으나 claim일 뿐이며 exact candidate tree, 구조 gate와 독립 verdict를 대신하지 않는다.
 
 B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head 대비 candidate diff, exact tree와 그 structural report를 포함한다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
 

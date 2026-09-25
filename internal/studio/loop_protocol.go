@@ -17,14 +17,18 @@ type LoopTool struct {
 
 // LoopOutput is a submission, not an accepted Flow Artifact.
 type LoopOutput struct {
-	Stop         *WorkStop            `json:"stop,omitempty"`
-	Contract     string               `json:"contract"`
-	Summary      string               `json:"summary"`
-	Verdict      string               `json:"verdict,omitempty"`
-	Findings     []string             `json:"findings,omitzero"`
-	Reference    string               `json:"reference,omitempty"`
-	Dispositions []FindingDisposition `json:"dispositions,omitempty"`
-	Submission   json.RawMessage      `json:"submission,omitempty"`
+	Stop                *WorkStop                   `json:"stop,omitempty"`
+	Contract            string                      `json:"contract"`
+	Summary             string                      `json:"summary"`
+	Verdict             string                      `json:"verdict,omitempty"`
+	Findings            []string                    `json:"findings,omitzero"`
+	Reference           string                      `json:"reference,omitempty"`
+	Dispositions        []FindingDisposition        `json:"dispositions,omitempty"`
+	Submission          json.RawMessage             `json:"submission,omitempty"`
+	LearningCandidates  []LearningCandidate         `json:"learning_candidates,omitempty"`
+	LearningUseRefs     []string                    `json:"learning_use_refs,omitempty"`
+	LearningDiagnostics []LearningSidecarDiagnostic `json:"learning_diagnostics,omitempty"`
+	LearningDecisions   []LearningReviewDecision    `json:"learning_decisions,omitempty"`
 }
 type LoopProgressReport struct {
 	State      string   `json:"state"`
@@ -89,7 +93,7 @@ func validateReviewOutput(o *LoopOutput) error {
 		}
 		seen[finding.ID] = true
 	}
-	return nil
+	return validateLearningReviewDecisions(o.LearningDecisions)
 }
 
 type reviewFindingSubmission struct {

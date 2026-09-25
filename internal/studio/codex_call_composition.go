@@ -124,6 +124,7 @@ func cloneInvocationRequest(input InvocationRequest) InvocationRequest {
 	input.Required = slices.Clone(input.Required)
 	input.Instructions = slices.Clone(input.Instructions)
 	input.Content = slices.Clone(input.Content)
+	input.Retrieval = slices.Clone(input.Retrieval)
 	input.Tools = slices.Clone(input.Tools)
 	input.Private = slices.Clone(input.Private)
 	return input
@@ -181,10 +182,11 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	if err != nil {
 		return err
 	}
-	next.Private, err = p.agent.store.projectPrivateReplay(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: next, Mappings: p.mappings})
+	next, err = p.composeRetrievalPack(ctx, selected, account, next)
 	if err != nil {
 		return err
 	}
+	contentChanged = retrievalContentChanged(contentChanged, next, *input)
 	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {

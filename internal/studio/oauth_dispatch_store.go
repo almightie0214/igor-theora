@@ -75,6 +75,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e != nil {
 			return e
 		}
+		if e = recordIncludedRetrievalTx(ctx, tx, c.Run, c.Request); e != nil {
+			return e
+		}
 		if e = recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw); e != nil {
 			return e
 		}
@@ -111,6 +114,9 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 		return o, err
 	}
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
+		return o, err
+	}
+	if err := reauthorizeInvocationRetrieval(ctx, tx, c.Lane.Room.Project, c.Request); err != nil {
 		return o, err
 	}
 	measured, err := measureCodexCapacity(c.Request, wire, model)

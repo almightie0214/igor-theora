@@ -27,6 +27,9 @@ func validateInvocationRequest(r InvocationRequest) error {
 	if err := validateInvocationHistory(r.Content); err != nil {
 		return err
 	}
+	if err := validateInvocationRetrieval(r); err != nil {
+		return err
+	}
 	for _, p := range r.Private {
 		if p.Scope != r.Scope || p.Reference == "" {
 			return ErrConflict
@@ -40,8 +43,11 @@ func validateInvocationContent(c InvocationContent) error {
 		return ErrConflict
 	}
 	switch c.Kind {
-	case "text":
+	case "text", InvocationContentRetrieval:
 		if c.Call != nil || c.Result != nil {
+			return ErrConflict
+		}
+		if c.Kind == InvocationContentRetrieval && c.Role != "user" {
 			return ErrConflict
 		}
 	case "tool_call":

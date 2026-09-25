@@ -60,7 +60,7 @@ type Store struct {
 //go:embed lane_messages_schema.sql
 var laneMessagesSchemaSQL string
 
-var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + runLogObservationSchema + implementationFinalizationSchema + toolConsumptionSchema + activeWorkSchema)
+var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + runLogObservationSchema + implementationFinalizationSchema + learningCandidateSchemaSQL + toolConsumptionSchema + activeWorkSchema + projectSourceSchemaSQL + retrievalObservationSchemaSQL)
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if db == nil {
@@ -79,7 +79,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := initializeLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+toolConsumptionSchema+activeWorkSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL); err != nil {
 				return err
 			}
 			if err := validateRuntimeStorage(ctx, tx); err != nil {
@@ -93,7 +93,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if partial != 0 {
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+toolConsumptionSchema+activeWorkSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+learningCandidateSchemaSQL+toolConsumptionSchema+activeWorkSchema+projectSourceSchemaSQL+retrievalObservationSchemaSQL); err != nil {
 				return err
 			}
 		}
@@ -105,6 +105,9 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// FTS is a derived accelerator. Missing module support or a corrupt optional
+	// index degrades search; it must never make canonical Studio storage fail open.
+	_, _ = db.ExecContext(ctx, projectSourceFTSSchema)
 	return s, nil
 }
 

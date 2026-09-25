@@ -13,9 +13,22 @@ import (
 func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 	var output LoopOutput
 	if contract != "repair_proposal" {
-		if err := decodeSubmissionJSON(raw, &output); err != nil {
+		canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema)
+		if err != nil {
 			return nil, err
 		}
+		core, candidates, useRefs, decisions, diagnostics, err := detachLearningSidecars(canonical, contract)
+		if err != nil {
+			return nil, err
+		}
+		_, fields, err := decodeCanonicalSubmissionFields(core, "$", true, roleSubmissionSchema)
+		if err != nil {
+			return nil, err
+		}
+		if err := decodeCanonicalSubmissionJSON(core, fields, &output); err != nil {
+			return nil, err
+		}
+		output.LearningCandidates, output.LearningUseRefs, output.LearningDecisions, output.LearningDiagnostics = candidates, useRefs, decisions, diagnostics
 		return &output, nil
 	}
 	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, investigationEnvelopeSchema)

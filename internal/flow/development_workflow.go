@@ -10,9 +10,10 @@ import (
 // DevelopmentReviewSubmission is the typed Studio result consumed by the
 // development workflow. Provider request and prompt details stay outside Flow.
 type DevelopmentReviewSubmission struct {
-	Contract string
-	Verdict  string
-	Findings []string
+	Contract          string
+	Verdict           string
+	Findings          []string
+	LearningDecisions []LearningCandidateDecision
 }
 
 // DevelopmentPrepareEvidence is the validated Studio preparation result. Flow
@@ -124,11 +125,15 @@ func CompleteDevelopmentGateResult(base SettleCommand, q ExecutionRequest, evide
 
 // CompleteDevelopmentReviewResult owns verdict meaning and finding validation.
 // Bridge only converts the Studio response into this typed submission.
-func CompleteDevelopmentReviewResult(base SettleCommand, q ExecutionRequest, binding ReviewBinding, submission DevelopmentReviewSubmission) (SettleCommand, error) {
-	if submission.Contract != "findings_and_verdict" || !validReviewBinding(binding) {
+func CompleteDevelopmentReviewResult(base SettleCommand, q ExecutionRequest, gate ReviewGateEvidence, submission DevelopmentReviewSubmission) (SettleCommand, error) {
+	if submission.Contract != "findings_and_verdict" || !validReviewBinding(gate.Binding) {
 		return base, ErrInvalidResult
 	}
-	verdict := ReviewVerdict{Binding: binding, Findings: []ReviewFinding{}}
+	candidates, err := validateLearningCandidates(gate.LearningCandidates)
+	if err != nil {
+		return base, err
+	}
+	verdict := ReviewVerdict{Binding: gate.Binding, Findings: []ReviewFinding{}, LearningDecisions: bindLearningDecisions(candidates, submission.LearningDecisions, gate.PolicyDigest)}
 	switch submission.Verdict {
 	case "pass":
 		if len(submission.Findings) != 0 {
@@ -151,10 +156,30 @@ func CompleteDevelopmentReviewResult(base SettleCommand, q ExecutionRequest, bin
 		return base, ErrInvalidResult
 	}
 	raw, err := json.Marshal(verdict)
-	if err != nil || validateReviewVerdict(raw, string(verdict.Verdict), ReviewGateEvidence{Binding: binding, Outcome: "pass"}) != nil {
+	if err != nil || validateReviewVerdict(raw, string(verdict.Verdict), gate) != nil {
 		return base, ErrInvalidResult
 	}
 	return completeDevelopmentResult(base, q, DevelopmentReview, verdict.Verdict, verdict)
+}
+
+func bindLearningDecisions(candidates map[string]LearningCandidateReference, decisions []LearningCandidateDecision, policy string) []LearningCandidateDecision {
+	bound := make([]LearningCandidateDecision, 0, len(decisions))
+	seen := make(map[string]bool, len(decisions))
+	for _, decision := range decisions {
+		candidate, ok := candidates[decision.ID]
+		if !ok || seen[decision.ID] || decision.CandidateDigest != candidate.CandidateDigest || decision.EvidenceDigest != candidate.EvidenceDigest {
+			continue
+		}
+		seen[decision.ID] = true
+		decision.PolicyDigest = policy
+		decision.Candidate = slices.Clone(candidate.Candidate)
+		decision.Visibility = candidate.Visibility
+		if decision.Decision == LearningAccepted && !candidate.PublicationAuthorized {
+			decision.Decision = LearningNeedsEvidence
+		}
+		bound = append(bound, decision)
+	}
+	return bound
 }
 
 func completeDevelopmentResult(base SettleCommand, q ExecutionRequest, stage DevelopmentStage, outcome DevelopmentOutcome, value any) (SettleCommand, error) {
