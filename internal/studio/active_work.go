@@ -78,7 +78,7 @@ func validateActiveWorkUpdate(update ActiveWorkUpdate) error {
 func validateActiveWorkText(groups ...[]string) error {
 	for _, values := range groups {
 		for _, value := range values {
-			if len(value) > maxActiveWorkText || !utf8.ValidString(value) || strings.TrimSpace(value) != value {
+			if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxActiveWorkText || strings.TrimSpace(value) != value {
 				return ErrConflict
 			}
 		}

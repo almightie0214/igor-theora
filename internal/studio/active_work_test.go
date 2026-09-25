@@ -119,6 +119,15 @@ func TestActiveWorkProjectionRejectsStaleInvalidAndOversizedUpdate(t *testing.T)
 	}
 }
 
+func TestActiveWorkTextUsesUnicodeCodePointLimit(t *testing.T) {
+	if err := validateActiveWorkUpdate(ActiveWorkUpdate{Decisions: []string{strings.Repeat("한", maxActiveWorkText)}}); err != nil {
+		t.Fatal("2048 Unicode code points were rejected", err)
+	}
+	if err := validateActiveWorkUpdate(ActiveWorkUpdate{Decisions: []string{strings.Repeat("한", maxActiveWorkText+1)}}); err == nil {
+		t.Fatal("2049 Unicode code points were accepted")
+	}
+}
+
 func TestActiveWorkProjectionValidatesRequiredSourceVisibility(t *testing.T) {
 	_, s := openJournal(t, t.TempDir()+"/active-work-source.sqlite")
 	command := manifestFixture(t, s)

@@ -52,15 +52,17 @@ const (
 // InvocationToolProjection identifies the durable original behind a bounded
 // public Tool result. It carries no copy of the original body.
 type InvocationToolProjection struct {
-	OriginRun    AgentRunID                 `json:"origin_run"`
-	Invocation   string                     `json:"invocation"`
-	Call         string                     `json:"call"`
-	Receipt      string                     `json:"receipt"`
-	OutputDigest [32]byte                   `json:"output_digest"`
-	OriginalSize uint64                     `json:"original_size"`
-	Truncated    bool                       `json:"truncated"`
-	Visibility   InvocationSourceVisibility `json:"visibility"`
-	ExactOpen    string                     `json:"exact_open,omitempty"`
+	OriginRun     AgentRunID                 `json:"origin_run"`
+	Invocation    string                     `json:"invocation"`
+	Call          string                     `json:"call"`
+	Receipt       string                     `json:"receipt"`
+	OutputDigest  [32]byte                   `json:"output_digest"`
+	PublicDigest  [32]byte                   `json:"public_digest"`
+	VisibleDigest [32]byte                   `json:"visible_digest"`
+	OriginalSize  uint64                     `json:"original_size"`
+	Truncated     bool                       `json:"truncated"`
+	Visibility    InvocationSourceVisibility `json:"visibility"`
+	ExactOpen     string                     `json:"exact_open,omitempty"`
 }
 
 // InvocationProjectionSource is owner evidence used to construct, but not
@@ -71,6 +73,7 @@ type InvocationProjectionSource struct {
 	Call         string
 	Receipt      string
 	OutputDigest [32]byte
+	PublicDigest [32]byte
 	OriginalSize uint64
 	ExactOpen    bool
 }

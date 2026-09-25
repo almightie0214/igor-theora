@@ -46,8 +46,30 @@ func assertProjectionDeterministic(t *testing.T, projected InvocationRequest, f 
 	}
 	a, _, _ := CanonicalInvocationRequest(projected)
 	b, _, _ := CanonicalInvocationRequest(again)
-	if !bytes.Equal(a, b) || !reflect.DeepEqual(observation, againObservation) {
+	if !bytes.Equal(a, b) || againObservation.PreProjectionPublicBytes != observation.ProjectedPublicBytes || againObservation.ProjectedPublicBytes != observation.ProjectedPublicBytes {
 		t.Fatal("projection is not deterministic")
+	}
+}
+
+func TestActiveInvocationProjectionAcceptsTruncatedToolResult(t *testing.T) {
+	run := AgentRunID("run-origin")
+	body := []byte(strings.Repeat("a", MaxToolOutputBytes) + "durable-tail")
+	visible := body[:MaxToolOutputBytes]
+	request := invocationFixture()
+	call := InvocationToolCall{ID: "call-truncated", Invocation: request.ID, Name: "workspace.read", Arguments: []byte(`{"path":"large"}`)}
+	result := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: ToolSucceeded, Output: string(visible), Source: call.ID, EffectReceipt: "tool/call-truncated/receipt", Size: uint64(len(body)), Truncated: true}
+	request.Content = append(request.Content,
+		InvocationContent{ID: call.ID, Kind: "tool_call", Role: "assistant", Call: &call},
+		InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &result},
+	)
+	sources := map[string]InvocationProjectionSource{call.ID: {OriginRun: run, Invocation: call.Invocation, Call: call.ID, Receipt: result.EffectReceipt, OutputDigest: sha256.Sum256(body), PublicDigest: sha256.Sum256(visible), OriginalSize: uint64(len(body)), ExactOpen: true}}
+	projected, _, err := projectActiveInvocation(request, run, sources)
+	if err != nil {
+		t.Fatal("truncated durable Tool result was not projected", err)
+	}
+	got := projected.Content[len(projected.Content)-1].Result
+	if len(got.Output) != activeProjectionExcerptBytes || got.Projection == nil || got.Projection.OutputDigest != sha256.Sum256(body) {
+		t.Fatal("truncated Tool result lost its bounded projection or full durable digest")
 	}
 }
 
@@ -59,13 +81,16 @@ func TestActiveInvocationProjectionRejectsTampering(t *testing.T) {
 	}
 	bad := cloneProjectionResult(projected)
 	bad.Content[len(bad.Content)-1].Result.Projection.OutputDigest = sha256.Sum256([]byte("wrong body"))
-	assertProjectionRejected(t, f.original, bad, f.run, observation, "wrong output digest accepted")
+	assertProjectionRejected(t, f.original, bad, f.run, f.sources, observation, "wrong output digest accepted")
+	bad = cloneProjectionResult(projected)
+	bad.Content[len(bad.Content)-1].Result.Projection.VisibleDigest = sha256.Sum256([]byte("wrong prefix"))
+	assertProjectionRejected(t, f.original, bad, f.run, f.sources, observation, "wrong visible digest accepted")
 	bad = cloneProjectionResult(projected)
 	bad.Content[len(bad.Content)-1].Result.Projection.OriginRun = "caller-run"
-	assertProjectionRejected(t, f.original, bad, f.run, observation, "caller-created origin Run accepted")
+	assertProjectionRejected(t, f.original, bad, f.run, f.sources, observation, "caller-created origin Run accepted")
 	bad = cloneProjectionResult(projected)
 	bad.Content[len(bad.Content)-2], bad.Content[len(bad.Content)-1] = bad.Content[len(bad.Content)-1], bad.Content[len(bad.Content)-2]
-	assertProjectionRejected(t, f.original, bad, f.run, observation, "call/result order change accepted")
+	assertProjectionRejected(t, f.original, bad, f.run, f.sources, observation, "call/result order change accepted")
 }
 
 func TestActiveInvocationProjectionKeepsInlineEvidence(t *testing.T) {
@@ -97,7 +122,7 @@ func newActiveProjectionFixture(t *testing.T, exactOpen bool) activeProjectionFi
 	call := InvocationToolCall{ID: "call-large", Invocation: original.ID, Name: "workspace.read", Arguments: []byte(`{"path":"large"}`)}
 	result := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: ToolSucceeded, Output: string(body), Source: call.ID, EffectReceipt: "tool/call-large/receipt", Size: uint64(len(body))}
 	original.Content = append(original.Content, InvocationContent{ID: call.ID, Kind: "tool_call", Role: "assistant", Call: &call}, InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &result})
-	source := InvocationProjectionSource{OriginRun: run, Invocation: call.Invocation, Call: call.ID, Receipt: result.EffectReceipt, OutputDigest: sha256.Sum256(body), OriginalSize: uint64(len(body)), ExactOpen: exactOpen}
+	source := InvocationProjectionSource{OriginRun: run, Invocation: call.Invocation, Call: call.ID, Receipt: result.EffectReceipt, OutputDigest: sha256.Sum256(body), PublicDigest: sha256.Sum256(body), OriginalSize: uint64(len(body)), ExactOpen: exactOpen}
 	return activeProjectionFixture{run, body, call, original, map[string]InvocationProjectionSource{call.ID: source}}
 }
 
@@ -110,9 +135,9 @@ func cloneProjectionResult(request InvocationRequest) InvocationRequest {
 	return request
 }
 
-func assertProjectionRejected(t *testing.T, original, projected InvocationRequest, run AgentRunID, observation ContextObservation, message string) {
+func assertProjectionRejected(t *testing.T, original, projected InvocationRequest, run AgentRunID, sources map[string]InvocationProjectionSource, observation ContextObservation, message string) {
 	t.Helper()
-	if validateActiveInvocationProjection(original, projected, run, observation) == nil {
+	if validateActiveInvocationProjection(original, projected, run, sources, observation) == nil {
 		t.Fatal(message)
 	}
 }
@@ -146,7 +171,7 @@ func unresolvedProjectionFixture() (AgentRunID, InvocationRequest, []InvocationT
 	}
 	for i := range results {
 		request.Content = append(request.Content, InvocationContent{ID: calls[i].ID + "-result", Kind: "tool_result", Role: "tool", Result: &results[i]})
-		sources[calls[i].ID] = InvocationProjectionSource{OriginRun: run, Invocation: request.ID, Call: calls[i].ID, Receipt: results[i].EffectReceipt, OutputDigest: sha256.Sum256([]byte(body)), OriginalSize: uint64(len(body)), ExactOpen: true}
+		sources[calls[i].ID] = InvocationProjectionSource{OriginRun: run, Invocation: request.ID, Call: calls[i].ID, Receipt: results[i].EffectReceipt, OutputDigest: sha256.Sum256([]byte(body)), PublicDigest: sha256.Sum256([]byte(body)), OriginalSize: uint64(len(body)), ExactOpen: true}
 	}
 	return run, request, results, sources, body
 }
@@ -178,7 +203,7 @@ func TestActiveHistoryAppendStable(t *testing.T) {
 			InvocationContent{ID: call.ID, Kind: "tool_call", Role: "assistant", Call: &call},
 			InvocationContent{ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &result},
 		)
-		sources[call.ID] = InvocationProjectionSource{OriginRun: run, Invocation: call.Invocation, Call: call.ID, Receipt: result.EffectReceipt, OutputDigest: sha256.Sum256(body), OriginalSize: uint64(len(body)), ExactOpen: true}
+		sources[call.ID] = InvocationProjectionSource{OriginRun: run, Invocation: call.Invocation, Call: call.ID, Receipt: result.EffectReceipt, OutputDigest: sha256.Sum256(body), PublicDigest: sha256.Sum256(body), OriginalSize: uint64(len(body)), ExactOpen: true}
 		projected, _, err := projectActiveInvocation(r, run, sources)
 		if err != nil {
 			t.Fatal(err)

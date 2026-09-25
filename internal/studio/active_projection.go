@@ -23,13 +23,13 @@ func projectActiveInvocation(r InvocationRequest, run AgentRunID, sources map[st
 	if err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
-	if err = validateActiveInvocationProjection(r, projected, run, observation); err != nil {
+	if err = validateActiveInvocationProjection(r, projected, run, sources, observation); err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
 	return projected, observation, nil
 }
 
-func validateActiveInvocationProjection(original, projected InvocationRequest, run AgentRunID, observation ContextObservation) error {
+func validateActiveInvocationProjection(original, projected InvocationRequest, run AgentRunID, sources map[string]InvocationProjectionSource, observation ContextObservation) error {
 	if run == "" || validateInvocationRequest(original) != nil || validateInvocationRequest(projected) != nil {
 		return ErrConflict
 	}
@@ -37,7 +37,11 @@ func validateActiveInvocationProjection(original, projected InvocationRequest, r
 		return ErrConflict
 	}
 	for i, got := range projected.Content {
-		if !validProjectedItem(original.Content[i], got, run) {
+		source := InvocationProjectionSource{}
+		if got.Result != nil {
+			source = sources[got.Result.Call]
+		}
+		if !validProjectedItemWithSource(original.Content[i], got, run, source) {
 			return ErrConflict
 		}
 	}
@@ -54,16 +58,20 @@ func validateActiveInvocationProjection(original, projected InvocationRequest, r
 }
 
 func validProjectedItem(original, projected InvocationContent, run AgentRunID) bool {
+	return validProjectedItemWithSource(original, projected, run, InvocationProjectionSource{})
+}
+
+func validProjectedItemWithSource(original, projected InvocationContent, run AgentRunID, source InvocationProjectionSource) bool {
 	if original.ID != projected.ID || original.Kind != projected.Kind || original.Role != projected.Role || original.Text != projected.Text || !reflect.DeepEqual(original.Call, projected.Call) || (original.Result == nil) != (projected.Result == nil) {
 		return false
 	}
 	if original.Result == nil || projected.Result.Projection == nil {
 		return reflect.DeepEqual(original.Result, projected.Result)
 	}
-	return validProjectedResult(*original.Result, *projected.Result, run)
+	return validProjectedResult(*original.Result, *projected.Result, run, source)
 }
 
-func validProjectedResult(want, got InvocationToolResult, run AgentRunID) bool {
+func validProjectedResult(want, got InvocationToolResult, run AgentRunID, expected InvocationProjectionSource) bool {
 	source := got.Projection
 	if source.OriginRun != run || !sameProjectedResultIdentity(want, got) || source.Call != got.Call || source.Invocation != got.Invocation || source.Receipt != got.EffectReceipt || source.OriginalSize != got.Size {
 		return false
@@ -71,8 +79,11 @@ func validProjectedResult(want, got InvocationToolResult, run AgentRunID) bool {
 	if want.Projection != nil {
 		return reflect.DeepEqual(want, got)
 	}
+	if expected.Call == "" {
+		expected = InvocationProjectionSource{OriginRun: source.OriginRun, Invocation: source.Invocation, Call: source.Call, Receipt: source.Receipt, OutputDigest: source.OutputDigest, PublicDigest: source.PublicDigest, OriginalSize: source.OriginalSize}
+	}
 	raw, err := invocationToolResultBytes(want)
-	if err != nil || sha256.Sum256(raw) != source.OutputDigest {
+	if err != nil || sha256.Sum256(raw) != expected.PublicDigest || source.OutputDigest != expected.OutputDigest || source.PublicDigest != expected.PublicDigest || source.OriginalSize != expected.OriginalSize {
 		return false
 	}
 	output, encoding := projectedResultExcerpt(raw, want.OutputEncoding)
@@ -102,7 +113,7 @@ func composeActiveInvocation(r InvocationRequest, run AgentRunID, sources map[st
 	projected := r
 	projected.Content = append([]InvocationContent(nil), r.Content...)
 	for i, item := range projected.Content {
-		if item.Result == nil {
+		if item.Result == nil || item.Result.Projection != nil {
 			continue
 		}
 		source, ok := sources[item.Result.Call]
@@ -160,7 +171,7 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 			}
 			sources[item.Result.Call] = InvocationProjectionSource{
 				OriginRun: run, Invocation: item.Result.Invocation, Call: item.Result.Call,
-				Receipt: item.Result.EffectReceipt, OutputDigest: sha256.Sum256(evidence.body),
+				Receipt: item.Result.EffectReceipt, OutputDigest: sha256.Sum256(evidence.body), PublicDigest: sha256.Sum256(evidence.result.Output),
 				OriginalSize: uint64(len(evidence.body)), ExactOpen: exactOpen,
 			}
 		}
@@ -172,7 +183,7 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 	return projectActiveInvocation(request, run, sources)
 }
 
-func invocationContentBytes(item InvocationContent) (total, resultBytes uint64, err error) {
+func invocationContentBytes(item InvocationContent) (uint64, error) {
 	bytes := uint64(len(item.Text))
 	if item.Call != nil {
 		bytes += uint64(len(item.Call.Arguments))
@@ -180,12 +191,11 @@ func invocationContentBytes(item InvocationContent) (total, resultBytes uint64, 
 	if item.Result != nil {
 		raw, err := invocationToolResultBytes(*item.Result)
 		if err != nil {
-			return 0, 0, err
+			return 0, err
 		}
-		resultBytes = uint64(len(raw))
-		bytes += resultBytes
+		bytes += uint64(len(raw))
 	}
-	return bytes, resultBytes, nil
+	return bytes, nil
 }
 
 func projectInvocationToolResult(r InvocationToolResult, source InvocationProjectionSource) (InvocationToolResult, error) {
@@ -207,16 +217,16 @@ func projectInvocationToolResult(r InvocationToolResult, source InvocationProjec
 		visibility = InvocationSourceExactOpen
 		exactOpen = fmt.Sprintf("source.read Run=%s Source=%s (bounded Offset/Limit)", source.OriginRun, r.Source)
 	}
-	r.Projection = &InvocationToolProjection{OriginRun: source.OriginRun, Invocation: source.Invocation, Call: source.Call, Receipt: source.Receipt, OutputDigest: source.OutputDigest, OriginalSize: source.OriginalSize, Truncated: r.Truncated, Visibility: visibility, ExactOpen: exactOpen}
+	r.Projection = &InvocationToolProjection{OriginRun: source.OriginRun, Invocation: source.Invocation, Call: source.Call, Receipt: source.Receipt, OutputDigest: source.OutputDigest, PublicDigest: source.PublicDigest, VisibleDigest: sha256.Sum256(excerpt), OriginalSize: source.OriginalSize, Truncated: r.Truncated, Visibility: visibility, ExactOpen: exactOpen}
 	return r, validateInvocationToolResult(r)
 }
 
 func validateProjectionSource(run AgentRunID, r InvocationToolResult, source InvocationProjectionSource) error {
-	if source.OriginRun != run || source.Invocation != r.Invocation || source.Call != r.Call || source.Receipt != r.EffectReceipt || source.OutputDigest == ([32]byte{}) || source.OriginalSize != r.Size {
+	if source.OriginRun != run || source.Invocation != r.Invocation || source.Call != r.Call || source.Receipt != r.EffectReceipt || source.OutputDigest == ([32]byte{}) || source.PublicDigest == ([32]byte{}) || source.OriginalSize != r.Size {
 		return ErrConflict
 	}
 	raw, err := invocationToolResultBytes(r)
-	if err != nil || uint64(len(raw)) > source.OriginalSize {
+	if err != nil || uint64(len(raw)) > source.OriginalSize || sha256.Sum256(raw) != source.PublicDigest {
 		return ErrConflict
 	}
 	if !r.Truncated && (uint64(len(raw)) != source.OriginalSize || sha256.Sum256(raw) != source.OutputDigest) {
@@ -258,14 +268,11 @@ func projectionObservation(content []InvocationContent, before bool) (ContextObs
 	observation := ContextObservation{ProjectionSource: "decoded_public_content_bytes"}
 	var bytes uint64
 	for _, item := range content {
-		itemBytes, resultBytes, err := invocationContentBytes(item)
+		itemBytes, err := invocationContentBytes(item)
 		if err != nil {
 			return ContextObservation{}, err
 		}
 		bytes += itemBytes
-		if item.Result != nil && before && item.Result.Size > resultBytes {
-			bytes += item.Result.Size - resultBytes
-		}
 	}
 	if before {
 		observation.PreProjectionPublicItems, observation.PreProjectionPublicBytes = len(content), bytes

@@ -93,12 +93,12 @@ func validateInvocationToolProjection(r InvocationToolResult) error {
 }
 
 func validInvocationProjectionIdentity(r InvocationToolResult, p InvocationToolProjection) bool {
-	return p.OriginRun != "" && p.Invocation == r.Invocation && p.Call == r.Call && p.Receipt == r.EffectReceipt && p.OutputDigest != ([32]byte{}) && p.OriginalSize == r.Size && p.Truncated == r.Truncated
+	return p.OriginRun != "" && p.Invocation == r.Invocation && p.Call == r.Call && p.Receipt == r.EffectReceipt && p.OutputDigest != ([32]byte{}) && p.PublicDigest != ([32]byte{}) && p.VisibleDigest != ([32]byte{}) && p.OriginalSize == r.Size && p.Truncated == r.Truncated
 }
 
 func validInvocationProjectionBody(raw []byte, p InvocationToolProjection) bool {
 	size := uint64(len(raw))
-	return size <= p.OriginalSize && p.Truncated == (size < p.OriginalSize) && (p.Truncated || sha256.Sum256(raw) == p.OutputDigest)
+	return size <= p.OriginalSize && p.Truncated == (size < p.OriginalSize) && sha256.Sum256(raw) == p.VisibleDigest && (p.Truncated || p.VisibleDigest == p.OutputDigest)
 }
 
 func validateInvocationProjectionVisibility(p InvocationToolProjection) error {
