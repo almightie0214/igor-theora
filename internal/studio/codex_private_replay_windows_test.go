@@ -111,6 +111,44 @@ func TestCodexPrivatePolicyActorToolToFinal(t *testing.T) {
 	}
 }
 
+func TestCodexPrivateReplayAfterContextUpdate(t *testing.T) {
+	s, c, port := configuredProductionRoute(t, false, func(*AdmissionCommand, *admittedRoute) {})
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, nativeCallStream("context_update", "update-context", `{"decisions":["retain exact replay"],"open_questions":[],"next_judgment":"continue","required_sources":[]}`))
+			return
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if text := string(raw); !strings.Contains(text, `"call_id":"update-context"`) || !strings.Contains(text, `"type":"function_call_output"`) {
+			t.Error("context.update result missing from private replay")
+		}
+		fmt.Fprint(w, nativeFinalStream())
+	}))
+	t.Cleanup(server.Close)
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor.transport.endpoint = server.URL
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "context-update-private-replay", WindowSteps: 10}}
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
+	if err != nil || result.Outcome != "completed" || calls != 2 {
+		t.Fatalf("context.update private replay outcome=%s calls=%d err=%v", result.Outcome, calls, err)
+	}
+	var updates, ordinaryReceipts int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_active_work_updates WHERE run_id=?`, c.Run).Scan(&updates); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id='update-context'`, c.Run).Scan(&ordinaryReceipts); err != nil || updates != 1 || ordinaryReceipts != 0 {
+		t.Fatal("runtime control used the wrong durable owner", err, updates, ordinaryReceipts)
+	}
+	if replay, replayErr := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor); replayErr != nil || !reflect.DeepEqual(replay, result) || calls != 2 {
+		t.Fatal("exact loop replay changed context.update history", replayErr, calls)
+	}
+}
+
 func TestCodexPrivateProjectionBinding(t *testing.T) {
 	t.Run("request must equal current Context View", func(t *testing.T) {
 		s, command, _ := productionRouteFixture(t)

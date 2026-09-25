@@ -43,11 +43,16 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	if err != nil {
 		return ContextView{}, err
 	}
-	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Briefing: c.Briefing}
+	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork}
 	if err = s.composeProtected(ctx, command, m, &v); err != nil {
 		return ContextView{}, err
 	}
 	r := projectProtectedInvocation(c.Request, v.messages)
+	briefing, err := currentOwnerBriefing(c.Briefing, m)
+	if err != nil {
+		return ContextView{}, err
+	}
+	replaceOwnerBriefing(&r, briefing)
 	if err = protectActiveWork(&r, v.ActiveWork); err != nil {
 		return ContextView{}, err
 	}

@@ -20,7 +20,6 @@ type ContextCommand struct {
 	Run                       AgentRunID
 	Previous                  string
 	Checkpoint, RemainingWork string
-	Briefing                  json.RawMessage
 }
 
 type ContextView struct {
@@ -106,13 +105,6 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 	v.messages = []ContextMessage{
 		{Role: "system", Content: string(fixed)},
 		{Role: "user", Content: string(inputs)},
-	}
-	if len(c.Briefing) > 0 {
-		message, err := ownerBriefingContext(c.Briefing, m)
-		if err != nil {
-			return err
-		}
-		v.messages = append(v.messages, message)
 	}
 	if review != nil {
 		raw, e := reviewerContext(review)

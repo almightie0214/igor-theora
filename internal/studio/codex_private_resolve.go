@@ -213,6 +213,20 @@ func requirePrivateHistoryItem(history []InvocationContent, want InvocationConte
 }
 
 func (s *Store) privateSourceToolResult(ctx context.Context, run AgentRunID, call InvocationToolCall) (out InvocationContent, err error) {
+	if call.Name == "context.update" {
+		decoded, result, err := s.privateActiveWorkResult(ctx, run, call)
+		if err != nil {
+			return out, err
+		}
+		turn := InvocationTurn{}
+		if err = appendRuntimeControlResult(&turn, decoded, result); err != nil {
+			return out, err
+		}
+		if len(turn.Content) != 1 {
+			return out, ErrConflict
+		}
+		return turn.Content[0], nil
+	}
 	consumed, err := s.consumedTool(ctx, run, call.Invocation, call.ID)
 	if err == nil {
 		return consumed.Content, nil

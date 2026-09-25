@@ -48,7 +48,7 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 func portableWorkHistory(content []InvocationContent) []InvocationContent {
 	out := make([]InvocationContent, 0, len(content))
 	for _, item := range content {
-		if strings.HasPrefix(item.ID, "protected-context-") || strings.HasSuffix(item.ID, "-owner-briefing") {
+		if strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID {
 			continue
 		}
 		out = append(out, item)

@@ -93,7 +93,7 @@ func briefingRevisionsFromContent(content []studio.InvocationContent, manifest s
 	out := make(map[string][32]byte)
 	for i := len(content) - 1; i >= 0; i-- {
 		item := content[i]
-		ownerID := strings.HasPrefix(item.ID, "protected-context-") || strings.HasSuffix(item.ID, "-owner-briefing")
+		ownerID := strings.HasPrefix(item.ID, "protected-context-") || item.ID == studio.OwnerBriefingContentID
 		if !ownerID || item.Role != "user" || item.Kind != "text" {
 			continue
 		}

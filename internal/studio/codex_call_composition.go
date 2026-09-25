@@ -7,7 +7,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 )
 
 // One call uses the same immutable selection for context, credentials and send.
@@ -106,7 +105,7 @@ func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input
 	}
 	briefing := false
 	for _, item := range head.Invocation.Content {
-		if item.Role != "user" || item.Kind != "text" || !strings.HasPrefix(item.ID, "protected-context-") {
+		if item.Role != "user" || item.Kind != "text" || item.ID != OwnerBriefingContentID {
 			continue
 		}
 		if _, err := ownerBriefingContext(json.RawMessage(item.Text), manifest); err == nil {
@@ -134,9 +133,8 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 	if p.briefingApplied || head.Invocation == nil {
 		return nil
 	}
-	wanted := input.ID + "-owner-briefing"
 	for _, item := range head.Invocation.Content {
-		if item.ID != wanted {
+		if item.ID != OwnerBriefingContentID {
 			continue
 		}
 		manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
@@ -146,7 +144,8 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 		if _, err = ownerBriefingContext(json.RawMessage(item.Text), manifest); err != nil {
 			return err
 		}
-		input.Content = append(input.Content, item)
+		message := ContextMessage{Role: item.Role, Content: item.Text}
+		replaceOwnerBriefing(input, &message)
 		p.briefingSkip = input.ID
 		return nil
 	}
@@ -198,8 +197,14 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 }
 
 func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *InvocationRequest) (bool, error) {
-	if p.briefingApplied || len(p.command.Briefing) == 0 || input.ID == p.briefingSkip {
+	if p.briefingApplied || input.ID == p.briefingSkip {
 		return false, nil
+	}
+	if len(p.command.Briefing) == 0 {
+		changed := slices.ContainsFunc(input.Content, func(item InvocationContent) bool { return item.ID == OwnerBriefingContentID })
+		replaceOwnerBriefing(input, nil)
+		p.briefingApplied = true
+		return changed, nil
 	}
 	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
 	if err != nil {
@@ -209,7 +214,7 @@ func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *Inv
 	if err != nil {
 		return false, err
 	}
-	input.Content = append(input.Content, InvocationContent{ID: input.ID + "-owner-briefing", Kind: "text", Role: message.Role, Text: message.Content})
+	replaceOwnerBriefing(input, &message)
 	p.briefingApplied = true
 	return true, nil
 }

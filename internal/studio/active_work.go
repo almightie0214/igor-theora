@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	activeWorkContentID = "protected-context-active-work"
-	maxActiveWorkItems  = 16
-	maxActiveWorkText   = 2048
+	activeWorkContentID    = "protected-context-active-work"
+	OwnerBriefingContentID = "dynamic-context-owner-briefing"
+	maxActiveWorkItems     = 16
+	maxActiveWorkText      = 2048
 )
 
 const activeWorkSchema = `
@@ -255,6 +256,35 @@ func readActiveWorkResultTx(ctx context.Context, tx *sql.Tx, call ToolCall, requ
 	return out, true, validateActiveWorkResult(call, out)
 }
 
+func (s *Store) privateActiveWorkResult(ctx context.Context, run AgentRunID, wire InvocationToolCall) (call ToolCall, out ToolResult, err error) {
+	call, err = decodeNativeTool(wire)
+	if err != nil || call.Tool != "context.update" {
+		return ToolCall{}, ToolResult{}, ErrConflict
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var rawAdmission []byte
+		if err := tx.QueryRowContext(ctx, `SELECT admission FROM studio_runs WHERE run_id=?`, run).Scan(&rawAdmission); err != nil {
+			return err
+		}
+		var manifest RunManifest
+		if err := decodeManifest(run, rawAdmission, &manifest); err != nil {
+			return err
+		}
+		call.Lane, call.Run = manifest.Admission.Lane, run
+		rawCall, err := json.Marshal(call)
+		if err != nil {
+			return err
+		}
+		var found bool
+		out, found, err = readActiveWorkResultTx(ctx, tx, call, sha256.Sum256(rawCall))
+		if err == nil && !found {
+			return sql.ErrNoRows
+		}
+		return err
+	})
+	return call, out, err
+}
+
 func validateActiveWorkResult(call ToolCall, result ToolResult) error {
 	var body activeWorkResult
 	if result.Run != call.Run || result.Invocation != call.Invocation || result.Call != call.ID || result.Status != ToolSucceeded || result.Size != len(result.Output) || result.Digest != sha256.Sum256(result.Output) || json.Unmarshal(result.Output, &body) != nil || !validKey(body.ContextView) || allZero(body.StateDigest[:]) {
@@ -351,4 +381,25 @@ func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
 	}
 	input.Content = content
 	return nil
+}
+
+func replaceOwnerBriefing(input *InvocationRequest, message *ContextMessage) {
+	content := make([]InvocationContent, 0, len(input.Content)+1)
+	for _, item := range input.Content {
+		if item.ID != OwnerBriefingContentID {
+			content = append(content, item)
+		}
+	}
+	if message != nil {
+		content = append(content, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
+	}
+	input.Content = content
+}
+
+func currentOwnerBriefing(raw json.RawMessage, manifest RunManifest) (*ContextMessage, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	message, err := ownerBriefingContext(raw, manifest)
+	return &message, err
 }

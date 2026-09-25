@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 // Briefings are auxiliary observations. Original context and current effect
@@ -66,7 +65,7 @@ func (s *Store) retainedOwnerBriefing(ctx context.Context, c *LoopCommand, m Run
 	}
 	for i := len(head.Invocation.Content) - 1; i >= 0; i-- {
 		item := head.Invocation.Content[i]
-		if item.Kind != "text" || item.Role != "user" || (!strings.HasPrefix(item.ID, "protected-context-") && !strings.HasSuffix(item.ID, "-owner-briefing")) {
+		if item.Kind != "text" || item.Role != "user" || item.ID != OwnerBriefingContentID {
 			continue
 		}
 		raw := json.RawMessage(item.Text)

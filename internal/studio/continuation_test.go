@@ -74,6 +74,7 @@ func TestPortableContextResume(t *testing.T) {
 	if err != nil || ready.State != "ready" || len(ready.Invocation.Instructions) == 0 || !invocationContains(ready.Invocation.Content, "owner_evidence_not_instructions") {
 		t.Fatalf("resume: %+v %v", ready, err)
 	}
+	assertDynamicOwnerBriefing(t, ready.Invocation.Content)
 	cmd.Checkpoint = "dropped work"
 	if _, err = s.ComposeInvocationContext(ctx, cmd); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed protected work: %v", err)
@@ -134,8 +135,12 @@ func assertRefreshedBriefingAfterRecovery(t *testing.T, s *Store, selection Sele
 		t.Fatal("durable prepared briefing was not reused", err)
 	}
 	next.ID = "later"
-	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) {
+	if added, err := reopened.applyCurrentBriefing(t.Context(), &next); err != nil || !added || !invocationContains(next.Content, `"Revision":"newer"`) || invocationContains(next.Content, `"Revision":"current"`) || countContentID(next.Content, OwnerBriefingContentID) != 1 {
 		t.Fatal("refreshed briefing did not reach first new invocation", added, err)
+	}
+	cleared := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run}}
+	if changed, err := cleared.applyCurrentBriefing(t.Context(), &next); err != nil || !changed || countContentID(next.Content, OwnerBriefingContentID) != 0 {
+		t.Fatal("missing current briefing retained stale dynamic evidence", changed, err)
 	}
 }
 
@@ -153,7 +158,7 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 	newRaw, _ := json.Marshal(newer)
 	initial := contextInvocationFixture(t, s, selection, "resume")
 	initial.ID = "initial"
-	initial.Content = append(initial.Content, InvocationContent{ID: "protected-context-2", Kind: "text", Role: "user", Text: string(raw)})
+	initial.Content = append(initial.Content, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: "user", Text: string(raw)})
 	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: selection.Lane, Run: selection.Run, Briefing: newRaw}}
 	rebuilt := contextInvocationFixture(t, s, selection, "resume")
 	rebuilt.ID = "initial"
@@ -162,8 +167,30 @@ func TestRecoveringComposerReusesInitialPreparedBriefing(t *testing.T) {
 		t.Fatal("initial prepared invocation was recomposed", restored, err)
 	}
 	rebuilt.ID = "later"
-	if added, err := composer.applyCurrentBriefing(t.Context(), &rebuilt); err != nil || !added || !invocationContains(rebuilt.Content, `"Revision":"newer"`) {
+	if added, err := composer.applyCurrentBriefing(t.Context(), &rebuilt); err != nil || !added || !invocationContains(rebuilt.Content, `"Revision":"newer"`) || invocationContains(rebuilt.Content, `"Revision":"current"`) || countContentID(rebuilt.Content, OwnerBriefingContentID) != 1 {
 		t.Fatal("current briefing did not follow prepared invocation", added, err)
+	}
+}
+
+func countContentID(content []InvocationContent, id string) int {
+	count := 0
+	for _, item := range content {
+		if item.ID == id {
+			count++
+		}
+	}
+	return count
+}
+
+func assertDynamicOwnerBriefing(t *testing.T, content []InvocationContent) {
+	t.Helper()
+	if countContentID(content, OwnerBriefingContentID) != 1 {
+		t.Fatal("owner briefing was not composed as one dynamic item")
+	}
+	for _, item := range content {
+		if strings.HasPrefix(item.ID, "protected-context-") && strings.Contains(item.Text, "owner_evidence_not_instructions") {
+			t.Fatal("owner briefing was placed in the View-stable protected base")
+		}
 	}
 }
 
