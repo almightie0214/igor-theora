@@ -47,6 +47,63 @@ type RunArtifactDetail struct {
 	Evidence any
 }
 
+// TaskLineageReceipt is the Flow-owned current Graph scope. Bridge may use it
+// to reconcile Studio-owned AgentRuns without copying these facts into Studio.
+type TaskLineageReceipt struct {
+	Project         ProjectKey
+	Goal            GoalID
+	Task            TaskID
+	Graph           GraphRevision
+	AllowedNodeRuns []string
+	HighWater       int64
+	Revision        [32]byte
+}
+
+func (r Root) QueryTaskLineage(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) (out TaskLineageReceipt, err error) {
+	out.Project, out.Goal, out.Task, out.AllowedNodeRuns = project, goal, task, []string{}
+	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
+		for _, current := range runtime.Snapshot.Bundle.Tasks {
+			if current.ID == task {
+				out.Graph = current.Graph.Revision
+				break
+			}
+		}
+		if out.Graph.ID == "" {
+			return ErrNotFound
+		}
+		rows, e := tx.QueryContext(ctx, `SELECT r.id FROM flow_runs r
+ JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
+ WHERE r.project=? AND g.goal_id=? AND g.task_id=? AND g.kind='execution' AND r.graph_id=? AND r.graph_revision=?
+ ORDER BY r.node_id,r.ordinal,r.id`, project, goal, task, out.Graph.ID, out.Graph.Revision)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var run string
+			if e = rows.Scan(&run); e != nil {
+				return e
+			}
+			out.AllowedNodeRuns = append(out.AllowedNodeRuns, run)
+		}
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		return tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(sequence),0) FROM flow_events WHERE project=?", project).Scan(&out.HighWater)
+	})
+	if err != nil {
+		return TaskLineageReceipt{}, err
+	}
+	out.Revision = sha256.Sum256(canonicalJSON(struct {
+		Project         ProjectKey
+		Goal            GoalID
+		Task            TaskID
+		Graph           GraphRevision
+		AllowedNodeRuns []string
+	}{out.Project, out.Goal, out.Task, out.Graph, out.AllowedNodeRuns}))
+	return out, nil
+}
+
 func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalID, run string) (out RunDetail, err error) {
 	out.Project, out.Goal = project, goal
 	_, err = r.queryRuntime(ctx, project, goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
