@@ -34,6 +34,16 @@ Elapsed accounting never changes that decision or appends a replacement reason.
 Active recovery and terminal replay preserve the original dispatch, meter and
 Tool history; unresolved usage, effects or settlement still fence completion.
 Step-zero preparation retains its inherited work checkpoint.
+
+Every new first or follow-up Model Invocation may add a Studio-owned retrieval
+region after protected context composition. Its items are canonically quoted
+user-role evidence, never instructions, Tool definitions, approvals or verdicts.
+Studio selects only currently authorized Project-readable projections, removes
+the prior retrieval region before a follow-up, and reauthorizes every exact
+source revision, projection digest and range in the same transaction that
+creates the durable HTTP intent. A revoke installed before that intent causes
+no send; once the intent exists, recovery replays its stored exact request and
+does not query the current index again.
 Preparation refusal and reservation settlement drain with a detached context;
 completion still uses the original caller. Cancellation before the first HTTP,
 including during a no-dispatch settlement, leaves the execution fenced instead

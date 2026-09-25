@@ -148,10 +148,14 @@ func (s *Store) resolveRetrievalHits(ctx context.Context, lane LaneRef, run Agen
 func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string {
 	var candidates []string
 	if origin := manifest.Admission.Origin.NodeRun; origin != nil && origin.Material != nil {
-		candidates = append(candidates, origin.Material.TaskObjective, origin.Material.GoalObjective)
+		if strings.TrimSpace(origin.Material.TaskObjective) != "" {
+			candidates = append(candidates, origin.Material.TaskObjective)
+		} else {
+			candidates = append(candidates, origin.Material.GoalObjective)
+		}
 	}
 	for _, item := range request.Content {
-		if item.Role == "user" && item.Kind == "text" {
+		if item.Role == "user" && item.Kind == "text" && !protectedRetrievalAnchor(item.ID) {
 			candidates = append(candidates, item.Text)
 		}
 	}
@@ -176,6 +180,10 @@ func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string 
 		}
 	}
 	return anchors
+}
+
+func protectedRetrievalAnchor(id string) bool {
+	return strings.HasPrefix(id, "protected-context-") || id == OwnerBriefingContentID || id == activeWorkContentID
 }
 
 func stripInvocationRetrieval(request *InvocationRequest) {

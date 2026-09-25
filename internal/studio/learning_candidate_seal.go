@@ -156,6 +156,16 @@ func resolveLearningEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, re
 		return LearningEvidenceReference{}, false, nil
 	}
 	copy(out.Digest[:], digest)
+	if out.Kind == EvidenceLearningIncluded || out.Kind == EvidenceLearningOpened {
+		var readable bool
+		err = tx.QueryRowContext(ctx, `SELECT s.project_readable FROM studio_retrieval_observations o JOIN studio_runs r ON r.run_id=o.run_id JOIN studio_project_sources s ON s.source_id=o.source AND s.project=r.project WHERE o.observation_id=? AND o.run_id=?`, ref, run).Scan(&readable)
+		if err != nil {
+			return LearningEvidenceReference{}, false, err
+		}
+		if readable {
+			out.Visibility = Shared
+		}
+	}
 	return out, true, rows.Err()
 }
 
@@ -181,4 +191,11 @@ func validateLearningReceiptIdentity(receipt LearningCandidateReceipt) bool {
 	}{receipt.Candidate, receipt.Evidence, receipt.Counterevidence}
 	raw, err := json.Marshal(payload)
 	return err == nil && sha256.Sum256(raw) == receipt.Digest
+}
+
+func EncodeLearningCandidateProjection(receipt LearningCandidateReceipt) ([]byte, error) {
+	if !validateLearningReceiptIdentity(receipt) {
+		return nil, ErrConflict
+	}
+	return json.Marshal(receipt.Candidate)
 }

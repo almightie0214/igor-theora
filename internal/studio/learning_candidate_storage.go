@@ -133,7 +133,7 @@ func learningUseBinding(use LearningUseReceipt) LearningUseBinding {
 }
 
 func (s *Store) LearningCandidatesForImplementation(ctx context.Context, implementation ImplementationArtifact) ([]LearningCandidateReceipt, error) {
-	submission, _, _, found, err := s.ReadImplementationSubmissionResult(ctx, implementation.Provenance.RunID)
+	submission, _, _, found, err := s.readImplementationSubmissionResult(ctx, string(implementation.Provenance.SourceAgentRun), true)
 	if err != nil || !found || submission.AgentRun != implementation.Provenance.SourceAgentRun {
 		return nil, errors.Join(ErrConflict, err)
 	}

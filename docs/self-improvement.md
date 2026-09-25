@@ -307,7 +307,9 @@ Role/Skill/Tool/model revision
 counterexample
 ```
 
-필요하면 `context.search/open`, Graph query와 Artifact read Tool로 원본을 확장한다.
+필요하면 `context.search`, 공통 `source.read`, Graph query와 Artifact read projection으로 원본을 확장한다. 자동 retrieval과 명시 검색은 같은 Project 권한·source 검증을 사용한다.
+
+일반 self-improvement Proposal과 별개로 Implementer/Fixer의 선택적 `learning_candidates`는 현재 작업의 bounded evidence에 묶인다. 독립 Reviewer의 후보별 accept/reject/needs_evidence 뒤 Flow가 비차단 Project knowledge로 발행하거나 철회하며, code verdict와 lesson 판단은 서로를 대신하지 않는다.
 
 ## 초기 구현 범위
 

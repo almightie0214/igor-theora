@@ -167,7 +167,7 @@ func verifyProjectSourceIndex(ctx context.Context, conn *sql.Conn, project strin
 }
 
 func addAuthorizedFTSMatches(ctx context.Context, conn *sql.Conn, documents []projectSourceDocument, query string, matches map[string]projectSourceMatch) error {
-	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS temp.studio_authorized_source_fts USING fts5(source_id UNINDEXED,kind,lineage,title,metadata,projection,tokenize='unicode61')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS temp.studio_authorized_source_fts USING fts5(source_id UNINDEXED,kind,lineage UNINDEXED,title,metadata,projection,tokenize='unicode61')`); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `DELETE FROM temp.studio_authorized_source_fts`); err != nil {
@@ -180,7 +180,11 @@ func addAuthorizedFTSMatches(ctx context.Context, conn *sql.Conn, documents []pr
 			return err
 		}
 	}
-	return addFTSProjectSourceMatches(ctx, conn, byID, projectSourceFTSQuery(query), matches)
+	ftsQuery := projectSourceFTSQuery(query)
+	if ftsQuery == "" {
+		return nil
+	}
+	return addFTSProjectSourceMatches(ctx, conn, byID, ftsQuery, matches)
 }
 
 func directProjectSourceMatches(documents []projectSourceDocument, query string) map[string]projectSourceMatch {
@@ -232,9 +236,22 @@ func addFTSProjectSourceMatches(ctx context.Context, conn *sql.Conn, byID map[st
 func projectSourceFTSQuery(query string) string {
 	parts := make([]string, 0, len(strings.Fields(query)))
 	for part := range strings.FieldsSeq(query) {
-		parts = append(parts, `"`+strings.ReplaceAll(part, `"`, `""`)+`"`)
+		folded := strings.ToLower(strings.Trim(part, "\"'.,:;!?()[]{}<>"))
+		if len(folded) < 2 || projectSourceStopWord(folded) {
+			continue
+		}
+		parts = append(parts, `"`+strings.ReplaceAll(folded, `"`, `""`)+`"`)
 	}
-	return strings.Join(parts, " AND ")
+	return strings.Join(parts, " OR ")
+}
+
+func projectSourceStopWord(word string) bool {
+	switch word {
+	case "a", "an", "and", "are", "for", "in", "is", "of", "on", "or", "the", "to", "with":
+		return true
+	default:
+		return false
+	}
 }
 
 func projectSourceExcerpt(projection []byte) string {

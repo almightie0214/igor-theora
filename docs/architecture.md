@@ -57,6 +57,7 @@ Ready Frontier
 Retry / Resume
 Resource scheduling
 Artifact progression
+Project knowledge publish / revoke
 Integration policy
 Graph Revision
 ```
@@ -89,6 +90,7 @@ Studio는 Agent가 실제로 일하는 runtime이다.
 ```text
 Room / Agent Lane / Room Journal
 Context Pager / Resolver / Composer
+Project-readable source index / per-invocation retrieval pack
 Provider Adapter / Model Catalog / Account
 Model Invocation / Continuation Handle
 Tool-call loop
@@ -269,7 +271,7 @@ Room
 - 하나의 Node에 여러 Agent가 같은 Room에서 참여할 수 있다.
 - 독립 retry, 권한, output 또는 approval이 필요하면 별도 Node로 승격한다.
 - 모든 Agent turn을 Node로 만들지 않는다.
-- 독립 Reviewer는 기존 실행 Room의 raw private context를 공유하지 않는 forked/isolated Room을 기본으로 한다.
+- 독립 Reviewer는 기존 실행 Room의 raw private context를 공유하지 않는 forked/isolated Room을 기본으로 한다. Crew가 허용한 `context.search`와 historical `source.read`로 Project-readable 설명·원문을 읽을 수 있지만 이를 verdict나 실행 권한으로 승격하지 않는다.
 
 ## 내부 비동기 층
 

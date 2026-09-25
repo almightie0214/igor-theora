@@ -258,6 +258,15 @@ func TestProjectSourcePrivateRowsDoNotPerturbVisibleRanking(t *testing.T) {
 	}
 }
 
+func TestProjectSourceResolverLeavesUnrelatedTaskEmpty(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "unrelated.sqlite"))
+	indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: "lesson", Kind: "knowledge", Lineage: "learning-opaque", Revision: sha256.Sum256([]byte("lesson-r1")), Title: "source.txt protocol sentinel is CERULEAN-409", Projection: []byte(`{"lesson":"source.txt protocol sentinel is CERULEAN-409","when":"working on the source.txt protocol","action":"apply sentinel CERULEAN-409","limits":"only this repository protocol"}`), ProjectReadable: true, Available: true})
+	result, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: "p", Query: "LEARNING-C unrelated typography baseline", Limit: MaxProjectSourceHits})
+	if err != nil || result.Degraded || len(result.Hits) != 0 {
+		t.Fatalf("unrelated task received project learning: %+v %v", result, err)
+	}
+}
+
 func TestReviewerCanSearchAndReadOnlyOpaqueHistoricalSources(t *testing.T) {
 	s, command := reviewerFixture(t)
 	var material map[string]any

@@ -91,9 +91,17 @@ func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifes
 // receipt digest. It validates the original manifest and durable terminal result,
 // without reading a mutable checkout or preparing another prospective index.
 func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun string) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
+	return s.readImplementationSubmissionResult(ctx, nodeRun, false)
+}
+
+func (s *Store) readImplementationSubmissionResult(ctx context.Context, value string, byAgent bool) (submission ImplementationSubmission, result LoopResult, digest [32]byte, found bool, err error) {
 	var raw []byte
+	query := `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`
+	if byAgent {
+		query = `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`
+	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_node_run=?`, nodeRun).Scan(&raw)
+		err := tx.QueryRowContext(ctx, query, value).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -102,10 +110,14 @@ func (s *Store) ReadImplementationSubmissionResult(ctx context.Context, nodeRun 
 	if err != nil || len(raw) == 0 {
 		return submission, result, digest, false, err
 	}
-	if json.Unmarshal(raw, &submission) != nil || submission.NodeRun != nodeRun {
+	if json.Unmarshal(raw, &submission) != nil {
 		return ImplementationSubmission{}, result, digest, false, ErrConflict
 	}
-	m, err := s.NodeRunManifest(ctx, submission.Project, nodeRun)
+	wrongSource := !byAgent && submission.NodeRun != value || byAgent && string(submission.AgentRun) != value
+	if wrongSource {
+		return ImplementationSubmission{}, result, digest, false, ErrConflict
+	}
+	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
 	if err != nil {
 		return ImplementationSubmission{}, result, digest, false, err
 	}

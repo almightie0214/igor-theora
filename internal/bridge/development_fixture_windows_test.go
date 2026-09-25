@@ -219,6 +219,10 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 	}
 	for i := range current.Registry.Agents {
 		if current.Registry.Agents[i].ID == crew.AgentID(crew.RoleReviewer) {
+			tools := []crew.ToolID{"context.search", "source.read", "workspace.read"}
+			current.Registry.Agents[i].Tools.ToolCatalog = tools
+			current.Registry.Agents[i].Tools.Authority = crew.ToolAuthority{Agent: tools}
+			current.Registry.Agents[i].Tools.Scopes = crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}
 			continue
 		}
 		tools := []crew.ToolID{"workspace.read", "workspace.write"}

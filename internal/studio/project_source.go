@@ -44,7 +44,7 @@ CREATE TRIGGER IF NOT EXISTS studio_project_source_commands_no_update BEFORE UPD
 CREATE TRIGGER IF NOT EXISTS studio_project_source_commands_no_delete BEFORE DELETE ON studio_project_source_commands BEGIN SELECT RAISE(ABORT,'immutable project source command'); END;
 `
 
-const projectSourceFTSSchema = `CREATE VIRTUAL TABLE IF NOT EXISTS studio_project_source_fts USING fts5(source_id UNINDEXED,project UNINDEXED,kind,lineage,title,metadata,projection,tokenize='unicode61')`
+const projectSourceFTSSchema = `CREATE VIRTUAL TABLE IF NOT EXISTS studio_project_source_fts USING fts5(source_id UNINDEXED,project UNINDEXED,kind,lineage UNINDEXED,title,metadata,projection,tokenize='unicode61')`
 
 type ProjectSourceCommand struct {
 	Project, Command, Kind, Lineage, Title string

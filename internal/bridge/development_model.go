@@ -255,9 +255,12 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	}
 	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch, LearningCandidates: learning})
 	if err != nil {
-		return m, err
+		return m, fmt.Errorf("admit reviewer: %w", err)
 	}
-	return m, validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review, gate.Binding)
+	if err = validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review, gate.Binding); err != nil {
+		return m, fmt.Errorf("validate reviewer packet: %w", err)
+	}
+	return m, nil
 }
 
 func (a *agentRuntime) developmentReviewerCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.CrewMaterial, error) {

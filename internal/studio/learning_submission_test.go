@@ -83,8 +83,8 @@ func TestLearningCandidateSealUsesOwnerEvidenceAndReplaysIdentity(t *testing.T) 
 		output.LearningUseRefs = []string{observation.Reference}
 	}, output)
 	first, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
-	if err != nil || first.LearningCandidateCount != 1 || first.LearningUseCount != 1 || first.LearningCandidates[0].ID == "" || first.LearningCandidates[0].Visibility != Private {
-		t.Fatal("valid candidate was not sealed to private owner evidence", first, err)
+	if err != nil || first.LearningCandidateCount != 1 || first.LearningUseCount != 1 || first.LearningCandidates[0].ID == "" || first.LearningCandidates[0].Visibility != Shared {
+		t.Fatal("valid candidate did not inherit Project-readable owner evidence", first, err)
 	}
 	second, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
 	if err != nil || second != first {

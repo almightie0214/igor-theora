@@ -210,16 +210,31 @@ func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateRef
 func (a *agentRuntime) developmentLearningCandidates(ctx context.Context, repository string, material flow.ClaimMaterial) ([]studio.LearningCandidateReceipt, error) {
 	var ref studio.ImplementationReference
 	if err := developmentInput(material, "implementation", &ref); err != nil {
-		return nil, err
+		var prepared PreparationArtifact
+		if err = developmentInput(material, "preparation", &prepared); err != nil || prepared.Candidate == nil || prepared.Conflict != nil {
+			return nil, fmt.Errorf("learning implementation input: %w", err)
+		}
+		candidate, err := studio.ReadCandidate(ctx, repository, studio.CandidateReference(*prepared.Candidate))
+		if err != nil {
+			return nil, fmt.Errorf("learning candidate read: %w", err)
+		}
+		ref = candidate.Implementation
 	}
 	implementation, err := studio.ReadImplementation(ctx, repository, ref)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("learning implementation read: %w", err)
 	}
-	return a.store.LearningCandidatesForImplementation(ctx, implementation)
+	candidates, err := a.store.LearningCandidatesForImplementation(ctx, implementation)
+	if err != nil {
+		return nil, fmt.Errorf("learning submission read: %w", err)
+	}
+	return candidates, nil
 }
 
 func flowLearningCandidates(candidates []studio.LearningCandidateReceipt) []flow.LearningCandidateReference {
+	if len(candidates) == 0 {
+		return nil
+	}
 	out := make([]flow.LearningCandidateReference, len(candidates))
 	for i, candidate := range candidates {
 		raw, _ := json.Marshal(candidate)

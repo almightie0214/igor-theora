@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -46,9 +47,15 @@ func (a *agentRuntime) syncProjectKnowledge(ctx context.Context, project flow.Pr
 				Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, Available: available,
 			}
 			if available {
-				command.Title = item.CandidateID
-				command.Metadata = map[string]string{"candidate_id": item.CandidateID}
-				command.Projection = item.Candidate
+				var receipt studio.LearningCandidateReceipt
+				if err = json.Unmarshal(item.Candidate, &receipt); err != nil {
+					return err
+				}
+				command.Projection, err = studio.EncodeLearningCandidateProjection(receipt)
+				if err != nil {
+					return err
+				}
+				command.Title = receipt.Candidate.Lesson
 				command.ProjectReadable = true
 			}
 			if _, err = a.store.ProjectSource(ctx, command); err != nil {

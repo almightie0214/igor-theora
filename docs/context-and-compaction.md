@@ -284,11 +284,6 @@ Resolver의 authoritative path는 기계적이다. 검색 결과가 필요한지
 
 5. lexical retrieval
    - SQLite FTS / BM25
-
-6. vector retrieval
-   - local embedding
-
-7. recency and prior usefulness
 ```
 
 먼저 접근 가능한 corpus를 결정하고 그 안에서만 검색한다.
@@ -301,9 +296,7 @@ Agent visibility
 = searchable segments
 ```
 
-vector similarity가 Tool 권한이나 private Lane 접근을 확대할 수 없다.
-
-### Hybrid retrieval
+### 초기 retrieval
 
 초기 Resolver는 다음을 결합한다.
 
@@ -311,30 +304,26 @@ vector similarity가 Tool 권한이나 private Lane 접근을 확대할 수 없�
 exact reference
 Graph/Artifact lineage
 SQLite FTS/BM25
-local vector search
-recency
 token cost
 duplication penalty
 ```
 
-결과는 source-linked original segment다. 모델이 만든 새로운 summary를 원본 대신 주입하지 않는다.
+결과는 owner가 발행한 Project-readable projection의 source-linked original segment 또는 독립 검토를 거쳐 Flow가 발행한 lesson의 exact 본문이다. 검색 시점의 즉석 summary로 원문을 대체하지 않으며 lesson은 원 source와 counterevidence를 계속 참조한다.
 
-검색 결과는 기존 활성 문맥과 중복되지 않는 bounded range만 invocation의 retrieval 영역에 넣는다. 검색·주입 자체는 Context View를 page-out하거나 compaction revision을 만들지 않으며, 주입 사본을 새 Journal 원본으로 저장하지 않는다. Provider-private continuation은 retrieval이 포함된 실제 request와의 binding을 별도로 검증한다.
+검색 결과는 기존 활성 문맥과 중복되지 않는 bounded range만 invocation의 untrusted retrieval 영역 D에 넣는다. 첫 호출과 새 후속 호출마다 D를 다시 선정하고 이전 D는 H/Journal에 누적하지 않는다. 최종 serialized request를 다시 측정한 뒤 selected와 actual included range를 구분해 기록한다. 검색·주입 자체는 Context View를 page-out하거나 compaction revision을 만들지 않는다. Provider-private continuation은 retrieval이 포함된 실제 request와의 binding을 별도로 검증한다.
 
 자동 retrieval이 놓친 문맥을 Agent가 직접 찾을 수 있도록 공통 read Tool을 제공할 수 있다.
 
 ```text
 context.search
-context.open
-context.around
-artifact.open
+source.read
 ```
 
 Tool도 Agent의 visibility와 Tool Authority를 지킨다. B4의 bounded 원본 열람은 이 전체 hybrid search 구현을 요구하지 않는다.
 
-## Local embedding
+## 후속 semantic enrichment
 
-Igor Theora는 zvec-grep과 비슷한 local-first 설치 경험을 참고한다.
+초기 현재 계약은 vector dependency 없이 exact/lineage/metadata/FTS로 동작한다. Local embedding, usefulness boost와 생성형 reranking은 별도 비교에서 추가 효과가 확인된 뒤 도입한다.
 
 ```text
 제품 설치
