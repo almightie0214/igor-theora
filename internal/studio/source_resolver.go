@@ -55,6 +55,7 @@ type ProjectSourceSearchResult struct {
 }
 
 type ProjectSourceRead struct {
+	Observation      string   `json:"observation,omitempty"`
 	Source           string   `json:"source"`
 	Revision         [32]byte `json:"revision"`
 	ProjectionDigest [32]byte `json:"projection_digest"`

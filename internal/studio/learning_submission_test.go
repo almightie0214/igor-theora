@@ -2,6 +2,7 @@ package studio
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -64,14 +65,22 @@ func TestLearningSidecarDoesNotMaskInvalidCore(t *testing.T) {
 }
 
 func TestLearningCandidateSealUsesOwnerEvidenceAndReplaysIdentity(t *testing.T) {
-	const evidence = "dispatch/run-inv-1/response"
 	output := &LoopOutput{Contract: "implementation_result", Summary: "sealed learning", LearningCandidates: []LearningCandidate{{
-		Lesson: "Compare selected context with the final request.", When: "Changing context injection.", Action: "Verify final request inclusion.", Limits: "Does not prove provider consumption.", EvidenceRefs: []string{evidence}, CounterevidenceRefs: []string{},
-	}}, LearningUseRefs: []string{evidence}}
+		Lesson: "Compare selected context with the final request.", When: "Changing context injection.", Action: "Verify final request inclusion.", Limits: "Does not prove provider consumption.", CounterevidenceRefs: []string{},
+	}}}
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
-		if _, err := s.appendEvidence(t.Context(), EvidenceCommand{Lane: m.Admission.Lane, Run: m.ID, Command: "learning-source", Kind: EvidenceLearningIncluded, Invocation: "invocation", Reference: evidence, Digest: sha256.Sum256([]byte("verified evidence"))}); err != nil {
+		source := indexProjectSource(t, s, ProjectSourceCommand{Project: m.Admission.Lane.Room.Project, Command: "learning-source", Kind: "knowledge", Lineage: "learning-source", Revision: sha256.Sum256([]byte("learning-source-r1")), Title: "learning source", Projection: []byte("verified evidence"), ProjectReadable: true, Available: true})
+		read, err := s.readProjectSource(t.Context(), m.Admission.Lane.Room.Project, source.Source, 0, len("verified evidence"))
+		if err != nil {
 			t.Fatal(err)
 		}
+		binding := InvocationRetrievalBinding{Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, Start: read.Start, End: read.End}
+		observation := newRetrievalObservation(m.ID, "learning-source-invocation", binding, retrievalIncluded)
+		if err = s.transaction(t.Context(), func(tx *sql.Tx) error { return insertRetrievalObservationTx(t.Context(), tx, m.ID, observation) }); err != nil {
+			t.Fatal(err)
+		}
+		output.LearningCandidates[0].EvidenceRefs = []string{observation.Reference}
+		output.LearningUseRefs = []string{observation.Reference}
 	}, output)
 	first, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
 	if err != nil || first.LearningCandidateCount != 1 || first.LearningUseCount != 1 || first.LearningCandidates[0].ID == "" || first.LearningCandidates[0].Visibility != Private {

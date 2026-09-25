@@ -47,20 +47,32 @@ func (p *codexCallComposer) composeRetrievalPack(ctx context.Context, selected S
 }
 
 func (s *Store) composeRetrievalPack(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (InvocationRequest, error) {
+	request, _, err := s.composeRetrievalPackObserved(ctx, lane, run, request, mappings, private)
+	return request, err
+}
+
+func (s *Store) composeRetrievalPackObserved(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest, mappings []NativeCallMapping, private []CodexPrivateMaterial) (InvocationRequest, []RetrievalObservation, error) {
 	stripInvocationRetrieval(&request)
+	inputRaw, err := json.Marshal(request)
+	if err != nil {
+		return request, nil, err
+	}
 	baseWire, err := EncodeCodexInvocation(request, mappings, private)
 	if err != nil {
-		return request, nil
+		return request, nil, nil
 	}
 	model, err := s.retrievalCatalogModel(ctx, request)
 	if err != nil {
-		return request, nil
+		return request, nil, nil
 	}
 	base, err := measureCodexCapacity(request, baseWire, model)
 	if err != nil {
-		return request, nil
+		return request, nil, nil
 	}
-	hits := s.resolveRetrievalHits(ctx, lane, run, request)
+	hits, anchors := s.resolveRetrievalHits(ctx, lane, run, request)
+	queryRaw, _ := json.Marshal(anchors)
+	proof := &retrievalSelectionProof{QueryDigest: sha256.Sum256(queryRaw), InputDigest: sha256.Sum256(inputRaw), Cutoff: MaxProjectSourceHits, TokenBudget: maxInvocationRetrievalTokens}
+	selections := make([]RetrievalObservation, 0, len(hits))
 	for _, hit := range hits {
 		if hit.Size < 1 || hit.Size > MaxProjectSourceReadBytes {
 			continue
@@ -70,6 +82,11 @@ func (s *Store) composeRetrievalPack(ctx context.Context, lane LaneRef, run Agen
 			continue
 		}
 		binding := InvocationRetrievalBinding{ContentID: "retrieval-" + hit.Source, Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, DeliveredDigest: read.DeliveredDigest, Start: read.Start, End: read.End}
+		selected := newRetrievalObservation(run, request.ID, binding, retrievalSelected)
+		selected.Selection = proof
+		selections = append(selections, selected)
+		included := newRetrievalObservation(run, request.ID, binding, retrievalIncluded)
+		binding.Observation = included.Reference
 		if len(appendRetrievalBinding(request.Retrieval, binding)) == len(request.Retrieval) {
 			continue
 		}
@@ -90,7 +107,7 @@ func (s *Store) composeRetrievalPack(ctx context.Context, lane LaneRef, run Agen
 		}
 		request = candidate
 	}
-	return request, nil
+	return request, selections, nil
 }
 
 func (s *Store) retrievalCatalogModel(ctx context.Context, request InvocationRequest) (model CatalogModel, err error) {
@@ -105,10 +122,10 @@ func (s *Store) retrievalCatalogModel(ctx context.Context, request InvocationReq
 	return model, err
 }
 
-func (s *Store) resolveRetrievalHits(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) []ProjectSourceHit {
+func (s *Store) resolveRetrievalHits(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) ([]ProjectSourceHit, []string) {
 	manifest, err := s.Manifest(ctx, lane, run)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	anchors := retrievalAnchors(manifest, request)
 	var hits []ProjectSourceHit
@@ -125,7 +142,7 @@ func (s *Store) resolveRetrievalHits(ctx context.Context, lane LaneRef, run Agen
 			}
 		}
 	}
-	return hits
+	return hits, anchors
 }
 
 func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string {
@@ -208,7 +225,7 @@ func validateInvocationRetrieval(request InvocationRequest) error {
 }
 
 func validateInvocationRetrievalBinding(item InvocationContent, binding InvocationRetrievalBinding) error {
-	if !validProjectSourceHandle(binding.Source) || binding.Revision == ([32]byte{}) || binding.ProjectionDigest == ([32]byte{}) || binding.DeliveredDigest == ([32]byte{}) || binding.Start < 0 || binding.End <= binding.Start {
+	if !validKey(binding.Observation) || !validProjectSourceHandle(binding.Source) || binding.Revision == ([32]byte{}) || binding.ProjectionDigest == ([32]byte{}) || binding.DeliveredDigest == ([32]byte{}) || binding.Start < 0 || binding.End <= binding.Start {
 		return ErrConflict
 	}
 	inner, ok := strings.CutPrefix(item.Text, retrievalOpen)

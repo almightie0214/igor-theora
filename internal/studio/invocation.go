@@ -94,6 +94,7 @@ type InvocationContent struct {
 // immediately before its provider request becomes a durable HTTP intent.
 type InvocationRetrievalBinding struct {
 	ContentID        string   `json:"content_id"`
+	Observation      string   `json:"observation"`
 	Source           string   `json:"source"`
 	Revision         [32]byte `json:"revision"`
 	ProjectionDigest [32]byte `json:"projection_digest"`

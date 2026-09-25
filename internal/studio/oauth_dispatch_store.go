@@ -75,6 +75,9 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e != nil {
 			return e
 		}
+		if e = recordIncludedRetrievalTx(ctx, tx, c.Run, c.Request); e != nil {
+			return e
+		}
 		if e = recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw); e != nil {
 			return e
 		}

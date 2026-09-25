@@ -185,6 +185,11 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 		if e != nil {
 			return e
 		}
+		if c.Tool == "source.read" && r.Status == ToolSucceeded && validProjectSourceHandle(c.Source) {
+			if e = recordOpenedRetrievalTx(persist, tx, c, r); e != nil {
+				return e
+			}
+		}
 		if prepared == nil {
 			return nil
 		}
@@ -242,6 +247,8 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		if readErr != nil {
 			return nil, readErr
 		}
+		binding := InvocationRetrievalBinding{Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, Start: read.Start, End: read.End}
+		read.Observation = newRetrievalObservation(c.Run, c.Invocation, binding, retrievalOpened).Reference
 		return encodeProjectSourceRead(read)
 	}
 	if m.Admission.Review != nil {

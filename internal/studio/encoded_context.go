@@ -57,29 +57,30 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v.messages = nil
-	r, wire, err := s.encodeInvocationContext(ctx, c, r)
+	r, wire, selections, err := s.encodeInvocationContext(ctx, c, r)
 	if err != nil && !codexEncodedSizeRejection(r, wire, err) {
 		return ContextView{}, err
 	}
 	v.Invocation, v.CommonDigest, v.EnvelopeDigest = &r, &wire.CommonDigest, wire.WireDigest
+	v.retrievalSelections = selections
 	v.Observation = ContextObservation{Policy: "codex-encoded-bytes-unverified", EnvelopeBytes: len(wire.Body)}
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
 	err = s.publishInvocationContext(ctx, c, &v, wire)
 	return v, err
 }
 
-func (s *Store) encodeInvocationContext(ctx context.Context, c InvocationContextCommand, request InvocationRequest) (InvocationRequest, CodexEncodedInvocation, error) {
+func (s *Store) encodeInvocationContext(ctx context.Context, c InvocationContextCommand, request InvocationRequest) (InvocationRequest, CodexEncodedInvocation, []RetrievalObservation, error) {
 	private, err := s.contextPrivateMaterial(ctx, c, request.Scope)
 	if err != nil {
-		return request, CodexEncodedInvocation{}, err
+		return request, CodexEncodedInvocation{}, nil, err
 	}
 	defer clearPrivateReplay(private)
-	request, err = s.composeRetrievalPack(ctx, c.Lane, c.Run, request, c.Mappings, private)
+	request, selections, err := s.composeRetrievalPackObserved(ctx, c.Lane, c.Run, request, c.Mappings, private)
 	if err != nil {
-		return request, CodexEncodedInvocation{}, err
+		return request, CodexEncodedInvocation{}, nil, err
 	}
 	wire, err := EncodeCodexInvocation(request, c.Mappings, private)
-	return request, wire, err
+	return request, wire, selections, err
 }
 
 func (s *Store) inheritedActiveWork(ctx context.Context, c InvocationContextCommand) (*ActiveWork, error) {
@@ -138,6 +139,11 @@ func (s *Store) publishInvocationContext(ctx context.Context, c InvocationContex
 		}
 		if e := saveContextView(ctx, tx, v); e != nil {
 			return e
+		}
+		for _, observation := range v.retrievalSelections {
+			if e := insertRetrievalObservationTx(ctx, tx, v.Run, observation); e != nil {
+				return e
+			}
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO studio_context_heads(run_id,view_id) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET view_id=excluded.view_id`, v.Run, v.ID)
 		return e

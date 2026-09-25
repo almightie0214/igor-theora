@@ -10,11 +10,6 @@ import (
 	"slices"
 )
 
-const (
-	EvidenceLearningIncluded EvidenceKind = "learning_included"
-	EvidenceLearningOpened   EvidenceKind = "learning_opened"
-)
-
 type LearningEvidenceReference struct {
 	Run        AgentRunID
 	Sequence   int64
@@ -70,7 +65,12 @@ func (s *Store) sealLearningSidecars(ctx context.Context, m RunManifest, termina
 			if err != nil {
 				return err
 			}
-			if !found || (source.Kind != EvidenceLearningIncluded && source.Kind != EvidenceLearningOpened) {
+			observation, observed, err := loadRetrievalObservationTx(ctx, tx, m.ID, ref)
+			if err != nil {
+				return err
+			}
+			validObservation := observed && (observation.Kind == retrievalIncluded && source.Kind == EvidenceLearningIncluded || observation.Kind == retrievalOpened && source.Kind == EvidenceLearningOpened)
+			if !found || !validObservation {
 				diagnostics = append(diagnostics, LearningSidecarDiagnostic{Path: fmt.Sprintf("$.learning_use_refs[%d]", i), Reason: "reference is not an owner-issued included or opened receipt", ResponseDigest: terminal.OutputDigest})
 				continue
 			}

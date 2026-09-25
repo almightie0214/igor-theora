@@ -47,8 +47,11 @@ func persistLearningReceiptsTx(ctx context.Context, tx *sql.Tx, submission Imple
 		if err = insertLearningReceipt(ctx, tx, "studio_learning_use_reports", "report_id", use.ID, submission.AgentRun, i, raw); err != nil {
 			return err
 		}
+		if err = recordLearningUseObservationsTx(ctx, tx, submission, use); err != nil {
+			return err
+		}
 	}
-	return nil
+	return recordRetrievalOutcomeLinksTx(ctx, tx, submission)
 }
 
 func insertLearningReceipt(ctx context.Context, tx *sql.Tx, table, idColumn, id string, run AgentRunID, ordinal int, raw []byte) error {
