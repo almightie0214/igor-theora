@@ -6,8 +6,9 @@ Studio는 [실패와 전환 정본](provider-accounts-and-rotation.md#6-실패�
 
 - `ClassifyDispatchFailure(DispatchEvidence)`는 normalized outcome을 group cooldown, credential authentication_required, invocation correct_input, provider backoff 또는 reconciliation으로 분류한다. 현재 adapter의 HTTP error는 실행되지 않았다는 증거가 아니므로 모두 reconciliation을 요구한다. Status만으로 예약을 해제하지 않는다.
 - `ReservationPort.AuthorizeFailure`와 `DispatchPort.AuthorizeFailure`는 trusted composition callback이다. `FailureAdmission`의 저장된 이전 evidence, 현재 command, 고정된 candidate route, credential revision을 검증한다. Model 입력에서 callback을 만들지 않는다.
-- Callback은 현재 Flow retry/resume 승인, epoch/token, 원격 effect 및 usage 정산, 공유 scope cooldown/backoff, 누적 budget을 확인해야 한다. 허용되지 않은 candidate는 `ErrAccountUnavailable`, 승인 자체가 없거나 불확실하면 error를 반환한다. Nil은 실패 폐쇄다.
+- Callback은 현재 Flow retry/resume 승인, epoch/token, 원격 effect 및 usage 정산, 누적 budget을 먼저 확인한다. 승인 자체가 없거나 불확실하면 error를 반환하며 Nil은 실패 폐쇄다. 이 검증이 통과한 뒤 Studio가 공유 quota 상태를 다시 읽어 사용할 수 없는 candidate를 `quota_unavailable`로 제외한다. 따라서 권한 상실이나 미정산 effect를 quota 전환으로 가리지 않는다.
 - 후보 검사, 실제 Reserve 직전, HTTP 전송 직전에 journal을 다시 확인한다. 같은 NodeRun의 다른 Agent Run과 동일 provider/group/credential의 다른 Run도 해당 실패 경계를 적용한다. 원 receipt bytes를 변경하거나 실패 이력을 삭제하지 않는다.
+- HTTP 전송 직전 선택 계정의 quota가 바뀌면 현재 reservation을 `not_dispatched`로 정산한 뒤 같은 Run에서 다시 선택한다. 허용된 독립 group이 없으면 `quota_unavailable` 대기로 남는다.
 - 독립 group만 허용되어도 admission의 fixed model/account와 approved pool은 그대로다. Context/budget admission은 기존 Agent loop가 수행하며 여기서 예산을 충전하거나 Tool을 replay하지 않는다.
 
 ## 검증 evidence — M5-T20

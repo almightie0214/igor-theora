@@ -74,6 +74,6 @@ func callFailureAuthorizer(root flow.Root) func(context.Context, studio.FailureA
 			return studio.ErrConflict
 		}
 		current := flow.ReserveCallCommand{Project: flow.ProjectKey(b.Project), RunID: b.RunID, ClaimToken: b.ClaimToken, Epoch: b.Epoch, AgentRun: b.AgentRun, Invocation: b.Invocation, Dispatch: b.Dispatch, Route: flow.CallRoute(b.Route)}
-		return root.AuthorizeCallContinuation(ctx, flow.CallContinuationCommand{Current: current, Previous: previous, UsageSettled: c.UsageSettled, QuotaAvailable: c.QuotaAvailable})
+		return root.AuthorizeCallContinuation(ctx, flow.CallContinuationCommand{Current: current, Previous: previous, UsageSettled: c.UsageSettled})
 	}
 }

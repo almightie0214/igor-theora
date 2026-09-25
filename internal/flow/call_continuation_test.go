@@ -15,7 +15,7 @@ func TestContinuationAllowsOnlyItsOwnNewActiveReservation(t *testing.T) {
 	}
 	current := previous.Binding
 	current.CommandID, current.Invocation, current.Dispatch = "next", "next-inv", "next-http"
-	command := CallContinuationCommand{Current: current, Previous: previous, UsageSettled: true, QuotaAvailable: true}
+	command := CallContinuationCommand{Current: current, Previous: previous, UsageSettled: true}
 	if err := r.AuthorizeCallContinuation(ctx, command); err != nil {
 		t.Fatal("before reserve", err)
 	}
@@ -66,7 +66,7 @@ func TestContinuationReusesOwnReservationAfterTakeover(t *testing.T) {
 	if err != nil || claim.Request == nil {
 		t.Fatal(claim, err)
 	}
-	command := CallContinuationCommand{Current: current, Previous: previous, UsageSettled: true, QuotaAvailable: true}
+	command := CallContinuationCommand{Current: current, Previous: previous, UsageSettled: true}
 	if err := reopened.AuthorizeCallContinuation(ctx, command); err == nil {
 		t.Fatal("old owner accepted")
 	}

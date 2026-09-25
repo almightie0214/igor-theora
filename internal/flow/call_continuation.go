@@ -7,19 +7,19 @@ import (
 )
 
 // Only trusted composition supplies Studio meter facts. Flow independently
-// verifies its original reservation, current claim and unresolved call ledger.
+// verifies its original reservation, current claim and unresolved call ledger;
+// Studio keeps candidate quota eligibility outside this authority check.
 type CallContinuationCommand struct {
-	Current        ReserveCallCommand
-	Previous       CallReservationReceipt
-	UsageSettled   bool
-	QuotaAvailable bool
+	Current      ReserveCallCommand
+	Previous     CallReservationReceipt
+	UsageSettled bool
 }
 
 func (r Root) AuthorizeCallContinuation(ctx context.Context, c CallContinuationCommand) error {
 	if r.store == nil {
 		return ErrRuntimeUnavailable
 	}
-	if !c.UsageSettled || !c.QuotaAvailable {
+	if !c.UsageSettled {
 		return ErrCallSettlement
 	}
 	r.store.admission.Lock()
