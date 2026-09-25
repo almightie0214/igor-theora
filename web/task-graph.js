@@ -59,6 +59,7 @@ export function taskGraphView(shell, root, queryEvidence, mountScope = () => {})
       throw error;
     }
   }
+  observe.openRunLogStream = (payload, options) => queryEvidence.openRunLogStream(payload, options);
   function paintStatuses() {
     for (const label of [...viewNodes('[data-task-status]'), ...shell.slot('detail').querySelectorAll('[data-task-status]')]) {
       const goal = snapshot?.Goals.find(g => g.Bundle.ID === label.dataset.goal);

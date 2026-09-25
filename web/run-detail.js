@@ -13,6 +13,7 @@ export function mountRunDetail(container, goal, task, api) {
     <article data-specification role="tabpanel" id="task-specification-panel" aria-labelledby="run-tab-0" tabindex="0"></article>
     <section data-work-log role="tabpanel" id="run-evidence-panel" aria-labelledby="run-tab-1" tabindex="0" hidden>
 	  <p data-run-status role="status"></p>
+	  <button type="button" data-run-retry hidden>작업 로그 다시 불러오기</button>
 	  <p data-studio-status></p>
       <p data-current-briefing role="status"></p>
       <div data-panel><div data-log-content></div></div>
@@ -30,6 +31,7 @@ export function mountRunDetail(container, goal, task, api) {
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab; } catch {}
   let progressView;
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Graph);
+  find('[data-run-retry]').addEventListener('click', () => model.overview.load(model.scopeFingerprint, false));
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', index ? 'run-evidence-panel' : 'task-specification-panel');
@@ -49,7 +51,11 @@ export function mountRunDetail(container, goal, task, api) {
     if (tab === 1) renderPanel();
   }
   function render() {
-    find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}` : model.loading && !model.backgroundLoading ? '실행 기록을 불러오는 중입니다.' : model.runs.length ? '' : '아직 실행 기록이 없습니다.';
+    find('[data-run-status]').textContent = model.error ? `조회 실패 · ${model.error}`
+      : model.loading || model.overview.loading ? '실행 기록을 불러오는 중입니다.'
+        : model.overview.error ? `조회 실패 · ${model.overview.error}`
+          : model.overview.verifiedEmpty ? '아직 실행 기록이 없습니다.' : '';
+    find('[data-run-retry]').hidden = !model.overview.retryable;
 	find('[data-panel]').hidden = model.invalidEvidence === true;
 	find('[data-studio-status]').textContent = !model.loading ? ownerProjectionStatus('Studio', model.projection?.Studio) : '';
 	const visibleRuns = new Set(model.runs.map(run => run.Run));
@@ -68,7 +74,8 @@ export function mountRunDetail(container, goal, task, api) {
   }
   renderTab();
   void model.refresh();
-  const polling = setInterval(() => { if (tab === 1 && !model.loading && !model.overview.loading) void model.refresh(true); }, 3000);
+  // Execution metadata may change the current Graph scope; log bodies never poll.
+  const polling = setInterval(() => { if (tab === 1 && !model.loading) void model.refresh(true); }, 3000);
   const dispose = () => { clearInterval(polling); model.dispose(); progressView?.dispose(); };
   dispose.invalidate = () => model.invalidateEvidence();
   return dispose;

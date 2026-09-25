@@ -3,100 +3,100 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export async function testRunReaderBrowser(evaluate, command, scratch) {
-  const wait = async expression => { for(let i=0;i<500;i++){if(await evaluate(expression))return;await new Promise(resolve=>setTimeout(resolve,20));}assert.fail(expression); };
-  await command('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
-  await evaluate(`(async()=>{
+  const wait = async expression => { for (let i = 0; i < 500; i++) { if (await evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail(expression); };
+  await command('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`(async () => {
     const {mountRunDetail}=await import('/run-detail.js');sessionStorage.clear();document.querySelector('#app').replaceChildren();
-    window.readerCount=120;window.readerFail=false;window.readerCalls=[];window.readerLate=false;
     const task={ID:'t',Description:'설계서',Graph:{Revision:{ID:'task-graph',Revision:2},Nodes:[
-      {ID:'input',Key:'input'},{ID:'impl',Key:'implement'},{ID:'prepare',Key:'prepare_integration'},{ID:'review-one',Key:'review'},{ID:'review-two',Key:'review'},{ID:'fix-two',Key:'fix'},{ID:'publish',Key:'publish_integration'}
+      {ID:'input',Key:'input'},{ID:'impl',Key:'implement'},{ID:'review-one',Key:'review'},{ID:'review-two',Key:'review'},{ID:'fix-two',Key:'fix'},{ID:'publish',Key:'publish_integration'}
     ]}};
     const goal={Bundle:{Project:'reader',ID:'g',Graph:{ID:'graph',Revision:1},Tasks:[task]}};
-    const current=(Run,Node,Stage,Round,Ordinal=1)=>({Run,Task:'t',Node,Graph:'task-graph',Revision:2,Ordinal,Round,Stage});
-    const runs=[
-      {Run:'superseded',Task:'t',Node:'review-one',Graph:'task-graph',Revision:1,Ordinal:1,Round:1,Stage:'review'},
-      current('input','input','input',1),current('impl','impl','implement',1),current('retry','impl','implement',1,2),
-      current('review-one','review-one','review',1),current('review-two','review-two','review',2),current('fix-two','fix-two','fix',2),current('publish','publish','publish_integration',2),
-    ];
-    const bindings=runs.map(r=>({ID:'agent-'+r.Run,NodeRun:r.Run,Goal:'g',Task:'t',Node:r.Node}));
-    const api=async(route,q)=>{
-      readerCalls.push([route,q]);if(readerFail)throw Error('HTTP 401');
-      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{input:{Task:'t',State:'succeeded'},impl:{Task:'t',State:'running'},prepare:{Task:'t',State:'pending'},'review-one':{Task:'t',State:'succeeded'},'review-two':{Task:'t',State:'running'},'fix-two':{Task:'t',State:'parked'},publish:{Task:'t',State:'pending'}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
-      if(route!=='/api/run/logs/query')throw Error(route);
-      if(window.readerDelay){window.readerDelay=false;await new Promise(resolve=>window.readerRelease=resolve);}
-      if(window.readerBacklog===2){await new Promise(resolve=>window.readerBacklogRelease=resolve);window.readerBacklog=0;}
-      const backlog=window.readerBacklog===1;
-      const response={Pages:q.Sources.map(source=>{
-        const progress=source.Run==='retry'?[{Run:source.Agent,Sequence:1,Kind:'progress',Reference:'failure_correction',RecordedAt:'2026-09-15T02:00:00Z'},{Run:source.Agent,Sequence:2,Kind:'progress',Reference:'investigate',RecordedAt:'2026-09-15T02:00:01Z'}]:[];
-        const hour={input:'01',impl:'02',retry:'02','review-one':'03','review-two':'04','fix-two':'05',publish:'06'}[source.Run];
-        const events=[...progress,...Array.from({length:readerCount},(_,i)=>({Run:source.Agent,Sequence:i+1+progress.length,Reference:'dispatch/d'+i+'/response',RecordedAt:'2026-09-15T'+hour+':00:'+String(i%60).padStart(2,'0')+'Z'}))];
-        const logs=Array.from({length:readerCount},(_,i)=>({Run:source.Agent,Dispatch:'d'+i,Response:true,Result:{content:[{id:'text-'+i,role:'assistant',text:source.Run+' d'+i+' 읽기용 응답 <script>safe</script> '.repeat(50)},...(source.Run==='input'&&i===5?[{call:{id:'read-five',name:'workspace.read',arguments:{path:'AGENTS.md'}}}]:[])]},...(source.Run==='input'&&i===5?{ToolResults:[{Call:'read-five',Status:'succeeded',Output:'expanded output'}]}:{})}));
-        if(readerLate&&source.Run==='input'){
-          events.push({Run:source.Agent,Sequence:readerCount+1,Reference:'dispatch/late/response',RecordedAt:'2026-09-15T01:00:00.500Z'});
-          logs.push({Run:source.Agent,Dispatch:'late',Response:true,Result:{content:[{id:'late-user',role:'user',text:'늦게 도착한 이전 사용자 기록'}]}});
-        }
-        return {Manifest:bindings.find(a=>a.ID===source.Agent),Executor:'구현',Next:readerCount+progress.length+(readerLate&&source.Run==='input'?1:0),More:backlog&&source.Run==='publish',Refreshed:source.Refresh.length,Events:events.filter(e=>e.Sequence>source.After),Logs:logs};
-      })};if(backlog)window.readerBacklog=2;return response;
+    const current=(Run,Node,Stage,Round)=>({Run,Task:'t',Node,Graph:'task-graph',Revision:2,Ordinal:1,Round,Stage});
+    const runs=[current('input','input','input',1),current('impl','impl','implement',1),current('review-one','review-one','review',1),current('review-two','review-two','review',2),current('fix-two','fix-two','fix',2),current('publish','publish','publish_integration',2),current('extra','impl','implement',1)];
+    const bindings=runs.map(run=>({ID:'agent-'+run.Run,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
+    let sequence=0;
+    const observation=(constituent,item,text)=>({constituent,invocation:'invocation-'+item,sequence:1,target:'item',target_id:item,kind:'text_append',text});
+    const batch=(run,dispatch,target,targetID,observations)=>({Sequence:String(++sequence),Run:run,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
+    const pages=bindings.map(binding=>({Manifest:binding,Executor:'development.implement',Next:'0',More:false,CoveredThrough:'842',Batches:Array.from({length:120},(_,index)=>{
+      const id=binding.ID+'-'+index;return batch(binding.ID,'dispatch-'+id,'item','item-'+id,[observation('fragment-'+id,'item-'+id,binding.NodeRun+' '+index+' **safe**')]);
+    })}));
+    pages[0].Batches.push(batch(bindings[0].ID,'tool-dispatch','call','tool-call',[{constituent:'tool-call',invocation:'tool-invocation',sequence:1,target:'call',target_id:'tool-call',kind:'call',name:'process.run'}]));
+    window.readerCalls=[];window.readerStreamOptions=null;window.readerStreamResolve=null;
+    const api=async(route,query)=>{
+      readerCalls.push([route,query]);
+      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{impl:{Task:'t',State:'running'}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
+      if(route==='/api/run/logs/query')return {Scope:'scope',CoveredThrough:'842',ReadyThrough:'842',Pages:pages,Replay:{Batches:[],Through:'842',More:false}};
+      throw Error(route);
     };
-    window.readerMount=()=>mountRunDetail(document.querySelector('#app'),goal,task,api);
-    window.readerDispose=readerMount();
+    api.openRunLogStream=async(payload,options)=>{readerCalls.push(['/api/run/logs/stream',payload]);readerStreamOptions=options;options.onEvent({type:'ready',data:{Cursor:'842.'+'a'.repeat(43),Through:'842'}});return new Promise(resolve=>readerStreamResolve=resolve);};
+    window.readerBatch=(position,dispatch,target,targetID,observations)=>({Sequence:String(position),Run:bindings[0].ID,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
+    window.readerObservation=(constituent,item,kind,text='',status='')=>({constituent,invocation:'live-invocation',sequence:1,target:'item',target_id:item,kind,...(text?{text}:{}),...(status?{status}:{})});
+    window.readerDispose=mountRunDetail(document.querySelector('#app'),goal,task,api);
   })()`);
   await evaluate('document.querySelector("#run-tab-1").click()');
   await wait('document.querySelectorAll(".progress-log .readable-output").length===840');
-  const progressNotices=await evaluate('[...document.querySelectorAll(".progress-log .log-notice")].map(node=>node.textContent).filter(text=>text.includes("실패"))');
-  assert.equal(progressNotices.length,2);assert.match(progressNotices[0],/같은 실패를 감지해 .*교정을 기록했습니다/);assert.match(progressNotices[1],/같은 실패가 교정 뒤에도 반복되어 원인 조사를 요청했습니다/);
-  assert.equal(await evaluate('readerCalls.filter(([r])=>r==="/api/run/logs/query")[0][1].Sources.length'),7);
-  assert.equal(await evaluate('document.querySelector(".progress-log script")'),null);
-  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=0;v.dispatchEvent(new Event("scroll"))');
-  await wait('document.querySelector(".progress-section").textContent.includes("구현")');
-  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=v.scrollHeight;v.dispatchEvent(new Event("scroll"))');
-  await wait('document.querySelector(".progress-section").textContent.includes("통합")');
-  await evaluate('document.querySelector("#app").style.paddingTop="64px"');
-  const navigation = await evaluate(`(()=>{
-    const first=document.querySelector('.progress-log .readable-output'),count=document.querySelectorAll('.progress-log .readable-output').length;
-    document.querySelector('[data-stage=review]').click();
-    const review=[...document.querySelectorAll('.progress-rounds button')].map(button=>button.textContent);
-    document.querySelector('.progress-rounds button:last-child').click();
-    const reviewSection=document.querySelector('.progress-section').textContent;
-    document.querySelector('[data-stage=correction]').click();
-    const correction=[...document.querySelectorAll('.progress-rounds button')].map(button=>button.textContent);
-    const viewport=document.querySelector('.progress-log'),record=[...viewport.querySelectorAll('[data-log-record]')].find(item=>item.dataset.stageLabel==='검토'&&item.dataset.round==='2');
-    return {same:first===document.querySelector('.progress-log .readable-output'),count,after:document.querySelectorAll('.progress-log .readable-output').length,review,reviewSection,correction,verificationDisabled:document.querySelector('[data-stage=verification]').disabled,alignment:Math.abs(record.parentElement.getBoundingClientRect().top-viewport.getBoundingClientRect().top)};
+  assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/query").length'), 1, 'one snapshot body query');
+  assert.equal(await evaluate('document.querySelector(".progress-log").getAttribute("aria-busy")'), 'false');
+  assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), true);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/query").length'), 1, 'quiet completed reader does not poll bodies');
+  assert.equal(await evaluate('typeof readerStreamResolve'), 'function', 'idle stream remains open');
+
+  const navigation = await evaluate(`(()=>{document.querySelector('[data-stage=review]').click();const rounds=[...document.querySelectorAll('.progress-rounds button')].map(b=>b.textContent);document.querySelector('.progress-rounds button:last-child').click();return {rounds,section:document.querySelector('.progress-section').textContent};})()`);
+  assert.deepEqual(navigation.rounds, ['1라운드', '2라운드']); assert.match(navigation.section, /검토.*2라운드/);
+
+  await evaluate(`(()=>{const v=document.querySelector('.progress-log');v.scrollTop=0;v.dispatchEvent(new Event('scroll'));const tool=document.querySelector('.log-tool');tool.open=true;tool.querySelector('summary').focus();window.readerTool=tool;window.readerFocus=tool.querySelector('summary');window.readerFirst=document.querySelector('.readable-output');const item='live-item';readerStreamOptions.onEvent({type:'batch',data:{Cursor:'843.'+'a'.repeat(43),Batch:readerBatch(843,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','**live** ')])}});readerStreamOptions.onEvent({type:'batch',data:{Cursor:'844.'+'a'.repeat(43),Batch:readerBatch(844,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','MUTATED'),readerObservation('live-2',item,'text_append','tail')])}});})()`);
+  await wait('document.querySelectorAll(".progress-log .readable-output").length===841');
+  assert.equal(await evaluate('var row=[...document.querySelectorAll(".readable-output")].at(-1); !row.querySelector("strong") && row.textContent.includes("**live** tail")'), true);
+  assert.equal(await evaluate('readerTool.open && document.activeElement===readerFocus'), true, 'Tool expansion and focus survive target append');
+  assert.equal(await evaluate('readerFirst===document.querySelector(".readable-output")'), true, 'unchanged item DOM is retained');
+  assert.match(await evaluate('document.querySelector("[data-new-records]").textContent'), /새 기록/);
+  await evaluate(`readerStreamOptions.onEvent({type:'batch',data:{Cursor:'845.'+'a'.repeat(43),Batch:readerBatch(845,'live-dispatch','item','live-item',[readerObservation('live-complete','live-item','item_complete')])}})`);
+  await wait('[...document.querySelectorAll(".readable-output")].at(-1).querySelector("strong")?.textContent==="live"');
+  assert.equal(await evaluate('[...document.querySelectorAll(".readable-output")].at(-1).textContent.includes("MUTATED")'), false);
+
+  const anchor = await evaluate(`(()=>{const v=document.querySelector('.progress-log'),record=[...v.querySelectorAll('[data-log-record]')][30];v.scrollTop+=record.getBoundingClientRect().top-v.getBoundingClientRect().top+1;v.dispatchEvent(new Event('scroll'));const current=[...v.querySelectorAll('[data-log-record]')].find(r=>r.getBoundingClientRect().bottom>v.getBoundingClientRect().top+1);return {id:current.dataset.logRecord,offset:current.getBoundingClientRect().top-v.getBoundingClientRect().top};})()`);
+  await evaluate(`readerStreamOptions.onEvent({type:'batch',data:{Cursor:'846.'+'a'.repeat(43),Batch:readerBatch(846,'late-dispatch','item','late-item',[readerObservation('late-fragment','late-item','text_append','late')])}})`);
+  await wait('document.querySelectorAll(".progress-log .readable-output").length===842');
+  const after = await evaluate(`(()=>{const v=document.querySelector('.progress-log'),current=[...v.querySelectorAll('[data-log-record]')].find(r=>r.getBoundingClientRect().bottom>v.getBoundingClientRect().top+1);return {id:current.dataset.logRecord,offset:current.getBoundingClientRect().top-v.getBoundingClientRect().top};})()`);
+  assert.equal(after.id, anchor.id); assert.ok(Math.abs(after.offset - anchor.offset) <= 1, `1px anchor moved ${anchor.offset} -> ${after.offset}`);
+
+  await evaluate(`readerStreamOptions.onEvent({type:'batch',data:{Cursor:'847.'+'a'.repeat(43),Batch:readerBatch(847,'record-dispatch','record','recovery',[readerObservation('recovery-waiting','recovery','recovery_decision','','waiting')])}})`);
+  await wait('[...document.querySelectorAll(".log-notice")].some(row=>row.textContent.includes("waiting"))');
+  await evaluate('window.readerRecord=[...document.querySelectorAll(".log-notice")].find(row=>row.textContent.includes("waiting"))');
+  await evaluate(`readerStreamOptions.onEvent({type:'batch',data:{Cursor:'848.'+'a'.repeat(43),Batch:readerBatch(848,'record-dispatch','record','recovery',[readerObservation('recovery-abandoned','recovery','recovery_decision','','abandoned')])}})`);
+  await wait('readerRecord.textContent.includes("abandoned")');
+  assert.equal(await evaluate('readerRecord===[...document.querySelectorAll(".log-notice")].find(row=>row.textContent.includes("abandoned"))'), true, 'late record status updates one stable DOM node');
+
+  await evaluate(`readerStreamResolve({state:'auth_required',cursor:'848.'+'a'.repeat(43)})`);
+  await wait('document.querySelector(".progress-reader-status").textContent.includes("새로 신뢰할 수 있는 LocalAPI 화면")');
+  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'), 842, 'auth failure preserves body');
+  assert.equal(await evaluate('readerTool.open'), true);
+  const calls = await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/stream").length');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/stream").length'), calls, '401/403 state stops retry');
+  await evaluate('readerDispose();readerStreamOptions.onEvent({type:"batch",data:{Cursor:"849."+"a".repeat(43),Batch:readerBatch(849,"wrong-task","item","wrong",[readerObservation("wrong","wrong","text_append","WRONG TASK")])}})');
+  assert.equal(await evaluate('document.querySelector(".progress-log").textContent.includes("WRONG TASK")'), false);
+
+  await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'), true);
+  const shot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
+  await writeFile(path.join(scratch, 'run-reader-320.png'), Buffer.from(shot.data, 'base64'));
+  await evaluate(`(async()=>{
+    const {mountRunDetail}=await import('/run-detail.js');document.querySelector('#app').replaceChildren();
+    const task={ID:'empty',Description:'',Graph:{Revision:{ID:'empty-graph',Revision:1},Nodes:[{ID:'empty-node',Key:'implement'}]}};
+    const goal={Bundle:{Project:'reader',ID:'g',Graph:{ID:'graph',Revision:1},Tasks:[task]}};
+    let release;window.emptySnapshot=new Promise(resolve=>release=resolve);window.emptyRelease=release;
+    const api=async route=>route==='/api/execution/query'?{Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{}}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}}}:emptySnapshot;
+    api.openRunLogStream=async(_payload,options)=>{options.onEvent({type:'ready',data:{Cursor:'0.'+'a'.repeat(43),Through:'0'}});return {state:'closed',cursor:'0.'+'a'.repeat(43)};};
+    window.emptyDispose=mountRunDetail(document.querySelector('#app'),goal,task,api);
   })()`);
-  assert.ok(navigation.alignment<=2,`stage jump alignment ${navigation.alignment}`);
-  assert.deepEqual({...navigation,alignment:undefined},{same:true,count:840,after:840,review:['1라운드','2라운드'],reviewSection:'구현 · 에이전트 메시지 · 검토 · 2라운드',correction:['2라운드'],verificationDisabled:true,alignment:undefined});
-  await evaluate('document.querySelector("#app").style.paddingTop=""');
-  await evaluate('window.readerNode=document.querySelector(".progress-log .readable-output");var v=document.querySelector(".progress-log");v.scrollTop=200;v.dispatchEvent(new Event("scroll"))');
-  await wait('document.querySelector(".progress-log").scrollTop===200');
-  await evaluate('readerCount=125');
-  await wait('document.querySelectorAll(".progress-log .readable-output").length===875');
-  assert.equal(await evaluate('readerNode===document.querySelector(".progress-log .readable-output")'),true);
-  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),200);
-  assert.match(await evaluate('document.querySelector("[data-new-records]").textContent'),/새 기록 35건/);
-  await evaluate('document.querySelector("[data-new-records]").click();window.readerLatestTop=document.querySelector(".progress-log").scrollTop');
-  assert.equal(await evaluate('document.querySelector("[data-new-records]").hidden'),true);
-  assert.equal(await evaluate('Math.ceil(document.querySelector(".progress-log").scrollTop+document.querySelector(".progress-log").clientHeight)>=document.querySelector(".progress-log").scrollHeight'),true);
-  await evaluate('document.querySelector("#run-tab-0").click();document.querySelector("#run-tab-1").click()');
-  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),await evaluate('readerLatestTop'));
-  await evaluate('var v=document.querySelector(".progress-log");v.scrollTop=200;v.dispatchEvent(new Event("scroll"));window.readerCount=126;window.readerBacklog=1;window.readerBacklogRelease=null');
-  await wait('typeof readerBacklogRelease==="function"&&document.querySelector(".progress-reader-status").textContent.includes("이어 받는 중")');
-  assert.match(await evaluate('document.querySelector("[data-new-records]").textContent'),/새 기록 7건/);
-  await evaluate('readerBacklogRelease()');
-  await wait('document.querySelectorAll(".progress-log .readable-output").length===882&&!document.querySelector(".progress-reader-status").textContent');
-  const anchorBefore=await evaluate(`(()=>{const v=document.querySelector('.progress-log'),records=[...v.querySelectorAll('[data-log-record]')],target=records[30];v.scrollTop+=target.getBoundingClientRect().top-v.getBoundingClientRect().top+2;v.dispatchEvent(new Event('scroll'));document.querySelector('.log-tool').open=true;const current=records.find(record=>record.getBoundingClientRect().bottom>v.getBoundingClientRect().top+1);window.readerAnchor=current.dataset.logRecord;window.readerAnchorOffset=current.getBoundingClientRect().top-v.getBoundingClientRect().top;window.readerLate=true;return {id:readerAnchor,offset:readerAnchorOffset};})()`);
-  await wait('document.querySelector(".progress-log").textContent.includes("늦게 도착한 이전 사용자 기록")');
-  const anchorAfter=await evaluate(`(()=>{const v=document.querySelector('.progress-log'),current=[...v.querySelectorAll('[data-log-record]')].find(record=>record.getBoundingClientRect().bottom>v.getBoundingClientRect().top+1),late=[...v.querySelectorAll('[data-log-record]')].find(record=>record.textContent.includes('늦게 도착한 이전 사용자 기록')),next=late.parentElement.nextElementSibling?.querySelector?.('[data-log-record]')||late.nextElementSibling;return {id:current.dataset.logRecord,offset:current.getBoundingClientRect().top-v.getBoundingClientRect().top,expanded:document.querySelector('.log-tool').open,lateStart:late.classList.contains('log-group-start'),nextStart:next?.classList.contains('log-group-start'),sticky:document.querySelector('.progress-section').textContent,context:[current.dataset.speaker,current.dataset.role,current.dataset.stageLabel,current.dataset.round]};})()`);
-  assert.equal(anchorAfter.id,anchorBefore.id);assert.ok(Math.abs(anchorAfter.offset-anchorBefore.offset)<=1,`visible record offset moved ${anchorBefore.offset} -> ${anchorAfter.offset}`);assert.equal(anchorAfter.expanded,true);assert.equal(anchorAfter.lateStart,true);assert.equal(anchorAfter.nextStart,true);
-  for(const value of [anchorAfter.context[0],anchorAfter.context[2],anchorAfter.context[3]].filter(Boolean))assert.match(anchorAfter.sticky,new RegExp(value));
-  assert.match(anchorAfter.sticky,new RegExp({assistant:'에이전트 메시지',user:'사용자 메시지',tool:'Tool',system:'시스템'}[anchorAfter.context[1]]));
-  await evaluate('readerFail=true');
-  await wait('document.querySelector("[data-run-status]").textContent.includes("HTTP 401")');
-  await evaluate('readerFail=false;readerDispose();document.querySelector("#app").replaceChildren();readerDispose=readerMount()');
-  await wait('document.querySelectorAll(".progress-log .readable-output").length===883');
-  await command('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
-  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
-  const shot=await command('Page.captureScreenshot',{captureBeyondViewport:true});
-  await writeFile(path.join(scratch,'run-reader-320.png'),Buffer.from(shot.data,'base64'));
-  await evaluate('readerDispose()');
-  console.log('PASS: batched logs, grouped sticky context, late-insert anchor recovery, expansion, unread and backlog behavior');
+  await evaluate('document.querySelector("#run-tab-1").click()');
+  await wait('document.querySelector(".progress-log")?.getAttribute("aria-busy")==="true"');
+  assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), true, 'loading is not verified empty');
+  await evaluate('emptyRelease({Scope:"empty-scope",CoveredThrough:"0",ReadyThrough:"0",Pages:[],Replay:{Batches:[],Through:"0",More:false}})');
+  await wait('document.querySelector("[data-run-status]").textContent.includes("아직 실행 기록")');
+  assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), false, 'ready empty is visible');
+  await evaluate('emptyDispose()');
+  console.log('PASS: 840 records, stable DOM, stream finalize, auth stop, anchor, Tool focus and 320px');
 }

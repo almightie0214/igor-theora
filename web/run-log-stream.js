@@ -176,7 +176,7 @@ function validateEvent(event, current) {
   case 'ready': {
     exactKeys(data, ['Cursor', 'Through']);
     const next = cursorPosition(data.Cursor);
-    if (!decimal(data.Through) || BigInt(data.Through) !== next || next < current) throw Error('invalid_stream_event');
+    if (!validRunLogPosition(data.Through) || BigInt(data.Through) !== next || next < current) throw Error('invalid_stream_event');
     return { event, position: next, state: 'live' };
   }
   case 'catch_up_required':
@@ -197,9 +197,14 @@ function validateEvent(event, current) {
 function validBatch(batch) {
   if (!plainObject(batch)) return false;
   exactKeys(batch, ['Constituents', 'Dispatch', 'Observations', 'Run', 'Sequence', 'Target', 'TargetID']);
-  if (!decimal(batch.Sequence) || !text(batch.Run) || !text(batch.Dispatch) || !['dispatch', 'item', 'call', 'record'].includes(batch.Target) || !text(batch.TargetID)) return false;
+  if (!validRunLogPosition(batch.Sequence) || !text(batch.Run) || !text(batch.Dispatch) || !['dispatch', 'item', 'call', 'record'].includes(batch.Target) || !text(batch.TargetID)) return false;
   if (!Array.isArray(batch.Constituents) || !batch.Constituents.every(text) || !Array.isArray(batch.Observations) || batch.Constituents.length !== batch.Observations.length || !batch.Observations.length) return false;
   return batch.Observations.every((observation, index) => validObservation(observation, batch, batch.Constituents[index]));
+}
+
+export function validateRunLogBatch(batch) {
+  if (!validBatch(batch)) throw Error('invalid_run_log_batch');
+  return batch;
 }
 
 function validObservation(value, batch, constituent) {
@@ -208,17 +213,25 @@ function validObservation(value, batch, constituent) {
   const optional = ['name', 'status', 'text'];
   const keys = Object.keys(value);
   if (keys.some(key => !required.includes(key) && !optional.includes(key)) || required.some(key => !keys.includes(key))) return false;
-  return value.constituent === constituent && text(value.invocation) && Number.isSafeInteger(value.sequence) && value.sequence >= 0 && value.target === batch.Target && value.target_id === batch.TargetID && text(value.kind) && optional.every(key => value[key] === undefined || typeof value[key] === 'string');
+  if (value.constituent !== constituent || !text(value.invocation) || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || value.target !== batch.Target || value.target_id !== batch.TargetID || !text(value.kind) || !optional.every(key => value[key] === undefined || typeof value[key] === 'string')) return false;
+  const fields = [value.text !== undefined, value.name !== undefined, value.status !== undefined].join('');
+  const shapes = {
+    item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'falsefalsetrue' },
+    call: { call: 'falsetruefalse', call_receipt: 'falsetruetrue' },
+    dispatch: { terminal: 'falsefalsetrue', dispatch_update: 'falsefalsetrue' },
+    record: { call_confirmation: 'falsefalsetrue', recovery_decision: 'falsefalsetrue', submission_processing: 'falsefalsetrue', call_processing: 'falsefalsetrue' },
+  };
+  return shapes[batch.Target]?.[value.kind] === fields;
 }
 
 function cursorPosition(cursor) {
   if (typeof cursor !== 'string' || !/^(0|[1-9]\d*)\.[A-Za-z0-9_-]{43}$/.test(cursor)) throw Error('invalid_stream_event');
   const position = cursor.slice(0, cursor.indexOf('.'));
-  if (!decimal(position)) throw Error('invalid_stream_event');
+  if (!validRunLogPosition(position)) throw Error('invalid_stream_event');
   return BigInt(position);
 }
 
-const decimal = value => typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value) && BigInt(value) <= 9223372036854775807n;
+export const validRunLogPosition = value => typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value) && BigInt(value) <= 9223372036854775807n;
 const text = value => typeof value === 'string' && value.length > 0;
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 function exactKeys(value, expected) {

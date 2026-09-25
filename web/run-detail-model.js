@@ -12,7 +12,7 @@ export class RunDetailController {
     Object.assign(this, { project, goal, task, graph, taskGraph, executionGraph: taskGraph?.Revision, api, changed, runs: [], error: '', evidenceAvailable: false, generation: 0, disposed: false });
     this.overview = new RunOverview(this);
   }
-  dispose() { this.disposed = true; this.generation++; }
+  dispose() { this.disposed = true; this.generation++; this.overview.dispose(); }
   get progress() {
     const goal = { Bundle: { Project: this.project, ID: this.goal, Graph: this.graph, Tasks: [{ ID: this.task, Graph: this.taskGraph }] } };
     return taskStageProgress(goal, this.task, this.projection?.Flow?.Data?.Runtime);
@@ -28,8 +28,9 @@ export class RunDetailController {
     void this.refresh(true);
   }
   async refresh(background = false) {
-    if (this.disposed || this.loading || this.overview.loading) return;
+    if (this.disposed || this.loading) return;
     const generation = ++this.generation;
+    let changedScope = false;
     this.loading = true; this.backgroundLoading = background; this.error = ''; this.changed();
     try {
 	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
@@ -40,11 +41,15 @@ export class RunDetailController {
 	  const bundle = next.Flow?.Data?.Runtime?.Snapshot?.Bundle;
 	  if (bundle?.Project !== this.project || bundle.ID !== this.goal || bundle.Graph.ID !== this.graph.ID || bundle.Graph.Revision !== this.graph.Revision) throw identityMismatch('Flow Graph revision 불일치 · 목록을 새로고침하세요.');
       const task = bundle.Tasks?.find(item => item.ID === this.task);
-      if (!this.executionGraph?.ID || task?.Graph?.Revision?.ID !== this.executionGraph.ID || task.Graph.Revision.Revision !== this.executionGraph.Revision) throw identityMismatch('Task 실행 Graph revision 불일치 · 목록을 새로고침하세요.');
-      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === this.executionGraph.ID && run.Revision === this.executionGraph.Revision);
+      const executionGraph = task?.Graph?.Revision;
+      if (!executionGraph?.ID || !Number.isSafeInteger(executionGraph.Revision)) throw identityMismatch('Task 실행 Graph revision 불일치 · 목록을 새로고침하세요.');
+      const fingerprint = JSON.stringify([this.project, this.goal, this.task, executionGraph.ID, executionGraph.Revision]);
+      changedScope = this.scopeFingerprint !== undefined && this.scopeFingerprint !== fingerprint;
+      this.executionGraph = executionGraph; this.taskGraph = task.Graph; this.scopeFingerprint = fingerprint;
+      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === executionGraph.ID && run.Revision === executionGraph.Revision);
       this.evidenceAvailable = true; this.invalidEvidence = false;
     } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; this.invalidEvidence ||= error.identityMismatch === true; } }
     finally { if (generation === this.generation) { this.loading = false; this.changed(); } }
-    if (generation === this.generation && !this.error) await this.overview.moreEvents();
+    if (generation === this.generation && !this.error && (!this.overview.fingerprint || changedScope)) await this.overview.load(this.scopeFingerprint, changedScope);
   }
 }

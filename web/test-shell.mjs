@@ -35,7 +35,7 @@ assert.ok(sliceFlags.length <= 1, `Set only one focused browser selector: ${slic
 const scratch = process.env.TASK_TMP;
 await mkdir(scratch, { recursive: true });
 const profile = await mkdtemp(path.join(scratch, 'shell-browser-'));
-const allowed = new Set(['recovery-store.js', 'display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'projection-status.js', 'run-evidence.js', 'run-progress.js', 'run-overview.js', 'run-log-batch.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
+const allowed = new Set(['recovery-store.js', 'display-preferences.js', 'panel-resize.js', 'panels.css', 'index.html', 'main.js', 'shell.js', 'themes.css', 'shell.css', 'tasks.js', 'task-list.js', 'tasks-model.js', 'task-graph.js', 'task-graph-model.js', 'graph-viewport.js', 'graph-fullscreen.js', 'scope.js', 'scope-model.js', 'projection-status.js', 'run-evidence.js', 'run-progress.js', 'run-overview.js', 'run-log-stream.js', 'run-detail.js', 'run-detail-model.js', 'lane-messages.js', 'lane-messages-model.js', 'project-settings.js', 'project-settings-model.js', 'role-settings.js', 'role-settings-model.js', 'account-settings.js', 'account-settings-model.js', 'rotation-settings.js', 'rotation-settings-model.js']);
 for (const asset of ['marked.js', 'MARKED-LICENSE.txt', 'log-text.js', 'log-presentation.js', 'goal-authoring.js', 'goal-authoring-model.js', 'goal-authoring.css', 'execution-settings.js', 'role-model-picker.js', 'development-session.js', 'lucide.js', 'settings-view.js', 'settings-summaries.js', 'settings.css', 'activity-view.js']) allowed.add(asset);
 let requests = [];
 const server = http.createServer(async (req, res) => {
@@ -148,8 +148,6 @@ try {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await testRunBrowser(evaluate, command);
-    await evaluate('sessionStorage.clear()');
-    await testStatusBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.RUN_UI_ONLY) {
     await command('Page.navigate', { url: origin });

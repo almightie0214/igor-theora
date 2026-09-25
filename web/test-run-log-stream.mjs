@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { openRunLogStream, readRunLogStream } from './run-log-stream.js';
+import { createAPI } from './tasks-model.js';
 
 const cursor = position => `${position}.${'a'.repeat(43)}`;
 const encode = value => new TextEncoder().encode(value);
@@ -54,5 +55,24 @@ for (const status of [401, 403]) {
   const state = await openRunLogStream('bearer', { Project: 'project' }, { transport: async () => new Response('', { status }) });
   assert.equal(state.state, 'auth_required');
 }
+
+let authenticated;
+const api = createAPI('session-token', async (_route, options) => {
+  authenticated = options.headers.Authorization;
+  return new Response(`event: ready\ndata: {"Cursor":"${cursor(0)}","Through":"0"}\n\nevent: server_closing\ndata: {}\n\n`, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+});
+assert.equal((await api.openRunLogStream({ Project: 'project' })).state, 'closed');
+assert.equal(authenticated, 'Bearer session-token');
+
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: batch\ndata: {"Cursor":"${cursor(1)}","Batch":{"Sequence":"1","Run":"run","Dispatch":"dispatch","Target":"call","TargetID":"call","Constituents":["part"],"Observations":[{"constituent":"part","invocation":"invocation","sequence":1,"target":"call","target_id":"call","kind":"call","name":"process.run","text":"private output","arguments":{"secret":true}}]}}\n\n`)]), () => {}),
+  /invalid_stream_event/,
+  'unlisted Tool/private fields are rejected before reaching the DOM',
+);
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: batch\ndata: {"Cursor":"${cursor(1)}","Batch":{"Sequence":"1","Run":"run","Dispatch":"dispatch","Target":"call","TargetID":"call","Constituents":["part"],"Observations":[{"constituent":"part","invocation":"invocation","sequence":1,"target":"call","target_id":"call","kind":"call","name":"process.run","text":"PRIVATE_TOOL_OUTPUT"}]}}\n\n`)]), () => {}),
+  /invalid_stream_event/,
+  'Tool observations cannot smuggle output through a generic text field',
+);
 
 console.log('run log stream parser ok');
