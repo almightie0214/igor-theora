@@ -15,30 +15,30 @@ func TestRunLogPageUsesBytesNotEventCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 650; i++ {
-		_, err = s.appendEvidence(ctx, EvidenceCommand{Lane: c.Lane, Run: m.ID, Command: fmt.Sprint(i), Kind: EvidenceSelectionFailure, Reference: "waiting", Digest: [32]byte{1}})
+	for i := range 40 {
+		_, err = s.appendRunLogBatch(ctx, c.Lane, m.ID, fmt.Sprintf("dispatch-%d", i), publicBatch(fmt.Sprintf("invocation-%d", i), "item", fmt.Sprintf("event-%d", i), "text"))
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	full, err := s.QueryRunLogPage(ctx, c.Lane, m.ID, 0, nil, 4<<20)
-	if err != nil || len(full.Events) != 650 || full.More {
-		t.Fatal(len(full.Events), full.More, err)
+	if err != nil || len(full.Batches) != 40 || full.More {
+		t.Fatal(len(full.Batches), full.More, err)
 	}
 	var after int64
 	count := 0
 	for {
-		page, err := s.QueryRunLogPage(ctx, c.Lane, m.ID, after, nil, 1024)
+		page, err := s.QueryRunLogPage(ctx, c.Lane, m.ID, after, nil, 256)
 		if err != nil || page.Next <= after {
 			t.Fatal(page, err)
 		}
-		count += len(page.Events)
+		count += len(page.Batches)
 		after = page.Next
 		if !page.More {
 			break
 		}
 	}
-	if count != 650 || after != full.Next {
+	if count != 40 || after != full.Next {
 		t.Fatal(count, after, full.Next)
 	}
 	foreign := c.Lane

@@ -9,6 +9,7 @@ import (
 type RunLogSubscription struct {
 	store    *Store
 	run      AgentRunID
+	project  string
 	ctx      context.Context
 	cancel   context.CancelFunc
 	events   chan RunLogPublication
@@ -36,14 +37,42 @@ func (s *Store) SubscribeRunLog(ctx context.Context, lane LaneRef, run AgentRunI
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sequence),0) FROM studio_run_log_observations`).Scan(&high)
+		return tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, lane.Room.Project).Scan(&high)
 	})
 	if err != nil {
 		s.writer.Unlock()
 		return nil, 0, err
 	}
 	subscriptionCtx, cancel := context.WithCancel(ctx)
-	subscription := &RunLogSubscription{store: s, run: run, ctx: subscriptionCtx, cancel: cancel, events: make(chan RunLogPublication), wake: make(chan struct{}, 1), done: make(chan struct{}), limit: queueBytes}
+	subscription := &RunLogSubscription{store: s, run: run, project: lane.Room.Project, ctx: subscriptionCtx, cancel: cancel, events: make(chan RunLogPublication), wake: make(chan struct{}, 1), done: make(chan struct{}), limit: queueBytes}
+	s.subscriptions[subscription] = struct{}{}
+	s.subscriptionWG.Go(subscription.runDelivery)
+	s.writer.Unlock()
+	return subscription, high, nil
+}
+
+// SubscribeProjectRunLog atomically registers before capturing the Project
+// evidence high-water. Bridge validates every admitted source with Flow before
+// any publication can cross the API.
+func (s *Store) SubscribeProjectRunLog(ctx context.Context, project string, queueBytes int) (*RunLogSubscription, int64, error) {
+	if !validKey(project) || queueBytes < 1 {
+		return nil, 0, ErrConflict
+	}
+	s.writer.Lock()
+	if s.closed {
+		s.writer.Unlock()
+		return nil, 0, ErrUnavailable
+	}
+	var high int64
+	err := s.transactionLocked(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&high)
+	})
+	if err != nil {
+		s.writer.Unlock()
+		return nil, 0, err
+	}
+	subscriptionCtx, cancel := context.WithCancel(ctx)
+	subscription := &RunLogSubscription{store: s, project: project, ctx: subscriptionCtx, cancel: cancel, events: make(chan RunLogPublication), wake: make(chan struct{}, 1), done: make(chan struct{}), limit: queueBytes}
 	s.subscriptions[subscription] = struct{}{}
 	s.subscriptionWG.Go(subscription.runDelivery)
 	s.writer.Unlock()
@@ -52,7 +81,7 @@ func (s *Store) SubscribeRunLog(ctx context.Context, lane LaneRef, run AgentRunI
 
 func (s *Store) publishRunLogLocked(batch RunLogBatch) {
 	for subscription := range s.subscriptions {
-		if subscription.run == batch.Run {
+		if subscription.project == batch.project && (subscription.run == "" || subscription.run == batch.Run) {
 			subscription.enqueue(batch)
 		}
 	}

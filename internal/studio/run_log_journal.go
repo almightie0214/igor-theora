@@ -39,6 +39,7 @@ type RunLogBatch struct {
 	Constituents []string
 	Observations []RunLogPublicObservation
 	bytes        int
+	project      string
 }
 
 type RunLogPublication struct {
@@ -199,6 +200,9 @@ func (s *Store) runLogPublicSink(ctx context.Context, lane LaneRef, run AgentRun
 }
 
 func appendRunLogBatchTx(ctx context.Context, tx *sql.Tx, prepared preparedRunLogBatch) (RunLogBatch, bool, error) {
+	if err := tx.QueryRowContext(ctx, `SELECT project FROM studio_runs WHERE run_id=?`, prepared.evidence.Run).Scan(&prepared.batch.project); err != nil {
+		return RunLogBatch{}, false, err
+	}
 	var sequence int64
 	err := tx.QueryRowContext(ctx, `SELECT sequence FROM studio_run_evidence WHERE run_id=? AND command=?`, prepared.evidence.Run, prepared.evidence.Command).Scan(&sequence)
 	if err == nil {
@@ -250,7 +254,7 @@ func readRunLogBatchTx(ctx context.Context, tx *sql.Tx, run AgentRunID, sequence
 
 func loadRunLogBatchRow(ctx context.Context, tx *sql.Tx, batch *RunLogBatch) (storedRunLogBatch, error) {
 	var stored storedRunLogBatch
-	err := tx.QueryRowContext(ctx, `SELECT o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence WHERE o.sequence=? AND e.run_id=?`, batch.Sequence, batch.Run).Scan(&batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest)
+	err := tx.QueryRowContext(ctx, `SELECT o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id WHERE o.sequence=? AND e.run_id=?`, batch.Sequence, batch.Run).Scan(&batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project)
 	return stored, err
 }
 
