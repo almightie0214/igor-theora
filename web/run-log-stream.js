@@ -26,7 +26,8 @@ export async function readRunLogStream(stream, onEvent = () => {}, options = {})
   if (!Number.isSafeInteger(maxEventBytes) || maxEventBytes < 1) throw Error('invalid_stream_limit');
   const reader = stream.getReader();
   let buffer = new Uint8Array(), lines = [], eventBytes = 0, firstLine = true;
-  let cursor = options.initialCursor || '', position = cursor ? cursorPosition(cursor) : -1n;
+  let cursor = options.initialCursor || '';
+  let position = cursor ? validRunLogPosition(cursor) ? BigInt(cursor) : cursorPosition(cursor) : -1n;
   let state = 'connecting';
   try {
     for (;;) {
@@ -216,7 +217,7 @@ function validObservation(value, batch, constituent) {
   if (value.constituent !== constituent || !text(value.invocation) || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || value.target !== batch.Target || value.target_id !== batch.TargetID || !text(value.kind) || !optional.every(key => value[key] === undefined || typeof value[key] === 'string')) return false;
   const fields = [value.text !== undefined, value.name !== undefined, value.status !== undefined].join('');
   const shapes = {
-    item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'falsefalsetrue' },
+    item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'truefalsetrue' },
     call: { call: 'falsetruefalse', call_receipt: 'falsetruetrue' },
     dispatch: { terminal: 'falsefalsetrue', dispatch_update: 'falsefalsetrue' },
     record: { call_confirmation: 'falsefalsetrue', recovery_decision: 'falsefalsetrue', submission_processing: 'falsefalsetrue', call_processing: 'falsefalsetrue' },

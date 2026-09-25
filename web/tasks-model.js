@@ -34,8 +34,9 @@ export function createAPI(bearer, transport = fetch) {
       // Never echo raw server/provider text. 5xx/transport failures may follow a
       // committed mutation, so only an exact replay may resolve their outcome.
       let code = `HTTP ${response.status} · ${response.status === 401 ? '인증이 만료되었습니다. 프로젝트 연결에서 인증을 갱신하세요.' : response.status === 403 ? '편집 권한이 없습니다. 프로젝트 관리자에게 권한을 요청하세요.' : '요청을 처리하지 못했습니다. 연결을 확인하고 다시 시도하세요.'}`;
-      try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) code += ` · ${body.Error}`; } catch { /* Non-JSON authority response. */ }
-      throw Object.assign(new Error(code), { status: response.status, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
+      let ownerCode = '';
+      try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) { ownerCode = body.Error; code += ` · ${ownerCode}`; } } catch { /* Non-JSON authority response. */ }
+      throw Object.assign(new Error(code), { status: response.status, code: ownerCode, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
     }
     return response.json();
   };

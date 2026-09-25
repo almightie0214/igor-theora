@@ -217,7 +217,7 @@ func (h *LocalAPI) streamRunLogs(w http.ResponseWriter, ctx context.Context, str
 	if err = h.writeRunLogReady(w, q, high); err != nil {
 		return
 	}
-	h.deliverRunLogStream(w, ctx, stream, subscription, q, receipt, high)
+	h.deliverRunLogStream(w, ctx, stream, subscription, q, receipt, high, runLogCandidateSet(candidates))
 }
 
 func writeRunLogServerClosing(w http.ResponseWriter, stream *localRunLogStream, start bool) bool {
@@ -231,7 +231,7 @@ func writeRunLogServerClosing(w http.ResponseWriter, stream *localRunLogStream, 
 	return true
 }
 
-func (h *LocalAPI) deliverRunLogStream(w http.ResponseWriter, ctx context.Context, stream *localRunLogStream, subscription *studio.RunLogSubscription, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt, current int64) {
+func (h *LocalAPI) deliverRunLogStream(w http.ResponseWriter, ctx context.Context, stream *localRunLogStream, subscription *studio.RunLogSubscription, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt, current int64, allowed map[studio.AgentRunID]bool) {
 	heartbeat := time.NewTicker(localRunLogHeartbeatTime)
 	defer heartbeat.Stop()
 	for {
@@ -244,12 +244,15 @@ func (h *LocalAPI) deliverRunLogStream(w http.ResponseWriter, ctx context.Contex
 			_ = writeRunLogEvent(w, "server_closing", struct{}{})
 			return
 		case <-ctx.Done():
+			if streamClosing(stream) {
+				_ = writeRunLogEvent(w, "server_closing", struct{}{})
+			}
 			return
 		case publication, ok := <-subscription.Events():
 			if !ok {
 				return
 			}
-			next, stop := h.deliverRunLogPublication(w, ctx, q, receipt, current, publication)
+			next, stop := h.deliverRunLogPublication(w, ctx, q, receipt, current, publication, allowed)
 			if stop {
 				return
 			}
@@ -262,7 +265,7 @@ func (h *LocalAPI) deliverRunLogStream(w http.ResponseWriter, ctx context.Contex
 	}
 }
 
-func (h *LocalAPI) deliverRunLogPublication(w http.ResponseWriter, ctx context.Context, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt, current int64, publication studio.RunLogPublication) (int64, bool) {
+func (h *LocalAPI) deliverRunLogPublication(w http.ResponseWriter, ctx context.Context, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt, current int64, publication studio.RunLogPublication, allowed map[studio.AgentRunID]bool) (int64, bool) {
 	if publication.CatchUpRequired {
 		_ = writeRunLogEvent(w, "catch_up_required", struct{ Cursor string }{h.sealRunLogCursor(q, current)})
 		return current, true
@@ -272,12 +275,21 @@ func (h *LocalAPI) deliverRunLogPublication(w http.ResponseWriter, ctx context.C
 		_ = writeRunLogEvent(w, "scope_reset", struct{}{})
 		return current, true
 	}
-	candidates, err := h.streamRunLogCandidates(ctx, q, verified)
-	if err != nil {
-		_ = writeRunLogEvent(w, "catch_up_required", struct{ Cursor string }{h.sealRunLogCursor(q, current)})
-		return current, true
+	permitted, known := allowed[publication.Batch.Run]
+	if !known {
+		candidates, candidateErr := h.streamRunLogCandidates(ctx, q, verified)
+		if candidateErr != nil {
+			_ = writeRunLogEvent(w, "catch_up_required", struct{ Cursor string }{h.sealRunLogCursor(q, current)})
+			return current, true
+		}
+		permitted = runLogCandidateAllowed(candidates, publication.Batch.Run)
+		allowed[publication.Batch.Run] = permitted
+		if permitted {
+			_ = writeRunLogEvent(w, "scope_reset", struct{}{})
+			return current, true
+		}
 	}
-	if runLogCandidateAllowed(candidates, publication.Batch.Run) {
+	if permitted {
 		err = h.writeRunLogBatch(w, q, publication.Batch)
 	} else {
 		err = h.writeRunLogReady(w, q, publication.Through)
@@ -310,7 +322,6 @@ func (h *LocalAPI) streamRunLogCandidates(ctx context.Context, q localRunLogStre
 	if err != nil {
 		return nil, err
 	}
-	defer cut.Close()
 	return reconcileRunLogCandidates(receipt, cut.Candidates())
 }
 
@@ -321,6 +332,14 @@ func runLogCandidateAllowed(candidates []studio.RunLogCandidate, run studio.Agen
 		}
 	}
 	return false
+}
+
+func runLogCandidateSet(candidates []studio.RunLogCandidate) map[studio.AgentRunID]bool {
+	allowed := make(map[studio.AgentRunID]bool, len(candidates))
+	for _, candidate := range candidates {
+		allowed[candidate.Manifest.ID] = true
+	}
+	return allowed
 }
 
 func (h *LocalAPI) writeRunLogReplay(w http.ResponseWriter, ctx context.Context, q localRunLogStreamQuery, candidates []studio.RunLogCandidate, after, through int64) (int64, error) {

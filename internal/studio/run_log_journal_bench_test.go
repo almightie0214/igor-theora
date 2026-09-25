@@ -43,7 +43,7 @@ func BenchmarkRunLogJournalSparseBurst(b *testing.B) {
 
 	b.Run("enqueue_and_retained_bytes", func(b *testing.B) {
 		s, lane, run := runLogBenchmarkFixture(b)
-		subscription, _, err := s.SubscribeRunLog(b.Context(), lane, run, 64<<10)
+		subscription, _, err := s.SubscribeProjectRunLog(b.Context(), lane.Room.Project, 64<<10)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func BenchmarkRunLogJournalSparseBurst(b *testing.B) {
 
 func BenchmarkRunLogOneMiBDirectReplay(b *testing.B) {
 	s, lane, run := runLogBenchmarkFixture(b)
-	slow, _, err := s.SubscribeRunLog(b.Context(), lane, run, MaxRunLogBatchBytes-1)
+	slow, _, err := s.SubscribeProjectRunLog(b.Context(), lane.Room.Project, MaxRunLogBatchBytes-1)
 	if err != nil {
 		b.Fatal(err)
 	}

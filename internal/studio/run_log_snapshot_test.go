@@ -8,7 +8,6 @@ import (
 
 func TestRunLogSnapshotCutFreezesCandidatesAndTargets(t *testing.T) {
 	s, command, manifest, first, second, cut := runLogSnapshotFixture(t)
-	defer cut.Close()
 	assertSnapshotCutIdentity(t, cut, second)
 	third := mustAppendSnapshotBatch(t, s, command.Lane, manifest.ID, "dispatch-1", publicBatch("invocation-1", "item-1", "event-3", "after"))
 	subscription, high, err := s.SubscribeProjectRunLog(t.Context(), command.Lane.Room.Project, MaxRunLogBatchBytes)
@@ -17,10 +16,13 @@ func TestRunLogSnapshotCutFreezesCandidatesAndTargets(t *testing.T) {
 	}
 	subscription.Cancel()
 	subscription.Wait()
-	page, err := cut.QueryRunLogPage(t.Context(), manifest.ID, 0, first.bytes)
-	assertSnapshotFirstPage(t, page, first, err)
-	page2, err := cut.QueryRunLogPage(t.Context(), manifest.ID, page.Next, MaxRunLogBatchBytes)
-	assertSnapshotSecondPage(t, page2, second, err)
+	if err = cut.SelectCandidates(cut.Candidates()); err != nil {
+		t.Fatal(err)
+	}
+	batches := flattenRunLogPages(drainRunLogSnapshot(t, cut, first.bytes))
+	if len(batches) != 2 || batches[0].Sequence != first.Sequence || batches[1].Sequence != second.Sequence {
+		t.Fatal(batches)
+	}
 	replay, err := s.ReplayRunLogs(t.Context(), []RunLogReplaySource{{Candidate: cut.Candidates()[0], After: second.Sequence}}, high, MaxRunLogBatchBytes)
 	assertSnapshotReplay(t, replay, third, err)
 }
@@ -56,20 +58,6 @@ func assertSnapshotCutIdentity(t *testing.T, cut *RunLogSnapshot, second RunLogB
 	t.Helper()
 	if cut.HighWater() != second.Sequence || len(cut.Candidates()) != 1 {
 		t.Fatal(cut.HighWater(), cut.Candidates())
-	}
-}
-
-func assertSnapshotFirstPage(t *testing.T, page RunLogPage, first RunLogBatch, err error) {
-	t.Helper()
-	if err != nil || len(page.Batches) != 1 || page.Batches[0].Sequence != first.Sequence || !page.More {
-		t.Fatal(page, err)
-	}
-}
-
-func assertSnapshotSecondPage(t *testing.T, page2 RunLogPage, second RunLogBatch, err error) {
-	t.Helper()
-	if err != nil || len(page2.Batches) != 1 || page2.Batches[0].Sequence != second.Sequence || page2.CoveredThrough != second.Sequence || page2.More {
-		t.Fatal(page2, err)
 	}
 }
 
@@ -112,30 +100,13 @@ func TestRunLogSnapshotDoesNotDecodeUnrelatedTaskBodies(t *testing.T) {
 	if err = cut.SelectCandidates(cut.Candidates()); err != nil {
 		t.Fatal(err)
 	}
-	pages := drainRunLogSnapshotPages(t, cut)
+	pages := drainRunLogSnapshot(t, cut, 1024)
 	var batches []RunLogBatch
 	for _, page := range pages {
 		batches = append(batches, page.Batches...)
 	}
 	if len(batches) != 1 || batches[0].Run != selectedManifest.ID || batches[0].Dispatch != "selected" {
 		t.Fatal("unrelated Task affected selected snapshot", batches)
-	}
-}
-
-func drainRunLogSnapshotPages(t *testing.T, cut *RunLogSnapshot) []RunLogPage {
-	t.Helper()
-	var pages []RunLogPage
-	var position RunLogSnapshotPosition
-	for {
-		page, err := cut.QueryPage(t.Context(), position, 1024)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pages = append(pages, page.Pages...)
-		if !page.More {
-			return pages
-		}
-		position = page.Next
 	}
 }
 
@@ -152,7 +123,6 @@ func TestRunLogReplayVerifiesEmptyThroughAndRejectsPositions(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := cut.Candidates()[0]
-	cut.Close()
 	if _, err = s.appendEvidence(t.Context(), EvidenceCommand{Lane: command.Lane, Run: manifest.ID, Command: "legacy", Kind: EvidenceSelectionFailure, Reference: "legacy", Digest: [32]byte{1}}); err != nil {
 		t.Fatal(err)
 	}

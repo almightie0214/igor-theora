@@ -17,6 +17,7 @@ export function createProgressView(model, identity) {
   viewport.tabIndex = 0; viewport.setAttribute('role', 'log'); viewport.setAttribute('aria-label', '작업 로그');
   viewport.setAttribute('aria-busy', 'false'); viewport.append(empty); root.append(stages, rounds, section, status, newer, viewport);
   const entries = new Map();
+  const stageButtons = new Map();
   let follow = saved.follow !== false, top = Number(saved.top) || 0, unread = Number(saved.unread) || 0;
   let disposed = false, restoring = true, frame = 0, sectionFrame = 0, writtenTop = 0, stageSignature = '', groupSignature = '', announced = -1;
   let visibleRecords = [], hasHistory = false;
@@ -87,14 +88,19 @@ export function createProgressView(model, identity) {
     stageSignature = signature;
     const values = [...userStages];
     if (progress.has('unknown') || available.has('unknown')) values.push({ key: 'unknown', label: '알 수 없는 단계' });
-    stages.replaceChildren();
-    for (const stage of values) {
+    const activeStages = new Set(values.map(stage => stage.key));
+    for (const [key, button] of stageButtons) if (!activeStages.has(key)) { button.remove(); stageButtons.delete(key); }
+    for (const [index, stage] of values.entries()) {
       const value = progress.get(stage.key) || { state: 'unknown', text: `${stage.label} · 단계 근거 없음` };
-      const button = text('button', `${stage.label} · ${lifecycleLabel(value.state)}`);
-      button.type = 'button'; button.dataset.stage = stage.key; button.dataset.state = value.state; button.title = value.text;
+      let button = stageButtons.get(stage.key);
+      if (!button) {
+        button = text('button'); button.type = 'button'; button.dataset.stage = stage.key;
+        button.addEventListener('click', () => ['review', 'correction'].includes(stage.key) ? chooseRound(stage.key, stage.label) : jump(stage.key));
+        stageButtons.set(stage.key, button);
+      }
+      button.textContent = `${stage.label} · ${lifecycleLabel(value.state)}`; button.dataset.state = value.state; button.title = value.text;
       button.disabled = !available.has(stage.key);
-      button.addEventListener('click', () => ['review', 'correction'].includes(stage.key) ? chooseRound(stage.key, stage.label) : jump(stage.key));
-      stages.append(button);
+      if (stages.children[index] !== button) stages.insertBefore(button, stages.children[index] || null);
     }
     if (!available.has(rounds.dataset.stage)) rounds.hidden = true;
   }

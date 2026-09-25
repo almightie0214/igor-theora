@@ -77,6 +77,29 @@ func TestRunLogJournalLeavesPreFeatureEvidenceWithoutCompanion(t *testing.T) {
 	}
 }
 
+func TestRunLogReplayStopsAtByteBudget(t *testing.T) {
+	ctx := t.Context()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "bounded-replay.sqlite"))
+	c := manifestFixture(t, s)
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batches []RunLogBatch
+	for i := range 100 {
+		batch, err := s.appendRunLogBatch(ctx, c.Lane, m.ID, fmt.Sprintf("bounded-%d", i), publicBatch("invocation", "item", fmt.Sprintf("bounded-event-%d", i), strings.Repeat("x", 1024)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		batches = append(batches, batch)
+	}
+	candidate := selectedRunLogSnapshot(t, s, c.Lane, m.ID).Candidates()[0]
+	page, err := s.ReplayRunLogs(ctx, []RunLogReplaySource{{Candidate: candidate}}, batches[len(batches)-1].Sequence, batches[0].bytes*2)
+	if err != nil || !page.More || len(page.Batches) != 2 || page.Through != batches[1].Sequence {
+		t.Fatal("replay did not stop at its byte budget", len(page.Batches), page.Through, page.More, err)
+	}
+}
+
 func TestRunLogSubscribersObserveCommitOrderAndLocalOverflow(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "subscription.sqlite"))
@@ -85,12 +108,12 @@ func TestRunLogSubscribersObserveCommitOrderAndLocalOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fast, high, err := s.SubscribeRunLog(ctx, c.Lane, m.ID, 64<<10)
+	fast, high, err := s.SubscribeProjectRunLog(ctx, c.Lane.Room.Project, 64<<10)
 	if err != nil || high != 0 {
 		t.Fatal(high, err)
 	}
 	defer fast.Cancel()
-	slow, _, err := s.SubscribeRunLog(ctx, c.Lane, m.ID, 1)
+	slow, _, err := s.SubscribeProjectRunLog(ctx, c.Lane.Room.Project, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +145,7 @@ func TestRunLogOneMiBEventReplaysAfterLiveQueueOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slow, _, err := s.SubscribeRunLog(ctx, c.Lane, m.ID, MaxRunLogBatchBytes-1)
+	slow, _, err := s.SubscribeProjectRunLog(ctx, c.Lane.Room.Project, MaxRunLogBatchBytes-1)
 	if err != nil {
 		t.Fatal(err)
 	}

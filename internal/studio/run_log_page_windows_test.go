@@ -18,9 +18,9 @@ func TestRunLogPageBundlesBodyAndRefreshesReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.QueryRunLogPage(ctx, c.Lane, c.Run, 0, nil, 4<<20)
-	if err != nil || len(first.Batches) != 1 || first.Batches[0].Observations[0].Status != "pending" {
-		t.Fatal(first, err)
+	first := flattenRunLogPages(drainRunLogSnapshot(t, selectedRunLogSnapshot(t, s, c.Lane, c.Run), 4<<20))
+	if len(first) != 1 || first[0].Observations[0].Status != "pending" {
+		t.Fatal(first)
 	}
 	intent.OAuth.ProtectedPrivate = []byte("private-wire")
 	intent.OAuth.Request.Instructions = []string{"private-instruction"}
@@ -30,11 +30,12 @@ func TestRunLogPageBundlesBodyAndRefreshesReceipts(t *testing.T) {
 	}
 	// The first cut stays immutable; the response is delivered only by the next
 	// durable position, never by rereading the mutable dispatch body.
-	page, err := s.QueryRunLogPage(ctx, c.Lane, c.Run, first.Next, nil, 64)
-	if err != nil || len(page.Batches) != 1 || page.Batches[0].Observations[0].Status == "pending" || page.Next <= first.Next {
-		t.Fatal(page, err)
+	currentCut := selectedRunLogSnapshot(t, s, c.Lane, c.Run)
+	page := flattenRunLogPages(drainRunLogSnapshot(t, currentCut, 64))
+	if len(page) != 2 || page[1].Observations[0].Status == "pending" || page[1].Sequence <= first[0].Sequence {
+		t.Fatal(page)
 	}
-	if _, err = s.QueryRunLogPage(ctx, c.Lane, c.Run, page.CoveredThrough+1, nil, 4<<20); err == nil {
+	if _, err = currentCut.QueryPage(ctx, RunLogSnapshotPosition{Phase: runLogSnapshotJournal, Sequence: currentCut.HighWater() + 1}, 4<<20); err == nil {
 		t.Fatal("future position accepted")
 	}
 }
@@ -55,11 +56,12 @@ func TestRunLogSnapshotSynthesizesPreFeatureCanonicalOnceWithoutBackfill(t *test
 	if _, err = s.appendRunLogBatch(t.Context(), c.Lane, c.Run, intent.Dispatch, []RunLogPublicObservation{publicRunLogUpdate("record/legacy/new", c.Request.ID, "record", intent.Dispatch+"/late", "call_confirmation", "", "ended")}); err != nil {
 		t.Fatal(err)
 	}
-	page, err := s.QueryRunLogPage(t.Context(), c.Lane, c.Run, 0, nil, 4<<20)
-	if err != nil || len(page.Batches) != 2 || page.Batches[0].Sequence != 0 || page.Batches[0].Target != "dispatch" || page.Batches[1].Target != "record" {
-		t.Fatal(page, err)
+	pages := drainRunLogSnapshot(t, selectedRunLogSnapshot(t, s, c.Lane, c.Run), 4<<20)
+	batches := flattenRunLogPages(pages)
+	if len(batches) != 2 || batches[0].Sequence != 0 || batches[0].Target != "dispatch" || batches[1].Target != "record" {
+		t.Fatal(batches)
 	}
-	raw, _ := json.Marshal(page)
+	raw, _ := json.Marshal(pages)
 	assertPrivateInstructionsAbsent(t, raw, c.Request.Instructions)
 	var rows int
 	if err = s.db.QueryRow(`SELECT count(*) FROM studio_run_log_observations`).Scan(&rows); err != nil || rows != 1 {

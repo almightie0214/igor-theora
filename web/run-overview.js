@@ -34,10 +34,14 @@ export class RunOverview {
     this.targets.clear(); this.byDispatch.clear(); this.runs.clear();
     this.cursor = ''; this.scope = ''; this.order = 0; this.verifiedEmpty = false;
   }
-  async load(fingerprint, clear = false) {
+  adopt(snapshot) {
+    this.targets = snapshot.targets; this.byDispatch = snapshot.byDispatch; this.runs = snapshot.runs;
+    this.cursor = snapshot.cursor; this.scope = snapshot.scope; this.order = snapshot.order; this.verifiedEmpty = snapshot.verifiedEmpty;
+  }
+  async load(fingerprint, replace = false, retryScope = true) {
     const generation = ++this.generation;
     this.abort?.abort(); clearTimeout(this.retry); this.abort = new AbortController();
-    if (clear) this.reset();
+    const snapshot = replace ? new RunOverview(this.owner) : this;
     this.fingerprint = fingerprint; this.loading = true; this.retryable = false; this.error = ''; this.connection = 'loading';
     this.announce('작업 로그를 불러오는 중입니다.'); this.changed();
     let query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task };
@@ -45,22 +49,27 @@ export class RunOverview {
       for (;;) {
         const result = await this.owner.api('/api/run/logs/query', query);
         if (generation !== this.generation) return;
-        if (typeof result.Scope !== 'string' || !result.Scope || !validRunLogPosition(result.CoveredThrough) || !Array.isArray(result.Pages) || !Array.isArray(result.Replay?.Batches) || (this.scope && result.Scope !== this.scope)) throw Error('로그 snapshot scope 불일치');
-        this.scope = result.Scope;
-        for (const page of result.Pages || []) this.applyPage(page, false);
-        for (const batch of result.Replay?.Batches || []) this.applyBatch(batch, false);
+        if (typeof result.Scope !== 'string' || !result.Scope || !validRunLogPosition(result.CoveredThrough) || !Array.isArray(result.Pages) || !Array.isArray(result.Replay?.Batches) || (snapshot.scope && result.Scope !== snapshot.scope)) throw Error('로그 snapshot scope 불일치');
+        snapshot.scope = result.Scope;
+        for (const page of result.Pages || []) snapshot.applyPage(page, false);
+        for (const batch of result.Replay?.Batches || []) snapshot.applyBatch(batch, false);
         if (result.Snapshot) {
-          query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task, Scope: this.scope, Snapshot: result.Snapshot };
+          query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task, Scope: snapshot.scope, Snapshot: result.Snapshot };
           continue;
         }
         if (!validRunLogPosition(result.ReadyThrough)) throw Error('로그 snapshot 완료 cursor 누락');
-        this.cursor = result.ReadyThrough; break;
+        snapshot.cursor = result.ReadyThrough; break;
       }
+      if (replace) this.adopt(snapshot);
       this.loading = false; this.connection = 'connecting'; this.verifiedEmpty = false;
       this.announce('작업 로그 실시간 연결 중입니다.'); this.changed();
       void this.connect(generation);
     } catch (error) {
       if (generation !== this.generation) return;
+      if (error.code === 'run_log_scope_changed' && retryScope) {
+        this.loading = false;
+        return this.load(fingerprint, true, false);
+      }
       this.loading = false; this.retryable = true; this.error = error.message; this.connection = 'error';
       this.announce('작업 로그를 불러오지 못했습니다. 다시 시도하세요.'); this.changed();
     }
@@ -110,6 +119,10 @@ export class RunOverview {
     case 'item':
       target.text ||= '';
       if (observation.kind === 'text_append') { if (target.complete) return false; target.text += observation.text || ''; return true; }
+      if (observation.kind === 'submission') {
+        target.text = observation.text || ''; target.status = observation.status || ''; target.complete = true; target.interrupted = false;
+        this.announce('Role 제출을 완료했습니다.', null); return true;
+      }
       if (observation.kind === 'item_complete') {
         if (!target.complete) { target.complete = true; target.interrupted = false; this.announce('응답 수신을 완료했습니다.', null); return true; }
         return false;

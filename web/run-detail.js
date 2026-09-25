@@ -31,7 +31,7 @@ export function mountRunDetail(container, goal, task, api) {
   try { const saved = recovery.read(); if (Number.isInteger(saved?.tab) && saved.tab >= 0 && saved.tab < tabs.length) tab = saved.tab; } catch {}
   let progressView;
   const model = new RunDetailController(goal.Bundle.Project, goal.Bundle.ID, task.ID, goal.Bundle.Graph, api, render, task.Graph);
-  find('[data-run-retry]').addEventListener('click', () => model.overview.load(model.scopeFingerprint, false));
+  find('[data-run-retry]').addEventListener('click', () => model.overview.load(model.scopeFingerprint, true));
   const tabButtons = tabs.map((name, index) => {
     const button = el('button', name); button.type = 'button'; button.setAttribute('role', 'tab');
     button.id = `run-tab-${index}`; button.setAttribute('aria-controls', index ? 'run-evidence-panel' : 'task-specification-panel');

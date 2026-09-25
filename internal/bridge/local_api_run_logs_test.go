@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -19,6 +20,7 @@ func TestLocalAPILogBatchFence(t *testing.T) {
 	manifest := admitDetailFixture(t, rt, run)
 	query := localLogsQuery{Project: "project", Goal: "goal", Task: run.Task}
 	batch := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
+	assertRunLogSnapshotJSONArrays(t, batch)
 	assertMalformedRunLogSnapshotRejected(t, api, token, query, batch)
 	batch, pages := drainRunLogSnapshot(t, api, token, query, batch)
 	if len(pages) != 1 || pages[0].Manifest.ID != manifest.ID || pages[0].Manifest.NodeRun != run.RunID || batch.Scope == "" || batch.CoveredThrough == "" || batch.ReadyThrough == "" {
@@ -42,15 +44,30 @@ func TestLocalAPILogBatchFence(t *testing.T) {
 		t.Fatal("future position accepted")
 	}
 	query.Scope, query.After = "foreign", batch.ReadyThrough
-	if w := localRequest(t, api, token, "/api/run/logs/query", query); w.Code == http.StatusOK {
-		t.Fatal("foreign scope accepted")
-	}
+	assertRunLogScopeChanged(t, api, token, query)
 	query.Project = "foreign"
 	if w := localRequest(t, api, token, "/api/run/logs/query", query); w.Code != 403 {
 		t.Fatal("foreign project accepted", w.Code)
 	}
 	if w := localRequest(t, api, "wrong", "/api/run/logs/query", query); w.Code != 401 {
 		t.Fatal("unauthenticated batch accepted", w.Code)
+	}
+}
+
+func assertRunLogSnapshotJSONArrays(t *testing.T, batch localLogsResult) {
+	t.Helper()
+	wire, err := json.Marshal(batch)
+	if err != nil || bytes.Contains(wire, []byte(`"Batches":null`)) {
+		t.Fatal("snapshot response changed array contract", string(wire), err)
+	}
+}
+
+func assertRunLogScopeChanged(t *testing.T, api *LocalAPI, token string, query localLogsQuery) {
+	t.Helper()
+	w := localRequest(t, api, token, "/api/run/logs/query", query)
+	var result struct{ Error string }
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || w.Code != http.StatusConflict || result.Error != "run_log_scope_changed" {
+		t.Fatal("foreign scope did not return the recoverable code", w.Code, w.Body.String())
 	}
 }
 

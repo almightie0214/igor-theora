@@ -150,7 +150,6 @@ func readRunLogSnapshotPage(ctx context.Context, rt *bridgeRuntime, q localLogsQ
 }
 
 func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, cut *studio.RunLogSnapshot, position studio.RunLogSnapshotPosition) (localLogsResult, error) {
-	defer cut.Close()
 	receipt, err := rt.root.flow.QueryTaskLineage(ctx, q.Project, q.Goal, q.Task)
 	if err != nil {
 		return localLogsResult{}, err
@@ -169,7 +168,10 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	if err != nil {
 		return localLogsResult{}, err
 	}
-	out := localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(cut.HighWater()), Pages: publicRunLogPages(page.Pages)}
+	out := localLogsResult{
+		Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(cut.HighWater()), Pages: publicRunLogPages(page.Pages),
+		Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}},
+	}
 	if page.More {
 		cursor := formatSnapshotCursor(cut, page.Next)
 		out.Snapshot = &cursor
@@ -195,7 +197,10 @@ func reconnectRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery) 
 
 func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, receipt flow.TaskLineageReceipt, base []studio.RunLogCandidate, out *localLogsResult, after int64) (localLogsResult, error) {
 	if out == nil {
-		out = &localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(after), Pages: []localRunLogPage{}}
+		out = &localLogsResult{
+			Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(after), Pages: []localRunLogPage{},
+			Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}},
+		}
 	}
 	subscription, high, err := rt.agents.store.SubscribeProjectRunLog(ctx, string(q.Project), runLogsResponseBytes)
 	if err != nil {
@@ -214,7 +219,6 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 		return localLogsResult{}, err
 	}
 	candidates, err := reconcileRunLogCandidates(verified, tail.Candidates())
-	tail.Close()
 	if err != nil {
 		return localLogsResult{}, err
 	}

@@ -30,6 +30,8 @@ func localErrorCode(err error) (int, string) {
 	switch {
 	case errors.Is(err, errLocalJSON):
 		return 400, "invalid_command_json"
+	case errors.Is(err, errRunLogScopeChanged):
+		return 409, "run_log_scope_changed"
 	case errors.Is(err, flow.ErrScopePreviewStale):
 		return 409, "scope_preview_stale"
 	case errors.Is(err, flow.ErrExecutionPolicyStale):

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { openRunLogStream, readRunLogStream } from './run-log-stream.js';
+import { openRunLogStream, readRunLogStream, validateRunLogBatch } from './run-log-stream.js';
 import { createAPI } from './tasks-model.js';
 
 const cursor = position => `${position}.${'a'.repeat(43)}`;
@@ -18,6 +18,14 @@ assert.deepEqual(seen.map(event => event.type), ['batch', 'ready']);
 assert.equal(seen[0].data.Batch.Observations[0].text, '€');
 assert.equal(result.state, 'reconnecting');
 assert.equal(result.cursor, cursor(1));
+
+const initialDecimal = await readRunLogStream(chunks([ready]), () => {}, { initialCursor: '0' });
+assert.equal(initialDecimal.cursor, cursor(1), 'first stream accepts the decimal snapshot position before receiving a sealed cursor');
+
+assert.doesNotThrow(() => validateRunLogBatch({
+  Sequence: '2', Run: 'run', Dispatch: 'submission', Target: 'item', TargetID: 'submission', Constituents: ['submission'],
+  Observations: [{ constituent: 'submission', invocation: 'invocation', sequence: 1, target: 'item', target_id: 'submission', kind: 'submission', text: 'sanitized summary', status: 'completed' }],
+}));
 
 const exact = '9007199254740993';
 const large = [];

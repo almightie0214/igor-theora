@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 )
 
 const (
@@ -141,20 +143,39 @@ func (s *RunLogSnapshot) snapshotLegacyPage(ctx context.Context, tx *sql.Tx, bud
 
 func (s *RunLogSnapshot) snapshotJournalPage(ctx context.Context, tx *sql.Tx, budget int, out *RunLogSnapshotPage) error {
 	used := 0
-	for {
+	selectedRuns := s.selectedRunIDs()
+	if len(selectedRuns) == 0 {
+		return nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(selectedRuns)), ",")
+	args := make([]any, 0, len(selectedRuns)+3)
+	args = append(args, s.project, out.Next.Sequence, s.high)
+	for _, run := range selectedRuns {
+		args = append(args, run)
+	}
+	query := `SELECT o.sequence,e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
+ FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
+ WHERE r.project=? AND o.sequence>? AND o.sequence<=? AND e.run_id IN (` + placeholders + `) ORDER BY o.sequence`
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	candidates := s.selectedCandidates()
+	for rows.Next() {
 		previous := out.Next.Sequence
-		sequence, run, found, err := nextSnapshotJournalIdentity(ctx, tx, s.project, out.Next.Sequence, s.high)
-		if err != nil || !found {
+		batch := RunLogBatch{}
+		var stored storedRunLogBatch
+		if err := rows.Scan(&batch.Sequence, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
 			return err
 		}
-		out.Next.Sequence = sequence
-		candidate, selected := s.candidate(run)
-		if !selected {
-			continue
+		if err := decodeRunLogBatch(&batch, stored); err != nil {
+			return err
 		}
-		batch, found, err := readRunLogBatchTx(ctx, tx, run, sequence)
-		if err != nil || !found {
-			return errors.Join(ErrConflict, err)
+		out.Next.Sequence = batch.Sequence
+		candidate, selected := candidates[batch.Run]
+		if !selected {
+			return ErrConflict
 		}
 		page := RunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Batches: []RunLogBatch{batch}, Next: batch.Sequence, CoveredThrough: s.high}
 		accepted, err := appendRunLogSnapshotPage(out, page, &used, budget)
@@ -167,6 +188,26 @@ func (s *RunLogSnapshot) snapshotJournalPage(ctx context.Context, tx *sql.Tx, bu
 			return nil
 		}
 	}
+	return rows.Err()
+}
+
+func (s *RunLogSnapshot) selectedRunIDs() []AgentRunID {
+	runs := make([]AgentRunID, 0, len(s.selected))
+	for run := range s.selected {
+		runs = append(runs, run)
+	}
+	slices.Sort(runs)
+	return runs
+}
+
+func (s *RunLogSnapshot) selectedCandidates() map[AgentRunID]RunLogCandidate {
+	out := make(map[AgentRunID]RunLogCandidate, len(s.selected))
+	for _, candidate := range s.candidates {
+		if s.selected[candidate.Manifest.ID] {
+			out[candidate.Manifest.ID] = candidate.RunLogCandidate
+		}
+	}
+	return out
 }
 
 func (s *RunLogSnapshot) candidate(run AgentRunID) (RunLogCandidate, bool) {
@@ -203,13 +244,24 @@ type legacyDispatchRow struct {
 }
 
 func nextLegacyDispatch(ctx context.Context, tx *sql.Tx, cut *RunLogSnapshot, position RunLogSnapshotPosition) (out legacyDispatchRow, found bool, err error) {
+	runs := cut.selectedRunIDs()
+	if len(runs) == 0 {
+		return out, false, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(runs)), ",")
+	args := make([]any, 0, len(runs)+7)
+	args = append(args, cut.high, cut.high, cut.project, position.Dispatch, position.Dispatch, position.Target)
+	for _, run := range runs {
+		args = append(args, run)
+	}
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT i.rowid,i.run_id,i.dispatch,CASE WHEN re.sequence IS NULL THEN i.evidence ELSE r.evidence END,re.sequence IS NOT NULL
+	query := `SELECT i.rowid,i.run_id,i.dispatch,CASE WHEN re.sequence IS NULL THEN i.evidence ELSE r.evidence END,re.sequence IS NOT NULL
  FROM studio_http_intents i JOIN studio_runs sr ON sr.run_id=i.run_id
  JOIN studio_run_evidence ie ON ie.run_id=i.run_id AND ie.reference='dispatch/'||i.dispatch||'/intent' AND ie.sequence<=?
  LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response'
  LEFT JOIN studio_run_evidence re ON re.run_id=i.run_id AND re.reference='dispatch/'||i.dispatch||'/response' AND re.sequence<=?
- WHERE sr.project=? AND (i.rowid>? OR (i.rowid=? AND ?>0)) ORDER BY i.rowid LIMIT 1`, cut.high, cut.high, cut.project, position.Dispatch, position.Dispatch, position.Target).Scan(&out.rowID, &out.run, &out.dispatch, &raw, &out.response)
+ WHERE sr.project=? AND (i.rowid>? OR (i.rowid=? AND ?>0)) AND i.run_id IN (` + placeholders + `) ORDER BY i.rowid LIMIT 1`
+	err = tx.QueryRowContext(ctx, query, args...).Scan(&out.rowID, &out.run, &out.dispatch, &raw, &out.response)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, false, nil
 	}
@@ -226,15 +278,4 @@ func runLogTargetExists(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatc
 	var found bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence WHERE e.run_id=? AND o.dispatch=? AND o.target=? AND o.target_id=? AND o.sequence<=?)`, run, dispatch, observation.Target, observation.TargetID, high).Scan(&found)
 	return found, err
-}
-
-func nextSnapshotJournalIdentity(ctx context.Context, tx *sql.Tx, project string, after, high int64) (sequence int64, run AgentRunID, found bool, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT o.sequence,e.run_id FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=? AND o.sequence>? AND o.sequence<=? ORDER BY o.sequence LIMIT 1`, project, after, high).Scan(&sequence, &run)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", false, nil
-	}
-	if err != nil {
-		return 0, "", false, err
-	}
-	return sequence, run, true, nil
 }

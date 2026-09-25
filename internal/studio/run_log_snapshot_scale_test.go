@@ -27,10 +27,12 @@ func TestRunLogSnapshotSkipsUnrelatedBodiesAtScale(t *testing.T) {
 			if err != nil || len(cut.Candidates()) != 1 {
 				t.Fatal(cut, err)
 			}
-			page, err := cut.QueryRunLogPage(t.Context(), manifest.ID, 0, MaxRunLogBatchBytes)
-			cut.Close()
-			if err != nil || len(page.Batches) != 1 || page.Batches[0].Sequence != selected.Sequence {
-				t.Fatal("unrelated body was decoded or selected", len(page.Batches), err)
+			if err = cut.SelectCandidates(cut.Candidates()); err != nil {
+				t.Fatal(err)
+			}
+			batches := flattenRunLogPages(drainRunLogSnapshot(t, cut, MaxRunLogBatchBytes))
+			if len(batches) != 1 || batches[0].Sequence != selected.Sequence {
+				t.Fatal("unrelated body was decoded or selected", len(batches), err)
 			}
 			t.Logf("unrelated_runs=%d unrelated_body_bytes_not_deserialized=%d selected_body_count=1 selected_body_bytes=%d duration=%s", unrelated, unrelatedBytes, selected.bytes, time.Since(started))
 		})

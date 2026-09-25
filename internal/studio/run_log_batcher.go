@@ -113,20 +113,23 @@ func (s *runLogBatchState) addImmediate(observations []RunLogPublicObservation) 
 		return err
 	}
 	s.pending = observations
-	s.pendingBytes = runLogObservationBytes(observations)
 	return s.flush()
 }
 
 func (s *runLogBatchState) addDeltas(observations []RunLogPublicObservation) error {
-	candidate := append(slices.Clone(s.pending), observations...)
-	candidateBytes := runLogObservationBytes(candidate)
+	incomingBytes := runLogObservationBytes(observations)
+	candidateBytes := incomingBytes
+	if len(s.pending) != 0 {
+		candidateBytes = s.pendingBytes + incomingBytes - 1 // merge two JSON arrays with one comma
+	}
 	if len(s.pending) != 0 && candidateBytes >= runLogDeltaBatchBytes {
 		if err := s.flush(); err != nil {
 			return err
 		}
-		candidate, candidateBytes = observations, runLogObservationBytes(observations)
+		candidateBytes = incomingBytes
 	}
-	s.pending, s.pendingBytes = candidate, candidateBytes
+	s.pending = append(s.pending, observations...)
+	s.pendingBytes = candidateBytes
 	if s.pendingBytes >= runLogDeltaBatchBytes {
 		s.stopTimer()
 		return s.flush()

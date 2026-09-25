@@ -234,7 +234,7 @@ func appendRunLogBatchTx(ctx context.Context, tx *sql.Tx, prepared preparedRunLo
 }
 
 func sameRunLogBatch(a, b RunLogBatch) bool {
-	return a.Run == b.Run && a.Dispatch == b.Dispatch && a.Target == b.Target && a.TargetID == b.TargetID && slices.Equal(a.Constituents, b.Constituents) && slices.EqualFunc(a.Observations, b.Observations, func(x, y RunLogPublicObservation) bool { return x == y })
+	return a.Run == b.Run && a.Dispatch == b.Dispatch && a.Target == b.Target && a.TargetID == b.TargetID && slices.Equal(a.Constituents, b.Constituents) && slices.Equal(a.Observations, b.Observations)
 }
 
 func readRunLogBatchTx(ctx context.Context, tx *sql.Tx, run AgentRunID, sequence int64) (RunLogBatch, bool, error) {
@@ -292,39 +292,12 @@ func (s *Store) ReplayRunLog(ctx context.Context, lane LaneRef, run AgentRunID, 
 	if after < 0 || through < after || budget < 1 {
 		return nil, ErrConflict
 	}
-	var out []RunLogBatch
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		if err := checkRun(ctx, tx, lane, run); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT o.sequence FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence WHERE e.run_id=? AND o.sequence>? AND o.sequence<=? ORDER BY o.sequence`, run, after, through)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var sequences []int64
-		for rows.Next() {
-			var sequence int64
-			if err := rows.Scan(&sequence); err != nil {
-				return err
-			}
-			sequences = append(sequences, sequence)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		used := 0
-		for _, sequence := range sequences {
-			batch, found, err := readRunLogBatchTx(ctx, tx, run, sequence)
-			if err != nil || !found {
-				return errors.Join(ErrConflict, err)
-			}
-			if len(out) != 0 && used+batch.bytes > budget {
-				break
-			}
-			out, used = append(out, batch), used+batch.bytes
-		}
-		return nil
-	})
-	return out, err
+	manifest, err := s.Manifest(ctx, lane, run)
+	if err != nil || manifest.Admission.Origin.NodeRun == nil {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	origin := manifest.Admission.Origin.NodeRun
+	candidate := RunLogCandidate{Manifest: ExecutionRun{ID: run, NodeRun: origin.RunID, Goal: origin.Goal, Task: origin.Task, Node: origin.Node, Lane: lane}, Executor: origin.ExecutorKey}
+	page, err := s.ReplayRunLogs(ctx, []RunLogReplaySource{{Candidate: candidate, After: after}}, through, budget)
+	return page.Batches, err
 }

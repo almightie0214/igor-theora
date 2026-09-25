@@ -14,7 +14,7 @@ func TestRunLogProviderFrameCommitToSubscriberLatency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	subscription, _, err := s.SubscribeRunLog(t.Context(), command.Lane, manifest.ID, 4<<20)
+	subscription, _, err := s.SubscribeProjectRunLog(t.Context(), command.Lane.Room.Project, 4<<20)
 	if err != nil {
 		t.Fatal(err)
 	}

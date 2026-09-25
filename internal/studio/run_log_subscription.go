@@ -8,7 +8,6 @@ import (
 
 type RunLogSubscription struct {
 	store    *Store
-	run      AgentRunID
 	project  string
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -21,34 +20,6 @@ type RunLogSubscription struct {
 	maximum  int
 	limit    int
 	overflow bool
-}
-
-func (s *Store) SubscribeRunLog(ctx context.Context, lane LaneRef, run AgentRunID, queueBytes int) (*RunLogSubscription, int64, error) {
-	if queueBytes < 1 {
-		return nil, 0, ErrConflict
-	}
-	s.writer.Lock()
-	if s.closed {
-		s.writer.Unlock()
-		return nil, 0, ErrUnavailable
-	}
-	var high int64
-	err := s.transactionLocked(ctx, func(tx *sql.Tx) error {
-		if err := checkRun(ctx, tx, lane, run); err != nil {
-			return err
-		}
-		return tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, lane.Room.Project).Scan(&high)
-	})
-	if err != nil {
-		s.writer.Unlock()
-		return nil, 0, err
-	}
-	subscriptionCtx, cancel := context.WithCancel(ctx)
-	subscription := &RunLogSubscription{store: s, run: run, project: lane.Room.Project, ctx: subscriptionCtx, cancel: cancel, events: make(chan RunLogPublication), wake: make(chan struct{}, 1), done: make(chan struct{}), limit: queueBytes}
-	s.subscriptions[subscription] = struct{}{}
-	s.subscriptionWG.Go(subscription.runDelivery)
-	s.writer.Unlock()
-	return subscription, high, nil
 }
 
 // SubscribeProjectRunLog atomically registers before capturing the Project
@@ -81,7 +52,7 @@ func (s *Store) SubscribeProjectRunLog(ctx context.Context, project string, queu
 
 func (s *Store) publishRunLogLocked(batch RunLogBatch) {
 	for subscription := range s.subscriptions {
-		if subscription.project == batch.project && (subscription.run == "" || subscription.run == batch.Run) {
+		if subscription.project == batch.project {
 			subscription.enqueue(batch)
 		}
 	}
@@ -96,11 +67,6 @@ func (s *Store) removeRunLogSubscription(subscription *RunLogSubscription) {
 func (s *RunLogSubscription) Events() <-chan RunLogPublication { return s.events }
 func (s *RunLogSubscription) Cancel()                          { s.cancel() }
 func (s *RunLogSubscription) Wait()                            { <-s.done }
-func (s *RunLogSubscription) RetainedBytes() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.retained
-}
 func (s *RunLogSubscription) MaxRetainedBytes() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -170,5 +136,10 @@ func (s *RunLogSubscription) pop(sent RunLogPublication) {
 		return
 	}
 	s.retained -= s.queue[0].Batch.bytes
-	s.queue = s.queue[1:]
+	s.queue[0] = RunLogPublication{}
+	if len(s.queue) == 1 {
+		s.queue = nil
+	} else {
+		s.queue = s.queue[1:]
+	}
 }

@@ -21,10 +21,10 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
       const id=binding.ID+'-'+index;return batch(binding.ID,'dispatch-'+id,'item','item-'+id,[observation('fragment-'+id,'item-'+id,binding.NodeRun+' '+index+' **safe**')]);
     })}));
     pages[0].Batches.push(batch(bindings[0].ID,'tool-dispatch','call','tool-call',[{constituent:'tool-call',invocation:'tool-invocation',sequence:1,target:'call',target_id:'tool-call',kind:'call',name:'process.run'}]));
-    window.readerCalls=[];window.readerStreamOptions=null;window.readerStreamResolve=null;
+    window.readerCalls=[];window.readerStreamOptions=null;window.readerStreamResolve=null;window.readerStageState='running';
     const api=async(route,query)=>{
       readerCalls.push([route,query]);
-      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{impl:{Task:'t',State:'running'}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
+      if(route==='/api/execution/query')return {Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:goal.Bundle},Frontier:{Nodes:{impl:{Task:'t',State:readerStageState}}}},Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
       if(route==='/api/run/logs/query')return {Scope:'scope',CoveredThrough:'842',ReadyThrough:'842',Pages:pages,Replay:{Batches:[],Through:'842',More:false}};
       throw Error(route);
     };
@@ -44,8 +44,11 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
 
   const navigation = await evaluate(`(()=>{document.querySelector('[data-stage=review]').click();const rounds=[...document.querySelectorAll('.progress-rounds button')].map(b=>b.textContent);document.querySelector('.progress-rounds button:last-child').click();return {rounds,section:document.querySelector('.progress-section').textContent};})()`);
   assert.deepEqual(navigation.rounds, ['1라운드', '2라운드']); assert.match(navigation.section, /검토.*2라운드/);
+  await evaluate(`window.readerFocusedStage=document.querySelector('[data-stage=review]');readerFocusedStage.focus();readerStageState='failed'`);
+  await wait('document.querySelector("[data-stage=implementation]").dataset.state==="failed"');
+  assert.equal(await evaluate('document.activeElement===readerFocusedStage'), true, 'metadata stage update preserves the focused control node');
 
-  await evaluate(`(()=>{const v=document.querySelector('.progress-log');v.scrollTop=0;v.dispatchEvent(new Event('scroll'));const tool=document.querySelector('.log-tool'),summary=tool.querySelector('summary');summary.click();if(!tool.open)summary.click();summary.focus();window.readerTool=tool;window.readerFocus=summary;window.readerFirst=document.querySelector('.readable-output');const item='live-item';readerStreamOptions.onEvent({type:'batch',data:{Cursor:'843.'+'a'.repeat(43),Batch:readerBatch(843,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','**live** ')])}});readerStreamOptions.onEvent({type:'batch',data:{Cursor:'844.'+'a'.repeat(43),Batch:readerBatch(844,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','MUTATED'),readerObservation('live-2',item,'text_append','tail')])}});})()`);
+  await evaluate(`(()=>{const v=document.querySelector('.progress-log');v.scrollTop=Math.min(100,v.scrollHeight-v.clientHeight);v.dispatchEvent(new Event('scroll'));const tool=document.querySelector('.log-tool'),summary=tool.querySelector('summary');summary.click();if(!tool.open)summary.click();summary.focus();window.readerTool=tool;window.readerFocus=summary;window.readerFirst=document.querySelector('.readable-output');const item='live-item';readerStreamOptions.onEvent({type:'batch',data:{Cursor:'843.'+'a'.repeat(43),Batch:readerBatch(843,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','**live** ')])}});readerStreamOptions.onEvent({type:'batch',data:{Cursor:'844.'+'a'.repeat(43),Batch:readerBatch(844,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','MUTATED'),readerObservation('live-2',item,'text_append','tail')])}});})()`);
   await wait('document.querySelectorAll(".progress-log .readable-output").length===841');
   assert.equal(await evaluate('var row=[...document.querySelectorAll(".readable-output")].at(-1); !row.querySelector("strong") && row.textContent.includes("**live** tail")'), true);
   assert.equal(await evaluate('readerTool.open && document.activeElement===readerFocus'), true, 'Tool expansion and focus survive target append');

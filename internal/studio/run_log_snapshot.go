@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"slices"
+	"strings"
 )
 
 // RunLogCandidate is immutable Studio admission identity. Flow remains the
@@ -68,7 +68,6 @@ func (s *Store) OpenRunLogSnapshot(ctx context.Context, project, goal, task stri
 	return out, nil
 }
 
-func (s *RunLogSnapshot) Close()                    {}
 func (s *RunLogSnapshot) HighWater() int64          { return s.high }
 func (s *RunLogSnapshot) CandidateHighWater() int64 { return s.candidateHigh }
 func (s *RunLogSnapshot) Candidates() []RunLogCandidate {
@@ -101,65 +100,29 @@ func sameRunLogCandidate(a, b RunLogCandidate) bool {
 }
 
 func (s *Store) ResumeRunLogSnapshot(ctx context.Context, project, goal, task string, high, candidateHigh int64) (*RunLogSnapshot, error) {
-	if high < 0 || candidateHigh < 0 {
+	if !validKey(project) || !validKey(goal) || !validKey(task) || high < 0 || candidateHigh < 0 {
 		return nil, ErrConflict
 	}
-	cut, err := s.OpenRunLogSnapshot(ctx, project, goal, task)
-	if err != nil {
-		return nil, err
-	}
-	if high > cut.high || candidateHigh > cut.candidateHigh {
-		return nil, ErrConflict
-	}
-	cut.high, cut.candidateHigh = high, candidateHigh
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	cut := &RunLogSnapshot{store: s, project: project, goal: goal, task: task, high: high, candidateHigh: candidateHigh}
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var currentHigh, currentCandidateHigh int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.sequence),0) FROM studio_run_evidence e JOIN studio_runs r ON r.run_id=e.run_id WHERE r.project=?`, project).Scan(&currentHigh); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM studio_runs WHERE project=?`, project).Scan(&currentCandidateHigh); err != nil {
+			return err
+		}
+		if high > currentHigh || candidateHigh > currentCandidateHigh {
+			return ErrConflict
+		}
+		var err error
 		cut.candidates, err = snapshotCandidates(ctx, tx, project, goal, task, candidateHigh)
 		return err
 	})
-	return cut, err
-}
-
-func (s *RunLogSnapshot) QueryRunLogPage(ctx context.Context, run AgentRunID, after int64, budget int) (RunLogPage, error) {
-	if after < 0 || after > s.high || budget < 1 {
-		return RunLogPage{}, ErrConflict
-	}
-	var candidate RunLogCandidate
-	found := false
-	for _, item := range s.candidates {
-		if item.Manifest.ID == run {
-			candidate, found = item.RunLogCandidate, true
-			break
-		}
-	}
-	if !found {
-		return RunLogPage{}, ErrConflict
-	}
-	var batches []RunLogBatch
-	err := s.store.transaction(ctx, func(tx *sql.Tx) error {
-		var err error
-		batches, err = snapshotRunLogBatches(ctx, tx, run, s.high)
-		return err
-	})
 	if err != nil {
-		return RunLogPage{}, err
+		return nil, err
 	}
-	page := RunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Next: after, CoveredThrough: s.high, Batches: []RunLogBatch{}}
-	used := 0
-	for _, batch := range batches {
-		if batch.Sequence != 0 && batch.Sequence <= after {
-			continue
-		}
-		if len(page.Batches) != 0 && used+batch.bytes > budget {
-			page.More = true
-			break
-		}
-		page.Batches = append(page.Batches, batch)
-		page.Next, used = batch.Sequence, used+batch.bytes
-	}
-	if !page.More {
-		page.Next = s.high
-	}
-	return page, nil
+	return cut, nil
 }
 
 func snapshotCandidates(ctx context.Context, tx *sql.Tx, project, goal, task string, candidateHigh int64) ([]runLogSnapshotCandidate, error) {
@@ -200,45 +163,6 @@ func snapshotCandidates(ctx context.Context, tx *sql.Tx, project, goal, task str
 	return out, rows.Err()
 }
 
-func snapshotRunLogBatches(ctx context.Context, tx *sql.Tx, run AgentRunID, high int64) ([]RunLogBatch, error) {
-	out, err := storedRunLogBatches(ctx, tx, run, high)
-	if err != nil {
-		return nil, err
-	}
-	legacy, err := legacyRunLogBatches(ctx, tx, run, out)
-	if err != nil {
-		return nil, err
-	}
-	return append(legacy, out...), nil
-}
-
-func storedRunLogBatches(ctx context.Context, tx *sql.Tx, run AgentRunID, high int64) ([]RunLogBatch, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT o.sequence,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id WHERE e.run_id=? AND o.sequence<=? ORDER BY o.sequence`, run, high)
-	if err != nil {
-		return nil, err
-	}
-	out := []RunLogBatch{}
-	for rows.Next() {
-		batch := RunLogBatch{Run: run}
-		var stored storedRunLogBatch
-		if err := rows.Scan(&batch.Sequence, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
-			return nil, err
-		}
-		if err := decodeRunLogBatch(&batch, stored); err != nil {
-			return nil, err
-		}
-		out = append(out, batch)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (s *Store) ReplayRunLogs(ctx context.Context, sources []RunLogReplaySource, through int64, budget int) (out RunLogReplayPage, err error) {
 	if through < 0 || budget < 1 || len(sources) == 0 {
 		return out, ErrConflict
@@ -276,24 +200,34 @@ func replayRunLogsTx(ctx context.Context, tx *sql.Tx, project string, sources []
 	if through > high {
 		return out, ErrConflict
 	}
-	var batches []RunLogBatch
+	conditions := make([]string, 0, len(sources))
+	args := make([]any, 0, len(sources)*2+2)
+	args = append(args, project, through)
 	for _, source := range sources {
 		if err := checkRun(ctx, tx, source.Candidate.Manifest.Lane, source.Candidate.Manifest.ID); err != nil {
 			return out, err
 		}
-		items, err := storedRunLogBatches(ctx, tx, source.Candidate.Manifest.ID, through)
-		if err != nil {
+		conditions = append(conditions, "(e.run_id=? AND o.sequence>?)")
+		args = append(args, source.Candidate.Manifest.ID, wanted[source.Candidate.Manifest.ID])
+	}
+	query := `SELECT o.sequence,e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
+ FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
+ WHERE r.project=? AND o.sequence<=? AND (` + strings.Join(conditions, " OR ") + `) ORDER BY o.sequence`
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	used := 0
+	for rows.Next() {
+		batch := RunLogBatch{}
+		var stored storedRunLogBatch
+		if err := rows.Scan(&batch.Sequence, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
 			return out, err
 		}
-		for _, batch := range items {
-			if batch.Sequence > wanted[batch.Run] {
-				batches = append(batches, batch)
-			}
+		if err := decodeRunLogBatch(&batch, stored); err != nil {
+			return out, err
 		}
-	}
-	slices.SortFunc(batches, compareRunLogBatchSequence)
-	used := 0
-	for _, batch := range batches {
 		if len(out.Batches) != 0 && used+batch.bytes > budget {
 			out.More = true
 			break
@@ -304,15 +238,5 @@ func replayRunLogsTx(ctx context.Context, tx *sql.Tx, project string, sources []
 	if !out.More {
 		out.Through = through
 	}
-	return out, nil
-}
-
-func compareRunLogBatchSequence(a, b RunLogBatch) int {
-	if a.Sequence < b.Sequence {
-		return -1
-	}
-	if a.Sequence > b.Sequence {
-		return 1
-	}
-	return 0
+	return out, rows.Err()
 }

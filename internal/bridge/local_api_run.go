@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"strings"
 
@@ -49,7 +48,7 @@ func (h *LocalAPI) openRunLogCursor(q localRunLogStreamQuery) (int64, bool) {
 	parsed, err := parseRunLogPosition(position)
 	got, decodeErr := base64.RawURLEncoding.DecodeString(signature)
 	want := h.runLogCursorMAC(q, position)
-	return parsed, err == nil && decodeErr == nil && len(got) == len(want) && subtle.ConstantTimeCompare(got, want) == 1
+	return parsed, err == nil && decodeErr == nil && hmac.Equal(got, want)
 }
 
 func (h *LocalAPI) runLogCursorMAC(q localRunLogStreamQuery, position string) []byte {

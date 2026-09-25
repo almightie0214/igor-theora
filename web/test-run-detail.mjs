@@ -25,11 +25,12 @@ const page = Batches => ({
   Next: '0', More: false, CoveredThrough: '2',
 });
 
-let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent;
+let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot;
 const api = async (route, query) => {
   if (route === '/api/execution/query') return projection(revision);
   assert.equal(route, '/api/run/logs/query');
   snapshotCalls++;
+  if (heldSnapshot) return heldSnapshot;
   if (!query.Snapshot) return {
     Scope: `scope-${revision}`, CoveredThrough: '2', Snapshot: { Through: '2', CandidateThrough: '1', Phase: 'journal', Candidate: '0', Dispatch: '0', Target: '0', Sequence: '1' },
     Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false },
@@ -42,6 +43,7 @@ const api = async (route, query) => {
 };
 api.openRunLogStream = async (payload, options) => {
   streamCalls++;
+  if (heldSnapshot) return { state: 'closed', cursor: `6.${'a'.repeat(43)}` };
   assert.equal(payload.Scope, `scope-${revision}`);
   assert.equal(payload.After, '2');
   lateEvent = options.onEvent;
@@ -64,6 +66,9 @@ assert.equal(item.complete, true);
 assert.equal(model.overview.cursor, `4.${'a'.repeat(43)}`, 'sealed decimal cursor is retained exactly');
 model.overview.applyBatch(batch(2, [observation('late-old', 'text_append', ' stale')]));
 assert.equal(item.text, 'hello world!', 'older target update cannot replace live state');
+model.overview.applyBatch(batch(5, [observation('submission', 'submission', 'sanitized summary', 'completed')], 'item', 'submission'));
+const submission = model.overview.dispatches[0].items.find(value => value.id === 'submission');
+assert.equal(submission.text, 'sanitized summary'); assert.equal(submission.status, 'completed'); assert.equal(submission.complete, true);
 model.overview.applyBatch({ ...batch(5, [observation('broken-fragment', 'text_append', '**unfinished**')]), Dispatch: 'broken-dispatch', TargetID: 'broken-item', Observations: [{ ...observation('broken-fragment', 'text_append', '**unfinished**'), target_id: 'broken-item' }] });
 model.overview.applyBatch({ ...batch(6, [{ ...observation('broken-terminal', 'dispatch_update', '', 'interrupted'), target: 'dispatch', target_id: 'broken-dispatch' }], 'dispatch', 'broken-dispatch'), Dispatch: 'broken-dispatch' });
 const broken = model.overview.dispatches.find(dispatch => dispatch.Dispatch === 'broken-dispatch').items[0];
@@ -80,6 +85,14 @@ await new Promise(resolve => setTimeout(resolve, 0));
 assert.equal(snapshotCalls, sameBodyReads + 2, 'one Graph fingerprint change starts one fresh snapshot');
 
 const beforeDispose = model.overview.dispatches.length;
+let releaseSnapshot;
+heldSnapshot = new Promise(resolve => { releaseSnapshot = resolve; });
+const replacing = model.overview.load(model.scopeFingerprint, true);
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(model.overview.dispatches.length, beforeDispose, 'scope replacement keeps verified records while loading');
+releaseSnapshot({ Scope: 'scope-replaced', CoveredThrough: '6', ReadyThrough: '6', Pages: [page([batch(6, [observation('replacement', 'text_append', 'replacement')])])], Replay: { Batches: [], Through: '6', More: false } });
+await replacing; heldSnapshot = null;
+assert.equal(model.overview.scope, 'scope-replaced'); assert.equal(model.overview.dispatches.length, 1);
 model.dispose();
 lateEvent({ type: 'batch', data: { Cursor: `5.${'a'.repeat(43)}`, Batch: batch(5, [observation('late-task-a', 'text_append', 'wrong task')]) } });
 assert.equal(model.overview.dispatches.length, beforeDispose, 'deselected Task generation ignores late stream data');
@@ -106,6 +119,21 @@ assert.equal(failed.overview.loading, false);
 assert.equal(failed.overview.retryable, true, 'snapshot failure exposes one retry state');
 assert.match(failed.overview.error, /snapshot unavailable/);
 failed.dispose();
+
+let scopeCalls = 0;
+const scopedAPI = async route => {
+  if (route === '/api/execution/query') return projection(1);
+  scopeCalls++;
+  if (scopeCalls === 1) return { Scope: 'scope-a', CoveredThrough: '1', Snapshot: { Through: '1' }, Pages: [], Replay: { Batches: [], Through: '0', More: false } };
+  if (scopeCalls === 2) throw Object.assign(Error('scope changed'), { code: 'run_log_scope_changed' });
+  return { Scope: 'scope-b', CoveredThrough: '2', ReadyThrough: '2', Pages: [], Replay: { Batches: [], Through: '2', More: false } };
+};
+scopedAPI.openRunLogStream = async () => ({ state: 'closed', cursor: '' });
+const scoped = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, scopedAPI, () => {}, graph(1));
+await scoped.refresh();
+assert.equal(scopeCalls, 3, 'scope change retries one fresh snapshot');
+assert.equal(scoped.overview.scope, 'scope-b'); assert.equal(scoped.overview.error, '');
+scoped.dispose();
 
 const compact = taskStageProgress({ Bundle: bundle(1) }, 't', projection(1).Flow.Data.Runtime);
 assert.deepEqual(compact.map(({ stage, state }) => [stage, state]), [
