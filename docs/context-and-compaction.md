@@ -96,6 +96,12 @@ park한다. oldest-first high-water→low-water page-out, Archive Segment와 com
 Task/Reviewer/Fixer/token-supervision 입력에 대한 일반 인코딩·중복 정비는 각각의 범위로
 남는다.
 
+prior Run의 H source를 다시 열 때 `PreviousRun`은 후보 lineage일 뿐 권한이 아니다. 현재
+work continuation과 origin/current Context View의 exact projection binding, execution scope,
+Crew `source.read` authority와 Reviewer isolation을 함께 검증한 경우에만 typed `origin_run`으로
+bounded range를 연다. 어느 조건이든 불명확하면 prior bytes를 inline fallback으로도 공개하지
+않는다.
+
 ## B4 최소 context admission과 resume
 
 B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 상시 검색·주입 전체와 C2의 일반적인 high-water/low-water Paging을 B4로 당기지는 않는다.
