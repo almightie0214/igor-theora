@@ -65,7 +65,8 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 		}
 		return err
 	}
-	return p.prepareNewCall(ctx, input, briefingAdded || projectionChanged)
+	historyChanged := p.view.Invocation != nil && !reflect.DeepEqual(p.view.Invocation.Content, input.Content)
+	return p.prepareNewCall(ctx, input, briefingAdded || projectionChanged || historyChanged)
 }
 
 func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *InvocationRequest) (bool, error) {
@@ -173,6 +174,15 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	}
 	if next.Scope == input.Scope {
 		next.Private = input.Private
+	}
+	p.mappings = retainedNativeMappings(next.Content, p.mappings)
+	account, err := p.agent.store.Account(ctx, AccountID(selected.Binding.Route.Account))
+	if err != nil {
+		return err
+	}
+	next.Private, err = p.agent.store.projectPrivateReplay(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: next, Mappings: p.mappings})
+	if err != nil {
+		return err
 	}
 	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)

@@ -66,7 +66,7 @@ func (s *Store) proveWorkContinuationHistory(ctx context.Context, c CodexDispatc
 		return err
 	}
 	for _, item := range portableWorkHistory(head.Invocation.Content) {
-		if err := requirePrivateHistoryItem(c.Request.Content, item, &history.cursor); err != nil {
+		if err := requirePrivateHistoryItem(c.Request.Content, item, head.Run, &history.cursor); err != nil {
 			return err
 		}
 	}

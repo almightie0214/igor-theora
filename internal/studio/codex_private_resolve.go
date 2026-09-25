@@ -7,31 +7,60 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 )
 
 // Only Studio resolves private inputs from prior settled responses of
 // this Run. A caller supplies ordered refs, never trusted private bodies.
 func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand) (out []CodexPrivateMaterial, err error) {
+	out, history, err := s.collectPrivateReplay(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if err = validatePrivateRefs(out, c.Request.Private); err != nil {
+		clearPrivateReplay(out)
+		return nil, err
+	}
+	if err = history.requireMappings(c.Request, c.Mappings); err != nil {
+		clearPrivateReplay(out)
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) projectPrivateReplay(ctx context.Context, c CodexDispatchCommand) (refs []InvocationPrivateRef, err error) {
+	c.Request.Private = nil
+	material, _, err := s.collectPrivateReplay(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	defer clearPrivateReplay(material)
+	for _, item := range material {
+		refs = append(refs, item.Ref)
+	}
+	return refs, nil
+}
+
+func (s *Store) collectPrivateReplay(ctx context.Context, c CodexDispatchCommand) (out []CodexPrivateMaterial, history privateHistoryProof, err error) {
+	history.mappings = map[string]NativeCallMapping{}
 	if len(c.Private) != 0 {
-		return nil, ErrConflict
+		return nil, history, ErrConflict
 	}
 	if err = validateInvocationRequest(c.Request); err != nil {
-		return nil, err
+		return nil, history, err
 	}
 	if err = s.authorizeCodexRoute(ctx, c.Lane, c.Run, c.Request); err != nil {
-		return nil, err
+		return nil, history, err
 	}
 	grant, err := s.BindPreparedGrant(ctx, c.Prepared)
 	if err != nil {
-		return nil, err
+		return nil, history, err
 	}
 	if grant.PrincipalRef != c.Request.Scope.Principal {
-		return nil, ErrConflict
+		return nil, history, ErrConflict
 	}
 	dispatches, err := s.privateSourceDispatches(ctx, c)
 	if err != nil {
-		return nil, err
+		return nil, history, err
 	}
 	defer func() {
 		if err != nil {
@@ -39,15 +68,14 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 			out = nil
 		}
 	}()
-	history := privateHistoryProof{mappings: map[string]NativeCallMapping{}}
 	if err = s.proveWorkContinuationHistory(ctx, c, &history); err != nil {
-		return out, err
+		return out, history, err
 	}
 	privateBytes := 0
 	for _, source := range dispatches {
 		material, e := s.privateReplaySource(ctx, c, grant, source, &history)
 		if e != nil {
-			return out, e
+			return out, history, e
 		}
 		if !source.Private {
 			clearPrivateReplay(material)
@@ -58,16 +86,10 @@ func (s *Store) resolvePrivateReplay(ctx context.Context, c CodexDispatchCommand
 			privateBytes += len(p.ExactBody)
 		}
 		if privateBytes > MaxCodexWireBytes {
-			return out, ErrContextCapacity
+			return out, history, ErrContextCapacity
 		}
 	}
-	if err := validatePrivateRefs(out, c.Request.Private); err != nil {
-		return out, err
-	}
-	if err = history.requireMappings(c.Request, c.Mappings); err != nil {
-		return out, err
-	}
-	return out, nil
+	return out, history, nil
 }
 
 func clearPrivateReplay(material []CodexPrivateMaterial) {
@@ -136,10 +158,13 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err != nil {
 		return nil, err
 	}
-	if err = history.requireSource(c.Request, common, owned); err != nil {
+	if !privateSourceRetained(c.Request, common.Request.ID) {
+		return nil, nil
+	}
+	if err = history.requireSource(c.Request, common, owned, c.Run); err != nil {
 		return nil, err
 	}
-	if common.Request.Scope != c.Request.Scope || common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration {
+	if common.Request.Scope != c.Request.Scope || common.Request.RouteRevision != c.Request.RouteRevision || common.Grant.Account != grant.Account || common.Grant.AuthGeneration != grant.AuthGeneration {
 		return nil, nil
 	}
 	return codexContinuationMaterial(common, c.Request.Scope)
@@ -165,12 +190,12 @@ func (s *Store) privateReplayOwned(ctx context.Context, run AgentRunID, dispatch
 	return owned, nil
 }
 
-func requirePrivateHistoryItem(history []InvocationContent, want InvocationContent, cursor *int) error {
+func requirePrivateHistoryItem(history []InvocationContent, want InvocationContent, run AgentRunID, cursor *int) error {
 	for *cursor < len(history) {
 		item := history[*cursor]
 		*cursor++
 		if item.ID == want.ID {
-			if !reflect.DeepEqual(item, want) {
+			if !validProjectedItem(want, item, run) {
 				return ErrConflict
 			}
 			return nil
