@@ -21,13 +21,20 @@ type ContextMessage struct {
 }
 
 type ContextObservation struct {
-	Policy               string
-	EnvelopeBytes        int
-	EstimatedInputTokens int
-	ReserveTokens        int
-	ContextTokens        int
-	ReserveSource        string `json:",omitempty"`
-	PrivateContext       string `json:",omitempty"`
+	Policy string
+	// Projection bytes count decoded public content only. EnvelopeBytes and
+	// EstimatedInputTokens remain separate final-encoding dimensions.
+	PreProjectionPublicItems int
+	PreProjectionPublicBytes uint64
+	ProjectedPublicItems     int
+	ProjectedPublicBytes     uint64
+	ProjectionSource         string `json:",omitempty"`
+	EnvelopeBytes            int
+	EstimatedInputTokens     int
+	ReserveTokens            int
+	ContextTokens            int
+	ReserveSource            string `json:",omitempty"`
+	PrivateContext           string `json:",omitempty"`
 	// encoded_envelope_only is not a complete decoded-context token estimate.
 	EstimateScope string `json:",omitempty"`
 }
