@@ -34,6 +34,7 @@ type ToolCall struct {
 	Path                          string
 	Content                       []byte
 	Source                        string
+	OriginRun                     AgentRunID `json:"origin_run,omitempty"`
 	Offset                        int
 	Limit                         int
 	Files                         []PatchFile
@@ -239,7 +240,11 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 	if err != nil {
 		return nil, err
 	}
-	return s.reopenToolSource(ctx, m, c.Run, c.Source, c.Offset, c.Limit)
+	origin := c.OriginRun
+	if origin == "" {
+		origin = c.Run
+	}
+	return s.reopenToolSource(ctx, m, origin, c.Source, c.Offset, c.Limit)
 }
 
 func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, error) {

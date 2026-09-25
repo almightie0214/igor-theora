@@ -143,11 +143,30 @@ func (s *Store) applyActiveWorkUpdate(ctx context.Context, lane LaneRef, call To
 			return out, err
 		}
 	}
-	out, err = s.commitActiveWorkUpdate(ctx, lane, call, manifest, exactOpen, requestDigest)
+	origins, err := s.authorizedActiveWorkOrigins(ctx, manifest, call.ActiveWork.RequiredSources)
+	if err != nil {
+		return out, err
+	}
+	out, err = s.commitActiveWorkUpdate(ctx, lane, call, manifest, exactOpen, origins, requestDigest)
 	return out, err
 }
 
-func (s *Store) commitActiveWorkUpdate(ctx context.Context, lane LaneRef, call ToolCall, manifest RunManifest, exactOpen bool, requestDigest [32]byte) (out ToolResult, err error) {
+func (s *Store) authorizedActiveWorkOrigins(ctx context.Context, manifest RunManifest, sources []ActiveWorkSource) (map[AgentRunID]bool, error) {
+	origins := map[AgentRunID]bool{manifest.ID: true}
+	for _, source := range sources {
+		if origins[source.OriginRun] {
+			continue
+		}
+		bound, err := s.authorizedContinuationToolSource(ctx, manifest, source.OriginRun, source.Call)
+		if err != nil || !activeWorkBoundSourceMatches(*bound, source) {
+			return nil, ErrConflict
+		}
+		origins[source.OriginRun] = true
+	}
+	return origins, nil
+}
+
+func (s *Store) commitActiveWorkUpdate(ctx context.Context, lane LaneRef, call ToolCall, manifest RunManifest, exactOpen bool, origins map[AgentRunID]bool, requestDigest [32]byte) (out ToolResult, err error) {
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if replay, found, replayErr := readActiveWorkResultTx(ctx, tx, call, requestDigest); replayErr != nil || found {
 			out = replay
@@ -157,7 +176,7 @@ func (s *Store) commitActiveWorkUpdate(ctx context.Context, lane LaneRef, call T
 		if err != nil {
 			return err
 		}
-		next, result, rawResult, err := s.activeWorkSuccessorTx(ctx, tx, call, head)
+		next, result, rawResult, err := s.activeWorkSuccessorTx(ctx, tx, call, head, origins)
 		if err != nil {
 			return err
 		}
@@ -191,8 +210,8 @@ func activeWorkHeadTx(ctx context.Context, tx *sql.Tx, lane LaneRef, call ToolCa
 	return head, nil
 }
 
-func (s *Store) activeWorkSuccessorTx(ctx context.Context, tx *sql.Tx, call ToolCall, head ContextView) (ContextView, ToolResult, []byte, error) {
-	if err := validateActiveWorkSources(ctx, tx, call.Run, *head.Invocation, call.ActiveWork.RequiredSources); err != nil {
+func (s *Store) activeWorkSuccessorTx(ctx context.Context, tx *sql.Tx, call ToolCall, head ContextView, origins map[AgentRunID]bool) (ContextView, ToolResult, []byte, error) {
+	if err := validateActiveWorkSources(ctx, tx, call.Run, origins, *head.Invocation, call.ActiveWork.RequiredSources); err != nil {
 		return ContextView{}, ToolResult{}, nil, err
 	}
 	digest, err := activeWorkDigest(call.ActiveWork)
@@ -293,31 +312,36 @@ func validateActiveWorkResult(call ToolCall, result ToolResult) error {
 	return nil
 }
 
-func validateActiveWorkSources(ctx context.Context, tx *sql.Tx, run AgentRunID, invocation InvocationRequest, sources []ActiveWorkSource) error {
+func validateActiveWorkSources(ctx context.Context, tx *sql.Tx, run AgentRunID, origins map[AgentRunID]bool, invocation InvocationRequest, sources []ActiveWorkSource) error {
 	for _, source := range sources {
-		if err := validateActiveWorkSource(ctx, tx, run, invocation.Content, source); err != nil {
+		if err := validateActiveWorkSource(ctx, tx, run, origins, invocation.Content, source); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateActiveWorkSource(ctx context.Context, tx *sql.Tx, run AgentRunID, content []InvocationContent, source ActiveWorkSource) error {
-	if source.OriginRun != run {
+func validateActiveWorkSource(ctx context.Context, tx *sql.Tx, run AgentRunID, origins map[AgentRunID]bool, content []InvocationContent, source ActiveWorkSource) error {
+	if !origins[source.OriginRun] {
 		return ErrConflict
 	}
 	visible := visibleToolResult(content, source.Call)
 	if visible == nil || visible.Invocation != source.Invocation || visible.EffectReceipt != source.Receipt || visible.Size != source.OriginalSize {
 		return ErrConflict
 	}
-	evidence, err := loadStoredToolEvidence(ctx, tx, run, source.Call)
+	evidence, err := loadStoredToolEvidence(ctx, tx, source.OriginRun, source.Call)
 	if err != nil {
 		return err
 	}
-	if !activeWorkEvidenceMatches(evidence.result, source) || !activeWorkProjectionMatches(visible.Projection, run, source.OutputDigest) {
+	if !activeWorkEvidenceMatches(evidence.result, source) || !activeWorkProjectionMatches(visible.Projection, source.OriginRun, source.OutputDigest) {
 		return ErrConflict
 	}
 	return nil
+}
+
+func activeWorkBoundSourceMatches(result InvocationToolResult, source ActiveWorkSource) bool {
+	p := result.Projection
+	return p != nil && p.OriginRun == source.OriginRun && p.Invocation == source.Invocation && p.Call == source.Call && p.Receipt == source.Receipt && p.OriginalSize == source.OriginalSize && fmt.Sprintf("%x", p.OutputDigest) == source.OutputDigest
 }
 
 func visibleToolResult(content []InvocationContent, call string) *InvocationToolResult {

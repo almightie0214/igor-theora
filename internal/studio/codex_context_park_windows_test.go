@@ -28,6 +28,23 @@ func TestCodexContextGrowthParksDurably(t *testing.T) {
 }
 
 func TestCodexLaterTurnCapacityParksBeforeSecondHTTPIntent(t *testing.T) {
+	f := runLaterTurnCapacityFixture(t)
+	assertLaterTurnCapacityResult(t, f)
+	assertLaterTurnCapacityHead(t, f)
+	assertLaterTurnCapacityReplay(t, f)
+}
+
+type laterTurnCapacityFixture struct {
+	store                    *Store
+	command                  CodexDispatchCommand
+	port                     ReservationPort
+	http                     *CodexExecutor
+	result                   LoopResult
+	calls, noSendSettlements *int
+}
+
+func runLaterTurnCapacityFixture(t *testing.T) laterTurnCapacityFixture {
+	t.Helper()
 	s, c, port := productionRouteSetup(t, false)
 	accounts, err := s.RoleAccounts(t.Context())
 	if err != nil || len(accounts.Accounts) != 1 {
@@ -61,35 +78,53 @@ func TestCodexLaterTurnCapacityParksBeforeSecondHTTPIntent(t *testing.T) {
 	httpExecutor.transport.endpoint = server.URL
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "later-capacity", WindowSteps: 10}}
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, httpExecutor)
-	if err != nil || result.Outcome != string(ContextCapacityExceeded) || result.Budget == nil || !result.Budget.Resumable {
-		t.Fatalf("later capacity park: outcome=%s err=%v budget=%+v", result.Outcome, err, result.Budget)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if calls != 1 || noSendSettlements != 1 || result.Budget.Steps != 1 || len(result.Budget.InvocationMeters) != 1 {
-		t.Fatal("unexpected second transport or accounting", calls, noSendSettlements, result.Budget)
+	return laterTurnCapacityFixture{s, c, port, httpExecutor, result, &calls, &noSendSettlements}
+}
+
+func assertLaterTurnCapacityResult(t *testing.T, f laterTurnCapacityFixture) {
+	t.Helper()
+	result := f.result
+	if result.Outcome != string(ContextCapacityExceeded) || result.Budget == nil || !result.Budget.Resumable {
+		t.Fatalf("later capacity park: outcome=%s budget=%+v", result.Outcome, result.Budget)
+	}
+	if *f.calls != 1 || *f.noSendSettlements != 1 || result.Budget.Steps != 1 || len(result.Budget.InvocationMeters) != 1 {
+		t.Fatal("unexpected second transport or accounting", *f.calls, *f.noSendSettlements, result.Budget)
 	}
 	if result.Progress.Action != "suspend" || result.Progress.Signal != string(ContextCapacityExceeded) || result.Progress.ContextView != result.ContextView {
 		t.Fatal("missing park progress evidence", result.Progress)
 	}
-	head, err := s.ContextHead(t.Context(), c.Lane, c.Run)
-	if err != nil || head.ID != result.ContextView || head.State != "parked" || head.Reason != string(ContextCapacityExceeded) || head.Rejected == nil {
-		t.Fatal("missing current rejected view", head.ID, result.ContextView, head.State, head.Reason, err)
+}
+
+func assertLaterTurnCapacityHead(t *testing.T, f laterTurnCapacityFixture) {
+	t.Helper()
+	head, err := f.store.ContextHead(t.Context(), f.command.Lane, f.command.Run)
+	if err != nil || head.ID != f.result.ContextView || head.State != "parked" || head.Reason != string(ContextCapacityExceeded) || head.Rejected == nil {
+		t.Fatal("missing current rejected view", head.ID, f.result.ContextView, head.State, head.Reason, err)
 	}
-	previous, err := s.ContextView(t.Context(), c.Lane, c.Run, head.Previous)
+	previous, err := f.store.ContextView(t.Context(), f.command.Lane, f.command.Run, head.Previous)
 	if err != nil || previous.Invocation == nil || head.Invocation == nil || len(previous.Invocation.Content) >= len(head.Invocation.Content) || !reflect.DeepEqual(previous.Invocation.Content, head.Invocation.Content[:len(previous.Invocation.Content)]) {
 		t.Fatal("capacity park rewrote prior history", err)
 	}
 	var intents int
-	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&intents); err != nil || intents != 1 {
+	if err = f.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, f.command.Run).Scan(&intents); err != nil || intents != 1 {
 		t.Fatal("rejected turn wrote HTTP intent", intents, err)
 	}
-	reopened, err := OpenStore(t.Context(), s.db)
+}
+
+func assertLaterTurnCapacityReplay(t *testing.T, f laterTurnCapacityFixture) {
+	t.Helper()
+	reopened, err := OpenStore(t.Context(), f.store.db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpExecutor.store = reopened
-	replay, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), command, httpExecutor)
-	if err != nil || !reflect.DeepEqual(replay, result) || calls != 1 {
-		t.Fatal("reopen replay changed park or sent HTTP", calls, err)
+	f.http.store = reopened
+	command := LoopCommand{Lane: f.command.Lane, Run: f.command.Run, Progress: ProgressPolicy{Revision: "later-capacity", WindowSteps: 10}}
+	replay, err := NewAgentExecutor(reopened, f.port).ExecuteCodex(t.Context(), command, f.http)
+	if err != nil || !reflect.DeepEqual(replay, f.result) || *f.calls != 1 {
+		t.Fatal("reopen replay changed park or sent HTTP", *f.calls, err)
 	}
 }
 

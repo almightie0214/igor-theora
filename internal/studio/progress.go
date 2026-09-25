@@ -193,6 +193,7 @@ func progressToolTarget(tool ToolCall) ([32]byte, string) {
 			add(file.Operation)
 		}
 	case "source.read":
+		add(string(tool.OriginRun))
 		add(tool.Source)
 		add(strconv.Itoa(tool.Offset))
 		add(strconv.Itoa(tool.Limit))

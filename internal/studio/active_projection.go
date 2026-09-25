@@ -16,6 +16,10 @@ const activeProjectionExcerptBytes = 2048
 // lifetime, and existing H append-only and byte-stable until compaction. It
 // bounds newly settled Tool bodies; per-invocation D and unresolved groups stay whole.
 func projectActiveInvocation(r InvocationRequest, run AgentRunID, sources map[string]InvocationProjectionSource) (InvocationRequest, ContextObservation, error) {
+	return projectActiveInvocationOrigins(r, run, map[AgentRunID]bool{run: true}, sources)
+}
+
+func projectActiveInvocationOrigins(r InvocationRequest, run AgentRunID, origins map[AgentRunID]bool, sources map[string]InvocationProjectionSource) (InvocationRequest, ContextObservation, error) {
 	if run == "" || validateInvocationRequest(r) != nil {
 		return InvocationRequest{}, ContextObservation{}, ErrConflict
 	}
@@ -23,13 +27,17 @@ func projectActiveInvocation(r InvocationRequest, run AgentRunID, sources map[st
 	if err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
-	if err = validateActiveInvocationProjection(r, projected, run, sources, observation); err != nil {
+	if err = validateActiveInvocationProjectionOrigins(r, projected, run, origins, sources, observation); err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
 	return projected, observation, nil
 }
 
 func validateActiveInvocationProjection(original, projected InvocationRequest, run AgentRunID, sources map[string]InvocationProjectionSource, observation ContextObservation) error {
+	return validateActiveInvocationProjectionOrigins(original, projected, run, map[AgentRunID]bool{run: true}, sources, observation)
+}
+
+func validateActiveInvocationProjectionOrigins(original, projected InvocationRequest, run AgentRunID, origins map[AgentRunID]bool, sources map[string]InvocationProjectionSource, observation ContextObservation) error {
 	if run == "" || validateInvocationRequest(original) != nil || validateInvocationRequest(projected) != nil {
 		return ErrConflict
 	}
@@ -41,7 +49,7 @@ func validateActiveInvocationProjection(original, projected InvocationRequest, r
 		if got.Result != nil {
 			source = sources[got.Result.Call]
 		}
-		if !validProjectedItemWithSource(original.Content[i], got, run, source) {
+		if !validProjectedItemWithSourceOrigins(original.Content[i], got, run, origins, source) {
 			return ErrConflict
 		}
 	}
@@ -62,18 +70,22 @@ func validProjectedItem(original, projected InvocationContent, run AgentRunID) b
 }
 
 func validProjectedItemWithSource(original, projected InvocationContent, run AgentRunID, source InvocationProjectionSource) bool {
+	return validProjectedItemWithSourceOrigins(original, projected, run, map[AgentRunID]bool{run: true}, source)
+}
+
+func validProjectedItemWithSourceOrigins(original, projected InvocationContent, run AgentRunID, origins map[AgentRunID]bool, source InvocationProjectionSource) bool {
 	if original.ID != projected.ID || original.Kind != projected.Kind || original.Role != projected.Role || original.Text != projected.Text || !reflect.DeepEqual(original.Call, projected.Call) || (original.Result == nil) != (projected.Result == nil) {
 		return false
 	}
 	if original.Result == nil || projected.Result.Projection == nil {
 		return reflect.DeepEqual(original.Result, projected.Result)
 	}
-	return validProjectedResult(*original.Result, *projected.Result, run, source)
+	return validProjectedResult(*original.Result, *projected.Result, origins, source)
 }
 
-func validProjectedResult(want, got InvocationToolResult, run AgentRunID, expected InvocationProjectionSource) bool {
+func validProjectedResult(want, got InvocationToolResult, origins map[AgentRunID]bool, expected InvocationProjectionSource) bool {
 	source := got.Projection
-	if source.OriginRun != run || !sameProjectedResultIdentity(want, got) || source.Call != got.Call || source.Invocation != got.Invocation || source.Receipt != got.EffectReceipt || source.OriginalSize != got.Size {
+	if !origins[source.OriginRun] || !sameProjectedResultIdentity(want, got) || source.Call != got.Call || source.Invocation != got.Invocation || source.Receipt != got.EffectReceipt || source.OriginalSize != got.Size {
 		return false
 	}
 	if want.Projection != nil {
@@ -150,6 +162,16 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 	if err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
+	origins := map[AgentRunID]bool{run: true}
+	for _, item := range request.Content {
+		if item.Result == nil || item.Result.Projection == nil || item.Result.Projection.OriginRun == run {
+			continue
+		}
+		if err = s.authorizeContinuationProjection(ctx, manifest, *item.Result); err != nil {
+			return InvocationRequest{}, ContextObservation{}, err
+		}
+		origins[item.Result.Projection.OriginRun] = true
+	}
 	sources := make(map[string]InvocationProjectionSource)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {
@@ -180,7 +202,7 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 	if err != nil {
 		return InvocationRequest{}, ContextObservation{}, err
 	}
-	return projectActiveInvocation(request, run, sources)
+	return projectActiveInvocationOrigins(request, run, origins, sources)
 }
 
 func invocationContentBytes(item InvocationContent) (uint64, error) {
@@ -215,7 +237,7 @@ func projectInvocationToolResult(r InvocationToolResult, source InvocationProjec
 	visibility, exactOpen := InvocationSourceInline, ""
 	if source.ExactOpen {
 		visibility = InvocationSourceExactOpen
-		exactOpen = fmt.Sprintf("source.read Run=%s Source=%s (bounded Offset/Limit)", source.OriginRun, r.Source)
+		exactOpen = fmt.Sprintf("source.read origin_run=%s source=%s (bounded offset/limit)", source.OriginRun, r.Source)
 	}
 	r.Projection = &InvocationToolProjection{OriginRun: source.OriginRun, Invocation: source.Invocation, Call: source.Call, Receipt: source.Receipt, OutputDigest: source.OutputDigest, PublicDigest: source.PublicDigest, VisibleDigest: sha256.Sum256(excerpt), OriginalSize: source.OriginalSize, Truncated: r.Truncated, Visibility: visibility, ExactOpen: exactOpen}
 	return r, validateInvocationToolResult(r)
