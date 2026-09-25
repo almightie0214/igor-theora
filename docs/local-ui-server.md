@@ -81,8 +81,48 @@ Launcher가 종료되면 lifetime pipe의 EOF로 서버가 HTTP 요청과 owner 
 
 에이전트 화면은 `/api/studio/role/accounts`로 프로젝트 허용 계정의 저장된 최신 catalog를 읽는다. 원격 observation을 직접 갱신하지 않으며, 만료·연결 해제 시 설정 → AI 계정의 로그인/모델·사용량 새로고침을 안내한다. 목록의 모델·effort·Fast를 선택하면 시스템이 exact catalog/protocol/policy를 연결하고 저장 시 owner가 다시 검증한다. Rotation 카드 선택은 정책 초안만 바꾸고 `정책 저장`이 기존 CAS command를 제출한다.
 
+## Task 로그 연결과 종료
+
+선택 Task의 `진척`은 인증된 `POST /api/run/logs/query`로 한 번의
+Task/current-Graph snapshot과 durable catch-up을 읽고, 이어서 인증된
+`POST /api/run/logs/stream`의 SSE response body를 소비한다. 두 route 모두 다른 LocalAPI
+command와 같은 bearer, exact Origin/Host, Project와 session shutdown 검사를 통과해야 한다.
+Stream은 `application/json` body의 Project/Goal/Task/scope와 최초 decimal `After` 또는
+server-issued `Cursor` 중 하나만 받으며, URL query·GET·cookie·browser storage를 인증이나
+cursor 전달 경로로 사용하지 않는다.
+
+Snapshot은 Flow `TaskLineageReceipt`로 선택 Task의 current Graph revision과 모든 허용
+round/retry를 확인한다. Studio cut `S` 뒤 구독 등록과 함께 `H`를 잡고 `(S,H]`를 replay한
+후 live delivery를 시작한다. `batch`의 공개 DTO는 `dispatch`, `item`, `call`, `record`
+stable target allowlist뿐이다. Raw provider wire, credential, request/history instruction,
+private continuation, reasoning, token-assessment body, raw Tool arguments/output/error,
+provider·DB diagnostics는 snapshot/replay/live에 포함하지 않는다. 완료 Task를 열어 둔 동안
+execution metadata는 갱신할 수 있지만 로그 본문은 polling하지 않으며 늦은 settlement는
+해당 target만 갱신한다.
+
+Pre-header 거부는 HTTP status를 유지한다. Header 이후에는 sealed JSON SSE control
+`ready`, `scope_reset`, `catch_up_required`, `server_closing`만 사용한다. Cursor는 decimal
+position과 scope를 현재 LocalAPI session에 봉인하므로 새 session은 fresh snapshot으로
+시작한다. 4 MiB subscriber byte limit은 무제한 retention을 막는 safety cap이다. Slow
+reader가 이 queue를 넘거나 2초 write deadline을 넘으면 그
+연결만 마지막 완전 cursor에서 durable catch-up하고 provider·Tool·Flow 실행을 취소하지
+않는다. 측정한 latency와 throughput은 운영 baseline이며 merge threshold가 아니다.
+Heartbeat는 공개 log evidence나 cursor가 아니다.
+
+종료는 새 stream admission 차단 → active stream에 `server_closing` 신호와 cancel → stream
+join → `http.Server.Shutdown` → LocalAPI session과 runtime owner close 순서다. Socket write,
+JSON encoding, wait와 join 중에는 Store/stream registry lock을 잡지 않는다. UI disconnect와
+Task 전환은 reader generation/구독만 폐기하며 Agent 실행 context의 취소 권한이 아니다.
+
 ## 검증
 
 `go test ./cmd/theora-ui -count=1`은 private handoff, authenticated API, stdout 비밀 비노출, 종료 후 lease 반환, 일반 파일/표준 stream 거부와 config 형식을 검사한다. `web/test-shell.mjs`는 메뉴 진입 조회, 카탈로그의 초안 반영, Rotation 카드와 기존 exact retry를 검사한다. 실제 UI→owner persistence는 `web/run-backend-acceptance.mjs`로 검증한다.
+
+Task 로그는 Bridge의 named `TestLocalAPILogSnapshot*`,
+`TestLocalAPIRunLogStream*`, `TestLocalAPIBeginCloseJoinsStreamsBeforeSessionClose`,
+`TestLocalAPIRunLogCursorSealsSessionAndScope`,
+`TestLocalAPIRunLogLoopbackReplayLatency`와 browser의
+`node web/test-run-log-stream.mjs`로 국소 검증한다. 이 검증은 전체 suite나 live provider
+성공을 뜻하지 않는다.
 
 `scripts/test-local-ui.ps1 -Binary <binary> -Scratch <task-tmp>`는 별도 임시 DB로 상대 경로의 PowerShell/process cwd 불일치, 무응답 peer 이후 재접속, 전달 중 자식 종료를 검사한다. 실행 인자는 PowerShell의 현재 위치 기준 절대 경로로 고정하며 다른 working directory의 같은 이름 파일로 조용히 바뀌지 않는다.

@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -190,4 +191,97 @@ func TestCodexPublicProjectionFailureClosesReader(t *testing.T) {
 	if out.StreamFailure == nil || out.StreamFailure.Phase != "public_observation" || len(out.Events) != 0 || out.Result.Terminal.Effect != "" {
 		t.Fatal("public observation failure became canonical success", out)
 	}
+}
+
+func TestCodexTenThousandDeltaRetentionBounds(t *testing.T) {
+	const invocations, deltasPerInvocation = 5, 2000
+	const delta = "12345678901234567890123456789012"
+	maxRawFrameBytes, maxProjectionBytes, publicDeltas := 0, 0, 0
+	for invocation := range invocations {
+		parser, deltas := codexDeltaBurst(t, invocation, deltasPerInvocation, delta, &maxRawFrameBytes, &maxProjectionBytes)
+		publicDeltas += deltas
+		if parser.frameCount > MaxCodexEvents {
+			t.Fatal("invocation exceeded event bound", parser.frameCount)
+		}
+	}
+	batchStagingBytes := measureDeltaBatchStaging(t, invocations, deltasPerInvocation, delta)
+	queueBytes := measureDeltaQueueRetention(t, invocations*deltasPerInvocation)
+	if publicDeltas != invocations*deltasPerInvocation || maxRawFrameBytes != 0 || maxProjectionBytes > MaxCodexFrameBytes || batchStagingBytes > runLogDeltaBatchBytes || queueBytes > 64<<10 {
+		t.Fatal(publicDeltas, maxRawFrameBytes, maxProjectionBytes, batchStagingBytes, queueBytes)
+	}
+	t.Logf("deltas=%d invocations=%d max_events_per_invocation=%d raw_frame_retained_bytes=%d projection_staging_bytes=%d batch_staging_bytes=%d queue_high_water_bytes=%d", publicDeltas, invocations, deltasPerInvocation+6, maxRawFrameBytes, maxProjectionBytes, batchStagingBytes, queueBytes)
+}
+
+func codexDeltaBurst(t *testing.T, invocation, count int, delta string, maxRawFrameBytes, maxProjectionBytes *int) (*CodexSSEParser, int) {
+	t.Helper()
+	r := codecRequest()
+	r.ID = fmt.Sprintf("burst-invocation-%d", invocation)
+	publicDeltas := 0
+	parser := startPublicParser(t, r, func(batch []RunLogPublicObservation) error {
+		for _, observation := range batch {
+			if observation.Kind == "text_append" {
+				publicDeltas++
+			}
+		}
+		return nil
+	})
+	feedBurstFrame(t, parser, `{"type":"response.created","response":{"id":"r","status":"in_progress"}}`, maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message"}}`, maxRawFrameBytes, maxProjectionBytes)
+	for range count {
+		feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"m","delta":%q}`, delta), maxRawFrameBytes, maxProjectionBytes)
+	}
+	text := strings.Repeat(delta, count)
+	feedBurstFrame(t, parser, fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","status":"completed","content":[{"type":"output_text","text":%q}]}}`, text), maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.added","output_index":1,"item":{"id":"f","type":"function_call","call_id":"c","name":"workspace_read","arguments":""}}`, maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, `{"type":"response.output_item.done","output_index":1,"item":{"id":"f","type":"function_call","status":"completed","call_id":"c","name":"workspace_read","arguments":"{\"path\":\"x\"}"}}`, maxRawFrameBytes, maxProjectionBytes)
+	feedBurstFrame(t, parser, `{"type":"response.completed","response":{"id":"r","status":"completed"}}`, maxRawFrameBytes, maxProjectionBytes)
+	if _, err := parser.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	return parser, publicDeltas
+}
+
+func feedBurstFrame(t *testing.T, parser *CodexSSEParser, frame string, maxRawFrameBytes, maxProjectionBytes *int) {
+	t.Helper()
+	if err := parser.Feed([]byte("data: " + frame + "\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	*maxRawFrameBytes = max(*maxRawFrameBytes, len(parser.pending))
+	*maxProjectionBytes = max(*maxProjectionBytes, parser.public.stagedBytes)
+}
+
+func measureDeltaBatchStaging(t *testing.T, invocations, count int, delta string) int {
+	t.Helper()
+	high := 0
+	for invocation := range invocations {
+		state := newRunLogBatchState(func([]RunLogPublicObservation) error { return nil }, nil)
+		for sequence := range count {
+			observation := publicTextObservation(InvocationEvent{ID: fmt.Sprintf("batch-%d-%d", invocation, sequence), Invocation: fmt.Sprintf("invocation-%d", invocation), Sequence: uint64(sequence), Item: "item"}, delta)
+			if err := state.add([]RunLogPublicObservation{observation}); err != nil {
+				t.Fatal(err)
+			}
+			high = max(high, state.pendingBytes)
+		}
+		state.stopTimer()
+		if err := state.flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return high
+}
+
+func measureDeltaQueueRetention(t *testing.T, count int) int {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	subscription := &RunLogSubscription{ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), limit: 64 << 10}
+	batch := RunLogBatch{Run: "run", Dispatch: "dispatch", Target: "item", TargetID: "item", bytes: 32}
+	for sequence := 1; sequence <= count; sequence++ {
+		batch.Sequence = int64(sequence)
+		subscription.enqueue(batch)
+	}
+	if !subscription.overflow {
+		t.Fatal("ten-thousand delta fixture did not exercise queue overflow")
+	}
+	return subscription.MaxRetainedBytes()
 }

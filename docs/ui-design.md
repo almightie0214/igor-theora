@@ -62,15 +62,15 @@ owner projection이 `stop`을 허용한 대상은 하나의 `중지`를 표시�
 
 ## 4. Task 진행과 전체 작업 로그
 
-Task 상세는 `개요`와 `진척` 두 탭만 제공한다. `개요`는 Flow가 저장한 `Task.Description`을 안전한 GFM reader로 표시하고 실행 조회 실패와 독립적으로 읽을 수 있다. `진척`은 선택 Task의 현재 execution Graph ID와 revision에 맞는 Run만 모으되 그 Graph의 모든 round와 Node retry를 한 chronology에 유지한다.
+Task 상세는 `개요`와 `진척` 두 탭만 제공한다. `개요`는 Flow가 저장한 `Task.Description`을 안전한 GFM reader로 표시하고 실행 조회 실패와 독립적으로 읽을 수 있다. `진척`은 선택 Task의 현재 execution Graph ID와 revision에 맞는 Run만 모으되 그 Graph의 모든 round와 Node retry를 한 chronology에 유지한다. 선택 시 Task/current-Graph snapshot을 한 번 읽은 뒤 durable replay와 live stream을 같은 model에 적용한다. Execution metadata refresh는 scope fingerprint 변경만 새 snapshot으로 연결하며 로그 본문을 주기적으로 query하지 않는다.
 
 진척 상단은 owner frontier와 Run stage를 사용자 단계 `구현`, `검증`, `검토`, `수정`, `통합`으로 축약한다. 여러 단계가 동시에 active일 수 있고 waiting, stopped, failed, completed, unknown을 owner 상태 그대로 보존한다. 알려지지 않은 내부 stage는 완료로 추정하지 않고 `알 수 없는 단계`로 남긴다.
 
 단계 control은 로그 filter가 아니라 같은 전체 로그 안의 첫 기록으로 이동하는 navigation이다. 구현·검증·통합은 기록이 있으면 바로 이동하고, 검토·수정은 한 round뿐이어도 round picker를 연다. 기록이 없는 단계는 비활성화한다. 단계나 round를 선택해도 다른 기록을 숨기거나 로그 DOM을 교체하지 않는다.
 
-로그는 owner의 실제 기록 시각과 sequence 순서를 보존하고, 연속 기록만 실제 speaker·role·stage·round가 모두 같을 때 묶는다. 메시지 본문은 바로 표시하고 Tool은 시간·실행 주체·관측 가능한 action·target·result를 compact 행으로 표시하며 긴 공개 출력은 펼친다. 오류는 상태와 비색상 단서로 구별한다. 스크롤 위치의 sticky header는 최신 실행자가 아니라 현재 읽는 speaker·role·stage·round를 따른다.
+로그는 owner의 실제 기록 시각과 sequence 순서를 보존하고, 연속 기록만 실제 speaker·role·stage·round가 모두 같을 때 묶는다. Provider의 완전 검증 frame에서 공개 가능한 text·Tool 관찰이 Studio commit 뒤 도착하면 EOF 전에도 바로 표시한다. `dispatch`, `item`, `call`, `record` stable target별 sequence와 constituent로 중복·오래된 replace를 거부하며 item 완료 때 한 번 Markdown을 확정한다. Tool은 시간·실행 주체·관측 가능한 이름·상태를 compact 행으로 표시하며 raw arguments/output/error를 fallback으로 렌더링하지 않는다. 오류는 상태와 비색상 단서로 구별한다. 스크롤 위치의 sticky header는 최신 실행자가 아니라 현재 읽는 speaker·role·stage·round를 따른다.
 
-처음 열거나 사용자가 하단에 있을 때만 새 기록을 따라간다. 과거를 읽는 중에는 첫 visible record identity와 offset, 펼친 Tool 출력과 수동 scroll을 유지하고 unread action을 표시한다. 늦은 과거 기록이 삽입되어 group이 갈라져도 같은 anchor를 복원한다. 좁은 viewport에서는 시간/source 보조 열과 indentation을 줄이되 메시지 내용과 Task navigation은 유지한다.
+처음 열거나 사용자가 하단에 있을 때만 새 기록을 따라간다. 과거를 읽는 중에는 첫 visible record identity와 offset, 펼친 Tool 출력과 수동 scroll을 유지하고 unread action을 표시한다. 늦은 과거 기록이 삽입되어 group이 갈라져도 같은 anchor를 복원한다. 완료 Task 재진입과 reconnect도 같은 model/DOM, 열린 Tool과 1px reading anchor를 재사용한다. Task 전환은 이전 generation과 stream을 폐기해 늦은 event가 새 Task에 적용되지 않게 한다. 좁은 viewport에서는 시간/source 보조 열과 indentation을 줄이되 메시지 내용과 Task navigation은 유지한다.
 
 ## 5. Owner 상태와 일반 작업 공간 경계
 
@@ -98,9 +98,9 @@ Graph control은 선택한 Goal의 Graph row 상단에 축소, 확대, 100%, 전
 
 `개요`는 Flow가 저장한 해당 Task의 `Description` 원문과 줄바꿈을 보존해 읽기용으로 표시한다. 본문이 없으면 `등록된 설계서가 없습니다`로 표시하며 제목이나 실행 상태를 설계서로 대신하지 않는다. 실행 조회 실패가 개요 표시를 막지 않는다.
 
-`진척`은 `/api/execution/query`에서 선택 Task의 현재 execution Graph ID/revision과 일치하는 Run을 고르고 Studio binding을 exact Goal/Task/NodeRun/Node로 연결한다. `/api/run/logs/query`는 여러 Run의 공개 event와 invocation 본문을 batch로 반환한다. 응답 목표 크기는 4MiB이며 단일 초과 로그는 자르지 않는다. 반환 cursor로 backlog를 즉시 이어 받고 이후에는 신규 event와 미완결·최신 invocation을 갱신한다.
+`진척`은 `/api/execution/query`에서 선택 Task의 current execution Graph ID/revision과 일치하는 Run을 고르고 Studio binding을 exact Goal/Task/NodeRun/Node로 연결한다. 인증된 `POST /api/run/logs/query`는 Studio cut `S`의 immutable candidate keyset과 공개 target을 page로 반환하고, Flow `TaskLineageReceipt`로 current Graph의 모든 round/retry를 거른다. 구독 등록 high-water `H`까지 durable replay한 뒤 `POST /api/run/logs/stream`이 `>H`를 전달한다. Stream은 server-issued session/scope sealed cursor와 JSON control `ready`, `scope_reset`, `catch_up_required`, `server_closing`을 사용한다. 완료 Task 본문은 같은 model/DOM에 남으며 늦은 receipt·usage·recovery만 stable target에 적용한다. 로그 본문 polling과 dispatch 전체 stringify/re-render는 없다.
 
-같은 Task의 tab, 연속 로그 DOM, 펼친 출력, 수동 scroll, follow/unread 상태는 자동 갱신과 Task 재진입에서 복구한다. 원본 로그는 browser storage에 복사하지 않는다. 역할 제출은 agent 보고로만 표시하고 Flow 완료 판정으로 승격하지 않는다. token assessment는 owner가 허용한 예산 요약만 표시하고 내부 Request/Evidence/plan JSON을 노출하지 않는다. 보존 시각이 없는 과거 기록은 추정하지 않는다.
+같은 Task의 tab, 연속 로그 DOM, 펼친 출력, 수동 scroll, follow/unread 상태는 자동 갱신과 Task 재진입에서 복구한다. 원본 로그와 cursor는 browser storage에 복사하지 않는다. Browser는 complete JSON event의 exact schema·UTF-8·decimal sequence를 검증한 뒤에만 cursor나 DOM을 바꾸고, unknown field나 raw structured fallback을 표시하지 않는다. 역할 제출은 agent 보고로만 표시하고 Flow 완료 판정으로 승격하지 않는다. token assessment는 owner가 허용한 예산 요약만 표시하고 내부 Request/Evidence/plan JSON을 노출하지 않는다. 보존 시각이 없는 과거 기록은 추정하지 않는다.
 
 기존 Lane message backend와 receipt 계약은 유지하지만 #379 Task reader에 wake/resume toolbar나 Agent 메모 panel을 두지 않는다. Fixed input·권한·목표 변경은 메시지로 우회하지 않고 Flow의 새 admission을 거치며 Reviewer의 봉인 verdict를 사후 메시지로 바꾸지 않는다.
 
@@ -173,7 +173,7 @@ Provider별 연속성 우선, 순차 분산, 여유 우선을 설정한다. 연�
 
 사용자가 허용한 임시 로컬 개발 모드는 `--local-no-auth`로 명시한다. 이 경우 모든 로컬 브라우저가 Project metadata를 조회해 자동 연결하며 bearer 입력·브라우저 저장은 사용하지 않는다. IPv4 loopback bind, loopback peer, 정확한 Host/Origin, cross-site 거부와 기존 owner authority/CAS는 유지한다. 기본 인증 모드와 외부 연결의 보안 정책을 자동 변경하지 않는다. SSH와 외부 챗봇 인증은 후속 설계로 남긴다.
 
-Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업무 정본이 되지 않는다. Flow가 Graph와 범위/ready, Crew가 role 설정, Studio가 account/Room/Lane, Maestro가 process/incident를 소유한다. 재접속은 event cursor와 snapshot revision을 재대조하며 보이지 않는 화면에서도 이미 승인된 scope를 임의로 바꾸지 않는다.
+Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업무 정본이 되지 않는다. Flow가 Graph와 범위/ready, Crew가 role 설정, Studio가 account/Room/Lane과 공개 observation journal, Maestro가 process/incident를 소유한다. 재접속은 event cursor와 snapshot revision을 재대조하며 보이지 않는 화면에서도 이미 승인된 scope를 임의로 바꾸지 않는다. 공개 journal은 Agent context, Tool authority, retry/resume 또는 Flow acceptance의 입력이 아니다.
 
 최소 UI는 local 운영을 기본으로 하고 명시 설정 없이 외부 interface에 노출하지 않는다. Origin/session 검증과 mutation 권한을 두며 local browser라는 이유로 외부 웹페이지의 명령을 신뢰하지 않는다. 런타임 제어·credential 입력·Git 관련 명령은 server-side 정책과 receipt를 거친다.
 
@@ -188,8 +188,8 @@ Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업
 3. Project·Goal·Task는 owner action에 따라 `시작/재개` 또는 하나의 `중지`를 제공한다. Task의 `여기까지 실행`은 direct start와 분리한다.
 4. Start preview/receipt는 owner target/mode, hold generation, Graph/scope revision과 digest를 대조한다. 기존 membership은 유지하며 응답 유실은 동일 command만 replay한다.
 5. `개요`/`진척` 두 탭과 bounded 구현·검증·검토·수정·통합 상태를 확인한다. 검토·수정 round picker와 다른 stage 직접 이동은 같은 전체 로그를 유지한다.
-6. 작업 로그가 owner chronology를 보존하고 speaker·role·stage·round로 연속 group을 만들며 Markdown, Tool action/target/result, 긴 출력과 오류를 안전하게 표시한다.
-7. 자동 갱신·늦은 과거 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. 좁은 화면은 indentation과 보조 열을 먼저 줄인다.
+6. 작업 로그가 commit된 공개 prefix를 EOF 전에 표시하고 snapshot→replay→live에서 current Graph의 모든 round/retry를 중복 없이 합성한다. Stable target reducer는 Markdown을 완료 때 한 번 확정하고 raw/private fallback 없이 공개 Tool 상태와 오류를 표시한다.
+7. 로그 본문 polling 없이 늦은 event·Task/tab 재진입에서 sticky 읽기 context, visible anchor, expansion, scroll/follow/unread를 보존한다. Task 전환의 늦은 event는 거부하고 좁은 화면은 indentation과 보조 열을 먼저 줄인다.
 8. 실행 evidence/resource/NodeRun/attempt/wake-resume panel이 일반 Task reader에 없고 owner 중단 안내만 남는다. 이 제거는 backend endpoint나 저장 자료의 삭제를 뜻하지 않는다.
 9. Graph는 table 안의 한 row에서 내부 scrollbar 없이 drag와 pointer 기준 wheel zoom을 제공한다. 다섯 control 중 전체 화면은 Graph만 담는 앱 내부 overlay를 열고 자동 fit·중앙 정렬한다. Overlay 안에는 네 viewport control과 닫기만 남고 owner refresh와 닫기 왕복에서 선택·선행 강조·pan/zoom을 보존한다.
 

@@ -62,6 +62,35 @@ func BenchmarkRunLogJournalSparseBurst(b *testing.B) {
 	})
 }
 
+func BenchmarkRunLogOneMiBDirectReplay(b *testing.B) {
+	s, lane, run := runLogBenchmarkFixture(b)
+	slow, _, err := s.SubscribeRunLog(b.Context(), lane, run, MaxRunLogBatchBytes-1)
+	if err != nil {
+		b.Fatal(err)
+	}
+	batch, err := s.appendRunLogBatch(b.Context(), lane, run, "large-dispatch", exactOneMiBPublicBatch(b))
+	if err != nil {
+		b.Fatal(err)
+	}
+	publication := <-slow.Events()
+	slow.Wait()
+	if !publication.CatchUpRequired || slow.MaxRetainedBytes() != 0 {
+		b.Fatal("large event entered the live queue", publication, slow.MaxRetainedBytes())
+	}
+	b.ReportAllocs()
+	b.SetBytes(MaxRunLogBatchBytes)
+	b.ResetTimer()
+	for b.Loop() {
+		replay, err := s.ReplayRunLog(b.Context(), lane, run, 0, batch.Sequence, MaxRunLogBatchBytes)
+		if err != nil || len(replay) != 1 {
+			b.Fatal(err, len(replay))
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(slow.MaxRetainedBytes()), "live-queue-B")
+	b.ReportMetric(MaxRunLogBatchBytes, "replay-B")
+}
+
 func runLogBenchmarkFixture(b *testing.B) (*Store, LaneRef, AgentRunID) {
 	_, store := openJournal(b, filepath.Join(b.TempDir(), "benchmark.sqlite"))
 	command := manifestFixture(b, store)

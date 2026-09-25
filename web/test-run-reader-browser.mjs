@@ -45,7 +45,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   const navigation = await evaluate(`(()=>{document.querySelector('[data-stage=review]').click();const rounds=[...document.querySelectorAll('.progress-rounds button')].map(b=>b.textContent);document.querySelector('.progress-rounds button:last-child').click();return {rounds,section:document.querySelector('.progress-section').textContent};})()`);
   assert.deepEqual(navigation.rounds, ['1라운드', '2라운드']); assert.match(navigation.section, /검토.*2라운드/);
 
-  await evaluate(`(()=>{const v=document.querySelector('.progress-log');v.scrollTop=0;v.dispatchEvent(new Event('scroll'));const tool=document.querySelector('.log-tool');tool.open=true;tool.querySelector('summary').focus();window.readerTool=tool;window.readerFocus=tool.querySelector('summary');window.readerFirst=document.querySelector('.readable-output');const item='live-item';readerStreamOptions.onEvent({type:'batch',data:{Cursor:'843.'+'a'.repeat(43),Batch:readerBatch(843,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','**live** ')])}});readerStreamOptions.onEvent({type:'batch',data:{Cursor:'844.'+'a'.repeat(43),Batch:readerBatch(844,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','MUTATED'),readerObservation('live-2',item,'text_append','tail')])}});})()`);
+  await evaluate(`(()=>{const v=document.querySelector('.progress-log');v.scrollTop=0;v.dispatchEvent(new Event('scroll'));const tool=document.querySelector('.log-tool'),summary=tool.querySelector('summary');summary.click();if(!tool.open)summary.click();summary.focus();window.readerTool=tool;window.readerFocus=summary;window.readerFirst=document.querySelector('.readable-output');const item='live-item';readerStreamOptions.onEvent({type:'batch',data:{Cursor:'843.'+'a'.repeat(43),Batch:readerBatch(843,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','**live** ')])}});readerStreamOptions.onEvent({type:'batch',data:{Cursor:'844.'+'a'.repeat(43),Batch:readerBatch(844,'live-dispatch','item',item,[readerObservation('live-1',item,'text_append','MUTATED'),readerObservation('live-2',item,'text_append','tail')])}});})()`);
   await wait('document.querySelectorAll(".progress-log .readable-output").length===841');
   assert.equal(await evaluate('var row=[...document.querySelectorAll(".readable-output")].at(-1); !row.querySelector("strong") && row.textContent.includes("**live** tail")'), true);
   assert.equal(await evaluate('readerTool.open && document.activeElement===readerFocus'), true, 'Tool expansion and focus survive target append');
@@ -68,14 +68,34 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('readerRecord.textContent.includes("abandoned")');
   assert.equal(await evaluate('readerRecord===[...document.querySelectorAll(".log-notice")].find(row=>row.textContent.includes("abandoned"))'), true, 'late record status updates one stable DOM node');
 
-  await evaluate(`readerStreamResolve({state:'auth_required',cursor:'848.'+'a'.repeat(43)})`);
+  const domLatency = await evaluate(`(async()=>{
+    const samples=[];
+    for(let index=0;index<100;index++){
+      const position=849+index, item='latency-item-'+index, token='latency-token-'+index, started=performance.now();
+      await new Promise((resolve,reject)=>{
+        const viewport=document.querySelector('.progress-log');
+        const find=()=>[...viewport.querySelectorAll('[data-public-body]')].some(body=>body.textContent===token);
+        const timer=setTimeout(()=>{observer.disconnect();reject(Error('DOM latency timeout'));},1000);
+        const observer=new MutationObserver(()=>{if(find()){clearTimeout(timer);observer.disconnect();resolve();}});
+        observer.observe(viewport,{childList:true,subtree:true,characterData:true});
+        readerStreamOptions.onEvent({type:'batch',data:{Cursor:String(position)+'.'+'a'.repeat(43),Batch:readerBatch(position,'latency-dispatch-'+index,'item',item,[readerObservation('latency-fragment-'+index,item,'text_append',token)])}});
+        if(find()){clearTimeout(timer);observer.disconnect();resolve();}
+      });
+      samples.push(performance.now()-started);
+    }
+    samples.sort((a,b)=>a-b);const percentile=value=>samples[Math.ceil(samples.length*value)-1];
+    return {count:samples.length,p50:percentile(.5),p95:percentile(.95)};
+  })()`);
+  assert.equal(domLatency.count, 100); assert.ok(Number.isFinite(domLatency.p50) && Number.isFinite(domLatency.p95), 'DOM latency baseline is measurable');
+
+  await evaluate(`readerStreamResolve({state:'auth_required',cursor:'948.'+'a'.repeat(43)})`);
   await wait('document.querySelector(".progress-reader-status").textContent.includes("새로 신뢰할 수 있는 LocalAPI 화면")');
-  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'), 842, 'auth failure preserves body');
+  assert.equal(await evaluate('document.querySelectorAll(".progress-log .readable-output").length'), 942, 'auth failure preserves body');
   assert.equal(await evaluate('readerTool.open'), true);
   const calls = await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/stream").length');
   await new Promise(resolve => setTimeout(resolve, 600));
   assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/stream").length'), calls, '401/403 state stops retry');
-  await evaluate('readerDispose();readerStreamOptions.onEvent({type:"batch",data:{Cursor:"849."+"a".repeat(43),Batch:readerBatch(849,"wrong-task","item","wrong",[readerObservation("wrong","wrong","text_append","WRONG TASK")])}})');
+  await evaluate('readerDispose();readerStreamOptions.onEvent({type:"batch",data:{Cursor:"949."+"a".repeat(43),Batch:readerBatch(949,"wrong-task","item","wrong",[readerObservation("wrong","wrong","text_append","WRONG TASK")])}})');
   assert.equal(await evaluate('document.querySelector(".progress-log").textContent.includes("WRONG TASK")'), false);
 
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
@@ -98,5 +118,5 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   await wait('document.querySelector("[data-run-status]").textContent.includes("아직 실행 기록")');
   assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), false, 'ready empty is visible');
   await evaluate('emptyDispose()');
-  console.log('PASS: 840 records, stable DOM, stream finalize, auth stop, anchor, Tool focus and 320px');
+  console.log(`PASS: 840 records, stable DOM, stream finalize, auth stop, anchor, Tool focus and 320px; reducer_to_DOM_p50=${domLatency.p50.toFixed(3)}ms p95=${domLatency.p95.toFixed(3)}ms samples=${domLatency.count}`);
 }

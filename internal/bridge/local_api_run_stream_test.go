@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,43 @@ func TestLocalAPIRunLogStreamEmitsSealedJSONAndCancelsOnlySubscription(t *testin
 	response = requestRunLogStream(t, t.Context(), origin, token, query)
 	defer response.Body.Close()
 	assertRunLogStreamServerClose(t, api, response.Body)
+}
+
+func TestLocalAPIRunLogLoopbackReplayLatency(t *testing.T) {
+	api, token, rt := localAPIFixture(t, false)
+	harnessPublish(t, rt.root.flow)
+	run := harnessClaim(t, rt.root.flow, "stream-latency")
+	manifest := admitDetailFixture(t, rt, run)
+	insertStreamNarration(t, rt, manifest.ID, "latency")
+	snapshot := localResult[localLogsResult](t, api, token, "/api/run/logs/query", localLogsQuery{Project: run.Project, Goal: run.Goal, Task: run.Task})
+	snapshot, _ = drainRunLogSnapshot(t, api, token, localLogsQuery{Project: run.Project, Goal: run.Goal, Task: run.Task}, snapshot)
+	server := httptest.NewUnstartedServer(api)
+	origin := "http://" + server.Listener.Addr().String()
+	api.session.origin, api.session.host = origin, server.Listener.Addr().String()
+	server.Start()
+	defer server.Close()
+	latencies := make([]time.Duration, 0, 50)
+	for range 50 {
+		ctx, cancel := context.WithCancel(t.Context())
+		started := time.Now()
+		response := requestRunLogStream(t, ctx, origin, token, localRunLogStreamQuery{Project: run.Project, Goal: run.Goal, Task: run.Task, Scope: snapshot.Scope, After: "0"})
+		reader := bufio.NewReader(response.Body)
+		var wire strings.Builder
+		readStreamEvent(t, reader, &wire, "batch")
+		latencies = append(latencies, time.Since(started))
+		cancel()
+		response.Body.Close()
+		waitRunLogStreamReleased(t, api)
+	}
+	p50, p95 := bridgeDurationPercentile(latencies, 50), bridgeDurationPercentile(latencies, 95)
+	t.Logf("samples=%d localapi_replay_to_loopback_receive_p50=%s p95=%s", len(latencies), p50, p95)
+}
+
+func bridgeDurationPercentile(values []time.Duration, percentile int) time.Duration {
+	ordered := slices.Clone(values)
+	slices.Sort(ordered)
+	index := (percentile*len(ordered) + 99) / 100
+	return ordered[index-1]
 }
 
 func requestRunLogStream(t *testing.T, ctx context.Context, origin, token string, query localRunLogStreamQuery) *http.Response {

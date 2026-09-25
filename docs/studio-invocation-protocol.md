@@ -14,6 +14,24 @@ Terminal의 `reason`, `delivery`, `effect`, `evidence`는 독립 필드다. `com
 
 Private continuation은 public content kind가 아니다. `InvocationPrivateRef`는 opaque reference만 담고 provider/principal/model/protocol exact scope가 request와 같아야 한다. Payload 저장·권한·resume 검증은 context owner 책임이다. Native mapping은 `NativeCallMapping`으로 분리한다. `ValidateNativeCallMappings`는 provider+invocation binding, 완성 call과의 일대일 대응 및 native item/call의 missing/duplicate를 거부한다. Native ID를 Studio call ID나 전역 멱등 키로 삼지 않는다.
 
+## 공개 관찰과 canonical 완료의 분리
+
+Codex transport는 하나의 reader에서 frame을 완성한 뒤 `codexDecodeState.applyFrame`으로
+검증·적용하고, 그 결과만 Studio의 공개 projection에 넘긴다. 공개 DTO는 observation
+kind별 allowlist이며 `constituent`, invocation/sequence, stable target identity와 해당
+kind의 `text`, `name`, `status`만 담는다. 열거하지 않은 canonical 필드, raw wire,
+credential, request/history instruction, private continuation, reasoning, token-assessment
+본문, Tool arguments/output/error와 provider·DB 진단은 live와 snapshot/replay 모두에서
+기본 거부한다.
+
+공개 batch는 canonical invocation과 별도 evidence다. Studio가 observation과 evidence를
+같은 transaction에 저장하고 commit한 뒤에만 subscriber에 enqueue한다. 이미 commit된
+prefix는 이후 malformed frame, mirror mismatch, 비정상 EOF, cancel 또는 저장 실패가
+발생해도 조회할 수 있지만 `InvocationResult`, Tool 허가·실행, Flow acceptance, retry/resume
+판단이나 effect 정산으로 승격되지 않는다. EOF finalize가 terminal과 전체 event assembly,
+native mapping을 모두 검증해야 canonical response가 성립한다. 공개 journal은 다음 model
+context, Crew Tool Authority와 execution briefing invalidation의 입력이 아니다.
+
 ## Canonical identity
 
 OAuth catalog/account의 provider 정본은 `openai`, auth는 `oauth`, protocol은 `codex-oauth`이다. CatalogRoute의 provider/principal/model/profile을 common scope에 그대로 전달하며 `codex` alias로 변환하지 않는다. Generic assembler의 `fixture-v1`/`codex` 및 Anthropic conformance identity는 test-only이며 활성 가능한 route를 뜻하지 않는다.
@@ -48,4 +66,11 @@ native 결과 소비와 저장된 결과 재개/private-history 검증은 같은
 재구성한다. 토큰 감독의 Tool evidence도 인코딩을 명시하여 무효 UTF-8이 조용히 대체문자로
 바뀌지 않게 한다. 모델은 필요하면 적절한 범위로 텍스트를 다시 읽을 수 있다.
 
-`go test ./internal/studio -run TestInvocation -count=1`은 canonical JSON, unsafe order/identity/effect, partial arguments, scoped private continuation 및 source conformance를 검증한다. 기존 상태 보존은 `go test ./internal/studio`, static 검사는 `go vet ./internal/studio`로 확인한다. Exact-tree `structurecheck` stdout/stderr/exit는 relay `paths.tmp`에 보존한다. 새 persistence writer나 production wiring은 없으며 T34–T38이 이 typed boundary를 소비한다.
+`go test ./internal/studio -run TestInvocation -count=1`은 canonical JSON,
+unsafe order/identity/effect, partial arguments, scoped private continuation 및 source
+conformance를 검증한다. Incremental 공개 경계는 named
+`TestCodexPublicProjection*`, `TestCodexHTTPPublishesBeforeEOF`,
+`TestOAuthDispatchPersistsPublicPrefixBeforeCanonicalResponse`,
+`TestCodexTenThousandDeltaRetentionBounds`,
+`TestRunLogProviderFrameCommitToSubscriberLatency`로 검증한다. 전체 suite 대신
+변경 seam의 named test와 exact-tree fresh `structurecheck` 결과만 사용한다.

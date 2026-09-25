@@ -72,12 +72,12 @@ Task reader는 한 번의 scoped snapshot 뒤 durable replay와 live stream을 �
 - AE6. **Covers R8, R10.** sentinel secret가 malformed Role JSON, complete Tool arguments, stdout/stderr/error, structured output, diagnostics, private material 어디에 있어도 observation row, snapshot, replay/stream, DOM, model context에 나타나지 않는다.
 - AE7. **Covers R4, R9.** Task A의 늦은 event는 Task B에 적용되지 않고, Markdown 확정·late insertion·재접속 중 수동 scroll과 열린 Tool이 유지된다.
 
-### Success Criteria
+### Performance Evidence
 
-- 공개 가능 frame 전체 수신부터 UI 적용까지 loopback p95 250ms 이하이며 첫 공개 표시는 provider EOF 전이다.
-- 10,000개의 32-byte delta fixture에서 raw frame 배열이 없고 staging과 subscriber retained bytes가 설정 상한을 넘지 않는다.
-- 변화 없는 완료 Task를 60초 선택해도 최초 snapshot 뒤 로그 본문 SQL/HTTP query가 0이다.
-- 1MiB 단일 공개 event를 느린 subscriber queue가 수용하지 못해도 재접속 replay가 live queue를 거치지 않고 완료된다.
+- Provider frame, Studio commit, Bridge delivery, reducer/DOM 구간의 p50/p95를 exact candidate baseline으로 기록한다. 관측 수치는 merge threshold가 아니며 첫 공개 표시가 EOF 전이라는 R1만 fail-closed다.
+- 고밀도 delta fixture는 raw-frame retention, staging bytes, subscriber retained bytes, allocations를 관측하고 설정 상한 위반이나 입력 크기에 따라 끝없이 증가하는 메모리만 실패로 판정한다.
+- 조용한 완료 Task의 반복 metadata tick에서 최초 snapshot 뒤 로그 본문 query가 다시 발생하지 않는 R5/R6 동작을 검증하고, 특정 경과시간을 acceptance gate로 사용하지 않는다.
+- Queue보다 큰 단일 공개 event fixture는 live queue를 막지 않고 direct durable replay로 완료되는 R7 동작을 검증한다. Fixture 크기와 timing은 baseline이며 안전 hard cap의 근거와 별도로 기록한다.
 
 ### Scope Boundaries
 
@@ -103,13 +103,14 @@ Task reader는 한 번의 scoped snapshot 뒤 durable replay와 live stream을 �
 
 - KTD1. **Reuse the current decoder state.** `codexDecodeState`를 validated initialization, complete-frame apply, EOF finalize로 나누고 기존 mirror·terminal·private·assembly 검증을 유지한다. 별도 decoder나 두 번째 body reader는 만들지 않는다. Governs R1–R3, R6.
 - KTD2. **Project public data in Studio.** frame 전체 apply가 성공한 뒤 observation-kind별 public DTO allowlist가 공개 관찰을 만들고 history도 같은 projection을 사용한다. Role output contract의 text는 validated native call이 나타날 때까지 byte bound 안에서 보류하고, no-call turn은 raw text를 journal하지 않은 채 Role processing의 sanitized observation만 공개한다. 열거하지 않은 canonical field와 raw Tool body는 기본 거부한다. Governs R2, R3, R8, R10.
-- KTD3. **Persist bounded batches on new evidence only.** invocation-local joined batcher는 첫 공개 관찰과 item/terminal/error를 즉시 flush하고 연속 delta만 50ms, 32KiB, EOF 중 먼저 도달한 경계까지 묶는다. 한 observation row는 deterministic constituent identities를 가진 ordered batch이며, existing evidence에 companion이 없으면 replay는 no-op으로 남겨 과거 sequence를 backfill하지 않는다. Governs R2, R6, R7.
+- KTD3. **Persist bounded batches on new evidence only.** invocation-local joined batcher는 첫 공개 관찰과 item/terminal/error를 즉시 flush하고 연속 delta는 bounded delay·byte defaults 또는 EOF 경계에서 묶는다. 현재 50ms와 32KiB는 benchmark 가능한 defaults이며 merge threshold가 아니다. Observation row의 1MiB cap과 subscriber byte limit은 unbounded memory를 막는 safety limits다. 한 row는 deterministic constituent identities를 가지며 existing evidence에 companion이 없으면 과거 sequence를 backfill하지 않는다. Governs R2, R6, R7.
 - KTD4. **Use one commit/subscription ordering seam.** Store transaction primitive는 commit 성공 직후 `Store.writer`를 풀기 전에 nonblocking `afterCommit` enqueue를 실행한다. 같은 seam이 subscriber 등록과 `H` capture를 원자적으로 직렬화하며 socket I/O·JSON encode·wait·join은 모든 Store/registry lock 밖에서 수행한다. Governs R2, R3, R7.
 - KTD5. **Materialize one Studio snapshot cut.** Studio-owned read transaction이 `S`, immutable Task candidate keyset, `<=S` target version을 함께 고정한다. Bridge가 이후 Flow receipt로 candidate를 거르며 page query는 cut+keyset만 사용하고 current-state `QueryRunLog`를 다시 읽지 않는다. Governs R4, R5.
 - KTD6. **Fence one current Graph scope with Flow receipts.** snapshot은 선택 Task의 current Graph revision에 속한 모든 round/retry를 포함한다. Bridge는 Studio register+`H` 뒤와 live data 전마다 Flow `TaskLineageReceipt`를 검증하고, 기존 execution-metadata refresh도 scope fingerprint 변경만 fresh log snapshot으로 연결한다. Mismatch는 `scope_reset`이며 Flow fact를 Studio journal에 복사하지 않는다. Governs R4, R9.
 - KTD7. **Use sealed JSON stream envelopes.** pre-header auth 실패는 HTTP status를 사용하고 post-header 상태는 `ready`, `scope_reset`, `catch_up_required`, `server_closing` allowlist로 구분한다. Server-issued cursor는 decimal position과 scope fingerprint를 LocalAPI session identity로 봉인하며 모든 data/control payload는 complete JSON event로 검증된 뒤에만 cursor·DOM·control state를 바꾼다. 새 session은 항상 fresh snapshot을 시작한다. Governs R4, R7, R8.
 - KTD8. **Reduce stable targets, not dispatch blobs.** payload는 `dispatch`, `item`, `call`, `record` target을 구분하고 reducer는 target별 sequence보다 오래된 replace를 거부한다. text append는 fragment identity로 멱등 적용하고 item completion 때 한 번 Markdown으로 확정한다. Governs R5, R6, R9.
 - KTD9. **Use only focused verification.** 전체 suite는 실행하지 않는다. 변경된 owner seam별 named Go tests, targeted Node/browser tests, focused benchmark, fresh structure gate만 실행하고 PR의 자동 검사는 별도 관찰 근거로 기록한다.
+- KTD11. **Keep proposed performance numbers fail-open.** (session-settled: user-directed — chosen over treating unmeasured Issue #401 numbers as merge gates: those values were proposals, not accepted product thresholds.) Exact-candidate baselines are recorded with workload and environment. Correctness, security, durability, bounded memory, and nonblocking subscribers remain fail-closed; latency or workload numbers alone do not fail the change.
 
 ### High-Level Technical Design
 
@@ -383,7 +384,7 @@ sequenceDiagram
 ### U6. Contract, performance, and shipping evidence
 
 - **Goal:** current-contract docs, focused performance evidence, structure gate, independent review, and merge records agree with the exact candidate.
-- **Requirements:** R1–R10 and AE1–AE7; KTD9.
+- **Requirements:** R1–R10 and AE1–AE7; KTD9, KTD11.
 - **Dependencies:** U1–U5.
 - **Files:** `docs/studio-invocation-protocol.md`, `docs/studio-codex-codec.md`, `docs/execution-projections.md`, `docs/local-ui-server.md`, `docs/ui-design.md`, `web/README.md`, focused benchmark/browser harness files, `.theora/scratch/` evidence only.
 - **Approach:**
@@ -394,7 +395,7 @@ sequenceDiagram
 - **Test scenarios:**
   - A regular local UI Task proves public frame commit and display before EOF, then canonical final result without duplicate text.
   - Disconnect/reconnect, slow reader, provider corruption, completed-history reuse, and late settlement cover AE1–AE7.
-  - Performance fixtures record p50/p95, allocations, retained queue bytes, query count, and deserialized bytes without relaxing protocol limits.
+  - Performance fixtures record p50/p95, allocations, retained queue bytes, query count, and deserialized bytes as baselines without converting proposed values into acceptance assertions.
   - Structure checker reports no unexcepted hard violation on the exact reviewed tree.
 - **Verification:** The PR contains commands and observed results for focused checks only; unmeasured targets and unrun paths are reported as incomplete rather than passed.
 
@@ -411,7 +412,7 @@ sequenceDiagram
 | Bridge stream/lifecycle | `go test ./internal/bridge -run` with the named local run-log, auth, deadline, stream, and shutdown tests added or changed by U3–U4 | exact scope, security fences, long-lived response, cancel/join |
 | Browser model | `node web/test-run-detail.mjs` and `node web/test-run-log-stream.mjs` | snapshot/tail merge, decimal cursor, Task generation, no body poll |
 | Browser reader | `node web/test-log-presentation-browser.mjs` plus the existing focused run-reader browser harness for the changed scenarios | privacy, item updates, Markdown, anchor, Tool, responsive reader |
-| Performance | focused Go benchmarks and browser counters for the Success Criteria fixtures | latency, query count, allocations, queue high-water |
+| Performance | focused Go benchmarks and browser counters for the Performance Evidence fixtures | baseline latency, query count, allocations, queue high-water; only unbounded/blocking behavior fails |
 | Structure | freshly build `cmd/structurecheck` into `.theora/scratch`, then run that exact binary with `-root .` and retain JSON stdout/stderr | file/function lines, complexity, nesting |
 
 The first end-to-end check uses the current official Local UI → minimal Task → existing model/Tool path.
@@ -426,7 +427,7 @@ PR CI results are recorded separately from the locally selected focused checks.
 - EOF raw-frame accumulation, periodic log body polling, unchanged dispatch stringify/rerender, and browser raw structured fallback are absent from the changed paths.
 - Every emitted public observation is committed, replayable, scope-bound, private-safe, and inert with respect to Agent/Tool/Flow authority.
 - Snapshot→replay→live, reconnect fragments, current Graph rounds/retries, late settlement, and shutdown have no reproducible gap, duplicate, foreign-scope display, or leaked goroutine.
-- Success Criteria measurements meet their thresholds; a miss remains an open blocker rather than a rewritten threshold.
+- Performance baselines name workload, environment, p50/p95, query/decode counts, allocations, and retained bytes. Numeric values alone are fail-open; data loss, private exposure, unbounded retention, producer blocking, or failure to display before EOF remains blocking.
 - No abandoned experiment, compatibility shim, dual contract, unused timer, or dead callback remains.
 - Focused tests, fresh structure gate, independent review, reviewed-tree identity, non-force merge, and target-ref confirmation pass without running the full suite.
 - The PR is merged into `main`; Issue #401 contains the merged PR and verification summary once and is closed.

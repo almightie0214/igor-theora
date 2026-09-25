@@ -20,6 +20,10 @@ Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 ho
 
 ## Snapshot과 cursor 적용
 
+이 절의 cursor와 polling은 `/api/execution/query`의 owner metadata용이다. Task 로그
+본문을 다시 읽거나 dispatch 전체를 교체하지 않는다. 선택 Task의 로그는 아래의 별도
+Studio snapshot/replay/stream 계약을 사용한다.
+
 첫 요청 예시:
 
 ```json
@@ -39,6 +43,48 @@ Bridge는 Maestro를 직접 import하거나 DB를 열지 않는다. 신뢰된 ho
 
 조회는 Run/slot/receipt/epoch를 만들거나 unknown effect를 해제하지 않는다. Flow resource의 `Held`는 전체 runtime, `ProjectHeld`는 현재 Project, `Quarantined`는 격리 보유량이다. 다른 Project의 Run identity는 반환하지 않는다.
 
+## 선택 Task의 공개 로그 snapshot, replay와 stream
+
+`POST /api/run/logs/query`는 `{Project, Goal, Task}`로 fresh snapshot을 시작한다.
+Studio는 한 read cut에서 Project evidence high-water `S`, Task candidate keyset과 target
+내용을 고정한다. Bridge는 Flow의 `TaskLineageReceipt`로 Project/Goal/Task/current Graph
+ID와 revision을 대조하고, 그 Graph의 모든 허용 NodeRun에 연결된 round/retry AgentRun만
+선택한다. Flow fact를 Studio journal에 복사하지 않는다. Snapshot page는 같은 `S`와
+opaque paging position을 유지하며 current-state `QueryRunLog`를 다시 호출하지 않는다.
+
+Snapshot paging이 끝나면 Bridge는 Project 구독을 등록하면서 high-water `H`를 원자적으로
+잡고 lineage를 다시 검증한다. Studio durable replay로 `(S,H]`를 읽은 뒤
+`ReadyThrough=H`를 반환한다. Snapshot 도중 새 Run, delta 또는 final response가 생겨도 이
+순서로 누락 없이 합성된다. 재접속 query는 `{Project, Goal, Task, Scope, After}`로 마지막
+완전 적용 위치 뒤를 replay하며, scope fingerprint가 달라지면 fresh snapshot이 필요하다.
+
+`POST /api/run/logs/stream`은 같은 bearer, exact Origin/Host와 Project fence 아래의
+`application/json` 요청이다. 요청은 최초 `After` 또는 서버가 발급한 `Cursor` 중 하나만
+포함한다. Stream cursor는 decimal evidence position과 scope를 현재 LocalAPI session에
+봉인하므로 다른 session이나 Task에 재사용할 수 없다. Pre-header 인증·admission 실패는
+HTTP status로, header 이후 상태는 JSON SSE event `batch`, `ready`, `scope_reset`,
+`catch_up_required`, `server_closing`으로만 전달한다. `batch`는
+`dispatch`/`item`/`call`/`record` stable target과 observation-kind allowlist만 포함한다.
+
+Studio commit-order publication과 subscriber queue는 byte-bounded다. 느리거나 끊긴
+subscriber는 provider, Tool, Flow 또는 다른 subscriber를 막거나 취소하지 않으며 queue
+초과 시 마지막 완전 cursor에서 durable replay한다. Browser는 complete JSON event와
+decimal sequence를 검증한 뒤에만 cursor와 target을 갱신하고, target별 최신 sequence보다
+오래된 replace와 이미 본 constituent를 거부한다. Text는 fragment identity로 append하고
+item completion 때 한 번 Markdown으로 확정한다. 완료 Task의 같은 model/DOM은 유지되며
+late Tool receipt·usage·recovery는 해당 target만 갱신한다. Execution metadata polling은
+scope fingerprint 변경만 fresh log snapshot으로 연결하며 로그 본문 polling은 없다.
+
+공개 journal과 전송에는 raw provider frame, credential, request/history instruction,
+private continuation, reasoning, token-assessment body, raw Tool arguments/output/error,
+provider·DB diagnostic 또는 미검증 구조화 JSON이 없다. 이 조회와 stream은 model context,
+Crew Tool Authority, retry/resume, Flow acceptance와 effect 정산을 변경하지 않는다.
+
+Frame→commit, LocalAPI loopback과 reducer→DOM p50/p95, workload 크기와 query timing은
+exact-candidate 관찰 baseline으로 기록한다. 수치 자체는 merge threshold가 아니다. Payload와
+subscriber byte safety cap 위반, 입력에 따른 무제한 retained-memory 증가, subscriber가 owner
+실행을 막는 동작, body polling 재도입은 계속 실패로 판정한다.
+
 ## Studio dispatch evidence
 
 Production `beginOAuthDispatch`는 HTTP 전에 `invocation` intent reference를, `saveDispatch`는 response reference를 해당 원본과 같은 transaction에서 기록한다. `saveOAuthMeter`는 실제 호출의 usage receipt와 `usage` reference를 함께 기록한다. Reference는 `dispatch/<dispatch-id>/intent`, `/response`, `/usage`이며 digest는 각각 원본 evidence/receipt의 SHA-256이다. 원본 OAuth content나 credential은 projection에 포함하지 않는다.
@@ -50,6 +96,15 @@ Intent만 있으면 response 미확정이며 성공이 아니다. `NoDispatch`�
 - Bridge: `TestExecutionProjectionReconnect`, `TestExecutionProjectionPaginationAndReadOnlyFence`, `TestExecutionProjectionPartialFailureAndMaestro`.
 - Flow: `TestExecutionQuerySnapshotHistoryAndCursor`와 기존 `QueryRuntime` lifecycle/보존 회귀.
 - Studio: `TestExecutionQueryHistoryEvidenceReopen` — 실제 store reopen, 중복 evidence, Project 분리, 비밀 비노출. Windows native `TestExecutionProjectionActualDispatch`와 `TestExecutionProjectionResponseAtomicity`는 실제 local HTTP dispatch, 재접속 revision/cursor, response·meter rollback을 검증한다. `TestOAuthDispatchDurability`는 unknown/unauthorized/NoDispatch의 projection phase를 함께 검증한다.
+- Task 로그: Studio의 named `TestRunLogSnapshot*`, `TestRunLogReplay*`,
+  `TestRunLogSubscribersObserveCommitOrderAndLocalOverflow`; Bridge의 named
+  `TestLocalAPILogSnapshot*`, `TestLocalAPIRunLogStream*`,
+  `TestLocalAPIRunLogCursorSealsSessionAndScope`,
+  `TestLocalAPIRunLogLoopbackReplayLatency`; Studio의
+  `TestRunLogSnapshotSkipsUnrelatedBodiesAtScale`,
+  `TestRunLogOneMiBEventReplaysAfterLiveQueueOverflow`; browser의
+  `node web/test-run-detail.mjs`, `node web/test-run-log-stream.mjs`와 reader browser
+  fixture. 전체 suite나 로그 본문 polling으로 대체하지 않는다.
 - Maestro: `TestQueryProjectObservationReadOnly` — 실제 owner query와 immutable incident 보존.
 
-UI의 표시/상세 로그 탭은 [Task 상세 evidence](../web/README.md#task-상세--과거-run--검토-evidence)에서 이 query와 exact Run 상세 owner query를 소비한다. Maestro peer transport 설치는 후속 surface다. 이 문서는 milestone 완료 판정이나 relay-owned handoff가 아니다.
+UI의 표시/상세 로그 탭은 [Task 전체 작업 로그](../web/README.md#task-개요--진척--전체-작업-로그)에서 이 query와 exact Run 상세 owner query를 소비한다. Maestro peer transport 설치는 후속 surface다. 이 문서는 milestone 완료 판정이나 relay-owned handoff가 아니다.

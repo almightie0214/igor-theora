@@ -84,6 +84,19 @@ model.dispose();
 lateEvent({ type: 'batch', data: { Cursor: `5.${'a'.repeat(43)}`, Batch: batch(5, [observation('late-task-a', 'text_append', 'wrong task')]) } });
 assert.equal(model.overview.dispatches.length, beforeDispose, 'deselected Task generation ignores late stream data');
 
+let quietBodyRequests = 0, quietBodyBytes = 0;
+const quietResult = { Scope: 'quiet-scope', CoveredThrough: '1', ReadyThrough: '1', Pages: [page([batch(1, [observation('quiet', 'item_complete')])])], Replay: { Batches: [], Through: '1', More: false } };
+const quietAPI = async route => {
+  if (route === '/api/execution/query') return projection(1);
+  assert.equal(route, '/api/run/logs/query'); quietBodyRequests++; quietBodyBytes += Buffer.byteLength(JSON.stringify(quietResult)); return quietResult;
+};
+quietAPI.openRunLogStream = async () => ({ state: 'closed', cursor: `1.${'a'.repeat(43)}` });
+const quiet = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, quietAPI, () => {}, graph(1));
+await quiet.refresh(); await new Promise(resolve => setTimeout(resolve, 0));
+for (let metadataTick = 0; metadataTick < 20; metadataTick++) await quiet.refresh(true);
+assert.equal(quietBodyRequests, 1, 'twenty metadata ticks do not repeat the body request');
+quiet.dispose();
+
 const failed = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, async route => {
   if (route === '/api/execution/query') return projection(1);
   throw Error('snapshot unavailable');
@@ -99,4 +112,4 @@ assert.deepEqual(compact.map(({ stage, state }) => [stage, state]), [
   ['implementation', 'running'], ['verification', 'unknown'], ['review', 'unknown'], ['correction', 'unknown'], ['integration', 'unknown'],
 ]);
 assert.ok(changes > 0);
-console.log('PASS: paged snapshot, stable-target reduction, stream cursor, generation fence and no body polling');
+console.log(`PASS: paged snapshot, stable-target reduction, stream cursor, generation fence; metadata_ticks=20 body_requests=${quietBodyRequests} deserialized_bytes=${quietBodyBytes}`);

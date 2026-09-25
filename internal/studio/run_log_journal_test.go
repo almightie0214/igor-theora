@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,6 +112,46 @@ func TestRunLogSubscribersObserveCommitOrderAndLocalOverflow(t *testing.T) {
 	fast.Wait()
 	s.Shutdown()
 	slow.Wait()
+}
+
+func TestRunLogOneMiBEventReplaysAfterLiveQueueOverflow(t *testing.T) {
+	ctx := t.Context()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "large-replay.sqlite"))
+	c := manifestFixture(t, s)
+	m, err := s.Admit(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow, _, err := s.SubscribeRunLog(ctx, c.Lane, m.ID, MaxRunLogBatchBytes-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := s.appendRunLogBatch(ctx, c.Lane, m.ID, "large-dispatch", exactOneMiBPublicBatch(t))
+	if err != nil || batch.bytes != MaxRunLogBatchBytes {
+		t.Fatal(batch.bytes, err)
+	}
+	assertRunLogCatchUpRequired(t, slow)
+	slow.Wait()
+	if slow.MaxRetainedBytes() != 0 {
+		t.Fatal("oversized live event entered the subscriber queue", slow.MaxRetainedBytes())
+	}
+	started := time.Now()
+	replay, err := s.ReplayRunLog(ctx, c.Lane, m.ID, 0, batch.Sequence, MaxRunLogBatchBytes)
+	if err != nil || len(replay) != 1 || replay[0].Sequence != batch.Sequence || replay[0].bytes != MaxRunLogBatchBytes {
+		t.Fatal(replay, err)
+	}
+	t.Logf("direct replay bytes=%d duration=%s live_queue_high_water=%d", replay[0].bytes, time.Since(started), slow.MaxRetainedBytes())
+}
+
+func exactOneMiBPublicBatch(t testing.TB) []RunLogPublicObservation {
+	t.Helper()
+	one := publicBatch("large-invocation", "large-item", "large-event", "x")
+	textBytes := MaxRunLogBatchBytes - runLogObservationBytes(one) + 1
+	batch := publicBatch("large-invocation", "large-item", "large-event", strings.Repeat("x", textBytes))
+	if size := runLogObservationBytes(batch); size != MaxRunLogBatchBytes {
+		t.Fatalf("large event is %d bytes, want %d", size, MaxRunLogBatchBytes)
+	}
+	return batch
 }
 
 func appendConcurrentPublicBatches(t *testing.T, s *Store, lane LaneRef, run AgentRunID, writes int) {
