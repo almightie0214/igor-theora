@@ -1,0 +1,175 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+)
+
+const (
+	EvidenceLearningIncluded EvidenceKind = "learning_included"
+	EvidenceLearningOpened   EvidenceKind = "learning_opened"
+)
+
+type LearningEvidenceReference struct {
+	Run        AgentRunID
+	Sequence   int64
+	Kind       EvidenceKind
+	Reference  string
+	Digest     [32]byte
+	Visibility Visibility
+}
+
+type LearningCandidateReceipt struct {
+	ID                   string
+	Digest               [32]byte
+	SourceResponseDigest [32]byte
+	Candidate            LearningCandidate
+	Evidence             []LearningEvidenceReference
+	Counterevidence      []LearningEvidenceReference
+	Visibility           Visibility
+}
+
+type LearningUseReceipt struct {
+	ID                   string
+	SourceResponseDigest [32]byte
+	Source               LearningEvidenceReference
+}
+
+func (s *Store) sealLearningSidecars(ctx context.Context, m RunManifest, terminal LoopResult) (candidates []LearningCandidateReceipt, uses []LearningUseReceipt, diagnostics []LearningSidecarDiagnostic, err error) {
+	if terminal.Output == nil {
+		return nil, nil, nil, nil
+	}
+	diagnostics = append(diagnostics, terminal.Output.LearningDiagnostics...)
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		for i, candidate := range terminal.Output.LearningCandidates {
+			sealed, issue, err := sealLearningCandidate(ctx, tx, m.ID, terminal.OutputDigest, i, candidate)
+			if err != nil {
+				return err
+			}
+			if issue != "" {
+				diagnostics = append(diagnostics, LearningSidecarDiagnostic{Path: fmt.Sprintf("$.learning_candidates[%d]", i), Reason: issue, ResponseDigest: terminal.OutputDigest})
+				continue
+			}
+			candidates = append(candidates, sealed)
+		}
+		for i, ref := range terminal.Output.LearningUseRefs {
+			source, found, err := resolveLearningEvidence(ctx, tx, m.ID, ref)
+			if err != nil {
+				return err
+			}
+			if !found || (source.Kind != EvidenceLearningIncluded && source.Kind != EvidenceLearningOpened) {
+				diagnostics = append(diagnostics, LearningSidecarDiagnostic{Path: fmt.Sprintf("$.learning_use_refs[%d]", i), Reason: "reference is not an owner-issued included or opened receipt", ResponseDigest: terminal.OutputDigest})
+				continue
+			}
+			uses = append(uses, newLearningUseReceipt(m.ID, terminal.OutputDigest, i, source))
+		}
+		return nil
+	})
+	return candidates, uses, diagnostics, err
+}
+
+func sealLearningCandidate(ctx context.Context, tx *sql.Tx, run AgentRunID, response [32]byte, ordinal int, candidate LearningCandidate) (LearningCandidateReceipt, string, error) {
+	evidence, missing, err := resolveLearningEvidenceList(ctx, tx, run, candidate.EvidenceRefs)
+	if err != nil || missing != "" {
+		return LearningCandidateReceipt{}, missing, err
+	}
+	counterevidence, missing, err := resolveLearningEvidenceList(ctx, tx, run, candidate.CounterevidenceRefs)
+	if err != nil || missing != "" {
+		return LearningCandidateReceipt{}, missing, err
+	}
+	visibility := Shared
+	for _, source := range append(append([]LearningEvidenceReference{}, evidence...), counterevidence...) {
+		if source.Visibility == Private {
+			visibility = Private
+		}
+	}
+	payload := struct {
+		Candidate       LearningCandidate
+		Evidence        []LearningEvidenceReference
+		Counterevidence []LearningEvidenceReference
+	}{candidate, evidence, counterevidence}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return LearningCandidateReceipt{}, "", err
+	}
+	digest := sha256.Sum256(raw)
+	identity, err := json.Marshal(struct {
+		Run      AgentRunID
+		Response [32]byte
+		Ordinal  int
+		Digest   [32]byte
+	}{run, response, ordinal, digest})
+	if err != nil {
+		return LearningCandidateReceipt{}, "", err
+	}
+	id := sha256.Sum256(identity)
+	return LearningCandidateReceipt{ID: "learning-" + hex.EncodeToString(id[:]), Digest: digest, SourceResponseDigest: response, Candidate: candidate, Evidence: evidence, Counterevidence: counterevidence, Visibility: visibility}, "", nil
+}
+
+func resolveLearningEvidenceList(ctx context.Context, tx *sql.Tx, run AgentRunID, refs []string) ([]LearningEvidenceReference, string, error) {
+	out := make([]LearningEvidenceReference, 0, len(refs))
+	for _, ref := range refs {
+		source, found, err := resolveLearningEvidence(ctx, tx, run, ref)
+		if err != nil {
+			return nil, "", err
+		}
+		if !found {
+			return nil, "reference is not owner-issued evidence for this Run", nil
+		}
+		out = append(out, source)
+	}
+	return out, "", nil
+}
+
+// Current Run evidence is verifiable but has no wider publication grant, so it
+// is private. Later source resolvers may add narrower owner projections without
+// treating a model-supplied handle as authority.
+func resolveLearningEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, ref string) (LearningEvidenceReference, bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT sequence,kind,digest FROM studio_run_evidence WHERE run_id=? AND reference=? ORDER BY sequence LIMIT 2`, run, ref)
+	if err != nil {
+		return LearningEvidenceReference{}, false, err
+	}
+	defer rows.Close()
+	var out LearningEvidenceReference
+	var digest []byte
+	if !rows.Next() {
+		return out, false, rows.Err()
+	}
+	out.Run, out.Reference, out.Visibility = run, ref, Private
+	if err = rows.Scan(&out.Sequence, &out.Kind, &digest); err != nil {
+		return LearningEvidenceReference{}, false, err
+	}
+	if rows.Next() || len(digest) != sha256.Size {
+		return LearningEvidenceReference{}, false, nil
+	}
+	copy(out.Digest[:], digest)
+	return out, true, rows.Err()
+}
+
+func newLearningUseReceipt(run AgentRunID, response [32]byte, ordinal int, source LearningEvidenceReference) LearningUseReceipt {
+	raw, _ := json.Marshal(struct {
+		Run      AgentRunID
+		Response [32]byte
+		Ordinal  int
+		Source   LearningEvidenceReference
+	}{run, response, ordinal, source})
+	id := sha256.Sum256(raw)
+	return LearningUseReceipt{ID: "learning-use-" + hex.EncodeToString(id[:]), SourceResponseDigest: response, Source: source}
+}
+
+func validateLearningReceiptIdentity(receipt LearningCandidateReceipt) bool {
+	if receipt.ID == "" || receipt.Digest == ([32]byte{}) || receipt.SourceResponseDigest == ([32]byte{}) || (receipt.Visibility != Private && receipt.Visibility != Shared) {
+		return false
+	}
+	payload := struct {
+		Candidate       LearningCandidate
+		Evidence        []LearningEvidenceReference
+		Counterevidence []LearningEvidenceReference
+	}{receipt.Candidate, receipt.Evidence, receipt.Counterevidence}
+	raw, err := json.Marshal(payload)
+	return err == nil && sha256.Sum256(raw) == receipt.Digest
+}

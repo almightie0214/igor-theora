@@ -13,9 +13,25 @@ import (
 func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 	var output LoopOutput
 	if contract != "repair_proposal" {
-		if err := decodeSubmissionJSON(raw, &output); err != nil {
+		if !json.Valid(raw) {
+			return nil, invalidSubmission("$", "one complete JSON object", "invalid JSON syntax")
+		}
+		canonical, err := canonicalJSONObject(raw)
+		if err != nil {
+			return nil, invalidSubmission("$", "one complete JSON object", "invalid or duplicate JSON field")
+		}
+		core, candidates, useRefs, diagnostics, err := detachLearningSidecars(canonical, contract)
+		if err != nil {
 			return nil, err
 		}
+		_, fields, err := decodeCanonicalSubmissionFields(core, "$", true, roleSubmissionSchema)
+		if err != nil {
+			return nil, err
+		}
+		if err := decodeCanonicalSubmissionJSON(core, fields, &output); err != nil {
+			return nil, err
+		}
+		output.LearningCandidates, output.LearningUseRefs, output.LearningDiagnostics = candidates, useRefs, diagnostics
 		return &output, nil
 	}
 	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, investigationEnvelopeSchema)

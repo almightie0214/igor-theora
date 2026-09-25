@@ -97,6 +97,10 @@ func decodeSubmissionJSON(raw []byte, target any) error {
 	if err != nil {
 		return err
 	}
+	return decodeCanonicalSubmissionJSON(canonical, fields, target)
+}
+
+func decodeCanonicalSubmissionJSON(canonical []byte, fields map[string]json.RawMessage, target any) error {
 	if stop, ok := fields["stop"]; ok {
 		_, stopFields, err := decodeSubmissionFields(stop, "$.stop", true, workStopSchema)
 		if err != nil {
@@ -136,6 +140,10 @@ func decodeSubmissionFields(raw []byte, path string, rejectUnknown bool, schemas
 	if err != nil {
 		return nil, nil, invalidSubmission(path, "one complete JSON object", "invalid or duplicate JSON field")
 	}
+	return decodeCanonicalSubmissionFields(canonical, path, rejectUnknown, schemas...)
+}
+
+func decodeCanonicalSubmissionFields(canonical []byte, path string, rejectUnknown bool, schemas ...[]submissionField) ([]byte, map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(canonical, &fields) != nil {
 		return nil, nil, invalidSubmission(path, "one complete JSON object", "invalid JSON object")

@@ -22,6 +22,10 @@ func sealedSubmissionResultFixture(t *testing.T) (*Store, WorktreeReceipt, Imple
 }
 
 func submissionResultSourceFixture(t *testing.T, prepare func(*Store, RunManifest)) (*Store, WorktreeReceipt, RunManifest, LoopResult, WorktreeLeasePort) {
+	return submissionResultSourceWithOutput(t, prepare, &LoopOutput{Contract: "implementation_result", Summary: "sealed source"})
+}
+
+func submissionResultSourceWithOutput(t *testing.T, prepare func(*Store, RunManifest), output *LoopOutput) (*Store, WorktreeReceipt, RunManifest, LoopResult, WorktreeLeasePort) {
 	t.Helper()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "submission.sqlite"))
 	c := manifestFixture(t, s)
@@ -46,7 +50,7 @@ func submissionResultSourceFixture(t *testing.T, prepare func(*Store, RunManifes
 		prepare(s, m)
 	}
 	result.Run, result.ManifestDigest, result.Outcome = m.ID, m.Digest, "submitted"
-	result.Output = &LoopOutput{Contract: "implementation_result", Summary: "sealed source"}
+	result.Output = output
 	if err = s.saveLoop(t.Context(), &result); err != nil {
 		t.Fatal(err)
 	}

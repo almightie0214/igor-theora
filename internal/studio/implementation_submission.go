@@ -21,6 +21,12 @@ type ImplementationSubmission struct {
 	WorkspaceNode, WorkspaceNodeRun    string
 	WorkspaceEpoch                     int64
 	SourceHead, ProspectiveTree        string
+	LearningCandidates                 [MaxLearningCandidates]LearningCandidateBinding   `json:",omitzero"`
+	LearningCandidateCount             uint8                                             `json:",omitzero"`
+	LearningUses                       [MaxLearningUseRefs]LearningUseBinding            `json:",omitzero"`
+	LearningUseCount                   uint8                                             `json:",omitzero"`
+	LearningDiagnostics                [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
+	LearningDiagnosticCount            uint8                                             `json:",omitzero"`
 	Generation                         [32]byte
 }
 
@@ -42,12 +48,17 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 		AgentRun: m.ID, ManifestDigest: m.Digest, SubmissionDigest: terminal.OutputDigest,
 		Contract: terminal.Output.Contract, Summary: terminal.Output.Summary, WorkKind: workKind, WorkspaceOwner: w.Owner, WorkspaceNode: w.Origin.Node, WorkspaceNodeRun: w.Origin.RunID, WorkspaceEpoch: w.Origin.Epoch, SourceHead: head, ProspectiveTree: tree,
 	}
+	candidates, uses, diagnostics, err := s.sealLearningSidecars(ctx, m, terminal)
+	if err != nil {
+		return ImplementationSubmission{}, err
+	}
+	setLearningSubmissionBindings(&out, candidates, uses, diagnostics)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return ImplementationSubmission{}, err
 	}
 	out.Generation = sha256.Sum256(raw)
-	return s.persistImplementationSubmission(ctx, out)
+	return s.persistImplementationSubmission(ctx, out, candidates, uses)
 }
 
 func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifest, w WorktreeReceipt) (ImplementationSubmission, LoopResult, bool, error) {
@@ -108,6 +119,9 @@ func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m R
 	if !validImplementationSubmissionGeneration(submission) || !implementationSubmissionManifestMatches(m, submission) {
 		return LoopResult{}, ErrConflict
 	}
+	if err := s.validateStoredLearningReceipts(ctx, submission); err != nil {
+		return LoopResult{}, err
+	}
 	result, err := s.workSessionResult(ctx, m)
 	if err != nil || !implementationSubmissionTerminalMatches(result, submission) {
 		return LoopResult{}, errors.Join(ErrConflict, err)
@@ -166,7 +180,7 @@ func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *NodeRunReques
 	return m.Admission.Execution.Workspace == w.Path && w.Origin.Project == q.Project && w.Origin.Goal == q.Goal && w.Origin.Task == q.Task && w.Owner != ""
 }
 
-func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission) (ImplementationSubmission, error) {
+func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission, candidates []LearningCandidateReceipt, uses []LearningUseReceipt) (ImplementationSubmission, error) {
 	raw, err := json.Marshal(submission)
 	if err != nil {
 		return ImplementationSubmission{}, err
@@ -178,9 +192,12 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, submission 
 			if string(old) != string(raw) {
 				return ErrConflict
 			}
-			return nil
+			return validateStoredLearningReceiptsTx(ctx, tx, submission)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err = persistLearningReceiptsTx(ctx, tx, submission, candidates, uses); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO studio_implementation_submissions VALUES(?,?,?,?,?)`, submission.AgentRun, submission.NodeRun, submission.ManifestDigest[:], submission.SubmissionDigest[:], raw)
@@ -194,6 +211,9 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, submission 
 func (s *Store) OpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) (RunManifest, WorktreeReceipt, error) {
 	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
 		return RunManifest{}, WorktreeReceipt{}, ErrConflict
+	}
+	if err := s.validateStoredLearningReceipts(ctx, submission); err != nil {
+		return RunManifest{}, WorktreeReceipt{}, err
 	}
 	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
 	if err != nil || !implementationSubmissionManifestMatches(m, submission) {
