@@ -18,6 +18,12 @@ func (a *agentRuntime) reconcileKnowledge(ctx context.Context, project flow.Proj
 		if item.Decision == flow.LearningAccepted {
 			_, err = a.root.flow.PublishKnowledge(ctx, flow.KnowledgePublishCommand{Project: project, CommandID: command, Pending: item})
 		} else {
+			_, err = a.store.ProjectSource(ctx, studio.ProjectSourceCommand{
+				Project: string(project), Command: "knowledge-deny-" + item.Identity, Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest,
+			})
+			if err != nil {
+				return err
+			}
 			_, err = a.root.flow.RevokeKnowledge(ctx, flow.KnowledgeRevokeCommand{Project: project, CommandID: command, Pending: item})
 		}
 		if err != nil {

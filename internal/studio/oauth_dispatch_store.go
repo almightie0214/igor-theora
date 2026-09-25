@@ -113,6 +113,9 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
 		return o, err
 	}
+	if err := reauthorizeInvocationRetrieval(ctx, tx, c.Lane.Room.Project, c.Request); err != nil {
+		return o, err
+	}
 	measured, err := measureCodexCapacity(c.Request, wire, model)
 	if c.Request.OutputContract == "token_assessment" {
 		return measured, err

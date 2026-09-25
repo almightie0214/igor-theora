@@ -90,7 +90,7 @@ func codexEncodedSizeRejection(r InvocationRequest, wire CodexEncodedInvocation,
 }
 
 func encodeCodexContent(c InvocationContent, mappings map[string]NativeCallMapping, names map[string]string) (any, error) {
-	if c.Kind == "text" {
+	if c.Kind == "text" || c.Kind == InvocationContentRetrieval {
 		if c.Role == "tool" {
 			return nil, ErrUnavailable
 		}

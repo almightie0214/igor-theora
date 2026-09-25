@@ -184,17 +184,14 @@ func publishProjectSource(ctx context.Context, tx *sql.Tx, command ProjectSource
 
 func revokeProjectSource(ctx context.Context, tx *sql.Tx, command ProjectSourceCommand, receipt *ProjectSourceReceipt) error {
 	var source string
-	var revision []byte
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(source_id,''),revision FROM studio_project_source_heads WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage).Scan(&source, &revision)
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(source_id,'') FROM studio_project_source_heads WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage).Scan(&source)
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_heads VALUES(?,?,?,?,?,'revoked')`, command.Project, command.Kind, command.Lineage, nil, command.Revision[:]); err != nil {
 			return err
 		}
 	} else if err != nil {
 		return err
-	} else if !equalProjectSourceDigest(revision, command.Revision) {
-		return ErrConflict
-	} else if _, err = tx.ExecContext(ctx, `UPDATE studio_project_source_heads SET state='revoked' WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage); err != nil {
+	} else if _, err = tx.ExecContext(ctx, `UPDATE studio_project_source_heads SET source_id=NULL,revision=?,state='revoked' WHERE project=? AND kind=? AND lineage=?`, command.Revision[:], command.Project, command.Kind, command.Lineage); err != nil {
 		return err
 	}
 	*receipt = ProjectSourceReceipt{Source: source, Revision: command.Revision, State: "revoked"}

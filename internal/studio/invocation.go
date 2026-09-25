@@ -44,6 +44,8 @@ type InvocationToolResult struct {
 
 type InvocationSourceVisibility string
 
+const InvocationContentRetrieval = "retrieval"
+
 const (
 	InvocationSourceInline    InvocationSourceVisibility = "inline"
 	InvocationSourceExactOpen InvocationSourceVisibility = "exact_open"
@@ -88,25 +90,38 @@ type InvocationContent struct {
 	Result *InvocationToolResult `json:"result,omitempty"`
 }
 
+// InvocationRetrievalBinding reauthorizes one quoted, untrusted evidence range
+// immediately before its provider request becomes a durable HTTP intent.
+type InvocationRetrievalBinding struct {
+	ContentID        string   `json:"content_id"`
+	Source           string   `json:"source"`
+	Revision         [32]byte `json:"revision"`
+	ProjectionDigest [32]byte `json:"projection_digest"`
+	DeliveredDigest  [32]byte `json:"delivered_digest"`
+	Start            int      `json:"start"`
+	End              int      `json:"end"`
+}
+
 type InvocationBudget struct {
 	MaxOutputTokens *uint64 `json:"max_output_tokens"`
 	MonetaryCap     *uint64 `json:"monetary_cap_microusd"`
 }
 
 type InvocationRequest struct {
-	ID                 string                     `json:"id"`
-	Scope              InvocationScope            `json:"scope"`
-	RouteRevision      string                     `json:"route_revision"`
-	CapabilityRevision string                     `json:"capability_revision"`
-	Effort             string                     `json:"effort,omitempty"`
-	Tier               string                     `json:"tier,omitempty"`
-	Required           []Capability               `json:"required"`
-	Instructions       []string                   `json:"instructions"`
-	Content            []InvocationContent        `json:"content"`
-	Tools              []InvocationToolDefinition `json:"tools"`
-	OutputContract     string                     `json:"output_contract"`
-	Budget             InvocationBudget           `json:"budget"`
-	Private            []InvocationPrivateRef     `json:"private"`
+	ID                 string                       `json:"id"`
+	Scope              InvocationScope              `json:"scope"`
+	RouteRevision      string                       `json:"route_revision"`
+	CapabilityRevision string                       `json:"capability_revision"`
+	Effort             string                       `json:"effort,omitempty"`
+	Tier               string                       `json:"tier,omitempty"`
+	Required           []Capability                 `json:"required"`
+	Instructions       []string                     `json:"instructions"`
+	Content            []InvocationContent          `json:"content"`
+	Retrieval          []InvocationRetrievalBinding `json:"retrieval,omitempty"`
+	Tools              []InvocationToolDefinition   `json:"tools"`
+	OutputContract     string                       `json:"output_contract"`
+	Budget             InvocationBudget             `json:"budget"`
+	Private            []InvocationPrivateRef       `json:"private"`
 }
 
 // Nil Value means unknown, not zero. Inclusion and source are dimension-specific.

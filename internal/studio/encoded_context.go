@@ -57,11 +57,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v.messages = nil
-	private, err := s.contextPrivateMaterial(ctx, c, r.Scope)
-	if err != nil {
-		return ContextView{}, err
-	}
-	wire, err := EncodeCodexInvocation(r, c.Mappings, private)
+	r, wire, err := s.encodeInvocationContext(ctx, c, r)
 	if err != nil && !codexEncodedSizeRejection(r, wire, err) {
 		return ContextView{}, err
 	}
@@ -70,6 +66,20 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
 	err = s.publishInvocationContext(ctx, c, &v, wire)
 	return v, err
+}
+
+func (s *Store) encodeInvocationContext(ctx context.Context, c InvocationContextCommand, request InvocationRequest) (InvocationRequest, CodexEncodedInvocation, error) {
+	private, err := s.contextPrivateMaterial(ctx, c, request.Scope)
+	if err != nil {
+		return request, CodexEncodedInvocation{}, err
+	}
+	defer clearPrivateReplay(private)
+	request, err = s.composeRetrievalPack(ctx, c.Lane, c.Run, request, c.Mappings, private)
+	if err != nil {
+		return request, CodexEncodedInvocation{}, err
+	}
+	wire, err := EncodeCodexInvocation(request, c.Mappings, private)
+	return request, wire, err
 }
 
 func (s *Store) inheritedActiveWork(ctx context.Context, c InvocationContextCommand) (*ActiveWork, error) {
