@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCodexContextGrowthParksDurably(t *testing.T) {
@@ -24,6 +25,72 @@ func TestCodexContextGrowthParksDurably(t *testing.T) {
 		t.Fatal("unexpected transport/consumption", calls, result.Budget)
 	}
 	assertContextParkRecovery(t, s, c, result)
+}
+
+func TestCodexLaterTurnCapacityParksBeforeSecondHTTPIntent(t *testing.T) {
+	s, c, port := productionRouteSetup(t, false)
+	accounts, err := s.RoleAccounts(t.Context())
+	if err != nil || len(accounts.Accounts) != 1 {
+		t.Fatal("account catalog", err)
+	}
+	var catalog CatalogObservation
+	if err = s.readObservation(t.Context(), "catalog", accounts.Accounts[0].CatalogRevision, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Revision, catalog.ObservedAt = "later-turn-small-context", time.Now()
+	window := int64(128)
+	catalog.Models[0].Context = &CatalogContext{Window: &window}
+	calls, noSendSettlements := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if err := s.recordCatalog(t.Context(), catalog); err != nil {
+			t.Error(err)
+		}
+		fmt.Fprint(w, codecStream())
+	}))
+	defer server.Close()
+	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{
+		Validate: func(context.Context, ReservationResult) error { return nil },
+		Settle: func(_ context.Context, _ ReservationResult, out DispatchEvidence) error {
+			if out.OAuth.NoDispatch {
+				noSendSettlements++
+			}
+			return nil
+		},
+	})
+	httpExecutor.transport.endpoint = server.URL
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "later-capacity", WindowSteps: 10}}
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, httpExecutor)
+	if err != nil || result.Outcome != string(ContextCapacityExceeded) || result.Budget == nil || !result.Budget.Resumable {
+		t.Fatalf("later capacity park: outcome=%s err=%v budget=%+v", result.Outcome, err, result.Budget)
+	}
+	if calls != 1 || noSendSettlements != 1 || result.Budget.Steps != 1 || len(result.Budget.InvocationMeters) != 1 {
+		t.Fatal("unexpected second transport or accounting", calls, noSendSettlements, result.Budget)
+	}
+	if result.Progress.Action != "suspend" || result.Progress.Signal != string(ContextCapacityExceeded) || result.Progress.ContextView != result.ContextView {
+		t.Fatal("missing park progress evidence", result.Progress)
+	}
+	head, err := s.ContextHead(t.Context(), c.Lane, c.Run)
+	if err != nil || head.ID != result.ContextView || head.State != "parked" || head.Reason != string(ContextCapacityExceeded) || head.Rejected == nil {
+		t.Fatal("missing current rejected view", head.ID, result.ContextView, head.State, head.Reason, err)
+	}
+	previous, err := s.ContextView(t.Context(), c.Lane, c.Run, head.Previous)
+	if err != nil || previous.Invocation == nil || head.Invocation == nil || len(previous.Invocation.Content) >= len(head.Invocation.Content) || !reflect.DeepEqual(previous.Invocation.Content, head.Invocation.Content[:len(previous.Invocation.Content)]) {
+		t.Fatal("capacity park rewrote prior history", err)
+	}
+	var intents int
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, c.Run).Scan(&intents); err != nil || intents != 1 {
+		t.Fatal("rejected turn wrote HTTP intent", intents, err)
+	}
+	reopened, err := OpenStore(t.Context(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpExecutor.store = reopened
+	replay, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), command, httpExecutor)
+	if err != nil || !reflect.DeepEqual(replay, result) || calls != 1 {
+		t.Fatal("reopen replay changed park or sent HTTP", calls, err)
+	}
 }
 
 func runContextGrowthFixture(t *testing.T, settlementError error, batch ...int) (*Store, CodexDispatchCommand, *CodexExecutor, LoopResult, int, error) {

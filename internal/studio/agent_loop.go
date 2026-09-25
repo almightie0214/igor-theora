@@ -221,6 +221,9 @@ func (e *AgentExecutor) finishAgentLoop(ctx context.Context, c LoopCommand, r *L
 }
 
 func (e *AgentExecutor) handleLoopFailure(ctx context.Context, c LoopCommand, input InvocationRequest, cause error, r *LoopResult) error {
+	if _, ok := errors.AsType[*codexContextPark](cause); ok {
+		return e.parkInvocationContext(ctx, c, input, cause, r)
+	}
 	if c.CodexComposition {
 		return e.store.suspendLoop(ctx, c, input, r, cause)
 	}

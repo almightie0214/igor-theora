@@ -188,6 +188,10 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {
+			if _, ok := errors.AsType[*codexContextPark](err); ok {
+				p.view, p.selected, *input = view, selected, next
+				return p.http.settleContextParkError(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run}, err)
+			}
 			return err
 		}
 		p.view = view
@@ -312,16 +316,21 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	if err != nil {
 		return ContextView{}, err
 	}
+	binding, err := s.BindPreparedGrant(ctx, account)
+	if err != nil {
+		return ContextView{}, err
+	}
 	next := old
 	next.Previous, next.ID = old.ID, ""
 	next.Mappings = slices.Clone(mappings)
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
-	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, projection, &next)
+	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, projection, binding, &next)
 	return next, err
 }
 
-func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, projection ContextObservation, next *ContextView) error {
-	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, projection ContextObservation, binding GrantBinding, next *ContextView) error {
+	var parked string
+	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
 			return err
 		}
@@ -345,7 +354,24 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 		}
 		observation, err := admitCodexCapacity(ctx, tx, request, wire)
 		if err != nil {
-			return err
+			if !errors.Is(err, ErrContextCapacity) {
+				return err
+			}
+			command := CodexDispatchCommand{Claim: c.Claim, Lane: c.Lane, Run: c.Run, Selection: selection.ID, Request: request, Mappings: next.Mappings, ContextView: old.ID}
+			reservation, authorityErr := codexRefusalAuthority(ctx, tx, command)
+			if authorityErr != nil {
+				return authorityErr
+			}
+			if authorityErr = oauthRequestBinding(command, reservation, selection.Binding, binding); authorityErr != nil {
+				return authorityErr
+			}
+			if authorityErr = oauthSelectionAuthority(ctx, tx, selection, binding); authorityErr != nil {
+				return authorityErr
+			}
+			observation = mergeProjectionObservation(observation, projection)
+			*next = old
+			parked, authorityErr = saveCodexContextPark(ctx, tx, next, command, wire, DispatchEvidence{Reservation: reservation, Context: observation}, binding)
+			return authorityErr
 		}
 		next.Observation = mergeProjectionObservation(observation, projection)
 		if err := saveContextView(ctx, tx, next); err != nil {
@@ -354,4 +380,8 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 		_, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next.ID, c.Run, old.ID)
 		return err
 	})
+	if err == nil && parked != "" {
+		return &codexContextPark{view: parked}
+	}
+	return err
 }
