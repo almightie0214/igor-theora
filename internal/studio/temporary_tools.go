@@ -151,6 +151,8 @@ func (s *Store) composeAdmittedTools(ctx context.Context, m RunManifest, current
 	if err != nil {
 		return nil, err
 	}
+	// context.update is a Studio runtime control, not Crew Tool authority.
+	names = append(names, "context.update")
 	var out []InvocationToolDefinition
 	byName := map[string]InvocationToolDefinition{}
 	for _, definition := range nativeToolDefinitions(names) {

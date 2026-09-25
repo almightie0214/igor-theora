@@ -41,6 +41,7 @@ type ContextView struct {
 	CommonDigest                        *[32]byte             `json:",omitempty"`
 	Rejected                            *ContextRejection     `json:",omitempty"`
 	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
+	ActiveWork                          *ActiveWork           `json:",omitempty"`
 }
 
 func validateContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error {

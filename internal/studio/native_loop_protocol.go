@@ -27,6 +27,8 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`
 		case "source.read":
 			schema = `{"type":"object","properties":{"source":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1}},"required":["source","offset","limit"],"additionalProperties":false}`
+		case "context.update":
+			schema = `{"type":"object","properties":{"decisions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"open_questions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"next_judgment":{"type":"string","maxLength":2048},"required_sources":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"origin_run":{"type":"string"},"invocation":{"type":"string"},"call":{"type":"string"},"receipt":{"type":"string"},"output_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"original_size":{"type":"integer","minimum":0}},"required":["origin_run","invocation","call","receipt","output_digest","original_size"],"additionalProperties":false}}},"required":["decisions","open_questions","next_judgment","required_sources"],"additionalProperties":false}`
 		default:
 			continue
 		}
@@ -97,7 +99,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"decisions", "open_questions", "next_judgment", "required_sources"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "workspace.read" && len(fields) > 1 {
 		keys = []string{"path", "offset", "limit"}
@@ -130,6 +132,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		Files      []PatchFile `json:"files"`
 		Executable string      `json:"executable"`
 		Args       []string    `json:"args"`
+		ActiveWorkUpdate
 	}
 	if err := strictNativeJSON(call.Arguments, &args); err != nil {
 		return out, invalidArgument("arguments are not valid Tool JSON", nil)
@@ -141,12 +144,15 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	}
 	out.Path, out.Content, out.Source, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Offset, args.Limit
 	out.Files, out.Executable, out.Args = args.Files, args.Executable, args.Args
+	out.ActiveWork = args.ActiveWorkUpdate
 	out.RequestedTool, out.Reason, out.Impact = args.Tool, args.Reason, args.Impact
 	return out, validateNativeToolArguments(out, len(fields))
 }
 
 func validateNativeToolArguments(c ToolCall, fields int) error {
 	switch c.Tool {
+	case "context.update":
+		return argumentError(validateActiveWorkUpdate(c.ActiveWork), "context.update requires bounded structured active work", []ToolFieldIssue{{Name: "decisions", Issue: "invalid"}, {Name: "open_questions", Issue: "invalid"}, {Name: "next_judgment", Issue: "invalid"}, {Name: "required_sources", Issue: "invalid"}})
 	case "tool.request":
 		return argumentError(validateTemporaryRequest(c), "tool.request requires tool, reason and impact", []ToolFieldIssue{{Name: "tool", Issue: "invalid"}, {Name: "reason", Issue: "invalid"}, {Name: "impact", Issue: "invalid"}})
 	case "workspace.patch":

@@ -55,7 +55,25 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	if err != nil {
 		return err
 	}
+	if err = p.applyActiveWork(ctx, input); err != nil {
+		return err
+	}
 	return p.prepareNewCall(ctx, input, briefingAdded)
+}
+
+func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *InvocationRequest) error {
+	head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return err
+	}
+	if head.State != "ready" || head.Invocation == nil {
+		return ErrConflict
+	}
+	if err = protectActiveWork(input, head.ActiveWork); err != nil {
+		return err
+	}
+	p.view = head
+	return nil
 }
 
 func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input *InvocationRequest, head ContextView) (bool, error) {

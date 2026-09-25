@@ -39,6 +39,7 @@ type ToolCall struct {
 	Files                         []PatchFile
 	Executable                    string
 	Args                          []string
+	ActiveWork                    ActiveWorkUpdate
 	dispatch                      string
 }
 type ToolResult struct {
