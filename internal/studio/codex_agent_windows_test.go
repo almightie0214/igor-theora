@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,7 +18,15 @@ import (
 
 func TestCodexAgentComposition(t *testing.T) {
 	s, c, reserve := productionRouteSetup(t, false)
-	fixture := &codexCompositionObservationFixture{t: t}
+	manifest, err := s.Manifest(t.Context(), c.Lane, c.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := []byte(strings.Repeat("bounded-source-", activeProjectionExcerptBytes) + "durable-tail-canary")
+	if err = os.WriteFile(filepath.Join(manifest.Admission.Execution.Workspace, "x"), source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixture := &codexCompositionObservationFixture{t: t, source: source}
 	server := httptest.NewServer(fixture)
 	defer server.Close()
 	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
@@ -27,7 +38,7 @@ func TestCodexAgentComposition(t *testing.T) {
 		t.Fatalf("result=%+v calls=%d err=%v", result, fixture.calls, err)
 	}
 	evidence := readCodexCompositionEvidence(t, s)
-	assertCodexCompositionEvidence(t, s, c, evidence, fixture.bodies)
+	assertCodexCompositionEvidence(t, s, c, evidence, fixture.bodies, fixture.source)
 	before := codexCompositionEvidenceCounts(t, s, c.Run)
 	if replay, replayErr := agent.ExecuteCodex(context.Background(), command, httpExecutor); replayErr != nil || !reflect.DeepEqual(replay, result) || fixture.calls != 2 {
 		t.Fatalf("replay sent HTTP: calls=%d err=%v", fixture.calls, replayErr)
@@ -41,6 +52,7 @@ type codexCompositionObservationFixture struct {
 	t      *testing.T
 	calls  int
 	bodies [][]byte
+	source []byte
 }
 
 func (f *codexCompositionObservationFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +94,7 @@ func readCodexCompositionEvidence(t *testing.T, s *Store) []DispatchEvidence {
 	return evidence
 }
 
-func assertCodexCompositionEvidence(t *testing.T, s *Store, c CodexDispatchCommand, evidence []DispatchEvidence, bodies [][]byte) {
+func assertCodexCompositionEvidence(t *testing.T, s *Store, c CodexDispatchCommand, evidence []DispatchEvidence, bodies [][]byte, source []byte) {
 	t.Helper()
 	if len(evidence) != 2 || len(bodies) != 2 {
 		t.Fatal("dispatch evidence count", len(evidence), len(bodies))
@@ -90,11 +102,18 @@ func assertCodexCompositionEvidence(t *testing.T, s *Store, c CodexDispatchComma
 	first, second := evidence[0], evidence[1]
 	projection := struct {
 		BeforeBytes, AfterBytes, Items, FinalBytes, Estimated bool
-	}{second.Context.PreProjectionPublicBytes != 0, second.Context.ProjectedPublicBytes != 0, second.Context.PreProjectionPublicItems == second.Context.ProjectedPublicItems, second.Context.EnvelopeBytes == len(bodies[1]), second.Context.EstimatedInputTokens != 0}
+	}{second.Context.PreProjectionPublicBytes > second.Context.ProjectedPublicBytes, second.Context.ProjectedPublicBytes != 0, second.Context.PreProjectionPublicItems == second.Context.ProjectedPublicItems, second.Context.EnvelopeBytes == len(bodies[1]), second.Context.EstimatedInputTokens != 0}
 	if projection != (struct {
 		BeforeBytes, AfterBytes, Items, FinalBytes, Estimated bool
 	}{true, true, true, true, true}) || second.Context.ProjectionSource == "" {
 		t.Fatal("projection/final envelope observation incomplete", second.Context)
+	}
+	if !bytes.Contains(bodies[1], []byte(`\"projection\"`)) || bytes.Contains(bodies[1], []byte("durable-tail-canary")) {
+		t.Fatal("second envelope did not carry only the bounded source-linked result")
+	}
+	var original []byte
+	if err := s.db.QueryRow(`SELECT source FROM studio_tool_calls WHERE run_id=?`, c.Run).Scan(&original); err != nil || !bytes.Equal(original, source) {
+		t.Fatal("durable Tool source changed", err)
 	}
 	binding := struct{ Present, Prefix, Cache bool }{first.Context.StablePrefixDigest != [32]byte{}, first.Context.StablePrefixDigest == second.Context.StablePrefixDigest, first.Context.CacheBindingDigest == second.Context.CacheBindingDigest}
 	if binding != (struct{ Present, Prefix, Cache bool }{true, true, true}) {
