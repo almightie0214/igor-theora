@@ -60,7 +60,7 @@ Build 성공 시에만 이번 binary를 직접 실행한다. Exit 0/1/2는 통�
 ## 정본의 적용 시점
 
 - M4는 Crew 설정 snapshot, M5는 Studio admission/evidence/summary와 Flow 호출 예약을 구현한다. Studio가 Flow capacity counter나 retry scheduler를 복제하지 않는다.
-- M5는 첫 HTTP부터 reserve/dispatch/settle·effect reconciliation·최소 context admission을 적용한다. 전체 Paging/검색은 C1/C2다.
+- M5는 첫 HTTP부터 reserve/dispatch/settle·effect reconciliation·최소 context admission을 적용한다. 전체 검색·주입/Paging은 C1/C2다.
 - M6는 실제 병렬 실행과 3-way candidate의 독립 review/atomic expansion, M7은 target별 직렬 게시·Maestro conflict repair·exact ref 완료를 구현한다.
 - M8은 필수 B6-UI다. 초기 생성부터 Flow publish, preview/승인부터 claim까지 scope fence, 전역 계정·역할 모델 설정과 실제 운영 화면을 연결한다.
 - M9는 [사용자가 승인한 샘플 범위](M9-B7-SELF-HOSTING-CUTOVER.md#목표와-완료-경계)에 따라 기존 UI acceptance와 실제 owner API 기반 A/B/C → D → E 실행 근거로 cutover를 판정한다. 선행의 exact integration과 후속 자동 실행을 요구하며 코드 작성만으로 Task를 완료하지 않는다.

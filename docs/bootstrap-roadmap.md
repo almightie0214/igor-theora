@@ -235,7 +235,7 @@ M6 진입 전 인증 방향을 [Studio 자체 OAuth 계정·공통 호출 계약
 - durable dispatch intent, 중복 실행 방지, descendant/effect reconciliation
 - 최소 context admission, bounded 원본 열람과 안전한 resume/park
 
-provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop를 먼저 완성하되 실행 identity가 NodeRun 없는 Room 요청을 원천 배제하지 않게 한다. Room 요청의 사용자-facing dispatch, 일반 Context Paging과 hybrid retrieval은 각각 C3, C1, C2에 남긴다.
+provider native CLI/harness에 의존하지 않는다. NodeRun 기반 Agent loop를 먼저 완성하되 실행 identity가 NodeRun 없는 Room 요청을 원천 배제하지 않게 한다. Room 요청의 사용자-facing dispatch, 상시 Context 검색·주입과 일반 Context Paging은 각각 C3, C1, C2에 남긴다.
 
 B4 상세 설계와 fixture는 위 선행 계약을 반영한다. 숨은 step cap으로 context 문제를 회피하거나 unknown effect를 안전한 재실행으로 추정하지 않는다. Rotation은 Flow의 실패/replay 정책과 실제 예약을 우회하지 않는다. Model/account 예시를 실제 지원 catalog로 하드코딩하지 않는다.
 
@@ -344,19 +344,17 @@ Acceptance는 UI 설계의 fixture와 실제 owner API 연결을 확인한다. `
 
 ## Self-hosting 이후
 
-### C1 — Mechanical Context Paging
+### C0 — Active Context Composition ([#403](https://github.com/almightie0214/igor-theora/issues/403))
 
-- Room Journal 원본 보존
-- Agent Lane별 Context View
-- high-water → low-water
-- causal segment page-out
-- atomic Context View publication
-- Context View recovery
-- model summary 없는 critical path
+- Room Journal·Tool receipt·Artifact 원본과 기본 모델 문맥 분리
+- 현재 Goal/Task, 결정, 미정산 Tool과 필요한 bounded evidence 보호
+- 완료된 파일 열람·검색·명령 출력의 무조건적인 후속 요청 누적 제거
+- source identity·digest·exact-open 보존
+- stable prefix와 cache lineage 유지
 
-B4의 최소 admission·payload reference·park 경계를 일반적인 자동 Paging으로 확장한다. C1을 기다리는 동안 oversized 요청을 허용하는 것은 아니다.
+모든 Model Invocation에서 현재 작업에 필요한 source-linked projection만 구성한다. 이 단계는 high-water를 기다리거나 기존 활성 이력을 page-out하지 않으며 compaction generation을 만들지 않는다.
 
-### C2 — Hybrid Context Resolver
+### C1 — Always-on Context Retrieval and Injection ([#409](https://github.com/almightie0214/igor-theora/issues/409))
 
 - exact Graph/Artifact reference
 - Room/Lane relation
@@ -367,7 +365,19 @@ B4의 최소 admission·payload reference·park 경계를 일반적인 자동 Pa
 - `context.search/open/around`
 - prefix cache lineage
 
-B4의 exact reference 열람과 C2의 자동 hybrid search는 별도 범위다.
+B4의 exact reference 열람과 C1의 자동 hybrid search는 별도 범위다. C1은 향후 C2가 page-out한 자료의 복귀 경로에 한정되지 않는다. context pressure가 없어도 과거 결정·작업 학습·동일 오류 대응처럼 현재 작업에 유용한 근거를 찾아 bounded retrieval 영역에 주입한다. 검색·주입은 compaction generation이나 Context View page-out을 만들지 않고 stable prefix를 유지한다.
+
+### C2 — Mechanical Context Paging ([#9](https://github.com/almightie0214/igor-theora/issues/9))
+
+- Room Journal 원본 보존
+- Agent Lane별 Context View
+- high-water → low-water
+- causal segment page-out
+- atomic Context View publication
+- Context View recovery
+- model summary 없는 critical path
+
+B4의 최소 admission·payload reference·park 경계를 일반적인 자동 Paging으로 확장한다. C0의 기본 문맥 선별이나 C1의 retrieval을 Paging으로 취급하지 않는다. C2를 기다리는 동안 oversized 요청을 허용하는 것은 아니다.
 
 ### C3 — Bridge Design Room
 

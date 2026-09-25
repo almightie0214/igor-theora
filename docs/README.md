@@ -17,7 +17,7 @@ M5 리뷰 보완의 범위는 [M10](design/M10-PR133-REVIEW-REMEDIATION.md), 원
 5. [Agent와 Studio Runtime](agents-and-runtime.md)
 6. [Provider 계정·역할별 모델·rotation](provider-accounts-and-rotation.md)
 7. [Agent Run 진행과 예산](agent-run-budget.md)
-8. [Context, 컴팩션과 검색](context-and-compaction.md)
+8. [Context 기록, 구성, 검색과 Paging](context-and-compaction.md)
 9. [Bridge와 Goal 작성](bridge-and-goal-authoring.md)
 10. [운영 UI 설계](ui-design.md)와 [승인된 v2 목업](mockups/README.md)
 11. [Maestro](maestro.md)
@@ -87,7 +87,8 @@ B1 이후의 production Go source도 이 command의 discovery 대상이며 check
 - [Roadmap Issue #1](https://github.com/almightie0214/igor-theora/issues/1)
 - 최초 구조 gate: [Issue #15](https://github.com/almightie0214/igor-theora/issues/15)
 - Bootstrap critical path: Issue #15 뒤 Issues #2–#8과 로드맵의 B6-UI 연결
-- Self-hosting 이후 확장: Issues #9–#14
+- Self-hosting 이후 context 확장: Issue #403 → #409 → #9
+- 그 밖의 후속 확장: Issues #10–#14
 
 ## Milestone 명세
 
