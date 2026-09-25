@@ -41,7 +41,16 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	target, _, err := s.dispatchEvidence(ctx, c.Lane, c.Run, c.Dispatch)
+	if err != nil {
+		return err
+	}
+	prepared, err := prepareRunLogUpdate(c.Run, c.Dispatch, publicRunLogUpdate("record/"+c.Dispatch+"/"+c.RecordID, target.Reservation.Binding.Invocation, "record", c.Dispatch+"/"+c.RecordID, "call_confirmation", "", c.Effect))
+	if err != nil {
+		return err
+	}
+	var publication runLogCommit
+	return s.transactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, c.Lane, c.Run); err != nil {
 			return err
 		}
@@ -68,8 +77,11 @@ func (s *Store) recordCallConfirmation(ctx context.Context, c CallConfirmation) 
 			return err
 		}
 		_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Run: c.Run, Command: "call-confirmation/" + c.Dispatch + "/" + c.RecordID, Kind: "call_confirmation", Invocation: out.Reservation.Binding.Invocation, Reference: "studio-response:" + c.Dispatch + "/" + c.RecordID, Digest: sha256.Sum256(raw)})
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		return publication.appendPreparedTx(ctx, tx, prepared)
+	}, func() { publication.publishLocked(s) })
 }
 
 func confirmationTarget(ctx context.Context, tx *sql.Tx, c CallConfirmation) (out DispatchEvidence, err error) {

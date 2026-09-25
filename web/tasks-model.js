@@ -1,4 +1,5 @@
 import { recoverCommand } from './recovery-store.js';
+import { openRunLogStream } from './run-log-stream.js';
 // Draft validation is an input aid; Flow remains the Graph and authority validator.
 export function parseDraft(raw, project) {
   const c = JSON.parse(raw);
@@ -23,7 +24,7 @@ export function parseDraft(raw, project) {
 }
 
 export function createAPI(bearer, transport = fetch) {
-  return async (route, payload) => {
+  const api = async (route, payload) => {
     if (!['/api/development/delegation/targets', '/api/development/delegation/preview', '/api/development/delegation/query', '/api/development/delegation/revoke', '/api/authoring/templates', '/api/authoring/preview', '/api/authoring/publish', '/api/development/integration/query', '/api/development/query', '/api/development/gates', '/api/development/permissions', '/api/development/permission/preview', '/api/development/permission/approve', '/api/studio/profile/revoke', '/api/development/wake', '/api/studio/rotation', '/api/studio/rotation/query', '/api/resources/query', '/api/studio/accounts/query', '/api/studio/accounts/observe', '/api/studio/accounts/command', '/api/studio/accounts/login/begin', '/api/studio/accounts/login/status', '/api/studio/accounts/login/cancel', '/api/crew/current', '/api/crew/query', '/api/crew/publish', '/api/studio/role/validate', '/api/studio/role/accounts', '/api/settings/query', '/api/flow/policy', '/api/flow/policy/query', '/api/studio/profiles/query', '/api/studio/profile/query', '/api/flow/tasks/query', '/api/flow/publish', '/api/flow/runtime/query', '/api/flow/scope/query', '/api/flow/scope/progress', '/api/flow/control', '/api/flow/control/query', '/api/execution/query', '/api/execution/control/preview', '/api/execution/control/start', '/api/execution/control/stop', '/api/execution/control/query', '/api/run/query', '/api/run/agent/query', '/api/run/log/query', '/api/run/logs/query', '/api/run/checkpoints/query', '/api/run/messages/submit', '/api/run/messages/query'].includes(route)) throw new Error('지원하지 않는 API입니다.');
     const response = await transport(route, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
@@ -33,11 +34,14 @@ export function createAPI(bearer, transport = fetch) {
       // Never echo raw server/provider text. 5xx/transport failures may follow a
       // committed mutation, so only an exact replay may resolve their outcome.
       let code = `HTTP ${response.status} · ${response.status === 401 ? '인증이 만료되었습니다. 프로젝트 연결에서 인증을 갱신하세요.' : response.status === 403 ? '편집 권한이 없습니다. 프로젝트 관리자에게 권한을 요청하세요.' : '요청을 처리하지 못했습니다. 연결을 확인하고 다시 시도하세요.'}`;
-      try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) code += ` · ${body.Error}`; } catch { /* Non-JSON authority response. */ }
-      throw Object.assign(new Error(code), { status: response.status, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
+      let ownerCode = '';
+      try { const body = await response.json(); if (/^[a-z_]{1,80}$/.test(body.Error)) { ownerCode = body.Error; code += ` · ${ownerCode}`; } } catch { /* Non-JSON authority response. */ }
+      throw Object.assign(new Error(code), { status: response.status, code: ownerCode, definitive: response.status >= 400 && response.status < 500 && response.status !== 408 });
     }
     return response.json();
   };
+  api.openRunLogStream = (payload, options = {}) => openRunLogStream(bearer, payload, { ...options, transport });
+  return api;
 }
 
 export class TaskController {

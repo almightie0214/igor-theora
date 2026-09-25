@@ -108,3 +108,17 @@ func (s *Store) loopTransaction(ctx context.Context, apply func(*sql.Tx) error) 
 	}
 	return fence.guard(ctx, *fence.claim, func() error { return s.transaction(ctx, apply) })
 }
+
+func (s *Store) loopTransactionAfterCommit(ctx context.Context, apply func(*sql.Tx) error, afterCommit func()) error {
+	fence, ok := ctx.Value(loopExecutionKey{}).(loopExecutionContext)
+	if !ok {
+		return s.transactionAfterCommit(ctx, apply, afterCommit)
+	}
+	if fence.guard == nil {
+		if err := fence.validate(ctx); err != nil {
+			return err
+		}
+		return s.transactionAfterCommit(ctx, apply, afterCommit)
+	}
+	return fence.guard(ctx, *fence.claim, func() error { return s.transactionAfterCommit(ctx, apply, afterCommit) })
+}

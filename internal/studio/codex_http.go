@@ -35,7 +35,7 @@ func newCodexHTTPTransport() *codexHTTPTransport {
 	}
 }
 
-func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, body []byte, access, workspace string) (out CodexDecodedInvocation, status int, err error) {
+func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, body []byte, access, workspace string, sink RunLogPublicSink) (out CodexDecodedInvocation, status int, err error) {
 	if access == "" || workspace == "" || strings.ContainsAny(access+workspace, "\r\n") {
 		return out, 0, ErrUnavailable
 	}
@@ -66,13 +66,24 @@ func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, b
 		out.HTTPError = readCodexHTTPError(ctx, response.Body)
 		return out, status, errors.New("Codex HTTP status did not prove remote completion")
 	}
-	out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle)
+	if sink == nil {
+		out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, nil)
+		return
+	}
+	batcher := newRunLogBatcher(sink, cancel)
+	out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, batcher.Add)
+	err = joinRunLogBatchError(err, batcher.Close())
 	return
 }
 
 // readCodexStream owns a single reader and joins its watchdog before returning.
 // Activity only resets the I/O idle deadline, never Flow's progress lease.
-func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.ReadCloser, r InvocationRequest, idle time.Duration) (CodexDecodedInvocation, error) {
+func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.ReadCloser, r InvocationRequest, idle time.Duration, sink RunLogPublicSink) (CodexDecodedInvocation, error) {
+	var parser CodexSSEParser
+	if err := parser.Start(r, sink); err != nil {
+		_ = body.Close()
+		return parser.diagnose(CodexDecodedInvocation{}, "request_validation", err, false)
+	}
 	activity := make(chan struct{}, 1)
 	done, joined := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -102,13 +113,12 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 		}
 	}()
 	defer func() { close(done); <-joined }()
-	var parser CodexSSEParser
 	buffer := make([]byte, 32<<10)
 	for {
 		n, err := body.Read(buffer)
 		if n > 0 {
 			if e := parser.Feed(buffer[:n]); e != nil {
-				return parser.diagnose(CodexDecodedInvocation{}, "frame_parse", e, err == io.EOF)
+				return codexFeedFailure(body, &parser, e, err == io.EOF)
 			}
 			select {
 			case activity <- struct{}{}:
@@ -116,7 +126,7 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 			}
 		}
 		if err == io.EOF {
-			return parser.Finish(r)
+			return parser.Finish()
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -126,4 +136,13 @@ func readCodexStream(ctx context.Context, cancel context.CancelFunc, body io.Rea
 			return out, errors.New("Codex stream interrupted; remote effect unknown")
 		}
 	}
+}
+
+func codexFeedFailure(body io.Closer, parser *CodexSSEParser, err error, eof bool) (CodexDecodedInvocation, error) {
+	_ = body.Close()
+	out, _ := parser.diagnose(CodexDecodedInvocation{}, "decode", err, eof)
+	if parser.failure != nil && parser.failure.Phase == "public_observation" {
+		return out, errors.New("Codex stream interrupted; remote effect unknown")
+	}
+	return out, err
 }

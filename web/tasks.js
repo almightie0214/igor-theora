@@ -76,7 +76,9 @@ export function mountTasks(shell) {
   });
   // Page-session state survives graph.replace() and detail remounts. The API
   // closure follows same-Project authentication renewal without changing commands.
-  const graph = taskGraphView(shell, root, (route, body) => api(route, body), (host, target) => scope.mount(host, target));
+  const observe = (route, body) => api(route, body);
+  observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
+  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target));
   async function refreshWorkspace() {
     if (!model) return 'disconnected';
     const previous = model.snapshot;

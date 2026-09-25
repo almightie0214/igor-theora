@@ -54,12 +54,14 @@ type localRoute struct {
 // bearer must be delivered over a trusted host channel, never URL/log/storage.
 // All routes use POST JSON, including read-only queries, to require exact Origin.
 type LocalAPI struct {
-	mu      sync.RWMutex
-	closed  bool
-	session *OperatorCommands
-	config  LocalAPIConfig
-	routes  map[string]localRoute
-	changed func()
+	mu       sync.RWMutex
+	closed   bool
+	session  *OperatorCommands
+	config   LocalAPIConfig
+	routes   map[string]localRoute
+	streams  map[*localRunLogStream]struct{}
+	streamRT *bridgeRuntime
+	changed  func()
 }
 
 func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI, string, error) {
@@ -81,7 +83,7 @@ func (rt *bridgeRuntime) newLocalAPI(c LocalAPIConfig, origin string) (*LocalAPI
 	if err != nil {
 		return nil, "", err
 	}
-	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute)}
+	h := &LocalAPI{session: session, config: c, routes: make(map[string]localRoute), streams: make(map[*localRunLogStream]struct{})}
 	h.flowRoutes(rt.root.flow)
 	h.studioRoutes(rt.agents.store)
 	h.accountRoutes(rt.agents.store)
@@ -110,11 +112,28 @@ func localOwnerIdentity(value string) bool {
 	return value != "" && len(value) <= 256 && utf8.ValidString(value) && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
 }
 
-// Close revokes the session and joins in-flight commands before owner shutdown.
-func (h *LocalAPI) Close() {
+// BeginClose stops admission and joins long-lived streams without holding the
+// admission lock. The server calls it before http.Server.Shutdown.
+func (h *LocalAPI) BeginClose() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.closed = true
+	streams := make([]*localRunLogStream, 0, len(h.streams))
+	for stream := range h.streams {
+		streams = append(streams, stream)
+	}
+	h.mu.Unlock()
+	for _, stream := range streams {
+		stream.signalClose()
+		stream.cancel()
+	}
+	for _, stream := range streams {
+		<-stream.done
+	}
+}
+
+// Close revokes the session after streams and ordinary commands have joined.
+func (h *LocalAPI) Close() {
+	h.BeginClose()
 	h.session.Close()
 }
 
@@ -126,6 +145,9 @@ func (h *LocalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.allowLocalRequest(w, r) {
+		return
+	}
+	if h.serveRunLogStream(w, r) {
 		return
 	}
 	h.mu.RLock()

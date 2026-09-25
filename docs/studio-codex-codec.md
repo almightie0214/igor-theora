@@ -1,9 +1,8 @@
 # Current Codex codec
 
 Studio accepts provider `openai`, protocol `codex-oauth` and common format
-`studio-invocation`. There is one encoder/decoder contract. Retired protocol IDs
-are rejected even by a local transport fixture; no old encoder, decoder or
-request-byte compatibility path exists. Model/catalog IDs remain external facts.
+`studio-invocation`. There is one encoder/decoder contract. Model/catalog IDs
+remain external facts.
 
 `EncodeCodexInvocation` is pure encoding. Crew fixes the observed model, effort,
 tier and Tool authority. Studio computes context headroom from the observed window. Studio authorizes those values,
@@ -12,8 +11,10 @@ Native function names always map canonical names such as `workspace.read` to
 `workspace_read`. Collisions, missing/foreign mappings and changed public history
 fail before Tool execution or subsequent HTTP.
 
-The SSE parser accepts arbitrary fragments and bounded metadata. Its limits are
-4 MiB per stream, 256 KiB per frame and 8192 events. It validates response identity,
+The SSE parser accepts arbitrary byte and UTF-8 splits, emits each complete frame
+to one `codexDecodeState`, and does not retain a raw frame array. Its limits are
+4 MiB per stream, 256 KiB per frame and 8192 events. Initialization validates the
+request once; complete-frame apply validates response identity,
 sequential item add/delta/done order, text/argument mirrors and native identities.
 Named metadata and reasoning-summary events are auxiliary; they do not authorize
 Tools, extend a finished stream or supply terminal evidence. Unknown semantic
@@ -26,6 +27,28 @@ Message roles at item add, item done and duplicate completed output may be omitt
 or null (unreported), or explicitly `assistant`. Any other explicit role, including
 an empty string, is rejected rather than normalized into common assistant content.
 Role presence need not match across boundaries; each reported role must be valid.
+
+Each successfully applied complete frame is then passed through Studio's
+deny-by-default public projection. Its DTO contains only constituent/invocation
+identity, sequence, stable target (`dispatch`, `item`, `call`, `record`), kind and
+the kind-specific `text`, `name` or `status` field. Raw wire, request/history
+instructions, credentials, private continuation, reasoning, token-assessment body,
+Tool arguments/output/error, diagnostics and unrecognized structured fields are
+never copied. Role-output text is byte-bounded and withheld until a validated native
+Tool call makes the turn public; a no-call role turn journals no raw text.
+
+The first public observation and every item/terminal/error boundary flush
+immediately. Consecutive text deltas use the current benchmarkable batching defaults
+of 50 ms and 32 KiB; measured timing or throughput is a baseline, not a merge
+threshold. The 1 MiB observation-row cap and configured subscriber byte limit are
+safety caps against unbounded retention. Studio stores the ordered batch and its
+evidence atomically, then enqueues it to bounded subscribers after commit and before
+releasing the Store writer. A subscriber overflow affects only that subscriber and
+requires durable catch-up. Apply, mirror,
+EOF, cancel or persistence failure preserves an already committed public prefix but
+does not create canonical response evidence, authorize a Tool, or prove completion.
+Only EOF finalization assembles the canonical invocation and validates native call
+mappings.
 
 ## Terminal presence and duplicate output
 
@@ -53,8 +76,7 @@ Missing meter dimensions remain unknown. The [private continuation contract](stu
 defines source ownership and replay; [error evidence](studio-codex-error-evidence.md)
 defines bounded transport diagnostics.
 
-Current regressions cover fragmentation/corruption, compact terminals, the full
+Focused regressions cover fragmentation/corruption, compact terminals, the full
 status-presence matrix, public contradictions, exact private bytes, native names,
-context growth and successful two-turn actor/Bridge execution. Synthetic tests
-are not a live provider result. No raw failed live frame was available to prove
-which terminal predicate failed under the superseded implementation.
+context growth, public projection and pre-EOF publication. Synthetic tests are not
+a live provider result.

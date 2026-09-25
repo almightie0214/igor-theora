@@ -26,7 +26,7 @@ func TestCodexHTTPErrorDiagnosticRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, status, err := transport.execute(context.Background(), r, w.Body, "secret-token", "private-identity")
+	out, status, err := transport.execute(context.Background(), r, w.Body, "secret-token", "private-identity", nil)
 	if err == nil || status != 400 {
 		t.Fatal("non-200 accepted", status, err)
 	}

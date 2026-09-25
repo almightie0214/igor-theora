@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func openJournal(t *testing.T, path string) (*sql.DB, *Store) {
+func openJournal(t testing.TB, path string) (*sql.DB, *Store) {
 	t.Helper()
 	p := filepath.ToSlash(path)
 	if v := filepath.VolumeName(path); len(v) == 2 && v[1] == ':' {

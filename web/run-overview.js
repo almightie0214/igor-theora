@@ -1,40 +1,181 @@
-// Read-only aggregation keeps each Studio cursor and request bound to its Run.
-import { loadLogBatch } from './run-log-batch.js';
+import { validateRunLogBatch, validRunLogPosition } from './run-log-stream.js';
 import { userStage } from './task-graph-model.js';
+
+const targetKey = batch => JSON.stringify([batch.Run, batch.Dispatch, batch.Target, batch.TargetID]);
+const dispatchKey = batch => JSON.stringify([batch.Run, batch.Dispatch]);
+
 export class RunOverview {
   constructor(owner) {
     this.owner = owner;
-    this.pages = new Map();
-    this.logs = new Map();
+    this.targets = new Map();
+    this.byDispatch = new Map();
+    this.runs = new Map();
+    this.generation = 0;
+    this.connection = 'idle';
+    this.loading = false;
+    this.verifiedEmpty = false;
+    this.notice = '';
+    this.announcement = 0;
+    this.announced = new Set();
+    this.order = 0;
   }
-  get timeline() {
-    const runs = new Map(this.owner.runs.map(run => [run.Run, run]));
-    const pages = [...this.pages.values()].filter(page => {
-      const run = runs.get(page.Manifest.NodeRun);
-      return Boolean(run);
-    });
-    const events = pages.flatMap(page => {
-      const run = runs.get(page.Manifest.NodeRun), stage = userStage(run.Stage);
-      return page.Events.map(event => ({ ...event, Executor: page.Executor, Stage: stage.key, StageLabel: stage.label,
-        Round: run.Round }));
-    });
-    events.sort((a, b) => (a.RecordedAt || '').localeCompare(b.RecordedAt || '') || a.Sequence - b.Sequence || a.Run.localeCompare(b.Run));
-    return { Events: events, More: pages.some(page => page.More) };
+  get dispatches() { return [...this.byDispatch.values()].sort((a, b) => a.sortSequence === b.sortSequence ? a.order - b.order : a.sortSequence < b.sortSequence ? -1 : 1); }
+  dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.connection = 'closed'; }
+  announce(message, key = `${this.generation}:${message}`) {
+    if (!message || key !== null && this.announced.has(key)) return;
+    if (key !== null) this.announced.add(key);
+    this.notice = message; this.announcement++;
   }
-  async moreEvents() {
-    const owner = this.owner, generation = owner.generation;
-    if (this.loading || owner.loading || !owner.projection || Date.now() - (this.loadedAt || 0) < 800) return;
-    this.loading = true; this.error = '';
+  changed(frame = false) {
+    if (!frame || typeof requestAnimationFrame !== 'function') { this.owner.changed(); return; }
+    if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.owner.changed(); });
+  }
+  reset() {
+    this.targets.clear(); this.byDispatch.clear(); this.runs.clear();
+    this.cursor = ''; this.scope = ''; this.order = 0; this.verifiedEmpty = false;
+  }
+  adopt(snapshot) {
+    this.targets = snapshot.targets; this.byDispatch = snapshot.byDispatch; this.runs = snapshot.runs;
+    this.cursor = snapshot.cursor; this.scope = snapshot.scope; this.order = snapshot.order; this.verifiedEmpty = snapshot.verifiedEmpty;
+  }
+  async load(fingerprint, replace = false, retryScope = true) {
+    const generation = ++this.generation;
+    this.abort?.abort(); clearTimeout(this.retry); this.abort = new AbortController();
+    const snapshot = replace ? new RunOverview(this.owner) : this;
+    this.fingerprint = fingerprint; this.loading = true; this.retryable = false; this.error = ''; this.connection = 'loading';
+    this.announce('작업 로그를 불러오는 중입니다.'); this.changed();
+    let query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task };
     try {
-      if (owner.projection?.Studio?.Status !== 'ok') throw Error('에이전트 기록 조회 실패');
-      const agents = (owner.projection.Studio.Data.Runs || []).filter(agent =>
-        agent.Goal === owner.goal && agent.Task === owner.task && owner.runs.some(run => run.Run === agent.NodeRun && run.Node === agent.Node));
-      await loadLogBatch(owner, agents, this.pages, this.logs, () => generation === owner.generation, () => owner.changed());
-      if (generation === owner.generation) this.loadedAt = Date.now();
-    } catch (error) { if (generation === owner.generation) this.error = error.message; }
-    finally {
-      this.loading = false;
-      if (generation === owner.generation) { owner.error = this.error; owner.changed(); }
+      for (;;) {
+        const result = await this.owner.api('/api/run/logs/query', query);
+        if (generation !== this.generation) return;
+        if (typeof result.Scope !== 'string' || !result.Scope || !validRunLogPosition(result.CoveredThrough) || !Array.isArray(result.Pages) || !Array.isArray(result.Replay?.Batches) || (snapshot.scope && result.Scope !== snapshot.scope)) throw Error('로그 snapshot scope 불일치');
+        snapshot.scope = result.Scope;
+        for (const page of result.Pages || []) snapshot.applyPage(page, false);
+        for (const batch of result.Replay?.Batches || []) snapshot.applyBatch(batch, false);
+        if (result.Snapshot) {
+          query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task, Scope: snapshot.scope, Snapshot: result.Snapshot };
+          continue;
+        }
+        if (!validRunLogPosition(result.ReadyThrough)) throw Error('로그 snapshot 완료 cursor 누락');
+        snapshot.cursor = result.ReadyThrough; break;
+      }
+      if (replace) this.adopt(snapshot);
+      this.loading = false; this.connection = 'connecting'; this.verifiedEmpty = false;
+      this.announce('작업 로그 실시간 연결 중입니다.'); this.changed();
+      void this.connect(generation);
+    } catch (error) {
+      if (generation !== this.generation) return;
+      if (error.code === 'run_log_scope_changed' && retryScope) {
+        this.loading = false;
+        return this.load(fingerprint, true, false);
+      }
+      this.loading = false; this.retryable = true; this.error = error.message; this.connection = 'error';
+      this.announce('작업 로그를 불러오지 못했습니다. 다시 시도하세요.'); this.changed();
     }
+  }
+  applyPage(page, notify = true) {
+    const manifest = page?.Manifest;
+    if (!manifest?.ID || manifest.Goal !== this.owner.goal || manifest.Task !== this.owner.task || !Array.isArray(page.Batches)) throw Error('로그 page identity 불일치');
+    this.runs.set(manifest.ID, { manifest, executor: page.Executor || '에이전트' });
+    for (const batch of page.Batches) this.applyBatch(batch, notify);
+  }
+  applyBatch(batch, notify = true) {
+    validateRunLogBatch(batch);
+    const sequence = BigInt(batch.Sequence), key = targetKey(batch);
+    let target = this.targets.get(key);
+    if (target && sequence < target.sequence) return false;
+    const dispatch = this.dispatch(batch);
+    if (!target) {
+      target = { type: batch.Target, id: batch.TargetID, sequence: -1n, constituents: new Set() };
+      this.targets.set(key, target);
+      if (batch.Target === 'dispatch') dispatch.target = target;
+      else dispatch[`${batch.Target}s`].push(target);
+    }
+    let changed = false;
+    for (const observation of batch.Observations) {
+      if (target.constituents.has(observation.constituent)) continue;
+      target.constituents.add(observation.constituent);
+      changed = this.applyObservation(dispatch, target, observation) || changed;
+    }
+    target.sequence = sequence > target.sequence ? sequence : target.sequence;
+    if (sequence > 0n && (dispatch.sortSequence === 0n || sequence < dispatch.sortSequence)) dispatch.sortSequence = sequence;
+    if (changed && notify) this.changed(true);
+    return changed;
+  }
+  dispatch(batch) {
+    const key = dispatchKey(batch);
+    let dispatch = this.byDispatch.get(key);
+    if (dispatch) return dispatch;
+    const source = this.runs.get(batch.Run), nodeRun = source?.manifest.NodeRun;
+    const run = this.owner.runs.find(item => item.Run === nodeRun), stage = userStage(run?.Stage);
+    dispatch = { key, Run: batch.Run, Dispatch: batch.Dispatch, executor: source?.executor || '에이전트', stage: stage.key, stageLabel: stage.label,
+      round: run?.Round, order: ++this.order, sortSequence: 0n, items: [], calls: [], records: [] };
+    this.byDispatch.set(key, dispatch);
+    return dispatch;
+  }
+  applyObservation(dispatch, target, observation) {
+    switch (target.type) {
+    case 'item':
+      target.text ||= '';
+      if (observation.kind === 'text_append') { if (target.complete) return false; target.text += observation.text || ''; return true; }
+      if (observation.kind === 'submission') {
+        target.text = observation.text || ''; target.status = observation.status || ''; target.complete = true; target.interrupted = false;
+        this.announce('Role 제출을 완료했습니다.', null); return true;
+      }
+      if (observation.kind === 'item_complete') {
+        if (!target.complete) { target.complete = true; target.interrupted = false; this.announce('응답 수신을 완료했습니다.', null); return true; }
+        return false;
+      }
+      target.kind = observation.kind; target.status = observation.status || target.status; return true;
+    case 'call':
+      target.name = observation.name || target.name || 'tool';
+      target.status = observation.kind === 'call' ? target.status || 'pending' : observation.status || target.status;
+      return true;
+    case 'record':
+      target.kind = observation.kind; target.name = observation.name || ''; target.status = observation.status || '';
+      return true;
+    case 'dispatch': {
+      const status = observation.status || target.status || 'recorded';
+      target.kind = observation.kind; target.status = status;
+      if (['interrupted', 'failed', 'cancelled'].includes(status)) {
+        let interrupted = false;
+        for (const item of dispatch.items) if (!item.complete && item.text && !item.interrupted) { item.interrupted = true; item.markdown = false; interrupted = true; }
+        if (interrupted) this.announce('응답 수신이 중단되었습니다. 표시된 내용은 미완성입니다.', null);
+      }
+      return true;
+    }
+    default: return false;
+    }
+  }
+  async connect(generation) {
+    if (generation !== this.generation || !this.owner.api.openRunLogStream) return;
+    const payload = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task, Scope: this.scope,
+      ...(this.cursor.includes('.') ? { Cursor: this.cursor } : { After: this.cursor }) };
+    let result;
+    try {
+      result = await this.owner.api.openRunLogStream(payload, { signal: this.abort.signal, initialCursor: this.cursor, onEvent: event => this.onStreamEvent(generation, event) });
+    } catch {
+      result = { state: this.abort.signal.aborted ? 'closed' : 'reconnecting', cursor: this.cursor };
+    }
+    if (generation !== this.generation) return;
+    if (result.cursor) this.cursor = result.cursor;
+    if (result.state === 'auth_required') {
+      this.connection = 'auth_required'; this.announce('인증이 만료되었습니다. 새로 신뢰할 수 있는 LocalAPI 화면을 여세요.'); this.changed(); return;
+    }
+    if (result.state === 'scope_reset') { this.announce('작업 범위가 바뀌어 로그를 다시 불러옵니다.'); return this.load(this.fingerprint, true); }
+    if (result.state === 'closed') { this.connection = 'closed'; this.announce('실시간 로그 연결이 종료되었습니다.'); this.changed(); return; }
+    this.connection = 'reconnecting'; this.announce('실시간 로그 연결이 끊겨 다시 연결합니다. 표시된 기록은 유지됩니다.'); this.changed();
+    this.retry = setTimeout(() => this.connect(generation), 500);
+  }
+  onStreamEvent(generation, event) {
+    if (generation !== this.generation) return;
+    if (event.type === 'batch') { this.cursor = event.data.Cursor; this.applyBatch(event.data.Batch); }
+    else if (event.type === 'ready') {
+      this.cursor = event.data.Cursor; this.connection = 'live'; this.verifiedEmpty = this.byDispatch.size === 0;
+      this.announce(this.verifiedEmpty ? '확인된 작업 로그가 없습니다.' : '실시간 작업 로그에 연결되었습니다.'); this.changed();
+    } else if (event.type === 'scope_reset') this.connection = 'scope_reset';
+    else if (event.type === 'catch_up_required') this.connection = 'reconnecting';
+    else if (event.type === 'server_closing') this.connection = 'closed';
   }
 }

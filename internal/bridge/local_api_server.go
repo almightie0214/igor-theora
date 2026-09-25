@@ -129,6 +129,7 @@ func (s *LocalAPIServer) shutdown() {
 		if s.development != nil {
 			s.development.cancel()
 		}
+		s.handler.BeginClose()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		shutdownErr := s.server.Shutdown(ctx)

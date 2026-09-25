@@ -16,7 +16,7 @@ func TestCodexStreamFailureRetainsSafeStage(t *testing.T) {
 	raw := "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"status\":\"in_progress\"}}\n\n" + "data: {\"type\":\"secret-event-name\",\"text\":\"private-reasoning-sentinel\"}\n\n"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(raw)), codecRequest(), time.Second)
+	out, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(raw)), codecRequest(), time.Second, nil)
 	if err == nil {
 		t.Fatal("unknown event accepted")
 	}
@@ -67,15 +67,15 @@ func TestCodexStreamDiagnosticStageAndFingerprint(t *testing.T) {
 func TestCodexStreamDiagnosticTransportAndCapture(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	body := io.NopCloser(io.MultiReader(strings.NewReader("data: {}\n\n"), iotest.ErrReader(errors.New("private-transport-sentinel"))))
-	out, err := readCodexStream(ctx, cancel, body, codecRequest(), time.Second)
+	body := io.NopCloser(io.MultiReader(strings.NewReader(`data: {"type":"response.created","response":{"id":"r","status":"in_progress"}}`+"\n\n"), iotest.ErrReader(errors.New("private-transport-sentinel"))))
+	out, err := readCodexStream(ctx, cancel, body, codecRequest(), time.Second, nil)
 	if err == nil || out.StreamFailure == nil || out.StreamFailure.Phase != "transport_read" || out.StreamFailure.EOF {
 		t.Fatal("transport diagnostic", err)
 	}
 	if strings.Contains(err.Error(), "private-transport-sentinel") {
 		t.Fatal("raw transport error leaked")
 	}
-	valid, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(codecStream())), codecRequest(), time.Second)
+	valid, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(codecStream())), codecRequest(), time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestCodexStreamDiagnosticBoundAndCancellation(t *testing.T) {
 	reader, writer := io.Pipe()
 	defer writer.Close()
 	cancel()
-	out, err = readCodexStream(ctx, cancel, reader, codecRequest(), time.Second)
+	out, err = readCodexStream(ctx, cancel, reader, codecRequest(), time.Second, nil)
 	if err == nil || out.StreamFailure == nil || out.StreamFailure.Category != "cancelled" || out.StreamFailure.EOF {
 		t.Fatal("cancel/join diagnostic", err)
 	}
@@ -139,7 +139,7 @@ func TestCodexFramingErrorPreservesSimultaneousEOF(t *testing.T) {
 	raw := []byte("data: {invalid\n\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out, err := readCodexStream(ctx, cancel, io.NopCloser(&dataAndEOFReader{data: raw}), codecRequest(), time.Second)
+	out, err := readCodexStream(ctx, cancel, io.NopCloser(&dataAndEOFReader{data: raw}), codecRequest(), time.Second, nil)
 	if err == nil || out.StreamFailure == nil {
 		t.Fatal("expected framing failure")
 	}

@@ -26,7 +26,11 @@ export async function testRunBrowser(evaluate, command) {
       if (route === '/api/flow/runtime/query') return { Snapshot: { Bundle: bundle }, Frontier: { Nodes: {} }, Nodes: {} };
 	  if (route === '/api/execution/query') { if (detailExecutionFails) throw Error('offline fixture'); const executionBundle=structuredClone(bundle);executionBundle.Tasks[0].Graph.Revision.Revision=detailExecutionRevision; return { Cursor: { Project: 'p', Goal: 'g' }, Flow: { Status: 'ok', Data: { Runs: runs.map(r => ({...r,Operations:window.detailOperations === false ? [] : [operation(r.Run)]})), Runtime: { Snapshot: { Bundle: executionBundle }, Nodes: { review: { LatestRun: 'new' } } } } }, Studio: { Status: 'ok', Data: { Runs: runs.map(r => ({ ID: 'agent-'+r.Run, NodeRun: r.Run, Goal: 'g', Task: 't', Node: 'review', Lane: { ID: 'lane-'+r.Run } })) } }, Briefings: [{Task:'t',Round:3,AttemptReference:'',AttemptState:'',NodeRetry:0,State:'parked',Interruptions:[{Cause:'input_required',Title:'입력 확인 필요',Owner:'flow_owner',NextAction:'confirm_input'}]},{Task:'t',Run:'new',AgentRun:'agent-new',Round:3,AttemptReference:'workflow-attempt:b2b2',AttemptState:'current',NodeRetry:1,State:'parked',Work:{Goal:'Run history fixture',Task:'Review task',Stage:'review',Completion:['reviewed'],Inputs:[]},Progress:{ModelClaims:['review finished'],Verified:[],Remaining:['confirm evidence']},Workspace:{State:'observed_non_atomic',Allocation:'allocation:abc',BaseCommit:'a'.repeat(40),HeadCommit:'b'.repeat(40),Dirty:true},Budget:{InputTokens:10,OutputTokens:2,ReasoningTokens:null,CostMicros:null,UnknownUsage:1,Input:{Unknown:true},Output:{Unknown:false}},Interruptions:[{Cause:'effect_unknown',Title:'실행 효과 확인 필요',Detail:'정확한 receipt를 확인하세요.',Impact:'repository',Owner:'studio_effect_owner',NextAction:'confirm_exact_effect_receipt',Wake:{Condition:'exact receipt arrives'},Reported:{Reason:'worker report',NextAction:'inspect'}}],Recovery:{Status:'ok',Linked:true,Total:1,Runs:[{Identity:'investigation/original',Source:'original',AnalysisNode:'analysis-node',State:'investigating',DecisionState:'applied',DecisionAction:'user_decision',DecisionReason:'승인된 근거가 부족합니다.'}]},Sources:[{Owner:'flow',Status:'ok',ObservedAt:'2026-09-16T00:00:00Z',Revision:[1,2,3]},{Owner:'crew',Status:'query_failed',ObservedAt:'2026-09-16T00:00:01Z',Revision:[4,5,6],Stale:true,Retryable:true}],Revalidation:{ExecutionAuthority:false}}] }; }
       if (route === '/api/run/query') return { Project: 'p', Goal: 'g', Run: runs.find(r => r.Run === q.Run), Stage: 'review', Round: 3, Artifacts: [{ Binding: { ID: 'findings-'+q.Run, Type: 'flow.development.review_result', ProducerRun: q.Run }, Evidence: { Verdict: 'changes_requested', Findings: [{ Severity: 'P1', Summary: '<img src=x onerror=alert(1)>', Path: 'web/example.js', StartLine: 2, EndLine: 3, Detail: 'Fix the missing result' }], Commit: 'M-'+q.Run } }] };
-      if (route === '/api/run/logs/query') return {Pages:q.Sources.map(source=>({Manifest:{ID:source.Agent,NodeRun:source.Run,Goal:'g',Task:'t',Node:'review'},Executor:'reviewer',Next:1,More:false,Refreshed:source.Refresh.length,Events:source.After?[]:[{Sequence:1,Run:source.Agent,Reference:'dispatch/dispatch-'+source.Run+'/response'}],Logs:[{Run:source.Agent,Dispatch:'dispatch-'+source.Run,Response:true,NoDispatch:window.detailNoDispatch||false,Result:window.detailNoDispatch?null:{invocation:source.Run},Events:[{id:'event-old',kind:'content',content:{role:'assistant',text:'<script>private HTML is text</script>'}}]}]}))};
+      if (route === '/api/run/logs/query') {
+        if (q.Task !== 't') return {Scope:'other-scope',CoveredThrough:'0',ReadyThrough:'0',Pages:[],Replay:{Batches:[],Through:'0',More:false}};
+        const pages=runs.map((run,index)=>({Manifest:{ID:'agent-'+run.Run,NodeRun:run.Run,Goal:'g',Task:'t',Node:'review'},Executor:'reviewer',Next:String(index+1),More:false,CoveredThrough:'2',Batches:[{Sequence:String(index+1),Run:'agent-'+run.Run,Dispatch:'dispatch-'+run.Run,Target:'item',TargetID:'item-'+run.Run,Constituents:['fragment-'+run.Run],Observations:[{constituent:'fragment-'+run.Run,invocation:'invocation-'+run.Run,sequence:1,target:'item',target_id:'item-'+run.Run,kind:'text_append',text:'public '+run.Run+' output'}]}]}));
+        return {Scope:'detail-scope-'+detailExecutionRevision,CoveredThrough:'2',ReadyThrough:'2',Pages:pages,Replay:{Batches:[],Through:'2',More:false}};
+      }
       if (route === '/api/run/messages/submit') {
         const receipt = { Sequence: 1, Run: q.Agent, Command: q.Command, Kind: q.Kind, Body: q.Body, State: 'rejected', Reason: 'run_closed' };
         window.messageReceipt = receipt;
@@ -40,6 +44,10 @@ export async function testRunBrowser(evaluate, command) {
     window.detailFetch = window.fetch;
     window.fetch = async (route, options) => {
       if (options.method !== 'POST' || options.headers.Authorization !== 'Bearer detail-fixture') throw Error('missing authenticated transport');
+      if (route === '/api/run/logs/stream') {
+        const query=JSON.parse(options.body), position=query.After||query.Cursor?.split('.')[0]||'0', cursor=position+'.'+'a'.repeat(43);
+        return new Response('event: ready\\ndata: '+JSON.stringify({Cursor:cursor,Through:position})+'\\n\\nevent: server_closing\\ndata: {}\\n\\n',{status:200,headers:{'Content-Type':'text/event-stream'}});
+      }
       return { ok: true, json: async () => api(route, JSON.parse(options.body)) };
     };
     document.querySelector('#task-project').value = 'p';
@@ -64,12 +72,13 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-specification] script")'), null);
   await evaluate('document.querySelector("#run-tab-1").click()');
   await wait('document.querySelectorAll("[data-panel] .readable-output").length === 2');
+  const initialBodyReads=await evaluate('detailCalls.filter(([route])=>route==="/api/run/logs/query").length');
   await evaluate('detailExecutionRevision=2;window.dispatchEvent(new Event("theora-owner-change"))');
-  await wait('document.querySelector("[data-run-status]").textContent.includes("Task 실행 Graph revision 불일치")');
-  assert.equal(await evaluate('document.querySelector("[data-panel]").hidden'),true,'mismatched Graph evidence is not shown as current');
+  await wait(`detailCalls.filter(([route])=>route==="/api/run/logs/query").length === ${initialBodyReads+1}`);
+  assert.equal(await evaluate('document.querySelector("[data-panel]").hidden'),false,'Graph fingerprint change loads one fresh scoped snapshot');
   await evaluate('detailExecutionFails=true;window.dispatchEvent(new Event("theora-owner-change"))');
   await wait('document.querySelector("[data-run-status]").textContent.includes("offline fixture")');
-  assert.equal(await evaluate('document.querySelector("[data-panel]").hidden'),true,'transient failure cannot re-expose invalid Graph evidence');
+  assert.equal(await evaluate('document.querySelector("[data-panel]").hidden'),false,'transient metadata failure preserves verified log body');
   await evaluate('detailExecutionFails=false;detailExecutionRevision=1;window.dispatchEvent(new Event("theora-owner-change"))');
   await wait('!document.querySelector("[data-panel]").hidden');
   assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), true, 'a rendered log never shares the empty notice');
@@ -80,8 +89,9 @@ export async function testRunBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-panel] script")'), null);
   assert.equal(await evaluate('document.querySelector("[data-results], [data-notes], [data-run-identity], [data-refresh-runs], .progress-log > details")'), null);
   assert.doesNotMatch(await evaluate('document.querySelector("[data-work-log]").innerText'), /모델 호출 기록|응답·출력 읽기|실행 결과·검토|에이전트에게 메모|보고 있는 기록|새 기록 확인|자동 따라가기/);
-  await evaluate('window.detailNoDispatch = true');
-  await wait('document.querySelector("[data-panel]").textContent.includes("전송 없음 확정")');
+  const quietBodyReads=await evaluate('detailCalls.filter(([route])=>route==="/api/run/logs/query").length');
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.equal(await evaluate('detailCalls.filter(([route])=>route==="/api/run/logs/query").length'),quietBodyReads,'completed Task does not poll log bodies');
   await evaluate('document.querySelector("#run-tab-1").focus()');
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
   assert.equal(await evaluate('document.activeElement.id'), 'run-tab-0');
@@ -102,9 +112,10 @@ export async function testRunBrowser(evaluate, command) {
   await evaluate('detailExecutionFails=true; detailTaskState="active"; window.dispatchEvent(new Event("theora-owner-change"))');
   await wait(`detailCalls.filter(([route])=>route==="/api/flow/tasks/query").length > ${staleReads} && document.querySelector("[data-task=t]").dataset.state === "active" && !document.querySelector("[data-current-briefing]").textContent`);
   assert.match(await evaluate('document.querySelector("[data-slot=detail] [data-task-status]").textContent'), /진행 중/);
-  assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /private HTML is text/);
+  assert.match(await evaluate('document.querySelector("[data-panel]").textContent'), /public (old|new) output/);
   await evaluate('detailExecutionFails=false');
   await evaluate('document.querySelector("[data-task=other] [data-task-detail]").click()');
-  await wait('document.querySelector("[data-run-status]")?.textContent.includes("아직 실행 기록")');
-  await evaluate('window.fetch = window.detailFetch');
+  await wait('detailCalls.some(([route,query])=>route==="/api/run/logs/query"&&query.Task==="other")');
+  assert.equal(await evaluate('document.querySelectorAll("[data-panel] .readable-output").length'),0);
+  await evaluate('document.querySelector("#app").replaceChildren(); window.fetch = window.detailFetch');
 }

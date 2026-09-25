@@ -73,50 +73,55 @@ func (s *codexDecodeState) emit(e InvocationEvent) {
 	e.ID = fmt.Sprintf("%s/event/%d", s.request.ID, e.Sequence)
 	s.out.Events = append(s.out.Events, e)
 }
-func decodeCodexFrames(r InvocationRequest, frames []json.RawMessage) (CodexDecodedInvocation, error) {
+func newCodexDecodeState(r InvocationRequest) (codexDecodeState, error) {
 	if _, _, err := CanonicalInvocationRequest(r); err != nil {
-		return failedCodexDecode("request_validation", -1, nil, err)
+		return codexDecodeState{}, err
 	}
 	if r.Scope.Provider != "openai" || !codexProtocol(r.Scope.Protocol) {
-		return failedCodexDecode("request_validation", -1, nil, ErrUnavailable)
+		return codexDecodeState{}, ErrUnavailable
 	}
-	s := codexDecodeState{request: r}
-	for index, raw := range frames {
-		if string(raw) == "[DONE]" {
-			if !s.terminal {
-				return failedCodexDecode("terminal_marker", index, raw, ErrConflict)
-			}
-			continue
+	return codexDecodeState{request: r}, nil
+}
+
+func (s *codexDecodeState) applyFrame(raw json.RawMessage) (codexEvent, string, error) {
+	if string(raw) == "[DONE]" {
+		if !s.terminal {
+			return codexEvent{}, "terminal_marker", ErrConflict
 		}
-		var e codexEvent
-		if err := decodeCodexJSON(raw, &e); err != nil {
-			return failedCodexDecode("event_json", index, raw, err)
-		}
-		if err := checkCodexJSONKeys(raw, reflect.TypeOf(e)); err != nil {
-			return failedCodexDecode("event_json", index, raw, err)
-		}
-		var envelope struct {
-			Item     json.RawMessage `json:"item"`
-			Response json.RawMessage `json:"response"`
-		}
-		if err := json.Unmarshal(raw, &envelope); err != nil {
-			return failedCodexDecode("item_json", index, raw, ErrConflict)
-		}
-		e.RawItem = envelope.Item
-		e.RawResponse = envelope.Response
-		if err := s.apply(e); err != nil {
-			return failedCodexDecode("event_apply", index, raw, err)
-		}
+		return codexEvent{}, "", nil
 	}
+	var event codexEvent
+	if err := decodeCodexJSON(raw, &event); err != nil {
+		return event, "event_json", err
+	}
+	if err := checkCodexJSONKeys(raw, reflect.TypeOf(event)); err != nil {
+		return event, "event_json", err
+	}
+	var envelope struct {
+		Item     json.RawMessage `json:"item"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return event, "item_json", ErrConflict
+	}
+	event.RawItem = envelope.Item
+	event.RawResponse = envelope.Response
+	if err := s.apply(event); err != nil {
+		return event, "event_apply", err
+	}
+	return event, "", nil
+}
+
+func (s *codexDecodeState) finalize(frameCount int) (CodexDecodedInvocation, error) {
 	if !s.terminal {
-		return failedCodexDecode("missing_terminal", len(frames), nil, ErrConflict)
+		return failedCodexDecode("missing_terminal", frameCount, nil, ErrConflict)
 	}
-	result, err := AssembleInvocation(r, s.out.Events)
+	result, err := AssembleInvocation(s.request, s.out.Events)
 	if err != nil {
-		return failedCodexDecode("assemble", len(frames), nil, err)
+		return failedCodexDecode("assemble", frameCount, nil, err)
 	}
 	s.out.Result = result
-	if err = ValidateNativeCallMappings(r, result, s.out.Mappings); err != nil {
+	if err = ValidateNativeCallMappings(s.request, result, s.out.Mappings); err != nil {
 		return s.out, nil
 	}
 	return s.out, nil

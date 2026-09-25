@@ -1,88 +1,143 @@
 import assert from 'node:assert/strict';
 import { RunDetailController } from './run-detail-model.js';
-import { loadLogBatch } from './run-log-batch.js';
 import { ownerProjectionStatus } from './projection-status.js';
 import { taskStageProgress, userStage } from './task-graph-model.js';
 
-assert.match(ownerProjectionStatus('Studio',{Status:'unavailable'}),/연결이 없습니다/);
-assert.match(ownerProjectionStatus('Studio',{Status:'not_found',Retryable:false}),/기록이 없습니다.*자동 재시도 대상이 아닙니다/);
-assert.match(ownerProjectionStatus('Studio',{Status:'query_failed',Retryable:true,Stale:true}),/실패.*다시 조회.*stale/);
+assert.match(ownerProjectionStatus('Studio', { Status: 'unavailable' }), /연결이 없습니다/);
+assert.deepEqual(userStage('development.triage'), { key: 'review', label: '검토' });
 
-const runs = [
-  {Run:'superseded',Task:'t',Node:'old',Graph:'task-graph',Revision:1,Ordinal:1,Stage:'review',Round:1,AttemptReference:'workflow-attempt:old',AttemptState:'historical'},
-  {Run:'input',Task:'t',Node:'input',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'input',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
-  {Run:'impl',Task:'t',Node:'impl',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'implement',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
-  {Run:'review-one',Task:'t',Node:'review-one',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'review',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
-  {Run:'review-retry',Task:'t',Node:'review-one',Graph:'task-graph',Revision:2,Ordinal:2,Stage:'review',Round:1,AttemptReference:'workflow-attempt:aaaa',AttemptState:'historical'},
-  {Run:'review-two',Task:'t',Node:'review-two',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'review',Round:2,AttemptReference:'workflow-attempt:bbbb',AttemptState:'current'},
-  {Run:'fix-two',Task:'t',Node:'fix-two',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'fix',Round:2,AttemptReference:'workflow-attempt:bbbb',AttemptState:'current'},
-  {Run:'publish',Task:'t',Node:'publish',Graph:'task-graph',Revision:2,Ordinal:1,Stage:'publish_integration',Round:2,AttemptReference:'workflow-attempt:bbbb',AttemptState:'current'},
-];
-const bindings = runs.map(run => ({ID:`a-${run.Run}`,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
-const taskGraph = {Revision:{ID:'task-graph',Revision:2},Nodes:[
-  {ID:'input',Key:'input'},{ID:'impl',Key:'implement'},{ID:'review-one',Key:'review'},{ID:'review-two',Key:'review'},{ID:'fix-two',Key:'fix'},{ID:'publish',Key:'publish_integration'},{ID:'opaque',Key:'custom'},
-]};
-const bundle = {Project:'p',ID:'g',Graph:{ID:'gg',Revision:1},Tasks:[{ID:'t',Graph:taskGraph}]};
-const runtime = {Snapshot:{Bundle:bundle},Frontier:{Nodes:{
-  input:{Task:'t',State:'succeeded'},impl:{Task:'t',State:'running'},'review-one':{Task:'t',State:'running'},'review-two':{Task:'t',State:'pending'},'fix-two':{Task:'t',State:'parked'},publish:{Task:'t',State:'pending'},opaque:{Task:'t',State:'succeeded'},
-}}};
-const projection = {Flow:{Status:'ok',Data:{Runtime:runtime,Runs:runs}},Studio:{Status:'ok',Data:{Runs:bindings}}};
-let requests = [], release, delay = false;
-function page(source) {
-  return {Manifest:bindings.find(binding=>binding.ID===source.Agent),Executor:'구현',Next:1,More:false,Refreshed:source.Refresh.length,
-    Events:source.After ? [] : [{Run:source.Agent,Sequence:1,Reference:'dispatch/d/response'}],
-    Logs:[{Run:source.Agent,Dispatch:'d',Response:true,Result:{content:[{text:source.Run}]}}]};
-}
-const api = async (route, q) => {
-  requests.push([route,q]);
-  if(route==='/api/execution/query') return projection;
-  assert.equal(route,'/api/run/logs/query');
-  if(delay) await new Promise(resolve=>release=resolve);
-  return {Pages:q.Sources.map(page)};
+const graph = revision => ({ Revision: { ID: 'task-graph', Revision: revision }, Nodes: [{ ID: 'impl', Key: 'implement' }] });
+const bundle = revision => ({ Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 }, Tasks: [{ ID: 't', Graph: graph(revision) }] });
+const run = revision => ({ Run: `node-${revision}`, Task: 't', Node: 'impl', Graph: 'task-graph', Revision: revision, Round: 1, Stage: 'implement' });
+const projection = revision => ({
+  Flow: { Status: 'ok', Data: { Runtime: { Snapshot: { Bundle: bundle(revision) }, Frontier: { Nodes: { impl: { Task: 't', State: 'running' } } } }, Runs: [run(revision)] } },
+  Studio: { Status: 'ok', Data: { Runs: [] } },
+});
+const observation = (constituent, kind, text = '', status = '') => ({
+  constituent, invocation: 'invocation', sequence: 1, target: 'item', target_id: 'message', kind, ...(text ? { text } : {}), ...(status ? { status } : {}),
+});
+const batch = (sequence, observations, target = 'item', targetID = 'message') => ({
+  Sequence: String(sequence), Run: 'agent-1', Dispatch: 'dispatch-1', Target: target, TargetID: targetID,
+  Constituents: observations.map(item => item.constituent), Observations: observations.map(item => ({ ...item, target, target_id: targetID })),
+});
+const page = Batches => ({
+  Manifest: { ID: 'agent-1', NodeRun: 'node-1', Goal: 'g', Task: 't', Node: 'impl' }, Executor: 'development.implement', Batches,
+  Next: '0', More: false, CoveredThrough: '2',
+});
+
+let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot;
+const api = async (route, query) => {
+  if (route === '/api/execution/query') return projection(revision);
+  assert.equal(route, '/api/run/logs/query');
+  snapshotCalls++;
+  if (heldSnapshot) return heldSnapshot;
+  if (!query.Snapshot) return {
+    Scope: `scope-${revision}`, CoveredThrough: '2', Snapshot: { Through: '2', CandidateThrough: '1', Phase: 'journal', Candidate: '0', Dispatch: '0', Target: '0', Sequence: '1' },
+    Pages: [page([batch(1, [observation('fragment-1', 'text_append', 'hello ')])])], Replay: { Batches: [], Through: '0', More: false },
+  };
+  return {
+    Scope: `scope-${revision}`, CoveredThrough: '2', ReadyThrough: '2',
+    Pages: [page([batch(2, [observation('fragment-1', 'text_append', 'MUTATED'), observation('fragment-2', 'text_append', 'world')])])],
+    Replay: { Batches: [], Through: '2', More: false },
+  };
 };
-const model = new RunDetailController('p','g','t',{ID:'gg',Revision:1},api,()=>{},taskGraph);
-await model.refresh();
-assert.deepEqual(model.runs.map(run=>run.Run),runs.slice(1).map(run=>run.Run),'only the selected Task current execution Graph remains');
-assert.equal(model.overview.timeline.Events.length,7,'all current rounds and Node retries remain');
-assert.equal(requests.length,2,'one projection and one combined body request');
-for (const page of model.overview.pages.values()) page.Events[0].RecordedAt='2026-09-24T00:00:00.000Z';
-model.overview.pages.get('a-input').Events[0].Sequence=2;
-model.overview.pages.get('a-impl').Events[0].Sequence=1;
-assert.deepEqual(model.overview.timeline.Events.filter(event=>['a-input','a-impl'].includes(event.Run)).map(event=>event.Sequence),[1,2],'equal timestamps retain global evidence order');
-assert.deepEqual([...new Set(model.overview.timeline.Events.filter(event=>event.Stage==='review').map(event=>event.Round))],[1,2]);
-assert.equal(model.overview.timeline.Events.filter(event=>event.Stage==='review'&&event.Round===1).length,2,'Node retry remains in its semantic round');
-assert.deepEqual(userStage('development.triage'),{key:'review',label:'검토'});
-assert.deepEqual(userStage('future_stage'),{key:'unknown',label:'알 수 없는 단계'});
-const compact = taskStageProgress({Bundle:bundle},'t',runtime);
-assert.deepEqual(compact.map(({stage,state})=>[stage,state]),[
-  ['implementation','running'],['verification','unknown'],['review','running'],['correction','parked'],['integration','pending'],['unknown','unknown'],
-]);
-model.overview.loadedAt=0;
-delay=true;
-const disposed=model.overview.moreEvents();
-model.dispose(); release(); await disposed;
-assert.equal(model.overview.pages.size,7);
-delay=false;
-const bad=new RunDetailController('p','g','t',{ID:'gg',Revision:2},api,()=>{},taskGraph);
-await bad.refresh(); assert.match(bad.error,/revision/); assert.equal(bad.evidenceAvailable,false);
-const unavailable=new RunDetailController('p','g','t',{ID:'gg',Revision:1},async()=>({Flow:{Status:'not_found',Retryable:false}}),()=>{},taskGraph);
-unavailable.runs = structuredClone(runs); unavailable.projection = structuredClone(projection);
-await unavailable.refresh(); assert.match(unavailable.error,/Flow 기록이 없습니다.*자동 재시도 대상이 아닙니다/); assert.equal(unavailable.evidenceAvailable,false);
+api.openRunLogStream = async (payload, options) => {
+  streamCalls++;
+  if (heldSnapshot) return { state: 'closed', cursor: `6.${'a'.repeat(43)}` };
+  assert.equal(payload.Scope, `scope-${revision}`);
+  assert.equal(payload.After, '2');
+  lateEvent = options.onEvent;
+  options.onEvent({ type: 'batch', data: { Cursor: `3.${'a'.repeat(43)}`, Batch: batch(3, [observation('fragment-2', 'text_append', 'changed'), observation('fragment-3', 'text_append', '!')]) } });
+  options.onEvent({ type: 'batch', data: { Cursor: `4.${'a'.repeat(43)}`, Batch: batch(4, [observation('complete-1', 'item_complete')]) } });
+  options.onEvent({ type: 'ready', data: { Cursor: `4.${'a'.repeat(43)}`, Through: '4' } });
+  return { state: 'closed', cursor: `4.${'a'.repeat(43)}` };
+};
 
-// Byte-sized continuations advance immediately; duplicate dispatch IDs remain per-agent.
-let batchCalls=0;
-const owner={project:'p',goal:'g',task:'t',api:async(route,q)=>{
-  batchCalls++;
-  const source=q.Sources[0], out=page(source);
-  if(batchCalls===1){out.More=true;out.Next=1;out.Refreshed=0;}
-  else {out.More=false;out.Next=2;out.Events=[];}
-  return {Pages:[out]};
-}};
-const pages=new Map(),logs=new Map();
-const batchBindings=bindings.slice(1,4);
-await loadLogBatch(owner,batchBindings,pages,logs,()=>true,()=>{});
-assert.equal(batchCalls,4);
-assert.equal(logs.size,3);
-owner.api=async()=>({Pages:[{...page({Agent:batchBindings[0].ID,Refresh:[]}),Manifest:{...batchBindings[0],Task:'foreign'}}]});
-await assert.rejects(()=>loadLogBatch(owner,[batchBindings[0]],new Map(),new Map(),()=>true,()=>{}),/identity/);
-console.log('PASS: current Graph filtering, complete rounds/retries, compact stages, chronology, continuation and identity fences');
+let changes = 0;
+const model = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, api, () => changes++, graph(1));
+await model.refresh();
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(snapshotCalls, 2, 'one resumable snapshot is paged to ready');
+assert.equal(streamCalls, 1, 'one authenticated stream follows the snapshot');
+assert.equal(model.overview.dispatches.length, 1);
+const item = model.overview.dispatches[0].items[0];
+assert.equal(item.text, 'hello world!', 'duplicate fragment identity is idempotent even when mutated');
+assert.equal(item.complete, true);
+assert.equal(model.overview.cursor, `4.${'a'.repeat(43)}`, 'sealed decimal cursor is retained exactly');
+model.overview.applyBatch(batch(2, [observation('late-old', 'text_append', ' stale')]));
+assert.equal(item.text, 'hello world!', 'older target update cannot replace live state');
+model.overview.applyBatch(batch(5, [observation('submission', 'submission', 'sanitized summary', 'completed')], 'item', 'submission'));
+const submission = model.overview.dispatches[0].items.find(value => value.id === 'submission');
+assert.equal(submission.text, 'sanitized summary'); assert.equal(submission.status, 'completed'); assert.equal(submission.complete, true);
+model.overview.applyBatch({ ...batch(5, [observation('broken-fragment', 'text_append', '**unfinished**')]), Dispatch: 'broken-dispatch', TargetID: 'broken-item', Observations: [{ ...observation('broken-fragment', 'text_append', '**unfinished**'), target_id: 'broken-item' }] });
+model.overview.applyBatch({ ...batch(6, [{ ...observation('broken-terminal', 'dispatch_update', '', 'interrupted'), target: 'dispatch', target_id: 'broken-dispatch' }], 'dispatch', 'broken-dispatch'), Dispatch: 'broken-dispatch' });
+const broken = model.overview.dispatches.find(dispatch => dispatch.Dispatch === 'broken-dispatch').items[0];
+assert.equal(broken.text, '**unfinished**');
+assert.equal(broken.interrupted, true, 'dispatch interruption keeps and marks the committed prefix incomplete');
+assert.equal(broken.complete, undefined, 'interrupted prefix never becomes final Markdown');
+
+const sameBodyReads = snapshotCalls;
+await model.refresh(true);
+assert.equal(snapshotCalls, sameBodyReads, 'metadata refresh does not poll log bodies');
+revision = 2;
+await model.refresh(true);
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(snapshotCalls, sameBodyReads + 2, 'one Graph fingerprint change starts one fresh snapshot');
+
+const beforeDispose = model.overview.dispatches.length;
+let releaseSnapshot;
+heldSnapshot = new Promise(resolve => { releaseSnapshot = resolve; });
+const replacing = model.overview.load(model.scopeFingerprint, true);
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(model.overview.dispatches.length, beforeDispose, 'scope replacement keeps verified records while loading');
+releaseSnapshot({ Scope: 'scope-replaced', CoveredThrough: '6', ReadyThrough: '6', Pages: [page([batch(6, [observation('replacement', 'text_append', 'replacement')])])], Replay: { Batches: [], Through: '6', More: false } });
+await replacing; heldSnapshot = null;
+assert.equal(model.overview.scope, 'scope-replaced'); assert.equal(model.overview.dispatches.length, 1);
+model.dispose();
+lateEvent({ type: 'batch', data: { Cursor: `5.${'a'.repeat(43)}`, Batch: batch(5, [observation('late-task-a', 'text_append', 'wrong task')]) } });
+assert.equal(model.overview.dispatches.length, beforeDispose, 'deselected Task generation ignores late stream data');
+
+let quietBodyRequests = 0, quietBodyBytes = 0;
+const quietResult = { Scope: 'quiet-scope', CoveredThrough: '1', ReadyThrough: '1', Pages: [page([batch(1, [observation('quiet', 'item_complete')])])], Replay: { Batches: [], Through: '1', More: false } };
+const quietAPI = async route => {
+  if (route === '/api/execution/query') return projection(1);
+  assert.equal(route, '/api/run/logs/query'); quietBodyRequests++; quietBodyBytes += Buffer.byteLength(JSON.stringify(quietResult)); return quietResult;
+};
+quietAPI.openRunLogStream = async () => ({ state: 'closed', cursor: `1.${'a'.repeat(43)}` });
+const quiet = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, quietAPI, () => {}, graph(1));
+await quiet.refresh(); await new Promise(resolve => setTimeout(resolve, 0));
+for (let metadataTick = 0; metadataTick < 20; metadataTick++) await quiet.refresh(true);
+assert.equal(quietBodyRequests, 1, 'twenty metadata ticks do not repeat the body request');
+quiet.dispose();
+
+const failed = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, async route => {
+  if (route === '/api/execution/query') return projection(1);
+  throw Error('snapshot unavailable');
+}, () => {}, graph(1));
+await failed.refresh();
+assert.equal(failed.overview.loading, false);
+assert.equal(failed.overview.retryable, true, 'snapshot failure exposes one retry state');
+assert.match(failed.overview.error, /snapshot unavailable/);
+failed.dispose();
+
+let scopeCalls = 0;
+const scopedAPI = async route => {
+  if (route === '/api/execution/query') return projection(1);
+  scopeCalls++;
+  if (scopeCalls === 1) return { Scope: 'scope-a', CoveredThrough: '1', Snapshot: { Through: '1' }, Pages: [], Replay: { Batches: [], Through: '0', More: false } };
+  if (scopeCalls === 2) throw Object.assign(Error('scope changed'), { code: 'run_log_scope_changed' });
+  return { Scope: 'scope-b', CoveredThrough: '2', ReadyThrough: '2', Pages: [], Replay: { Batches: [], Through: '2', More: false } };
+};
+scopedAPI.openRunLogStream = async () => ({ state: 'closed', cursor: '' });
+const scoped = new RunDetailController('p', 'g', 't', { ID: 'gg', Revision: 1 }, scopedAPI, () => {}, graph(1));
+await scoped.refresh();
+assert.equal(scopeCalls, 3, 'scope change retries one fresh snapshot');
+assert.equal(scoped.overview.scope, 'scope-b'); assert.equal(scoped.overview.error, '');
+scoped.dispose();
+
+const compact = taskStageProgress({ Bundle: bundle(1) }, 't', projection(1).Flow.Data.Runtime);
+assert.deepEqual(compact.map(({ stage, state }) => [stage, state]), [
+  ['implementation', 'running'], ['verification', 'unknown'], ['review', 'unknown'], ['correction', 'unknown'], ['integration', 'unknown'],
+]);
+assert.ok(changes > 0);
+console.log(`PASS: paged snapshot, stable-target reduction, stream cursor, generation fence; metadata_ticks=20 body_requests=${quietBodyRequests} deserialized_bytes=${quietBodyBytes}`);

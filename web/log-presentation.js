@@ -27,29 +27,21 @@ export function renderLogBody(panel, log, context = {}) {
     renderCallRecords(message, log.Records);
     return;
   }
-  const contents = log.Result?.content?.length ? log.Result.content : (log.Events || []).filter(e => e.kind === 'content' && e.content).map(e => e.content);
-  const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status, output: r.Output, error: r.Error, output_encoding: r.OutputEncoding, size: r.Size, truncated: r.Truncated, code: r.Code, next_action: r.NextAction, effect: r.Effect }]));
+  const contents = log.Result?.content || [];
+  const results = new Map((log.ToolResults || []).map(r => [r.Call, { status: r.Status }]));
   for (const c of contents) if (c.result && !results.has(c.result.call)) results.set(c.result.call, c.result);
   const calls = new Set(contents.filter(c => c.call).map(c => c.call.id));
   for (const [index, content] of contents.entries()) {
     if (content.text) {
       const name = content.role === 'user' ? '사용자' : speakerLabel(context.speaker);
       const body = submittedText(content.text, log.OutputContract);
-      panel.append(messageRow(body, { ...context, speaker: name }, '', content.role || 'assistant', content.id || `text-${index}`));
+      if (body === null) message('구조화된 보고를 안전하게 표시할 수 없습니다.', true);
+      else panel.append(messageRow(body, { ...context, speaker: name }, '', content.role || 'assistant', content.id || `text-${index}`));
     }
     if (content.call) { panel.append(toolRow(content.call, results.get(content.call.id), context, content.call.id || `call-${index}`)); }
     if (content.result && !calls.has(content.result.call)) { panel.append(toolRow({ name: '도구', arguments: {} }, content.result, context, content.result.call || `result-${index}`)); }
   }
-  const partials = new Map();
-  const complete = new Set(contents.map(c => c.id));
-  for (const event of log.Events || []) {
-    if (event.kind !== 'delta' || complete.has(event.item)) continue;
-    partials.set(event.item, (partials.get(event.item) || '') + (event.delta || ''));
-  }
-  for (const [item, partial] of partials) {
-    panel.append(messageRow(partial, context, log.Response ? '일부 응답' : '수신 중', 'assistant', item));
-  }
-  if (!contents.length && !partials.size && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
+  if (!contents.length && !log.NoDispatch) message(log.Response ? '읽기용 응답 내용이 없습니다.' : '응답 수신 중…');
   renderCallRecords(message, log.Records);
 }
 
@@ -75,8 +67,8 @@ function renderCallRecords(message, records = []) {
 
 function submittedText(value, contract) {
   if (!contracts.has(contract)) return value;
-  let result; try { result = JSON.parse(value); } catch { return value; }
-  if (result?.contract !== contract || typeof result.summary !== 'string') return value;
+  let result; try { result = JSON.parse(value); } catch { return null; }
+  if (result?.contract !== contract || typeof result.summary !== 'string') return null;
   const lines = ['**에이전트 보고**', result.summary];
   if (result.verdict) lines.push(`에이전트 판정: ${result.verdict === 'pass' ? '통과' : result.verdict === 'fail' ? '수정 필요' : result.verdict}`);
   if (result.stop) {
@@ -88,41 +80,7 @@ function submittedText(value, contract) {
   return lines.join('\n\n');
 }
 
-function target(call) {
-  const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
-  if (call.name === 'process.run') return [args.executable, ...(Array.isArray(args.args) ? args.args : [])].map(value => /\s/.test(String(value)) ? JSON.stringify(value) : String(value ?? '')).join(' ');
-  if (call.name === 'workspace.patch') return (Array.isArray(args.files) ? args.files : []).map(f => f?.path).filter(p => typeof p === 'string').join(', ');
-  return [args.path, args.source, args.tool].find(value => typeof value === 'string') || '';
-}
-
-function toolSummary(call, destination) {
-  const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
-  let label = tools[call.name]?.[0] || '도구 사용';
-  let summaryTarget = destination;
-  if (call.name === 'workspace.patch') {
-    const count = Array.isArray(args.files) ? args.files.filter(file => typeof file?.path === 'string').length : 0;
-    label = count ? `파일 ${count}개 수정` : label;
-  } else if (call.name === 'process.run') {
-    const executable = String(args.executable || '').split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
-    const commandArgs = Array.isArray(args.args) ? args.args.map(String) : [];
-    summaryTarget = '';
-    if (['rg', 'grep'].includes(executable) || executable === 'git' && commandArgs[0] === 'grep') {
-      label = '관련 코드 찾기';
-      const searchArgs = executable === 'git' ? commandArgs.slice(1) : commandArgs;
-      if (searchArgs.length > 1 && !searchArgs.at(-1).startsWith('-')) summaryTarget = searchArgs.at(-1);
-    }
-    else if (executable === 'go' && commandArgs[0] === 'test'
-      || ['npm', 'pnpm', 'yarn', 'bun'].includes(executable) && commandArgs.some(value => ['test', 'check', 'lint'].includes(value))
-      || executable === 'node' && commandArgs.some(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))) {
-      label = '검사 실행';
-      summaryTarget = executable === 'go' ? commandArgs.find(value => /^\.{1,2}[\\/]/.test(value))
-        : executable === 'node' ? commandArgs.find(value => /(^|[\\/])test[^\\/]*\.(m?js|cjs)$/.test(value))
-          : commandArgs.find(value => /^(test|check|lint)(:|$)/.test(value));
-      summaryTarget ||= '';
-    }
-  }
-  return summaryTarget ? `${label} · ${summaryTarget}` : label;
-}
+const toolSummary = call => tools[call.name]?.[0] || '도구 사용';
 
 function clock(value) {
   const time = node('time', '—', 'log-time');
@@ -159,25 +117,69 @@ function messageRow(body, context, status = '', role = 'assistant', key = 'messa
 function toolRow(call, result, context, key = 'tool') {
   const [label] = tools[call.name] || [call.name || '도구'];
   const row = node('details', undefined, 'log-entry log-tool');
-  const destination = target(call);
   const actor = speakerLabel(context.speaker);
-  row.append(header(context, actor, toolSummary(call, destination), result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
+  row.append(header(context, actor, toolSummary(call), result ? statuses[result.status] || '상태 확인 필요' : '결과 대기'));
   const body = node('div', undefined, 'log-tool-output');
-  body.append(node('div', `원본 도구 기록 · ${call.name || label}`, 'log-output-label'));
-  if (destination) body.append(node('pre', destination, 'log-code log-command'));
-  if (result) {
-    row.classList.toggle('log-error', result.status !== 'succeeded');
-    if (result.code) body.append(node('p', result.code));
-    if (result.error) body.append(node('p', result.error));
-    if (result.next_action && nextActions[result.next_action]) body.append(node('p', nextActions[result.next_action]));
-    if (result.effect === 'none') body.append(node('p', '실행 효과 없음'));
-    if (result.output_encoding === 'base64') body.append(node('p', `바이너리 출력 · ${result.size ?? 0}바이트`));
-    else if (result.output) body.append(node('pre', result.output, 'log-code'));
-    else if (!result.error) body.append(node('p', '출력 없음'));
-    if (result.truncated) body.append(node('p', '일부 출력 · 원본의 앞부분만 표시됩니다.'));
-  } else body.append(node('p', '도구 호출 요청됨 · 결과 대기'));
+  body.append(node('div', `공개 Tool 상태 · ${call.name || label}`, 'log-output-label'));
+  body.append(node('p', result ? statuses[result.status] || '상태 확인 필요' : '도구 호출 요청됨 · 결과 대기'));
+  row.classList.toggle('log-error', Boolean(result && result.status !== 'succeeded'));
   row.append(body);
   return markRecord(row, context, actor, 'tool', key);
+}
+
+function publicContext(row, context, role, key) {
+  return markRecord(row, context, speakerLabel(context.speaker), role, key);
+}
+
+export function createPublicItem(item, context = {}) {
+  const row = node('div', undefined, 'log-entry readable-output log-message');
+  const body = node('div', undefined, 'log-prose'); body.dataset.publicBody = '';
+  row.append(header(context, speakerLabel(context.speaker), roleLabel('assistant'), '', false), body);
+  publicContext(row, context, 'assistant', item.id); updatePublicItem(row, item); return row;
+}
+
+export function updatePublicItem(row, item) {
+  const signature = `${item.sequence}:${item.text || ''}:${Boolean(item.complete)}:${Boolean(item.interrupted)}`;
+  if (row.dataset.publicSignature === signature) return false;
+  const prior = row.querySelector('[data-public-body]'), status = row.querySelector('.log-tool-status');
+  let body = prior;
+  if (item.complete && row.dataset.markdownFinal !== 'true') {
+    body = logText(item.text || ''); body.dataset.publicBody = ''; prior.replaceWith(body); row.dataset.markdownFinal = 'true';
+  } else if (row.dataset.markdownFinal !== 'true') prior.textContent = item.text || '';
+  const label = item.interrupted ? '미완성 · 수신 중단' : item.complete ? '완료' : '수신 중';
+  if (status) status.textContent = label;
+  else row.querySelector('.log-entry-head').append(node('span', label, 'log-tool-status'));
+  row.classList.toggle('log-error', Boolean(item.interrupted)); row.dataset.publicSignature = signature; return true;
+}
+
+export function createPublicTool(call, context = {}) {
+  const row = node('details', undefined, 'log-entry log-tool');
+  row.append(header(context, speakerLabel(context.speaker), toolSummary(call), '결과 대기'));
+  const body = node('div', undefined, 'log-tool-output'); body.append(node('p', '공개된 Tool 상태만 표시합니다.')); row.append(body);
+  publicContext(row, context, 'tool', call.id); updatePublicTool(row, call); return row;
+}
+
+export function updatePublicTool(row, call) {
+  const signature = `${call.sequence}:${call.name || ''}:${call.status || ''}`;
+  if (row.dataset.publicSignature === signature) return false;
+  row.querySelector('.log-preview').textContent = toolSummary(call);
+  row.querySelector('.log-tool-status').textContent = call.status ? statuses[call.status] || '상태 확인 필요' : '결과 대기';
+  row.classList.toggle('log-error', Boolean(call.status && call.status !== 'succeeded'));
+  row.dataset.publicSignature = signature; return true;
+}
+
+export function createPublicRecord(record, context = {}) {
+  const row = node('div', undefined, 'log-notice');
+  row.append(header(context, 'Studio', '', '', false));
+  markRecord(row, context, 'Studio', 'system', record.id); updatePublicRecord(row, record); return row;
+}
+
+export function updatePublicRecord(row, record) {
+  const signature = `${record.sequence}:${record.kind || ''}:${record.status || ''}`;
+  if (row.dataset.publicSignature === signature) return false;
+  const labels = { call_confirmation: '호출 사후 확인', recovery_decision: '모델 호출 복구 상태', submission_processing: 'Role 제출 처리 상태', call_processing: 'Tool 처리 상태' };
+  row.querySelector('.log-preview').textContent = `${labels[record.kind] || '진행 기록'}${record.status ? ` · ${record.status}` : ''}`;
+  row.classList.toggle('log-error', record.status === 'failed'); row.dataset.publicSignature = signature; return true;
 }
 export function notice(panel, value, error = false, context = {}) {
   const row = node('div', undefined, error ? 'log-notice log-error' : 'log-notice');

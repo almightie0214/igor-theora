@@ -47,6 +47,7 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 	var pending []int
 	for i := range calls {
 		calls[i].Call.Lane, calls[i].Call.Run = lane, run
+		calls[i].Call.dispatch = dispatch
 		resolved[i].planned = calls[i]
 		consumed, err := s.consumedTool(ctx, run, calls[i].Call.Invocation, calls[i].Call.ID)
 		if err == nil {

@@ -22,7 +22,7 @@ func TestCodexTransportLimits(t *testing.T) {
 		strings.Repeat(":"+strings.Repeat("x", 1000)+"\n\n", 4200),
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
-		_, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(body)), codecRequest(), time.Second)
+		_, err := readCodexStream(ctx, cancel, io.NopCloser(strings.NewReader(body)), codecRequest(), time.Second, nil)
 		cancel()
 		if err == nil {
 			t.Fatal("unbounded stream accepted")
@@ -49,7 +49,7 @@ func TestCodexHTTPHeaderAndCallerCancellation(t *testing.T) {
 			defer cancel()
 			r := codecRequest()
 			wire, _ := EncodeCodexInvocation(r, nil, nil)
-			if _, _, err := tr.execute(ctx, r, wire.Body, "fixture", "workspace"); err == nil {
+			if _, _, err := tr.execute(ctx, r, wire.Body, "fixture", "workspace", nil); err == nil {
 				t.Fatal("timeout accepted")
 			}
 		})

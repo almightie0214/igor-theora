@@ -52,12 +52,15 @@ func TestCodexCodecFragmentedConformance(t *testing.T) {
 	raw := strings.Replace(codecStream(), `"type":"response.created",`, `"type":"response.created",`+"\ndata: ", 1)
 	raw = strings.ReplaceAll(raw, "\n", "\r\n")
 	var p CodexSSEParser
+	if err := p.Start(codecRequest(), nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, b := range []byte(raw) {
 		if err := p.Feed([]byte{b}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	out, err := p.Finish(codecRequest())
+	out, err := p.Finish()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +150,9 @@ func TestCodexCodecRejectsCorruption(t *testing.T) {
 		}
 	}
 	var p CodexSSEParser
+	if err := p.Start(codecRequest(), nil); err != nil {
+		t.Fatal(err)
+	}
 	if p.Feed([]byte(strings.Repeat("x", MaxCodexFrameBytes+1))) == nil || p.Feed(nil) == nil {
 		t.Fatal("bounds/poison")
 	}

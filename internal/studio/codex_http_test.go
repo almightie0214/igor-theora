@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,7 +41,7 @@ func TestCodexHTTPBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, status, err := transport.execute(context.Background(), request, wire.Body, "fixture", "workspace")
+			out, status, err := transport.execute(context.Background(), request, wire.Body, "fixture", "workspace", nil)
 			if (err == nil) != tc.terminal || status != tc.status || calls != 1 {
 				t.Fatalf("status=%d calls=%d err=%v", status, calls, err)
 			}
@@ -66,13 +67,56 @@ func TestCodexHTTPIdleCancelJoin(t *testing.T) {
 	defer transport.client.CloseIdleConnections()
 	r := codecRequest()
 	wire, _ := EncodeCodexInvocation(r, nil, nil)
-	if _, _, err := transport.execute(context.Background(), r, wire.Body, "fixture", "workspace"); err == nil {
+	if _, _, err := transport.execute(context.Background(), r, wire.Body, "fixture", "workspace", nil); err == nil {
 		t.Fatal("idle stream accepted")
 	}
 	select {
 	case <-stopped:
 	case <-time.After(time.Second):
 		t.Fatal("HTTP request not cancelled")
+	}
+}
+
+func TestCodexHTTPPublishesBeforeEOF(t *testing.T) {
+	frames := strings.Split(codecStream(), "\n\n")
+	finish := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Join(frames[:8], "\n\n") + "\n\n"))
+		w.(http.Flusher).Flush()
+		<-finish
+		_, _ = w.Write([]byte(strings.Join(frames[8:], "\n\n")))
+	}))
+	defer server.Close()
+	transport := newCodexHTTPTransport()
+	transport.endpoint = server.URL
+	defer transport.client.CloseIdleConnections()
+	r := codecRequest()
+	wire, err := EncodeCodexInvocation(r, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := make(chan []RunLogPublicObservation, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := transport.execute(t.Context(), r, wire.Body, "fixture", "workspace", func(batch []RunLogPublicObservation) error {
+			observed <- batch
+			return nil
+		})
+		done <- err
+	}()
+	var batch []RunLogPublicObservation
+	select {
+	case batch = <-observed:
+	case <-time.After(time.Second):
+		close(finish)
+		t.Fatal("public output waited for EOF")
+	}
+	close(finish)
+	if len(batch) != 3 || batch[0].Text != "the answer" || batch[2].Kind != "call" {
+		t.Fatal("wrong pre-EOF projection", batch)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -39,6 +39,7 @@ type ToolCall struct {
 	Files                         []PatchFile
 	Executable                    string
 	Args                          []string
+	dispatch                      string
 }
 type ToolResult struct {
 	WriterEnded bool `json:",omitzero"`
@@ -156,10 +157,25 @@ func (s *Store) executeFileToolCall(ctx context.Context, m RunManifest, c ToolCa
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	err = s.transaction(persist, func(tx *sql.Tx) error {
+	var prepared *preparedRunLogBatch
+	if c.dispatch != "" {
+		value, prepareErr := prepareRunLogUpdate(c.Run, c.dispatch, publicRunLogUpdate("call/"+c.ID+"/receipt", c.Invocation, "call", c.ID, "call_receipt", c.Tool, string(r.Status)))
+		if prepareErr != nil {
+			return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, prepareErr
+		}
+		prepared = &value
+	}
+	var publication runLogCommit
+	err = s.transactionAfterCommit(persist, func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(persist, `UPDATE studio_tool_calls SET receipt=?,source=? WHERE run_id=? AND call_id=?`, receipt, source, c.Run, c.ID)
-		return e
-	})
+		if e != nil {
+			return e
+		}
+		if prepared == nil {
+			return nil
+		}
+		return publication.appendPreparedTx(persist, tx, *prepared)
+	}, func() { publication.publishLocked(s) })
 	err = toolPersistenceError(err)
 	if err != nil {
 		return ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID, Status: ToolEffectUnknown}, err

@@ -2,6 +2,10 @@ package bridge
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -18,7 +22,46 @@ type localRunQuery struct {
 	Limit    int
 }
 
+func validRunLogCursorSyntax(cursor string) bool {
+	position, signature, ok := strings.Cut(cursor, ".")
+	if !ok || strings.Contains(signature, ".") || len(signature) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
+		return false
+	}
+	if _, err := parseRunLogPosition(position); err != nil {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(signature)
+	return err == nil
+}
+
+func (h *LocalAPI) sealRunLogCursor(q localRunLogStreamQuery, position int64) string {
+	decimal := formatRunLogPosition(position)
+	mac := h.runLogCursorMAC(q, decimal)
+	return decimal + "." + base64.RawURLEncoding.EncodeToString(mac)
+}
+
+func (h *LocalAPI) openRunLogCursor(q localRunLogStreamQuery) (int64, bool) {
+	position, signature, ok := strings.Cut(q.Cursor, ".")
+	if !ok {
+		return 0, false
+	}
+	parsed, err := parseRunLogPosition(position)
+	got, decodeErr := base64.RawURLEncoding.DecodeString(signature)
+	want := h.runLogCursorMAC(q, position)
+	return parsed, err == nil && decodeErr == nil && hmac.Equal(got, want)
+}
+
+func (h *LocalAPI) runLogCursorMAC(q localRunLogStreamQuery, position string) []byte {
+	mac := hmac.New(sha256.New, h.session.token[:])
+	for _, value := range []string{string(q.Project), string(q.Goal), string(q.Task), q.Scope, position} {
+		mac.Write([]byte(value))
+		mac.Write([]byte{0})
+	}
+	return mac.Sum(nil)
+}
+
 func (h *LocalAPI) runRoutes(rt *bridgeRuntime) {
+	h.streamRT = rt
 	h.messageRoutes(rt)
 	h.routes["/api/run/logs/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localLogsQuery) (any, error) {
 		return queryRunLogs(ctx, rt, q)
