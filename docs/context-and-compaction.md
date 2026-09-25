@@ -1,40 +1,76 @@
-# Context, 컴팩션과 검색
+# Context 기록, 구성, 검색과 Paging
 
 > 상태: 초기 architecture authority
 
-Studio의 Context Runtime은 모델의 context window를 확보하고, 필요한 과거 원본을 현재 작업에 맞춰 다시 주입한다.
+Studio의 Context Runtime은 원본 기록, 기본 활성 문맥, 검색·주입과 pressure-triggered Paging을 서로 다른 책임으로 관리한다.
 
 핵심 원칙:
 
-> 컴팩션은 요약해서 잊는 작업이 아니라, 원본을 page-out하고 필요할 때 exact source를 page-in하는 기계적 작업이다.
+> 원본은 모두 보존하되 기본 Model Invocation에는 현재 작업에 필요한 projection만 넣는다. 검색·주입은 작업 품질을 위해 상시 동작할 수 있고, Paging만 context pressure에서 기존 활성 문맥을 page-out하는 컴팩션이다.
 
 컴팩션은 Crew, Flow, Maestro, Agent 또는 사용자의 실행별 승인을 받지 않는다. Studio가 미리 정해진 policy에 따라 단독으로 수행한다.
+
+## 서로 다른 세 경로
+
+| 경로 | 목적 | trigger | 결과 |
+| --- | --- | --- | --- |
+| **기본 문맥 구성** | 보존 원본과 모델 입력을 분리해 반복 파일 내용·완료 출력·이미 반영된 작업 기록의 상시 누적을 막는다 | 모든 Model Invocation | 현재 작업에 필요한 source-linked projection |
+| **검색·주입** | 과거 작업의 결정·노하우·같은 오류의 대응 근거 등 관련 자료를 찾아 판단 품질을 높인다 | 현재 작업과의 관련성 | bounded retrieved context와 provenance |
+| **Context Paging** | provider-native compaction에 맡기지 않고 context window pressure를 기계적으로 해소한다 | high-water 도달 | 완결 causal segment를 page-out한 새 Context View |
+
+기본 문맥 구성과 검색·주입은 compaction generation을 만들지 않는다. 둘은 stable prefix와 cache lineage를 유지하고 동적인 context 영역만 구성한다. Paging은 이미 활성 문맥에 들어온 이력을 context pressure 때문에 줄이는 유일한 경로이며, 그 page-out View 전환과 provider-private continuation 재판정을 소유한다.
 
 ## 구성 요소
 
 ```text
-Room Journal
-→ Context Pager
-→ Archive Segments + Context View
-→ Context Resolver
-→ Context Composer
-→ Model Invocation
+Room Journal과 owner source
+├─ 기본 문맥 선별 ───────────────┐
+├─ Context Resolver ─ retrieval ─┼─ Context Composer → Model Invocation
+└─ Context Pager ─ Context View ─┘
 ```
 
 | 구성 | 책임 |
 | --- | --- |
 | **Room Journal** | 원본 message, event, decision, Tool receipt와 Artifact reference 보존 |
-| **Context View** | 특정 Agent Lane이 현재 model에 전달할 portable projection |
+| **Context View** | 특정 Agent Lane의 현재 portable projection과 Paging revision |
 | **Context Pager** | high-water에서 오래된 완결 segment를 low-water까지 기계적으로 page-out |
-| **Context Resolver** | 현재 실행 요청과 대화에 관련된 archive 원본을 기계적으로 검색·선택 |
-| **Context Composer** | 계약, Skill, Tool, protected state, retrieval과 최근 대화를 provider request로 조립 |
+| **Context Resolver** | Paging 여부와 무관하게 허용된 원본·Artifact·knowledge에서 현재 작업과 관련된 자료를 기계적으로 검색·선택 |
+| **Context Composer** | stable prefix, 필요한 기본 작업 문맥, retrieval과 최근 대화를 provider request로 조립 |
 | **Semantic Enrichment** | embedding, label 또는 optional reranking으로 검색 index를 보강 |
 
 NodeRun 출처에서는 Goal·Task·Node를 작업 문맥으로 사용하고, Room 요청 출처에서는 승인된 request와 shared decision을 사용한다. Context를 구성하려고 존재하지 않는 Goal이나 Node를 만들지 않는다.
 
+## 원본 기록과 기본 활성 문맥
+
+Room Journal, Tool receipt, Model Invocation evidence와 Artifact는 원본과 provenance를 보존한다. 보존 대상이라는 이유만으로 매 요청의 활성 문맥에 원문 전체를 반복해서 넣지는 않는다.
+
+기본 문맥은 모든 invocation에서 현재 작업에 필요한 자료만 source-linked projection으로 구성한다.
+
+```text
+항상 유지
+- runtime protocol, Role Contract와 Tool Authority
+- 현재 Goal / Task / Node 또는 Room request
+- 현재 결정, open question, checkpoint와 remaining work
+- unresolved ToolCall group과 미정산 effect identity
+
+필요한 범위만 유지
+- 현재 판단에 직접 필요한 Tool 결과 excerpt
+- 변경 파일과 검증 결과의 identity, digest와 bounded evidence
+- 최근 대화와 진행 중인 causal segment
+
+원본에만 보존
+- 이미 반영된 전체 파일 본문
+- 반복 검색·열람 결과
+- 완료되어 현재 판단에 필요하지 않은 명령·테스트 상세 출력
+```
+
+Tool 결과는 바로 다음 판단에 필요한 내용과 call/result 인과 관계를 전달하되, 완료된 원문 전체를 이후 모든 요청에 자동 누적하지 않는다. 모델이 현재 workspace나 exact source를 다시 읽을 수 있으면 작업한 코드 전체를 대화 사본으로 유지하지 않는다. Tool 없는 소비자에게 필요한 판단 근거는 bounded projection으로 직접 제공한다.
+
+이 선별은 high-water를 기다리지 않으며 기존 활성 이력을 page-out하지 않는다. 같은 원본을 다시 펼칠 수 있도록 stable identity, digest, 접근 범위와 exact-open 경로를 보존한다. 기본 문맥의 변경은 stable prefix 앞부분을 rewrite하거나 새 cache lineage를 만들지 않는다. Provider-private continuation은 별도의 request binding으로 검증하며, 제외한 원문을 암묵적으로 다시 넣는 continuation을 캐시 보존 명목으로 재사용하지 않는다.
+
 ## B4 최소 context admission과 resume
 
-B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 일반적인 high-water/low-water Paging과 C2의 hybrid retrieval 전체를 B4로 당기지는 않는다.
+B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 상시 검색·주입 전체와 C2의 일반적인 high-water/low-water Paging을 B4로 당기지는 않는다.
 
 1. **요청 전 admission:** 정확한 serialized envelope를 기준으로 model context 한도, output/reasoning reserve와 estimator의 불확실성 여유를 함께 검사한다. Context 한도를 넘는 것으로 알려진 요청은 전송하지 않는다. Provider가 실제 한도 초과를 반환해도 같은 envelope의 일반 retry로 반복하지 않는다.
 2. **큰 payload의 외부화:** Tool output과 Artifact 본문은 inline budget 안에서만 주입한다. 큰 원본은 durable reference, digest와 exact-open 경로로 보존하고 bounded excerpt와 provenance를 전달한다. Tool call/result identity와 causal group은 유지한다. 원본 없이 조용히 잘라 버리는 truncation으로 해결하지 않는다.
@@ -193,13 +229,15 @@ token estimate
 
 ## Context Resolver
 
-Context Resolver의 authoritative path는 기계적이다.
+Context Resolver는 Paging의 복구 전용 구성 요소가 아니다. context window에 여유가 있어도 현재 작업의 품질을 높일 관련 근거가 있으면 동작한다. page-out된 Archive Segment뿐 아니라 접근이 허용된 Room/Run 원본, Artifact lineage, Project knowledge와 검증된 작업 학습을 같은 provenance 계약 아래 검색한다. 다른 owner의 정본은 Studio가 복제하거나 수정하지 않고 허용된 read projection으로 소비한다.
+
+Resolver의 authoritative path는 기계적이다. 검색 결과가 필요한지는 현재 작업과의 관련성으로 결정하며 high-water나 compaction generation을 trigger로 사용하지 않는다.
 
 ### 후보 검색 우선순위
 
 ```text
 1. exact reference
-   - 현재 실행 요청과 Artifact가 직접 참조한 segment
+   - 현재 실행 요청과 Artifact가 직접 참조한 source
 
 2. Graph and Artifact lineage
    - 현재 input을 만든 결정·실행·대화
@@ -246,6 +284,8 @@ duplication penalty
 ```
 
 결과는 source-linked original segment다. 모델이 만든 새로운 summary를 원본 대신 주입하지 않는다.
+
+검색 결과는 기존 활성 문맥과 중복되지 않는 bounded range만 invocation의 retrieval 영역에 넣는다. 검색·주입 자체는 Context View를 page-out하거나 compaction revision을 만들지 않으며, 주입 사본을 새 Journal 원본으로 저장하지 않는다. Provider-private continuation은 retrieval이 포함된 실제 request와의 binding을 별도로 검증한다.
 
 자동 retrieval이 놓친 문맥을 Agent가 직접 찾을 수 있도록 공통 read Tool을 제공할 수 있다.
 
@@ -332,7 +372,7 @@ Protected Work Context
 - input Artifact references and execution scope
 
 Retrieved Original Context
-- selected Archive Segments with source references
+- selected original ranges와 knowledge Artifact의 source references
 
 Recent Context
 - active Room/Agent Lane suffix
@@ -349,6 +389,8 @@ Token budget을 넘으면 다음 순서로 줄인다.
 retrieval range 축소
 오래된 recent suffix 추가 page-out
 ```
+
+앞의 세 단계는 retrieval budget 조정이며 compaction이 아니다. 마지막 단계만 Context Pager가 수행하며, high-water 정책과 atomic View publication 계약을 따른다.
 
 Role Contract, Tool authority, 현재 요청의 필수 제약과 unresolved Tool group은 제거하지 않는다. 그래도 envelope가 들어가지 않으면 위 admission 실패 경로를 따른다.
 
@@ -369,7 +411,7 @@ retrieved copy는 Room Journal의 새 원본 메시지로 다시 쌓지 않는�
 
 ## Prefix caching
 
-Prefix caching은 Studio의 provider/context 최적화다. cache hit 여부가 의미적 결과를 바꾸면 안 된다.
+Prefix caching은 Studio의 provider/context 최적화다. cache hit 여부가 의미적 결과를 바꾸면 안 된다. 기본 문맥 선별과 검색·주입은 compaction이 아니므로 stable prefix나 cache lineage를 새로 만들지 않고 동적 suffix만 구성한다.
 
 가능한 한 안정된 정보부터 prefix에 둔다.
 
@@ -400,7 +442,7 @@ Tool schema digest
 request-format revision
 ```
 
-Context Paging은 가능하면 stable prefix를 유지하고 뒤쪽 retrieval/recent 영역만 교체한다. portable projection rewrite, model/provider 변경 또는 prefix digest 변경 시 잘못된 native continuation과 cache lineage를 보수적으로 무효화한다.
+Context Paging도 가능하면 stable prefix를 유지하고 뒤쪽 retrieval/recent 영역만 교체한다. Paging으로 portable projection을 교체하거나 model/provider 또는 prefix digest가 바뀌면 잘못된 native continuation과 cache lineage를 보수적으로 무효화한다. 기본 문맥 선별이나 retrieval 실행만을 이유로 stable prefix나 cache lineage를 교체하지 않는다.
 
 Model Invocation에는 input/cached tokens, cache boundary/key digest와 lineage를 기록해 비용과 효율을 분석할 수 있게 한다.
 
@@ -408,6 +450,8 @@ Model Invocation에는 input/cached tokens, cache boundary/key digest와 lineage
 
 - append-only conversation ledger
 - 활성 대화는 projection
+- 현재 작업에 필요한 기본 문맥만 조립
+- context pressure와 무관한 상시 retrieval·주입
 - repeatable high-water → low-water compaction
 - exact serialized envelope estimation
 - causal Tool group 단위 retirement
@@ -417,7 +461,9 @@ Model Invocation에는 input/cached tokens, cache boundary/key digest와 lineage
 - off-side candidate와 atomic publication
 - rollback/recovery 가능한 compaction revision
 
-변경하는 부분:
+세 책임은 서로 다른 trigger와 성공 기준을 가진다. 기본 문맥 구성은 반복 입력 감소, retrieval·주입은 관련 근거 활용과 작업 품질, Paging은 context pressure에서의 안전한 View 전환으로 검증한다.
+
+Paging에서 변경하는 부분:
 
 ```text
 기존: retired transcript를 별도 model이 semantic checkpoint로 요약

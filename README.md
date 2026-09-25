@@ -67,12 +67,12 @@ A → B 진행 중 누락된 선행 작업 발견
 
 1. **Graph가 실행의 정본이다.** 어디까지 진행했고 어디서 실패했는지는 Node, Edge와 NodeRun으로 확인한다.
 2. **실패는 가장 작은 경계에 귀속한다.** Model 호출 실패는 먼저 NodeRun 실패이며, Goal이나 Task 전체를 즉시 폐기하지 않는다.
-3. **원본은 남기고 projection만 바꾼다.** Room 대화, 실행 event와 Artifact provenance는 append-only 방향으로 보존한다.
+3. **원본과 기본 모델 문맥을 분리한다.** Room 대화, 실행 event와 Artifact provenance는 append-only 방향으로 보존하되, 매 Model Invocation에는 현재 작업에 필요한 source-linked projection만 넣는다. 이 상시 선별은 high-water에서 기존 활성 이력을 줄이는 compaction과 다르다.
 4. **Agent는 직원이다.** Role은 직무 계약과 동일 Skill을 소유하고 Agent는 지속적인 정체성과 Tool authority를 가진다. 현재 업무의 임시 Tool 권한은 최초 사용자/host 위임 안에서 Crew가 판단·회수하고 Studio가 새 Tool admission과 실제 사용 경계에서 검증한다. Session이나 Node가 권한을 새로 만들지 않는다.
 5. **Room은 provider-native session이 아니다.** 한 Room에 사용자와 복수 Agent가 참여하며, 각 Agent는 독립된 Lane을 가진다.
 6. **Studio는 provider native harness를 사용하지 않는다.** 필요한 provider/model은 직접 HTTP adapter와 capability catalog로 지원한다.
-7. **컴팩션은 기계적 Context Paging이다.** high-water에서 오래된 완결 segment를 page-out하고, 원본 위치와 provenance를 남긴다.
-8. **Context retrieval은 기계적 hybrid search가 기본이다.** exact reference, Graph/Artifact lineage, FTS/BM25와 local embedding을 결합한다.
+7. **컴팩션은 기계적 Context Paging이다.** high-water에서 오래된 완결 segment를 page-out하고, 원본 위치와 provenance를 남긴다. 기본 문맥 선별이나 retrieval을 compaction으로 취급하지 않는다.
+8. **Context retrieval은 상시 품질 계층이다.** context pressure와 무관하게 exact reference, Graph/Artifact lineage, FTS/BM25와 local embedding을 결합해 과거 결정·작업 학습·오류 대응 근거를 찾고 필요한 범위만 주입한다.
 9. **자가개선 담당은 제작자가 아니다.** 반복되는 유용한 패턴과 실패·낭비를 관찰하고 Improvement Proposal, Goal·Task draft 또는 GitHub Issue로 올린다.
 10. **Plugin은 외부 확장만 뜻한다.** 내부 provider adapter, Git service, SQLite store와 scheduler를 Plugin이라고 부르지 않는다.
 11. **복잡도는 bootstrap부터 제한한다.** lifecycle writer를 중복시키지 않고, 파일·함수·분기 상한과 책임 단위 분리를 구조 gate로 강제한다.
@@ -130,7 +130,7 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1 `
 - [Agent와 Studio Runtime](docs/agents-and-runtime.md)
 - [Agent 증원과 업무 위임 — B7 이후 확장](docs/agent-staffing-and-delegation.md)
 - [Agent Run 진행과 예산](docs/agent-run-budget.md)
-- [Context, 컴팩션과 검색](docs/context-and-compaction.md)
+- [Context 기록, 구성, 검색과 Paging](docs/context-and-compaction.md)
 - [Bridge와 Goal 작성](docs/bridge-and-goal-authoring.md)
 - [Maestro](docs/maestro.md)
 - [자가개선](docs/self-improvement.md)

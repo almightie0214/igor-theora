@@ -269,7 +269,9 @@ Room
 Agent Lane
 Room Journal
 Context View
-Context Paging와 retrieval
+기본 활성 문맥 구성
+Context retrieval과 주입
+Context Paging
 Provider Adapter
 Model Catalog와 account
 Model Invocation
@@ -554,6 +556,6 @@ B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run iden
 
 Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 이어간다. 명시적인 token·비용 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
 
-Count-unbounded는 context window가 무한하다는 뜻이 아니다. B4부터 요청 크기와 큰 Tool payload를 제한하고, 안전한 context를 구성하지 못하면 같은 oversized 요청을 반복하지 않는다. 최소 admission/resume 계약은 [Context, 컴팩션과 검색](context-and-compaction.md)의 B4 절을 따른다.
+Count-unbounded는 context window가 무한하다는 뜻이 아니다. B4부터 요청 크기와 큰 Tool payload를 제한하고, 안전한 context를 구성하지 못하면 같은 oversized 요청을 반복하지 않는다. 최소 admission/resume 계약은 [Context 기록, 구성, 검색과 Paging](context-and-compaction.md)의 B4 절을 따른다.
 
 자세한 예산 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.
