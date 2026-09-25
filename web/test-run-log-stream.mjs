@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { openRunLogStream, readRunLogStream } from './run-log-stream.js';
+
+const cursor = position => `${position}.${'a'.repeat(43)}`;
+const encode = value => new TextEncoder().encode(value);
+const chunks = values => new ReadableStream({
+  start(controller) { values.forEach(value => controller.enqueue(value)); controller.close(); },
+});
+
+const euro = encode('event: batch\rdata: {"Cursor":"1.' + 'a'.repeat(43) + '","Batch":{"Sequence":"1","Run":"run","Dispatch":"dispatch","Target":"item","TargetID":"item","Constituents":["part"],"Observations":[{"constituent":"part","invocation":"invocation","sequence":1,"target":"item","target_id":"item","kind":"text_append","text":"€"}]}}\r\r');
+const ready = encode(`: heartbeat\r\n\r\nevent: ready\ndata: {"Cursor":"${cursor(1)}","Through":"1"}\n\n`);
+const bytes = new Uint8Array(3 + euro.length + ready.length);
+bytes.set([0xef, 0xbb, 0xbf]); bytes.set(euro, 3); bytes.set(ready, 3 + euro.length);
+const seen = [];
+const result = await readRunLogStream(chunks([bytes.slice(0, 9), bytes.slice(9, 71), bytes.slice(71)]), event => seen.push(event));
+assert.deepEqual(seen.map(event => event.type), ['batch', 'ready']);
+assert.equal(seen[0].data.Batch.Observations[0].text, '€');
+assert.equal(result.state, 'reconnecting');
+assert.equal(result.cursor, cursor(1));
+
+const exact = '9007199254740993';
+const large = [];
+await readRunLogStream(chunks([encode(`event: batch\ndata: {"Cursor":"${cursor(exact)}","Batch":{"Sequence":"${exact}","Run":"run","Dispatch":"dispatch","Target":"item","TargetID":"item","Constituents":["part"],"Observations":[{"constituent":"part","invocation":"invocation","sequence":1,"target":"item","target_id":"item","kind":"item_complete"}]}}\n\nevent: ready\ndata: {"Cursor":"${cursor(exact)}","Through":"${exact}"}\n\n`)]), event => large.push(event));
+assert.equal(large[0].data.Batch.Sequence, exact);
+
+const incomplete = [];
+await readRunLogStream(chunks([encode(`event: ready\ndata: {"Cursor":"${cursor(2)}","Through":"2"}`)]), event => incomplete.push(event));
+assert.deepEqual(incomplete, []);
+
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: ready\ndata: {"Cursor":"${cursor(2)}","Through":"2"}\n\n`)]), () => {}, { maxEventBytes: 24 }),
+  /event_too_large/,
+);
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: ready\ndata: {"Cursor":"${cursor(2)}","Through":"2","Extra":true}\n\n`)]), () => {}),
+  /invalid_stream_event/,
+);
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: ready\ndata: {"Cursor":"${cursor(2)}","Cursor":"${cursor(3)}","Through":"3"}\n\n`)]), () => {}),
+  /invalid_stream_event/,
+);
+await assert.rejects(
+  readRunLogStream(chunks([encode(`event: ready\ndata: {"Cursor":"${cursor(2)}","Through":"2"}\n\nevent: ready\ndata: {"Cursor":"${cursor(1)}","Through":"1"}\n\n`)]), () => {}),
+  /invalid_stream_event/,
+);
+for (const sequence of ['1', '"01"', '"9223372036854775808"']) {
+  await assert.rejects(
+    readRunLogStream(chunks([encode(`event: batch\ndata: {"Cursor":"${cursor(1)}","Batch":{"Sequence":${sequence},"Run":"run","Dispatch":"dispatch","Target":"item","TargetID":"item","Constituents":["part"],"Observations":[{"constituent":"part","invocation":"invocation","sequence":1,"target":"item","target_id":"item","kind":"item_complete"}]}}\n\n`)]), () => {}),
+    /invalid_stream_event/,
+  );
+}
+
+for (const status of [401, 403]) {
+  const state = await openRunLogStream('bearer', { Project: 'project' }, { transport: async () => new Response('', { status }) });
+  assert.equal(state.state, 'auth_required');
+}
+
+console.log('run log stream parser ok');

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -76,7 +77,7 @@ func TestLocalAPILogSnapshotResumesBoundedLegacyKeysetBeforeCatchUp(t *testing.T
 	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
 	insertBridgeRunLogObservation(t, rt, manifest.ID, "late-dispatch")
 	seenCursors, seenDispatches := map[string]bool{}, map[string]bool{}
-	pages := append([]studio.RunLogPage(nil), result.Pages...)
+	pages := append([]localRunLogPage(nil), result.Pages...)
 	for result.Snapshot != nil {
 		raw, _ := json.Marshal(result.Snapshot)
 		key := string(raw)
@@ -129,6 +130,10 @@ func insertLegacyLogIntents(t *testing.T, rt *bridgeRuntime, run studio.AgentRun
 }
 
 func insertBridgeRunLogObservation(t *testing.T, rt *bridgeRuntime, run studio.AgentRunID, dispatch string) {
+	insertBridgeRunLogObservationAt(t, rt, run, 0, dispatch)
+}
+
+func insertBridgeRunLogObservationAt(t *testing.T, rt *bridgeRuntime, run studio.AgentRunID, sequence int64, dispatch string) {
 	t.Helper()
 	observation := studio.RunLogPublicObservation{Constituent: "late-constituent", Invocation: "late-invocation", Sequence: 1, Target: "dispatch", TargetID: dispatch, Kind: "dispatch_update", Status: "completed"}
 	payload, _ := json.Marshal([]studio.RunLogPublicObservation{observation})
@@ -139,11 +144,17 @@ func insertBridgeRunLogObservation(t *testing.T, rt *bridgeRuntime, run studio.A
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(`INSERT INTO studio_run_evidence(run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?)`, run, "late-observation", "public_observation", observation.Invocation, "late-observation", digest[:])
+	command := "late-observation-" + dispatch
+	var result sql.Result
+	if sequence == 0 {
+		result, err = tx.Exec(`INSERT INTO studio_run_evidence(run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?)`, run, command, "public_observation", observation.Invocation, command, digest[:])
+	} else {
+		result, err = tx.Exec(`INSERT INTO studio_run_evidence(sequence,run_id,command,kind,invocation,reference,digest) VALUES(?,?,?,?,?,?,?)`, sequence, run, command, "public_observation", observation.Invocation, command, digest[:])
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	sequence, err := result.LastInsertId()
+	sequence, err = result.LastInsertId()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,9 +166,32 @@ func insertBridgeRunLogObservation(t *testing.T, rt *bridgeRuntime, run studio.A
 	}
 }
 
-func drainRunLogSnapshot(t *testing.T, api *LocalAPI, token string, query localLogsQuery, result localLogsResult) (localLogsResult, []studio.RunLogPage) {
+func TestLocalAPILogBatchSequenceUsesCanonicalDecimalString(t *testing.T) {
+	const sequence = int64(1<<53 + 1)
+	const decimal = "9007199254740993"
+	api, token, rt := localAPIFixture(t, false)
+	harnessPublish(t, rt.root.flow)
+	run := harnessClaim(t, rt.root.flow, "logs-decimal-sequence")
+	manifest := admitDetailFixture(t, rt, run)
+	insertBridgeRunLogObservationAt(t, rt, manifest.ID, sequence, "decimal-dispatch")
+	query := localLogsQuery{Project: run.Project, Goal: run.Goal, Task: run.Task}
+	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
+	result, pages := drainRunLogSnapshot(t, api, token, query, result)
+	var batches []localRunLogBatch
+	for _, page := range pages {
+		batches = append(batches, page.Batches...)
+		if page.CoveredThrough != decimal || len(page.Batches) != 0 && page.Next != decimal {
+			t.Fatalf("page cursor precision changed: %+v", page)
+		}
+	}
+	if len(batches) != 1 || batches[0].Sequence != decimal || result.Replay.Through != decimal || result.ReadyThrough != decimal {
+		t.Fatalf("sequence precision changed: pages=%+v ready=%q", pages, result.ReadyThrough)
+	}
+}
+
+func drainRunLogSnapshot(t *testing.T, api *LocalAPI, token string, query localLogsQuery, result localLogsResult) (localLogsResult, []localRunLogPage) {
 	t.Helper()
-	pages := append([]studio.RunLogPage(nil), result.Pages...)
+	pages := append([]localRunLogPage(nil), result.Pages...)
 	for result.Snapshot != nil {
 		query.Scope, query.Snapshot = result.Scope, result.Snapshot
 		result = localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)

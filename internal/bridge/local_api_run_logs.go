@@ -44,8 +44,69 @@ type localLogsResult struct {
 	CoveredThrough string
 	ReadyThrough   string
 	Snapshot       *localRunLogSnapshotCursor `json:",omitempty"`
-	Pages          []studio.RunLogPage
-	Replay         studio.RunLogReplayPage
+	Pages          []localRunLogPage
+	Replay         localRunLogReplayPage
+}
+
+// localRunLogBatch is the single public batch shape used by snapshot, replay,
+// and live delivery. Internal ordering remains int64; the wire never rounds it.
+type localRunLogBatch struct {
+	Sequence     string
+	Run          studio.AgentRunID
+	Dispatch     string
+	Target       string
+	TargetID     string
+	Constituents []string
+	Observations []studio.RunLogPublicObservation
+}
+
+type localRunLogPage struct {
+	Manifest       studio.ExecutionRun
+	Executor       string
+	Batches        []localRunLogBatch
+	Next           string
+	More           bool
+	CoveredThrough string
+}
+
+type localRunLogReplayPage struct {
+	Batches []localRunLogBatch
+	Through string
+	More    bool
+}
+
+func publicRunLogBatch(batch studio.RunLogBatch) localRunLogBatch {
+	return localRunLogBatch{
+		Sequence: formatRunLogPosition(batch.Sequence), Run: batch.Run, Dispatch: batch.Dispatch,
+		Target: batch.Target, TargetID: batch.TargetID, Constituents: batch.Constituents, Observations: batch.Observations,
+	}
+}
+
+func publicRunLogPage(page studio.RunLogPage) localRunLogPage {
+	batches := make([]localRunLogBatch, len(page.Batches))
+	for i, batch := range page.Batches {
+		batches[i] = publicRunLogBatch(batch)
+	}
+	return localRunLogPage{
+		Manifest: page.Manifest, Executor: page.Executor, Batches: batches,
+		Next: formatRunLogPosition(page.Next), More: page.More, CoveredThrough: formatRunLogPosition(page.CoveredThrough),
+	}
+}
+
+func publicRunLogPages(pages []studio.RunLogPage) []localRunLogPage {
+	out := make([]localRunLogPage, len(pages))
+	for i, page := range pages {
+		out[i] = publicRunLogPage(page)
+	}
+	return out
+}
+
+func publicRunLogReplay(page studio.RunLogReplayPage) localRunLogReplayPage {
+	batches := make([]localRunLogBatch, len(page.Batches))
+	for i, batch := range page.Batches {
+		batches[i] = publicRunLogBatch(batch)
+	}
+	return localRunLogReplayPage{Batches: batches, Through: formatRunLogPosition(page.Through), More: page.More}
 }
 
 func queryRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery) (localLogsResult, error) {
@@ -108,7 +169,7 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	if err != nil {
 		return localLogsResult{}, err
 	}
-	out := localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(cut.HighWater()), Pages: page.Pages}
+	out := localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(cut.HighWater()), Pages: publicRunLogPages(page.Pages)}
 	if page.More {
 		cursor := formatSnapshotCursor(cut, page.Next)
 		out.Snapshot = &cursor
@@ -134,7 +195,7 @@ func reconnectRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery) 
 
 func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, receipt flow.TaskLineageReceipt, base []studio.RunLogCandidate, out *localLogsResult, after int64) (localLogsResult, error) {
 	if out == nil {
-		out = &localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(after), Pages: []studio.RunLogPage{}}
+		out = &localLogsResult{Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(after), Pages: []localRunLogPage{}}
 	}
 	subscription, high, err := rt.agents.store.SubscribeProjectRunLog(ctx, string(q.Project), runLogsResponseBytes)
 	if err != nil {
@@ -163,23 +224,25 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 		start := after
 		if base != nil && !baseRuns[candidate.Manifest.ID] {
 			start = 0
-			out.Pages = append(out.Pages, studio.RunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Batches: []studio.RunLogBatch{}, Next: high, CoveredThrough: high})
+			out.Pages = append(out.Pages, localRunLogPage{Manifest: candidate.Manifest, Executor: candidate.Executor, Batches: []localRunLogBatch{}, Next: formatRunLogPosition(high), CoveredThrough: formatRunLogPosition(high)})
 		}
 		sources = append(sources, studio.RunLogReplaySource{Candidate: candidate, After: start})
 	}
 	if len(sources) != 0 {
-		out.Replay, err = rt.agents.store.ReplayRunLogs(ctx, sources, high, runLogsResponseBytes)
+		var replay studio.RunLogReplayPage
+		replay, err = rt.agents.store.ReplayRunLogs(ctx, sources, high, runLogsResponseBytes)
 		if err != nil {
 			return localLogsResult{}, err
 		}
+		out.Replay = publicRunLogReplay(replay)
 	} else {
-		out.Replay.Through = high
+		out.Replay.Through = formatRunLogPosition(high)
 	}
 	finalReceipt, err := rt.root.flow.QueryTaskLineage(ctx, q.Project, q.Goal, q.Task)
 	if err != nil || !sameTaskLineage(verified, finalReceipt) {
 		return localLogsResult{}, errors.Join(err, errRunLogScopeChanged)
 	}
-	out.ReadyThrough = formatRunLogPosition(out.Replay.Through)
+	out.ReadyThrough = out.Replay.Through
 	return *out, nil
 }
 
