@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"reflect"
+	"strings"
 )
 
 // NativeSubmissionProtocol describes only the Role submission, never text Tool calls.
@@ -27,6 +28,8 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 			schema = `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`
 		case "source.read":
 			schema = `{"type":"object","properties":{"origin_run":{"type":"string"},"source":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1}},"required":["source","offset","limit"],"additionalProperties":false}`
+		case "context.search":
+			schema = `{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":512},"limit":{"type":"integer","minimum":1,"maximum":8}},"required":["query","limit"],"additionalProperties":false}`
 		case "context.update":
 			schema = `{"type":"object","properties":{"decisions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"open_questions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"next_judgment":{"type":"string","maxLength":2048},"required_sources":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"origin_run":{"type":"string"},"invocation":{"type":"string"},"call":{"type":"string"},"receipt":{"type":"string"},"output_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"original_size":{"type":"integer","minimum":0}},"required":["origin_run","invocation","call","receipt","output_digest","original_size"],"additionalProperties":false}}},"required":["decisions","open_questions","next_judgment","required_sources"],"additionalProperties":false}`
 		default:
@@ -99,7 +102,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"decisions", "open_questions", "next_judgment", "required_sources"}}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "context.search": {"query", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"decisions", "open_questions", "next_judgment", "required_sources"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "source.read" && len(fields) == 4 {
 		keys = []string{"origin_run", "source", "offset", "limit"}
@@ -130,6 +133,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 		Path       string      `json:"path"`
 		Content    string      `json:"content"`
 		Source     string      `json:"source"`
+		Query      string      `json:"query"`
 		OriginRun  AgentRunID  `json:"origin_run"`
 		Offset     int         `json:"offset"`
 		Limit      int         `json:"limit"`
@@ -146,7 +150,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 			return out, invalidArgument("null is not a valid Tool argument", []ToolFieldIssue{{Name: name, Issue: "null"}})
 		}
 	}
-	out.Path, out.Content, out.Source, out.OriginRun, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.OriginRun, args.Offset, args.Limit
+	out.Path, out.Content, out.Source, out.Query, out.OriginRun, out.Offset, out.Limit = args.Path, []byte(args.Content), args.Source, args.Query, args.OriginRun, args.Offset, args.Limit
 	out.Files, out.Executable, out.Args = args.Files, args.Executable, args.Args
 	out.ActiveWork = args.ActiveWorkUpdate
 	out.RequestedTool, out.Reason, out.Impact = args.Tool, args.Reason, args.Impact
@@ -165,6 +169,11 @@ func validateNativeToolArguments(c ToolCall, fields int) error {
 		return argumentError(validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args}), "", []ToolFieldIssue{{Name: "executable", Issue: "invalid"}, {Name: "args", Issue: "invalid"}})
 	case "source.read":
 		return validateSourceReadArguments(c)
+	case "context.search":
+		if strings.TrimSpace(c.Query) == "" || len(c.Query) > MaxProjectSourceQueryBytes || c.Limit < 1 || c.Limit > MaxProjectSourceHits {
+			return invalidArgument("context search requires a bounded query", []ToolFieldIssue{{Name: "query", Issue: "invalid"}, {Name: "limit", Issue: "invalid"}})
+		}
+		return nil
 	}
 	if c.Path == "" {
 		return invalidArgument("path is required", []ToolFieldIssue{{Name: "path", Issue: "required"}})

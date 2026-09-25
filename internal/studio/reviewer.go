@@ -172,7 +172,7 @@ func reviewerCrew(c CrewMaterial) (string, error) {
 		return "", errors.New("Reviewer Crew contract required")
 	}
 	for _, tool := range m.Tools {
-		if tool != "workspace.read" && tool != "workspace.diff" && tool != "review.submit" {
+		if tool != "context.search" && tool != "source.read" && tool != "workspace.read" && tool != "workspace.diff" && tool != "review.submit" {
 			return "", errors.New("Reviewer Tool authority exceeds read-only policy")
 		}
 	}

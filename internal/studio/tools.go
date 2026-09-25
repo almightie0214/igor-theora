@@ -34,6 +34,7 @@ type ToolCall struct {
 	Path                          string
 	Content                       []byte
 	Source                        string
+	Query                         string
 	OriginRun                     AgentRunID `json:"origin_run,omitempty"`
 	Offset                        int
 	Limit                         int
@@ -70,6 +71,17 @@ func (s *Store) dispatchTool(ctx context.Context, c ToolCall, authority *ToolEff
 	}
 	if _, err := s.Manifest(ctx, c.Lane, c.Run); err != nil {
 		return ToolResult{}, err
+	}
+	if c.Tool == "source.read" && validProjectSourceHandle(c.Source) {
+		m, err := s.authorizeTool(ctx, c)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		if _, err = s.readProjectSource(ctx, m.Admission.Lane.Room.Project, c.Source, c.Offset, c.Limit); err != nil {
+			result := ToolResult{Run: c.Run, Invocation: c.Invocation, Call: c.ID}
+			fileToolResult(c, &result, nil, err)
+			return result, nil
+		}
 	}
 	if c.Tool != "process.run" {
 		if result, err := s.exactFileToolReceipt(ctx, c); !errors.Is(err, sql.ErrNoRows) {
@@ -221,11 +233,21 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 	if !validKey(c.Source) || c.Limit < 1 {
 		return nil, errors.New("exact source and bounded range required")
 	}
-	if strings.HasPrefix(c.Source, "input:") {
-		m, e := s.Manifest(ctx, c.Lane, c.Run)
-		if e != nil {
-			return nil, e
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return nil, err
+	}
+	if validProjectSourceHandle(c.Source) {
+		read, readErr := s.readProjectSource(ctx, m.Admission.Lane.Room.Project, c.Source, c.Offset, c.Limit)
+		if readErr != nil {
+			return nil, readErr
 		}
+		return encodeProjectSourceRead(read)
+	}
+	if m.Admission.Review != nil {
+		return nil, permissionDeniedError(errors.New("Reviewer historical source required"))
+	}
+	if strings.HasPrefix(c.Source, "input:") {
 		material := m.Admission.Origin.NodeRun.Material
 		if material == nil {
 			return nil, ErrConflict
@@ -235,10 +257,6 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 			return nil, ErrConflict
 		}
 		return slices.Clone(input.Payload[c.Offset : c.Offset+min(c.Limit, len(input.Payload)-c.Offset)]), nil
-	}
-	m, err := s.Manifest(ctx, c.Lane, c.Run)
-	if err != nil {
-		return nil, err
 	}
 	origin := c.OriginRun
 	if origin == "" {
@@ -252,7 +270,7 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 	if err != nil {
 		return RunManifest{}, err
 	}
-	if m.Admission.Review != nil && c.Tool != "workspace.read" {
+	if m.Admission.Review != nil && !slices.Contains([]string{"workspace.read", "source.read", "context.search"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Reviewer Tool denied"))
 	}
 	if c.Tool == "tool.request" && (s.temporaryTools == nil || s.temporaryTools.Request == nil) {
@@ -268,7 +286,7 @@ func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, err
 			allowed = true
 		}
 	}
-	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "tool.request"}, c.Tool) {
+	if !allowed || !slices.Contains([]string{"workspace.read", "workspace.write", "workspace.patch", "process.run", "source.read", "context.search", "tool.request"}, c.Tool) {
 		return RunManifest{}, permissionDeniedError(errors.New("Tool denied"))
 	}
 	if err := validateBrokerCall(c); err != nil {
@@ -289,6 +307,9 @@ func validateBrokerCall(c ToolCall) error {
 	}
 	if c.Tool == "process.run" {
 		return validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
+	}
+	if c.Tool == "context.search" && (strings.TrimSpace(c.Query) == "" || len(c.Query) > MaxProjectSourceQueryBytes || c.Limit < 1 || c.Limit > MaxProjectSourceHits) {
+		return errors.New("invalid context search bounds")
 	}
 	return nil
 }

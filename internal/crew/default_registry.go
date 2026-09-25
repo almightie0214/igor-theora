@@ -22,7 +22,7 @@ func defaultRoleTools(role RoleID) []ToolID {
 	case RoleImplementer, RoleFixer:
 		return []ToolID{"workspace.read", "source.read", "workspace.write", "workspace.patch", "process.run"}
 	case RoleReviewer:
-		return []ToolID{"workspace.read"}
+		return []ToolID{"context.search", "source.read", "workspace.read"}
 	case RoleConductor:
 		return []ToolID{"source.read", "workspace.read"}
 	default:

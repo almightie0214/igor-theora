@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"path/filepath"
 )
 
@@ -13,6 +14,13 @@ func (s *Store) executeFileTool(ctx context.Context, m RunManifest, c ToolCall) 
 	}
 	if c.Tool == "source.read" {
 		return s.toolSource(ctx, c)
+	}
+	if c.Tool == "context.search" {
+		result, err := s.ResolveProjectSources(ctx, ProjectSourceQuery{Project: m.Admission.Lane.Room.Project, Query: c.Query, Limit: c.Limit})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(result)
 	}
 	if review := m.Admission.Review; review != nil {
 		return reviewerToolSource(ctx, m.Admission.Execution.Workspace, review.Tree, c)

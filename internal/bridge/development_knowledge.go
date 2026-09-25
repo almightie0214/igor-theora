@@ -2,8 +2,10 @@ package bridge
 
 import (
 	"context"
+	"encoding/hex"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
+	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
 func (a *agentRuntime) reconcileKnowledge(ctx context.Context, project flow.ProjectKey) error {
@@ -22,5 +24,34 @@ func (a *agentRuntime) reconcileKnowledge(ctx context.Context, project flow.Proj
 			return err
 		}
 	}
-	return nil
+	return a.syncProjectKnowledge(ctx, project)
+}
+
+func (a *agentRuntime) syncProjectKnowledge(ctx context.Context, project flow.ProjectKey) error {
+	for after := ""; ; {
+		page, err := a.root.flow.QueryProjectKnowledge(ctx, project, after, 100)
+		if err != nil {
+			return err
+		}
+		for _, item := range page {
+			available := item.State == "published"
+			command := studio.ProjectSourceCommand{
+				Project: string(project), Command: "knowledge-index-" + item.CandidateID + "-" + item.State + "-" + hex.EncodeToString(item.CandidateDigest[:]),
+				Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, Available: available,
+			}
+			if available {
+				command.Title = item.CandidateID
+				command.Metadata = map[string]string{"candidate_id": item.CandidateID}
+				command.Projection = item.Candidate
+				command.ProjectReadable = true
+			}
+			if _, err = a.store.ProjectSource(ctx, command); err != nil {
+				return err
+			}
+		}
+		if len(page) < 100 {
+			return nil
+		}
+		after = page[len(page)-1].CandidateID
+	}
 }

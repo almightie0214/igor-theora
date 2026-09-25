@@ -197,6 +197,9 @@ func progressToolTarget(tool ToolCall) ([32]byte, string) {
 		add(tool.Source)
 		add(strconv.Itoa(tool.Offset))
 		add(strconv.Itoa(tool.Limit))
+	case "context.search":
+		add(tool.Query)
+		add(strconv.Itoa(tool.Limit))
 	case "tool.request":
 		add(tool.RequestedTool)
 	default:

@@ -78,6 +78,13 @@ type KnowledgeReconcileReceipt struct {
 	State    string
 }
 
+type ProjectKnowledge struct {
+	CandidateID     string
+	CandidateDigest [32]byte
+	Candidate       []byte
+	State           string
+}
+
 func persistKnowledgeReconcilePending(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) error {
 	if c.Outcome != string(DevelopmentReviewPassed) && c.Outcome != string(DevelopmentChangesRequested) {
 		return nil
@@ -145,6 +152,35 @@ func (r Root) PendingKnowledgeReconciliations(ctx context.Context, project Proje
 		copy(pending.EvidenceDigest[:], evidenceDigest)
 		copy(pending.ReviewResultDigest[:], resultDigest)
 		out = append(out, pending)
+	}
+	return out, rows.Err()
+}
+
+// QueryProjectKnowledge is the bounded Flow-owned projection read used by
+// Bridge to synchronize published and withdrawn knowledge into Studio.
+func (r Root) QueryProjectKnowledge(ctx context.Context, project ProjectKey, after string, limit int) ([]ProjectKnowledge, error) {
+	if r.store == nil || blank(project) || limit < 1 || limit > 100 || (after != "" && blank(after)) {
+		return nil, ErrRuntimeUnavailable
+	}
+	conn, err := r.store.connection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, `SELECT candidate_id,candidate_digest,candidate,state FROM flow_project_knowledge WHERE project=? AND candidate_id>? ORDER BY candidate_id LIMIT ?`, project, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ProjectKnowledge
+	for rows.Next() {
+		var item ProjectKnowledge
+		var digest []byte
+		if err = rows.Scan(&item.CandidateID, &digest, &item.Candidate, &item.State); err != nil || len(digest) != sha256.Size {
+			return nil, errors.Join(ErrInvalidResult, err)
+		}
+		copy(item.CandidateDigest[:], digest)
+		out = append(out, item)
 	}
 	return out, rows.Err()
 }
