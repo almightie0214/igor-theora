@@ -33,7 +33,6 @@ func ClassifyDispatchFailure(e DispatchEvidence) FailureDisposition {
 type FailureAdmission struct {
 	Current            CallBinding
 	UsageSettled       bool
-	QuotaAvailable     bool
 	Command            SelectionCommand
 	Candidate          SelectionRoute
 	CredentialRevision string
@@ -43,8 +42,9 @@ type FailureAdmission struct {
 
 // checkFailureAdmission runs again before Reserve and before HTTP send. The
 // callback must validate current Flow retry/resume authority, epoch/token,
-// reconciliation, scope cooldown/backoff and cumulative budget (including unknown
-// usage). It must not release a hold based on status alone. Nil fails closed.
+// reconciliation and cumulative budget (including unknown usage). Studio checks
+// candidate quota only after that authority succeeds, so quota cannot mask an
+// unsettled effect or stale owner. Nil fails closed.
 // Flow owns expiry and retry counts; Studio deliberately has no retry scheduler.
 func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, candidate SelectionRoute, credential string, authorize func(context.Context, FailureAdmission) error) error {
 	manifest, err := s.Manifest(ctx, c.Lane, c.Run)
@@ -77,17 +77,23 @@ func (s *Store) checkFailureAdmission(ctx context.Context, c SelectionCommand, c
 	if err != nil {
 		return err
 	}
+	usageSettled := s.failureUsageSettled(ctx, c)
 	for _, request := range requests {
 		request.Current = CallBinding{Project: origin.Project, RunID: origin.RunID, ClaimToken: current.ClaimToken, Epoch: current.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: candidate}
-		request.UsageSettled = s.failureUsageSettled(ctx, c)
-		a, accountErr := s.Account(ctx, AccountID(candidate.Account))
-		request.QuotaAvailable = accountErr == nil && s.quotaAvailable(ctx, a, time.Now()) == nil
+		request.UsageSettled = usageSettled
 		if authorize == nil {
 			return ErrConflict
 		}
 		if err := authorize(ctx, request); err != nil {
 			return err
 		}
+	}
+	if len(requests) == 0 {
+		return nil
+	}
+	a, err := s.Account(ctx, AccountID(candidate.Account))
+	if err != nil || s.quotaAvailable(ctx, a, time.Now()) != nil {
+		return selectionFailure(ErrAccountUnavailable, "quota_unavailable")
 	}
 	return nil
 }

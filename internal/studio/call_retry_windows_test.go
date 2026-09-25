@@ -173,7 +173,7 @@ func testCheckpointModelRetry(t *testing.T, restart bool, phase string) {
 	s, c, port := automaticRuntime(t, RotationContinuity)
 	current := recoveryClaimFixture(t, s, &c, &port)
 	port.AuthorizeFailure = func(_ context.Context, a FailureAdmission) error {
-		if !a.UsageSettled || !a.QuotaAvailable {
+		if !a.UsageSettled {
 			return ErrConflict
 		}
 		return nil
@@ -221,7 +221,7 @@ func TestCheckpointRetryRecoversIntentWithoutResponse(t *testing.T) {
 	s, c, port := automaticRuntime(t, RotationContinuity)
 	current := recoveryClaimFixture(t, s, &c, &port)
 	port.AuthorizeFailure = func(_ context.Context, a FailureAdmission) error {
-		if !a.UsageSettled || !a.QuotaAvailable {
+		if !a.UsageSettled {
 			return ErrConflict
 		}
 		return nil
