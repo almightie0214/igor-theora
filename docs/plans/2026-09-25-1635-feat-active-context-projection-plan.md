@@ -11,7 +11,7 @@ execution: code
 
 ## Goal Capsule
 
-- **Objective:** 장시간 Agent Run이 현재 작업 상태와 필요한 근거를 잃지 않으면서, 기본 Model Invocation 입력이 완료된 Tool 출력과 대화 turn 수에 비례해 계속 커지지 않게 한다.
+- **Objective:** 장시간 Agent Run이 원본과 causal history를 안정적으로 보존하면서, 매 invocation의 현재 상태가 이전 동적 상태와 중복 누적되지 않게 한다.
 - **Means:** 기존 원본 저장소를 유지하고 Studio의 다음 호출 구성 경계에서 source-linked active projection을 결정적으로 만든다. (KTD1, KTD2)
 - **Authority:** GitHub issue #403과 `docs/context-and-compaction.md`가 제품 동작을 정한다. `AGENTS.md`와 `docs/code-structure-policy.md`가 소유권과 구조 상한을 정한다.
 - **Execution profile:** Studio 내부 계약 하나를 직접 교체한다. 구형 형식용 분기, migration, Context Paging, 상시 retrieval을 추가하지 않는다.
@@ -24,7 +24,7 @@ execution: code
 
 ### Summary
 
-Studio는 매 Model Invocation마다 현재 작업에 필요한 protected work context와 bounded recent evidence만 provider envelope에 넣는다.
+Studio는 Model Invocation envelope을 `P / B / H / D`로 구성한다. Stable Prefix(P)는 가장 안정적이고, Protected Base(B)는 같은 Context View 동안 불변이다. History(H)는 완결 causal group의 bounded representation을 순서대로 append하며 compaction 전까지 기존 bytes가 불변이고, Dynamic State(D)는 호출마다 현재 작업 상태로 교체할 수 있다.
 Room Journal, Tool receipt, Model Invocation evidence와 Artifact 원본은 기존 owner에 그대로 남고, 제외된 본문은 검증된 source reference로 다시 열 수 있다.
 
 ### Problem Frame
@@ -38,9 +38,9 @@ Room Journal, Tool receipt, Model Invocation evidence와 Artifact 원본은 기�
 **원본과 활성 문맥 분리**
 
 - R1. Studio는 기존 HTTP evidence, Tool/process receipt, Room Journal과 Artifact 원본 bytes, digest, source identity와 접근 범위를 변경하거나 복제하지 않는다.
-- R2. 모든 새 Model Invocation은 현재 Goal/Task/Node 또는 Room request, owner briefing, active-work decision/open question, checkpoint, remaining work, Role/Tool authority와 unresolved Tool group을 보호한다.
-- R3. 완료된 큰 파일, 검색, 실패 명령과 테스트 출력은 바로 다음 판단에 필요한 bounded evidence만 남기고 이후 요청에서 전체 본문을 자동 누적하지 않는다.
-- R4. response-level multi-call group은 call/result 순서와 invocation identity를 유지하는 원자 단위다. unresolved 또는 `effect_unknown` group은 분할하거나 retire하지 않는다.
+- R2. 모든 새 Model Invocation의 D는 현재 owner briefing, active-work decision/open question, checkpoint, remaining work와 unresolved Tool group을 포함하며 이전 D를 누적하지 않는다.
+- R3. 완료된 큰 파일, 검색, 실패 명령과 테스트 출력은 원본 대신 source-linked bounded representation으로 한 번만 H에 들어간다.
+- R4. H는 response-level multi-call group의 call/result 순서와 invocation identity를 유지해 append한다. 평상시 composition은 기존 H를 rewrite, reorder 또는 retire하지 않는다.
 
 **근거 재열람과 소비자 동작**
 
@@ -50,16 +50,16 @@ Room Journal, Tool receipt, Model Invocation evidence와 Artifact 원본은 기�
 
 **Provider 요청과 관측**
 
-- R8. 기본 선별은 stable instructions, Tool schemas, route/capability와 cache lineage를 바꾸거나 compaction generation을 만들지 않는다.
+- R8. P는 가장 안정적인 instructions/Tool schema prefix이고 B는 같은 Context View 동안 불변이다. 평상시 composition은 이 안정성이나 cache lineage를 바꾸거나 compaction generation을 만들지 않는다.
 - R9. provider-private continuation은 현재 active projection에 남은 공개 causal material에만 바인딩된다. retired 공개 원문을 암묵적으로 복원하지 않는다.
 - R10. Studio는 projection 전 공개 항목·bytes, 최종 envelope 항목·bytes·추정 token과 가능한 provider input/cache usage를 구분해 기록한다.
 - R11. projection으로 안전한 envelope를 만들 수 없거나 protected material만으로 한도를 넘으면 기존 `context_capacity_exceeded` park 경로를 사용한다.
 
 ### Acceptance Examples
 
-- AE1. **Covers R2-R4.** 큰 `workspace.read` 결과를 사용한 다음 turn은 필요한 bounded body와 call/result identity를 받고, 그 다음 turn은 완료된 전체 body를 받지 않는다.
+- AE1. **Covers R2-R4.** 큰 `workspace.read`가 settle되면 완결 call/result group의 bounded representation이 H에 한 번 append되고 이후 평상시 composition에서 byte-identical하게 유지된다.
 - AE2. **Covers R1, R5-R7.** retired body를 exact-open하면 저장 당시 digest와 일치하는 원본 범위를 얻으며, 반복 composition과 restart가 새 원본 row를 만들지 않는다.
-- AE3. **Covers R4, R11.** 한 응답의 여러 Tool call 중 하나가 unresolved이면 group 전체 causal structure가 유지되고, 수용할 수 없으면 호출하지 않고 park한다.
+- AE3. **Covers R2, R4, R11.** 한 응답의 여러 Tool call 중 하나가 unresolved이면 완결 전에는 D의 causal structure로 유지되고, 완결 후 H에 원자적으로 append되며, envelope이 수용할 수 없으면 호출하지 않고 park한다.
 - AE4. **Covers R6.** `source.read`가 없는 Role은 필요한 bounded evidence를 inline으로 받으며 dead reference를 받지 않는다.
 - AE5. **Covers R8-R10.** projection 전후 exact bytes와 추정 token은 별도 evidence로 남고, byte 감소를 실제 token 또는 비용 감소율로 기록하지 않는다.
 - AE6. **Covers R7-R9.** crash replay는 저장된 projected head를 그대로 재사용하고, 새 turn recomposition은 stale private refs와 retired mappings를 제거한다.
@@ -92,8 +92,8 @@ Room Journal, Tool receipt, Model Invocation evidence와 Artifact 원본은 기�
 
 - KTD1. **Projection은 다음 invocation 구성 직전에 수행한다.** `advanceInvocationInput`과 `codexCallComposer` 사이의 shared seam에서 이미 durable한 응답을 active suffix로 바꾸며 Tool 구현마다 truncation을 넣지 않는다. `internal/studio/agent_loop.go`, `internal/studio/codex_call_composition.go`, `internal/studio/encoded_context.go`의 현재 책임을 유지한다.
 - KTD2. **원본 owner를 재사용한다.** `studio_http_*`, `studio_tool_calls`, `studio_process_calls`, Flow Artifact와 Room Journal을 source of truth로 두고 projection 전용 원본 저장소나 service를 추가하지 않는다.
-- KTD3. **고정된 total dynamic-suffix byte budget과 causal group 단위를 사용한다.** 최신 response-level Tool group은 바로 다음 invocation에 bounded body로 남기고, 모든 unresolved group과 active-work state가 참조하는 source를 우선 보존한다. 오래된 settled group은 body와 per-call stub를 함께 가장 오래된 순서로 제거해 item count와 bytes를 plateau시키며, protected material이 budget을 넘으면 adaptive retirement로 #9를 재구현하지 않고 park한다.
-- KTD4. **보호 문맥은 owner projection과 명시적 active-work checkpoint에서만 만든다.** Goal/Task/Node material, owner briefing, checkpoint와 remaining work를 다시 조립한다. Agent는 stable runtime control인 `context.update`로 현재 decision, open question, next judgment와 필요한 source identity를 bounded structured state로 기록하고 Studio는 이를 Context View에 영속화한다. 이 control은 workspace/effect authority를 추가하지 않으며 arbitrary assistant prose나 LLM summary를 해석하지 않는다.
+- KTD3. **Envelope은 P/B/H/D 안정성 계층을 유지한다.** (session-settled: user-directed — chosen over 64 KiB always-on history eviction: ordinary composition must leave H stable and reserve page-out for #9) P가 가장 안정적이고 B는 같은 Context View 동안 불변이다. H에는 완결 response-level causal group의 source-linked bounded representation만 append하며 compaction 전까지 기존 bytes를 rewrite, reorder 또는 retire하지 않는다. D만 호출마다 변경할 수 있다. H의 oldest-first high-water→low-water page-out은 #9 Context Paging만 수행하며, 현재 envelope이 수용 불가하면 이 작업은 기존 capacity park를 사용한다.
+- KTD4. **D는 매 invocation마다 현재 상태로 교체한다.** Goal/Task/Node의 현재 projection, owner briefing, checkpoint, remaining work와 unresolved Tool group을 조립하고 이전 D 항목은 제거한다. Agent는 stable runtime control인 `context.update`로 current decision, open question, next judgment와 필요한 source identity를 bounded structured state로 기록한다. Studio는 이를 D backing으로 영속화하며 arbitrary assistant prose나 LLM summary를 해석하지 않는다.
 - KTD5. **request authorization은 source-bound projection을 검증한다.** 현재 Context View와 immutable receipt/evidence에 묶인 owner-produced projection만 이전 content를 줄일 수 있다. instructions, authority, route, Tool schema, output contract 또는 caller-fabricated history의 변경은 계속 거부한다.
 - KTD6. **private continuation은 projection 이후 필터링한다.** active public source group에 필요한 private material과 native mappings만 유지한다. provider/principal/model/protocol, account/auth generation 또는 route가 바뀌면 continuation을 버리며 retired body를 다시 넣지 않는다.
 - KTD7. **cross-Run lineage는 접근 후보일 뿐 권한이 아니다.** `PreviousRun` 연쇄는 origin 후보를 확인하는 데만 사용한다. owner-produced current Context View가 exact origin Run, call, digest, permitted range와 visibility scope를 묶고 origin/current execution scope, Crew source authority와 reviewer isolation의 교집합이 이를 허용할 때만 bounded exact-open 또는 inline disclosure를 허용한다.
@@ -105,10 +105,11 @@ Room Journal, Tool receipt, Model Invocation evidence와 Artifact 원본은 기�
 
 ```mermaid
 flowchart TB
-  O[Immutable HTTP, Tool, process and Artifact originals] --> P[Studio active projection]
-  W[Goal, Task, owner briefing, checkpoint and remaining work] --> P
-  U[Unresolved Tool groups] --> P
-  P --> V[Projection validation and Context View binding]
+  O[Immutable HTTP, Tool, process and Artifact originals] --> H[H append bounded complete causal groups]
+  W[Goal, Task, owner briefing, checkpoint and active work] --> D[D replace current state]
+  U[Unresolved Tool groups] --> D
+  H --> V[Projection validation and Context View binding]
+  D --> V
   V --> C[Private continuation filtering]
   C --> E[Final provider envelope and observations]
 ```
@@ -142,9 +143,9 @@ stateDiagram-v2
 
 ### Risks and Mitigations
 
-- **필수 근거 조기 retirement:** 최신 causal group과 bounded recent suffix를 고정 보존하고 named multi-turn regression으로 막는다.
+- **H의 평상시 변형:** prior H digest/order와 새 causal group append boundary를 검증해 rewrite, reorder와 retirement를 막는다.
 - **현재 결정 또는 open question 유실:** explicit active-work checkpoint가 필요한 source identity를 보호하고 many-turn 회귀로 recent suffix 밖에서도 유지됨을 확인한다.
-- **미정산 effect 손실:** unresolved group을 원자적으로 보호하고 capacity 부족 시 park한다.
+- **D 중복 누적 또는 미정산 effect 손실:** D identity별 replace를 검증하고 unresolved group을 보호하며 capacity 부족 시 park한다.
 - **private replay의 숨은 재확장:** projection 이후 private refs/material/mappings를 필터링하고 retired-source replay를 실패시키는 회귀를 둔다.
 - **cross-Run 권한 확대:** `PreviousRun` 연쇄, Context View source binding, 원본 digest와 current authority를 모두 검증하고 불확실하면 exact-open과 inline disclosure를 모두 거부한다.
 - **구조 복잡도 증가:** projection decision, source reopen, private binding과 observation을 별도 책임으로 두고 구조 gate로 hard limit를 확인한다.
@@ -205,22 +206,21 @@ stateDiagram-v2
   - state가 필요한 protected bytes를 초과하면 Studio가 provider send 없이 park한다.
 - **Verification:** named active-work tests가 explicit update, durable replay, source authorization과 fail-closed capacity를 증명한다.
 
-### U3. Compose bounded next-turn context
+### U3. Compose stable history and replace dynamic state
 
-- **Goal:** unbounded append와 settled effect 재주입을 deterministic active projection으로 교체한다.
+- **Goal:** P/B/H/D envelope에서 완결 bounded H를 안정적으로 append하고 D를 현재 상태로 교체한다.
 - **Requirements:** R2-R4, R7-R8, R11
 - **Dependencies:** U1, U2, U6
 - **Files:** `internal/studio/agent_loop.go`, `internal/studio/continuation.go`, `internal/studio/codex_call_composition.go`, `internal/studio/encoded_context.go`, `internal/studio/active_projection_test.go`, `internal/studio/codex_context_windows_test.go`
-- **Approach:** KTD1, KTD3과 KTD4에 따라 owner-protected material, active-work state, operator notes, latest complete response group, unresolved groups와 bounded recent suffix를 total byte budget 안에 조립한다. settled historical group은 active-work reference가 없으면 body와 stub를 함께 retire하며 새 turn composition과 exact crash replay를 구분한다.
+- **Approach:** KTD1, KTD3과 KTD4에 따라 P를 가장 안정적인 prefix로 유지하고 B를 같은 Context View 동안 고정한다. 새로 완결된 response-level group만 source-linked bounded form으로 H 끝에 append하며 compaction 전까지 기존 H bytes/order를 유지한다. ActiveWork, owner briefing, checkpoint, remaining work와 unresolved group은 D identity로 매 invocation 재구성하며 이전 D를 제거한다. exact crash replay는 저장된 envelope을 그대로 재사용한다.
 - **Execution note:** multi-turn characterization regression을 먼저 추가하고 shared seam을 변경한다.
 - **Patterns to follow:** immutable Context View publication, `projectProtectedInvocation`, existing capacity park
 - **Test scenarios:**
-  - large read/search, failed command와 test output을 포함한 세 번 이상의 turn에서 두 번째 요청은 필요한 body를 받고 세 번째 요청은 완료 원문을 받지 않는다.
-  - 100개 settled group을 반복한 요청에서 unresolved material과 active-work references는 유지되고 final item count와 bytes는 고정 budget에서 plateau한다.
-  - multi-call group의 하나가 unresolved이면 group identity와 순서가 유지되고 split retirement가 일어나지 않는다.
-  - protected material과 unresolved group이 capacity를 넘으면 provider send 없이 `context_capacity_exceeded`로 park한다.
-  - operator note는 composition 전에 고정되고 반복 composition이 note나 original을 중복 저장하지 않는다.
-- **Verification:** named loop/context tests가 bounded growth, immediate evidence, unresolved preservation과 park를 함께 증명한다.
+  - large read/search, failed command와 test output의 완결 group이 bounded representation으로 H에 한 번 append되고 여러 후속 composition에서 기존 H digest와 order가 바뀌지 않는다.
+  - multi-call group의 하나가 unresolved이면 완결 전에는 D에 원자적으로 남고 완결 뒤 H 끝에 한 번 append된다.
+  - ActiveWork와 owner briefing을 갱신한 여러 invocation에서 D identity별 항목은 하나씩만 존재하고 이전 값은 남지 않는다.
+  - P/B/H/D를 합친 final envelope이 capacity를 넘으면 H를 retire하지 않고 provider send 없이 `context_capacity_exceeded`로 park한다.
+- **Verification:** named loop/context tests가 D 비누적, H append 안정성, unresolved 전이와 capacity park를 함께 증명한다.
 
 ### U4. Bind continuation and recovery to the projection
 
@@ -260,7 +260,7 @@ stateDiagram-v2
 
 | Scope | Command | Done signal |
 | --- | --- | --- |
-| Projection, active work and source reopen | `go test ./internal/studio -run 'Test(ActiveInvocationProjection|ActiveWorkProjection|ActiveProjectionPlateaus|InvocationProjectionSourceReopen|InvocationProjectionPreservesUnresolved|ToolResultTextPreservesExactBytes)$' -count=1` | bounded projection, durable active work, digest, exact-open와 unresolved group tests pass |
+| Projection, active work and source reopen | `go test ./internal/studio -run 'Test(ActiveInvocationProjection|ActiveWorkProjection|ActiveHistoryAppendStable|DynamicContextDoesNotAccumulate|InvocationProjectionSourceReopen|InvocationProjectionPreservesUnresolved|ToolResultTextPreservesExactBytes)$' -count=1` | bounded H append, D replacement, digest, exact-open와 unresolved group tests pass |
 | Loop, private continuation and recovery | `go test ./internal/studio -run 'Test(CodexPrivateProjectionBinding|CodexAgentLoopUsesExactProtectedRequest|CodexPrivatePolicyActorToolToFinal|ContextRebaseAfterHistoryReplay)$' -count=1` | multi-turn, private replay, crash/reopen tests pass |
 | Existing adjacent regressions | `go test ./internal/studio -run 'Test(InvocationTurnConsumesNativeToolResult|FlowInputProtectedUserWireOnResume|EncodedContextCountsSchemaEscapingAndPrivate)$' -count=1` | current invocation, protected input and encoding behavior remains valid |
 | Production pipeline fixture | `go test ./internal/bridge -run 'TestProductionNodeRunCompactPrivateTerminal$' -tags theora_fixture -count=1` | minimum official NodeRun path completes with bounded context |
@@ -274,8 +274,8 @@ Independent review must inspect the exact tested tree for lifecycle writer owner
 
 - R1-R11 and AE1-AE6 are covered by implementation and named focused tests.
 - Existing original request/response, Tool/process receipt, Journal and Artifact records remain readable with unchanged digest and effect state.
-- Three or more turn fixture evidence shows completed large bodies do not remain in every later request while immediate and unresolved evidence remains usable.
-- A 100-group regression shows settled item count and bytes plateau while active-work decisions, open questions and required source identities remain protected.
+- Three or more turn fixture evidence shows complete causal groups append to H without later rewrite/reorder/retirement, while full original bodies stay outside the envelope.
+- Repeated composition shows D is rebuilt from current ActiveWork/briefing/checkpoint/unresolved state and previous D does not accumulate.
 - Private continuation, crash/reopen, route/account change and cross-Run lineage do not restore excluded public content.
 - Final evidence distinguishes bytes, estimated tokens and provider-reported usage without claiming unsupported savings.
 - `docs/context-and-compaction.md` and `docs/studio-invocation-protocol.md` describe the implemented single current contract and keep #9, #409, #288 boundaries explicit.

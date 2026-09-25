@@ -4,21 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 	"unicode/utf8"
 )
 
-const (
-	activeProjectionExcerptBytes = 2048
-	activeProjectionDynamicBytes = 64 * 1024
-)
+const activeProjectionExcerptBytes = 2048
 
-// projectActiveInvocation bounds settled Tool bodies without changing their
-// public order or fixed request contract. Unresolved response groups stay whole.
+// projectActiveInvocation keeps P most stable, B stable for the Context View's
+// lifetime, and existing H append-only and byte-stable until compaction. It
+// bounds newly settled Tool bodies; per-invocation D and unresolved groups stay whole.
 func projectActiveInvocation(r InvocationRequest, run AgentRunID, sources map[string]InvocationProjectionSource) (InvocationRequest, ContextObservation, error) {
 	if run == "" || validateInvocationRequest(r) != nil {
 		return InvocationRequest{}, ContextObservation{}, ErrConflict
@@ -37,19 +33,13 @@ func validateActiveInvocationProjection(original, projected InvocationRequest, r
 	if run == "" || validateInvocationRequest(original) != nil || validateInvocationRequest(projected) != nil {
 		return ErrConflict
 	}
-	next := 0
-	for _, got := range projected.Content {
-		for next < len(original.Content) && original.Content[next].ID != got.ID {
-			next++
-		}
-		if next == len(original.Content) || !validProjectedItem(original.Content[next], got, run) {
+	if len(original.Content) != len(projected.Content) {
+		return ErrConflict
+	}
+	for i, got := range projected.Content {
+		if !validProjectedItem(original.Content[i], got, run) {
 			return ErrConflict
 		}
-		next++
-	}
-	selected, err := selectActiveInvocationContent(projected.Content)
-	if err != nil || !reflect.DeepEqual(selected, projected.Content) {
-		return ErrConflict
 	}
 	before, err := projectionObservation(original.Content, true)
 	if err != nil {
@@ -135,10 +125,6 @@ func composeActiveInvocation(r InvocationRequest, run AgentRunID, sources map[st
 		}
 		projected.Content[i].Result = &value
 	}
-	projected.Content, err = selectActiveInvocationContent(projected.Content)
-	if err != nil {
-		return InvocationRequest{}, ContextObservation{}, err
-	}
 	after, err := projectionObservation(projected.Content, false)
 	before.ProjectedPublicItems, before.ProjectedPublicBytes = after.ProjectedPublicItems, after.ProjectedPublicBytes
 	return projected, before, err
@@ -184,137 +170,6 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 		return InvocationRequest{}, ContextObservation{}, err
 	}
 	return projectActiveInvocation(request, run, sources)
-}
-
-type activeProjectionSegment struct {
-	invocation string
-	indexes    []int
-	bytes      uint64
-	required   bool
-}
-
-func selectActiveInvocationContent(content []InvocationContent) ([]InvocationContent, error) {
-	segments, membership := activeProjectionSegments(content)
-	requiredCalls, err := activeWorkRequiredCalls(content)
-	if err != nil {
-		return nil, err
-	}
-	if err = measureActiveProjectionSegments(content, segments, requiredCalls); err != nil {
-		return nil, err
-	}
-	selected, err := selectProjectionSegments(segments)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]InvocationContent, 0, len(content))
-	for i, item := range content {
-		if selected[membership[i]] {
-			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
-func measureActiveProjectionSegments(content []InvocationContent, segments []activeProjectionSegment, requiredCalls map[string]bool) error {
-	unresolved := unresolvedInvocationGroups(content)
-	latestSettled := -1
-	for i := range segments {
-		segment := &segments[i]
-		for _, index := range segment.indexes {
-			item := content[index]
-			bytes, err := invocationContentBytes(item)
-			if err != nil {
-				return err
-			}
-			segment.bytes += bytes
-			segment.required = segment.required || protectedProjectionItem(item)
-			if item.Call != nil && requiredCalls[item.Call.ID] {
-				segment.required = true
-			}
-		}
-		if segment.invocation != "" {
-			if unresolved[segment.invocation] {
-				segment.required = true
-			} else {
-				latestSettled = i
-			}
-		}
-	}
-	if latestSettled >= 0 {
-		segments[latestSettled].required = true
-	}
-	return nil
-}
-
-func selectProjectionSegments(segments []activeProjectionSegment) ([]bool, error) {
-	selected := make([]bool, len(segments))
-	var used uint64
-	for i, segment := range segments {
-		if segment.required {
-			selected[i], used = true, used+segment.bytes
-		}
-	}
-	if used > activeProjectionDynamicBytes {
-		return nil, ErrContextCapacity
-	}
-	for i := len(segments) - 1; i >= 0; i-- {
-		if selected[i] {
-			continue
-		}
-		if used+segments[i].bytes > activeProjectionDynamicBytes {
-			break
-		}
-		selected[i], used = true, used+segments[i].bytes
-	}
-	return selected, nil
-}
-
-func activeProjectionSegments(content []InvocationContent) ([]activeProjectionSegment, []int) {
-	segments := make([]activeProjectionSegment, 0, len(content))
-	membership := make([]int, len(content))
-	groups := map[string]int{}
-	for i, item := range content {
-		invocation := ""
-		if item.Call != nil {
-			invocation = item.Call.Invocation
-		} else if item.Result != nil {
-			invocation = item.Result.Invocation
-		}
-		segment, ok := groups[invocation]
-		if invocation == "" || !ok {
-			segment = len(segments)
-			segments = append(segments, activeProjectionSegment{invocation: invocation})
-			if invocation != "" {
-				groups[invocation] = segment
-			}
-		}
-		segments[segment].indexes = append(segments[segment].indexes, i)
-		membership[i] = segment
-	}
-	return segments, membership
-}
-
-func protectedProjectionItem(item InvocationContent) bool {
-	return strings.HasPrefix(item.ID, "protected-context-") || strings.HasPrefix(item.ID, "lane-message-") || strings.HasSuffix(item.ID, "-owner-briefing")
-}
-
-func activeWorkRequiredCalls(content []InvocationContent) (map[string]bool, error) {
-	calls := map[string]bool{}
-	for _, item := range content {
-		if item.ID != activeWorkContentID {
-			continue
-		}
-		var value struct {
-			ActiveWork ActiveWork `json:"active_work"`
-		}
-		if json.Unmarshal([]byte(item.Text), &value) != nil || validateActiveWorkUpdate(value.ActiveWork.State) != nil {
-			return nil, ErrConflict
-		}
-		for _, source := range value.ActiveWork.State.RequiredSources {
-			calls[source.Call] = true
-		}
-	}
-	return calls, nil
 }
 
 func invocationContentBytes(item InvocationContent) (uint64, error) {
