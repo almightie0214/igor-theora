@@ -128,3 +128,27 @@ func learningCandidateBinding(candidate LearningCandidateReceipt) LearningCandid
 func learningUseBinding(use LearningUseReceipt) LearningUseBinding {
 	return LearningUseBinding{ID: use.ID, SourceResponseDigest: use.SourceResponseDigest, SourceReference: use.Source.Reference}
 }
+
+func (s *Store) LearningCandidatesForImplementation(ctx context.Context, implementation ImplementationArtifact) ([]LearningCandidateReceipt, error) {
+	submission, _, _, found, err := s.ReadImplementationSubmissionResult(ctx, implementation.Provenance.RunID)
+	if err != nil || !found || submission.AgentRun != implementation.Provenance.SourceAgentRun {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	out := make([]LearningCandidateReceipt, 0, submission.LearningCandidateCount)
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		for i := range int(submission.LearningCandidateCount) {
+			binding := submission.LearningCandidates[i]
+			var raw []byte
+			if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_learning_candidates WHERE candidate_id=? AND source_agent_run=? AND ordinal=?`, binding.ID, submission.AgentRun, i).Scan(&raw); err != nil {
+				return err
+			}
+			var receipt LearningCandidateReceipt
+			if json.Unmarshal(raw, &receipt) != nil || learningCandidateBinding(receipt) != binding || !validateLearningReceiptIdentity(receipt) {
+				return ErrConflict
+			}
+			out = append(out, receipt)
+		}
+		return nil
+	})
+	return out, err
+}

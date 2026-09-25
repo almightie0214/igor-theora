@@ -37,7 +37,7 @@ func TestDevelopmentWorkflowInterpretsPrepareAndPublishResults(t *testing.T) {
 func TestDevelopmentWorkflowInterpretsReviewAndGateResults(t *testing.T) {
 	q, base, binding := developmentWorkflowFixture()
 	finding := `{"ID":"finding","Severity":"P1","Path":"internal/flow/development.go","StartLine":1,"EndLine":1,"Summary":"wrong branch","Detail":"the result selects the wrong successor"}`
-	review, err := CompleteDevelopmentReviewResult(base, q, binding, DevelopmentReviewSubmission{
+	review, err := CompleteDevelopmentReviewResult(base, q, ReviewGateEvidence{Binding: binding, Outcome: "pass"}, DevelopmentReviewSubmission{
 		Contract: "findings_and_verdict", Verdict: "fail", Findings: []string{finding},
 	})
 	if err != nil || review.Outcome != string(DevelopmentChangesRequested) {
@@ -57,6 +57,48 @@ func TestDevelopmentWorkflowInterpretsReviewAndGateResults(t *testing.T) {
 	}
 	if _, err := CompleteDevelopmentGateResult(base, q, ReviewGateEvidence{Binding: binding, Outcome: "operational_failure"}); !errors.Is(err, ErrInvalidResult) {
 		t.Fatalf("operational gate became a workflow success: %v", err)
+	}
+}
+
+func TestDevelopmentWorkflowBindsLearningDecisionsIndependently(t *testing.T) {
+	q, base, binding := developmentWorkflowFixture()
+	candidate := LearningCandidateReference{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Visibility: "shared", Candidate: []byte(`{"lesson":"one"}`), PublicationAuthorized: true}
+	gate := ReviewGateEvidence{Binding: binding, Outcome: "pass", PolicyDigest: "policy", LearningCandidates: []LearningCandidateReference{candidate}}
+	review, err := CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{
+		Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{},
+		LearningDecisions: []LearningCandidateDecision{{ID: candidate.ID, CandidateDigest: candidate.CandidateDigest, EvidenceDigest: candidate.EvidenceDigest, Decision: LearningRejected}},
+	})
+	if err != nil || review.Outcome != string(DevelopmentReviewPassed) {
+		t.Fatalf("review result: %+v %v", review, err)
+	}
+	var verdict ReviewVerdict
+	if err = json.Unmarshal(review.Outputs[0].Payload, &verdict); err != nil || len(verdict.LearningDecisions) != 1 || verdict.LearningDecisions[0].PolicyDigest != gate.PolicyDigest {
+		t.Fatalf("learning decision binding: %+v %v", verdict, err)
+	}
+
+	bad := candidate
+	bad.EvidenceDigest[0]++
+	if _, err = CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: bad.ID, CandidateDigest: bad.CandidateDigest, EvidenceDigest: bad.EvidenceDigest, Decision: LearningAccepted}}}); !errors.Is(err, ErrInvalidResult) {
+		t.Fatalf("mutated evidence accepted: %v", err)
+	}
+	private := candidate
+	private.PublicationAuthorized = false
+	private.Visibility = "private"
+	privateGate := gate
+	privateGate.LearningCandidates = []LearningCandidateReference{private}
+	if _, err = CompleteDevelopmentReviewResult(base, q, privateGate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: private.ID, CandidateDigest: private.CandidateDigest, EvidenceDigest: private.EvidenceDigest, Decision: LearningAccepted}}}); !errors.Is(err, ErrInvalidResult) {
+		t.Fatalf("private candidate accepted for wider publication: %v", err)
+	}
+	if _, err = CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: candidate.ID, CandidateDigest: candidate.CandidateDigest, EvidenceDigest: candidate.EvidenceDigest, Decision: LearningNeedsEvidence}}}); err != nil {
+		t.Fatalf("needs-evidence decision changed code verdict: %v", err)
+	}
+	missing, err := CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{}})
+	if err != nil {
+		t.Fatal("missing decision should remain unreviewed", err)
+	}
+	verdict = ReviewVerdict{}
+	if err = json.Unmarshal(missing.Outputs[0].Payload, &verdict); err != nil || len(verdict.LearningDecisions) != 0 {
+		t.Fatalf("missing decision was invented: %+v %v", verdict, err)
 	}
 }
 
@@ -86,7 +128,7 @@ func TestDevelopmentWorkflowRejectsMalformedReviewSubmission(t *testing.T) {
 		{Contract: "findings_and_verdict", Verdict: "fail", Findings: []string{`{"ID":"finding","ID":"duplicate","Severity":"P2","Path":"x.go","StartLine":1,"EndLine":1,"Summary":"bug","Detail":"fix"}`}},
 		{Contract: "findings_and_verdict", Verdict: "fail", Findings: []string{`{"ID":"finding","Severity":"P2","Path":"../x.go","StartLine":1,"EndLine":1,"Summary":"bug","Detail":"fix"}`}},
 	} {
-		if _, err := CompleteDevelopmentReviewResult(SettleCommand{}, q, binding, submission); !errors.Is(err, ErrInvalidResult) {
+		if _, err := CompleteDevelopmentReviewResult(SettleCommand{}, q, ReviewGateEvidence{Binding: binding, Outcome: "pass"}, submission); !errors.Is(err, ErrInvalidResult) {
 			t.Fatalf("accepted malformed submission %+v: %v", submission, err)
 		}
 	}

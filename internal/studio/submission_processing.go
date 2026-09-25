@@ -52,6 +52,7 @@ var roleSubmissionSchema = []submissionField{
 	{"stop", "work stop object"}, {"contract", "non-empty string"}, {"summary", "non-empty string"},
 	{"verdict", "Role verdict"}, {"findings", "Reviewer findings array"}, {"reference", "Artifact reference"},
 	{"dispositions", "finding dispositions array"}, {"submission", "repair proposal object"},
+	{"learning_decisions", "per-candidate learning decisions array"},
 }
 
 func (e *submissionValidationError) Error() string { return e.Code }

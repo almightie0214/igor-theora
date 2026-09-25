@@ -59,3 +59,15 @@ func TestReviewSubmissionValidatesFindingWireShape(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewSubmissionValidatesLearningDecisionBindings(t *testing.T) {
+	valid := LearningReviewDecision{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Decision: "needs_evidence"}
+	if err := validateLoopOutput(&LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningReviewDecision{valid}}, "findings_and_verdict"); err != nil {
+		t.Fatal(err)
+	}
+	for _, decisions := range [][]LearningReviewDecision{{{ID: valid.ID, CandidateDigest: valid.CandidateDigest, EvidenceDigest: valid.EvidenceDigest, Decision: "later"}}, {valid, valid}} {
+		if err := validateLoopOutput(&LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}, LearningDecisions: decisions}, "findings_and_verdict"); err == nil {
+			t.Fatal("invalid learning decision accepted")
+		}
+	}
+}

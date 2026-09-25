@@ -23,11 +23,12 @@ type ReviewerCommand struct {
 	Specification, Acceptance string
 	SourcePaths               []string
 	Scratch                   string
+	LearningCandidates        []LearningCandidateReceipt
 }
 
 type ReviewerGateReport struct {
 	Outcome        StructuralGateOutcome
-	PolicyDigest string
+	PolicyDigest   string
 	SoftWarnings   int
 	Stdout, Stderr []byte
 	ExitCode       int
@@ -45,7 +46,13 @@ type ReviewerPacket struct {
 	Sources                   map[string][]byte
 	Gate                      StructuralGateReference
 	Report                    ReviewerGateReport
+	LearningCandidates        []ReviewerLearningCandidate `json:",omitempty"`
 	ExecutionGuarantee        string
+}
+
+type ReviewerLearningCandidate struct {
+	Receipt        LearningCandidateReceipt
+	EvidenceDigest [32]byte
 }
 
 const reviewerGuarantee = "broker-read-only: exact Git object reads; no source/scratch writes or Agent processes; scratch is separate host storage, not an OS sandbox; trusted host/operator can still mutate files"
@@ -55,7 +62,7 @@ const reviewerGuarantee = "broker-read-only: exact Git object reads; no source/s
 // packet. Admit atomically seals all material and rejects changed replay bytes.
 // Provider execution, verdict acceptance and Task completion remain caller-owned.
 func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManifest, error) {
-	p, err := prepareReviewerPacket(ctx, c)
+	p, err := s.prepareReviewerPacket(ctx, c)
 	if err != nil {
 		return RunManifest{}, err
 	}
@@ -76,7 +83,7 @@ func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManife
 	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p})
 }
 
-func prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPacket, error) {
+func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPacket, error) {
 	var p ReviewerPacket
 	if strings.TrimSpace(c.Specification) == "" || strings.TrimSpace(c.Acceptance) == "" {
 		return p, errors.New("review specification and acceptance required")
@@ -103,6 +110,10 @@ func prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPack
 	if err != nil {
 		return p, err
 	}
+	learning, err := s.reviewerLearningCandidates(ctx, implementation, c.LearningCandidates)
+	if err != nil {
+		return p, err
+	}
 	diff, err := reviewerGit(ctx, c.Repository, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--no-renames", a.Head, a.Commit, "--")
 	if err != nil {
 		return p, err
@@ -111,12 +122,33 @@ func prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPack
 	if err != nil {
 		return p, err
 	}
-	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, ExecutionGuarantee: reviewerGuarantee}
+	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, LearningCandidates: learning, ExecutionGuarantee: reviewerGuarantee}
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) > MaxManifestBytes {
 		return ReviewerPacket{}, errors.New("review packet exceeds storage bound")
 	}
 	return p, nil
+}
+
+func (s *Store) reviewerLearningCandidates(ctx context.Context, implementation ImplementationArtifact, supplied []LearningCandidateReceipt) ([]ReviewerLearningCandidate, error) {
+	if len(supplied) == 0 {
+		return nil, nil
+	}
+	expected, err := s.LearningCandidatesForImplementation(ctx, implementation)
+	if err != nil {
+		return nil, err
+	}
+	if len(expected) != len(supplied) {
+		return nil, ErrConflict
+	}
+	out := make([]ReviewerLearningCandidate, len(expected))
+	for i := range expected {
+		if learningCandidateBinding(expected[i]) != learningCandidateBinding(supplied[i]) || !validateLearningReceiptIdentity(supplied[i]) {
+			return nil, ErrConflict
+		}
+		out[i] = ReviewerLearningCandidate{Receipt: supplied[i], EvidenceDigest: LearningEvidenceDigest(supplied[i])}
+	}
+	return out, nil
 }
 
 func reviewerLineage(c ReviewerCommand, a CandidateArtifact) error {

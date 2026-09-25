@@ -33,8 +33,37 @@ type ReviewBinding struct {
 // after authenticating the exact Studio gate receipt, including report/exit
 // consistency. An operational failure must not produce this successful output.
 type ReviewGateEvidence struct {
-	Binding ReviewBinding
-	Outcome string
+	Binding            ReviewBinding
+	Outcome            string
+	PolicyDigest       string                       `json:",omitempty"`
+	LearningCandidates []LearningCandidateReference `json:",omitempty"`
+}
+
+type LearningCandidateReference struct {
+	ID                    string
+	CandidateDigest       [32]byte
+	EvidenceDigest        [32]byte
+	Visibility            string
+	Candidate             []byte
+	PublicationAuthorized bool
+}
+
+type LearningDecision string
+
+const (
+	LearningAccepted      LearningDecision = "accept"
+	LearningRejected      LearningDecision = "reject"
+	LearningNeedsEvidence LearningDecision = "needs_evidence"
+)
+
+type LearningCandidateDecision struct {
+	ID              string
+	CandidateDigest [32]byte
+	EvidenceDigest  [32]byte
+	PolicyDigest    string
+	Decision        LearningDecision
+	Candidate       []byte
+	Visibility      string
 }
 
 type ReviewFinding struct {
@@ -51,9 +80,10 @@ type ReviewFinding struct {
 // findings; changes_requested has at least one source-linked actionable finding.
 // Review execution success never asserts publication or Task completion.
 type ReviewVerdict struct {
-	Binding  ReviewBinding
-	Verdict  DevelopmentOutcome
-	Findings []ReviewFinding
+	Binding           ReviewBinding
+	Verdict           DevelopmentOutcome
+	Findings          []ReviewFinding
+	LearningDecisions []LearningCandidateDecision `json:",omitempty"`
 }
 
 // DecodeReviewFinding preserves strict wire validation at executor composition;
@@ -95,6 +125,46 @@ func validateReviewVerdict(raw []byte, outcome string, gate ReviewGateEvidence) 
 			return ErrInvalidResult
 		}
 		seen[finding.ID] = true
+	}
+	return validateLearningDecisions(verdict.LearningDecisions, gate)
+}
+
+func validateLearningDecisions(decisions []LearningCandidateDecision, gate ReviewGateEvidence) error {
+	expected, err := validateLearningCandidates(gate.LearningCandidates)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(decisions))
+	for _, decision := range decisions {
+		if err := validateLearningDecision(decision, gate.PolicyDigest, expected, seen); err != nil {
+			return err
+		}
+		seen[decision.ID] = true
+	}
+	return nil
+}
+
+func validateLearningCandidates(candidates []LearningCandidateReference) (map[string]LearningCandidateReference, error) {
+	expected := make(map[string]LearningCandidateReference, len(candidates))
+	for _, candidate := range candidates {
+		if blank(candidate.ID) || candidate.CandidateDigest == [32]byte{} || candidate.EvidenceDigest == [32]byte{} || len(candidate.Candidate) == 0 || (candidate.Visibility != "private" && candidate.Visibility != "shared") || expected[candidate.ID].ID != "" {
+			return nil, ErrInvalidResult
+		}
+		expected[candidate.ID] = candidate
+	}
+	return expected, nil
+}
+
+func validateLearningDecision(decision LearningCandidateDecision, policy string, expected map[string]LearningCandidateReference, seen map[string]bool) error {
+	candidate, ok := expected[decision.ID]
+	if !ok || seen[decision.ID] || decision.CandidateDigest != candidate.CandidateDigest || decision.EvidenceDigest != candidate.EvidenceDigest || decision.PolicyDigest != policy || string(decision.Candidate) != string(candidate.Candidate) || decision.Visibility != candidate.Visibility {
+		return ErrInvalidResult
+	}
+	if decision.Decision != LearningAccepted && decision.Decision != LearningRejected && decision.Decision != LearningNeedsEvidence {
+		return ErrInvalidResult
+	}
+	if decision.Decision == LearningAccepted && !candidate.PublicationAuthorized {
+		return ErrInvalidResult
 	}
 	return nil
 }

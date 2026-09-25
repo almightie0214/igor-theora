@@ -209,10 +209,7 @@ func (s *Store) persistImplementationSubmission(ctx context.Context, submission 
 // OpenImplementationSubmission rebinds the opaque Flow Artifact to Studio's
 // original manifest, terminal output, Tool receipts, and allocation evidence.
 func (s *Store) OpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) (RunManifest, WorktreeReceipt, error) {
-	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
-		return RunManifest{}, WorktreeReceipt{}, ErrConflict
-	}
-	if err := s.validateStoredLearningReceipts(ctx, submission); err != nil {
+	if err := s.validateOpenImplementationSubmission(ctx, submission, lease); err != nil {
 		return RunManifest{}, WorktreeReceipt{}, err
 	}
 	m, err := s.NodeRunManifest(ctx, submission.Project, submission.NodeRun)
@@ -244,6 +241,13 @@ func (s *Store) OpenImplementationSubmission(ctx context.Context, submission Imp
 		}
 	}
 	return m, w, nil
+}
+
+func (s *Store) validateOpenImplementationSubmission(ctx context.Context, submission ImplementationSubmission, lease WorktreeLeasePort) error {
+	if !validImplementationSubmissionGeneration(submission) || lease.Validate == nil {
+		return ErrConflict
+	}
+	return s.validateStoredLearningReceipts(ctx, submission)
 }
 
 func validImplementationSubmissionGeneration(submission ImplementationSubmission) bool {

@@ -110,6 +110,10 @@ func startDevelopmentSettlement(t *testing.T, b GoalBundle) (Root, SettleCommand
 }
 
 func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root, SettleCommand) {
+	return startReviewSettlementWithGate(t, b, gateOutcome, nil)
+}
+
+func startReviewSettlementWithGate(t *testing.T, b GoalBundle, gateOutcome string, learning []LearningCandidateReference) (Root, SettleCommand) {
 	t.Helper()
 	seed := b.Tasks[0].Graph.Nodes[0]
 	ctx := context.Background()
@@ -140,7 +144,7 @@ func startReviewSettlement(t *testing.T, b GoalBundle, gateOutcome string) (Root
 	if _, err = r.Settle(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	settleInitialIntegrationStages(t, r, b, gateOutcome)
+	settleInitialIntegrationStagesWithLearning(t, r, b, gateOutcome, learning)
 	claim, err = r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "review"})
 	if err != nil || claim.Request == nil || claim.Request.Node != NodeID(DevelopmentReview) {
 		t.Fatalf("review: %+v %v", claim, err)
@@ -261,6 +265,10 @@ func fixtureHasNode(g ExecutionGraph, id NodeID) bool {
 }
 
 func settleInitialIntegrationStages(t *testing.T, r Root, b GoalBundle, gateOutcome string) {
+	settleInitialIntegrationStagesWithLearning(t, r, b, gateOutcome, nil)
+}
+
+func settleInitialIntegrationStagesWithLearning(t *testing.T, r Root, b GoalBundle, gateOutcome string, learning []LearningCandidateReference) {
 	t.Helper()
 	ctx := context.Background()
 	for _, stage := range []DevelopmentStage{DevelopmentPrepare, DevelopmentGate} {
@@ -277,7 +285,12 @@ func settleInitialIntegrationStages(t *testing.T, r Root, b GoalBundle, gateOutc
 		}
 		result := developmentStageResult(*q.Request, stage, outcome, "initial-result-"+string(stage))
 		if stage == DevelopmentGate {
-			result.Outputs[0].Payload = reviewFixtureGatePayload(gateOutcome)
+			var gate ReviewGateEvidence
+			if err := json.Unmarshal(reviewFixtureGatePayload(gateOutcome), &gate); err != nil {
+				t.Fatal(err)
+			}
+			gate.PolicyDigest, gate.LearningCandidates = "policy", learning
+			result.Outputs[0].Payload = canonicalJSON(gate)
 			result.Outputs[0].Digest = sha256.Sum256(result.Outputs[0].Payload)
 		}
 		if _, err := r.SettleDevelopment(ctx, result, developmentApplication(t, r, result)); err != nil {

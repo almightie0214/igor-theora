@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -50,9 +51,9 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	}
 	if stage == flow.DevelopmentReview {
 		p := m.Admission.Review
-		binding := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}
-		return flow.CompleteDevelopmentReviewResult(c, q, binding, flow.DevelopmentReviewSubmission{
-			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings,
+		gate := reviewerGateEvidence(p)
+		return flow.CompleteDevelopmentReviewResult(c, q, gate, flow.DevelopmentReviewSubmission{
+			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings, LearningDecisions: flowLearningDecisions(result.Output.LearningDecisions),
 		})
 	}
 	lease := a.developmentLease(q, workspace.Origin)
@@ -240,15 +241,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if prepared.Candidate == nil || prepared.Conflict != nil || flow.ReviewCandidateReference(*prepared.Candidate) != gate.Binding.Candidate {
 		return studio.RunManifest{}, studio.ErrConflict
 	}
-	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	raw, err := json.Marshal(snapshot.Material())
-	if err != nil {
-		return studio.RunManifest{}, err
-	}
-	crew, err := studio.CaptureCrewMaterial(raw, snapshot.Digest())
+	crew, err := a.developmentReviewerCrew(ctx, q, b)
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
@@ -256,11 +249,27 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err = developmentInput(material, "specification", &specification); err != nil {
 		return studio.RunManifest{}, err
 	}
-	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch})
+	learning, err := a.developmentLearningCandidates(ctx, b.Development.GitRepository, material)
+	if err != nil {
+		return studio.RunManifest{}, err
+	}
+	m, err := a.store.AdmitReviewer(ctx, studio.ReviewerCommand{Request: request, Crew: crew, Budget: claimBudget(q.ExecutionPolicy, b.Budget), Repository: b.Development.GitRepository, Candidate: studio.CandidateReference(*prepared.Candidate), Gate: studio.StructuralGateReference(gate.Binding.Gate), Specification: material.TaskObjective, Acceptance: specification, SourcePaths: b.Development.SourcePaths, Scratch: b.Execution.Scratch, LearningCandidates: learning})
 	if err != nil {
 		return m, err
 	}
 	return m, validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review, gate.Binding)
+}
+
+func (a *agentRuntime) developmentReviewerCrew(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.CrewMaterial, error) {
+	snapshot, err := a.assignedCrew(ctx, q, b.Crew)
+	if err != nil {
+		return studio.CrewMaterial{}, err
+	}
+	raw, err := json.Marshal(snapshot.Material())
+	if err != nil {
+		return studio.CrewMaterial{}, err
+	}
+	return studio.CaptureCrewMaterial(raw, snapshot.Digest())
 }
 
 func validateDevelopmentReviewPacket(ctx context.Context, repository string, material flow.ClaimMaterial, p *studio.ReviewerPacket, binding flow.ReviewBinding) error {
@@ -273,10 +282,30 @@ func validateDevelopmentReviewPacket(ctx context.Context, repository string, mat
 	if err != nil {
 		return err
 	}
-	if actual != binding || candidate.Implementation != implementation {
+	var gate flow.ReviewGateEvidence
+	if err := developmentInput(material, "gate", &gate); err != nil {
+		return err
+	}
+	if actual != binding || candidate.Implementation != implementation || !reflect.DeepEqual(gate.LearningCandidates, reviewerGateEvidence(p).LearningCandidates) || gate.PolicyDigest != p.Report.PolicyDigest {
 		return studio.ErrConflict
 	}
 	return nil
+}
+
+func reviewerGateEvidence(p *studio.ReviewerPacket) flow.ReviewGateEvidence {
+	candidates := make([]studio.LearningCandidateReceipt, len(p.LearningCandidates))
+	for i := range p.LearningCandidates {
+		candidates[i] = p.LearningCandidates[i].Receipt
+	}
+	return flow.ReviewGateEvidence{Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}, Outcome: string(p.Report.Outcome), PolicyDigest: p.Report.PolicyDigest, LearningCandidates: flowLearningCandidates(candidates)}
+}
+
+func flowLearningDecisions(decisions []studio.LearningReviewDecision) []flow.LearningCandidateDecision {
+	out := make([]flow.LearningCandidateDecision, len(decisions))
+	for i, decision := range decisions {
+		out[i] = flow.LearningCandidateDecision{ID: decision.ID, CandidateDigest: decision.CandidateDigest, EvidenceDigest: decision.EvidenceDigest, Decision: flow.LearningDecision(decision.Decision)}
+	}
+	return out
 }
 
 func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, material flow.ClaimMaterial) (studio.RunManifest, studio.WorktreeReceipt, *studio.ToolEffectAuthority, error) {

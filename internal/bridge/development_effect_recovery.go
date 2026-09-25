@@ -16,6 +16,7 @@ import (
 type operationBinding func(context.Context, flow.ExecutionOperationSource) (AgentBinding, error)
 
 func (a *agentRuntime) reconcileExecutionOperations(ctx context.Context, project flow.ProjectKey, binding operationBinding) error {
+	_ = a.reconcileKnowledge(ctx, project)
 	pending, err := a.root.flow.PendingExecutionOperations(ctx, project)
 	if err != nil {
 		return err

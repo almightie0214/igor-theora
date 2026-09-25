@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 const (
@@ -31,6 +32,14 @@ type LearningCandidateReceipt struct {
 	Evidence             []LearningEvidenceReference
 	Counterevidence      []LearningEvidenceReference
 	Visibility           Visibility
+}
+
+func LearningEvidenceDigest(receipt LearningCandidateReceipt) [32]byte {
+	raw, _ := json.Marshal(struct {
+		Evidence        []LearningEvidenceReference
+		Counterevidence []LearningEvidenceReference
+	}{receipt.Evidence, receipt.Counterevidence})
+	return sha256.Sum256(raw)
 }
 
 type LearningUseReceipt struct {
@@ -82,7 +91,7 @@ func sealLearningCandidate(ctx context.Context, tx *sql.Tx, run AgentRunID, resp
 		return LearningCandidateReceipt{}, missing, err
 	}
 	visibility := Shared
-	for _, source := range append(append([]LearningEvidenceReference{}, evidence...), counterevidence...) {
+	for _, source := range append(slices.Clone(evidence), counterevidence...) {
 		if source.Visibility == Private {
 			visibility = Private
 		}

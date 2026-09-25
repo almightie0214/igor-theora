@@ -38,10 +38,13 @@ finding에는 미충족 요구 또는 변경 후의 구체적인 실패 조건·
 ## 제출
 
 최종 출력은 contract가 findings_and_verdict인 JSON 객체 하나다. summary, verdict(pass 또는 fail),
-findings 배열을 포함하며 reference나 수정 산출물을 제출하지 않는다.
+findings 배열을 포함하며 reference나 수정 산출물을 제출하지 않는다. 입력에 LearningCandidates가
+있으면 각 후보를 코드 verdict와 별도로 판단해 learning_decisions에 id, candidate_digest,
+evidence_digest와 decision(accept, reject, needs_evidence)을 제출한다. 근거가 부족한 후보를 코드
+pass/fail에 섞지 말고 needs_evidence로 남기며, 판단하지 않은 후보는 배열에서 생략한다.
 
 ```json
-{"contract":"findings_and_verdict","summary":"실제 검토 범위와 결과","verdict":"pass","findings":[]}
+{"contract":"findings_and_verdict","summary":"실제 검토 범위와 결과","verdict":"pass","findings":[],"learning_decisions":[]}
 ```
 
 pass는 검토한 exact 입력에서 남은 actionable finding이 없을 때만 사용한다.
@@ -52,6 +55,7 @@ ID, Severity(P0/P1/P2/P3), Path, StartLine, EndLine, Summary, Detail 필드를 �
 
 제출은 Flow가 binding과 결과를 검증할 입력이다. Reviewer는 수정 배정·권한 승인·게시·Task 완료를
 명령하지 않는다. 수정은 해당 작성자가 수행하고 다음 candidate가 다시 검사와 독립 검토를 받는다.
+채택된 lesson도 Tool·자료·권한·승인이나 실행 지시를 부여하지 않으며 오직 이후 판단의 근거다.
 
 exact candidate나 필수 근거를 확인할 수 없고 현재 읽기 권한 안에서 해결할 수 없으면 pass/fail을
 추측하지 않고 공통 stop을 제출한다. stop에는 reason, completed, remaining, evidence,

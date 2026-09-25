@@ -43,6 +43,9 @@ func (s *store) settleFreshResult(ctx context.Context, tx *sql.Tx, c SettleComma
 	if decision, err = persistResult(ctx, tx, projection, q, n, digest, canonicalResult(c)); err != nil {
 		return receipt, decision, err
 	}
+	if err = persistKnowledgeReconcilePending(ctx, tx, q, c); err != nil {
+		return receipt, decision, err
+	}
 	if err = persistSettlementExpansion(ctx, tx, q, c, next, expansion, &receipt, s.runtime.policy.Capacity); err != nil {
 		return receipt, decision, err
 	}

@@ -24,6 +24,33 @@ type LearningCandidate struct {
 	CounterevidenceRefs []string `json:"counterevidence_refs"`
 }
 
+type LearningReviewDecision struct {
+	ID              string   `json:"id"`
+	CandidateDigest [32]byte `json:"candidate_digest"`
+	EvidenceDigest  [32]byte `json:"evidence_digest"`
+	Decision        string   `json:"decision"`
+}
+
+var learningReviewDecisionSchema = []submissionField{
+	{"id", "sealed learning candidate ID"}, {"candidate_digest", "exact candidate digest"},
+	{"evidence_digest", "exact evidence-set digest"}, {"decision", "accept, reject, or needs_evidence"},
+}
+
+func validateLearningReviewDecisions(decisions []LearningReviewDecision) error {
+	seen := make(map[string]bool, len(decisions))
+	for i, decision := range decisions {
+		path := fmt.Sprintf("$.learning_decisions[%d]", i)
+		if !validKey(decision.ID) || decision.CandidateDigest == [32]byte{} || decision.EvidenceDigest == [32]byte{} || seen[decision.ID] {
+			return invalidSubmission(path, "one exact sealed candidate binding", "candidate decision binding is missing, duplicated, or invalid")
+		}
+		if decision.Decision != "accept" && decision.Decision != "reject" && decision.Decision != "needs_evidence" {
+			return invalidSubmission(path+".decision", "accept, reject, or needs_evidence", "unsupported learning decision")
+		}
+		seen[decision.ID] = true
+	}
+	return nil
+}
+
 // LearningSidecarDiagnostic records only a bounded reason and the exact response
 // digest. Malformed optional payload bytes are not copied into the terminal result.
 type LearningSidecarDiagnostic struct {

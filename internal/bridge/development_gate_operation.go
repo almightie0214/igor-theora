@@ -53,7 +53,11 @@ func (a *agentRuntime) reconcileGateOperation(ctx context.Context, source flow.E
 }
 
 func (a *agentRuntime) acceptCompletedGateResult(ctx context.Context, source flow.ExecutionOperationSource, observed studio.GateOperationObservation) error {
-	result, err := developmentGateResult(source.Request, observed.Reference, *observed.Receipt)
+	learning, err := a.developmentLearningCandidates(ctx, source.Operation.Key, source.Material)
+	if err != nil {
+		return err
+	}
+	result, err := developmentGateResult(source.Request, observed.Reference, *observed.Receipt, learning)
 	if err != nil {
 		return err
 	}

@@ -147,11 +147,15 @@ func elapsedMilliseconds(start time.Time) uint64 {
 }
 
 func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {
+	learning, err := a.developmentLearningCandidates(ctx, b.Development.GitRepository, m)
+	if err != nil {
+		return flow.SettleCommand{}, err
+	}
 	if observed, found, err := a.replayGateOperation(ctx, q, b); found || err != nil {
 		if err != nil {
 			return flow.SettleCommand{}, err
 		}
-		return developmentGateResult(q, observed.Reference, *observed.Receipt)
+		return developmentGateResult(q, observed.Reference, *observed.Receipt, learning)
 	}
 	var prepared PreparationArtifact
 	if err := developmentInput(m, "preparation", &prepared); err != nil {
@@ -165,7 +169,7 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 		return flow.SettleCommand{}, studio.ErrConflict
 	}
 	var ref studio.StructuralGateReference
-	err := a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "gate", func() (bool, error) {
+	err = a.withDevelopmentEffect(ctx, q, b.Development.GitRepository, "gate", func() (bool, error) {
 		var err error
 		ref, err = a.store.ExecuteStructuralGate(ctx, command, studio.StructuralGateAuthority{Lease: a.developmentLease(q, command.Workspace.Origin), Current: b.Development.GateCurrent})
 		return structuralGateOperationSettled(ref, err), err
@@ -184,10 +188,10 @@ func (a *agentRuntime) developmentGate(ctx context.Context, q flow.ExecutionRequ
 	if err != nil {
 		return flow.SettleCommand{}, err
 	}
-	return developmentGateResult(q, ref, gate)
+	return developmentGateResult(q, ref, gate, learning)
 }
 
-func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact) (flow.SettleCommand, error) {
+func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateReference, gate studio.StructuralGateArtifact, learning []studio.LearningCandidateReceipt) (flow.SettleCommand, error) {
 	var err error
 	if gate.Outcome == studio.StructuralGateOperationalFailure {
 		c := agentResultCommand(q)
@@ -199,6 +203,27 @@ func developmentGateResult(q flow.ExecutionRequest, ref studio.StructuralGateRef
 		c.Checkpoint, err = json.Marshal(ref)
 		return c, err
 	}
-	evidence := flow.ReviewGateEvidence{Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(gate.Candidate), Gate: flow.ReviewGateReference(ref), Head: gate.Head, Commit: gate.Commit, Tree: gate.Tree}, Outcome: string(gate.Outcome)}
+	evidence := flow.ReviewGateEvidence{Binding: flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(gate.Candidate), Gate: flow.ReviewGateReference(ref), Head: gate.Head, Commit: gate.Commit, Tree: gate.Tree}, Outcome: string(gate.Outcome), PolicyDigest: gate.PolicyDigest, LearningCandidates: flowLearningCandidates(learning)}
 	return flow.CompleteDevelopmentGateResult(agentResultCommand(q), q, evidence)
+}
+
+func (a *agentRuntime) developmentLearningCandidates(ctx context.Context, repository string, material flow.ClaimMaterial) ([]studio.LearningCandidateReceipt, error) {
+	var ref studio.ImplementationReference
+	if err := developmentInput(material, "implementation", &ref); err != nil {
+		return nil, err
+	}
+	implementation, err := studio.ReadImplementation(ctx, repository, ref)
+	if err != nil {
+		return nil, err
+	}
+	return a.store.LearningCandidatesForImplementation(ctx, implementation)
+}
+
+func flowLearningCandidates(candidates []studio.LearningCandidateReceipt) []flow.LearningCandidateReference {
+	out := make([]flow.LearningCandidateReference, len(candidates))
+	for i, candidate := range candidates {
+		raw, _ := json.Marshal(candidate)
+		out[i] = flow.LearningCandidateReference{ID: candidate.ID, CandidateDigest: candidate.Digest, EvidenceDigest: studio.LearningEvidenceDigest(candidate), Visibility: string(candidate.Visibility), Candidate: raw, PublicationAuthorized: candidate.Visibility == studio.Shared}
+	}
+	return out
 }

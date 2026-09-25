@@ -28,6 +28,7 @@ type LoopOutput struct {
 	LearningCandidates  []LearningCandidate         `json:"learning_candidates,omitempty"`
 	LearningUseRefs     []string                    `json:"learning_use_refs,omitempty"`
 	LearningDiagnostics []LearningSidecarDiagnostic `json:"learning_diagnostics,omitempty"`
+	LearningDecisions   []LearningReviewDecision    `json:"learning_decisions,omitempty"`
 }
 type LoopProgressReport struct {
 	State      string   `json:"state"`
@@ -92,7 +93,7 @@ func validateReviewOutput(o *LoopOutput) error {
 		}
 		seen[finding.ID] = true
 	}
-	return nil
+	return validateLearningReviewDecisions(o.LearningDecisions)
 }
 
 type reviewFindingSubmission struct {
