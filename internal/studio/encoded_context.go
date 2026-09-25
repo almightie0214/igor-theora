@@ -181,6 +181,7 @@ func validateInvocationContextHead(ctx context.Context, tx *sql.Tx, v *ContextVi
 	a, b := *old.Invocation, *v.Invocation
 	a.ID, b.ID = "", ""
 	a.Content, b.Content = nil, nil
+	a.Retrieval, b.Retrieval = nil, nil
 	rawA, _ := json.Marshal(a)
 	rawB, _ := json.Marshal(b)
 	if string(rawA) != string(rawB) {

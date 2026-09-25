@@ -45,7 +45,7 @@ func validateRetainedClaim(ctx context.Context, q flow.ExecutionRequest, materia
 		if p.Specification != material.TaskObjective {
 			return studio.ErrConflict
 		}
-		return validateDevelopmentReviewPacket(ctx, m.Admission.Execution.Workspace, material, p, gate.Binding)
+		return validateDevelopmentReviewPacket(ctx, m.Admission.Execution.Workspace, material, p)
 	}
 	expected, err := studioClaimRequest(q, material)
 	if err != nil {

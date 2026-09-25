@@ -180,7 +180,7 @@ func assertUnavailableHistoricalSources(t *testing.T, s *Store, call ToolCall, f
 
 func TestProjectSourceResolverDegradesWhenFTSIsCorrupt(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "fts-degraded.sqlite"))
-	indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: "publish", Kind: "work", Lineage: "work", Revision: sha256.Sum256([]byte("r")), Title: "searchable", Projection: []byte("searchable"), ProjectReadable: true, Available: true})
+	indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: "publish", Kind: "document", Lineage: "document", Revision: sha256.Sum256([]byte("r")), Title: "searchable", Projection: []byte("searchable"), ProjectReadable: true, Available: true})
 	if _, err := s.db.Exec(`DROP TABLE studio_project_source_fts; CREATE TABLE studio_project_source_fts(source_id TEXT)`); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func admitSourceTools(t *testing.T, s *Store, project string, tools []string) Ru
 func TestProjectSourcePrivateRowsDoNotPerturbVisibleRanking(t *testing.T) {
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "ranking.sqlite"))
 	for _, item := range []struct{ command, lineage, projection string }{{"one", "a", "needle alpha"}, {"two", "b", "needle beta"}} {
-		indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: item.command, Kind: "work", Lineage: item.lineage, Revision: sha256.Sum256([]byte(item.command)), Projection: []byte(item.projection), ProjectReadable: true, Available: true})
+		indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: item.command, Kind: "document", Lineage: item.lineage, Revision: sha256.Sum256([]byte(item.command)), Projection: []byte(item.projection), ProjectReadable: true, Available: true})
 	}
 	before, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: "p", Query: "needle", Limit: 8})
 	if err != nil {
@@ -250,7 +250,8 @@ func TestProjectSourcePrivateRowsDoNotPerturbVisibleRanking(t *testing.T) {
 	}
 	for i := range 20 {
 		text := bytes.Repeat([]byte("needle "), i+1)
-		indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: "private-" + string(rune('a'+i)), Kind: "work", Lineage: "private-" + string(rune('a'+i)), Revision: sha256.Sum256(text), Projection: text, Available: true})
+		indexProjectSource(t, s, ProjectSourceCommand{Project: "p", Command: "private-" + string(rune('a'+i)), Kind: "document", Lineage: "private-" + string(rune('a'+i)), Revision: sha256.Sum256(text), Projection: text, Available: true})
+		indexProjectSource(t, s, ProjectSourceCommand{Project: "foreign", Command: "foreign-" + string(rune('a'+i)), Kind: "document", Lineage: "foreign-" + string(rune('a'+i)), Revision: sha256.Sum256(text), Projection: text, ProjectReadable: true, Available: true})
 	}
 	after, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: "p", Query: "needle", Limit: 8})
 	if err != nil || !reflect.DeepEqual(before, after) {

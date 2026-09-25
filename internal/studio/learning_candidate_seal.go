@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -90,7 +91,12 @@ func sealLearningCandidate(ctx context.Context, tx *sql.Tx, run AgentRunID, resp
 	if err != nil || missing != "" {
 		return LearningCandidateReceipt{}, missing, err
 	}
-	visibility := Shared
+	visibility := Private
+	if shared, err := learningScopeReadableTx(ctx, tx, run); err != nil {
+		return LearningCandidateReceipt{}, "", err
+	} else if shared {
+		visibility = Shared
+	}
 	for _, source := range append(slices.Clone(evidence), counterevidence...) {
 		if source.Visibility == Private {
 			visibility = Private
@@ -158,7 +164,10 @@ func resolveLearningEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, re
 	copy(out.Digest[:], digest)
 	if out.Kind == EvidenceLearningIncluded || out.Kind == EvidenceLearningOpened {
 		var readable bool
-		err = tx.QueryRowContext(ctx, `SELECT s.project_readable FROM studio_retrieval_observations o JOIN studio_runs r ON r.run_id=o.run_id JOIN studio_project_sources s ON s.source_id=o.source AND s.project=r.project WHERE o.observation_id=? AND o.run_id=?`, ref, run).Scan(&readable)
+		err = tx.QueryRowContext(ctx, `SELECT s.project_readable FROM studio_retrieval_observations o JOIN studio_runs r ON r.run_id=o.run_id JOIN studio_project_sources s ON s.source_id=o.source AND s.project=r.project JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id AND h.revision=s.revision AND h.state='available' WHERE o.observation_id=? AND o.run_id=? AND o.revision=s.revision AND o.projection_digest=s.projection_digest`, ref, run).Scan(&readable)
+		if errors.Is(err, sql.ErrNoRows) {
+			return out, true, nil
+		}
 		if err != nil {
 			return LearningEvidenceReference{}, false, err
 		}
@@ -167,6 +176,19 @@ func resolveLearningEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, re
 		}
 	}
 	return out, true, rows.Err()
+}
+
+func LearningScopeLineage(run AgentRunID) string {
+	return "learning-scope-" + string(run)
+}
+
+func learningScopeReadableTx(ctx context.Context, tx *sql.Tx, run AgentRunID) (bool, error) {
+	var readable bool
+	err := tx.QueryRowContext(ctx, `SELECT s.project_readable FROM studio_runs r JOIN studio_project_sources s ON s.project=r.project AND s.kind='work' AND s.lineage=? JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id AND h.revision=s.revision AND h.state='available' WHERE r.run_id=?`, LearningScopeLineage(run), run).Scan(&readable)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return readable, err
 }
 
 func newLearningUseReceipt(run AgentRunID, response [32]byte, ordinal int, source LearningEvidenceReference) LearningUseReceipt {

@@ -79,17 +79,18 @@ var learningCandidateSchema = []submissionField{
 	{"counterevidence_refs", "array of owner-issued source references"},
 }
 
-func detachLearningSidecars(canonical []byte, contract string) ([]byte, []LearningCandidate, []string, []LearningSidecarDiagnostic, error) {
-	if contract != "implementation_result" && contract != "revised_artifact" {
-		return canonical, nil, nil, nil, nil
+func detachLearningSidecars(canonical []byte, contract string) ([]byte, []LearningCandidate, []string, []LearningReviewDecision, []LearningSidecarDiagnostic, error) {
+	if contract != "implementation_result" && contract != "revised_artifact" && contract != "findings_and_verdict" {
+		return canonical, nil, nil, nil, nil, nil
 	}
 	_, fields, err := decodeCanonicalSubmissionFields(canonical, "$", false, roleSubmissionSchema)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	responseDigest := sha256.Sum256(canonical)
 	var candidates []LearningCandidate
 	var useRefs []string
+	var decisions []LearningReviewDecision
 	var diagnostics []LearningSidecarDiagnostic
 	if raw, ok := fields["learning_candidates"]; ok {
 		delete(fields, "learning_candidates")
@@ -101,8 +102,51 @@ func detachLearningSidecars(canonical []byte, contract string) ([]byte, []Learni
 		useRefs, issues = decodeLearningUseRefs(raw, responseDigest)
 		diagnostics = append(diagnostics, issues...)
 	}
+	if raw, ok := fields["learning_decisions"]; ok {
+		delete(fields, "learning_decisions")
+		var issues []LearningSidecarDiagnostic
+		decisions, issues = decodeLearningReviewDecisions(raw, responseDigest)
+		diagnostics = append(diagnostics, issues...)
+	}
 	core, err := json.Marshal(fields)
-	return core, candidates, useRefs, diagnostics, err
+	return core, candidates, useRefs, decisions, diagnostics, err
+}
+
+func decodeLearningReviewDecisions(raw json.RawMessage, digest [32]byte) ([]LearningReviewDecision, []LearningSidecarDiagnostic) {
+	if len(raw) > MaxLearningSidecarBytes {
+		return nil, learningDiagnostic("$.learning_decisions", "section exceeds 64 KiB", digest)
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil || len(items) > MaxLearningCandidates {
+		return nil, learningDiagnostic("$.learning_decisions", "section must contain at most three decisions", digest)
+	}
+	var out []LearningReviewDecision
+	var diagnostics []LearningSidecarDiagnostic
+	seen := make(map[string]bool, len(items))
+	for i, item := range items {
+		path := fmt.Sprintf("$.learning_decisions[%d]", i)
+		_, fields, err := decodeCanonicalSubmissionFields(item, path, true, learningReviewDecisionSchema)
+		if err == nil {
+			err = validateSubmissionFields(fields, path, learningReviewDecisionSchema)
+		}
+		var decision LearningReviewDecision
+		if err == nil {
+			err = json.Unmarshal(item, &decision)
+		}
+		if err == nil {
+			err = validateLearningReviewDecisions([]LearningReviewDecision{decision})
+		}
+		if err == nil && seen[decision.ID] {
+			err = fmt.Errorf("candidate decision is duplicated")
+		}
+		if err != nil {
+			diagnostics = append(diagnostics, LearningSidecarDiagnostic{Path: path, Reason: err.Error(), ResponseDigest: digest})
+			continue
+		}
+		seen[decision.ID] = true
+		out = append(out, decision)
+	}
+	return out, diagnostics
 }
 
 func decodeLearningCandidates(raw json.RawMessage, digest [32]byte) ([]LearningCandidate, []LearningSidecarDiagnostic) {

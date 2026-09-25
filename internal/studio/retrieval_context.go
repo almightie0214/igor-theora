@@ -128,21 +128,38 @@ func (s *Store) resolveRetrievalHits(ctx context.Context, lane LaneRef, run Agen
 		return nil, nil
 	}
 	anchors := retrievalAnchors(manifest, request)
-	var hits []ProjectSourceHit
-	seen := map[string]bool{}
-	for _, anchor := range anchors {
-		result, resolveErr := s.ResolveProjectSources(ctx, ProjectSourceQuery{Project: lane.Room.Project, Query: anchor, Limit: MaxProjectSourceHits})
-		if resolveErr != nil {
-			continue
-		}
-		for _, hit := range result.Hits {
-			if !seen[hit.Source] {
-				hits = append(hits, hit)
-				seen[hit.Source] = true
-			}
-		}
+	if len(anchors) == 0 {
+		return nil, nil
 	}
-	return hits, anchors
+	result, err := s.ResolveProjectSources(ctx, ProjectSourceQuery{Project: lane.Room.Project, Run: run, Query: strings.Join(anchors, " "), Limit: MaxProjectSourceHits})
+	if err != nil {
+		return nil, anchors
+	}
+	result.Hits = slices.DeleteFunc(result.Hits, func(hit ProjectSourceHit) bool {
+		return hit.Kind == "work" && hit.Lineage != LearningScopeLineage(run)
+	})
+	scope, found, err := s.currentLearningScopeHit(ctx, lane.Room.Project, run)
+	if err == nil && found && !slices.ContainsFunc(result.Hits, func(hit ProjectSourceHit) bool { return hit.Source == scope.Source }) {
+		result.Hits = append([]ProjectSourceHit{scope}, result.Hits...)
+	}
+	if len(result.Hits) > MaxProjectSourceHits {
+		result.Hits = result.Hits[:MaxProjectSourceHits]
+	}
+	return result.Hits, anchors
+}
+
+func (s *Store) currentLearningScopeHit(ctx context.Context, project string, run AgentRunID) (ProjectSourceHit, bool, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT s.source_id,s.kind,s.lineage,s.revision,s.title,s.metadata,s.projection,s.projection_digest
+		FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id
+		WHERE s.project=? AND s.kind='work' AND s.lineage=? AND s.project_readable=1 AND h.state='available'`, project, LearningScopeLineage(run))
+	doc, err := scanProjectSourceDocument(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProjectSourceHit{}, false, nil
+	}
+	if err != nil {
+		return ProjectSourceHit{}, false, err
+	}
+	return ProjectSourceHit{Source: doc.source, Kind: doc.kind, Lineage: doc.lineage, Title: doc.title, Revision: doc.revision, ProjectionDigest: doc.digest, Size: len(doc.projection), Excerpt: projectSourceExcerpt(doc.projection)}, true, nil
 }
 
 func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string {

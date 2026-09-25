@@ -22,6 +22,7 @@ type retrievalContextFixture struct {
 	store   *Store
 	command CodexDispatchCommand
 	receipt ProjectSourceReceipt
+	port    ReservationPort
 	request InvocationRequest
 	view    ContextView
 }
@@ -40,7 +41,7 @@ func composedRetrievalContextFixture(t *testing.T) retrievalContextFixture {
 		t.Fatalf("compose retrieval: %+v %v", view, err)
 	}
 	command.Selection, command.Request, command.ContextView = selected.ID, *view.Invocation, view.ID
-	return retrievalContextFixture{s, command, receipt, request, view}
+	return retrievalContextFixture{s, command, receipt, port, request, view}
 }
 
 func assertProtectedRetrieval(t *testing.T, fixture retrievalContextFixture) {
@@ -86,6 +87,27 @@ func TestRetrievalCapacityAndPointerOnlySourcesAreOptional(t *testing.T) {
 	packed, err := s.composeRetrievalPack(t.Context(), command.Lane, command.Run, request, nil, nil)
 	if err != nil || len(packed.Retrieval) != 0 || !reflect.DeepEqual(packed.Content, request.Content) {
 		t.Fatalf("optional retrieval displaced required context: %+v %v", packed.Retrieval, err)
+	}
+}
+
+func TestAutomaticRetrievalExcludesOtherRunWorkScopes(t *testing.T) {
+	s, command, _ := productionRouteSetup(t, false, "shared protocol sentinel")
+	for _, item := range []struct{ command, lineage string }{
+		{"current-work", LearningScopeLineage(command.Run)},
+		{"prior-work", LearningScopeLineage("prior-run")},
+	} {
+		indexProjectSource(t, s, ProjectSourceCommand{
+			Project: command.Lane.Room.Project, Command: item.command, Kind: "work", Lineage: item.lineage,
+			Revision: sha256.Sum256([]byte(item.command)), Title: "shared protocol sentinel", Projection: []byte(item.command), ProjectReadable: true, Available: true,
+		})
+	}
+	hits, _ := s.resolveRetrievalHits(t.Context(), command.Lane, command.Run, InvocationRequest{Content: []InvocationContent{{ID: "user", Kind: "text", Role: "user", Text: "shared protocol sentinel"}}})
+	if len(hits) != 1 || hits[0].Lineage != LearningScopeLineage(command.Run) {
+		t.Fatalf("automatic retrieval crossed work-run authority: %+v", hits)
+	}
+	result, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: command.Lane.Room.Project, Run: command.Run, Query: "shared protocol sentinel", Limit: MaxProjectSourceHits})
+	if err != nil || len(result.Hits) != 1 || result.Hits[0].Lineage != LearningScopeLineage(command.Run) {
+		t.Fatalf("explicit search crossed work-run authority: %+v %v", result, err)
 	}
 }
 
@@ -139,6 +161,26 @@ func TestProjectSourceDenySupersedesAvailableRevision(t *testing.T) {
 	result, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: "p", Query: "old lesson", Limit: MaxProjectSourceHits})
 	if err != nil || len(result.Hits) != 0 {
 		t.Fatalf("denied lineage remained retrievable: %+v %v", result, err)
+	}
+}
+
+func TestProjectSourceAuthorityEpochRejectsDelayedPublish(t *testing.T) {
+	_, s := openJournal(t, t.TempDir()+"/source-epoch.sqlite")
+	revision := sha256.Sum256([]byte("epoch-r1"))
+	publish := ProjectSourceCommand{Project: "p", Command: "publish-epoch-1", Kind: "knowledge", Lineage: "candidate", Revision: revision, Title: "candidate", Projection: []byte("candidate"), ProjectReadable: true, Available: true, AuthorityEpoch: 1}
+	if _, err := s.ProjectSource(t.Context(), publish); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ProjectSource(t.Context(), ProjectSourceCommand{Project: "p", Command: "revoke-epoch-2", Kind: "knowledge", Lineage: "candidate", Revision: revision, AuthorityEpoch: 2}); err != nil {
+		t.Fatal(err)
+	}
+	publish.Command = "delayed-publish-epoch-1"
+	if _, err := s.ProjectSource(t.Context(), publish); !errors.Is(err, ErrConflict) {
+		t.Fatal("delayed publish restored revoked source", err)
+	}
+	result, err := s.ResolveProjectSources(t.Context(), ProjectSourceQuery{Project: "p", Query: "candidate", Limit: MaxProjectSourceHits})
+	if err != nil || len(result.Hits) != 0 {
+		t.Fatalf("revoked source remained searchable: %+v %v", result, err)
 	}
 }
 
@@ -226,6 +268,24 @@ func TestCodexCallComposerReplacesRetrievalOnFollowUp(t *testing.T) {
 	}
 	if len(current.Retrieval) != 1 || current.Retrieval[0].Source != receipt.Source || countRetrievalContent(current.Content) != 1 {
 		t.Fatalf("follow-up retrieval not replaced: %+v", current.Retrieval)
+	}
+}
+
+func TestCodexCallComposerRemovesRevokedRetrievalOnFollowUp(t *testing.T) {
+	fixture := composedRetrievalContextFixture(t)
+	if _, err := fixture.store.ProjectSource(t.Context(), ProjectSourceCommand{Project: fixture.command.Lane.Room.Project, Command: "follow-up-revoke", Kind: "knowledge", Lineage: "retry-e42", Revision: fixture.receipt.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	current := cloneInvocationRequest(*fixture.view.Invocation)
+	stripInvocationRetrieval(&current)
+	current.ID = string(fixture.command.Run) + "-after-revoke"
+	current.Content = append(current.Content, InvocationContent{ID: "follow-up", Kind: "text", Role: "user", Text: "unrelated typography"})
+	composer := codexCallComposer{agent: NewAgentExecutor(fixture.store, fixture.port), command: LoopCommand{Lane: fixture.command.Lane, Run: fixture.command.Run}, view: fixture.view}
+	if err := composer.prepare(t.Context(), &current); err != nil {
+		t.Fatal(err)
+	}
+	if len(current.Retrieval) != 0 || countRetrievalContent(current.Content) != 0 {
+		t.Fatalf("revoked retrieval remained on follow-up: %+v", current.Retrieval)
 	}
 }
 

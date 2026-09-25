@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -32,6 +31,7 @@ const (
 
 type ProjectSourceQuery struct {
 	Project string
+	Run     AgentRunID
 	Query   string
 	Limit   int
 }
@@ -91,16 +91,18 @@ func (s *Store) ResolveProjectSources(ctx context.Context, query ProjectSourceQu
 		return ProjectSourceSearchResult{}, err
 	}
 	defer conn.Close()
-	documents, err := loadAuthorizedProjectSources(ctx, conn, query.Project)
+	matches, err := directProjectSourceMatches(ctx, conn, query)
 	if err != nil {
 		return ProjectSourceSearchResult{}, err
 	}
-	degraded := verifyProjectSourceIndex(ctx, conn, query.Project, documents) != nil
-	matches := directProjectSourceMatches(documents, query.Query)
-	if !degraded {
-		degraded = addAuthorizedFTSMatches(ctx, conn, documents, query.Query, matches) != nil
+	degraded := false
+	if ftsQuery := projectSourceFTSQuery(query.Query); ftsQuery != "" {
+		degraded = addAuthorizedFTSMatches(ctx, conn, query, ftsQuery, matches) != nil
 	}
-	ranked := slices.Collect(maps.Values(matches))
+	ranked := make([]projectSourceMatch, 0, len(matches))
+	for _, match := range matches {
+		ranked = append(ranked, match)
+	}
 	slices.SortFunc(ranked, func(a, b projectSourceMatch) int {
 		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.score, b.score), cmp.Compare(a.document.source, b.document.source))
 	})
@@ -116,121 +118,80 @@ func (s *Store) ResolveProjectSources(ctx context.Context, query ProjectSourceQu
 	return result, nil
 }
 
-func loadAuthorizedProjectSources(ctx context.Context, conn *sql.Conn, project string) ([]projectSourceDocument, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT s.source_id,s.kind,s.lineage,s.revision,s.title,s.metadata,s.projection,s.projection_digest FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id WHERE s.project=? AND s.project_readable=1 AND h.state='available' ORDER BY s.source_id`, project)
+func directProjectSourceMatches(ctx context.Context, conn *sql.Conn, query ProjectSourceQuery) (map[string]projectSourceMatch, error) {
+	lineage := LearningScopeLineage(query.Run)
+	rows, err := conn.QueryContext(ctx, `SELECT s.source_id,s.kind,s.lineage,s.revision,s.title,s.metadata,s.projection,s.projection_digest
+		FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id
+		WHERE s.project=? AND s.project_readable=1 AND h.state='available' AND (s.kind!='work' OR s.lineage=?)
+		AND (s.source_id=? OR instr(lower(s.lineage),lower(?))>0 OR instr(lower(s.title||' '||CAST(s.metadata AS TEXT)),lower(?))>0)
+		ORDER BY s.source_id LIMIT ?`, query.Project, lineage, query.Query, query.Query, query.Query, query.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var documents []projectSourceDocument
-	for rows.Next() {
-		var doc projectSourceDocument
-		var revision, digest []byte
-		if err = rows.Scan(&doc.source, &doc.kind, &doc.lineage, &revision, &doc.title, &doc.metadata, &doc.projection, &digest); err != nil || len(revision) != sha256.Size || len(digest) != sha256.Size || sha256.Sum256(doc.projection) != [32]byte(slicesToDigest(digest)) {
-			return nil, errors.Join(ErrConflict, err)
-		}
-		copy(doc.revision[:], revision)
-		copy(doc.digest[:], digest)
-		documents = append(documents, doc)
-	}
-	return documents, rows.Err()
-}
-
-func slicesToDigest(raw []byte) (digest [32]byte) {
-	copy(digest[:], raw)
-	return digest
-}
-
-func verifyProjectSourceIndex(ctx context.Context, conn *sql.Conn, project string, documents []projectSourceDocument) error {
-	rows, err := conn.QueryContext(ctx, `SELECT source_id FROM studio_project_source_fts WHERE project=? ORDER BY source_id`, project)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	indexed := make([]string, 0, len(documents))
-	for rows.Next() {
-		var source string
-		if err = rows.Scan(&source); err != nil {
-			return err
-		}
-		indexed = append(indexed, source)
-	}
-	if err = rows.Err(); err != nil || len(indexed) != len(documents) {
-		return errors.Join(ErrConflict, err)
-	}
-	for i := range documents {
-		if indexed[i] != documents[i].source {
-			return ErrConflict
-		}
-	}
-	return nil
-}
-
-func addAuthorizedFTSMatches(ctx context.Context, conn *sql.Conn, documents []projectSourceDocument, query string, matches map[string]projectSourceMatch) error {
-	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS temp.studio_authorized_source_fts USING fts5(source_id UNINDEXED,kind,lineage UNINDEXED,title,metadata,projection,tokenize='unicode61')`); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM temp.studio_authorized_source_fts`); err != nil {
-		return err
-	}
-	byID := make(map[string]projectSourceDocument, len(documents))
-	for _, doc := range documents {
-		byID[doc.source] = doc
-		if _, err := conn.ExecContext(ctx, `INSERT INTO temp.studio_authorized_source_fts VALUES(?,?,?,?,?,?)`, doc.source, doc.kind, doc.lineage, doc.title, doc.metadata, doc.projection); err != nil {
-			return err
-		}
-	}
-	ftsQuery := projectSourceFTSQuery(query)
-	if ftsQuery == "" {
-		return nil
-	}
-	return addFTSProjectSourceMatches(ctx, conn, byID, ftsQuery, matches)
-}
-
-func directProjectSourceMatches(documents []projectSourceDocument, query string) map[string]projectSourceMatch {
 	matches := make(map[string]projectSourceMatch)
-	folded := strings.ToLower(query)
-	for _, doc := range documents {
-		rank := -1
-		switch {
-		case doc.source == query:
+	for rows.Next() {
+		doc, scanErr := scanProjectSourceDocument(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		rank := 2
+		if doc.source == query.Query {
 			rank = 0
-		case strings.Contains(strings.ToLower(doc.lineage), folded):
+		} else if strings.Contains(strings.ToLower(doc.lineage), strings.ToLower(query.Query)) {
 			rank = 1
-		case strings.Contains(strings.ToLower(doc.title+" "+string(doc.metadata)), folded):
-			rank = 2
 		}
-		if rank >= 0 {
-			matches[doc.source] = projectSourceMatch{document: doc, rank: rank}
-		}
+		matches[doc.source] = projectSourceMatch{document: doc, rank: rank}
 	}
-	return matches
+	return matches, rows.Err()
 }
 
-func addFTSProjectSourceMatches(ctx context.Context, conn *sql.Conn, byID map[string]projectSourceDocument, query string, matches map[string]projectSourceMatch) error {
-	rows, err := conn.QueryContext(ctx, `SELECT source_id,bm25(studio_authorized_source_fts,0,1,2,3,4,5) FROM temp.studio_authorized_source_fts WHERE studio_authorized_source_fts MATCH ? ORDER BY 2,source_id`, query)
+func addAuthorizedFTSMatches(ctx context.Context, conn *sql.Conn, query ProjectSourceQuery, ftsQuery string, matches map[string]projectSourceMatch) error {
+	lineage := LearningScopeLineage(query.Run)
+	rows, err := conn.QueryContext(ctx, `SELECT s.source_id,s.kind,s.lineage,s.revision,s.title,s.metadata,s.projection,s.projection_digest,0.0
+		FROM studio_project_source_fts JOIN studio_project_sources s ON s.source_id=studio_project_source_fts.source_id
+		JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id
+		WHERE studio_project_source_fts MATCH ? AND studio_project_source_fts.project=? AND s.project_readable=1 AND h.state='available' AND (s.kind!='work' OR s.lineage=?)
+		ORDER BY s.source_id LIMIT ?`, ftsQuery, query.Project, lineage, query.Limit)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var source string
-		var score float64
-		if err = rows.Scan(&source, &score); err != nil {
-			return err
+		doc, score, scanErr := scanProjectSourceMatch(rows)
+		if scanErr != nil {
+			return scanErr
 		}
-		doc, ok := byID[source]
-		if !ok {
-			return ErrConflict
-		}
-		if prior, found := matches[source]; !found || prior.rank > 3 {
-			matches[source] = projectSourceMatch{document: doc, rank: 3, score: score}
+		if prior, found := matches[doc.source]; !found || prior.rank > 3 {
+			matches[doc.source] = projectSourceMatch{document: doc, rank: 3, score: score}
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return err
+	return rows.Err()
+}
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanProjectSourceDocument(row rowScanner) (projectSourceDocument, error) {
+	var doc projectSourceDocument
+	var revision, digest []byte
+	if err := row.Scan(&doc.source, &doc.kind, &doc.lineage, &revision, &doc.title, &doc.metadata, &doc.projection, &digest); err != nil || len(revision) != sha256.Size || !equalProjectSourceDigest(digest, sha256.Sum256(doc.projection)) {
+		return projectSourceDocument{}, errors.Join(ErrConflict, err)
 	}
-	return nil
+	copy(doc.revision[:], revision)
+	copy(doc.digest[:], digest)
+	return doc, nil
+}
+
+func scanProjectSourceMatch(row rowScanner) (projectSourceDocument, float64, error) {
+	var doc projectSourceDocument
+	var revision, digest []byte
+	var score float64
+	if err := row.Scan(&doc.source, &doc.kind, &doc.lineage, &revision, &doc.title, &doc.metadata, &doc.projection, &digest, &score); err != nil || len(revision) != sha256.Size || !equalProjectSourceDigest(digest, sha256.Sum256(doc.projection)) {
+		return projectSourceDocument{}, 0, errors.Join(ErrConflict, err)
+	}
+	copy(doc.revision[:], revision)
+	copy(doc.digest[:], digest)
+	return doc, score, nil
 }
 
 func projectSourceFTSQuery(query string) string {
@@ -285,7 +246,7 @@ func (s *Store) readProjectSource(ctx context.Context, project, source string, o
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProjectSourceRead{}, s.classifyUnavailableProjectSource(ctx, project, source)
 	}
-	if err != nil || len(revision) != sha256.Size || len(digest) != sha256.Size || sha256.Sum256(projection) != slicesToDigest(digest) {
+	if err != nil || len(revision) != sha256.Size || !equalProjectSourceDigest(digest, sha256.Sum256(projection)) {
 		return ProjectSourceRead{}, errors.Join(ErrConflict, err)
 	}
 	if offset < 0 || limit < 1 || limit > MaxProjectSourceReadBytes || offset > len(projection) || limit > len(projection)-offset || !utf8.Valid(projection[:offset]) || !utf8.Valid(projection[:offset+limit]) {

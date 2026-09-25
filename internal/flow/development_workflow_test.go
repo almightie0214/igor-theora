@@ -78,25 +78,36 @@ func TestDevelopmentWorkflowBindsLearningDecisionsIndependently(t *testing.T) {
 
 	bad := candidate
 	bad.EvidenceDigest[0]++
-	if _, err = CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: bad.ID, CandidateDigest: bad.CandidateDigest, EvidenceDigest: bad.EvidenceDigest, Decision: LearningAccepted}}}); !errors.Is(err, ErrInvalidResult) {
-		t.Fatalf("mutated evidence accepted: %v", err)
+	dropped, err := CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: bad.ID, CandidateDigest: bad.CandidateDigest, EvidenceDigest: bad.EvidenceDigest, Decision: LearningAccepted}}})
+	verdict = ReviewVerdict{}
+	if err != nil || json.Unmarshal(dropped.Outputs[0].Payload, &verdict) != nil || len(verdict.LearningDecisions) != 0 {
+		t.Fatalf("mutated optional evidence changed core verdict: %+v %v", verdict, err)
 	}
-	private := candidate
-	private.PublicationAuthorized = false
-	private.Visibility = "private"
-	privateGate := gate
-	privateGate.LearningCandidates = []LearningCandidateReference{private}
-	if _, err = CompleteDevelopmentReviewResult(base, q, privateGate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: private.ID, CandidateDigest: private.CandidateDigest, EvidenceDigest: private.EvidenceDigest, Decision: LearningAccepted}}}); !errors.Is(err, ErrInvalidResult) {
-		t.Fatalf("private candidate accepted for wider publication: %v", err)
+}
+
+func TestDevelopmentWorkflowDowngradesUnauthorizedLearningAccept(t *testing.T) {
+	q, base, binding := developmentWorkflowFixture()
+	candidate := LearningCandidateReference{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Visibility: "private", Candidate: []byte(`{"lesson":"one"}`)}
+	gate := ReviewGateEvidence{Binding: binding, Outcome: "pass", PolicyDigest: "policy", LearningCandidates: []LearningCandidateReference{candidate}}
+	privateResult, err := CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: candidate.ID, CandidateDigest: candidate.CandidateDigest, EvidenceDigest: candidate.EvidenceDigest, Decision: LearningAccepted}}})
+	var verdict ReviewVerdict
+	if err != nil || json.Unmarshal(privateResult.Outputs[0].Payload, &verdict) != nil || len(verdict.LearningDecisions) != 1 || verdict.LearningDecisions[0].Decision != LearningNeedsEvidence {
+		t.Fatalf("private candidate did not fail open as needs_evidence: %+v %v", verdict, err)
 	}
 	if _, err = CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{{ID: candidate.ID, CandidateDigest: candidate.CandidateDigest, EvidenceDigest: candidate.EvidenceDigest, Decision: LearningNeedsEvidence}}}); err != nil {
 		t.Fatalf("needs-evidence decision changed code verdict: %v", err)
 	}
+}
+
+func TestDevelopmentWorkflowLeavesMissingLearningDecisionUnreviewed(t *testing.T) {
+	q, base, binding := developmentWorkflowFixture()
+	candidate := LearningCandidateReference{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Visibility: "shared", Candidate: []byte(`{"lesson":"one"}`), PublicationAuthorized: true}
+	gate := ReviewGateEvidence{Binding: binding, Outcome: "pass", PolicyDigest: "policy", LearningCandidates: []LearningCandidateReference{candidate}}
 	missing, err := CompleteDevelopmentReviewResult(base, q, gate, DevelopmentReviewSubmission{Contract: "findings_and_verdict", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningCandidateDecision{}})
 	if err != nil {
 		t.Fatal("missing decision should remain unreviewed", err)
 	}
-	verdict = ReviewVerdict{}
+	var verdict ReviewVerdict
 	if err = json.Unmarshal(missing.Outputs[0].Payload, &verdict); err != nil || len(verdict.LearningDecisions) != 0 {
 		t.Fatalf("missing decision was invented: %+v %v", verdict, err)
 	}

@@ -16,7 +16,7 @@ func (s *Store) executeFileTool(ctx context.Context, m RunManifest, c ToolCall) 
 		return s.toolSource(ctx, c)
 	}
 	if c.Tool == "context.search" {
-		result, err := s.ResolveProjectSources(ctx, ProjectSourceQuery{Project: m.Admission.Lane.Room.Project, Query: c.Query, Limit: c.Limit})
+		result, err := s.ResolveProjectSources(ctx, ProjectSourceQuery{Project: m.Admission.Lane.Room.Project, Run: m.ID, Query: c.Query, Limit: c.Limit})
 		if err != nil {
 			return nil, err
 		}

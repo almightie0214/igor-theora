@@ -60,6 +60,17 @@ func TestReviewSubmissionValidatesFindingWireShape(t *testing.T) {
 	}
 }
 
+func TestReviewLearningSidecarFailureLeavesCoreVerdictUsable(t *testing.T) {
+	raw := []byte(`{"contract":"findings_and_verdict","summary":"reviewed","verdict":"pass","findings":[],"learning_decisions":[{"id":"missing-fields"}]}`)
+	output, err := decodeRoleSubmission(raw, "findings_and_verdict")
+	if err != nil || validateLoopOutput(output, "findings_and_verdict") != nil {
+		t.Fatal("malformed optional learning decision rejected core verdict", err)
+	}
+	if len(output.LearningDecisions) != 0 || len(output.LearningDiagnostics) != 1 {
+		t.Fatal("malformed learning decision was not isolated", output)
+	}
+}
+
 func TestReviewSubmissionValidatesLearningDecisionBindings(t *testing.T) {
 	valid := LearningReviewDecision{ID: "learning-one", CandidateDigest: [32]byte{1}, EvidenceDigest: [32]byte{2}, Decision: "needs_evidence"}
 	if err := validateLoopOutput(&LoopOutput{Contract: "findings_and_verdict", Summary: "reviewed", Verdict: "pass", Findings: []string{}, LearningDecisions: []LearningReviewDecision{valid}}, "findings_and_verdict"); err != nil {

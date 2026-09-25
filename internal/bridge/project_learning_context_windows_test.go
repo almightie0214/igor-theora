@@ -21,7 +21,7 @@ import (
 
 const (
 	learningFact = "CERULEAN-409"
-	workA        = "LEARNING-A source.txt protocol sentinel"
+	workA        = "LEARNING-A source.txt protocol sentinel CERULEAN-409"
 	workB        = "LEARNING-B source.txt protocol apply sentinel"
 	workC        = "LEARNING-C unrelated typography baseline"
 )
@@ -39,14 +39,6 @@ func TestProjectLearningContextPath(t *testing.T) {
 	wire := installLearningWire(t, rt)
 	repository, base, target := developmentRepository(t)
 	bundle := learningDevelopmentBundle(t)
-	seedRevision := sha256.Sum256([]byte("learning-seed-r1"))
-	seed, err := rt.agents.store.ProjectSource(t.Context(), studio.ProjectSourceCommand{
-		Project: "project", Command: "learning-seed", Kind: "knowledge", Lineage: "learning-seed", Revision: seedRevision,
-		Title: workA, Projection: []byte("Owner evidence: source.txt protocol sentinel is " + learningFact), ProjectReadable: true, Available: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	publishDevelopmentBundleFixture(t, rt, target, bundle)
 
 	wire.setActiveTask("a")
@@ -58,20 +50,49 @@ func TestProjectLearningContextPath(t *testing.T) {
 		_ = rt.database.QueryRow(`SELECT count(*) FROM studio_learning_candidates`).Scan(&candidates)
 		t.Fatalf("work A did not publish one reviewed lesson: knowledge=%+v pending=%+v candidates=%d errors=%v/%v", knowledge, pending, candidates, err, pendingErr)
 	}
-	if _, err = rt.agents.store.ProjectSource(t.Context(), studio.ProjectSourceCommand{Project: "project", Command: "learning-seed-revoke", Kind: "knowledge", Lineage: "learning-seed", Revision: seedRevision}); err != nil {
-		t.Fatal(err)
-	}
-
 	settleLearningInput(t, rt, target, "task-b", "learning-b-input")
 	wire.setActiveTask("b")
 	runLearningTask(t, rt, binding, repository, target, "task-b", "learning-b")
-	assertLearningDelivery(t, rt, wire, seed.Source)
+	assertLearningDelivery(t, rt, wire)
+	revokeLearningEvidence(t, rt)
 
 	settleLearningInput(t, rt, target, "task-c", "learning-c-input")
 	wire.setActiveTask("c")
 	runLearningImplement(t, rt, binding, repository, target, "task-c", "learning-c")
 	assertUnrelatedRequest(t, wire)
 	assertLearningPublication(t, rt, repository, base, target, candidate)
+}
+
+func revokeLearningEvidence(t *testing.T, rt *bridgeRuntime) {
+	t.Helper()
+	var raw []byte
+	if err := rt.database.QueryRow(`SELECT receipt FROM studio_learning_candidates LIMIT 1`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var candidate studio.LearningCandidateReceipt
+	if err := json.Unmarshal(raw, &candidate); err != nil || len(candidate.Evidence) == 0 {
+		t.Fatal("missing candidate evidence", err)
+	}
+	var source, lineage string
+	var revision, projection []byte
+	if err := rt.database.QueryRow(`SELECT o.source,s.lineage,s.revision,s.projection FROM studio_retrieval_observations o JOIN studio_project_sources s ON s.source_id=o.source WHERE o.observation_id=?`, candidate.Evidence[0].Reference).Scan(&source, &lineage, &revision, &projection); err != nil || len(revision) != sha256.Size {
+		t.Fatal("missing candidate source", source, err)
+	}
+	if bytes.Contains(projection, []byte(learningFact)) || bytes.Contains(projection, []byte("specification")) {
+		t.Fatalf("claim material escaped into learning scope: %s", projection)
+	}
+	var digest [32]byte
+	copy(digest[:], revision)
+	if _, err := rt.agents.store.ProjectSource(t.Context(), studio.ProjectSourceCommand{Project: "project", Command: "revoke-learning-evidence", Kind: "work", Lineage: lineage, Revision: digest}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.agents.syncProjectKnowledge(t.Context(), "project"); err != nil {
+		t.Fatal(err)
+	}
+	knowledge, err := rt.root.flow.QueryProjectKnowledge(t.Context(), "project", "", 10)
+	if err != nil || len(knowledge) != 1 || knowledge[0].State != "revoked" {
+		t.Fatalf("withdrawn evidence remained published: %+v %v", knowledge, err)
+	}
 }
 
 func learningDevelopmentBundle(t *testing.T) flow.GoalBundle {
@@ -330,7 +351,7 @@ func learningRetrievalBinding(raw []byte) (studio.InvocationRetrievalBinding, bo
 	return studio.InvocationRetrievalBinding{}, false
 }
 
-func assertLearningDelivery(t *testing.T, rt *bridgeRuntime, capture *learningWireCapture, seed string) {
+func assertLearningDelivery(t *testing.T, rt *bridgeRuntime, capture *learningWireCapture) {
 	t.Helper()
 	capture.mu.Lock()
 	requests := append([][]byte(nil), capture.requests["b"]...)
@@ -345,7 +366,7 @@ func assertLearningDelivery(t *testing.T, rt *bridgeRuntime, capture *learningWi
 		}
 	}
 	binding, found := learningBindingForObservation(requests, observation)
-	if !found || binding.Source == seed {
+	if !found {
 		t.Fatalf("work B did not receive the published Project projection: %+v %q", binding, observation)
 	}
 	var run, invocation string
@@ -382,16 +403,21 @@ func assertUnrelatedRequest(t *testing.T, capture *learningWireCapture) {
 	capture.mu.Lock()
 	requests := append([][]byte(nil), capture.requests["c"]...)
 	capture.mu.Unlock()
-	if len(requests) == 0 || bytes.Contains(requests[0], []byte(learningFact)) || bytes.Contains(requests[0], []byte("project-retrieval")) {
-		t.Fatalf("unrelated work C received project learning: %s", requests[0])
+	if len(requests) == 0 {
+		t.Fatal("unrelated work C made no provider request")
+	}
+	for i, request := range requests {
+		if bytes.Contains(request, []byte(learningFact)) || bytes.Contains(request, []byte(workA)) || bytes.Contains(request, []byte(workB)) {
+			t.Fatalf("unrelated work C request %d received project learning: %s", i, request)
+		}
 	}
 }
 
 func assertLearningPublication(t *testing.T, rt *bridgeRuntime, repository, base string, target studio.IntegrationGitTarget, candidate studio.CandidateArtifact) {
 	t.Helper()
-	var published int
-	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_project_knowledge WHERE project='project' AND state='published'`).Scan(&published); err != nil || published != 1 {
-		t.Fatal("publication replay duplicated the lesson", published, err)
+	var knowledge int
+	if err := rt.database.QueryRow(`SELECT count(*) FROM flow_project_knowledge WHERE project='project'`).Scan(&knowledge); err != nil || knowledge != 1 {
+		t.Fatal("publication/revocation replay duplicated the lesson", knowledge, err)
 	}
 	if developmentGit(t, target.GitRepository, "merge-base", "--is-ancestor", candidate.Commit, target.BranchRef) != "" || developmentGit(t, repository, "rev-parse", "HEAD") != base {
 		t.Fatal("reviewed A candidate was not preserved in the published target lineage")

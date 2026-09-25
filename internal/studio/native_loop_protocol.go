@@ -170,7 +170,7 @@ func validateNativeToolArguments(c ToolCall, fields int) error {
 	case "source.read":
 		return validateSourceReadArguments(c)
 	case "context.search":
-		if strings.TrimSpace(c.Query) == "" || len(c.Query) > MaxProjectSourceQueryBytes || c.Limit < 1 || c.Limit > MaxProjectSourceHits {
+		if invalidContextSearchBounds(c) {
 			return invalidArgument("context search requires a bounded query", []ToolFieldIssue{{Name: "query", Issue: "invalid"}, {Name: "limit", Issue: "invalid"}})
 		}
 		return nil
@@ -182,6 +182,10 @@ func validateNativeToolArguments(c ToolCall, fields int) error {
 		return invalidArgument("offset/limit is out of bounds", []ToolFieldIssue{{Name: "offset", Issue: "invalid"}, {Name: "limit", Issue: "invalid"}})
 	}
 	return nil
+}
+
+func invalidContextSearchBounds(c ToolCall) bool {
+	return strings.TrimSpace(c.Query) == "" || len(c.Query) > MaxProjectSourceQueryBytes || c.Limit < 1 || c.Limit > MaxProjectSourceHits
 }
 
 func validateSourceReadArguments(c ToolCall) error {

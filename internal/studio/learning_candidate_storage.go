@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 const learningCandidateSchemaSQL = `
@@ -149,9 +150,60 @@ func (s *Store) LearningCandidatesForImplementation(ctx context.Context, impleme
 			if json.Unmarshal(raw, &receipt) != nil || learningCandidateBinding(receipt) != binding || !validateLearningReceiptIdentity(receipt) {
 				return ErrConflict
 			}
+			current, err := learningCandidateCurrentTx(ctx, tx, receipt)
+			if err != nil {
+				return err
+			}
+			if !current {
+				continue
+			}
 			out = append(out, receipt)
 		}
 		return nil
 	})
 	return out, err
+}
+
+func (s *Store) LearningCandidatePublicationAuthorized(ctx context.Context, candidate string) (bool, error) {
+	if !validKey(candidate) {
+		return false, ErrConflict
+	}
+	current := false
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_learning_candidates WHERE candidate_id=?`, candidate).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		var receipt LearningCandidateReceipt
+		if json.Unmarshal(raw, &receipt) != nil || receipt.ID != candidate || !validateLearningReceiptIdentity(receipt) {
+			return ErrConflict
+		}
+		var err error
+		current, err = learningCandidateCurrentTx(ctx, tx, receipt)
+		return err
+	})
+	return current, err
+}
+
+func learningCandidateCurrentTx(ctx context.Context, tx *sql.Tx, receipt LearningCandidateReceipt) (bool, error) {
+	if receipt.Visibility != Shared || len(receipt.Evidence) == 0 {
+		return false, nil
+	}
+	shared, err := learningScopeReadableTx(ctx, tx, receipt.Evidence[0].Run)
+	if err != nil || !shared {
+		return false, err
+	}
+	for _, source := range append(slices.Clone(receipt.Evidence), receipt.Counterevidence...) {
+		if source.Visibility != Shared {
+			return false, nil
+		}
+		var current bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM studio_retrieval_observations o JOIN studio_runs r ON r.run_id=o.run_id JOIN studio_project_sources s ON s.source_id=o.source AND s.project=r.project JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id AND h.revision=s.revision AND h.state='available' WHERE o.observation_id=? AND o.run_id=? AND o.revision=s.revision AND o.projection_digest=s.projection_digest AND s.project_readable=1)`, source.Reference, source.Run).Scan(&current)
+		if err != nil || !current {
+			return false, err
+		}
+	}
+	return true, nil
 }

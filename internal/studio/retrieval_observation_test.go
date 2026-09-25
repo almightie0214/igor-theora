@@ -102,7 +102,7 @@ func recordOpenedFixture(t *testing.T, s *Store, project string, call ToolCall) 
 
 func TestLearningUseReportsAndOutcomeLinksOnlyOwnerReceipts(t *testing.T) {
 	output := &LoopOutput{Contract: "implementation_result", Summary: "cancelled upstream; no causal claim"}
-	var included string
+	var included, opened string
 	s, w, m, result, lease := submissionResultSourceWithOutput(t, func(s *Store, m RunManifest) {
 		source := indexProjectSource(t, s, ProjectSourceCommand{Project: m.Admission.Lane.Room.Project, Command: "use-source", Kind: "knowledge", Lineage: "use-source", Revision: sha256.Sum256([]byte("use-r1")), Title: "use", Projection: []byte("echo-canary"), ProjectReadable: true, Available: true})
 		read, err := s.readProjectSource(t.Context(), m.Admission.Lane.Room.Project, source.Source, 0, len("echo-canary"))
@@ -112,16 +112,23 @@ func TestLearningUseReportsAndOutcomeLinksOnlyOwnerReceipts(t *testing.T) {
 		binding := InvocationRetrievalBinding{Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, Start: read.Start, End: read.End}
 		observation := newRetrievalObservation(m.ID, "use-invocation", binding, retrievalIncluded)
 		included = observation.Reference
-		if err = s.transaction(t.Context(), func(tx *sql.Tx) error { return insertRetrievalObservationTx(t.Context(), tx, m.ID, observation) }); err != nil {
+		openedObservation := newRetrievalObservation(m.ID, "opened-use-invocation", binding, retrievalOpened)
+		opened = openedObservation.Reference
+		if err = s.transaction(t.Context(), func(tx *sql.Tx) error {
+			if insertErr := insertRetrievalObservationTx(t.Context(), tx, m.ID, observation); insertErr != nil {
+				return insertErr
+			}
+			return insertRetrievalObservationTx(t.Context(), tx, m.ID, openedObservation)
+		}); err != nil {
 			t.Fatal(err)
 		}
-		output.LearningUseRefs = []string{included, "unknown-owner-receipt"}
+		output.LearningUseRefs = []string{included, opened, "unknown-owner-receipt"}
 	}, output)
 	submission, err := s.SealImplementationSubmission(t.Context(), m, w, result, "implement", lease)
-	if err != nil || submission.LearningUseCount != 1 || submission.LearningDiagnosticCount != 1 {
+	if err != nil || submission.LearningUseCount != 2 || submission.LearningDiagnosticCount != 1 {
 		t.Fatal("valid/unknown use refs were not separated", submission, err)
 	}
-	assertObservationKinds(t, s, m.ID, map[string]int{"included": 1, "reported_used": 1, "outcome_linked": 1})
+	assertObservationKinds(t, s, m.ID, map[string]int{"included": 1, "opened": 1, "reported_used": 2, "outcome_linked": 2})
 	var linkedRaw []byte
 	if err = s.db.QueryRow(`SELECT receipt FROM studio_retrieval_observations WHERE run_id=? AND event_kind='outcome_linked'`, m.ID).Scan(&linkedRaw); err != nil || strings.Contains(string(linkedRaw), `"success"`) {
 		t.Fatal("outcome link asserted success", err, string(linkedRaw))

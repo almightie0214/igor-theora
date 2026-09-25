@@ -129,13 +129,11 @@ func CompleteDevelopmentReviewResult(base SettleCommand, q ExecutionRequest, gat
 	if submission.Contract != "findings_and_verdict" || !validReviewBinding(gate.Binding) {
 		return base, ErrInvalidResult
 	}
-	verdict := ReviewVerdict{Binding: gate.Binding, Findings: []ReviewFinding{}, LearningDecisions: slices.Clone(submission.LearningDecisions)}
-	for i := range verdict.LearningDecisions {
-		candidate := learningCandidateForDecision(gate.LearningCandidates, verdict.LearningDecisions[i])
-		verdict.LearningDecisions[i].PolicyDigest = gate.PolicyDigest
-		verdict.LearningDecisions[i].Candidate = append([]byte(nil), candidate.Candidate...)
-		verdict.LearningDecisions[i].Visibility = candidate.Visibility
+	candidates, err := validateLearningCandidates(gate.LearningCandidates)
+	if err != nil {
+		return base, err
 	}
+	verdict := ReviewVerdict{Binding: gate.Binding, Findings: []ReviewFinding{}, LearningDecisions: bindLearningDecisions(candidates, submission.LearningDecisions, gate.PolicyDigest)}
 	switch submission.Verdict {
 	case "pass":
 		if len(submission.Findings) != 0 {
@@ -164,13 +162,24 @@ func CompleteDevelopmentReviewResult(base SettleCommand, q ExecutionRequest, gat
 	return completeDevelopmentResult(base, q, DevelopmentReview, verdict.Verdict, verdict)
 }
 
-func learningCandidateForDecision(candidates []LearningCandidateReference, decision LearningCandidateDecision) LearningCandidateReference {
-	for _, candidate := range candidates {
-		if candidate.ID == decision.ID && candidate.CandidateDigest == decision.CandidateDigest && candidate.EvidenceDigest == decision.EvidenceDigest {
-			return candidate
+func bindLearningDecisions(candidates map[string]LearningCandidateReference, decisions []LearningCandidateDecision, policy string) []LearningCandidateDecision {
+	bound := make([]LearningCandidateDecision, 0, len(decisions))
+	seen := make(map[string]bool, len(decisions))
+	for _, decision := range decisions {
+		candidate, ok := candidates[decision.ID]
+		if !ok || seen[decision.ID] || decision.CandidateDigest != candidate.CandidateDigest || decision.EvidenceDigest != candidate.EvidenceDigest {
+			continue
 		}
+		seen[decision.ID] = true
+		decision.PolicyDigest = policy
+		decision.Candidate = slices.Clone(candidate.Candidate)
+		decision.Visibility = candidate.Visibility
+		if decision.Decision == LearningAccepted && !candidate.PublicationAuthorized {
+			decision.Decision = LearningNeedsEvidence
+		}
+		bound = append(bound, decision)
 	}
-	return LearningCandidateReference{}
+	return bound
 }
 
 func completeDevelopmentResult(base SettleCommand, q ExecutionRequest, stage DevelopmentStage, outcome DevelopmentOutcome, value any) (SettleCommand, error) {

@@ -315,7 +315,7 @@ func validateBrokerCall(c ToolCall) error {
 	if c.Tool == "process.run" {
 		return validateProcessRequest(processRequest{Call: c.ID, Invocation: c.Invocation, Executable: c.Executable, Args: c.Args})
 	}
-	if c.Tool == "context.search" && (strings.TrimSpace(c.Query) == "" || len(c.Query) > MaxProjectSourceQueryBytes || c.Limit < 1 || c.Limit > MaxProjectSourceHits) {
+	if c.Tool == "context.search" && invalidContextSearchBounds(c) {
 		return errors.New("invalid context search bounds")
 	}
 	return nil

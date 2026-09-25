@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS studio_project_source_heads(
  lineage TEXT NOT NULL,
  source_id TEXT,
  revision BLOB NOT NULL CHECK(length(revision)=32),
+ authority_epoch INTEGER NOT NULL CHECK(authority_epoch>0),
  state TEXT NOT NULL CHECK(state IN ('available','revoked')),
  PRIMARY KEY(project,kind,lineage),
  FOREIGN KEY(source_id) REFERENCES studio_project_sources(source_id));
@@ -52,12 +53,14 @@ type ProjectSourceCommand struct {
 	Metadata                               map[string]string
 	Projection                             []byte
 	ProjectReadable, Available             bool
+	AuthorityEpoch                         int64
 }
 
 type ProjectSourceReceipt struct {
-	Source   string
-	Revision [32]byte
-	State    string
+	Source         string
+	Revision       [32]byte
+	State          string
+	AuthorityEpoch int64
 }
 
 func (s *Store) ProjectSource(ctx context.Context, command ProjectSourceCommand) (receipt ProjectSourceReceipt, err error) {
@@ -81,6 +84,9 @@ func (s *Store) ProjectSource(ctx context.Context, command ProjectSourceCommand)
 		} else if err := revokeProjectSource(ctx, tx, command, &receipt); err != nil {
 			return err
 		}
+		if err := updateProjectSourceFTSTx(ctx, tx, command.Project, command.Kind, command.Lineage); err != nil {
+			return err
+		}
 		raw, marshalErr := json.Marshal(receipt)
 		if marshalErr != nil {
 			return marshalErr
@@ -91,12 +97,11 @@ func (s *Store) ProjectSource(ctx context.Context, command ProjectSourceCommand)
 	if err != nil {
 		return ProjectSourceReceipt{}, err
 	}
-	_ = s.rebuildProjectSourceFTS(context.WithoutCancel(ctx), command.Project)
 	return receipt, nil
 }
 
 func validateProjectSourceCommand(command ProjectSourceCommand) error {
-	if !validKey(command.Project) || !validKey(command.Command) || !validKey(command.Kind) || !validKey(command.Lineage) || command.Revision == [32]byte{} {
+	if !validKey(command.Project) || !validKey(command.Command) || !validKey(command.Kind) || !validKey(command.Lineage) || command.Revision == [32]byte{} || command.AuthorityEpoch < 0 {
 		return ErrConflict
 	}
 	if !command.Available {
@@ -150,6 +155,10 @@ func loadProjectSourceReplay(ctx context.Context, tx *sql.Tx, command ProjectSou
 }
 
 func publishProjectSource(ctx context.Context, tx *sql.Tx, command ProjectSourceCommand, receipt *ProjectSourceReceipt) error {
+	epoch, err := nextProjectSourceEpoch(ctx, tx, command)
+	if err != nil {
+		return err
+	}
 	metadata, err := json.Marshal(command.Metadata)
 	if err != nil {
 		return err
@@ -175,56 +184,71 @@ func publishProjectSource(ctx context.Context, tx *sql.Tx, command ProjectSource
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_heads VALUES(?,?,?,?,?, 'available') ON CONFLICT(project,kind,lineage) DO UPDATE SET source_id=excluded.source_id,revision=excluded.revision,state='available'`, command.Project, command.Kind, command.Lineage, source, command.Revision[:]); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_heads VALUES(?,?,?,?,?,?,'available') ON CONFLICT(project,kind,lineage) DO UPDATE SET source_id=excluded.source_id,revision=excluded.revision,authority_epoch=excluded.authority_epoch,state='available'`, command.Project, command.Kind, command.Lineage, source, command.Revision[:], epoch); err != nil {
 		return err
 	}
-	*receipt = ProjectSourceReceipt{Source: source, Revision: command.Revision, State: "available"}
+	*receipt = ProjectSourceReceipt{Source: source, Revision: command.Revision, State: "available", AuthorityEpoch: epoch}
 	return nil
 }
 
 func revokeProjectSource(ctx context.Context, tx *sql.Tx, command ProjectSourceCommand, receipt *ProjectSourceReceipt) error {
+	epoch, err := nextProjectSourceEpoch(ctx, tx, command)
+	if err != nil {
+		return err
+	}
 	var source string
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(source_id,'') FROM studio_project_source_heads WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage).Scan(&source)
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(source_id,'') FROM studio_project_source_heads WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage).Scan(&source)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_heads VALUES(?,?,?,?,?,'revoked')`, command.Project, command.Kind, command.Lineage, nil, command.Revision[:]); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_heads VALUES(?,?,?,?,?,?,'revoked')`, command.Project, command.Kind, command.Lineage, nil, command.Revision[:], epoch); err != nil {
 			return err
 		}
 	} else if err != nil {
 		return err
-	} else if _, err = tx.ExecContext(ctx, `UPDATE studio_project_source_heads SET source_id=NULL,revision=?,state='revoked' WHERE project=? AND kind=? AND lineage=?`, command.Revision[:], command.Project, command.Kind, command.Lineage); err != nil {
+	} else if _, err = tx.ExecContext(ctx, `UPDATE studio_project_source_heads SET source_id=NULL,revision=?,authority_epoch=?,state='revoked' WHERE project=? AND kind=? AND lineage=?`, command.Revision[:], epoch, command.Project, command.Kind, command.Lineage); err != nil {
 		return err
 	}
-	*receipt = ProjectSourceReceipt{Source: source, Revision: command.Revision, State: "revoked"}
+	*receipt = ProjectSourceReceipt{Source: source, Revision: command.Revision, State: "revoked", AuthorityEpoch: epoch}
 	return nil
+}
+
+func nextProjectSourceEpoch(ctx context.Context, tx *sql.Tx, command ProjectSourceCommand) (int64, error) {
+	var current int64
+	var revision []byte
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT authority_epoch,revision,state FROM studio_project_source_heads WHERE project=? AND kind=? AND lineage=?`, command.Project, command.Kind, command.Lineage).Scan(&current, &revision, &state)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if command.AuthorityEpoch > 0 {
+		wantState := "revoked"
+		if command.Available {
+			wantState = "available"
+		}
+		if command.AuthorityEpoch == current && equalProjectSourceDigest(revision, command.Revision) && state == wantState {
+			return current, nil
+		}
+		if command.AuthorityEpoch <= current {
+			return 0, ErrConflict
+		}
+		return command.AuthorityEpoch, nil
+	}
+	return current + 1, nil
 }
 
 func equalProjectSourceDigest(raw []byte, digest [32]byte) bool {
 	return len(raw) == sha256.Size && string(raw) == string(digest[:])
 }
 
-func (s *Store) rebuildProjectSourceFTS(ctx context.Context, project string) error {
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, projectSourceFTSSchema); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM studio_project_source_fts WHERE project=?`, project); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT s.source_id,s.kind,s.lineage,s.title,s.metadata,s.projection FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id WHERE s.project=? AND s.project_readable=1 AND h.state='available' ORDER BY s.source_id`, project)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var source, kind, lineage, title string
-			var metadata, projection []byte
-			if err = rows.Scan(&source, &kind, &lineage, &title, &metadata, &projection); err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO studio_project_source_fts VALUES(?,?,?,?,?,?,?)`, source, project, kind, lineage, title, metadata, projection); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	})
+func updateProjectSourceFTSTx(ctx context.Context, tx *sql.Tx, project, kind, lineage string) error {
+	if _, err := tx.ExecContext(ctx, projectSourceFTSSchema); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM studio_project_source_fts WHERE project=? AND kind=? AND lineage=?`, project, kind, lineage); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO studio_project_source_fts
+		SELECT s.source_id,s.project,s.kind,s.lineage,s.title,s.metadata,s.projection
+		FROM studio_project_sources s JOIN studio_project_source_heads h ON h.project=s.project AND h.kind=s.kind AND h.lineage=s.lineage AND h.source_id=s.source_id
+		WHERE s.project=? AND s.kind=? AND s.lineage=? AND s.project_readable=1 AND h.state='available'`, project, kind, lineage)
+	return err
 }

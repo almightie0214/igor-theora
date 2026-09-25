@@ -52,6 +52,12 @@ func (a *agentRuntime) developmentModel(ctx context.Context, q flow.ExecutionReq
 	if stage == flow.DevelopmentReview {
 		p := m.Admission.Review
 		gate := reviewerGateEvidence(p)
+		current, currentErr := a.developmentLearningCandidates(ctx, b.Development.GitRepository, material)
+		if currentErr == nil {
+			gate.LearningCandidates = flowLearningCandidates(current)
+		} else {
+			gate.LearningCandidates = nil
+		}
 		return flow.CompleteDevelopmentReviewResult(c, q, gate, flow.DevelopmentReviewSubmission{
 			Contract: result.Output.Contract, Verdict: result.Output.Verdict, Findings: result.Output.Findings, LearningDecisions: flowLearningDecisions(result.Output.LearningDecisions),
 		})
@@ -257,7 +263,7 @@ func (a *agentRuntime) admitDevelopmentReviewer(ctx context.Context, q flow.Exec
 	if err != nil {
 		return m, fmt.Errorf("admit reviewer: %w", err)
 	}
-	if err = validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review, gate.Binding); err != nil {
+	if err = validateDevelopmentReviewPacket(ctx, b.Development.GitRepository, material, m.Admission.Review); err != nil {
 		return m, fmt.Errorf("validate reviewer packet: %w", err)
 	}
 	return m, nil
@@ -275,7 +281,7 @@ func (a *agentRuntime) developmentReviewerCrew(ctx context.Context, q flow.Execu
 	return studio.CaptureCrewMaterial(raw, snapshot.Digest())
 }
 
-func validateDevelopmentReviewPacket(ctx context.Context, repository string, material flow.ClaimMaterial, p *studio.ReviewerPacket, binding flow.ReviewBinding) error {
+func validateDevelopmentReviewPacket(ctx context.Context, repository string, material flow.ClaimMaterial, p *studio.ReviewerPacket) error {
 	actual := flow.ReviewBinding{Candidate: flow.ReviewCandidateReference(p.Candidate), Gate: flow.ReviewGateReference(p.Gate), Head: p.Head, Commit: p.Commit, Tree: p.Tree}
 	var implementation studio.ImplementationReference
 	if err := developmentInput(material, "implementation", &implementation); err != nil {
@@ -289,7 +295,7 @@ func validateDevelopmentReviewPacket(ctx context.Context, repository string, mat
 	if err := developmentInput(material, "gate", &gate); err != nil {
 		return err
 	}
-	if actual != binding || candidate.Implementation != implementation || !reflect.DeepEqual(gate.LearningCandidates, reviewerGateEvidence(p).LearningCandidates) || gate.PolicyDigest != p.Report.PolicyDigest {
+	if actual != gate.Binding || candidate.Implementation != implementation || !reflect.DeepEqual(gate.LearningCandidates, reviewerGateEvidence(p).LearningCandidates) || gate.PolicyDigest != p.Report.PolicyDigest {
 		return studio.ErrConflict
 	}
 	return nil
@@ -336,6 +342,9 @@ func (a *agentRuntime) developmentModelScope(ctx context.Context, q flow.Executi
 			m, processAuthority, err = a.admitCodingWorkspace(ctx, q, b, workspace)
 			if err != nil {
 				return m, workspace, processAuthority, fmt.Errorf("coding workspace admission: %w", err)
+			}
+			if err = a.projectDevelopmentLearningScope(ctx, m); err != nil {
+				return m, workspace, processAuthority, fmt.Errorf("project learning scope: %w", err)
 			}
 		}
 	}

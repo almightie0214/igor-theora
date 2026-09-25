@@ -85,7 +85,7 @@ execution: code
 | AE2 | 코드 Review는 pass지만 lesson 근거가 부족하다 | 코드는 진행되고 lesson은 `needs_evidence`로 자동 corpus에서 제외된다. |
 | AE3 | 실패·취소 Run의 관측을 후속 학습 작업이 읽는다 | 실패를 성공으로 바꾸지 않고 당시 관측 범위의 후보를 만들 수 있다. |
 | AE4 | 관련 작업 B가 정상 context 여유에서 시작한다 | exact ID 없이 관련 lesson/원문 본문이 첫 actual request에 포함된다. |
-| AE5 | 같은 Project의 무관한 작업 C가 시작한다 | 빈 retrieval이 정상이며 억지 top-K가 주입되지 않는다. |
+| AE5 | 같은 Project의 무관한 작업 C가 시작한다 | 과거 작업·교훈 retrieval은 비어 있고, 후보 출처용 현재 Run work scope만 허용된다. |
 | AE6 | 사용자가 원문 두 개를 명시 입력한다 | 두 입력은 optional ranking에 밀리지 않고 필수 문맥으로 남는다. |
 | AE7 | 같은 Project shared source와 private/foreign source가 함께 있다 | shared만 검색·열람되고 금지 source의 존재도 누출되지 않는다. |
 | AE8 | Reviewer가 구현 설명을 검색한다 | 설명은 claim으로 제공되고 exact candidate tree 검증과 verdict는 독립이다. |
@@ -126,10 +126,10 @@ execution: code
 ### Key Technical Decisions
 
 - KTD1. **Optional sidecar decode:** canonical top-level JSON에서 named optional section을 byte/item cap 아래 분리한 뒤 기존 strict core decoder를 그대로 실행한다. Optional 진단은 response digest에 묶고 malformed payload 원문은 저장하지 않는다. (R1–R4, R14)
-- KTD2. **Flow-owned knowledge receipts:** Flow review settlement transaction이 Project, candidate, evidence set, Reviewer decision과 policy digest에 묶인 `knowledge_reconcile_pending` receipt를 함께 남기고 별도 Flow command가 이를 멱등 publish/revoke한다. Synchronous publication은 원 작업을 막고, Bridge-owned queue는 writer 경계를 깨며, `flow_artifacts` 재사용은 revoke lifecycle과 맞지 않아 제외한다. (R3–R5)
+- KTD2. **Flow-owned knowledge receipts:** Flow review settlement transaction이 Project, candidate, evidence set, Reviewer decision과 policy digest에 묶인 `knowledge_reconcile_pending` receipt를 함께 남기고 별도 Flow command가 이를 멱등 publish/revoke한다. 게시 뒤 evidence authorization이 사라지면 Bridge가 다음 authority epoch의 Studio deny를 먼저 설치하고 Flow가 같은 expected generation에서 authoritative revoke를 기록한다. Synchronous publication은 원 작업을 막고, Bridge-owned queue는 writer 경계를 깨며, `flow_artifacts` 재사용은 revoke lifecycle과 맞지 않아 제외한다. (R3–R5)
 - KTD3. **Opaque historical source handles:** Tool에는 추측 불가능한 opaque ID만 노출하고 server-side record가 Project/caller scope, source kind, immutable revision, authorized projection digest, allowed half-open range/unit과 authorization epoch를 보존한다. Reviewer는 historical shared/public kind만 열 수 있고 `input:`, same-Run/continuation Tool evidence와 private continuation은 계속 거부한다. (R6–R8)
 - KTD4. **Default-deny Project-readable projections:** 기존 Journal `shared`는 Room-scoped로 유지한다. Studio는 normal work source kind와 current same-Project trust policy가 허용한 Room/Run record에 별도 Project-readable projection을 발급하며, legacy lane-private 명칭만으로 일반 기록을 배제하지 않는다. Explicitly confidential Journal, full provider wire, credentials와 mutable workspace는 projection과 파생 lesson 모두에서 제외한다. (R3, R7–R9)
-- KTD5. **One authorization-first Resolver:** current authorization snapshot으로 허용 document ID와 projection을 만든 뒤 그 집합 안에서만 exact/lineage/metadata/FTS match, ordering, score, cutoff와 limit을 계산한다. FTS row는 derived hint이며 stale row는 ranking input에도 들어가지 않는다. (R6–R10)
+- KTD5. **One authorization-first Resolver:** current authorization snapshot으로 허용 document ID와 projection을 만든 뒤 그 집합 안에서만 exact/lineage/metadata/FTS match, ordering, score, cutoff와 limit을 계산한다. 현재 Run의 work scope는 claim 본문 없이 Run/manifest/scope digest만 담고 다른 Run의 `context.search`에서 제외한다. FTS는 source head transaction에서 lineage row만 갱신하고 Resolver는 영속 FTS의 일치 row만 current head와 다시 결합한다. (R6–R10)
 - KTD6. **Typed replaceable untrusted D pack:** retrieval item을 Studio-owned quoted-evidence kind와 bounded canonical envelope로 encode하고 후속 composition에서 이전 D를 제거한 뒤 현재 pack을 붙인다. D는 system/assistant/tool role, instructions, Tool definitions 또는 output contract에 매핑되지 않으며 중복은 projection identity와 overlapping delivered range로 판단한다. (R10–R12, R16)
 - KTD7. **Owner-driven revoke and send-intent fence:** Flow는 pending revoke epoch를 먼저 기록하고 Bridge가 Studio에 deny epoch 설치를 멱등 command한다. Studio acknowledgement 뒤 Flow가 authoritative revoke를 commit한다. HTTP intent transaction은 설치된 deny epoch와 모든 projection identity를 검증하며, deny가 먼저면 no-send, intent가 먼저면 `DispatchEvidence.OAuth.Request`의 exact bytes만 replay한다. (R13)
 - KTD8. **Append-only non-causal observations:** `selected`는 preparation, `included`는 exact HTTP intent, `opened`는 authorized read, `reported_used`는 sealed submission transaction에 각각 기록한다. `outcome_linked`와 `miss`는 owner receipt를 참조하는 별도 멱등 projection이며 replay identity는 invocation, projection와 range를 포함한다. (R14–R16)
@@ -258,6 +258,8 @@ Flow, Crew와 Studio는 서로 직접 import하지 않고 Bridge가 typed comman
   - A returned handle reopens the exact authorized projection digest and half-open byte/sequence range; raw digest substitution, unit swap, overflow and redacted-range widening fail.
   - Korean, English, path and short-error queries distinguish relevant from same-text unrelated sources and allow zero hits.
   - Empty, partial or corrupt FTS reports degraded while exact/lineage paths remain safe; withdrawn or permission-changed hits fail current authorization.
+  - Current-Run work provenance contains no Goal, Task or ClaimArtifact payload, and explicit search cannot enumerate another Run's work scope.
+  - A supporting source withdrawn after publication installs Studio deny before Flow records the next-generation authoritative revoke.
   - Reviewer receives historical search/read but `input:`, same-Run call IDs, predecessor `origin_run`, private Journal, write and process paths stay denied.
 - **Verification:** Focused Studio, Flow, Crew and Bridge tests cover tool parity, current authorization and FTS5 support on the pinned SQLite dependency.
 
@@ -332,7 +334,7 @@ The whole repository suite is prohibited for this work. Run only the command who
 | U3 | `go test ./internal/studio -run 'Test(ContextSearch|ToolSource|TaskMaterial|ReviewerNative|Retrieval)'`; matching Flow/Crew/Bridge projection tests | Authorization precedes ranking and historical read cannot widen continuation/private access. |
 | U4 | `go test ./internal/studio -run 'Test(Retrieval|EncodedContext|CodexAgentLoopUsesExactProtectedRequest|CodexPrivateReplayAfterContextUpdate)'` | Final request carries D; prepared revoke and committed replay boundaries hold. |
 | U5 | Focused Studio evidence tests and matching Bridge run-detail tests selected by changed names | Six observation states are distinct and replay-idempotent. |
-| U6 | `go test ./internal/bridge -run 'TestProjectLearningContextPath'` | Formal A→B→C path crosses real owner seams. |
+| U6 | `go test -tags theora_fixture ./internal/bridge -run '^TestProjectLearningContextPath$' -count=1` | Formal A→B→C path crosses real owner seams. |
 | Structure | Build `./cmd/structurecheck` into `.theora/scratch/` and run that fresh binary with `-root .` | Exit 0 with no hard file/function/complexity/nesting or ownership violation. |
 
 Do not run `go test ./...`, broad package wildcard suites without `-run`, real-account provider calls, or repeated aggregate validation. If a focused failure reveals a sibling path touched by the diff, add only that named sibling test to the same package command.
@@ -342,7 +344,7 @@ Do not run `go test ./...`, broad package wildcard suites without `-run`, real-a
 ## Definition of Done
 
 - U1–U6 meet their listed requirements and focused test scenarios on one exact candidate tree.
-- A real NodeRun-based A→B→C fixture proves candidate → independent Review → Flow publication → related final request inclusion → unrelated no-injection.
+- A real NodeRun-based A→B→C fixture proves candidate → independent Review → Flow publication → related final request inclusion → unrelated prior-learning no-injection (the current Run work scope remains eligible only as candidate provenance).
 - The B fixture proves one bounded reuse case whose result depends on source content absent from base inputs, with exact range, usage report and outcome link preserved without claiming broad causality.
 - Historical search/read is default-deny, Reviewer remains read-only, and continuation/private replay tests still pass where touched.
 - Prepared revocation and committed replay each have crash/restart evidence; no publication, inclusion or use credit duplicates.

@@ -20,7 +20,7 @@ func (a *agentRuntime) reconcileKnowledge(ctx context.Context, project flow.Proj
 			_, err = a.root.flow.PublishKnowledge(ctx, flow.KnowledgePublishCommand{Project: project, CommandID: command, Pending: item})
 		} else {
 			_, err = a.store.ProjectSource(ctx, studio.ProjectSourceCommand{
-				Project: string(project), Command: "knowledge-deny-" + item.Identity, Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest,
+				Project: string(project), Command: "knowledge-deny-" + item.Identity, Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, AuthorityEpoch: item.Generation,
 			})
 			if err != nil {
 				return err
@@ -41,10 +41,14 @@ func (a *agentRuntime) syncProjectKnowledge(ctx context.Context, project flow.Pr
 			return err
 		}
 		for _, item := range page {
+			item, err = a.reauthorizeProjectKnowledge(ctx, project, item)
+			if err != nil {
+				return err
+			}
 			available := item.State == "published"
 			command := studio.ProjectSourceCommand{
 				Project: string(project), Command: "knowledge-index-" + item.CandidateID + "-" + item.State + "-" + hex.EncodeToString(item.CandidateDigest[:]),
-				Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, Available: available,
+				Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, Available: available, AuthorityEpoch: item.Generation,
 			}
 			if available {
 				var receipt studio.LearningCandidateReceipt
@@ -67,4 +71,27 @@ func (a *agentRuntime) syncProjectKnowledge(ctx context.Context, project flow.Pr
 		}
 		after = page[len(page)-1].CandidateID
 	}
+}
+
+func (a *agentRuntime) reauthorizeProjectKnowledge(ctx context.Context, project flow.ProjectKey, item flow.ProjectKnowledge) (flow.ProjectKnowledge, error) {
+	if item.State != "published" {
+		return item, nil
+	}
+	current, err := a.store.LearningCandidatePublicationAuthorized(ctx, item.CandidateID)
+	if err != nil || current {
+		return item, err
+	}
+	commandID := "knowledge-evidence-revoke-" + item.CandidateID + "-" + hex.EncodeToString(item.EvidenceDigest[:])
+	if _, err = a.store.ProjectSource(ctx, studio.ProjectSourceCommand{
+		Project: string(project), Command: "knowledge-evidence-deny-" + item.CandidateID + "-" + hex.EncodeToString(item.EvidenceDigest[:]),
+		Kind: "knowledge", Lineage: item.CandidateID, Revision: item.CandidateDigest, AuthorityEpoch: item.Generation + 1,
+	}); err != nil {
+		return item, err
+	}
+	if _, err = a.root.flow.RevokeKnowledgeEvidence(ctx, flow.KnowledgeEvidenceRevokeCommand{Project: project, CommandID: commandID, CandidateID: item.CandidateID, ExpectedGeneration: item.Generation, EvidenceDigest: item.EvidenceDigest}); err != nil {
+		return item, err
+	}
+	item.Generation++
+	item.State = "revoked"
+	return item, nil
 }
