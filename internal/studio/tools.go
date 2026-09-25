@@ -234,22 +234,11 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		}
 		return slices.Clone(input.Payload[c.Offset : c.Offset+min(c.Limit, len(input.Payload)-c.Offset)]), nil
 	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		var receipt, source []byte
-		if e := tx.QueryRowContext(ctx, `SELECT receipt,source FROM studio_tool_calls WHERE run_id=? AND call_id=?`, c.Run, c.Source).Scan(&receipt, &source); e != nil {
-			return e
-		}
-		var r ToolResult
-		if e := json.Unmarshal(receipt, &r); e != nil {
-			return e
-		}
-		if r.Status != ToolSucceeded || sha256.Sum256(source) != r.Digest || c.Offset > len(source) {
-			return errors.New("source unavailable")
-		}
-		out = slices.Clone(source[c.Offset : c.Offset+min(c.Limit, len(source)-c.Offset)])
-		return nil
-	})
-	return
+	m, err := s.Manifest(ctx, c.Lane, c.Run)
+	if err != nil {
+		return nil, err
+	}
+	return s.reopenToolSource(ctx, m, c.Run, c.Source, c.Offset, c.Limit)
 }
 
 func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, error) {

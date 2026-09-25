@@ -2,7 +2,9 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -50,5 +52,31 @@ func TestContextPayloadIntegrityAndScope(t *testing.T) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error { _, e := loadContextInvocation(ctx, tx, c.Run, ref, &common); return e })
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal("unbound payload reference", err)
+	}
+}
+
+func TestToolContextMessageKeepsUnauthorizedEvidenceInline(t *testing.T) {
+	s, c, _ := productionRouteFixture(t)
+	source := []byte(strings.Repeat("evidence", 80))
+	receipt := ToolResult{Run: c.Run, Invocation: "source-inv", Call: "source-call", Status: ToolSucceeded, Output: source, Digest: sha256.Sum256(source), Size: len(source)}
+	raw, _ := json.Marshal(receipt)
+	requestDigest := sha256.Sum256([]byte("source request"))
+	if _, err := s.db.Exec(`INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt,source) VALUES(?,?,?,?,?)`, c.Run, receipt.Call, requestDigest[:], raw, source); err != nil {
+		t.Fatal(err)
+	}
+
+	message, err := s.ToolContextMessage(t.Context(), c.Lane, c.Run, receipt.Call, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projection struct {
+		Receipt   ToolResult
+		ExactOpen string
+	}
+	if err = json.Unmarshal([]byte(message.Content), &projection); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Receipt.Output) != 64 || projection.ExactOpen != "" {
+		t.Fatal("consumer without source.read received a dead locator", projection.ExactOpen, len(projection.Receipt.Output))
 	}
 }

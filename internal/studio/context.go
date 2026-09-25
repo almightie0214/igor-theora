@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -46,38 +45,36 @@ func (s *Store) ToolContextMessage(ctx context.Context, lane LaneRef, run AgentR
 	if excerptBytes < 0 || excerptBytes > MaxToolOutputBytes {
 		return ContextMessage{}, ErrConflict
 	}
-	var r ToolResult
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		if err := checkRun(ctx, tx, lane, run); err != nil {
-			return err
-		}
-		var raw, source []byte
-		if err := tx.QueryRowContext(ctx, `SELECT receipt,source FROM studio_tool_calls WHERE run_id=? AND call_id=?`, run, call).Scan(&raw, &source); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return err
-		}
-		if r.Run != run || r.Call != call {
-			return ErrConflict
-		}
-		if r.Status == ToolSucceeded && (r.Size != len(source) || r.Digest != sha256.Sum256(source)) {
-			return ErrConflict
-		}
-		r.Output = r.Output[:min(len(r.Output), excerptBytes)]
-		for len(r.Output) > 0 && !utf8.Valid(r.Output) {
-			r.Output = r.Output[:len(r.Output)-1]
-		}
-		r.Truncated = r.Size > len(r.Output)
-		return nil
+	m, err := s.Manifest(ctx, lane, run)
+	if err != nil {
+		return ContextMessage{}, err
+	}
+	var evidence durableToolEvidence
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var e error
+		evidence, e = loadStoredToolEvidence(ctx, tx, run, call)
+		return e
 	})
+	if err != nil {
+		return ContextMessage{}, err
+	}
+	r := evidence.result
+	r.Output = r.Output[:min(len(r.Output), excerptBytes)]
+	for len(r.Output) > 0 && !utf8.Valid(r.Output) {
+		r.Output = r.Output[:len(r.Output)-1]
+	}
+	r.Truncated = r.Size > len(r.Output)
+	exactOpen, err := s.toolSourceAvailable(ctx, m, true)
 	if err != nil {
 		return ContextMessage{}, err
 	}
 	payload := struct {
 		Receipt   ToolResult
 		ExactOpen string
-	}{r, fmt.Sprintf("source.read Source=%s (same Run; bounded Offset/Limit)", call)}
+	}{Receipt: r}
+	if exactOpen {
+		payload.ExactOpen = fmt.Sprintf("source.read Source=%s (same Run; bounded Offset/Limit)", call)
+	}
 	raw, err := json.Marshal(payload)
 	return ContextMessage{Role: "user", Content: string(raw)}, err
 }
