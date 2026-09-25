@@ -58,7 +58,24 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	if err = p.applyActiveWork(ctx, input); err != nil {
 		return err
 	}
-	return p.prepareNewCall(ctx, input, briefingAdded)
+	projectionChanged, err := p.applyActiveProjection(ctx, input)
+	if err != nil {
+		if errors.Is(err, ErrContextCapacity) {
+			return &toolWaitError{Reasons: []string{string(ContextCapacityExceeded)}, cause: err}
+		}
+		return err
+	}
+	return p.prepareNewCall(ctx, input, briefingAdded || projectionChanged)
+}
+
+func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *InvocationRequest) (bool, error) {
+	projected, _, err := p.agent.store.projectActiveContext(ctx, p.command.Lane, p.command.Run, *input)
+	if err != nil {
+		return false, err
+	}
+	changed := !reflect.DeepEqual(input.Content, projected.Content)
+	*input = projected
+	return changed, nil
 }
 
 func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *InvocationRequest) error {
@@ -133,7 +150,7 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 	return nil
 }
 
-func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, briefingAdded bool) error {
+func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, contentChanged bool) error {
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
 	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
@@ -157,7 +174,7 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	if next.Scope == input.Scope {
 		next.Private = input.Private
 	}
-	if briefingAdded || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
+	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {
 			return err

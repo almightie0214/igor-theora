@@ -130,18 +130,14 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 		}
 		v.Effects = append(v.Effects, effects...)
 		for _, effect := range effects {
+			if effect.Status != ToolEffectUnknown {
+				continue
+			}
 			raw, e := json.Marshal(effect)
 			if e != nil {
 				return e
 			}
 			v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(raw)})
-			if effect.Kind == "file" {
-				message, e := s.ToolContextMessage(ctx, c.Lane, c.Run, effect.Call, 256)
-				if e != nil {
-					return e
-				}
-				v.messages = append(v.messages, message)
-			}
 		}
 		if len(effects) < 100 {
 			break
