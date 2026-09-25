@@ -47,7 +47,7 @@ func TestRecoverySkipsSettledDispatchedQuotaFailure(t *testing.T) {
 	current := recoveryClaimFixture(t, s, &c, &port)
 	available := true
 	authorize := func(_ context.Context, a FailureAdmission) error {
-		if !a.UsageSettled || !a.QuotaAvailable {
+		if !a.UsageSettled {
 			return ErrConflict
 		}
 		return nil
