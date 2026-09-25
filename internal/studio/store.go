@@ -49,6 +49,8 @@ type Store struct {
 	db             *sql.DB
 	writer         sync.Mutex
 	closed         bool
+	subscriptions  map[*RunLogSubscription]struct{}
+	subscriptionWG sync.WaitGroup
 	refreshMu      sync.Mutex
 	refreshes      map[AccountID]*refreshFlight
 	availabilityMu sync.Mutex
@@ -58,13 +60,13 @@ type Store struct {
 //go:embed lane_messages_schema.sql
 var laneMessagesSchemaSQL string
 
-var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + implementationFinalizationSchema + toolConsumptionSchema)
+var currentSchema = schemacheck.New(schemaSQL + manifestSchemaSQL + accountsSchemaSQL + rotationSchemaSQL + dispatchSchemaSQL + toolsSchemaSQL + processSchemaSQL + continuationSchemaSQL + loopSchemaSQL + progressSchemaSQL + budgetSchemaSQL + observationSchemaSQL + laneMessagesSchemaSQL + tokenSupervisionSchema + processDelegationSchema + temporaryToolSchema + logTimeSchema + runLogObservationSchema + implementationFinalizationSchema + toolConsumptionSchema)
 
 func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	if db == nil {
 		return nil, ErrUnavailable
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, subscriptions: make(map[*RunLogSubscription]struct{})}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		var initialized int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='studio_rooms' COLLATE NOCASE`).Scan(&initialized); err != nil {
@@ -77,7 +79,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if err := initializeLaneMessageStorage(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+implementationFinalizationSchema+toolConsumptionSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+toolConsumptionSchema); err != nil {
 				return err
 			}
 			if err := validateRuntimeStorage(ctx, tx); err != nil {
@@ -91,7 +93,7 @@ func OpenStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			if partial != 0 {
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+implementationFinalizationSchema+toolConsumptionSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, schemaSQL+manifestSchemaSQL+accountsSchemaSQL+rotationSchemaSQL+dispatchSchemaSQL+toolsSchemaSQL+processSchemaSQL+continuationSchemaSQL+loopSchemaSQL+progressSchemaSQL+budgetSchemaSQL+observationSchemaSQL+laneMessagesSchemaSQL+tokenSupervisionSchema+processDelegationSchema+temporaryToolSchema+logTimeSchema+runLogObservationSchema+implementationFinalizationSchema+toolConsumptionSchema); err != nil {
 				return err
 			}
 		}
@@ -146,6 +148,22 @@ func transactionBoundary(err error) error {
 func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err error) {
 	s.writer.Lock()
 	defer s.writer.Unlock()
+	return s.transactionLocked(ctx, apply)
+}
+
+func (s *Store) transactionAfterCommit(ctx context.Context, apply func(*sql.Tx) error, afterCommit func()) error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	if err := s.transactionLocked(ctx, apply); err != nil {
+		return err
+	}
+	if afterCommit != nil {
+		afterCommit()
+	}
+	return nil
+}
+
+func (s *Store) transactionLocked(ctx context.Context, apply func(*sql.Tx) error) (err error) {
 	if s.closed {
 		return ErrUnavailable
 	}
@@ -182,6 +200,18 @@ func (s *Store) transaction(ctx context.Context, apply func(*sql.Tx) error) (err
 // Shutdown drains admitted access without closing the borrowed database.
 func (s *Store) Shutdown() {
 	s.writer.Lock()
-	defer s.writer.Unlock()
+	if s.closed {
+		s.writer.Unlock()
+		return
+	}
 	s.closed = true
+	subscriptions := make([]*RunLogSubscription, 0, len(s.subscriptions))
+	for subscription := range s.subscriptions {
+		subscriptions = append(subscriptions, subscription)
+	}
+	s.writer.Unlock()
+	for _, subscription := range subscriptions {
+		subscription.Cancel()
+	}
+	s.subscriptionWG.Wait()
 }

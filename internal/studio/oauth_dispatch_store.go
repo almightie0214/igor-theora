@@ -18,8 +18,21 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 	if err != nil {
 		return selection, out, err
 	}
+	var selectedRaw []byte
+	if err = s.db.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE id=? AND run_id=?`, c.Selection, c.Run).Scan(&selectedRaw); err != nil {
+		return selection, out, err
+	}
+	var selected SelectionReceipt
+	if err = json.Unmarshal(selectedRaw, &selected); err != nil {
+		return selection, out, err
+	}
+	prepared, err := prepareRunLogUpdate(c.Run, selected.Binding.Dispatch, publicRunLogUpdate("dispatch/"+selected.Binding.Dispatch+"/intent", selected.Binding.Invocation, "dispatch", selected.Binding.Dispatch, "dispatch_update", "", "pending"))
+	if err != nil {
+		return selection, out, err
+	}
 	var parked string
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+	var publication runLogCommit
+	err = s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		if e := checkContextLoopFence(ctx, tx, c.Run); e != nil {
 			return e
 		}
@@ -62,8 +75,11 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		if e != nil {
 			return e
 		}
-		return recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw)
-	})
+		if e = recordDispatchProjection(ctx, tx, b, "intent", EvidenceInvocation, raw); e != nil {
+			return e
+		}
+		return publication.appendPreparedTx(ctx, tx, prepared)
+	}, func() { publication.publishLocked(s) })
 	if err == nil && parked != "" {
 		err = &codexContextPark{view: parked}
 	}

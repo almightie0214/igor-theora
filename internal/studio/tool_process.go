@@ -23,7 +23,7 @@ func (s *Store) preflightProcessTool(ctx context.Context, c ToolCall, a *ToolEff
 	if a == nil {
 		return ErrProcessAuthority
 	}
-	_, err := s.authorizeProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+	_, err := s.authorizeProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, a.Current, a.Worktree)
 	return err
 }
 
@@ -35,7 +35,7 @@ func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ToolEffec
 	var p processReceipt
 	execute := func() (bool, error) {
 		var err error
-		p, err = s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args}, a.Current, a.Worktree)
+		p, err = s.spawnProcess(ctx, processRequest{Lane: c.Lane, Run: c.Run, Invocation: c.Invocation, Call: c.ID, Executable: c.Executable, Args: c.Args, dispatch: c.dispatch}, a.Current, a.Worktree)
 		return p.Status == ToolSucceeded || p.Status == ToolFailed, err
 	}
 	var err error

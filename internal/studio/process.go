@@ -20,6 +20,7 @@ type processRequest struct {
 	Run                          AgentRunID
 	Invocation, Call, Executable string
 	Args                         []string
+	dispatch                     string
 }
 
 type processReceipt struct {
@@ -90,10 +91,27 @@ func (s *Store) spawnProcess(ctx context.Context, c processRequest, currentAutho
 	}
 	settleNativeProcess(&r)
 	receipt, _ := json.Marshal(r)
-	err = s.transaction(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
+	persist := context.WithoutCancel(ctx)
+	var prepared *preparedRunLogBatch
+	if c.dispatch != "" {
+		value, prepareErr := prepareRunLogUpdate(c.Run, c.dispatch, publicRunLogUpdate("call/"+c.Call+"/receipt", c.Invocation, "call", c.Call, "call_receipt", "process.run", string(r.Status)))
+		if prepareErr != nil {
+			r.Status = ToolEffectUnknown
+			return r, prepareErr
+		}
+		prepared = &value
+	}
+	var publication runLogCommit
+	err = s.transactionAfterCommit(persist, func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(context.WithoutCancel(ctx), `UPDATE studio_process_calls SET receipt=? WHERE run_id=? AND call_id=?`, receipt, c.Run, c.Call)
-		return e
-	})
+		if e != nil {
+			return e
+		}
+		if prepared == nil {
+			return nil
+		}
+		return publication.appendPreparedTx(persist, tx, *prepared)
+	}, func() { publication.publishLocked(s) })
 	err = toolPersistenceError(err)
 	if err != nil {
 		r.Status = ToolEffectUnknown

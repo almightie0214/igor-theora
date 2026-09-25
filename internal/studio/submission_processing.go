@@ -209,45 +209,72 @@ func roleCorrectionIssues(contract string, issues []SubmissionIssue) []Submissio
 }
 
 func (s *Store) recordSubmissionProcessing(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation, contract string, failure *submissionValidationError) (out SubmissionProcessingResult, err error) {
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
-		if err := checkRun(ctx, tx, lane, run); err != nil {
-			return err
-		}
-		if err := checkContextLoopFence(ctx, tx, run); err != nil {
-			return err
-		}
-		responseDigestBytes, err := loadSubmissionResponseDigest(ctx, tx, run, dispatch)
-		if err != nil {
-			return err
-		}
-		response := "studio-response:" + dispatch + "/response"
-		var stored, storedDigest []byte
-		readErr := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='submission-processing'`, dispatch).Scan(&stored, &storedDigest)
-		if readErr == nil {
-			if !bytes.Equal(storedDigest, responseDigest(stored)) || json.Unmarshal(stored, &out) != nil || out.Dispatch != dispatch || out.Invocation != invocation || out.Contract != contract || out.Response != response || out.ResponseDigest != hex.EncodeToString(responseDigestBytes) {
-				return ErrConflict
-			}
-			return nil
-		}
-		if !errors.Is(readErr, sql.ErrNoRows) {
-			return submissionPersistenceError(readErr)
-		}
-		out = SubmissionProcessingResult{Stage: "role_submission", Code: failure.Code, Message: "Role submission did not satisfy the admitted contract", Dispatch: dispatch, Invocation: invocation, Contract: contract, Response: response, ResponseDigest: hex.EncodeToString(responseDigestBytes), Correctable: true, NextAction: "correct_role_submission", Issues: append([]SubmissionIssue(nil), failure.Issues...)}
-		raw, err := json.Marshal(out)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'submission-processing',COALESCE(MAX(sequence),0)+1,'submission_processing',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, raw, responseDigest(raw), dispatch); err != nil {
-			return submissionPersistenceError(err)
-		}
-		_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "submission-processing-" + dispatch, Kind: EvidenceSubmissionProcessing, Invocation: invocation, Reference: failure.Code, Digest: sha256.Sum256(raw)})
-		return submissionPersistenceError(err)
-	})
+	prepared, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/submission", invocation, "record", dispatch+"/submission", "submission_processing", "", string(failure.Code)))
+	if err != nil {
+		return SubmissionProcessingResult{}, err
+	}
+	var publication runLogCommit
+	err = s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
+		return recordSubmissionProcessingTx(ctx, tx, lane, run, dispatch, invocation, contract, failure, prepared, &publication, &out)
+	}, func() { publication.publishLocked(s) })
 	err = submissionTransactionPersistenceError(err)
 	if err != nil {
 		return SubmissionProcessingResult{}, err
 	}
 	return out, nil
+}
+
+func recordSubmissionProcessingTx(ctx context.Context, tx *sql.Tx, lane LaneRef, run AgentRunID, dispatch, invocation, contract string, failure *submissionValidationError, prepared preparedRunLogBatch, publication *runLogCommit, out *SubmissionProcessingResult) error {
+	if err := checkRun(ctx, tx, lane, run); err != nil {
+		return err
+	}
+	if err := checkContextLoopFence(ctx, tx, run); err != nil {
+		return err
+	}
+	responseDigestBytes, err := loadSubmissionResponseDigest(ctx, tx, run, dispatch)
+	if err != nil {
+		return err
+	}
+	response := "studio-response:" + dispatch + "/response"
+	found, err := loadSubmissionProcessingTx(ctx, tx, dispatch, invocation, contract, response, responseDigestBytes, out)
+	if err != nil || found {
+		return err
+	}
+	return insertSubmissionProcessingTx(ctx, tx, lane, run, dispatch, invocation, contract, response, responseDigestBytes, failure, prepared, publication, out)
+}
+
+func loadSubmissionProcessingTx(ctx context.Context, tx *sql.Tx, dispatch, invocation, contract, response string, responseDigestBytes []byte, out *SubmissionProcessingResult) (bool, error) {
+	var stored, storedDigest []byte
+	err := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='submission-processing'`, dispatch).Scan(&stored, &storedDigest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, submissionPersistenceError(err)
+	}
+	if !bytes.Equal(storedDigest, responseDigest(stored)) || json.Unmarshal(stored, out) != nil {
+		return false, ErrConflict
+	}
+	if out.Dispatch != dispatch || out.Invocation != invocation || out.Contract != contract || out.Response != response || out.ResponseDigest != hex.EncodeToString(responseDigestBytes) {
+		return false, ErrConflict
+	}
+	return true, nil
+}
+
+func insertSubmissionProcessingTx(ctx context.Context, tx *sql.Tx, lane LaneRef, run AgentRunID, dispatch, invocation, contract, response string, responseDigestBytes []byte, failure *submissionValidationError, prepared preparedRunLogBatch, publication *runLogCommit, out *SubmissionProcessingResult) error {
+	*out = SubmissionProcessingResult{Stage: "role_submission", Code: failure.Code, Message: "Role submission did not satisfy the admitted contract", Dispatch: dispatch, Invocation: invocation, Contract: contract, Response: response, ResponseDigest: hex.EncodeToString(responseDigestBytes), Correctable: true, NextAction: "correct_role_submission", Issues: append([]SubmissionIssue(nil), failure.Issues...)}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_http_responses(dispatch,record_id,sequence,kind,evidence,digest) SELECT ?,'submission-processing',COALESCE(MAX(sequence),0)+1,'submission_processing',?,? FROM studio_http_responses WHERE dispatch=?`, dispatch, raw, responseDigest(raw), dispatch); err != nil {
+		return submissionPersistenceError(err)
+	}
+	_, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "submission-processing-" + dispatch, Kind: EvidenceSubmissionProcessing, Invocation: invocation, Reference: failure.Code, Digest: sha256.Sum256(raw)})
+	if err != nil {
+		return submissionPersistenceError(err)
+	}
+	return submissionPersistenceError(publication.appendPreparedTx(ctx, tx, prepared))
 }
 
 func loadSubmissionResponseDigest(ctx context.Context, tx *sql.Tx, run AgentRunID, dispatch string) ([]byte, error) {

@@ -89,7 +89,30 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
 		}
 		r.OutputDigest = sha256.Sum256(raw)
 	}
-	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+	var prepared *preparedRunLogBatch
+	if r.Output != nil && len(r.Dispatches) != 0 {
+		dispatch := r.Dispatches[len(r.Dispatches)-1]
+		var invocation string
+		prepareErr := s.db.QueryRowContext(ctx, `SELECT json_extract(evidence,'$.Reservation.Binding.Invocation') FROM studio_http_intents WHERE run_id=? AND dispatch=?`, r.Run, dispatch).Scan(&invocation)
+		if prepareErr != nil && !errors.Is(prepareErr, sql.ErrNoRows) {
+			return prepareErr
+		}
+		if prepareErr == nil {
+			status := r.Outcome
+			if status == "" {
+				status = "completed"
+			}
+			observation := publicRunLogUpdate("item/"+dispatch+"/submission", invocation, "item", dispatch+"/submission", "submission", "", status)
+			observation.Text = r.Output.Summary
+			value, prepareErr := prepareRunLogUpdate(r.Run, dispatch, observation)
+			if prepareErr != nil {
+				return prepareErr
+			}
+			prepared = &value
+		}
+	}
+	var publication runLogCommit
+	return s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		if e := checkContextLoopFence(ctx, tx, r.Run); e != nil {
 			return e
 		}
@@ -118,8 +141,11 @@ func (s *Store) saveLoop(ctx context.Context, r *LoopResult) (err error) {
 			return ErrConflict
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, r.Run)
-		return e
-	})
+		if e != nil || prepared == nil {
+			return e
+		}
+		return publication.appendPreparedTx(ctx, tx, *prepared)
+	}, func() { publication.publishLocked(s) })
 }
 
 func sameLoopCaller(old, raw []byte, codex bool) bool {

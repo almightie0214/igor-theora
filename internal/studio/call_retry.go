@@ -129,8 +129,21 @@ func decideCheckpointRecovery(b BudgetSummary, out DispatchEvidence, caps Invoca
 // checkpoint. Intent and response evidence are both retained; neither is treated
 // as proof that the provider did not run the request.
 func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (bool, error) {
+	current, _, err := e.store.dispatchEvidence(ctx, lane, run, dispatch)
+	if err != nil {
+		return false, err
+	}
+	waiting, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/waiting", current.Reservation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "waiting"))
+	if err != nil {
+		return false, err
+	}
+	abandoned, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/recovery/abandoned", current.Reservation.Binding.Invocation, "record", dispatch+"/recovery", "recovery_decision", "", "abandoned"))
+	if err != nil {
+		return false, err
+	}
 	retry := false
-	err := e.store.transaction(ctx, func(tx *sql.Tx) error {
+	var publication runLogCommit
+	err = e.store.transactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		if err := checkRun(ctx, tx, lane, run); err != nil {
 			return err
 		}
@@ -156,8 +169,15 @@ func (e *CodexExecutor) retryCheckpointModelCall(ctx context.Context, lane LaneR
 			return ErrConflict
 		}
 		retry, err = recordCheckpointRetry(ctx, tx, run, dispatch, kind, out, raw, e.recovery)
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		prepared := waiting
+		if retry {
+			prepared = abandoned
+		}
+		return publication.appendPreparedTx(ctx, tx, prepared)
+	}, func() { publication.publishLocked(e.store) })
 	err = modelRetryPersistenceBoundary(err)
 	if err != nil || !retry {
 		return retry, err

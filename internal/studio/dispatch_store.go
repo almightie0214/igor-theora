@@ -35,7 +35,12 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	prepared, err := prepareRunLogUpdate(AgentRunID(out.Reservation.Binding.AgentRun), out.Dispatch, publicRunLogUpdate("dispatch/"+out.Dispatch+"/response", out.Reservation.Binding.Invocation, "dispatch", out.Dispatch, "dispatch_update", "", publicDispatchStatus(out)))
+	if err != nil {
+		return err
+	}
+	var publication runLogCommit
+	return s.transactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		var old, digest []byte
 		err := tx.QueryRowContext(ctx, `SELECT evidence,digest FROM studio_http_responses WHERE dispatch=? AND record_id='response'`, out.Dispatch).Scan(&old, &digest)
 		if err == nil {
@@ -61,10 +66,30 @@ func (s *Store) saveDispatch(ctx context.Context, out DispatchEvidence) error {
 			return e
 		}
 		if out.OAuth != nil {
-			return saveOAuthMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response")
+			if e = saveOAuthMeter(ctx, tx, out, "response", "studio-response:"+out.Dispatch+"/response"); e != nil {
+				return e
+			}
 		}
-		return nil
-	})
+		return publication.appendPreparedTx(ctx, tx, prepared)
+	}, func() { publication.publishLocked(s) })
+}
+
+func publicDispatchStatus(out DispatchEvidence) string {
+	if out.OAuth == nil {
+		return "recorded"
+	}
+	switch {
+	case out.OAuth.NoDispatch:
+		return "not_dispatched"
+	case out.OAuth.StreamFailure != nil:
+		return "interrupted"
+	case out.OAuth.HTTPError != nil:
+		return "failed"
+	case out.OAuth.Result.Terminal.Reason != "":
+		return out.OAuth.Result.Terminal.Reason
+	default:
+		return "recorded"
+	}
 }
 
 // DispatchEvidence enforces the same private Lane boundary as manifest queries.

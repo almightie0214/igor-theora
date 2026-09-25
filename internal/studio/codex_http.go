@@ -66,7 +66,13 @@ func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, b
 		out.HTTPError = readCodexHTTPError(ctx, response.Body)
 		return out, status, errors.New("Codex HTTP status did not prove remote completion")
 	}
-	out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, sink)
+	if sink == nil {
+		out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, nil)
+		return
+	}
+	batcher := newRunLogBatcher(sink, cancel)
+	out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, batcher.Add)
+	err = joinRunLogBatchError(err, batcher.Close())
 	return
 }
 

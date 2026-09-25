@@ -141,54 +141,79 @@ func (s *Store) observedToolReceipt(ctx context.Context, run AgentRunID, call To
 }
 
 func (s *Store) consumeInterruptedTool(ctx context.Context, call ToolCall, response string) (out toolConsumption, err error) {
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
-		if err := checkContextLoopFence(ctx, tx, call.Run); err != nil {
-			return err
-		}
-		if err := checkRun(ctx, tx, call.Lane, call.Run); err != nil {
-			return err
-		}
-		var err error
-		out, err = toolConsumptionTx(ctx, tx, call.Run, call.Invocation, call.ID)
-		if err == nil {
-			return validateConsumptionCall(out, call, response)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		kind, receipt, err := consumptionSourceTx(ctx, tx, call)
-		if err != nil {
-			return err
-		}
-		original, err := consumptionOriginal(kind, receipt)
-		if err != nil {
-			return err
-		}
-		if original.Run != call.Run || original.Invocation != call.Invocation || original.Call != call.ID || original.Status != ToolEffectUnknown {
-			return ErrConflict
-		}
-		digest := sha256.Sum256(receipt)
-		item, err := interruptionContent(response, original, digest)
-		if err != nil {
-			return err
-		}
-		content, err := json.Marshal(item)
-		if err != nil {
-			return err
-		}
-		request, err := json.Marshal(call)
-		if err != nil {
-			return err
-		}
-		requestDigest := sha256.Sum256(request)
-		if _, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: call.Lane, Run: call.Run, Command: consumptionCommand(response, call.ID), Kind: EvidenceToolProcessing, Invocation: call.Invocation, Reference: "tool_interrupted", Digest: sha256.Sum256(content)}); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO studio_tool_consumptions(run_id,response,call_id,request_digest,receipt_kind,receipt,receipt_digest,content) VALUES(?,?,?,?,?,?,?,?)`, call.Run, response, call.ID, requestDigest[:], kind, receipt, digest[:], content)
-		out = toolConsumption{Response: response, RequestDigest: requestDigest, Original: original, Content: item}
-		return err
-	})
+	prepared, err := prepareRunLogUpdate(call.Run, response, publicRunLogUpdate("call/"+call.ID+"/interrupted", call.Invocation, "call", call.ID, "call_receipt", call.Tool, string(ToolEffectUnknown)))
+	if err != nil {
+		return toolConsumption{}, err
+	}
+	var publication runLogCommit
+	err = s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
+		var applyErr error
+		out, applyErr = consumeInterruptedToolTx(ctx, tx, call, response, prepared, &publication)
+		return applyErr
+	}, func() { publication.publishLocked(s) })
 	return out, toolTransactionPersistenceError(err)
+}
+
+func consumeInterruptedToolTx(ctx context.Context, tx *sql.Tx, call ToolCall, response string, prepared preparedRunLogBatch, publication *runLogCommit) (toolConsumption, error) {
+	if err := checkContextLoopFence(ctx, tx, call.Run); err != nil {
+		return toolConsumption{}, err
+	}
+	if err := checkRun(ctx, tx, call.Lane, call.Run); err != nil {
+		return toolConsumption{}, err
+	}
+	consumed, err := toolConsumptionTx(ctx, tx, call.Run, call.Invocation, call.ID)
+	if err == nil {
+		return consumed, validateConsumptionCall(consumed, call, response)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return toolConsumption{}, err
+	}
+	return insertInterruptedToolConsumptionTx(ctx, tx, call, response, prepared, publication)
+}
+
+func insertInterruptedToolConsumptionTx(ctx context.Context, tx *sql.Tx, call ToolCall, response string, prepared preparedRunLogBatch, publication *runLogCommit) (toolConsumption, error) {
+	kind, receipt, err := consumptionSourceTx(ctx, tx, call)
+	if err != nil {
+		return toolConsumption{}, err
+	}
+	original, err := consumptionOriginal(kind, receipt)
+	if err != nil {
+		return toolConsumption{}, err
+	}
+	if original.Run != call.Run || original.Invocation != call.Invocation || original.Call != call.ID || original.Status != ToolEffectUnknown {
+		return toolConsumption{}, ErrConflict
+	}
+	digest := sha256.Sum256(receipt)
+	item, err := interruptionContent(response, original, digest)
+	if err != nil {
+		return toolConsumption{}, err
+	}
+	content, requestDigest, err := interruptedToolConsumptionPayload(call, item)
+	if err != nil {
+		return toolConsumption{}, err
+	}
+	if _, err = appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: call.Lane, Run: call.Run, Command: consumptionCommand(response, call.ID), Kind: EvidenceToolProcessing, Invocation: call.Invocation, Reference: "tool_interrupted", Digest: sha256.Sum256(content)}); err != nil {
+		return toolConsumption{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO studio_tool_consumptions(run_id,response,call_id,request_digest,receipt_kind,receipt,receipt_digest,content) VALUES(?,?,?,?,?,?,?,?)`, call.Run, response, call.ID, requestDigest[:], kind, receipt, digest[:], content); err != nil {
+		return toolConsumption{}, err
+	}
+	if err = publication.appendPreparedTx(ctx, tx, prepared); err != nil {
+		return toolConsumption{}, err
+	}
+	return toolConsumption{Response: response, RequestDigest: requestDigest, Original: original, Content: item}, nil
+}
+
+func interruptedToolConsumptionPayload(call ToolCall, item InvocationContent) ([]byte, [32]byte, error) {
+	content, err := json.Marshal(item)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	request, err := json.Marshal(call)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	return content, sha256.Sum256(request), nil
 }
 
 func validateConsumptionCall(consumed toolConsumption, call ToolCall, response string) error {

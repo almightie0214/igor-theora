@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-func manifestFixture(t *testing.T, s *Store) AdmissionCommand {
+func manifestFixture(t testing.TB, s *Store) AdmissionCommand {
 	t.Helper()
 	ctx := context.Background()
 	cs, err := crew.OpenStore(ctx, s.db)

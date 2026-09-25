@@ -66,7 +66,7 @@ func (s *Store) QueryEvidence(ctx context.Context, lane LaneRef, run AgentRunID,
 		if e := checkRun(ctx, tx, lane, run); e != nil {
 			return e
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT e.sequence,e.command,e.kind,e.invocation,e.reference,e.digest,COALESCE(t.recorded_at,'') FROM studio_run_evidence e LEFT JOIN studio_run_log_times t ON t.sequence=e.sequence WHERE e.run_id=? AND e.sequence>? ORDER BY e.sequence LIMIT ?`, run, after, limit)
+		rows, e := tx.QueryContext(ctx, `SELECT e.sequence,e.command,e.kind,e.invocation,e.reference,e.digest,COALESCE(t.recorded_at,'') FROM studio_run_evidence e LEFT JOIN studio_run_log_times t ON t.sequence=e.sequence WHERE e.run_id=? AND e.sequence>? AND e.kind<>'public_observation' ORDER BY e.sequence LIMIT ?`, run, after, limit)
 		if e != nil {
 			return e
 		}

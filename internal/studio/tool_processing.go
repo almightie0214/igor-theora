@@ -197,17 +197,28 @@ func (s *Store) recordToolProcessingBatch(ctx context.Context, dispatch string, 
 	if len(writes) == 0 {
 		return nil, nil
 	}
+	prepared := make([]preparedRunLogBatch, len(writes))
+	for i, write := range writes {
+		prepared[i], err = prepareRunLogUpdate(write.Call.Run, dispatch, publicRunLogUpdate("call/"+write.Call.ID+"/processing", write.Call.Invocation, "call", write.Call.ID, "call_receipt", write.Call.Tool, string(ToolFailed)))
+		if err != nil {
+			return nil, err
+		}
+	}
 	out = make([]ToolResult, len(writes))
-	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
+	var publication runLogCommit
+	err = s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		for i, write := range writes {
 			result, e := insertToolProcessingTx(ctx, tx, dispatch, write)
 			if e != nil {
 				return e
 			}
 			out[i] = result
+			if e = publication.appendPreparedTx(ctx, tx, prepared[i]); e != nil {
+				return e
+			}
 		}
 		return nil
-	})
+	}, func() { publication.publishLocked(s) })
 	err = toolTransactionPersistenceError(err)
 	if err != nil {
 		return nil, err
@@ -261,10 +272,18 @@ func processingEvidence(c ToolCall, dispatch string, outcome ToolProcessingResul
 
 func (s *Store) recordResponseProcessing(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation string) error {
 	raw := []byte(malformedBindingGuidance)
-	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
+	prepared, err := prepareRunLogUpdate(run, dispatch, publicRunLogUpdate("record/"+dispatch+"/processing", invocation, "record", dispatch+"/processing", "call_processing", "", string(ToolCodeMalformedBinding)))
+	if err != nil {
+		return err
+	}
+	var publication runLogCommit
+	err = s.loopTransactionAfterCommit(ctx, func(tx *sql.Tx) error {
 		_, e := appendEvidenceTx(ctx, tx, EvidenceCommand{Lane: lane, Run: run, Command: "tool-processing-" + dispatch, Kind: EvidenceToolProcessing, Invocation: invocation, Reference: string(ToolCodeMalformedBinding), Digest: sha256.Sum256(raw)})
-		return toolPersistenceError(e)
-	})
+		if e != nil {
+			return toolPersistenceError(e)
+		}
+		return toolPersistenceError(publication.appendPreparedTx(ctx, tx, prepared))
+	}, func() { publication.publishLocked(s) })
 	err = toolTransactionPersistenceError(err)
 	if err != nil {
 		return err
