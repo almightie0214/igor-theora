@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 )
 
@@ -51,24 +52,19 @@ func (s *Store) dispatchProcessTool(ctx context.Context, c ToolCall, a ToolEffec
 }
 
 func (s *Store) nativeToolReceipt(ctx context.Context, run AgentRunID, tool ToolCall) (ToolResult, error) {
-	table := "studio_tool_calls"
-	if tool.Tool == "process.run" {
-		table = "studio_process_calls"
-	}
-	var raw []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT receipt FROM `+table+` WHERE run_id=? AND call_id=?`, run, tool.ID).Scan(&raw); err != nil {
+	var evidence durableToolEvidence
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		evidence, err = loadStoredToolEvidence(ctx, tx, run, tool.ID)
+		return err
+	})
+	if err != nil {
 		return ToolResult{}, err
 	}
-	if tool.Tool == "process.run" {
-		var p processReceipt
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return ToolResult{}, err
-		}
-		return processToolResult(p), nil
+	if (tool.Tool == "process.run") != (evidence.kind == "process") {
+		return ToolResult{}, ErrConflict
 	}
-	var result ToolResult
-	err := json.Unmarshal(raw, &result)
-	return result, err
+	return evidence.result, nil
 }
 
 func validateProcessDirectories(ctx context.Context, scope ExecutionScope, owned []*WorktreeReceipt) error {

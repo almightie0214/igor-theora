@@ -131,11 +131,17 @@ func checkFixtureNativeNames(raw []byte) error {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return err
 	}
-	if len(wire.Tools) != 1 || wire.Tools[0].Name != "workspace_read" {
+	allowed := map[string]bool{"workspace_read": true, "context_update": true}
+	if len(wire.Tools) != len(allowed) {
 		return errors.New("invalid native tool definition")
 	}
+	for _, tool := range wire.Tools {
+		if !allowed[tool.Name] {
+			return errors.New("invalid native tool definition")
+		}
+	}
 	for _, item := range wire.Input {
-		if item.Type == "function_call" && item.Name != "workspace_read" {
+		if item.Type == "function_call" && !allowed[item.Name] {
 			return errors.New("invalid native history name")
 		}
 	}

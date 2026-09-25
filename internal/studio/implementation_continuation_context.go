@@ -48,7 +48,7 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 func portableWorkHistory(content []InvocationContent) []InvocationContent {
 	out := make([]InvocationContent, 0, len(content))
 	for _, item := range content {
-		if strings.HasPrefix(item.ID, "protected-context-") || strings.HasSuffix(item.ID, "-owner-briefing") {
+		if strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID {
 			continue
 		}
 		out = append(out, item)
@@ -66,7 +66,7 @@ func (s *Store) proveWorkContinuationHistory(ctx context.Context, c CodexDispatc
 		return err
 	}
 	for _, item := range portableWorkHistory(head.Invocation.Content) {
-		if err := requirePrivateHistoryItem(c.Request.Content, item, &history.cursor); err != nil {
+		if err := requirePrivateHistoryItem(c.Request.Content, item, head.Run, &history.cursor); err != nil {
 			return err
 		}
 	}

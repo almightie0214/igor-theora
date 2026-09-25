@@ -29,7 +29,13 @@ func validInvocationUTF8(v reflect.Value) bool {
 				return false
 			}
 		}
-	case reflect.Uint64, reflect.Bool:
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if !validInvocationUTF8(v.Index(i)) {
+				return false
+			}
+		}
+	case reflect.Uint8, reflect.Uint64, reflect.Bool:
 		return true
 	default:
 		return false

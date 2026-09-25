@@ -113,7 +113,15 @@ func admitOAuthDispatchRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchC
 	if err := validateCodexContextRequest(ctx, tx, c); err != nil {
 		return o, err
 	}
-	return measureCodexCapacity(c.Request, wire, model)
+	measured, err := measureCodexCapacity(c.Request, wire, model)
+	if c.Request.OutputContract == "token_assessment" {
+		return measured, err
+	}
+	view, loadErr := loadContextView(ctx, tx, c.Run, c.ContextView)
+	if loadErr != nil {
+		return o, loadErr
+	}
+	return mergeProjectionObservation(measured, view.Observation), err
 }
 
 // Selection's observed revision remains unchanged. Only a proven refresh winner

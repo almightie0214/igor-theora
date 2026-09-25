@@ -45,6 +45,36 @@ func TestCodexCapacityFinalEscapingSchemaAndOverflow(t *testing.T) {
 	}
 }
 
+func TestCodexCapacityStableBindingExcludesDynamicProjection(t *testing.T) {
+	r, m := capacityFixture()
+	first, err := EncodeCodexInvocation(r, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Content[0].Text = "different dynamic projection"
+	second, err := EncodeCodexInvocation(r, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := struct{ PrefixPresent, CachePresent, SamePrefix, SameCache, DifferentWire bool }{first.StablePrefixDigest != [32]byte{}, first.CacheBindingDigest != [32]byte{}, first.StablePrefixDigest == second.StablePrefixDigest, first.CacheBindingDigest == second.CacheBindingDigest, first.WireDigest != second.WireDigest}
+	if binding != (struct{ PrefixPresent, CachePresent, SamePrefix, SameCache, DifferentWire bool }{true, true, true, true, true}) {
+		t.Fatal("dynamic projection changed stable/cache binding")
+	}
+	observation, err := measureCodexCapacity(r, second, m)
+	final := struct{ Prefix, Cache, Bytes, Estimated bool }{observation.StablePrefixDigest == second.StablePrefixDigest, observation.CacheBindingDigest == second.CacheBindingDigest, observation.EnvelopeBytes == len(second.Body), observation.EstimatedInputTokens != 0}
+	if err != nil || final != (struct{ Prefix, Cache, Bytes, Estimated bool }{true, true, true, true}) {
+		t.Fatal("final envelope observation incomplete", err)
+	}
+	r.Instructions = append(r.Instructions, "changed stable instruction")
+	changed, err := EncodeCodexInvocation(r, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.StablePrefixDigest == second.StablePrefixDigest || changed.CacheBindingDigest == second.CacheBindingDigest {
+		t.Fatal("stable instruction did not change binding")
+	}
+}
+
 func TestCodexCapacityRejectsUnprovenCombinations(t *testing.T) {
 	for _, mode := range []string{"missing-window", "private", "hard-output", "money", "overflow-metadata"} {
 		t.Run(mode, func(t *testing.T) {

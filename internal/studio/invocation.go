@@ -29,16 +29,53 @@ type InvocationToolCall struct {
 }
 
 type InvocationToolResult struct {
-	Consumption    string     `json:"consumption,omitempty"`
-	Call           string     `json:"call"`
-	Invocation     string     `json:"invocation"`
-	Status         ToolStatus `json:"status"`
-	Output         string     `json:"output"`
-	OutputEncoding string     `json:"output_encoding,omitempty"`
-	Source         string     `json:"source"`
-	EffectReceipt  string     `json:"effect_receipt"`
-	Size           uint64     `json:"size,omitempty"`
-	Truncated      bool       `json:"truncated,omitempty"`
+	Consumption    string                    `json:"consumption,omitempty"`
+	Call           string                    `json:"call"`
+	Invocation     string                    `json:"invocation"`
+	Status         ToolStatus                `json:"status"`
+	Output         string                    `json:"output"`
+	OutputEncoding string                    `json:"output_encoding,omitempty"`
+	Source         string                    `json:"source"`
+	EffectReceipt  string                    `json:"effect_receipt"`
+	Size           uint64                    `json:"size,omitempty"`
+	Truncated      bool                      `json:"truncated,omitempty"`
+	Projection     *InvocationToolProjection `json:"projection,omitempty"`
+}
+
+type InvocationSourceVisibility string
+
+const (
+	InvocationSourceInline    InvocationSourceVisibility = "inline"
+	InvocationSourceExactOpen InvocationSourceVisibility = "exact_open"
+)
+
+// InvocationToolProjection identifies the durable original behind a bounded
+// public Tool result. It carries no copy of the original body.
+type InvocationToolProjection struct {
+	OriginRun     AgentRunID                 `json:"origin_run"`
+	Invocation    string                     `json:"invocation"`
+	Call          string                     `json:"call"`
+	Receipt       string                     `json:"receipt"`
+	OutputDigest  [32]byte                   `json:"output_digest"`
+	PublicDigest  [32]byte                   `json:"public_digest"`
+	VisibleDigest [32]byte                   `json:"visible_digest"`
+	OriginalSize  uint64                     `json:"original_size"`
+	Truncated     bool                       `json:"truncated"`
+	Visibility    InvocationSourceVisibility `json:"visibility"`
+	ExactOpen     string                     `json:"exact_open,omitempty"`
+}
+
+// InvocationProjectionSource is owner evidence used to construct, but not
+// stored alongside, an active invocation projection.
+type InvocationProjectionSource struct {
+	OriginRun    AgentRunID
+	Invocation   string
+	Call         string
+	Receipt      string
+	OutputDigest [32]byte
+	PublicDigest [32]byte
+	OriginalSize uint64
+	ExactOpen    bool
 }
 
 // Content order is semantic. Private continuation is never a public content kind.

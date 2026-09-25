@@ -7,7 +7,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 )
 
 // One call uses the same immutable selection for context, credentials and send.
@@ -23,6 +22,7 @@ type codexCallComposer struct {
 	view            ContextView
 	selected        SelectionReceipt
 	mappings        []NativeCallMapping
+	projection      ContextObservation
 }
 
 func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
@@ -55,7 +55,44 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 	if err != nil {
 		return err
 	}
-	return p.prepareNewCall(ctx, input, briefingAdded)
+	if err = p.applyActiveWork(ctx, input); err != nil {
+		return err
+	}
+	projectionChanged, err := p.applyActiveProjection(ctx, input)
+	if err != nil {
+		if errors.Is(err, ErrContextCapacity) {
+			return &toolWaitError{Reasons: []string{string(ContextCapacityExceeded)}, cause: err}
+		}
+		return err
+	}
+	historyChanged := p.view.Invocation != nil && !reflect.DeepEqual(p.view.Invocation.Content, input.Content)
+	return p.prepareNewCall(ctx, input, briefingAdded || projectionChanged || historyChanged)
+}
+
+func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *InvocationRequest) (bool, error) {
+	projected, observation, err := p.agent.store.projectActiveContext(ctx, p.command.Lane, p.command.Run, *input)
+	if err != nil {
+		return false, err
+	}
+	p.projection = observation
+	changed := !reflect.DeepEqual(input.Content, projected.Content)
+	*input = projected
+	return changed, nil
+}
+
+func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *InvocationRequest) error {
+	head, err := p.agent.store.ContextHead(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return err
+	}
+	if head.State != "ready" || head.Invocation == nil {
+		return ErrConflict
+	}
+	if err = protectActiveWork(input, head.ActiveWork); err != nil {
+		return err
+	}
+	p.view = head
+	return nil
 }
 
 func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input *InvocationRequest, head ContextView) (bool, error) {
@@ -68,7 +105,7 @@ func (p *codexCallComposer) restorePreparedInvocation(ctx context.Context, input
 	}
 	briefing := false
 	for _, item := range head.Invocation.Content {
-		if item.Role != "user" || item.Kind != "text" || !strings.HasPrefix(item.ID, "protected-context-") {
+		if item.Role != "user" || item.Kind != "text" || item.ID != OwnerBriefingContentID {
 			continue
 		}
 		if _, err := ownerBriefingContext(json.RawMessage(item.Text), manifest); err == nil {
@@ -96,9 +133,8 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 	if p.briefingApplied || head.Invocation == nil {
 		return nil
 	}
-	wanted := input.ID + "-owner-briefing"
 	for _, item := range head.Invocation.Content {
-		if item.ID != wanted {
+		if item.ID != OwnerBriefingContentID {
 			continue
 		}
 		manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
@@ -108,14 +144,15 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 		if _, err = ownerBriefingContext(json.RawMessage(item.Text), manifest); err != nil {
 			return err
 		}
-		input.Content = append(input.Content, item)
+		message := ContextMessage{Role: item.Role, Content: item.Text}
+		replaceOwnerBriefing(input, &message)
 		p.briefingSkip = input.ID
 		return nil
 	}
 	return nil
 }
 
-func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, briefingAdded bool) error {
+func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, contentChanged bool) error {
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
 	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
@@ -139,9 +176,22 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 	if next.Scope == input.Scope {
 		next.Private = input.Private
 	}
-	if briefingAdded || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
+	p.mappings = retainedNativeMappings(next.Content, p.mappings)
+	account, err := p.agent.store.Account(ctx, AccountID(selected.Binding.Route.Account))
+	if err != nil {
+		return err
+	}
+	next.Private, err = p.agent.store.projectPrivateReplay(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run, Selection: selected.ID, Prepared: account, Request: next, Mappings: p.mappings})
+	if err != nil {
+		return err
+	}
+	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
 		view, err := p.bindLatestCallContext(ctx, selected, next)
 		if err != nil {
+			if _, ok := errors.AsType[*codexContextPark](err); ok {
+				p.view, p.selected, *input = view, selected, next
+				return p.http.settleContextParkError(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run}, err)
+			}
 			return err
 		}
 		p.view = view
@@ -151,8 +201,14 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 }
 
 func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *InvocationRequest) (bool, error) {
-	if p.briefingApplied || len(p.command.Briefing) == 0 || input.ID == p.briefingSkip {
+	if p.briefingApplied || input.ID == p.briefingSkip {
 		return false, nil
+	}
+	if len(p.command.Briefing) == 0 {
+		changed := slices.ContainsFunc(input.Content, func(item InvocationContent) bool { return item.ID == OwnerBriefingContentID })
+		replaceOwnerBriefing(input, nil)
+		p.briefingApplied = true
+		return changed, nil
 	}
 	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
 	if err != nil {
@@ -162,7 +218,7 @@ func (p *codexCallComposer) applyCurrentBriefing(ctx context.Context, input *Inv
 	if err != nil {
 		return false, err
 	}
-	input.Content = append(input.Content, InvocationContent{ID: input.ID + "-owner-briefing", Kind: "text", Role: message.Role, Text: message.Content})
+	replaceOwnerBriefing(input, &message)
 	p.briefingApplied = true
 	return true, nil
 }
@@ -183,7 +239,7 @@ func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected 
 		if err != nil {
 			return ContextView{}, err
 		}
-		next, err := p.agent.store.bindCallContext(ctx, p.command, head, selected, request, p.mappings)
+		next, err := p.agent.store.bindCallContext(ctx, p.command, head, selected, request, p.mappings, p.projection)
 		if !errors.Is(err, errCallContextHeadChanged) {
 			return next, err
 		}
@@ -237,7 +293,7 @@ func quotaReselectionRequired(out DispatchEvidence, err error) bool {
 
 // This internal runtime boundary rebinds only an already protected transcript.
 // Public context editing still cannot change principal or execution authority.
-func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, mappings []NativeCallMapping) (ContextView, error) {
+func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, mappings []NativeCallMapping, projection ContextObservation) (ContextView, error) {
 	if old.Invocation == nil || !reflect.DeepEqual(old.Invocation.Instructions, request.Instructions) {
 		return ContextView{}, ErrConflict
 	}
@@ -260,16 +316,21 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	if err != nil {
 		return ContextView{}, err
 	}
+	binding, err := s.BindPreparedGrant(ctx, account)
+	if err != nil {
+		return ContextView{}, err
+	}
 	next := old
 	next.Previous, next.ID = old.ID, ""
 	next.Mappings = slices.Clone(mappings)
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
-	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, &next)
+	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, projection, binding, &next)
 	return next, err
 }
 
-func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, next *ContextView) error {
-	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, projection ContextObservation, binding GrantBinding, next *ContextView) error {
+	var parked string
+	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
 			return err
 		}
@@ -293,13 +354,34 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 		}
 		observation, err := admitCodexCapacity(ctx, tx, request, wire)
 		if err != nil {
-			return err
+			if !errors.Is(err, ErrContextCapacity) {
+				return err
+			}
+			command := CodexDispatchCommand{Claim: c.Claim, Lane: c.Lane, Run: c.Run, Selection: selection.ID, Request: request, Mappings: next.Mappings, ContextView: old.ID}
+			reservation, authorityErr := codexRefusalAuthority(ctx, tx, command)
+			if authorityErr != nil {
+				return authorityErr
+			}
+			if authorityErr = oauthRequestBinding(command, reservation, selection.Binding, binding); authorityErr != nil {
+				return authorityErr
+			}
+			if authorityErr = oauthSelectionAuthority(ctx, tx, selection, binding); authorityErr != nil {
+				return authorityErr
+			}
+			observation = mergeProjectionObservation(observation, projection)
+			*next = old
+			parked, authorityErr = saveCodexContextPark(ctx, tx, next, command, wire, DispatchEvidence{Reservation: reservation, Context: observation}, binding)
+			return authorityErr
 		}
-		next.Observation = observation
+		next.Observation = mergeProjectionObservation(observation, projection)
 		if err := saveContextView(ctx, tx, next); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next.ID, c.Run, old.ID)
 		return err
 	})
+	if err == nil && parked != "" {
+		return &codexContextPark{view: parked}
+	}
+	return err
 }

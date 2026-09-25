@@ -12,6 +12,7 @@ type resolvedCall struct {
 	receipt  ToolResult
 	consumed *InvocationContent
 	has      bool
+	control  bool
 }
 
 func (s *Store) consumePlannedTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch, invocation string, inspection nativeTurnInspection, authority *ToolEffectAuthority, turn InvocationTurn) (InvocationTurn, error) {
@@ -49,6 +50,11 @@ func (s *Store) consumeNativeCalls(ctx context.Context, lane LaneRef, run AgentR
 		calls[i].Call.Lane, calls[i].Call.Run = lane, run
 		calls[i].Call.dispatch = dispatch
 		resolved[i].planned = calls[i]
+		if calls[i].Call.Tool == "context.update" {
+			resolved[i].control = true
+			pending = append(pending, i)
+			continue
+		}
 		consumed, err := s.consumedTool(ctx, run, calls[i].Call.Invocation, calls[i].Call.ID)
 		if err == nil {
 			if err := validateConsumptionCall(consumed, calls[i].Call, dispatch); err != nil {
@@ -96,6 +102,14 @@ func (s *Store) dispatchPendingCalls(ctx context.Context, run AgentRunID, dispat
 			return turn, err
 		}
 		call := resolved[index].planned.Call
+		if call.Tool == "context.update" {
+			result, err := s.applyActiveWorkUpdate(ctx, call.Lane, call)
+			if err != nil {
+				return turn, err
+			}
+			resolved[index].receipt, resolved[index].has = result, true
+			continue
+		}
 		if err := s.authorizeLiveTool(ctx, call, authority); err != nil {
 			return s.finishCallError(ctx, dispatch, resolved, pending[indexOf(pending, index):], index, err, turn)
 		}
@@ -164,6 +178,9 @@ func preflightOutcome(result ToolResult, dispatch string) (ToolProcessingResult,
 
 func (s *Store) preflightPendingCalls(ctx context.Context, calls []plannedNativeCall, pending []int, authority *ToolEffectAuthority) (int, error) {
 	for _, index := range pending {
+		if calls[index].Call.Tool == "context.update" {
+			continue
+		}
 		if err := s.authorizeLiveTool(ctx, calls[index].Call, authority); err != nil {
 			return index, err
 		}
@@ -230,6 +247,12 @@ func (s *Store) rejectPendingCalls(ctx context.Context, dispatch string, resolve
 func appendResolvedResults(turn InvocationTurn, resolved []resolvedCall) (InvocationTurn, error) {
 	for _, item := range resolved {
 		if !item.has {
+			continue
+		}
+		if item.control {
+			if err := appendRuntimeControlResult(&turn, item.planned.Call, item.receipt); err != nil {
+				return turn, err
+			}
 			continue
 		}
 		turn.calls = append(turn.calls, item.planned.Call)

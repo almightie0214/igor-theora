@@ -164,6 +164,9 @@ func decodePlannedCall(wire InvocationToolCall) plannedNativeCall {
 	planned := plannedNativeCall{Call: call, Wire: wire}
 	if err != nil {
 		planned.Err = classifyToolError(err)
+		if wire.Name == "context.update" {
+			planned.Err = &toolCallError{Code: ToolCodeInvestigationRequired, Message: "context.update was rejected; preserve the current active work and repair the protected context", cause: err}
+		}
 	}
 	return planned
 }

@@ -11,7 +11,7 @@ import (
 // to final escaped JSON, including schemas/results, with a framing allowance.
 // Studio derives headroom from the pinned observation; provider percent stays missing.
 func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, model CatalogModel) (ContextObservation, error) {
-	o := ContextObservation{Policy: "codex-serialized-system-reserve", EnvelopeBytes: len(wire.Body)}
+	o := ContextObservation{Policy: "codex-serialized-system-reserve", StablePrefixDigest: wire.StablePrefixDigest, CacheBindingDigest: wire.CacheBindingDigest, EnvelopeBytes: len(wire.Body)}
 	if r.Scope.Provider != "openai" || r.Scope.Protocol != CodexProtocol {
 		return o, ErrUnavailable
 	}

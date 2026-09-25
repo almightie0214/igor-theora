@@ -20,7 +20,6 @@ type ContextCommand struct {
 	Run                       AgentRunID
 	Previous                  string
 	Checkpoint, RemainingWork string
-	Briefing                  json.RawMessage
 }
 
 type ContextView struct {
@@ -41,6 +40,7 @@ type ContextView struct {
 	CommonDigest                        *[32]byte             `json:",omitempty"`
 	Rejected                            *ContextRejection     `json:",omitempty"`
 	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
+	ActiveWork                          *ActiveWork           `json:",omitempty"`
 }
 
 func validateContextHead(ctx context.Context, tx *sql.Tx, v *ContextView) error {
@@ -106,13 +106,6 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 		{Role: "system", Content: string(fixed)},
 		{Role: "user", Content: string(inputs)},
 	}
-	if len(c.Briefing) > 0 {
-		message, err := ownerBriefingContext(c.Briefing, m)
-		if err != nil {
-			return err
-		}
-		v.messages = append(v.messages, message)
-	}
 	if review != nil {
 		raw, e := reviewerContext(review)
 		if e != nil {
@@ -129,18 +122,14 @@ func (s *Store) composeProtected(ctx context.Context, c ContextCommand, m RunMan
 		}
 		v.Effects = append(v.Effects, effects...)
 		for _, effect := range effects {
+			if effect.Status != ToolEffectUnknown {
+				continue
+			}
 			raw, e := json.Marshal(effect)
 			if e != nil {
 				return e
 			}
 			v.messages = append(v.messages, ContextMessage{Role: "user", Content: string(raw)})
-			if effect.Kind == "file" {
-				message, e := s.ToolContextMessage(ctx, c.Lane, c.Run, effect.Call, 256)
-				if e != nil {
-					return e
-				}
-				v.messages = append(v.messages, message)
-			}
 		}
 		if len(effects) < 100 {
 			break

@@ -42,21 +42,26 @@ func recordCodexContextPark(ctx context.Context, tx *sql.Tx, c CodexDispatchComm
 	if err != nil {
 		return "", err
 	}
+	return saveCodexContextPark(ctx, tx, &v, c, wire, out, binding)
+}
+
+func saveCodexContextPark(ctx context.Context, tx *sql.Tx, v *ContextView, c CodexDispatchCommand, wire CodexEncodedInvocation, out DispatchEvidence, binding GrantBinding) (string, error) {
+	previous := v.ID
 	v.Previous, v.ID = v.ID, ""
 	v.Mappings = slices.Clone(c.Mappings)
 	v.Invocation = &c.Request
 	v.CommonDigest, v.EnvelopeDigest = &wire.CommonDigest, wire.WireDigest
 	v.Observation = out.Context
 	v.Rejected = &ContextRejection{Dispatch: out.Reservation.Binding.Dispatch, Reservation: out.Reservation, Grant: binding}
-	parkContext(&v, string(ContextCapacityExceeded), "reduce retireable history relative to this rejected view; preserve protected authority and receipts")
-	if err = saveContextView(ctx, tx, &v); err != nil {
+	parkContext(v, string(ContextCapacityExceeded), "reduce retireable history relative to this rejected view; preserve protected authority and receipts")
+	if err := saveContextView(ctx, tx, v); err != nil {
 		return "", err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, v.ID, c.Run, c.ContextView); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, v.ID, c.Run, previous); err != nil {
 		return "", err
 	}
 	// Flow settlement is separate. Until it succeeds, the budget handoff is fenced.
-	if err = saveOAuthMeter(ctx, tx, contextRejectionEvidence(v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
+	if err := saveOAuthMeter(ctx, tx, contextRejectionEvidence(*v), "context/"+v.ID, "studio-context:"+v.ID); err != nil {
 		return "", err
 	}
 	return v.ID, nil

@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"slices"
 )
@@ -72,7 +74,49 @@ func validateInvocationToolResult(r InvocationToolResult) error {
 	if !slices.Contains([]ToolStatus{ToolSucceeded, ToolFailed, ToolEffectUnknown}, r.Status) {
 		return ErrConflict
 	}
+	if r.Projection != nil {
+		return validateInvocationToolProjection(r)
+	}
 	return nil
+}
+
+func validateInvocationToolProjection(r InvocationToolResult) error {
+	p := r.Projection
+	if !validInvocationProjectionIdentity(r, *p) {
+		return ErrConflict
+	}
+	raw, err := invocationToolResultBytes(r)
+	if err != nil || !validInvocationProjectionBody(raw, *p) {
+		return ErrConflict
+	}
+	return validateInvocationProjectionVisibility(*p)
+}
+
+func validInvocationProjectionIdentity(r InvocationToolResult, p InvocationToolProjection) bool {
+	return p.OriginRun != "" && p.Invocation == r.Invocation && p.Call == r.Call && p.Receipt == r.EffectReceipt && p.OutputDigest != ([32]byte{}) && p.PublicDigest != ([32]byte{}) && p.VisibleDigest != ([32]byte{}) && p.OriginalSize == r.Size && p.Truncated == r.Truncated
+}
+
+func validInvocationProjectionBody(raw []byte, p InvocationToolProjection) bool {
+	size := uint64(len(raw))
+	return size <= p.OriginalSize && p.Truncated == (size < p.OriginalSize) && sha256.Sum256(raw) == p.VisibleDigest && (p.Truncated || p.VisibleDigest == p.OutputDigest)
+}
+
+func validateInvocationProjectionVisibility(p InvocationToolProjection) error {
+	valid := p.Visibility == InvocationSourceExactOpen && p.ExactOpen != "" || p.Visibility == InvocationSourceInline && p.ExactOpen == ""
+	if !valid {
+		return ErrConflict
+	}
+	return nil
+}
+
+func invocationToolResultBytes(r InvocationToolResult) ([]byte, error) {
+	if r.OutputEncoding == "" {
+		return []byte(r.Output), nil
+	}
+	if r.OutputEncoding == "base64" {
+		return base64.StdEncoding.Strict().DecodeString(r.Output)
+	}
+	return nil, ErrConflict
 }
 
 func validateInvocationTerminal(t InvocationTerminal) error {

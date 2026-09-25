@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,6 +109,114 @@ func TestCodexPrivatePolicyActorToolToFinal(t *testing.T) {
 	if !reflect.DeepEqual(resolved, original) {
 		t.Fatal("private source bytes changed")
 	}
+}
+
+func TestCodexPrivateReplayAfterContextUpdate(t *testing.T) {
+	s, c, port := configuredProductionRoute(t, false, func(*AdmissionCommand, *admittedRoute) {})
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, nativeCallStream("context_update", "update-context", `{"decisions":["retain exact replay"],"open_questions":[],"next_judgment":"continue","required_sources":[]}`))
+			return
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if text := string(raw); !strings.Contains(text, `"call_id":"update-context"`) || !strings.Contains(text, `"type":"function_call_output"`) {
+			t.Error("context.update result missing from private replay")
+		}
+		fmt.Fprint(w, nativeFinalStream())
+	}))
+	t.Cleanup(server.Close)
+	executor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor.transport.endpoint = server.URL
+	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "context-update-private-replay", WindowSteps: 10}}
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
+	if err != nil || result.Outcome != "completed" || calls != 2 {
+		t.Fatalf("context.update private replay outcome=%s calls=%d err=%v", result.Outcome, calls, err)
+	}
+	var updates, ordinaryReceipts int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_active_work_updates WHERE run_id=?`, c.Run).Scan(&updates); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id='update-context'`, c.Run).Scan(&ordinaryReceipts); err != nil || updates != 1 || ordinaryReceipts != 0 {
+		t.Fatal("runtime control used the wrong durable owner", err, updates, ordinaryReceipts)
+	}
+	if replay, replayErr := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor); replayErr != nil || !reflect.DeepEqual(replay, result) || calls != 2 {
+		t.Fatal("exact loop replay changed context.update history", replayErr, calls)
+	}
+}
+
+func TestCodexPrivateProjectionBinding(t *testing.T) {
+	t.Run("request must equal current Context View", func(t *testing.T) {
+		s, command, _ := productionRouteFixture(t)
+		var successor ContextView
+		if err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+			current, err := loadContextView(t.Context(), tx, command.Run, command.ContextView)
+			if err != nil {
+				return err
+			}
+			successor = current
+			successor.ID, successor.Previous = "", current.ID
+			if err = saveContextView(t.Context(), tx, &successor); err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(t.Context(), `UPDATE studio_context_heads SET view_id=? WHERE run_id=?`, successor.ID, command.Run)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		command.ContextView = successor.ID
+		if err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+			return validateCodexContextRequest(t.Context(), tx, command)
+		}); err != nil {
+			t.Fatal("owner projection rejected", err)
+		}
+		command.Request.Content = append(command.Request.Content, InvocationContent{ID: "caller-history", Kind: "text", Role: "assistant", Text: "fabricated"})
+		if err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+			return validateCodexContextRequest(t.Context(), tx, command)
+		}); !errors.Is(err, ErrConflict) {
+			t.Fatal("unbound appended history accepted", err)
+		}
+	})
+
+	t.Run("private replay follows retained public sources", func(t *testing.T) {
+		s, command, result := privateReplayFixture(t)
+		first, err := s.DispatchEvidence(t.Context(), command.Lane, command.Run, result.Dispatches[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		retired := command
+		retired.Request.Content = slices.DeleteFunc(slices.Clone(command.Request.Content), func(item InvocationContent) bool {
+			return claimsPrivateSource(item, first.OAuth.Request.ID)
+		})
+		retired.Request.Private = nil
+		retired.Mappings = nil
+		refs, err := s.projectPrivateReplay(t.Context(), retired)
+		if err != nil || len(refs) != 0 || len(retainedNativeMappings(retired.Request.Content, command.Mappings)) != 0 {
+			t.Fatal("retired continuation projection retained private state", refs, err)
+		}
+		material, err := s.resolvePrivateReplay(t.Context(), retired)
+		defer clearPrivateReplay(material)
+		if err != nil || len(material) != 0 {
+			t.Fatal("retired source restored private material", len(material), err)
+		}
+
+		staleRef := retired
+		staleRef.Request.Private = slices.Clone(command.Request.Private)
+		if material, err = s.resolvePrivateReplay(t.Context(), staleRef); err == nil || len(material) != 0 {
+			clearPrivateReplay(material)
+			t.Fatal("retired private ref accepted")
+		}
+		staleMapping := retired
+		staleMapping.Mappings = slices.Clone(command.Mappings)
+		if material, err = s.resolvePrivateReplay(t.Context(), staleMapping); err == nil || len(material) != 0 {
+			clearPrivateReplay(material)
+			t.Fatal("retired native mapping accepted")
+		}
+	})
 }
 
 func TestCodexPrivateResolutionRejectsForeignProvenance(t *testing.T) {

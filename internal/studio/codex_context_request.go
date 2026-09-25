@@ -33,15 +33,20 @@ func validateCodexContextRequest(ctx context.Context, tx *sql.Tx, c CodexDispatc
 	if head != v.ID {
 		return ErrConflict
 	}
-	old, next := *v.Invocation, c.Request
-	if len(next.Content) < len(old.Content) || !reflect.DeepEqual(next.Content[:len(old.Content)], old.Content) {
+	if v.Previous != "" && !reflect.DeepEqual(*v.Invocation, c.Request) {
 		return ErrConflict
 	}
-	old.ID, next.ID = "", ""
-	old.Content, next.Content = nil, nil
-	old.Private, next.Private = nil, nil // independently resolved from same-Run evidence under current private provenance checks
-	if !reflect.DeepEqual(old, next) {
-		return ErrConflict
+	if v.Previous == "" {
+		old, next := *v.Invocation, c.Request
+		if len(next.Content) < len(old.Content) || !reflect.DeepEqual(next.Content[:len(old.Content)], old.Content) {
+			return ErrConflict
+		}
+		old.ID, next.ID = "", ""
+		old.Content, next.Content = nil, nil
+		old.Private, next.Private = nil, nil
+		if !reflect.DeepEqual(old, next) {
+			return ErrConflict
+		}
 	}
 	return nil
 }

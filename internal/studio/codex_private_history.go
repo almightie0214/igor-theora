@@ -1,7 +1,7 @@
 package studio
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -12,7 +12,7 @@ type privateHistoryProof struct {
 
 // A source namespace belongs to its stored output/Tool receipts. A subsequence
 // alone cannot authenticate extra caller entries claiming that source.
-func (p *privateHistoryProof) requireSource(r InvocationRequest, source *OAuthDispatchEvidence, owned []InvocationContent) error {
+func (p *privateHistoryProof) requireSource(r InvocationRequest, source *OAuthDispatchEvidence, owned []InvocationContent, run AgentRunID) error {
 	expected := map[string]InvocationContent{}
 	for _, item := range owned {
 		expected[item.ID] = item
@@ -22,12 +22,12 @@ func (p *privateHistoryProof) requireSource(r InvocationRequest, source *OAuthDi
 			continue
 		}
 		want, ok := expected[item.ID]
-		if !ok || !reflect.DeepEqual(item, want) {
+		if !ok || !validProjectedItem(want, item, run) {
 			return ErrConflict
 		}
 	}
 	for _, item := range owned {
-		if err := requirePrivateHistoryItem(r.Content, item, &p.cursor); err != nil {
+		if err := requirePrivateHistoryItem(r.Content, item, run, &p.cursor); err != nil {
 			return err
 		}
 	}
@@ -38,6 +38,20 @@ func (p *privateHistoryProof) requireSource(r InvocationRequest, source *OAuthDi
 		p.mappings[mapping.StudioCall] = mapping
 	}
 	return nil
+}
+
+func privateSourceRetained(r InvocationRequest, source string) bool {
+	return slices.ContainsFunc(r.Content, func(item InvocationContent) bool { return claimsPrivateSource(item, source) })
+}
+
+func retainedNativeMappings(content []InvocationContent, mappings []NativeCallMapping) []NativeCallMapping {
+	calls := make(map[string]bool)
+	for _, item := range content {
+		if item.Call != nil {
+			calls[item.Call.ID] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(mappings), func(mapping NativeCallMapping) bool { return !calls[mapping.StudioCall] })
 }
 
 func claimsPrivateSource(item InvocationContent, source string) bool {
