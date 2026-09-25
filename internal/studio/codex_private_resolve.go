@@ -145,14 +145,8 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if err != nil {
 		return nil, err
 	}
-	if processing, rejected, err := submissionProcessing(source); err != nil {
+	if err = s.authorizePrivateReplaySource(ctx, c.Run, source, common, result); err != nil {
 		return nil, err
-	} else if !rejected {
-		if err := s.authorizeDialogueContinuation(ctx, c.Run, common.Request.ID, result.Terminal); err != nil {
-			return nil, err
-		}
-	} else if processing.Invocation != common.Request.ID || processing.Contract != common.Request.OutputContract {
-		return nil, ErrConflict
 	}
 	owned, err := s.privateReplayOwned(ctx, c.Run, dispatch, result)
 	if err != nil {
@@ -168,6 +162,20 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 		return nil, nil
 	}
 	return codexContinuationMaterial(common, c.Request.Scope)
+}
+
+func (s *Store) authorizePrivateReplaySource(ctx context.Context, run AgentRunID, source privateSource, common *OAuthDispatchEvidence, result InvocationResult) error {
+	processing, rejected, err := submissionProcessing(source)
+	if err != nil {
+		return err
+	}
+	if !rejected {
+		return s.authorizeDialogueContinuation(ctx, run, common.Request.ID, result.Terminal)
+	}
+	if processing.Invocation != common.Request.ID || processing.Contract != common.Request.OutputContract {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) privateReplayOwned(ctx context.Context, run AgentRunID, dispatch string, result InvocationResult) ([]InvocationContent, error) {

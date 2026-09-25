@@ -145,7 +145,7 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 			return err
 		}
 		for _, item := range request.Content {
-			if item.Result == nil || !settledToolStatus(item.Result.Status) || sources[item.Result.Call].Call != "" {
+			if item.Result == nil || item.Result.Projection != nil || !settledToolStatus(item.Result.Status) || sources[item.Result.Call].Call != "" {
 				continue
 			}
 			evidence, err := loadStoredToolEvidence(ctx, tx, run, item.Result.Call)
@@ -172,7 +172,7 @@ func (s *Store) projectActiveContext(ctx context.Context, lane LaneRef, run Agen
 	return projectActiveInvocation(request, run, sources)
 }
 
-func invocationContentBytes(item InvocationContent) (uint64, error) {
+func invocationContentBytes(item InvocationContent) (total, resultBytes uint64, err error) {
 	bytes := uint64(len(item.Text))
 	if item.Call != nil {
 		bytes += uint64(len(item.Call.Arguments))
@@ -180,11 +180,12 @@ func invocationContentBytes(item InvocationContent) (uint64, error) {
 	if item.Result != nil {
 		raw, err := invocationToolResultBytes(*item.Result)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		bytes += uint64(len(raw))
+		resultBytes = uint64(len(raw))
+		bytes += resultBytes
 	}
-	return bytes, nil
+	return bytes, resultBytes, nil
 }
 
 func projectInvocationToolResult(r InvocationToolResult, source InvocationProjectionSource) (InvocationToolResult, error) {
@@ -257,17 +258,13 @@ func projectionObservation(content []InvocationContent, before bool) (ContextObs
 	observation := ContextObservation{ProjectionSource: "decoded_public_content_bytes"}
 	var bytes uint64
 	for _, item := range content {
-		itemBytes, err := invocationContentBytes(item)
+		itemBytes, resultBytes, err := invocationContentBytes(item)
 		if err != nil {
 			return ContextObservation{}, err
 		}
 		bytes += itemBytes
-		if item.Result != nil {
-			raw, _ := invocationToolResultBytes(*item.Result)
-			if before && item.Result.Size > uint64(len(raw)) {
-				bytes += item.Result.Size - uint64(len(raw))
-				continue
-			}
+		if item.Result != nil && before && item.Result.Size > resultBytes {
+			bytes += item.Result.Size - resultBytes
 		}
 	}
 	if before {

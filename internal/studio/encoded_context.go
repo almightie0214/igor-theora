@@ -39,12 +39,9 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Mappings: slices.Clone(c.Mappings)}
-	if c.Previous != "" {
-		previous, loadErr := s.ContextView(ctx, c.Lane, c.Run, c.Previous)
-		if loadErr != nil {
-			return ContextView{}, loadErr
-		}
-		v.ActiveWork = cloneActiveWork(previous.ActiveWork)
+	v.ActiveWork, err = s.inheritedActiveWork(ctx, c)
+	if err != nil {
+		return ContextView{}, err
 	}
 	command := ContextCommand{Lane: c.Lane, Run: c.Run, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Briefing: c.Briefing}
 	if err = s.composeProtected(ctx, command, m, &v); err != nil {
@@ -55,12 +52,9 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v.messages = nil
-	var private []CodexPrivateMaterial
-	if c.ContinuationDispatch != "" {
-		private, err = s.CodexContinuation(ctx, c.Lane, c.Run, c.ContinuationDispatch, r.Scope)
-		if err != nil {
-			return ContextView{}, err
-		}
+	private, err := s.contextPrivateMaterial(ctx, c, r.Scope)
+	if err != nil {
+		return ContextView{}, err
 	}
 	wire, err := EncodeCodexInvocation(r, c.Mappings, private)
 	if err != nil && !codexEncodedSizeRejection(r, wire, err) {
@@ -71,6 +65,24 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
 	err = s.publishInvocationContext(ctx, c, &v, wire)
 	return v, err
+}
+
+func (s *Store) inheritedActiveWork(ctx context.Context, c InvocationContextCommand) (*ActiveWork, error) {
+	if c.Previous == "" {
+		return nil, nil
+	}
+	previous, err := s.ContextView(ctx, c.Lane, c.Run, c.Previous)
+	if err != nil {
+		return nil, err
+	}
+	return previous.ActiveWork, nil
+}
+
+func (s *Store) contextPrivateMaterial(ctx context.Context, c InvocationContextCommand, scope InvocationScope) ([]CodexPrivateMaterial, error) {
+	if c.ContinuationDispatch == "" {
+		return nil, nil
+	}
+	return s.CodexContinuation(ctx, c.Lane, c.Run, c.ContinuationDispatch, scope)
 }
 
 // publishInvocationContext owns atomic capacity/head validation and persistence,

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 )
@@ -59,14 +58,7 @@ func loadStoredToolEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, cal
 	var raw, body []byte
 	err := tx.QueryRowContext(ctx, `SELECT receipt,source FROM studio_tool_calls WHERE run_id=? AND call_id=?`, run, call).Scan(&raw, &body)
 	if err == nil {
-		var result ToolResult
-		if json.Unmarshal(raw, &result) != nil || result.Run != run || result.Call != call || !validStoredToolStatus(result.Status) {
-			return durableToolEvidence{}, ErrConflict
-		}
-		if settledToolStatus(result.Status) && (result.Size != len(body) || result.Digest != sha256.Sum256(body) || len(result.Output) > len(body) || !bytes.Equal(result.Output, body[:len(result.Output)])) {
-			return durableToolEvidence{}, ErrConflict
-		}
-		return durableToolEvidence{result: result, body: body, kind: "file"}, nil
+		return validateStoredToolEvidence(run, call, "file", raw, body)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return durableToolEvidence{}, err
@@ -74,12 +66,26 @@ func loadStoredToolEvidence(ctx context.Context, tx *sql.Tx, run AgentRunID, cal
 	if err = tx.QueryRowContext(ctx, `SELECT receipt FROM studio_process_calls WHERE run_id=? AND call_id=?`, run, call).Scan(&raw); err != nil {
 		return durableToolEvidence{}, err
 	}
-	var receipt processReceipt
-	if json.Unmarshal(raw, &receipt) != nil || receipt.Run != run || receipt.Call != call || !validStoredToolStatus(receipt.Status) {
+	result, err := consumptionOriginal("process", raw)
+	if err != nil {
 		return durableToolEvidence{}, ErrConflict
 	}
-	result := processToolResult(receipt)
-	return durableToolEvidence{result: result, body: result.Output, kind: "process"}, nil
+	return validateStoredToolEvidence(run, call, "process", raw, result.Output)
+}
+
+func validateStoredToolEvidence(run AgentRunID, call, kind string, raw, body []byte) (durableToolEvidence, error) {
+	result, err := consumptionOriginal(kind, raw)
+	if err != nil || result.Run != run || result.Call != call || !validStoredToolStatus(result.Status) {
+		return durableToolEvidence{}, ErrConflict
+	}
+	if settledToolStatus(result.Status) && !validSettledToolEvidence(result, body) {
+		return durableToolEvidence{}, ErrConflict
+	}
+	return durableToolEvidence{result: result, body: body, kind: kind}, nil
+}
+
+func validSettledToolEvidence(result ToolResult, body []byte) bool {
+	return result.Size == len(body) && result.Digest == sha256.Sum256(body) && bytes.HasPrefix(body, result.Output)
 }
 
 func settledToolStatus(status ToolStatus) bool {

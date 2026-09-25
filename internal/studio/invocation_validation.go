@@ -82,23 +82,31 @@ func validateInvocationToolResult(r InvocationToolResult) error {
 
 func validateInvocationToolProjection(r InvocationToolResult) error {
 	p := r.Projection
-	if p.OriginRun == "" || p.Invocation != r.Invocation || p.Call != r.Call || p.Receipt != r.EffectReceipt || p.OutputDigest == ([32]byte{}) || p.OriginalSize != r.Size || p.Truncated != r.Truncated {
+	if !validInvocationProjectionIdentity(r, *p) {
 		return ErrConflict
 	}
 	raw, err := invocationToolResultBytes(r)
-	if err != nil || uint64(len(raw)) > p.OriginalSize || p.Truncated != (uint64(len(raw)) < p.OriginalSize) {
+	if err != nil || !validInvocationProjectionBody(raw, *p) {
 		return ErrConflict
 	}
-	if !p.Truncated && sha256.Sum256(raw) != p.OutputDigest {
+	return validateInvocationProjectionVisibility(*p)
+}
+
+func validInvocationProjectionIdentity(r InvocationToolResult, p InvocationToolProjection) bool {
+	return p.OriginRun != "" && p.Invocation == r.Invocation && p.Call == r.Call && p.Receipt == r.EffectReceipt && p.OutputDigest != ([32]byte{}) && p.OriginalSize == r.Size && p.Truncated == r.Truncated
+}
+
+func validInvocationProjectionBody(raw []byte, p InvocationToolProjection) bool {
+	size := uint64(len(raw))
+	return size <= p.OriginalSize && p.Truncated == (size < p.OriginalSize) && (p.Truncated || sha256.Sum256(raw) == p.OutputDigest)
+}
+
+func validateInvocationProjectionVisibility(p InvocationToolProjection) error {
+	valid := p.Visibility == InvocationSourceExactOpen && p.ExactOpen != "" || p.Visibility == InvocationSourceInline && p.ExactOpen == ""
+	if !valid {
 		return ErrConflict
 	}
-	if p.Visibility == InvocationSourceExactOpen && p.ExactOpen != "" {
-		return nil
-	}
-	if p.Visibility == InvocationSourceInline && p.ExactOpen == "" {
-		return nil
-	}
-	return ErrConflict
+	return nil
 }
 
 func invocationToolResultBytes(r InvocationToolResult) ([]byte, error) {

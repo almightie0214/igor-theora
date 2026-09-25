@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -63,26 +62,44 @@ func validateActiveWorkUpdate(update ActiveWorkUpdate) error {
 	if len(update.Decisions) > maxActiveWorkItems || len(update.OpenQuestions) > maxActiveWorkItems || len(update.RequiredSources) > maxActiveWorkItems {
 		return ErrConflict
 	}
-	for _, values := range [][]string{update.Decisions, update.OpenQuestions, {update.NextJudgment}} {
-		for _, value := range values {
-			if len(value) > maxActiveWorkText || !utf8.ValidString(value) || strings.TrimSpace(value) != value {
-				return ErrConflict
-			}
-		}
+	if err := validateActiveWorkText(update.Decisions, update.OpenQuestions, []string{update.NextJudgment}); err != nil {
+		return err
 	}
-	seen := make(map[string]bool, len(update.RequiredSources))
-	for _, source := range update.RequiredSources {
-		digest, err := hex.DecodeString(source.OutputDigest)
-		if source.OriginRun == "" || !validKey(source.Invocation) || !validKey(source.Call) || !validKey(source.Receipt) || err != nil || len(digest) != sha256.Size || allZero(digest) || seen[source.Call] {
-			return ErrConflict
-		}
-		seen[source.Call] = true
+	if err := validateActiveWorkSourceInputs(update.RequiredSources); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(update)
 	if err != nil || len(raw) > MaxEntryBytes {
 		return ErrContextCapacity
 	}
 	return nil
+}
+
+func validateActiveWorkText(groups ...[]string) error {
+	for _, values := range groups {
+		for _, value := range values {
+			if len(value) > maxActiveWorkText || !utf8.ValidString(value) || strings.TrimSpace(value) != value {
+				return ErrConflict
+			}
+		}
+	}
+	return nil
+}
+
+func validateActiveWorkSourceInputs(sources []ActiveWorkSource) error {
+	seen := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if !validActiveWorkSourceInput(source) || seen[source.Call] {
+			return ErrConflict
+		}
+		seen[source.Call] = true
+	}
+	return nil
+}
+
+func validActiveWorkSourceInput(source ActiveWorkSource) bool {
+	digest, err := hex.DecodeString(source.OutputDigest)
+	return source.OriginRun != "" && validKey(source.Invocation) && validKey(source.Call) && validKey(source.Receipt) && err == nil && len(digest) == sha256.Size && !allZero(digest)
 }
 
 func allZero(value []byte) bool {
@@ -97,17 +114,6 @@ func allZero(value []byte) bool {
 func activeWorkDigest(update ActiveWorkUpdate) ([32]byte, error) {
 	raw, err := json.Marshal(update)
 	return sha256.Sum256(raw), err
-}
-
-func cloneActiveWork(work *ActiveWork) *ActiveWork {
-	if work == nil {
-		return nil
-	}
-	cloned := *work
-	cloned.State.Decisions = slices.Clone(work.State.Decisions)
-	cloned.State.OpenQuestions = slices.Clone(work.State.OpenQuestions)
-	cloned.State.RequiredSources = slices.Clone(work.State.RequiredSources)
-	return &cloned
 }
 
 func (s *Store) applyActiveWorkUpdate(ctx context.Context, lane LaneRef, call ToolCall) (out ToolResult, err error) {
@@ -136,70 +142,91 @@ func (s *Store) applyActiveWorkUpdate(ctx context.Context, lane LaneRef, call To
 			return out, err
 		}
 	}
+	out, err = s.commitActiveWorkUpdate(ctx, lane, call, manifest, exactOpen, requestDigest)
+	return out, err
+}
+
+func (s *Store) commitActiveWorkUpdate(ctx context.Context, lane LaneRef, call ToolCall, manifest RunManifest, exactOpen bool, requestDigest [32]byte) (out ToolResult, err error) {
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
-		var storedDigest, rawResult []byte
-		replayErr := tx.QueryRowContext(ctx, `SELECT request_digest,result FROM studio_active_work_updates WHERE run_id=? AND call_id=?`, call.Run, call.ID).Scan(&storedDigest, &rawResult)
-		if replayErr == nil {
-			if len(storedDigest) != sha256.Size || string(storedDigest) != string(requestDigest[:]) {
-				return ErrConflict
-			}
-			if err := json.Unmarshal(rawResult, &out); err != nil {
-				return err
-			}
-			return validateActiveWorkResult(call, out)
-		}
-		if !errors.Is(replayErr, sql.ErrNoRows) {
+		if replay, found, replayErr := readActiveWorkResultTx(ctx, tx, call, requestDigest); replayErr != nil || found {
+			out = replay
 			return replayErr
 		}
-		if err := checkRun(ctx, tx, lane, call.Run); err != nil {
-			return err
-		}
-		var headID string
-		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, call.Run).Scan(&headID); err != nil {
-			return err
-		}
-		head, err := loadContextView(ctx, tx, call.Run, headID)
+		head, err := activeWorkHeadTx(ctx, tx, lane, call, manifest, exactOpen)
 		if err != nil {
 			return err
 		}
-		if head.State != "ready" || head.ManifestDigest != manifest.Digest || head.Invocation == nil || head.Invocation.ID != call.Invocation || (!exactOpen && len(call.ActiveWork.RequiredSources) != 0) {
-			return ErrConflict
-		}
-		if err = validateActiveWorkSources(ctx, tx, call.Run, *head.Invocation, call.ActiveWork.RequiredSources); err != nil {
-			return err
-		}
-		digest, err := activeWorkDigest(call.ActiveWork)
+		next, result, rawResult, err := s.activeWorkSuccessorTx(ctx, tx, call, head)
 		if err != nil {
 			return err
 		}
-		next := head
-		next.ID, next.Previous, next.ActiveWork = "", head.ID, &ActiveWork{State: call.ActiveWork, Digest: digest}
-		if err = saveContextView(ctx, tx, &next); err != nil {
+		if err = insertActiveWorkUpdateTx(ctx, tx, call, requestDigest, next, rawResult); err != nil {
 			return err
 		}
-		resultBody, err := json.Marshal(activeWorkResult{ContextView: next.ID, StateDigest: digest})
-		if err != nil {
+		if err = publishActiveWorkHeadTx(ctx, tx, call.Run, head.ID, next.ID); err != nil {
 			return err
 		}
-		out = ToolResult{Run: call.Run, Invocation: call.Invocation, Call: call.ID, Status: ToolSucceeded, Output: resultBody, Digest: sha256.Sum256(resultBody), Size: len(resultBody), WriterEnded: true}
-		rawResult, err = json.Marshal(out)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO studio_active_work_updates(run_id,call_id,request_digest,view_id,result) VALUES(?,?,?,?,?)`, call.Run, call.ID, requestDigest[:], next.ID, rawResult); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next.ID, call.Run, head.ID)
-		if err != nil {
-			return err
-		}
-		changed, err := result.RowsAffected()
-		if err != nil || changed != 1 {
-			return ErrConflict
-		}
+		out = result
 		return nil
 	})
 	return out, err
+}
+
+func activeWorkHeadTx(ctx context.Context, tx *sql.Tx, lane LaneRef, call ToolCall, manifest RunManifest, exactOpen bool) (ContextView, error) {
+	if err := checkRun(ctx, tx, lane, call.Run); err != nil {
+		return ContextView{}, err
+	}
+	var headID string
+	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, call.Run).Scan(&headID); err != nil {
+		return ContextView{}, err
+	}
+	head, err := loadContextView(ctx, tx, call.Run, headID)
+	if err != nil {
+		return ContextView{}, err
+	}
+	if head.State != "ready" || head.ManifestDigest != manifest.Digest || head.Invocation == nil || head.Invocation.ID != call.Invocation || !exactOpen {
+		return ContextView{}, ErrConflict
+	}
+	return head, nil
+}
+
+func (s *Store) activeWorkSuccessorTx(ctx context.Context, tx *sql.Tx, call ToolCall, head ContextView) (ContextView, ToolResult, []byte, error) {
+	if err := validateActiveWorkSources(ctx, tx, call.Run, *head.Invocation, call.ActiveWork.RequiredSources); err != nil {
+		return ContextView{}, ToolResult{}, nil, err
+	}
+	digest, err := activeWorkDigest(call.ActiveWork)
+	if err != nil {
+		return ContextView{}, ToolResult{}, nil, err
+	}
+	next := head
+	next.ID, next.Previous, next.ActiveWork = "", head.ID, &ActiveWork{State: call.ActiveWork, Digest: digest}
+	if err = saveContextView(ctx, tx, &next); err != nil {
+		return ContextView{}, ToolResult{}, nil, err
+	}
+	resultBody, err := json.Marshal(activeWorkResult{ContextView: next.ID, StateDigest: digest})
+	if err != nil {
+		return ContextView{}, ToolResult{}, nil, err
+	}
+	result := ToolResult{Run: call.Run, Invocation: call.Invocation, Call: call.ID, Status: ToolSucceeded, Output: resultBody, Digest: sha256.Sum256(resultBody), Size: len(resultBody), WriterEnded: true}
+	rawResult, err := json.Marshal(result)
+	return next, result, rawResult, err
+}
+
+func insertActiveWorkUpdateTx(ctx context.Context, tx *sql.Tx, call ToolCall, requestDigest [32]byte, next ContextView, rawResult []byte) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO studio_active_work_updates(run_id,call_id,request_digest,view_id,result) VALUES(?,?,?,?,?)`, call.Run, call.ID, requestDigest[:], next.ID, rawResult)
+	return err
+}
+
+func publishActiveWorkHeadTx(ctx context.Context, tx *sql.Tx, run AgentRunID, old, next string) error {
+	result, err := tx.ExecContext(ctx, `UPDATE studio_context_heads SET view_id=? WHERE run_id=? AND view_id=?`, next, run, old)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) activeWorkReplay(ctx context.Context, lane LaneRef, call ToolCall, requestDigest [32]byte) (out ToolResult, found bool, err error) {
@@ -207,24 +234,25 @@ func (s *Store) activeWorkReplay(ctx context.Context, lane LaneRef, call ToolCal
 		if err := checkRun(ctx, tx, lane, call.Run); err != nil {
 			return err
 		}
-		var storedDigest, rawResult []byte
-		err := tx.QueryRowContext(ctx, `SELECT request_digest,result FROM studio_active_work_updates WHERE run_id=? AND call_id=?`, call.Run, call.ID).Scan(&storedDigest, &rawResult)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		found = true
-		if len(storedDigest) != sha256.Size || string(storedDigest) != string(requestDigest[:]) {
-			return ErrConflict
-		}
-		if err = json.Unmarshal(rawResult, &out); err != nil {
-			return err
-		}
-		return validateActiveWorkResult(call, out)
+		out, found, err = readActiveWorkResultTx(ctx, tx, call, requestDigest)
+		return err
 	})
 	return out, found, err
+}
+
+func readActiveWorkResultTx(ctx context.Context, tx *sql.Tx, call ToolCall, requestDigest [32]byte) (out ToolResult, found bool, err error) {
+	var storedDigest, rawResult []byte
+	err = tx.QueryRowContext(ctx, `SELECT request_digest,result FROM studio_active_work_updates WHERE run_id=? AND call_id=?`, call.Run, call.ID).Scan(&storedDigest, &rawResult)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, false, nil
+	}
+	if err != nil {
+		return out, false, err
+	}
+	if len(storedDigest) != sha256.Size || string(storedDigest) != string(requestDigest[:]) || json.Unmarshal(rawResult, &out) != nil {
+		return ToolResult{}, false, ErrConflict
+	}
+	return out, true, validateActiveWorkResult(call, out)
 }
 
 func validateActiveWorkResult(call ToolCall, result ToolResult) error {
@@ -237,31 +265,46 @@ func validateActiveWorkResult(call ToolCall, result ToolResult) error {
 
 func validateActiveWorkSources(ctx context.Context, tx *sql.Tx, run AgentRunID, invocation InvocationRequest, sources []ActiveWorkSource) error {
 	for _, source := range sources {
-		if source.OriginRun != run {
-			return ErrConflict
-		}
-		var visible *InvocationToolResult
-		for _, item := range invocation.Content {
-			if item.Result != nil && item.Result.Call == source.Call {
-				visible = item.Result
-				break
-			}
-		}
-		if visible == nil || visible.Invocation != source.Invocation || visible.EffectReceipt != source.Receipt || visible.Size != source.OriginalSize {
-			return ErrConflict
-		}
-		evidence, err := loadStoredToolEvidence(ctx, tx, run, source.Call)
-		if err != nil {
+		if err := validateActiveWorkSource(ctx, tx, run, invocation.Content, source); err != nil {
 			return err
-		}
-		if !settledToolStatus(evidence.result.Status) || evidence.result.Invocation != source.Invocation || uint64(evidence.result.Size) != source.OriginalSize || fmt.Sprintf("%x", evidence.result.Digest) != source.OutputDigest {
-			return ErrConflict
-		}
-		if visible.Projection != nil && (visible.Projection.OriginRun != run || fmt.Sprintf("%x", visible.Projection.OutputDigest) != source.OutputDigest) {
-			return ErrConflict
 		}
 	}
 	return nil
+}
+
+func validateActiveWorkSource(ctx context.Context, tx *sql.Tx, run AgentRunID, content []InvocationContent, source ActiveWorkSource) error {
+	if source.OriginRun != run {
+		return ErrConflict
+	}
+	visible := visibleToolResult(content, source.Call)
+	if visible == nil || visible.Invocation != source.Invocation || visible.EffectReceipt != source.Receipt || visible.Size != source.OriginalSize {
+		return ErrConflict
+	}
+	evidence, err := loadStoredToolEvidence(ctx, tx, run, source.Call)
+	if err != nil {
+		return err
+	}
+	if !activeWorkEvidenceMatches(evidence.result, source) || !activeWorkProjectionMatches(visible.Projection, run, source.OutputDigest) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func visibleToolResult(content []InvocationContent, call string) *InvocationToolResult {
+	for _, item := range content {
+		if item.Result != nil && item.Result.Call == call {
+			return item.Result
+		}
+	}
+	return nil
+}
+
+func activeWorkEvidenceMatches(result ToolResult, source ActiveWorkSource) bool {
+	return settledToolStatus(result.Status) && result.Invocation == source.Invocation && uint64(result.Size) == source.OriginalSize && fmt.Sprintf("%x", result.Digest) == source.OutputDigest
+}
+
+func activeWorkProjectionMatches(projection *InvocationToolProjection, run AgentRunID, digest string) bool {
+	return projection == nil || projection.OriginRun == run && fmt.Sprintf("%x", projection.OutputDigest) == digest
 }
 
 func activeWorkContext(work *ActiveWork) (InvocationContent, error) {

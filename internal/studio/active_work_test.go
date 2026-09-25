@@ -6,17 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestActiveWorkProjection(t *testing.T) {
 	s, command, _ := productionRouteFixture(t)
+	call, turn, viewRows := assertActiveWorkControl(t, s, command)
+	assertActiveWorkReplay(t, s, command, call, turn, viewRows)
+	assertActiveWorkReplacement(t, s, command)
+}
+
+func assertActiveWorkControl(t *testing.T, s *Store, command CodexDispatchCommand) (ToolCall, InvocationTurn, int) {
+	t.Helper()
 	tools, err := s.InvocationTools(t.Context(), command.Lane, command.Run)
-	if err != nil || !hasInvocationTool(tools, "context.update") {
+	if err != nil || !slices.ContainsFunc(tools, func(tool InvocationToolDefinition) bool { return tool.Name == "context.update" }) {
 		t.Fatal("stable context.update control missing", err)
 	}
-
 	call := activeWorkCall(t, command.Run, command.Request.ID, "update-active-work", ActiveWorkUpdate{
 		Decisions:     []string{"keep source validation at the Studio boundary"},
 		OpenQuestions: []string{"which bounded excerpt is needed next?"},
@@ -30,27 +37,34 @@ func TestActiveWorkProjection(t *testing.T) {
 	if err != nil || head.ActiveWork == nil || head.ActiveWork.State.NextJudgment != "inspect the referenced receipt" {
 		t.Fatal("active work was not persisted on the current Context View", err, head.ActiveWork)
 	}
-	var toolRows, viewRows int
-	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id=?`, command.Run, call.ID).Scan(&toolRows); err != nil {
-		t.Fatal(err)
-	}
+	var viewRows int
 	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&viewRows); err != nil {
 		t.Fatal(err)
 	}
+	return call, turn, viewRows
+}
 
+func assertActiveWorkReplay(t *testing.T, s *Store, command CodexDispatchCommand, call ToolCall, turn InvocationTurn, viewRows int) {
+	t.Helper()
 	replayed, err := s.consumeNativeCalls(t.Context(), command.Lane, command.Run, "response-1", []plannedNativeCall{{Call: call}}, nil, InvocationTurn{})
 	if err != nil || len(replayed.Content) != 1 || replayed.Content[0].Result.EffectReceipt != turn.Content[0].Result.EffectReceipt {
 		t.Fatal("exact context update replay changed its result", err)
 	}
-	var replayViews int
-	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&replayViews); err != nil || replayViews != viewRows || toolRows != 0 {
+	var replayViews, toolRows int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&replayViews); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id=?`, command.Run, call.ID).Scan(&toolRows); err != nil || replayViews != viewRows || toolRows != 0 {
 		t.Fatal("context update replay duplicated durable state or created a Tool receipt", err, viewRows, replayViews, toolRows)
 	}
+}
 
+func assertActiveWorkReplacement(t *testing.T, s *Store, command CodexDispatchCommand) {
+	t.Helper()
 	request := command.Request
 	request.Content = append(request.Content, InvocationContent{ID: "recent-suffix", Kind: "text", Role: "assistant", Text: strings.Repeat("recent", 100)})
 	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
-	if err = composer.applyActiveWork(t.Context(), &request); err != nil {
+	if err := composer.applyActiveWork(t.Context(), &request); err != nil {
 		t.Fatal(err)
 	}
 	item := activeWorkItem(request.Content)
@@ -58,10 +72,10 @@ func TestActiveWorkProjection(t *testing.T) {
 		t.Fatal("active work was not protected independently of the recent suffix")
 	}
 	replacement := activeWorkCall(t, command.Run, command.Request.ID, "replace-active-work", ActiveWorkUpdate{Decisions: []string{"new current decision"}})
-	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, replacement); err != nil {
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, replacement); err != nil {
 		t.Fatal(err)
 	}
-	if err = composer.applyActiveWork(t.Context(), &request); err != nil || countActiveWorkItems(request.Content) != 1 || !strings.Contains(activeWorkItem(request.Content).Text, "new current decision") || strings.Contains(activeWorkItem(request.Content).Text, "keep source validation") {
+	if err := composer.applyActiveWork(t.Context(), &request); err != nil || countActiveWorkItems(request.Content) != 1 || !strings.Contains(activeWorkItem(request.Content).Text, "new current decision") || strings.Contains(activeWorkItem(request.Content).Text, "keep source validation") {
 		t.Fatal("active work was not atomically replaced", err)
 	}
 }
@@ -173,15 +187,6 @@ func activeWorkCall(t *testing.T, run AgentRunID, invocation, id string, update 
 	}
 	call.Run = run
 	return call
-}
-
-func hasInvocationTool(tools []InvocationToolDefinition, name string) bool {
-	for _, tool := range tools {
-		if tool.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func activeWorkItem(content []InvocationContent) *InvocationContent {
