@@ -28,6 +28,8 @@ type ContextObservation struct {
 	ProjectedPublicItems     int
 	ProjectedPublicBytes     uint64
 	ProjectionSource         string `json:",omitempty"`
+	StablePrefixDigest       [32]byte
+	CacheBindingDigest       [32]byte
 	EnvelopeBytes            int
 	EstimatedInputTokens     int
 	ReserveTokens            int
@@ -36,6 +38,15 @@ type ContextObservation struct {
 	PrivateContext           string `json:",omitempty"`
 	// encoded_envelope_only is not a complete decoded-context token estimate.
 	EstimateScope string `json:",omitempty"`
+}
+
+func mergeProjectionObservation(final, projection ContextObservation) ContextObservation {
+	final.PreProjectionPublicItems = projection.PreProjectionPublicItems
+	final.PreProjectionPublicBytes = projection.PreProjectionPublicBytes
+	final.ProjectedPublicItems = projection.ProjectedPublicItems
+	final.ProjectedPublicBytes = projection.ProjectedPublicBytes
+	final.ProjectionSource = projection.ProjectionSource
+	return final
 }
 
 // ToolContextMessage projects the stored receipt, never caller-supplied output.

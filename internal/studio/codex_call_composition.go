@@ -23,6 +23,7 @@ type codexCallComposer struct {
 	view            ContextView
 	selected        SelectionReceipt
 	mappings        []NativeCallMapping
+	projection      ContextObservation
 }
 
 func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationRequest) error {
@@ -70,10 +71,11 @@ func (p *codexCallComposer) prepare(ctx context.Context, input *InvocationReques
 }
 
 func (p *codexCallComposer) applyActiveProjection(ctx context.Context, input *InvocationRequest) (bool, error) {
-	projected, _, err := p.agent.store.projectActiveContext(ctx, p.command.Lane, p.command.Run, *input)
+	projected, observation, err := p.agent.store.projectActiveContext(ctx, p.command.Lane, p.command.Run, *input)
 	if err != nil {
 		return false, err
 	}
+	p.projection = observation
 	changed := !reflect.DeepEqual(input.Content, projected.Content)
 	*input = projected
 	return changed, nil
@@ -228,7 +230,7 @@ func (p *codexCallComposer) bindLatestCallContext(ctx context.Context, selected 
 		if err != nil {
 			return ContextView{}, err
 		}
-		next, err := p.agent.store.bindCallContext(ctx, p.command, head, selected, request, p.mappings)
+		next, err := p.agent.store.bindCallContext(ctx, p.command, head, selected, request, p.mappings, p.projection)
 		if !errors.Is(err, errCallContextHeadChanged) {
 			return next, err
 		}
@@ -282,7 +284,7 @@ func quotaReselectionRequired(out DispatchEvidence, err error) bool {
 
 // This internal runtime boundary rebinds only an already protected transcript.
 // Public context editing still cannot change principal or execution authority.
-func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, mappings []NativeCallMapping) (ContextView, error) {
+func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, mappings []NativeCallMapping, projection ContextObservation) (ContextView, error) {
 	if old.Invocation == nil || !reflect.DeepEqual(old.Invocation.Instructions, request.Instructions) {
 		return ContextView{}, ErrConflict
 	}
@@ -309,11 +311,11 @@ func (s *Store) bindCallContext(ctx context.Context, c LoopCommand, old ContextV
 	next.Previous, next.ID = old.ID, ""
 	next.Mappings = slices.Clone(mappings)
 	next.Invocation, next.CommonDigest, next.EnvelopeDigest = &request, &wire.CommonDigest, wire.WireDigest
-	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, &next)
+	err = s.bindCallContextTransaction(ctx, c, old, selection, request, wire, projection, &next)
 	return next, err
 }
 
-func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, next *ContextView) error {
+func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, old ContextView, selection SelectionReceipt, request InvocationRequest, wire CodexEncodedInvocation, projection ContextObservation, next *ContextView) error {
 	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkContextLoopFence(ctx, tx, c.Run); err != nil {
 			return err
@@ -340,7 +342,7 @@ func (s *Store) bindCallContextTransaction(ctx context.Context, c LoopCommand, o
 		if err != nil {
 			return err
 		}
-		next.Observation = observation
+		next.Observation = mergeProjectionObservation(observation, projection)
 		if err := saveContextView(ctx, tx, next); err != nil {
 			return err
 		}

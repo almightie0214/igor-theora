@@ -17,8 +17,9 @@ type CodexPrivateMaterial struct {
 	ExactBody        []byte  `json:",omitempty"`
 }
 type CodexEncodedInvocation struct {
-	Body                     []byte
-	CommonDigest, WireDigest [32]byte
+	Body                                   []byte
+	CommonDigest, WireDigest               [32]byte
+	StablePrefixDigest, CacheBindingDigest [32]byte
 }
 
 // EncodeCodexInvocation is pure encoding, not route or budget authorization.
@@ -50,17 +51,32 @@ func EncodeCodexInvocation(r InvocationRequest, mappings []NativeCallMapping, pr
 	if err != nil {
 		return out, err
 	}
-	fields := map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "input": input, "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}}
+	fields := map[string]any{"model": r.Scope.Model, "instructions": strings.Join(r.Instructions, "\n"), "tools": tools, "stream": true, "store": false, "include": []string{"reasoning.encrypted_content"}}
 	fields["reasoning"] = map[string]string{"effort": r.Effort}
 	fields["parallel_tool_calls"] = false
 	if r.Tier != "" {
 		fields["service_tier"] = r.Tier
 	}
+	stableRaw, err := json.Marshal(fields)
+	if err != nil {
+		return out, err
+	}
+	stable := sha256.Sum256(stableRaw)
+	_, cache, err := canonicalInvocation(struct {
+		Scope              InvocationScope
+		RouteRevision      string
+		CapabilityRevision string
+		StablePrefixDigest [32]byte
+	}{r.Scope, r.RouteRevision, r.CapabilityRevision, stable})
+	if err != nil {
+		return out, err
+	}
+	fields["input"] = input
 	body, err := marshalCodexEnvelope(fields)
 	if err != nil {
 		return out, err
 	}
-	out = CodexEncodedInvocation{body, digest, sha256.Sum256(body)}
+	out = CodexEncodedInvocation{Body: body, CommonDigest: digest, WireDigest: sha256.Sum256(body), StablePrefixDigest: stable, CacheBindingDigest: cache}
 	if len(body) > MaxCodexWireBytes {
 		return out, ErrContextCapacity
 	}

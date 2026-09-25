@@ -68,6 +68,34 @@ Tool 결과는 바로 다음 판단에 필요한 내용과 call/result 인과 �
 
 이 선별은 high-water를 기다리지 않으며 기존 활성 이력을 page-out하지 않는다. 같은 원본을 다시 펼칠 수 있도록 stable identity, digest, 접근 범위와 exact-open 경로를 보존한다. 기본 문맥의 변경은 stable prefix 앞부분을 rewrite하거나 새 cache lineage를 만들지 않는다. Provider-private continuation은 별도의 request binding으로 검증하며, 제외한 원문을 암묵적으로 다시 넣는 continuation을 캐시 보존 명목으로 재사용하지 않는다.
 
+### 현재 기본 활성 projection 계약
+
+현재 요청은 안정성 순서대로 P/B/H/D 영역으로 구성한다. P는 admitted
+provider/principal/model/protocol, stable instructions, Tool schemas와 request format이다.
+B는 해당 Context View에 묶인 protected work context이며 그 View 안에서 immutable이다.
+H는 append-only causal history라서 ordinary composition은 기존 bytes를 rewrite, reorder 또는
+retire하지 않는다. D는 invocation마다 다시 만드는 동적 projection이며 이전 D를 다음 요청에
+누적하지 않는다. 원본 receipt, Journal과 Artifact는 이 과정에서 복제하거나 수정하지 않는다.
+
+현재 Context View와 dispatch evidence의 `ContextObservation`은 projection 전 공개
+item/decoded bytes, projection 후 공개 item/decoded bytes, 최종 serialized envelope bytes와
+로컬 input-token estimate를 별도 차원으로 보존한다. before/after 수치는 H 표현의 조립
+경계를 관측하며 byte 감소 목표가 아니다. `StablePrefixDigest`는 현재 Codex request의
+instructions, Tool schemas와 D/H input을 제외한 request-format fields에 묶이고,
+`CacheBindingDigest`는 그 digest와 admitted provider/principal/model/protocol 및
+route/capability revision에 묶인다. 동적 projection만 바뀌면 두 binding은 유지되며
+compaction generation을 만들지 않는다.
+
+Provider가 보고한 input/cache usage는 dispatch response의 nullable `InvocationUsage`에만
+기록한다. 반환되지 않은 dimension은 unknown으로 남고 로컬 estimate나 zero로 채우지 않는다.
+공개 byte 감소는 encoded byte, 실제 token 또는 비용 감소율의 증거가 아니다.
+
+ordinary composition에서 H가 capacity를 넘으면 기존 `context_capacity_exceeded` 경로로
+park한다. oldest-first high-water→low-water page-out, Archive Segment와 compaction generation은
+#9만 소유한다. #409의 상시 retrieval/ranking·자동 주입, #288의 모든
+Task/Reviewer/Fixer/token-supervision 입력에 대한 일반 인코딩·중복 정비는 각각의 범위로
+남는다.
+
 ## B4 최소 context admission과 resume
 
 B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 상시 검색·주입 전체와 C2의 일반적인 high-water/low-water Paging을 B4로 당기지는 않는다.

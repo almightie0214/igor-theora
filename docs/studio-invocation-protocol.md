@@ -8,6 +8,28 @@ Studio invocation owner의 현재 typed boundary 정본이다. [OAuth 설계](de
 
 `InvocationToolCall`은 완성된 structured native intent이며 기존 authorized filesystem `ToolCall`과 다르다. `InvocationToolResult`는 같은 call/invocation, status, bounded output, exact source 및 effect receipt reference를 담는다. Adapter가 이를 native 결과로 변환한다. 일반 text에서 JSON Tool 지시를 추출하지 않는다. `InvocationResult`는 한 모델 호출의 결과이지 역할 최종 제출이나 Flow acceptance가 아니다. Crew의 `implementation_result`, `findings_and_verdict`, `revised_artifact` 검증은 별도 경계다.
 
+새 turn의 요청은 P/B/H/D 안정성 계층을 따른다. P는 admitted provider/principal/model/protocol,
+stable instructions, Tool schemas와 request format이고, B는 현재 Context View에 묶인
+immutable protected work context다. H는 append-only causal history라서 ordinary composition이
+기존 bytes를 rewrite, reorder 또는 retire하지 않는다. D는 invocation마다 다시 계산하고 이전
+D를 다음 요청에 누적하지 않는다. 이 조립은 Journal, Tool receipt 또는 기존 Context View를
+다시 쓰지 않는다.
+
+`ContextObservation`의 pre-projection item/decoded-byte, projected item/decoded-byte,
+final serialized envelope byte와 local estimated input token은 서로 다른 관측이다. before/after
+수치는 H 표현의 조립 경계이며 같은 값이나 절감률로 해석하지 않는다. `StablePrefixDigest`는
+D/H input을 제외한 encoded instructions, Tool
+schemas와 request-format fields에서 만들고, `CacheBindingDigest`는 이를 admitted
+provider/principal/model/protocol 및 route/capability revision과 결합한다. Dynamic projection은
+두 digest나 compaction generation을 바꾸지 않는다. Provider가 response usage를 반환한 경우의
+input/cache-read 값은 `OAuth.Result.Usage`에 provider source와 함께 저장하며, 반환하지 않은
+dimension은 nil(unknown)로 유지한다.
+
+ordinary composition에서 H가 capacity를 넘으면 provider send 없이
+`context_capacity_exceeded`로 park한다. H의 oldest-first high-water→low-water page-out과
+compaction generation은 #9만 소유한다. #409의 상시 retrieval/ranking·주입과 #288의 다른
+입력 조립 경로에 대한 일반 인코딩·중복 제거는 구현하지 않는다.
+
 `AssembleInvocation`은 `start` → ordered `delta`/`content`/`usage` → 단일 `terminal`을 검증한다. Event ID는 비어 있지 않고 invocation 내 유일하며 sequence는 0부터 연속이다. 하나의 partial item을 순차 조립한다. Interleaved partial items는 unavailable이며 codec이 완성된 ordered items를 제공해야 한다. Delta만으로 Tool을 실행할 수 없고, text content는 누적 delta bytes와 정확히 같아야 한다. Tool arguments는 기존 canonical JSON object 규칙으로 비교하므로 저장 과정의 Unicode/HTML escape, 공백, object key 순서 차이는 같은 값으로 인정한다. 문자열 값·array 순서·숫자 lexeme의 차이는 거부하며 JSON 중복 key·잘린 입력·trailing value도 그대로 거부한다. 기존 저장 자료를 다시 쓰거나 별도 구버전 변환 경로를 만들지 않는다. Partial/malformed arguments, duplicate JSON keys, 중복 item/call, foreign invocation, 알려지지 않은 event/content/effect는 거부한다. Tool-ready 관찰은 실행 허가가 아니다.
 
 Terminal의 `reason`, `delivery`, `effect`, `evidence`는 독립 필드다. `completed`/`tool_calls`는 received/ended evidence를 요구하지만 Tool 실행·정산이나 Flow 예약 해제를 의미하지 않는다. `unknown` effect는 그대로 보존한다. EOF·`[DONE]`은 공통 terminal이 아니다. Usage는 각 input/output/cache-read/cache-write/reasoning dimension에 nullable value, unit, inclusion, source를 갖는다. Nil은 unknown이며 zero나 다른 dimension으로 보충하지 않는다. Snapshot event history는 canonical evidence에 모두 남고 result는 마지막 snapshot이다. Inclusion의 provider별 사실 및 monetary accounting은 후속 meter owner가 고정한다.
