@@ -75,6 +75,10 @@ func contextPagingPolicy(r InvocationRequest, wire CodexEncodedInvocation, model
 	if err != nil && !errors.Is(err, ErrContextCapacity) {
 		return ContextPagingPolicy{}, err
 	}
+	return contextPagingPolicyFromObservation(model, observation)
+}
+
+func contextPagingPolicyFromObservation(model CatalogModel, observation ContextObservation) (ContextPagingPolicy, error) {
 	if model.Context == nil || model.Context.AutoCompact == nil || model.Context.AutoCompactUnit != "tokens" || model.Context.AutoCompactInclusion != contextPagingFinalEnvelope || observation.PrivateContext != "" {
 		return ContextPagingPolicy{}, ErrUnavailable
 	}
@@ -148,7 +152,7 @@ func contextPagingIdentity(item InvocationContent) string {
 }
 
 func contextPagingItemProtected(item InvocationContent) bool {
-	return strings.HasPrefix(item.ID, "protected-context-") || slices.Contains([]string{activeWorkContentID, OwnerBriefingContentID, contextTrailContentID}, item.ID) || item.Kind == InvocationContentRetrieval
+	return strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID || item.ID == contextTrailContentID || item.ID == contextArchiveContentID || item.Kind == InvocationContentRetrieval
 }
 
 func protectedContextPagingIdentities(work *ActiveWork) map[string]bool {
@@ -161,6 +165,9 @@ func protectedContextPagingIdentities(work *ActiveWork) map[string]bool {
 	}
 	for _, pending := range work.State.PendingInput {
 		protected[pending.ID], protected[pending.Value] = true, true
+	}
+	for _, source := range work.State.RequiredSources {
+		protected[source.ID], protected[source.Value.Invocation], protected[source.Value.Call] = true, true, true
 	}
 	return protected
 }
@@ -279,7 +286,7 @@ func retireContextPagingGroups(head ContextView, policy ContextPagingPolicy, ret
 		request.Content = slices.Delete(request.Content, start, end)
 		removed += group.End - group.Start
 		used++
-		encoded, err := EncodeCodexInvocation(request, retainedContextMappings(head.Mappings, request.Content), nil)
+		encoded, err := EncodeCodexInvocation(request, retainedNativeMappings(request.Content, head.Mappings), nil)
 		if err != nil {
 			return InvocationRequest{}, nil, CodexEncodedInvocation{}, 0, err
 		}
@@ -293,8 +300,7 @@ func retireContextPagingGroups(head ContextView, policy ContextPagingPolicy, ret
 
 func completeContextPagingCandidate(candidate contextPagingCandidate, head ContextView, request InvocationRequest, retired []InvocationContent, wire CodexEncodedInvocation, groups []contextPagingGroup, used int, effects []ToolEffect) (contextPagingCandidate, error) {
 	policy := candidate.policy
-	estimate := estimateCodexInput(request, wire)
-	if len(retired) == 0 || len(wire.Body) >= head.Observation.EnvelopeBytes || len(wire.Body) > MaxCodexWireBytes || estimate >= policy.HighWater || estimate > policy.SafeInputLimit {
+	if len(retired) == 0 {
 		return noProgressPagingCandidate(candidate, head, head.EnvelopeDigest, "insufficient_shrink"), nil
 	}
 	archiveRaw, archiveDigest, err := canonicalContextContent(retired)
@@ -307,11 +313,22 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 		ItemStart: first.Start, ItemEnd: last.End, Digest: archiveDigest, Bytes: len(archiveRaw), Generation: head.PagingGeneration + 1,
 	}
 	manifest.Source = contextArchiveSource(manifest)
+	archives := append(slices.Clone(head.Archives), manifest)
+	replaceContextArchiveProjection(&request, archives)
+	mappings := retainedNativeMappings(request.Content, head.Mappings)
+	wire, err = EncodeCodexInvocation(request, mappings, nil)
+	if err != nil {
+		return contextPagingCandidate{}, err
+	}
+	estimate := estimateCodexInput(request, wire)
+	if len(wire.Body) >= head.Observation.EnvelopeBytes || len(wire.Body) > MaxCodexWireBytes || estimate >= policy.HighWater || estimate > policy.SafeInputLimit {
+		return noProgressPagingCandidate(candidate, head, head.EnvelopeDigest, "insufficient_shrink"), nil
+	}
 	next := head
 	next.ID, next.Previous, next.Invocation = "", head.ID, &request
-	next.Mappings = retainedContextMappings(head.Mappings, request.Content)
+	next.Mappings = mappings
 	next.PagingGeneration++
-	next.Archives = append(slices.Clone(head.Archives), manifest)
+	next.Archives = archives
 	next.PagingAttempt = &ContextPagingAttempt{Identity: pagingAttemptIdentity(wire.WireDigest, policy, candidate), Policy: policy.Revision, Status: "published"}
 	next.EnvelopeDigest, next.CommonDigest = wire.WireDigest, &wire.CommonDigest
 	next.Observation.EnvelopeBytes, next.Observation.EstimatedInputTokens = len(wire.Body), estimate
@@ -350,16 +367,6 @@ func pagingAttemptIdentity(encoded [32]byte, policy ContextPagingPolicy, candida
 func contextPagingProtectedCutoff(content []InvocationContent) [32]byte {
 	protected := slices.DeleteFunc(slices.Clone(content), func(item InvocationContent) bool { return !contextPagingItemProtected(item) })
 	return contextPagingCutoff(protected)
-}
-
-func retainedContextMappings(mappings []NativeCallMapping, content []InvocationContent) []NativeCallMapping {
-	calls := map[string]bool{}
-	for _, item := range content {
-		if item.Call != nil {
-			calls[item.Call.ID] = true
-		}
-	}
-	return slices.DeleteFunc(slices.Clone(mappings), func(mapping NativeCallMapping) bool { return !calls[mapping.StudioCall] })
 }
 
 func contextArchiveSource(manifest ContextArchiveManifest) string {

@@ -7,6 +7,10 @@ import (
 	"errors"
 )
 
+var errContextPagingStale = errors.New("context paging candidate is stale")
+
+func staleContextPagingCandidate() error { return errors.Join(errContextPagingStale, ErrConflict) }
+
 func (s *Store) publishContextPaging(ctx context.Context, candidate contextPagingCandidate) (ContextView, error) {
 	var published ContextView
 	err := s.loopTransaction(ctx, func(tx *sql.Tx) error {
@@ -33,19 +37,19 @@ func validateContextPagingCandidateTx(ctx context.Context, tx *sql.Tx, candidate
 	}
 	var headID string
 	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, candidate.next.Run).Scan(&headID); err != nil || headID != candidate.head {
-		return ContextView{}, ErrConflict
+		return ContextView{}, staleContextPagingCandidate()
 	}
 	head, err := loadContextView(ctx, tx, candidate.next.Run, headID)
 	if err != nil || head.Invocation == nil || activeWorkRevision(head.ActiveWork) != candidate.stateRevision {
-		return ContextView{}, ErrConflict
+		return ContextView{}, staleContextPagingCandidate()
 	}
 	_, history, err := canonicalContextContent(head.Invocation.Content)
 	if err != nil || history != candidate.history || pagingActiveCutoffs(head, candidate) != nil {
-		return ContextView{}, ErrConflict
+		return ContextView{}, staleContextPagingCandidate()
 	}
 	effects, err := contextPagingEffectsTx(ctx, tx, head.Run)
 	if err != nil || contextPagingCutoff(effects) != candidate.effects {
-		return ContextView{}, ErrConflict
+		return ContextView{}, staleContextPagingCandidate()
 	}
 	return head, nil
 }
@@ -88,27 +92,18 @@ func pagingActiveCutoffs(head ContextView, candidate contextPagingCandidate) err
 }
 
 func contextPagingEffectsTx(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]ToolEffect, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT identity,kind,call_id,receipt,request_digest FROM (
- SELECT 'tool/' || call_id identity,'file' kind,call_id,receipt,request_digest FROM studio_tool_calls WHERE run_id=?
- UNION ALL SELECT 'process/' || call_id,'process',call_id,receipt,NULL FROM studio_process_calls WHERE run_id=?) ORDER BY identity`, run, run)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var effects []ToolEffect
-	for rows.Next() {
-		var effect ToolEffect
-		var raw, digest []byte
-		if err = rows.Scan(&effect.Dispatch, &effect.Kind, &effect.Call, &raw, &digest); err != nil {
+	for cursor := ""; ; {
+		page, err := toolEffectsTx(ctx, tx, run, cursor, 100)
+		if err != nil {
 			return nil, err
 		}
-		effect.Run = run
-		if err = decodeToolEffect(&effect, raw, digest); err != nil {
-			return nil, err
+		effects = append(effects, page...)
+		if len(page) < 100 {
+			return effects, nil
 		}
-		effects = append(effects, effect)
+		cursor = page[len(page)-1].Dispatch
 	}
-	return effects, rows.Err()
 }
 
 func (s *Store) PageContext(ctx context.Context, lane LaneRef, run AgentRunID) (ContextView, error) {
@@ -140,7 +135,7 @@ func (s *Store) PageContext(ctx context.Context, lane LaneRef, run AgentRunID) (
 	if err != nil {
 		return head, err
 	}
-	effects, err := s.contextPagingEffects(ctx, lane, run)
+	effects, err := s.materialCapacityEffects(ctx, ContextCommand{Lane: lane, Run: run})
 	if err != nil {
 		return ContextView{}, err
 	}
@@ -152,19 +147,4 @@ func (s *Store) PageContext(ctx context.Context, lane LaneRef, run AgentRunID) (
 		return ContextView{}, err
 	}
 	return s.publishContextPaging(ctx, candidate)
-}
-
-func (s *Store) contextPagingEffects(ctx context.Context, lane LaneRef, run AgentRunID) ([]ToolEffect, error) {
-	var effects []ToolEffect
-	for cursor := ""; ; {
-		page, err := s.ToolEffects(ctx, lane, run, cursor, 100)
-		if err != nil {
-			return nil, err
-		}
-		effects = append(effects, page...)
-		if len(page) < 100 {
-			return effects, nil
-		}
-		cursor = page[len(page)-1].Dispatch
-	}
 }

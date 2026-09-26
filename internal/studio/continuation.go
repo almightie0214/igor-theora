@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"slices"
 )
 
@@ -193,14 +192,14 @@ func validateContextPagingAdvance(ctx context.Context, tx *sql.Tx, previous Cont
 		return err
 	}
 	var stored ContextArchiveManifest
-	if json.Unmarshal(raw, &stored) != nil || !reflect.DeepEqual(stored, archive) {
+	if json.Unmarshal(raw, &stored) != nil || stored != archive {
 		return ErrConflict
 	}
 	return nil
 }
 
 func equalContextArchives(a, b []ContextArchiveManifest) bool {
-	return slices.EqualFunc(a, b, func(a, b ContextArchiveManifest) bool { return reflect.DeepEqual(a, b) })
+	return slices.Equal(a, b)
 }
 
 func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string) (v ContextView, err error) {

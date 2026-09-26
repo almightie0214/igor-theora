@@ -63,29 +63,36 @@ func (s *Store) ToolEffects(ctx context.Context, lane LaneRef, run AgentRunID, a
 		if e := checkRun(ctx, tx, lane, run); e != nil {
 			return e
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT identity,kind,call_id,receipt,request_digest FROM (
+		var e error
+		out, e = toolEffectsTx(ctx, tx, run, after, limit)
+		return e
+	})
+	return
+}
+
+func toolEffectsTx(ctx context.Context, tx *sql.Tx, run AgentRunID, after string, limit int) ([]ToolEffect, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT identity,kind,call_id,receipt,request_digest FROM (
  SELECT 'tool/' || call_id AS identity,'file' AS kind,call_id,receipt,request_digest FROM studio_tool_calls WHERE run_id=?
  UNION ALL SELECT 'process/' || call_id,'process',call_id,receipt,NULL FROM studio_process_calls WHERE run_id=?
  ) WHERE identity>? ORDER BY identity LIMIT ?`, run, run, after, limit)
-		if e != nil {
-			return e
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ToolEffect
+	for rows.Next() {
+		var effect ToolEffect
+		var raw, digest []byte
+		if err = rows.Scan(&effect.Dispatch, &effect.Kind, &effect.Call, &raw, &digest); err != nil {
+			return nil, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var r ToolEffect
-			var raw, digest []byte
-			if e = rows.Scan(&r.Dispatch, &r.Kind, &r.Call, &raw, &digest); e != nil {
-				return e
-			}
-			r.Run = run
-			if e = decodeToolEffect(&r, raw, digest); e != nil {
-				return e
-			}
-			out = append(out, r)
+		effect.Run = run
+		if err = decodeToolEffect(&effect, raw, digest); err != nil {
+			return nil, err
 		}
-		return rows.Err()
-	})
-	return
+		out = append(out, effect)
+	}
+	return out, rows.Err()
 }
 
 // ToolQuarantine is translated by trusted composition to Flow.SettleCommand.

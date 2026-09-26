@@ -3,12 +3,14 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,7 +64,7 @@ func TestContextPagingInvocationProjectsPrivateFromRetainedPublicHistory(t *test
 		t.Fatal(err)
 	}
 	paged, err := store.PageContext(t.Context(), selection.Lane, selection.Run)
-	if err != nil || paged.State != "ready" || paged.PagingGeneration != 1 || len(paged.Invocation.Private) != 0 || len(paged.Invocation.Content) != 1 {
+	if err != nil || paged.State != "ready" || paged.PagingGeneration != 1 || len(paged.Invocation.Private) != 0 || len(paged.Invocation.Content) != 2 || archiveProjectionItem(*paged.Invocation) == nil {
 		t.Fatalf("portable paging: state=%s generation=%d private=%d content=%d err=%v", paged.State, paged.PagingGeneration, len(paged.Invocation.Private), len(paged.Invocation.Content), err)
 	}
 }
@@ -109,6 +111,35 @@ func TestContextPagingInvocationRejectsStaleToolBeforeConsumption(t *testing.T) 
 	var calls int
 	if err = store.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&calls); err != nil || calls != 0 {
 		t.Fatal("stale Tool response executed", calls, err)
+	}
+}
+
+func TestContextPagingInvocationReplaysResponseAfterContextUpdate(t *testing.T) {
+	store, command, _ := productionRouteFixture(t)
+	update := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	update.Decisions = []ActiveWorkChange{{Operation: "add", ID: "choice", Value: "accepted"}}
+	raw, err := json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, nativeCallStream("context_update", "state-update", string(raw)))
+	}))
+	t.Cleanup(server.Close)
+	executor := newTestCodexExecutor(store, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
+	executor.transport.endpoint = server.URL
+	out, err := executor.Dispatch(t.Context(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := LoopCommand{Lane: command.Lane, Run: command.Run}
+	first, err := store.consumeInvocationResponse(t.Context(), loop, command.Request, out.Dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := store.consumeInvocationResponse(t.Context(), loop, command.Request, out.Dispatch)
+	if err != nil || !reflect.DeepEqual(first.Content, replayed.Content) {
+		t.Fatal("exact response replay was stranded after context.update", err)
 	}
 }
 
@@ -228,6 +259,14 @@ func TestContextPagingInvocationPagesInitialPreparation(t *testing.T) {
 	var attempts int
 	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, invocation).Scan(&attempts); err != nil || attempts != 2 {
 		t.Fatal("initial paging did not use a fresh selection", attempts, err)
+	}
+}
+
+func TestContextPagingInvocationNonReadyPreparationReturnsWait(t *testing.T) {
+	agent := new(AgentExecutor)
+	result, err := agent.finishCodexPreparationResult(t.Context(), LoopCommand{}, nil, LoopResult{}, ContextView{ID: "parked-view", State: "parked", Reason: string(EffectUnknown)}, true, nil, 0)
+	if err == nil || result.ContextView != "parked-view" || !slices.Contains(toolWaitReasons(err), string(EffectUnknown)) {
+		t.Fatal("non-ready paged preparation escaped as success", result, err)
 	}
 }
 

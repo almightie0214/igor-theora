@@ -165,24 +165,25 @@ func developmentRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding) {
 }
 
 func developmentRuntimeWithReview(t *testing.T, review func() string, general ...bool) (*bridgeRuntime, AgentBinding) {
-	rt, binding, _, _ := developmentRuntime(t, review, general, 0)
+	rt, binding, _, _, _ := developmentRuntime(t, review, general, 0)
 	return rt, binding
 }
 
-func developmentPagingRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding, func()) {
-	rt, binding, wire, account := developmentRuntime(t, nil, nil, 5)
-	disable := func() {
+func developmentPagingRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding, func(string)) {
+	rt, binding, wire, account, reviewSource := developmentRuntime(t, nil, nil, 5)
+	prepareReviewer := func(source string) {
+		*reviewSource = source
 		wire.autoCompact = 0
 		if _, err := rt.agents.store.ObserveCodex(t.Context(), account); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return rt, binding, disable
+	return rt, binding, prepareReviewer
 }
 
-func developmentModelHandler(t *testing.T, review func() string, general []bool, pagingWrites int) http.HandlerFunc {
+func developmentModelHandler(t *testing.T, review func() string, general []bool, pagingWrites int, reviewSource *string) http.HandlerFunc {
 	var pagingMu sync.Mutex
-	pagingSteps := map[string]int{}
+	pagingSteps := map[bool]int{}
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var request struct {
@@ -198,7 +199,7 @@ func developmentModelHandler(t *testing.T, review func() string, general []bool,
 			return
 		}
 		write, results := developmentRequestState(request.Tools, request.Input)
-		if developmentPagingResponse(t, w, raw, write, pagingWrites, pagingSteps, &pagingMu) {
+		if developmentPagingResponse(t, w, raw, write, pagingWrites, *reviewSource, pagingSteps, &pagingMu) {
 			return
 		}
 		if write && results == 0 {
@@ -234,13 +235,12 @@ func developmentRequestState(tools []struct{ Name string }, input []struct{ Type
 	return write, results
 }
 
-func developmentPagingResponse(t *testing.T, w http.ResponseWriter, raw []byte, write bool, writes int, steps map[string]int, mu *sync.Mutex) bool {
+func developmentPagingResponse(t *testing.T, w http.ResponseWriter, raw []byte, write bool, writes int, reviewSource string, steps map[bool]int, mu *sync.Mutex) bool {
 	if writes == 0 {
 		return false
 	}
-	key := fmt.Sprintf("%t", write)
 	mu.Lock()
-	step := steps[key]
+	step := steps[write]
 	mu.Unlock()
 	if write && step < writes {
 		id := "write-source"
@@ -250,7 +250,7 @@ func developmentPagingResponse(t *testing.T, w http.ResponseWriter, raw []byte, 
 		content := strings.Repeat(fmt.Sprintf("paging segment %d ", step+1), 500)
 		arguments, _ := json.Marshal(map[string]string{"path": fmt.Sprintf("paging/segment-%d.txt", step+1), "content": content})
 		mu.Lock()
-		steps[key]++
+		steps[write]++
 		mu.Unlock()
 		fmt.Fprint(w, developmentStreamID("", "workspace_write", string(arguments), id))
 		return true
@@ -264,15 +264,34 @@ func developmentPagingResponse(t *testing.T, w http.ResponseWriter, raw []byte, 
 		}
 		fmt.Fprint(w, developmentStreamID("", "workspace_read", `{"path":"paging/segment-5.txt"}`, "review-candidate"))
 	} else {
-		fmt.Fprint(w, developmentStreamID("", "source_read", `{"source":"input:specification","offset":0,"limit":32768}`, "review-source"))
+		source := developmentVisibleProjectSource(raw, reviewSource)
+		if source == "" {
+			t.Error("Reviewer request omitted a model-visible Project source handle")
+			return false
+		}
+		arguments, _ := json.Marshal(map[string]any{"source": source, "offset": 0, "limit": 32})
+		fmt.Fprint(w, developmentStreamID("", "source_read", string(arguments), "review-source"))
 	}
 	mu.Lock()
-	steps[key]++
+	steps[write]++
 	mu.Unlock()
 	return true
 }
 
-func developmentRuntime(t *testing.T, review func() string, general []bool, pagingWrites int) (*bridgeRuntime, AgentBinding, *productionWireFixture, studio.AccountID) {
+func developmentVisibleProjectSource(raw []byte, expected string) string {
+	if expected == "" {
+		return ""
+	}
+	text := string(raw)
+	for _, marker := range []string{`\"source\":\"`, `"source":"`} {
+		if strings.Contains(text, marker+expected) {
+			return expected
+		}
+	}
+	return ""
+}
+
+func developmentRuntime(t *testing.T, review func() string, general []bool, pagingWrites int) (*bridgeRuntime, AgentBinding, *productionWireFixture, studio.AccountID, *string) {
 	t.Helper()
 	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
@@ -283,7 +302,8 @@ func developmentRuntime(t *testing.T, review func() string, general []bool, pagi
 	if pagingWrites > 0 {
 		wire.autoCompact = 20000
 	}
-	server := httptest.NewServer(developmentModelHandler(t, review, general, pagingWrites))
+	reviewSource := new(string)
+	server := httptest.NewServer(developmentModelHandler(t, review, general, pagingWrites, reviewSource))
 	t.Cleanup(server.Close)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{wire, server.Client(), server.URL}})
 	account, catalog := fixtureOperatorAccount(t, rt, "development")
@@ -318,5 +338,5 @@ func developmentRuntime(t *testing.T, review func() string, general []bool, pagi
 		b.Crew.Tools = append(b.Crew.Tools, "workspace.patch", "process.run")
 	}
 	rt.agents = newAgentRuntime(rt.root)
-	return rt, b, wire, account.ID
+	return rt, b, wire, account.ID, reviewSource
 }

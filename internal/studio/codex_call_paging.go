@@ -77,6 +77,9 @@ func (p *codexCallComposer) bindSelectedCall(ctx context.Context, input *Invocat
 	}
 	paged, pageErr := p.agent.pageLatestContext(ctx, p.command)
 	if errors.Is(pageErr, ErrUnavailable) || pageErr == nil && paged.State != "ready" {
+		if pageErr == nil && paged.ID != "" {
+			return false, &codexContextPark{view: paged.ID}
+		}
 		return false, parked
 	}
 	if pageErr != nil {

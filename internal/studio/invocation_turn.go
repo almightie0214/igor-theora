@@ -161,10 +161,54 @@ func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, in
 	if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
 		return InvocationTurn{}, ErrConflict
 	}
-	if err = s.validateInvocationContextBinding(ctx, c.Lane, c.Run, evidence.Binding); err != nil {
+	if err = s.validateInvocationResponseBinding(ctx, c.Lane, c.Run, evidence); err != nil {
 		return InvocationTurn{}, err
 	}
 	return s.consumeInvocationTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+}
+
+func (s *Store) validateInvocationResponseBinding(ctx context.Context, lane LaneRef, run AgentRunID, evidence DispatchEvidence) error {
+	if err := s.validateInvocationContextBinding(ctx, lane, run, evidence.Binding); err == nil {
+		return nil
+	}
+	if evidence.OAuth == nil {
+		return ErrConflict
+	}
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		var headID string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, run).Scan(&headID); err != nil {
+			return err
+		}
+		head, err := loadContextView(ctx, tx, run, headID)
+		if err != nil || head.Previous != evidence.Binding.View || head.PagingGeneration != evidence.Binding.PagingGeneration {
+			return ErrConflict
+		}
+		return validateResponseActiveWorkSuccessorTx(ctx, tx, run, head.ID, evidence.OAuth.Result.Content)
+	})
+}
+
+func validateResponseActiveWorkSuccessorTx(ctx context.Context, tx *sql.Tx, run AgentRunID, head string, content []InvocationContent) error {
+	call := ""
+	for _, item := range content {
+		if item.Call == nil || item.Call.Name != "context.update" {
+			continue
+		}
+		if call != "" {
+			return ErrConflict
+		}
+		call = item.Call.ID
+	}
+	if call == "" {
+		return ErrConflict
+	}
+	var view string
+	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_active_work_updates WHERE run_id=? AND call_id=?`, run, call).Scan(&view); err != nil || view != head {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {

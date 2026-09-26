@@ -226,6 +226,10 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 		return r, true, err
 	}
 	if view.Rejected != nil {
+		if view.Rejected.Selection {
+			r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
+			return r, true, err
+		}
 		if err = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
 			return r, true, err
 		}

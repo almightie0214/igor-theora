@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -70,6 +71,48 @@ func TestContextPagingPinsPendingAndNewestCompletedGroups(t *testing.T) {
 	}
 }
 
+func TestContextPagingProtectsRequiredSourceGroup(t *testing.T) {
+	work := newInitialActiveWork()
+	work.State.RequiredSources = []ActiveWorkSourceEntry{{
+		ID:    "evidence",
+		Value: ActiveWorkSource{OriginRun: "run", Invocation: "required-invocation", Call: "required-call", Receipt: "receipt", OutputDigest: strings.Repeat("1", 64), OriginalSize: 2},
+	}}
+	content := []InvocationContent{
+		pagingCall("required-call", "required-invocation"), pagingResult("required-call", "required-invocation", ToolSucceeded),
+		pagingCall("latest-call", "latest-invocation"), pagingResult("latest-call", "latest-invocation", ToolSucceeded),
+	}
+	groups := contextPagingGroups(content, &work)
+	if len(groups) != 2 || !groups[0].Protected || !groups[1].Protected || len(retireableContextPrefix(groups)) != 0 {
+		t.Fatal("required source group became retireable", groups)
+	}
+}
+
+func TestContextPagingArchiveExcludesTemporaryGrant(t *testing.T) {
+	store, manifest, call := temporaryStudioFixture(t)
+	secret := "archive-secret-grant"
+	store.BindTemporaryTools(TemporaryToolPort{
+		Request: func(context.Context, RunManifest, string, string, string, string) (TemporaryToolDecision, error) {
+			return TemporaryToolDecision{Grant: secret, Tool: "workspace.patch", Status: "granted"}, nil
+		},
+		Use: func(_ context.Context, _ RunManifest, grant string, apply func() error) error {
+			if grant != secret {
+				return ErrConflict
+			}
+			return apply()
+		},
+	})
+	result, err := store.DispatchTool(t.Context(), call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := InvocationToolCall{ID: call.ID, Invocation: call.Invocation, Name: call.Tool, Arguments: json.RawMessage(`{"tool":"workspace.patch","reason":"edit","impact":"workspace"}`)}
+	visible := InvocationToolResult{Call: call.ID, Invocation: call.Invocation, Status: result.Status, Output: string(result.Output), Source: call.ID, EffectReceipt: "temporary/receipt", Size: uint64(result.Size)}
+	archive, _, err := canonicalContextContent([]InvocationContent{{ID: call.ID, Kind: "tool_call", Role: "assistant", Call: &native}, {ID: call.ID + "-result", Kind: "tool_result", Role: "tool", Result: &visible}})
+	if err != nil || bytes.Contains(archive, []byte(secret)) {
+		t.Fatal("portable archive exposed temporary Tool grant", manifest.ID, err, string(archive))
+	}
+}
+
 func TestContextPagingPublishesArchiveAndExactReadAtomically(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "paging.sqlite")
 	db, store := openJournal(t, path)
@@ -90,7 +133,19 @@ func TestContextPagingPublishesArchiveAndExactReadAtomically(t *testing.T) {
 
 func assertContextArchiveRead(t *testing.T, store *Store, manifest RunManifest, archive ContextArchiveManifest) {
 	t.Helper()
-	opened, err := store.toolSource(t.Context(), ToolCall{Lane: manifest.Admission.Lane, Run: manifest.ID, Invocation: "read", ID: "read", Tool: "source.read", Source: archive.Source, Limit: archive.Bytes})
+	head, err := store.ContextHead(t.Context(), manifest.Admission.Lane, manifest.ID)
+	if err != nil || head.Invocation == nil {
+		t.Fatal("archive projection head missing", err)
+	}
+	item := archiveProjectionItem(*head.Invocation)
+	var envelope struct {
+		Archives contextArchiveProjection `json:"context_archives"`
+	}
+	if item == nil || json.Unmarshal([]byte(item.Text), &envelope) != nil || len(envelope.Archives.Items) == 0 || envelope.Archives.Items[len(envelope.Archives.Items)-1].Source != archive.Source {
+		t.Fatal("model-visible archive locator missing", item)
+	}
+	locator := envelope.Archives.Items[len(envelope.Archives.Items)-1]
+	opened, err := store.toolSource(t.Context(), ToolCall{Lane: manifest.Admission.Lane, Run: manifest.ID, Invocation: "read", ID: "read", Tool: "source.read", Source: locator.Source, Limit: locator.Bytes})
 	if err != nil || sha256.Sum256(opened) != archive.Digest || strings.Contains(string(opened), "private-contract") || !strings.Contains(string(opened), "old-a") {
 		t.Fatalf("archive read: %q %v", opened, err)
 	}
@@ -187,7 +242,7 @@ func TestContextPagingRejectsStaleHeadAndEffectFence(t *testing.T) {
 		if _, err = store.publishContextPaging(t.Context(), candidate); !errors.Is(err, ErrConflict) {
 			t.Fatal("stale effect fence published", err)
 		}
-		effects, err := store.contextPagingEffects(t.Context(), manifest.Admission.Lane, manifest.ID)
+		effects, err := store.materialCapacityEffects(t.Context(), ContextCommand{Lane: manifest.Admission.Lane, Run: manifest.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +398,7 @@ func TestContextPagingUsesAdmittedCatalogPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	paged, err := store.PageContext(t.Context(), selection.Lane, selection.Run)
-	if err != nil || paged.PagingGeneration != 1 || len(paged.Invocation.Content) != 1 {
+	if err != nil || paged.PagingGeneration != 1 || len(paged.Invocation.Content) != 2 || archiveProjectionItem(*paged.Invocation) == nil {
 		t.Fatalf("catalog paging: %+v %v", paged, err)
 	}
 }
@@ -356,7 +411,7 @@ func contextPagingHead(t *testing.T, store *Store, manifest RunManifest) (Contex
 		{ID: "protected-context-0", Kind: "text", Role: "user", Text: "private-contract"},
 		{ID: "old-a", Kind: "text", Role: "assistant", Text: strings.Repeat("old-a", 100)},
 		{ID: "old-b", Kind: "text", Role: "assistant", Text: strings.Repeat("old-b", 100)},
-		{ID: "newest", Kind: "text", Role: "assistant", Text: "newest"},
+		{ID: "newest", Kind: "text", Role: "assistant", Text: strings.Repeat("newest", 1000)},
 	}
 	wire, err := EncodeCodexInvocation(request, nil, nil)
 	if err != nil {

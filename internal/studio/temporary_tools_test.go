@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -51,6 +52,9 @@ func TestTemporaryToolAdmissionReplayAndEffectFence(t *testing.T) {
 	r, err := s.DispatchTool(ctx, c)
 	if err != nil || r.Status != ToolSucceeded {
 		t.Fatal(r, err)
+	}
+	if bytes.Contains(r.Output, []byte(`"Grant"`)) || bytes.Contains(r.Output, []byte(`"grant"`)) {
+		t.Fatal("temporary Tool response exposed its trusted grant", string(r.Output))
 	}
 	patch := ToolCall{Lane: c.Lane, Run: c.Run, Invocation: "patch-inv", ID: "patch", Tool: "workspace.patch", Files: []PatchFile{{Path: "source.txt", Operation: "create", Content: "once"}}}
 	result, err := s.DispatchTool(ctx, patch)

@@ -117,6 +117,25 @@ func TestContextTrailCarriesHandoffWithInitialOwnerState(t *testing.T) {
 	}
 }
 
+func TestContextTrailRebuildsForFollowUp(t *testing.T) {
+	store, command, _ := productionRouteFixture(t)
+	update := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	update.Verification = []ActiveWorkChange{{Operation: "add", ID: "focused", Value: "follow-up evidence"}}
+	if _, err := store.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "trail-follow-up", update)); err != nil {
+		t.Fatal(err)
+	}
+	input := cloneInvocationRequest(command.Request)
+	stripContextTrail(&input)
+	composer := codexCallComposer{agent: NewAgentExecutor(store, ReservationPort{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
+	if err := composer.applyActiveWork(t.Context(), &input); err != nil {
+		t.Fatal(err)
+	}
+	trail := decodedContextTrail(t, input)
+	if len(trail.CurrentState.Verification) != 1 || trail.CurrentState.Verification[0].Value != "follow-up evidence" || countContentID(input.Content, contextTrailContentID) != 1 {
+		t.Fatal("follow-up did not rebuild the current Work Trail", trail)
+	}
+}
+
 func TestContextTrailExactSourceReopenDoesNotAccumulate(t *testing.T) {
 	_, store := openJournal(t, t.TempDir()+"/trail-source.sqlite")
 	body := []byte("exact current source")

@@ -92,7 +92,7 @@ func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wi
 	if err != nil {
 		return measured, err
 	}
-	policy, policyErr := contextPagingPolicy(r, wire, model)
+	policy, policyErr := contextPagingPolicyFromObservation(model, measured)
 	if policyErr == nil && measured.EstimatedInputTokens >= policy.HighWater {
 		return measured, ErrContextCapacity
 	}

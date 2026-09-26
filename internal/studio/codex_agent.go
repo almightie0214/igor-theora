@@ -119,8 +119,12 @@ func (e *AgentExecutor) finishCodexPreparationResult(ctx context.Context, c Loop
 	if !rejected {
 		return e.closeCodexPreparation(ctx, c, http, r, elapsed, cause)
 	}
-	if cause != nil || view.Rejected == nil {
+	if cause != nil {
 		return r, cause
+	}
+	if view.Rejected == nil {
+		r.ContextView = view.ID
+		return r, &toolWaitError{Reasons: []string{view.Reason}, cause: ErrUnavailable}
 	}
 	completed, err := e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
 	if err == nil {
@@ -163,7 +167,7 @@ func (e *AgentExecutor) pageLatestContext(ctx context.Context, command LoopComma
 			return ContextView{}, err
 		}
 		view, err := e.store.PageContext(ctx, command.Lane, command.Run)
-		if !errors.Is(err, ErrConflict) {
+		if !errors.Is(err, errContextPagingStale) {
 			return view, err
 		}
 	}

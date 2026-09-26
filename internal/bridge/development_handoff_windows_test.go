@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"testing"
 
@@ -11,8 +12,10 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
+const developmentReviewSource = "U5 reviewer source: write source.txt and preserve checker files; verify the exact candidate independently."
+
 func TestDevelopmentReviewerReceivesExactSemanticHandoff(t *testing.T) {
-	rt, binding, disablePaging := developmentPagingRuntimeFixture(t)
+	rt, binding, prepareReviewer := developmentPagingRuntimeFixture(t)
 	repository, _, target := developmentRepository(t)
 	bundle := publishDevelopmentFixture(t, rt, target)
 	binding.Development = &DevelopmentBinding{GitRepository: repository, IntegrationGitTarget: target, WorktreeRoot: t.TempDir(), Stage: flow.DevelopmentImplement}
@@ -20,7 +23,8 @@ func TestDevelopmentReviewerReceivesExactSemanticHandoff(t *testing.T) {
 	executeDevelopmentFixture(t, rt, request, binding)
 	implementer := developmentManifest(t, rt, request.RunID)
 	implementerHead := developmentPagingHead(t, rt, implementer)
-	disablePaging()
+	reviewSource := publishDevelopmentReviewSource(t, rt)
+	prepareReviewer(reviewSource.Source)
 	candidate := reviewDevelopmentFixture(t, rt, binding, "handoff")
 
 	state, err := rt.root.flow.QueryRuntime(t.Context(), bundle.Project, bundle.ID)
@@ -30,12 +34,25 @@ func TestDevelopmentReviewerReceivesExactSemanticHandoff(t *testing.T) {
 	reviewRun := state.Nodes[flow.NodeID(flow.DevelopmentReview)].LatestRun
 	reviewer := developmentManifest(t, rt, reviewRun)
 	assertDevelopmentReviewerIsolation(t, rt, reviewer)
-	assertDevelopmentHandoffReads(t, rt, implementer.ID, reviewer.ID, state.Nodes[flow.NodeID(flow.DevelopmentFinalize)].LatestRun)
+	assertDevelopmentHandoffReads(t, rt, implementer.ID, reviewer.ID, state.Nodes[flow.NodeID(flow.DevelopmentFinalize)].LatestRun, reviewSource)
 	handoff := assertDevelopmentReviewerHandoff(t, reviewer, candidate)
 	baseline, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "source written"})
 	producer, _ := json.Marshal(studio.LoopOutput{Contract: "implementation_result", Summary: "source written", Claims: []studio.HandoffClaim{{Claim: "the requested source record was written", EvidenceRefs: []string{}}}, Unverified: []string{"live provider behavior"}})
 	delivered, _ := json.Marshal(handoff)
 	t.Logf("semantic handoff fixture bytes: producer baseline=%d handoff=%d delta=%d reviewer_projection=%d generations=%d; live provider tokens/latency unmeasured", len(baseline), len(producer), len(producer)-len(baseline), len(delivered), implementerHead.PagingGeneration)
+}
+
+func publishDevelopmentReviewSource(t *testing.T, rt *bridgeRuntime) studio.ProjectSourceReceipt {
+	t.Helper()
+	body := []byte(developmentReviewSource)
+	receipt, err := rt.agents.store.ProjectSource(t.Context(), studio.ProjectSourceCommand{
+		Project: "project", Command: "u5-review-source", Kind: "document", Lineage: "u5-review-source", Title: "write source.txt reviewer evidence",
+		Revision: sha256.Sum256(body), Projection: body, ProjectReadable: true, Available: true,
+	})
+	if err != nil || receipt.Source == "" || receipt.State != "available" {
+		t.Fatal("Project-readable Reviewer source was not published", receipt, err)
+	}
+	return receipt
 }
 
 func developmentPagingHead(t *testing.T, rt *bridgeRuntime, implementer studio.RunManifest) studio.ContextView {
@@ -67,7 +84,7 @@ func assertDevelopmentReviewerHandoff(t *testing.T, manifest studio.RunManifest,
 	return handoff
 }
 
-func assertDevelopmentHandoffReads(t *testing.T, rt *bridgeRuntime, implementer, reviewer studio.AgentRunID, finalizer string) {
+func assertDevelopmentHandoffReads(t *testing.T, rt *bridgeRuntime, implementer, reviewer studio.AgentRunID, finalizer string, projectSource studio.ProjectSourceReceipt) {
 	t.Helper()
 	var writes, finalizations int
 	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=?`, implementer).Scan(&writes); err != nil || writes != 5 {
@@ -76,26 +93,44 @@ func assertDevelopmentHandoffReads(t *testing.T, rt *bridgeRuntime, implementer,
 	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='completed'`, finalizer).Scan(&finalizations); err != nil || finalizations != 1 {
 		t.Fatal("committed Implementer head was not finalized exactly once", finalizations, err)
 	}
-	rows, err := rt.database.Query(`SELECT call_id,source FROM studio_tool_calls WHERE run_id=? ORDER BY call_id`, reviewer)
+	reads, candidateRead, sourceRead := developmentReviewerReads(t, rt, reviewer, projectSource)
+	expectedSource := []byte(developmentReviewSource)[:32]
+	var opened int
+	if err := rt.database.QueryRow(`SELECT count(*) FROM studio_retrieval_observations WHERE run_id=? AND source=? AND event_kind='opened' AND range_start=0 AND range_end=?`, reviewer, projectSource.Source, len(expectedSource)).Scan(&opened); err != nil || reads != 2 || !candidateRead || !sourceRead || opened != 1 {
+		t.Fatal("Reviewer did not independently read the exact candidate and authorized Project source", reads, candidateRead, sourceRead, opened, err)
+	}
+}
+
+func developmentReviewerReads(t *testing.T, rt *bridgeRuntime, reviewer studio.AgentRunID, projectSource studio.ProjectSourceReceipt) (int, bool, bool) {
+	t.Helper()
+	expectedSource := []byte(developmentReviewSource)[:32]
+	rows, err := rt.database.Query(`SELECT receipt,source FROM studio_tool_calls WHERE run_id=? ORDER BY call_id`, reviewer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	seen := map[string][]byte{}
+	reads := 0
+	var candidateRead, sourceRead bool
 	for rows.Next() {
-		var id string
-		var source []byte
-		if err = rows.Scan(&id, &source); err != nil {
+		var raw, source []byte
+		if err = rows.Scan(&raw, &source); err != nil {
 			t.Fatal(err)
 		}
-		seen[id] = source
-	}
-	var candidateRead, sourceRead bool
-	for _, source := range seen {
+		reads++
 		candidateRead = candidateRead || bytes.Contains(source, []byte("paging segment 5"))
-		sourceRead = sourceRead || bytes.Contains(source, []byte("Reviewer historical source required"))
+		sourceRead = sourceRead || validDevelopmentProjectSourceRead(raw, source, projectSource.Source, expectedSource)
 	}
-	if err = rows.Err(); err != nil || len(seen) != 2 || !candidateRead || !sourceRead {
-		t.Fatal("Reviewer did not independently read the exact candidate and task source", len(seen), candidateRead, sourceRead, err)
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
 	}
+	return reads, candidateRead, sourceRead
+}
+
+func validDevelopmentProjectSourceRead(raw, source []byte, handle string, expected []byte) bool {
+	var opened studio.ProjectSourceRead
+	if json.Unmarshal(source, &opened) != nil || opened.Source != handle || opened.Start != 0 || opened.End != len(expected) || opened.Content != string(expected) || opened.DeliveredDigest != sha256.Sum256(expected) {
+		return false
+	}
+	var result studio.ToolResult
+	return json.Unmarshal(raw, &result) == nil && result.Status == studio.ToolSucceeded && result.Size == len(source) && bytes.Equal(result.Output, source) && result.Digest == sha256.Sum256(source)
 }

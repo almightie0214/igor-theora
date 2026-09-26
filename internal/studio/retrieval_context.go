@@ -102,12 +102,17 @@ func (s *Store) composeRetrievalPackObserved(ctx context.Context, lane LaneRef, 
 			continue
 		}
 		measured, measureErr := measureCodexCapacity(candidate, wire, model)
-		if measureErr != nil || measured.EstimatedInputTokens-base.EstimatedInputTokens > maxInvocationRetrievalTokens {
+		if measureErr != nil || measured.EstimatedInputTokens-base.EstimatedInputTokens > maxInvocationRetrievalTokens || retrievalReachesPagingHighWater(model, measured) {
 			continue
 		}
 		request = candidate
 	}
 	return request, selections, nil
+}
+
+func retrievalReachesPagingHighWater(model CatalogModel, measured ContextObservation) bool {
+	policy, err := contextPagingPolicyFromObservation(model, measured)
+	return err == nil && measured.EstimatedInputTokens >= policy.HighWater
 }
 
 func (s *Store) retrievalCatalogModel(ctx context.Context, request InvocationRequest) (model CatalogModel, err error) {
@@ -200,7 +205,7 @@ func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string 
 }
 
 func protectedRetrievalAnchor(id string) bool {
-	return strings.HasPrefix(id, "protected-context-") || id == OwnerBriefingContentID || id == activeWorkContentID || id == contextTrailContentID
+	return strings.HasPrefix(id, "protected-context-") || id == OwnerBriefingContentID || id == contextTrailContentID || id == contextArchiveContentID
 }
 
 func stripInvocationRetrieval(request *InvocationRequest) {

@@ -116,7 +116,7 @@ func loadContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, 
 		return ContextArchiveManifest{}, err
 	}
 	head, err := loadContextView(ctx, tx, current.ID, headID)
-	if err != nil || !slices.ContainsFunc(head.Archives, func(bound ContextArchiveManifest) bool { return reflect.DeepEqual(bound, archive) }) {
+	if err != nil || !slices.Contains(head.Archives, archive) {
 		return ContextArchiveManifest{}, ErrConflict
 	}
 	return archive, nil

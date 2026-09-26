@@ -91,6 +91,12 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 	if err = protectActiveWork(input, head.ActiveWork); err != nil {
 		return err
 	}
+	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return err
+	}
+	replaceContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
+	replaceContextArchiveProjection(input, head.Archives)
 	p.view = head
 	return nil
 }
