@@ -50,12 +50,15 @@ func TestCodexCatalogRejectsMalformedEffort(t *testing.T) {
 // usage_parse.go; see docs/studio-catalog-observations.md for source revision.
 func TestCodexObservationWire(t *testing.T) {
 	o, r, now := catalogFixture()
-	catalog, err := decodeCodexCatalog([]byte(`{"models":[{"slug":"fixture-alias","supported_reasoning_levels":[{"effort":"medium"}],"service_tiers":[{"id":"priority"}]}]}`), o.Revision, o.Scope, now)
+	catalog, err := decodeCodexCatalog([]byte(`{"models":[{"slug":"fixture-alias","auto_compact_token_limit":96000,"supported_reasoning_levels":[{"effort":"medium"}],"service_tiers":[{"id":"priority"}]}]}`), o.Revision, o.Scope, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if catalog.Models[0].Snapshot != "" {
 		t.Fatal("invented immutable snapshot")
+	}
+	if context := catalog.Models[0].Context; context == nil || context.AutoCompact == nil || context.AutoCompactUnit != "tokens" || context.AutoCompactInclusion != contextPagingFinalEnvelope {
+		t.Fatal("auto-compact threshold lost its comparable measurement basis", context)
 	}
 	db, s := openJournal(t, filepath.Join(t.TempDir(), "wire.sqlite"))
 	defer db.Close()

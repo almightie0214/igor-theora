@@ -40,6 +40,8 @@ type CatalogContext struct {
 	MaxWindow             *int64 `json:",omitempty"`
 	EffectiveInputPercent *int64 `json:",omitempty"`
 	AutoCompact           *int64 `json:",omitempty"`
+	AutoCompactUnit       string `json:",omitempty"`
+	AutoCompactInclusion  string `json:",omitempty"`
 }
 type ObservationBinding struct {
 	Grant                 GrantBinding
@@ -118,7 +120,10 @@ func validCatalogContext(c CatalogContext) bool {
 			return false
 		}
 	}
-	return c.EffectiveInputPercent == nil || (*c.EffectiveInputPercent > 0 && *c.EffectiveInputPercent <= 100)
+	if c.EffectiveInputPercent != nil && (*c.EffectiveInputPercent <= 0 || *c.EffectiveInputPercent > 100) {
+		return false
+	}
+	return (c.AutoCompactUnit == "") == (c.AutoCompactInclusion == "")
 }
 
 // recordCatalog accepts only trusted adapter observations, never operator/model

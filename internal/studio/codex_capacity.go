@@ -27,8 +27,7 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 	if err != nil {
 		return o, err
 	}
-	framing := 256 + 32*(len(r.Content)+len(r.Tools)+1)
-	estimated := max((len(wire.Body)+2)/3, (utf8.RuneCount(wire.Body)+1)/2) + framing
+	estimated := estimateCodexInput(r, wire)
 	o.ContextTokens = int(window)
 	o.EstimatedInputTokens = estimated
 	o.ReserveTokens = int(window - usable)
@@ -41,6 +40,11 @@ func measureCodexCapacity(r InvocationRequest, wire CodexEncodedInvocation, mode
 		return o, ErrContextCapacity
 	}
 	return o, nil
+}
+
+func estimateCodexInput(r InvocationRequest, wire CodexEncodedInvocation) int {
+	framing := 256 + 32*(len(r.Content)+len(r.Tools)+1)
+	return max((len(wire.Body)+2)/3, (utf8.RuneCount(wire.Body)+1)/2) + framing
 }
 
 // Codex advertises a default window and a maximum permitted override. This

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 )
 
 var ErrContextUnchanged = errors.New("context resume requires a materially changed envelope")
@@ -36,11 +38,14 @@ type ContextView struct {
 	Effects                             []ToolEffect
 	Mappings                            []NativeCallMapping `json:",omitempty"`
 	messages                            []ContextMessage
-	Invocation                          *InvocationRequest    `json:",omitempty"`
-	CommonDigest                        *[32]byte             `json:",omitempty"`
-	Rejected                            *ContextRejection     `json:",omitempty"`
-	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
-	ActiveWork                          *ActiveWork           `json:",omitempty"`
+	Invocation                          *InvocationRequest       `json:",omitempty"`
+	CommonDigest                        *[32]byte                `json:",omitempty"`
+	Rejected                            *ContextRejection        `json:",omitempty"`
+	InvocationRef                       *ContextInvocationRef    `json:",omitempty"`
+	ActiveWork                          *ActiveWork              `json:",omitempty"`
+	PagingGeneration                    uint64                   `json:",omitzero"`
+	Archives                            []ContextArchiveManifest `json:",omitempty"`
+	PagingAttempt                       *ContextPagingAttempt    `json:",omitempty"`
 	retrievalSelections                 []RetrievalObservation
 }
 
@@ -144,12 +149,58 @@ func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
 	if err := checkContextLoopFence(ctx, tx, v.Run); err != nil {
 		return err
 	}
+	if err := validateContextPagingSuccessor(ctx, tx, v); err != nil {
+		return err
+	}
 	raw, err := contextViewStorage(ctx, tx, v)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_context_views(run_id,view_id,evidence) VALUES(?,?,?) ON CONFLICT(run_id,view_id) DO NOTHING`, v.Run, v.ID, raw)
 	return err
+}
+
+func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *ContextView) error {
+	if next.Previous == "" {
+		if next.PagingGeneration != 0 || len(next.Archives) != 0 {
+			return ErrConflict
+		}
+		return nil
+	}
+	previous, err := loadContextView(ctx, tx, next.Run, next.Previous)
+	if err != nil {
+		return err
+	}
+	if next.PagingGeneration == previous.PagingGeneration {
+		if !equalContextArchives(next.Archives, previous.Archives) {
+			return ErrConflict
+		}
+		return nil
+	}
+	return validateContextPagingAdvance(ctx, tx, previous, next)
+}
+
+func validateContextPagingAdvance(ctx context.Context, tx *sql.Tx, previous ContextView, next *ContextView) error {
+	if next.PagingGeneration != previous.PagingGeneration+1 || len(next.Archives) != len(previous.Archives)+1 || !equalContextArchives(next.Archives[:len(previous.Archives)], previous.Archives) {
+		return ErrConflict
+	}
+	archive := next.Archives[len(next.Archives)-1]
+	if archive.PredecessorView != previous.ID || archive.Generation != next.PagingGeneration || !validContextArchiveManifest(archive) {
+		return ErrConflict
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT manifest FROM studio_context_archives WHERE run_id=? AND source=?`, next.Run, archive.Source).Scan(&raw); err != nil {
+		return err
+	}
+	var stored ContextArchiveManifest
+	if json.Unmarshal(raw, &stored) != nil || !reflect.DeepEqual(stored, archive) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func equalContextArchives(a, b []ContextArchiveManifest) bool {
+	return slices.EqualFunc(a, b, func(a, b ContextArchiveManifest) bool { return reflect.DeepEqual(a, b) })
 }
 
 func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string) (v ContextView, err error) {

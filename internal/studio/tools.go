@@ -242,14 +242,8 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 	if err != nil {
 		return nil, err
 	}
-	if validProjectSourceHandle(c.Source) {
-		read, readErr := s.readProjectSource(ctx, m.Admission.Lane.Room.Project, c.Source, c.Offset, c.Limit)
-		if readErr != nil {
-			return nil, readErr
-		}
-		binding := InvocationRetrievalBinding{Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, Start: read.Start, End: read.End}
-		read.Observation = newRetrievalObservation(c.Run, c.Invocation, binding, retrievalOpened).Reference
-		return encodeProjectSourceRead(read)
+	if sharedContextSource(c.Source) {
+		return s.reopenSharedContextSource(ctx, m, c)
 	}
 	if m.Admission.Review != nil {
 		return nil, permissionDeniedError(errors.New("Reviewer historical source required"))
@@ -270,6 +264,26 @@ func (s *Store) toolSource(ctx context.Context, c ToolCall) (out []byte, err err
 		origin = c.Run
 	}
 	return s.reopenToolSource(ctx, m, origin, c.Source, c.Offset, c.Limit)
+}
+
+func sharedContextSource(source string) bool {
+	return validProjectSourceHandle(source) || strings.HasPrefix(source, contextArchivePrefix)
+}
+
+func (s *Store) reopenSharedContextSource(ctx context.Context, manifest RunManifest, call ToolCall) ([]byte, error) {
+	if validProjectSourceHandle(call.Source) {
+		read, readErr := s.readProjectSource(ctx, manifest.Admission.Lane.Room.Project, call.Source, call.Offset, call.Limit)
+		if readErr != nil {
+			return nil, readErr
+		}
+		binding := InvocationRetrievalBinding{Source: read.Source, Revision: read.Revision, ProjectionDigest: read.ProjectionDigest, Start: read.Start, End: read.End}
+		read.Observation = newRetrievalObservation(call.Run, call.Invocation, binding, retrievalOpened).Reference
+		return encodeProjectSourceRead(read)
+	}
+	if call.OriginRun != "" && call.OriginRun != call.Run {
+		return nil, ErrConflict
+	}
+	return s.reopenContextArchive(ctx, manifest, call.Source, call.Offset, call.Limit)
 }
 
 func (s *Store) authorizeTool(ctx context.Context, c ToolCall) (RunManifest, error) {

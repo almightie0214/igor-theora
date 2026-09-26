@@ -39,7 +39,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 		return ContextView{}, err
 	}
 	v := ContextView{Run: c.Run, ManifestDigest: m.Digest, Previous: c.Previous, Checkpoint: c.Checkpoint, RemainingWork: c.RemainingWork, Mappings: slices.Clone(c.Mappings)}
-	v.ActiveWork, err = s.inheritedActiveWork(ctx, c)
+	v.ActiveWork, v.PagingGeneration, v.Archives, err = s.inheritedContextState(ctx, c)
 	if err != nil {
 		return ContextView{}, err
 	}
@@ -91,15 +91,15 @@ func (s *Store) encodeInvocationContext(ctx context.Context, c InvocationContext
 	return request, wire, selections, err
 }
 
-func (s *Store) inheritedActiveWork(ctx context.Context, c InvocationContextCommand) (*ActiveWork, error) {
+func (s *Store) inheritedContextState(ctx context.Context, c InvocationContextCommand) (*ActiveWork, uint64, []ContextArchiveManifest, error) {
 	if c.Previous == "" {
-		return nil, nil
+		return nil, 0, nil, nil
 	}
 	previous, err := s.ContextView(ctx, c.Lane, c.Run, c.Previous)
 	if err != nil {
-		return nil, err
+		return nil, 0, nil, err
 	}
-	return previous.ActiveWork, nil
+	return previous.ActiveWork, previous.PagingGeneration, slices.Clone(previous.Archives), nil
 }
 
 func (s *Store) contextPrivateMaterial(ctx context.Context, c InvocationContextCommand, scope InvocationScope) ([]CodexPrivateMaterial, error) {
