@@ -123,10 +123,10 @@ func TestContextPagingPublishesArchiveAndExactReadAtomically(t *testing.T) {
 		t.Fatal("candidate", err)
 	}
 	published, err := store.publishContextPaging(t.Context(), candidate)
-	if err != nil || published.PagingGeneration != 1 || len(published.Archives) != 1 || published.Previous != head.ID {
+	if err != nil || published.PagingGeneration != 1 || published.ArchiveHead == "" || published.Previous != head.ID {
 		t.Fatalf("publish: %+v %v", published, err)
 	}
-	archive := published.Archives[0]
+	archive := *candidate.archive
 	assertContextArchiveRead(t, store, manifest, archive)
 	assertContextPagingReopen(t, db, path, manifest, published)
 }
@@ -196,7 +196,7 @@ func assertContextPagingReopen(t *testing.T, db *sql.DB, path string, manifest R
 	db.Close()
 	_, reopened := openJournal(t, path)
 	recovered, err := reopened.ContextHead(context.Background(), manifest.Admission.Lane, manifest.ID)
-	if err != nil || recovered.ID != published.ID || recovered.PagingGeneration != 1 || len(recovered.Archives) != 1 {
+	if err != nil || recovered.ID != published.ID || recovered.PagingGeneration != 1 || recovered.ArchiveHead != published.ArchiveHead {
 		t.Fatal("committed paging generation not recovered", recovered.ID, err)
 	}
 }
@@ -293,6 +293,17 @@ func TestContextPagingNoProgressIsStable(t *testing.T) {
 	assertRepeatedPagingNoProgress(t, store, manifest, first, policy)
 }
 
+func TestContextPagingInsufficientShrinkDoesNotPublishGeneration(t *testing.T) {
+	_, store := openJournal(t, filepath.Join(t.TempDir(), "insufficient-shrink.sqlite"))
+	manifest := admitSourceTools(t, store, "insufficient-shrink", []string{"source.read"})
+	head, policy := contextPagingHead(t, store, manifest)
+	head.Observation.EnvelopeBytes = 1
+	candidate, err := buildContextPagingCandidate(manifest.Admission.Lane, head, policy, nil)
+	if err != nil || candidate.archive != nil || candidate.next.PagingGeneration != head.PagingGeneration || candidate.next.PagingAttempt == nil || candidate.next.PagingAttempt.Status != "insufficient_shrink" {
+		t.Fatal("insufficient shrink did not produce a stable no-progress candidate", candidate.next, err)
+	}
+}
+
 func assertRepeatedPagingNoProgress(t *testing.T, store *Store, manifest RunManifest, first ContextView, policy ContextPagingPolicy) {
 	t.Helper()
 	views := 0
@@ -348,7 +359,7 @@ func TestContextPagingLowWaterMissAndRepeatedGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	second, err := store.publishContextPaging(t.Context(), secondCandidate)
-	if err != nil || second.PagingGeneration != 2 || len(second.Archives) != 2 || second.Reason != "low_water_target_unmet" {
+	if err != nil || second.PagingGeneration != 2 || second.ArchiveHead == first.ArchiveHead || second.Reason != "low_water_target_unmet" {
 		t.Fatalf("second generation: %+v %v", second, err)
 	}
 }

@@ -110,6 +110,17 @@ func assertActiveWorkResolveAndReopen(t *testing.T, s *Store, command CodexDispa
 	if activeWorkQuestion(activeWorkHead(t, s, command).ActiveWork.State.Questions, "proposal").Resolved {
 		t.Fatal("question did not reopen")
 	}
+	current := activeWorkHead(t, s, command)
+	cleanup := emptyActiveWorkUpdate(current.ActiveWork.Revision)
+	cleanup.RemainingWork = []ActiveWorkChange{{Operation: "revoke", ID: "review"}}
+	cleanup.Pins = []ActiveWorkChange{{Operation: "replace", ID: "dispatch", Value: "dispatch-2"}}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "cleanup", cleanup)); err != nil {
+		t.Fatal(err)
+	}
+	cleaned := activeWorkHead(t, s, command)
+	if len(cleaned.ActiveWork.State.RemainingWork) != 0 || len(cleaned.ActiveWork.State.Pins) != 1 || cleaned.ActiveWork.State.Pins[0].Value != "dispatch-2" || cleaned.ActiveWork.State.Pins[0].Revision != cleaned.ActiveWork.Revision {
+		t.Fatal("ordinary entry or pin delta did not apply", cleaned.ActiveWork.State)
+	}
 }
 
 func TestActiveWorkProjectionRejectsStaleWritersAtomically(t *testing.T) {
@@ -293,6 +304,14 @@ func TestActiveWorkProjectionValidatesAndPreservesRequiredSources(t *testing.T) 
 	after := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID})
 	if after.ID != preserved.ID || after.ActiveWork.Revision != preserved.ActiveWork.Revision {
 		t.Fatal("rejected source binding changed current state")
+	}
+	revoke := emptyActiveWorkUpdate(after.ActiveWork.Revision)
+	revoke.RequiredSources = []ActiveWorkSourceChange{{Operation: "revoke", ID: "evidence"}}
+	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, manifest.ID, invocation.ID, "revoke-source", revoke)); err != nil {
+		t.Fatal(err)
+	}
+	if got := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID}).ActiveWork.State.RequiredSources; len(got) != 0 {
+		t.Fatal("required source revoke did not apply", got)
 	}
 }
 

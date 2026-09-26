@@ -96,7 +96,6 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 		return err
 	}
 	replaceContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
-	replaceContextArchiveProjection(input, head.Archives)
 	p.view = head
 	return nil
 }

@@ -28,8 +28,9 @@ Flow가 고정한 검토 입력을 따른다. 구현자의 private 대화·자�
 
 Reviewer의 ActiveWork는 별도 revision chain이다. `context.update`를 사용할 때는 제공된 exact
 `expected_state_revision`과 decision/question delta, observed candidate state, target-specific
-verification, unverified, remaining work, pending input, pin과 required source를 구분한다. Implementer의
-H나 accepted state를 상속하거나 handoff 요약에서 복원하지 않는다.
+verification, unverified, remaining work, pending input과 pin을 구분한다. Implementer의
+H나 accepted state를 상속하거나 handoff 요약에서 복원하지 않는다. Reviewer의 same-Run raw Tool
+receipt는 required source로 승격하지 않으며, Project-readable 근거는 handoff/source binding으로 유지한다.
 
 Work Trail은 bounded non-authoritative projection이며 같은 제출의 claim·unverified·partial·omitted를
 함께 유지한다. exact candidate는 `workspace.read`, Project-readable evidence는 공통 `source.read`로

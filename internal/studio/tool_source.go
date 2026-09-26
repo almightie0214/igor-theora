@@ -103,27 +103,41 @@ func loadContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, 
 	if err := checkRun(ctx, tx, current.Admission.Lane, current.ID); err != nil {
 		return ContextArchiveManifest{}, err
 	}
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT manifest FROM studio_context_archives WHERE run_id=? AND source=?`, current.ID, source).Scan(&raw); err != nil {
-		return ContextArchiveManifest{}, err
-	}
-	var archive ContextArchiveManifest
-	if json.Unmarshal(raw, &archive) != nil || !validContextArchiveManifest(archive) || archive.Project != current.Admission.Lane.Room.Project || archive.Lane != current.Admission.Lane.ID || archive.Run != current.ID {
-		return ContextArchiveManifest{}, ErrConflict
-	}
 	var headID string
 	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, current.ID).Scan(&headID); err != nil {
 		return ContextArchiveManifest{}, err
 	}
 	head, err := loadContextView(ctx, tx, current.ID, headID)
-	if err != nil || !slices.Contains(head.Archives, archive) {
+	if err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	for cursor, remaining := head.ArchiveHead, head.PagingGeneration; cursor != "" && remaining > 0; remaining-- {
+		archive, err := loadContextArchiveManifestTx(ctx, tx, current.ID, cursor)
+		if err != nil || archive.Project != current.Admission.Lane.Room.Project || archive.Lane != current.Admission.Lane.ID || archive.Run != current.ID {
+			return ContextArchiveManifest{}, ErrConflict
+		}
+		if archive.Source == source {
+			return archive, nil
+		}
+		cursor = archive.PreviousSource
+	}
+	return ContextArchiveManifest{}, ErrConflict
+}
+
+func loadContextArchiveManifestTx(ctx context.Context, tx *sql.Tx, run AgentRunID, source string) (ContextArchiveManifest, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT manifest FROM studio_context_archives WHERE run_id=? AND source=?`, run, source).Scan(&raw); err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	var archive ContextArchiveManifest
+	if json.Unmarshal(raw, &archive) != nil || !validContextArchiveManifest(archive) || archive.Run != run || archive.Source != source {
 		return ContextArchiveManifest{}, ErrConflict
 	}
 	return archive, nil
 }
 
 func validContextArchiveManifest(archive ContextArchiveManifest) bool {
-	return validKey(archive.Source) && archive.Source == contextArchiveSource(archive) && validKey(archive.Project) && validKey(string(archive.Lane)) && archive.Run != "" && validKey(archive.PredecessorView) && archive.ItemStart >= 0 && archive.ItemEnd > archive.ItemStart && archive.Digest != ([32]byte{}) && archive.Bytes > 0 && archive.Generation > 0
+	return validKey(archive.Source) && archive.Source == contextArchiveSource(archive) && (archive.PreviousSource == "" || validKey(archive.PreviousSource)) && validKey(archive.Project) && validKey(string(archive.Lane)) && archive.Run != "" && validKey(archive.PredecessorView) && archive.ItemStart >= 0 && archive.ItemEnd > archive.ItemStart && archive.Digest != ([32]byte{}) && archive.Bytes > 0 && archive.Generation > 0
 }
 
 func (s *Store) authorizeContinuationProjection(ctx context.Context, current RunManifest, result InvocationToolResult) error {

@@ -36,6 +36,7 @@ type ContextPagingPolicy struct {
 
 type ContextArchiveManifest struct {
 	Source          string
+	PreviousSource  string `json:",omitempty"`
 	Project         string
 	Lane            LaneID
 	Run             AgentRunID
@@ -310,11 +311,10 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 	first, last := groups[0], groups[used-1]
 	manifest := ContextArchiveManifest{
 		Project: candidate.lane.Room.Project, Lane: candidate.lane.ID, Run: head.Run, PredecessorView: head.ID,
-		ItemStart: first.Start, ItemEnd: last.End, Digest: archiveDigest, Bytes: len(archiveRaw), Generation: head.PagingGeneration + 1,
+		PreviousSource: head.ArchiveHead, ItemStart: first.Start, ItemEnd: last.End, Digest: archiveDigest, Bytes: len(archiveRaw), Generation: head.PagingGeneration + 1,
 	}
 	manifest.Source = contextArchiveSource(manifest)
-	archives := append(slices.Clone(head.Archives), manifest)
-	replaceContextArchiveProjection(&request, archives)
+	appendContextArchiveProjection(&request, manifest)
 	mappings := retainedNativeMappings(request.Content, head.Mappings)
 	wire, err = EncodeCodexInvocation(request, mappings, nil)
 	if err != nil {
@@ -328,7 +328,7 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 	next.ID, next.Previous, next.Invocation = "", head.ID, &request
 	next.Mappings = mappings
 	next.PagingGeneration++
-	next.Archives = archives
+	next.ArchiveHead = manifest.Source
 	next.PagingAttempt = &ContextPagingAttempt{Identity: pagingAttemptIdentity(wire.WireDigest, policy, candidate), Policy: policy.Revision, Status: "published"}
 	next.EnvelopeDigest, next.CommonDigest = wire.WireDigest, &wire.CommonDigest
 	next.Observation.EnvelopeBytes, next.Observation.EstimatedInputTokens = len(wire.Body), estimate

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 )
 
 var ErrContextUnchanged = errors.New("context resume requires a materially changed envelope")
@@ -37,14 +36,14 @@ type ContextView struct {
 	Effects                             []ToolEffect
 	Mappings                            []NativeCallMapping `json:",omitempty"`
 	messages                            []ContextMessage
-	Invocation                          *InvocationRequest       `json:",omitempty"`
-	CommonDigest                        *[32]byte                `json:",omitempty"`
-	Rejected                            *ContextRejection        `json:",omitempty"`
-	InvocationRef                       *ContextInvocationRef    `json:",omitempty"`
-	ActiveWork                          *ActiveWork              `json:",omitempty"`
-	PagingGeneration                    uint64                   `json:",omitzero"`
-	Archives                            []ContextArchiveManifest `json:",omitempty"`
-	PagingAttempt                       *ContextPagingAttempt    `json:",omitempty"`
+	Invocation                          *InvocationRequest    `json:",omitempty"`
+	CommonDigest                        *[32]byte             `json:",omitempty"`
+	Rejected                            *ContextRejection     `json:",omitempty"`
+	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
+	ActiveWork                          *ActiveWork           `json:",omitempty"`
+	PagingGeneration                    uint64                `json:",omitzero"`
+	ArchiveHead                         string                `json:",omitempty"`
+	PagingAttempt                       *ContextPagingAttempt `json:",omitempty"`
 	retrievalSelections                 []RetrievalObservation
 }
 
@@ -161,7 +160,7 @@ func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
 
 func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *ContextView) error {
 	if next.Previous == "" {
-		if next.PagingGeneration != 0 || len(next.Archives) != 0 {
+		if next.PagingGeneration != 0 || next.ArchiveHead != "" {
 			return ErrConflict
 		}
 		return nil
@@ -171,7 +170,7 @@ func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *Conte
 		return err
 	}
 	if next.PagingGeneration == previous.PagingGeneration {
-		if !equalContextArchives(next.Archives, previous.Archives) {
+		if next.ArchiveHead != previous.ArchiveHead {
 			return ErrConflict
 		}
 		return nil
@@ -180,26 +179,17 @@ func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *Conte
 }
 
 func validateContextPagingAdvance(ctx context.Context, tx *sql.Tx, previous ContextView, next *ContextView) error {
-	if next.PagingGeneration != previous.PagingGeneration+1 || len(next.Archives) != len(previous.Archives)+1 || !equalContextArchives(next.Archives[:len(previous.Archives)], previous.Archives) {
+	if next.PagingGeneration != previous.PagingGeneration+1 || next.ArchiveHead == "" || next.ArchiveHead == previous.ArchiveHead {
 		return ErrConflict
 	}
-	archive := next.Archives[len(next.Archives)-1]
-	if archive.PredecessorView != previous.ID || archive.Generation != next.PagingGeneration || !validContextArchiveManifest(archive) {
-		return ErrConflict
-	}
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT manifest FROM studio_context_archives WHERE run_id=? AND source=?`, next.Run, archive.Source).Scan(&raw); err != nil {
+	archive, err := loadContextArchiveManifestTx(ctx, tx, next.Run, next.ArchiveHead)
+	if err != nil {
 		return err
 	}
-	var stored ContextArchiveManifest
-	if json.Unmarshal(raw, &stored) != nil || stored != archive {
+	if archive.PreviousSource != previous.ArchiveHead || archive.PredecessorView != previous.ID || archive.Generation != next.PagingGeneration || !validContextArchiveManifest(archive) {
 		return ErrConflict
 	}
 	return nil
-}
-
-func equalContextArchives(a, b []ContextArchiveManifest) bool {
-	return slices.Equal(a, b)
 }
 
 func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string) (v ContextView, err error) {

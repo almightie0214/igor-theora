@@ -58,8 +58,8 @@ func publishDevelopmentReviewSource(t *testing.T, rt *bridgeRuntime) studio.Proj
 func developmentPagingHead(t *testing.T, rt *bridgeRuntime, implementer studio.RunManifest) studio.ContextView {
 	t.Helper()
 	head, err := rt.agents.store.ContextHead(t.Context(), implementer.Admission.Lane, implementer.ID)
-	if err != nil || head.PagingGeneration < 2 || len(head.Archives) < 2 {
-		t.Fatal("Implementer did not cross high-water more than once", head.PagingGeneration, len(head.Archives), err)
+	if err != nil || head.PagingGeneration < 2 || head.ArchiveHead == "" {
+		t.Fatal("Implementer did not cross high-water more than once", head.PagingGeneration, head.ArchiveHead, err)
 	}
 	return head
 }
@@ -67,8 +67,8 @@ func developmentPagingHead(t *testing.T, rt *bridgeRuntime, implementer studio.R
 func assertDevelopmentReviewerIsolation(t *testing.T, rt *bridgeRuntime, reviewer studio.RunManifest) {
 	t.Helper()
 	head, err := rt.agents.store.ContextHead(t.Context(), reviewer.Admission.Lane, reviewer.ID)
-	if err != nil || head.PagingGeneration != 0 || len(head.Archives) != 0 {
-		t.Fatal("Reviewer inherited Implementer paged history", head.PagingGeneration, len(head.Archives), err)
+	if err != nil || head.PagingGeneration != 0 || head.ArchiveHead != "" {
+		t.Fatal("Reviewer inherited Implementer paged history", head.PagingGeneration, head.ArchiveHead, err)
 	}
 }
 

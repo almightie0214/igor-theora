@@ -25,25 +25,38 @@ type contextArchiveProjection struct {
 	Items   []contextArchiveLocator
 }
 
-func replaceContextArchiveProjection(request *InvocationRequest, archives []ContextArchiveManifest) {
+func appendContextArchiveProjection(request *InvocationRequest, archive ContextArchiveManifest) {
+	projection := decodeContextArchiveProjection(*request)
+	projection.Total = int(archive.Generation)
+	projection.Items = append(projection.Items, contextArchiveLocator{
+		Source: archive.Source, Bytes: archive.Bytes, Digest: archive.Digest,
+		Generation: archive.Generation, ItemStart: archive.ItemStart, ItemEnd: archive.ItemEnd,
+	})
+	if len(projection.Items) > maxContextArchiveProjection {
+		projection.Items = slices.Clone(projection.Items[len(projection.Items)-maxContextArchiveProjection:])
+	}
+	projection.Omitted = projection.Total - len(projection.Items)
 	stripContextArchiveProjection(request)
-	if len(archives) == 0 {
-		return
-	}
-	start := max(0, len(archives)-maxContextArchiveProjection)
-	projection := contextArchiveProjection{Total: len(archives), Omitted: start, Items: make([]contextArchiveLocator, 0, len(archives)-start)}
-	for _, archive := range archives[start:] {
-		projection.Items = append(projection.Items, contextArchiveLocator{
-			Source: archive.Source, Bytes: archive.Bytes, Digest: archive.Digest,
-			Generation: archive.Generation, ItemStart: archive.ItemStart, ItemEnd: archive.ItemEnd,
-		})
-	}
 	raw, err := json.Marshal(struct {
 		Archives contextArchiveProjection `json:"context_archives"`
 	}{projection})
 	if err == nil {
 		request.Content = append(request.Content, InvocationContent{ID: contextArchiveContentID, Kind: "text", Role: "user", Text: string(raw)})
 	}
+}
+
+func decodeContextArchiveProjection(request InvocationRequest) contextArchiveProjection {
+	item := archiveProjectionItem(request)
+	if item == nil {
+		return contextArchiveProjection{}
+	}
+	var envelope struct {
+		Archives contextArchiveProjection `json:"context_archives"`
+	}
+	if json.Unmarshal([]byte(item.Text), &envelope) != nil {
+		return contextArchiveProjection{}
+	}
+	return envelope.Archives
 }
 
 func stripContextArchiveProjection(request *InvocationRequest) {
