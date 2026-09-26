@@ -226,8 +226,18 @@ func (e *AgentExecutor) resumeLoop(ctx context.Context, c LoopCommand, http *Cod
 		return r, true, err
 	}
 	if view.Rejected != nil {
-		r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
-		return r, true, err
+		if err = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
+			return r, true, err
+		}
+		paged, pageErr := e.pageLatestContext(ctx, c)
+		if pageErr == nil && paged.State == "ready" {
+			view = paged
+		} else if pageErr == nil || errors.Is(pageErr, ErrUnavailable) {
+			r, err = e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
+			return r, true, err
+		} else {
+			return r, true, pageErr
+		}
 	}
 	r.ContextView = view.ID
 	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, recovering: true, mappings: slices.Clone(view.Mappings)}

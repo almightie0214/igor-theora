@@ -19,7 +19,42 @@ type DispatchEvidence struct {
 	RequestDigest [32]byte
 	Status        int
 	Context       ContextObservation
+	Binding       InvocationContextBinding
 	OAuth         *OAuthDispatchEvidence `json:",omitempty"`
+}
+
+type InvocationContextBinding struct {
+	View             string
+	StateRevision    string
+	PagingGeneration uint64 `json:",omitzero"`
+}
+
+func contextBinding(view ContextView) InvocationContextBinding {
+	return InvocationContextBinding{View: view.ID, StateRevision: activeWorkRevision(view.ActiveWork), PagingGeneration: view.PagingGeneration}
+}
+
+func (s *Store) validateInvocationContextBinding(ctx context.Context, lane LaneRef, run AgentRunID, binding InvocationContextBinding) error {
+	if !validKey(binding.View) || !validActiveWorkRevision(binding.StateRevision) {
+		return ErrConflict
+	}
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		return validateInvocationContextBindingTx(ctx, tx, lane, run, binding)
+	})
+}
+
+func validateInvocationContextBindingTx(ctx context.Context, tx *sql.Tx, lane LaneRef, run AgentRunID, binding InvocationContextBinding) error {
+	if err := checkRun(ctx, tx, lane, run); err != nil {
+		return err
+	}
+	var headID string
+	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, run).Scan(&headID); err != nil {
+		return err
+	}
+	head, err := loadContextView(ctx, tx, run, headID)
+	if err != nil || contextBinding(head) != binding {
+		return ErrConflict
+	}
+	return nil
 }
 
 // A missing response is unresolved until trusted provider evidence or a durable

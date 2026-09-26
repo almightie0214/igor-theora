@@ -116,10 +116,11 @@ func (s *Store) PageContext(ctx context.Context, lane LaneRef, run AgentRunID) (
 	if err != nil || head.Invocation == nil {
 		return ContextView{}, err
 	}
-	if len(head.Invocation.Private) != 0 {
-		return head, ErrUnavailable
-	}
-	wire, err := EncodeCodexInvocation(*head.Invocation, head.Mappings, nil)
+	request := cloneInvocationRequest(*head.Invocation)
+	request.Private = nil
+	head.Invocation = &request
+	head.Mappings = retainedNativeMappings(request.Content, head.Mappings)
+	wire, err := EncodeCodexInvocation(request, head.Mappings, nil)
 	if err != nil {
 		return ContextView{}, err
 	}
@@ -129,13 +130,13 @@ func (s *Store) PageContext(ctx context.Context, lane LaneRef, run AgentRunID) (
 		if err != nil || validateObservationBinding(ctx, tx, o.Binding) != nil {
 			return ErrUnavailable
 		}
-		model, err = matchCodexCatalog(o, *head.Invocation)
+		model, err = matchCodexCatalog(o, request)
 		return err
 	})
 	if err != nil {
 		return head, err
 	}
-	policy, err := contextPagingPolicy(*head.Invocation, wire, model)
+	policy, err := contextPagingPolicy(request, wire, model)
 	if err != nil {
 		return head, err
 	}

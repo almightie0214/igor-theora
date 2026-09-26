@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCodexCatalogRejectsMalformedEffort(t *testing.T) {
@@ -69,7 +70,15 @@ func TestCodexObservationWire(t *testing.T) {
 	if _, err = s.admitCatalog(context.Background(), r, now, []Capability{Text}); err != nil {
 		t.Fatal(err)
 	}
-	quota, err := decodeCodexQuota([]byte(`{"rate_limit":{"primary_window":{"used_percent":12.5,"limit_window_seconds":18000,"reset_at":1788699600},"secondary_window":{}}}`), "quota-wire", o.Scope, now)
+	assertCodexQuotaObservationWire(t, s, o.Scope, now)
+	if err := AdmitCodexProfile(CodexProtocol, nil); err == nil {
+		t.Fatal("observation activated production")
+	}
+}
+
+func assertCodexQuotaObservationWire(t *testing.T, s *Store, scope ObservationScope, now time.Time) {
+	t.Helper()
+	quota, err := decodeCodexQuota([]byte(`{"rate_limit":{"primary_window":{"used_percent":12.5,"limit_window_seconds":18000,"reset_at":1788699600},"secondary_window":{}}}`), "quota-wire", scope, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +89,8 @@ func TestCodexObservationWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{`{}`, `{"rate_limit":{"primary_window":{"used_percent":101}}}`, `{"rate_limit":{}} {}`} {
-		if _, err = decodeCodexQuota([]byte(raw), "bad", o.Scope, now); err == nil {
+		if _, err = decodeCodexQuota([]byte(raw), "bad", scope, now); err == nil {
 			t.Fatalf("invalid accepted: %s", raw)
 		}
-	}
-	if err := AdmitCodexProfile(CodexProtocol, nil); err == nil {
-		t.Fatal("observation activated production")
 	}
 }

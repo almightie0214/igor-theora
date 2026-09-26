@@ -66,6 +66,10 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 			return e
 		}
 		out.Dispatch, out.RequestDigest = b.Dispatch, wire.WireDigest
+		out.Binding, e = dispatchContextBindingTx(ctx, tx, c)
+		if e != nil {
+			return e
+		}
 		out.OAuth = &OAuthDispatchEvidence{Grant: binding, CommonDigest: wire.CommonDigest, WireDigest: wire.WireDigest, Request: r}
 		raw, e = json.Marshal(out)
 		if e != nil {
@@ -87,6 +91,17 @@ func (s *Store) beginOAuthDispatch(ctx context.Context, c CodexDispatchCommand, 
 		err = &codexContextPark{view: parked}
 	}
 	return
+}
+
+func dispatchContextBindingTx(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) (InvocationContextBinding, error) {
+	if c.Request.OutputContract == "token_assessment" {
+		return InvocationContextBinding{}, nil
+	}
+	view, err := loadContextView(ctx, tx, c.Run, c.ContextView)
+	if err != nil {
+		return InvocationContextBinding{}, err
+	}
+	return contextBinding(view), nil
 }
 
 // Admission is checked inside the same transaction as durable intent creation.

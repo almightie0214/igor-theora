@@ -67,7 +67,7 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 		return ImplementationSubmission{}, err
 	}
 	out.Generation = sha256.Sum256(raw)
-	return s.persistImplementationSubmission(ctx, out, candidates, uses)
+	return s.persistImplementationSubmission(ctx, m.Admission.Lane, terminal.ContextBinding, out, candidates, uses)
 }
 
 func (s *Store) ReplayImplementationSubmission(ctx context.Context, m RunManifest, w WorktreeReceipt) (ImplementationSubmission, LoopResult, bool, error) {
@@ -163,6 +163,11 @@ func (s *Store) validateImplementationSubmissionSource(ctx context.Context, m Ru
 	if err != nil || !validSubmissionTerminal(terminal, result, m.Digest) {
 		return nil, LoopResult{}, ErrConflict
 	}
+	if terminal.ContextBinding != (InvocationContextBinding{}) {
+		if err = s.validateInvocationContextBinding(ctx, m.Admission.Lane, m.ID, terminal.ContextBinding); err != nil {
+			return nil, LoopResult{}, err
+		}
+	}
 	if !validImplementationContract(terminal.Output) {
 		return nil, LoopResult{}, errors.New("model submission cannot issue an implementation reference")
 	}
@@ -190,7 +195,7 @@ func validSubmissionManifest(stored, expected RunManifest, result LoopResult) bo
 }
 
 func validSubmissionTerminal(terminal, result LoopResult, manifest [32]byte) bool {
-	return terminal.Output != nil && terminal.OutputDigest == result.OutputDigest && terminal.ManifestDigest == manifest
+	return terminal.Output != nil && terminal.OutputDigest == result.OutputDigest && terminal.ManifestDigest == manifest && terminal.ContextBinding == result.ContextBinding
 }
 
 func validImplementationContract(output *LoopOutput) bool {
@@ -201,12 +206,17 @@ func validSubmissionWorkspace(m RunManifest, w WorktreeReceipt, q *NodeRunReques
 	return m.Admission.Execution.Workspace == w.Path && w.Origin.Project == q.Project && w.Origin.Goal == q.Goal && w.Origin.Task == q.Task && w.Owner != ""
 }
 
-func (s *Store) persistImplementationSubmission(ctx context.Context, submission ImplementationSubmission, candidates []LearningCandidateReceipt, uses []LearningUseReceipt) (ImplementationSubmission, error) {
+func (s *Store) persistImplementationSubmission(ctx context.Context, lane LaneRef, binding InvocationContextBinding, submission ImplementationSubmission, candidates []LearningCandidateReceipt, uses []LearningUseReceipt) (ImplementationSubmission, error) {
 	raw, err := json.Marshal(submission)
 	if err != nil {
 		return ImplementationSubmission{}, err
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		if binding != (InvocationContextBinding{}) {
+			if err := validateInvocationContextBindingTx(ctx, tx, lane, submission.AgentRun, binding); err != nil {
+				return err
+			}
+		}
 		var old []byte
 		err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_implementation_submissions WHERE source_agent_run=?`, submission.AgentRun).Scan(&old)
 		if err == nil {

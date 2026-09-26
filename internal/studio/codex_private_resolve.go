@@ -141,7 +141,7 @@ func (s *Store) privateReplaySource(ctx context.Context, c CodexDispatchCommand,
 	if skip, err := s.confirmedNonDialogue(ctx, c, dispatch); skip || err != nil {
 		return nil, err
 	}
-	common, result, err := s.invocationTurnEvidence(ctx, c.Lane, c.Run, dispatch)
+	_, common, result, err := s.invocationTurnEvidence(ctx, c.Lane, c.Run, dispatch)
 	if err != nil {
 		return nil, err
 	}

@@ -138,7 +138,7 @@ func (e *AgentExecutor) advanceInvocationInput(ctx context.Context, c LoopComman
 	input.Content = append(input.Content, turn.Content...)
 	input.Private = append(input.Private, turn.Private...)
 	if turn.Output != nil {
-		r.Output, r.Outcome = turn.Output, "completed"
+		r.Output, r.Outcome, r.ContextBinding = turn.Output, "completed", turn.Binding
 		return e.checkSubmittedTokens(ctx, c, input, r)
 	}
 	if r.Progress.Guidance != "" {

@@ -113,11 +113,17 @@ func TestCodexPrivatePolicyActorToolToFinal(t *testing.T) {
 
 func TestCodexPrivateReplayAfterContextUpdate(t *testing.T) {
 	s, c, port := configuredProductionRoute(t, false, func(*AdmissionCommand, *admittedRoute) {})
+	update := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	update.Decisions = []ActiveWorkChange{{Operation: "add", ID: "replay", Value: "retain exact replay"}}
+	updateRaw, err := json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if calls == 1 {
-			fmt.Fprint(w, nativeCallStream("context_update", "update-context", `{"decisions":["retain exact replay"],"open_questions":[],"next_judgment":"continue","required_sources":[]}`))
+			fmt.Fprint(w, nativeCallStream("context_update", "update-context", string(updateRaw)))
 			return
 		}
 		raw, err := io.ReadAll(r.Body)

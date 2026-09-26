@@ -156,37 +156,7 @@ func TestActiveWorkProjectionRejectsMalformedDeltaWithoutChangingHead(t *testing
 		t.Fatal(err)
 	}
 	before := activeWorkHead(t, s, command)
-	tests := []struct {
-		name   string
-		update ActiveWorkUpdate
-	}{
-		{"malformed revision", func() ActiveWorkUpdate {
-			u := emptyActiveWorkUpdate("bad")
-			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}}
-			return u
-		}()},
-		{"unknown operation", func() ActiveWorkUpdate {
-			u := emptyActiveWorkUpdate(before.ActiveWork.Revision)
-			u.Decisions = []ActiveWorkChange{{Operation: "merge", ID: "x", Value: "x"}}
-			return u
-		}()},
-		{"duplicate ID", func() ActiveWorkUpdate {
-			u := emptyActiveWorkUpdate(before.ActiveWork.Revision)
-			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}, {Operation: "add", ID: "x", Value: "again"}}
-			return u
-		}()},
-		{"oversized text", func() ActiveWorkUpdate {
-			u := emptyActiveWorkUpdate(before.ActiveWork.Revision)
-			u.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "x", Value: strings.Repeat("한", maxActiveWorkText+1)}}
-			return u
-		}()},
-		{"invalid source", func() ActiveWorkUpdate {
-			u := emptyActiveWorkUpdate(before.ActiveWork.Revision)
-			u.RequiredSources = []ActiveWorkSourceChange{{Operation: "add", ID: "source", Value: &ActiveWorkSource{Call: "missing"}}}
-			return u
-		}()},
-	}
-	for _, test := range tests {
+	for _, test := range malformedActiveWorkUpdates(before.ActiveWork.Revision) {
 		t.Run(test.name, func(t *testing.T) {
 			call := ToolCall{Run: command.Run, Invocation: command.Request.ID, ID: "reject-" + strings.ReplaceAll(test.name, " ", "-"), Tool: "context.update", ActiveWork: test.update}
 			if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, call); err == nil {
@@ -198,6 +168,48 @@ func TestActiveWorkProjectionRejectsMalformedDeltaWithoutChangingHead(t *testing
 			}
 		})
 	}
+	assertStaleActiveWorkResponseRejected(t, s, command, before)
+	assertLegacyActiveWorkContractRemoved(t, command)
+}
+
+func malformedActiveWorkUpdates(revision string) []struct {
+	name   string
+	update ActiveWorkUpdate
+} {
+	return []struct {
+		name   string
+		update ActiveWorkUpdate
+	}{
+		{"malformed revision", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate("bad")
+			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}}
+			return u
+		}()},
+		{"unknown operation", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.Decisions = []ActiveWorkChange{{Operation: "merge", ID: "x", Value: "x"}}
+			return u
+		}()},
+		{"duplicate ID", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}, {Operation: "add", ID: "x", Value: "again"}}
+			return u
+		}()},
+		{"oversized text", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "x", Value: strings.Repeat("한", maxActiveWorkText+1)}}
+			return u
+		}()},
+		{"invalid source", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.RequiredSources = []ActiveWorkSourceChange{{Operation: "add", ID: "source", Value: &ActiveWorkSource{Call: "missing"}}}
+			return u
+		}()},
+	}
+}
+
+func assertStaleActiveWorkResponseRejected(t *testing.T, s *Store, command CodexDispatchCommand, before ContextView) {
+	t.Helper()
 	stale := emptyActiveWorkUpdate(before.ActiveWork.Revision)
 	stale.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "old-response", Value: "must stay evidence only"}}
 	staleCall := ToolCall{Run: command.Run, Invocation: "older-invocation", ID: "older-response", Tool: "context.update", ActiveWork: stale}
@@ -211,6 +223,10 @@ func TestActiveWorkProjectionRejectsMalformedDeltaWithoutChangingHead(t *testing
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&effects); err != nil || updates != 1 || effects != 0 {
 		t.Fatal("rejected updates created durable state or Tool effects", updates, effects, err)
 	}
+}
+
+func assertLegacyActiveWorkContractRemoved(t *testing.T, command CodexDispatchCommand) {
+	t.Helper()
 	legacy := []byte(`{"decisions":["legacy"],"open_questions":[],"next_judgment":"","required_sources":[]}`)
 	if planned := decodePlannedCall(InvocationToolCall{ID: "legacy", Invocation: command.Request.ID, Name: "context.update", Arguments: legacy}); planned.Err == nil {
 		t.Fatal("legacy whole-list contract remains executable")

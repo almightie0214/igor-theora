@@ -317,6 +317,7 @@ func completeContextPagingCandidate(candidate contextPagingCandidate, head Conte
 	next.Observation.EnvelopeBytes, next.Observation.EstimatedInputTokens = len(wire.Body), estimate
 	next.Observation.StablePrefixDigest, next.Observation.CacheBindingDigest = wire.StablePrefixDigest, wire.CacheBindingDigest
 	next.State, next.Reason, next.Resumable, next.RequiredChanges = "ready", "", true, nil
+	next.Rejected, next.PreparationReasons = nil, nil
 	if estimate > policy.LowWater {
 		next.Reason = "low_water_target_unmet"
 	}

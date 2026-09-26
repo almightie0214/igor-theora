@@ -88,5 +88,13 @@ func admitCodexCapacity(ctx context.Context, tx *sql.Tx, r InvocationRequest, wi
 	if err != nil {
 		return ContextObservation{}, err
 	}
-	return measureCodexCapacity(r, wire, model)
+	measured, err := measureCodexCapacity(r, wire, model)
+	if err != nil {
+		return measured, err
+	}
+	policy, policyErr := contextPagingPolicy(r, wire, model)
+	if policyErr == nil && measured.EstimatedInputTokens >= policy.HighWater {
+		return measured, ErrContextCapacity
+	}
+	return measured, nil
 }

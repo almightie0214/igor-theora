@@ -56,6 +56,9 @@ func replaceContextTrail(request *InvocationRequest, work *ActiveWork, handoff *
 
 func newContextTrail(work *ActiveWork, handoff *ReviewerHandoff) (contextTrailProjection, bool) {
 	if work == nil {
+		if !validReviewerHandoff(handoff) {
+			return contextTrailProjection{}, false
+		}
 		initial := newInitialActiveWork()
 		work = &initial
 	}
