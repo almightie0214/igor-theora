@@ -23,7 +23,7 @@ var workStopSchema = []submissionField{
 var missingPrerequisiteSchema = []submissionField{{"Reason", "non-empty string"}, {"Resume", "non-empty string"}}
 
 func validateWorkStop(o *LoopOutput, contract string) error {
-	if o.Verdict != "" || o.Findings != nil || o.Reference != "" || len(o.Dispositions) != 0 || len(o.Submission) != 0 {
+	if o.Verdict != "" || o.Findings != nil || o.Reference != "" || len(o.Dispositions) != 0 || len(o.Submission) != 0 || len(o.Claims) != 0 || len(o.Unverified) != 0 {
 		return invalidSubmission("$", "summary and stop only", "a stop cannot also claim a successful Role result")
 	}
 	stop := o.Stop

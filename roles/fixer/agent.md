@@ -64,6 +64,11 @@ resume_condition, next_action을 모두 담는다. 이는 revised_artifact 성�
 성공 예시는 `{"contract":"revised_artifact","summary":"실제 수정과 검증 결과"}`이며,
 Review assignment에서 Verification=required이면 여기에 dispositions를 추가한다.
 
+다음 Reviewer에게 중요한 소수의 주장과 알려진 미검증 범위가 있으면 같은 제출에 `claims`와
+`unverified`를 선택적으로 추가한다. claim의 `evidence_refs`에는 실제 owner가 이미 발급한
+reference만 사용하고, 조건·예외를 떼어 주장을 강하게 만들지 않는다. 별도 handoff 보고서나
+추가 모델 호출은 만들지 않는다.
+
 새롭고 재사용 가능한 조건부 교훈이 있을 때만 `learning_candidates`를 0–3개 선택적으로
 추가한다. 각 후보는 `lesson`, `when`, `action`, `limits`, 실제 owner가 제공한
 `evidence_refs`, `counterevidence_refs`를 포함한다. 사용한 owner reference는

@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -79,15 +78,14 @@ var learningCandidateSchema = []submissionField{
 	{"counterevidence_refs", "array of owner-issued source references"},
 }
 
-func detachLearningSidecars(canonical []byte, contract string) ([]byte, []LearningCandidate, []string, []LearningReviewDecision, []LearningSidecarDiagnostic, error) {
+func detachLearningSidecars(canonical []byte, contract string, responseDigest [32]byte) ([]byte, []LearningCandidate, []string, []LearningReviewDecision, []LearningSidecarDiagnostic, error) {
 	if contract != "implementation_result" && contract != "revised_artifact" && contract != "findings_and_verdict" {
 		return canonical, nil, nil, nil, nil, nil
 	}
-	_, fields, err := decodeCanonicalSubmissionFields(canonical, "$", false, roleSubmissionSchema)
-	if err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(canonical, &fields); err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	responseDigest := sha256.Sum256(canonical)
 	var candidates []LearningCandidate
 	var useRefs []string
 	var decisions []LearningReviewDecision

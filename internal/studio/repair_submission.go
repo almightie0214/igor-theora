@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -13,11 +14,16 @@ import (
 func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 	var output LoopOutput
 	if contract != "repair_proposal" {
-		canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema)
+		canonical, _, err := decodeSubmissionFields(raw, "$", false)
 		if err != nil {
 			return nil, err
 		}
-		core, candidates, useRefs, decisions, diagnostics, err := detachLearningSidecars(canonical, contract)
+		responseDigest := sha256.Sum256(canonical)
+		core, claims, unverified, handoffDiagnostics, err := detachSemanticHandoff(canonical, contract)
+		if err != nil {
+			return nil, err
+		}
+		core, candidates, useRefs, decisions, diagnostics, err := detachLearningSidecars(core, contract, responseDigest)
 		if err != nil {
 			return nil, err
 		}
@@ -29,6 +35,7 @@ func decodeRoleSubmission(raw []byte, contract string) (*LoopOutput, error) {
 			return nil, err
 		}
 		output.LearningCandidates, output.LearningUseRefs, output.LearningDecisions, output.LearningDiagnostics = candidates, useRefs, decisions, diagnostics
+		output.Claims, output.Unverified, output.HandoffDiagnostics = claims, unverified, handoffDiagnostics
 		return &output, nil
 	}
 	canonical, _, err := decodeSubmissionFields(raw, "$", false, roleSubmissionSchema, repairProposalSchema, investigationEnvelopeSchema)

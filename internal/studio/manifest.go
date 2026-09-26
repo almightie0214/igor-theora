@@ -78,6 +78,7 @@ type AdmissionCommand struct {
 	Execution   ExecutionScope
 	ContextView string
 	Budget      BudgetSnapshot
+	current     func(context.Context, *sql.Tx) error
 }
 type AdmissionSnapshot struct {
 	Fix         *FixAdmission   `json:",omitempty"`
@@ -165,6 +166,11 @@ func (s *Store) Admit(ctx context.Context, c AdmissionCommand) (out RunManifest,
 		replayed, e := replayAdmission(ctx, tx, a, &out)
 		if e != nil || replayed {
 			return e
+		}
+		if c.current != nil {
+			if e = c.current(ctx, tx); e != nil {
+				return e
+			}
 		}
 		a.Approval = approval
 		data, e := json.Marshal(a)

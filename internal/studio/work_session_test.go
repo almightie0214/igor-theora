@@ -97,6 +97,10 @@ func TestReviewerContinuationKeepsIndependentReviewSession(t *testing.T) {
 	if next.Admission.Lane != old.Admission.Lane || next.Admission.Budget.PreviousRun != old.ID || !reflect.DeepEqual(next.Admission.Review, old.Admission.Review) {
 		t.Fatal("lost independent reviewer session")
 	}
+	replay, err := s.AdmitReviewer(ctx, c)
+	if err != nil || !reflect.DeepEqual(next, replay) {
+		t.Fatal("continued Reviewer admission did not replay exactly", replay, err)
+	}
 	c.Request.RunID = "changed-packet"
 	c.Acceptance = "changed acceptance"
 	if _, err = s.AdmitReviewer(ctx, c); err == nil {

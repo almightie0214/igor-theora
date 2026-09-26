@@ -27,6 +27,9 @@ type ImplementationSubmission struct {
 	LearningUseCount                   uint8                                             `json:",omitzero"`
 	LearningDiagnostics                [MaxLearningDiagnostics]LearningSidecarDiagnostic `json:",omitzero"`
 	LearningDiagnosticCount            uint8                                             `json:",omitzero"`
+	Handoff                            HandoffBinding
+	HandoffDiagnostics                 [MaxHandoffDiagnostics]HandoffDiagnostic `json:",omitzero"`
+	HandoffDiagnosticCount             uint8                                    `json:",omitzero"`
 	Generation                         [32]byte
 }
 
@@ -53,6 +56,12 @@ func (s *Store) SealImplementationSubmission(ctx context.Context, m RunManifest,
 		return ImplementationSubmission{}, err
 	}
 	setLearningSubmissionBindings(&out, candidates, uses, diagnostics)
+	handoff, handoffDiagnostics, err := s.sealSemanticHandoff(ctx, m, terminal)
+	if err != nil {
+		return ImplementationSubmission{}, err
+	}
+	out.Handoff = handoff
+	out.HandoffDiagnosticCount = uint8(copy(out.HandoffDiagnostics[:], handoffDiagnostics))
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return ImplementationSubmission{}, err
@@ -128,7 +137,7 @@ func (s *Store) readImplementationSubmissionResult(ctx context.Context, value st
 }
 
 func (s *Store) validateImplementationSubmissionReceipt(ctx context.Context, m RunManifest, submission ImplementationSubmission) (LoopResult, error) {
-	if !validImplementationSubmissionGeneration(submission) || !implementationSubmissionManifestMatches(m, submission) {
+	if !validImplementationSubmissionGeneration(submission) || !implementationSubmissionManifestMatches(m, submission) || !validHandoffBinding(submission.Summary, submission.SubmissionDigest, submission.Handoff) || submission.HandoffDiagnosticCount > MaxHandoffDiagnostics {
 		return LoopResult{}, ErrConflict
 	}
 	if err := s.validateStoredLearningReceipts(ctx, submission); err != nil {

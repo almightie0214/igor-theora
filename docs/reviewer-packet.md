@@ -12,9 +12,25 @@
 - 고정 H, M commit/tree, H 대비 M의 literal Git diff
 - M tree에서 읽은 필요한 regular Git blob
 - exact candidate에 연결된 gate reference, canonical checker stdout·stderr·exit, policy revision과 soft warning
+- 원 Implementation 제출의 `summary`와 선택적 `claims[]`/`unverified[]`, source Agent/NodeRun,
+  submission digest, 실제 source/revision/range와 현재 candidate binding을 가진 bounded Handoff
 - Reviewer Role Contract와 실제 execution guarantee
 
 Gate의 불완전 실행·operational failure·변조·다른 candidate/tree binding은 거부한다. Hard violation은 그대로 Review evidence에 남기며 pass나 Task 성공으로 변환하지 않는다. Packet이 manifest 저장 한도를 넘으면 잘라서 성공시키지 않고 실패한다.
+
+Handoff는 별도 보고서나 새 lifecycle이 아니다. Studio가 이미 봉인한 ImplementationSubmission에서
+읽고 `ImplementationArtifact.Provenance.SourceAgentRun`과 candidate의 head/commit/tree에 다시
+결속한다. 모델이 낸 evidence reference는 source Run의 owner receipt로 확인한다. Project-readable
+source는 exact source/revision/range/digest로 연결하고, 실행·검사 receipt처럼 직접 열 수 없는 기존
+owner evidence는 reference·kind·digest만 전달해 reference 존재를 claim 입증으로 승격하지 않는다.
+
+Reviewer admission 때 철회·교체된 source를 다시 검사해 해당 claim 묶음을 제외하고 `partial`,
+`omitted_claims`와 같은 제출의 `unverified`를 보존한다. 이 검사는 새 manifest 저장 transaction에서
+한 번 더 수행해 read와 admission 사이의 권한 변경을 거부한다. `source.read`가 없는 Reviewer에게만
+검증한 bounded source 본문을 packet에 직접 넣고, Tool이 있으면 locator를 재사용한다. 이미 봉인한
+같은 admission의 replay는 mutable source를 다시 열지 않고 원 manifest bytes를 반환한다. 전달
+projection digest와 실제 delivered digest는 구분한다. Handoff 부재나 빈 claims는 정상이며 기존
+summary와 exact candidate 검토를 막지 않는다.
 
 `Request`의 graph body, input payload, checkpoint, remaining work를 복사하지 않는다. Run identity별 별도 Room/Lane을 만들어 Implementer/resolver Room의 private/shared journal을 모두 제외한다. 같은 Run의 동일 재전송은 기존 manifest를 반환하며, 명세·후보·gate·권한 변경은 충돌이다. 중간 중단은 빈 Room/Lane을 남길 수 있지만 부분 packet을 dispatchable Run으로 만들지 않는다. `Manifest(ctx, lane, run)`은 저장한 exact packet을 재열람한다.
 
