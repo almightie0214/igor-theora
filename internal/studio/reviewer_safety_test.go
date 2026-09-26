@@ -102,7 +102,7 @@ func TestReviewerCrewRejectsWriteGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = reviewerCrew(captured); err == nil {
+	if _, _, err = reviewerCrew(captured); err == nil {
 		t.Fatal("overbroad reviewer grant accepted")
 	}
 }

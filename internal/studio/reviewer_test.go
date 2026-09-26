@@ -91,6 +91,21 @@ func TestReviewerPacketIsolationAndReplay(t *testing.T) {
 	}
 }
 
+func TestReviewerExactReplayDoesNotReopenExternalPacketSources(t *testing.T) {
+	s, c := reviewerFixture(t)
+	first, err := s.AdmitReviewer(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(c.Gate.Path); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := s.AdmitReviewer(t.Context(), c)
+	if err != nil || !reflect.DeepEqual(first, replay) {
+		t.Fatal("exact replay rebuilt mutable packet sources", replay, err)
+	}
+}
+
 func assertReadableReviewerContext(t *testing.T, view ContextView, packet *ReviewerPacket) {
 	t.Helper()
 	var projected struct {

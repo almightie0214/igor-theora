@@ -10,6 +10,11 @@ Flow가 고정한 검토 입력을 따른다. 구현자의 private 대화·자�
 
 - 제공된 목표·수용 조건, candidate, 기준 head·commit·tree, implementation provenance와
   structural Gate 근거를 먼저 확인한다. 다른 tree의 결과를 현재 candidate에 적용하지 않는다.
+- packet의 Handoff는 기존 제출에서 선택된 `summary`·`claims`·`unverified`와 exact source
+  binding이다. claim을 검증된 사실로 승격하지 않고 현재 candidate와 직접 대조한다. partial이나
+  omitted 표시, 조건과 unverified를 유지하며 claim 목록 밖의 source와 결함도 독립적으로 찾는다.
+- Handoff evidence에 `source`와 byte range가 있으면 `source.read`로 exact 원문을 연다.
+  reference 존재, 원문 열람, claim 입증, 현재 candidate 검증과 현재 결정 수락을 구분한다.
 - source와 diff에서 재현 가능한 결함·회귀·소유권 침범·구조 상한 위반을 찾는다. 필요한
   입력이 부족하면 노출된 읽기 Tool로 exact 근거를 요청하고 한계를 남긴다.
 - 원 작성자의 correction dispositions는 검토할 주장이다. applied 변경과 검증 근거,

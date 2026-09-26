@@ -29,6 +29,9 @@ type LoopOutput struct {
 	LearningUseRefs     []string                    `json:"learning_use_refs,omitempty"`
 	LearningDiagnostics []LearningSidecarDiagnostic `json:"learning_diagnostics,omitempty"`
 	LearningDecisions   []LearningReviewDecision    `json:"learning_decisions,omitempty"`
+	Claims              []HandoffClaim              `json:"claims,omitempty"`
+	Unverified          []string                    `json:"unverified,omitempty"`
+	HandoffDiagnostics  []HandoffDiagnostic         `json:"handoff_diagnostics,omitempty"`
 }
 type LoopProgressReport struct {
 	State      string   `json:"state"`
@@ -72,7 +75,7 @@ func validateImplementationOutput(o *LoopOutput, contract string) error {
 }
 
 func validateReviewOutput(o *LoopOutput) error {
-	if (o.Verdict != "pass" && o.Verdict != "fail") || o.Findings == nil || o.Reference != "" || len(o.Dispositions) != 0 {
+	if (o.Verdict != "pass" && o.Verdict != "fail") || o.Findings == nil || o.Reference != "" || len(o.Dispositions) != 0 || len(o.Claims) != 0 || len(o.Unverified) != 0 {
 		return invalidSubmission("$", "verdict pass/fail and findings array", "review completion fields are incomplete or mixed with another Role")
 	}
 	if o.Verdict == "pass" && len(o.Findings) != 0 {

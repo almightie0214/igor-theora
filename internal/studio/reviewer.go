@@ -3,9 +3,12 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -47,6 +50,7 @@ type ReviewerPacket struct {
 	Gate                      StructuralGateReference
 	Report                    ReviewerGateReport
 	LearningCandidates        []ReviewerLearningCandidate `json:",omitempty"`
+	Handoff                   *ReviewerHandoff            `json:",omitempty"`
 	ExecutionGuarantee        string
 }
 
@@ -62,6 +66,9 @@ const reviewerGuarantee = "broker-read-only: exact Git object reads; no source/s
 // packet. Admit atomically seals all material and rejects changed replay bytes.
 // Provider execution, verdict acceptance and Task completion remain caller-owned.
 func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManifest, error) {
+	if replay, found, err := s.replayReviewer(ctx, c); err != nil || found {
+		return replay, err
+	}
 	p, err := s.prepareReviewerPacket(ctx, c)
 	if err != nil {
 		return RunManifest{}, err
@@ -75,12 +82,13 @@ func (s *Store) AdmitReviewer(ctx context.Context, c ReviewerCommand) (RunManife
 		return RunManifest{}, err
 	}
 	// Do not preserve graph bodies, input payloads, checkpoints or caller context.
-	clean := NodeRunRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, Node: r.Node, RunID: r.RunID, Ordinal: r.Ordinal, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, Inputs: json.RawMessage(`{}`)}
-	node, _ := json.Marshal(struct{ ID string }{r.Node})
-	clean.Material = &TaskMaterial{GoalObjective: c.Specification, TaskObjective: c.Specification, Node: node, Inputs: map[string]InputMaterial{}}
+	clean := reviewerNodeRunRequest(r, c.Specification)
 	raw, _ := json.Marshal(p)
 	scope := ExecutionScope{Workspace: c.Repository, Scratch: c.Scratch, ScopeDigest: sha256.Sum256(raw)}
-	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p})
+	current := func(ctx context.Context, tx *sql.Tx) error {
+		return validateReviewerHandoffCurrentTx(ctx, tx, r.Project, p.Handoff)
+	}
+	return s.continueReviewer(ctx, r, AdmissionCommand{Lane: lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &clean}, Crew: c.Crew, Budget: c.Budget, Execution: scope, ContextView: fmt.Sprintf("review-%x", scope.ScopeDigest), review: &p, current: current})
 }
 
 func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (ReviewerPacket, error) {
@@ -88,7 +96,7 @@ func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (R
 	if strings.TrimSpace(c.Specification) == "" || strings.TrimSpace(c.Acceptance) == "" {
 		return p, errors.New("review specification and acceptance required")
 	}
-	contract, err := reviewerCrew(c.Crew)
+	contract, tools, err := reviewerCrew(c.Crew)
 	if err != nil {
 		return p, err
 	}
@@ -114,6 +122,10 @@ func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (R
 	if err != nil {
 		return p, err
 	}
+	handoff, err := s.reviewerHandoff(ctx, implementation, c.Candidate, a, !slices.Contains(tools, "source.read"))
+	if err != nil {
+		return p, err
+	}
 	diff, err := reviewerGit(ctx, c.Repository, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--no-renames", a.Head, a.Commit, "--")
 	if err != nil {
 		return p, err
@@ -122,7 +134,7 @@ func (s *Store) prepareReviewerPacket(ctx context.Context, c ReviewerCommand) (R
 	if err != nil {
 		return p, err
 	}
-	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, LearningCandidates: learning, ExecutionGuarantee: reviewerGuarantee}
+	p = ReviewerPacket{Specification: c.Specification, Acceptance: c.Acceptance, RoleContract: contract, Candidate: c.Candidate, Head: a.Head, Commit: a.Commit, Tree: a.Tree, Implementation: implementation, Diff: diff, Sources: sources, Gate: c.Gate, Report: ReviewerGateReport{Outcome: gate.Outcome, PolicyDigest: gate.PolicyDigest, SoftWarnings: gate.SoftWarnings, Stdout: gate.Check.Stdout, Stderr: gate.Check.Stderr, ExitCode: gate.Check.ExitCode}, LearningCandidates: learning, Handoff: handoff, ExecutionGuarantee: reviewerGuarantee}
 	raw, err := json.Marshal(p)
 	if err != nil || len(raw) > MaxManifestBytes {
 		return ReviewerPacket{}, errors.New("review packet exceeds storage bound")
@@ -158,7 +170,7 @@ func reviewerLineage(c ReviewerCommand, a CandidateArtifact) error {
 	return nil
 }
 
-func reviewerCrew(c CrewMaterial) (string, error) {
+func reviewerCrew(c CrewMaterial) (string, []string, error) {
 	var m struct {
 		Role     struct{ ID string }
 		Agent    struct{ Role string }
@@ -169,12 +181,99 @@ func reviewerCrew(c CrewMaterial) (string, error) {
 		Tools []string
 	}
 	if json.Unmarshal([]byte(c.content), &m) != nil || m.Role.ID != "reviewer" || m.Agent.Role != "reviewer" || m.Contract.Role != "reviewer" || sha256.Sum256([]byte(m.Contract.Content)) != c.contractDigest {
-		return "", errors.New("Reviewer Crew contract required")
+		return "", nil, errors.New("Reviewer Crew contract required")
 	}
 	for _, tool := range m.Tools {
 		if tool != "context.search" && tool != "source.read" && tool != "workspace.read" && tool != "workspace.diff" && tool != "review.submit" {
-			return "", errors.New("Reviewer Tool authority exceeds read-only policy")
+			return "", nil, errors.New("Reviewer Tool authority exceeds read-only policy")
 		}
 	}
-	return m.Contract.Content, nil
+	return m.Contract.Content, m.Tools, nil
+}
+
+func reviewerNodeRunRequest(r NodeRunRequest, specification string) NodeRunRequest {
+	clean := NodeRunRequest{Project: r.Project, Goal: r.Goal, Task: r.Task, Node: r.Node, RunID: r.RunID, Ordinal: r.Ordinal, Epoch: r.Epoch, ClaimToken: r.ClaimToken, ExecutorKey: r.ExecutorKey, BudgetReference: r.BudgetReference, ReplayClass: r.ReplayClass, ReplacedRuns: slices.Clone(r.ReplacedRuns), ContinuationRun: r.ContinuationRun, Inputs: json.RawMessage(`{}`)}
+	node, _ := json.Marshal(struct{ ID string }{r.Node})
+	clean.Material = &TaskMaterial{GoalObjective: specification, TaskObjective: specification, Node: node, Inputs: map[string]InputMaterial{}}
+	return clean
+}
+
+func (s *Store) replayReviewer(ctx context.Context, c ReviewerCommand) (out RunManifest, found bool, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var id AgentRunID
+		var raw []byte
+		err := tx.QueryRowContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND node_run=?`, c.Request.Project, c.Request.RunID).Scan(&id, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		if err = decodeManifest(id, raw, &out); err != nil {
+			return errors.Join(ErrConflict, err)
+		}
+		if err = reviewerReplayMatches(c, out.Admission); err != nil {
+			return errors.Join(ErrConflict, err)
+		}
+		return nil
+	})
+	return out, found, err
+}
+
+func reviewerReplayMatches(c ReviewerCommand, old AdmissionSnapshot) error {
+	if !reviewerReplayPacketMatches(c, old) {
+		return errors.New("reviewer replay packet identity changed")
+	}
+	if !reviewerReplayAuthorityMatches(c, old) {
+		return errors.New("reviewer replay authority changed")
+	}
+	if !reviewerReplaySourcesMatch(c, old.Review) {
+		return errors.New("reviewer replay source set changed")
+	}
+	return nil
+}
+
+func reviewerReplayPacketMatches(c ReviewerCommand, old AdmissionSnapshot) bool {
+	contract, _, err := reviewerCrew(c.Crew)
+	if err != nil || old.Review == nil || old.Origin.NodeRun == nil || old.Review.RoleContract != contract || old.Review.Candidate != c.Candidate || old.Review.Gate != c.Gate || old.Review.Specification != c.Specification || old.Review.Acceptance != c.Acceptance {
+		return false
+	}
+	stored := *old.Origin.NodeRun
+	stored.Checkpoint, stored.RemainingWork = nil, ""
+	oldRequest, _ := json.Marshal(stored)
+	newRequest, _ := json.Marshal(reviewerNodeRunRequest(c.Request, c.Specification))
+	return reflect.DeepEqual(oldRequest, newRequest)
+}
+
+func reviewerReplayAuthorityMatches(c ReviewerCommand, old AdmissionSnapshot) bool {
+	continuation := c.Request.ContinuationRun != "" || len(c.Request.ReplacedRuns) != 0
+	scratchMatches := old.Execution.Scratch == c.Scratch || continuation
+	storedBudget, requestedBudget := old.Budget, c.Budget
+	if continuation {
+		storedBudget.PreviousRun, requestedBudget.PreviousRun = "", ""
+	}
+	if old.CrewDigest != c.Crew.digest || string(old.Crew) != c.Crew.content || old.Execution.Workspace != c.Repository || !scratchMatches || !reflect.DeepEqual(storedBudget, requestedBudget) {
+		return false
+	}
+	return true
+}
+
+func reviewerReplaySourcesMatch(c ReviewerCommand, old *ReviewerPacket) bool {
+	paths := append([]string(nil), c.SourcePaths...)
+	want := make([]string, 0, len(old.Sources))
+	for path := range old.Sources {
+		want = append(want, path)
+	}
+	slices.Sort(paths)
+	slices.Sort(want)
+	if !slices.Equal(paths, want) || len(old.LearningCandidates) != len(c.LearningCandidates) {
+		return false
+	}
+	for i, candidate := range c.LearningCandidates {
+		if !reflect.DeepEqual(old.LearningCandidates[i], ReviewerLearningCandidate{Receipt: candidate, EvidenceDigest: LearningEvidenceDigest(candidate)}) {
+			return false
+		}
+	}
+	return true
 }

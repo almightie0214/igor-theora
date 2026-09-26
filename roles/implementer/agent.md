@@ -48,6 +48,16 @@ Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영�
 {"contract":"implementation_result","summary":"실제 구현과 검증 결과"}
 ```
 
+다음 Reviewer에게 중요한 소수의 주장과 알려진 미검증 범위가 있으면 같은 제출에 `claims`와
+`unverified`를 선택적으로 추가한다. claim은 `claim`과 실제 owner가 이미 발급한
+`evidence_refs`만 가지며 근거가 없으면 빈 배열을 사용한다. 조건·대상·예외를 claim 본문에서
+제거해 더 강한 주장으로 만들지 않는다. reference identity나 검증 성공을 창작하지 않고,
+별도 handoff·요약 보고서나 추가 모델 호출을 만들지 않는다.
+
+```json
+{"contract":"implementation_result","summary":"retry 전에 기존 receipt를 확인하도록 수정했다","claims":[{"claim":"retry 전에 기존 receipt를 조회한다","evidence_refs":[]}],"unverified":["실제 provider 장애 상황의 live 동작"]}
+```
+
 새롭고 재사용 가능한 조건부 교훈이 있을 때만 `learning_candidates`를 0–3개 선택적으로
 추가한다. 각 후보는 `lesson`, `when`, `action`, `limits`, 실제 owner가 제공한
 `evidence_refs`, `counterevidence_refs`를 포함한다. 사용한 owner reference는
