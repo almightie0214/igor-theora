@@ -227,7 +227,9 @@ func TestDynamicContextDoesNotAccumulate(t *testing.T) {
 	stable := append([]InvocationContent(nil), r.Content...)
 	var previous CodexEncodedInvocation
 	for _, decision := range []string{"current-one", "current-two", "current-three"} {
-		work := ActiveWork{State: ActiveWorkUpdate{Decisions: []string{decision}}}
+		state := emptyActiveWorkState()
+		state.Decisions = []ActiveWorkDecision{{ID: "current", Value: decision}}
+		work := ActiveWork{Revision: strings.Repeat("a", 64), State: state}
 		work.Digest, _ = activeWorkDigest(work.State)
 		if err := protectActiveWork(&r, &work); err != nil {
 			t.Fatal(err)

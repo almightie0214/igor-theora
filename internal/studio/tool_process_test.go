@@ -127,7 +127,9 @@ func TestCrossRunToolSourceRequiresBoundWorkContinuation(t *testing.T) {
 	}
 
 	source := ActiveWorkSource{OriginRun: f.origin.ID, Invocation: f.invocation, Call: f.call, Receipt: f.receipt, OutputDigest: fmt.Sprintf("%x", sha256.Sum256(f.body)), OriginalSize: uint64(len(f.body))}
-	update := activeWorkCall(t, f.current.ID, projected.ID, "retain-prior-source", ActiveWorkUpdate{RequiredSources: []ActiveWorkSource{source}})
+	delta := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	delta.RequiredSources = []ActiveWorkSourceChange{{Operation: "add", ID: "prior-source", Value: &source}}
+	update := activeWorkCall(t, f.current.ID, projected.ID, "retain-prior-source", delta)
 	if _, err = f.store.applyActiveWorkUpdate(t.Context(), f.current.Admission.Lane, update); err != nil {
 		t.Fatal("authorized predecessor source was not retained by ActiveWork", err)
 	}

@@ -11,6 +11,8 @@ import (
 // NativeSubmissionProtocol describes only the Role submission, never text Tool calls.
 const NativeSubmissionProtocol = `Use native Tools for operations. For final submission return only a JSON object with contract, summary and the fields required by the admitted Role output contract. When the work cannot complete, omit success fields and use stop with reason, completed, remaining, evidence, resume_condition and next_action. A submission is not Flow acceptance.`
 
+const activeWorkToolSchema = `{"type":"object","$defs":{"change":{"type":"object","properties":{"operation":{"type":"string","enum":["add","replace","revoke"]},"id":{"type":"string"},"value":{"type":"string","maxLength":2048}},"required":["operation","id","value"],"additionalProperties":false},"question_change":{"type":"object","properties":{"operation":{"type":"string","enum":["add","resolve","reopen"]},"id":{"type":"string"},"value":{"type":"string","maxLength":2048}},"required":["operation","id","value"],"additionalProperties":false},"source":{"type":"object","properties":{"origin_run":{"type":"string"},"invocation":{"type":"string"},"call":{"type":"string"},"receipt":{"type":"string"},"output_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"original_size":{"type":"integer","minimum":0}},"required":["origin_run","invocation","call","receipt","output_digest","original_size"],"additionalProperties":false},"source_change":{"type":"object","properties":{"operation":{"type":"string","enum":["add","replace","revoke"]},"id":{"type":"string"},"value":{"$ref":"#/$defs/source"}},"required":["operation","id"],"additionalProperties":false}},"properties":{"expected_state_revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"decisions":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"questions":{"type":"array","items":{"$ref":"#/$defs/question_change"},"maxItems":16},"observed_state":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"verification":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"unverified":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"remaining_work":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"pending_input":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"pins":{"type":"array","items":{"$ref":"#/$defs/change"},"maxItems":16},"required_sources":{"type":"array","items":{"$ref":"#/$defs/source_change"},"maxItems":16}},"required":["expected_state_revision","decisions","questions","observed_state","verification","unverified","remaining_work","pending_input","pins","required_sources"],"additionalProperties":false}`
+
 func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 	out := []InvocationToolDefinition{}
 	for _, name := range allowed {
@@ -31,7 +33,7 @@ func nativeToolDefinitions(allowed []string) []InvocationToolDefinition {
 		case "context.search":
 			schema = `{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":512},"limit":{"type":"integer","minimum":1,"maximum":8}},"required":["query","limit"],"additionalProperties":false}`
 		case "context.update":
-			schema = `{"type":"object","properties":{"decisions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"open_questions":{"type":"array","items":{"type":"string","maxLength":2048},"maxItems":16},"next_judgment":{"type":"string","maxLength":2048},"required_sources":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"origin_run":{"type":"string"},"invocation":{"type":"string"},"call":{"type":"string"},"receipt":{"type":"string"},"output_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"original_size":{"type":"integer","minimum":0}},"required":["origin_run","invocation","call","receipt","output_digest","original_size"],"additionalProperties":false}}},"required":["decisions","open_questions","next_judgment","required_sources"],"additionalProperties":false}`
+			schema = activeWorkToolSchema
 		default:
 			continue
 		}
@@ -102,7 +104,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 	if err := strictNativeJSON(call.Arguments, &fields); err != nil {
 		return out, invalidArgument("arguments are not valid Tool JSON", nil)
 	}
-	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "context.search": {"query", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"decisions", "open_questions", "next_judgment", "required_sources"}}
+	expected := map[string][]string{"workspace.read": {"path"}, "workspace.write": {"path", "content"}, "source.read": {"source", "offset", "limit"}, "context.search": {"query", "limit"}, "workspace.patch": {"files"}, "process.run": {"executable", "args"}, "tool.request": {"tool", "reason", "impact"}, "context.update": {"expected_state_revision", "decisions", "questions", "observed_state", "verification", "unverified", "remaining_work", "pending_input", "pins", "required_sources"}}
 	keys, ok := expected[call.Name]
 	if call.Name == "source.read" && len(fields) == 4 {
 		keys = []string{"origin_run", "source", "offset", "limit"}
@@ -160,7 +162,7 @@ func decodeNativeTool(call InvocationToolCall) (ToolCall, error) {
 func validateNativeToolArguments(c ToolCall, fields int) error {
 	switch c.Tool {
 	case "context.update":
-		return argumentError(validateActiveWorkUpdate(c.ActiveWork), "context.update requires bounded structured active work", []ToolFieldIssue{{Name: "decisions", Issue: "invalid"}, {Name: "open_questions", Issue: "invalid"}, {Name: "next_judgment", Issue: "invalid"}, {Name: "required_sources", Issue: "invalid"}})
+		return argumentError(validateActiveWorkUpdate(c.ActiveWork), "context.update requires a bounded revisioned delta", []ToolFieldIssue{{Name: "expected_state_revision", Issue: "invalid"}, {Name: "decisions", Issue: "invalid"}, {Name: "questions", Issue: "invalid"}, {Name: "required_sources", Issue: "invalid"}})
 	case "tool.request":
 		return argumentError(validateTemporaryRequest(c), "tool.request requires tool, reason and impact", []ToolFieldIssue{{Name: "tool", Issue: "invalid"}, {Name: "reason", Issue: "invalid"}, {Name: "impact", Issue: "invalid"}})
 	case "workspace.patch":
