@@ -200,7 +200,7 @@ func retrievalAnchors(manifest RunManifest, request InvocationRequest) []string 
 }
 
 func protectedRetrievalAnchor(id string) bool {
-	return strings.HasPrefix(id, "protected-context-") || id == OwnerBriefingContentID || id == activeWorkContentID
+	return strings.HasPrefix(id, "protected-context-") || id == OwnerBriefingContentID || id == activeWorkContentID || id == contextTrailContentID
 }
 
 func stripInvocationRetrieval(request *InvocationRequest) {

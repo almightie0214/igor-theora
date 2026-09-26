@@ -56,6 +56,7 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	if err = protectActiveWork(&r, v.ActiveWork); err != nil {
 		return ContextView{}, err
 	}
+	replaceContextTrail(&r, v.ActiveWork, manifestReviewerHandoff(m))
 	v.messages = nil
 	r, wire, selections, err := s.encodeInvocationContext(ctx, c, r)
 	if err != nil && !codexEncodedSizeRejection(r, wire, err) {
@@ -67,6 +68,13 @@ func (s *Store) ComposeInvocationContext(ctx context.Context, c InvocationContex
 	parkContext(&v, "context_evidence_unavailable", "obtain endpoint/model context estimator and remote output reserve evidence")
 	err = s.publishInvocationContext(ctx, c, &v, wire)
 	return v, err
+}
+
+func manifestReviewerHandoff(manifest RunManifest) *ReviewerHandoff {
+	if manifest.Admission.Review == nil {
+		return nil
+	}
+	return manifest.Admission.Review.Handoff
 }
 
 func (s *Store) encodeInvocationContext(ctx context.Context, c InvocationContextCommand, request InvocationRequest) (InvocationRequest, CodexEncodedInvocation, []RetrievalObservation, error) {

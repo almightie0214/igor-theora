@@ -134,6 +134,7 @@ func (e *AgentExecutor) runAgentTurns(ctx context.Context, c LoopCommand, input 
 
 func (e *AgentExecutor) advanceInvocationInput(ctx context.Context, c LoopCommand, input *InvocationRequest, turn InvocationTurn, r *LoopResult) (bool, error) {
 	stripInvocationRetrieval(input)
+	stripContextTrail(input)
 	input.Content = append(input.Content, turn.Content...)
 	input.Private = append(input.Private, turn.Private...)
 	if turn.Output != nil {
