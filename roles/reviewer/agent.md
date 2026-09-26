@@ -24,6 +24,20 @@ Flow가 고정한 검토 입력을 따른다. 구현자의 private 대화·자�
 - 같은 검토 업무는 자신의 세션을 이어간다. 새 candidate나 수용 조건의 변경은 새 검토 binding을
   필요로 한다. 구현자 세션을 가져오거나 이전 candidate의 pass를 재사용하지 않는다.
 
+## 현재 작업 상태와 Context
+
+Reviewer의 ActiveWork는 별도 revision chain이다. `context.update`를 사용할 때는 제공된 exact
+`expected_state_revision`과 decision/question delta, observed candidate state, target-specific
+verification, unverified, remaining work, pending input, pin과 required source를 구분한다. Implementer의
+H나 accepted state를 상속하거나 handoff 요약에서 복원하지 않는다.
+
+Work Trail은 bounded non-authoritative projection이며 같은 제출의 claim·unverified·partial·omitted를
+함께 유지한다. exact candidate는 `workspace.read`, Project-readable evidence는 공통 `source.read`로
+독립적으로 읽고 claim 밖도 검토한다. Studio가 high-water/low-water Paging, generation, CAS와
+no-progress를 집행한다. Reviewer는 context를 줄이려고 근거·미결 질문을 삭제하거나 committed
+dispatch를 재구성하지 않는다. live Room dispatch는 #10/C3이며 현재 NodeRun fixture를 live 증거로
+표시하지 않는다.
+
 ## 판단과 근거
 
 채택된 계약 변경의 타당성과 구현 정확성을 함께 검토한다. 설계 채택만으로 통과시키거나

@@ -34,7 +34,7 @@ func validateSelectionAttempt(ctx context.Context, tx *sql.Tx, c SelectionComman
 	if err = json.Unmarshal(receipt, &result); err != nil {
 		return err
 	}
-	settled := result.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, c, result)
+	settled := result.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, c, attempt, result)
 	if !settled && (result.ReservationID != "" || result.Reason != "capacity_wait") {
 		return ErrConflict
 	}
@@ -61,7 +61,7 @@ func (s *Store) nextSelectionAttempt(ctx context.Context, c *SelectionCommand) e
 			return err
 		}
 		advance := receipt.ReservationID == "" && receipt.Reason == "capacity_wait"
-		advance = advance || receipt.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, *c, receipt)
+		advance = advance || receipt.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, *c, attempt, receipt)
 		if advance {
 			if attempt == ^uint32(0) {
 				return ErrConflict
@@ -72,8 +72,8 @@ func (s *Store) nextSelectionAttempt(ctx context.Context, c *SelectionCommand) e
 	})
 }
 
-func selectionNoDispatchSettled(ctx context.Context, tx *sql.Tx, c SelectionCommand, receipt ReservationResult) bool {
-	if receipt.Binding.AgentRun != string(c.Run) || receipt.Binding.Invocation != c.Invocation || receipt.Binding.Dispatch != c.Dispatch {
+func selectionNoDispatchSettled(ctx context.Context, tx *sql.Tx, c SelectionCommand, attempt uint32, receipt ReservationResult) bool {
+	if receipt.Binding.AgentRun != string(c.Run) || receipt.Binding.Invocation != selectionAttemptIdentity(c.Invocation, attempt) || receipt.Binding.Dispatch != selectionAttemptIdentity(c.Dispatch, attempt) {
 		return false
 	}
 	budget, err := loadRunBudget(ctx, tx, c.Run)

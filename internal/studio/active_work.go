@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 const (
@@ -368,14 +369,18 @@ func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
 }
 
 func replaceOwnerBriefing(input *InvocationRequest, message *ContextMessage) {
-	content := make([]InvocationContent, 0, len(input.Content)+1)
+	content := make([]InvocationContent, 0, len(input.Content))
 	for _, item := range input.Content {
 		if item.ID != OwnerBriefingContentID {
 			content = append(content, item)
 		}
 	}
 	if message != nil {
-		content = append(content, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
+		at := 0
+		for at < len(content) && contextPagingItemProtected(content[at]) {
+			at++
+		}
+		content = slices.Insert(content, at, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
 	}
 	input.Content = content
 }

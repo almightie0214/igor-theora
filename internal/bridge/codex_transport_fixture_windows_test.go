@@ -32,6 +32,7 @@ type productionWireFixture struct {
 	block           chan struct{}
 	entered         chan struct{}
 	omitPercent     bool
+	autoCompact     int64
 	privateReplay   bool
 	compactTerminal bool
 }
@@ -64,6 +65,9 @@ func (f *productionWireFixture) RoundTrip(r *http.Request) (*http.Response, erro
 		body = string(raw)
 	case "https://chatgpt.com/backend-api/codex/models?client_version=0.153.4":
 		body = `{"models":[{"slug":"fixture-model","display_name":"Fixture Model","service_tiers":[{"id":"priority","name":"Fast"}],"supported_reasoning_levels":[{"effort":"high"}],"context_window":128000,"effective_context_window_percent":90}]}`
+		if f.autoCompact > 0 {
+			body = strings.Replace(body, `"context_window":128000`, fmt.Sprintf(`"context_window":128000,"auto_compact_token_limit":%d`, f.autoCompact), 1)
+		}
 		if f.omitPercent {
 			body = strings.Replace(body, `,"effective_context_window_percent":90`, "", 1)
 		}

@@ -3,9 +3,12 @@ package studio
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 )
 
 // CallBinding is an opaque Flow reservation request, translated by Bridge.
@@ -245,7 +248,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 		if e != nil {
 			return e
 		}
-		binding := CallBinding{Project: originBinding.Project, CommandID: id, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: c.Invocation, Dispatch: c.Dispatch, Route: chosen.route}
+		binding := CallBinding{Project: originBinding.Project, CommandID: id, RunID: originBinding.RunID, ClaimToken: originBinding.ClaimToken, Epoch: originBinding.Epoch, AgentRun: string(c.Run), Invocation: selectionAttemptIdentity(c.Invocation, c.Attempt), Dispatch: selectionAttemptIdentity(c.Dispatch, c.Attempt), Route: chosen.route}
 		out = SelectionReceipt{ID: id, Policy: policy, Cursor: cursor + 1, AccountRevision: current.Revision, CredentialRevision: current.CredentialRevision, Reason: reason, Binding: binding}
 		out.PreviousInvocation, e = previousInvocation(ctx, tx, c.Run)
 		if e != nil {
@@ -258,6 +261,15 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	})
 	return
 }
+
+func selectionAttemptIdentity(value string, attempt uint32) string {
+	if attempt == 0 {
+		return value
+	}
+	digest := sha256.Sum256([]byte(value + "/" + strconv.FormatUint(uint64(attempt), 10)))
+	return "selection-attempt-" + hex.EncodeToString(digest[:])
+}
+
 func previousAccount(ctx context.Context, tx *sql.Tx, run AgentRunID) (AccountID, error) {
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT receipt FROM studio_selections WHERE run_id=? ORDER BY rowid DESC LIMIT 1`, run).Scan(&raw)

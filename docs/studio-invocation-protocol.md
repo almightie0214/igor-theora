@@ -27,10 +27,34 @@ provider/principal/model/protocol 및 route/capability revision과 결합한다.
 input/cache-read 값은 `OAuth.Result.Usage`에 provider source와 함께 저장하며, 반환하지 않은
 dimension은 nil(unknown)로 유지한다.
 
-ordinary composition에서 H가 capacity를 넘으면 provider send 없이
-`context_capacity_exceeded`로 park한다. H의 oldest-first high-water→low-water page-out과
-compaction generation은 #9만 소유한다. #409의 상시 retrieval/ranking·주입과 #288의 다른
-입력 조립 경로에 대한 일반 인코딩·중복 제거는 구현하지 않는다.
+`context.update`는 `expected_state_revision`과 ID-keyed delta만 받는다. decision은
+add/replace/revoke, question은 add/resolve/reopen이며 observed state, target-specific
+verification, unverified, remaining work, pending input, pin과 required source를 별도 범주로
+갱신한다. omitted 항목은 유지되고 stale/malformed delta는 state와 View head를 바꾸지 않는다.
+Studio는 이 current state와 #371 sealed claim/evidence/unverified를 non-authoritative bounded
+Work Trail로 만들며, same-submission limitation과 partial/omitted 범위를 분리하지 않는다.
+Trail과 #409 retrieval은 새 invocation마다 교체하고 정확한 공개 원문은 공통 `source.read`로 연다.
+
+새 send의 final envelope가 비교 가능한 catalog high-water에 도달하면 Studio는 oldest completed
+dispatch-level causal prefix를 low-water 방향으로 page-out한다. low-water는 high-water 아래에
+기존 one-eighth-capped-at-16k headroom을 적용한다. current state, pending/pin, newest completed
+group, unresolved call/result와 `effect_unknown`은 보호한다. materially smaller, high-water 미만,
+hard-admissible candidate만 publish하며 low-water 미달은 관측으로 남긴다. no progress 또는
+비교 불가능한 policy/private accounting은 provider send 없이 `context_capacity_exceeded`로
+park하고 같은 attempt를 새 generation으로 반복하지 않는다.
+
+Archive manifest는 immutable portable public content range를 가리키며 raw wire/private/grant를
+복사하지 않는다. archive, successor View, generation과 head는 state/head/history/pending/effect/
+loop fence CAS 뒤 한 transaction에서 publish한다. ordinary state/trail/retrieval successor는
+generation을 상속한다.
+
+최초, follow-up, restart/resume와 새 invocation은 같은 compose/measure/Paging 경로를 사용한다.
+Paging을 위한 no-send reservation은 정산하고 fresh selection/Flow reservation identity로 다시
+준비한다. 이미 committed dispatch는 stored exact request만 replay하고 현재 state·retrieval로
+재구성하지 않는다. accepted-state revision, Paging generation 또는 head와 다른 late response는
+원 evidence로 보존하지만 Tool/final consumption과 submission sealing에서 거부한다. private
+continuation과 native mapping은 최종 retained public content에서만 다시 만들며 retired history를
+재도입하는 binding은 사용하지 않는다.
 
 `AssembleInvocation`은 `start` → ordered `delta`/`content`/`usage` → 단일 `terminal`을 검증한다. Event ID는 비어 있지 않고 invocation 내 유일하며 sequence는 0부터 연속이다. 하나의 partial item을 순차 조립한다. Interleaved partial items는 unavailable이며 codec이 완성된 ordered items를 제공해야 한다. Delta만으로 Tool을 실행할 수 없고, text content는 누적 delta bytes와 정확히 같아야 한다. Tool arguments는 기존 canonical JSON object 규칙으로 비교하므로 저장 과정의 Unicode/HTML escape, 공백, object key 순서 차이는 같은 값으로 인정한다. 문자열 값·array 순서·숫자 lexeme의 차이는 거부하며 JSON 중복 key·잘린 입력·trailing value도 그대로 거부한다. 기존 저장 자료를 다시 쓰거나 별도 구버전 변환 경로를 만들지 않는다. Partial/malformed arguments, duplicate JSON keys, 중복 item/call, foreign invocation, 알려지지 않은 event/content/effect는 거부한다. Tool-ready 관찰은 실행 허가가 아니다.
 

@@ -172,6 +172,7 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	composer := codexCallComposer{agent: agent, http: httpExecutor, command: loop, view: view, selected: selected}
 	next := cloneInvocationRequest(*view.Invocation)
 	next.ID = fmt.Sprintf("%s-inv-2", command.Run)
+	logicalInvocation := next.ID
 	next.Content = append(next.Content, InvocationContent{ID: "follow-up", Kind: "text", Role: "user", Text: strings.Repeat("continue ", 20)})
 	if err = composer.prepareNewCall(t.Context(), &next, true); err != nil {
 		t.Fatal("follow-up auto paging", err)
@@ -179,9 +180,17 @@ func TestContextPagingInvocationPagesFollowUpAndReselects(t *testing.T) {
 	if composer.view.State != "ready" || composer.view.PagingGeneration != 1 || settled != 1 || !reflect.DeepEqual(next, *composer.view.Invocation) {
 		t.Fatalf("follow-up result: state=%s generation=%d settled=%d route=%s estimate=%d high=%d", composer.view.State, composer.view.PagingGeneration, settled, next.RouteRevision, composer.view.Observation.EstimatedInputTokens, high)
 	}
+	assertFreshSelectionIdentity(t, logicalInvocation, next.ID)
 	var attempts int
-	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, next.ID).Scan(&attempts); err != nil || attempts != 2 {
+	if err = store.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE run_id=? AND invocation=?`, command.Run, logicalInvocation).Scan(&attempts); err != nil || attempts != 2 {
 		t.Fatal("paged follow-up did not use a fresh selection", attempts, err)
+	}
+}
+
+func assertFreshSelectionIdentity(t *testing.T, logical, reserved string) {
+	t.Helper()
+	if reserved == logical {
+		t.Fatal("fresh selection reused the settled no-send Flow identity")
 	}
 }
 
