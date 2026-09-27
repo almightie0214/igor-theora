@@ -211,10 +211,16 @@ export function validateRunLogBatch(batch) {
 function validObservation(value, batch, constituent) {
   if (!plainObject(value)) return false;
   const required = ['constituent', 'invocation', 'kind', 'sequence', 'target', 'target_id'];
-  const optional = ['name', 'status', 'text'];
+  const semantic = ['category', 'action', 'subject', 'summary'];
+  const optional = ['name', 'status', 'text', ...semantic];
   const keys = Object.keys(value);
   if (keys.some(key => !required.includes(key) && !optional.includes(key)) || required.some(key => !keys.includes(key))) return false;
-  if (value.constituent !== constituent || !text(value.invocation) || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || value.target !== batch.Target || value.target_id !== batch.TargetID || !text(value.kind) || !optional.every(key => value[key] === undefined || typeof value[key] === 'string')) return false;
+  if (value.constituent !== constituent || !text(value.invocation) || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || value.target !== batch.Target || value.target_id !== batch.TargetID || !text(value.kind) || !optional.every(key => value[key] === undefined || text(value[key]))) return false;
+  const semanticCount = semantic.filter(key => value[key] !== undefined).length;
+  if (semantic.some(key => value[key] !== undefined && !publicText(value[key]))) return false;
+  if (semanticCount && (batch.Target !== 'call' || value.kind !== 'call' || !text(value.category) || !text(value.action) || !text(value.summary))) return false;
+  const actions = { investigation: ['read', 'search'], modification: ['modify'], check: ['check'], other: ['request', 'update', 'run'] };
+  if (semanticCount && !actions[value.category]?.includes(value.action)) return false;
   const fields = [value.text !== undefined, value.name !== undefined, value.status !== undefined].join('');
   const shapes = {
     item: { text_append: 'truefalsefalse', item_complete: 'falsefalsefalse', submission: 'truefalsetrue' },
@@ -234,6 +240,7 @@ function cursorPosition(cursor) {
 
 export const validRunLogPosition = value => typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value) && BigInt(value) <= 9223372036854775807n;
 const text = value => typeof value === 'string' && value.length > 0;
+const publicText = value => text(value) && value.length <= 256 && value.trim() === value && !/[\0\r\n]/.test(value);
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 function exactKeys(value, expected) {
   const actual = Object.keys(value).sort();

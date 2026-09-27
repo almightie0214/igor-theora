@@ -26,6 +26,26 @@ assert.doesNotThrow(() => validateRunLogBatch({
   Sequence: '2', RecordedAt: '', Run: 'run', Dispatch: 'submission', Target: 'item', TargetID: 'submission', Constituents: ['submission'],
   Observations: [{ constituent: 'submission', invocation: 'invocation', sequence: 1, target: 'item', target_id: 'submission', kind: 'submission', text: 'sanitized summary', status: 'completed' }],
 }));
+assert.doesNotThrow(() => validateRunLogBatch({
+  Sequence: '3', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'call', Constituents: ['call'],
+  Observations: [{ constituent: 'call', invocation: 'invocation', sequence: 1, target: 'call', target_id: 'call', kind: 'call', name: 'workspace.read', category: 'investigation', action: 'read', subject: 'web/run-overview.js', summary: '파일 읽기' }],
+}), 'safe public Tool semantics are accepted on calls');
+assert.doesNotThrow(() => validateRunLogBatch({
+  Sequence: '3', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'legacy', Constituents: ['legacy'],
+  Observations: [{ constituent: 'legacy', invocation: 'invocation', sequence: 1, target: 'call', target_id: 'legacy', kind: 'call', name: 'workspace.read' }],
+}), 'legacy calls without public semantics remain readable');
+assert.throws(() => validateRunLogBatch({
+  Sequence: '4', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'call', Constituents: ['receipt'],
+  Observations: [{ constituent: 'receipt', invocation: 'invocation', sequence: 2, target: 'call', target_id: 'call', kind: 'call_receipt', name: 'workspace.read', status: 'completed', category: 'investigation', action: 'read', summary: '파일 읽기' }],
+}), /invalid_run_log_batch/, 'receipt observations cannot add call-only semantics');
+assert.throws(() => validateRunLogBatch({
+  Sequence: '4', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'call', Constituents: ['call'],
+  Observations: [{ constituent: 'call', invocation: 'invocation', sequence: 1, target: 'call', target_id: 'call', kind: 'call', name: 'workspace.read', category: 'investigation' }],
+}), /invalid_run_log_batch/, 'partial semantic shapes are rejected');
+for (const subject of ['bad\nsubject', 'x'.repeat(257)]) assert.throws(() => validateRunLogBatch({
+  Sequence: '4', RecordedAt: '', Run: 'run', Dispatch: 'tool', Target: 'call', TargetID: 'call', Constituents: ['call'],
+  Observations: [{ constituent: 'call', invocation: 'invocation', sequence: 1, target: 'call', target_id: 'call', kind: 'call', name: 'workspace.read', category: 'investigation', action: 'read', subject, summary: '파일 읽기' }],
+}), /invalid_run_log_batch/, 'public semantic strings stay bounded and single-line');
 
 const exact = '9007199254740993';
 const large = [];
