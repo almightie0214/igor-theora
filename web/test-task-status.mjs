@@ -20,6 +20,16 @@ assert.match(historical.text, /^진행 중.*효과 확인 필요/);
 const scheduled = interruption('retry_wait','재시도 대기','기다립니다.'); scheduled.Wake = {Condition:'retry eligibility',RetryAfter:5_000_000_000};
 assert.match(taskStatus(goal,'t',projection([scheduled])).text,/5초 후 재평가/);
 assert.deepEqual(taskStatus(goal, 't', projection([interruption('account_authentication_required', '계정 인증 필요', '로그인하세요.', 'accounts')])).surfaces, ['accounts']);
+const accountStopped = projection([interruption('account_unavailable', '계정 사용 불가로 작업 취소', '보존된 작업이 있습니다.', 'accounts')]);
+accountStopped.Briefings[0].AccountDetails = 'ok';
+accountStopped.Briefings[0].AccountBlockers = [
+  {Name:'공용',Reference:'account-a',Reason:'capacity_wait',NextAction:'review_account_capacity'},
+  {Name:'공용',Reference:'account-b',Reason:'settlement_confirmation_required',NextAction:'confirm_account_settlement'},
+];
+assert.match(taskStatus(goal, 't', accountStopped).text, /공용 \(account-a\).*capacity 점유.*공용 \(account-b\).*정산 확인 필요/);
+const accountDetailsUnavailable = projection([interruption('cancelled', '중단한 작업', '보존된 작업이 있습니다.', 'accounts')]);
+accountDetailsUnavailable.Briefings[0].AccountDetails = 'query_failed';
+assert.match(taskStatus(goal, 't', accountDetailsUnavailable).text, /보존된 작업.*계정 차단 상세 query_failed/);
 const parallel = projection([interruption('resource_wait', '자원 대기', '첫 실행 대기')]);
 parallel.Briefings.push({ Task:'t', Run:'other', State:'parked', Interruptions:[interruption('effect_unknown','효과 확인 필요','둘째 실행 확인')] });
 assert.match(taskStatus(goal,'t',parallel).text,/첫 실행 대기.*둘째 실행 확인/);

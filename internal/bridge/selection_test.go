@@ -40,6 +40,37 @@ func TestSelectionReservationPortUsesFlowCapacityAndReplay(t *testing.T) {
 	assertHTTPReservationFence(t, root, first)
 }
 
+func TestSelectionReservationPortClassifiesQuarantinedHold(t *testing.T) {
+	ctx := t.Context()
+	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	root := rt.root.flow
+	harnessPublish(t, root)
+	q := harnessClaim(t, root, "quarantine-claim")
+	route := studio.SelectionRoute{Provider: "openai", Group: "group", Account: "account", Model: "gpt-4.1-2025-04-14"}
+	if err = root.ConfigureCallRoute(ctx, flow.CallRoute(route), flow.CallLimits{Provider: 2, Group: 2, Account: 2, Model: 2}); err != nil {
+		t.Fatal(err)
+	}
+	port := selectionReservationPort(root)
+	binding := studio.CallBinding{Project: string(q.Project), CommandID: "quarantine-reserve", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent-run", Invocation: "quarantine-invocation", Dispatch: "quarantine-dispatch", Route: route}
+	reserved, err := port.Reserve(ctx, binding, fixtureStudioClaim(binding))
+	if err != nil || reserved.ReservationID == "" {
+		t.Fatal(reserved, err)
+	}
+	flowReservation := flow.CallReservationReceipt{ReservationID: reserved.ReservationID, Binding: flow.ReserveCallCommand{Project: q.Project, CommandID: binding.CommandID, RunID: binding.RunID, ClaimToken: binding.ClaimToken, Epoch: binding.Epoch, AgentRun: binding.AgentRun, Invocation: binding.Invocation, Dispatch: binding.Dispatch, Route: flow.CallRoute(binding.Route)}}
+	if _, err = root.SettleCall(ctx, flow.SettleCallCommand{CommandID: "quarantine", Reservation: flowReservation, Outcome: flow.CallEffectUnknown, EvidenceRef: "fixture/quarantine"}); err != nil {
+		t.Fatal(err)
+	}
+	binding.CommandID, binding.Invocation, binding.Dispatch = "after-quarantine", "after-quarantine", "after-quarantine"
+	blocked, err := port.Reserve(ctx, binding, fixtureStudioClaim(binding))
+	if err != nil || blocked.ReservationID != "" || blocked.Reason != "settlement_confirmation_required" || blocked.Binding != binding {
+		t.Fatal(blocked, err)
+	}
+}
+
 func assertHTTPReservationFence(t *testing.T, root flow.Root, reservation studio.ReservationResult) {
 	t.Helper()
 	ctx := context.Background()

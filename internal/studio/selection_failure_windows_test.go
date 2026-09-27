@@ -140,3 +140,21 @@ func TestSelectionPreservesEachAccountBlocker(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionNamesQuarantinedCapacity(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
+	c, port := selectionFixture(t, s, true)
+	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
+		return SelectionCapacity{Used: 1, Capacity: 1, Quarantined: 1}, nil
+	}
+	_, _, err := s.SelectCall(t.Context(), c, port)
+	if !errors.Is(err, ErrAccountUnavailable) {
+		t.Fatal(err)
+	}
+	reasons := selectionFailureReasons(err)
+	for _, want := range []string{"capacity_wait", "settlement_confirmation_required"} {
+		if !slices.Contains(reasons, want) {
+			t.Fatal("missing quarantined capacity reason", want, reasons)
+		}
+	}
+}

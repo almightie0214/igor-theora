@@ -155,7 +155,7 @@ func assertStudioBriefingRedaction(t *testing.T, page ExecutionQuery, command Ad
 
 func TestRetiredCatalogWaitNamesRequiredAction(t *testing.T) {
 	wait := executionWaitObservation("run", "dispatch", 1, []string{"model_capability_options_unavailable"})
-	if wait.Owner != "operator" || wait.NextAction != "refresh_or_select_supported_model" || wait.Wake.Kind != "catalog_or_role_changed" || wait.Wake.Automatic {
+	if wait.Owner != "operator" || wait.NextAction != "refresh_model_or_route_then_request_task_execution" || wait.Wake.Kind != "operator_action" || wait.Wake.Automatic {
 		t.Fatal("retired catalog wait lacks an honest recovery condition", wait)
 	}
 }

@@ -43,7 +43,7 @@ func TestOAuthSuccessfulNextCall(t *testing.T) {
 		}
 		next := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: "next", Dispatch: "next"}
 		selected, _, err := s.SelectCall(context.Background(), next, ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-			return SelectionCapacity{true, 0, 2}, nil
+			return SelectionCapacity{Available: true, Capacity: 2}, nil
 		}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			return ReservationResult{ReservationID: "next-reservation", Binding: b}, nil
 		}})

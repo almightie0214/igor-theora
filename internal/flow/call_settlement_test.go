@@ -46,6 +46,10 @@ func TestCallSettlementQuarantine(t *testing.T) {
 	if err != nil || got.State != CallQuarantined {
 		t.Fatalf("quarantine %+v %v", got, err)
 	}
+	availability, err := r.CallAvailability(ctx, reservation.Binding.Route)
+	if err != nil || availability.Quarantined != 1 {
+		t.Fatalf("quarantined hold missing from availability: %+v %v", availability, err)
+	}
 	assertCallHolds(t, r, 4)
 	c.CommandID = "late-end"
 	c.Outcome = CallTerminated

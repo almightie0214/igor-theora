@@ -28,7 +28,7 @@ func pausedContextRebase(t *testing.T) *contextRebaseFixture {
 	f.s, f.c, f.port = automaticRuntime(t, RotationSequential)
 	f.current = recoveryClaimFixture(t, f.s, &f.c, &f.port)
 	f.port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{f.available, 0, 2}, nil
+		return SelectionCapacity{Available: f.available, Capacity: 2}, nil
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls++

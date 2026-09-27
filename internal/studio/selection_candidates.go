@@ -96,7 +96,11 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	}
 	// Flow owns atomic capacity; mismatched registry metadata excludes a member.
 	if !candidateCapacityAvailable(a, capacity) {
-		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
+		reasons := []string{"capacity_wait"}
+		if capacity.Quarantined > 0 {
+			reasons = append(reasons, "settlement_confirmation_required")
+		}
+		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reasons...))
 	}
 	return selectionCandidate{a, r, capacity, catalog}, nil
 }

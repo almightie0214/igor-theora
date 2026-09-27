@@ -130,3 +130,10 @@ timer로 재관측한다. idle admission 전체에 새 polling daemon을 붙이�
 예산 변경은 사용자 중지를 해제하지 않는다. Project·Goal·Task의 명시적 재개는 `execution_start`
 receipt가 exact stopped source/result digest를 현재 target membership과 묶은 경우에만 같은 owner
 경로를 연다. 일반 wake, Project unpause, scope 변경과 과거 start replay는 이 권한을 만들지 않는다.
+
+계정 선택·예약에서 현재 계정을 확보하지 못한 경우도 같은 명시적 Task 재개 경계를 사용한다.
+Studio는 계정별 auth·catalog·quota·capacity·정산 확인 근거를 보존하고 availability waiter를
+남기지 않는다. Flow는 원 `cancelled` 결과와 Task hold를 원자적으로 저장한다. catalog 갱신,
+재인증, quota reset, capacity 반환, 원 hold 정산과 Bridge/Maestro 재기동은 원 Task를 자동으로
+재개하지 않는다. 명시적 Task 실행 요청은 현재 Crew·권한·budget·effect/resource와 account
+selection을 다시 검사하며, 여전히 계정을 확보하지 못하면 새 hold generation으로 다시 취소한다.

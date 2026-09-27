@@ -42,7 +42,7 @@ func TestAgentLoopProgressAndRestart(t *testing.T) {
 			executor.transport.endpoint = server.URL
 			var mappings []NativeCallMapping
 			reserve := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-				return SelectionCapacity{true, 0, 2}, nil
+				return SelectionCapacity{Available: true, Capacity: 2}, nil
 			}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 				return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 			}}

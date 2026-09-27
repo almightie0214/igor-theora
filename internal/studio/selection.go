@@ -48,8 +48,8 @@ type SelectionReceipt struct {
 // Reservation callbacks are installed by trusted Bridge composition, not callers.
 // Availability must query Flow's current holds/capacity; it is advisory until Reserve.
 type SelectionCapacity struct {
-	Available      bool
-	Used, Capacity uint64
+	Available                   bool
+	Used, Capacity, Quarantined uint64
 }
 type ReservationPort struct {
 	Guard            func(context.Context, CallExecutionClaim, func() error) error
@@ -109,7 +109,7 @@ func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port Reserva
 	if err != nil {
 		return
 	}
-	if result.Binding != out.Binding || (result.ReservationID == "" && result.Reason != "capacity_wait") {
+	if result.Binding != out.Binding || result.ReservationID == "" && !selectionRetryReason(result.Reason) {
 		return out, ReservationResult{}, ErrConflict
 	}
 	err = s.recordReservation(ctx, out.ID, result)
@@ -125,10 +125,14 @@ func (s *Store) selectAvailableCall(ctx context.Context, c SelectionCommand, por
 		if err != nil || reserved.ReservationID != "" {
 			return selected, reserved, err
 		}
-		if reserved.Reason != "capacity_wait" {
+		if !selectionRetryReason(reserved.Reason) {
 			return selected, ReservationResult{}, ErrConflict
 		}
 	}
+}
+
+func selectionRetryReason(reason string) bool {
+	return reason == "capacity_wait" || reason == "settlement_confirmation_required"
 }
 
 func (s *Store) recordReservation(ctx context.Context, id string, result ReservationResult) error {

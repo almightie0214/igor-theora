@@ -29,7 +29,7 @@ Flow snapshot은 예약 보장이 아니다. Studio는 capacity counter를 저�
 
 Reserve 전 crash는 저장된 intent를 재사용한다. Flow commit 뒤 Studio receipt 유실은 같은 Flow command를 재전송해 원래 예약을 찾는다. 동일 selection의 concurrent replay는 cursor를 한 번만 전진시킨다. receipt는 증거이지 두 번째 dispatch 권한이 아니다.
 
-예약 경쟁에서 `capacity_wait`가 durable하게 연결되면 같은 invocation/dispatch의 `Attempt`를 정확히 1 증가시켜 현재 가용성을 다시 조회할 수 있다. 이 시도는 HTTP retry가 아니다. 예약 성공, 미확인 응답 또는 미저장 receipt에는 attempt 증가를 거부한다. 먼저 원래 command를 재대조해야 한다. 다른 dispatch나 Run으로 같은 invocation을 바꾸는 것도 거부한다.
+예약 경쟁에서 `capacity_wait`가 durable하게 연결되면 같은 invocation/dispatch의 `Attempt`를 정확히 1 증가시키고 실패한 계정을 제외해 현재 후보의 다음 계정을 즉시 검사한다. 이 시도는 HTTP retry나 availability wait가 아니며 현재 계정 수를 넘겨 반복하지 않는다. 예약 성공, 미확인 응답 또는 미저장 receipt에는 attempt 증가를 거부한다. 후보를 모두 소진하면 계정별 auth·quota·catalog·capacity·quarantined 정산 근거를 Studio에 보존하고 Flow의 기존 Task 취소 경계로 반환한다.
 
 ## 검증 evidence
 

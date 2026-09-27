@@ -79,7 +79,7 @@ func TestSameRunWaitReopenPreservesToolsAndBudget(t *testing.T) {
 	calls := 0
 	available := true
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{available, 0, 2}, nil
+		return SelectionCapacity{Available: available, Capacity: 2}, nil
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

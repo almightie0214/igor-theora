@@ -331,6 +331,21 @@ func TestProjectionPartPreservesOwnerObservationTime(t *testing.T) {
 	}
 }
 
+func TestAccountSelectionBlockersKeepEachAccountAndAction(t *testing.T) {
+	got := accountSelectionBlockers([]studio.RunSelectionObservation{
+		{AccountName: "shared", AccountRef: "account-a", Reason: "capacity_wait"},
+		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
+		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
+	})
+	want := []BriefingAccountBlocker{
+		{Name: "shared", Reference: "account-a", Reason: "capacity_wait", NextAction: "review_account_capacity"},
+		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+}
+
 func assertBoundedBriefingEvidence(t *testing.T, brief ExecutionBriefing) {
 	t.Helper()
 	if len(brief.Work.Inputs) != 16 || len(brief.Progress.Verified) != 16 || len(brief.Effects) != 16 || len(brief.History.ReplacedRuns) != 16 {

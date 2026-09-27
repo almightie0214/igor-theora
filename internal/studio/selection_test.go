@@ -48,7 +48,7 @@ func selectionFixture(t *testing.T, s *Store, singleAccount bool) (SelectionComm
 	receipts := map[string]ReservationResult{}
 	port := ReservationPort{
 		Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-			return SelectionCapacity{true, 0, 2}, nil
+			return SelectionCapacity{Available: true, Capacity: 2}, nil
 		},
 		Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 			if old, ok := receipts[b.CommandID]; ok {
@@ -123,7 +123,7 @@ func TestSelectionBeforeReserveCrashAndSingleAccountUnavailable(t *testing.T) {
 		t.Fatalf("replay: %v", err)
 	}
 	port.Availability = func(_ context.Context, r SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{r.Account != "account-a", 0, 2}, nil
+		return SelectionCapacity{Available: r.Account != "account-a", Capacity: 2}, nil
 	}
 	c.Invocation = "next"
 	c.Dispatch = "next"
@@ -134,8 +134,8 @@ func TestSelectionBeforeReserveCrashAndSingleAccountUnavailable(t *testing.T) {
 
 func TestSelectionPolicies(t *testing.T) {
 	candidates := []selectionCandidate{
-		{account: AccountSnapshot{ID: "b", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{true, 1, 2}},
-		{account: AccountSnapshot{ID: "a", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{true, 2, 4}},
+		{account: AccountSnapshot{ID: "b", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{Available: true, Used: 1, Capacity: 2}},
+		{account: AccountSnapshot{ID: "a", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{Available: true, Used: 2, Capacity: 4}},
 	}
 	for _, test := range []struct {
 		mode     RotationMode

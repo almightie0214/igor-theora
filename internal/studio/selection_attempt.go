@@ -35,7 +35,7 @@ func validateSelectionAttempt(ctx context.Context, tx *sql.Tx, c SelectionComman
 		return err
 	}
 	settled := result.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, c, attempt, result)
-	if !settled && (result.ReservationID != "" || result.Reason != "capacity_wait") {
+	if !settled && (result.ReservationID != "" || !selectionRetryReason(result.Reason)) {
 		return ErrConflict
 	}
 	return nil
@@ -60,7 +60,7 @@ func (s *Store) nextSelectionAttempt(ctx context.Context, c *SelectionCommand) e
 		if err := json.Unmarshal(raw, &receipt); err != nil {
 			return err
 		}
-		advance := receipt.ReservationID == "" && receipt.Reason == "capacity_wait"
+		advance := receipt.ReservationID == "" && selectionRetryReason(receipt.Reason)
 		advance = advance || receipt.ReservationID != "" && selectionNoDispatchSettled(ctx, tx, *c, attempt, receipt)
 		if advance {
 			if attempt == ^uint32(0) {
@@ -90,7 +90,7 @@ func (s *Store) failedSelectionAccounts(ctx context.Context, c SelectionCommand)
 			if json.Unmarshal(selectedRaw, &selected) != nil || json.Unmarshal(reservationRaw, &reservation) != nil {
 				return ErrConflict
 			}
-			if reservation.ReservationID != "" || reservation.Reason != "capacity_wait" || reservation.Binding != selected.Binding {
+			if reservation.ReservationID != "" || !selectionRetryReason(reservation.Reason) || reservation.Binding != selected.Binding {
 				continue
 			}
 			id := AccountID(selected.Binding.Route.Account)
