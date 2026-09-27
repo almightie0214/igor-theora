@@ -46,6 +46,12 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	if task.Local.State == "terminated" || task.Effects.State != "none" || task.Usage.State != "none" {
 		t.Fatal("stop fabricated local termination or effect/usage settlement", task)
 	}
+	localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
+		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[1].ID,
+		CommandID: "stop-second-task", Reason: "operator stop",
+	})
+	projection = localResult[ExecutionControlProjection](t, api, token, "/api/execution/control/query", localQuery{Project: bundle.Project})
+	assertStoppedDescendantsHideAggregateStop(t, projection, bundle)
 
 	replay := localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
 		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[0].ID,
@@ -53,6 +59,24 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	})
 	if !reflect.DeepEqual(replay, stop) {
 		t.Fatal("exact stop replay changed receipt", replay, stop)
+	}
+}
+
+func assertStoppedDescendantsHideAggregateStop(t *testing.T, projection ExecutionControlProjection, bundle flow.GoalBundle) {
+	t.Helper()
+	for _, target := range []flow.ExecutionTarget{
+		{Kind: flow.TargetProject, Project: bundle.Project},
+		{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
+	} {
+		control := findExecutionControlTarget(t, projection, target)
+		if control.Action != "none" || control.Reason != "descendants_stopped" {
+			t.Fatal("stopped descendants exposed an aggregate stop action", target, control)
+		}
+	}
+	active := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
+		[]flow.TaskState{flow.TaskActive}, flow.ExecutionTargetQuery{}, false, true, false, ExecutionControlObservation{}, ExecutionControlObservation{})
+	if active.Action != "none" || active.Reason != "descendants_stopped" {
+		t.Fatal("committed descendant stop exposed another stop while cancellation settled", active)
 	}
 }
 

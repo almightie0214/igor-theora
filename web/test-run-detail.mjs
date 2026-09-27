@@ -25,9 +25,9 @@ const page = Batches => ({
   Next: '0', More: false, CoveredThrough: '2',
 });
 
-let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot;
+let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot, heldProjection;
 const api = async (route, query) => {
-  if (route === '/api/execution/query') return projection(revision);
+  if (route === '/api/execution/query') return heldProjection || projection(revision);
   assert.equal(route, '/api/run/logs/query');
   snapshotCalls++;
   if (heldSnapshot) return heldSnapshot;
@@ -79,6 +79,18 @@ assert.equal(broken.complete, undefined, 'interrupted prefix never becomes final
 const sameBodyReads = snapshotCalls;
 await model.refresh(true);
 assert.equal(snapshotCalls, sameBodyReads, 'metadata refresh does not poll log bodies');
+let releaseProjection;
+heldProjection = new Promise(resolve => { releaseProjection = resolve; });
+const changesBeforeBackground = changes;
+const backgroundRefresh = model.refresh(true);
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(changes, changesBeforeBackground, 'background metadata refresh does not flash a foreground loading state');
+assert.equal(model.loading, false, 'live log renders do not observe background metadata as foreground loading');
+assert.equal(model.backgroundLoading, true, 'background metadata still blocks overlapping refreshes');
+releaseProjection(projection(revision));
+await backgroundRefresh;
+assert.equal(model.backgroundLoading, false);
+heldProjection = null;
 revision = 2;
 await model.refresh(true);
 await new Promise(resolve => setTimeout(resolve, 0));
