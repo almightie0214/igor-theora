@@ -71,10 +71,12 @@ func legacyPublicGroups(evidence DispatchEvidence, response bool) [][]RunLogPubl
 }
 
 func legacyCanonicalEvents(request InvocationRequest, events []InvocationEvent, add func(RunLogPublicObservation)) {
-	publicCalls := make(map[string]bool)
+	publicCalls := make(map[string]publicToolMeaning)
 	for _, event := range events {
-		if event.Content != nil && event.Content.Call != nil && admittedPublicCall(request, *event.Content.Call) {
-			publicCalls[event.Content.Call.ID] = true
+		if event.Content != nil && event.Content.Call != nil {
+			if meaning, ok := admittedPublicCall(request, *event.Content.Call); ok {
+				publicCalls[event.Content.Call.ID] = meaning
+			}
 		}
 	}
 	callSeen := len(publicCalls) != 0
@@ -84,7 +86,7 @@ func legacyCanonicalEvents(request InvocationRequest, events []InvocationEvent, 
 	}
 }
 
-func legacyCanonicalEvent(event InvocationEvent, callSeen bool, publicCalls map[string]bool, textBytes map[string]int, add func(RunLogPublicObservation)) {
+func legacyCanonicalEvent(event InvocationEvent, callSeen bool, publicCalls map[string]publicToolMeaning, textBytes map[string]int, add func(RunLogPublicObservation)) {
 	if event.Kind == "delta" {
 		if event.Delta != "" && callSeen {
 			textBytes[event.Item] += len(event.Delta)
@@ -108,16 +110,22 @@ func legacyCanonicalEvent(event InvocationEvent, callSeen bool, publicCalls map[
 		add(publicItemObservation(event))
 		return
 	}
-	if event.Content.Call != nil && publicCalls[event.Content.Call.ID] {
-		add(publicCallObservation(event))
+	if event.Content.Call != nil {
+		if meaning, ok := publicCalls[event.Content.Call.ID]; ok {
+			add(publicCallObservation(event, meaning))
+		}
 	}
 }
 
-func admittedPublicCall(request InvocationRequest, call InvocationToolCall) bool {
-	if _, err := decodeNativeTool(call); err != nil {
-		return false
+func admittedPublicCall(request InvocationRequest, call InvocationToolCall) (publicToolMeaning, bool) {
+	decoded, err := decodeNativeTool(call)
+	if err != nil {
+		return publicToolMeaning{}, false
 	}
-	return slices.ContainsFunc(request.Tools, func(tool InvocationToolDefinition) bool { return tool.Name == call.Name })
+	if !slices.ContainsFunc(request.Tools, func(tool InvocationToolDefinition) bool { return tool.Name == call.Name }) {
+		return publicToolMeaning{}, false
+	}
+	return publicMeaning(decoded), true
 }
 
 func snapshotBatch(run AgentRunID, dispatch string, observations []RunLogPublicObservation) (RunLogBatch, error) {

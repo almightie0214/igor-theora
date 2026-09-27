@@ -168,6 +168,33 @@ func TestInvocationTurnPersistFailureStaysUncommitted(t *testing.T) {
 	}
 }
 
+func TestInvocationTurnIgnoresPublicCompanionInsertFailure(t *testing.T) {
+	s, c, first := dispatchNativeStream(t, nativeCallStream("workspace_read", "c1", `{"path":"x"}`))
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_public_companion BEFORE INSERT ON studio_run_log_observations WHEN NEW.target='call' BEGIN SELECT RAISE(ABORT,'public companion failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	turn := consumeProcessingTurn(t, s, c, first.Dispatch)
+	for _, item := range turn.Content {
+		if item.Result != nil && item.Result.Status != ToolSucceeded {
+			t.Fatal("public companion changed Tool result", turn.Content)
+		}
+	}
+	var receipts int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_tool_calls WHERE run_id=? AND json_extract(receipt,'$.Status')='succeeded'`, c.Run).Scan(&receipts); err != nil || receipts != 1 {
+		t.Fatal("authoritative receipt was not preserved", receipts, err)
+	}
+	var companions int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_run_log_observations WHERE target='call' AND payload LIKE '%call_receipt%'`).Scan(&companions); err != nil || companions != 0 {
+		t.Fatal("failed companion was partially persisted", companions, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER fail_public_companion`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.appendRunLogBatch(t.Context(), c.Lane, c.Run, first.Dispatch, []RunLogPublicObservation{publicRunLogUpdate("record/later", c.Request.ID, "record", first.Dispatch+"/later", "call_confirmation", "", "ended")}); err != nil {
+		t.Fatal("later independent public update was disabled", err)
+	}
+}
+
 func TestInvocationTurnIntentPersistFailureStaysUncommitted(t *testing.T) {
 	s, c, first := dispatchNativeStream(t, nativeCallStream("workspace_read", "c1", `{"path":"x"}`))
 	if _, err := s.db.Exec(`CREATE TRIGGER fail_unknown_intent BEFORE INSERT ON studio_tool_calls WHEN json_extract(NEW.receipt,'$.Status')='effect_unknown' BEGIN SELECT RAISE(ABORT,'intent failed'); END`); err != nil {

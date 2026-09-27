@@ -290,7 +290,7 @@ func TestRunLogBatcherFlushesFirstBoundaryAndJoins(t *testing.T) {
 		defer mu.Unlock()
 		batches = append(batches, append([]RunLogPublicObservation(nil), batch...))
 		return nil
-	}, func() {})
+	})
 	if err := b.Add(publicBatch("invocation", "item", "event-1", "first")); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestRunLogBatcherFlushesDeltaDeadline(t *testing.T) {
 	b := newRunLogBatcher(func(batch []RunLogPublicObservation) error {
 		flushed <- append([]RunLogPublicObservation(nil), batch...)
 		return nil
-	}, func() {})
+	})
 	defer b.Close()
 	if err := b.Add(publicBatch("invocation", "item", "event-1", "first")); err != nil {
 		t.Fatal(err)

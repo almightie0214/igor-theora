@@ -1,5 +1,11 @@
 package studio
 
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
 // RunLogPublicObservation is the complete provider-facing public allowlist.
 // Canonical events, raw frames, Tool bodies, reasoning and diagnostics must not
 // be embedded in this DTO.
@@ -13,7 +19,13 @@ type RunLogPublicObservation struct {
 	Text        string `json:"text,omitempty"`
 	Name        string `json:"name,omitempty"`
 	Status      string `json:"status,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Action      string `json:"action,omitempty"`
+	Subject     string `json:"subject,omitempty"`
+	Summary     string `json:"summary,omitempty"`
 }
+
+type publicToolMeaning struct{ category, action, subject, summary string }
 
 type RunLogPublicSink func([]RunLogPublicObservation) error
 
@@ -69,26 +81,30 @@ func (p *codexPublicProjection) projectContent(frame codexEvent, event Invocatio
 		}
 		return p.appendText(out, publicItemObservation(event))
 	case "tool_call":
-		if !p.publicCall(frame, *content.Call) {
+		meaning, ok := p.publicCall(frame, *content.Call)
+		if !ok {
 			return nil
 		}
 		p.callSeen = true
 		*out = append(*out, p.staged...)
 		p.staged, p.stagedBytes = nil, 0
-		*out = append(*out, publicCallObservation(event))
+		*out = append(*out, publicCallObservation(event, meaning))
 	}
 	return nil
 }
 
-func (p *codexPublicProjection) publicCall(frame codexEvent, call InvocationToolCall) bool {
+func (p *codexPublicProjection) publicCall(frame codexEvent, call InvocationToolCall) (publicToolMeaning, bool) {
 	if frame.Item.CallID == "" {
-		return false
+		return publicToolMeaning{}, false
 	}
 	if _, err := codexCanonicalToolName(p.request, frame.Item.Name); err != nil {
-		return false
+		return publicToolMeaning{}, false
 	}
-	_, err := decodeNativeTool(call)
-	return err == nil
+	decoded, err := decodeNativeTool(call)
+	if err != nil {
+		return publicToolMeaning{}, false
+	}
+	return publicMeaning(decoded), true
 }
 
 func (p *codexPublicProjection) appendText(out *[]RunLogPublicObservation, observation RunLogPublicObservation) error {
@@ -112,10 +128,93 @@ func publicItemObservation(event InvocationEvent) RunLogPublicObservation {
 	return RunLogPublicObservation{Constituent: event.ID + "/complete", Invocation: event.Invocation, Sequence: event.Sequence, Target: "item", TargetID: event.Content.ID, Kind: "item_complete"}
 }
 
-func publicCallObservation(event InvocationEvent) RunLogPublicObservation {
-	return RunLogPublicObservation{Constituent: event.ID + "/call", Invocation: event.Invocation, Sequence: event.Sequence, Target: "call", TargetID: event.Content.Call.ID, Kind: "call", Name: event.Content.Call.Name}
+func publicCallObservation(event InvocationEvent, meaning publicToolMeaning) RunLogPublicObservation {
+	return RunLogPublicObservation{
+		Constituent: event.ID + "/call", Invocation: event.Invocation, Sequence: event.Sequence,
+		Target: "call", TargetID: event.Content.Call.ID, Kind: "call", Name: event.Content.Call.Name,
+		Category: meaning.category, Action: meaning.action, Subject: meaning.subject, Summary: meaning.summary,
+	}
 }
 
 func publicTerminalObservation(event InvocationEvent) RunLogPublicObservation {
 	return RunLogPublicObservation{Constituent: event.ID + "/terminal", Invocation: event.Invocation, Sequence: event.Sequence, Target: "dispatch", TargetID: event.Invocation, Kind: "terminal", Status: event.Terminal.Reason}
+}
+
+func publicMeaning(call ToolCall) publicToolMeaning {
+	subject := publicRelativePath(call.Path)
+	switch call.Tool {
+	case "workspace.read":
+		return publicToolMeaning{"investigation", "read", subject, "파일 읽기"}
+	case "source.read":
+		return publicToolMeaning{"investigation", "read", "이전 Tool 출력", "출력 더 읽기"}
+	case "context.search":
+		return publicToolMeaning{"investigation", "search", "프로젝트 근거", "관련 근거 찾기"}
+	case "workspace.write":
+		return publicToolMeaning{"modification", "modify", subject, "파일 작성"}
+	case "workspace.patch":
+		if len(call.Files) == 1 {
+			subject = publicRelativePath(call.Files[0].Path)
+		} else {
+			subject = ""
+		}
+		return publicToolMeaning{"modification", "modify", subject, fmt.Sprintf("파일 %d개 수정", len(call.Files))}
+	case "process.run":
+		return publicProcessMeaning(call)
+	case "tool.request":
+		return publicToolMeaning{"other", "request", "", "도구 권한 요청"}
+	case "context.update":
+		return publicToolMeaning{"other", "update", "", "작업 상태 갱신"}
+	default:
+		return publicToolMeaning{"other", "run", "", "도구 사용"}
+	}
+}
+
+func publicProcessMeaning(call ToolCall) publicToolMeaning {
+	executable := strings.ToLower(filepath.Base(call.Executable))
+	executable = strings.TrimSuffix(executable, filepath.Ext(executable))
+	if executable == "rg" || executable == "grep" || executable == "git" && len(call.Args) > 0 && call.Args[0] == "grep" {
+		return publicToolMeaning{"investigation", "search", "작업공간", "관련 코드 찾기"}
+	}
+	if executable == "go" && len(call.Args) > 0 && call.Args[0] == "test" {
+		return publicToolMeaning{"check", "check", publicGoTestTarget(call.Args[1:]), "검사 실행"}
+	}
+	if executable == "node" {
+		for _, arg := range call.Args {
+			path := publicRelativePath(arg)
+			base := strings.ToLower(filepath.Base(path))
+			if path != "" && strings.HasPrefix(base, "test") && (strings.HasSuffix(base, ".js") || strings.HasSuffix(base, ".mjs") || strings.HasSuffix(base, ".cjs")) {
+				return publicToolMeaning{"check", "check", path, "검사 실행"}
+			}
+		}
+	}
+	if executable == "npm" || executable == "pnpm" || executable == "yarn" || executable == "bun" {
+		for _, arg := range call.Args {
+			if arg == "test" || arg == "check" || arg == "lint" {
+				return publicToolMeaning{"check", "check", arg, "검사 실행"}
+			}
+		}
+	}
+	return publicToolMeaning{"other", "run", "", "명령 실행"}
+}
+
+func publicRelativePath(value string) string {
+	value = filepath.ToSlash(filepath.Clean(value))
+	if validateWorkspaceRelativePath(value) != nil || !validKey(value) {
+		return ""
+	}
+	return value
+}
+
+func publicGoTestTarget(args []string) string {
+	for _, arg := range args {
+		if arg == "./..." || arg == "." {
+			return arg
+		}
+		if strings.HasPrefix(arg, "./") {
+			if path := publicRelativePath(strings.TrimPrefix(arg, "./")); path != "" {
+				return "./" + path
+			}
+		}
+	}
+	return ""
 }

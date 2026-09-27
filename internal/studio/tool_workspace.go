@@ -138,7 +138,14 @@ func validateWorkspacePath(workspace, name string) error {
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return errors.New("unsupported workspace platform")
 	}
-	if !filepath.IsAbs(workspace) || !filepath.IsLocal(name) || strings.ContainsAny(name, ":\\") {
+	if !filepath.IsAbs(workspace) {
+		return errors.New("invalid workspace path")
+	}
+	return validateWorkspaceRelativePath(name)
+}
+
+func validateWorkspaceRelativePath(name string) error {
+	if !filepath.IsLocal(name) || strings.ContainsAny(name, ":\\") {
 		return errors.New("invalid workspace path")
 	}
 	parts := strings.Split(name, "/")

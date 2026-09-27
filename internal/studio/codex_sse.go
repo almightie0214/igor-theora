@@ -24,6 +24,7 @@ type CodexSSEParser struct {
 	decoder                codexDecodeState
 	public                 codexPublicProjection
 	sink                   RunLogPublicSink
+	publicFailed           bool
 }
 
 func (p *CodexSSEParser) Start(r InvocationRequest, sink RunLogPublicSink) error {
@@ -77,13 +78,14 @@ func (p *CodexSSEParser) feed(chunk []byte) error {
 			if err != nil {
 				return p.failureAt(phase, data, err)
 			}
-			observations, err := p.public.project(frame, p.decoder.out.Events[before:])
-			if err != nil {
-				return p.failureAt("public_observation", data, err)
-			}
-			if len(observations) != 0 && p.sink != nil {
-				if err := p.sink(observations); err != nil {
-					return p.failureAt("public_observation", data, err)
+			if !p.publicFailed {
+				observations, err := p.public.project(frame, p.decoder.out.Events[before:])
+				if err != nil {
+					p.publicFailed = true
+				} else if len(observations) != 0 && p.sink != nil {
+					if err := p.sink(observations); err != nil {
+						p.publicFailed = true
+					}
 				}
 			}
 			p.frameCount++

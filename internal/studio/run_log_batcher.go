@@ -17,17 +17,15 @@ type runLogBatchRequest struct {
 }
 
 type runLogBatcher struct {
-	sink    RunLogPublicSink
-	onError func()
-	input   chan runLogBatchRequest
-	mu      sync.Mutex
-	closed  bool
-	wg      sync.WaitGroup
+	sink   RunLogPublicSink
+	input  chan runLogBatchRequest
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
 }
 
 type runLogBatchState struct {
 	sink         RunLogPublicSink
-	onError      func()
 	pending      []RunLogPublicObservation
 	pendingBytes int
 	first        bool
@@ -36,8 +34,8 @@ type runLogBatchState struct {
 	failed       error
 }
 
-func newRunLogBatcher(sink RunLogPublicSink, onError func()) *runLogBatcher {
-	batcher := &runLogBatcher{sink: sink, onError: onError, input: make(chan runLogBatchRequest)}
+func newRunLogBatcher(sink RunLogPublicSink) *runLogBatcher {
+	batcher := &runLogBatcher{sink: sink, input: make(chan runLogBatchRequest)}
 	batcher.wg.Go(batcher.run)
 	return batcher
 }
@@ -73,7 +71,7 @@ func (b *runLogBatcher) Close() error {
 }
 
 func (b *runLogBatcher) run() {
-	state := newRunLogBatchState(b.sink, b.onError)
+	state := newRunLogBatchState(b.sink)
 	for {
 		select {
 		case request := <-b.input:
@@ -90,10 +88,10 @@ func (b *runLogBatcher) run() {
 	}
 }
 
-func newRunLogBatchState(sink RunLogPublicSink, onError func()) *runLogBatchState {
+func newRunLogBatchState(sink RunLogPublicSink) *runLogBatchState {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
-	return &runLogBatchState{sink: sink, onError: onError, first: true, timer: timer}
+	return &runLogBatchState{sink: sink, first: true, timer: timer}
 }
 
 func (s *runLogBatchState) add(observations []RunLogPublicObservation) error {
@@ -144,9 +142,6 @@ func (s *runLogBatchState) flush() error {
 	}
 	s.failed = s.sink(s.pending)
 	s.pending, s.pendingBytes = nil, 0
-	if s.failed != nil && s.onError != nil {
-		s.onError()
-	}
 	return s.failed
 }
 
@@ -177,11 +172,4 @@ func runLogObservationBytes(observations []RunLogPublicObservation) int {
 		return MaxRunLogBatchBytes + 1
 	}
 	return len(raw)
-}
-
-func joinRunLogBatchError(read, batch error) error {
-	if batch != nil {
-		return batch
-	}
-	return read
 }
