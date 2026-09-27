@@ -31,7 +31,7 @@ func (s *Store) ValidateWorkContinuationBudget(ctx context.Context, project stri
 	if err != nil {
 		return err
 	}
-	if r.Outcome != "model_capability_options_unavailable" || !sameBudgetExceptSupervisorRoute(m.Admission.Budget, next) {
+	if r.Outcome != "account_unavailable" || !sameBudgetExceptSupervisorRoute(m.Admission.Budget, next) {
 		return ErrConflict
 	}
 	return nil
@@ -45,5 +45,5 @@ func supervisorRouteContinuation(ctx context.Context, tx *sql.Tx, a AdmissionSna
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT s.node_run,l.result FROM studio_runs s JOIN studio_loops l USING(run_id) WHERE s.project=? AND s.run_id=?`, a.Origin.NodeRun.Project, a.Budget.PreviousRun).Scan(&node, &raw)
 	var result LoopResult
-	return err == nil && node == a.Origin.NodeRun.ContinuationRun && json.Unmarshal(raw, &result) == nil && result.Outcome == "model_capability_options_unavailable"
+	return err == nil && node == a.Origin.NodeRun.ContinuationRun && json.Unmarshal(raw, &result) == nil && result.Outcome == "account_unavailable"
 }

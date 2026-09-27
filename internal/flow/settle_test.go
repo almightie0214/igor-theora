@@ -79,6 +79,7 @@ func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := startCommand(preview, "explicit-account-resume")
+	start.ContinuationReadyRuns = map[string]bool{q.RunID: true}
 	receipt, err := r.StartExecution(t.Context(), caller, start)
 	if err != nil || len(receipt.Sources) != 1 || receipt.Sources[0].Run != q.RunID {
 		t.Fatal("explicit start did not bind cancelled source", receipt, err)

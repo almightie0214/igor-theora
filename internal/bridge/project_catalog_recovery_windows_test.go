@@ -28,13 +28,13 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 	original := waitCatalogRefusal(t, f, bundle)
 	assertNoSyntheticSessionError(t, f, original)
 	projection := localExecutionProjection(t, f, bundle.ID)
-	assertCatalogWaitAction(t, projection, original)
+	assertCatalogStopAction(t, projection, original)
 	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
 	command := sessionStartCommand(t, f.server, target, "resume-after-catalog-refresh")
 	var configuration crew.ConfigRevision
 	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &configuration)
-	if ready, err := f.server.development.providerStartReady(t.Context(), command, configuration); err != nil || len(ready) != 0 {
-		t.Fatal("unchanged unsupported catalog became a retry permission", ready, err)
+	if ready, err := f.server.development.providerStartReady(t.Context(), command, configuration); err != nil || !ready[original] {
+		t.Fatal("current Crew continuation was blocked by account availability", ready, err)
 	}
 	restored := catalog
 	restored.Revision, restored.ObservedAt = "catalog-restored-for-task", time.Now().UTC()
@@ -42,10 +42,13 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	accepted := startSessionExecution(t, f.server, command)
+	if len(accepted.Sources) != 1 || accepted.Sources[0].Run != original || len(accepted.SourceBlockers) != 0 {
+		t.Fatal("explicit start did not bind the account-cancelled source", accepted)
+	}
 	waitCatalogContinuationClaim(t, f, bundle, original)
 	waitProductCompletion(t, f, bundle)
 	detail, err := f.server.runtime.root.flow.QueryRunDetail(t.Context(), "project", bundle.ID, original)
-	if err != nil || detail.Class != "parked" || detail.EffectState != "settled" || detail.Reason != "model_capability_options_unavailable" {
+	if err != nil || detail.Class != "parked" || detail.EffectState != "settled" || detail.Reason != "cancelled" {
 		t.Fatal("original no-send result was replaced", detail, err)
 	}
 	assertCatalogRecoveryKeptOriginalWork(t, f, bundle, original)
@@ -71,11 +74,11 @@ func assertNoSyntheticSessionError(t *testing.T, f *sessionFixture, run string) 
 	t.Fatal("session did not observe the settled provider refusal")
 }
 
-func assertCatalogWaitAction(t *testing.T, projection ExecutionProjection, original string) {
+func assertCatalogStopAction(t *testing.T, projection ExecutionProjection, original string) {
 	t.Helper()
 	for _, briefing := range projection.Briefings {
 		for _, interruption := range briefing.Interruptions {
-			if briefing.Run == original && interruption.Cause == "model_capability_options_unavailable" && interruption.Owner == "operator" && interruption.NextAction == "refresh_model_or_route_then_request_task_execution" {
+			if briefing.Run == original && interruption.Cause == "cancelled" && interruption.Owner == "operator" && interruption.NextAction == "request_task_execution" {
 				return
 			}
 		}
@@ -514,7 +517,7 @@ func waitCatalogRefusal(t *testing.T, f *sessionFixture, bundle flow.GoalBundle)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if detail.Reason == "model_capability_options_unavailable" {
+			if detail.Reason == "cancelled" {
 				return node.LatestRun
 			}
 		}

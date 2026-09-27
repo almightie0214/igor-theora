@@ -78,7 +78,7 @@ func TestFixRouteReplacementAfterReopen(t *testing.T) {
 	for _, mode := range []string{"original_implementer_resume", "isolated_fixer"} {
 		t.Run(mode, func(t *testing.T) {
 			s, c, _ := conflictFixFixture(t, mode)
-			parked := finishReplacementAttempt(t, s, c, "model_capability_options_unavailable")
+			parked := finishReplacementAttempt(t, s, c, "account_unavailable")
 			c.Crew = replacementRouteCrew(t, c.Crew, "route-only")
 			c.Request.ContinuationRun, c.Request.RunID = c.Request.RunID, "corrected-route"
 			prior := finishReplacementAttempt(t, s, c, "completed")
@@ -113,7 +113,7 @@ func parkRoleRouteFixture(t *testing.T, s *Store, m RunManifest, scenario string
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Run, r.ManifestDigest, r.Outcome = m.ID, m.Digest, "model_capability_options_unavailable"
+	r.Run, r.ManifestDigest, r.Outcome = m.ID, m.Digest, "account_unavailable"
 	r.Progress = ProgressCheckpoint{Step: 1, Report: "retained own work"}
 	r.Budget.Checkpoint, r.Budget.CheckpointRun = r.Progress, m.ID
 	if scenario == "other-stop" {

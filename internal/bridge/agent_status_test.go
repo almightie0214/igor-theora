@@ -32,6 +32,25 @@ func TestNormalizedStatusReasonPreservesIndependentEffects(t *testing.T) {
 	}
 }
 
+func TestNormalizedAccountUnavailableUsesExistingCancellation(t *testing.T) {
+	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
+	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	for _, unsettled := range []bool{false, true} {
+		budget := &studio.BudgetSummary{}
+		if unsettled {
+			budget.UnsettledEffects = []string{"prior-tool"}
+		}
+		r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "account_unavailable", Budget: budget}
+		c, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil)
+		if err != nil || c.Reason != "cancelled" || c.Outcome != "" || !strings.Contains(c.RemainingWork, "account") {
+			t.Fatal(c, err)
+		}
+		if unsettled != (c.Class == "effect_unknown" && c.EffectState == "unknown") {
+			t.Fatal("cancellation changed prior effect certainty", c)
+		}
+	}
+}
+
 func TestNormalizedWaitingUsageRequiresReconciliation(t *testing.T) {
 	q := flow.ExecutionRequest{Project: "p", RunID: "node-run", Epoch: 1, ClaimToken: "private"}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}

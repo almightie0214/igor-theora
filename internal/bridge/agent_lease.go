@@ -30,6 +30,16 @@ func (s *claimSettlement) settle(ctx context.Context, root flow.Root, command fl
 	return receipt, err
 }
 
+func (s *claimSettlement) cancelTask(ctx context.Context, root flow.Root, command flow.SettleCommand) (flow.SettleReceipt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	receipt, _, err := root.SettleTaskCancellation(ctx, command, "account unavailable")
+	if err == nil {
+		s.completed = true
+	}
+	return receipt, err
+}
+
 // Keep the claim alive independently of caller cancellation: cancellation stops
 // execution, but durable effect/result settlement still needs the original fence.
 // The renewal worker is always joined before the Run leaves runtime ownership.

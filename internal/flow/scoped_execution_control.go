@@ -103,7 +103,7 @@ type StartExecutionCommand struct {
 	PreviewDigest          [32]byte
 	Reason                 string
 	CurrentCrew            *CrewConfigurationStop `json:"-"`
-	ProviderReadyRuns      map[string]bool        `json:"-"`
+	ContinuationReadyRuns  map[string]bool        `json:"-"`
 }
 
 type ExecutionStartSource struct {

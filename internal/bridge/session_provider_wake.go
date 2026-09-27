@@ -30,8 +30,12 @@ func (s *developmentSession) startExecution(ctx context.Context, caller flow.Exe
 	if err == nil {
 		command.CurrentCrew = &flow.CrewConfigurationStop{Revision: configuration.Revision, Digest: [32]byte(configuration.Digest)}
 	}
-	command.ProviderReadyRuns = ready
-	return s.rt.root.flow.StartExecution(ctx, caller, command)
+	command.ContinuationReadyRuns = ready
+	receipt, err := s.rt.root.flow.StartExecution(ctx, caller, command)
+	if err == nil {
+		s.signal.wake()
+	}
+	return receipt, err
 }
 
 // A stopped no-send call can open a new Run only when a current approved Role
@@ -66,13 +70,6 @@ func (s *developmentSession) providerStartReady(ctx context.Context, command flo
 			}
 			return nil, err
 		}
-		validation, err := s.rt.agents.store.ValidateRoleRoute(ctx, roleRouteCheck(configuration, snapshot.Material().Route))
-		if err != nil {
-			return nil, err
-		}
-		if !validation.Valid {
-			continue
-		}
 		previous, err := s.rt.agents.store.RunManifest(ctx, string(command.Target.Project), agentRun)
 		if err != nil {
 			return nil, err
@@ -102,7 +99,7 @@ func (s *developmentSession) providerStartStops(ctx context.Context, command flo
 			}
 		}
 		for _, run := range query.Runs {
-			if current[run.Run] && run.Result != nil && run.Result.Reason == "model_capability_options_unavailable" {
+			if current[run.Run] && run.Result != nil && run.Result.Reason == "cancelled" {
 				stopped[run.Run] = true
 			}
 		}

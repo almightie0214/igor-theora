@@ -78,7 +78,7 @@ func TestProjectStartContinuesReadyProviderSibling(t *testing.T) {
 	}
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project}, StartExact)
 	command := startCommand(preview, "start-provider-project")
-	command.ProviderReadyRuns = map[string]bool{claims[0].RunID: true}
+	command.ContinuationReadyRuns = map[string]bool{claims[0].RunID: true}
 	start, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil || len(start.Sources) != 1 || start.Sources[0].Run != claims[0].RunID || len(start.SourceBlockers) != 1 || start.SourceBlockers[0].Run != claims[1].RunID {
 		t.Fatal("blocked provider source prevented independent sibling", start, err)
@@ -89,7 +89,7 @@ func settleProviderRefusal(t *testing.T, r Root, q ExecutionRequest) {
 	t.Helper()
 	stopped := successResult(q)
 	stopped.CommandID, stopped.ResultID = "settle-provider-"+q.RunID, "provider-result-"+q.RunID
-	stopped.Class, stopped.EffectState, stopped.Reason = "parked", "settled", "model_capability_options_unavailable"
+	stopped.Class, stopped.EffectState, stopped.Reason = "parked", "settled", "cancelled"
 	stopped.Outcome, stopped.Outputs, stopped.Checkpoint = "", nil, []byte(`{}`)
 	if _, err := r.Settle(t.Context(), stopped); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func providerStartCommand(t *testing.T, r Root, q ExecutionRequest, id string, r
 	}
 	command := startCommand(preview, id)
 	if ready {
-		command.ProviderReadyRuns = map[string]bool{q.RunID: true}
+		command.ContinuationReadyRuns = map[string]bool{q.RunID: true}
 	}
 	return command
 }

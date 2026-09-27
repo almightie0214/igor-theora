@@ -31,7 +31,7 @@ func (a *agentRuntime) continuationRouteChangeAllowed(ctx context.Context, q flo
 		return false, nil
 	}
 	source, err := a.root.flow.QueryRunDetail(ctx, q.Project, q.Goal, q.ContinuationRun)
-	return err == nil && source.Reason == "model_capability_options_unavailable", err
+	return err == nil && source.Reason == "cancelled", err
 }
 
 func (a *agentRuntime) continuationSupervisorBudget(ctx context.Context, previous studio.RunManifest, budget studio.BudgetSnapshot, current crew.ConfigRevision) (studio.BudgetSnapshot, error) {
@@ -58,9 +58,5 @@ func (a *agentRuntime) continuationSupervisorBudget(ctx context.Context, previou
 	if err = a.store.ValidateWorkContinuationBudget(ctx, string(current.Project), previous.ID, budget); err != nil {
 		return budget, err
 	}
-	validation, err = a.store.ValidateRoleRoute(ctx, roleRouteCheck(current, snapshot.Material().Route))
-	if err == nil && !validation.Valid {
-		err = studio.ErrUnavailable
-	}
-	return budget, err
+	return budget, nil
 }

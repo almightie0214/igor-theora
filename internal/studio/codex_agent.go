@@ -219,7 +219,11 @@ func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand
 	if err := e.store.recordRunElapsed(persist, c.Run, elapsed); err != nil {
 		return r, err
 	}
-	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, selectionFailureReasons(cause))
+	reasons := selectionFailureReasons(cause)
+	if len(reasons) == 0 {
+		reasons = []string{runtimeInvestigationCode(cause)}
+	}
+	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, reasons)
 	if err != nil {
 		return r, err
 	}

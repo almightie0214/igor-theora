@@ -76,9 +76,13 @@ func (a *agentRuntime) executeDevelopment(ctx context.Context, q flow.ExecutionR
 	if errors.Is(err, studio.ErrRunWaiting) && c.RunID == "" {
 		return flow.SettleReceipt{}, err
 	}
+	accountUnavailable := err == nil && c.Reason == "cancelled"
 	c = a.developmentFailureCommand(ctx, q, b.Development.Stage, c, err)
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	if accountUnavailable {
+		return settlement.cancelTask(persist, a.root.flow, c)
+	}
 	if c.Class != "success" {
 		r, settleErr := settlement.settle(persist, a.root.flow, c)
 		return r, errors.Join(err, settleErr)

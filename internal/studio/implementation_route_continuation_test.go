@@ -13,7 +13,7 @@ func TestRouteChangeContinuationRequiresNoSendAndSameAuthority(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, _, old, terminal := fixFixture(t, "original_implementer_resume")
 			if mode != "prior-work" {
-				terminal.Outcome = "model_capability_options_unavailable"
+				terminal.Outcome = "account_unavailable"
 				raw, _ := json.Marshal(terminal)
 				if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {
 					t.Fatal(err)
@@ -46,5 +46,16 @@ func TestRouteChangeContinuationRequiresNoSendAndSameAuthority(t *testing.T) {
 				t.Fatal("unproven Crew change entered continuation", mode, err)
 			}
 		})
+	}
+}
+
+func TestPortableWorkHistoryRebuildsRetrievalForCurrentRun(t *testing.T) {
+	content := []InvocationContent{
+		{ID: "task", Kind: "text", Role: "user", Text: "continue work"},
+		{ID: "retrieval", Kind: InvocationContentRetrieval, Role: "user", Text: "stale projection"},
+	}
+	got := portableWorkHistory(content)
+	if len(got) != 1 || got[0].ID != "task" {
+		t.Fatal(got)
 	}
 }

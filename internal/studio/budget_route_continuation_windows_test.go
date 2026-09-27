@@ -73,7 +73,7 @@ func stoppedSupervisorBudget(t *testing.T, mode string) (*Store, LoopCommand, Ru
 	if err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}
-	r.Run, r.Outcome = call.Run, "model_capability_options_unavailable"
+	r.Run, r.Outcome = call.Run, "account_unavailable"
 	if mode == "different-stop" {
 		r.Outcome = "completed"
 	}

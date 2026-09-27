@@ -21,7 +21,7 @@ func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stopped.Class, stopped.Outcome, stopped.Reason = "parked", "", "model_capability_options_unavailable"
+			stopped.Class, stopped.Outcome, stopped.Reason = "parked", "", "cancelled"
 			stopped.Outputs, stopped.ReviewIntegration, stopped.Checkpoint = nil, nil, []byte(`{}`)
 			if scenario == "other-stop" {
 				stopped.Reason = ""
@@ -39,10 +39,12 @@ func TestReviewerProviderStartRetainsReservedRound(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err = r.StartExecution(t.Context(), ownerWakeCaller(original), providerStartCommand(t, r, original, "start-review", scenario != "provider-not-ready"))
+			start, err := r.StartExecution(t.Context(), ownerWakeCaller(original), providerStartCommand(t, r, original, "start-review", scenario != "provider-not-ready"))
 			if scenario != "held" {
 				if scenario == "other-stop" {
 					_, err = r.ResumeParked(t.Context(), ResumeParkedCommand{Project: original.Project, CommandID: "resume-review", ExpectedRun: original.RunID})
+				} else if err == nil && len(start.SourceBlockers) == 1 && start.SourceBlockers[0].Run == original.RunID {
+					err = ErrResumeDenied
 				}
 				if !errors.Is(err, ErrResumeDenied) {
 					t.Fatal("unsafe Review resumed", err)

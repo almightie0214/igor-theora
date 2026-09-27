@@ -140,7 +140,7 @@ func awaitRoleRouteStop(t *testing.T, f *sessionFixture, bundle flow.GoalBundle)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if detail.Reason != "model_capability_options_unavailable" {
+			if detail.Reason != "cancelled" {
 				continue
 			}
 			m, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", node.LatestRun)
