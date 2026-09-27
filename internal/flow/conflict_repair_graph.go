@@ -70,7 +70,9 @@ func developmentAttemptBindings(g ExecutionGraph, p DevelopmentExpansionPlan, pr
 		for _, port := range contract.Inputs {
 			var edge Edge
 			var err error
-			if port.Name == "assignment" {
+			if n.Stage == DevelopmentImplement {
+				edge, err = developmentSourceInput(g, p.Source, port.Name)
+			} else if port.Name == "assignment" {
 				if p.Triage == "" {
 					return nil, ErrConflictRepair
 				}
@@ -89,6 +91,9 @@ func developmentAttemptBindings(g ExecutionGraph, p DevelopmentExpansionPlan, pr
 }
 
 func developmentAttemptInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, prepare, review NodeID, stage DevelopmentStage, port string) (Edge, error) {
+	if port == "submission" && ids[DevelopmentImplement] != "" {
+		return Edge{From: ids[DevelopmentImplement], Output: port}, nil
+	}
 	if port == "submission" && ids[DevelopmentFix] != "" {
 		return Edge{From: ids[DevelopmentFix], Output: port}, nil
 	}
@@ -96,4 +101,13 @@ func developmentAttemptInput(g ExecutionGraph, ids map[DevelopmentStage]NodeID, 
 		return Edge{From: ids[DevelopmentFinalize], Output: port}, nil
 	}
 	return integrationReprepareInput(g, ids, prepare, review, port)
+}
+
+func developmentSourceInput(g ExecutionGraph, source NodeID, port string) (Edge, error) {
+	for _, edge := range g.Edges {
+		if edge.To == source && edge.Kind == Consumes && edge.Input == port {
+			return edge, nil
+		}
+	}
+	return Edge{}, ErrDevelopmentExpansion
 }

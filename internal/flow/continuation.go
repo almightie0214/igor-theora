@@ -10,6 +10,9 @@ import (
 // Explicit resumed results supersede the latest claim's binding. Otherwise the
 // latest immutable claim carries the admitted continuation, without history search.
 func loadContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
+	if err := loadTaskCompletionRestartLineage(ctx, tx, q); err != nil {
+		return err
+	}
 	var data []byte
 	var run string
 	err := tx.QueryRowContext(ctx, `SELECT id,result FROM flow_runs WHERE project=? AND graph_id=? AND graph_revision<=? AND node_id=? ORDER BY graph_revision DESC,ordinal DESC LIMIT 1`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node).Scan(&run, &data)
@@ -91,5 +94,27 @@ func inheritClaimContinuation(ctx context.Context, tx *sql.Tx, q *ExecutionReque
 	q.Checkpoint = receipt.Request.Checkpoint
 	q.RemainingWork = receipt.Request.RemainingWork
 	q.BudgetReference = receipt.Request.BudgetReference
+	q.FreshRecovery = receipt.Request.FreshRecovery
+	return nil
+}
+
+func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *ExecutionRequest) error {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project=? AND entity_id=? AND json_extract(evidence,'$.Kind')='task_completion_restart' ORDER BY sequence DESC LIMIT 1`, q.Project, q.Node).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var receipt TaskCompletionRestartReceipt
+	if err = json.Unmarshal(raw, &receipt); err != nil {
+		return err
+	}
+	b := receipt.Recovery
+	if receipt.Implement != q.Node || b.Project != string(q.Project) || b.Goal != string(q.Goal) || b.Task != string(q.Task) || b.DecisionID == "" {
+		return &IntegrityError{q.Node, "invalid fresh work lineage"}
+	}
+	q.FreshRecovery = &b
 	return nil
 }

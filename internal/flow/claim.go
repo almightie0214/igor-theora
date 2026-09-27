@@ -46,8 +46,9 @@ type ExecutionRequest struct {
 	ScopeRevision   uint64 // Admission evidence fixed in the durable receipt, not reloaded on replay.
 	ExecutionPolicy ExecutionPolicyReceipt
 	ReplayClass     ReplayClass
-	ReplacedRuns    []string `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
-	ContinuationRun string   `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
+	ReplacedRuns    []string             `json:",omitempty"` // Authenticated retry chain since the last park, oldest first.
+	ContinuationRun string               `json:",omitempty"` // Authenticated parked Run, distinct from Artifact lineage.
+	FreshRecovery   *WorkRecoveryBinding `json:",omitempty"` // Flow-issued fresh work/accounting lineage.
 	Checkpoint      []byte
 	RemainingWork   string
 	BudgetReference string
