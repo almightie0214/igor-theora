@@ -125,7 +125,7 @@ func tokenAuthenticationFailureFixture(t *testing.T, s *Store, c LoopCommand, re
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err := s.prepareTokenRequest(ctx, c, request, selected)
+	input, err := s.prepareTokenRequest(ctx, c, request, selected, selected.Binding.Invocation)
 	if err != nil {
 		t.Fatal(err)
 	}

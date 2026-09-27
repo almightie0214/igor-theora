@@ -212,7 +212,7 @@ func addStudioRunBriefing(brief *ExecutionBriefing, part ProjectionPart[studio.E
 		}
 		brief.AgentRun, brief.Workspace, brief.Budget = run.ID, &run.Workspace, run.Budget
 		brief.AccountBlockers = accountSelectionBlockers(run.SelectionFailures)
-		if len(brief.AccountBlockers) != 0 {
+		if len(brief.AccountBlockers) != 0 && slices.ContainsFunc(brief.Interruptions, func(item BriefingInterruption) bool { return item.Cause == "cancelled" }) {
 			brief.Interruptions = append([]BriefingInterruption{{
 				Stage: "account_selection", Cause: "account_unavailable", Title: "계정 사용 불가로 작업 취소", Detail: "보존된 작업이 있습니다. 계정 상태를 확인한 뒤 Task 실행을 명시적으로 요청하세요.",
 				Impact: "task_progress", Owner: "operator", NextAction: "review_accounts_then_request_task_execution", Surface: "accounts",

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
@@ -97,6 +98,15 @@ func (s *Store) prepareTokenAssessment(ctx context.Context, c LoopCommand, reque
 
 func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation string) (raw []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_invocations WHERE invocation=? AND run_id=?`, invocation, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) && strings.HasPrefix(invocation, "selection-attempt-") {
+		var logical string
+		aliasErr := s.db.QueryRowContext(ctx, `SELECT invocation FROM studio_selections WHERE run_id=? AND json_extract(receipt,'$.Binding.Invocation')=?`, run, invocation).Scan(&logical)
+		if aliasErr == nil {
+			err = s.db.QueryRowContext(ctx, `SELECT crew FROM studio_token_invocations WHERE invocation=? AND run_id=?`, logical, run).Scan(&raw)
+		} else if !errors.Is(aliasErr, sql.ErrNoRows) {
+			return nil, aliasErr
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -105,7 +115,7 @@ func (s *Store) supervisorCrew(ctx context.Context, run AgentRunID, invocation s
 
 func validateTokenRequest(ctx context.Context, tx *sql.Tx, c CodexDispatchCommand) error {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_token_invocations a ON a.invocation=p.invocation WHERE a.run_id=? AND p.invocation=?`, c.Run, c.Request.ID).Scan(&raw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT p.request FROM studio_token_requests p JOIN studio_selections s ON s.run_id=? AND json_extract(s.receipt,'$.Binding.Invocation')=? JOIN studio_token_invocations a ON a.invocation=s.invocation AND a.run_id=s.run_id WHERE p.invocation=?`, c.Run, c.Request.ID, c.Request.ID).Scan(&raw); err != nil {
 		return err
 	}
 	expected, _ := json.Marshal(c.Request)

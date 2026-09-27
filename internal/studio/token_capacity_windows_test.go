@@ -11,9 +11,10 @@ import (
 	"github.com/almightie0214/igor-theora/internal/budgetplan"
 )
 
-func TestTokenConductorCapacityWaitRetriesReservation(t *testing.T) {
+func TestTokenConductorCapacityWaitUsesAlternateAccount(t *testing.T) {
 	s, c, reserve, request := tokenConductorFixture(t)
 	ctx := context.Background()
+	observedAccount(t, s, "alternate")
 	original, attempts := reserve.Reserve, 0
 	reserve.Reserve = func(ctx context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		attempts++
@@ -31,15 +32,7 @@ func TestTokenConductorCapacityWaitRetriesReservation(t *testing.T) {
 	httpExecutor := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	httpExecutor.transport.endpoint = server.URL
 	agent := NewAgentExecutor(s, reserve)
-	if _, err := agent.executeTokenConductor(ctx, c, httpExecutor, request); !errors.Is(err, ErrAccountUnavailable) {
-		t.Fatal(err)
-	}
-	reopened, err := OpenStore(ctx, s.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpExecutor.store = reopened
-	assessment, err := NewAgentExecutor(reopened, reserve).executeTokenConductor(ctx, c, httpExecutor, request)
+	assessment, err := agent.executeTokenConductor(ctx, c, httpExecutor, request)
 	if err != nil || assessment.Request != request.ID || calls != 1 || attempts != 2 {
 		t.Fatal(assessment.Request, calls, attempts, err)
 	}
@@ -76,7 +69,7 @@ func TestTokenConductorRetainsUnansweredHTTPIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err := s.prepareTokenRequest(ctx, c, request, selected)
+	input, err := s.prepareTokenRequest(ctx, c, request, selected, id)
 	if err != nil {
 		t.Fatal(err)
 	}

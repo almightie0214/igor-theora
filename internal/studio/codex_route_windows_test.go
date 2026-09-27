@@ -213,6 +213,15 @@ func TestCodexRefreshShrinksContextBeforeDispatch(t *testing.T) {
 	}
 }
 
+func TestCodexGenericNoSendRefusalIsNotAccountUnavailable(t *testing.T) {
+	if reason, unavailable := codexRefusalClassification(errors.New("fixture encoding failure")); reason != "invocation_unavailable" || unavailable {
+		t.Fatal("generic refusal became account cancellation", reason, unavailable)
+	}
+	if reason, unavailable := codexRefusalClassification(selectionFailure(ErrAccountUnavailable, "catalog_refresh_required")); reason != "catalog_refresh_required" || !unavailable {
+		t.Fatal("account refusal lost its classification", reason, unavailable)
+	}
+}
+
 func TestCodexProductionRejectsOptionsAndStaleAuthority(t *testing.T) {
 	for _, mode := range []string{"effort", "tier", "required", "protected", "private", "refresh", "configure", "disable", "foreign-catalog", "stale-catalog", "missing-view"} {
 		t.Run(mode, func(t *testing.T) {

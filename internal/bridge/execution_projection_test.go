@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -287,6 +288,19 @@ func TestExecutionBriefingKeepsParallelRunsSeparate(t *testing.T) {
 		if interruption.Run != "r1" || interruption.AgentRun != "" && interruption.AgentRun != "a1" {
 			t.Fatal("interruption source identity lost", interruption)
 		}
+	}
+}
+
+func TestAccountBlockersDoNotClaimUncommittedFlowCancellation(t *testing.T) {
+	brief := ExecutionBriefing{Task: "task", Run: "run"}
+	studioQuery := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{
+		ID: "agent", NodeRun: "run", Goal: "goal", Task: "task",
+		SelectionFailures: []studio.RunSelectionObservation{{AccountName: "account", AccountRef: "account-ref", Reason: "capacity_wait"}},
+	}}}
+	part := ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &studioQuery}
+	addStudioRunBriefing(&brief, part, "goal")
+	if len(brief.AccountBlockers) != 1 || slices.ContainsFunc(brief.Interruptions, func(item BriefingInterruption) bool { return item.Cause == "account_unavailable" }) {
+		t.Fatal("Studio diagnostics claimed an uncommitted Flow cancellation", brief)
 	}
 }
 

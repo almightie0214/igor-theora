@@ -94,7 +94,11 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 	result := candidate.Result
 	switch result.Reason {
 	case "cancelled":
-		if !command.ContinuationReadyRuns[candidate.Source.Run] {
+		ready, accountContinuation := command.ContinuationReadyRuns[candidate.Source.Run]
+		if !accountContinuation {
+			return nil
+		}
+		if !ready {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)

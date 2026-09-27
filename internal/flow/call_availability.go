@@ -29,20 +29,21 @@ func (r Root) CallAvailability(ctx context.Context, route CallRoute) (out CallAv
 		}
 		out.Available = true
 		for _, resource := range route.resources(CallLimits{}) {
-			var capacity, used, quarantined uint64
+			var capacity, used uint64
 			if e := tx.QueryRowContext(ctx, `SELECT capacity FROM flow_call_resources WHERE kind=? AND resource_key=?`, resource.kind, resource.key).Scan(&capacity); e != nil {
 				return e
 			}
 			if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_call_holds WHERE kind=? AND resource_key=?`, resource.kind, resource.key).Scan(&used); e != nil {
 				return e
 			}
-			if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_call_holds h JOIN flow_call_states s ON s.reservation_id=h.reservation_id WHERE h.kind=? AND h.resource_key=? AND s.state='quarantined'`, resource.kind, resource.key).Scan(&quarantined); e != nil {
-				return e
-			}
 			if used >= capacity {
 				out.Available = false
 			}
 			if resource.kind == "account" {
+				var quarantined uint64
+				if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_call_holds h JOIN flow_call_states s ON s.reservation_id=h.reservation_id WHERE h.kind=? AND h.resource_key=? AND s.state='quarantined'`, resource.kind, resource.key).Scan(&quarantined); e != nil {
+					return e
+				}
 				out.Used, out.Capacity, out.Quarantined = used, capacity, quarantined
 			}
 		}

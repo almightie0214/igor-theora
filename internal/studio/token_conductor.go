@@ -81,17 +81,11 @@ func (e *AgentExecutor) tokenAssessmentAttempt(ctx context.Context, c LoopComman
 		return out, err
 	}
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: id, Dispatch: id + "-http", Claim: c.Claim}
-	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
-		return out, err
-	}
-	selected, reserved, err := e.store.SelectCall(ctx, selection, e.reservations)
+	selected, _, err := e.store.selectAvailableCall(ctx, selection, e.reservations)
 	if err != nil {
-		return out, err
+		return out, e.store.recordSelectionFailure(ctx, selection, err)
 	}
-	if reserved.ReservationID == "" {
-		return out, ErrAccountUnavailable
-	}
-	input, err := e.store.prepareTokenRequest(ctx, c, request, selected)
+	input, err := e.store.prepareTokenRequest(ctx, c, request, selected, id)
 	if err != nil {
 		return out, err
 	}
@@ -158,7 +152,7 @@ func parseTokenAssessment(id string, result InvocationResult) (out budgetplan.As
 	return
 }
 
-func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request budgetplan.Request, selected SelectionReceipt) (out InvocationRequest, err error) {
+func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request budgetplan.Request, selected SelectionReceipt, logicalInvocation string) (out InvocationRequest, err error) {
 	var raw []byte
 	err = s.db.QueryRowContext(ctx, `SELECT request FROM studio_token_requests WHERE invocation=?`, selected.Binding.Invocation).Scan(&raw)
 	if err == nil {
@@ -168,7 +162,7 @@ func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request 
 		return out, err
 	}
 	raw, _ = json.Marshal(request)
-	crewRaw, err := s.supervisorCrew(ctx, c.Run, selected.Binding.Invocation)
+	crewRaw, err := s.supervisorCrew(ctx, c.Run, logicalInvocation)
 	if err != nil {
 		return out, err
 	}
@@ -178,7 +172,7 @@ func (s *Store) prepareTokenRequest(ctx context.Context, c LoopCommand, request 
 	}
 	content := []InvocationContent{{ID: "assessment", Kind: "text", Role: "user", Text: string(raw)}}
 	var feedback string
-	feedbackErr := s.db.QueryRowContext(ctx, `SELECT feedback FROM studio_token_corrections WHERE invocation=? AND event=?`, selected.Binding.Invocation, request.ID).Scan(&feedback)
+	feedbackErr := s.db.QueryRowContext(ctx, `SELECT feedback FROM studio_token_corrections WHERE invocation=? AND event=?`, logicalInvocation, request.ID).Scan(&feedback)
 	if feedbackErr != nil && !errors.Is(feedbackErr, sql.ErrNoRows) {
 		return out, feedbackErr
 	}
