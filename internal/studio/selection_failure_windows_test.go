@@ -69,47 +69,53 @@ func assertLaterSelectionObservation(t *testing.T, s *Store, c CodexDispatchComm
 
 func TestPreparationReasonFromActualAccountAndCapacity(t *testing.T) {
 	for _, reason := range []string{"account_authentication_required", "capacity_wait"} {
-		t.Run(reason, func(t *testing.T) {
-			s, c, port := productionRouteSetup(t, false)
-			ctx := context.Background()
-			if reason == "account_authentication_required" {
-				if _, err := s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disconnect-fixture", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision, Action: "disconnect"}); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-					return SelectionCapacity{Available: false, Used: 2, Capacity: 2}, nil
-				}
-			}
-			http := newTestCodexExecutor(s, fixtureDispatchPort{})
-			result, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
-			if err != nil || result.Outcome != "account_unavailable" {
-				t.Fatal(result, err)
-			}
-			view, err := s.ContextHead(ctx, c.Lane, c.Run)
-			if err != nil || !slices.Contains(view.PreparationReasons, reason) {
-				t.Fatal(view, err)
-			}
-			page, err := s.QueryExecution(ctx, c.Lane.Room.Project, 0, 100)
-			if err != nil || len(page.Runs) != 1 {
-				t.Fatal(page, err)
-			}
-			if !reflect.DeepEqual(page.Runs[0].PreparationReasons, view.PreparationReasons) {
-				t.Fatal(page.Runs)
-			}
-			if page.Runs[0].Loop == nil || page.Runs[0].Loop.State != "terminal" || page.Runs[0].Loop.Wait != nil {
-				t.Fatal("account exhaustion became a wait", page.Runs[0].Loop)
-			}
-			want := RunSelectionObservation{Invocation: fmt.Sprintf("%s-inv-1", c.Run), AccountName: "one", AccountRef: string(c.Prepared.ID), Reason: reason}
-			if !slices.Contains(page.Runs[0].SelectionFailures, want) {
-				t.Fatal("account blocker missing", page.Runs[0].SelectionFailures)
-			}
-			var intents int
-			if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intents); err != nil || intents != 0 {
-				t.Fatal("preparation dispatched", intents, err)
-			}
-		})
+		t.Run(reason, func(t *testing.T) { assertPreparationAccountUnavailable(t, reason) })
 	}
+}
+
+func assertPreparationAccountUnavailable(t *testing.T, reason string) {
+	t.Helper()
+	s, c, port := unavailablePreparationFixture(t, reason)
+	ctx := t.Context()
+	http := newTestCodexExecutor(s, fixtureDispatchPort{})
+	result, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
+	if err != nil || result.Outcome != "account_unavailable" {
+		t.Fatal(result, err)
+	}
+	view, err := s.ContextHead(ctx, c.Lane, c.Run)
+	if err != nil || !slices.Contains(view.PreparationReasons, reason) {
+		t.Fatal(view, err)
+	}
+	page, err := s.QueryExecution(ctx, c.Lane.Room.Project, 0, 100)
+	if err != nil || len(page.Runs) != 1 || !reflect.DeepEqual(page.Runs[0].PreparationReasons, view.PreparationReasons) {
+		t.Fatal(page, err)
+	}
+	if page.Runs[0].Loop == nil || page.Runs[0].Loop.State != "terminal" || page.Runs[0].Loop.Wait != nil {
+		t.Fatal("account exhaustion became a wait", page.Runs[0].Loop)
+	}
+	want := RunSelectionObservation{Invocation: fmt.Sprintf("%s-inv-1", c.Run), AccountName: "one", AccountRef: string(c.Prepared.ID), Reason: reason}
+	if !slices.Contains(page.Runs[0].SelectionFailures, want) {
+		t.Fatal("account blocker missing", page.Runs[0].SelectionFailures)
+	}
+	var intents int
+	if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intents); err != nil || intents != 0 {
+		t.Fatal("preparation dispatched", intents, err)
+	}
+}
+
+func unavailablePreparationFixture(t *testing.T, reason string) (*Store, CodexDispatchCommand, ReservationPort) {
+	t.Helper()
+	s, c, port := productionRouteSetup(t, false)
+	if reason == "account_authentication_required" {
+		if _, err := s.AccountLifecycle(t.Context(), AccountLifecycleCommand{Command: "disconnect-fixture", ID: c.Prepared.ID, ExpectedRevision: c.Prepared.Revision, Action: "disconnect"}); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
+			return SelectionCapacity{Used: 2, Capacity: 2}, nil
+		}
+	}
+	return s, c, port
 }
 
 func TestSelectionPreservesEachAccountBlocker(t *testing.T) {
