@@ -169,12 +169,13 @@ export function updatePublicTool(row, call) {
   row.querySelector('.log-tool-status').textContent = publicToolStatus(status, members);
   const body = row.querySelector('.log-tool-output'), active = new Set();
   for (const member of members) {
-    active.add(member.id);
-    let parts = row.publicCallRows.get(member.id);
+    const memberKey = member.key || member.id;
+    active.add(memberKey);
+    let parts = row.publicCallRows.get(memberKey);
     if (!parts) {
       const detail = node('div', undefined, 'log-call-detail'); detail.dataset.callId = member.id;
       parts = { detail, summary: node('span', undefined, 'log-call-summary'), subject: node('span', undefined, 'log-call-subject'), status: node('span', undefined, 'log-call-status') };
-      detail.append(parts.summary, parts.subject, parts.status); row.publicCallRows.set(member.id, parts); body.append(detail);
+      detail.append(parts.summary, parts.subject, parts.status); row.publicCallRows.set(memberKey, parts); body.append(detail);
     }
     parts.summary.textContent = member.summary || toolSummary(member);
     parts.subject.textContent = member.subject || '';
