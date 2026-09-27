@@ -49,6 +49,10 @@ type BriefingInterruption struct {
 	Reported                                                        *flow.PublicWorkStop `json:",omitempty"`
 }
 
+type BriefingAccountBlocker struct {
+	Name, Reference, Reason, NextAction string
+}
+
 type BriefingRecovery struct {
 	Status    string
 	Linked    bool
@@ -90,6 +94,8 @@ type ExecutionBriefing struct {
 	Workspace        *studio.ExecutionWorkspaceObservation `json:",omitempty"`
 	Effects          []flow.OperationProtection
 	Budget           *studio.ExecutionBudgetObservation `json:",omitempty"`
+	AccountBlockers  []BriefingAccountBlocker
+	AccountDetails   string
 	Interruptions    []BriefingInterruption
 	Recovery         BriefingRecovery
 	Control          *flow.ExecutionTargetQuery `json:",omitempty"`
@@ -132,7 +138,11 @@ func composeTaskRunBriefing(projection ExecutionProjection, f *flow.ExecutionQue
 }
 
 func baseExecutionBriefing(projection ExecutionProjection, f *flow.ExecutionQuery, task flow.Task, owner flow.TaskExecutionBriefing, run string) ExecutionBriefing {
-	brief := ExecutionBriefing{Task: task.ID, Run: run, State: owner.State, Recovery: BriefingRecovery{Status: projection.Maestro.Status}}
+	accountDetails := projection.Studio.Status
+	if projection.Studio.Stale {
+		accountDetails = "stale"
+	}
+	brief := ExecutionBriefing{Task: task.ID, Run: run, State: owner.State, Recovery: BriefingRecovery{Status: projection.Maestro.Status}, AccountDetails: accountDetails}
 	brief.Work.Goal, brief.Work.Task = boundedText(f.Runtime.Snapshot.Bundle.Objective, 400), boundedText(task.Objective, 400)
 	brief.Work.Specification = boundedText(task.Description, 1200)
 	brief.Revalidation = BriefingRevalidation{
@@ -201,6 +211,14 @@ func addStudioRunBriefing(brief *ExecutionBriefing, part ProjectionPart[studio.E
 			continue
 		}
 		brief.AgentRun, brief.Workspace, brief.Budget = run.ID, &run.Workspace, run.Budget
+		brief.AccountBlockers = accountSelectionBlockers(run.SelectionFailures)
+		if len(brief.AccountBlockers) != 0 && slices.ContainsFunc(brief.Interruptions, func(item BriefingInterruption) bool { return item.Cause == "cancelled" }) {
+			brief.Interruptions = append([]BriefingInterruption{{
+				Stage: "account_selection", Cause: "account_unavailable", Title: "계정 사용 불가로 작업 취소", Detail: "보존된 작업이 있습니다. 계정 상태를 확인한 뒤 Task 실행을 명시적으로 요청하세요.",
+				Impact: "task_progress", Owner: "operator", NextAction: "review_accounts_then_request_task_execution", Surface: "accounts",
+				Wake: flow.ExecutionWake{Kind: "operator_action", Condition: "review account state, then request this stopped Task"},
+			}}, brief.Interruptions...)
+		}
 		brief.Revalidation.OriginalCrewDigest, brief.Revalidation.WorkspaceDigest = run.CrewDigest, run.Workspace.ContentDigest
 		if run.Loop != nil {
 			brief.Progress.StudioCheckpoint = run.Loop.Checkpoint
@@ -209,6 +227,37 @@ func addStudioRunBriefing(brief *ExecutionBriefing, part ProjectionPart[studio.E
 			brief.Interruptions = append([]BriefingInterruption{studioBriefingInterruption(*run.Loop.Wait, brief.Run, run.ID)}, brief.Interruptions...)
 		}
 		return
+	}
+}
+
+func accountSelectionBlockers(observations []studio.RunSelectionObservation) []BriefingAccountBlocker {
+	seen := make(map[string]bool)
+	var out []BriefingAccountBlocker
+	for _, observation := range observations {
+		key := observation.AccountRef + "\x00" + observation.Reason
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, BriefingAccountBlocker{Name: observation.AccountName, Reference: observation.AccountRef, Reason: observation.Reason, NextAction: accountBlockerAction(observation.Reason)})
+	}
+	return out
+}
+
+func accountBlockerAction(reason string) string {
+	switch reason {
+	case "account_authentication_required", "account_credentials_unavailable", "credential_refresh_unknown":
+		return "review_account_authentication"
+	case "catalog_refresh_required", "model_capability_options_unavailable":
+		return "refresh_account_catalog"
+	case "quota_unavailable", "rate_limited":
+		return "review_account_quota"
+	case "settlement_confirmation_required":
+		return "confirm_account_settlement"
+	case "capacity_wait":
+		return "review_account_capacity"
+	default:
+		return "review_account_state"
 	}
 }
 

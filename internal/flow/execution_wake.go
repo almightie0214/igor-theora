@@ -93,8 +93,12 @@ func attachExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command Start
 func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate, capacity int) error {
 	result := candidate.Result
 	switch result.Reason {
-	case "model_capability_options_unavailable":
-		if !command.ProviderReadyRuns[candidate.Source.Run] {
+	case "cancelled":
+		ready, accountContinuation := command.ContinuationReadyRuns[candidate.Source.Run]
+		if !accountContinuation {
+			return nil
+		}
+		if !ready {
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)

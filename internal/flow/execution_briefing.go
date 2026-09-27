@@ -324,12 +324,6 @@ func executionOwnerStop(stage, cause string) (ExecutionInterruption, bool) {
 		v.Owner = "maestro-conductor"
 		v.NextAction = "investigate_runtime_cause"
 		v.Wake = ExecutionWake{Kind: "investigation_decision", Condition: "the owner records a validated correction or effect confirmation"}
-	case "model_capability_options_unavailable":
-		v.Title = "모델 지원 확인 필요"
-		v.Detail = "선택한 모델·옵션이 최신 인증 관측에서 지원되지 않아 전송하지 않았습니다. 지원 상태를 갱신하거나 역할 경로를 고친 뒤 이 작업의 실행을 요청하세요."
-		v.NextAction = "refresh_model_or_route_then_request_task_execution"
-		v.Surface = "accounts"
-		v.Wake = ExecutionWake{Kind: "operator_action", Condition: "refresh catalog or Role route, then request this stopped Task"}
 	case "crew_configuration_required":
 		v.Title = "역할 설정 확인 필요"
 		v.Detail = "모델 작업은 시작되지 않았습니다. 필요한 역할 경로를 저장한 뒤 이 작업의 실행을 요청하세요."

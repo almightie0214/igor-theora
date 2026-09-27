@@ -47,7 +47,7 @@ func (s *Store) recordSelectionRefusal(ctx context.Context, c LoopCommand, input
 	if err != nil {
 		return v, err
 	}
-	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Model selection refused before reservation", RemainingWork: "select a supported Role route and request Task execution"}
+	v = ContextView{Run: c.Run, ManifestDigest: m.Digest, Checkpoint: "Model selection refused before reservation", RemainingWork: "review account blockers and explicitly request Task execution"}
 	err = s.loopTransaction(ctx, func(tx *sql.Tx) error {
 		if err := checkLoopFence(ctx, tx, c.Run, c.Claim, c.cursor); err != nil {
 			return err
@@ -90,7 +90,8 @@ func (s *Store) recordSelectionRefusal(ctx context.Context, c LoopCommand, input
 		}
 		v.EnvelopeDigest, v.Observation = [32]byte{}, ContextObservation{}
 		v.Rejected = &ContextRejection{Selection: true, Dispatch: selection.Dispatch}
-		parkContext(&v, "model_capability_options_unavailable", "select a supported Role route and request Task execution")
+		v.PreparationReasons = selectionFailureReasons(refusal.cause)
+		parkContext(&v, "account_unavailable", "review account blockers and explicitly request Task execution")
 		if err := saveContextView(ctx, tx, &v); err != nil {
 			return err
 		}

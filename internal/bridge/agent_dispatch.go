@@ -220,6 +220,7 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
 		return flow.SettleReceipt{}, executeErr
 	}
+	accountUnavailable := result.Outcome == "account_unavailable"
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err == nil {
 		command, err = a.captureInvestigationResult(ctx, q, m, command)
@@ -230,9 +231,13 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 		command = agentResultCommand(q)
 		command.Class, command.EffectState = "effect_unknown", "unknown"
 		command.RemainingWork = "reconcile missing or invalid Studio result"
+		accountUnavailable = false
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	if accountUnavailable {
+		return settlement.cancelTask(persist, a.root.flow, command)
+	}
 	if m.Admission.Fix != nil && command.Class == "success" {
 		return settlement.settleFix(persist, a.root.flow, command)
 	}

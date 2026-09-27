@@ -4,7 +4,7 @@ import { text as el } from './run-evidence.js';
 import { createProgressView } from './run-progress.js';
 import { logText } from './log-text.js';
 import { ownerProjectionStatus } from './projection-status.js';
-import { lifecycleLabel } from './task-graph-model.js';
+import { accountBlockerMessages, lifecycleLabel } from './task-graph-model.js';
 
 export function mountRunDetail(container, goal, task, api) {
   const root = el('section'); root.className = 'run-detail'; root.setAttribute('aria-label', '실행 이력');
@@ -84,7 +84,9 @@ export function mountRunDetail(container, goal, task, api) {
 function currentBriefingSummary(briefings) {
   const messages = briefings
     .filter(briefing => briefing.AttemptState === 'current' || !briefing.Run)
-    .flatMap(briefing => briefing.Interruptions || [])
-    .map(interruption => `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}`);
+    .flatMap(briefing => [
+      ...(briefing.Interruptions || []).map(interruption => `${interruption.Title || interruption.Cause || '현재 중단 근거'} · 현재 담당: ${interruption.Owner || '미연결'} · 다음 행동: ${interruption.NextAction || '미연결'}`),
+      ...accountBlockerMessages(briefing),
+    ]);
   return [...new Set(messages)].join('\n');
 }

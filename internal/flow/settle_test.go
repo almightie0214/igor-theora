@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -49,6 +50,77 @@ func TestSettlementAdvancesInput(t *testing.T) {
 	}
 	if next.Request == nil || next.Request.Node != "n-b" || next.Request.Inputs["in"].ProducerRun != q.RunID {
 		t.Fatal(next)
+	}
+}
+
+func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "cancelled", nil
+	c.Checkpoint = []byte(`{}`)
+	c.RemainingWork = "review account blockers and explicitly request Task execution"
+
+	settled, stopped, err := r.SettleTaskCancellation(t.Context(), c, "account unavailable")
+	if err != nil || settled.RunID != q.RunID || !stopped.Active || stopped.Target != (ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}) {
+		t.Fatal(settled, stopped, err)
+	}
+	replayed, replayedStop, err := r.SettleTaskCancellation(t.Context(), c, "account unavailable")
+	if err != nil || !reflect.DeepEqual(settled, replayed) || !reflect.DeepEqual(stopped, replayedStop) {
+		t.Fatal("cancellation replay changed", replayed, replayedStop, err)
+	}
+	detail, err := r.QueryRunDetail(t.Context(), q.Project, q.Goal, q.RunID)
+	if err != nil || detail.Reason != "cancelled" || detail.Class != "parked" {
+		t.Fatal("cancelled result missing", detail, err)
+	}
+
+	caller := ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
+	preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: stopped.Target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := startCommand(preview, "explicit-account-resume")
+	start.ContinuationReadyRuns = map[string]bool{q.RunID: true}
+	receipt, err := r.StartExecution(t.Context(), caller, start)
+	if err != nil || len(receipt.Sources) != 1 || receipt.Sources[0].Run != q.RunID {
+		t.Fatal("explicit start did not bind cancelled source", receipt, err)
+	}
+}
+
+func TestTaskCancellationRejectsStaleClaimWithoutHold(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "cancelled", nil
+	c.ClaimToken = "stale"
+	c.RemainingWork = "review account blockers"
+	if _, _, err := r.SettleTaskCancellation(t.Context(), c, "account unavailable"); !errors.Is(err, ErrStaleRun) {
+		t.Fatal(err)
+	}
+	target := ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}
+	hold, err := r.queryExecutionTarget(t.Context(), target)
+	if err != nil || hold.Hold.Active {
+		t.Fatal("stale cancellation installed a hold", hold, err)
+	}
+}
+
+func TestTaskCancellationFailureRollsBackResultAndHold(t *testing.T) {
+	r, q := settlementFixture(t)
+	if _, err := r.store.db.Exec(`CREATE TRIGGER reject_task_cancel BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'task-cancel-%' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	c := successResult(q)
+	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "cancelled", nil
+	c.RemainingWork = "review account blockers"
+	if _, _, err := r.SettleTaskCancellation(t.Context(), c, "account unavailable"); err == nil {
+		t.Fatal("injected cancellation write succeeded")
+	}
+	target := ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}
+	query, err := r.queryExecutionTarget(t.Context(), target)
+	if err != nil || query.Hold.Active {
+		t.Fatal("failed cancellation left a hold", query, err)
+	}
+	var result []byte
+	if err = r.store.db.QueryRow(`SELECT result FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&result); err != nil || len(result) != 0 {
+		t.Fatal("failed cancellation settled the run", err)
 	}
 }
 

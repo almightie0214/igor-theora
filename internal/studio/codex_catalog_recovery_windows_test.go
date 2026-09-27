@@ -5,7 +5,6 @@ package studio
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -28,15 +27,12 @@ func TestCodexCatalogRefreshPreservesNoSendCause(t *testing.T) {
 	agent := NewAgentExecutor(s, port)
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 	first, err := agent.ExecuteCodex(ctx, command, http)
-	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" || calls != 0 {
+	if err != nil || first.Outcome != "account_unavailable" || calls != 0 {
 		t.Fatal("retired model was sent or sealed as completion", first.Outcome, calls, err)
 	}
 	page, err := s.QueryExecution(ctx, c.Lane.Room.Project, 0, 10)
-	if err != nil || len(page.Runs) != 1 || page.Runs[0].Loop == nil || page.Runs[0].Loop.Wait == nil {
-		t.Fatal("wait observation missing", err)
-	}
-	if page.Runs[0].Loop.Wait.Cause != "model_capability_options_unavailable" {
-		t.Fatal("wait lost its catalog cause", page.Runs[0].Loop.Wait)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].Loop == nil || page.Runs[0].Loop.State != "terminal" || page.Runs[0].Loop.Wait != nil {
+		t.Fatal("account refusal became an availability wait", page.Runs, err)
 	}
 	restored := original
 	restored.Revision, restored.ObservedAt = "catalog-restored", time.Now()
@@ -44,7 +40,7 @@ func TestCodexCatalogRefreshPreservesNoSendCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := agent.ExecuteCodex(ctx, command, http)
-	if err != nil || result.Outcome != "model_capability_options_unavailable" || calls != 0 {
+	if err != nil || result.Outcome != "account_unavailable" || calls != 0 {
 		t.Fatal("the refused call was resent or lost its terminal cause", result.Outcome, calls, err)
 	}
 }
@@ -119,7 +115,7 @@ func TestCodexUnsupportedSelectionLeavesAvailabilityWait(t *testing.T) {
 			if afterTool {
 				wantCalls = 1
 			}
-			if err != nil || result.Outcome != "model_capability_options_unavailable" || calls != wantCalls {
+			if err != nil || result.Outcome != "account_unavailable" || calls != wantCalls {
 				t.Fatalf("unsupported selection did not become a resumable owner stop: outcome=%s sends=%d err=%v", result.Outcome, calls, err)
 			}
 			if result.Budget == nil || !runBudgetSettled(*result.Budget) {
@@ -136,7 +132,7 @@ func TestCodexUnsupportedSelectionLeavesAvailabilityWait(t *testing.T) {
 	}
 }
 
-func TestCodexUnsupportedSelectionAfterReservedCapacityWait(t *testing.T) {
+func TestCodexReservedCapacityWaitStopsWithoutAvailabilityWait(t *testing.T) {
 	s, c, port := productionRouteSetup(t, false)
 	port.Reserve = func(_ context.Context, binding CallBinding, _ CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{Binding: binding, Reason: "capacity_wait"}, nil
@@ -144,13 +140,12 @@ func TestCodexUnsupportedSelectionAfterReservedCapacityWait(t *testing.T) {
 	executor := newTestCodexExecutor(s, fixtureDispatchPort{})
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 	first, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if !errors.Is(err, ErrRunWaiting) || first.Outcome != "waiting" {
-		t.Fatal("missing durable capacity wait", first.Outcome, err)
+	if err != nil || first.Outcome != "account_unavailable" {
+		t.Fatal("capacity exhaustion did not become a terminal account refusal", first.Outcome, err)
 	}
-	withdrawSelectionModel(t, s)
 	r, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || r.Outcome != "model_capability_options_unavailable" {
-		t.Fatal("previous no-reservation attempt blocked route correction", r.Outcome, err)
+	if err != nil || r.Outcome != "account_unavailable" {
+		t.Fatal("terminal account refusal did not replay", r.Outcome, err)
 	}
 	var selections, sends int
 	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM studio_selections WHERE run_id=?),(SELECT count(*) FROM studio_http_intents WHERE run_id=?)`, c.Run, c.Run).Scan(&selections, &sends); err != nil || selections != 1 || sends != 0 {
@@ -185,7 +180,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	command := LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}
 	current := recoveryClaimFixture(t, s, &command, &port)
 	result, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if err == nil || result.Outcome == "model_capability_options_unavailable" {
+	if err == nil || result.Outcome == "account_unavailable" {
 		t.Fatal("failed terminal write advertised a settled stop", result.Outcome, err)
 	}
 	head, err := s.ContextHead(t.Context(), c.Lane, c.Run)
@@ -204,7 +199,7 @@ func TestSelectionRefusalReplaysAfterTerminalWriteLoss(t *testing.T) {
 	assertSelectionRefusalProtection(t, reopened, command, port, executor)
 	nextRecoveryClaim(&command, current)
 	recovered, err := NewAgentExecutor(reopened, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || recovered.Outcome != "model_capability_options_unavailable" || recovered.ContextView != head.ID {
+	if err != nil || recovered.Outcome != "account_unavailable" || recovered.ContextView != head.ID {
 		t.Fatal("reopen did not consume the exact refusal", recovered.Outcome, err)
 	}
 	var sends int

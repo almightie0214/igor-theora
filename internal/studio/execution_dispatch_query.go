@@ -14,10 +14,10 @@ type RunDispatchObservation struct {
 	ErrorType, ErrorCode string
 }
 
-type RunSelectionObservation struct{ Invocation, Reason string }
+type RunSelectionObservation struct{ Invocation, AccountName, AccountRef, Reason string }
 
 func executionSelectionObservations(ctx context.Context, tx *sql.Tx, run AgentRunID) ([]RunSelectionObservation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT invocation,reference FROM studio_run_evidence WHERE run_id=? AND kind=? ORDER BY sequence`, run, EvidenceSelectionFailure)
+	rows, err := tx.QueryContext(ctx, `SELECT reference FROM studio_run_evidence WHERE run_id=? AND kind=? ORDER BY sequence`, run, EvidenceSelectionFailure)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,11 @@ func executionSelectionObservations(ctx context.Context, tx *sql.Tx, run AgentRu
 	out := []RunSelectionObservation{}
 	for rows.Next() {
 		var item RunSelectionObservation
-		if err := rows.Scan(&item.Invocation, &item.Reason); err != nil {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &item); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

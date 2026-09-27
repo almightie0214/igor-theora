@@ -21,7 +21,7 @@ func TestQuotaObservationDoesNotGrantCapacity(t *testing.T) {
 	if err != nil || !projection.Known || *projection.Windows[0].UsedPercent != 0 {
 		t.Fatalf("projection: %+v %v", projection, err)
 	}
-	if candidateCapacityAvailable(AccountSnapshot{Spec: AccountSpec{Concurrency: 1}}, SelectionCapacity{false, 1, 1}) {
+	if candidateCapacityAvailable(AccountSnapshot{Spec: AccountSpec{Concurrency: 1}}, SelectionCapacity{Used: 1, Capacity: 1}) {
 		t.Fatal("quota released Flow hold")
 	}
 	stale, err := s.quotaProjection(ctx, q.Revision, q.Scope, now.Add(catalogMaxAge+time.Second))

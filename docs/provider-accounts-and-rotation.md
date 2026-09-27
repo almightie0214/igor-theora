@@ -59,7 +59,7 @@ Account ID, credential ID와 quota identity는 서로 다르다. 여러 키·ali
 
 Flow의 신뢰 가능한 현재 예약/용량에서 점유율이 낮은 계정을 우선한다. 동률은 priority와 stable identity로 결정한다. 미보고 provider quota를 알고 있는 것처럼 점수화하지 않는다. Snapshot 이후 경쟁으로 자리가 사라지면 새 예약 없이 호출하지 않는다.
 
-계정 rotation은 역할 모델·추론·속도·권한을 바꾸지 않는다. 적격 전역 계정이 없으면 실제 이유를 기록하고 대기한다. 다른 provider/model로의 fallback은 별도의 명시적 정책 없이는 수행하지 않는다.
+계정 rotation은 역할 모델·추론·속도·권한을 바꾸지 않는다. 적격 전역 계정이 없으면 계정별 이유를 보존하고 해당 Task를 취소한다. 다른 provider/model로의 fallback은 별도의 명시적 정책 없이는 수행하지 않는다.
 
 ## 5. 호출 admission과 정산
 
@@ -92,7 +92,7 @@ Crew/Project/NodeRun policy와 model capability 검증
 | 잘못된 요청·미지원 model/capability | 계정 교체로 해결할 문제로 분류하지 않음. 입력·route 교정 또는 park |
 | Provider 전체 장애 | 개별 계정 장애와 구분. 같은 provider의 모든 키를 반복 호출하지 않음 |
 | Timeout·stream 단절·응답 유실 | 원격 종료를 추정하지 않음. 예약 보존/quarantine과 reconciliation 우선 |
-| 가용 account/resource 없음 | capacity_wait, 명시적 bounded retry 또는 park와 원인 표시 |
+| 가용 account/resource 없음 | 현재 후보의 즉시 대체 예약만 시도한 뒤 Task 취소. 계정별 원인과 보존 범위를 표시하고 명시적 Task 실행 요청만 재개 |
 
 HTTP status 하나로 replay safety를 증명하지 않는다. Dispatch 상태, normalized error와 trusted adapter evidence를 함께 사용한다. 원격 거절 범위가 불확실하면 같은 group의 다른 키를 독립 자원이라고 낙관하지 않는다.
 
@@ -124,7 +124,7 @@ B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 
 6. 원격 종료 후 로컬 Tool 실행 중에는 provider slot이 반환된다.
 7. 계정 전환 때 다른 principal의 continuation을 재사용하지 않고 Tool effect를 중복 실행하지 않는다.
 8. Role/model 변경과 disable/credential revision 변경의 기존 Run·새 dispatch 적용 경계를 검증한다.
-9. 적격 전역 계정이 없으면 대기하며 provider/model을 암묵적으로 변경하지 않는다.
+9. 적격 전역 계정이 없으면 Task를 취소하고 provider/model을 암묵적으로 변경하거나 계정 변화만으로 자동 재개하지 않는다.
 10. 모든 계정 unavailable, 인증 실패, provider-wide failure, budget exhaustion을 각각의 이유로 표시한다.
 11. 전역 registry/Flow lease/Studio selection을 reopen하고 dispatch 전후 crash를 identity 기반으로 정산한다.
 12. UI에서 secret이 read-back되거나 local storage/log에 남지 않으며 mock 예시와 운영 evidence를 구분한다.
@@ -135,7 +135,7 @@ B3는 Crew의 역할·capability·설정 snapshot을 제공한다. B4는 전역 
 
 실제 API key 저장, provider 호출, quota 동기화, token refresh, 원격 종료 확인과 Git publish를 구현한 것이 아니다. 모델 ID·계정·상태·호출 수는 예시다. 실제 adapter의 protocol과 지원 모델은 구현 시 provider의 공식 문서·catalog·응답 evidence로 확인한다. 목업의 통과 결과를 production effect safety 검증으로 사용하지 않는다.
 
-## 호출별 binding과 같은 Run의 대기
+## 호출별 binding과 Task 취소 후 명시적 재개
 
 통합 계약은 [전역 계정·실행 진단 설계](design/global-accounts-and-runtime-diagnostics.md)다.
 Crew에는 계정 선택 제약과 관측 모델 설정을 보존하며 과거 rotation reference를 저장하지 않는다.
@@ -144,8 +144,9 @@ Studio는 새 호출 선택 transaction에서 현재 전역 정책과 출처를 
 로테이션 정책을 고정하지 않으며 바뀐 principal의 private continuation을 재사용하지 않는다.
 
 확인된 quota 제한은 관측 scope와 회복 근거를 유지한다. 429만으로 미실행 또는 사용량 0을
-주장하지 않는다. Flow는 자기 정산·claim과 Studio의 누적 budget 근거를 확인해야 후속 시도를
-허용한다. 대기 중 wall time도 누적하며, 저장된 대기는 terminal Run 재개와 구분한다.
+주장하지 않는다. 현재 계정을 확보하지 못하면 Flow는 기존 `cancelled` 결과와 Task hold를
+원자적으로 기록한다. catalog·인증·quota·capacity·정산 변화는 hold를 풀지 않으며 사용자의
+명시적 Task 실행 요청이 현재 claim·Crew·budget·계정 조건을 다시 검사한다.
 
 ### 체크포인트 이후 모델 시도의 재개
 

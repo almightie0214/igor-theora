@@ -30,7 +30,7 @@ func TestRunningWaitRecoveryConsumesResponseWithoutResending(t *testing.T) {
 	}
 	available := false
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{available, 0, 2}, nil
+		return SelectionCapacity{Available: available, Capacity: 2}, nil
 	}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

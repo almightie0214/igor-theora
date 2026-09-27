@@ -9,7 +9,7 @@ import (
 func TestCapacityWaitRetainsElapsedTelemetryWithoutTerminal(t *testing.T) {
 	s, initial, port := configuredProductionRoute(t, false, func(c *AdmissionCommand, _ *admittedRoute) {})
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{false, 2, 2}, nil
+		return SelectionCapacity{Used: 2, Capacity: 2}, nil
 	}
 	command := LoopCommand{Lane: initial.Lane, Run: initial.Run, Progress: ProgressPolicy{Revision: "wait-budget", WindowSteps: 10}}
 	executor := NewAgentExecutor(s, port)

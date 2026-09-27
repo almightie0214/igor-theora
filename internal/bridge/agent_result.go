@@ -40,6 +40,7 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 	if r.Progress.Action == "investigate" && strings.TrimSpace(r.Progress.Report) != "" {
 		c.RemainingWork = r.Progress.Report
 	}
+	normalizeAccountUnavailable(&c, r)
 	if unsettledAgentResult(r) || slices.Contains([]string{"effect_unknown", "interrupted", "cancelled"}, r.Outcome) || r.Outcome == "waiting" && unknownAgentInvocationUsage(r) {
 		c.Class, c.EffectState = "effect_unknown", "unknown"
 		return c, nil
@@ -55,6 +56,16 @@ func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studi
 		return agentSuccessResult(c, q, r, b)
 	}
 	return c, nil
+}
+
+func normalizeAccountUnavailable(c *flow.SettleCommand, r studio.LoopResult) {
+	if r.Outcome != "account_unavailable" {
+		return
+	}
+	c.Reason = "cancelled"
+	if strings.TrimSpace(c.RemainingWork) == "" {
+		c.RemainingWork = "review account blockers and explicitly request Task execution"
+	}
 }
 
 func unsettledAgentResult(r studio.LoopResult) bool {

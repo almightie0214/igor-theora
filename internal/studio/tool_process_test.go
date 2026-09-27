@@ -212,7 +212,7 @@ func newCrossRunToolSourceFixture(t *testing.T) crossRunToolSourceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loop.Run, loop.ManifestDigest, loop.Outcome, loop.ContextView = origin.ID, origin.Digest, "model_capability_options_unavailable", originHead.ID
+	loop.Run, loop.ManifestDigest, loop.Outcome, loop.ContextView = origin.ID, origin.Digest, "account_unavailable", originHead.ID
 	if err = s.saveLoop(t.Context(), &loop); err != nil {
 		t.Fatal(err)
 	}

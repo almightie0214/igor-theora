@@ -180,15 +180,9 @@ func validAgentProgress(p ProgressPolicy) bool {
 func (e *AgentExecutor) prepareCodexLoop(ctx context.Context, c LoopCommand, m RunManifest, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, error) {
 	first := fmt.Sprintf("%s-inv-%d", c.Run, ordinal)
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: first, Dispatch: first + "-http", Claim: c.Claim}
-	if err := e.store.nextSelectionAttempt(ctx, &selection); err != nil {
-		return ContextView{}, SelectionReceipt{}, err
-	}
-	selected, reservation, err := e.store.SelectCall(ctx, selection, e.reservations)
+	selected, _, err := e.store.selectAvailableCall(ctx, selection, e.reservations)
 	if err != nil {
-		return ContextView{}, selected, err
-	}
-	if reservation.ReservationID == "" {
-		return ContextView{}, selected, selectionFailure(ErrAccountUnavailable, "capacity_wait")
+		return ContextView{}, selected, e.store.recordSelectionFailure(ctx, selection, err)
 	}
 	content := []InvocationContent{{ID: "task", Kind: "text", Role: "user", Text: "Execute the protected NodeRun task and submit the required role result."}}
 	history, mappings, err := e.store.workContinuationHistory(ctx, m)
@@ -225,7 +219,11 @@ func (e *AgentExecutor) closeCodexPreparation(ctx context.Context, c LoopCommand
 	if err := e.store.recordRunElapsed(persist, c.Run, elapsed); err != nil {
 		return r, err
 	}
-	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, selectionFailureReasons(cause))
+	reasons := selectionFailureReasons(cause)
+	if len(reasons) == 0 {
+		reasons = []string{runtimeInvestigationCode(cause)}
+	}
+	view, err := e.store.refuseCodexPreparation(persist, c, e.reservations, reasons)
 	if err != nil {
 		return r, err
 	}

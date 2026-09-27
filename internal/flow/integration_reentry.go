@@ -258,7 +258,7 @@ func rejectIntegrationCheckpointResume(ctx context.Context, tx *sql.Tx, q Execut
 }
 
 func resumeRetainedReviewRoute(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, binding DevelopmentNodeBinding, result SettleCommand) error {
-	if binding.Stage != DevelopmentReview || binding.Retired || result.Class != "parked" || result.Reason != "model_capability_options_unavailable" {
+	if binding.Stage != DevelopmentReview || binding.Retired || result.Class != "parked" || result.Reason != "cancelled" {
 		return ErrResumeDenied
 	}
 	entry, allowed, err := integrationClaimEntry(ctx, tx, Task{ID: q.Task, Graph: g}, q.Project, q.Node)

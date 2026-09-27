@@ -29,7 +29,7 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 	if err != nil {
 		return ContextView{}, false, err
 	}
-	if result.Outcome != "model_capability_options_unavailable" {
+	if result.Outcome != "account_unavailable" {
 		return ContextView{}, false, nil
 	}
 	head, err := s.ContextHead(ctx, previous.Admission.Lane, previous.ID)
@@ -48,7 +48,7 @@ func (s *Store) workContinuationContext(ctx context.Context, current RunManifest
 func portableWorkHistory(content []InvocationContent) []InvocationContent {
 	out := make([]InvocationContent, 0, len(content))
 	for _, item := range content {
-		if strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID {
+		if item.Kind == InvocationContentRetrieval || strings.HasPrefix(item.ID, "protected-context-") || item.ID == OwnerBriefingContentID {
 			continue
 		}
 		out = append(out, item)

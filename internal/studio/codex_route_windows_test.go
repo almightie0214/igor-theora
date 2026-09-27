@@ -61,7 +61,7 @@ func configuredProductionRoute(t *testing.T, compose bool, configure func(*Admis
 	}
 
 	port := ReservationPort{Availability: func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{true, 0, 2}, nil
+		return SelectionCapacity{Available: true, Capacity: 2}, nil
 	}, Reserve: func(_ context.Context, b CallBinding, claim CallExecutionClaim) (ReservationResult, error) {
 		return ReservationResult{ReservationID: "reserve-" + b.Dispatch, Binding: b}, nil
 	}}
@@ -210,6 +210,15 @@ func TestCodexRefreshShrinksContextBeforeDispatch(t *testing.T) {
 	e := newTestCodexExecutor(s, fixtureDispatchPort{Validate: func(context.Context, ReservationResult) error { calls++; return nil }, Settle: func(context.Context, ReservationResult, DispatchEvidence) error { return nil }})
 	if _, err := e.Dispatch(ctx, c); !errors.Is(err, ErrContextCapacity) || calls != 0 {
 		t.Fatal("old context window admitted oversized wire", calls, err)
+	}
+}
+
+func TestCodexGenericNoSendRefusalIsNotAccountUnavailable(t *testing.T) {
+	if reason, unavailable := codexRefusalClassification(errors.New("fixture encoding failure")); reason != "invocation_unavailable" || unavailable {
+		t.Fatal("generic refusal became account cancellation", reason, unavailable)
+	}
+	if reason, unavailable := codexRefusalClassification(selectionFailure(ErrAccountUnavailable, "catalog_refresh_required")); reason != "catalog_refresh_required" || !unavailable {
+		t.Fatal("account refusal lost its classification", reason, unavailable)
 	}
 }
 

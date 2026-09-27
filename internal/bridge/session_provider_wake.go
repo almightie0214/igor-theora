@@ -30,8 +30,12 @@ func (s *developmentSession) startExecution(ctx context.Context, caller flow.Exe
 	if err == nil {
 		command.CurrentCrew = &flow.CrewConfigurationStop{Revision: configuration.Revision, Digest: [32]byte(configuration.Digest)}
 	}
-	command.ProviderReadyRuns = ready
-	return s.rt.root.flow.StartExecution(ctx, caller, command)
+	command.ContinuationReadyRuns = ready
+	receipt, err := s.rt.root.flow.StartExecution(ctx, caller, command)
+	if err == nil {
+		s.signal.wake()
+	}
+	return receipt, err
 }
 
 // A stopped no-send call can open a new Run only when a current approved Role
@@ -43,6 +47,7 @@ func (s *developmentSession) providerStartReady(ctx context.Context, command flo
 	}
 	ready := make(map[string]bool, len(stopped))
 	for _, run := range stopped {
+		ready[run] = false
 		material, agentRun, err := s.providerStopMaterial(ctx, command.Target.Project, run)
 		if err != nil {
 			return nil, err
@@ -66,13 +71,6 @@ func (s *developmentSession) providerStartReady(ctx context.Context, command flo
 			}
 			return nil, err
 		}
-		validation, err := s.rt.agents.store.ValidateRoleRoute(ctx, roleRouteCheck(configuration, snapshot.Material().Route))
-		if err != nil {
-			return nil, err
-		}
-		if !validation.Valid {
-			continue
-		}
 		previous, err := s.rt.agents.store.RunManifest(ctx, string(command.Target.Project), agentRun)
 		if err != nil {
 			return nil, err
@@ -86,7 +84,7 @@ func (s *developmentSession) providerStartReady(ctx context.Context, command flo
 }
 
 func (s *developmentSession) providerStartStops(ctx context.Context, command flow.StartExecutionCommand) ([]string, error) {
-	stopped := make(map[string]bool)
+	cancelled := make(map[string]bool)
 	for _, graph := range command.ExpectedGraphs {
 		query, err := s.rt.root.flow.QueryExecution(ctx, command.Target.Project, graph.Goal, 0, 1)
 		if err != nil {
@@ -102,8 +100,31 @@ func (s *developmentSession) providerStartStops(ctx context.Context, command flo
 			}
 		}
 		for _, run := range query.Runs {
-			if current[run.Run] && run.Result != nil && run.Result.Reason == "model_capability_options_unavailable" {
-				stopped[run.Run] = true
+			if current[run.Run] && run.Result != nil && run.Result.Reason == "cancelled" {
+				cancelled[run.Run] = true
+			}
+		}
+	}
+	return s.accountSelectionStops(ctx, command.Target.Project, slices.Sorted(maps.Keys(cancelled)))
+}
+
+func (s *developmentSession) accountSelectionStops(ctx context.Context, project flow.ProjectKey, cancelled []string) ([]string, error) {
+	stopped := make(map[string]bool)
+	for _, run := range cancelled {
+		manifest, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		observed, err := s.rt.agents.store.QueryExecutionRuns(ctx, string(project), []string{run}, 0, 1)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range observed.Runs {
+			if item.ID == manifest.ID && len(item.SelectionFailures) != 0 {
+				stopped[run] = true
 			}
 		}
 	}

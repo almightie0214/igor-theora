@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,19 @@ func TestExecutionBriefingKeepsParallelRunsSeparate(t *testing.T) {
 	}
 }
 
+func TestAccountBlockersDoNotClaimUncommittedFlowCancellation(t *testing.T) {
+	brief := ExecutionBriefing{Task: "task", Run: "run"}
+	studioQuery := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{
+		ID: "agent", NodeRun: "run", Goal: "goal", Task: "task",
+		SelectionFailures: []studio.RunSelectionObservation{{AccountName: "account", AccountRef: "account-ref", Reason: "capacity_wait"}},
+	}}}
+	part := ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &studioQuery}
+	addStudioRunBriefing(&brief, part, "goal")
+	if len(brief.AccountBlockers) != 1 || slices.ContainsFunc(brief.Interruptions, func(item BriefingInterruption) bool { return item.Cause == "account_unavailable" }) {
+		t.Fatal("Studio diagnostics claimed an uncommitted Flow cancellation", brief)
+	}
+}
+
 func briefingByRun(briefings []ExecutionBriefing, run string) ExecutionBriefing {
 	for _, briefing := range briefings {
 		if briefing.Run == run {
@@ -328,6 +342,21 @@ func TestProjectionPartPreservesOwnerObservationTime(t *testing.T) {
 	part := projectionPartAt(flow.ExecutionQuery{}, nil, [32]byte{1}, [32]byte{}, observed)
 	if !part.ObservedAt.Equal(observed) {
 		t.Fatal(part.ObservedAt)
+	}
+}
+
+func TestAccountSelectionBlockersKeepEachAccountAndAction(t *testing.T) {
+	got := accountSelectionBlockers([]studio.RunSelectionObservation{
+		{AccountName: "shared", AccountRef: "account-a", Reason: "capacity_wait"},
+		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
+		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
+	})
+	want := []BriefingAccountBlocker{
+		{Name: "shared", Reference: "account-a", Reason: "capacity_wait", NextAction: "review_account_capacity"},
+		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
 	}
 }
 

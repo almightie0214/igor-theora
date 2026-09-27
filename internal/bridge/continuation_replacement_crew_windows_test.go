@@ -21,7 +21,7 @@ func TestContinuationReplacementRetainsAdmittedCrew(t *testing.T) {
 			original := harnessClaim(t, rt.root.flow, "original-route")
 			admitReplacementCrewFixture(t, rt, original, binding)
 			stopped := fakeResult(original)
-			stopped.Class, stopped.Reason, stopped.Outcome = "parked", "model_capability_options_unavailable", ""
+			stopped.Class, stopped.Reason, stopped.Outcome = "parked", "cancelled", ""
 			stopped.Outputs, stopped.Checkpoint = nil, []byte(`{}`)
 			if _, err := rt.root.flow.Settle(t.Context(), stopped); err != nil {
 				t.Fatal(err)

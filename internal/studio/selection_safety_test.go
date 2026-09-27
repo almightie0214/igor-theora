@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -42,6 +43,38 @@ func TestSelectionRaceWaitRefreshAndUnknownBlocks(t *testing.T) {
 	c.Attempt = 1
 	if _, _, err = s.SelectCall(ctx, c, port); !errors.Is(err, ErrConflict) {
 		t.Fatalf("unknown replaced: %v", err)
+	}
+}
+
+func TestSelectionCapacityWaitUsesImmediateAlternative(t *testing.T) {
+	ctx := context.Background()
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
+	c, port := selectionFixture(t, s, false)
+	reservations := map[string]ReservationResult{}
+	accounts := []string{}
+	port.Reserve = func(_ context.Context, b CallBinding, _ CallExecutionClaim) (ReservationResult, error) {
+		accounts = append(accounts, b.Route.Account)
+		if old, ok := reservations[b.CommandID]; ok {
+			return old, nil
+		}
+		result := ReservationResult{Binding: b, Reason: "capacity_wait"}
+		if b.Route.Account == "account-b" {
+			result.ReservationID, result.Reason = "reserved-b", ""
+		}
+		reservations[b.CommandID] = result
+		return result, nil
+	}
+
+	selected, result, err := s.selectAvailableCall(ctx, c, port)
+	if err != nil || result.ReservationID != "reserved-b" || selected.Binding.Route.Account != "account-b" {
+		t.Fatalf("alternative: %+v %+v %v", selected, result, err)
+	}
+	if !reflect.DeepEqual(accounts, []string{"account-a", "account-b"}) {
+		t.Fatal("selection did not exhaust each account once", accounts)
+	}
+	var attempts int
+	if err := s.db.QueryRow(`SELECT count(*) FROM studio_selections WHERE invocation=?`, c.Invocation).Scan(&attempts); err != nil || attempts != 2 {
+		t.Fatal("durable attempts", attempts, err)
 	}
 }
 

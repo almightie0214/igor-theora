@@ -102,7 +102,7 @@ func continuationCrewAllowed(previous RunManifest, result LoopResult, next CrewM
 	if err != nil {
 		return false
 	}
-	return result.Outcome == "model_capability_options_unavailable" && prior.sameAuthorityExceptRoute(next)
+	return result.Outcome == "account_unavailable" && prior.sameAuthorityExceptRoute(next)
 }
 
 // ValidateWorkContinuationCrew checks the exact successor material without

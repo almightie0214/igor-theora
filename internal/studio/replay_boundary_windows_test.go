@@ -54,7 +54,7 @@ func TestRecoverySkipsSettledDispatchedQuotaFailure(t *testing.T) {
 	}
 	port.AuthorizeFailure = authorize
 	port.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-		return SelectionCapacity{available, 0, 2}, nil
+		return SelectionCapacity{Available: available, Capacity: 2}, nil
 	}
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

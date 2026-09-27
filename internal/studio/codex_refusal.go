@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 )
@@ -14,18 +15,31 @@ import (
 func (e *CodexExecutor) refuseUnsentCodex(ctx context.Context, c CodexDispatchCommand, cause error) error {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	reason, accountUnavailable := codexRefusalClassification(cause)
+	view, err := e.store.recordCodexRefusal(persist, c, reason, accountUnavailable)
+	if err != nil {
+		return cause // no Store proof: preserve the original unresolved boundary
+	}
+	if !accountUnavailable {
+		return &codexContextPark{view: view, reason: reason}
+	}
+	failure := accountSelectionError(c.Prepared, selectionFailure(ErrAccountUnavailable, reason))
+	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: c.Request.ID, Dispatch: c.Request.ID + "-http", Claim: c.Claim}
+	if err := e.store.persistSelectionFailure(persist, selection, failure); err != nil {
+		return errors.Join(cause, err)
+	}
+	return &codexContextPark{view: view, reason: "account_unavailable"}
+}
+
+func codexRefusalClassification(cause error) (string, bool) {
 	reason := "invocation_unavailable"
 	if reasons := selectionFailureReasons(cause); len(reasons) != 0 {
 		reason = reasons[0]
 	}
-	view, err := e.store.recordCodexRefusal(persist, c, reason)
-	if err != nil {
-		return cause // no Store proof: preserve the original unresolved boundary
-	}
-	return &codexContextPark{view: view, reason: reason}
+	return reason, errors.Is(cause, ErrAccountUnavailable)
 }
 
-func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, reason string) (view string, err error) {
+func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, reason string, accountUnavailable bool) (view string, err error) {
 	_, digest, err := CanonicalInvocationRequest(c.Request)
 	if err != nil {
 		return "", err
@@ -47,7 +61,12 @@ func (s *Store) recordCodexRefusal(ctx context.Context, c CodexDispatchCommand, 
 		v.Invocation, v.CommonDigest, v.EnvelopeDigest = &c.Request, &digest, [32]byte{}
 		v.Observation = ContextObservation{} // no validated wire measurement
 		v.Rejected = &ContextRejection{Dispatch: reservation.Binding.Dispatch, Reservation: reservation}
-		parkContext(&v, reason, "repair unsupported request or account binding; preserve all private material and effects")
+		if accountUnavailable {
+			v.PreparationReasons = []string{reason}
+			parkContext(&v, "account_unavailable", "repair account state, then explicitly request Task execution")
+		} else {
+			parkContext(&v, reason, "repair unsupported request or account binding; preserve all private material and effects")
+		}
 		if err = saveContextView(ctx, tx, &v); err != nil {
 			return err
 		}

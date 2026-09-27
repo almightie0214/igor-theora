@@ -182,7 +182,7 @@ func TestScopedExecutionExactStartDoesNotResumeApprovedSibling(t *testing.T) {
 	}
 	preview := mustStartPreview(t, r, caller, ExecutionTarget{Project: bundle.Project, Goal: bundle.ID, Task: "d"}, StartExact)
 	command := startCommand(preview, "start-only-d")
-	command.ProviderReadyRuns = map[string]bool{parked.RunID: true}
+	command.ContinuationReadyRuns = map[string]bool{parked.RunID: true}
 	start, err := r.StartExecution(t.Context(), caller, command)
 	if err != nil || len(start.Sources) != 0 || len(start.SourceBlockers) != 0 {
 		t.Fatal("exact Task start resumed approved sibling", start, err)

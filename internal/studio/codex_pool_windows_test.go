@@ -60,7 +60,7 @@ func TestCodexPoolExcludesRefreshUnknown(t *testing.T) {
 				t.Fatal("healthy global account not selected", err)
 			}
 			reserve.Availability = func(context.Context, SelectionRoute) (SelectionCapacity, error) {
-				return SelectionCapacity{false, 2, 2}, nil
+				return SelectionCapacity{Used: 2, Capacity: 2}, nil
 			}
 			if _, _, err = s.SelectCall(ctx, SelectionCommand{Lane: c.Lane, Run: next.ID, Invocation: "pool-full", Dispatch: "pool-full-dispatch"}, reserve); !errors.Is(err, ErrAccountUnavailable) {
 				t.Fatal("shared full group bypassed", err)

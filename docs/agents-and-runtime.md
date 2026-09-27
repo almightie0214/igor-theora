@@ -391,7 +391,7 @@ Provider-specific failure는 stable outcome class로 normalize해 Flow에 반환
 
 B4부터 Studio는 매 Model Invocation의 실제 route를 resolve한 뒤 해당 provider/account의 opaque resource key로 Flow의 호출 예약을 확보한다. HTTP dispatch 직전에 origin/Run·invocation identity·resource key·epoch/token binding을 확인하며, 예약이 없거나 실제 route와 다르면 요청을 보내지 않는다. Initial route 선택, failover, resume와 account/model 변경 모두 같은 경계를 따른다.
 
-계정 A의 자리가 없으면 허용된 route여도 `capacity_wait`로 대기한다. 기존 계정 예약을 새 계정 호출에 재사용하지 않는다. 현재 허용된 model-only 소비 포기와 원격 종료 확인의 구분은 [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)를 따른다. 로컬 점유 반환을 원격 종료·usage 확정으로 취급하지 않으며 실제 unknown Tool/process/Git 효과를 blind replay하지 않는다. 새 호출은 항상 현재 admission과 새 예약이 필요하다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
+계정 A의 자리가 없으면 현재 후보의 다른 계정을 새 reservation으로 즉시 검사한다. 후보를 모두 소진하면 해당 Task를 취소하며 account/capacity 변화만으로 자동 재개하지 않는다. 기존 계정 예약을 새 계정 호출에 재사용하지 않는다. 현재 허용된 model-only 소비 포기와 원격 종료 확인의 구분은 [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)를 따른다. 로컬 점유 반환을 원격 종료·usage 확정으로 취급하지 않으며 실제 unknown Tool/process/Git 효과를 blind replay하지 않는다. 새 호출은 항상 명시적 Task 재개 뒤 현재 admission과 새 예약이 필요하다. Remote 호출이 종료된 뒤 로컬 Tool 실행을 기다리는 동안에는 provider 호출 slot을 유지하지 않는다. NodeRun execution slot과 workspace 자원은 별도 정산한다.
 
 예약·해제·중복 dispatch·unknown-effect quarantine의 정본과 B4/B5 fixture는 [호출 route와 자원 예약](graph-execution.md#호출-route와-자원-예약)을 따른다. Studio가 별도 authoritative capacity counter나 숨은 retry scheduler를 만들지 않는다. Route 권한·예산 검증과 capacity 검증은 모두 필요하다.
 

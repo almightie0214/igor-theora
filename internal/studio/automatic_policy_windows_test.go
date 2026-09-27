@@ -22,7 +22,7 @@ func verifyAutomaticPolicyCalls(t *testing.T, mode RotationMode) {
 		if mode == RotationHeadroom && len(accounts) > 0 && r.Account == accounts[0] {
 			used = 1
 		}
-		return SelectionCapacity{true, used, 2}, nil
+		return SelectionCapacity{Available: true, Used: used, Capacity: 2}, nil
 	}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

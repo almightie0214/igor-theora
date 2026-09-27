@@ -95,6 +95,25 @@ export function taskProgress(goal, task, runtime) {
 
 const terminalTasks = ['succeeded', 'failed', 'skipped'];
 
+const accountReasonLabels = {
+  account_authentication_required: '인증 확인 필요', account_credentials_unavailable: 'credential 확인 필요', credential_refresh_unknown: 'credential 갱신 확인 필요',
+  catalog_refresh_required: 'catalog 새로고침 필요', model_capability_options_unavailable: '모델 지원 확인 필요', quota_unavailable: 'quota 확인 필요',
+  rate_limited: '일시 제한 확인 필요', capacity_wait: 'capacity 점유', settlement_confirmation_required: '정산 확인 필요',
+};
+
+export function accountBlockerMessages(briefing) {
+  const blockers = briefing?.AccountBlockers || [];
+  const names = new Map();
+  for (const blocker of blockers) names.set(blocker.Name || '등록된 계정 없음', (names.get(blocker.Name || '등록된 계정 없음') || 0) + 1);
+  const messages = blockers.map(blocker => {
+    const name = blocker.Name || '등록된 계정 없음';
+    const identity = names.get(name) > 1 && blocker.Reference ? `${name} (${blocker.Reference})` : name;
+    return `${identity}: ${accountReasonLabels[blocker.Reason] || '계정 상태 확인 필요'} · 다음 행동 ${blocker.NextAction || 'review_account_state'}`;
+  });
+  if (!messages.length && ['query_failed', 'not_found', 'stale'].includes(briefing?.AccountDetails)) messages.push(`계정 차단 상세 ${briefing.AccountDetails}`);
+  return messages;
+}
+
 // Status text and navigation consume the owner-composed briefing. The browser
 // never derives recovery meaning from reason strings or grants execution.
 export function taskStatus(goal, task, projection) {
@@ -107,11 +126,12 @@ export function taskStatus(goal, task, projection) {
 	const briefings = matching ? (projection.Briefings || []).filter(item => item.Task === task) : [];
 	const state = goal.Tasks?.[task];
 	const interruptions = [...new Map(briefings.flatMap(item => item.Interruptions || []).map(item => [`${item.Run || 'task'}\u0000${item.Stage || ''}\u0000${item.Cause || ''}`, item])).values()];
+  const accountDetails = [...new Set(briefings.flatMap(accountBlockerMessages))];
   const codes = [...new Set(interruptions.map(item => item.Cause).filter(Boolean))];
   const titles = interruptions.map(item => item.Title || '중단 근거 확인 필요');
   const compact = titles.slice(0, 2).join(' / ') + (titles.length > 2 ? ` 외 ${titles.length - 2}개` : '');
   const explanation = interruptions.length
-	  ? interruptions.map(item => `${item.Title || '중단 근거 확인 필요'} · ${item.Detail || 'owner 상세를 확인하세요.'} 현재 담당: ${item.Owner || '미연결'}. 다음 행동: ${item.NextAction || '미연결'}. 재평가 조건: ${wakeDescription(item.Wake)}.`).join(' ')
+	  ? [...interruptions.map(item => `${item.Title || '중단 근거 확인 필요'} · ${item.Detail || 'owner 상세를 확인하세요.'} 현재 담당: ${item.Owner || '미연결'}. 다음 행동: ${item.NextAction || '미연결'}. 재평가 조건: ${wakeDescription(item.Wake)}.`), ...accountDetails].join(' ')
     : matching ? (terminalTasks.includes(state) ? '현재 owner 결과입니다.' : 'owner가 보고한 중단 없음 · 새 실행 가능 여부는 현재 조건에서 다시 검증합니다.') : projection ? ownerProjectionStatus('Flow', flow) || '현재 Flow 목록 상태입니다. execution owner 근거는 사용할 수 없습니다.' : 'execution owner 근거 조회 전 · 상세를 열거나 목록을 새로고침하세요.';
   return { state, codes, interruptions, surfaces: [...new Set(interruptions.map(item => item.Surface).filter(Boolean))], summary: `${lifecycleLabel(state)}${compact ? ` · ${compact}` : ''}`, text: `${lifecycleLabel(state)} · ${explanation}` };
 }

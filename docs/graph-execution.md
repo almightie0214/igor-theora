@@ -502,14 +502,14 @@ NodeRun claim과 실행 slot 확보
 - NodeRun execution slot은 하나의 현재 로컬 업무 실행 구간을 제어한다. Claim/takeover 때 확보하고 terminal/suspend에 따라 active capacity에서 반환한다. Unknown effect의 quarantined resource와 이전 epoch의 stale resource는 별도로 남는다. Provider/account 호출 slot은 개별 Model Invocation의 실제 원격 실행 구간을 제어하며 매 호출 전에 확보한다. 이 slot들, resource 보호와 누적 비용 budget을 하나의 숫자로 합치지 않는다.
 - Resource key는 실제 제한을 공유하는 provider/account와 필요한 model/quota group에 대응한다. 여러 alias 또는 Project가 같은 제한을 공유하면 같은 key를 사용한다. 필요한 capacity 차원을 한 transaction에서 함께 검증·예약하고 일부만 잡은 채 나머지를 기다리지 않는다.
 - 예약은 execution origin, Agent Run, invocation/dispatch identity, route/resource key와 epoch/token에 결합한다. 동일 예약·해제 command의 재전송은 기존 receipt를 반환한다. 같은 예약으로 두 번째 dispatch를 시작하거나 과거 token으로 새 호출의 slot을 해제하지 않는다. 예약은 external exactly-once를 보장하지 않으며 Studio의 dispatch deduplication과 effect reconciliation도 필요하다.
-- Route 변경·failover·resume 뒤의 새 호출도 실제 새 resource key에 대한 예약을 먼저 확보한다. 기존 계정 예약을 이름만 바꿔 사용하거나 허용된 route 목록만 보고 호출하지 않는다. 자리가 없으면 `capacity_wait`로 대기하고 아직 provider 요청을 보내지 않는다. Adapter의 숨은 retry가 이 경계를 우회해서는 안 된다.
+- Route 변경·failover·resume 뒤의 새 호출도 실제 새 resource key에 대한 예약을 먼저 확보한다. 기존 계정 예약을 이름만 바꿔 사용하거나 허용된 route 목록만 보고 호출하지 않는다. 한 계정의 자리가 없으면 현재 후보의 다른 계정을 즉시 검사하고, 후보를 모두 소진하면 provider 요청 없이 해당 Task를 취소한다. capacity 반환만으로 자동 재개하지 않으며 사용자의 명시적 Task 시작 뒤 현재 조건에서 새 예약을 확보한다. Adapter의 숨은 retry가 이 경계를 우회해서는 안 된다.
 - 완료/거절/취소 등 trusted evidence로 기존 원격 호출의 종료를 확인하거나, [공통 실행 재개](execution-resume.md#체크포인트-이후-미완결-모델-시도의-재개)가 허용하는 model-only 시도의 소비 포기를 정산한 뒤 해당 로컬 호출 점유를 반환한다. 후자는 원격 종료나 usage 확정이 아니다. HTTP 응답 유실, stream 단절, timeout, lease 만료나 NodeRun suspend만으로 종료를 추정하지 않는다. 실제 unknown Tool/process/Git 효과와 충돌 자원은 보호하며 replacement도 현재 admission과 replay safety 확인 전 시작하지 않는다. capability·계량과 자원 범위 fence는 #346–347의 현재 경로다.
 - 원격 호출이 종료되고 로컬 Tool 실행이나 사용자 입력을 기다리는 동안에는 provider/account 호출 slot을 붙잡지 않는다. NodeRun slot과 workspace/effect resource의 반환 여부는 각각의 수명·정산 정책을 따른다. Slot 대기를 Node 실패나 예산 충전의 근거로 삼지 않는다.
 - C3에서 Room Request를 연결할 때에도 같은 계정의 capacity 정본을 사용한다. Room 전용 무제한 pool이나 capacity를 얻기 위한 placeholder Node를 만들지 않는다.
 
 B4는 최초 HTTP 호출부터 이 계약과 reserve/dispatch/settle 경계를 구현한다. B5는 실제 병렬 Run에 연결해 최소한 다음 fixture를 확인한다.
 
-1. A 계정의 마지막 slot이 사용 중이면 B에서 A로 failover하는 다른 Run은 대기한다. A가 정산·해제된 뒤에만 새 호출을 시작한다.
+1. A 계정의 마지막 slot이 사용 중이고 즉시 사용할 대체 계정이 없으면 다른 Run의 Task를 취소한다. A가 정산·해제돼도 자동 재개하지 않으며, 명시적 Task 시작 뒤에만 새 호출을 예약한다.
 2. 두 caller가 마지막 slot을 동시에 요청해도 하나만 성공하며 다른 alias/Project로 같은 계정 한도를 우회하지 않는다.
 3. 예약과 해제의 중복 command, route/resource mismatch와 stale token을 거부하거나 idempotently 처리하며 추가 dispatch나 잘못된 slot 해제가 없다.
 4. 호출 종료 뒤 Tool 실행 동안 provider slot을 반환하고, 허용된 model-only 소비 포기와 실제 unknown-effect 자원 보호를 구분한다. 후자는 restart 후에도 보호하며 late result가 새로운 호출의 자원을 해제하지 않는다.

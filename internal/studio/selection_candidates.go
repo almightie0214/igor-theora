@@ -19,23 +19,30 @@ type selectionCandidate struct {
 }
 
 func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute, port ReservationPort) ([]selectionCandidate, error) {
+	excluded, unavailable, blockers, err := s.failedSelectionAccounts(ctx, c)
+	if err != nil {
+		return nil, err
+	}
 	var ids []AccountID
-	err := s.transaction(ctx, func(tx *sql.Tx) error { var e error; ids, e = globalAccountIDs(ctx, tx); return e })
+	err = s.transaction(ctx, func(tx *sql.Tx) error { var e error; ids, e = globalAccountIDs(ctx, tx); return e })
 	if err != nil {
 		return nil, err
 	}
 	out := make([]selectionCandidate, 0, len(ids))
 	seen := map[AccountID]bool{}
-	var unavailable []string
 	for _, id := range ids {
 		if seen[id] {
 			return nil, ErrConflict
 		}
 		seen[id] = true
+		if excluded[id] {
+			continue
+		}
 		candidate, err := s.selectionCandidate(ctx, c, id, route, port)
 		if err != nil {
 			if errors.Is(err, ErrAccountUnavailable) {
 				unavailable = append(unavailable, selectionFailureReasons(err)...)
+				blockers = append(blockers, selectionFailureBlockers(err)...)
 				continue
 			}
 			return nil, err
@@ -43,7 +50,7 @@ func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, rou
 		out = append(out, candidate)
 	}
 	if len(out) == 0 && len(unavailable) > 0 {
-		return nil, selectionFailure(ErrAccountUnavailable, uniqueSelectionReasons(unavailable)...)
+		return nil, &accountSelectionFailure{Reasons: uniqueSelectionReasons(unavailable), Blockers: uniqueSelectionBlockers(blockers), cause: ErrAccountUnavailable}
 	}
 	if len(out) == 0 {
 		return nil, selectionFailure(ErrAccountUnavailable, "account_authentication_required")
@@ -62,18 +69,19 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 		return out, unavailableAccount(a)
 	}
 	if err := s.quotaAvailable(ctx, a, time.Now()); err != nil {
-		return out, err
+		return out, accountSelectionError(a, err)
 	}
-	a, err = s.PrepareCodexGrant(ctx, a, false)
+	prepared, err := s.PrepareCodexGrant(ctx, a, false)
 	if err != nil {
-		return out, codexCandidateError(err)
+		return out, accountSelectionError(a, codexCandidateError(err))
 	}
+	a = prepared
 	catalog, err := s.selectCodexCatalog(ctx, a, route)
 	if errors.Is(err, ErrUnavailable) {
-		return out, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable")
+		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, "model_capability_options_unavailable"))
 	}
 	if err != nil {
-		return out, codexCandidateError(err)
+		return out, accountSelectionError(a, codexCandidateError(err))
 	}
 	r := SelectionRoute{Provider: a.Spec.Provider, Group: a.Spec.QuotaGroup, Account: string(id), Model: route.Model}
 	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision, port.AuthorizeFailure); err != nil {
@@ -88,12 +96,19 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	}
 	// Flow owns atomic capacity; mismatched registry metadata excludes a member.
 	if !candidateCapacityAvailable(a, capacity) {
-		return out, selectionFailure(ErrAccountUnavailable, "capacity_wait")
+		reasons := []string{"capacity_wait"}
+		if capacity.Quarantined > 0 {
+			reasons = append(reasons, "settlement_confirmation_required")
+		}
+		return out, accountSelectionError(a, selectionFailure(ErrAccountUnavailable, reasons...))
 	}
 	return selectionCandidate{a, r, capacity, catalog}, nil
 }
 
 func codexCandidateError(err error) error {
+	if errors.Is(err, ErrAccountUnavailable) {
+		return err
+	}
 	reason := "account_credentials_unavailable"
 	if errors.Is(err, ErrRefreshUnknown) {
 		reason = "credential_refresh_unknown"
