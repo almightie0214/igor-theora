@@ -181,7 +181,9 @@ func publicProcessMeaning(call ToolCall) publicToolMeaning {
 		}
 	case "go":
 		if len(call.Args) > 0 && call.Args[0] == "test" {
-			return publicCheckMeaning(publicGoTestTarget(call.Args[1:]))
+			if target := publicGoTestTarget(call.Args[1:]); target != "" {
+				return publicCheckMeaning(target)
+			}
 		}
 	case "node":
 		if target := publicNodeTestTarget(call.Args); target != "" {
@@ -200,12 +202,13 @@ func publicCheckMeaning(subject string) publicToolMeaning {
 }
 
 func publicNodeTestTarget(args []string) string {
-	for _, arg := range args {
-		path := publicRelativePath(arg)
-		base := strings.ToLower(filepath.Base(path))
-		if path != "" && strings.HasPrefix(base, "test") && publicScriptExtension(base) {
-			return path
-		}
+	if len(args) == 0 {
+		return ""
+	}
+	path := publicRelativePath(args[0])
+	base := strings.ToLower(filepath.Base(path))
+	if path != "" && strings.HasPrefix(base, "test") && publicScriptExtension(base) {
+		return path
 	}
 	return ""
 }
@@ -220,11 +223,16 @@ func publicScriptExtension(name string) bool {
 }
 
 func publicPackageCheck(args []string) string {
-	for _, arg := range args {
-		switch arg {
-		case "test", "check", "lint":
-			return arg
-		}
+	if len(args) == 0 {
+		return ""
+	}
+	command := args[0]
+	if command == "run" && len(args) > 1 {
+		command = args[1]
+	}
+	switch command {
+	case "test", "check", "lint":
+		return command
 	}
 	return ""
 }
@@ -238,14 +246,16 @@ func publicRelativePath(value string) string {
 }
 
 func publicGoTestTarget(args []string) string {
-	for _, arg := range args {
-		if arg == "./..." || arg == "." {
-			return arg
-		}
-		if strings.HasPrefix(arg, "./") {
-			if path := publicRelativePath(strings.TrimPrefix(arg, "./")); path != "" {
-				return "./" + path
-			}
+	if len(args) == 0 {
+		return ""
+	}
+	arg := args[0]
+	if arg == "./..." || arg == "." {
+		return arg
+	}
+	if strings.HasPrefix(arg, "./") {
+		if path := publicRelativePath(strings.TrimPrefix(arg, "./")); path != "" {
+			return "./" + path
 		}
 	}
 	return ""

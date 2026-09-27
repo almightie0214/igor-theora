@@ -157,6 +157,9 @@ const semanticCall = (id, category, action, subject, status) => batch(Number(id.
 const receipt = (sequence, id, status) => batch(sequence, [{
   constituent: `${id}-${status}`, invocation: 'invocation', sequence: 2, target: 'call', target_id: id, kind: 'call_receipt', name: 'workspace.read', status,
 }], 'call', id);
+const dispatchUpdate = (sequence, dispatch, status) => ({ ...batch(sequence, [{
+  constituent: `${dispatch}-${status}`, invocation: 'invocation', sequence: 1, target: 'dispatch', target_id: dispatch, kind: 'dispatch_update', status,
+}], 'dispatch', dispatch), Dispatch: dispatch });
 const activityPage = (agent, Batches, id = 'agent-1') => ({ ...page(Batches), Manifest: { ...page([]).Manifest, ID: id, Lane: { Agent: agent } }, Batches: Batches.map(value => ({ ...value, Run: id })) });
 const activitySignature = overview => overview.activities.map(activity => ({
   id: activity.id, worker: activity.worker, kind: activity.kind, firstSequence: String(activity.firstSequence),
@@ -202,6 +205,34 @@ boundaries.applyPage(activityPage('agent/haru', [
 assert.deepEqual(boundaries.activities.map(value => value.kind), ['investigation', 'message', 'investigation', 'check', 'investigation', 'other', 'investigation'], 'messages, checks and other actions close investigation bundles');
 boundaries.applyBatch(receipt(8, 'c7', 'effect_unknown'), false);
 assert.equal(boundaries.activities.at(-1).status, 'effect_unknown', 'effect unknown remains distinct from failure');
+
+const providerCalls = [
+  dispatchUpdate(1, 'provider-dispatch-1', 'pending'),
+  { ...semanticCall('c2', 'investigation', 'read', 'web/a.js'), Dispatch: 'provider-dispatch-1' },
+  dispatchUpdate(3, 'provider-dispatch-1', 'recorded'),
+  dispatchUpdate(4, 'provider-dispatch-2', 'pending'),
+  { ...semanticCall('c5', 'investigation', 'search', '작업공간'), Dispatch: 'provider-dispatch-2' },
+  dispatchUpdate(6, 'provider-dispatch-2', 'recorded'),
+];
+const providerOverview = new RunOverview(activityOwner);
+providerOverview.applyPage(activityPage('agent/haru', providerCalls), false);
+assert.deepEqual(providerOverview.activities.map(value => value.members.map(member => member.id)), [['c2', 'c5']], 'normal dispatch metadata does not close same-worker investigation bundles across provider invocations');
+
+for (const status of ['failed', 'effect_unknown']) {
+  const failureBoundary = new RunOverview(activityOwner);
+  failureBoundary.applyPage(activityPage('agent/haru', [semanticCall('c1', 'investigation', 'read', 'web/a.js'), semanticCall('c2', 'investigation', 'read', 'web/b.js')]), false);
+  failureBoundary.applyBatch(receipt(3, 'c1', status), false);
+  failureBoundary.applyBatch(semanticCall('c4', 'investigation', 'read', 'web/c.js'), false);
+  assert.deepEqual(failureBoundary.activities.map(value => value.members.map(member => member.id)), [['c1', 'c2'], ['c4']], `${status} receipt alone fences later investigation calls`);
+}
+
+const providerPartition = split => {
+  const value = new RunOverview(activityOwner);
+  value.applyPage(activityPage('agent/haru', providerCalls.slice(0, split)), false);
+  for (const valueBatch of providerCalls.slice(split)) value.applyBatch(valueBatch, false);
+  return activitySignature(value);
+};
+assert.deepEqual(providerPartition(1), providerPartition(providerCalls.length), 'dispatch metadata groups identically across snapshot, replay and live partitions');
 
 const observations = [semanticCall('c1', 'investigation', 'read', 'web/a.js'), semanticCall('c2', 'investigation', 'search', '작업공간'), semanticCall('c3', 'investigation', 'read', 'web/b.js'), semanticCall('c4', 'modification', 'modify', 'web/a.js')];
 const partition = split => {

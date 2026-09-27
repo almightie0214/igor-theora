@@ -149,6 +149,7 @@ export class RunOverview {
     case 'dispatch': {
       const status = observation.status || target.status || 'recorded';
       target.kind = observation.kind; target.status = status;
+      if (['interrupted', 'failed', 'cancelled', 'effect_unknown'].includes(status)) target.failureSequence ??= sequence;
       if (['interrupted', 'failed', 'cancelled'].includes(status)) {
         let interrupted = false;
         for (const item of dispatch.items) if (!item.complete && item.text && !item.interrupted) { item.interrupted = true; item.markdown = false; interrupted = true; }
@@ -173,7 +174,7 @@ export class RunOverview {
       if (entry.failure) { open = undefined; continue; }
       if (target.worker !== worker) open = undefined;
       worker = target.worker;
-      if (target.type === 'dispatch') { open = undefined; continue; }
+      if (target.type === 'dispatch') continue;
       if (target.type === 'call' && target.category === 'investigation') {
         if (!open) { open = activityFrom(target, 'investigation'); activities.push(open); }
         else open.members.push(target);

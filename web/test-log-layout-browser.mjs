@@ -31,6 +31,9 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('document.querySelectorAll(".log-message details").length'),0,'message bodies stay directly visible');
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'opening must keep header visible');
+  await evaluate(`logLayoutModel.activities.push({id:'m4',worker:'worker/mina',kind:'message',time:'2026-09-15T01:02:07Z',status:'pending',subjects:[],members:[{id:'m4',sequence:1n,text:'새 워커 메시지',complete:true,interrupted:false}]});logLayoutView.update()`);await frame();
+  assert.equal(await evaluate('document.querySelector("[data-new-records]").textContent'),'새 기록 1건 · 최신으로 이동','a new worker rail counts only its activity');
+  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'new worker activity preserves the reading anchor');
   await evaluate('document.querySelector(".progress-log").scrollTop=500');await frame();
   const pinned=await evaluate(`(() => {const v=document.querySelector('.progress-log').getBoundingClientRect(),h=document.querySelector('.log-tool summary').getBoundingClientRect();return Math.abs(h.top-v.top-1);})()`);
   assert.ok(pinned<=1,`header must touch the inside of the top border: ${pinned}`);

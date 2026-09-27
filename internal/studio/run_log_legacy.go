@@ -118,14 +118,13 @@ func legacyCanonicalEvent(event InvocationEvent, callSeen bool, publicCalls map[
 }
 
 func admittedPublicCall(request InvocationRequest, call InvocationToolCall) (publicToolMeaning, bool) {
-	decoded, err := decodeNativeTool(call)
-	if err != nil {
+	if _, err := decodeNativeTool(call); err != nil {
 		return publicToolMeaning{}, false
 	}
 	if !slices.ContainsFunc(request.Tools, func(tool InvocationToolDefinition) bool { return tool.Name == call.Name }) {
 		return publicToolMeaning{}, false
 	}
-	return publicMeaning(decoded), true
+	return publicToolMeaning{}, true
 }
 
 func snapshotBatch(run AgentRunID, dispatch string, observations []RunLogPublicObservation) (RunLogBatch, error) {

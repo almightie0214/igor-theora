@@ -110,7 +110,7 @@ export function createProgressView(model, identity) {
         const host = text('section'), title = text('h4', segment.worker), body = text('div');
         host.className = 'worker-rail'; title.className = 'worker-rail-title'; body.className = 'worker-rail-body';
         host.setAttribute('role', 'region'); host.setAttribute('aria-label', segment.worker); host.append(title, body);
-        rail = { host, body }; rails.set(segment.key, rail); changes++;
+        rail = { host, body }; rails.set(segment.key, rail);
       }
       for (const activity of segment.activities) {
         const synced = syncRow(activity); changes += Number(synced.changed);

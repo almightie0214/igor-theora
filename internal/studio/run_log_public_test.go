@@ -86,7 +86,13 @@ func TestPublicToolMeaningOmitsPrivateArguments(t *testing.T) {
 		{"patch", ToolCall{Tool: "workspace.patch", Files: []PatchFile{{Path: "web/run-progress.js", Content: secret}}}, []string{"modification", "modify", "web/run-progress.js", "파일 1개 수정"}, []string{secret}},
 		{"code search", ToolCall{Tool: "process.run", Executable: "rg", Args: []string{secret, "web"}}, []string{"investigation", "search", "작업공간"}, []string{secret}},
 		{"go test", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "./internal/studio", "-run", secret}}, []string{"check", "./internal/studio", "검사 실행"}, []string{secret}},
+		{"go current package", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "."}}, []string{"check", ".", "검사 실행"}, nil},
+		{"go all packages", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "./..."}}, []string{"check", "./...", "검사 실행"}, nil},
+		{"go flag operand", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "-run", "./" + secret}}, []string{"other", "run", "명령 실행"}, []string{secret, "\"category\":\"check\""}},
 		{"node test", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"web/test-run-detail.mjs", secret}}, []string{"check", "web/test-run-detail.mjs", "검사 실행"}, []string{secret}},
+		{"node eval", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"-e", secret, "web/test-later.mjs"}}, []string{"other", "run", "명령 실행"}, []string{secret, "web/test-later.mjs"}},
+		{"node unrelated later argument", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"web/build.mjs", "web/test-" + secret + ".mjs"}}, []string{"other", "run", "명령 실행"}, []string{secret}},
+		{"npm install test", ToolCall{Tool: "process.run", Executable: "npm", Args: []string{"install", "test"}}, []string{"other", "run", "명령 실행"}, []string{"\"category\":\"check\"", "검사 실행"}},
 		{"generic process", ToolCall{Tool: "process.run", Executable: "shell", Args: []string{secret}}, []string{"other", "run", "명령 실행"}, []string{secret}},
 	}
 	for _, test := range tests {
@@ -105,6 +111,49 @@ func TestPublicToolMeaningOmitsPrivateArguments(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPublicPackageChecksUseCommandPosition(t *testing.T) {
+	for _, executable := range []string{"npm", "pnpm", "yarn", "bun"} {
+		for _, command := range []string{"test", "check", "lint"} {
+			for _, args := range [][]string{{command}, {"run", command}} {
+				meaning := publicMeaning(ToolCall{Tool: "process.run", Executable: executable, Args: args})
+				if meaning.category != "check" || meaning.action != "check" || meaning.subject != command || meaning.summary != "검사 실행" {
+					t.Fatal(executable, args, meaning)
+				}
+			}
+		}
+	}
+}
+
+func TestLegacyRunLogSnapshotKeepsValidatedCallsNameOnly(t *testing.T) {
+	const secret = "private/snapshot-sentinel"
+	request := invocationFixture()
+	valid := InvocationToolCall{ID: "valid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"` + secret + `"}`)}
+	invalid := InvocationToolCall{ID: "invalid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x","private":"sentinel"}`)}
+	evidence := DispatchEvidence{Dispatch: "dispatch", OAuth: &OAuthDispatchEvidence{Request: request, Events: []InvocationEvent{
+		{ID: "valid-event", Invocation: request.ID, Sequence: 1, Kind: "content", Content: &InvocationContent{ID: "valid-item", Kind: "tool_call", Call: &valid}},
+		{ID: "invalid-event", Invocation: request.ID, Sequence: 2, Kind: "content", Content: &InvocationContent{ID: "invalid-item", Kind: "tool_call", Call: &invalid}},
+	}}}
+	groups := legacyPublicGroups(evidence, false)
+	var calls []RunLogPublicObservation
+	for _, group := range groups {
+		for _, observation := range group {
+			if observation.Kind == "call" {
+				calls = append(calls, observation)
+			}
+		}
+	}
+	if len(calls) != 1 || calls[0].Name != "workspace.read" || calls[0].Category != "" || calls[0].Action != "" || calls[0].Subject != "" || calls[0].Summary != "" {
+		t.Fatal("legacy snapshot did not retain one validated name-only call", calls)
+	}
+	batch, err := snapshotBatch("run", evidence.Dispatch, calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := mustPublicJSON(t, batch.Observations); strings.Contains(raw, secret) || strings.Contains(raw, "invalid") {
+		t.Fatal("stored private arguments escaped the legacy projection", raw)
 	}
 }
 
