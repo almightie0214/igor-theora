@@ -1535,17 +1535,8 @@ main {
 .run-detail [role="tab"] { min-height: 42px; padding: 8px 0; font-size: 14px; font-weight: 600; }
 .run-detail [data-specification] { white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
 .run-detail [data-run-status]:empty, .run-detail [data-studio-status]:empty { display: none; }
-.progress-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
-.progress-stages button { min-width: 0; min-height: 34px; padding: 6px 8px; font-size: 11px; white-space: normal; }
-.progress-stages button[data-state="running"], .progress-stages button[data-state="active"] { color: var(--accent); border-color: var(--accent); background: var(--selected); }
-.progress-stages button[data-state="succeeded"] { color: var(--success); }
-.progress-stages button[data-state="failed"], .progress-stages button[data-state="parked"] { color: var(--text); border-color: var(--border); }
-.progress-stages button:disabled { color: var(--muted); border-color: var(--border); background: var(--surface-subtle); opacity: .65; }
-.progress-rounds { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-subtle); }
-.progress-rounds > span { margin-right: 4px; font-size: 11px; font-weight: 600; }
-.progress-rounds button { min-height: 30px; padding: 4px 8px; font-size: 11px; }
 .progress-reader { margin-top: 12px; }
-.progress-section { flex: 0 0 auto; padding: 7px 10px; font-size: 12px; font-weight: 600; background: var(--surface); border-bottom: 1px solid var(--border); }
+.progress-section { flex: 0 0 auto; min-width: 0; padding: 7px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; background: var(--surface); border-bottom: 1px solid var(--border); }
 .progress-reader-status:empty { display: none; }
 .progress-reader-status { margin: 0; padding: 7px 10px; color: var(--muted); }
 .progress-reader [data-new-records] { align-self: center; margin: 6px; }
@@ -1564,9 +1555,9 @@ main {
 }
 .readable-output { min-width: 0; }
 .log-entry { margin: 0; padding: 0; min-width: 0; }
-.log-group-head { margin-top: 8px; padding: 5px 4px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
-.log-group-start { border-left: 2px solid var(--border); }
-.log-group-end { padding-bottom: 4px; }
+.worker-rail { min-width: 0; margin-top: 8px; border-left: 2px solid var(--border); }
+.worker-rail-title { margin: 0; padding: 5px 4px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
+.worker-rail-body { min-width: 0; }
 .log-entry-head { display: grid; grid-template-columns: 14px 8ch minmax(60px, 150px) minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px; margin: 0; font-size: 11px; line-height: 1.5; list-style: none; background: var(--surface); }
 .log-message > .log-entry-head { grid-template-columns: 8ch minmax(60px, 150px) minmax(0, 1fr) auto; padding-left: 12px; }
 summary.log-entry-head { cursor: pointer; }
@@ -1580,6 +1571,10 @@ summary.log-entry-head::-webkit-details-marker { display: none; }
 .log-tool-status { max-width: 11ch; color: var(--muted); font-size: 10px; }
 .log-tool-output, .log-entry > .log-prose { margin: 0; padding: 4px 8px 6px 24px; border-left: 1px solid var(--border); }
 .log-output-label { color: var(--muted); font-size: 11px; margin: 2px 0; }
+.log-call-detail { display: grid; grid-template-columns: minmax(7rem, auto) minmax(0, 1fr) auto; gap: 8px; align-items: baseline; min-width: 0; padding: 3px 0; }
+.log-call-summary { font-weight: 600; }
+.log-call-subject { min-width: 0; overflow-wrap: anywhere; }
+.log-call-status { color: var(--muted); white-space: nowrap; }
 .log-prose { font-size: 12px; line-height: 1.5; color: var(--text); }
 .log-prose p, .log-tool-output p { margin: 3px 0; }
 .log-prose h6 { margin: 6px 0 3px; font-size: 12px; }
@@ -1611,11 +1606,14 @@ summary.log-entry-head::-webkit-details-marker { display: none; }
 .log-error .log-source, .log-error .log-preview, .log-error .log-tool-status { color: var(--error-text, #dc6767); }
 @media (max-width: 700px) {
   .progress-log { padding: 0 4px 6px; }
-  .log-group-head { margin-top: 5px; padding: 4px 2px; }
+  .worker-rail { margin-top: 5px; }
+  .worker-rail-title { padding: 4px 2px; }
   .log-entry-head { grid-template-columns: 14px 8ch minmax(48px, 76px) minmax(0, 1fr) auto; gap: 4px; padding-inline: 2px; }
   .log-message > .log-entry-head, .log-notice > .log-entry-head { grid-template-columns: 8ch minmax(48px, 76px) minmax(0, 1fr) auto; padding-left: 6px; }
   .log-tool-output, .log-entry > .log-prose { padding-left: 10px; padding-right: 3px; }
   .log-tool-status { max-width: 8ch; }
+  .log-call-detail { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; }
+  .log-call-subject { grid-column: 1 / -1; }
 }
 .node-state .icon {
   width: 11px;

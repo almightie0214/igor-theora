@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { RunDetailController } from './run-detail-model.js';
+import { RunOverview } from './run-overview.js';
 import { ownerProjectionStatus } from './projection-status.js';
 import { taskStageProgress, userStage } from './task-graph-model.js';
 
@@ -21,7 +22,7 @@ const batch = (sequence, observations, target = 'item', targetID = 'message') =>
   Constituents: observations.map(item => item.constituent), Observations: observations.map(item => ({ ...item, target, target_id: targetID })),
 });
 const page = Batches => ({
-  Manifest: { ID: 'agent-1', NodeRun: 'node-1', Goal: 'g', Task: 't', Node: 'impl' }, Executor: 'development.implement', Batches,
+  Manifest: { ID: 'agent-1', NodeRun: 'node-1', Goal: 'g', Task: 't', Node: 'impl', Lane: { Agent: 'agent/haru' } }, Executor: 'development.implement', Batches,
   Next: '0', More: false, CoveredThrough: '2',
 });
 
@@ -147,6 +148,125 @@ await scoped.refresh();
 assert.equal(scopeCalls, 3, 'scope change retries one fresh snapshot');
 assert.equal(scoped.overview.scope, 'scope-b'); assert.equal(scoped.overview.error, '');
 scoped.dispose();
+
+const activityOwner = { goal: 'g', task: 't', runs: [run(1)], changed() {} };
+const semanticCall = (id, category, action, subject, status) => batch(Number(id.slice(1)), [{
+  constituent: `${id}-call`, invocation: 'invocation', sequence: 1, target: 'call', target_id: id, kind: 'call', name: 'workspace.read',
+  category, action, ...(subject ? { subject } : {}), summary: category === 'investigation' ? '코드 조사' : '도구 사용', ...(status ? { status } : {}),
+}], 'call', id);
+const receipt = (sequence, id, status) => batch(sequence, [{
+  constituent: `${id}-${status}`, invocation: 'invocation', sequence: 2, target: 'call', target_id: id, kind: 'call_receipt', name: 'workspace.read', status,
+}], 'call', id);
+const dispatchUpdate = (sequence, dispatch, status) => ({ ...batch(sequence, [{
+  constituent: `${dispatch}-${status}`, invocation: 'invocation', sequence: 1, target: 'dispatch', target_id: dispatch, kind: 'dispatch_update', status,
+}], 'dispatch', dispatch), Dispatch: dispatch });
+const activityPage = (agent, Batches, id = 'agent-1') => ({ ...page(Batches), Manifest: { ...page([]).Manifest, ID: id, Lane: { Agent: agent } }, Batches: Batches.map(value => ({ ...value, Run: id })) });
+const activitySignature = overview => overview.activities.map(activity => ({
+  id: activity.id, worker: activity.worker, kind: activity.kind, firstSequence: String(activity.firstSequence),
+  members: activity.members.map(member => member.id), status: activity.status, subjects: activity.subjects,
+}));
+
+const activity = new RunOverview(activityOwner);
+activity.applyPage(activityPage('agent/haru', [
+  semanticCall('c1', 'investigation', 'read', 'web/a.js'),
+  semanticCall('c2', 'investigation', 'search', '작업공간'),
+  semanticCall('c3', 'investigation', 'read', 'web/b.js'),
+  semanticCall('c4', 'modification', 'modify', 'web/a.js'),
+]), false);
+assert.deepEqual(activitySignature(activity).map(({ worker, kind, members }) => ({ worker, kind, members })), [
+  { worker: 'agent/haru', kind: 'investigation', members: ['c1', 'c2', 'c3'] },
+  { worker: 'agent/haru', kind: 'modification', members: ['c4'] },
+], 'same-worker investigation calls bundle from the first call and modification closes it');
+const firstActivityID = activity.activities[0].id;
+activity.applyBatch(receipt(5, 'c1', 'completed'), false);
+activity.applyBatch(receipt(6, 'c2', 'failed'), false);
+assert.equal(activity.activities[0].id, firstActivityID, 'late receipts retain the original activity identity and position');
+assert.equal(activity.activities[0].status, 'partial_failure');
+activity.applyBatch(semanticCall('c7', 'investigation', 'read', 'web/c.js'), false);
+assert.deepEqual(activity.activities.map(value => value.members.map(member => member.id)), [['c1', 'c2', 'c3'], ['c4'], ['c7']], 'a late failure fences only later calls');
+const beforeDuplicate = activitySignature(activity);
+activity.applyBatch(semanticCall('c7', 'investigation', 'read', 'web/c.js'), false);
+activity.applyBatch({ ...receipt(5, 'c1', 'effect_unknown'), Sequence: '4' }, false);
+assert.deepEqual(activitySignature(activity), beforeDuplicate, 'duplicate and stale target batches are idempotent');
+
+activity.applyPage(activityPage('agent/sora', [semanticCall('c8', 'investigation', 'search', '작업공간')], 'agent-2'), false);
+assert.equal(activity.activities.at(-1).worker, 'agent/sora', 'worker identity comes from Manifest.Lane.Agent');
+
+const boundaries = new RunOverview(activityOwner);
+boundaries.applyPage(activityPage('agent/haru', [
+  semanticCall('c1', 'investigation', 'read', 'web/a.js'),
+  batch(2, [observation('message', 'text_append', '확인 중')]),
+  semanticCall('c3', 'investigation', 'search', '작업공간'),
+  semanticCall('c4', 'check', 'check', 'web/test-run-detail.mjs'),
+  semanticCall('c5', 'investigation', 'read', 'web/b.js'),
+  semanticCall('c6', 'other', 'run', ''),
+  semanticCall('c7', 'investigation', 'read', 'web/c.js'),
+]), false);
+assert.deepEqual(boundaries.activities.map(value => value.kind), ['investigation', 'message', 'investigation', 'check', 'investigation', 'other', 'investigation'], 'messages, checks and other actions close investigation bundles');
+boundaries.applyBatch(receipt(8, 'c7', 'effect_unknown'), false);
+assert.equal(boundaries.activities.at(-1).status, 'effect_unknown', 'effect unknown remains distinct from failure');
+
+const providerCalls = [
+  dispatchUpdate(1, 'provider-dispatch-1', 'pending'),
+  { ...semanticCall('c2', 'investigation', 'read', 'web/a.js'), Dispatch: 'provider-dispatch-1' },
+  dispatchUpdate(3, 'provider-dispatch-1', 'recorded'),
+  dispatchUpdate(4, 'provider-dispatch-2', 'pending'),
+  { ...semanticCall('c5', 'investigation', 'search', '작업공간'), Dispatch: 'provider-dispatch-2' },
+  dispatchUpdate(6, 'provider-dispatch-2', 'recorded'),
+];
+const providerOverview = new RunOverview(activityOwner);
+providerOverview.applyPage(activityPage('agent/haru', providerCalls), false);
+assert.deepEqual(providerOverview.activities.map(value => value.members.map(member => member.id)), [['c2', 'c5']], 'normal dispatch metadata does not close same-worker investigation bundles across provider invocations');
+
+for (const status of ['failed', 'effect_unknown']) {
+  const failureBoundary = new RunOverview(activityOwner);
+  failureBoundary.applyPage(activityPage('agent/haru', [semanticCall('c1', 'investigation', 'read', 'web/a.js'), semanticCall('c2', 'investigation', 'read', 'web/b.js')]), false);
+  failureBoundary.applyBatch(receipt(3, 'c1', status), false);
+  failureBoundary.applyBatch(semanticCall('c4', 'investigation', 'read', 'web/c.js'), false);
+  assert.deepEqual(failureBoundary.activities.map(value => value.members.map(member => member.id)), [['c1', 'c2'], ['c4']], `${status} receipt alone fences later investigation calls`);
+}
+
+const providerPartition = split => {
+  const value = new RunOverview(activityOwner);
+  value.applyPage(activityPage('agent/haru', providerCalls.slice(0, split)), false);
+  for (const valueBatch of providerCalls.slice(split)) value.applyBatch(valueBatch, false);
+  return activitySignature(value);
+};
+assert.deepEqual(providerPartition(1), providerPartition(providerCalls.length), 'dispatch metadata groups identically across snapshot, replay and live partitions');
+
+const observations = [semanticCall('c1', 'investigation', 'read', 'web/a.js'), semanticCall('c2', 'investigation', 'search', '작업공간'), semanticCall('c3', 'investigation', 'read', 'web/b.js'), semanticCall('c4', 'modification', 'modify', 'web/a.js')];
+const partition = split => {
+  const value = new RunOverview(activityOwner);
+  value.applyPage(activityPage('agent/haru', observations.slice(0, split)), false);
+  for (const valueBatch of observations.slice(split)) value.applyBatch(valueBatch, false);
+  value.applyBatch(receipt(5, 'c1', 'completed'), false); value.applyBatch(receipt(6, 'c2', 'failed'), false);
+  value.applyBatch(semanticCall('c7', 'investigation', 'read', 'web/c.js'), false);
+  return activitySignature(value);
+};
+assert.deepEqual(partition(1), partition(4), 'snapshot, replay and live partitions produce identical stable activities');
+
+const historical = new RunOverview(activityOwner);
+historical.applyPage(activityPage('agent/haru', [
+  { ...semanticCall('c1', 'other', 'run', ''), Sequence: '0', RecordedAt: '' },
+  { ...semanticCall('c2', 'other', 'run', ''), Sequence: '0', RecordedAt: '' },
+]), false);
+assert.deepEqual(historical.activities.map(value => [value.members[0].id, value.time]), [['c1', ''], ['c2', '']], 'sequence-zero history keeps insertion order and missing time');
+
+let identityValid = false;
+const identityOwner = { ...activityOwner, api: async () => ({
+  Scope: 'identity-scope', CoveredThrough: '1', ReadyThrough: '1',
+  Pages: [identityValid ? activityPage('agent/haru', [semanticCall('c1', 'investigation', 'read', 'web/a.js')]) : { ...activityPage('agent/haru', []), Manifest: { ...page([]).Manifest, Lane: { Agent: 'bad\nagent' } } }],
+  Replay: { Batches: [], Through: '1', More: false },
+}) };
+const identity = new RunOverview(identityOwner);
+identity.applyPage(activityPage('agent/verified', [semanticCall('c1', 'investigation', 'read', 'web/a.js')]), false);
+const verifiedIdentity = activitySignature(identity);
+await identity.load('identity');
+assert.deepEqual(activitySignature(identity), verifiedIdentity, 'malformed identity preserves verified activity state');
+assert.equal(identity.retryable, true); assert.equal(identity.error, '작업 로그 identity 불일치');
+assert.doesNotMatch(identity.error, /bad|executor|development/);
+identityValid = true; await identity.load('identity');
+assert.equal(identity.activities[0].worker, 'agent/haru', 'a later valid snapshot recovers in place');
 
 const compact = taskStageProgress({ Bundle: bundle(1) }, 't', projection(1).Flow.Data.Runtime);
 assert.deepEqual(compact.map(({ stage, state }) => [stage, state]), [

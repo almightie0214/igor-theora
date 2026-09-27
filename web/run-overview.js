@@ -1,8 +1,8 @@
-import { validateRunLogBatch, validRunLogPosition } from './run-log-stream.js';
-import { userStage } from './task-graph-model.js';
+import { validateRunLogBatch, validPublicText, validRunLogPosition } from './run-log-stream.js';
 
 const targetKey = batch => JSON.stringify([batch.Run, batch.Dispatch, batch.Target, batch.TargetID]);
 const dispatchKey = batch => JSON.stringify([batch.Run, batch.Dispatch]);
+const identityError = () => Object.assign(Error('작업 로그 identity 불일치'), { code: 'run_log_identity_invalid' });
 
 export class RunOverview {
   constructor(owner) {
@@ -18,8 +18,10 @@ export class RunOverview {
     this.announcement = 0;
     this.announced = new Set();
     this.order = 0;
+    this.targetOrder = 0;
   }
   get dispatches() { return [...this.byDispatch.values()].sort((a, b) => a.sortSequence === b.sortSequence ? a.order - b.order : a.sortSequence < b.sortSequence ? -1 : 1); }
+  get activities() { return this.reduceActivities(); }
   dispose() { this.generation++; this.abort?.abort(); clearTimeout(this.retry); if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.frame); this.connection = 'closed'; }
   announce(message, key = `${this.generation}:${message}`) {
     if (!message || key !== null && this.announced.has(key)) return;
@@ -32,16 +34,16 @@ export class RunOverview {
   }
   reset() {
     this.targets.clear(); this.byDispatch.clear(); this.runs.clear();
-    this.cursor = ''; this.scope = ''; this.order = 0; this.verifiedEmpty = false;
+    this.cursor = ''; this.scope = ''; this.order = 0; this.targetOrder = 0; this.verifiedEmpty = false;
   }
   adopt(snapshot) {
     this.targets = snapshot.targets; this.byDispatch = snapshot.byDispatch; this.runs = snapshot.runs;
-    this.cursor = snapshot.cursor; this.scope = snapshot.scope; this.order = snapshot.order; this.verifiedEmpty = snapshot.verifiedEmpty;
+    this.cursor = snapshot.cursor; this.scope = snapshot.scope; this.order = snapshot.order; this.targetOrder = snapshot.targetOrder; this.verifiedEmpty = snapshot.verifiedEmpty;
   }
   async load(fingerprint, replace = false, retryScope = true) {
     const generation = ++this.generation;
     this.abort?.abort(); clearTimeout(this.retry); this.abort = new AbortController();
-    const snapshot = replace ? new RunOverview(this.owner) : this;
+    const snapshot = new RunOverview(this.owner);
     this.fingerprint = fingerprint; this.loading = true; this.retryable = false; this.error = ''; this.connection = 'loading';
     this.announce('작업 로그를 불러오는 중입니다.'); this.changed();
     let query = { Project: this.owner.project, Goal: this.owner.goal, Task: this.owner.task };
@@ -60,7 +62,7 @@ export class RunOverview {
         if (!validRunLogPosition(result.ReadyThrough)) throw Error('로그 snapshot 완료 cursor 누락');
         snapshot.cursor = result.ReadyThrough; break;
       }
-      if (replace) this.adopt(snapshot);
+      this.adopt(snapshot);
       this.loading = false; this.connection = 'connecting'; this.verifiedEmpty = false;
       this.announce('작업 로그 실시간 연결 중입니다.'); this.changed();
       void this.connect(generation);
@@ -70,24 +72,28 @@ export class RunOverview {
         this.loading = false;
         return this.load(fingerprint, true, false);
       }
-      this.loading = false; this.retryable = true; this.error = error.message; this.connection = 'error';
+      this.loading = false; this.retryable = true; this.error = error.code === 'run_log_identity_invalid' ? '작업 로그 identity 불일치' : error.message; this.connection = 'error';
       this.announce('작업 로그를 불러오지 못했습니다. 다시 시도하세요.'); this.changed();
     }
   }
   applyPage(page, notify = true) {
     const manifest = page?.Manifest;
-    if (!manifest?.ID || manifest.Goal !== this.owner.goal || manifest.Task !== this.owner.task || !Array.isArray(page.Batches)) throw Error('로그 page identity 불일치');
-    this.runs.set(manifest.ID, { manifest, executor: page.Executor || '에이전트' });
+    const worker = manifest?.Lane?.Agent;
+    if (!manifest?.ID || manifest.Goal !== this.owner.goal || manifest.Task !== this.owner.task || !validPublicText(worker) || !Array.isArray(page.Batches)) throw identityError();
+    const existing = this.runs.get(manifest.ID);
+    if (existing && existing.worker !== worker) throw identityError();
+    for (const batch of page.Batches) if (batch?.Run !== manifest.ID) throw identityError(); else validateRunLogBatch(batch);
+    this.runs.set(manifest.ID, { manifest, worker });
     for (const batch of page.Batches) this.applyBatch(batch, notify);
   }
   applyBatch(batch, notify = true) {
     validateRunLogBatch(batch);
     const sequence = BigInt(batch.Sequence), key = targetKey(batch);
     let target = this.targets.get(key);
-    if (target && sequence < target.sequence) return false;
+    if (target && sequence < target.latestSequence) return false;
     const dispatch = this.dispatch(batch);
     if (!target) {
-      target = { type: batch.Target, id: batch.TargetID, time: batch.RecordedAt, sequence: -1n, constituents: new Set() };
+      target = { key, type: batch.Target, id: batch.TargetID, worker: dispatch.worker, time: batch.RecordedAt, firstSequence: sequence, latestSequence: -1n, order: ++this.targetOrder, constituents: new Set() };
       this.targets.set(key, target);
       if (batch.Target === 'dispatch') dispatch.target = target;
       else dispatch[`${batch.Target}s`].push(target);
@@ -96,9 +102,9 @@ export class RunOverview {
     for (const observation of batch.Observations) {
       if (target.constituents.has(observation.constituent)) continue;
       target.constituents.add(observation.constituent);
-      changed = this.applyObservation(dispatch, target, observation) || changed;
+      changed = this.applyObservation(dispatch, target, observation, sequence) || changed;
     }
-    target.sequence = sequence > target.sequence ? sequence : target.sequence;
+    target.latestSequence = sequence > target.latestSequence ? sequence : target.latestSequence;
     if (sequence > 0n && (dispatch.sortSequence === 0n || sequence < dispatch.sortSequence)) dispatch.sortSequence = sequence;
     if (changed && notify) this.changed(true);
     return changed;
@@ -107,14 +113,14 @@ export class RunOverview {
     const key = dispatchKey(batch);
     let dispatch = this.byDispatch.get(key);
     if (dispatch) return dispatch;
-    const source = this.runs.get(batch.Run), nodeRun = source?.manifest.NodeRun;
-    const run = this.owner.runs.find(item => item.Run === nodeRun), stage = userStage(run?.Stage);
-    dispatch = { key, Run: batch.Run, Dispatch: batch.Dispatch, executor: source?.executor || '에이전트', stage: stage.key, stageLabel: stage.label,
-      round: run?.Round, order: ++this.order, sortSequence: 0n, items: [], calls: [], records: [] };
+    const source = this.runs.get(batch.Run);
+    if (!source) throw identityError();
+    dispatch = { key, Run: batch.Run, Dispatch: batch.Dispatch, worker: source.worker,
+      order: ++this.order, sortSequence: 0n, items: [], calls: [], records: [] };
     this.byDispatch.set(key, dispatch);
     return dispatch;
   }
-  applyObservation(dispatch, target, observation) {
+  applyObservation(dispatch, target, observation, sequence) {
     switch (target.type) {
     case 'item':
       target.text ||= '';
@@ -130,7 +136,12 @@ export class RunOverview {
       target.kind = observation.kind; target.status = observation.status || target.status; return true;
     case 'call':
       target.name = observation.name || target.name || 'tool';
+      if (observation.kind === 'call') {
+        target.category = observation.category || target.category || 'other'; target.action = observation.action || target.action || 'run';
+        target.subject = observation.subject || target.subject || ''; target.summary = observation.summary || target.summary || '';
+      }
       target.status = observation.kind === 'call' ? target.status || 'pending' : observation.status || target.status;
+      if (observation.kind === 'call_receipt' && ['failed', 'effect_unknown'].includes(observation.status)) target.failureSequence ??= sequence;
       return true;
     case 'record':
       target.kind = observation.kind; target.name = observation.name || ''; target.status = observation.status || '';
@@ -138,6 +149,7 @@ export class RunOverview {
     case 'dispatch': {
       const status = observation.status || target.status || 'recorded';
       target.kind = observation.kind; target.status = status;
+      if (['interrupted', 'failed', 'cancelled', 'effect_unknown'].includes(status)) target.failureSequence ??= sequence;
       if (['interrupted', 'failed', 'cancelled'].includes(status)) {
         let interrupted = false;
         for (const item of dispatch.items) if (!item.complete && item.text && !item.interrupted) { item.interrupted = true; item.markdown = false; interrupted = true; }
@@ -147,6 +159,32 @@ export class RunOverview {
     }
     default: return false;
     }
+  }
+  reduceActivities() {
+    const entries = [];
+    for (const target of this.targets.values()) {
+      entries.push({ sequence: target.firstSequence, order: target.order, target });
+      if (target.failureSequence !== undefined) entries.push({ sequence: target.failureSequence, order: target.order, failure: true, target });
+    }
+    entries.sort(compareEvidence);
+    const activities = [];
+    let open, worker;
+    for (const entry of entries) {
+      const target = entry.target;
+      if (entry.failure) { open = undefined; continue; }
+      if (target.worker !== worker) open = undefined;
+      worker = target.worker;
+      if (target.type === 'dispatch') continue;
+      if (target.type === 'call' && target.category === 'investigation') {
+        if (!open) { open = activityFrom(target, 'investigation'); activities.push(open); }
+        else open.members.push(target);
+        continue;
+      }
+      open = undefined;
+      activities.push(activityFrom(target, target.type === 'call' ? target.category : target.type === 'item' ? 'message' : target.type));
+    }
+    for (const activity of activities) summarizeActivity(activity);
+    return activities;
   }
   async connect(generation) {
     if (generation !== this.generation || !this.owner.api.openRunLogStream) return;
@@ -178,4 +216,26 @@ export class RunOverview {
     else if (event.type === 'catch_up_required') this.connection = 'reconnecting';
     else if (event.type === 'server_closing') this.connection = 'closed';
   }
+}
+
+function compareEvidence(left, right) {
+  if (left.sequence === 0n || right.sequence === 0n) {
+    if (left.sequence === 0n && right.sequence !== 0n) return -1;
+    if (right.sequence === 0n && left.sequence !== 0n) return 1;
+  }
+  return left.sequence === right.sequence ? left.order - right.order : left.sequence < right.sequence ? -1 : 1;
+}
+
+function activityFrom(target, kind) {
+  return { id: target.key, worker: target.worker, kind, firstSequence: target.firstSequence, order: target.order, time: target.time, members: [target], status: '', subjects: [] };
+}
+
+function summarizeActivity(activity) {
+  const statuses = activity.members.map(member => member.status || 'pending');
+  activity.subjects = [...new Set(activity.members.map(member => member.subject).filter(Boolean))];
+  if (statuses.includes('effect_unknown')) activity.status = 'effect_unknown';
+  else if (statuses.includes('failed')) activity.status = activity.members.length > 1 ? 'partial_failure' : 'failed';
+  else if (statuses.includes('pending')) activity.status = 'pending';
+  else if (statuses.every(status => status === 'completed')) activity.status = 'completed';
+  else activity.status = statuses.at(-1);
 }

@@ -54,6 +54,7 @@ type preparedRunLogBatch struct {
 	evidence     EvidenceCommand
 	constituents []byte
 	payload      []byte
+	disabled     bool
 }
 
 type storedRunLogBatch struct {
@@ -66,15 +67,34 @@ type storedRunLogBatch struct {
 type runLogCommit []RunLogBatch
 
 func (c *runLogCommit) appendPreparedTx(ctx context.Context, tx *sql.Tx, prepared preparedRunLogBatch) error {
+	if prepared.disabled {
+		return nil
+	}
+	const savepoint = "run_log_projection"
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
+		return nil
+	}
 	batch, inserted, err := appendRunLogBatchTx(ctx, tx, prepared)
+	if err != nil {
+		_, _ = tx.ExecContext(ctx, "ROLLBACK TO "+savepoint)
+		_, _ = tx.ExecContext(ctx, "RELEASE "+savepoint)
+		return nil
+	}
+	if _, err = tx.ExecContext(ctx, "RELEASE "+savepoint); err != nil {
+		return nil
+	}
 	if inserted {
 		*c = append(*c, batch)
 	}
-	return err
+	return nil
 }
 
 func prepareRunLogUpdate(run AgentRunID, dispatch string, observation RunLogPublicObservation) (preparedRunLogBatch, error) {
-	return prepareRunLogBatch(run, dispatch, []RunLogPublicObservation{observation})
+	prepared, err := prepareRunLogBatch(run, dispatch, []RunLogPublicObservation{observation})
+	if err != nil {
+		return preparedRunLogBatch{disabled: true}, nil
+	}
+	return prepared, nil
 }
 
 func (c runLogCommit) publishLocked(store *Store) {
@@ -153,7 +173,26 @@ func validRunLogObservation(observation RunLogPublicObservation) bool {
 	if !validKey(observation.Constituent) || !validKey(observation.Invocation) || !validRunLogTarget(observation.Target) || !validKey(observation.TargetID) || !validKey(observation.Kind) || !utf8.ValidString(observation.Text) {
 		return false
 	}
-	return (observation.Name == "" || validKey(observation.Name)) && (observation.Status == "" || validKey(observation.Status))
+	for _, value := range []string{observation.Name, observation.Status, observation.Category, observation.Action, observation.Subject, observation.Summary} {
+		if value != "" && !validKey(value) {
+			return false
+		}
+	}
+	return validRunLogMeaning(observation)
+}
+
+func validRunLogMeaning(observation RunLogPublicObservation) bool {
+	meaning := observation.Category != "" || observation.Action != "" || observation.Subject != "" || observation.Summary != ""
+	if observation.Target != "call" || observation.Kind != "call" {
+		return !meaning
+	}
+	if observation.Name == "" || observation.Status != "" {
+		return false
+	}
+	if !meaning {
+		return true
+	}
+	return observation.Category != "" && observation.Action != "" && observation.Summary != ""
 }
 
 func (s *Store) appendRunLogBatch(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, observations []RunLogPublicObservation) (RunLogBatch, error) {

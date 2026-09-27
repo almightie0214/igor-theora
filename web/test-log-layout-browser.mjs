@@ -11,35 +11,33 @@ export async function testLogLayoutBrowser(evaluate, command, scratch) {
     localStorage.clear();sessionStorage.clear();
     const shell=mountShell(document.querySelector('#app')); shell.openDetail(document.querySelector('[data-mode=graph]'));
     const panel=document.createElement('div');panel.className='run-detail';shell.slot('detail').append(panel);
-    const log={Dispatch:'d',Response:true,Result:{content:[{call:{id:'c',name:'workspace.read',arguments:{path:'long/path/'.repeat(60)}}}]},ToolResults:[{Call:'c',Status:'succeeded',Output:'line of output\\n'.repeat(200)}]};
-    const message=text=>({Response:true,Result:{content:[{id:text,role:'assistant',text}]}});
-    const events=[
-      {Run:'a',Sequence:1,Reference:'dispatch/d/response',RecordedAt:'2026-09-15T01:02:03Z',Executor:'민지',Stage:'implementation',StageLabel:'구현',Round:1},
-      {Run:'a',Sequence:2,Reference:'dispatch/m1/response',RecordedAt:'2026-09-15T01:02:04Z',Executor:'민지',Stage:'implementation',StageLabel:'구현',Round:1},
-      {Run:'a',Sequence:3,Reference:'dispatch/m2/response',RecordedAt:'2026-09-15T01:02:05Z',Executor:'민지',Stage:'implementation',StageLabel:'구현',Round:1},
-      {Run:'a',Sequence:4,Reference:'dispatch/u/response',RecordedAt:'2026-09-15T01:02:06Z',Executor:'민지',Stage:'implementation',StageLabel:'구현',Round:1},
-    ];
-    const model={timeline:{Events:events},moreEvents:async()=>{},logs:new Map([
-      [JSON.stringify(['a','d']),log],[JSON.stringify(['a','m1']),message('첫 메시지')],[JSON.stringify(['a','m2']),message('둘째 메시지')],
-      [JSON.stringify(['a','u']),{Response:true,Result:{content:[{id:'request',role:'user',text:'사용자 확인'}]}}]
-    ])};
+    const message=(id,worker,value,time)=>({id,worker,kind:'message',time,status:'pending',subjects:[],members:[{id,sequence:1n,text:value,complete:true,interrupted:false}]});
+    const subject='long/path/'.repeat(60);
+    const model={loading:false,verifiedEmpty:false,announcement:0,connection:'live',notice:'',activities:[
+      {id:'tool',worker:'worker/haru',kind:'investigation',time:'2026-09-15T01:02:03Z',status:'completed',subjects:[subject],members:[{id:'c',sequence:1n,summary:'파일 읽기',subject,status:'completed'}]},
+      message('m1','worker/haru','첫 메시지','2026-09-15T01:02:04Z'),message('m2','worker/haru','둘째 메시지','2026-09-15T01:02:05Z'),
+      message('m3','worker/sora','사용자 확인','2026-09-15T01:02:06Z')
+    ]};
     window.logLayoutView=createProgressView(model,'sticky-test'); logLayoutView.mount(panel);
     window.logLayoutModel=model;
   })()`);
   for (let i=0;i<100;i++) { if(await evaluate('!!document.querySelector(".log-tool summary")')) break; await new Promise(r=>setTimeout(r,20)); }
   const closed = await evaluate(`(() => {const h=document.querySelector('.log-tool summary'),p=h.querySelector('.log-preview');return {time:h.querySelector('time').dateTime,clock:h.querySelector('time').textContent,source:h.querySelector('.log-source').textContent,preview:p.textContent,height:h.clientHeight,ellipsis:getComputedStyle(p).textOverflow,nowrap:getComputedStyle(p).whiteSpace,overflow:p.scrollWidth>p.clientWidth};})()`);
-  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.equal(closed.source,'민지'); assert.match(closed.preview,/^파일 읽기 · long\/path\//); assert.doesNotMatch(closed.preview,/workspace\.read/);
+  assert.equal(closed.time,'2026-09-15T01:02:03Z'); assert.match(closed.clock,/^\d{2}:\d{2}:\d{2}$/); assert.equal(closed.source,'코드 조사 1건'); assert.match(closed.preview,/^long\/path\//); assert.doesNotMatch(closed.preview,/workspace\.read/);
   assert.equal(closed.ellipsis,'ellipsis');assert.equal(closed.nowrap,'nowrap');assert.equal(closed.overflow,true);assert.ok(closed.height<=32);
-  const groups=await evaluate(`[...document.querySelectorAll('[data-log-record]')].map(node=>({start:node.classList.contains('log-group-start'),speaker:node.dataset.speaker,role:node.dataset.role,stage:node.dataset.stageLabel,round:node.dataset.round,body:node.textContent}))`);
-  assert.deepEqual(groups.map(group=>group.start),[true,true,false,true]);
-  assert.deepEqual(groups.map(group=>[group.speaker,group.role,group.stage,group.round]),[['민지','tool','구현','1'],['민지','assistant','구현','1'],['민지','assistant','구현','1'],['사용자','user','구현','1']]);
+  const groups=await evaluate(`[...document.querySelectorAll('[data-log-record]')].map(node=>({worker:node.dataset.worker,role:node.dataset.role,body:node.textContent}))`);
+  assert.deepEqual(groups.map(group=>[group.worker,group.role]),[['worker/haru','tool'],['worker/haru','assistant'],['worker/haru','assistant'],['worker/sora','assistant']]);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.worker-rail')].map(rail=>[rail.getAttribute('aria-label'),rail.querySelector('.worker-rail-title').textContent])`),[['worker/haru','worker/haru'],['worker/sora','worker/sora']]);
   assert.equal(await evaluate('document.querySelectorAll(".log-message details").length'),0,'message bodies stay directly visible');
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'opening must keep header visible');
+  await evaluate(`logLayoutModel.activities.push({id:'m4',worker:'worker/mina',kind:'message',time:'2026-09-15T01:02:07Z',status:'pending',subjects:[],members:[{id:'m4',sequence:1n,text:'새 워커 메시지',complete:true,interrupted:false}]});logLayoutView.update()`);await frame();
+  assert.equal(await evaluate('document.querySelector("[data-new-records]").textContent'),'새 기록 1건 · 최신으로 이동','a new worker rail counts only its activity');
+  assert.equal(await evaluate('document.querySelector(".progress-log").scrollTop'),0,'new worker activity preserves the reading anchor');
   await evaluate('document.querySelector(".progress-log").scrollTop=500');await frame();
   const pinned=await evaluate(`(() => {const v=document.querySelector('.progress-log').getBoundingClientRect(),h=document.querySelector('.log-tool summary').getBoundingClientRect();return Math.abs(h.top-v.top-1);})()`);
   assert.ok(pinned<=1,`header must touch the inside of the top border: ${pinned}`);
-  assert.match(await evaluate('document.querySelector(".progress-section").textContent'),/민지.*Tool.*구현.*1라운드/);
+  assert.match(await evaluate('document.querySelector(".progress-section").textContent'),/Tool.*long\/path\//);
   await evaluate('document.querySelector(".log-tool summary").click()');await frame();
   assert.equal(await evaluate('document.querySelector(".log-tool").open'),false);
   assert.equal(await evaluate('JSON.parse(sessionStorage.getItem([...Object.keys(sessionStorage)].find(k=>k.includes("sticky-test")))).follow'),true,'closing at bottom restores follow');

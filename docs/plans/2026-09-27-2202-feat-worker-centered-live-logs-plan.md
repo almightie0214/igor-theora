@@ -1,13 +1,15 @@
 ---
 artifact_contract: ce-unified-plan/v1
-artifact_readiness: requirements-only
 product_contract_source: ce-brainstorm
 execution: code
+title: Worker-centered live run logs - Plan
+type: feat
+date: 2026-09-27
 created_at: 2026-09-27
 topic: worker-centered-live-run-logs
 ---
 
-# Worker-centered live run logs
+# Worker-centered live run logs - Plan
 
 ## Goal Capsule
 
@@ -22,7 +24,7 @@ topic: worker-centered-live-run-logs
 
 ### Summary
 
-Task 진척 화면은 실제 Agent ID를 기준으로 시간순 로그를 구성한다. 같은 워커의 연속 읽기·검색은 제자리에서 갱신되는 하나의 활동 묶음으로 표시하고, 수정·검사·메시지와 주의가 필요한 결과는 독립 기록으로 유지한다.
+기존 Studio public observation → journal → LocalAPI → reader 경로를 확장해 정확한 Agent ID, 안전한 Tool 의미와 시간순 활동 묶음을 제공한다. 새 로그 service, schema, migration과 browser raw fallback은 추가하지 않으며 public projection 실패도 canonical 실행 결과와 분리한다.
 
 ### Problem Frame
 
@@ -139,4 +141,188 @@ Task 진척 화면은 실제 Agent ID를 기준으로 시간순 로그를 구성
 - `internal/studio/run_log_public.go` — 현재 public observation allowlist와 Tool call projection.
 - `web/run-overview.js`, `web/run-progress.js`, `web/log-presentation.js` — 현재 reducer, grouping과 표시 동작.
 - Git history `7b337911`, `aecb8166`, `24c2984c`, `390c3bce`, `a310b5db` — 이전 의미 있는 Tool 요약과 live-stream 전환에서의 손실 지점.
+
+**Product Contract preservation:** restructured, no scope change: Summary reflects the confirmed implementation shape; R1–R17, F1–F3, and AE1–AE7 are unchanged.
+
+---
+
+## Planning Contract
+
+### Key Technical Decisions
+
+- KTD1. **Studio owns public Tool semantics.** `decodeNativeTool`이 strict native schema와 canonical Tool name을 확인한 뒤 같은 decoded `ToolCall`에서 category, action, bounded subject와 summary를 만든다. `workspace.read`처럼 독립적으로 안전성을 증명한 workspace-relative path만 subject로 공개하고, 검색어·source handle·명령 인자·본문·결과·오류는 사용하지 않는다. `process.run`은 알려진 검색·검사 형태와 안전한 상대 경로를 모두 증명한 경우에만 범위를 표시하고 나머지는 대상 없는 일반 action으로 낮춘다. Governs R9–R13.
+- KTD2. **Public projection failures are operationally non-authoritative.** Provider stream의 public projection 또는 journal sink가 실패하면 그 invocation의 후속 public emission을 비활성화하되 canonical decode와 provider response는 계속한다. Tool·dispatch·submission writer의 public companion append는 rollback 가능한 projection 경계 안에서 실패한 companion만 버리고, 이후 독립된 update는 다시 시도하며 authoritative receipt, retry disposition과 Flow settlement를 바꾸지 않는다. Governs R14–R15.
+- KTD3. **Worker identity reuses immutable admission identity.** Browser는 executor key나 역할 label 대신 snapshot page의 `Manifest.Lane.Agent`를 exact worker ID로 사용하고 누락되거나 잘못된 identity는 generic worker로 대체하지 않는다. 새 Crew lookup이나 public identity field는 만들지 않는다. Governs R1–R3.
+- KTD4. **The reader owns a sequence-based activity timeline.** `RunOverview`는 target의 최초 global evidence sequence와 stable key를 보존하고 item, call, record를 하나의 Task timeline으로 환원한다. Investigation bundle은 첫 call key를 ID로 사용하며 worker change, Agent message, modification, check, 다른 action과 failure observation이 이후 grouping을 닫는다. Receipt는 기존 call과 bundle만 갱신하고 first sequence, member order와 row key를 바꾸지 않는다. Governs R2, R4–R8, R16.
+- KTD5. **Worker rails and bundles reuse stable DOM nodes.** `run-progress.js`는 sequence timeline의 연속 worker segment를 exact Agent ID로 이름 붙인 접근 가능한 group/region rail로 렌더하고 publisher를 시각적 rail header에 한 번만 표시한다. Bundle, message와 system record는 stable key별 node를 갱신하며 기존 anchor, expansion, focus, follow와 unread 복구 경로를 유지한다. Fixed stage/round navigation과 정상 연결 문구는 log surface에서 제거한다. Governs R2–R7, R13, R17.
+- KTD6. **Historical rows keep a deterministic fallback, not reconstructed history.** Sequence와 time이 없는 pre-feature synthetic rows는 기존 snapshot order와 `시각 미기록`을 유지하고 새 의미를 private evidence에서 backfill하지 않는다. Current journal rows만 global evidence sequence에 따른 exact chronology를 보장한다. Governs R12, R16.
+- KTD7. **Verification stays diff-local.** 변경된 Studio, LocalAPI wire, reducer와 browser seam의 named tests만 실행하고, 실패가 다른 seam을 구체적으로 지목할 때만 그 focused 범위를 넓힌다. `go test ./...`와 전체 browser suite는 실행하지 않는다.
+
+### High-Level Technical Design
+
+```mermaid
+flowchart TB
+  Native[Validated native Tool call] --> Public[Studio public semantic projector]
+  Public --> Journal[Append-only public observation journal]
+  Journal --> Delivery[Snapshot, replay and live LocalAPI]
+  Delivery --> Reducer[Sequence-based Task reducer]
+  Reducer --> View[Worker rails and activity bundles]
+  Public -. projection or sink failure .-> Disabled[Disable remaining emission for that invocation]
+  Disabled -. no control edge .-> Canonical[Provider, Tool and Flow canonical paths]
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Closed
+  Closed --> Open: investigation call
+  Open --> Open: same-worker investigation call
+  Open --> Closed: worker, message, edit, check or other action
+  Open --> Closed: failed or effect-unknown receipt
+  Closed --> Open: later investigation call
+```
+
+The failure transition fences only later investigation calls. Calls already visible in the bundle stay in place and only their aggregate status changes.
+
+### System-Wide Impact
+
+- Studio keeps the only public Tool allowlist and sanitization boundary. Bridge transports the observation unchanged and the browser validates and renders it without interpreting raw Tool arguments.
+- Public log persistence remains a display projection. Its content and failures cannot grant authority, alter model input, choose retries or determine Flow completion.
+- The reader changes from dispatch/type buckets to a Task-wide chronology, but Flow stage state, Agent execution and LocalAPI authentication remain unchanged.
+- Durable observation payloads gain bounded semantic fields without a table change. Existing rows remain valid and render a generic action when those fields are absent.
+
+### Risks and Mitigations
+
+- **Path and argv disclosure:** schema-valid arguments are not automatically public-safe. KTD1 uses a deny-by-default mapper and tests forbidden sentinels at observation, wire and DOM boundaries.
+- **Late receipt reordering:** sorting by the latest target sequence would move old calls. KTD4 separates immutable first sequence from mutable receipt status and uses the latter only as a future grouping fence.
+- **Projection failure coupling:** current provider and Tool paths can fail because a public companion write fails. KTD2 adds focused failure injection at both boundaries before UI work depends on the isolation.
+- **Reader state regression:** bundle growth can move content above the viewport. KTD5 keeps stable nodes and restores the first visible record plus its pixel offset after each update.
+- **Historical ambiguity:** synthetic rows cannot recover true cross-worker chronology. KTD6 reports the missing time instead of inventing order or adding forbidden backfill.
+
+---
+
+## Implementation Units
+
+### U1. Publish safe Tool meaning without execution coupling
+
+- **Goal:** Studio emits useful bounded Tool semantics while public projection failures remain inert to provider, Tool and Flow outcomes.
+- **Requirements:** R9–R15; AE4, AE5, AE7; KTD1, KTD2.
+- **Dependencies:** None.
+- **Files:** `internal/studio/run_log_public.go`, `internal/studio/run_log_legacy.go`, `internal/studio/run_log_journal.go`, `internal/studio/run_log_batcher.go`, `internal/studio/codex_sse.go`, `internal/studio/codex_http.go`, `internal/studio/run_log_public_test.go`, `internal/studio/run_log_journal_test.go`, and the focused Tool persistence test file selected by the existing writer path.
+- **Approach:**
+  1. Extend the current public observation with comparable bounded semantic fields and validate each field by observation kind.
+  2. Decode a native call once, classify it with one deny-by-default Studio mapper, and reuse that mapper for live and legacy projection.
+  3. Keep receipt observations status-only so a late receipt cannot replace the original safe meaning.
+  4. Disable the failing provider invocation's remaining public emission after projection or sink failure without poisoning canonical stream decode.
+  5. Isolate a writer's failed public companion append inside its authoritative transaction without changing the receipt or settlement result; later independent updates remain eligible to publish.
+- **Execution note:** Add failure-injection and privacy characterization first because current tests encode the opposite fail-closed behavior at the public sink.
+- **Patterns to follow:** strict native decoding in `internal/studio/native_loop_protocol.go`, append-only validation in `internal/studio/run_log_journal.go`, and public/private sentinel coverage in `internal/studio/run_log_public_test.go`.
+- **Test scenarios:**
+  - Covers AE4. Safe workspace reads expose only a normalized relative path; search terms, source handles, patch content, process argv, stdout, stderr and raw errors remain absent from marshalled observations and replay.
+  - Known search and check commands expose only an independently validated scope or package/script; ambiguous and unsafe process commands degrade to a target-free generic action.
+  - Oversized, newline-bearing or invalid semantic fields are rejected by the journal fence and never reach LocalAPI.
+  - A projection mapper or sink failure after a valid provider frame leaves canonical decoded events and final result unchanged and suppresses only that invocation's later public emissions.
+  - A public companion insert failure leaves the authoritative Tool receipt, retry disposition and settlement result unchanged, publishes no malformed batch and does not disable a later independent update.
+  - Existing observations without semantic fields remain readable without consulting private canonical arguments.
+- **Verification:** The named Studio projection, privacy, journal and Tool persistence tests pass with no whole-package wildcard outside `internal/studio`.
+
+### U2. Build deterministic worker activity state
+
+- **Goal:** The browser reconstructs one stable Task chronology and investigation bundles from snapshot, replay and live batches.
+- **Requirements:** R1–R8, R13, R16; F1–F3; AE1–AE3, AE6, AE7; KTD3, KTD4, KTD6.
+- **Dependencies:** U1.
+- **Files:** `web/run-log-stream.js`, `web/run-overview.js`, `web/test-run-log-stream.mjs`, `web/test-run-detail.mjs`.
+- **Approach:**
+  1. Extend strict stream validation only with the new public semantic fields and continue rejecting every unlisted field.
+  2. Read exact worker identity from `Manifest.Lane.Agent` before applying that Run's batches.
+  3. Preserve first sequence and fallback insertion order separately from each target's latest update sequence.
+  4. Feed first-seen target events and later boundary receipts through one reducer that owns stable activity IDs, member order, aggregate state and open-bundle fences.
+  5. Reuse the same reducer for snapshot pages, catch-up replay, reconnect and live events.
+- **Execution note:** Prove equivalent outputs for different snapshot/replay/live partitions before changing DOM presentation.
+- **Patterns to follow:** constituent idempotence, decimal-string sequence handling and generation fences already present in `web/run-overview.js` and `web/run-log-stream.js`.
+- **Test scenarios:**
+  - Covers AE1. Three consecutive same-worker read/search calls create one activity whose ID is the first call and whose count, safe targets and status update in place.
+  - Covers AE2. A modification, message, check, other action or worker change closes the open investigation bundle and starts a separate record.
+  - Covers AE3. A late failed receipt updates the original bundle to `일부 실패`; investigation calls already observed stay there and only later calls start a new bundle.
+  - Covers AE6. The same ordered observations split across snapshot, replay and live yield identical worker, activity IDs, member order and aggregate status.
+  - Duplicate constituents and stale target sequences do not create rows, duplicate calls or changed status.
+  - A missing or malformed `Manifest.Lane.Agent` fails the projection instead of displaying an executor role or generic worker.
+  - Identity validation failure preserves previously verified rails, adds one sanitized non-worker Studio state, and recovers in place when a valid snapshot or replay arrives.
+  - Sequence-zero historical rows retain deterministic insertion order and missing-time state without raw-argument fallback.
+- **Verification:** The strict stream and reducer tests pass and demonstrate stable output keys for every delivery partition.
+
+### U3. Render worker rails and stable bundles
+
+- **Goal:** The Task reader displays exact worker rails, expandable safe investigation bundles and non-color status cues without disturbing the user's reading state.
+- **Requirements:** R1–R13, R16–R17; F1–F3; AE1–AE4, AE6–AE7; KTD3–KTD5.
+- **Dependencies:** U2.
+- **Files:** `web/run-progress.js`, `web/log-presentation.js`, `web/shell.css`, `web/test-log-presentation-browser.mjs`, `web/test-run-reader-browser.mjs`, `web/test-log-layout-browser.mjs`, `internal/bridge/run_reader_browser_test.go`.
+- **Approach:**
+  1. Replace stage/round navigation and dispatch grouping with contiguous worker rail segments over the reducer timeline.
+  2. Render each rail as an accessible group or region named by the exact Agent ID, while keeping visual row headers limited to time, safe action/summary and status.
+  3. Add keyed bundle create/update rendering whose expanded body lists safe per-call subjects and individual states.
+  4. Keep message and Studio records as independent chronological rows within the associated worker rail.
+  5. Reuse anchor restoration, recovery-store, follow/unread, expansion and focus handling with stable outer nodes.
+  6. Suppress normal connection guidance and warning styling for pending; retain sanitized reconnect/auth errors and distinct failed/effect-unknown text and icons.
+  7. Preserve verified rails on worker identity validation failure, show one sanitized Studio state outside any worker rail, and recover without replacing reader state when valid data arrives.
+- **Execution note:** Update the existing focused browser fixtures rather than introducing a second reader harness.
+- **Patterns to follow:** keyed node updates and anchor recovery in `web/run-progress.js`, safe text construction in `web/log-presentation.js`, and responsive log rules in `web/shell.css`.
+- **Test scenarios:**
+  - Covers AE1. An open bundle stays the same DOM node while its call count, target list and aggregate state change.
+  - Covers AE2 / AE3. Late success and failure receipts retain row order, expansion state and focused summary node; only the aggregate status changes.
+  - Covers AE4. Expanded rows contain allowed relative paths/scopes/scripts but none of the query, argv, content, output, error or provider sentinels.
+  - Covers AE6. Reconnect and scope replay preserve worker rail order, bundle IDs and expansion while ignoring duplicate observations.
+  - Covers AE7. Pending appears as neutral `실행 중` or `결과 대기`; failed and effect unknown use distinct wording and icons in addition to color.
+  - With 840+ records, a bundle update preserves the first visible record within 1px, manual follow/unread state and unchanged nodes.
+  - Desktop and 320px fixtures keep worker IDs, summaries, statuses and expanded call details readable without horizontal overflow.
+  - Each worker rail exposes the exact Agent ID as its accessible name without repeating that label visually on each row.
+  - Malformed worker identity keeps existing rails and reading state, exposes one sanitized non-worker error, and recovers in place after valid data.
+- **Verification:** The three existing browser slices pass on the changed scenarios; the opt-in native run-reader acceptance also passes when its browser prerequisites are available. Screenshots are retained under `.theora/scratch`.
+
+### U4. Align current contracts and exact-candidate evidence
+
+- **Goal:** Documentation, focused verification, structural evidence and review describe the same current contract and candidate tree.
+- **Requirements:** R1–R17; AE1–AE7; KTD1–KTD7.
+- **Dependencies:** U1–U3.
+- **Files:** `docs/ui-design.md`, `docs/execution-projections.md`, `web/README.md`, and only the focused test files changed by U1–U3.
+- **Approach:**
+  1. Document the Studio-owned safe Tool semantics, exact Agent rail, grouping boundaries, failure isolation and historical sequence-zero limitation.
+  2. Remove obsolete stage-tab, repeated publisher and normal connection guidance from current UI documentation.
+  3. Run only diff-selected named tests, then build and run a fresh structural checker against the exact candidate.
+  4. Obtain an independent repository Reviewer pass, verify reviewed-tree identity, and use non-force integration.
+- **Patterns to follow:** current authority documents and the repository's bootstrap merge admission contract.
+- **Test scenarios:**
+  - Documentation examples use only public semantic fields and never imply browser argument parsing or Agent-context reuse.
+  - Every changed production seam has at least one named focused test from U1–U3; no full suite or whole-repository browser run is invoked.
+  - The fresh structure checker reports no unexcepted hard violation for the reviewed tree.
+- **Verification:** Docs match the implemented DTO and reducer behavior, focused evidence is recorded once on the PR, and review covers the exact tree that is integrated.
+
+---
+
+## Verification Contract
+
+The full Go suite, `go test ./...`, the full browser suite and unrelated package tests are forbidden for this work. Start with the named tests added or changed by the active unit and widen only when a failure identifies another affected seam.
+
+| Area | Focused verification | Proves |
+| --- | --- | --- |
+| Studio semantics and isolation | Named `internal/studio` tests changed by U1 for public projection, journal, provider sink and Tool persistence | safe descriptor allowlist, private sentinel exclusion, projection failure isolation |
+| LocalAPI wire | Named `internal/bridge` run-log snapshot/stream tests only when the public wire fixture changes | snapshot/replay/live schema and exact public identity transport |
+| Browser reducer | `node web/test-run-log-stream.mjs`; `node web/test-run-detail.mjs` | strict observation shape, global chronology, grouping and late receipts |
+| Browser reader | `RUN_READER_ONLY`, `LOG_PRESENTATION_ONLY` and `LOG_LAYOUT_ONLY` slices through `web/test-shell.mjs` with the documented browser and task scratch variables | stable DOM, anchor/focus/follow/unread, privacy and desktop/320px layout |
+| Official UI path | Opt-in `TestUIRunReaderAcceptance` only when its browser prerequisites are available | current Local UI → Task reader integration without a replacement runner |
+| Structure | Freshly build `cmd/structurecheck` into `.theora/scratch` and run that exact binary with `-root .` | file/function lines, complexity and nesting on the candidate tree |
+
+No verification result is reported as passing unless that exact command or slice ran successfully on the candidate.
+
+---
+
+## Definition of Done
+
+- Exact `Manifest.Lane.Agent` rails, safe Tool semantics, deterministic investigation bundles and neutral/distinct statuses satisfy R1–R13 and AE1–AE4, AE7.
+- Public projection values and failures do not change model request bytes, effective Tool authority, canonical provider/Tool results, retry decisions or Flow settlement, satisfying R14–R15 and AE5.
+- Snapshot, replay, reconnect and live produce the same stable rows while preserving expansion, focus, first-visible offset, follow and unread, satisfying R16–R17 and AE6.
+- Raw queries, argv, file or patch content, stdout, stderr, raw errors, provider diagnostics and private continuation data are absent from stored observations, LocalAPI wire and DOM.
+- Existing observations remain readable without migration, compatibility branches, raw private fallback or historical backfill.
+- Abandoned experiments, fixed stage tabs and obsolete normal-connection copy are absent from the final diff.
+- Diff-selected tests, focused browser slices, fresh structure gate and independent Reviewer pass succeed on the exact reviewed tree; the full suite remains unrun.
+- The PR is merged non-force into `main`, target ref is confirmed, Issue #419 receives the merged PR and concise verification evidence once, and the issue is closed.
 

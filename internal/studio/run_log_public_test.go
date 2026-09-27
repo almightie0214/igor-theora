@@ -29,7 +29,7 @@ func TestCodexPublicProjectionReleasesNarrationAfterValidatedCall(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), `"path"`) || strings.Contains(string(raw), `"arguments"`) {
+	if strings.Contains(string(raw), `"arguments"`) || !strings.Contains(string(raw), `"category":"investigation"`) || !strings.Contains(string(raw), `"action":"read"`) || !strings.Contains(string(raw), `"subject":"x"`) {
 		t.Fatal("Tool arguments escaped the public DTO", string(raw))
 	}
 	if err := parser.Feed([]byte(strings.Join(frames[8:], "\n\n"))); err != nil {
@@ -68,6 +68,118 @@ func assertPublicCallProjection(t *testing.T, observed []RunLogPublicObservation
 	}
 	if observed[1].Kind != "item_complete" || observed[2].Kind != "call" || observed[2].Name != "workspace.read" {
 		t.Fatal("validated call projection changed", observed)
+	}
+}
+
+func TestPublicToolMeaningOmitsPrivateArguments(t *testing.T) {
+	const secret = "PRIVATE_TOOL_SENTINEL"
+	tests := []struct {
+		name    string
+		call    ToolCall
+		want    []string
+		without []string
+	}{
+		{"workspace read", ToolCall{Tool: "workspace.read", Path: "internal/studio/run_log_public.go"}, []string{"investigation", "read", "internal/studio/run_log_public.go"}, nil},
+		{"unsafe workspace read", ToolCall{Tool: "workspace.read", Path: "C:/" + secret}, []string{"investigation", "read", "파일 읽기"}, []string{secret}},
+		{"context search", ToolCall{Tool: "context.search", Query: secret}, []string{"investigation", "search", "프로젝트 근거"}, []string{secret}},
+		{"source read", ToolCall{Tool: "source.read", Source: secret}, []string{"investigation", "read", "이전 Tool 출력"}, []string{secret}},
+		{"patch", ToolCall{Tool: "workspace.patch", Files: []PatchFile{{Path: "web/run-progress.js", Content: secret}}}, []string{"modification", "modify", "web/run-progress.js", "파일 1개 수정"}, []string{secret}},
+		{"code search", ToolCall{Tool: "process.run", Executable: "rg", Args: []string{secret, "web"}}, []string{"investigation", "search", "작업공간"}, []string{secret}},
+		{"go test", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "./internal/studio", "-run", secret}}, []string{"check", "./internal/studio", "검사 실행"}, []string{secret}},
+		{"go current package", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "."}}, []string{"check", ".", "검사 실행"}, nil},
+		{"go all packages", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "./..."}}, []string{"check", "./...", "검사 실행"}, nil},
+		{"go flag operand", ToolCall{Tool: "process.run", Executable: "go", Args: []string{"test", "-run", "./" + secret}}, []string{"other", "run", "명령 실행"}, []string{secret, "\"category\":\"check\""}},
+		{"node test", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"web/test-run-detail.mjs", secret}}, []string{"check", "web/test-run-detail.mjs", "검사 실행"}, []string{secret}},
+		{"node eval", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"-e", secret, "web/test-later.mjs"}}, []string{"other", "run", "명령 실행"}, []string{secret, "web/test-later.mjs"}},
+		{"node unrelated later argument", ToolCall{Tool: "process.run", Executable: "node", Args: []string{"web/build.mjs", "web/test-" + secret + ".mjs"}}, []string{"other", "run", "명령 실행"}, []string{secret}},
+		{"npm install test", ToolCall{Tool: "process.run", Executable: "npm", Args: []string{"install", "test"}}, []string{"other", "run", "명령 실행"}, []string{"\"category\":\"check\"", "검사 실행"}},
+		{"generic process", ToolCall{Tool: "process.run", Executable: "shell", Args: []string{secret}}, []string{"other", "run", "명령 실행"}, []string{secret}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			meaning := publicMeaning(test.call)
+			observation := publicCallObservation(InvocationEvent{ID: "event", Invocation: "invocation", Content: &InvocationContent{Call: &InvocationToolCall{ID: "call", Name: test.call.Tool}}}, meaning)
+			raw := mustPublicJSON(t, []RunLogPublicObservation{observation})
+			for _, want := range test.want {
+				if !strings.Contains(raw, want) {
+					t.Fatal("missing public meaning", want, raw)
+				}
+			}
+			for _, forbidden := range test.without {
+				if strings.Contains(raw, forbidden) {
+					t.Fatal("private Tool argument escaped", forbidden, raw)
+				}
+			}
+		})
+	}
+}
+
+func TestPublicPackageChecksUseCommandPosition(t *testing.T) {
+	for _, executable := range []string{"npm", "pnpm", "yarn", "bun"} {
+		for _, command := range []string{"test", "check", "lint"} {
+			for _, args := range [][]string{{command}, {"run", command}} {
+				meaning := publicMeaning(ToolCall{Tool: "process.run", Executable: executable, Args: args})
+				if meaning.category != "check" || meaning.action != "check" || meaning.subject != command || meaning.summary != "검사 실행" {
+					t.Fatal(executable, args, meaning)
+				}
+			}
+		}
+	}
+}
+
+func TestLegacyRunLogSnapshotKeepsValidatedCallsNameOnly(t *testing.T) {
+	const secret = "private/snapshot-sentinel"
+	request := invocationFixture()
+	valid := InvocationToolCall{ID: "valid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"` + secret + `"}`)}
+	invalid := InvocationToolCall{ID: "invalid", Invocation: request.ID, Name: "workspace.read", Arguments: json.RawMessage(`{"path":"x","private":"sentinel"}`)}
+	evidence := DispatchEvidence{Dispatch: "dispatch", OAuth: &OAuthDispatchEvidence{Request: request, Events: []InvocationEvent{
+		{ID: "valid-event", Invocation: request.ID, Sequence: 1, Kind: "content", Content: &InvocationContent{ID: "valid-item", Kind: "tool_call", Call: &valid}},
+		{ID: "invalid-event", Invocation: request.ID, Sequence: 2, Kind: "content", Content: &InvocationContent{ID: "invalid-item", Kind: "tool_call", Call: &invalid}},
+	}}}
+	groups := legacyPublicGroups(evidence, false)
+	var calls []RunLogPublicObservation
+	for _, group := range groups {
+		for _, observation := range group {
+			if observation.Kind == "call" {
+				calls = append(calls, observation)
+			}
+		}
+	}
+	if len(calls) != 1 || calls[0].Name != "workspace.read" || calls[0].Category != "" || calls[0].Action != "" || calls[0].Subject != "" || calls[0].Summary != "" {
+		t.Fatal("legacy snapshot did not retain one validated name-only call", calls)
+	}
+	batch, err := snapshotBatch("run", evidence.Dispatch, calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := mustPublicJSON(t, batch.Observations); strings.Contains(raw, secret) || strings.Contains(raw, "invalid") {
+		t.Fatal("stored private arguments escaped the legacy projection", raw)
+	}
+}
+
+func TestRunLogObservationRequiresMeaningOnlyOnCalls(t *testing.T) {
+	call := RunLogPublicObservation{Constituent: "call", Invocation: "invocation", Target: "call", TargetID: "call", Kind: "call", Name: "workspace.read", Category: "investigation", Action: "read", Summary: "파일 읽기"}
+	if !validRunLogObservation(call) {
+		t.Fatal("valid public Tool meaning rejected")
+	}
+	partial := call
+	partial.Summary = ""
+	if validRunLogObservation(partial) {
+		t.Fatal("call without a bounded summary accepted")
+	}
+	legacy := call
+	legacy.Category, legacy.Action, legacy.Summary = "", "", ""
+	if !validRunLogObservation(legacy) {
+		t.Fatal("pre-feature call without public meaning rejected")
+	}
+	receipt := call
+	receipt.Kind, receipt.Status = "call_receipt", "succeeded"
+	if validRunLogObservation(receipt) {
+		t.Fatal("receipt duplicated public Tool meaning")
+	}
+	receipt.Category, receipt.Action, receipt.Summary = "", "", ""
+	if !validRunLogObservation(receipt) {
+		t.Fatal("status-only receipt rejected")
 	}
 }
 
@@ -178,18 +290,22 @@ func (r *closeTrackingReader) Close() error {
 	return nil
 }
 
-func TestCodexPublicProjectionFailureClosesReader(t *testing.T) {
+func TestCodexPublicProjectionFailureLeavesCanonicalStreamIntact(t *testing.T) {
 	body := &closeTrackingReader{Reader: strings.NewReader(codecStream())}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	out, err := readCodexStream(ctx, cancel, body, codecRequest(), time.Second, func([]RunLogPublicObservation) error {
+	sinkCalls := 0
+	batcher := newRunLogBatcher(func([]RunLogPublicObservation) error {
+		sinkCalls++
 		return ErrUnavailable
 	})
-	if err == nil || !body.closed {
-		t.Fatal("public observation failure did not close the provider reader", err)
+	out, err := readCodexStream(ctx, cancel, body, codecRequest(), time.Second, batcher.Add)
+	batchErr := batcher.Close()
+	if err != nil || body.closed || batchErr == nil {
+		t.Fatal("public observation failure changed provider reading", err)
 	}
-	if out.StreamFailure == nil || out.StreamFailure.Phase != "public_observation" || len(out.Events) != 0 || out.Result.Terminal.Effect != "" {
-		t.Fatal("public observation failure became canonical success", out)
+	if out.StreamFailure != nil || len(out.Events) == 0 || out.Result.Terminal.Effect != "ended" || sinkCalls != 1 {
+		t.Fatal("public observation failure changed canonical result or emitted again", out, sinkCalls)
 	}
 }
 
@@ -254,7 +370,7 @@ func measureDeltaBatchStaging(t *testing.T, invocations, count int, delta string
 	t.Helper()
 	high := 0
 	for invocation := range invocations {
-		state := newRunLogBatchState(func([]RunLogPublicObservation) error { return nil }, nil)
+		state := newRunLogBatchState(func([]RunLogPublicObservation) error { return nil })
 		for sequence := range count {
 			observation := publicTextObservation(InvocationEvent{ID: fmt.Sprintf("batch-%d-%d", invocation, sequence), Invocation: fmt.Sprintf("invocation-%d", invocation), Sequence: uint64(sequence), Item: "item"}, delta)
 			if err := state.add([]RunLogPublicObservation{observation}); err != nil {

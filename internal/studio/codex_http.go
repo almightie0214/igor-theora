@@ -70,9 +70,9 @@ func (t *codexHTTPTransport) execute(ctx context.Context, r InvocationRequest, b
 		out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, nil)
 		return
 	}
-	batcher := newRunLogBatcher(sink, cancel)
+	batcher := newRunLogBatcher(sink)
 	out, err = readCodexStream(ctx, cancel, response.Body, r, t.idle, batcher.Add)
-	err = joinRunLogBatchError(err, batcher.Close())
+	_ = batcher.Close()
 	return
 }
 
