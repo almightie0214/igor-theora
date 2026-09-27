@@ -12,7 +12,7 @@ import (
 
 // Each observation remains independent: unavailable owner facts leave that
 // Task with a named wait while other selected Tasks can still be recovered.
-func (s *developmentSession) queryTaskCompletionRecovery(ctx context.Context, project flow.ProjectKey) ([]flow.TaskCompletionRecoveryItem, error) {
+func (s *developmentSession) queryTaskCompletionRecovery(ctx context.Context, project flow.ProjectKey, target *flow.ScopeTaskRef) ([]flow.TaskCompletionRecoveryItem, error) {
 	paths, err := s.rt.root.flow.QueryTaskCompletionPaths(ctx, project)
 	if err != nil {
 		return nil, err
@@ -23,6 +23,9 @@ func (s *developmentSession) queryTaskCompletionRecovery(ctx context.Context, pr
 	}
 	out := make([]flow.TaskCompletionRecoveryItem, 0, len(paths))
 	for _, observation := range paths {
+		if target != nil && observation.Path.Ref != *target {
+			continue
+		}
 		item := flow.TaskCompletionRecoveryItem{Observation: observation, Owner: "flow", Reason: observation.Reason, WakeCondition: "Flow execution observation changes"}
 		if observation.Kind == flow.CompletionRecovery {
 			item = s.taskCompletionRecoveryItem(ctx, project, scope.Revision, item)

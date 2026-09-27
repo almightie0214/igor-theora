@@ -10,16 +10,16 @@ import (
 
 func (s *LocalAPIServer) taskCompletionRoutes(peer *LocalAPI) {
 	peer.routes["/internal/maestro/completion/query"] = localRoute{execute: localCommand(func(ctx context.Context, q localQuery) (any, error) {
-		return s.queryCompletionRecovery(ctx, q.Project)
+		return s.queryCompletionRecovery(ctx, q.Project, nil)
 	})}
 	peer.routes["/internal/maestro/completion/apply"] = localRoute{mutation: true, execute: localCommand(s.applyCompletionRecovery)}
 }
 
-func (s *LocalAPIServer) queryCompletionRecovery(ctx context.Context, project flow.ProjectKey) ([]flow.TaskCompletionRecoveryItem, error) {
+func (s *LocalAPIServer) queryCompletionRecovery(ctx context.Context, project flow.ProjectKey, target *flow.ScopeTaskRef) ([]flow.TaskCompletionRecoveryItem, error) {
 	if s.development == nil {
 		return nil, studio.ErrUnavailable
 	}
-	items, err := s.development.queryTaskCompletionRecovery(ctx, project)
+	items, err := s.development.queryTaskCompletionRecovery(ctx, project, target)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (s *LocalAPIServer) applyCompletionRecovery(ctx context.Context, c flow.Tas
 		}
 		return flow.TaskCompletionRecoveryDelivery{Receipt: &receipt}, nil
 	}
-	items, err := s.queryCompletionRecovery(ctx, c.Project)
+	items, err := s.queryCompletionRecovery(ctx, c.Project, new(flow.ScopeTaskRef{Goal: c.Goal, Task: c.Task}))
 	if err != nil {
 		return nil, err
 	}

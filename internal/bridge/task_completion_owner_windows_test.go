@@ -51,14 +51,14 @@ func TestTaskCompletionOwnerWaitAndReplay(t *testing.T) {
 	target := flow.ExecutionTarget{Kind: flow.TargetTask, Project: source.Project, Goal: source.Goal, Task: source.Task}
 	start := sessionStartCommand(t, f.server, target, "owner-wait-start")
 	accepted := startSessionExecution(t, f.server, start)
-	items, err := session.queryTaskCompletionRecovery(t.Context(), source.Project)
+	items, err := session.queryTaskCompletionRecovery(t.Context(), source.Project, nil)
 	if err != nil || len(items) != 1 || items[0].Command == nil {
 		t.Fatal("missing source was not eligible for owner recovery", items, err)
 	}
 	command := *items[0].Command
 	store := session.rt.agents.store
 	session.rt.agents.store = unavailableCompletionStore(t)
-	wait, err := session.queryTaskCompletionRecovery(t.Context(), source.Project)
+	wait, err := session.queryTaskCompletionRecovery(t.Context(), source.Project, nil)
 	if err != nil || len(wait) != 1 || wait[0].Command != nil || wait[0].Owner != "studio" || wait[0].Reason == "" || wait[0].WakeCondition == "" {
 		t.Fatal("owner read error became fresh eligibility", wait, err)
 	}

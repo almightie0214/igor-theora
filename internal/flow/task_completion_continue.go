@@ -53,14 +53,15 @@ func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q Executio
 		return b, p, err
 	}
 	for i := range next.Tasks {
-		if next.Tasks[i].ID == q.Task {
-			// Preserve causality without requiring a fabricated analysis success.
-			// These exact owner-verified analyses are skipped in this projection.
-			for j := range next.Tasks[i].Graph.Edges {
-				edge := &next.Tasks[i].Graph.Edges[j]
-				if slices.Contains(p.ReplaceNodes, edge.From) {
-					edge.Kind = RequiresTerminal
-				}
+		if next.Tasks[i].ID != q.Task {
+			continue
+		}
+		// Preserve causality without requiring a fabricated analysis success.
+		// These exact owner-verified analyses are skipped in this projection.
+		for j := range next.Tasks[i].Graph.Edges {
+			edge := &next.Tasks[i].Graph.Edges[j]
+			if slices.Contains(p.ReplaceNodes, edge.From) {
+				edge.Kind = RequiresTerminal
 			}
 		}
 	}

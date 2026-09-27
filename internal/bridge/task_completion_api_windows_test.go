@@ -14,7 +14,7 @@ func TestCompletionDeliveryRevalidatesHoldAndReplay(t *testing.T) {
 	source, _ := seedCompletionFailure(t, f)
 	target := flow.ExecutionTarget{Kind: flow.TargetTask, Project: source.Project, Goal: source.Goal, Task: source.Task}
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, target, "delivery-start"))
-	items, err := f.server.queryCompletionRecovery(t.Context(), source.Project)
+	items, err := f.server.queryCompletionRecovery(t.Context(), source.Project, nil)
 	if err != nil || len(items) != 1 || items[0].Command == nil {
 		t.Fatal(items, err)
 	}
@@ -25,7 +25,7 @@ func TestCompletionDeliveryRevalidatesHoldAndReplay(t *testing.T) {
 	if err != nil || !raw.(flow.TaskCompletionRecoveryDelivery).Obsolete {
 		t.Fatal("old intent command retained", raw, err)
 	}
-	items, err = f.server.queryCompletionRecovery(t.Context(), source.Project)
+	items, err = f.server.queryCompletionRecovery(t.Context(), source.Project, nil)
 	if err != nil || len(items) != 1 || items[0].Command == nil {
 		t.Fatal(items, err)
 	}
