@@ -159,7 +159,9 @@ func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g 
 		return ErrIntegrationReconciliationRequired
 	}
 	if id == q.Node && state != NodeParked && state != NodeFailed {
-		return ErrResumeDenied
+		if _, err := taskCompletionPendingResume(ctx, tx, q, g); err != nil {
+			return err
+		}
 	}
 	observation, err := observeDevelopmentNode(ctx, tx, q.Project, g, DevelopmentNodeBinding{ID: id}, NodeSnapshot{State: state})
 	if err != nil {

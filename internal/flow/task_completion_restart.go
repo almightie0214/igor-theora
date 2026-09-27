@@ -121,9 +121,13 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 
 func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, recovery WorkRecoveryBinding, digest [32]byte, capacity int) (TaskCompletionRecoveryReceipt, error) {
 	if c.OwnerEvidence.ContinuationReady {
+		resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
 		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
+		if errors.Is(err, ErrResumeDenied) {
+			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
+		}
 		if err == nil {
-			return continueTaskCompletion(ctx, tx, c, q, b, g, capacity)
+			return continueTaskCompletion(ctx, tx, c, q, b, g, resume, capacity)
 		}
 		if !errors.Is(err, ErrResumeDenied) || !c.OwnerEvidence.FreshEligible {
 			return TaskCompletionRecoveryReceipt{}, err

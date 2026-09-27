@@ -71,6 +71,8 @@ Review/Fix round와 이미 사용한 retry allowance는 유지한다. 안전하�
 조사만 retire한다. continuation은 원 source Node를 유지하며 정산된 조사의 success 의존성을
 terminal 의존성으로 바꾼다. 실제 선행 조건, active sibling과 accepted consumer는 보호한다.
 과거 Graph·Run·result·receipt를 성공 처리하거나 덮어쓰지 않는다.
+이전 재개로 source가 이미 pending이어도 최신 suspended Run과 정확히 일치하는 재개 receipt가
+있으면 같은 복구 판정을 적용하며, 이어 실행은 그 receipt의 기존 budget reference를 유지한다.
 
 Studio의 `FreshRecovery`는 workspace 승계와 별개인 누적 accounting 근거다. 원 Node의
 전체 Run과 fresh 실행의 중간 source를 평평한 목록으로 확인한다. 이전 admission, account

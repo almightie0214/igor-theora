@@ -7,6 +7,11 @@ import (
 
 func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, NodeID) {
 	t.Helper()
+	return taskCompletionRestartAnalysisFixture(t, "fatal_failure", mutations...)
+}
+
+func taskCompletionRestartAnalysisFixture(t *testing.T, analysisClass string, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, NodeID) {
+	t.Helper()
 	b := prerequisiteBundle()
 	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
 	for _, mutate := range mutations {
@@ -28,7 +33,7 @@ func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) 
 	}
 	failed := successResult(*claim.Request)
 	failed.CommandID, failed.ResultID = "fresh-analysis-failed", "fresh-analysis-failed"
-	failed.Class, failed.Outcome, failed.Outputs = "fatal_failure", "", nil
+	failed.Class, failed.Outcome, failed.Outputs = analysisClass, "", nil
 	if _, err = r.Settle(t.Context(), failed); err != nil {
 		t.Fatal(err)
 	}
