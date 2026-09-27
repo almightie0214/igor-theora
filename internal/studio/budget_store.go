@@ -17,8 +17,11 @@ CREATE TABLE IF NOT EXISTS studio_budget_approvals(project TEXT NOT NULL, refere
 
 // Scope is derived from the authenticated immutable Flow origin, never from
 // the optional PreviousRun hint, Lane, account, attempt or executor identity.
-// A Fix's sealed admission inherits the validated predecessor account across Nodes.
+// A Fix or fresh recovery inherits the validated predecessor account across Nodes.
 func budgetIdentity(a AdmissionSnapshot) string {
+	if a.Recovery != nil {
+		return a.Recovery.BudgetIdentity
+	}
 	if a.Fix != nil {
 		return a.Fix.BudgetIdentity
 	}
@@ -65,8 +68,8 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 	} else if err = rejectUnaccountedLoops(ctx, tx, id); err != nil {
 		return nil, err
 	}
-	if a.Budget.PreviousRun != "" && a.Budget.PreviousRun != head {
-		return nil, ErrConflict
+	if err = validateBudgetHead(a, head); err != nil {
+		return nil, err
 	}
 	if err = approveBudgetLimits(ctx, tx, a, &summary, head != ""); err != nil {
 		return nil, err
@@ -85,6 +88,18 @@ func claimBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (*BudgetSummar
 	raw, _ = json.Marshal(summary)
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_budget_accounts VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET head=excluded.head,summary=excluded.summary`, id, run, raw)
 	return &summary, err
+}
+
+// A sealed recovery binds even an absent head. Optional predecessor hints must
+// agree too, but cannot replace that negative-account proof.
+func validateBudgetHead(a AdmissionSnapshot, head AgentRunID) error {
+	if a.Budget.PreviousRun != "" && a.Budget.PreviousRun != head {
+		return ErrConflict
+	}
+	if a.Recovery != nil && a.Recovery.PreviousRun != head {
+		return ErrConflict
+	}
+	return nil
 }
 
 func priorBudgetTerminal(ctx context.Context, tx *sql.Tx, head AgentRunID) error {
@@ -115,6 +130,12 @@ func approveBudgetLimits(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, s
 	r := a.Origin.NodeRun
 	limits := budgetLimits(a.Budget)
 	changed := string(limits) != string(budgetLimits(s.Limits))
+	if a.Recovery != nil {
+		if exists && changed {
+			return ErrConflict
+		}
+		return nil // Recovery preserves approved ceilings and never mints approval.
+	}
 	if r.BudgetReference == "" || r.BudgetReference == s.ApprovalReference {
 		if exists && changed {
 			if supervisorRouteContinuation(ctx, tx, a, s.Limits) {
