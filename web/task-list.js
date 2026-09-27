@@ -26,7 +26,7 @@ export function taskListView(graph, mountScope = () => {}) {
     body.append(title, hint);
     const state = element('span', undefined, 'task-row-state');
     const glyph = element('span'); glyph.dataset.stateIcon = '';
-    const status = element('span', undefined, 'sr-only'); status.dataset.taskStatus = '';
+    const status = element('span'); status.dataset.taskStatus = '';
     state.append(glyph, status);
     const incoming = (goal.Bundle.Edges || []).filter(edge => edge.To === task.ID);
     const predecessors = incoming.map(edge => goal.Bundle.Tasks.find(t => t.ID === edge.From));

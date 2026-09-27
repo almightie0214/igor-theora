@@ -10,7 +10,7 @@ const element = (tag, text, className) => {
 };
 const sameTarget = (a, b) => a && b && a.kind === b.kind && taskIdentity(a.goal, a.task) === taskIdentity(b.goal, b.task);
 
-export function mountScope(shell) {
+export function mountScope(shell, changed = () => {}) {
   let model;
   const mounted = new Set();
   const pendingFocus = new WeakMap();
@@ -36,13 +36,13 @@ export function mountScope(shell) {
     const state = scopeTargetState(model.projection, target, model);
     const controls = element(compact ? 'span' : 'div', undefined, 'target-actions');
     if (state.action === 'start') {
-      controls.append(button(state.Intent?.State === 'stopped' ? '재개' : '시작', () => model.start(target), 'scopeStart', true));
+      controls.append(button('시작', () => model.start(target), 'scopeStart', true));
     } else if (state.action === 'stop') {
       controls.append(button('정지', () => model.stop(target), 'scopeStop'));
     }
     if (state.Through) controls.append(button('여기까지 실행', () => model.start(target, 'through_task'), 'scopeThrough'));
     if (target.kind === 'project' && model.freshness === 'current') {
-      controls.append(button(model.projection?.Pause?.Paused ? 'Admission 재개' : 'Admission 일시정지', () => model.togglePause(), 'scopePause'));
+      controls.append(button(model.projection?.Pause?.Paused ? '새 실행 허용' : '새 실행 일시정지', () => model.togglePause(), 'scopePause'));
     }
     root.append(controls);
     if (!compact && state.guidance) root.append(element('p', state.guidance, 'scope-guidance'));
@@ -66,6 +66,7 @@ export function mountScope(shell) {
       if (!item.root.isConnected) { mounted.delete(item); continue; }
       renderControl(item.root, item.target, true);
     }
+    changed();
   }
   return {
     connect(project, api) {
@@ -74,6 +75,7 @@ export function mountScope(shell) {
       render();
     },
     snapshot() { render(); },
+    observation(target) { return { owner: model?.owner(target), freshness: model?.freshness }; },
     mount(root, target) {
       root.addEventListener('click', event => {
         if (event.target.closest('button, a, input, select, textarea')) event.stopPropagation();

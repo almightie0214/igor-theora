@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict';
-import { taskStatus, runStatus, taskProgress } from './task-graph-model.js';
+import { taskStatus, runStatus, taskProgress, taskExecutionShape } from './task-graph-model.js';
+
+const shapeOwner = { Shape: { Selected: true, Active: false, Completed: false, Reason: 'completion_source_required', Owner: 'maestro' } };
+assert.deepEqual(taskExecutionShape(shapeOwner, 'current').state, 'pending');
+assert.equal(taskExecutionShape(shapeOwner, 'current').selected, true);
+assert.doesNotMatch(taskExecutionShape(shapeOwner, 'current').summary, /실패|중단|재시도|조사/);
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Active: true } }, 'current').state, 'active');
+assert.equal(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Completed: true } }, 'current').state, 'succeeded');
+assert.equal(taskExecutionShape(shapeOwner, 'stale').selected, false);
+assert.equal(taskExecutionShape(shapeOwner, 'stale').state, 'unknown');
+assert.match(taskExecutionShape(shapeOwner, 'stale').summary, /stale/);
+assert.match(taskExecutionShape(undefined, 'error').summary, /확인 불가/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, DetailsStatus: 'unavailable' } }, 'current').summary, /상세 미확인/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_held' } }, 'current').summary, /정지/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'execution_paused' } }, 'current').summary, /일시정지/);
+assert.match(taskExecutionShape({ Shape: { ...shapeOwner.Shape, Reason: 'authority_required', WakeCondition: 'approved authority changes' } }, 'current').text, /authority_required.*approved authority changes/);
 
 const goal = { Bundle: { Project: 'p', ID: 'g', Graph: { ID: 'gg', Revision: 1 } }, Tasks: { t: 'parked' } };
 const projection = (interruptions = [], state = 'parked') => ({

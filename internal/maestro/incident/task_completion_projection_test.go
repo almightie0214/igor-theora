@@ -105,3 +105,17 @@ func TestTaskCompletionProjectionKeepsCurrentFlowWait(t *testing.T) {
 		t.Fatal("historical delivery overrode current owner", got)
 	}
 }
+
+func TestTaskCompletionProjectionKeepsNewOwnerWaitAfterAppliedRecovery(t *testing.T) {
+	item := completionItem("a")
+	sealed := item.Command
+	item.Observation.Path.Reference = sealed.PathReference
+	item.Observation.Kind = flow.CompletionRecovery
+	item.Command = nil
+	item.Owner, item.Reason, item.WakeCondition = "studio", "studio_budget_exhausted", "approved budget changes"
+	delivery := flow.TaskCompletionRecoveryDelivery{Receipt: &flow.TaskCompletionRecoveryReceipt{Reference: sealed.PathReference, SourceRun: sealed.SourceRun}}
+	got := taskCompletionObservation(item, sealed, &delivery)
+	if got.NextOwner != "studio" || got.DecisionReason != item.Reason || got.State != "completion_recovery" {
+		t.Fatal("old receipt concealed new recovery wait", got)
+	}
+}

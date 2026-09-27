@@ -108,6 +108,7 @@ type ExecutionControlObservation struct {
 }
 
 type ExecutionTargetControl struct {
+	Shape       *TaskExecutionShape `json:",omitempty"`
 	Target      flow.ExecutionTarget
 	Action      string
 	Through     bool
@@ -180,10 +181,10 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 		query := snapshot.Targets[i]
 		enabled, descendantsStopped := executionTargetAvailability(refs[target], taskStates, indexes.scope, indexes.taskStopped)
 		effects, usage := executionTargetCertainty(refs[target], indexes.runs, budgets)
-		recovery := runtimeRecoveryAvailable(refs[target], indexes.runs)
-		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, recovery, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
+		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
 	}
-	return out, nil
+	err = h.addExecutionShapes(ctx, rt, &out, snapshot, taskStates)
+	return out, err
 }
 
 func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionControlIndexes {
@@ -211,7 +212,7 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 	return out
 }
 
-func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, descendantsStopped, recovery, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
+func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, descendantsStopped, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
 	item := ExecutionTargetControl{Target: target}
 	active, complete := false, len(states) != 0
 	for _, state := range states {
@@ -236,10 +237,6 @@ func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.Ta
 		item.Action, item.Reason = "stop", "execution_enabled"
 		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
 		item.Local, item.Recovery = runningExecutionObservations(true)
-	case recovery:
-		item.Action, item.Reason = "start", "runtime_recovery_required"
-		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
-		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting_for_start", Reason: item.Reason}
 	case enabled:
 		item.Action, item.Reason = "stop", "execution_enabled"
 		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}

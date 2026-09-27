@@ -150,7 +150,8 @@ export async function testViewportBrowser(evaluate, command, scratch) {
   await click('.graph-overlay [data-task=t31] [data-task-detail]');
   const selectedInOverlay = await selectionState();
   assert.deepEqual(selectedInOverlay.selected, ['t31'], 'selection repaints inside the reparented Graph');
-  assert.ok(selectedInOverlay.predecessors > 0 && selectedInOverlay.paths > 0, 'predecessor cards and edges repaint inside the overlay');
+  assert.ok(selectedInOverlay.predecessors > 0, 'detail predecessors repaint inside the overlay');
+  assert.equal(selectedInOverlay.paths, selectedBefore.paths, 'detail selection never changes accepted execution paths');
   const escape = async () => {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -168,7 +169,7 @@ export async function testViewportBrowser(evaluate, command, scratch) {
   await click('[data-graph-expand]');
   await click('[data-graph-close]');
   assert.equal(await evaluate('fullscreenRequests'), 0, 'native fullscreen is never requested');
-  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/development/query"].includes(r))'), true);
+  assert.equal(await evaluate('graphCalls.every(r => ["/api/flow/tasks/query", "/api/flow/scope/query", "/api/flow/control/query", "/api/flow/scope/progress", "/api/flow/runtime/query", "/api/execution/query", "/api/execution/control/query", "/api/development/query"].includes(r))'), true);
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await testDetailVisibility(evaluate, command, wait);

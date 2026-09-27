@@ -5,6 +5,7 @@ import { mountActivity } from './activity-view.js';
 import { TaskController, createAPI, parseDraft } from './tasks-model.js';
 import { taskGraphView } from './task-graph.js';
 import { taskListView } from './task-list.js';
+import { taskExecutionShape } from './task-graph-model.js';
 import { mountProjectSettings } from './project-settings.js';
 import { mountRoleSettings } from './role-settings.js';
 import { mountAccountSettings } from './account-settings.js';
@@ -55,7 +56,7 @@ export function mountTasks(shell) {
   let api;
   let mode = readDisplayPreferences().mode;
   for (const control of root.querySelectorAll('[data-mode]')) control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
-  const scope = mountScope(shell);
+  const scope = mountScope(shell, () => { graph.paintStatuses(); renderOverview(); });
   const execution = mountDevelopmentSession(shell.slot('execution-actions'), () => model?.refresh());
   const settings = mountProjectSettings(shell);
   const roles = mountRoleSettings(shell.slot('role-settings'));
@@ -78,7 +79,14 @@ export function mountTasks(shell) {
   // closure follows same-Project authentication renewal without changing commands.
   const observe = (route, body) => api(route, body);
   observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
-  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target));
+  const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target), target => scope.observation(target));
+  function renderOverview() {
+    const states = snapshot?.Goals.flatMap(goal => goal.Bundle.Tasks.map(task => {
+      const { owner, freshness } = scope.observation({ kind: 'task', goal: goal.Bundle.ID, task: task.ID });
+      return taskExecutionShape(owner, freshness).state;
+    }));
+    shell.setOverview(snapshot, states);
+  }
   async function refreshWorkspace(background = false) {
     if (!model) return 'disconnected';
     const previous = model.snapshot;
@@ -175,7 +183,7 @@ export function mountTasks(shell) {
       snapshot = model.snapshot;
       activity.snapshot(snapshot);
       execution.snapshot(snapshot);
-      shell.setOverview(snapshot); graph.replace(snapshot); renderList();
+      renderOverview(); graph.replace(snapshot); renderList();
     }
   }
   async function connect(project, bearer) {

@@ -137,7 +137,7 @@ try {
     await command('Page.navigate', { url: origin });
     for (let i = 0; i < 100; i++) { if (await evaluate('!!document.querySelector("[data-page]")')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     await evaluate('window.originalFetch = window.fetch');
-    await testScopeBrowser(evaluate, command);
+    await testScopeBrowser(evaluate, command, scratch);
     assert.deepEqual(errors, []);
   } else if (process.env.RUN_READER_ONLY) {
     await command('Page.navigate', { url: origin });

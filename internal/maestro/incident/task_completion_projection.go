@@ -68,7 +68,7 @@ func taskCompletionObservation(item flow.TaskCompletionRecoveryItem, sealed *flo
 	}
 	if delivery.Receipt != nil {
 		out.DecisionState, out.DecisionAction = "applied", flow.ConflictRepairAction(delivery.Receipt.Kind)
-		if item.Observation.Kind == flow.CompletionRecovery {
+		if item.Observation.Kind == flow.CompletionRecovery && item.Command != nil && sealed != nil && item.Command.CommandID == sealed.CommandID {
 			out.State, out.NextOwner = "recovery_applied", "flow"
 			out.DecisionReason, out.WakeCondition = "Flow accepted completion recovery", "Flow scheduler admission and execution result"
 		}

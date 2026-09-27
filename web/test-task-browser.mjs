@@ -25,6 +25,9 @@ export async function testTaskBrowser(evaluate, command) {
         resolve({ ok: true, json: async () => ({ GoalID: 'goal', Graph: taskDraft.Bundle.Graph }) });
       }; });
       if (taskQueryFails) throw new Error('offline');
+      if (route === '/api/execution/control/query') return {ok:true,json:async()=>({Project:'project',Pause:{Project:'project'},Targets:['task-a','task-b'].map(Task=>({
+        Target:{Kind:'task',Project:'project',Goal:'goal',Task},Shape:{Selected:true,Active:Task==='task-b',Completed:false,Owner:'flow',Reason:'scheduler_admission',DetailsStatus:'ok'}
+      }))})};
       return { ok: true, json: async () => ({ Project: 'project', Goals: taskPublished ? [{ Bundle: taskDraft.Bundle, State: 'active', Tasks: { 'task-a': 'pending', 'task-b': 'active' } }] : [] }) };
     };
     document.querySelector('#task-project').value = 'project';
@@ -57,7 +60,7 @@ export async function testTaskBrowser(evaluate, command) {
   await evaluate('acceptTask()');
   await waitFor('document.querySelector("[data-command]").textContent.includes("저장됨") && document.querySelectorAll(".goal-table-group li").length === 2');
   assert.equal(await evaluate('document.querySelectorAll("[data-goals] img").length'), 0, 'owner text is not markup');
-  assert.match(await evaluate('document.querySelector(".goal-table-group").textContent'), /진행 중/);
+  assert.match(await evaluate('document.querySelector(".goal-table-group").textContent'), /실행 중/);
   const callsBeforeDisclosure = await evaluate('taskCalls.length');
   // Keyboard collapse, then search and owner replacement must retain it.
   await evaluate('document.querySelector(".goal-table-row").focus()');

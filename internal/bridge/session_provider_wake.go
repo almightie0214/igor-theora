@@ -108,17 +108,6 @@ func (s *developmentSession) continuationStartStops(ctx context.Context, command
 	return slices.Sorted(maps.Keys(stopped)), err
 }
 
-func runtimeRecoveryAvailable(refs []flow.ScopeTaskRef, runs map[flow.ScopeTaskRef][]flow.ExecutionTargetRun) bool {
-	for _, ref := range refs {
-		for _, run := range runs[ref] {
-			if run.Class == "parked" && run.EffectState == "settled" && flow.RuntimeContinuationReason(run.Reason) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (s *developmentSession) accountSelectionStops(ctx context.Context, project flow.ProjectKey, cancelled []string) ([]string, error) {
 	stopped := make(map[string]bool)
 	for _, run := range cancelled {

@@ -36,6 +36,13 @@ Node kind는 없다.
 이 policy는 별도 scheduler나 progress table을 만들지 않는다. Crew가 Conductor Role/Tool authority를,
 Studio가 model/context/tool/workspace execution을 계속 소유한다.
 
+실패하거나 소진된 analysis의 exact 결과도 현재 owner 관측에 남긴다. `MaxAnalyses`와
+retry allowance는 유지하지만, 이것만으로 선택한 Task의 완료 의도를 버리지 않는다.
+Maestro는 [완료 경로 복구](execution-recovery-contract.md#task-완료-의도와-단일-start)를
+재평가하며 안전한 작업에는 새 Conductor 호출 없이 continuation/fresh 결정을 전달할 수 있다.
+accepted implementation·publication과 unknown effect는 기존 conflict/integration owner의
+검증·정산을 우회하지 않는다.
+
 ## Proposal과 적용 전 인증
 
 Conductor 제출은 일반 `InvestigationPlan`이며 conflict에 대해서만 bounded `Conflict.Action`을 가진다.
