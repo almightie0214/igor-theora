@@ -116,6 +116,21 @@ func (s *Store) SelectCall(ctx context.Context, c SelectionCommand, port Reserva
 	return
 }
 
+func (s *Store) selectAvailableCall(ctx context.Context, c SelectionCommand, port ReservationPort) (SelectionReceipt, ReservationResult, error) {
+	for {
+		if err := s.nextSelectionAttempt(ctx, &c); err != nil {
+			return SelectionReceipt{}, ReservationResult{}, err
+		}
+		selected, reserved, err := s.SelectCall(ctx, c, port)
+		if err != nil || reserved.ReservationID != "" {
+			return selected, reserved, err
+		}
+		if reserved.Reason != "capacity_wait" {
+			return selected, ReservationResult{}, ErrConflict
+		}
+	}
+}
+
 func (s *Store) recordReservation(ctx context.Context, id string, result ReservationResult) error {
 	raw, _ := json.Marshal(result)
 	return s.transaction(ctx, func(tx *sql.Tx) error {
@@ -205,7 +220,7 @@ func (s *Store) prepareSelection(ctx context.Context, c SelectionCommand, reques
 	}
 	candidates, err := s.selectionCandidates(ctx, c, route, port)
 	if err != nil {
-		if reasons := selectionFailureReasons(err); len(reasons) == 1 && reasons[0] == "model_capability_options_unavailable" {
+		if errors.Is(err, ErrAccountUnavailable) {
 			return out, &codexSelectionRefusal{command: c, cause: err}
 		}
 		return out, err

@@ -20,19 +20,13 @@ func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *Invocatio
 func (p *codexCallComposer) prepareSelectedCall(ctx context.Context, input *InvocationRequest, contentChanged bool) (bool, error) {
 	c := p.command
 	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
-	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
-		return false, err
-	}
-	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
+	selected, _, err := p.agent.store.selectAvailableCall(ctx, selection, p.agent.reservations)
 	if err != nil {
 		var refusal *codexSelectionRefusal
 		if errors.As(err, &refusal) {
 			refusal.mappings = slices.Clone(p.mappings)
 		}
 		return false, p.agent.store.recordSelectionFailure(ctx, selection, err)
-	}
-	if reservation.ReservationID == "" {
-		return false, p.agent.store.recordSelectionFailure(ctx, selection, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
 	}
 	material := cloneInvocationRequest(*input)
 	stripInvocationRetrieval(&material)

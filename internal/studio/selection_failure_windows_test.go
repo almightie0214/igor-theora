@@ -2,15 +2,18 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 )
 
-func TestLaterTurnSelectionReasonRetainsInterruptedFence(t *testing.T) {
+func TestLaterTurnSelectionFailureBecomesAccountUnavailable(t *testing.T) {
 	for _, reason := range []string{"account_authentication_required", "capacity_wait"} {
 		t.Run(reason, func(t *testing.T) { assertLaterSelectionStop(t, reason) })
 	}
@@ -40,7 +43,7 @@ func assertLaterSelectionStop(t *testing.T, reason string) {
 	}})
 	executor.transport.endpoint = server.URL
 	r, err := NewAgentExecutor(s, reserve).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, executor)
-	if err == nil || r.Outcome != "waiting" || calls != 1 {
+	if err != nil || r.Outcome != "account_unavailable" || calls != 1 {
 		t.Fatal("later failure changed fence or sent again", r.Outcome, calls, err)
 	}
 	assertLaterSelectionObservation(t, s, c, reason)
@@ -53,13 +56,14 @@ func assertLaterSelectionObservation(t *testing.T, s *Store, c CodexDispatchComm
 		t.Fatal(page, err)
 	}
 	observed := page.Runs[0].SelectionFailures
-	want := RunSelectionObservation{Invocation: fmt.Sprintf("%s-inv-2", c.Run), Reason: reason}
+	want := RunSelectionObservation{Invocation: fmt.Sprintf("%s-inv-2", c.Run), AccountName: "one", AccountRef: string(c.Prepared.ID), Reason: reason}
 	if !slices.Contains(observed, want) {
 		t.Fatal("lost exact later invocation reason", observed)
 	}
 	var terminal []byte
-	if err = s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&terminal); err != nil || len(terminal) != 0 {
-		t.Fatal("diagnostic sealed interrupted loop", err)
+	var result LoopResult
+	if err = s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, c.Run).Scan(&terminal); err != nil || json.Unmarshal(terminal, &result) != nil || result.Outcome != "account_unavailable" {
+		t.Fatal("account blocker did not seal the no-send outcome", result, err)
 	}
 }
 
@@ -79,7 +83,7 @@ func TestPreparationReasonFromActualAccountAndCapacity(t *testing.T) {
 			}
 			http := newTestCodexExecutor(s, fixtureDispatchPort{})
 			result, err := NewAgentExecutor(s, port).ExecuteCodex(ctx, LoopCommand{Lane: c.Lane, Run: c.Run, Progress: ProgressPolicy{Revision: "fixture", WindowSteps: 10}}, http)
-			if err != nil || result.Outcome != "preparation_unavailable" {
+			if err != nil || result.Outcome != "account_unavailable" {
 				t.Fatal(result, err)
 			}
 			view, err := s.ContextHead(ctx, c.Lane, c.Run)
@@ -93,10 +97,46 @@ func TestPreparationReasonFromActualAccountAndCapacity(t *testing.T) {
 			if !reflect.DeepEqual(page.Runs[0].PreparationReasons, view.PreparationReasons) {
 				t.Fatal(page.Runs)
 			}
+			if page.Runs[0].Loop == nil || page.Runs[0].Loop.State != "terminal" || page.Runs[0].Loop.Wait != nil {
+				t.Fatal("account exhaustion became a wait", page.Runs[0].Loop)
+			}
+			want := RunSelectionObservation{Invocation: fmt.Sprintf("%s-inv-1", c.Run), AccountName: "one", AccountRef: string(c.Prepared.ID), Reason: reason}
+			if !slices.Contains(page.Runs[0].SelectionFailures, want) {
+				t.Fatal("account blocker missing", page.Runs[0].SelectionFailures)
+			}
 			var intents int
 			if err = s.db.QueryRow(`SELECT count(*) FROM studio_http_intents`).Scan(&intents); err != nil || intents != 0 {
 				t.Fatal("preparation dispatched", intents, err)
 			}
 		})
+	}
+}
+
+func TestSelectionPreservesEachAccountBlocker(t *testing.T) {
+	_, s := openJournal(t, filepath.Join(t.TempDir(), "selection.sqlite"))
+	c, port := selectionFixture(t, s, false)
+	ctx := t.Context()
+	account, err := s.Account(ctx, "account-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AccountLifecycle(ctx, AccountLifecycleCommand{Command: "disconnect-b", ID: account.ID, ExpectedRevision: account.Revision, Action: "disconnect"}); err != nil {
+		t.Fatal(err)
+	}
+	port.Availability = func(_ context.Context, route SelectionRoute) (SelectionCapacity, error) {
+		return SelectionCapacity{Available: route.Account != "account-a", Capacity: 2}, nil
+	}
+	_, _, err = s.SelectCall(ctx, c, port)
+	if !errors.Is(err, ErrAccountUnavailable) {
+		t.Fatal(err)
+	}
+	blockers := selectionFailureBlockers(err)
+	for _, want := range []AccountSelectionBlocker{
+		{AccountName: "account-a", AccountRef: "account-a", Reason: "capacity_wait"},
+		{AccountName: "account-b", AccountRef: "account-b", Reason: "account_authentication_required"},
+	} {
+		if !slices.Contains(blockers, want) {
+			t.Fatal("missing account blocker", want, blockers)
+		}
 	}
 }

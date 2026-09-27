@@ -36,7 +36,7 @@ func TestSupervisorSelectionRefusalPreservesAllCompletedToolMappings(t *testing.
 	}})
 	executor.transport.endpoint = server.URL
 	r, err := NewAgentExecutor(s, port).ExecuteCodex(t.Context(), command, executor)
-	if err != nil || r.Outcome != "model_capability_options_unavailable" || workers != 2 || len(r.Calls) != 2 {
+	if err != nil || r.Outcome != "account_unavailable" || workers != 2 || len(r.Calls) != 2 {
 		t.Fatal("missing supervisor refusal after two Tool turns", r.Outcome, workers, r.Calls, err)
 	}
 	head, err := s.ContextHead(t.Context(), c.Lane, c.Run)
