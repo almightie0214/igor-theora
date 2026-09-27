@@ -17,17 +17,22 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
     const final={text:item.querySelector('[data-public-body]').textContent,strong:item.querySelector('strong')?.textContent,script:!!item.querySelector('script')};
     const interrupted={id:'broken',sequence:3n,text:'**unfinished**',complete:false,interrupted:true};
     const broken=presentation.createPublicItem(interrupted,{speaker:'development.implement',record:'dispatch'});root.append(broken);
-    const call={id:'call',sequence:4n,name:'process.run',status:'succeeded'};
-    const tool=presentation.createPublicTool(call,{speaker:'development.implement',record:'dispatch'});root.append(tool);
-    return {plain,final,broken:{strong:!!broken.querySelector('strong'),text:broken.textContent},tool:tool.textContent,all:root.textContent};
+    const call={id:'bundle',sequence:4n,kind:'investigation',worker:'worker/haru',status:'pending',subjects:['web/run-progress.js'],members:[
+      {id:'call-1',summary:'파일 읽기',subject:'web/run-progress.js',status:'completed'},
+      {id:'call-2',summary:'관련 코드 찾기',subject:'작업공간',status:'pending',query:'PRIVATE_QUERY',argv:'PRIVATE_ARGV'}
+    ]};
+    const tool=presentation.createPublicTool(call,{speaker:'worker/haru',record:'activity'});root.append(tool);tool.open=true;
+    const original=tool,focus=tool.querySelector('summary');focus.focus();call.status='partial_failure';call.members[1].status='failed';presentation.updatePublicTool(tool,call);
+    return {plain,final,broken:{strong:!!broken.querySelector('strong'),text:broken.textContent},tool:tool.textContent,stable:tool===original&&tool.open&&document.activeElement===focus,all:root.textContent};
   })()`);
   assert.deepEqual(result.plain, { text: '**streaming** <script>unsafe</script>', strong: false, script: false });
   assert.equal(result.final.strong, 'streaming');
   assert.equal(result.final.script, false);
   assert.equal(result.broken.strong, false, 'interrupted prefix is never finalized as Markdown');
   assert.match(result.broken.text, /미완성.*수신 중단/);
-  assert.match(result.tool, /명령 실행.*완료.*공개된 Tool 상태만 표시/);
-  assert.doesNotMatch(result.all, /PRIVATE_MALFORMED_STRUCTURED_OUTPUT|PRIVATE_ARGUMENT|PRIVATE_OUTPUT|PRIVATE_ERROR/);
+  assert.match(result.tool, /코드 조사 2건.*일부 실패.*파일 읽기.*web\/run-progress\.js.*완료.*관련 코드 찾기.*작업공간.*실패/s);
+  assert.equal(result.stable, true, 'bundle update preserves details node, expansion and focused summary');
+  assert.doesNotMatch(result.all, /PRIVATE_MALFORMED_STRUCTURED_OUTPUT|PRIVATE_ARGUMENT|PRIVATE_OUTPUT|PRIVATE_ERROR|PRIVATE_QUERY|PRIVATE_ARGV/);
   await command('Emulation.setDeviceMetricsOverride', { width: 560, height: 820, deviceScaleFactor: 1, mobile: false });
   const shot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
   await writeFile(path.join(scratch, 'readable-log.png'), Buffer.from(shot.data, 'base64'));

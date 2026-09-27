@@ -1,7 +1,7 @@
 import { logText } from './log-text.js';
 
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
-const statuses = { succeeded: '완료', failed: '⚠ 실패', effect_unknown: '⚠ 실행 효과 확인 필요' };
+const statuses = { pending: '실행 중', completed: '완료', succeeded: '완료', partial_failure: '! 일부 실패', failed: '✕ 실패', effect_unknown: '? 실행 효과 확인 필요' };
 const roleLabels = { assistant: '에이전트 메시지', user: '사용자 메시지', tool: 'Tool', system: '시스템' };
 export const roleLabel = value => roleLabels[value] || value || '역할 미보고';
 const speakerLabel = value => ({ 'development.implement': '구현', 'development.review': '검토', 'development.fix': '수정' }[value] || value || '에이전트');
@@ -134,7 +134,7 @@ function publicContext(row, context, role, key) {
 export function createPublicItem(item, context = {}) {
   const row = node('div', undefined, 'log-entry readable-output log-message');
   const body = node('div', undefined, 'log-prose'); body.dataset.publicBody = '';
-  row.append(header(context, speakerLabel(context.speaker), roleLabel('assistant'), '', false), body);
+  row.append(header(context, roleLabel('assistant'), '응답', '', false), body);
   publicContext(row, context, 'assistant', item.id); updatePublicItem(row, item); return row;
 }
 
@@ -154,17 +154,31 @@ export function updatePublicItem(row, item) {
 
 export function createPublicTool(call, context = {}) {
   const row = node('details', undefined, 'log-entry log-tool');
-  row.append(header(context, speakerLabel(context.speaker), toolSummary(call), '결과 대기'));
-  const body = node('div', undefined, 'log-tool-output'); body.append(node('p', '공개된 Tool 상태만 표시합니다.')); row.append(body);
+  row.append(header(context, '', '', '실행 중'));
+  row.append(node('div', undefined, 'log-tool-output'));
   publicContext(row, context, 'tool', call.id); updatePublicTool(row, call); return row;
 }
 
 export function updatePublicTool(row, call) {
-  const signature = `${call.sequence}:${call.name || ''}:${call.status || ''}`;
+  const members = call.members || [call];
+  const signature = JSON.stringify([call.status, members.map(member => [String(member.sequence || ''), member.summary, member.subject, member.status])]);
   if (row.dataset.publicSignature === signature) return false;
-  row.querySelector('.log-preview').textContent = toolSummary(call);
-  row.querySelector('.log-tool-status').textContent = call.status ? statuses[call.status] || '상태 확인 필요' : '결과 대기';
-  row.classList.toggle('log-error', Boolean(call.status && call.status !== 'succeeded'));
+  const status = call.status || 'pending';
+  const source = call.kind === 'investigation' ? `코드 조사 ${members.length}건` : members[0]?.summary || toolSummary(call);
+  const subjects = call.subjects || [...new Set(members.map(member => member.subject).filter(Boolean))];
+  row.querySelector('.log-source').textContent = source;
+  row.querySelector('.log-preview').textContent = subjects.join(' · ');
+  row.querySelector('.log-tool-status').textContent = statuses[status] || '상태 확인 필요';
+  const body = row.querySelector('.log-tool-output'); body.replaceChildren();
+  for (const member of members) {
+    const detail = node('div', undefined, 'log-call-detail');
+    detail.append(node('span', member.summary || toolSummary(member), 'log-call-summary'));
+    if (member.subject) detail.append(node('span', member.subject, 'log-call-subject'));
+    detail.append(node('span', statuses[member.status || 'pending'] || '상태 확인 필요', 'log-call-status'));
+    body.append(detail);
+  }
+  row.dataset.status = status;
+  row.classList.toggle('log-error', ['partial_failure', 'failed', 'effect_unknown'].includes(status));
   row.dataset.publicSignature = signature; return true;
 }
 
