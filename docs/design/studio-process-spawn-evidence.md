@@ -9,7 +9,7 @@ Owner: Studio. [Process profile ADR](../decisions/process-execution-profiles.md)
 - 기존 manifest와 durable Project approval을 읽고 exact receipt/digest, native platform, Crew Tool, 현재 취소/만료를 재검사한다. 필수 `currentAuthority` callback은 신뢰된 Project composition이 현재 operator/policy/scope를 검증하는 경계다. Agent가 공급하지 않으며 현재 production 구현은 없다.
 - `studio_process_calls`는 Run/Call별 request digest와 receipt를 저장한다. Intent를 먼저 commit하고 승인 재검사를 거쳐 spawn한다. 중복은 기존 receipt를 반환하고 payload 충돌은 거부한다. 재시작의 intent-only receipt는 `effect_unknown`이며 재실행하지 않는다.
 - Dispatch/Run/Invocation/Call, profile approval, workspace/scratch, absolute executable와 SHA-256, 명시적 environment, 각 stdio identity, 관측한 PID/exit를 receipt에 묶는다. 실제 실행 중 Windows process handle 또는 Linux `exec.Cmd.Process`를 소유한다. PID만으로 재시작 뒤 child를 제어하지 않는다.
-- Windows/amd64는 suspended CreateProcess → Job 할당 → Resume 순서이며 Job에 kill-on-close를 설정한다. Handle-list로 전용 stdio만 상속한다. Arguments는 `windows.EscapeArg`로 OS argv encoding하며 shell을 실행하지 않는다. Linux/amd64는 argv 배열과 새 process group을 사용한다.
+- Windows/amd64는 detached·suspended CreateProcess → Job 할당 → Resume 순서이며 Job에 kill-on-close를 설정한다. Handle-list로 전용 stdio만 상속하고 console host는 연결하지 않는다. Arguments는 `windows.EscapeArg`로 OS argv encoding하며 shell을 실행하지 않는다. Linux/amd64는 argv 배열과 새 process group을 사용한다.
 
 ## 제공 제한
 
@@ -28,6 +28,7 @@ Windows/amd64 native:
 - `TestProcessApprovalFence`, `TestProcessDispatchFences`, `TestProcessProfileDeny`: 현재 권한 누락/거부, 취소된 승인/context, foreign principal, 미선택 profile, 잘못된 argv/path, 충돌 payload 거부.
 - `TestProcessDirectoryRejectsAncestorGit`: 일반 checkout의 `.git` directory와 linked worktree의 `.git` file 아래 nested workspace 거부. 수정 전 두 fixture의 실패를 확인했다.
 - `TestProcessJobAssignmentFailure`: 실제 suspended child 생성 뒤 잘못된 Job handle로 native `AssignProcessToJobObject`를 호출해 `ERROR_INVALID_HANDLE`을 유발한다. Child 실행 canary 부재, exact child Wait/exit code 1, `effect_unknown`, process/thread/job 및 stdio handle 8개의 폐쇄를 확인한다. 두 새 regression은 Windows native에서 `-count=10` 통과했다.
+- `TestProcessRunsWithoutConsole`: child가 `CONIN$`을 열 수 없고 stdout/stderr pipe 수집과 Job descendant 정산은 유지됨을 확인한다.
 - 기존 `TestToolBroker`: production process 직접 호출 거부 유지.
 - Fresh `go build -o <task-tmp>/structurecheck.exe ./cmd/structurecheck`, `<task-tmp>/structurecheck.exe -root .`: exit 0. 기존 soft warning만 남으며 새 hard finding 없음.
 

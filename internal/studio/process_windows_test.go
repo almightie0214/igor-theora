@@ -46,6 +46,27 @@ func TestProcessJobBreakawayDenied(t *testing.T) {
 	}
 }
 
+func TestProcessRunsWithoutConsole(t *testing.T) {
+	if len(os.Args) > 1 && os.Args[len(os.Args)-1] == "no-console-child" {
+		if console, err := os.Open("CONIN$"); err == nil {
+			console.Close()
+			os.Exit(9)
+		}
+		os.Stdout.WriteString("stdout captured")
+		os.Stderr.WriteString("stderr captured")
+		os.Exit(0)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := processReceipt{Workspace: t.TempDir(), Status: ToolEffectUnknown}
+	executeProcess(t.Context(), processRequest{Executable: exe, Args: []string{"-test.run=^TestProcessRunsWithoutConsole$", "--", "no-console-child"}}, &r)
+	if !r.Exited || r.ExitCode != 0 || string(r.Stdout) != "stdout captured" || string(r.Stderr) != "stderr captured" || !r.DescendantsCleared {
+		t.Fatalf("child must have no console while preserving stdio and containment: %+v", r)
+	}
+}
+
 func TestProcessContainmentCanary(t *testing.T) {
 	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "containment-canary" {
 		return
