@@ -1,9 +1,7 @@
-import { validateRunLogBatch, validRunLogPosition } from './run-log-stream.js';
-import { userStage } from './task-graph-model.js';
+import { validateRunLogBatch, validPublicText, validRunLogPosition } from './run-log-stream.js';
 
 const targetKey = batch => JSON.stringify([batch.Run, batch.Dispatch, batch.Target, batch.TargetID]);
 const dispatchKey = batch => JSON.stringify([batch.Run, batch.Dispatch]);
-const validWorker = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && value.trim() === value && !/[\0\r\n]/.test(value);
 const identityError = () => Object.assign(Error('작업 로그 identity 불일치'), { code: 'run_log_identity_invalid' });
 
 export class RunOverview {
@@ -81,7 +79,7 @@ export class RunOverview {
   applyPage(page, notify = true) {
     const manifest = page?.Manifest;
     const worker = manifest?.Lane?.Agent;
-    if (!manifest?.ID || manifest.Goal !== this.owner.goal || manifest.Task !== this.owner.task || !validWorker(worker) || !Array.isArray(page.Batches)) throw identityError();
+    if (!manifest?.ID || manifest.Goal !== this.owner.goal || manifest.Task !== this.owner.task || !validPublicText(worker) || !Array.isArray(page.Batches)) throw identityError();
     const existing = this.runs.get(manifest.ID);
     if (existing && existing.worker !== worker) throw identityError();
     for (const batch of page.Batches) if (batch?.Run !== manifest.ID) throw identityError(); else validateRunLogBatch(batch);
@@ -117,10 +115,8 @@ export class RunOverview {
     if (dispatch) return dispatch;
     const source = this.runs.get(batch.Run);
     if (!source) throw identityError();
-    const nodeRun = source.manifest.NodeRun;
-    const run = this.owner.runs.find(item => item.Run === nodeRun), stage = userStage(run?.Stage);
-    dispatch = { key, Run: batch.Run, Dispatch: batch.Dispatch, worker: source.worker, executor: source.worker, stage: stage.key, stageLabel: stage.label,
-      round: run?.Round, order: ++this.order, sortSequence: 0n, items: [], calls: [], records: [] };
+    dispatch = { key, Run: batch.Run, Dispatch: batch.Dispatch, worker: source.worker,
+      order: ++this.order, sortSequence: 0n, items: [], calls: [], records: [] };
     this.byDispatch.set(key, dispatch);
     return dispatch;
   }
@@ -236,8 +232,9 @@ function activityFrom(target, kind) {
 function summarizeActivity(activity) {
   const statuses = activity.members.map(member => member.status || 'pending');
   activity.subjects = [...new Set(activity.members.map(member => member.subject).filter(Boolean))];
-  activity.status = statuses.includes('effect_unknown') ? 'effect_unknown'
-    : statuses.includes('failed') ? activity.members.length > 1 ? 'partial_failure' : 'failed'
-      : statuses.includes('pending') ? 'pending'
-        : statuses.every(status => status === 'completed') ? 'completed' : statuses.at(-1);
+  if (statuses.includes('effect_unknown')) activity.status = 'effect_unknown';
+  else if (statuses.includes('failed')) activity.status = activity.members.length > 1 ? 'partial_failure' : 'failed';
+  else if (statuses.includes('pending')) activity.status = 'pending';
+  else if (statuses.every(status => status === 'completed')) activity.status = 'completed';
+  else activity.status = statuses.at(-1);
 }

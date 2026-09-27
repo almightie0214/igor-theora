@@ -144,28 +144,28 @@ func publicMeaning(call ToolCall) publicToolMeaning {
 	subject := publicRelativePath(call.Path)
 	switch call.Tool {
 	case "workspace.read":
-		return publicToolMeaning{"investigation", "read", subject, "파일 읽기"}
+		return publicToolMeaning{category: "investigation", action: "read", subject: subject, summary: "파일 읽기"}
 	case "source.read":
-		return publicToolMeaning{"investigation", "read", "이전 Tool 출력", "출력 더 읽기"}
+		return publicToolMeaning{category: "investigation", action: "read", subject: "이전 Tool 출력", summary: "출력 더 읽기"}
 	case "context.search":
-		return publicToolMeaning{"investigation", "search", "프로젝트 근거", "관련 근거 찾기"}
+		return publicToolMeaning{category: "investigation", action: "search", subject: "프로젝트 근거", summary: "관련 근거 찾기"}
 	case "workspace.write":
-		return publicToolMeaning{"modification", "modify", subject, "파일 작성"}
+		return publicToolMeaning{category: "modification", action: "modify", subject: subject, summary: "파일 작성"}
 	case "workspace.patch":
 		if len(call.Files) == 1 {
 			subject = publicRelativePath(call.Files[0].Path)
 		} else {
 			subject = ""
 		}
-		return publicToolMeaning{"modification", "modify", subject, fmt.Sprintf("파일 %d개 수정", len(call.Files))}
+		return publicToolMeaning{category: "modification", action: "modify", subject: subject, summary: fmt.Sprintf("파일 %d개 수정", len(call.Files))}
 	case "process.run":
 		return publicProcessMeaning(call)
 	case "tool.request":
-		return publicToolMeaning{"other", "request", "", "도구 권한 요청"}
+		return publicToolMeaning{category: "other", action: "request", summary: "도구 권한 요청"}
 	case "context.update":
-		return publicToolMeaning{"other", "update", "", "작업 상태 갱신"}
+		return publicToolMeaning{category: "other", action: "update", summary: "작업 상태 갱신"}
 	default:
-		return publicToolMeaning{"other", "run", "", "도구 사용"}
+		return publicToolMeaning{category: "other", action: "run", summary: "도구 사용"}
 	}
 }
 
@@ -173,28 +173,28 @@ func publicProcessMeaning(call ToolCall) publicToolMeaning {
 	executable := strings.ToLower(filepath.Base(call.Executable))
 	executable = strings.TrimSuffix(executable, filepath.Ext(executable))
 	if executable == "rg" || executable == "grep" || executable == "git" && len(call.Args) > 0 && call.Args[0] == "grep" {
-		return publicToolMeaning{"investigation", "search", "작업공간", "관련 코드 찾기"}
+		return publicToolMeaning{category: "investigation", action: "search", subject: "작업공간", summary: "관련 코드 찾기"}
 	}
 	if executable == "go" && len(call.Args) > 0 && call.Args[0] == "test" {
-		return publicToolMeaning{"check", "check", publicGoTestTarget(call.Args[1:]), "검사 실행"}
+		return publicToolMeaning{category: "check", action: "check", subject: publicGoTestTarget(call.Args[1:]), summary: "검사 실행"}
 	}
 	if executable == "node" {
 		for _, arg := range call.Args {
 			path := publicRelativePath(arg)
 			base := strings.ToLower(filepath.Base(path))
 			if path != "" && strings.HasPrefix(base, "test") && (strings.HasSuffix(base, ".js") || strings.HasSuffix(base, ".mjs") || strings.HasSuffix(base, ".cjs")) {
-				return publicToolMeaning{"check", "check", path, "검사 실행"}
+				return publicToolMeaning{category: "check", action: "check", subject: path, summary: "검사 실행"}
 			}
 		}
 	}
 	if executable == "npm" || executable == "pnpm" || executable == "yarn" || executable == "bun" {
 		for _, arg := range call.Args {
 			if arg == "test" || arg == "check" || arg == "lint" {
-				return publicToolMeaning{"check", "check", arg, "검사 실행"}
+				return publicToolMeaning{category: "check", action: "check", subject: arg, summary: "검사 실행"}
 			}
 		}
 	}
-	return publicToolMeaning{"other", "run", "", "명령 실행"}
+	return publicToolMeaning{category: "other", action: "run", summary: "명령 실행"}
 }
 
 func publicRelativePath(value string) string {

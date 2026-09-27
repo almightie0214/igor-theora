@@ -22,8 +22,8 @@ export async function testLogPresentationBrowser(evaluate, command, scratch) {
       {id:'call-2',summary:'관련 코드 찾기',subject:'작업공간',status:'pending',query:'PRIVATE_QUERY',argv:'PRIVATE_ARGV'}
     ]};
     const tool=presentation.createPublicTool(call,{speaker:'worker/haru',record:'activity'});root.append(tool);tool.open=true;
-    const original=tool,focus=tool.querySelector('summary');focus.focus();call.status='partial_failure';call.members[1].status='failed';presentation.updatePublicTool(tool,call);
-    return {plain,final,broken:{strong:!!broken.querySelector('strong'),text:broken.textContent},tool:tool.textContent,stable:tool===original&&tool.open&&document.activeElement===focus,all:root.textContent};
+    const original=tool,focus=tool.querySelector('summary'),firstCall=tool.querySelector('.log-call-detail');focus.focus();call.status='partial_failure';call.members[1].status='failed';presentation.updatePublicTool(tool,call);
+    return {plain,final,broken:{strong:!!broken.querySelector('strong'),text:broken.textContent},tool:tool.textContent,stable:tool===original&&tool.open&&document.activeElement===focus&&firstCall===tool.querySelector('.log-call-detail'),all:root.textContent};
   })()`);
   assert.deepEqual(result.plain, { text: '**streaming** <script>unsafe</script>', strong: false, script: false });
   assert.equal(result.final.strong, 'streaming');

@@ -99,12 +99,9 @@ function header(context, source, preview, status = '', expandable = true) {
   head.title = source + ' · ' + preview;
   return head;
 }
-function markRecord(row, context, speaker, role, key) {
+function markRecord(row, context, role, key) {
   row.dataset.logRecord = `${context.record || 'log'}:${key}`;
-  row.dataset.speaker = speaker;
   row.dataset.role = role;
-  row.dataset.stageLabel = context.stageLabel || '';
-  row.dataset.round = context.round ?? '';
   return row;
 }
 function messageRow(body, context, status = '', role = 'assistant', key = 'message') {
@@ -112,7 +109,7 @@ function messageRow(body, context, status = '', role = 'assistant', key = 'messa
   const rendered = logText(body);
   const speaker = speakerLabel(context.speaker);
   row.append(header(context, speaker, roleLabel(role), status, false), rendered);
-  return markRecord(row, context, speaker, role, key);
+  return markRecord(row, context, role, key);
 }
 function toolRow(call, result, context, key = 'tool') {
   const [label] = tools[call.name] || [call.name || '도구'];
@@ -124,11 +121,11 @@ function toolRow(call, result, context, key = 'tool') {
   body.append(node('p', result ? statuses[result.status] || '상태 확인 필요' : '도구 호출 요청됨 · 결과 대기'));
   row.classList.toggle('log-error', Boolean(result && result.status !== 'succeeded'));
   row.append(body);
-  return markRecord(row, context, actor, 'tool', key);
+  return markRecord(row, context, 'tool', key);
 }
 
 function publicContext(row, context, role, key) {
-  return markRecord(row, context, speakerLabel(context.speaker), role, key);
+  return markRecord(row, context, role, key);
 }
 
 export function createPublicItem(item, context = {}) {
@@ -156,12 +153,13 @@ export function createPublicTool(call, context = {}) {
   const row = node('details', undefined, 'log-entry log-tool');
   row.append(header(context, '', '', '실행 중'));
   row.append(node('div', undefined, 'log-tool-output'));
+  row.publicCallRows = new Map();
   publicContext(row, context, 'tool', call.id); updatePublicTool(row, call); return row;
 }
 
 export function updatePublicTool(row, call) {
   const members = call.members || [call];
-  const signature = JSON.stringify([call.status, members.map(member => [String(member.sequence || ''), member.summary, member.subject, member.status])]);
+  const signature = JSON.stringify([call.status, members.map(member => [String(member.latestSequence ?? member.sequence ?? ''), member.summary, member.subject, member.status])]);
   if (row.dataset.publicSignature === signature) return false;
   const status = call.status || 'pending';
   const source = call.kind === 'investigation' ? `코드 조사 ${members.length}건` : members[0]?.summary || toolSummary(call);
@@ -169,14 +167,21 @@ export function updatePublicTool(row, call) {
   row.querySelector('.log-source').textContent = source;
   row.querySelector('.log-preview').textContent = subjects.join(' · ');
   row.querySelector('.log-tool-status').textContent = statuses[status] || '상태 확인 필요';
-  const body = row.querySelector('.log-tool-output'); body.replaceChildren();
+  const body = row.querySelector('.log-tool-output'), active = new Set();
   for (const member of members) {
-    const detail = node('div', undefined, 'log-call-detail');
-    detail.append(node('span', member.summary || toolSummary(member), 'log-call-summary'));
-    if (member.subject) detail.append(node('span', member.subject, 'log-call-subject'));
-    detail.append(node('span', statuses[member.status || 'pending'] || '상태 확인 필요', 'log-call-status'));
-    body.append(detail);
+    active.add(member.id);
+    let parts = row.publicCallRows.get(member.id);
+    if (!parts) {
+      const detail = node('div', undefined, 'log-call-detail'); detail.dataset.callId = member.id;
+      parts = { detail, summary: node('span', undefined, 'log-call-summary'), subject: node('span', undefined, 'log-call-subject'), status: node('span', undefined, 'log-call-status') };
+      detail.append(parts.summary, parts.subject, parts.status); row.publicCallRows.set(member.id, parts); body.append(detail);
+    }
+    parts.summary.textContent = member.summary || toolSummary(member);
+    parts.subject.textContent = member.subject || '';
+    parts.subject.hidden = !member.subject;
+    parts.status.textContent = statuses[member.status || 'pending'] || '상태 확인 필요';
   }
+  for (const [id, parts] of row.publicCallRows) if (!active.has(id)) { parts.detail.remove(); row.publicCallRows.delete(id); }
   row.dataset.status = status;
   row.classList.toggle('log-error', ['partial_failure', 'failed', 'effect_unknown'].includes(status));
   row.dataset.publicSignature = signature; return true;
@@ -185,7 +190,7 @@ export function updatePublicTool(row, call) {
 export function createPublicRecord(record, context = {}) {
   const row = node('div', undefined, 'log-notice');
   row.append(header(context, 'Studio', '', '', false));
-  markRecord(row, context, 'Studio', 'system', record.id); updatePublicRecord(row, record); return row;
+  markRecord(row, context, 'system', record.id); updatePublicRecord(row, record); return row;
 }
 
 export function updatePublicRecord(row, record) {
@@ -199,5 +204,5 @@ export function notice(panel, value, error = false, context = {}) {
   const row = node('div', undefined, error ? 'log-notice log-error' : 'log-notice');
   const speaker = context.speaker || 'Studio';
   const key = context.key || `notice-${panel.querySelectorAll('[data-log-record]').length}`;
-  row.append(header(context, speaker, value, '', false)); panel.append(markRecord(row, context, speaker, 'system', key));
+  row.append(header(context, speaker, value, '', false)); panel.append(markRecord(row, context, 'system', key));
 }
