@@ -78,21 +78,24 @@ func (p *CodexSSEParser) feed(chunk []byte) error {
 			if err != nil {
 				return p.failureAt(phase, data, err)
 			}
-			if !p.publicFailed {
-				observations, err := p.public.project(frame, p.decoder.out.Events[before:])
-				if err != nil {
-					p.publicFailed = true
-				} else if len(observations) != 0 && p.sink != nil {
-					if err := p.sink(observations); err != nil {
-						p.publicFailed = true
-					}
-				}
-			}
+			p.publishFrame(frame, p.decoder.out.Events[before:])
 			p.frameCount++
 		}
 		p.pending = p.pending[end+n:]
 	}
 }
+
+func (p *CodexSSEParser) publishFrame(frame codexEvent, events []InvocationEvent) {
+	if p.publicFailed {
+		return
+	}
+	observations, err := p.public.project(frame, events)
+	if err == nil && len(observations) != 0 && p.sink != nil {
+		err = p.sink(observations)
+	}
+	p.publicFailed = err != nil
+}
+
 func codexFrameEnd(b []byte) (int, int) {
 	a, c := bytes.Index(b, []byte("\n\n")), bytes.Index(b, []byte("\r\n\r\n"))
 	if c >= 0 && (a < 0 || c < a) {

@@ -172,29 +172,61 @@ func publicMeaning(call ToolCall) publicToolMeaning {
 func publicProcessMeaning(call ToolCall) publicToolMeaning {
 	executable := strings.ToLower(filepath.Base(call.Executable))
 	executable = strings.TrimSuffix(executable, filepath.Ext(executable))
-	if executable == "rg" || executable == "grep" || executable == "git" && len(call.Args) > 0 && call.Args[0] == "grep" {
+	switch executable {
+	case "rg", "grep":
 		return publicToolMeaning{category: "investigation", action: "search", subject: "작업공간", summary: "관련 코드 찾기"}
-	}
-	if executable == "go" && len(call.Args) > 0 && call.Args[0] == "test" {
-		return publicToolMeaning{category: "check", action: "check", subject: publicGoTestTarget(call.Args[1:]), summary: "검사 실행"}
-	}
-	if executable == "node" {
-		for _, arg := range call.Args {
-			path := publicRelativePath(arg)
-			base := strings.ToLower(filepath.Base(path))
-			if path != "" && strings.HasPrefix(base, "test") && (strings.HasSuffix(base, ".js") || strings.HasSuffix(base, ".mjs") || strings.HasSuffix(base, ".cjs")) {
-				return publicToolMeaning{category: "check", action: "check", subject: path, summary: "검사 실행"}
-			}
+	case "git":
+		if len(call.Args) > 0 && call.Args[0] == "grep" {
+			return publicToolMeaning{category: "investigation", action: "search", subject: "작업공간", summary: "관련 코드 찾기"}
 		}
-	}
-	if executable == "npm" || executable == "pnpm" || executable == "yarn" || executable == "bun" {
-		for _, arg := range call.Args {
-			if arg == "test" || arg == "check" || arg == "lint" {
-				return publicToolMeaning{category: "check", action: "check", subject: arg, summary: "검사 실행"}
-			}
+	case "go":
+		if len(call.Args) > 0 && call.Args[0] == "test" {
+			return publicCheckMeaning(publicGoTestTarget(call.Args[1:]))
+		}
+	case "node":
+		if target := publicNodeTestTarget(call.Args); target != "" {
+			return publicCheckMeaning(target)
+		}
+	case "npm", "pnpm", "yarn", "bun":
+		if target := publicPackageCheck(call.Args); target != "" {
+			return publicCheckMeaning(target)
 		}
 	}
 	return publicToolMeaning{category: "other", action: "run", summary: "명령 실행"}
+}
+
+func publicCheckMeaning(subject string) publicToolMeaning {
+	return publicToolMeaning{category: "check", action: "check", subject: subject, summary: "검사 실행"}
+}
+
+func publicNodeTestTarget(args []string) string {
+	for _, arg := range args {
+		path := publicRelativePath(arg)
+		base := strings.ToLower(filepath.Base(path))
+		if path != "" && strings.HasPrefix(base, "test") && publicScriptExtension(base) {
+			return path
+		}
+	}
+	return ""
+}
+
+func publicScriptExtension(name string) bool {
+	switch filepath.Ext(name) {
+	case ".js", ".mjs", ".cjs":
+		return true
+	default:
+		return false
+	}
+}
+
+func publicPackageCheck(args []string) string {
+	for _, arg := range args {
+		switch arg {
+		case "test", "check", "lint":
+			return arg
+		}
+	}
+	return ""
 }
 
 func publicRelativePath(value string) string {

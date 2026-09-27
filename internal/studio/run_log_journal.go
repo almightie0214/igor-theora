@@ -165,19 +165,26 @@ func validRunLogObservation(observation RunLogPublicObservation) bool {
 	if !validKey(observation.Constituent) || !validKey(observation.Invocation) || !validRunLogTarget(observation.Target) || !validKey(observation.TargetID) || !validKey(observation.Kind) || !utf8.ValidString(observation.Text) {
 		return false
 	}
-	if (observation.Name != "" && !validKey(observation.Name)) || (observation.Status != "" && !validKey(observation.Status)) ||
-		(observation.Category != "" && !validKey(observation.Category)) || (observation.Action != "" && !validKey(observation.Action)) ||
-		(observation.Subject != "" && !validKey(observation.Subject)) || (observation.Summary != "" && !validKey(observation.Summary)) {
+	for _, value := range []string{observation.Name, observation.Status, observation.Category, observation.Action, observation.Subject, observation.Summary} {
+		if value != "" && !validKey(value) {
+			return false
+		}
+	}
+	return validRunLogMeaning(observation)
+}
+
+func validRunLogMeaning(observation RunLogPublicObservation) bool {
+	meaning := observation.Category != "" || observation.Action != "" || observation.Subject != "" || observation.Summary != ""
+	if observation.Target != "call" || observation.Kind != "call" {
+		return !meaning
+	}
+	if observation.Name == "" || observation.Status != "" {
 		return false
 	}
-	meaning := observation.Category != "" || observation.Action != "" || observation.Subject != "" || observation.Summary != ""
-	if observation.Target == "call" && observation.Kind == "call" {
-		if !meaning {
-			return observation.Name != "" && observation.Status == ""
-		}
-		return observation.Name != "" && observation.Status == "" && observation.Category != "" && observation.Action != "" && observation.Summary != ""
+	if !meaning {
+		return true
 	}
-	return !meaning
+	return observation.Category != "" && observation.Action != "" && observation.Summary != ""
 }
 
 func (s *Store) appendRunLogBatch(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, observations []RunLogPublicObservation) (RunLogBatch, error) {
