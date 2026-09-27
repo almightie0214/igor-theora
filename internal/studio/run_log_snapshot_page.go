@@ -153,8 +153,8 @@ func (s *RunLogSnapshot) snapshotJournalPage(ctx context.Context, tx *sql.Tx, bu
 	for _, run := range selectedRuns {
 		args = append(args, run)
 	}
-	query := `SELECT o.sequence,e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
- FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
+	query := `SELECT o.sequence,COALESCE(t.recorded_at,''),e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
+	 FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence LEFT JOIN studio_run_log_times t ON t.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
  WHERE r.project=? AND o.sequence>? AND o.sequence<=? AND e.run_id IN (` + placeholders + `) ORDER BY o.sequence`
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *RunLogSnapshot) snapshotJournalPage(ctx context.Context, tx *sql.Tx, bu
 		previous := out.Next.Sequence
 		batch := RunLogBatch{}
 		var stored storedRunLogBatch
-		if err := rows.Scan(&batch.Sequence, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
+		if err := rows.Scan(&batch.Sequence, &batch.RecordedAt, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
 			return err
 		}
 		if err := decodeRunLogBatch(&batch, stored); err != nil {

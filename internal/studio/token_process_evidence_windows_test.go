@@ -56,3 +56,26 @@ func TestTokenObservationReadsRejectedProcessProcessingReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTokenObservationSkipsContextUpdateReceipt(t *testing.T) {
+	_, s, c := oauthDispatchFixture(t)
+	tool := InvocationToolCall{ID: "workspace-read", Invocation: "context-invocation", Name: "workspace.read"}
+	receipt, _ := json.Marshal(ToolResult{Run: c.Run, Invocation: tool.Invocation, Call: tool.ID, Status: ToolSucceeded})
+	if _, err := s.db.Exec(`INSERT INTO studio_tool_calls(run_id,call_id,request_digest,receipt) VALUES(?,?,?,?)`, c.Run, tool.ID, make([]byte, 32), receipt); err != nil {
+		t.Fatal(err)
+	}
+	dispatch := DispatchEvidence{
+		Reservation: ReservationResult{Binding: CallBinding{AgentRun: string(c.Run)}},
+		OAuth: &OAuthDispatchEvidence{Result: InvocationResult{Content: []InvocationContent{
+			{Call: &InvocationToolCall{ID: "context-update", Invocation: "context-invocation", Name: "context.update"}},
+			{Call: &tool},
+		}}},
+	}
+	var work tokenWorkEvidence
+	err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		return appendTokenToolEvidence(t.Context(), tx, dispatch, &work)
+	})
+	if err != nil || len(work.ToolResults) != 1 || work.ToolResults[0].Call != tool.ID {
+		t.Fatal("runtime context control required a generic Tool receipt", work.ToolResults, err)
+	}
+}

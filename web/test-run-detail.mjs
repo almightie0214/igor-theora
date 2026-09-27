@@ -17,7 +17,7 @@ const observation = (constituent, kind, text = '', status = '') => ({
   constituent, invocation: 'invocation', sequence: 1, target: 'item', target_id: 'message', kind, ...(text ? { text } : {}), ...(status ? { status } : {}),
 });
 const batch = (sequence, observations, target = 'item', targetID = 'message') => ({
-  Sequence: String(sequence), Run: 'agent-1', Dispatch: 'dispatch-1', Target: target, TargetID: targetID,
+  Sequence: String(sequence), RecordedAt: `2026-09-27T08:05:${String(sequence).padStart(2, '0')}Z`, Run: 'agent-1', Dispatch: 'dispatch-1', Target: target, TargetID: targetID,
   Constituents: observations.map(item => item.constituent), Observations: observations.map(item => ({ ...item, target, target_id: targetID })),
 });
 const page = Batches => ({
@@ -63,6 +63,7 @@ assert.equal(model.overview.dispatches.length, 1);
 const item = model.overview.dispatches[0].items[0];
 assert.equal(item.text, 'hello world!', 'duplicate fragment identity is idempotent even when mutated');
 assert.equal(item.complete, true);
+assert.equal(item.time, '2026-09-27T08:05:01Z', 'the first durable target event supplies its displayed time');
 assert.equal(model.overview.cursor, `4.${'a'.repeat(43)}`, 'sealed decimal cursor is retained exactly');
 model.overview.applyBatch(batch(2, [observation('late-old', 'text_append', ' stale')]));
 assert.equal(item.text, 'hello world!', 'older target update cannot replace live state');

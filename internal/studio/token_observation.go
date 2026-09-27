@@ -128,7 +128,7 @@ func tokenWorkContext(ctx context.Context, tx *sql.Tx, a AdmissionSnapshot, samp
 
 func appendTokenToolEvidence(ctx context.Context, tx *sql.Tx, dispatch DispatchEvidence, work *tokenWorkEvidence) error {
 	for _, item := range dispatch.OAuth.Result.Content {
-		if item.Call == nil {
+		if item.Call == nil || item.Call.Name == "context.update" {
 			continue
 		}
 		run := AgentRunID(dispatch.Reservation.Binding.AgentRun)

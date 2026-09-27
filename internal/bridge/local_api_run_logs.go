@@ -52,6 +52,7 @@ type localLogsResult struct {
 // and live delivery. Internal ordering remains int64; the wire never rounds it.
 type localRunLogBatch struct {
 	Sequence     string
+	RecordedAt   string
 	Run          studio.AgentRunID
 	Dispatch     string
 	Target       string
@@ -77,7 +78,7 @@ type localRunLogReplayPage struct {
 
 func publicRunLogBatch(batch studio.RunLogBatch) localRunLogBatch {
 	return localRunLogBatch{
-		Sequence: formatRunLogPosition(batch.Sequence), Run: batch.Run, Dispatch: batch.Dispatch,
+		Sequence: formatRunLogPosition(batch.Sequence), RecordedAt: batch.RecordedAt, Run: batch.Run, Dispatch: batch.Dispatch,
 		Target: batch.Target, TargetID: batch.TargetID, Constituents: batch.Constituents, Observations: batch.Observations,
 	}
 }

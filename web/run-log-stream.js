@@ -197,8 +197,8 @@ function validateEvent(event, current) {
 
 function validBatch(batch) {
   if (!plainObject(batch)) return false;
-  exactKeys(batch, ['Constituents', 'Dispatch', 'Observations', 'Run', 'Sequence', 'Target', 'TargetID']);
-  if (!validRunLogPosition(batch.Sequence) || !text(batch.Run) || !text(batch.Dispatch) || !['dispatch', 'item', 'call', 'record'].includes(batch.Target) || !text(batch.TargetID)) return false;
+  exactKeys(batch, ['Constituents', 'Dispatch', 'Observations', 'RecordedAt', 'Run', 'Sequence', 'Target', 'TargetID']);
+  if (!validRunLogPosition(batch.Sequence) || typeof batch.RecordedAt !== 'string' || !text(batch.Run) || !text(batch.Dispatch) || !['dispatch', 'item', 'call', 'record'].includes(batch.Target) || !text(batch.TargetID)) return false;
   if (!Array.isArray(batch.Constituents) || !batch.Constituents.every(text) || !Array.isArray(batch.Observations) || batch.Constituents.length !== batch.Observations.length || !batch.Observations.length) return false;
   return batch.Observations.every((observation, index) => validObservation(observation, batch, batch.Constituents[index]));
 }
