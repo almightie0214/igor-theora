@@ -107,7 +107,7 @@ func loadTaskCompletionRestartLineage(ctx context.Context, tx *sql.Tx, q *Execut
 	if err != nil {
 		return err
 	}
-	var receipt TaskCompletionRestartReceipt
+	var receipt TaskCompletionRecoveryReceipt
 	if err = json.Unmarshal(raw, &receipt); err != nil {
 		return err
 	}

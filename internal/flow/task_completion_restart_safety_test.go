@@ -8,21 +8,21 @@ import (
 )
 
 func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
-	for name, change := range map[string]func(*RestartTaskCompletionCommand){
-		"graph":  func(c *RestartTaskCompletionCommand) { c.ExpectedRevision.Revision++ },
-		"intent": func(c *RestartTaskCompletionCommand) { c.IntentDigest[0]++ },
-		"path":   func(c *RestartTaskCompletionCommand) { c.PathReference += "stale" },
-		"scope":  func(c *RestartTaskCompletionCommand) { c.ScopeRevision++ },
-		"hold":   func(c *RestartTaskCompletionCommand) { c.HoldGeneration++ },
-		"source": func(c *RestartTaskCompletionCommand) { c.ResultDigest[0]++ },
-		"owner":  func(c *RestartTaskCompletionCommand) { c.OwnerEvidence = nil },
-		"runs":   func(c *RestartTaskCompletionCommand) { c.OwnerEvidence.SourceRuns = []string{"foreign-run"} },
+	for name, change := range map[string]func(*TaskCompletionRecoveryCommand){
+		"graph":  func(c *TaskCompletionRecoveryCommand) { c.ExpectedRevision.Revision++ },
+		"intent": func(c *TaskCompletionRecoveryCommand) { c.IntentDigest[0]++ },
+		"path":   func(c *TaskCompletionRecoveryCommand) { c.PathReference += "stale" },
+		"scope":  func(c *TaskCompletionRecoveryCommand) { c.ScopeRevision++ },
+		"hold":   func(c *TaskCompletionRecoveryCommand) { c.HoldGeneration++ },
+		"source": func(c *TaskCompletionRecoveryCommand) { c.ResultDigest[0]++ },
+		"owner":  func(c *TaskCompletionRecoveryCommand) { c.OwnerEvidence = nil },
+		"runs":   func(c *TaskCompletionRecoveryCommand) { c.OwnerEvidence.SourceRuns = []string{"foreign-run"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, c, _ := taskCompletionRestartFixture(t)
 			before := developmentCounts(t, r)
 			change(&c)
-			if _, err := r.RestartTaskCompletion(t.Context(), c); err == nil {
+			if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
 				t.Fatal("invalid recovery admitted")
 			}
 			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
@@ -32,33 +32,33 @@ func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
 	}
 	r, c, _ := taskCompletionRestartFixture(t)
 	raw, _ := json.Marshal(c)
-	var wire RestartTaskCompletionCommand
+	var wire TaskCompletionRecoveryCommand
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.RestartTaskCompletion(t.Context(), wire); !errors.Is(err, ErrExecutionResumeBlocked) {
+	if _, err := r.RecoverTaskCompletion(t.Context(), wire); !errors.Is(err, ErrExecutionResumeBlocked) {
 		t.Fatal("wire input acquired owner authority", err)
 	}
 }
 
 func TestTaskCompletionRestartReplayAndCompetingDecision(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t)
-	first, err := r.RestartTaskCompletion(t.Context(), c)
+	first, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
 	other := c
 	other.CommandID += "-competing"
-	if _, err = r.RestartTaskCompletion(t.Context(), other); !errors.Is(err, ErrRevisionConflict) {
+	if _, err = r.RecoverTaskCompletion(t.Context(), other); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatal(err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	lookup, found, err := r.LookupTaskCompletionRestart(t.Context(), c)
+	lookup, found, err := r.LookupTaskCompletionRecovery(t.Context(), c)
 	if err != nil || !found || !reflect.DeepEqual(first, lookup) {
 		t.Fatal("replay lookup required live owner observation", lookup, found, err)
 	}
-	replay, err := r.RestartTaskCompletion(t.Context(), c)
+	replay, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil || !reflect.DeepEqual(first, replay) || !reflect.DeepEqual(before, developmentCounts(t, r)) {
 		t.Fatal("lost-response replay changed attempt", replay, err)
 	}
@@ -89,7 +89,7 @@ func TestTaskCompletionRestartRejectsHeldOrUsedClosure(t *testing.T) {
 				}
 			}
 			before := developmentCounts(t, r)
-			if _, err := r.RestartTaskCompletion(t.Context(), c); err == nil {
+			if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
 				t.Fatal("unsafe closure retired")
 			}
 			if !reflect.DeepEqual(before, developmentCounts(t, r)) {
@@ -104,7 +104,7 @@ func TestTaskCompletionRestartKeepsExhaustedRetryAllowance(t *testing.T) {
 	if _, err := r.store.db.Exec(`UPDATE flow_nodes SET retry_count=2 WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, c.Project, c.ExpectedRevision.ID, c.ExpectedRevision.Revision, c.SourceNode); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.RestartTaskCompletion(t.Context(), c)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,13 +114,13 @@ func TestTaskCompletionRestartKeepsExhaustedRetryAllowance(t *testing.T) {
 	}
 }
 
-func TestTaskCompletionRestartReceiptFailureRollsBackRevision(t *testing.T) {
+func TestTaskCompletionRecoveryReceiptFailureRollsBackRevision(t *testing.T) {
 	r, c, _ := taskCompletionRestartFixture(t)
 	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_fresh_receipt BEFORE INSERT ON flow_receipts WHEN NEW.command_id='fresh-recovery' BEGIN SELECT RAISE(ABORT,'receipt fault'); END`); err != nil {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
-	if _, err := r.RestartTaskCompletion(t.Context(), c); err == nil {
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); err == nil {
 		t.Fatal("receipt fault accepted")
 	}
 	if !reflect.DeepEqual(before, developmentCounts(t, r)) {

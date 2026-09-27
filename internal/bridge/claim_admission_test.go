@@ -29,6 +29,23 @@ func TestStudioClaimRequestPreservesConsumedFlowMaterial(t *testing.T) {
 	assertDetachedClaim(t, converted, request, material)
 }
 
+func TestStudioClaimRequestPreservesFreshRecoveryProvenance(t *testing.T) {
+	request, material := claimConversionFixture()
+	request.ContinuationRun, request.ReplacedRuns, request.Checkpoint = "", nil, nil
+	request.FreshRecovery = &flow.WorkRecoveryBinding{Project: "project", Goal: "goal", Task: "task", SourceNode: "old-node", SourceRun: "old-run", SourceRuns: []string{"old-run"}, DecisionID: "decision"}
+	converted, err := studioClaimRequest(request, material)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if converted.FreshRecovery == nil || !reflect.DeepEqual(*converted.FreshRecovery, studio.WorkRecoveryBinding(*request.FreshRecovery)) {
+		t.Fatal("fresh accounting provenance was not preserved", converted.FreshRecovery)
+	}
+	request.FreshRecovery.SourceRuns[0] = "changed"
+	if converted.FreshRecovery.SourceRuns[0] != "old-run" {
+		t.Fatal("recovery request aliases Flow owner evidence")
+	}
+}
+
 func assertClaimIdentity(t *testing.T, converted studio.NodeRunRequest, request flow.ExecutionRequest) {
 	t.Helper()
 	if converted.Project != string(request.Project) || converted.Goal != string(request.Goal) || converted.Task != string(request.Task) || converted.Node != string(request.Node) || converted.RunID != request.RunID || converted.ClaimToken != request.ClaimToken {

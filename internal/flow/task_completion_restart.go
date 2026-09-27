@@ -17,14 +17,23 @@ type WorkRecoveryBinding struct {
 	SourceRuns            []string
 }
 
-// TaskCompletionFreshEvidence is trusted owner composition, never API input.
+// TaskCompletionOwnerEvidence is trusted owner composition, never API input.
 // Studio has verified accounting and Crew has verified current authority.
-type TaskCompletionFreshEvidence struct {
-	FreshEligible bool
-	SourceRuns    []string
+type TaskCompletionOwnerEvidence struct {
+	FreshEligible     bool
+	ContinuationReady bool
+	SourceRuns        []string
 }
 
-type RestartTaskCompletionCommand struct {
+// TaskCompletionRecoveryItem composes owner facts for durable Maestro delivery.
+// A missing command is a named observation wait, never permission to execute.
+type TaskCompletionRecoveryItem struct {
+	Observation                  TaskCompletionObservation
+	Command                      *TaskCompletionRecoveryCommand `json:",omitempty"`
+	Owner, Reason, WakeCondition string
+}
+
+type TaskCompletionRecoveryCommand struct {
 	Project                       ProjectKey
 	Goal                          GoalID
 	Task                          TaskID
@@ -35,19 +44,21 @@ type RestartTaskCompletionCommand struct {
 	SourceNode                    NodeID
 	SourceRun                     string
 	ResultDigest                  [32]byte
-	OwnerEvidence                 *TaskCompletionFreshEvidence `json:"-"`
+	OwnerEvidence                 *TaskCompletionOwnerEvidence `json:"-"`
 }
 
-type TaskCompletionRestartReceipt struct {
+type TaskCompletionRecoveryReceipt struct {
 	Kind, Reference string
+	Continued       bool
+	SourceRun       string
 	Revision        GraphRevision
 	Implement       NodeID
 	Recovery        WorkRecoveryBinding
 }
 
-// LookupTaskCompletionRestart resolves a lost response before reopening mutable
+// LookupTaskCompletionRecovery resolves a lost response before reopening mutable
 // owner observations. A stored receipt grants no new dispatch authority.
-func (r Root) LookupTaskCompletionRestart(ctx context.Context, c RestartTaskCompletionCommand) (out TaskCompletionRestartReceipt, found bool, err error) {
+func (r Root) LookupTaskCompletionRecovery(ctx context.Context, c TaskCompletionRecoveryCommand) (out TaskCompletionRecoveryReceipt, found bool, err error) {
 	if r.store == nil {
 		return out, false, ErrRuntimeUnavailable
 	}
@@ -56,14 +67,14 @@ func (r Root) LookupTaskCompletionRestart(ctx context.Context, c RestartTaskComp
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
 		var lookupErr error
-		found, lookupErr = loadCommandReceipt(ctx, tx, c.Project, c.CommandID, commandDigest("task_completion_restart", c), &out)
+		found, lookupErr = loadCommandReceipt(ctx, tx, c.Project, c.CommandID, commandDigest("task_completion_recovery", c), &out)
 		return lookupErr
 	})
 	return
 }
 
-func (r Root) RestartTaskCompletion(ctx context.Context, c RestartTaskCompletionCommand) (TaskCompletionRestartReceipt, error) {
-	var out TaskCompletionRestartReceipt
+func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecoveryCommand) (TaskCompletionRecoveryReceipt, error) {
+	var out TaskCompletionRecoveryReceipt
 	if r.store == nil {
 		return out, ErrRuntimeUnavailable
 	}
@@ -72,7 +83,7 @@ func (r Root) RestartTaskCompletion(ctx context.Context, c RestartTaskCompletion
 	}
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
-	digest := commandDigest("task_completion_restart", c)
+	digest := commandDigest("task_completion_recovery", c)
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := loadCommandReceipt(ctx, tx, c.Project, c.CommandID, digest, &out)
 		if err != nil || found {
@@ -91,29 +102,43 @@ func (r Root) RestartTaskCompletion(ctx context.Context, c RestartTaskCompletion
 		if err != nil {
 			return err
 		}
-		next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, snapshot, digest)
+		out, err = applyTaskCompletionRecovery(ctx, tx, c, q, b, g, snapshot, recovery, digest, r.store.runtime.policy.Capacity)
 		if err != nil {
-			return err
-		}
-		if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
-			return err
-		}
-		out = TaskCompletionRestartReceipt{Kind: "task_completion_restart", Reference: c.PathReference, Revision: lineageTask(next, c.Task).Graph.Revision, Implement: plan.AddNodes[0].ID, Recovery: recovery}
-		if err = persistTaskCompletionRestart(ctx, tx, q, out); err != nil {
-			return err
-		}
-		if err = settleProjections(ctx, tx, q, r.store.runtime.policy.Capacity); err != nil {
 			return err
 		}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.PathReference, c.SourceRun, digest, out)
 	})
 	if err != nil {
-		return TaskCompletionRestartReceipt{}, err
+		return TaskCompletionRecoveryReceipt{}, err
 	}
 	return out, nil
 }
 
-func persistTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, receipt TaskCompletionRestartReceipt) error {
+func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, recovery WorkRecoveryBinding, digest [32]byte, capacity int) (TaskCompletionRecoveryReceipt, error) {
+	if c.OwnerEvidence.ContinuationReady {
+		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
+		if err == nil {
+			return continueTaskCompletion(ctx, tx, c, q, b, g, capacity)
+		}
+		if !errors.Is(err, ErrResumeDenied) || !c.OwnerEvidence.FreshEligible {
+			return TaskCompletionRecoveryReceipt{}, err
+		}
+	}
+	next, plan, err := buildTaskCompletionRestart(ctx, tx, q, b, g, snapshot, digest)
+	if err != nil {
+		return TaskCompletionRecoveryReceipt{}, err
+	}
+	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
+		return TaskCompletionRecoveryReceipt{}, err
+	}
+	out := TaskCompletionRecoveryReceipt{Kind: "task_completion_restart", Reference: c.PathReference, SourceRun: c.SourceRun, Revision: lineageTask(next, c.Task).Graph.Revision, Implement: plan.AddNodes[0].ID, Recovery: recovery}
+	if err = persistTaskCompletionRestart(ctx, tx, q, out); err != nil {
+		return out, err
+	}
+	return out, settleProjections(ctx, tx, q, capacity)
+}
+
+func persistTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, receipt TaskCompletionRecoveryReceipt) error {
 	// Operational recovery is new work, not a replenishment of retry authority.
 	_, err := tx.ExecContext(ctx, `UPDATE flow_nodes SET retry_count=(SELECT retry_count FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?) WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node, q.Project, receipt.Revision.ID, receipt.Revision.Revision, receipt.Implement)
 	if err != nil {

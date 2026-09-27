@@ -9,7 +9,7 @@ func TestTaskCompletionRestartPublicationReleasesDependency(t *testing.T) {
 		b.Tasks = append(b.Tasks, downstream)
 		b.Edges = []TaskEdge{{From: b.Tasks[0].ID, To: downstream.ID, Kind: RequiresSuccess}}
 	})
-	if _, err := r.RestartTaskCompletion(t.Context(), c); err != nil {
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
 	ready := completeFreshRestartReview(t, r, c)
@@ -28,7 +28,7 @@ func TestTaskCompletionRestartPublicationReleasesDependency(t *testing.T) {
 	}
 }
 
-func completeFreshRestartReview(t *testing.T, r Root, c RestartTaskCompletionCommand) ReadyIntegrationCommand {
+func completeFreshRestartReview(t *testing.T, r Root, c TaskCompletionRecoveryCommand) ReadyIntegrationCommand {
 	t.Helper()
 	var ready ReadyIntegrationCommand
 	for _, stage := range []DevelopmentStage{DevelopmentImplement, DevelopmentFinalize, DevelopmentPrepare, DevelopmentGate, DevelopmentReview} {

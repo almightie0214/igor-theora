@@ -2,9 +2,7 @@ package bridge
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
 
@@ -19,15 +17,12 @@ func (s *developmentSession) startExecution(ctx context.Context, caller flow.Exe
 	if receipt, found, err := s.rt.root.flow.LookupExecutionStart(ctx, caller, command); err != nil || found {
 		return receipt, err
 	}
-	configuration, err := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(command.Target.Project))
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return flow.ExecutionStartReceipt{}, err
-	}
+	configuration, crewErr := s.rt.root.crew.QueryCurrent(ctx, crew.ProjectKey(command.Target.Project))
 	ready, err := s.continuationStartReady(ctx, command, configuration)
 	if err != nil {
 		return flow.ExecutionStartReceipt{}, err
 	}
-	if err == nil {
+	if crewErr == nil {
 		command.CurrentCrew = &flow.CrewConfigurationStop{Revision: configuration.Revision, Digest: [32]byte(configuration.Digest)}
 	}
 	command.ContinuationReadyRuns = ready
@@ -50,7 +45,9 @@ func (s *developmentSession) continuationStartReady(ctx context.Context, command
 		ready[run] = false
 		material, agentRun, err := s.continuationStopMaterial(ctx, command.Target.Project, run)
 		if err != nil {
-			return nil, err
+			// An unavailable continuation is retained as a completion recovery
+			// obligation. It must not reject Start for unrelated selected Tasks.
+			continue
 		}
 		request := crew.ResolveRequest{Project: configuration.Project, Revision: configuration.Revision, ConfigDigest: configuration.Digest, Agent: material.Agent.ID, Tools: material.Tools}
 		snapshot, err := s.rt.root.crew.Resolve(ctx, request)
@@ -66,14 +63,11 @@ func (s *developmentSession) continuationStartReady(ctx context.Context, command
 			return nil, err
 		}
 		if err = s.rt.agents.store.ValidateWorkContinuationCrew(ctx, string(command.Target.Project), agentRun, captured); err != nil {
-			if errors.Is(err, studio.ErrConflict) {
-				continue
-			}
-			return nil, err
+			continue
 		}
 		previous, err := s.rt.agents.store.RunManifest(ctx, string(command.Target.Project), agentRun)
 		if err != nil {
-			return nil, err
+			continue
 		}
 		if _, err := s.rt.agents.continuationSupervisorBudget(ctx, previous, previous.Admission.Budget, configuration); err != nil {
 			continue
@@ -90,23 +84,20 @@ func (s *developmentSession) continuationStartStops(ctx context.Context, command
 		if err != nil {
 			return nil, err
 		}
-		current := make(map[string]bool)
-		for task, briefing := range query.Tasks {
+		for task := range query.Tasks {
 			if command.Target.Kind == flow.TargetTask && task != command.Target.Task {
 				continue
 			}
-			for _, run := range briefing.CurrentRuns {
-				current[run] = true
+			lineage, err := s.rt.root.flow.QueryTaskCompletionLineage(ctx, command.Target.Project, graph.Goal, task)
+			if err != nil {
+				return nil, err
 			}
-		}
-		for _, run := range query.Runs {
-			if !current[run.Run] || run.Result == nil {
-				continue
-			}
-			if run.Result.Reason == "cancelled" {
-				cancelled[run.Run] = true
-			} else if flow.RuntimeContinuationReason(run.Result.Reason) && run.Result.Class == "parked" && run.Result.EffectState == "settled" {
-				stopped[run.Run] = true
+			for _, run := range lineage.Runs {
+				if run.Reason == "cancelled" {
+					cancelled[run.Run] = true
+				} else if flow.RuntimeContinuationReason(run.Reason) && run.Class == "parked" && run.EffectState == "settled" {
+					stopped[run.Run] = true
+				}
 			}
 		}
 	}
@@ -132,15 +123,14 @@ func (s *developmentSession) accountSelectionStops(ctx context.Context, project 
 	stopped := make(map[string]bool)
 	for _, run := range cancelled {
 		manifest, err := s.rt.agents.store.NodeRunManifest(ctx, string(project), run)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
 		if err != nil {
-			return nil, err
+			stopped[run] = true
+			continue
 		}
 		observed, err := s.rt.agents.store.QueryExecutionRuns(ctx, string(project), []string{run}, 0, 1)
 		if err != nil {
-			return nil, err
+			stopped[run] = true
+			continue
 		}
 		for _, item := range observed.Runs {
 			if item.ID == manifest.ID && len(item.SelectionFailures) != 0 {

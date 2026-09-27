@@ -21,7 +21,8 @@ type WorkRecoveryBinding struct {
 }
 
 type WorkRecoveryEvidence struct {
-	Continuation       *RunManifest `json:",omitempty"`
+	Continuation       *RunManifest    `json:",omitempty"`
+	Budget             *BudgetSnapshot `json:",omitempty"`
 	FreshEligible      bool
 	AccountingObserved bool
 	Blocker            string `json:",omitempty"`
@@ -81,7 +82,8 @@ func (s *Store) QueryWorkRecovery(ctx context.Context, b WorkRecoveryBinding) (o
 		return out, err
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		seal, _, err := readWorkRecoveryAccount(ctx, tx, b)
+		seal, limits, err := readWorkRecoveryAccount(ctx, tx, b)
+		out.Budget = limits
 		out.AccountingObserved = seal.PreviousRun != ""
 		return err
 	})

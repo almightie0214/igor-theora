@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c RestartTaskCompletionCommand, b GoalBundle, g ExecutionGraph) (WorkRecoveryBinding, error) {
+func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle, g ExecutionGraph) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
 	if g.Revision != c.ExpectedRevision {
 		return out, ErrRevisionConflict
@@ -28,7 +28,7 @@ func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c RestartTas
 	return taskCompletionRecoveryBinding(ctx, tx, c, b)
 }
 
-func taskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c RestartTaskCompletionCommand, b GoalBundle) (WorkRecoveryBinding, error) {
+func taskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
 	lineage, err := loadTaskCompletionLineage(ctx, tx, b, c.Task)
 	if err != nil {
@@ -46,13 +46,13 @@ func taskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c RestartTas
 		return out, ErrStaleRun
 	}
 	slices.Sort(out.SourceRuns)
-	if c.OwnerEvidence == nil || !c.OwnerEvidence.FreshEligible || !slices.Equal(out.SourceRuns, c.OwnerEvidence.SourceRuns) {
+	if c.OwnerEvidence == nil || (!c.OwnerEvidence.FreshEligible && !c.OwnerEvidence.ContinuationReady) || !slices.Equal(out.SourceRuns, c.OwnerEvidence.SourceRuns) {
 		return out, ErrExecutionResumeBlocked
 	}
 	return out, nil
 }
 
-func validateTaskCompletionIntent(ctx context.Context, tx *sql.Tx, c RestartTaskCompletionCommand) error {
+func validateTaskCompletionIntent(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand) error {
 	paths, err := loadTaskCompletionPaths(ctx, tx, c.Project)
 	if err != nil {
 		return err

@@ -59,6 +59,10 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		RemainingWork:   q.RemainingWork,
 		BudgetReference: q.BudgetReference,
 	}
+	if q.FreshRecovery != nil {
+		binding := studio.WorkRecoveryBinding(*q.FreshRecovery)
+		request.FreshRecovery = &binding
+	}
 	return studio.CaptureNodeRunRequest(request)
 }
 

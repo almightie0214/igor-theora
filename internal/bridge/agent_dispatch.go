@@ -319,7 +319,11 @@ func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest,
 	if err != nil {
 		return studio.RunManifest{}, err
 	}
-	return a.store.Admit(ctx, studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget})
+	command := studio.AdmissionCommand{Lane: lane, Origin: studio.ExecutionOrigin{Kind: studio.OriginNodeRun, NodeRun: &request}, Crew: captured, Execution: b.Execution, ContextView: b.ContextView, Budget: b.Budget}
+	if request.FreshRecovery != nil {
+		return a.store.AdmitFreshWork(ctx, command)
+	}
+	return a.store.Admit(ctx, command)
 }
 
 func (a *agentRuntime) settleAdmissionFailure(ctx context.Context, q flow.ExecutionRequest, cause error, settlement *claimSettlement) (flow.SettleReceipt, error) {

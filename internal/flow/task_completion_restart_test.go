@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) (Root, RestartTaskCompletionCommand, NodeID) {
+func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) (Root, TaskCompletionRecoveryCommand, NodeID) {
 	t.Helper()
 	b := prerequisiteBundle()
 	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
@@ -40,7 +40,7 @@ func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := RestartTaskCompletionCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceNode: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionFreshEvidence{FreshEligible: true, SourceRuns: []string{stop.RunID}}}
+	c := TaskCompletionRecoveryCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceNode: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, SourceRuns: []string{stop.RunID}}}
 	for _, run := range lineage.Runs {
 		if run.Run == stop.RunID {
 			c.ResultDigest = run.ResultDigest
@@ -55,7 +55,7 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.RestartTaskCompletion(t.Context(), c)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestTaskCompletionRestartRetiresFailedInvestigationAndClaimsFresh(t *testin
 	assertFreshRestartProvenance(t, r, c, out, *claim.Request)
 }
 
-func assertOriginalRestartProjection(t *testing.T, r Root, c RestartTaskCompletionCommand, analysis NodeID) {
+func assertOriginalRestartProjection(t *testing.T, r Root, c TaskCompletionRecoveryCommand, analysis NodeID) {
 	t.Helper()
 	for node, want := range map[NodeID]NodeState{c.SourceNode: NodeParked, analysis: NodeFailed} {
 		var state NodeState
@@ -90,7 +90,7 @@ func assertOriginalRestartProjection(t *testing.T, r Root, c RestartTaskCompleti
 	}
 }
 
-func assertFreshRestartProvenance(t *testing.T, r Root, c RestartTaskCompletionCommand, out TaskCompletionRestartReceipt, q ExecutionRequest) {
+func assertFreshRestartProvenance(t *testing.T, r Root, c TaskCompletionRecoveryCommand, out TaskCompletionRecoveryReceipt, q ExecutionRequest) {
 	t.Helper()
 	if q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || len(q.Checkpoint) != 0 {
 		t.Fatal("old continuation resurrected", q)

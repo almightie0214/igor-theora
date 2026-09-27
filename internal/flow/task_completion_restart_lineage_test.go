@@ -21,7 +21,7 @@ func TestTaskCompletionRestartRetryKeepsFreshAccountingProvenance(t *testing.T) 
 			}
 		}
 	})
-	out, err := r.RestartTaskCompletion(t.Context(), c)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestTaskCompletionRestartPreservesGenuinePrerequisite(t *testing.T) {
 	if _, err = r.Settle(t.Context(), fail); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.RestartTaskCompletion(t.Context(), c)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestTaskCompletionRestartKeepsIndependentActiveSibling(t *testing.T) {
 	if err != nil || claim.Request == nil || claim.Request.Node != "sibling" {
 		t.Fatal(claim, err)
 	}
-	out, err := r.RestartTaskCompletion(t.Context(), c)
+	out, err := r.RecoverTaskCompletion(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestTaskCompletionRestartPreservesUnresolvedOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := developmentCounts(t, r)
-	if _, err := r.RestartTaskCompletion(t.Context(), c); !errors.Is(err, ErrIntegrationReconciliationRequired) {
+	if _, err := r.RecoverTaskCompletion(t.Context(), c); !errors.Is(err, ErrIntegrationReconciliationRequired) {
 		t.Fatal("unknown effect allowed fresh work", err)
 	}
 	if !reflect.DeepEqual(before, developmentCounts(t, r)) {
