@@ -2,9 +2,11 @@ package bridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -45,6 +47,22 @@ func TestAssignedCrewRejectsChangedEmployeeRole(t *testing.T) {
 }
 
 func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) {
+	tests := []struct {
+		name, reason string
+		prepare      func(*testing.T, *bridgeRuntime, studio.RunManifest)
+		reserve      func(*testing.T, *bridgeRuntime, flow.ExecutionRequest, AgentBinding, string)
+	}{
+		{"without_loop", "", func(*testing.T, *bridgeRuntime, studio.RunManifest) {}, assertGenericContinuationReservation},
+		{"settled_wait", "waiting", insertSettledWaitingLoop, func(*testing.T, *bridgeRuntime, flow.ExecutionRequest, AgentBinding, string) {}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			testGenericContinuationRestoresExactSessionAfterConfigChange(t, test.reason, test.prepare, test.reserve)
+		})
+	}
+}
+
+func testGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T, reason string, prepare func(*testing.T, *bridgeRuntime, studio.RunManifest), reserve func(*testing.T, *bridgeRuntime, flow.ExecutionRequest, AgentBinding, string)) {
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
@@ -69,8 +87,10 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepare(t, rt, old)
 	result := agentResultCommand(q)
 	result.Class, result.EffectState, result.Checkpoint = "parked", "settled", []byte("checkpoint")
+	result.Reason = reason
 	if _, err = rt.root.flow.Settle(ctx, result); err != nil {
 		t.Fatal(err)
 	}
@@ -95,13 +115,33 @@ func TestGenericContinuationRestoresExactSessionAfterConfigChange(t *testing.T) 
 	if err != nil || next.Request == nil {
 		t.Fatal(next, err)
 	}
-	assertGenericContinuationReservation(t, rt, *next.Request, b, workspace)
+	reserve(t, rt, *next.Request, b, workspace)
 	m, err := rt.agents.admit(ctx, *next.Request, b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.Admission.Lane != old.Admission.Lane || m.Admission.CrewDigest != old.Admission.CrewDigest || m.Admission.Execution != old.Admission.Execution {
 		t.Fatal("generic continuation replaced the original session")
+	}
+}
+
+func insertSettledWaitingLoop(t *testing.T, rt *bridgeRuntime, manifest studio.RunManifest) {
+	t.Helper()
+	origin := manifest.Admission.Origin.NodeRun
+	identityInput, err := json.Marshal([]string{origin.Project, origin.Goal, origin.Task, origin.Node})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := fmt.Sprintf("budget-%x", sha256.Sum256(identityInput))
+	budget, err := json.Marshal(studio.BudgetSummary{Identity: identity, Limits: manifest.Admission.Budget, RemainingWork: "execute admitted NodeRun"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.database.Exec(`INSERT INTO studio_budget_accounts VALUES(?,?,?)`, identity, manifest.ID, budget); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.database.Exec(`INSERT INTO studio_loops(run_id,request,state,phase,reason) VALUES(?, '{}','waiting','waiting','["capacity_wait"]')`, manifest.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -70,6 +70,7 @@ export class TaskController {
         const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });
         if (snapshot?.Project !== this.project || !Array.isArray(snapshot.Goals)) throw new Error('잘못된 owner projection');
         if (JSON.stringify(snapshot) !== JSON.stringify(this.snapshot)) { this.snapshot = snapshot; notify = true; }
+		if (this.freshness !== 'current') notify = true;
         this.freshness = 'current';
       } catch {
         this.freshness = this.snapshot ? 'stale' : 'error';

@@ -12,6 +12,9 @@ func (a *agentRuntime) continueAgentWork(ctx context.Context, q flow.ExecutionRe
 	if _, fix := request.Material.Inputs["assignment"]; fix {
 		return studio.RunManifest{}, false, nil
 	}
+	if err := a.store.PrepareWaitingWorkContinuation(ctx, request); err != nil {
+		return studio.RunManifest{}, true, err
+	}
 	plan, err := a.store.PlanWorkWorkspace(ctx, studio.WorkWorkspaceCommand{Request: request})
 	if err != nil {
 		return studio.RunManifest{}, true, err

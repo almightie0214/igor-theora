@@ -105,7 +105,7 @@ func (s *developmentSession) continuationStartStops(ctx context.Context, command
 			}
 			if run.Result.Reason == "cancelled" {
 				cancelled[run.Run] = true
-			} else if flow.RuntimeInvestigationReason(run.Result.Reason) && run.Result.Class == "parked" && run.Result.EffectState == "settled" {
+			} else if flow.RuntimeContinuationReason(run.Result.Reason) && run.Result.Class == "parked" && run.Result.EffectState == "settled" {
 				stopped[run.Run] = true
 			}
 		}
@@ -120,7 +120,7 @@ func (s *developmentSession) continuationStartStops(ctx context.Context, command
 func runtimeRecoveryAvailable(refs []flow.ScopeTaskRef, runs map[flow.ScopeTaskRef][]flow.ExecutionTargetRun) bool {
 	for _, ref := range refs {
 		for _, run := range runs[ref] {
-			if run.Class == "parked" && run.EffectState == "settled" && flow.RuntimeInvestigationReason(run.Reason) {
+			if run.Class == "parked" && run.EffectState == "settled" && flow.RuntimeContinuationReason(run.Reason) {
 				return true
 			}
 		}

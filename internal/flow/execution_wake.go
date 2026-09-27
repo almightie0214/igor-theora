@@ -105,7 +105,7 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 	case "crew_configuration_required":
 		return resumeStartCrewSource(ctx, tx, command, candidate, capacity)
 	default:
-		if !RuntimeInvestigationReason(result.Reason) {
+		if !RuntimeContinuationReason(result.Reason) {
 			return nil
 		}
 		if result.Class != "parked" || result.EffectState != "settled" || !command.ContinuationReadyRuns[candidate.Source.Run] {

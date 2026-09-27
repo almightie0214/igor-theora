@@ -54,6 +54,7 @@ export class ScopeController {
         this.controls = new Map(projection.Targets.map(item => [targetKey(item.Target), item]));
         notify = true;
       }
+	  if (this.freshness !== 'current') notify = true;
       this.freshness = 'current';
     } catch { this.freshness = this.projection ? 'stale' : 'error'; notify = true; }
     finally {

@@ -82,18 +82,20 @@ func assertStoppedDescendantsHideAggregateStop(t *testing.T, projection Executio
 
 func TestRuntimeRecoveryControlOffersExplicitStart(t *testing.T) {
 	ref := flow.ScopeTaskRef{Goal: "goal", Task: "task"}
-	runs := map[flow.ScopeTaskRef][]flow.ExecutionTargetRun{ref: {{Run: "source", Class: "parked", Reason: "runtime_source_missing", EffectState: "settled"}}}
-	if !runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
-		t.Fatal("settled runtime failure was not recoverable")
+	for _, reason := range []string{"runtime_source_missing", "waiting"} {
+		runs := map[flow.ScopeTaskRef][]flow.ExecutionTargetRun{ref: {{Run: "source", Class: "parked", Reason: reason, EffectState: "settled"}}}
+		if !runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
+			t.Fatal("settled runtime failure was not recoverable", reason)
+		}
+		runs[ref][0].EffectState = "unknown"
+		if runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
+			t.Fatal("unsettled runtime failure exposed recovery", reason)
+		}
 	}
 	item := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetTask, Project: "project", Goal: ref.Goal, Task: ref.Task},
 		[]flow.TaskState{flow.TaskParked}, flow.ExecutionTargetQuery{}, true, false, true, false, ExecutionControlObservation{}, ExecutionControlObservation{})
 	if item.Action != "start" || item.Reason != "runtime_recovery_required" || item.Recovery.State != "waiting_for_start" {
 		t.Fatal("runtime failure did not expose explicit recovery", item)
-	}
-	runs[ref][0].EffectState = "unknown"
-	if runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
-		t.Fatal("unsettled runtime failure exposed recovery")
 	}
 }
 
