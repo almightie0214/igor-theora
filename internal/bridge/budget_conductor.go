@@ -15,6 +15,16 @@ import (
 // A continuation spends the retained account under its admitted supervisor,
 // even after current Crew configuration changes. Claim ceilings still apply.
 func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequest, b *AgentBinding, request studio.NodeRunRequest) error {
+	continuing := q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || b.ImplementationPrevious != nil
+	if continuing || (b.Development != nil && b.Development.Stage == flow.DevelopmentFix) {
+		previous, err := a.store.WorkSession(ctx, request)
+		if err == nil {
+			return a.bindContinuedTokenBudget(ctx, q, b, previous)
+		}
+		if !errors.Is(err, sql.ErrNoRows) || q.ContinuationRun != "" {
+			return err
+		}
+	}
 	if request.FreshRecovery != nil {
 		evidence, err := a.store.QueryWorkRecovery(ctx, *request.FreshRecovery)
 		if err != nil {
@@ -26,16 +36,6 @@ func (a *agentRuntime) bindTokenBudget(ctx context.Context, q flow.ExecutionRequ
 		if evidence.Budget != nil {
 			b.Budget = claimBudget(q.ExecutionPolicy, *evidence.Budget)
 			return nil
-		}
-	}
-	continuing := q.ContinuationRun != "" || len(q.ReplacedRuns) != 0 || b.ImplementationPrevious != nil
-	if continuing || (b.Development != nil && b.Development.Stage == flow.DevelopmentFix) {
-		previous, err := a.store.WorkSession(ctx, request)
-		if err == nil {
-			return a.bindContinuedTokenBudget(ctx, q, b, previous)
-		}
-		if !errors.Is(err, sql.ErrNoRows) || q.ContinuationRun != "" {
-			return err
 		}
 	}
 	b.Budget = claimBudget(q.ExecutionPolicy, b.Budget)

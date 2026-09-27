@@ -86,7 +86,7 @@ func (s *Store) queryExecution(ctx context.Context, project string, wanted map[s
 			}
 			if out.Runs[i].Loop != nil {
 				var budget BudgetSummary
-				if budget, e = loadRunBudget(ctx, tx, out.Runs[i].ID); e != nil {
+				if budget, e = executionRunBudget(ctx, tx, out.Runs[i].ID); e != nil {
 					return e
 				}
 				out.Runs[i].Budget = publicExecutionBudget(budget)
@@ -105,6 +105,27 @@ func (s *Store) queryExecution(ctx context.Context, project string, wanted map[s
 		return ExecutionQuery{}, err
 	}
 	return out, nil
+}
+
+// The current head exposes live accounting; a predecessor retains the budget
+// sealed in its terminal result instead of borrowing its successor's usage.
+func executionRunBudget(ctx context.Context, tx *sql.Tx, run AgentRunID) (BudgetSummary, error) {
+	head, current, err := loadCallBudget(ctx, tx, run)
+	if err != nil || head == run {
+		return current, err
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT result FROM studio_loops WHERE run_id=? AND state='terminal'`, run).Scan(&raw); err != nil {
+		return BudgetSummary{}, err
+	}
+	var result LoopResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return BudgetSummary{}, err
+	}
+	if result.Run != run || result.Outcome == "" || result.Budget == nil || result.Budget.Identity != current.Identity {
+		return BudgetSummary{}, ErrConflict
+	}
+	return *result.Budget, nil
 }
 
 // RefreshExecutionRevision binds the public revision to the final owner view,

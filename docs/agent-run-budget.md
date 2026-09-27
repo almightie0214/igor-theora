@@ -315,6 +315,10 @@ provider-private payload를 이전 작업의 대용물로 사용하지 않는다
 복원하지 않는다. 현재 형식에 맞지 않는 lineage는 변환 없이 거부한다. Admission replay는
 원본 bytes와 정확히 일치해야 하며 누락 필드를 보정하는 호환 경로가 없다.
 
+실행 이력 조회는 현재 account head의 실시간 누적 예산과 과거 Run의 종료 시점 예산을 구분한다.
+후속 Run으로 head가 이동하면 과거 Run은 봉인된 `LoopResult.Budget`을 표시한다.
+계정이나 종료 예산 근거가 없거나 identity가 다르면 조회 오류로 남기며 사용량을 0으로 채우거나 이력을 다시 쓰지 않는다.
+
 현재 Codex 실행은 common invocation의 실제 usage만 기록한다. 누락 차원, private context,
 비용과 미정산 효과의 불확실성을 로컬 estimate로 채우지 않는다. 입력 여유분은 Studio가 관측 창에서 계산하는 시스템 정책이며 checkpoint 크기나 원격 출력 상한이 아니다. Strict token/cost
 보장이 필요한 admission은 현재 adapter가 충족하지 못하면 실행 전 거부한다. 외부 가격
