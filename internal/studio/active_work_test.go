@@ -8,127 +8,248 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
-func TestActiveWorkProjection(t *testing.T) {
+func TestActiveWorkProjectionAppliesRevisionedDeltas(t *testing.T) {
 	s, command, _ := productionRouteFixture(t)
-	call, turn, viewRows := assertActiveWorkControl(t, s, command)
-	assertActiveWorkReplay(t, s, command, call, turn, viewRows)
-	assertActiveWorkReplacement(t, s, command)
+	assertInitialActiveWorkProjection(t, s, command)
+	firstCall, receipt, firstHead := installCompleteActiveWork(t, s, command)
+	thirdHead := applyActiveWorkDecisionRoundTrip(t, s, command, firstHead)
+	assertActiveWorkResolveAndReopen(t, s, command, thirdHead)
+	assertActiveWorkReplay(t, s, command, firstCall, receipt)
 }
 
-func assertActiveWorkControl(t *testing.T, s *Store, command CodexDispatchCommand) (ToolCall, InvocationTurn, int) {
+func assertInitialActiveWorkProjection(t *testing.T, s *Store, command CodexDispatchCommand) {
 	t.Helper()
 	tools, err := s.InvocationTools(t.Context(), command.Lane, command.Run)
 	if err != nil || !slices.ContainsFunc(tools, func(tool InvocationToolDefinition) bool { return tool.Name == "context.update" }) {
 		t.Fatal("stable context.update control missing", err)
 	}
-	call := activeWorkCall(t, command.Run, command.Request.ID, "update-active-work", ActiveWorkUpdate{
-		Decisions:     []string{"keep source validation at the Studio boundary"},
-		OpenQuestions: []string{"which bounded excerpt is needed next?"},
-		NextJudgment:  "inspect the referenced receipt",
-	})
-	turn, err := s.consumeNativeCalls(t.Context(), command.Lane, command.Run, "response-1", []plannedNativeCall{{Call: call, Wire: InvocationToolCall{ID: call.ID, Invocation: call.Invocation, Name: call.Tool}}}, nil, InvocationTurn{})
-	if err != nil || len(turn.Content) != 1 || len(turn.calls) != 0 {
-		t.Fatal("context update was not consumed as a runtime control", err, len(turn.Content), len(turn.calls))
-	}
-	head, err := s.ContextHead(t.Context(), command.Lane, command.Run)
-	if err != nil || head.ActiveWork == nil || head.ActiveWork.State.NextJudgment != "inspect the referenced receipt" {
-		t.Fatal("active work was not persisted on the current Context View", err, head.ActiveWork)
-	}
-	var viewRows int
-	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&viewRows); err != nil {
+	request := cloneInvocationRequest(command.Request)
+	if err = protectActiveWork(&request, nil); err != nil {
 		t.Fatal(err)
 	}
-	return call, turn, viewRows
+	var projected struct {
+		ActiveWork ActiveWork `json:"active_work"`
+	}
+	if json.Unmarshal([]byte(request.Content[len(request.Content)-1].Text), &projected) != nil || projected.ActiveWork.Revision != initialActiveWorkRevision {
+		t.Fatal("runtime did not project the initial expected revision")
+	}
 }
 
-func assertActiveWorkReplay(t *testing.T, s *Store, command CodexDispatchCommand, call ToolCall, turn InvocationTurn, viewRows int) {
+func installCompleteActiveWork(t *testing.T, s *Store, command CodexDispatchCommand) (ToolCall, string, ContextView) {
 	t.Helper()
-	replayed, err := s.consumeNativeCalls(t.Context(), command.Lane, command.Run, "response-1", []plannedNativeCall{{Call: call}}, nil, InvocationTurn{})
-	if err != nil || len(replayed.Content) != 1 || replayed.Content[0].Result.EffectReceipt != turn.Content[0].Result.EffectReceipt {
-		t.Fatal("exact context update replay changed its result", err)
+	first := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	first.Decisions = []ActiveWorkChange{{Operation: "add", ID: "choice", Value: "A"}, {Operation: "add", ID: "stable", Value: "keep"}}
+	first.Questions = []ActiveWorkChange{{Operation: "add", ID: "proposal", Value: "consider B?"}}
+	first.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "candidate", Value: "candidate uses A"}}
+	first.Verification = []ActiveWorkChange{{Operation: "add", ID: "focused", Value: "focused test passed"}}
+	first.Unverified = []ActiveWorkChange{{Operation: "add", ID: "live", Value: "live behavior"}}
+	first.RemainingWork = []ActiveWorkChange{{Operation: "add", ID: "review", Value: "review candidate"}}
+	first.PendingInput = []ActiveWorkChange{{Operation: "add", ID: "correction", Value: "await correction"}}
+	first.Pins = []ActiveWorkChange{{Operation: "add", ID: "dispatch", Value: "dispatch-1"}}
+	firstCall := activeWorkCall(t, command.Run, command.Request.ID, "state-a", first)
+	turn, err := s.consumeNativeCalls(t.Context(), command.Lane, command.Run, "response-1", []plannedNativeCall{{Call: firstCall, Wire: InvocationToolCall{ID: firstCall.ID, Invocation: firstCall.Invocation, Name: firstCall.Tool}}}, nil, InvocationTurn{})
+	if err != nil || len(turn.Content) != 1 || len(turn.calls) != 0 || turn.Content[0].Result == nil {
+		t.Fatal("context update was not consumed as a runtime control", err)
 	}
-	var replayViews, toolRows int
-	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&replayViews); err != nil {
-		t.Fatal(err)
+	firstHead := activeWorkHead(t, s, command)
+	assertActiveWorkDecision(t, firstHead.ActiveWork.State.Decisions, "choice", "A")
+	assertActiveWorkDecision(t, firstHead.ActiveWork.State.Decisions, "stable", "keep")
+	if firstHead.ActiveWork.Revision == initialActiveWorkRevision || firstHead.ActiveWork.State.Pins[0].Revision != firstHead.ActiveWork.Revision {
+		t.Fatal("runtime revision was not issued or attached to the pin")
 	}
-	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id=?`, command.Run, call.ID).Scan(&toolRows); err != nil || replayViews != viewRows || toolRows != 0 {
-		t.Fatal("context update replay duplicated durable state or created a Tool receipt", err, viewRows, replayViews, toolRows)
-	}
+	return firstCall, turn.Content[0].Result.EffectReceipt, firstHead
 }
 
-func assertActiveWorkReplacement(t *testing.T, s *Store, command CodexDispatchCommand) {
+func applyActiveWorkDecisionRoundTrip(t *testing.T, s *Store, command CodexDispatchCommand, firstHead ContextView) ContextView {
 	t.Helper()
-	request := command.Request
-	request.Content = append(request.Content, InvocationContent{ID: "recent-suffix", Kind: "text", Role: "assistant", Text: strings.Repeat("recent", 100)})
-	composer := codexCallComposer{agent: NewAgentExecutor(s, ReservationPort{}), command: LoopCommand{Lane: command.Lane, Run: command.Run}}
-	if err := composer.applyActiveWork(t.Context(), &request); err != nil {
+	second := emptyActiveWorkUpdate(firstHead.ActiveWork.Revision)
+	second.Decisions = []ActiveWorkChange{{Operation: "replace", ID: "choice", Value: "B"}}
+	secondCall := activeWorkCall(t, command.Run, command.Request.ID, "state-b", second)
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, secondCall); err != nil {
 		t.Fatal(err)
 	}
-	item := activeWorkItem(request.Content)
-	if item == nil || !strings.Contains(item.Text, "keep source validation") || !strings.Contains(item.Text, "which bounded excerpt") {
-		t.Fatal("active work was not protected independently of the recent suffix")
-	}
-	replacement := activeWorkCall(t, command.Run, command.Request.ID, "replace-active-work", ActiveWorkUpdate{Decisions: []string{"new current decision"}})
-	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, replacement); err != nil {
+	secondHead := activeWorkHead(t, s, command)
+	assertActiveWorkDecision(t, secondHead.ActiveWork.State.Decisions, "choice", "B")
+	assertActiveWorkDecision(t, secondHead.ActiveWork.State.Decisions, "stable", "keep")
+	assertActiveWorkEntry(t, secondHead.ActiveWork.State.PendingInput, "correction", "await correction")
+
+	third := emptyActiveWorkUpdate(secondHead.ActiveWork.Revision)
+	third.Decisions = []ActiveWorkChange{{Operation: "replace", ID: "choice", Value: "A"}}
+	thirdCall := activeWorkCall(t, command.Run, command.Request.ID, "state-a-again", third)
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, thirdCall); err != nil {
 		t.Fatal(err)
 	}
-	if err := composer.applyActiveWork(t.Context(), &request); err != nil || countActiveWorkItems(request.Content) != 1 || !strings.Contains(activeWorkItem(request.Content).Text, "new current decision") || strings.Contains(activeWorkItem(request.Content).Text, "keep source validation") {
-		t.Fatal("active work was not atomically replaced", err)
+	thirdHead := activeWorkHead(t, s, command)
+	if thirdHead.ActiveWork.Digest != firstHead.ActiveWork.Digest || thirdHead.ActiveWork.Revision == firstHead.ActiveWork.Revision {
+		t.Fatal("A to B to A aliased the accepted-state revision")
+	}
+	return thirdHead
+}
+
+func assertActiveWorkResolveAndReopen(t *testing.T, s *Store, command CodexDispatchCommand, thirdHead ContextView) {
+	t.Helper()
+	final := emptyActiveWorkUpdate(thirdHead.ActiveWork.Revision)
+	final.Decisions = []ActiveWorkChange{{Operation: "revoke", ID: "choice"}}
+	final.Questions = []ActiveWorkChange{{Operation: "resolve", ID: "proposal"}}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "resolve", final)); err != nil {
+		t.Fatal(err)
+	}
+	resolved := activeWorkHead(t, s, command)
+	if !activeWorkDecision(resolved.ActiveWork.State.Decisions, "choice").Revoked || !activeWorkQuestion(resolved.ActiveWork.State.Questions, "proposal").Resolved {
+		t.Fatal("explicit revoke or resolve was not retained")
+	}
+	reopen := emptyActiveWorkUpdate(resolved.ActiveWork.Revision)
+	reopen.Questions = []ActiveWorkChange{{Operation: "reopen", ID: "proposal"}}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "reopen", reopen)); err != nil {
+		t.Fatal(err)
+	}
+	if activeWorkQuestion(activeWorkHead(t, s, command).ActiveWork.State.Questions, "proposal").Resolved {
+		t.Fatal("question did not reopen")
+	}
+	current := activeWorkHead(t, s, command)
+	cleanup := emptyActiveWorkUpdate(current.ActiveWork.Revision)
+	cleanup.RemainingWork = []ActiveWorkChange{{Operation: "revoke", ID: "review"}}
+	cleanup.Pins = []ActiveWorkChange{{Operation: "replace", ID: "dispatch", Value: "dispatch-2"}}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "cleanup", cleanup)); err != nil {
+		t.Fatal(err)
+	}
+	cleaned := activeWorkHead(t, s, command)
+	if len(cleaned.ActiveWork.State.RemainingWork) != 0 || len(cleaned.ActiveWork.State.Pins) != 1 || cleaned.ActiveWork.State.Pins[0].Value != "dispatch-2" || cleaned.ActiveWork.State.Pins[0].Revision != cleaned.ActiveWork.Revision {
+		t.Fatal("ordinary entry or pin delta did not apply", cleaned.ActiveWork.State)
 	}
 }
 
-func TestActiveWorkProjectionRejectsStaleInvalidAndOversizedUpdate(t *testing.T) {
+func TestActiveWorkProjectionRejectsStaleWritersAtomically(t *testing.T) {
 	s, command, _ := productionRouteFixture(t)
-	accepted := activeWorkCall(t, command.Run, command.Request.ID, "accepted", ActiveWorkUpdate{Decisions: []string{"preserve me"}})
-	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, accepted); err != nil {
+	left := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	left.Decisions = []ActiveWorkChange{{Operation: "add", ID: "writer", Value: "left"}}
+	right := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	right.Decisions = []ActiveWorkChange{{Operation: "add", ID: "writer", Value: "right"}}
+	calls := []ToolCall{
+		activeWorkCall(t, command.Run, command.Request.ID, "left-writer", left),
+		activeWorkCall(t, command.Run, command.Request.ID, "right-writer", right),
+	}
+	errs := make([]error, len(calls))
+	var wg sync.WaitGroup
+	for i := range calls {
+		wg.Go(func() { _, errs[i] = s.applyActiveWorkUpdate(t.Context(), command.Lane, calls[i]) })
+	}
+	wg.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) || errs[0] != nil && !errors.Is(errs[0], ErrConflict) || errs[1] != nil && !errors.Is(errs[1], ErrConflict) {
+		t.Fatal("same-revision writers did not produce one winner", errs)
+	}
+	head := activeWorkHead(t, s, command)
+	got := activeWorkDecision(head.ActiveWork.State.Decisions, "writer").Value
+	if got != "left" && got != "right" {
+		t.Fatal("winning state missing", got)
+	}
+	var views, updates, effects int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&views); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.ContextHead(t.Context(), command.Lane, command.Run)
-	if err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_active_work_updates WHERE run_id=?`, command.Run).Scan(&updates); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&effects); err != nil || views != 2 || updates != 1 || effects != 0 {
+		t.Fatal("stale writer changed durable state or created a Tool effect", views, updates, effects, err)
+	}
+}
 
-	unauthorized := activeWorkCall(t, command.Run, command.Request.ID, "unauthorized", ActiveWorkUpdate{RequiredSources: []ActiveWorkSource{{OriginRun: command.Run, Invocation: command.Request.ID, Call: "missing", Receipt: "missing", OutputDigest: strings.Repeat("a", 64), OriginalSize: 1}}})
-	oversized := activeWorkCall(t, command.Run, command.Request.ID, "oversized", ActiveWorkUpdate{Decisions: []string{"bounded"}})
-	oversized.ActiveWork.Decisions[0] = strings.Repeat("x", MaxEntryBytes)
-	invalidWire, _ := json.Marshal(oversized.ActiveWork)
-	if planned := decodePlannedCall(InvocationToolCall{ID: "oversized-wire", Invocation: command.Request.ID, Name: "context.update", Arguments: invalidWire}); planned.Err == nil || planned.Err.Code != ToolCodeInvestigationRequired || planned.Err.Code.Correctable() {
-		t.Fatal("invalid active work would permit another provider send")
+func TestActiveWorkProjectionRejectsMalformedDeltaWithoutChangingHead(t *testing.T) {
+	s, command, _ := productionRouteFixture(t)
+	valid := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	valid.Decisions = []ActiveWorkChange{{Operation: "add", ID: "preserved", Value: "keep"}}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, command.Run, command.Request.ID, "accepted", valid)); err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name string
-		call ToolCall
-	}{
-		{"stale Context View", activeWorkCall(t, command.Run, "stale-invocation", "stale", ActiveWorkUpdate{Decisions: []string{"replace"}})},
-		{"source without current Crew authority", unauthorized},
-		{"oversized state", oversized},
-	}
-	for _, test := range tests {
+	before := activeWorkHead(t, s, command)
+	for _, test := range malformedActiveWorkUpdates(before.ActiveWork.Revision) {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, test.call); err == nil {
-				t.Fatal("invalid active work accepted")
+			call := ToolCall{Run: command.Run, Invocation: command.Request.ID, ID: "reject-" + strings.ReplaceAll(test.name, " ", "-"), Tool: "context.update", ActiveWork: test.update}
+			if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, call); err == nil {
+				t.Fatal("malformed update accepted")
 			}
-			after, err := s.ContextHead(t.Context(), command.Lane, command.Run)
-			if err != nil || after.ID != before.ID || after.ActiveWork == nil || after.ActiveWork.Digest != before.ActiveWork.Digest {
-				t.Fatal("rejected update changed the protected state", err)
+			after := activeWorkHead(t, s, command)
+			if after.ID != before.ID || after.ActiveWork.Revision != before.ActiveWork.Revision || after.ActiveWork.Digest != before.ActiveWork.Digest {
+				t.Fatal("rejected update changed current state")
 			}
 		})
 	}
+	assertStaleActiveWorkResponseRejected(t, s, command, before)
+	assertLegacyActiveWorkContractRemoved(t, command)
 }
 
-func TestActiveWorkTextUsesUnicodeCodePointLimit(t *testing.T) {
-	if err := validateActiveWorkUpdate(ActiveWorkUpdate{Decisions: []string{strings.Repeat("한", maxActiveWorkText)}}); err != nil {
-		t.Fatal("2048 Unicode code points were rejected", err)
-	}
-	if err := validateActiveWorkUpdate(ActiveWorkUpdate{Decisions: []string{strings.Repeat("한", maxActiveWorkText+1)}}); err == nil {
-		t.Fatal("2049 Unicode code points were accepted")
+func malformedActiveWorkUpdates(revision string) []struct {
+	name   string
+	update ActiveWorkUpdate
+} {
+	return []struct {
+		name   string
+		update ActiveWorkUpdate
+	}{
+		{"malformed revision", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate("bad")
+			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}}
+			return u
+		}()},
+		{"unknown operation", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.Decisions = []ActiveWorkChange{{Operation: "merge", ID: "x", Value: "x"}}
+			return u
+		}()},
+		{"duplicate ID", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.Decisions = []ActiveWorkChange{{Operation: "add", ID: "x", Value: "x"}, {Operation: "add", ID: "x", Value: "again"}}
+			return u
+		}()},
+		{"oversized text", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "x", Value: strings.Repeat("한", maxActiveWorkText+1)}}
+			return u
+		}()},
+		{"invalid source", func() ActiveWorkUpdate {
+			u := emptyActiveWorkUpdate(revision)
+			u.RequiredSources = []ActiveWorkSourceChange{{Operation: "add", ID: "source", Value: &ActiveWorkSource{Call: "missing"}}}
+			return u
+		}()},
 	}
 }
 
-func TestActiveWorkProjectionValidatesRequiredSourceVisibility(t *testing.T) {
+func assertStaleActiveWorkResponseRejected(t *testing.T, s *Store, command CodexDispatchCommand, before ContextView) {
+	t.Helper()
+	stale := emptyActiveWorkUpdate(before.ActiveWork.Revision)
+	stale.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "old-response", Value: "must stay evidence only"}}
+	staleCall := ToolCall{Run: command.Run, Invocation: "older-invocation", ID: "older-response", Tool: "context.update", ActiveWork: stale}
+	if _, err := s.applyActiveWorkUpdate(t.Context(), command.Lane, staleCall); !errors.Is(err, ErrConflict) {
+		t.Fatal("older response updated current state", err)
+	}
+	var updates, effects int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_active_work_updates WHERE run_id=?`, command.Run).Scan(&updates); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=?`, command.Run).Scan(&effects); err != nil || updates != 1 || effects != 0 {
+		t.Fatal("rejected updates created durable state or Tool effects", updates, effects, err)
+	}
+}
+
+func assertLegacyActiveWorkContractRemoved(t *testing.T, command CodexDispatchCommand) {
+	t.Helper()
+	legacy := []byte(`{"decisions":["legacy"],"open_questions":[],"next_judgment":"","required_sources":[]}`)
+	if planned := decodePlannedCall(InvocationToolCall{ID: "legacy", Invocation: command.Request.ID, Name: "context.update", Arguments: legacy}); planned.Err == nil {
+		t.Fatal("legacy whole-list contract remains executable")
+	}
+	definitions := nativeToolDefinitions([]string{"context.update"})
+	schema := string(definitions[0].Schema)
+	if !strings.Contains(schema, "expected_state_revision") || strings.Contains(schema, "open_questions") || strings.Contains(schema, "next_judgment") {
+		t.Fatal("context.update exposed more than the current delta contract", schema)
+	}
+}
+
+func TestActiveWorkProjectionValidatesAndPreservesRequiredSources(t *testing.T) {
 	_, s := openJournal(t, t.TempDir()+"/active-work-source.sqlite")
 	command := manifestFixture(t, s)
 	var crew map[string]any
@@ -158,34 +279,65 @@ func TestActiveWorkProjectionValidatesRequiredSourceVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := ActiveWorkSource{OriginRun: manifest.ID, Invocation: receipt.Invocation, Call: receipt.Call, Receipt: result.EffectReceipt, OutputDigest: fmt.Sprintf("%x", receipt.Digest), OriginalSize: uint64(receipt.Size)}
-	call := activeWorkCall(t, manifest.ID, invocation.ID, "source-update", ActiveWorkUpdate{RequiredSources: []ActiveWorkSource{source}})
-	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, call); err != nil {
+	add := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	add.RequiredSources = []ActiveWorkSourceChange{{Operation: "add", ID: "evidence", Value: &source}}
+	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, manifest.ID, invocation.ID, "source-update", add)); err != nil {
 		t.Fatal("visible durable source rejected", err)
 	}
+	head := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID})
+	omit := emptyActiveWorkUpdate(head.ActiveWork.Revision)
+	omit.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "candidate", Value: "observed"}}
+	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, manifest.ID, invocation.ID, "source-preserved", omit)); err != nil {
+		t.Fatal(err)
+	}
+	if got := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID}).ActiveWork.State.RequiredSources; len(got) != 1 || got[0].ID != "evidence" {
+		t.Fatal("omitted required source was not preserved", got)
+	}
+	preserved := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID})
 	fabricated := source
 	fabricated.Call, fabricated.Receipt = "missing-call", "missing-receipt"
-	call = activeWorkCall(t, manifest.ID, invocation.ID, "fabricated-source", ActiveWorkUpdate{RequiredSources: []ActiveWorkSource{fabricated}})
-	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, call); err == nil {
-		t.Fatal("fabricated current-Run source accepted")
+	replace := emptyActiveWorkUpdate(preserved.ActiveWork.Revision)
+	replace.RequiredSources = []ActiveWorkSourceChange{{Operation: "replace", ID: "evidence", Value: &fabricated}}
+	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, manifest.ID, invocation.ID, "fabricated-source", replace)); err == nil {
+		t.Fatal("fabricated source binding accepted")
 	}
-	source.OriginRun = "prior-run"
-	call = activeWorkCall(t, manifest.ID, invocation.ID, "cross-run", ActiveWorkUpdate{RequiredSources: []ActiveWorkSource{source}})
-	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, call); !errors.Is(err, ErrConflict) {
-		t.Fatal("cross-Run source did not fail closed before U4", err)
+	after := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID})
+	if after.ID != preserved.ID || after.ActiveWork.Revision != preserved.ActiveWork.Revision {
+		t.Fatal("rejected source binding changed current state")
+	}
+	revoke := emptyActiveWorkUpdate(after.ActiveWork.Revision)
+	revoke.RequiredSources = []ActiveWorkSourceChange{{Operation: "revoke", ID: "evidence"}}
+	if _, err = s.applyActiveWorkUpdate(t.Context(), command.Lane, activeWorkCall(t, manifest.ID, invocation.ID, "revoke-source", revoke)); err != nil {
+		t.Fatal(err)
+	}
+	if got := activeWorkHead(t, s, CodexDispatchCommand{Lane: command.Lane, Run: manifest.ID}).ActiveWork.State.RequiredSources; len(got) != 0 {
+		t.Fatal("required source revoke did not apply", got)
+	}
+}
+
+func TestActiveWorkTextUsesUnicodeCodePointLimit(t *testing.T) {
+	valid := emptyActiveWorkUpdate(initialActiveWorkRevision)
+	valid.ObservedState = []ActiveWorkChange{{Operation: "add", ID: "unicode", Value: strings.Repeat("한", maxActiveWorkText)}}
+	if err := validateActiveWorkUpdate(valid); err != nil {
+		t.Fatal("2048 Unicode code points were rejected", err)
+	}
+	valid.ObservedState[0].Value += "한"
+	if err := validateActiveWorkUpdate(valid); err == nil {
+		t.Fatal("2049 Unicode code points were accepted")
+	}
+}
+
+func emptyActiveWorkUpdate(revision string) ActiveWorkUpdate {
+	return ActiveWorkUpdate{
+		ExpectedRevision: revision,
+		Decisions:        []ActiveWorkChange{}, Questions: []ActiveWorkChange{}, ObservedState: []ActiveWorkChange{},
+		Verification: []ActiveWorkChange{}, Unverified: []ActiveWorkChange{}, RemainingWork: []ActiveWorkChange{},
+		PendingInput: []ActiveWorkChange{}, Pins: []ActiveWorkChange{}, RequiredSources: []ActiveWorkSourceChange{},
 	}
 }
 
 func activeWorkCall(t *testing.T, run AgentRunID, invocation, id string, update ActiveWorkUpdate) ToolCall {
 	t.Helper()
-	if update.Decisions == nil {
-		update.Decisions = []string{}
-	}
-	if update.OpenQuestions == nil {
-		update.OpenQuestions = []string{}
-	}
-	if update.RequiredSources == nil {
-		update.RequiredSources = []ActiveWorkSource{}
-	}
 	raw, err := json.Marshal(update)
 	if err != nil {
 		t.Fatal(err)
@@ -198,23 +350,66 @@ func activeWorkCall(t *testing.T, run AgentRunID, invocation, id string, update 
 	return call
 }
 
-func activeWorkItem(content []InvocationContent) *InvocationContent {
-	for i := range content {
-		if content[i].ID == activeWorkContentID {
-			return &content[i]
-		}
+func activeWorkHead(t *testing.T, s *Store, command CodexDispatchCommand) ContextView {
+	t.Helper()
+	head, err := s.ContextHead(t.Context(), command.Lane, command.Run)
+	if err != nil || head.ActiveWork == nil {
+		t.Fatal("active work head missing", err)
 	}
-	return nil
+	return head
 }
 
-func countActiveWorkItems(content []InvocationContent) int {
-	count := 0
-	for _, item := range content {
-		if item.ID == activeWorkContentID {
-			count++
+func assertActiveWorkEntry(t *testing.T, entries []ActiveWorkEntry, id, value string) {
+	t.Helper()
+	entry := activeWorkEntry(entries, id)
+	if entry == nil || entry.Value != value {
+		t.Fatal("active work entry missing", id, value, entries)
+	}
+}
+
+func assertActiveWorkDecision(t *testing.T, entries []ActiveWorkDecision, id, value string) {
+	t.Helper()
+	entry := activeWorkDecision(entries, id)
+	if entry.ID == "" || entry.Value != value || entry.Revoked {
+		t.Fatal("active work decision missing", id, value, entries)
+	}
+}
+
+func assertActiveWorkReplay(t *testing.T, s *Store, command CodexDispatchCommand, call ToolCall, receipt string) {
+	t.Helper()
+	var before int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := s.consumeNativeCalls(t.Context(), command.Lane, command.Run, "response-1", []plannedNativeCall{{Call: call}}, nil, InvocationTurn{})
+	if err != nil || len(replayed.Content) != 1 || replayed.Content[0].Result == nil || replayed.Content[0].Result.EffectReceipt != receipt {
+		t.Fatal("exact replay changed its receipt", err)
+	}
+	var after, effects int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_context_views WHERE run_id=?`, command.Run).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM studio_tool_calls WHERE run_id=? AND call_id=?`, command.Run, call.ID).Scan(&effects); err != nil || after != before || effects != 0 {
+		t.Fatal("exact replay duplicated state or created a Tool effect", err, before, after, effects)
+	}
+}
+
+func activeWorkDecision(entries []ActiveWorkDecision, id string) ActiveWorkDecision {
+	for _, entry := range entries {
+		if entry.ID == id {
+			return entry
 		}
 	}
-	return count
+	return ActiveWorkDecision{}
+}
+
+func activeWorkQuestion(entries []ActiveWorkQuestion, id string) ActiveWorkQuestion {
+	for _, entry := range entries {
+		if entry.ID == id {
+			return entry
+		}
+	}
+	return ActiveWorkQuestion{}
 }
 
 func installActiveWorkTestView(t *testing.T, s *Store, view *ContextView) error {

@@ -38,6 +38,22 @@ Studio의 progress 교정과 budget-conductor의 구체적인 지시를 반영�
 의도된 변경을 되돌리지 않는다. 타당하지 않은 지적은 구체적 근거와 함께 기각하고,
 미해결 지적을 완료 처리하지 않는다. 다음 독립 Reviewer가 이 근거를 확인한다.
 
+## 현재 작업 상태와 Context
+
+현재 판단을 바꿀 때는 `context.update`에 Studio가 제공한 exact
+`expected_state_revision`과 필요한 delta만 보낸다. decision은 add/replace/revoke,
+question은 add/resolve/reopen을 명시하고 observed candidate state, target-specific verification,
+unverified, remaining work, pending input, pin과 required source를 서로 다른 범주로 기록한다.
+생략 항목은 유지되므로 전체 목록을 다시 보내거나 대화 요약으로 현재 상태를 덮지 않는다.
+stale revision이면 최신 state를 읽어 실제 변경만 다시 판단한다.
+
+Work Trail은 owner state·receipt와 sealed handoff의 bounded non-authoritative projection이다.
+claim, limitation, partial/omitted 범위를 완료나 검증으로 승격하지 않고 필요한 원문은 허용된
+`source.read`로 연다. high-water/low-water Paging, generation과 CAS는 Studio가 집행한다.
+`context_capacity_exceeded` 또는 no-progress를 만나면 pin·미결 상태를 버리거나 같은 oversized
+요청을 반복하지 않는다. committed dispatch/완료 Tool은 exact replay receipt를 따르고 새 send만
+현재 state와 retrieval로 재구성한다.
+
 ## 제출
 
 최종 출력은 JSON 객체 하나이며 contract는 implementation_result다. summary는 실제 변경과

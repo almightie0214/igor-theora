@@ -82,17 +82,9 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	caller := ctx
 	budget := newLoopBudget(*r.Budget)
-	view, selected, err := e.prepareCodexLoop(ctx, c, m, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
+	view, selected, rejected, err := e.prepareCodexExecution(ctx, c, m, http, fixContextBudget(m, *r.Budget), r.InvocationOrdinal+1)
 	if err != nil || view.State != "ready" {
-		if errors.Is(err, ErrAccountUnavailable) {
-			r.InvocationOrdinal++
-			if saveErr := e.store.recordRunElapsed(caller, c.Run, budget.elapsed()); saveErr != nil {
-				return r, saveErr
-			}
-			waitErr := e.store.suspendLoop(caller, c, InvocationRequest{}, &r, err)
-			return r, waitErr
-		}
-		return e.closeCodexPreparation(caller, c, http, r, budget.elapsed(), err)
+		return e.finishCodexPreparationResult(caller, c, http, r, view, rejected, err, budget.elapsed())
 	}
 	bound, err := e.store.bindCodexLoop(ctx, c, view)
 	if err != nil {
@@ -114,6 +106,71 @@ func (e *AgentExecutor) executeCodexPrepared(ctx context.Context, c LoopCommand,
 	}
 	composer := &codexCallComposer{agent: e, http: http, command: c, view: view, selected: selected, briefingApplied: len(c.Briefing) > 0, mappings: slices.Clone(view.Mappings)}
 	return e.executeAgentLoop(ctx, bound, m, *view.Invocation, composer.dispatch, r, finish, composer.prepare)
+}
+
+func (e *AgentExecutor) finishCodexPreparationResult(ctx context.Context, c LoopCommand, http *CodexExecutor, r LoopResult, view ContextView, rejected bool, cause error, elapsed uint64) (LoopResult, error) {
+	if errors.Is(cause, ErrAccountUnavailable) {
+		r.InvocationOrdinal++
+		if err := e.store.recordRunElapsed(ctx, c.Run, elapsed); err != nil {
+			return r, err
+		}
+		return r, e.store.suspendLoop(ctx, c, InvocationRequest{}, &r, cause)
+	}
+	if !rejected {
+		return e.closeCodexPreparation(ctx, c, http, r, elapsed, cause)
+	}
+	if cause != nil {
+		return r, cause
+	}
+	if view.Rejected == nil {
+		r.ContextView = view.ID
+		return r, &toolWaitError{Reasons: []string{view.Reason}, cause: ErrUnavailable}
+	}
+	completed, err := e.CompleteContextPark(ctx, c.Lane, c.Run, view.ID)
+	if err == nil {
+		return completed, nil
+	}
+	r.Outcome, r.Output, r.OutputDigest = "interrupted", nil, [32]byte{}
+	return r, executionPersistenceWait(err)
+}
+
+func (e *AgentExecutor) prepareCodexExecution(ctx context.Context, c LoopCommand, m RunManifest, http *CodexExecutor, budget BudgetSummary, ordinal uint64) (ContextView, SelectionReceipt, bool, error) {
+	view, selected, err := e.prepareCodexLoop(ctx, c, m, budget, ordinal)
+	if err != nil || view.State == "ready" || view.Reason != string(ContextCapacityExceeded) {
+		return view, selected, false, err
+	}
+	view, err = e.pageCodexPreparation(ctx, c, http)
+	return view, SelectionReceipt{}, true, err
+}
+
+func (e *AgentExecutor) pageCodexPreparation(ctx context.Context, c LoopCommand, http *CodexExecutor) (ContextView, error) {
+	view, err := e.store.refuseCodexPreparation(ctx, c, e.reservations, []string{string(ContextCapacityExceeded)})
+	if err != nil {
+		return view, err
+	}
+	if view.Rejected == nil || view.Rejected.Reservation.ReservationID == "" {
+		return view, nil
+	}
+	if err = http.SettleContextPark(ctx, c.Lane, c.Run, view.ID); err != nil {
+		return view, err
+	}
+	paged, pageErr := e.pageLatestContext(ctx, c)
+	if errors.Is(pageErr, ErrUnavailable) {
+		return view, nil
+	}
+	return paged, pageErr
+}
+
+func (e *AgentExecutor) pageLatestContext(ctx context.Context, command LoopCommand) (ContextView, error) {
+	for {
+		if err := e.validateLoopExecution(ctx, command); err != nil {
+			return ContextView{}, err
+		}
+		view, err := e.store.PageContext(ctx, command.Lane, command.Run)
+		if !errors.Is(err, errContextPagingStale) {
+			return view, err
+		}
+	}
 }
 
 func validAgentProgress(p ProgressPolicy) bool {

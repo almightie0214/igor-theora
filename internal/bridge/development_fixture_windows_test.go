@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
@@ -39,11 +40,19 @@ func (w developmentWire) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func developmentStream(text, tool, arguments string) string {
-	item := map[string]any{"id": "item", "type": "message", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text}}}
-	added := map[string]any{"id": "item", "type": "message"}
+	return developmentStreamIDs(text, tool, arguments, "item", "write-source")
+}
+
+func developmentStreamID(text, tool, arguments, id string) string {
+	return developmentStreamIDs(text, tool, arguments, "item", id)
+}
+
+func developmentStreamIDs(text, tool, arguments, itemID, callID string) string {
+	item := map[string]any{"id": itemID, "type": "message", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text}}}
+	added := map[string]any{"id": itemID, "type": "message"}
 	if tool != "" {
-		item = map[string]any{"id": "item", "type": "function_call", "status": "completed", "call_id": "write-source", "name": tool, "arguments": arguments}
-		added = map[string]any{"id": "item", "type": "function_call", "call_id": "write-source", "name": tool, "arguments": ""}
+		item = map[string]any{"id": itemID, "type": "function_call", "status": "completed", "call_id": callID, "name": tool, "arguments": arguments}
+		added = map[string]any{"id": itemID, "type": "function_call", "call_id": callID, "name": tool, "arguments": ""}
 	}
 	events := []any{map[string]any{"type": "response.created", "response": map[string]any{"id": "response", "status": "in_progress"}}, map[string]any{"type": "response.output_item.added", "output_index": 0, "item": added}, map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item}, map[string]any{"type": "response.completed", "response": map[string]any{"id": "response", "status": "completed", "output": []any{item}, "usage": map[string]int{"input_tokens": 3, "output_tokens": 7}}}}
 	var out strings.Builder
@@ -156,14 +165,26 @@ func developmentRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding) {
 }
 
 func developmentRuntimeWithReview(t *testing.T, review func() string, general ...bool) (*bridgeRuntime, AgentBinding) {
-	t.Helper()
-	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
-	if err != nil {
-		t.Fatal(err)
+	rt, binding, _, _, _ := developmentRuntime(t, review, general, 0)
+	return rt, binding
+}
+
+func developmentPagingRuntimeFixture(t *testing.T) (*bridgeRuntime, AgentBinding, func(string)) {
+	rt, binding, wire, account, reviewSource := developmentRuntime(t, nil, nil, 5)
+	prepareReviewer := func(source string) {
+		*reviewSource = source
+		wire.autoCompact = 0
+		if _, err := rt.agents.store.ObserveCodex(t.Context(), account); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Cleanup(func() { rt.Close() })
-	wire := newProductionWireFixture(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return rt, binding, prepareReviewer
+}
+
+func developmentModelHandler(t *testing.T, review func() string, general []bool, pagingWrites int, reviewSource *string) http.HandlerFunc {
+	var pagingMu sync.Mutex
+	pagingSteps := map[bool]int{}
+	return func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var request struct {
 			Tools []struct{ Name string }
@@ -174,24 +195,14 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 			http.Error(w, "bad request", 400)
 			return
 		}
-		if len(general) > 0 && general[0] {
-			if serveGeneralDevelopment(t, w, raw) {
-				return
-			}
+		if len(general) > 0 && general[0] && serveGeneralDevelopment(t, w, raw) {
+			return
 		}
-		write := false
-		for _, tool := range request.Tools {
-			if tool.Name == "workspace_write" {
-				write = true
-			}
+		write, results := developmentRequestState(request.Tools, request.Input)
+		if developmentPagingResponse(t, w, raw, write, pagingWrites, *reviewSource, pagingSteps, &pagingMu) {
+			return
 		}
-		done := false
-		for _, item := range request.Input {
-			if item.Type == "function_call_output" {
-				done = true
-			}
-		}
-		if write && !done {
+		if write && results == 0 {
 			arguments, _ := json.Marshal(map[string]string{"path": "nested/parents/" + r.Header.Get("Session_ID") + ".txt", "content": "implemented\n"})
 			fmt.Fprint(w, developmentStream("", "workspace_write", string(arguments)))
 			return
@@ -208,7 +219,91 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 			output = review()
 		}
 		fmt.Fprint(w, developmentStream(output, "", ""))
-	}))
+	}
+}
+
+func developmentRequestState(tools []struct{ Name string }, input []struct{ Type string }) (bool, int) {
+	write, results := false, 0
+	for _, tool := range tools {
+		write = write || tool.Name == "workspace_write"
+	}
+	for _, item := range input {
+		if item.Type == "function_call_output" {
+			results++
+		}
+	}
+	return write, results
+}
+
+func developmentPagingResponse(t *testing.T, w http.ResponseWriter, raw []byte, write bool, writes int, reviewSource string, steps map[bool]int, mu *sync.Mutex) bool {
+	if writes == 0 {
+		return false
+	}
+	mu.Lock()
+	step := steps[write]
+	mu.Unlock()
+	if write && step < writes {
+		id := "write-source"
+		if step > 0 {
+			id = fmt.Sprintf("write-source-%d", step+1)
+		}
+		content := strings.Repeat(fmt.Sprintf("paging segment %d ", step+1), 500)
+		arguments, _ := json.Marshal(map[string]string{"path": fmt.Sprintf("paging/segment-%d.txt", step+1), "content": content})
+		mu.Lock()
+		steps[write]++
+		mu.Unlock()
+		fmt.Fprint(w, developmentStreamID("", "workspace_write", string(arguments), id))
+		return true
+	}
+	if write || step > 1 {
+		return false
+	}
+	if step == 0 {
+		if !strings.Contains(string(raw), "the requested source record was written") || !strings.Contains(string(raw), "live provider behavior") {
+			t.Error("Reviewer request omitted bounded Implementer claims or limitations")
+		}
+		fmt.Fprint(w, developmentStreamID("", "workspace_read", `{"path":"paging/segment-5.txt"}`, "review-candidate"))
+	} else {
+		source := developmentVisibleProjectSource(raw, reviewSource)
+		if source == "" {
+			t.Error("Reviewer request omitted a model-visible Project source handle")
+			return false
+		}
+		arguments, _ := json.Marshal(map[string]any{"source": source, "offset": 0, "limit": 32})
+		fmt.Fprint(w, developmentStreamID("", "source_read", string(arguments), "review-source"))
+	}
+	mu.Lock()
+	steps[write]++
+	mu.Unlock()
+	return true
+}
+
+func developmentVisibleProjectSource(raw []byte, expected string) string {
+	if expected == "" {
+		return ""
+	}
+	text := string(raw)
+	for _, marker := range []string{`\"source\":\"`, `"source":"`} {
+		if strings.Contains(text, marker+expected) {
+			return expected
+		}
+	}
+	return ""
+}
+
+func developmentRuntime(t *testing.T, review func() string, general []bool, pagingWrites int) (*bridgeRuntime, AgentBinding, *productionWireFixture, studio.AccountID, *string) {
+	t.Helper()
+	rt, err := openRuntime(context.Background(), resolvedTestConfig(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rt.Close() })
+	wire := newProductionWireFixture(t)
+	if pagingWrites > 0 {
+		wire.autoCompact = 20000
+	}
+	reviewSource := new(string)
+	server := httptest.NewServer(developmentModelHandler(t, review, general, pagingWrites, reviewSource))
 	t.Cleanup(server.Close)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: developmentWire{wire, server.Client(), server.URL}})
 	account, catalog := fixtureOperatorAccount(t, rt, "development")
@@ -243,5 +338,5 @@ func developmentRuntimeWithReview(t *testing.T, review func() string, general ..
 		b.Crew.Tools = append(b.Crew.Tools, "workspace.patch", "process.run")
 	}
 	rt.agents = newAgentRuntime(rt.root)
-	return rt, b
+	return rt, b, wire, account.ID, reviewSource
 }

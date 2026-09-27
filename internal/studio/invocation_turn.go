@@ -15,6 +15,7 @@ type InvocationTurn struct {
 	Content []InvocationContent
 	Output  *LoopOutput
 	Private []InvocationPrivateRef
+	Binding InvocationContextBinding
 	calls   []ToolCall
 }
 
@@ -29,10 +30,11 @@ func (s *Store) ConsumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 
 func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, authority *ToolEffectAuthority) (InvocationTurn, error) {
 	var turn InvocationTurn
-	common, assembled, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
+	binding, common, assembled, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return turn, err
 	}
+	turn.Binding = binding
 	private, err := codexContinuationMaterial(common, common.Request.Scope)
 	if err != nil {
 		return turn, err
@@ -59,40 +61,40 @@ func (s *Store) consumeInvocationTurn(ctx context.Context, lane LaneRef, run Age
 	return s.consumePlannedTurn(ctx, lane, run, dispatch, common.Request.ID, inspection, authority, turn)
 }
 
-func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (*OAuthDispatchEvidence, InvocationResult, error) {
+func (s *Store) invocationTurnEvidence(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string) (InvocationContextBinding, *OAuthDispatchEvidence, InvocationResult, error) {
 	evidence, err := s.DispatchEvidence(ctx, lane, run, dispatch)
 	if err != nil {
-		return nil, InvocationResult{}, err
+		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
 	if retried, err := s.retriedModelCall(ctx, run, dispatch); err != nil {
-		return nil, InvocationResult{}, err
+		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	} else if retried {
-		return nil, InvocationResult{}, errRecoveredSettledFailure
+		return InvocationContextBinding{}, nil, InvocationResult{}, errRecoveredSettledFailure
 	}
 	if evidence.OAuth == nil || evidence.OAuth.NoDispatch {
-		return nil, InvocationResult{}, ErrConflict
+		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	common := evidence.OAuth
 	var budgetRaw []byte
 	if err = s.db.QueryRowContext(ctx, `SELECT summary FROM studio_budget_accounts WHERE head=?`, run).Scan(&budgetRaw); err != nil {
-		return nil, InvocationResult{}, err
+		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
 	var budget BudgetSummary
 	if err = json.Unmarshal(budgetRaw, &budget); err != nil {
-		return nil, InvocationResult{}, err
+		return InvocationContextBinding{}, nil, InvocationResult{}, err
 	}
 	if slices.Contains(budget.SettlementUnsettled, dispatch) || slices.Contains(budget.UnsettledEffects, dispatch) {
-		return nil, InvocationResult{}, ErrConflict
+		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	_, digest, err := CanonicalInvocationEvidence(common.Request, common.Events)
 	if err != nil || digest != common.EvidenceDigest {
-		return nil, InvocationResult{}, ErrConflict
+		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
 	assembled, err := AssembleInvocation(common.Request, common.Events)
 	if err != nil || !reflect.DeepEqual(assembled, common.Result) {
-		return nil, InvocationResult{}, ErrConflict
+		return InvocationContextBinding{}, nil, InvocationResult{}, ErrConflict
 	}
-	return common, assembled, nil
+	return evidence.Binding, common, assembled, nil
 }
 
 func (s *Store) authorizeInvocationRequest(ctx context.Context, lane LaneRef, run AgentRunID, request InvocationRequest) error {
@@ -159,7 +161,54 @@ func (s *Store) consumeInvocationResponse(ctx context.Context, c LoopCommand, in
 	if evidence.OAuth == nil || !reflect.DeepEqual(evidence.OAuth.Request, input) {
 		return InvocationTurn{}, ErrConflict
 	}
+	if err = s.validateInvocationResponseBinding(ctx, c.Lane, c.Run, evidence); err != nil {
+		return InvocationTurn{}, err
+	}
 	return s.consumeInvocationTurn(ctx, c.Lane, c.Run, id, c.ProcessAuthority)
+}
+
+func (s *Store) validateInvocationResponseBinding(ctx context.Context, lane LaneRef, run AgentRunID, evidence DispatchEvidence) error {
+	if err := s.validateInvocationContextBinding(ctx, lane, run, evidence.Binding); err == nil {
+		return nil
+	}
+	if evidence.OAuth == nil {
+		return ErrConflict
+	}
+	return s.loopTransaction(ctx, func(tx *sql.Tx) error {
+		if err := checkRun(ctx, tx, lane, run); err != nil {
+			return err
+		}
+		var headID string
+		if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, run).Scan(&headID); err != nil {
+			return err
+		}
+		head, err := loadContextView(ctx, tx, run, headID)
+		if err != nil || head.Previous != evidence.Binding.View || head.PagingGeneration != evidence.Binding.PagingGeneration {
+			return ErrConflict
+		}
+		return validateResponseActiveWorkSuccessorTx(ctx, tx, run, head.ID, evidence.OAuth.Result.Content)
+	})
+}
+
+func validateResponseActiveWorkSuccessorTx(ctx context.Context, tx *sql.Tx, run AgentRunID, head string, content []InvocationContent) error {
+	call := ""
+	for _, item := range content {
+		if item.Call == nil || item.Call.Name != "context.update" {
+			continue
+		}
+		if call != "" {
+			return ErrConflict
+		}
+		call = item.Call.ID
+	}
+	if call == "" {
+		return ErrConflict
+	}
+	var view string
+	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_active_work_updates WHERE run_id=? AND call_id=?`, run, call).Scan(&view); err != nil || view != head {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) consumeToolResult(ctx context.Context, run AgentRunID, call ToolCall, authority *ToolEffectAuthority) (ToolResult, error) {

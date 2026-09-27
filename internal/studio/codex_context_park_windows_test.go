@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,13 +106,23 @@ func assertLaterTurnCapacityHead(t *testing.T, f laterTurnCapacityFixture) {
 		t.Fatal("missing current rejected view", head.ID, f.result.ContextView, head.State, head.Reason, err)
 	}
 	previous, err := f.store.ContextView(t.Context(), f.command.Lane, f.command.Run, head.Previous)
-	if err != nil || previous.Invocation == nil || head.Invocation == nil || len(previous.Invocation.Content) >= len(head.Invocation.Content) || !reflect.DeepEqual(previous.Invocation.Content, head.Invocation.Content[:len(previous.Invocation.Content)]) {
+	previousHistory, headHistory := contextParkHistory(previous.Invocation), contextParkHistory(head.Invocation)
+	if err != nil || len(previousHistory) >= len(headHistory) || !reflect.DeepEqual(previousHistory, headHistory[:len(previousHistory)]) {
 		t.Fatal("capacity park rewrote prior history", err)
 	}
 	var intents int
 	if err = f.store.db.QueryRow(`SELECT count(*) FROM studio_http_intents WHERE run_id=?`, f.command.Run).Scan(&intents); err != nil || intents != 1 {
 		t.Fatal("rejected turn wrote HTTP intent", intents, err)
 	}
+}
+
+func contextParkHistory(request *InvocationRequest) []InvocationContent {
+	if request == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(request.Content), func(item InvocationContent) bool {
+		return item.ID == activeWorkContentID || item.ID == OwnerBriefingContentID || item.ID == contextTrailContentID || item.ID == contextArchiveContentID || item.Kind == InvocationContentRetrieval
+	})
 }
 
 func assertLaterTurnCapacityReplay(t *testing.T, f laterTurnCapacityFixture) {

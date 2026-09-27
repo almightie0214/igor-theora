@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 type durableToolEvidence struct {
@@ -56,6 +58,86 @@ func (s *Store) reopenToolSource(ctx context.Context, current RunManifest, origi
 		return nil
 	})
 	return out, err
+}
+
+func (s *Store) reopenContextArchive(ctx context.Context, current RunManifest, source string, offset, limit int) (out []byte, err error) {
+	if current.ID == "" || current.Admission.Review != nil || !strings.HasPrefix(source, contextArchivePrefix) || offset < 0 || limit < 1 || limit > MaxToolOutputBytes {
+		return nil, ErrConflict
+	}
+	allowed, err := s.toolSourceAvailable(ctx, current, true)
+	if err != nil || !allowed {
+		if err != nil {
+			return nil, err
+		}
+		return nil, permissionDeniedError(errors.New("source Tool denied"))
+	}
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var readErr error
+		out, readErr = readContextArchiveTx(ctx, tx, current, source, offset, limit)
+		return readErr
+	})
+	return out, err
+}
+
+func readContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, source string, offset, limit int) ([]byte, error) {
+	archive, err := loadContextArchiveTx(ctx, tx, current, source)
+	if err != nil {
+		return nil, err
+	}
+	predecessor, err := loadContextView(ctx, tx, current.ID, archive.PredecessorView)
+	if err != nil || predecessor.Invocation == nil || archive.ItemEnd > len(predecessor.Invocation.Content) {
+		return nil, ErrConflict
+	}
+	retired := predecessor.Invocation.Content[archive.ItemStart:archive.ItemEnd]
+	if slices.ContainsFunc(retired, contextPagingItemProtected) {
+		return nil, ErrConflict
+	}
+	projection, digest, err := canonicalContextContent(retired)
+	if err != nil || digest != archive.Digest || len(projection) != archive.Bytes || offset > len(projection) || limit > len(projection)-offset {
+		return nil, ErrConflict
+	}
+	return slices.Clone(projection[offset : offset+limit]), nil
+}
+
+func loadContextArchiveTx(ctx context.Context, tx *sql.Tx, current RunManifest, source string) (ContextArchiveManifest, error) {
+	if err := checkRun(ctx, tx, current.Admission.Lane, current.ID); err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	var headID string
+	if err := tx.QueryRowContext(ctx, `SELECT view_id FROM studio_context_heads WHERE run_id=?`, current.ID).Scan(&headID); err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	head, err := loadContextView(ctx, tx, current.ID, headID)
+	if err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	for cursor, remaining := head.ArchiveHead, head.PagingGeneration; cursor != "" && remaining > 0; remaining-- {
+		archive, err := loadContextArchiveManifestTx(ctx, tx, current.ID, cursor)
+		if err != nil || archive.Project != current.Admission.Lane.Room.Project || archive.Lane != current.Admission.Lane.ID || archive.Run != current.ID {
+			return ContextArchiveManifest{}, ErrConflict
+		}
+		if archive.Source == source {
+			return archive, nil
+		}
+		cursor = archive.PreviousSource
+	}
+	return ContextArchiveManifest{}, ErrConflict
+}
+
+func loadContextArchiveManifestTx(ctx context.Context, tx *sql.Tx, run AgentRunID, source string) (ContextArchiveManifest, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT manifest FROM studio_context_archives WHERE run_id=? AND source=?`, run, source).Scan(&raw); err != nil {
+		return ContextArchiveManifest{}, err
+	}
+	var archive ContextArchiveManifest
+	if json.Unmarshal(raw, &archive) != nil || !validContextArchiveManifest(archive) || archive.Run != run || archive.Source != source {
+		return ContextArchiveManifest{}, ErrConflict
+	}
+	return archive, nil
+}
+
+func validContextArchiveManifest(archive ContextArchiveManifest) bool {
+	return validKey(archive.Source) && archive.Source == contextArchiveSource(archive) && (archive.PreviousSource == "" || validKey(archive.PreviousSource)) && validKey(archive.Project) && validKey(string(archive.Lane)) && archive.Run != "" && validKey(archive.PredecessorView) && archive.ItemStart >= 0 && archive.ItemEnd > archive.ItemStart && archive.Digest != ([32]byte{}) && archive.Bytes > 0 && archive.Generation > 0
 }
 
 func (s *Store) authorizeContinuationProjection(ctx context.Context, current RunManifest, result InvocationToolResult) error {

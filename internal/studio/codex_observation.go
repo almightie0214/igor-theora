@@ -38,7 +38,16 @@ func decodeCodexCatalog(raw []byte, revision string, scope ObservationScope, obs
 		model := CatalogModel{ID: m.Slug, Capabilities: []Capability{Text}}
 		model.DisplayName = m.DisplayName
 		model.DefaultEffort, model.DefaultTier = m.DefaultEffort, m.DefaultTier
-		model.Context = &CatalogContext{m.Window, m.MaxWindow, m.EffectivePercent, m.AutoCompact}
+		unit, inclusion := "", ""
+		if m.AutoCompact != nil {
+			// The Codex field is an input-token threshold for the serialized
+			// request. Opaque private continuation still disables local Paging.
+			unit, inclusion = "tokens", contextPagingFinalEnvelope
+		}
+		model.Context = &CatalogContext{
+			Window: m.Window, MaxWindow: m.MaxWindow, EffectiveInputPercent: m.EffectivePercent,
+			AutoCompact: m.AutoCompact, AutoCompactUnit: unit, AutoCompactInclusion: inclusion,
+		}
 		model.ToolMode, model.InputModalities = m.ToolMode, m.InputModalities
 		for _, e := range m.Efforts {
 			model.Efforts = append(model.Efforts, e.Effort)

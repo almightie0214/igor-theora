@@ -91,6 +91,11 @@ func (p *codexCallComposer) applyActiveWork(ctx context.Context, input *Invocati
 	if err = protectActiveWork(input, head.ActiveWork); err != nil {
 		return err
 	}
+	manifest, err := p.agent.store.Manifest(ctx, p.command.Lane, p.command.Run)
+	if err != nil {
+		return err
+	}
+	replaceContextTrail(input, head.ActiveWork, manifestReviewerHandoff(manifest))
 	p.view = head
 	return nil
 }
@@ -150,55 +155,6 @@ func (p *codexCallComposer) restoreBoundBriefing(ctx context.Context, input *Inv
 		p.briefingSkip = input.ID
 		return nil
 	}
-	return nil
-}
-
-func (p *codexCallComposer) prepareNewCall(ctx context.Context, input *InvocationRequest, contentChanged bool) error {
-	c := p.command
-	selection := SelectionCommand{Lane: c.Lane, Run: c.Run, Invocation: input.ID, Dispatch: input.ID + "-http", Claim: c.Claim}
-	if err := p.agent.store.nextSelectionAttempt(ctx, &selection); err != nil {
-		return err
-	}
-	selected, reservation, err := p.agent.store.SelectCall(ctx, selection, p.agent.reservations)
-	if err != nil {
-		var refusal *codexSelectionRefusal
-		if errors.As(err, &refusal) {
-			refusal.mappings = slices.Clone(p.mappings)
-		}
-		return p.agent.store.recordSelectionFailure(ctx, selection, err)
-	}
-	if reservation.ReservationID == "" {
-		return p.agent.store.recordSelectionFailure(ctx, selection, selectionFailure(ErrAccountUnavailable, "capacity_wait"))
-	}
-	next, err := p.agent.store.ComposeCodexRequest(ctx, c.Lane, c.Run, selected, CodexRequestInput{Instructions: input.Instructions, Content: input.Content, Required: input.Required, Budget: input.Budget})
-	if err != nil {
-		return err
-	}
-	if next.Scope == input.Scope {
-		next.Private = input.Private
-	}
-	p.mappings = retainedNativeMappings(next.Content, p.mappings)
-	account, err := p.agent.store.Account(ctx, AccountID(selected.Binding.Route.Account))
-	if err != nil {
-		return err
-	}
-	next, err = p.composeRetrievalPack(ctx, selected, account, next)
-	if err != nil {
-		return err
-	}
-	contentChanged = retrievalContentChanged(contentChanged, next, *input)
-	if contentChanged || next.Scope != input.Scope || next.RouteRevision != input.RouteRevision || !reflect.DeepEqual(next.Tools, input.Tools) {
-		view, err := p.bindLatestCallContext(ctx, selected, next)
-		if err != nil {
-			if _, ok := errors.AsType[*codexContextPark](err); ok {
-				p.view, p.selected, *input = view, selected, next
-				return p.http.settleContextParkError(ctx, CodexDispatchCommand{Lane: c.Lane, Run: c.Run}, err)
-			}
-			return err
-		}
-		p.view = view
-	}
-	p.selected, *input = selected, next
 	return nil
 }
 

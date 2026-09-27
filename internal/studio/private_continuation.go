@@ -9,7 +9,7 @@ import (
 // dispatch evidence. It never resolves a caller supplied body/reference or maps
 // a Room/Lane identity to a remote session. The caller must not log the result.
 func (s *Store) CodexContinuation(ctx context.Context, lane LaneRef, run AgentRunID, dispatch string, scope InvocationScope) ([]CodexPrivateMaterial, error) {
-	evidence, _, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
+	_, evidence, _, err := s.invocationTurnEvidence(ctx, lane, run, dispatch)
 	if err != nil {
 		return nil, err
 	}

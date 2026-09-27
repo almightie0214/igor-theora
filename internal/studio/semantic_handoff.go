@@ -78,6 +78,7 @@ type ReviewerHandoff struct {
 	Summary                       string
 	Claims                        []ReviewerHandoffClaim
 	Unverified                    []string
+	OmittedSourceRanges           []HandoffEvidenceBinding `json:",omitempty"`
 	SourceProjectionDigest        [32]byte
 	DeliveredDigest               [32]byte
 	OmittedClaims                 int
@@ -374,19 +375,14 @@ func (s *Store) reviewerHandoff(ctx context.Context, implementation Implementati
 			return nil, err
 		}
 		if !current {
+			out.OmittedSourceRanges = append(out.OmittedSourceRanges, pointerOnlyHandoffEvidence(projected.Evidence)...)
 			out.OmittedClaims++
 			out.Partial = true
 			continue
 		}
 		out.Claims = append(out.Claims, projected)
 	}
-	copy := *out
-	copy.DeliveredDigest = [32]byte{}
-	raw, err := json.Marshal(copy)
-	if err != nil {
-		return nil, err
-	}
-	out.DeliveredDigest = sha256.Sum256(raw)
+	out.DeliveredDigest = reviewerHandoffDigest(*out)
 	return out, nil
 }
 

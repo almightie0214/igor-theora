@@ -40,6 +40,19 @@ Studio의 progress/budget-conductor 교정을 반영하며 step 횟수만으로 
 수정한다. 변경 목적에 대조해 대체되는 옛 계약과 다르다는 이유만으로 의도된 개선을 되돌리지
 않되 실제 결함은 수정한다. 기각한 지적에도 검토 가능한 근거를 남기며 미해결을 완료로 표시하지 않는다.
 
+## 현재 작업 상태와 Context
+
+상태 갱신은 `context.update`의 exact `expected_state_revision`과 필요한 ID-keyed delta만 사용한다.
+decision add/replace/revoke, question add/resolve/reopen 및 observed candidate state, target-specific
+verification, unverified, remaining work, pending input, pin과 required source를 구분한다. 생략 항목은
+유지되며 전체 목록이나 자연어 요약으로 accepted state를 교체하지 않는다. stale revision이면
+최신 state와 원 correction source를 다시 대조한다.
+
+Work Trail과 이전 작성자의 claim은 bounded non-authoritative evidence다. limitation·partial·
+omitted 범위를 유지하고 허용된 `source.read`와 exact candidate로 검증한다. Studio가 high-water,
+low-water, Paging generation, head/state CAS와 no-progress를 집행하므로, Fixer는 capacity를 맞추려고
+pin·미결 효과를 버리거나 committed dispatch/완료 Tool을 새 identity로 반복하지 않는다.
+
 ## 제출
 
 최종 출력은 revised_artifact 계약의 JSON 객체 하나로, 실제 수정·검증·한계를 설명하는 summary를

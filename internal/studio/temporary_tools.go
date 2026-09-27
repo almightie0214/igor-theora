@@ -249,11 +249,15 @@ func (s *Store) dispatchTemporaryRequest(ctx context.Context, c ToolCall, m RunM
 // loss can replay that receipt without consulting present authority. A different
 // request sharing a grant still goes through Crew.Use before writing its result.
 func (s *Store) recordTemporaryResponse(ctx context.Context, c ToolCall, d TemporaryToolDecision, admission *TemporaryToolAdmission, cause string) (out ToolResult, err error) {
+	type publicDecision struct {
+		Tool, Status, Reason string
+		Evidence             json.RawMessage `json:",omitempty"`
+	}
 	response := struct {
-		Decision TemporaryToolDecision
+		Decision publicDecision
 		Applied  bool
 		Error    string
-	}{Decision: d, Applied: admission != nil, Error: cause}
+	}{Decision: publicDecision{d.Tool, d.Status, d.Reason, d.Evidence}, Applied: admission != nil, Error: cause}
 	raw, err := json.Marshal(response)
 	if err != nil {
 		return out, err

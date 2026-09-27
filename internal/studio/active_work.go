@@ -8,8 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-	"unicode/utf8"
+	"slices"
 )
 
 const (
@@ -42,51 +41,6 @@ type ActiveWorkSource struct {
 	OriginalSize uint64     `json:"original_size"`
 }
 
-type ActiveWorkUpdate struct {
-	Decisions       []string           `json:"decisions"`
-	OpenQuestions   []string           `json:"open_questions"`
-	NextJudgment    string             `json:"next_judgment"`
-	RequiredSources []ActiveWorkSource `json:"required_sources"`
-}
-
-type ActiveWork struct {
-	State  ActiveWorkUpdate `json:"state"`
-	Digest [32]byte         `json:"digest"`
-}
-
-type activeWorkResult struct {
-	ContextView string   `json:"context_view"`
-	StateDigest [32]byte `json:"state_digest"`
-}
-
-func validateActiveWorkUpdate(update ActiveWorkUpdate) error {
-	if len(update.Decisions) > maxActiveWorkItems || len(update.OpenQuestions) > maxActiveWorkItems || len(update.RequiredSources) > maxActiveWorkItems {
-		return ErrConflict
-	}
-	if err := validateActiveWorkText(update.Decisions, update.OpenQuestions, []string{update.NextJudgment}); err != nil {
-		return err
-	}
-	if err := validateActiveWorkSourceInputs(update.RequiredSources); err != nil {
-		return err
-	}
-	raw, err := json.Marshal(update)
-	if err != nil || len(raw) > MaxEntryBytes {
-		return ErrContextCapacity
-	}
-	return nil
-}
-
-func validateActiveWorkText(groups ...[]string) error {
-	for _, values := range groups {
-		for _, value := range values {
-			if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxActiveWorkText || strings.TrimSpace(value) != value {
-				return ErrConflict
-			}
-		}
-	}
-	return nil
-}
-
 func validateActiveWorkSourceInputs(sources []ActiveWorkSource) error {
 	seen := make(map[string]bool, len(sources))
 	for _, source := range sources {
@@ -112,11 +66,6 @@ func allZero(value []byte) bool {
 	return true
 }
 
-func activeWorkDigest(update ActiveWorkUpdate) ([32]byte, error) {
-	raw, err := json.Marshal(update)
-	return sha256.Sum256(raw), err
-}
-
 func (s *Store) applyActiveWorkUpdate(ctx context.Context, lane LaneRef, call ToolCall) (out ToolResult, err error) {
 	if call.Tool != "context.update" || call.Run == "" || !validKey(call.ID) || !validKey(call.Invocation) {
 		return out, ErrConflict
@@ -136,14 +85,23 @@ func (s *Store) applyActiveWorkUpdate(ctx context.Context, lane LaneRef, call To
 	if err != nil {
 		return out, err
 	}
-	exactOpen := len(call.ActiveWork.RequiredSources) == 0
+	head, err := s.ContextHead(ctx, lane, call.Run)
+	if err != nil {
+		return out, err
+	}
+	preview, err := advanceActiveWork(head.ActiveWork, call.ActiveWork, requestDigest)
+	if err != nil {
+		return out, err
+	}
+	sources := activeWorkSourceValues(preview.State)
+	exactOpen := len(sources) == 0
 	if !exactOpen {
 		exactOpen, err = s.toolSourceAvailable(ctx, manifest, true)
 		if err != nil {
 			return out, err
 		}
 	}
-	origins, err := s.authorizedActiveWorkOrigins(ctx, manifest, call.ActiveWork.RequiredSources)
+	origins, err := s.authorizedActiveWorkOrigins(ctx, manifest, sources)
 	if err != nil {
 		return out, err
 	}
@@ -176,7 +134,7 @@ func (s *Store) commitActiveWorkUpdate(ctx context.Context, lane LaneRef, call T
 		if err != nil {
 			return err
 		}
-		next, result, rawResult, err := s.activeWorkSuccessorTx(ctx, tx, call, head, origins)
+		next, result, rawResult, err := s.activeWorkSuccessorTx(ctx, tx, call, head, origins, requestDigest)
 		if err != nil {
 			return err
 		}
@@ -204,26 +162,26 @@ func activeWorkHeadTx(ctx context.Context, tx *sql.Tx, lane LaneRef, call ToolCa
 	if err != nil {
 		return ContextView{}, err
 	}
-	if head.State != "ready" || head.ManifestDigest != manifest.Digest || head.Invocation == nil || head.Invocation.ID != call.Invocation || !exactOpen {
+	if head.State != "ready" || head.ManifestDigest != manifest.Digest || head.Invocation == nil || head.Invocation.ID != call.Invocation || !exactOpen || activeWorkRevision(head.ActiveWork) != call.ActiveWork.ExpectedRevision {
 		return ContextView{}, ErrConflict
 	}
 	return head, nil
 }
 
-func (s *Store) activeWorkSuccessorTx(ctx context.Context, tx *sql.Tx, call ToolCall, head ContextView, origins map[AgentRunID]bool) (ContextView, ToolResult, []byte, error) {
-	if err := validateActiveWorkSources(ctx, tx, call.Run, origins, *head.Invocation, call.ActiveWork.RequiredSources); err != nil {
-		return ContextView{}, ToolResult{}, nil, err
-	}
-	digest, err := activeWorkDigest(call.ActiveWork)
+func (s *Store) activeWorkSuccessorTx(ctx context.Context, tx *sql.Tx, call ToolCall, head ContextView, origins map[AgentRunID]bool, requestDigest [32]byte) (ContextView, ToolResult, []byte, error) {
+	work, err := advanceActiveWork(head.ActiveWork, call.ActiveWork, requestDigest)
 	if err != nil {
 		return ContextView{}, ToolResult{}, nil, err
 	}
+	if err = validateActiveWorkSources(ctx, tx, call.Run, origins, *head.Invocation, activeWorkSourceValues(work.State)); err != nil {
+		return ContextView{}, ToolResult{}, nil, err
+	}
 	next := head
-	next.ID, next.Previous, next.ActiveWork = "", head.ID, &ActiveWork{State: call.ActiveWork, Digest: digest}
+	next.ID, next.Previous, next.ActiveWork = "", head.ID, &work
 	if err = saveContextView(ctx, tx, &next); err != nil {
 		return ContextView{}, ToolResult{}, nil, err
 	}
-	resultBody, err := json.Marshal(activeWorkResult{ContextView: next.ID, StateDigest: digest})
+	resultBody, err := json.Marshal(activeWorkResult{ContextView: next.ID, StateRevision: work.Revision, StateDigest: work.Digest})
 	if err != nil {
 		return ContextView{}, ToolResult{}, nil, err
 	}
@@ -306,7 +264,7 @@ func (s *Store) privateActiveWorkResult(ctx context.Context, run AgentRunID, wir
 
 func validateActiveWorkResult(call ToolCall, result ToolResult) error {
 	var body activeWorkResult
-	if result.Run != call.Run || result.Invocation != call.Invocation || result.Call != call.ID || result.Status != ToolSucceeded || result.Size != len(result.Output) || result.Digest != sha256.Sum256(result.Output) || json.Unmarshal(result.Output, &body) != nil || !validKey(body.ContextView) || allZero(body.StateDigest[:]) {
+	if result.Run != call.Run || result.Invocation != call.Invocation || result.Call != call.ID || result.Status != ToolSucceeded || result.Size != len(result.Output) || result.Digest != sha256.Sum256(result.Output) || json.Unmarshal(result.Output, &body) != nil || !validKey(body.ContextView) || !validActiveWorkRevision(body.StateRevision) || body.StateRevision == initialActiveWorkRevision || allZero(body.StateDigest[:]) {
 		return ErrConflict
 	}
 	return nil
@@ -366,7 +324,8 @@ func activeWorkContext(work *ActiveWork) (InvocationContent, error) {
 		return InvocationContent{}, ErrConflict
 	}
 	digest, err := activeWorkDigest(work.State)
-	if err != nil || digest != work.Digest || validateActiveWorkUpdate(work.State) != nil {
+	initial := newInitialActiveWork()
+	if err != nil || digest != work.Digest || !validActiveWorkRevision(work.Revision) || work.Revision == initialActiveWorkRevision && work.Digest != initial.Digest || validateActiveWorkState(work.State) != nil {
 		return InvocationContent{}, ErrConflict
 	}
 	raw, err := json.Marshal(struct {
@@ -396,26 +355,32 @@ func protectActiveWork(input *InvocationRequest, work *ActiveWork) error {
 			content = append(content, item)
 		}
 	}
-	if work != nil {
-		item, err := activeWorkContext(work)
-		if err != nil {
-			return err
-		}
-		content = append(content, item)
+	if work == nil {
+		initial := newInitialActiveWork()
+		work = &initial
 	}
+	item, err := activeWorkContext(work)
+	if err != nil {
+		return err
+	}
+	content = append(content, item)
 	input.Content = content
 	return nil
 }
 
 func replaceOwnerBriefing(input *InvocationRequest, message *ContextMessage) {
-	content := make([]InvocationContent, 0, len(input.Content)+1)
+	content := make([]InvocationContent, 0, len(input.Content))
 	for _, item := range input.Content {
 		if item.ID != OwnerBriefingContentID {
 			content = append(content, item)
 		}
 	}
 	if message != nil {
-		content = append(content, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
+		at := 0
+		for at < len(content) && contextPagingItemProtected(content[at]) {
+			at++
+		}
+		content = slices.Insert(content, at, InvocationContent{ID: OwnerBriefingContentID, Kind: "text", Role: message.Role, Text: message.Content})
 	}
 	input.Content = content
 }

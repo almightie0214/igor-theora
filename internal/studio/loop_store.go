@@ -32,6 +32,7 @@ type LoopResult struct {
 	Dispatches        []string
 	Calls             []string
 	ContextView       string
+	ContextBinding    InvocationContextBinding
 	Progress          ProgressCheckpoint
 	Budget            *BudgetSummary
 }

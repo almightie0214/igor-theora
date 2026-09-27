@@ -216,7 +216,7 @@ func TestReviewerHandoffPreservesLimitsAfterSourceRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale, err := f.store.reviewerHandoff(t.Context(), f.implementation, f.reference, f.candidate, false)
-	if err != nil || stale == nil || len(stale.Claims) != 0 || !stale.Partial || stale.OmittedClaims != 1 || len(stale.Unverified) != 1 || stale.DeliveredDigest == before.DeliveredDigest {
+	if err != nil || stale == nil || len(stale.Claims) != 0 || len(stale.OmittedSourceRanges) != 1 || stale.OmittedSourceRanges[0].Source != f.source.Source || !stale.Partial || stale.OmittedClaims != 1 || len(stale.Unverified) != 1 || stale.DeliveredDigest == before.DeliveredDigest {
 		t.Fatal("revoked evidence widened or erased handoff limits", stale, err)
 	}
 }

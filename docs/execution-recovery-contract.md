@@ -84,6 +84,20 @@ call 연결 자체가 손상됐으면 원문을 보존한 응답 단위 거절�
 Studio broker 미연결을 구별한다. configuration 오류를 모델의 인자 교정으로 무한 반복하지 않는다.
 기존 admission과 저장 요청 bytes를 뒤에서 정규화하지 않는다.
 
+현재 작업 상태 갱신은 `context.update`의 explicit `expected_state_revision`과 ID-keyed delta로만
+수락한다. 결정·질문·관측 상태·대상별 검증·unverified·남은 일·pending/pin/source를 구분하고
+생략 항목을 유지한다. stale delta, Pager candidate 또는 response는 현재 state/head를 덮지 않으며
+수신 bytes와 거절 evidence만 보존한다. bounded Work Trail은 owner state·receipt와 #371 sealed
+handoff의 claim/limitation을 투영할 뿐 현재 상태나 완료를 복원하는 정본이 아니다.
+
+최초·follow-up·restart/resume와 새 invocation은 같은 final-envelope/Paging admission을 거친다.
+비교 가능한 high-water에서만 completed causal prefix를 page-out하고, archive·successor View·
+generation·head를 state/history/pending/effect/loop fence CAS 뒤 함께 publish한다. no-progress,
+protected-only 초과 또는 hard-admission 실패는 변경 조건을 가진 park이며 동일 attempt를 반복하지
+않는다. no-send reservation은 정산한 뒤 fresh selection identity로 다시 준비한다. 반대로 이미
+committed dispatch는 current state, Work Trail이나 retrieval로 재합성하지 않고 저장된 exact
+request만 replay한다.
+
 Crew가 정한 Role 형식과 Studio의 제출 처리, workflow의 업무 의미/coverage/binding 검증,
 Flow의 결과 수락은 별개다. invalid final도 위 durable 교정 경로를 사용한다. 지원되지 않는 제출
 형식이나 아직 공급되지 않은 canonical reference를 모델이 만들어내게 하지 않는다.
@@ -156,7 +170,9 @@ metadata를 고려하며 trusted-local을 OS sandbox로 가장하지 않는다.
 
 commit intent 뒤 중단됐으면 실제 Git/receipt를 대조해 기존 operation을 정산한다. unknown이면 보호를
 유지하고 조사한다. Gate process 종료는 Gate pass가 아니다. Reviewer는 원 작성자 private Lane과
-분리되고 exact candidate·head·gate binding만 검토한다. head가 바뀌면 새 Prepare/Gate/Review가 필요하다.
+분리되고 Implementer H를 상속하지 않는다. bounded handoff claim/unverified는 검토 입력일 뿐이며
+Reviewer가 exact candidate와 authorized public source를 직접 읽어 독립 판단한다. candidate/head가
+바뀌면 새 Prepare/Gate/Review가 필요하다.
 non-force 게시와 실제 target ref 확인 전에는 Task나 dependent next admission을 완료시키지 않는다.
 
 Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·process와 descendant 종료·현재 scope를 확인한다. timeout이나 이름이 `git.exe`인 process가 없다는 사실만으로 lock이 stale이라고 단정해 제거하지 않는다. 외부 또는 소유 불명 lock은 보호하고 구체적인 조사/판단 경로를 남긴다.
@@ -175,6 +191,8 @@ Managed lock 정산도 기존 owner action이다. exact operation/lock 소유·p
 | unknown Tool/process/Git | Studio 물리 효과 + Flow resource/admission; 원 operation, exact process/descendant, scope·receipt/미정산 | 해당 충돌 자원 보호, owner observe/settle. 확정 evidence/자원 변화 후 재평가; 무관한 조사·작업은 계속 |
 | 오래된 briefing·재개 관측 | Flow/Crew/Studio 각 원본과 관측 시간; WorkRequirement/WorkSession fingerprint | 부가 관측은 stale/조회 불가를 표시하고 기존 session에서 재조회. 필수 원본 손상은 별도로 차단하며 receipt replay로 새 실행권을 만들지 않음 |
 | 오래된 provider catalog | Studio의 마지막 인증 관측과 현재 grant·route·옵션·context·budget | 관측 시각만으로 unknown effect나 차단을 만들지 않음. 최신 관측을 권고하고, 마지막 유효 근거가 실제 전송 조건을 증명할 때만 사용; 부족한 window·capability는 거절 |
+| Paging candidate/head/state stale | Studio의 expected state revision, Context head, generation, history/pending/effect cutoff와 loop fence | stale candidate/response는 evidence로 보존하고 폐기. 현재 기준으로 필요한 새 send만 재구성하며 committed dispatch나 완료 Tool을 재실행하지 않음 |
+| high-water에서 안전한 page-out 없음 | Studio의 comparable policy, final-envelope estimate, protected group과 stable no-progress identity | `context_capacity_exceeded` park와 필요한 변경 기록. 같은 oversized request/generation 반복, pin·미결 상태 삭제 또는 임의 route 확대 금지 |
 | Crew Role 경로 누락 | Crew의 실패한 revision·digest, Flow의 원 Run과 미착수 checkpoint | Role 설정을 저장한 뒤 정식 Task 실행 요청. Flow가 새 revision과 현재 scope/control을 확인해 새 Run을 열고 원 미실행 결과를 보존; 같은 설정의 반복 요청은 거절 |
 | 최신 catalog의 모델·옵션 철회 | Studio의 선택 전 거절 또는 원 selection과 durable 비전송 거절, Flow의 parked 결과, 현재 Crew/Studio 관측 | Worker·감독 모두 선택 전에 지원 불가가 확정되면 일반 가용성 대기에 묶지 않는다. 지원 가능한 Role 경로나 catalog가 확인되면 정식 Task 실행 요청으로 새 Run을 연다. 원 workspace·완료 Tool·budget은 유지하고, 동일 Agent·계약·권한에서 Route만 바뀐 Crew 자료만 좁게 허용한다 |
 | 결정적 단계의 미착수 오류 | Bridge가 확인한 원 operation 부재와 Flow의 settled 결과 | Gate는 기존 owner no-start continuation으로 새 Prepare/Gate를 요청한다. 다른 단계의 원인·입력 결함은 공통 Investigation에 연결하며 효과 성공이나 임의 재실행을 만들지 않는다 |

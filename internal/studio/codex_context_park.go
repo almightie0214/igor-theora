@@ -77,7 +77,7 @@ func contextRejectionEvidence(v ContextView) DispatchEvidence {
 	if v.CommonDigest != nil {
 		digest = *v.CommonDigest
 	}
-	return DispatchEvidence{Dispatch: r.Dispatch, Reservation: r.Reservation, RequestDigest: v.EnvelopeDigest, Context: v.Observation,
+	return DispatchEvidence{Dispatch: r.Dispatch, Reservation: r.Reservation, RequestDigest: v.EnvelopeDigest, Context: v.Observation, Binding: contextBinding(v),
 		OAuth: &OAuthDispatchEvidence{Grant: r.Grant, CommonDigest: digest, WireDigest: v.EnvelopeDigest, Request: request, NoDispatch: true}}
 }
 

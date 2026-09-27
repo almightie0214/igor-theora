@@ -41,6 +41,9 @@ type ContextView struct {
 	Rejected                            *ContextRejection     `json:",omitempty"`
 	InvocationRef                       *ContextInvocationRef `json:",omitempty"`
 	ActiveWork                          *ActiveWork           `json:",omitempty"`
+	PagingGeneration                    uint64                `json:",omitzero"`
+	ArchiveHead                         string                `json:",omitempty"`
+	PagingAttempt                       *ContextPagingAttempt `json:",omitempty"`
 	retrievalSelections                 []RetrievalObservation
 }
 
@@ -144,12 +147,49 @@ func saveContextView(ctx context.Context, tx *sql.Tx, v *ContextView) error {
 	if err := checkContextLoopFence(ctx, tx, v.Run); err != nil {
 		return err
 	}
+	if err := validateContextPagingSuccessor(ctx, tx, v); err != nil {
+		return err
+	}
 	raw, err := contextViewStorage(ctx, tx, v)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_context_views(run_id,view_id,evidence) VALUES(?,?,?) ON CONFLICT(run_id,view_id) DO NOTHING`, v.Run, v.ID, raw)
 	return err
+}
+
+func validateContextPagingSuccessor(ctx context.Context, tx *sql.Tx, next *ContextView) error {
+	if next.Previous == "" {
+		if next.PagingGeneration != 0 || next.ArchiveHead != "" {
+			return ErrConflict
+		}
+		return nil
+	}
+	previous, err := loadContextView(ctx, tx, next.Run, next.Previous)
+	if err != nil {
+		return err
+	}
+	if next.PagingGeneration == previous.PagingGeneration {
+		if next.ArchiveHead != previous.ArchiveHead {
+			return ErrConflict
+		}
+		return nil
+	}
+	return validateContextPagingAdvance(ctx, tx, previous, next)
+}
+
+func validateContextPagingAdvance(ctx context.Context, tx *sql.Tx, previous ContextView, next *ContextView) error {
+	if next.PagingGeneration != previous.PagingGeneration+1 || next.ArchiveHead == "" || next.ArchiveHead == previous.ArchiveHead {
+		return ErrConflict
+	}
+	archive, err := loadContextArchiveManifestTx(ctx, tx, next.Run, next.ArchiveHead)
+	if err != nil {
+		return err
+	}
+	if archive.PreviousSource != previous.ArchiveHead || archive.PredecessorView != previous.ID || archive.Generation != next.PagingGeneration || !validContextArchiveManifest(archive) {
+		return ErrConflict
+	}
+	return nil
 }
 
 func loadContextView(ctx context.Context, tx *sql.Tx, run AgentRunID, id string) (v ContextView, err error) {

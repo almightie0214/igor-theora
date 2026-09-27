@@ -90,11 +90,23 @@ Provider가 보고한 input/cache usage는 dispatch response의 nullable `Invoca
 기록한다. 반환되지 않은 dimension은 unknown으로 남고 로컬 estimate나 zero로 채우지 않는다.
 공개 byte 감소는 encoded byte, 실제 token 또는 비용 감소율의 증거가 아니다.
 
-ordinary composition에서 H가 capacity를 넘으면 기존 `context_capacity_exceeded` 경로로
-park한다. oldest-first high-water→low-water page-out, Archive Segment와 compaction generation은
-#9만 소유한다. #409의 상시 retrieval/ranking·자동 주입, #288의 모든
-Task/Reviewer/Fixer/token-supervision 입력에 대한 일반 인코딩·중복 정비는 각각의 범위로
-남는다.
+현재 `context.update`는 전체 목록을 교체하지 않는다. Agent가 `expected_state_revision`과
+decision add/replace/revoke, question add/resolve/reopen 및 observed state, target-specific
+verification, unverified, remaining work, pending input, pin, required source의 bounded delta를
+보내면 Studio가 현재 head와 accepted-state revision을 함께 CAS한다. 생략한 항목은 유지하고,
+내용이 A→B→A로 돌아와도 수락된 delta마다 새 revision을 발급한다. 제안, 수락된 결정,
+관측 상태, 검증 결과와 미검증 범위는 서로 다른 범주로 남는다.
+
+Studio는 current state와 #371의 sealed summary/claim/evidence/unverified, durable owner receipt를
+기계적으로 골라 non-authoritative bounded Work Trail을 만든다. 같은 제출의 limitation·partial·
+omitted 정보는 claim과 함께 유지하고, coverage를 의미적 증명으로 승격하지 않는다. Trail과
+#409 retrieval은 새 invocation마다 교체하며 H에 누적하지 않는다. 정확한 공개 원문과 page-out
+archive는 공통 `source.read`로 현재 authority와 byte range를 다시 검사해 연다.
+
+ordinary composition 자체는 Paging generation을 바꾸지 않는다. 비교 가능한 catalog
+`auto_compact_token_limit`의 token unit과 final-envelope inclusion 근거가 있을 때만 high-water를
+사용하고, low-water는 기존 `min(ceil(window/8), 16000)` headroom을 high-water 아래에 한 번
+적용한다. 근거가 없으면 automatic Paging을 추측하지 않고 hard admission/park만 사용한다.
 
 prior Run의 H source를 다시 열 때 `PreviousRun`은 후보 lineage일 뿐 권한이 아니다. 현재
 work continuation과 origin/current Context View의 exact projection binding, execution scope,
@@ -102,20 +114,30 @@ Crew `source.read` authority와 Reviewer isolation을 함께 검증한 경우에
 bounded range를 연다. 어느 조건이든 불명확하면 prior bytes를 inline fallback으로도 공개하지
 않는다.
 
-## B4 최소 context admission과 resume
+## 현재 context admission과 resume
 
-B4의 직접 model loop에는 다음 안전 경계를 포함한다. C1의 상시 검색·주입 전체와 C2의 일반적인 high-water/low-water Paging을 B4로 당기지는 않는다.
+NodeRun 직접 model loop는 #409 retrieval과 #9 high-water/low-water Paging을 같은
+`ComposeInvocationContext`/Context head 경계에서 사용한다. 사용자-facing Room dispatch는
+여전히 #10/C3이며, 현재 구현 증거는 Room 실행 성공을 뜻하지 않는다.
 
 1. **요청 전 admission:** 정확한 serialized envelope를 기준으로 model context 한도, output/reasoning reserve와 estimator의 불확실성 여유를 함께 검사한다. Context 한도를 넘는 것으로 알려진 요청은 전송하지 않는다. Provider가 실제 한도 초과를 반환해도 같은 envelope의 일반 retry로 반복하지 않는다.
 2. **큰 payload의 외부화:** Tool output과 Artifact 본문은 inline budget 안에서만 주입한다. 큰 원본은 durable reference, digest와 exact-open 경로로 보존하고 bounded excerpt와 provenance를 전달한다. Tool call/result identity와 causal group은 유지한다. 원본 없이 조용히 잘라 버리는 truncation으로 해결하지 않는다.
-3. **안전한 재구성 또는 park:** 원본과 checkpoint에서 필요한 계약·작업 상태·미해결 effect·원본 참조를 보존한 유효한 View를 만들 수 있을 때만 새 요청을 admission한다. B4가 아직 안전한 재구성을 제공하지 못하면 park하는 것이 정상 경로다. 같은 oversized View를 그대로 재개하지 않는다.
+3. **안전한 Paging 또는 park:** 비교 가능한 high-water에 도달하면 oldest completed dispatch-level causal prefix만 제거한다. 현재 state, pending/pin, newest completed group, unresolved call/result와 `effect_unknown`은 보호한다. 완결 group 제거가 없거나 최종 envelope가 줄지 않거나 high-water/hard admission을 만족하지 못하면 park하며 같은 입력의 no-progress attempt를 새 generation으로 반복하지 않는다.
 4. **명시적 evidence:** 구성 실패는 `parked`와 `reason: context_capacity_exceeded`로 반환하며 View/route/policy reference, 크기 관측, checkpoint, remaining work와 재개에 필요한 변경을 남긴다. 이는 Node 의미적 failure도, 누적 비용·token budget exhaustion도 아니다. 실제 재개 조건을 충족하지 못하면 `resumable: true`라고 표시하지 않는다.
 
-NodeRun 출처에서는 Flow가 이 evidence를 받아 park/resume를 결정한다. Room 요청은 Studio의 실행 기록에 남긴다. 어느 쪽도 새 View 또는 허용된 더 큰 route 등의 실질적인 변경 없이 자동 재시도하지 않는다. Route 변경은 Agent/Project capability·budget·data-transfer policy를 지키고 invocation evidence에 남긴다.
+NodeRun 출처에서는 Flow가 이 evidence를 받아 park/resume를 결정한다. 새 send는 최초 호출,
+follow-up, restart/resume와 새 invocation 모두 같은 final-envelope/Paging 검사를 거치며 no-send
+reservation을 정산한 뒤 fresh selection을 사용한다. 이미 committed dispatch는 재구성하거나
+현재 index를 다시 조회하지 않고 저장된 exact request만 replay한다. accepted-state revision,
+Paging generation 또는 head가 response consumption·제출 sealing 전에 바뀌면 stale response는
+evidence로 보존하되 Tool이나 final로 소비하지 않는다.
 
-Context 재구성은 미정산 Tool effect를 취소하거나 replay-safe로 승격하지 않는다. `effect_unknown`이 있으면 effect reconciliation이 먼저이며, context 여유가 생겨도 그 제약은 유지된다. 새 View와 불일치하는 provider-native continuation은 재사용하지 않는다.
+Context 재구성은 미정산 Tool effect를 취소하거나 replay-safe로 승격하지 않는다. `effect_unknown`이 있으면 effect reconciliation이 먼저이며, context 여유가 생겨도 그 제약은 유지된다. private continuation과 native mapping은 최종 retained public history에서 다시 만들며, page-out된 bytes를 재도입하거나 accounting basis가 비교 불가능한 continuation은 재사용하지 않는다.
 
-B4 fixture는 oversized Tool 결과의 원본 재열람, 보호 대상만으로 한도 초과, provider의 한도 초과 응답, 변경 없는 resume 거부와 unresolved Tool identity 보존을 포함한다. 이 계약은 M2/B1·M3/B2에 provider/Context 구현을 추가하는 요구가 아니다.
+현재 fixture는 oversized Tool 결과의 원본 재열람, 보호 대상만으로 한도 초과, 반복 generation,
+stale candidate/response, 변경 없는 resume 거부, unresolved Tool identity 보존과
+Implementer→finalize/Prepare/Gate→별도 Reviewer의 exact candidate/source 읽기를 포함한다.
+이는 scripted provider/NodeRun evidence이며 live provider 또는 #10 Room dispatch 증거가 아니다.
 
 ## Room Journal
 
@@ -177,7 +199,9 @@ Model Invocation admission 전
 
 ### High-water와 low-water
 
-각 model capability와 project policy에 따라 다음을 설정한다.
+현재 Codex policy는 admitted catalog의 context window, system reserve와 provider-observed
+auto-compact threshold를 사용한다. threshold의 unit이 token이고 inclusion basis가 Studio의
+final encoded envelope estimator와 비교 가능할 때만 다음 값을 만든다.
 
 ```text
 high-water trigger
@@ -187,7 +211,9 @@ maximum retrieved-context budget
 recent suffix budget
 ```
 
-실제 provider turn의 served context usage가 있으면 이를 우선하고, 시작·resume 직전에는 exact serialized envelope estimator를 사용한다.
+Provider usage와 local estimate는 서로 다른 관측이다. admission과 Paging은 새 send 직전의
+exact serialized envelope에 대한 로컬 estimate를 사용하고 provider usage가 없다고 이를 actual
+usage로 부르지 않는다. opaque private continuation이 비교에서 빠지면 automatic Paging은 unavailable이다.
 
 ### 보호 대상
 
@@ -226,40 +252,37 @@ Assistant ToolCall A, B
 
 ### Archive Segment
 
-page-out된 범위에는 최소한 다음을 남긴다.
+page-out된 범위에는 immutable public `InvocationContent`의 typed range manifest를 남긴다.
 
 ```text
 segment identity
-Room and visibility scope
-Agent Lane 또는 shared 범위
-journal revision
-start/end sequence
-message identities
-content digest
-participants and message kinds
-Goal / Task / Node / NodeRun 또는 Room request references
-Artifact references
-Tool call identities
-created time range
-token estimate
+Project / Lane / Agent Run
+predecessor Context View와 Paging generation
+portable item start/end
+canonical content digest와 encoded byte 수
+stable `context-archive-*` source identity
 ```
 
-물리 파일의 line number만 identity로 쓰지 않는다. file rotation, database migration과 blob externalization 뒤에도 안정적인 `journal revision + sequence range + digest`로 원본을 찾을 수 있어야 한다.
+Archive는 retired text를 복사한 새 원본 저장소가 아니다. manifest가 가리키는 canonical public
+content를 `source.read`가 같은 Run/Lane/Project와 bounded offset/limit로 다시 열며 Reviewer와
+foreign Run에는 archive handle을 공개하지 않는다. Project-readable #409 source는 별도 공통
+handle로 Reviewer가 다시 읽을 수 있다. raw wire, grant, credential, private reference와 보호-private
+material은 archive source가 아니다.
 
 ## Atomic publication
 
 컴팩션은 side candidate를 만든 뒤 Context View만 atomic하게 교체한다.
 
 ```text
-1. current View revision 고정
-2. 새 page-out plan 생성
-3. protected prefix와 causal group 검증
-4. low-water와 reserve 확인
-5. archive metadata와 새 View를 transaction으로 publish
-6. 실패하면 current View 유지
+1. current View head, accepted-state revision, history/pending/pin/effect cutoff와 loop fence 고정
+2. writer lock 밖에서 page-out candidate와 final portable envelope 생성
+3. protected prefix, causal group, high/low-water, hard admission과 private binding 검증
+4. 짧은 transaction에서 모든 fence 재검사
+5. archive metadata, successor View, generation+1과 head switch를 함께 publish
+6. 실패하면 current View와 원본 유지; 같은 attempt identity의 no-progress는 재발행하지 않음
 ```
 
-컴팩션이 필요한데 안전한 candidate를 만들 수 없다면 oversized provider request를 보내지 않고 해당 Model Invocation admission을 중단한다. 이 실패는 Studio의 context admission evidence로 위 B4 계약처럼 반환하며, 컴팩션 자체에 외부 승인 절차를 추가하지 않는다. 예산·권한·route를 바꾸는 별도 복구 행동은 각 owner의 기존 승인 정책을 따른다.
+컴팩션이 필요한데 안전한 candidate를 만들 수 없다면 oversized provider request를 보내지 않고 해당 Model Invocation admission을 중단한다. 이 실패는 Studio의 context admission evidence로 위 admission 계약처럼 반환하며, 컴팩션 자체에 외부 승인 절차를 추가하지 않는다. 예산·권한·route를 바꾸는 별도 복구 행동은 각 owner의 기존 승인 정책을 따른다.
 
 ## Context Resolver
 

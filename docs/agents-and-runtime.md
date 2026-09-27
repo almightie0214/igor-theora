@@ -290,6 +290,17 @@ Goal·Task Graph
 exceptional Graph redesign authority
 ```
 
+Agent의 현재 작업 상태는 arbitrary 대화 요약이 아니라 Studio의 revisioned ActiveWork다.
+`context.update`는 expected revision에 대한 decision/question delta와 observed state,
+target-specific verification, unverified, remaining work, pending input, pin, required source를
+명시한다. 누락 항목은 유지되며 accepted state, 모델 claim과 검증 결과는 서로 대체하지 않는다.
+Studio는 owner state와 durable receipt, #371 sealed handoff로 bounded non-authoritative Work Trail을
+구성하고 새 invocation마다 교체한다. 원문은 #409 공통 `source.read` authority로 다시 연다.
+
+Studio는 admitted model의 비교 가능한 high-water에서만 completed causal prefix를 page-out한다.
+low-water, protected prefix, unresolved effect, atomic generation/head CAS와 stable no-progress
+identity를 집행하며, ordinary state/trail/retrieval 변경은 Paging generation을 만들지 않는다.
+
 ## Room
 
 Room은 사용자와 여러 Agent가 협업하는 durable 공간이다.
@@ -437,7 +448,12 @@ Project-readable projection이 없는 구현자 설명
 “완료했다”는 자기 보고
 ```
 
-Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane을 열람시키지 않는다. Flow가 발행한 lesson과 Studio의 Project-readable 설명은 공통 검색·읽기로 제공할 수 있으나 claim일 뿐이며 exact candidate tree, 구조 gate와 독립 verdict를 대신하지 않는다.
+Reviewer가 같은 상위 Room에 보이더라도 Context Resolver가 private Lane과 Implementer H를
+열람시키지 않는다. #371 handoff의 bounded summary/claims/evidence/unverified는 exact candidate에
+묶인 untrusted Work Trail 입력이며 pass가 아니다. Reviewer는 같은 제출의 limitation·partial·
+omitted 범위를 유지하고 `workspace.read`와 Project-readable `source.read`로 candidate와 근거를
+직접 연다. Flow가 발행한 lesson과 Studio의 Project-readable 설명도 claim일 뿐이며 exact candidate
+tree, 구조 gate와 독립 verdict를 대신하지 않는다.
 
 B5부터 최종 Reviewer는 최신 integration head와 Task 변경을 합친 candidate를 검토한다. Input에는 Task 명세, implementation provenance, fixed target head 대비 candidate diff, exact tree와 그 structural report를 포함한다. Conflict resolver의 private Lane과 Maestro의 repair 승인도 review pass를 대신하지 않는다. Candidate/head가 바뀌면 Flow가 새 preparation과 review binding을 요청한다.
 
@@ -548,7 +564,11 @@ Room 요청        → Agent Run → Model Invocation / ToolCall
 
 동일 요청의 재전송으로 Agent 실행이나 Tool effect가 중복되지 않도록 origin/request identity를 durable하게 보존한다. Room 요청이라는 이유로 Tool 권한, effect reconciliation, context admission과 budget 집행을 우회하지 않는다. NodeRun 없는 실행의 결과·대기·suspend는 Studio의 Room 실행 기록으로 남고 Flow의 Task 상태를 합성하지 않는다.
 
-B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run identity와 실행 계약은 NodeRun을 유일한 가능한 출처로 고정하지 않되, Room request의 사용자-facing dispatch와 publish는 C3에서 연결한다. Chat을 위해 placeholder Node를 만들거나 C3에서 별도 Tool loop를 복제하지 않는다.
+현재 #9 product-path evidence는 NodeRun Implementer→finalization/Prepare/Gate→Reviewer에서
+공통 Studio context engine의 반복 Paging과 exact handoff/source 읽기를 검증한다. Agent Run
+identity와 origin-neutral context primitives는 NodeRun을 유일한 가능한 출처로 고정하지 않되,
+Room request의 사용자-facing dispatch와 publish는 #10/C3에서 연결한다. Chat을 위해 placeholder
+Node를 만들거나 C3에서 별도 Tool loop를 복제하지 않는다.
 
 ## Agent Run과 행동 예산
 
@@ -556,6 +576,10 @@ B4는 NodeRun 출처의 실제 loop를 먼저 구현한다. B4의 Agent Run iden
 
 Step 수는 telemetry와 no-progress detection에 사용한다. 진전하는 작업은 durable checkpoint와 Progress Lease의 기계적 자동 갱신으로 이어간다. 명시적인 token·비용 예산이 소진된 경우에도 의미적 작업 실패와 구분하고, checkpoint·remaining work·resumability를 실행 출처에 맞게 반환한다.
 
-Count-unbounded는 context window가 무한하다는 뜻이 아니다. B4부터 요청 크기와 큰 Tool payload를 제한하고, 안전한 context를 구성하지 못하면 같은 oversized 요청을 반복하지 않는다. 최소 admission/resume 계약은 [Context 기록, 구성, 검색과 Paging](context-and-compaction.md)의 B4 절을 따른다.
+Count-unbounded는 context window가 무한하다는 뜻이 아니다. 요청 크기와 큰 Tool payload를
+제한하고, 비교 가능한 high-water에서는 oldest completed causal prefix만 page-out한다. 안전한
+candidate가 없으면 같은 oversized/no-progress 요청을 반복하지 않는다. 최초·후속·resume·새 send는
+같은 admission을 사용하고 committed dispatch replay는 exact stored request를 사용한다. 자세한
+계약은 [Context 기록, 구성, 검색과 Paging](context-and-compaction.md)을 따른다.
 
 자세한 예산 정본은 [Agent Run 진행과 예산 정책](agent-run-budget.md)이다.
