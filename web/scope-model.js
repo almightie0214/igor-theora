@@ -19,7 +19,7 @@ export function scopeTargetState(projection, target, controller) {
   const owner = projection.Targets?.find(item => sameTarget(item.Target, executionTarget(target)));
   if (!owner) return { action: 'none', guidance: 'owner 상태를 새로 확인하세요.' };
   const labels = {
-    self_stopped: '중지됨', ancestor_stopped: '상위 대상이 중지되어 있습니다.', descendants_stopped: '중단된 Task에서 재개하세요.', scope_required: '현재 대상을 시작할 수 있습니다.',
+    self_stopped: '중지됨', ancestor_stopped: '상위 대상이 중지되어 있습니다.', descendants_stopped: '중단된 Task에서 재개하세요.', runtime_recovery_required: '중단된 실행을 다시 시작할 수 있습니다.', scope_required: '현재 대상을 시작할 수 있습니다.',
     execution_enabled: '실행 중이거나 실행 대기 중입니다.', completed: '모든 작업이 완료되었습니다.', empty: '등록된 작업이 없습니다.',
   };
   const certainty = owner.Effects?.State === 'unconfirmed' || owner.Usage?.State === 'unconfirmed' ? ' · 이전 효과/usage 미확정' : '';

@@ -33,7 +33,7 @@ func TestProjectCatalogWithdrawalContinuesAfterRefresh(t *testing.T) {
 	command := sessionStartCommand(t, f.server, target, "resume-after-catalog-refresh")
 	var configuration crew.ConfigRevision
 	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &configuration)
-	if ready, err := f.server.development.providerStartReady(t.Context(), command, configuration); err != nil || !ready[original] {
+	if ready, err := f.server.development.continuationStartReady(t.Context(), command, configuration); err != nil || !ready[original] {
 		t.Fatal("current Crew continuation was blocked by account availability", ready, err)
 	}
 	restored := catalog
@@ -194,7 +194,7 @@ func assertProjectCatalogReplacement(t *testing.T, beforeSelection bool, role cr
 	f.api(t, "/api/crew/current", localQuery{Project: "project"}, &rejected)
 	target := flow.ExecutionTarget{Project: "project", Goal: bundle.ID, Task: bundle.Tasks[0].ID}
 	command := sessionStartCommand(t, f.server, target, "resume-with-replacement-model")
-	if ready, err := f.server.development.providerStartReady(t.Context(), command, rejected); err != nil || len(ready) != 0 {
+	if ready, err := f.server.development.continuationStartReady(t.Context(), command, rejected); err != nil || len(ready) != 0 {
 		t.Fatal("Crew authority change passed provider start", ready, err)
 	}
 	f.api(t, "/api/crew/publish", crew.PublishCommand{Project: current.Project, Command: "select-replacement-model", ExpectedRevision: rejected.Revision, Registry: replacement.Registry, Contracts: replacement.Contracts, Routes: replacement.Routes}, nil)

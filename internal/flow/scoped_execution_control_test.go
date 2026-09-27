@@ -222,6 +222,7 @@ func TestScopedExecutionStopFencesLiveAuthorityAndTakeover(t *testing.T) {
 
 	preview := mustStartPreview(t, r, caller, target, StartExact)
 	startFromPreview(t, r, caller, preview, "start-live")
+	startFromPreview(t, r, caller, mustStartPreview(t, r, caller, target, StartExact), "start-live-again")
 	stop.CommandID = "new-generation"
 	stop.ExpectedGeneration = first.Generation
 	second := mustStopExecution(t, r, caller, stop)

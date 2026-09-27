@@ -86,6 +86,33 @@ func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 	}
 }
 
+func TestExplicitStartContinuesSettledRuntimeFailure(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.Class, c.Outcome, c.Reason, c.Outputs = "parked", "", "runtime_source_missing", nil
+	c.Checkpoint = []byte(`{}`)
+	c.RemainingWork = "execute admitted NodeRun"
+	if _, err := r.Settle(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+
+	caller := ExecutionPolicyCaller{Project: q.Project, Principal: "operator", Operator: true, AuthorityRevision: "test"}
+	preview, err := r.PreviewExecutionStart(t.Context(), caller, ExecutionStartPreviewRequest{Target: ExecutionTarget{Kind: TargetTask, Project: q.Project, Goal: q.Goal, Task: q.Task}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := startCommand(preview, "explicit-runtime-resume")
+	start.ContinuationReadyRuns = map[string]bool{q.RunID: true}
+	receipt, err := r.StartExecution(t.Context(), caller, start)
+	if err != nil || len(receipt.Sources) != 1 || receipt.Sources[0].Run != q.RunID {
+		t.Fatal("explicit start did not bind the settled runtime failure", receipt, err)
+	}
+	next, err := r.Claim(t.Context(), ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "runtime-continuation"})
+	if err != nil || next.Request == nil || next.Request.ContinuationRun != q.RunID {
+		t.Fatal("runtime continuation was not claimable", next, err)
+	}
+}
+
 func TestTaskCancellationRejectsStaleClaimWithoutHold(t *testing.T) {
 	r, q := settlementFixture(t)
 	c := successResult(q)

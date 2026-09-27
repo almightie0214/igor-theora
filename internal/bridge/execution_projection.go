@@ -178,7 +178,8 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 		query := snapshot.Targets[i]
 		enabled, descendantsStopped := executionTargetAvailability(refs[target], taskStates, indexes.scope, indexes.taskStopped)
 		effects, usage := executionTargetCertainty(refs[target], indexes.runs, budgets)
-		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
+		recovery := runtimeRecoveryAvailable(refs[target], indexes.runs)
+		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, recovery, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
 	}
 	return out, nil
 }
@@ -208,7 +209,7 @@ func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionContro
 	return out
 }
 
-func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, descendantsStopped, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
+func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, descendantsStopped, recovery, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
 	item := ExecutionTargetControl{Target: target}
 	active, complete := false, len(states) != 0
 	for _, state := range states {
@@ -229,10 +230,18 @@ func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.Ta
 		item.Action, item.Reason = "none", "descendants_stopped"
 		item.Intent = ExecutionControlObservation{State: "blocked", Reason: "descendants_stopped"}
 		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting_for_start", Reason: "descendants_stopped"}
-	case active || enabled:
+	case active:
 		item.Action, item.Reason = "stop", "execution_enabled"
 		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
-		item.Local, item.Recovery = runningExecutionObservations(active)
+		item.Local, item.Recovery = runningExecutionObservations(true)
+	case recovery:
+		item.Action, item.Reason = "start", "runtime_recovery_required"
+		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
+		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting_for_start", Reason: item.Reason}
+	case enabled:
+		item.Action, item.Reason = "stop", "execution_enabled"
+		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
+		item.Local, item.Recovery = runningExecutionObservations(false)
 	default:
 		item.Action, item.Reason = "start", "scope_required"
 		item.Intent, item.Local, item.Recovery = ExecutionControlObservation{State: "not_started"}, ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "ready"}
