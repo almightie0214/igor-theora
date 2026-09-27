@@ -98,6 +98,8 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 			return ErrResumeDenied
 		}
 		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)
+	case "cancelled":
+		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)
 	case "crew_configuration_required":
 		return resumeStartCrewSource(ctx, tx, command, candidate, capacity)
 	default:
