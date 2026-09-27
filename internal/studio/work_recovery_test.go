@@ -108,51 +108,53 @@ func TestWorkRecoveryRejectsUnsafeAccountingAndForgedLineage(t *testing.T) {
 		t.Run(damage, func(t *testing.T) {
 			s, fix, old, terminal := fixFixture(t, "original_implementer_resume")
 			c := recoveryCommand(t, old, fix.Crew)
-			switch damage {
-			case "cross-task":
-				c.Origin.NodeRun.FreshRecovery.Task = "other-task"
-			case "omitted-run":
-				b := c.Origin.NodeRun.FreshRecovery
-				b.SourceRun, b.SourceRuns = "missing", []string{"missing"}
-			case "live":
-				if _, err := s.db.Exec(`UPDATE studio_loops SET result=NULL WHERE run_id=?`, old.ID); err != nil {
-					t.Fatal(err)
-				}
-			case "unknown-effect":
-				terminal.Budget.UnsettledEffects = []string{"effect"}
-			case "unknown-meter":
-				terminal.Budget.Limits.CostMicros = &BudgetLimit{Value: 1, Source: "policy", Principal: "operator", Reason: "cap"}
-				terminal.Budget.CostMicros = nil
-			case "native-effect":
-				raw, _ := json.Marshal(processReceipt{Run: old.ID, Call: "call", Status: ToolEffectUnknown})
-				if _, err := s.db.Exec(`INSERT INTO studio_process_calls VALUES(?,'call',?)`, old.ID, raw); err != nil {
-					t.Fatal(err)
-				}
-			case "pending-dispatch":
-				raw, _ := json.Marshal(DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.NodeRun.RunID, AgentRun: string(old.ID)}}})
-				if _, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',?,'pending',?)`, old.ID, raw); err != nil {
-					t.Fatal(err)
-				}
-			case "orphan-account":
-				if _, err := s.db.Exec(`UPDATE studio_budget_accounts SET head='missing'`); err != nil {
-					t.Fatal(err)
-				}
-			case "missing-account":
-				if _, err := s.db.Exec(`DELETE FROM studio_budget_accounts`); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if damage == "unknown-effect" || damage == "unknown-meter" {
-				raw, _ := json.Marshal(terminal)
-				if _, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID); err != nil {
-					t.Fatal(err)
-				}
+			if err := damageRecoverySource(s, c, old, terminal, damage); err != nil {
+				t.Fatal(err)
 			}
 			if _, err := s.AdmitFreshWork(t.Context(), c); !errors.Is(err, ErrConflict) {
 				t.Fatal("unsafe source accepted", err)
 			}
 		})
 	}
+}
+
+func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, terminal LoopResult, damage string) error {
+	switch damage {
+	case "cross-task":
+		c.Origin.NodeRun.FreshRecovery.Task = "other-task"
+		return nil
+	case "omitted-run":
+		b := c.Origin.NodeRun.FreshRecovery
+		b.SourceRun, b.SourceRuns = "missing", []string{"missing"}
+		return nil
+	case "live":
+		_, err := s.db.Exec(`UPDATE studio_loops SET result=NULL WHERE run_id=?`, old.ID)
+		return err
+	case "unknown-effect":
+		terminal.Budget.UnsettledEffects = []string{"effect"}
+	case "unknown-meter":
+		terminal.Budget.Limits.CostMicros = &BudgetLimit{Value: 1, Source: "policy", Principal: "operator", Reason: "cap"}
+		terminal.Budget.CostMicros = nil
+	case "native-effect":
+		raw, _ := json.Marshal(processReceipt{Run: old.ID, Call: "call", Status: ToolEffectUnknown})
+		_, err := s.db.Exec(`INSERT INTO studio_process_calls VALUES(?,'call',?)`, old.ID, raw)
+		return err
+	case "pending-dispatch":
+		raw, _ := json.Marshal(DispatchEvidence{Reservation: ReservationResult{Binding: CallBinding{Project: "p", RunID: old.Admission.Origin.NodeRun.RunID, AgentRun: string(old.ID)}}})
+		_, err := s.db.Exec(`INSERT INTO studio_http_intents VALUES('pending',?,'pending',?)`, old.ID, raw)
+		return err
+	case "orphan-account":
+		_, err := s.db.Exec(`UPDATE studio_budget_accounts SET head='missing'`)
+		return err
+	case "missing-account":
+		_, err := s.db.Exec(`DELETE FROM studio_budget_accounts`)
+		return err
+	default:
+		return errors.New("unknown recovery damage")
+	}
+	raw, _ := json.Marshal(terminal)
+	_, err := s.db.Exec(`UPDATE studio_loops SET result=? WHERE run_id=?`, raw, old.ID)
+	return err
 }
 
 func TestWorkRecoveryFreshAdmissionAndConcurrentHeadClaim(t *testing.T) {
