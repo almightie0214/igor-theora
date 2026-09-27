@@ -54,6 +54,48 @@ func TestLocalAPILogBatchFence(t *testing.T) {
 	}
 }
 
+func TestPublicRunLogBatchPreservesRecordedAt(t *testing.T) {
+	want := "2026-09-27T08:05:52.236Z"
+	got := publicRunLogBatch(studio.RunLogBatch{RecordedAt: want})
+	if got.RecordedAt != want {
+		t.Fatal("public log batch lost its recorded time", got)
+	}
+}
+
+func TestLocalAPILogSnapshotKeepsHistoricalMissingTimeEmpty(t *testing.T) {
+	api, token, rt := localAPIFixture(t, false)
+	harnessPublish(t, rt.root.flow)
+	run := harnessClaim(t, rt.root.flow, "logs-historical-time")
+	manifest := admitDetailFixture(t, rt, run)
+	insertBridgeRunLogObservation(t, rt, manifest.ID, "current-dispatch")
+	var currentTime string
+	if err := rt.database.QueryRow(`SELECT t.recorded_at FROM studio_run_log_observations o JOIN studio_run_log_times t ON t.sequence=o.sequence WHERE o.dispatch='current-dispatch'`).Scan(&currentTime); err != nil {
+		t.Fatal(err)
+	}
+	insertBridgeRunLogObservation(t, rt, manifest.ID, "historical-dispatch")
+	if _, err := rt.database.Exec(`DROP TRIGGER studio_run_log_times_no_delete;
+DELETE FROM studio_run_log_times WHERE sequence=(SELECT sequence FROM studio_run_log_observations WHERE dispatch='historical-dispatch')`); err != nil {
+		t.Fatal(err)
+	}
+	query := localLogsQuery{Project: run.Project, Goal: run.Goal, Task: run.Task}
+	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
+	_, pages := drainRunLogSnapshot(t, api, token, query, result)
+	foundCurrent, foundHistorical := false, false
+	for _, page := range pages {
+		for _, batch := range page.Batches {
+			switch batch.Dispatch {
+			case "current-dispatch":
+				foundCurrent = batch.RecordedAt == currentTime
+			case "historical-dispatch":
+				foundHistorical = batch.RecordedAt == ""
+			}
+		}
+	}
+	if !foundCurrent || !foundHistorical {
+		t.Fatal("snapshot did not preserve recorded and missing times", pages)
+	}
+}
+
 func assertRunLogSnapshotJSONArrays(t *testing.T, batch localLogsResult) {
 	t.Helper()
 	wire, err := json.Marshal(batch)
@@ -93,6 +135,10 @@ func TestLocalAPILogSnapshotResumesBoundedLegacyKeysetBeforeCatchUp(t *testing.T
 	query := localLogsQuery{Project: run.Project, Goal: run.Goal, Task: run.Task}
 	result := localResult[localLogsResult](t, api, token, "/api/run/logs/query", query)
 	insertBridgeRunLogObservation(t, rt, manifest.ID, "late-dispatch")
+	var recordedAt string
+	if err := rt.database.QueryRow(`SELECT t.recorded_at FROM studio_run_log_observations o JOIN studio_run_log_times t ON t.sequence=o.sequence WHERE o.dispatch='late-dispatch'`).Scan(&recordedAt); err != nil {
+		t.Fatal(err)
+	}
 	seenCursors, seenDispatches := map[string]bool{}, map[string]bool{}
 	pages := append([]localRunLogPage(nil), result.Pages...)
 	for result.Snapshot != nil {
@@ -114,7 +160,7 @@ func TestLocalAPILogSnapshotResumesBoundedLegacyKeysetBeforeCatchUp(t *testing.T
 			seenDispatches[batch.Dispatch] = true
 		}
 	}
-	if len(seenDispatches) != 6 || seenDispatches["late-dispatch"] || len(result.Replay.Batches) != 1 || result.Replay.Batches[0].Dispatch != "late-dispatch" || result.ReadyThrough == "" {
+	if len(seenDispatches) != 6 || seenDispatches["late-dispatch"] || len(result.Replay.Batches) != 1 || result.Replay.Batches[0].Dispatch != "late-dispatch" || result.Replay.Batches[0].RecordedAt != recordedAt || result.ReadyThrough == "" {
 		t.Fatal("snapshot did not finish before catch-up", len(seenDispatches), result)
 	}
 }

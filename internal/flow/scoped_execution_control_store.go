@@ -96,7 +96,14 @@ func clearExecutionHold(ctx context.Context, tx *sql.Tx, target ExecutionTarget,
 		return err
 	}
 	if changed == 0 && generation != 0 {
-		return ErrExecutionStartStale
+		var inactive bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_holds
+ WHERE project=? AND kind=? AND goal_id=? AND task_id=? AND generation=? AND active=0)`, target.Project, target.Kind, target.Goal, target.Task, generation).Scan(&inactive); err != nil {
+			return err
+		}
+		if !inactive {
+			return ErrExecutionStartStale
+		}
 	}
 	return nil
 }

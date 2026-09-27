@@ -16,7 +16,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
     const bindings=runs.map(run=>({ID:'agent-'+run.Run,NodeRun:run.Run,Goal:'g',Task:'t',Node:run.Node}));
     let sequence=0;
     const observation=(constituent,item,text)=>({constituent,invocation:'invocation-'+item,sequence:1,target:'item',target_id:item,kind:'text_append',text});
-    const batch=(run,dispatch,target,targetID,observations)=>({Sequence:String(++sequence),Run:run,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
+    const batch=(run,dispatch,target,targetID,observations)=>({Sequence:String(++sequence),RecordedAt:'2026-09-27T08:05:52Z',Run:run,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
     const pages=bindings.map(binding=>({Manifest:binding,Executor:'development.implement',Next:'0',More:false,CoveredThrough:'842',Batches:Array.from({length:120},(_,index)=>{
       const id=binding.ID+'-'+index;return batch(binding.ID,'dispatch-'+id,'item','item-'+id,[observation('fragment-'+id,'item-'+id,binding.NodeRun+' '+index+' **safe**')]);
     })}));
@@ -29,7 +29,7 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
       throw Error(route);
     };
     api.openRunLogStream=async(payload,options)=>{readerCalls.push(['/api/run/logs/stream',payload]);readerStreamOptions=options;options.onEvent({type:'ready',data:{Cursor:'842.'+'a'.repeat(43),Through:'842'}});return new Promise(resolve=>readerStreamResolve=resolve);};
-    window.readerBatch=(position,dispatch,target,targetID,observations)=>({Sequence:String(position),Run:bindings[0].ID,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
+    window.readerBatch=(position,dispatch,target,targetID,observations)=>({Sequence:String(position),RecordedAt:'2026-09-27T08:05:52Z',Run:bindings[0].ID,Dispatch:dispatch,Target:target,TargetID:targetID,Constituents:observations.map(o=>o.constituent),Observations:observations.map(o=>({...o,target,target_id:targetID}))});
     window.readerObservation=(constituent,item,kind,text='',status='')=>({constituent,invocation:'live-invocation',sequence:1,target:'item',target_id:item,kind,...(text?{text}:{}),...(status?{status}:{})});
     window.readerDispose=mountRunDetail(document.querySelector('#app'),goal,task,api);
   })()`);
@@ -38,6 +38,9 @@ export async function testRunReaderBrowser(evaluate, command, scratch) {
   assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/query").length'), 1, 'one snapshot body query');
   assert.equal(await evaluate('document.querySelector(".progress-log").getAttribute("aria-busy")'), 'false');
   assert.equal(await evaluate('document.querySelector(".progress-log > p").hidden'), true);
+  const displayedTime = await evaluate('(()=>{const time=document.querySelector(".progress-log .log-time");return {dateTime:time.dateTime,text:time.textContent};})()');
+  assert.equal(displayedTime.dateTime, '2026-09-27T08:05:52Z');
+  assert.match(displayedTime.text, /^\d{2}:\d{2}:\d{2}$/, 'durable event time is visible in the log row');
   await new Promise(resolve => setTimeout(resolve, 1100));
   assert.equal(await evaluate('readerCalls.filter(([route])=>route==="/api/run/logs/query").length'), 1, 'quiet completed reader does not poll bodies');
   assert.equal(await evaluate('typeof readerStreamResolve'), 'function', 'idle stream remains open');

@@ -28,10 +28,10 @@ export class RunDetailController {
     void this.refresh(true);
   }
   async refresh(background = false) {
-    if (this.disposed || this.loading) return;
+    if (this.disposed || this.loading || this.backgroundLoading) return;
     const generation = ++this.generation;
     let changedScope = false;
-    this.loading = true; this.backgroundLoading = background; this.error = ''; this.changed();
+    this.loading = !background; this.backgroundLoading = background; this.error = ''; if (!background) this.changed();
     try {
 	  const next = await this.api('/api/execution/query', { Project: this.project, Goal: this.goal, Limit: 100, Cursor: this.projection?.Cursor });
 	  if (generation !== this.generation) return;
@@ -49,7 +49,7 @@ export class RunDetailController {
       this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === executionGraph.ID && run.Revision === executionGraph.Revision);
       this.evidenceAvailable = true; this.invalidEvidence = false;
     } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; this.invalidEvidence ||= error.identityMismatch === true; } }
-    finally { if (generation === this.generation) { this.loading = false; this.changed(); } }
+    finally { if (generation === this.generation) { this.loading = false; this.backgroundLoading = false; this.changed(); } }
     if (generation === this.generation && !this.error && (!this.overview.fingerprint || changedScope)) await this.overview.load(this.scopeFingerprint, changedScope);
   }
 }

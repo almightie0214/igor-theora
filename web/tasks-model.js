@@ -62,19 +62,22 @@ export class TaskController {
     // owner read, rather than treating that in-flight snapshot as its refresh.
     if (this.refreshing) { if (background) return; this.refreshAgain = true; return this.refreshPromise; }
     this.refreshing = true;
-    if (!background || !this.snapshot) this.freshness = this.snapshot ? 'stale' : 'loading';
-    this.changed();
+    const foreground = !background || !this.snapshot;
+    let notify = foreground;
+    if (foreground) { this.freshness = this.snapshot ? 'stale' : 'loading'; this.changed(); }
     this.refreshPromise = (async () => {
       try {
         const snapshot = await this.api('/api/flow/tasks/query', { Project: this.project });
         if (snapshot?.Project !== this.project || !Array.isArray(snapshot.Goals)) throw new Error('잘못된 owner projection');
-        if (JSON.stringify(snapshot) !== JSON.stringify(this.snapshot)) this.snapshot = snapshot;
+        if (JSON.stringify(snapshot) !== JSON.stringify(this.snapshot)) { this.snapshot = snapshot; notify = true; }
+		if (this.freshness !== 'current') notify = true;
         this.freshness = 'current';
       } catch {
         this.freshness = this.snapshot ? 'stale' : 'error';
+        notify = true;
       } finally {
         this.refreshing = false;
-        this.changed();
+        if (notify) this.changed();
         if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); }
       }
     })();

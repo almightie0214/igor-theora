@@ -87,7 +87,7 @@ export class RunOverview {
     if (target && sequence < target.sequence) return false;
     const dispatch = this.dispatch(batch);
     if (!target) {
-      target = { type: batch.Target, id: batch.TargetID, sequence: -1n, constituents: new Set() };
+      target = { type: batch.Target, id: batch.TargetID, time: batch.RecordedAt, sequence: -1n, constituents: new Set() };
       this.targets.set(key, target);
       if (batch.Target === 'dispatch') dispatch.target = target;
       else dispatch[`${batch.Target}s`].push(target);

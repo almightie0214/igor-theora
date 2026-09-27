@@ -46,6 +46,12 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	if task.Local.State == "terminated" || task.Effects.State != "none" || task.Usage.State != "none" {
 		t.Fatal("stop fabricated local termination or effect/usage settlement", task)
 	}
+	localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
+		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[1].ID,
+		CommandID: "stop-second-task", Reason: "operator stop",
+	})
+	projection = localResult[ExecutionControlProjection](t, api, token, "/api/execution/control/query", localQuery{Project: bundle.Project})
+	assertStoppedDescendantsHideAggregateStop(t, projection, bundle)
 
 	replay := localResult[flow.ExecutionStopReceipt](t, api, token, "/api/execution/control/stop", localExecutionStopCommand{
 		Project: bundle.Project, Kind: flow.TargetTask, Goal: bundle.ID, Task: bundle.Tasks[0].ID,
@@ -53,6 +59,43 @@ func TestLocalAPIExecutionControlRoutes(t *testing.T) {
 	})
 	if !reflect.DeepEqual(replay, stop) {
 		t.Fatal("exact stop replay changed receipt", replay, stop)
+	}
+}
+
+func assertStoppedDescendantsHideAggregateStop(t *testing.T, projection ExecutionControlProjection, bundle flow.GoalBundle) {
+	t.Helper()
+	for _, target := range []flow.ExecutionTarget{
+		{Kind: flow.TargetProject, Project: bundle.Project},
+		{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
+	} {
+		control := findExecutionControlTarget(t, projection, target)
+		if control.Action != "none" || control.Reason != "descendants_stopped" {
+			t.Fatal("stopped descendants exposed an aggregate stop action", target, control)
+		}
+	}
+	active := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetGoal, Project: bundle.Project, Goal: bundle.ID},
+		[]flow.TaskState{flow.TaskActive}, flow.ExecutionTargetQuery{}, false, true, false, false, ExecutionControlObservation{}, ExecutionControlObservation{})
+	if active.Action != "none" || active.Reason != "descendants_stopped" {
+		t.Fatal("committed descendant stop exposed another stop while cancellation settled", active)
+	}
+}
+
+func TestRuntimeRecoveryControlOffersExplicitStart(t *testing.T) {
+	ref := flow.ScopeTaskRef{Goal: "goal", Task: "task"}
+	for _, reason := range []string{"runtime_source_missing", "waiting"} {
+		runs := map[flow.ScopeTaskRef][]flow.ExecutionTargetRun{ref: {{Run: "source", Class: "parked", Reason: reason, EffectState: "settled"}}}
+		if !runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
+			t.Fatal("settled runtime failure was not recoverable", reason)
+		}
+		runs[ref][0].EffectState = "unknown"
+		if runtimeRecoveryAvailable([]flow.ScopeTaskRef{ref}, runs) {
+			t.Fatal("unsettled runtime failure exposed recovery", reason)
+		}
+	}
+	item := projectExecutionTargetControl(flow.ExecutionTarget{Kind: flow.TargetTask, Project: "project", Goal: ref.Goal, Task: ref.Task},
+		[]flow.TaskState{flow.TaskParked}, flow.ExecutionTargetQuery{}, true, false, true, false, ExecutionControlObservation{}, ExecutionControlObservation{})
+	if item.Action != "start" || item.Reason != "runtime_recovery_required" || item.Recovery.State != "waiting_for_start" {
+		t.Fatal("runtime failure did not expose explicit recovery", item)
 	}
 }
 

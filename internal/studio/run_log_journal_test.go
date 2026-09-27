@@ -24,8 +24,11 @@ func TestRunLogJournalReplaysCommittedBatchOnce(t *testing.T) {
 	}
 	observations := publicBatch("invocation-1", "item-1", "event-1", "hello")
 	first, err := s.appendRunLogBatch(ctx, c.Lane, m.ID, "dispatch-1", observations)
-	if err != nil || first.Sequence == 0 {
+	if err != nil || first.Sequence == 0 || first.RecordedAt == "" {
 		t.Fatal(first, err)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, first.RecordedAt); err != nil {
+		t.Fatal("invalid batch timestamp", first.RecordedAt, err)
 	}
 	replayed, err := s.appendRunLogBatch(ctx, c.Lane, m.ID, "dispatch-1", observations)
 	if err != nil || replayed.Sequence != first.Sequence {
@@ -36,7 +39,7 @@ func TestRunLogJournalReplaysCommittedBatchOnce(t *testing.T) {
 	}
 	_, s = openJournal(t, path)
 	page, err := s.ReplayRunLog(ctx, c.Lane, m.ID, 0, first.Sequence, 1)
-	if err != nil || len(page) != 1 || page[0].Sequence != first.Sequence || len(page[0].Observations) != 1 {
+	if err != nil || len(page) != 1 || page[0].Sequence != first.Sequence || page[0].RecordedAt != first.RecordedAt || len(page[0].Observations) != 1 {
 		t.Fatal(page, err)
 	}
 	changed := publicBatch("invocation-1", "item-1", "event-1", "changed")
@@ -197,8 +200,8 @@ func collectRunLogPublications(t *testing.T, subscription *RunLogSubscription, c
 	for range count {
 		select {
 		case publication := <-subscription.Events():
-			if publication.CatchUpRequired || publication.Batch.Sequence <= previous {
-				t.Fatal("out of order publication", previous, publication)
+			if publication.CatchUpRequired || publication.Batch.Sequence <= previous || publication.Batch.RecordedAt == "" {
+				t.Fatal("invalid publication", previous, publication)
 			}
 			previous = publication.Batch.Sequence
 		case <-time.After(time.Second):

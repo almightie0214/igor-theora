@@ -82,6 +82,6 @@ export function mountScope(shell) {
       renderControl(root, target, true);
     },
     render,
-    refresh() { return model?.refresh(); },
+    refresh(background = false) { return model?.refresh(background); },
   };
 }

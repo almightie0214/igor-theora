@@ -120,19 +120,20 @@ export function createProgressView(model, identity) {
   function syncDispatch(entry, dispatch) {
     let activity = 0;
     const context = { speaker: dispatch.executor, stageLabel: dispatch.stageLabel, round: dispatch.round, record: dispatch.key };
+    const targetContext = target => ({ ...context, time: target.time });
     for (const item of dispatch.items) {
       let row = entry.records.get(`item:${item.id}`);
-      if (!row) { row = createPublicItem(item, context); entry.records.set(`item:${item.id}`, row); entry.host.append(row); activity++; }
+      if (!row) { row = createPublicItem(item, targetContext(item)); entry.records.set(`item:${item.id}`, row); entry.host.append(row); activity++; }
       else if (updatePublicItem(row, item)) activity++;
     }
     for (const call of dispatch.calls) {
       let row = entry.records.get(`call:${call.id}`);
-      if (!row) { row = createPublicTool(call, context); entry.records.set(`call:${call.id}`, row); entry.host.append(row); activity++; }
+      if (!row) { row = createPublicTool(call, targetContext(call)); entry.records.set(`call:${call.id}`, row); entry.host.append(row); activity++; }
       else if (updatePublicTool(row, call)) activity++;
     }
     for (const record of dispatch.records) {
       let row = entry.records.get(`record:${record.id}`);
-      if (!row) { row = createPublicRecord(record, context); entry.records.set(`record:${record.id}`, row); entry.host.append(row); activity++; }
+      if (!row) { row = createPublicRecord(record, targetContext(record)); entry.records.set(`record:${record.id}`, row); entry.host.append(row); activity++; }
       else if (updatePublicRecord(row, record)) activity++;
     }
     entry.dispatch = dispatch; return activity;

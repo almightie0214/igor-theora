@@ -32,6 +32,7 @@ CREATE TRIGGER IF NOT EXISTS studio_run_log_observations_no_delete BEFORE DELETE
 
 type RunLogBatch struct {
 	Sequence     int64
+	RecordedAt   string
 	Run          AgentRunID
 	Dispatch     string
 	Target       string
@@ -228,7 +229,7 @@ func appendRunLogBatchTx(ctx context.Context, tx *sql.Tx, prepared preparedRunLo
 	if err != nil {
 		return RunLogBatch{}, false, err
 	}
-	prepared.batch.Sequence = evidence.Sequence
+	prepared.batch.Sequence, prepared.batch.RecordedAt = evidence.Sequence, evidence.RecordedAt
 	_, err = tx.ExecContext(ctx, `INSERT INTO studio_run_log_observations(sequence,dispatch,target,target_id,constituents,payload,payload_bytes) VALUES(?,?,?,?,?,?,?)`, evidence.Sequence, prepared.batch.Dispatch, prepared.batch.Target, prepared.batch.TargetID, prepared.constituents, prepared.payload, len(prepared.payload))
 	return prepared.batch, err == nil, err
 }
@@ -254,7 +255,7 @@ func readRunLogBatchTx(ctx context.Context, tx *sql.Tx, run AgentRunID, sequence
 
 func loadRunLogBatchRow(ctx context.Context, tx *sql.Tx, batch *RunLogBatch) (storedRunLogBatch, error) {
 	var stored storedRunLogBatch
-	err := tx.QueryRowContext(ctx, `SELECT o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id WHERE o.sequence=? AND e.run_id=?`, batch.Sequence, batch.Run).Scan(&batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(t.recorded_at,''),o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence LEFT JOIN studio_run_log_times t ON t.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id WHERE o.sequence=? AND e.run_id=?`, batch.Sequence, batch.Run).Scan(&batch.RecordedAt, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project)
 	return stored, err
 }
 

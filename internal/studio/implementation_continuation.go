@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 )
@@ -14,6 +15,9 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 	q := c.Origin.NodeRun
 	if q == nil || (q.ContinuationRun == "" && len(q.ReplacedRuns) == 0) {
 		return RunManifest{}, ErrConflict
+	}
+	if err := s.prepareWaitingWorkContinuation(ctx, c, *q); err != nil {
+		return RunManifest{}, err
 	}
 	previous, err := s.implementationPredecessor(ctx, *q)
 	if err != nil {
@@ -37,6 +41,44 @@ func (s *Store) AdmitWorkContinuation(ctx context.Context, c AdmissionCommand) (
 		return RunManifest{}, err
 	}
 	return s.Admit(ctx, c)
+}
+
+func (s *Store) prepareWaitingWorkContinuation(ctx context.Context, c AdmissionCommand, q NodeRunRequest) error {
+	if q.ContinuationRun == "" {
+		return nil
+	}
+	previous, err := s.waitingWorkContinuationPredecessor(ctx, q)
+	if err != nil {
+		return err
+	}
+	if c.Lane != previous.Admission.Lane || !sameContinuationExecution(c.Execution, previous.Admission.Execution) {
+		return ErrConflict
+	}
+	return s.sealWaitingWorkContinuation(ctx, previous)
+}
+
+// PrepareWaitingWorkContinuation makes an explicit Flow continuation readable
+// to workspace planning without reopening the predecessor Agent Run.
+func (s *Store) PrepareWaitingWorkContinuation(ctx context.Context, q NodeRunRequest) error {
+	if q.ContinuationRun == "" {
+		return nil
+	}
+	previous, err := s.waitingWorkContinuationPredecessor(ctx, q)
+	if err != nil {
+		return err
+	}
+	return s.sealWaitingWorkContinuation(ctx, previous)
+}
+
+func (s *Store) waitingWorkContinuationPredecessor(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
+	previous, err := s.NodeRunManifest(ctx, q.Project, q.ContinuationRun)
+	if err != nil {
+		return RunManifest{}, err
+	}
+	if validateWorkSession(q, previous, nil) != nil {
+		return RunManifest{}, ErrConflict
+	}
+	return previous, nil
 }
 
 func (s *Store) implementationPredecessor(ctx context.Context, q NodeRunRequest) (RunManifest, error) {
@@ -113,13 +155,79 @@ func (s *Store) ValidateWorkContinuationCrew(ctx context.Context, project string
 		return err
 	}
 	result, err := s.workSessionResult(ctx, manifest)
-	if err != nil {
+	if err == nil {
+		if !continuationCrewAllowed(manifest, result, next) {
+			return ErrConflict
+		}
+		return nil
+	}
+	if next.digest != manifest.Admission.CrewDigest {
 		return err
 	}
-	if !continuationCrewAllowed(manifest, result, next) {
-		return ErrConflict
+	return s.validateWaitingWorkContinuation(ctx, manifest)
+}
+
+func (s *Store) sealWaitingWorkContinuation(ctx context.Context, manifest RunManifest) error {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		sealed, err := waitingWorkContinuationResult(ctx, tx, manifest)
+		if err != nil || sealed == nil {
+			return err
+		}
+		raw, err := json.Marshal(sealed)
+		if err != nil {
+			return err
+		}
+		updated, err := tx.ExecContext(ctx, `UPDATE studio_loops SET result=?,state='terminal',phase='terminal' WHERE run_id=? AND state='waiting' AND result IS NULL`, raw, manifest.ID)
+		if err != nil {
+			return err
+		}
+		count, err := updated.RowsAffected()
+		if err != nil || count != 1 {
+			return ErrConflict
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE studio_lane_messages SET state='rejected',reason='run_closed' WHERE run_id=? AND state='waiting'`, manifest.ID)
+		return err
+	})
+}
+
+func (s *Store) validateWaitingWorkContinuation(ctx context.Context, manifest RunManifest) error {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		result, err := waitingWorkContinuationResult(ctx, tx, manifest)
+		if err != nil || result == nil {
+			return ErrConflict
+		}
+		return nil
+	})
+}
+
+func waitingWorkContinuationResult(ctx context.Context, tx *sql.Tx, manifest RunManifest) (*LoopResult, error) {
+	var result, reason, checkpointDigest []byte
+	var state, checkpoint string
+	if err := tx.QueryRowContext(ctx, `SELECT result,state,reason,checkpoint,checkpoint_digest FROM studio_loops WHERE run_id=?`, manifest.ID).Scan(&result, &state, &reason, &checkpoint, &checkpointDigest); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
 	}
-	return nil
+	if len(result) != 0 {
+		return nil, nil
+	}
+	if state != "waiting" || validateLoopCheckpoint(ctx, tx, manifest.ID, checkpoint, checkpointDigest) != nil {
+		return nil, ErrConflict
+	}
+	budget, err := loadRunBudget(ctx, tx, manifest.ID)
+	if err != nil || !runBudgetSettled(budget) {
+		return nil, ErrConflict
+	}
+	var pending int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM studio_http_intents i LEFT JOIN studio_http_responses r ON r.dispatch=i.dispatch AND r.kind='response' WHERE i.run_id=? AND `+unresolvedCallIntentPredicate, manifest.ID).Scan(&pending); err != nil || pending != 0 {
+		return nil, ErrConflict
+	}
+	var reasons []string
+	if len(reason) != 0 && json.Unmarshal(reason, &reasons) != nil {
+		return nil, ErrConflict
+	}
+	return &LoopResult{Run: manifest.ID, ManifestDigest: manifest.Digest, Outcome: "waiting", WaitReasons: reasons, Progress: budget.Checkpoint, Budget: &budget}, nil
 }
 
 // A new Flow Run needs a new exact process receipt. The workspace, scratch and

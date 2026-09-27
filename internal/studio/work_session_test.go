@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -44,6 +45,75 @@ func TestWorkSessionResumesEmployeeAndPreservesBudget(t *testing.T) {
 				t.Fatal("rewrote prior manifest")
 			}
 		})
+	}
+}
+
+func TestWorkSessionContinuesSettledWaitingRun(t *testing.T) {
+	s, fix, old, _ := fixFixture(t, "original_implementer_resume")
+	if _, err := s.db.Exec(`UPDATE studio_loops SET result=NULL,state='waiting',reason='["capacity_wait"]' WHERE run_id=?`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	q := *old.Admission.Origin.NodeRun
+	q.RunID, q.ContinuationRun = "continued-waiting-work", q.RunID
+	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
+	if err := s.ValidateWorkContinuationCrew(t.Context(), q.Project, old.ID, fix.Crew); err != nil {
+		t.Fatal("unchanged Crew rejected waiting continuation", err)
+	}
+	invalid := c
+	invalid.Lane = LaneRef{}
+	if _, err := s.AdmitWorkContinuation(t.Context(), invalid); err == nil {
+		t.Fatal("invalid continuation admitted")
+	}
+	var terminal []byte
+	if err := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, old.ID).Scan(&terminal); err != nil || len(terminal) != 0 {
+		t.Fatal("invalid continuation sealed waiting predecessor", err)
+	}
+	if err := s.PrepareWaitingWorkContinuation(t.Context(), q); err != nil {
+		t.Fatal("waiting continuation was not prepared for workspace planning", err)
+	}
+	if _, err := s.WorkSession(t.Context(), q); err != nil {
+		t.Fatal("prepared waiting continuation was not readable", err)
+	}
+	next, err := s.AdmitWorkContinuation(t.Context(), c)
+	if err != nil || next.Admission.Budget.PreviousRun != old.ID {
+		t.Fatal("settled waiting work did not continue", next, err)
+	}
+	result, err := s.workSessionResult(t.Context(), old)
+	if err != nil || result.Outcome != "waiting" || result.Run != old.ID || result.ManifestDigest != old.Digest {
+		t.Fatal("waiting predecessor was not sealed", result, err)
+	}
+}
+
+func TestWorkSessionRejectsUnsettledWaitingRun(t *testing.T) {
+	s, fix, old, _ := fixFixture(t, "original_implementer_resume")
+	if _, err := s.db.Exec(`UPDATE studio_loops SET result=NULL,state='waiting',reason='["settlement_confirmation_required"]' WHERE run_id=?`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.transaction(t.Context(), func(tx *sql.Tx) error {
+		budget, err := loadRunBudget(t.Context(), tx, old.ID)
+		if err != nil {
+			return err
+		}
+		budget.UnsettledEffects = []string{"unknown-call"}
+		return saveBudget(t.Context(), tx, old.ID, &budget)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	q := *old.Admission.Origin.NodeRun
+	q.RunID, q.ContinuationRun = "unsafe-waiting-work", q.RunID
+	c := AdmissionCommand{Lane: old.Admission.Lane, Origin: ExecutionOrigin{Kind: OriginNodeRun, NodeRun: &q}, Crew: fix.Crew, Execution: old.Admission.Execution, ContextView: old.Admission.ContextView, Budget: old.Admission.Budget}
+	if err := s.ValidateWorkContinuationCrew(t.Context(), q.Project, old.ID, fix.Crew); err == nil {
+		t.Fatal("unsettled waiting work passed continuation preflight")
+	}
+	if err := s.PrepareWaitingWorkContinuation(t.Context(), q); err == nil {
+		t.Fatal("unsettled waiting work passed workspace preparation")
+	}
+	if _, err := s.AdmitWorkContinuation(t.Context(), c); err == nil {
+		t.Fatal("unsettled waiting work continued")
+	}
+	var terminal []byte
+	if err := s.db.QueryRow(`SELECT result FROM studio_loops WHERE run_id=?`, old.ID).Scan(&terminal); err != nil || len(terminal) != 0 {
+		t.Fatal("unsettled waiting predecessor was sealed", err)
 	}
 }
 

@@ -126,6 +126,13 @@ type ExecutionControlProjection struct {
 	Targets       []ExecutionTargetControl
 }
 
+type executionControlIndexes struct {
+	scope, taskStopped map[flow.ScopeTaskRef]bool
+	existing           map[string]bool
+	runs               map[flow.ScopeTaskRef][]flow.ExecutionTargetRun
+	runIDs             []string
+}
+
 func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime, project flow.ProjectKey) (ExecutionControlProjection, error) {
 	owner := rt.root.flow
 	list, err := owner.QueryTaskList(ctx, project)
@@ -158,21 +165,8 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 		return ExecutionControlProjection{}, err
 	}
 	out := ExecutionControlProjection{Project: project, Pause: snapshot.Control, ScopeRevision: snapshot.Scope.Revision}
-	scope := make(map[flow.ScopeTaskRef]bool, len(snapshot.Scope.Members))
-	for _, ref := range snapshot.Scope.Members {
-		scope[ref] = true
-	}
-	existing := make(map[string]bool, len(snapshot.ExistingRuns))
-	for _, run := range snapshot.ExistingRuns {
-		existing[run.Run] = true
-	}
-	runs := make(map[flow.ScopeTaskRef][]flow.ExecutionTargetRun)
-	var runIDs []string
-	for _, run := range snapshot.Runs {
-		runs[run.Ref] = append(runs[run.Ref], run)
-		runIDs = append(runIDs, run.Run)
-	}
-	studioRuns, err := rt.agents.store.QueryExecutionRuns(ctx, string(project), runIDs, 0, studio.MaxQueryEntries)
+	indexes := indexExecutionControls(snapshot)
+	studioRuns, err := rt.agents.store.QueryExecutionRuns(ctx, string(project), indexes.runIDs, 0, studio.MaxQueryEntries)
 	if err != nil {
 		return ExecutionControlProjection{}, err
 	}
@@ -182,14 +176,40 @@ func (h *LocalAPI) queryExecutionControls(ctx context.Context, rt *bridgeRuntime
 	}
 	for i, target := range targets {
 		query := snapshot.Targets[i]
-		enabled := executionTargetEnabled(refs[target], taskStates, scope)
-		effects, usage := executionTargetCertainty(refs[target], runs, budgets)
-		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, hasExistingExecution(query.Hold.Runs, existing), effects, usage))
+		enabled, descendantsStopped := executionTargetAvailability(refs[target], taskStates, indexes.scope, indexes.taskStopped)
+		effects, usage := executionTargetCertainty(refs[target], indexes.runs, budgets)
+		recovery := runtimeRecoveryAvailable(refs[target], indexes.runs)
+		out.Targets = append(out.Targets, projectExecutionTargetControl(target, states[target], query, enabled, descendantsStopped, recovery, hasExistingExecution(query.Hold.Runs, indexes.existing), effects, usage))
 	}
 	return out, nil
 }
 
-func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
+func indexExecutionControls(snapshot flow.ExecutionTargetsQuery) executionControlIndexes {
+	out := executionControlIndexes{
+		scope:       make(map[flow.ScopeTaskRef]bool, len(snapshot.Scope.Members)),
+		taskStopped: make(map[flow.ScopeTaskRef]bool),
+		existing:    make(map[string]bool, len(snapshot.ExistingRuns)),
+		runs:        make(map[flow.ScopeTaskRef][]flow.ExecutionTargetRun),
+	}
+	for _, ref := range snapshot.Scope.Members {
+		out.scope[ref] = true
+	}
+	for _, run := range snapshot.ExistingRuns {
+		out.existing[run.Run] = true
+	}
+	for _, query := range snapshot.Targets {
+		if query.Target.Kind == flow.TargetTask {
+			out.taskStopped[flow.ScopeTaskRef{Goal: query.Target.Goal, Task: query.Target.Task}] = len(query.Blockers) != 0
+		}
+	}
+	for _, run := range snapshot.Runs {
+		out.runs[run.Ref] = append(out.runs[run.Ref], run)
+		out.runIDs = append(out.runIDs, run.Run)
+	}
+	return out
+}
+
+func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.TaskState, query flow.ExecutionTargetQuery, enabled, descendantsStopped, recovery, existing bool, effects, usage ExecutionControlObservation) ExecutionTargetControl {
 	item := ExecutionTargetControl{Target: target}
 	active, complete := false, len(states) != 0
 	for _, state := range states {
@@ -206,10 +226,22 @@ func projectExecutionTargetControl(target flow.ExecutionTarget, states []flow.Ta
 		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting", Reason: "ancestor_stopped"}
 	case complete || len(states) == 0:
 		applyTerminalExecutionControl(&item, complete)
-	case active || enabled:
+	case descendantsStopped:
+		item.Action, item.Reason = "none", "descendants_stopped"
+		item.Intent = ExecutionControlObservation{State: "blocked", Reason: "descendants_stopped"}
+		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting_for_start", Reason: "descendants_stopped"}
+	case active:
 		item.Action, item.Reason = "stop", "execution_enabled"
 		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
-		item.Local, item.Recovery = runningExecutionObservations(active)
+		item.Local, item.Recovery = runningExecutionObservations(true)
+	case recovery:
+		item.Action, item.Reason = "start", "runtime_recovery_required"
+		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
+		item.Local, item.Recovery = ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "waiting_for_start", Reason: item.Reason}
+	case enabled:
+		item.Action, item.Reason = "stop", "execution_enabled"
+		item.Intent = ExecutionControlObservation{State: "started", Generation: query.Hold.Generation}
+		item.Local, item.Recovery = runningExecutionObservations(false)
 	default:
 		item.Action, item.Reason = "start", "scope_required"
 		item.Intent, item.Local, item.Recovery = ExecutionControlObservation{State: "not_started"}, ExecutionControlObservation{State: "idle"}, ExecutionControlObservation{State: "ready"}
@@ -273,18 +305,22 @@ func onlySelfExecutionHold(target flow.ExecutionTarget, blockers []flow.Executio
 	return len(blockers) == 0 || len(blockers) == 1 && blockers[0] == target
 }
 
-func executionTargetEnabled(refs []flow.ScopeTaskRef, states map[flow.ScopeTaskRef]flow.TaskState, scope map[flow.ScopeTaskRef]bool) bool {
-	enabled := false
+func executionTargetAvailability(refs []flow.ScopeTaskRef, states map[flow.ScopeTaskRef]flow.TaskState, scope, taskStopped map[flow.ScopeTaskRef]bool) (bool, bool) {
+	enabled, allStopped := false, false
 	for _, ref := range refs {
 		if states[ref] == flow.TaskSucceeded {
 			continue
 		}
 		if !scope[ref] {
-			return false
+			return false, false
+		}
+		if taskStopped[ref] {
+			allStopped = true
+			continue
 		}
 		enabled = true
 	}
-	return enabled
+	return enabled, allStopped && !enabled
 }
 
 func hasExistingExecution(runs []string, existing map[string]bool) bool {

@@ -14,6 +14,8 @@ const projection = {
 };
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).action, 'stop');
 assert.equal(scopeTargetState(projection, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'stale', command: { state: 'idle' } }).action, 'none');
+assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'goal', Project: 'p', Goal: 'g' }, Action: 'none', Reason: 'descendants_stopped' }] }, { kind: 'goal', goal: 'g' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /중단된 Task/);
+assert.match(scopeTargetState({ ...projection, Targets: [{ Target: { Kind: 'task', Project: 'p', Goal: 'g', Task: 'A' }, Action: 'start', Reason: 'runtime_recovery_required' }] }, { kind: 'task', goal: 'g', task: 'A' }, { freshness: 'current', command: { state: 'idle' } }).guidance, /다시 시작/);
 
 const calls = [];
 let failure = '';
@@ -27,7 +29,8 @@ const api = async (route, body) => {
   if (route.endsWith('/stop')) return { Target: { Kind: body.Kind, Project: body.Project, Goal: body.Goal || '', Task: body.Task || '' }, CommandID: body.CommandID, Generation: body.ExpectedGeneration + 1, Active: true };
   throw new Error(route);
 };
-const model = new ScopeController('p', api, () => {}, () => 'command-1');
+let renders = 0;
+const model = new ScopeController('p', api, () => renders++, () => 'command-1');
 await model.refresh();
 await model.start({ kind: 'project' });
 assert.deepEqual(calls.slice(1, 3).map(([route]) => route), ['/api/execution/control/preview', '/api/execution/control/start']);
@@ -57,4 +60,22 @@ const before = calls.length;
 model.freshness = 'stale';
 await model.stop({ kind: 'task', goal: 'g', task: 'A' });
 assert.equal(calls.length, before, 'stale owner projection suppresses mutation');
+
+model.freshness = 'current';
+let releaseBackground;
+const backgroundResult = new Promise(resolve => { releaseBackground = resolve; });
+const backgroundAPI = model.api;
+model.api = async (route, body) => route.endsWith('/query') ? backgroundResult : backgroundAPI(route, body);
+const background = model.refresh(true);
+assert.equal(model.freshness, 'current', 'background refresh keeps the current owner projection visible');
+assert.equal(scopeTargetState(model.projection, { kind: 'task', goal: 'g', task: 'A' }, model).action, 'stop', 'background refresh keeps the current action stable');
+const rendersBeforeBackground = renders;
+releaseBackground(projection);
+await background;
+assert.equal(renders, rendersBeforeBackground, 'unchanged background projection keeps the current control DOM');
+model.freshness = 'stale';
+const rendersBeforeRecovery = renders;
+await model.refresh(true);
+assert.equal(model.freshness, 'current');
+assert.equal(renders, rendersBeforeRecovery + 1, 'unchanged owner data still renders stale-to-current recovery');
 console.log('PASS: scoped start/stop owner actions, exact replay and stale suppression');

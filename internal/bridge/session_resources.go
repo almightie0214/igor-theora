@@ -29,6 +29,9 @@ func (s *developmentSession) plannedSessionResources(ctx context.Context, work f
 	if err != nil {
 		return scope, false, err
 	}
+	if err = s.rt.agents.store.PrepareWaitingWorkContinuation(ctx, q); err != nil {
+		return scope, false, err
+	}
 	p, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(q, b))
 	if err != nil {
 		return scope, false, err

@@ -18,6 +18,8 @@ type ExecutionTargetsQuery struct {
 type ExecutionTargetRun struct {
 	Ref         ScopeTaskRef
 	Run         string
+	Class       string
+	Reason      string
 	EffectState string
 }
 
@@ -119,7 +121,7 @@ func loadExecutionTargetRunsEvidence(ctx context.Context, tx *sql.Tx, project Pr
 			if err = json.Unmarshal(raw, &result); err != nil {
 				return nil, err
 			}
-			item.EffectState = result.EffectState
+			item.Class, item.Reason, item.EffectState = result.Class, result.Reason, result.EffectState
 		}
 		out = append(out, item)
 	}

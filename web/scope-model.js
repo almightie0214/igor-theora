@@ -13,13 +13,13 @@ export function executionTarget(target) {
 
 export function scopeTargetState(projection, target, controller) {
   const reason = controller?.command?.reason || '';
-  if (controller?.busy || controller?.refreshing || controller?.command?.state === 'pending') return { action: 'none', guidance: '현재 실행 요청의 결과를 확인하고 있습니다.' };
+  if (controller?.busy || (controller?.refreshing && controller?.freshness !== 'current') || controller?.command?.state === 'pending') return { action: 'none', guidance: '현재 실행 요청의 결과를 확인하고 있습니다.' };
   if (controller?.command?.state === 'rejected' && /HTTP 40[13]|authority_required|authority_denied/.test(reason)) return { action: 'none', guidance: '실행 권한을 확인하세요.' };
   if (!projection || controller?.freshness !== 'current') return { action: 'none', guidance: 'owner 상태를 새로 확인하세요.' };
   const owner = projection.Targets?.find(item => sameTarget(item.Target, executionTarget(target)));
   if (!owner) return { action: 'none', guidance: 'owner 상태를 새로 확인하세요.' };
   const labels = {
-    self_stopped: '중지됨', ancestor_stopped: '상위 대상이 중지되어 있습니다.', scope_required: '현재 대상을 시작할 수 있습니다.',
+    self_stopped: '중지됨', ancestor_stopped: '상위 대상이 중지되어 있습니다.', descendants_stopped: '중단된 Task에서 재개하세요.', runtime_recovery_required: '중단된 실행을 다시 시작할 수 있습니다.', scope_required: '현재 대상을 시작할 수 있습니다.',
     execution_enabled: '실행 중이거나 실행 대기 중입니다.', completed: '모든 작업이 완료되었습니다.', empty: '등록된 작업이 없습니다.',
   };
   const certainty = owner.Effects?.State === 'unconfirmed' || owner.Usage?.State === 'unconfirmed' ? ' · 이전 효과/usage 미확정' : '';
@@ -37,24 +37,29 @@ export class ScopeController {
       this.command = { state: 'rejected', reason: '현재 실행 제어 계약으로 다시 요청하세요.' };
     }
   }
-  get locked() { return this.busy || this.refreshing || this.command.state === 'pending'; }
+  get locked() { return this.busy || (this.refreshing && this.freshness !== 'current') || this.command.state === 'pending'; }
   owner(target) { return this.controls.get(targetKey(executionTarget(target))); }
 
-  async refresh() {
-    if (this.refreshing) { this.refreshAgain = true; return; }
+  async refresh(background = false) {
+    if (this.refreshing) { if (background) return; this.refreshAgain = true; return; }
     this.refreshing = true;
-    this.freshness = this.projection ? 'stale' : 'loading';
-    this.changed();
+    const foreground = !background || !this.projection;
+    let notify = foreground;
+    if (foreground) { this.freshness = this.projection ? 'stale' : 'loading'; this.changed(); }
     try {
       const projection = await this.api('/api/execution/control/query', { Project: this.project });
       if (projection?.Project !== this.project || !Array.isArray(projection.Targets) || projection.Pause?.Project !== this.project) throw new Error('owner projection 불일치');
-      this.projection = projection;
-      this.controls = new Map(projection.Targets.map(item => [targetKey(item.Target), item]));
+      if (JSON.stringify(projection) !== JSON.stringify(this.projection)) {
+        this.projection = projection;
+        this.controls = new Map(projection.Targets.map(item => [targetKey(item.Target), item]));
+        notify = true;
+      }
+	  if (this.freshness !== 'current') notify = true;
       this.freshness = 'current';
-    } catch { this.freshness = this.projection ? 'stale' : 'error'; }
+    } catch { this.freshness = this.projection ? 'stale' : 'error'; notify = true; }
     finally {
       this.refreshing = false;
-      this.changed();
+      if (notify) this.changed();
       if (this.refreshAgain) { this.refreshAgain = false; await this.refresh(); }
     }
   }

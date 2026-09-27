@@ -13,7 +13,7 @@ export async function testScopeBrowser(evaluate, command) {
     const { mountShell } = await import('/shell.js');
     const { mountTasks } = await import('/tasks.js');
     mountTasks(mountShell(document.querySelector('#app')));
-    window.scopeCalls = []; window.scopeFailure = ''; window.scopeTaskFailure = false;
+    window.scopeCalls = []; window.scopeFailure = ''; window.scopeTaskFailure = false; window.scopeQueryGate = null;
     window.pauseRevision = 0; window.paused = false; window.generations = { project: 0, goal: 0, task: 0 };
     window.actions = { project: 'start', goal: 'start', A: 'start', B: 'start' };
     const graph = { ID: 'graph', Revision: 1 };
@@ -29,8 +29,8 @@ export async function testScopeBrowser(evaluate, command) {
       else if (route.endsWith('/tasks/query')) { if (scopeTaskFailure) throw Error('task query unavailable'); value = { Project:'project', Goals:[{Bundle:bundle,State:'active',Tasks:{A:'pending',B:'pending'}}] }; }
       else if (route.endsWith('/runtime/query')) value = { Snapshot:{Bundle:bundle}, Nodes:{} };
       else if (route === '/api/execution/query') value = { Flow:{Status:'ok',Data:{Runtime:{Snapshot:{Bundle:bundle},Nodes:{}},Runs:[]}},Studio:{Status:'ok',Data:{Runs:[]}} };
-      else if (route === '/api/execution/control/query') value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
-        item(target('project'),actions.project),item(target('goal','goal'),actions.goal),item(target('task','goal','A'),actions.A),item(target('task','goal','B'),actions.B)] };
+      else if (route === '/api/execution/control/query') { if (scopeQueryGate) await scopeQueryGate; value = { Project:'project',ScopeRevision:0,Pause:{Project:'project',Revision:pauseRevision,Paused:paused},Targets:[
+        item(target('project'),actions.project),item(target('goal','goal'),actions.goal),item(target('task','goal','A'),actions.A),item(target('task','goal','B'),actions.B)] }; }
       else if (route === '/api/execution/control/preview') value = { Target:target(body.Kind,body.Goal||'',body.Task||''),Mode:body.Mode||'exact',HoldGeneration:generations[body.Kind]||0,ScopeRevision:0,Graphs:[{Goal:'goal',Graph:graph}],Members:[],Added:[],Disposition:'accepted',Blockers:[],Digest:Array(32).fill(5) };
       else {
         if (scopeFailure === 'lost') throw Error('response lost');
@@ -48,6 +48,12 @@ export async function testScopeBrowser(evaluate, command) {
   await waitFor('document.querySelectorAll("[data-task]").length === 2');
   await waitFor('!!document.querySelector("[data-scope-start]") && !!document.querySelector("[data-scope-pause]")');
   assert.equal(await evaluate('scopeCalls.some(([route])=>route.includes("/start")||route.includes("/stop"))'), false, 'navigation and initial queries never mutate');
+
+  const controlQueries = await evaluate('scopeCalls.filter(([route])=>route==="/api/execution/control/query").length');
+  await evaluate('scopeQueryGate=new Promise(resolve=>scopeQueryRelease=resolve);dispatchEvent(new Event("theora-owner-change"))');
+  await waitFor(`scopeCalls.filter(([route])=>route==="/api/execution/control/query").length>${controlQueries}`);
+  assert.match(await evaluate('document.querySelector("[data-scope-control=project]").innerText'), /시작/, 'owner-change background refresh keeps the current action visible');
+  await evaluate('scopeQueryGate=null;scopeQueryRelease()');
 
   await evaluate('actions.project="stop"');
   await new Promise(resolve => setTimeout(resolve, 3200));

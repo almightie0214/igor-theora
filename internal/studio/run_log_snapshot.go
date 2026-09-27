@@ -210,8 +210,8 @@ func replayRunLogsTx(ctx context.Context, tx *sql.Tx, project string, sources []
 		conditions = append(conditions, "(e.run_id=? AND o.sequence>?)")
 		args = append(args, source.Candidate.Manifest.ID, wanted[source.Candidate.Manifest.ID])
 	}
-	query := `SELECT o.sequence,e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
- FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
+	query := `SELECT o.sequence,COALESCE(t.recorded_at,''),e.run_id,o.dispatch,o.target,o.target_id,o.constituents,o.payload,o.payload_bytes,e.kind,e.digest,r.project
+	 FROM studio_run_log_observations o JOIN studio_run_evidence e ON e.sequence=o.sequence LEFT JOIN studio_run_log_times t ON t.sequence=o.sequence JOIN studio_runs r ON r.run_id=e.run_id
  WHERE r.project=? AND o.sequence<=? AND (` + strings.Join(conditions, " OR ") + `) ORDER BY o.sequence`
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -222,7 +222,7 @@ func replayRunLogsTx(ctx context.Context, tx *sql.Tx, project string, sources []
 	for rows.Next() {
 		batch := RunLogBatch{}
 		var stored storedRunLogBatch
-		if err := rows.Scan(&batch.Sequence, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
+		if err := rows.Scan(&batch.Sequence, &batch.RecordedAt, &batch.Run, &batch.Dispatch, &batch.Target, &batch.TargetID, &stored.constituents, &stored.payload, &batch.bytes, &stored.kind, &stored.digest, &batch.project); err != nil {
 			return out, err
 		}
 		if err := decodeRunLogBatch(&batch, stored); err != nil {

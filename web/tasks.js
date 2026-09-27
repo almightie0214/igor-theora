@@ -79,14 +79,14 @@ export function mountTasks(shell) {
   const observe = (route, body) => api(route, body);
   observe.openRunLogStream = (payload, options) => api.openRunLogStream(payload, options);
   const graph = taskGraphView(shell, root, observe, (host, target) => scope.mount(host, target));
-  async function refreshWorkspace() {
+  async function refreshWorkspace(background = false) {
     if (!model) return 'disconnected';
     const previous = model.snapshot;
-    await Promise.all([model.refresh(), scope.refresh()]);
+    await Promise.all([model.refresh(background), scope.refresh(background)]);
     if (previous === model.snapshot) await graph.refresh();
     return model.freshness;
   }
-  window.addEventListener('theora-owner-change', refreshWorkspace);
+  window.addEventListener('theora-owner-change', () => void refreshWorkspace(true));
   const taskList = taskListView(graph, (host, target) => scope.mount(host, target));
   for (const button of root.querySelectorAll('[data-mode]')) button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -232,7 +232,7 @@ export function mountTasks(shell) {
   find('#task-search').addEventListener('input', renderList);
   const polling = setInterval(() => {
     if (!root.isConnected) { clearInterval(polling); return; }
-    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh()]);
+    if (model && ['work', 'history'].includes(currentPage) && !document.hidden) void Promise.all([model.refresh(true), scope.refresh(true)]);
   }, 3000);
   return { connectLocal: project => connect(project, '') };
 }

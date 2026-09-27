@@ -17,7 +17,7 @@ const observation = (constituent, kind, text = '', status = '') => ({
   constituent, invocation: 'invocation', sequence: 1, target: 'item', target_id: 'message', kind, ...(text ? { text } : {}), ...(status ? { status } : {}),
 });
 const batch = (sequence, observations, target = 'item', targetID = 'message') => ({
-  Sequence: String(sequence), Run: 'agent-1', Dispatch: 'dispatch-1', Target: target, TargetID: targetID,
+  Sequence: String(sequence), RecordedAt: `2026-09-27T08:05:${String(sequence).padStart(2, '0')}Z`, Run: 'agent-1', Dispatch: 'dispatch-1', Target: target, TargetID: targetID,
   Constituents: observations.map(item => item.constituent), Observations: observations.map(item => ({ ...item, target, target_id: targetID })),
 });
 const page = Batches => ({
@@ -25,9 +25,9 @@ const page = Batches => ({
   Next: '0', More: false, CoveredThrough: '2',
 });
 
-let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot;
+let revision = 1, snapshotCalls = 0, streamCalls = 0, lateEvent, heldSnapshot, heldProjection;
 const api = async (route, query) => {
-  if (route === '/api/execution/query') return projection(revision);
+  if (route === '/api/execution/query') return heldProjection || projection(revision);
   assert.equal(route, '/api/run/logs/query');
   snapshotCalls++;
   if (heldSnapshot) return heldSnapshot;
@@ -63,6 +63,7 @@ assert.equal(model.overview.dispatches.length, 1);
 const item = model.overview.dispatches[0].items[0];
 assert.equal(item.text, 'hello world!', 'duplicate fragment identity is idempotent even when mutated');
 assert.equal(item.complete, true);
+assert.equal(item.time, '2026-09-27T08:05:01Z', 'the first durable target event supplies its displayed time');
 assert.equal(model.overview.cursor, `4.${'a'.repeat(43)}`, 'sealed decimal cursor is retained exactly');
 model.overview.applyBatch(batch(2, [observation('late-old', 'text_append', ' stale')]));
 assert.equal(item.text, 'hello world!', 'older target update cannot replace live state');
@@ -79,6 +80,18 @@ assert.equal(broken.complete, undefined, 'interrupted prefix never becomes final
 const sameBodyReads = snapshotCalls;
 await model.refresh(true);
 assert.equal(snapshotCalls, sameBodyReads, 'metadata refresh does not poll log bodies');
+let releaseProjection;
+heldProjection = new Promise(resolve => { releaseProjection = resolve; });
+const changesBeforeBackground = changes;
+const backgroundRefresh = model.refresh(true);
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(changes, changesBeforeBackground, 'background metadata refresh does not flash a foreground loading state');
+assert.equal(model.loading, false, 'live log renders do not observe background metadata as foreground loading');
+assert.equal(model.backgroundLoading, true, 'background metadata still blocks overlapping refreshes');
+releaseProjection(projection(revision));
+await backgroundRefresh;
+assert.equal(model.backgroundLoading, false);
+heldProjection = null;
 revision = 2;
 await model.refresh(true);
 await new Promise(resolve => setTimeout(resolve, 0));

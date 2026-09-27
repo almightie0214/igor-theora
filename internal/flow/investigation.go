@@ -96,7 +96,7 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	if c.Outcome == string(DevelopmentConflict) {
 		return nil
 	}
-	if c.Stop == nil && c.Class != "effect_unknown" && c.Reason != "executor_preflight_failed" && !runtimeInvestigationReason(c.Reason) {
+	if c.Stop == nil && c.Class != "effect_unknown" && c.Reason != "executor_preflight_failed" && !RuntimeInvestigationReason(c.Reason) {
 		return nil
 	}
 	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
@@ -131,13 +131,21 @@ func persistInvestigationSource(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 	return err
 }
 
-func runtimeInvestigationReason(reason string) bool {
+// RuntimeInvestigationReason reports failures that require current runtime
+// validation before an explicit execution start may continue the work.
+func RuntimeInvestigationReason(reason string) bool {
 	switch reason {
 	case "execution_investigation_required", "runtime_state_conflict", "runtime_capability_unavailable", "runtime_source_missing":
 		return true
 	default:
 		return false
 	}
+}
+
+// RuntimeContinuationReason reports settled runtime outcomes that an explicit
+// execution start may continue after current authority is revalidated.
+func RuntimeContinuationReason(reason string) bool {
+	return reason == "waiting" || RuntimeInvestigationReason(reason)
 }
 
 func inheritInvestigationIncident(ctx context.Context, tx *sql.Tx, n *InvestigationSource, parent string) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -17,6 +18,9 @@ func (s *developmentSession) bindImplementationContinuation(ctx context.Context,
 	request, err := studioClaimRequest(q, work.Material)
 	if err != nil {
 		return b, err
+	}
+	if err = s.rt.agents.store.PrepareWaitingWorkContinuation(ctx, request); err != nil {
+		return b, fmt.Errorf("prepare waiting work continuation: %w", err)
 	}
 	p, err := s.rt.agents.store.PlanWorkWorkspace(ctx, workWorkspaceCommand(request, b))
 	if err != nil {
