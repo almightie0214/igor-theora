@@ -65,20 +65,28 @@ Snapshot paging이 끝나면 Bridge는 Project 구독을 등록하면서 high-wa
 HTTP status로, header 이후 상태는 JSON SSE event `batch`, `ready`, `scope_reset`,
 `catch_up_required`, `server_closing`으로만 전달한다. `batch`는
 `dispatch`/`item`/`call`/`record` stable target과 observation-kind allowlist만 포함한다.
+Validated native Tool call은 Studio가 bounded category/action/subject/summary로 투영하며 receipt는
+status만 갱신한다. Search query, source handle, command argv, file/patch body와 Tool result/error는
+이 의미 필드의 입력이 아니다.
 
 Studio commit-order publication과 subscriber queue는 byte-bounded다. 느리거나 끊긴
 subscriber는 provider, Tool, Flow 또는 다른 subscriber를 막거나 취소하지 않으며 queue
 초과 시 마지막 완전 cursor에서 durable replay한다. Browser는 complete JSON event와
 decimal sequence를 검증한 뒤에만 cursor와 target을 갱신하고, target별 최신 sequence보다
 오래된 replace와 이미 본 constituent를 거부한다. Text는 fragment identity로 append하고
-item completion 때 한 번 Markdown으로 확정한다. 완료 Task의 같은 model/DOM은 유지되며
-late Tool receipt·usage·recovery는 해당 target만 갱신한다. Execution metadata polling은
+item completion 때 한 번 Markdown으로 확정한다. Browser는 exact `Manifest.Lane.Agent`와 target의
+first sequence로 Task-wide activity timeline을 만들며 같은 worker의 연속 조사를 stable bundle로
+묶는다. 완료 Task의 같은 model/DOM은 유지되며 late Tool receipt·usage·recovery는 해당 target과
+future grouping fence만 갱신한다. Execution metadata polling은
 scope fingerprint 변경만 fresh log snapshot으로 연결하며 로그 본문 polling은 없다.
 
 공개 journal과 전송에는 raw provider frame, credential, request/history instruction,
 private continuation, reasoning, token-assessment body, raw Tool arguments/output/error,
 provider·DB diagnostic 또는 미검증 구조화 JSON이 없다. 이 조회와 stream은 model context,
 Crew Tool Authority, retry/resume, Flow acceptance와 effect 정산을 변경하지 않는다.
+Public projection 또는 provider-invocation sink 실패는 그 invocation의 후속 public emission만
+비활성화하고 canonical decode를 계속한다. Authoritative writer의 public companion insert 실패는
+그 companion만 rollback하며 authoritative receipt와 이후 독립 public update를 바꾸지 않는다.
 
 Frame→commit, LocalAPI loopback과 reducer→DOM p50/p95, workload 크기와 query timing은
 exact-candidate 관찰 baseline으로 기록한다. 수치 자체는 merge threshold가 아니다. Payload와
