@@ -33,18 +33,16 @@ func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRec
 
 func taskCompletionContinuationGraph(ctx context.Context, tx *sql.Tx, q ExecutionRequest, b GoalBundle, g ExecutionGraph, identity string) (GoalBundle, DevelopmentExpansionPlan, error) {
 	p := DevelopmentExpansionPlan{Identity: identity, Source: q.Node, ExpectedRevision: g.Revision, NextRevision: g.Revision.Revision + 1, TaskState: TaskActive, ReplaceReason: "task_completion_continue", CompletionNodes: g.CompletionNodes}
-	for _, node := range g.Nodes {
-		if node.Investigation == nil || node.Investigation.Source.Run != q.RunID {
-			continue
-		}
-		if err := validateRestartInvestigation(ctx, tx, q, node); err != nil {
-			return b, p, err
-		}
-		if err := validateRestartNode(ctx, tx, q, g, node.ID); err != nil {
-			return b, p, err
-		}
-		p.ReplaceNodes = append(p.ReplaceNodes, node.ID)
+	retired, err := taskCompletionRetiredInvestigations(ctx, tx, q, g)
+	if err != nil {
+		return b, p, err
 	}
+	for _, id := range retired {
+		if err := validateRestartNode(ctx, tx, q, g, id); err != nil {
+			return b, p, err
+		}
+	}
+	p.ReplaceNodes = retired
 	for _, edge := range g.Edges {
 		if slices.Contains(p.ReplaceNodes, edge.From) && (edge.To != q.Node || edge.Kind != RequiresSuccess) {
 			return b, p, ErrDevelopmentExpansion

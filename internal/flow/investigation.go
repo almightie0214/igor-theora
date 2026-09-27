@@ -70,16 +70,17 @@ type InvestigationReceipt struct {
 }
 
 type InvestigationQuery struct {
-	Observation [32]byte
-	WakeReady   bool
-	Wait        *InvestigationWait
-	Source      InvestigationSource
-	Analysis    *InvestigationReceipt
-	State       NodeState
-	Run         string
-	Proposal    *ClaimArtifact
-	Decision    *InvestigationDecision
-	RedesignRun string
+	AnalysisLimitReached bool
+	Observation          [32]byte
+	WakeReady            bool
+	Wait                 *InvestigationWait
+	Source               InvestigationSource
+	Analysis             *InvestigationReceipt
+	State                NodeState
+	Run                  string
+	Proposal             *ClaimArtifact
+	Decision             *InvestigationDecision
+	RedesignRun          string
 }
 
 type InvestigationDecision struct {
@@ -176,7 +177,8 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 		}
 	}
 	if len(analysis) == 0 {
-		return out, nil
+		out.AnalysisLimitReached, err = investigationAnalysisLimitReached(ctx, tx, out.Source)
+		return out, err
 	}
 	if err = json.Unmarshal(analysis, &out.Analysis); err != nil {
 		return out, err
@@ -184,6 +186,9 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 	err = readInvestigationOutcome(ctx, tx, &out)
 	if err == nil {
 		err = refreshInvestigationObservation(ctx, tx, &out)
+	}
+	if err == nil && out.Decision != nil && out.Decision.Action == "revise_plan" {
+		out.AnalysisLimitReached, err = investigationAnalysisLimitReached(ctx, tx, out.Source)
 	}
 	return
 }
@@ -196,7 +201,7 @@ func readInvestigationOutcome(ctx context.Context, tx *sql.Tx, out *Investigatio
 		return err
 	}
 	if out.State != NodeSucceeded {
-		if out.State == NodeParked {
+		if out.State == NodeParked || out.State == NodeFailed {
 			return readInvestigationWait(ctx, tx, out)
 		}
 		return nil

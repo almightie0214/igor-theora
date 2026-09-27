@@ -17,6 +17,8 @@ import (
 // MaestroObservation is the read-only peer response mapped by the trusted host
 // from incident.QueryProject. Bridge does not link the Maestro process/store.
 type MaestroObservation struct {
+	Kind                   string `json:",omitempty"`
+	WakeCondition          string `json:",omitempty"`
 	AnalysisRun, NextOwner string
 	Identity               string
 	Source                 string

@@ -14,7 +14,12 @@ type WorkRecoveryBinding struct {
 	Project, Goal, Task   string
 	SourceNode, SourceRun string
 	DecisionID            string
-	SourceRuns            []string
+	Sources               []WorkRecoverySource
+}
+
+type WorkRecoverySource struct {
+	Node string
+	Runs []string
 }
 
 // TaskCompletionOwnerEvidence is trusted owner composition, never API input.
@@ -22,7 +27,7 @@ type WorkRecoveryBinding struct {
 type TaskCompletionOwnerEvidence struct {
 	FreshEligible     bool
 	ContinuationReady bool
-	SourceRuns        []string
+	Sources           []WorkRecoverySource
 }
 
 // TaskCompletionRecoveryItem composes owner facts for durable Maestro delivery.

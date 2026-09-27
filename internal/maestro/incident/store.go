@@ -28,7 +28,7 @@ func OpenConflictIncidents(ctx context.Context, db *sql.DB) (*ConflictIncidents,
 	}
 	s := &ConflictIncidents{db: db}
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, investigationSchema)
+		_, err := tx.ExecContext(ctx, investigationSchema+taskCompletionSchema)
 		return err
 	})
 	if err != nil {

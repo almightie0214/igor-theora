@@ -16,7 +16,9 @@ func TestTaskCompletionRestartRejectsStaleOrUntrustedEvidence(t *testing.T) {
 		"hold":   func(c *TaskCompletionRecoveryCommand) { c.HoldGeneration++ },
 		"source": func(c *TaskCompletionRecoveryCommand) { c.ResultDigest[0]++ },
 		"owner":  func(c *TaskCompletionRecoveryCommand) { c.OwnerEvidence = nil },
-		"runs":   func(c *TaskCompletionRecoveryCommand) { c.OwnerEvidence.SourceRuns = []string{"foreign-run"} },
+		"runs": func(c *TaskCompletionRecoveryCommand) {
+			c.OwnerEvidence.Sources = []WorkRecoverySource{{Node: string(c.SourceNode), Runs: []string{"foreign-run"}}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, c, _ := taskCompletionRestartFixture(t)

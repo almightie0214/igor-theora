@@ -11,7 +11,7 @@ import (
 )
 
 func recoveryBinding(q NodeRunRequest) WorkRecoveryBinding {
-	return WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceNode: q.Node, SourceRun: q.RunID, SourceRuns: []string{q.RunID}, DecisionID: "recovery-decision"}
+	return WorkRecoveryBinding{Project: q.Project, Goal: q.Goal, Task: q.Task, SourceNode: q.Node, SourceRun: q.RunID, Sources: []WorkRecoverySource{{Node: q.Node, Runs: []string{q.RunID}}}, DecisionID: "recovery-decision"}
 }
 
 func recoveryCommand(t *testing.T, old RunManifest, crew CrewMaterial) AdmissionCommand {
@@ -42,7 +42,7 @@ func TestWorkRecoveryMissingManifestRequiresOwnerAbsence(t *testing.T) {
 	if err != nil || evidence.FreshEligible || evidence.Blocker == "" {
 		t.Fatal("orphan invocation became zero usage", evidence, err)
 	}
-	b.SourceNode, b.SourceRun, b.SourceRuns = "unrelated", "unrelated-run", []string{"unrelated-run"}
+	b.SourceNode, b.SourceRun, b.Sources = "unrelated", "unrelated-run", []WorkRecoverySource{{Node: "unrelated", Runs: []string{"unrelated-run"}}}
 	if other, err := s.QueryWorkRecovery(t.Context(), b); err != nil || !other.FreshEligible {
 		t.Fatal("orphan blocked unrelated work", other, err)
 	}
@@ -87,8 +87,8 @@ func TestWorkRecoveryEarlierAdmissionSurvivesMissingLatestManifest(t *testing.T)
 	c := recoveryCommand(t, old, fix.Crew)
 	b := c.Origin.NodeRun.FreshRecovery
 	b.SourceRun = "latest-never-admitted"
-	b.SourceRuns = []string{b.SourceRun, old.Admission.Origin.NodeRun.RunID}
-	slices.Sort(b.SourceRuns)
+	b.Sources[0].Runs = []string{b.SourceRun, old.Admission.Origin.NodeRun.RunID}
+	slices.Sort(b.Sources[0].Runs)
 	evidence, err := s.QueryWorkRecovery(t.Context(), *b)
 	if err != nil || !evidence.FreshEligible || !evidence.AccountingObserved || evidence.Continuation != nil {
 		t.Fatal("lost older source accounting", evidence, err)
@@ -125,7 +125,7 @@ func damageRecoverySource(s *Store, c AdmissionCommand, old RunManifest, termina
 		return nil
 	case "omitted-run":
 		b := c.Origin.NodeRun.FreshRecovery
-		b.SourceRun, b.SourceRuns = "missing", []string{"missing"}
+		b.SourceRun, b.Sources[0].Runs = "missing", []string{"missing"}
 		return nil
 	case "live":
 		_, err := s.db.Exec(`UPDATE studio_loops SET result=NULL WHERE run_id=?`, old.ID)

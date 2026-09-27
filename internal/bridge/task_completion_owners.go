@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -14,17 +13,12 @@ import (
 
 func (s *developmentSession) taskCompletionOwnerEvidence(ctx context.Context, c flow.TaskCompletionRecoveryCommand) (flow.TaskCompletionOwnerEvidence, string, error) {
 	var out flow.TaskCompletionOwnerEvidence
-	lineage, err := s.rt.root.flow.QueryTaskCompletionLineage(ctx, c.Project, c.Goal, c.Task)
+	provenance, err := s.rt.root.flow.QueryTaskCompletionRecoveryBinding(ctx, c)
 	if err != nil {
 		return out, "flow", err
 	}
-	for _, run := range lineage.Runs {
-		if run.Node == c.SourceNode {
-			out.SourceRuns = append(out.SourceRuns, run.Run)
-		}
-	}
-	slices.Sort(out.SourceRuns)
-	binding := studio.WorkRecoveryBinding{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceNode: string(c.SourceNode), SourceRun: c.SourceRun, DecisionID: c.CommandID, SourceRuns: out.SourceRuns}
+	out.Sources = provenance.Sources
+	binding := studioRecoveryBinding(provenance)
 	evidence, err := s.rt.agents.store.QueryWorkRecovery(ctx, binding)
 	if err != nil {
 		return out, "studio", err

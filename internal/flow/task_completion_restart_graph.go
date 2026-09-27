@@ -51,15 +51,11 @@ func buildTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequ
 // Only source-owned development descendants and exact exhausted investigations
 // may retire. Accepted consumers and active work remain protected.
 func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]NodeID, error) {
-	closure := []NodeID{q.Node}
-	for _, node := range g.Nodes {
-		if node.Investigation != nil && node.Investigation.Source.Run == q.RunID {
-			if err := validateRestartInvestigation(ctx, tx, q, node); err != nil {
-				return nil, err
-			}
-			closure = append(closure, node.ID)
-		}
+	retired, err := taskCompletionRetiredInvestigations(ctx, tx, q, g)
+	if err != nil {
+		return nil, err
 	}
+	closure := append([]NodeID{q.Node}, retired...)
 	for i := 0; i < len(closure); i++ {
 		for _, edge := range g.Edges {
 			if edge.From == closure[i] && !slices.Contains(closure, edge.To) {
@@ -72,6 +68,24 @@ func taskCompletionClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, 
 	}
 	slices.Sort(closure)
 	return closure, nil
+}
+
+// Fresh and continuation paths share the exact same analysis retirement
+// boundary. Accepted evidence never enters either replacement list.
+func taskCompletionRetiredInvestigations(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph) ([]NodeID, error) {
+	var retired []NodeID
+	for _, node := range g.Nodes {
+		if node.Investigation != nil && node.Investigation.Source.Run == q.RunID {
+			retire, err := restartInvestigationDisposition(ctx, tx, q, node)
+			if err != nil {
+				return nil, err
+			}
+			if retire {
+				retired = append(retired, node.ID)
+			}
+		}
+	}
+	return retired, nil
 }
 
 func validateRestartClosure(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, closure []NodeID) error {
@@ -100,19 +114,39 @@ func restartAnalysisNode(g ExecutionGraph, id NodeID, run string) bool {
 	return false
 }
 
-func validateRestartInvestigation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node Node) error {
+func restartInvestigationDisposition(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node Node) (bool, error) {
 	source := node.Investigation.Source
 	if source.Project != q.Project || source.Goal != q.Goal || source.Task != q.Task || source.Node != q.Node {
-		return ErrDevelopmentExpansion
+		return false, ErrDevelopmentExpansion
 	}
 	item, err := readInvestigation(ctx, tx, q.Project, q.RunID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if item.Analysis == nil || item.Analysis.Node != node.ID || item.Decision != nil || (item.State != NodeFailed && item.State != NodeParked) || item.Source.ResultDigest != source.ResultDigest {
-		return ErrDevelopmentExpansion
+	if item.Analysis == nil || item.Source.ResultDigest != source.ResultDigest {
+		return false, ErrDevelopmentExpansion
 	}
-	return nil
+	return restartInvestigationOutcome(ctx, tx, q, node, item)
+}
+
+func restartInvestigationOutcome(ctx context.Context, tx *sql.Tx, q ExecutionRequest, node Node, item InvestigationQuery) (bool, error) {
+	// A genuinely accepted analysis is immutable evidence. If its proposed
+	// repair was rejected and diagnostics are capped, preserve it and its
+	// satisfied control edge instead of fabricating a different result.
+	if item.AnalysisLimitReached && item.Decision != nil && item.Decision.Action == "revise_plan" && item.State == NodeSucceeded {
+		var state NodeState
+		var accepted sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT state,accepted_run_id FROM flow_nodes WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, node.ID).Scan(&state, &accepted); err != nil {
+			return false, err
+		}
+		if state == NodeSucceeded && accepted.String != "" {
+			return false, nil
+		}
+	}
+	if item.Analysis.Node != node.ID || item.Decision != nil || (item.State != NodeFailed && item.State != NodeParked) {
+		return false, ErrDevelopmentExpansion
+	}
+	return true, nil
 }
 
 func validateRestartNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest, g ExecutionGraph, id NodeID) error {

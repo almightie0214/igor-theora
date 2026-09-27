@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"slices"
 )
 
@@ -29,25 +30,68 @@ func validateTaskCompletionRestart(ctx context.Context, tx *sql.Tx, c TaskComple
 }
 
 func taskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
+	out, err := loadTaskCompletionRecoveryBinding(ctx, tx, c, b)
+	if err != nil {
+		return out, err
+	}
+	if c.OwnerEvidence == nil || (!c.OwnerEvidence.FreshEligible && !c.OwnerEvidence.ContinuationReady) || !reflect.DeepEqual(out.Sources, c.OwnerEvidence.Sources) {
+		return out, ErrExecutionResumeBlocked
+	}
+	return out, nil
+}
+
+// QueryTaskCompletionRecoveryBinding supplies the same owner-derived flat
+// provenance that the final transaction verifies, including unadmitted attempts.
+func (r Root) QueryTaskCompletionRecoveryBinding(ctx context.Context, c TaskCompletionRecoveryCommand) (out WorkRecoveryBinding, err error) {
+	_, err = r.queryRuntime(ctx, c.Project, c.Goal, func(tx *sql.Tx, runtime RuntimeQuery) error {
+		var e error
+		out, e = loadTaskCompletionRecoveryBinding(ctx, tx, c, runtime.Snapshot.Bundle)
+		return e
+	})
+	return
+}
+
+func loadTaskCompletionRecoveryBinding(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, b GoalBundle) (WorkRecoveryBinding, error) {
 	var out WorkRecoveryBinding
 	lineage, err := loadTaskCompletionLineage(ctx, tx, b, c.Task)
 	if err != nil {
 		return out, err
 	}
 	out = WorkRecoveryBinding{Project: string(c.Project), Goal: string(c.Goal), Task: string(c.Task), SourceNode: string(c.SourceNode), SourceRun: c.SourceRun, DecisionID: c.CommandID}
+	q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.SourceNode}
+	if err = loadTaskCompletionRestartLineage(ctx, tx, &q); err != nil {
+		return out, err
+	}
+	if q.FreshRecovery != nil {
+		out.Sources = q.FreshRecovery.Sources
+	}
+	out.Sources = append(out.Sources, WorkRecoverySource{Node: string(c.SourceNode)})
+	seen := map[string]bool{}
+	for i := range out.Sources {
+		source := &out.Sources[i]
+		if seen[source.Node] {
+			return out, ErrInvalidResult
+		}
+		seen[source.Node] = true
+		source.Runs = nil
+		for _, run := range lineage.Runs {
+			if string(run.Node) == source.Node {
+				source.Runs = append(source.Runs, run.Run)
+			}
+		}
+		if len(source.Runs) == 0 {
+			return out, ErrInvalidResult
+		}
+		slices.Sort(source.Runs)
+	}
 	var latest TaskCompletionRun
 	for _, run := range lineage.Runs {
 		if run.Node == c.SourceNode {
-			out.SourceRuns = append(out.SourceRuns, run.Run)
 			latest = run
 		}
 	}
 	if latest.Run != c.SourceRun || latest.ResultDigest != c.ResultDigest || c.ResultDigest == ([32]byte{}) {
 		return out, ErrStaleRun
-	}
-	slices.Sort(out.SourceRuns)
-	if c.OwnerEvidence == nil || (!c.OwnerEvidence.FreshEligible && !c.OwnerEvidence.ContinuationReady) || !slices.Equal(out.SourceRuns, c.OwnerEvidence.SourceRuns) {
-		return out, ErrExecutionResumeBlocked
 	}
 	return out, nil
 }

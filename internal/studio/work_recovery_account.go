@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 )
 
 // The source Node may have admitted older Runs even when SourceRun has no
@@ -16,7 +15,7 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	if err != nil {
 		return seal, nil, err
 	}
-	seal.BudgetIdentity = budgetIdentity(AdmissionSnapshot{Origin: ExecutionOrigin{NodeRun: &NodeRunRequest{Project: b.Project, Goal: b.Goal, Task: b.Task, Node: b.SourceNode}}})
+	seal.BudgetIdentity = recoveryNodeBudgetIdentity(b, b.Sources[0].Node)
 	if len(manifests) != 0 {
 		seal.BudgetIdentity = budgetIdentity(manifests[0].Admission)
 		limits = &manifests[0].Admission.Budget
@@ -25,6 +24,9 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 		if budgetIdentity(m.Admission) != seal.BudgetIdentity {
 			return seal, limits, ErrConflict
 		}
+	}
+	if err = rejectSplitRecoveryAccounts(ctx, tx, b, seal.BudgetIdentity); err != nil {
+		return seal, limits, err
 	}
 	current, err := loadRecoveryBudgetAccount(ctx, tx, b, &seal)
 	if err != nil {
@@ -43,6 +45,27 @@ func readWorkRecoveryAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 	}
 	err = rejectRecoveryOrphans(ctx, tx, b)
 	return seal, limits, err
+}
+
+func recoveryNodeBudgetIdentity(b WorkRecoveryBinding, node string) string {
+	return budgetIdentity(AdmissionSnapshot{Origin: ExecutionOrigin{NodeRun: &NodeRunRequest{Project: b.Project, Goal: b.Goal, Task: b.Task, Node: node}}})
+}
+
+func rejectSplitRecoveryAccounts(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, identity string) error {
+	for _, source := range b.Sources {
+		id := recoveryNodeBudgetIdentity(b, source.Node)
+		if id == identity {
+			continue
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM studio_budget_accounts WHERE identity=?)+(SELECT count(*) FROM studio_budget_approvals WHERE identity=?)`, id, id).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding, seal *WorkRecoveryAdmission) (*BudgetSnapshot, error) {
@@ -75,11 +98,16 @@ func loadRecoveryBudgetAccount(ctx context.Context, tx *sql.Tx, b WorkRecoveryBi
 }
 
 func recoverySourceManifests(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) ([]RunManifest, error) {
-	runs, _ := json.Marshal(b.SourceRuns)
+	runs, _ := json.Marshal(recoverySourceRuns(b))
+	nodes := make([]string, 0, len(b.Sources))
+	for _, source := range b.Sources {
+		nodes = append(nodes, source.Node)
+	}
+	nodeJSON, _ := json.Marshal(nodes)
 	rows, err := tx.QueryContext(ctx, `SELECT run_id,admission FROM studio_runs WHERE project=? AND (
  node_run IN (SELECT value FROM json_each(?)) OR (
  json_extract(admission,'$.Origin.NodeRun.Goal')=? AND json_extract(admission,'$.Origin.NodeRun.Task')=?
- AND json_extract(admission,'$.Origin.NodeRun.Node')=?)) ORDER BY node_run`, b.Project, string(runs), b.Goal, b.Task, b.SourceNode)
+ AND json_extract(admission,'$.Origin.NodeRun.Node') IN (SELECT value FROM json_each(?)))) ORDER BY node_run`, b.Project, string(runs), b.Goal, b.Task, string(nodeJSON))
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +124,7 @@ func recoverySourceManifests(ctx context.Context, tx *sql.Tx, b WorkRecoveryBind
 			return nil, err
 		}
 		q := m.Admission.Origin.NodeRun
-		if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || q.Node != b.SourceNode || !slices.Contains(b.SourceRuns, q.RunID) {
+		if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.Node, q.RunID) {
 			return nil, ErrConflict
 		}
 		out = append(out, m)
@@ -114,7 +142,7 @@ func validateRecoveryAccountHead(ctx context.Context, tx *sql.Tx, b WorkRecovery
 		return err
 	}
 	q := m.Admission.Origin.NodeRun
-	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || q.Node != b.SourceNode || !slices.Contains(b.SourceRuns, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
+	if q == nil || q.Project != b.Project || q.Goal != b.Goal || q.Task != b.Task || !recoverySourceContains(b, q.Node, q.RunID) || budgetIdentity(m.Admission) != seal.BudgetIdentity {
 		return ErrConflict
 	}
 	return priorBudgetTerminal(ctx, tx, m.ID)
@@ -174,7 +202,7 @@ func validateRecoveryNativeEffects(ctx context.Context, tx *sql.Tx, run AgentRun
 // Receipt bindings retain Flow Run identities even if admission is damaged or
 // missing. An orphan is evidence of activity, never proof of a zero balance.
 func rejectRecoveryOrphans(ctx context.Context, tx *sql.Tx, b WorkRecoveryBinding) error {
-	runs, _ := json.Marshal(b.SourceRuns)
+	runs, _ := json.Marshal(recoverySourceRuns(b))
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
 	 SELECT i.run_id,json_extract(i.evidence,'$.Reservation.Binding.RunID') AS node_run FROM studio_http_intents i WHERE json_extract(i.evidence,'$.Reservation.Binding.Project')=?

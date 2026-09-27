@@ -3,6 +3,7 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -60,10 +61,18 @@ func studioClaimRequest(q flow.ExecutionRequest, material flow.ClaimMaterial) (s
 		BudgetReference: q.BudgetReference,
 	}
 	if q.FreshRecovery != nil {
-		binding := studio.WorkRecoveryBinding(*q.FreshRecovery)
+		binding := studioRecoveryBinding(*q.FreshRecovery)
 		request.FreshRecovery = &binding
 	}
 	return studio.CaptureNodeRunRequest(request)
+}
+
+func studioRecoveryBinding(b flow.WorkRecoveryBinding) studio.WorkRecoveryBinding {
+	out := studio.WorkRecoveryBinding{Project: b.Project, Goal: b.Goal, Task: b.Task, SourceNode: b.SourceNode, SourceRun: b.SourceRun, DecisionID: b.DecisionID}
+	for _, source := range b.Sources {
+		out.Sources = append(out.Sources, studio.WorkRecoverySource{Node: source.Node, Runs: slices.Clone(source.Runs)})
+	}
+	return out
 }
 
 func studioTaskMaterial(material flow.ClaimMaterial) (*studio.TaskMaterial, error) {

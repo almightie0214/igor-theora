@@ -317,6 +317,7 @@ func boundedEvidenceReferences(values []flow.ExecutionEvidenceReference, limit i
 }
 
 func publicMaestroObservation(value MaestroObservation) MaestroObservation {
+	value.Kind, value.WakeCondition = boundedText(value.Kind, 80), boundedText(value.WakeCondition, 400)
 	value.Identity, value.Source, value.State = boundedText(value.Identity, 200), boundedText(value.Source, 200), boundedText(value.State, 200)
 	value.DecisionAction, value.DecisionState, value.DecisionReason = boundedText(value.DecisionAction, 400), boundedText(value.DecisionState, 400), boundedText(value.DecisionReason, 400)
 	return value

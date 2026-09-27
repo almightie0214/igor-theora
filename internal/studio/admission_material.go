@@ -56,7 +56,10 @@ func CaptureNodeRunRequest(request NodeRunRequest) (NodeRunRequest, error) {
 	request.Checkpoint = bytes.Clone(request.Checkpoint)
 	if request.FreshRecovery != nil {
 		binding := *request.FreshRecovery
-		binding.SourceRuns = slices.Clone(binding.SourceRuns)
+		binding.Sources = slices.Clone(binding.Sources)
+		for i := range binding.Sources {
+			binding.Sources[i].Runs = slices.Clone(binding.Sources[i].Runs)
+		}
 		request.FreshRecovery = &binding
 	}
 	request.Material = cloneTaskMaterial(request.Material)

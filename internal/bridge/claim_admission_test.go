@@ -32,16 +32,18 @@ func TestStudioClaimRequestPreservesConsumedFlowMaterial(t *testing.T) {
 func TestStudioClaimRequestPreservesFreshRecoveryProvenance(t *testing.T) {
 	request, material := claimConversionFixture()
 	request.ContinuationRun, request.ReplacedRuns, request.Checkpoint = "", nil, nil
-	request.FreshRecovery = &flow.WorkRecoveryBinding{Project: "project", Goal: "goal", Task: "task", SourceNode: "old-node", SourceRun: "old-run", SourceRuns: []string{"old-run"}, DecisionID: "decision"}
+	request.FreshRecovery = &flow.WorkRecoveryBinding{Project: "project", Goal: "goal", Task: "task", SourceNode: "old-node", SourceRun: "old-run", Sources: []flow.WorkRecoverySource{{Node: "ancestor", Runs: []string{"ancestor-run"}}, {Node: "old-node", Runs: []string{"old-run"}}}, DecisionID: "decision"}
 	converted, err := studioClaimRequest(request, material)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if converted.FreshRecovery == nil || !reflect.DeepEqual(*converted.FreshRecovery, studio.WorkRecoveryBinding(*request.FreshRecovery)) {
+	if converted.FreshRecovery == nil {
 		t.Fatal("fresh accounting provenance was not preserved", converted.FreshRecovery)
 	}
-	request.FreshRecovery.SourceRuns[0] = "changed"
-	if converted.FreshRecovery.SourceRuns[0] != "old-run" {
+	actual, _ := json.Marshal(converted.FreshRecovery)
+	assertClaimRawJSON(t, actual, request.FreshRecovery)
+	request.FreshRecovery.Sources[0].Runs[0] = "changed"
+	if converted.FreshRecovery.Sources[0].Runs[0] != "ancestor-run" {
 		t.Fatal("recovery request aliases Flow owner evidence")
 	}
 }

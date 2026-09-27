@@ -11,13 +11,18 @@ import (
 )
 
 // WorkRecoveryBinding is projected only from Flow's authenticated recovery
-// decision. SourceRuns covers every Run of the source Node, including attempts
-// which never acquired a Studio manifest. It never carries an account identity.
+// decision. Sources is flat accounting ancestry, oldest Node first, including
+// attempts without a Studio manifest. It never carries an account identity.
 type WorkRecoveryBinding struct {
 	Project, Goal, Task   string
 	SourceNode, SourceRun string
 	DecisionID            string
-	SourceRuns            []string
+	Sources               []WorkRecoverySource
+}
+
+type WorkRecoverySource struct {
+	Node string
+	Runs []string
 }
 
 type WorkRecoveryEvidence struct {
@@ -44,15 +49,44 @@ func validateWorkRecoveryBinding(b WorkRecoveryBinding) error {
 			return ErrConflict
 		}
 	}
-	if !slices.IsSorted(b.SourceRuns) || !slices.Contains(b.SourceRuns, b.SourceRun) {
+	if len(b.Sources) == 0 || b.Sources[len(b.Sources)-1].Node != b.SourceNode {
 		return ErrConflict
 	}
-	for i, run := range b.SourceRuns {
-		if !validKey(run) || (i > 0 && run == b.SourceRuns[i-1]) {
+	seen := map[string]bool{}
+	for _, source := range b.Sources {
+		if seen[source.Node] || !validKey(source.Node) || !validRecoveryRuns(source.Runs) {
 			return ErrConflict
 		}
+		seen[source.Node] = true
+	}
+	if !recoverySourceContains(b, b.SourceNode, b.SourceRun) {
+		return ErrConflict
 	}
 	return nil
+}
+
+func validRecoveryRuns(runs []string) bool {
+	if len(runs) == 0 || !slices.IsSorted(runs) {
+		return false
+	}
+	for i, run := range runs {
+		if !validKey(run) || (i > 0 && run == runs[i-1]) {
+			return false
+		}
+	}
+	return true
+}
+
+func recoverySourceContains(b WorkRecoveryBinding, node, run string) bool {
+	return slices.ContainsFunc(b.Sources, func(source WorkRecoverySource) bool { return source.Node == node && slices.Contains(source.Runs, run) })
+}
+
+func recoverySourceRuns(b WorkRecoveryBinding) []string {
+	var runs []string
+	for _, source := range b.Sources {
+		runs = append(runs, source.Runs...)
+	}
+	return runs
 }
 
 func recoveryBindingDigest(b WorkRecoveryBinding) [32]byte {
@@ -68,7 +102,7 @@ func validateFreshRecoveryRequest(q *NodeRunRequest) error {
 	if validateWorkRecoveryBinding(b) != nil || !validKey(b.DecisionID) {
 		return ErrConflict
 	}
-	if b.Project != q.Project || b.Goal != q.Goal || b.Task != q.Task || b.SourceNode == q.Node || slices.Contains(b.SourceRuns, q.RunID) {
+	if b.Project != q.Project || b.Goal != q.Goal || b.Task != q.Task || b.SourceNode == q.Node || slices.Contains(recoverySourceRuns(b), q.RunID) {
 		return ErrConflict
 	}
 	return nil

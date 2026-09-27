@@ -40,7 +40,7 @@ func taskCompletionRestartFixture(t *testing.T, mutations ...func(*GoalBundle)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := TaskCompletionRecoveryCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceNode: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, SourceRuns: []string{stop.RunID}}}
+	c := TaskCompletionRecoveryCommand{Project: b.Project, Goal: b.ID, Task: b.Tasks[0].ID, CommandID: "fresh-recovery", PathReference: p.Reference, ExpectedRevision: lineage.Graph, IntentDigest: p.IntentDigest, ScopeRevision: p.ScopeRevision, HoldGeneration: p.HoldGeneration, SourceNode: "B", SourceRun: stop.RunID, OwnerEvidence: &TaskCompletionOwnerEvidence{FreshEligible: true, Sources: []WorkRecoverySource{{Node: "B", Runs: []string{stop.RunID}}}}}
 	for _, run := range lineage.Runs {
 		if run.Run == stop.RunID {
 			c.ResultDigest = run.ResultDigest

@@ -96,6 +96,13 @@ observe는 Graph·scope·policy·control·원 effect의 durable 관측이 실제
 조사 자체가 stop하면 같은 incident에 사유와 다음 행동을 남기며, settled checkpoint의 재개도
 같은 owner 관측 변화와 현재 admission 검증을 거친다. 단순 polling이나 process restart는 wake가 아니다.
 
+실패·소진된 조사 Run은 원 Task의 완료 의도를 없애지 않는다. Maestro는 현재 Flow·Crew·Studio
+근거로 검증된 continuation 또는 fresh work를 먼저 결정·봉인하고 기존 scheduler에 전달한다.
+같은 관측의 반복 polling이나 복구 자체의 Graph revision으로 새 분석을 요청하지 않는다.
+Conductor의 추가 모델 호출은 기존 권한 안에서 해결하지 못한 의미적 판단이 있을 때만 필요하다.
+retry·analysis 상한은 해당 행동의 상한으로 유지하며, Start·hold 해제·예산 증액을 꾸며내지 않는다.
+unknown effect와 실제 자원·권한 부족은 해당 owner와 재평가 조건을 가진 wait로 남긴다.
+
 continue_work는 원 Task 성공 선언이 아니다. Flow와 Studio가 현재 원본, 권한,
 workspace, 효과와 예산을 검증한 뒤 원 업무를 continuation으로 연결한다.
 실제 후속 실행 결과만 원 업무의 성공을 증명한다. 조사 자체의 중단은 같은
