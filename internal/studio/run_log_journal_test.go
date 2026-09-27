@@ -48,6 +48,24 @@ func TestRunLogJournalReplaysCommittedBatchOnce(t *testing.T) {
 	}
 }
 
+func TestRunLogUpdatePreparationFailureDisablesOnlyProjection(t *testing.T) {
+	call := strings.Repeat("c", 250)
+	prepared, err := prepareRunLogUpdate("run", "dispatch", publicRunLogUpdate("call/"+call+"/receipt", "invocation", "call", call, "call_receipt", "workspace.read", "succeeded"))
+	if err != nil || !prepared.disabled {
+		t.Fatal("public preparation failure remained authoritative", prepared.disabled, err)
+	}
+	var publication runLogCommit
+	db, _ := openJournal(t, filepath.Join(t.TempDir(), "disabled.sqlite"))
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = publication.appendPreparedTx(t.Context(), tx, prepared); err != nil || len(publication) != 0 {
+		t.Fatal("disabled public projection affected authoritative transaction", len(publication), err)
+	}
+}
+
 func TestRunLogJournalLeavesPreFeatureEvidenceWithoutCompanion(t *testing.T) {
 	ctx := t.Context()
 	_, s := openJournal(t, filepath.Join(t.TempDir(), "old.sqlite"))

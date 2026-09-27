@@ -166,7 +166,7 @@ export function updatePublicTool(row, call) {
   const subjects = call.subjects || [...new Set(members.map(member => member.subject).filter(Boolean))];
   row.querySelector('.log-source').textContent = source;
   row.querySelector('.log-preview').textContent = subjects.join(' · ');
-  row.querySelector('.log-tool-status').textContent = statuses[status] || '상태 확인 필요';
+  row.querySelector('.log-tool-status').textContent = publicToolStatus(status, members);
   const body = row.querySelector('.log-tool-output'), active = new Set();
   for (const member of members) {
     active.add(member.id);
@@ -185,6 +185,14 @@ export function updatePublicTool(row, call) {
   row.dataset.status = status;
   row.classList.toggle('log-error', ['partial_failure', 'failed', 'effect_unknown'].includes(status));
   row.dataset.publicSignature = signature; return true;
+}
+
+function publicToolStatus(status, members) {
+  if (status !== 'pending') return statuses[status] || '상태 확인 필요';
+  const completed = members.filter(member => ['completed', 'succeeded'].includes(member.status)).length;
+  const running = members.length - completed;
+  if (completed) return `${completed} 완료 · ${running} 실행 중`;
+  return members.length > 1 ? `${running} 실행 중` : statuses.pending;
 }
 
 export function createPublicRecord(record, context = {}) {

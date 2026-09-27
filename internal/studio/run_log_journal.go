@@ -54,6 +54,7 @@ type preparedRunLogBatch struct {
 	evidence     EvidenceCommand
 	constituents []byte
 	payload      []byte
+	disabled     bool
 }
 
 type storedRunLogBatch struct {
@@ -66,6 +67,9 @@ type storedRunLogBatch struct {
 type runLogCommit []RunLogBatch
 
 func (c *runLogCommit) appendPreparedTx(ctx context.Context, tx *sql.Tx, prepared preparedRunLogBatch) error {
+	if prepared.disabled {
+		return nil
+	}
 	const savepoint = "run_log_projection"
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
 		return nil
@@ -86,7 +90,11 @@ func (c *runLogCommit) appendPreparedTx(ctx context.Context, tx *sql.Tx, prepare
 }
 
 func prepareRunLogUpdate(run AgentRunID, dispatch string, observation RunLogPublicObservation) (preparedRunLogBatch, error) {
-	return prepareRunLogBatch(run, dispatch, []RunLogPublicObservation{observation})
+	prepared, err := prepareRunLogBatch(run, dispatch, []RunLogPublicObservation{observation})
+	if err != nil {
+		return preparedRunLogBatch{disabled: true}, nil
+	}
+	return prepared, nil
 }
 
 func (c runLogCommit) publishLocked(store *Store) {
