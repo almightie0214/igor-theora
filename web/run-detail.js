@@ -45,7 +45,8 @@ export function mountRunDetail(container, goal, task, api, openSettings) {
     const status = find('[data-run-status]');
     status.textContent = model.error ? `실행 상태 조회 실패 · ${model.error}`
       : model.loading || model.overview.loading ? '실행 기록을 불러오는 중입니다.'
-        : model.overview.error ? `로그 조회 실패 · ${model.overview.error}` : '';
+        : model.overview.error ? `로그 조회 실패 · ${model.overview.error}`
+          : model.overview.warning || '';
     status.hidden = !status.textContent;
     find('[data-run-retry]').hidden = !model.error && !model.overview.retryable;
     find('[data-panel]').hidden = model.invalidEvidence === true;

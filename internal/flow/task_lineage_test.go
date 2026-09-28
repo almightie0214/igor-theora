@@ -50,7 +50,7 @@ func assertInitialTaskLineage(t *testing.T, r Root, b GoalBundle, first Executio
 	if before.Project != b.Project || before.Goal != b.ID || before.Task != first.Task || before.Graph != first.ExecutionGraph {
 		t.Fatal("lineage identity mismatch", before)
 	}
-	if !slices.Equal(before.AllowedNodeRuns, []string{first.RunID}) || before.HighWater == 0 || before.Revision == ([32]byte{}) {
+	if !slices.Equal(taskLineageRunIDs(before), []string{first.RunID}) || before.HighWater == 0 || before.Revision == ([32]byte{}) {
 		t.Fatal("first Run missing from lineage", before)
 	}
 	return before
@@ -78,7 +78,7 @@ func assertRetryTaskLineage(t *testing.T, r Root, b GoalBundle, first, retry Exe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(after.AllowedNodeRuns, []string{first.RunID, retry.RunID}) || after.HighWater <= before.HighWater {
+	if !slices.Equal(taskLineageRunIDs(after), []string{first.RunID, retry.RunID}) || after.HighWater <= before.HighWater {
 		t.Fatal("retry lineage did not advance", before, after)
 	}
 	return after
@@ -101,7 +101,7 @@ func assertForeignTaskLineageRejected(t *testing.T, r Root, b GoalBundle, first 
 	}
 }
 
-func TestTaskLineageReceiptChangesWithCurrentGraph(t *testing.T) {
+func TestTaskLineageReceiptKeepsScopeWhenOnlyCurrentGraphChanges(t *testing.T) {
 	ctx := t.Context()
 	r, b, _ := executionQueryFixture(t)
 	before, err := r.QueryTaskLineage(ctx, b.Project, b.ID, b.Tasks[0].ID)
@@ -118,11 +118,26 @@ func TestTaskLineageReceiptChangesWithCurrentGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Graph.ID != b.Tasks[0].Graph.Revision.ID || after.Graph.Revision != b.Tasks[0].Graph.Revision.Revision || after.Revision == before.Revision || after.HighWater <= before.HighWater || len(after.AllowedNodeRuns) != 0 {
-		t.Fatal("current Graph change did not invalidate lineage", before, after)
+	if after.Graph.ID != b.Tasks[0].Graph.Revision.ID || after.Graph.Revision != b.Tasks[0].Graph.Revision.Revision || after.Revision != before.Revision || after.HighWater <= before.HighWater || len(after.AllowedNodeRuns) != 0 {
+		t.Fatal("current Graph metadata changed the empty execution lineage", before, after)
 	}
 	if _, err = r.QueryTaskLineage(ctx, b.Project, b.ID, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("missing Task did not use owner not-found contract", err)
+	}
+}
+
+func TestTaskLineageReceiptKeepsRunsAcrossDevelopmentRevisions(t *testing.T) {
+	r, review := startDevelopmentSettlement(t, developmentSettlementBundle())
+	before, err := r.QueryTaskLineage(t.Context(), review.Project, "goal-id", "task-id")
+	if err != nil || len(before.AllowedNodeRuns) == 0 {
+		t.Fatal("missing pre-expansion lineage", before, err)
+	}
+	if _, err = r.SettleDevelopmentResult(t.Context(), review, ""); err != nil {
+		t.Fatal(err)
+	}
+	after, err := r.QueryTaskLineage(t.Context(), review.Project, "goal-id", "task-id")
+	if err != nil || after.Graph.Revision <= before.Graph.Revision || !slices.Equal(after.AllowedNodeRuns, before.AllowedNodeRuns) || after.Revision != before.Revision {
+		t.Fatal("development revision dropped the existing execution lineage", before, after, err)
 	}
 }
 
@@ -144,7 +159,7 @@ func TestTaskLineageReceiptIncludesCommittedContinuation(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	receipt, err := r.QueryTaskLineage(ctx, first.Project, first.Goal, first.Task)
-	if err != nil || receipt.Graph != first.ExecutionGraph || !slices.Equal(receipt.AllowedNodeRuns, []string{first.RunID, next.Request.RunID}) {
+	if err != nil || receipt.Graph != first.ExecutionGraph || !slices.Equal(taskLineageRunIDs(receipt), []string{first.RunID, next.Request.RunID}) {
 		t.Fatal(receipt, err)
 	}
 }
@@ -168,7 +183,15 @@ func TestTaskLineageReceiptKeepsRecoveredRunIdentity(t *testing.T) {
 		t.Fatal(recovered, err)
 	}
 	after, err := reopened.QueryTaskLineage(ctx, first.Project, first.Goal, first.Task)
-	if err != nil || after.Graph != before.Graph || after.Revision != before.Revision || !slices.Equal(after.AllowedNodeRuns, []string{first.RunID}) || after.HighWater <= before.HighWater {
+	if err != nil || after.Graph != before.Graph || after.Revision != before.Revision || !slices.Equal(taskLineageRunIDs(after), []string{first.RunID}) || after.HighWater <= before.HighWater {
 		t.Fatal(before, after, err)
 	}
+}
+
+func taskLineageRunIDs(receipt TaskLineageReceipt) []string {
+	out := make([]string, len(receipt.AllowedNodeRuns))
+	for i, run := range receipt.AllowedNodeRuns {
+		out[i] = run.Run
+	}
+	return out
 }

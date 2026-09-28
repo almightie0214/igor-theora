@@ -196,7 +196,7 @@ func (h *LocalAPI) streamRunLogs(w http.ResponseWriter, ctx context.Context, str
 		}
 		return
 	}
-	candidates, err := h.streamRunLogCandidates(ctx, q, receipt)
+	candidates, issues, err := h.streamRunLogCandidates(ctx, q, receipt)
 	if err != nil {
 		if writeRunLogServerClosing(w, stream, true) {
 			return
@@ -217,7 +217,7 @@ func (h *LocalAPI) streamRunLogs(w http.ResponseWriter, ctx context.Context, str
 	if err = h.writeRunLogReady(w, q, high); err != nil {
 		return
 	}
-	h.deliverRunLogStream(w, ctx, stream, subscription, q, receipt, high, runLogCandidateSet(candidates))
+	h.deliverRunLogStream(w, ctx, stream, subscription, q, receipt, high, runLogCandidateSet(candidates, issues))
 }
 
 func writeRunLogServerClosing(w http.ResponseWriter, stream *localRunLogStream, start bool) bool {
@@ -277,9 +277,13 @@ func (h *LocalAPI) deliverRunLogPublication(w http.ResponseWriter, ctx context.C
 	}
 	permitted, known := allowed[publication.Batch.Run]
 	if !known {
-		candidates, candidateErr := h.streamRunLogCandidates(ctx, q, verified)
+		candidates, issues, candidateErr := h.streamRunLogCandidates(ctx, q, verified)
 		if candidateErr != nil {
 			_ = writeRunLogEvent(w, "catch_up_required", struct{ Cursor string }{h.sealRunLogCursor(q, current)})
+			return current, true
+		}
+		if runLogCandidateHasIssue(issues, publication.Batch.Run) {
+			_ = writeRunLogEvent(w, "scope_reset", struct{}{})
 			return current, true
 		}
 		permitted = runLogCandidateAllowed(candidates, publication.Batch.Run)
@@ -317,14 +321,6 @@ func (h *LocalAPI) streamRunLogReceipt(ctx context.Context, q localRunLogStreamQ
 	return receipt, nil
 }
 
-func (h *LocalAPI) streamRunLogCandidates(ctx context.Context, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt) ([]studio.RunLogCandidate, error) {
-	cut, err := h.streamRT.agents.store.OpenRunLogSnapshot(ctx, string(q.Project), string(q.Goal), string(q.Task))
-	if err != nil {
-		return nil, err
-	}
-	return reconcileRunLogCandidates(receipt, cut.Candidates())
-}
-
 func runLogCandidateAllowed(candidates []studio.RunLogCandidate, run studio.AgentRunID) bool {
 	for _, candidate := range candidates {
 		if candidate.Manifest.ID == run {
@@ -334,8 +330,11 @@ func runLogCandidateAllowed(candidates []studio.RunLogCandidate, run studio.Agen
 	return false
 }
 
-func runLogCandidateSet(candidates []studio.RunLogCandidate) map[studio.AgentRunID]bool {
-	allowed := make(map[studio.AgentRunID]bool, len(candidates))
+func runLogCandidateSet(candidates []studio.RunLogCandidate, issues []localRunLogIssue) map[studio.AgentRunID]bool {
+	allowed := make(map[studio.AgentRunID]bool, len(candidates)+len(issues))
+	for _, issue := range issues {
+		allowed[issue.Run] = false
+	}
 	for _, candidate := range candidates {
 		allowed[candidate.Manifest.ID] = true
 	}

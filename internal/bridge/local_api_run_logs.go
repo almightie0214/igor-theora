@@ -46,6 +46,12 @@ type localLogsResult struct {
 	Snapshot       *localRunLogSnapshotCursor `json:",omitempty"`
 	Pages          []localRunLogPage
 	Replay         localRunLogReplayPage
+	Issues         []localRunLogIssue
+}
+
+type localRunLogIssue struct {
+	Owner, Cause string
+	Run          studio.AgentRunID `json:"-"`
 }
 
 // localRunLogBatch is the single public batch shape used by snapshot, replay,
@@ -158,10 +164,7 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	if q.Scope != "" && q.Scope != runLogScope(receipt) {
 		return localLogsResult{}, errRunLogScopeChanged
 	}
-	candidates, err := reconcileRunLogCandidates(receipt, cut.Candidates())
-	if err != nil {
-		return localLogsResult{}, err
-	}
+	candidates, issues := reconcileRunLogCandidates(receipt, cut.Candidates())
 	if err = cut.SelectCandidates(candidates); err != nil {
 		return localLogsResult{}, err
 	}
@@ -171,7 +174,7 @@ func readRunLogSnapshotPageAt(ctx context.Context, rt *bridgeRuntime, q localLog
 	}
 	out := localLogsResult{
 		Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(cut.HighWater()), Pages: publicRunLogPages(page.Pages),
-		Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}},
+		Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}}, Issues: issues,
 	}
 	if page.More {
 		cursor := formatSnapshotCursor(cut, page.Next)
@@ -200,7 +203,7 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 	if out == nil {
 		out = &localLogsResult{
 			Scope: runLogScope(receipt), CoveredThrough: formatRunLogPosition(after), Pages: []localRunLogPage{},
-			Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}},
+			Replay: localRunLogReplayPage{Batches: []localRunLogBatch{}}, Issues: []localRunLogIssue{},
 		}
 	}
 	subscription, high, err := rt.agents.store.SubscribeProjectRunLog(ctx, string(q.Project), runLogsResponseBytes)
@@ -219,10 +222,8 @@ func catchUpRunLogs(ctx context.Context, rt *bridgeRuntime, q localLogsQuery, re
 	if err != nil {
 		return localLogsResult{}, err
 	}
-	candidates, err := reconcileRunLogCandidates(verified, tail.Candidates())
-	if err != nil {
-		return localLogsResult{}, err
-	}
+	candidates, issues := reconcileRunLogCandidates(verified, tail.Candidates())
+	out.Issues = appendRunLogIssues(out.Issues, issues...)
 	baseRuns := candidateIDs(base)
 	sources := make([]studio.RunLogReplaySource, 0, len(candidates))
 	for _, candidate := range candidates {
@@ -259,23 +260,54 @@ func candidateIDs(candidates []studio.RunLogCandidate) map[studio.AgentRunID]boo
 	return out
 }
 
-func reconcileRunLogCandidates(receipt flow.TaskLineageReceipt, candidates []studio.RunLogCandidate) ([]studio.RunLogCandidate, error) {
-	allowed := make(map[string]bool, len(receipt.AllowedNodeRuns))
+func reconcileRunLogCandidates(receipt flow.TaskLineageReceipt, candidates []studio.RunLogCandidate) ([]studio.RunLogCandidate, []localRunLogIssue) {
+	allowed := make(map[string]flow.TaskLineageNodeRun, len(receipt.AllowedNodeRuns))
 	for _, run := range receipt.AllowedNodeRuns {
-		allowed[run] = true
+		allowed[run.Run] = run
 	}
 	out := make([]studio.RunLogCandidate, 0, len(candidates))
+	issues := []localRunLogIssue{}
 	for _, candidate := range candidates {
 		manifest := candidate.Manifest
-		if !allowed[manifest.NodeRun] {
+		run, ok := allowed[manifest.NodeRun]
+		if !ok {
 			continue
 		}
-		if manifest.Lane.Room.Project != string(receipt.Project) || manifest.Goal != string(receipt.Goal) || manifest.Task != string(receipt.Task) || candidate.GraphID != string(receipt.Graph.ID) || candidate.GraphRevision != receipt.Graph.Revision {
-			return nil, flow.ErrNotFound
+		if manifest.Lane.Room.Project != string(receipt.Project) || manifest.Goal != string(receipt.Goal) || manifest.Task != string(receipt.Task) || manifest.Node != string(run.Node) {
+			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "manifest_identity_mismatch", manifest.ID})
+			continue
+		}
+		if candidate.GraphID == "" && candidate.GraphRevision == 0 {
+			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "execution_graph_missing", manifest.ID})
+		} else if candidate.GraphID != string(run.Graph.ID) || candidate.GraphRevision != run.Graph.Revision {
+			issues = appendRunLogIssues(issues, localRunLogIssue{"studio", "execution_graph_mismatch", manifest.ID})
+			continue
 		}
 		out = append(out, candidate)
 	}
-	return out, nil
+	return out, issues
+}
+
+func appendRunLogIssues(current []localRunLogIssue, additions ...localRunLogIssue) []localRunLogIssue {
+	for _, addition := range additions {
+		if !slices.Contains(current, addition) {
+			current = append(current, addition)
+		}
+	}
+	return current
+}
+
+func (h *LocalAPI) streamRunLogCandidates(ctx context.Context, q localRunLogStreamQuery, receipt flow.TaskLineageReceipt) ([]studio.RunLogCandidate, []localRunLogIssue, error) {
+	cut, err := h.streamRT.agents.store.OpenRunLogSnapshot(ctx, string(q.Project), string(q.Goal), string(q.Task))
+	if err != nil {
+		return nil, nil, err
+	}
+	candidates, issues := reconcileRunLogCandidates(receipt, cut.Candidates())
+	return candidates, issues, nil
+}
+
+func runLogCandidateHasIssue(issues []localRunLogIssue, run studio.AgentRunID) bool {
+	return slices.ContainsFunc(issues, func(issue localRunLogIssue) bool { return issue.Run == run })
 }
 
 func runLogScope(receipt flow.TaskLineageReceipt) string {
@@ -283,15 +315,14 @@ func runLogScope(receipt flow.TaskLineageReceipt) string {
 		Project  flow.ProjectKey
 		Goal     flow.GoalID
 		Task     flow.TaskID
-		Graph    flow.GraphRevision
 		Revision [32]byte
-	}{receipt.Project, receipt.Goal, receipt.Task, receipt.Graph, receipt.Revision})
+	}{receipt.Project, receipt.Goal, receipt.Task, receipt.Revision})
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:])
 }
 
 func sameTaskLineage(a, b flow.TaskLineageReceipt) bool {
-	return a.Project == b.Project && a.Goal == b.Goal && a.Task == b.Task && a.Graph == b.Graph && a.Revision == b.Revision && slices.Equal(a.AllowedNodeRuns, b.AllowedNodeRuns)
+	return a.Project == b.Project && a.Goal == b.Goal && a.Task == b.Task && a.Revision == b.Revision
 }
 
 func parseRunLogPosition(value string) (int64, error) {

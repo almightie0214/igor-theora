@@ -91,14 +91,16 @@ Stream은 `application/json` body의 Project/Goal/Task/scope와 최초 decimal `
 server-issued `Cursor` 중 하나만 받으며, URL query·GET·cookie·browser storage를 인증이나
 cursor 전달 경로로 사용하지 않는다.
 
-Snapshot은 Flow `TaskLineageReceipt`로 선택 Task의 current Graph revision과 모든 허용
-round/retry를 확인한다. Studio cut `S` 뒤 구독 등록과 함께 `H`를 잡고 `(S,H]`를 replay한
+Snapshot은 Flow `TaskLineageReceipt`로 선택 Task의 current execution Graph ID 아래 모든
+유효 revision의 NodeRun·원 Graph revision·Node identity를 확인한다. Current revision은
+현재 stage 표시와 분리한다. Studio cut `S` 뒤 구독 등록과 함께 `H`를 잡고 `(S,H]`를 replay한
 후 live delivery를 시작한다. `batch`의 공개 DTO는 `dispatch`, `item`, `call`, `record`
 stable target allowlist뿐이다. Raw provider wire, credential, request/history instruction,
 private continuation, reasoning, token-assessment body, raw Tool arguments/output/error,
 provider·DB diagnostics는 snapshot/replay/live에 포함하지 않는다. 완료 Task를 열어 둔 동안
-execution metadata는 갱신할 수 있지만 로그 본문은 polling하지 않으며 늦은 settlement는
-해당 target만 갱신한다.
+execution metadata는 갱신할 수 있지만 stage revision만으로 reader를 교체하거나 로그 본문을
+polling하지 않으며 늦은 settlement는 해당 target만 갱신한다. Studio Graph metadata 누락은
+exact Flow NodeRun binding으로 검증하고, 불일치 candidate만 격리해 owner/cause를 표시한다.
 
 Pre-header 거부는 HTTP status를 유지한다. Header 이후에는 sealed JSON SSE control
 `ready`, `scope_reset`, `catch_up_required`, `server_closing`만 사용한다. Cursor는 decimal

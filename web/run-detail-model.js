@@ -43,10 +43,10 @@ export class RunDetailController {
       const task = bundle.Tasks?.find(item => item.ID === this.task);
       const executionGraph = task?.Graph?.Revision;
       if (!executionGraph?.ID || !Number.isSafeInteger(executionGraph.Revision)) throw identityMismatch('Task 실행 Graph revision 불일치 · 목록을 새로고침하세요.');
-      const fingerprint = JSON.stringify([this.project, this.goal, this.task, executionGraph.ID, executionGraph.Revision]);
+      const fingerprint = JSON.stringify([this.project, this.goal, this.task, executionGraph.ID]);
       changedScope = this.scopeFingerprint !== undefined && this.scopeFingerprint !== fingerprint;
       this.executionGraph = executionGraph; this.taskGraph = task.Graph; this.scopeFingerprint = fingerprint;
-      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === executionGraph.ID && run.Revision === executionGraph.Revision);
+      this.runs = (next.Flow.Data.Runs || []).filter(run => run.Task === this.task && run.Graph === executionGraph.ID);
       this.evidenceAvailable = true; this.invalidEvidence = false;
     } catch (error) { if (generation === this.generation) { this.error = error.message; this.evidenceAvailable = false; this.invalidEvidence ||= error.identityMismatch === true; } }
     finally { if (generation === this.generation) { this.loading = false; this.backgroundLoading = false; this.changed(); } }
