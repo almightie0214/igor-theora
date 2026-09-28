@@ -68,7 +68,8 @@ activation that already committed is reported as activation, never cancelled.
 After activation the account is available globally. There is no Project connection
 command, Crew connection table or host RoleAccounts allowlist. Login creates no
 selection and does not publish a role. Role editors read redacted global catalog
-observations while credential management remains administrator-only.
+observations. Credential management uses the same trusted-local operator session
+and remains a Studio-owned command/query contract.
 
 Roles contain model, protocol, effort, tier and capability preferences only.
 Studio selects from eligible global login accounts using the current rotation
@@ -89,7 +90,8 @@ unavailable, never zero use or full remaining quota. Operational invocation coun
 are not subscription quota. Catalog or usage failure offers an explicit refresh.
 
 Project role editors use `/api/studio/role/accounts`, a read-only projection of
-labels and observed models. Missing observations require an administrator refresh.
+labels and observed models. Missing observations require an explicit refresh from
+the AI account settings screen.
 An old observation remains selectable when its authenticated account binding,
 model options and required capabilities still match; the projection marks its age
 and recommends refresh. Dispatch checks current grant authority, exact options,
