@@ -113,7 +113,7 @@ func assertMissingConductorSettlement(t *testing.T, rt *bridgeRuntime, analysis 
 	t.Helper()
 	ctx := context.Background()
 	state, err := rt.root.flow.QueryRuntime(ctx, "project", "goal")
-	if err != nil || state.Nodes[analysis].RunState != "suspended" || state.Observation.ActiveSlots != 0 || state.Observation.QuarantinedSlots != 0 {
+	if err != nil || state.Nodes[analysis].RunState != "suspended" {
 		t.Fatal("missing Role lost local settlement", state.Nodes[analysis], err)
 	}
 	other, err := rt.root.flow.QueryRuntime(ctx, "project", "independent")

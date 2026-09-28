@@ -9,7 +9,7 @@ import (
 )
 
 func TestAutomaticPoliciesAcrossHealthyCalls(t *testing.T) {
-	for _, mode := range []RotationMode{RotationContinuity, RotationSequential, RotationHeadroom} {
+	for _, mode := range []RotationMode{RotationContinuity, RotationSequential} {
 		t.Run(string(mode), func(t *testing.T) { verifyAutomaticPolicyCalls(t, mode) })
 	}
 }

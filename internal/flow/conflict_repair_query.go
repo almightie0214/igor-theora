@@ -60,7 +60,7 @@ func loadConflictRepairFacts(ctx context.Context, tx *sql.Tx, project ProjectKey
 	if n.Project != project || n.Identity != notification {
 		return out, ErrConflictRepair
 	}
-	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, ExecutionRequest{Project: project, Goal: n.Goal, Task: n.Task}, 1)
+	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, ExecutionRequest{Project: project, Goal: n.Goal, Task: n.Task})
 	if err != nil {
 		return out, err
 	}

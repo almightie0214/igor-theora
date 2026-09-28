@@ -54,7 +54,7 @@ func assertRecoveredGateRepairProjection(t *testing.T, r Root, q ExecutionReques
 		t.Fatal("missing separately accepted repair report or rewritten history", detail, err)
 	}
 	runtime, err := r.QueryRuntime(t.Context(), q.Project, q.Goal)
-	if err != nil || runtime.Snapshot.Nodes[q.Node].State != NodeParked || runtime.Observation.QuarantinedSlots != 0 {
+	if err != nil || runtime.Snapshot.Nodes[q.Node].State != NodeParked {
 		t.Fatal("repair did not remain parked with settled physical effects", runtime, err)
 	}
 	assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?`, q.RunID), 0, "repair generated passing artifacts")

@@ -16,7 +16,7 @@ import (
 func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 	api, token, rt := localAPICapacityFixture(t, true, 2)
 	c := localResult[localSettingsContext](t, api, token, "/api/settings/query", localQuery{Project: "project"})
-	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "new admissions"})
+	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{}, Reason: "new admissions"})
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: c.Project})
 	p := profiles[0]
 	command := studio.ApprovalCommand{Project: string(c.Project), Command: "explicit-profile", Approver: c.Principal, PolicyRevision: c.AuthorityRevision, Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().UTC().Add(-time.Second)}
@@ -48,7 +48,7 @@ func TestLocalAPIProjectSettingsContext(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Project != api.config.Project || got.Principal != api.config.Principal || got.AuthorityRevision != api.config.AuthorityRevision || got.Mutations != api.config.Mutations || got.CrewCeiling.Concurrency != 2 || got.ProjectCeiling.Concurrency != 2 {
+	if got.Project != api.config.Project || got.Principal != api.config.Principal || got.AuthorityRevision != api.config.AuthorityRevision || got.Mutations != api.config.Mutations {
 		t.Fatal("context must reflect trusted session authority", got)
 	}
 	if strings.Contains(response.Body.String(), token) || strings.Contains(response.Body.String(), "MaestroQuery") {

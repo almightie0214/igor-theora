@@ -16,7 +16,7 @@ func TestSessionTwoFindingRounds(t *testing.T) {
 	f.bundle.Tasks = f.bundle.Tasks[:1]
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "triage-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "triage-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "triage-policy", Limits: flow.ExecutionLimits{}, Reason: "fixture"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "triage-scope"))
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {

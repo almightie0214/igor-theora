@@ -81,7 +81,7 @@ func (r Root) AcceptExecutionOperationResult(ctx context.Context, source Executi
 			confirmed.Operation.State = "settled"
 			return persistCommand(ctx, tx, q.Project, "operation-effect-"+q.RunID, string(q.Node), q.RunID, digest, confirmed)
 		}
-		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, assignment, digest, &out, r.store.runtime.policy.Capacity)
+		return acceptStoppedOperationResult(ctx, tx, source, receipt, result, assignment, digest, &out)
 	})
 	return out, err
 }
@@ -159,17 +159,17 @@ func executionOperationProducesResult(id string, stage DevelopmentStage) bool {
 	}
 }
 
-func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, assignment NodeID, digest [32]byte, out *SettleReceipt, capacity int) error {
+func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource, receipt [32]byte, result SettleCommand, assignment NodeID, digest [32]byte, out *SettleReceipt) error {
 	q := source.Request
 	current, err := validateStoppedOperationResult(ctx, tx, source)
 	if err != nil {
 		return err
 	}
-	next, application, err := planRecoveredGateViolation(ctx, tx, current, result, assignment, capacity)
+	next, application, err := planRecoveredGateViolation(ctx, tx, current, result, assignment)
 	if err != nil {
 		return err
 	}
-	conflict, err := prepareIntegrationConflict(ctx, tx, q, result, capacity)
+	conflict, err := prepareIntegrationConflict(ctx, tx, q, result)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Execut
 	if err = persistOperationResultProjection(ctx, tx, current, result, conflict != nil); err != nil {
 		return err
 	}
-	if err = persistSettlementExpansion(ctx, tx, current, result, next, application, out, capacity); err != nil {
+	if err = persistSettlementExpansion(ctx, tx, current, result, next, application, out); err != nil {
 		return err
 	}
 	accepted := ExecutionOperationResultReceipt{Source: source, Receipt: receipt, Result: canonicalResult(result), Assignment: assignment, Settlement: *out}
@@ -189,7 +189,7 @@ func acceptStoppedOperationResult(ctx context.Context, tx *sql.Tx, source Execut
 	if err = persistOperationResultDecision(ctx, tx, source, result, conflict); err != nil {
 		return err
 	}
-	return settleProjections(ctx, tx, current, capacity)
+	return settleProjections(ctx, tx, current)
 }
 
 func validateStoppedOperationResult(ctx context.Context, tx *sql.Tx, source ExecutionOperationSource) (ExecutionRequest, error) {
@@ -230,7 +230,7 @@ func persistOperationResultProjection(ctx context.Context, tx *sql.Tx, q Executi
 			return err
 		}
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken)
+	_, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken)
 	return err
 }
 

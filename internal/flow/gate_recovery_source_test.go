@@ -109,7 +109,7 @@ func assertGenericGateSourceMismatchRetained(t *testing.T, r Root, q ExecutionRe
 		if _, err := r.ConfirmExecutionOperation(t.Context(), c); err == nil {
 			t.Fatal("unverified Gate source or receipt accepted")
 		}
-		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID), 1, "unverified receipt released slot")
+		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID), 1, "unverified receipt released slot")
 		assertCount(t, r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_operation_confirmations WHERE project=? AND run_id=?`, q.Project, q.RunID), 0, "unverified receipt partly persisted")
 	}
 }

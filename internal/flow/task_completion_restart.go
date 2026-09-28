@@ -98,7 +98,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 			return ErrRuntimeUnavailable
 		}
 		q := ExecutionRequest{Project: c.Project, Goal: c.Goal, Task: c.Task, Node: c.SourceNode, RunID: c.SourceRun}
-		b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
+		b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 		if err != nil {
 			return err
 		}
-		out, err = applyTaskCompletionRecovery(ctx, tx, c, q, b, g, snapshot, recovery, digest, r.store.runtime.policy.Capacity)
+		out, err = applyTaskCompletionRecovery(ctx, tx, c, q, b, g, snapshot, recovery, digest)
 		if err != nil {
 			return err
 		}
@@ -119,7 +119,7 @@ func (r Root) RecoverTaskCompletion(ctx context.Context, c TaskCompletionRecover
 	return out, nil
 }
 
-func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, recovery WorkRecoveryBinding, digest [32]byte, capacity int) (TaskCompletionRecoveryReceipt, error) {
+func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, snapshot DevelopmentExpansionSnapshot, recovery WorkRecoveryBinding, digest [32]byte) (TaskCompletionRecoveryReceipt, error) {
 	if c.OwnerEvidence.ContinuationReady {
 		resume := ResumeReceipt{Resumed: true, RunID: c.SourceRun}
 		_, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.SourceRun})
@@ -127,7 +127,7 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 			resume, err = taskCompletionPendingResume(ctx, tx, q, g)
 		}
 		if err == nil {
-			return continueTaskCompletion(ctx, tx, c, q, b, g, resume, capacity)
+			return continueTaskCompletion(ctx, tx, c, q, b, g, resume)
 		}
 		if !errors.Is(err, ErrResumeDenied) || !c.OwnerEvidence.FreshEligible {
 			return TaskCompletionRecoveryReceipt{}, err
@@ -144,7 +144,7 @@ func applyTaskCompletionRecovery(ctx context.Context, tx *sql.Tx, c TaskCompleti
 	if err = persistTaskCompletionRestart(ctx, tx, q, out); err != nil {
 		return out, err
 	}
-	return out, settleProjections(ctx, tx, q, capacity)
+	return out, settleProjections(ctx, tx, q)
 }
 
 func persistTaskCompletionRestart(ctx context.Context, tx *sql.Tx, q ExecutionRequest, receipt TaskCompletionRecoveryReceipt) error {

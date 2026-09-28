@@ -178,7 +178,7 @@ func registerConflictTask(t *testing.T, f *sessionFixture, mode flow.ConflictRep
 	}
 	f.bundle = command.Bundle
 	f.api(t, "/api/flow/publish", command, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "conflict common workflow fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "policy", Limits: flow.ExecutionLimits{}, Reason: "conflict common workflow fixture"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "scope"))
 }
 

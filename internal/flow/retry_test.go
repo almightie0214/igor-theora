@@ -22,7 +22,7 @@ func TestRetryDelayAndExhaustion(t *testing.T) {
 				t.Fatal(err)
 			}
 			now := time.Now()
-			if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute, Now: func() time.Time { return now }}); err != nil {
+			if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute, Now: func() time.Time { return now }}); err != nil {
 				t.Fatal(err)
 			}
 			approveClaimFixture(t, r, b.Project)

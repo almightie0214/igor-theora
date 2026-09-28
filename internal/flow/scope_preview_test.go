@@ -18,7 +18,7 @@ func previewFixture(t *testing.T) (Root, GoalBundle) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return r, b
@@ -49,7 +49,7 @@ func TestScopePreviewReadOnlyAndDigest(t *testing.T) {
 	}
 }
 
-func TestScopePreviewCapacityAndRunDigest(t *testing.T) {
+func TestScopePreviewClaimAndRunDigest(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	request := ScopePreviewRequest{Project: b.Project, Selection: scopeUntil(DecisionSnapshot{Bundle: b}, "d")}
@@ -58,11 +58,9 @@ func TestScopePreviewCapacityAndRunDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Slot availability is observational, not a change to the approved work.
-	r.store.runtime.policy.Capacity = 1
-	capacity, err := r.PreviewExecutionScope(ctx, request)
-	if err != nil || capacity.CandidateDigest != p.CandidateDigest || capacity.Observation.Capacity != 1 {
-		t.Fatal(capacity, err)
+	again, err := r.PreviewExecutionScope(ctx, request)
+	if err != nil || again.CandidateDigest != p.CandidateDigest {
+		t.Fatal(again, err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "claim"})
 	if err != nil || claim.Request == nil {
@@ -101,23 +99,16 @@ func TestScopePreviewFailedAndParkedReasons(t *testing.T) {
 
 func TestScopePreviewMatchesClaimNodeKeyOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		capacity int
-		resource bool
-		wait     string
-	}{
-		{"capacity", 1, false, "capacity_wait"},
-		{"resource", 2, true, "resource_wait"},
-	} {
+		name string
+		wait string
+	}{{"resource", "resource_wait"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, b := previewNodeKeyFixture(t, tc.capacity)
+			r, b := previewNodeKeyFixture(t)
 			approveClaimFixture(t, r, b.Project)
 			var resources map[NodeID]ExecutionResources
 			request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeProject}}
-			if tc.resource {
-				resources = map[NodeID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}, "z": {EffectKeys: []string{"shared"}}}
-				request.Resources = map[GoalID]map[NodeID]ExecutionResources{b.ID: resources}
-			}
+			resources = map[NodeID]ExecutionResources{"a": {EffectKeys: []string{"shared"}}, "z": {EffectKeys: []string{"shared"}}}
+			request.Resources = map[GoalID]map[NodeID]ExecutionResources{b.ID: resources}
 			p, err := r.PreviewExecutionScope(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)
@@ -139,7 +130,7 @@ func TestScopePreviewMatchesClaimNodeKeyOrder(t *testing.T) {
 	}
 }
 
-func previewNodeKeyFixture(t *testing.T, capacity int) (Root, GoalBundle) {
+func previewNodeKeyFixture(t *testing.T) (Root, GoalBundle) {
 	t.Helper()
 	ctx := context.Background()
 	r, err := Open(ctx, fileDatabase(t, storePath(t)))
@@ -159,7 +150,7 @@ func previewNodeKeyFixture(t *testing.T, capacity int) (Root, GoalBundle) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: capacity, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	return r, b

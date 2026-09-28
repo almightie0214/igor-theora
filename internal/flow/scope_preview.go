@@ -66,15 +66,14 @@ type ExecutionScopePreview struct {
 // scopePreviewSnapshot is loaded under one owner transaction. Active scope
 // revision/membership come from durable approval, never from a caller.
 type scopePreviewSnapshot struct {
-	Goals            []RuntimeQuery
-	Graphs           []ScopeGraphRevision
-	Observation      DecisionObservation
-	Revision         uint64
-	Control          ExecutionControlReceipt
-	Policy           ExecutionPolicyReceipt
-	ProjectAvailable int
-	Members          []ScopeTaskRef
-	Runs             []ScopeExistingRun
+	Goals       []RuntimeQuery
+	Graphs      []ScopeGraphRevision
+	Observation DecisionObservation
+	Revision    uint64
+	Control     ExecutionControlReceipt
+	Policy      ExecutionPolicyReceipt
+	Members     []ScopeTaskRef
+	Runs        []ScopeExistingRun
 }
 
 func buildScopePreview(request ScopePreviewRequest, s scopePreviewSnapshot) (ExecutionScopePreview, error) {
@@ -165,8 +164,8 @@ func scopeParallelPairs(members map[ScopeTaskRef]bool, index map[ScopeTaskRef]sc
 	return pairs
 }
 
-// The digest deliberately excludes global/Project capacity, policy attribution,
-// physical lease occupancy, observed retry time and claim ordering. Policy approval
+// The digest deliberately excludes physical lease occupancy, observed retry time
+// and claim ordering. Policy approval
 // presence and budget limits are semantic fences, not a refill authorization.
 // Definitions, durable recovery evidence, accepted inputs and Run identities remain
 // semantic fences. JSON string-key maps have

@@ -41,13 +41,13 @@ func (r Root) PlanDevelopment(ctx context.Context, c SettleCommand) (Development
 			return err
 		}
 		if node.ReviewTriage != nil {
-			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, r.store.runtime.policy.Capacity)
+			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c)
 			if err == nil {
 				plan = application.Plan
 			}
 			return err
 		}
-		_, _, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
+		_, _, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 		if err != nil {
 			return err
 		}
@@ -57,8 +57,8 @@ func (r Root) PlanDevelopment(ctx context.Context, c SettleCommand) (Development
 	return plan, err
 }
 
-func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capacity int) (GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
+func loadDevelopmentSnapshot(ctx context.Context, tx *sql.Tx, q ExecutionRequest) (GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	var graph ExecutionGraph
 	var snapshot DevelopmentExpansionSnapshot
 	if err != nil {

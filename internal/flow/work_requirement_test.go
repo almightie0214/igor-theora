@@ -233,7 +233,7 @@ func TestWorkRequirementStaleOwnerObservations(t *testing.T) {
 func changeWorkObservation(t *testing.T, r Root, b GoalBundle, change string) {
 	t.Helper()
 	ctx := context.Background()
-	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{Concurrency: 2}, ProjectCeiling: ExecutionLimits{Concurrency: 2}}
+	caller := ExecutionPolicyCaller{Project: b.Project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
 	switch change {
 	case "scope":
 		approveUntil(t, r, b, "changed-scope", "a")

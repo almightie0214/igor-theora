@@ -11,7 +11,7 @@ import (
 func developmentCounts(t *testing.T, r Root) []int {
 	t.Helper()
 	var counts []int
-	for _, table := range []string{"flow_graphs", "flow_nodes", "flow_artifacts", "flow_events", "flow_receipts", "flow_slots"} {
+	for _, table := range []string{"flow_graphs", "flow_nodes", "flow_artifacts", "flow_events", "flow_receipts", "flow_claims"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)

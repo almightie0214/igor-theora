@@ -87,7 +87,7 @@ func TestDevelopmentSettlementOperationalFailureKeepsQuarantine(t *testing.T) {
 		t.Fatalf("failure settlement: %+v %v", receipt, err)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", c.RunID).Scan(&state); err != nil || state != "quarantined" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", c.RunID).Scan(&state); err != nil || state != "quarantined" {
 		t.Fatalf("effect ownership: %s %v", state, err)
 	}
 	b, err := r.QueryBundle(context.Background(), c.Project, "goal-id", 0)
@@ -112,7 +112,7 @@ func TestDevelopmentGraphCanonicalOwnershipAndStaticLock(t *testing.T) {
 	if _, err = r.Publish(t.Context(), PublishCommand{Project: canonical.Project, CommandID: "publish-static", Bundle: canonical}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, canonical.Project)

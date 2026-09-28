@@ -48,7 +48,7 @@ func assertUnsettled(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "running" {
 		t.Fatalf("%s %v", state, err)
 	}
-	for table, want := range map[string]int{"flow_artifacts": 0, "flow_slots": 1, "flow_receipts": 4, "flow_events": 4} {
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 1, "flow_receipts": 4, "flow_events": 4} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s %d %v", table, count, err)
@@ -61,7 +61,7 @@ func assertObserved(t *testing.T, r Root, q ExecutionRequest) {
 	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", q.RunID).Scan(&state); err != nil || state != "observed" {
 		t.Fatalf("%s %v", state, err)
 	}
-	for table, want := range map[string]int{"flow_artifacts": 0, "flow_slots": 0, "flow_receipts": 4, "flow_events": 4, "flow_execution_observations": 1} {
+	for table, want := range map[string]int{"flow_artifacts": 0, "flow_claims": 0, "flow_receipts": 4, "flow_events": 4, "flow_execution_observations": 1} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s %d %v", table, count, err)

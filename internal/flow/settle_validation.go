@@ -227,7 +227,7 @@ func (s *store) settlementRun(ctx context.Context, tx *sql.Tx, c SettleCommand) 
 		return q, n, ErrStaleRun
 	}
 	q.Project, q.RunID = c.Project, c.RunID
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal}, s.runtime.policy.Capacity)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: c.Project, Goal: q.Goal})
 	if err != nil {
 		return q, n, err
 	}

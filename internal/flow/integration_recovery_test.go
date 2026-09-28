@@ -32,7 +32,7 @@ func TestIntegrationReleaseAfterSafePredecessorRecovery(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Recover(ctx); err != nil {
@@ -85,7 +85,7 @@ func TestIntegrationReleaseRetainsInterruptedUnknown(t *testing.T) {
 				reserveUnresolvedIntegrationCall(t, r, q)
 			}
 			r = reopenDevelopmentDatabase(t, r)
-			if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.Recover(ctx); err != nil {

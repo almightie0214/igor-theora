@@ -30,7 +30,7 @@ func TestRunDetailReviewRoundAndFindings(t *testing.T) {
 		t.Fatal("exact findings/candidate missing", got)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := r.QueryRunDetail(ctx, b.Project, b.ID, result.RunID)

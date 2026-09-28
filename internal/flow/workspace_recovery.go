@@ -40,7 +40,7 @@ func readWorkspaceRecoverySource(ctx context.Context, tx *sql.Tx, project Projec
 	var raw, result, digest []byte
 	err = tx.QueryRowContext(ctx, `SELECT o.claim,o.effect_key,r.result,r.result_digest,r.epoch,r.claim_token FROM flow_execution_operations o
  JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
- JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
+ JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token
  WHERE o.project=? AND o.run_id=? AND o.operation_id='workspace' AND o.state IN ('unknown','settled')
  AND r.state='suspended' AND s.state='quarantined'`, project, run).Scan(&raw, &out.Repository, &result, &digest, &out.CurrentEpoch, &out.CurrentClaimToken)
 	if err != nil {
@@ -81,7 +81,7 @@ func validateWorkspaceRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionR
 	if json.Unmarshal(result, &c) != nil || !workspaceRecoveryResultMatches(c, q, project, run) {
 		return "", nil, ErrResumeDenied
 	}
-	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return "", nil, err
 	}
@@ -268,11 +268,11 @@ func (r Root) ConfirmWorkspaceRecovery(ctx context.Context, c WorkspaceRecoveryR
 	r.store.admission.Lock()
 	defer r.store.admission.Unlock()
 	return r.store.write(ctx, func(tx *sql.Tx) error {
-		return confirmWorkspaceRecovery(ctx, tx, c, wanted, r.store.runtime.policy.Capacity)
+		return confirmWorkspaceRecovery(ctx, tx, c, wanted)
 	})
 }
 
-func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecoveryReceipt, wanted ExecutionResources, capacity int) error {
+func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecoveryReceipt, wanted ExecutionResources) error {
 	q := c.Source.Request
 	id := "workspace-recovered-" + q.RunID
 	digest := commandDigest("workspace_recovered", c)
@@ -300,7 +300,7 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_execution_operations SET state='settled' WHERE project=? AND run_id=? AND operation_id='workspace'`, q.Project, q.RunID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, c.Source.CurrentEpoch, c.Source.CurrentClaimToken); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, c.Source.CurrentEpoch, c.Source.CurrentClaimToken); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_nodes SET state='pending',retry_delay_ns=0,reason=? WHERE project=? AND graph_id=? AND graph_revision=? AND id=?`, canonicalJSON([]DecisionReason{{Code: "workspace_recovered"}}), q.Project, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, q.Node); err != nil {
@@ -309,7 +309,7 @@ func confirmWorkspaceRecovery(ctx context.Context, tx *sql.Tx, c WorkspaceRecove
 	if err = persistCommand(ctx, tx, q.Project, id, string(q.Node), q.RunID, digest, c); err != nil {
 		return err
 	}
-	return settleProjections(ctx, tx, q, capacity)
+	return settleProjections(ctx, tx, q)
 }
 
 func persistWorkspaceOperationConfirmation(ctx context.Context, tx *sql.Tx, c WorkspaceRecoveryReceipt) error {

@@ -62,21 +62,22 @@ func assertPreviewClaimBlocked(t *testing.T, r Root, b GoalBundle, reason string
 	}
 }
 
-func TestScopePreviewProjectPolicyConcurrency(t *testing.T) {
+func TestScopePreviewProjectPolicyAllowsIndependentGoals(t *testing.T) {
 	r, b, other := projectTwoGoals(t)
-	previewPolicy(t, r, ExecutionLimits{Concurrency: 1})
+	previewPolicy(t, r, ExecutionLimits{})
 	first := scopeClaim(t, r, b, "first")
 	if first.Request == nil {
 		t.Fatal(first)
 	}
-	// The selected Goal is idle, but another Goal owns the Project allowance.
+	// The selected Goal remains independently admissible while another Goal runs.
 	request := ScopePreviewRequest{Project: b.Project, Selection: ExecutionScopeSelection{Mode: ScopeGoals, Goals: []GoalID{other.ID}}}
-	assertPreviewPolicyWait(t, r, request, "capacity_wait")
-	assertPreviewClaimBlocked(t, r, other, "capacity_wait")
-	settleScopeTask(t, r, *first.Request)
 	p, err := r.PreviewExecutionScope(context.Background(), request)
 	if err != nil || len(p.ClaimCandidates) != 1 {
 		t.Fatal(p, err)
+	}
+	second := scopeClaim(t, r, other, "second")
+	if second.Request == nil || second.Request.RunID == first.Request.RunID {
+		t.Fatal(second)
 	}
 }
 
@@ -84,7 +85,7 @@ func TestScopePreviewProjectPolicyZeroBudgets(t *testing.T) {
 	for dimension, name := range []string{"input", "output", "reasoning", "cost"} {
 		t.Run(name, func(t *testing.T) {
 			r, b, _ := projectTwoGoals(t)
-			limits := ExecutionLimits{Concurrency: 2}
+			limits := ExecutionLimits{}
 			fields := []**uint64{&limits.Budget.InputTokens, &limits.Budget.OutputTokens, &limits.Budget.ReasoningTokens, &limits.Budget.CostMicros}
 			*fields[dimension] = policyValue(0)
 			previewPolicy(t, r, limits)

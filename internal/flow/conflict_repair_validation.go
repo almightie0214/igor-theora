@@ -10,8 +10,8 @@ import (
 	"slices"
 )
 
-func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
-	n, _, material, analysis, b, g, snapshot, err := validateInvestigationConflict(ctx, tx, c, item, p, capacity)
+func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
+	n, _, material, analysis, b, g, snapshot, err := validateInvestigationConflict(ctx, tx, c, item, p)
 	if err != nil {
 		return err
 	}
@@ -24,7 +24,7 @@ func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigation
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return err
 	}
-	if err = settleProjections(ctx, tx, q, capacity); err != nil {
+	if err = settleProjections(ctx, tx, q); err != nil {
 		return err
 	}
 	// The common Investigation decision/command receipt is the only progress
@@ -32,7 +32,7 @@ func applyInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigation
 	return nil
 }
 
-func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) (IntegrationConflictNotification, ConflictRepairCommand, ConflictRepairMaterial, NodeID, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
+func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) (IntegrationConflictNotification, ConflictRepairCommand, ConflictRepairMaterial, NodeID, GoalBundle, ExecutionGraph, DevelopmentExpansionSnapshot, error) {
 	var emptyNotification IntegrationConflictNotification
 	var emptyCommand ConflictRepairCommand
 	var emptyMaterial ConflictRepairMaterial
@@ -41,7 +41,7 @@ func validateInvestigationConflict(ctx context.Context, tx *sql.Tx, c Investigat
 	}
 	n := *item.Source.Conflict
 	q := ExecutionRequest{Project: item.Source.Project, Goal: item.Source.Goal, Task: item.Source.Task, Node: item.Source.Node, RunID: item.Source.Run}
-	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return emptyNotification, emptyCommand, emptyMaterial, "", b, g, snapshot, err
 	}

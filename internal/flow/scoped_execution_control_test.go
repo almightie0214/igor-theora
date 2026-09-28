@@ -336,7 +336,7 @@ func TestScopedExecutionEmptyAndCompletedIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	caller, policy := policyFixture()

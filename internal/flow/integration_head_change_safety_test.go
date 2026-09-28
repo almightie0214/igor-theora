@@ -125,7 +125,7 @@ func TestIntegrationHeadChangeSameTreeRequiresNewHeadReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	binding := i.Candidate.Binding

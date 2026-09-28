@@ -27,7 +27,7 @@ func TestReviewFixRoundRejectsPreviousCandidatePass(t *testing.T) {
 	binding.Gate.Digest = sha256.Sum256([]byte("fresh gate"))
 	implementation := settleFreshReviewInputs(t, r, b, binding)
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-review"})
@@ -115,7 +115,7 @@ func setRoundPayload(t *testing.T, c *SettleCommand, value any) {
 func assertReviewedPublishIsReady(t *testing.T, r Root, b GoalBundle) {
 	t.Helper()
 	ctx := context.Background()
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fresh-publish"})

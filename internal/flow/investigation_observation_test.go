@@ -62,7 +62,7 @@ func assertInvestigationObserveWake(t *testing.T, r Root, c InvestigationCommand
 
 func changeInvestigationObservation(t *testing.T, r Root, project ProjectKey) {
 	t.Helper()
-	caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "current", CrewCeiling: ExecutionLimits{Concurrency: 8}, ProjectCeiling: ExecutionLimits{Concurrency: 8}}
+	caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "current", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
 	policy, err := r.QueryExecutionPolicy(t.Context(), caller, project, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func changeInvestigationObservation(t *testing.T, r Root, project ProjectKey) {
 func reopenInvestigationObservation(t *testing.T, r Root, c InvestigationCommand, observation [32]byte) Root {
 	r.Shutdown()
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(t.Context(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	unchanged, err := r.QueryInvestigationNotifications(t.Context(), c.Project)

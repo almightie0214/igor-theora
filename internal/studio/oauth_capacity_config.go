@@ -8,16 +8,15 @@ import (
 
 // ConfigureOAuthOperations changes only operator limits and ordering. Verified
 // group/auth/credential binding and existing invocation evidence remain immutable.
-func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountCommand, concurrency uint32, priority int) (out OperatorAccount, err error) {
-	if !validKey(c.Command) || concurrency == 0 || concurrency > 1000 || priority < -1000000 || priority > 1000000 {
+func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountCommand, _ uint32, priority int) (out OperatorAccount, err error) {
+	if !validKey(c.Command) || priority < -1000000 || priority > 1000000 {
 		return out, ErrConflict
 	}
 	raw, _ := json.Marshal(struct {
-		Kind        string
-		Command     OperatorAccountCommand
-		Concurrency uint32
-		Priority    int
-	}{"configure_oauth_operations", c, concurrency, priority})
+		Kind     string
+		Command  OperatorAccountCommand
+		Priority int
+	}{"configure_oauth_operations", c, priority})
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		a, found, e := accountReplay(ctx, tx, c.Command, raw)
 		if e != nil {
@@ -34,7 +33,6 @@ func (s *Store) ConfigureOAuthOperations(ctx context.Context, c OperatorAccountC
 		if a.Revision != c.ExpectedRevision || a.PrincipalRef == "" || a.Spec.Auth != AuthReady || !a.Spec.Active {
 			return ErrConflict
 		}
-		a.Spec.Concurrency = concurrency
 		a.Spec.Priority = priority
 		a.Revision++
 		a.ConfigurationRevision++

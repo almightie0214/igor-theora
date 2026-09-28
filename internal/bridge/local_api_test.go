@@ -26,7 +26,7 @@ func localAPICapacityFixture(t *testing.T, mutate bool, capacity int, developmen
 	}
 	t.Cleanup(func() { _ = rt.Close() })
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 2}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 2}}
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
 	if len(development) > 0 {
 		cfg.Development = development[0]
 	}

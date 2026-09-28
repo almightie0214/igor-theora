@@ -151,7 +151,6 @@ func TestExecutionControlResumeRequiresCurrentApproval(t *testing.T) {
 				}
 			}
 			if missing == "authority" {
-				caller.CrewCeiling.Concurrency = 1
 			}
 			c.CommandID, c.ExpectedRevision, c.Paused = "resume", 1, false
 			if _, err := r.SetExecutionPaused(ctx, caller, c); err == nil {

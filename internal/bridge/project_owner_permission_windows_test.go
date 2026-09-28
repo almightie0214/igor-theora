@@ -33,7 +33,7 @@ BEFORE INSERT ON studio_implementation_finalizations
 BEGIN SELECT RAISE(ABORT,'owner permission fault before Begin'); END`); err != nil {
 				t.Fatal(err)
 			}
-			f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "permission-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "owner permission regression"}, nil)
+			f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "permission-policy", Limits: flow.ExecutionLimits{}, Reason: "owner permission regression"}, nil)
 			approveOwnerPermissionTasks(t, f, false)
 			source := waitOwnerPermissionFault(t, f)
 			before := snapshotOwnerPermission(t, f, source.Request.RunID)

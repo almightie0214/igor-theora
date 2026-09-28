@@ -49,7 +49,7 @@ func TestRotationObservationsPinnedHistoryAndReopen(t *testing.T) {
 		t.Fatalf("query: %+v %v", first, err)
 	}
 	assertRotationObservationBinding(t, first.Entries[0], selected, reserved)
-	if _, err = s.PublishRotation(ctx, admin, RotationCommand{Command: "update", Provider: "openai", ExpectedRevision: 1, Mode: RotationHeadroom}); err != nil {
+	if _, err = s.PublishRotation(ctx, admin, RotationCommand{Command: "update", Provider: "openai", ExpectedRevision: 1, Mode: RotationSequential}); err != nil {
 		t.Fatal(err)
 	}
 	c.Invocation, c.Dispatch = "second", "second"

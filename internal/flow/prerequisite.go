@@ -81,7 +81,7 @@ func persistPrerequisiteBlock(ctx context.Context, tx *sql.Tx, q ExecutionReques
 	if err := validatePrerequisiteResult(c); err != nil {
 		return ErrPrerequisite
 	}
-	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q, 1)
+	b, g, s, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func prerequisiteSourceEffects(ctx context.Context, tx *sql.Tx, q ExecutionReque
 		return err
 	}
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&count)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func prerequisiteDescendantEffects(ctx context.Context, tx *sql.Tx, q ExecutionR
 			return ErrPrerequisite
 		}
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_runs r JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.graph_id=? AND r.node_id=?`, q.Project, g.Revision.ID, id).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.graph_id=? AND r.node_id=?`, q.Project, g.Revision.ID, id).Scan(&count); err != nil {
 			return err
 		}
 		if count != 0 {

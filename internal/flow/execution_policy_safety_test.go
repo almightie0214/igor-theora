@@ -27,7 +27,7 @@ func policyAdmissionForTest(t *testing.T, r Root, project ProjectKey, want strin
 	return policy
 }
 
-func TestExecutionPolicyShrinkPreservesRunsAndReservations(t *testing.T) {
+func TestExecutionPolicyBudgetExhaustionPreservesRunsAndReservations(t *testing.T) {
 	r, b := previewFixture(t)
 	ctx := context.Background()
 	caller, c := policyFixture()
@@ -49,8 +49,8 @@ func TestExecutionPolicyShrinkPreservesRunsAndReservations(t *testing.T) {
 			t.Fatal(receipt, err)
 		}
 	}
-	policyAdmissionForTest(t, r, b.Project, "capacity_wait")
-	c.CommandID, c.ExpectedRevision, c.Limits.Concurrency = "shrink", 1, 1
+	policyAdmissionForTest(t, r, b.Project, "")
+	c.CommandID, c.ExpectedRevision = "exhaust-budget", 1
 	c.Limits.Budget.InputTokens = policyValue(0)
 	before := policyOwnedRows(t, r)
 	second, err := r.UpdateExecutionPolicy(ctx, caller, c)
@@ -85,7 +85,7 @@ func assertPolicyReopen(t *testing.T, r Root, caller ExecutionPolicyCaller, c Up
 	if err != nil || !reflect.DeepEqual(replay, second) {
 		t.Fatal(replay, err)
 	}
-	if err = reopened.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = reopened.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	policyAdmissionForTest(t, reopened, c.Project, "execution_budget_exhausted")
@@ -99,7 +99,7 @@ func policyOwnedRows(t *testing.T, r Root) map[string][]string {
 	out := make(map[string][]string)
 	for _, query := range []string{
 		`SELECT json_array(project,id,state,hex(fixed_inputs),hex(fixed_policy)) FROM flow_runs ORDER BY project,id`,
-		`SELECT json_array(slot,project,run_id,state) FROM flow_slots ORDER BY slot`,
+		`SELECT json_array(project,run_id,state) FROM flow_claims ORDER BY project,run_id`,
 		`SELECT hex(result_identity) FROM flow_receipts WHERE command_id IN ('claim-a','claim-b') ORDER BY command_id`,
 	} {
 		rows, err := r.store.db.Query(query)

@@ -16,8 +16,8 @@ import (
 
 func updateClaimBudgetFixture(t *testing.T, rt *bridgeRuntime, revision uint64, concurrency int) flow.ExecutionPolicyReceipt {
 	t.Helper()
-	limits := flow.ExecutionLimits{Concurrency: concurrency}
-	ceiling := flow.ExecutionLimits{Concurrency: 3}
+	limits := flow.ExecutionLimits{}
+	ceiling := flow.ExecutionLimits{}
 	caller := flow.ExecutionPolicyCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "crew", CrewCeiling: ceiling, ProjectCeiling: ceiling}
 	policy, err := rt.root.flow.UpdateExecutionPolicy(context.Background(), caller, flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: string(rune('a' + revision)), ExpectedRevision: revision, Limits: limits, Reason: "update concurrency"})
 	if err != nil {

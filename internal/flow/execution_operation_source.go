@@ -187,7 +187,7 @@ func operationResultMayAdvance(ctx context.Context, tx *sql.Tx, source Execution
 }
 
 func validateOperationRecoveryNode(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
-	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, 1)
+	snapshot, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return err
 	}

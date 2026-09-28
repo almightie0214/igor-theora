@@ -24,7 +24,7 @@ func approveClaimFixture(t *testing.T, r Root, project ProjectKey) {
 
 func approvePolicyFixture(t *testing.T, r Root, project ProjectKey) {
 	t.Helper()
-	limits := ExecutionLimits{Concurrency: 1024}
+	limits := ExecutionLimits{}
 	caller := ExecutionPolicyCaller{Project: project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}
 	current, err := r.QueryExecutionPolicy(context.Background(), caller, project, 0)
 	if err != nil {

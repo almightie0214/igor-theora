@@ -30,7 +30,7 @@ func TestProjectAdmissionStableOrderResourcesAndDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, err := r.DispatchProjectReady(ctx, c, 4, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) { return SettleReceipt{}, nil })
+	batch, err := r.DispatchProjectReady(ctx, c, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) { return SettleReceipt{}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestProjectAdmissionStableOrderResourcesAndDispatch(t *testing.T) {
 	if len(batch.Runs) != 1 || batch.Reason != "resource_wait" || batch.Runs[0].Request.Goal != preview.ClaimCandidates[0].Ref.Goal {
 		t.Fatalf("batch: %+v", batch)
 	}
-	replay, err := r.DispatchProjectReady(ctx, c, 4, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
+	replay, err := r.DispatchProjectReady(ctx, c, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
 		t.Error("replayed dispatch")
 		return SettleReceipt{}, nil
 	})
@@ -59,7 +59,7 @@ func TestPreparedProjectDispatchConsumesEachCandidateOnce(t *testing.T) {
 		t.Fatal("expected parallel prepared candidates", len(work), err)
 	}
 	command := ProjectClaimCommand{Project: project.Project, CommandID: "prepared-wave", ExpectedWork: expectedAdmissionWork(work)}
-	batch, err := r.DispatchProjectReady(ctx, command, 2, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
+	batch, err := r.DispatchProjectReady(ctx, command, func(context.Context, ExecutionRequest) (SettleReceipt, error) {
 		return SettleReceipt{}, nil
 	})
 	if err != nil {
@@ -74,9 +74,8 @@ func TestPreparedProjectDispatchConsumesEachCandidateOnce(t *testing.T) {
 	}
 }
 
-func TestProjectAdmissionAtomicSharedCapacity(t *testing.T) {
+func TestProjectAdmissionAtomicDistinctRuns(t *testing.T) {
 	r, b, _ := projectTwoGoals(t)
-	r.store.runtime.policy.Capacity = 1
 	var wg sync.WaitGroup
 	results := make(chan ClaimReceipt, 8)
 	for i := range 8 {
@@ -98,8 +97,8 @@ func TestProjectAdmissionAtomicSharedCapacity(t *testing.T) {
 			winners++
 		}
 	}
-	if winners != 1 {
-		t.Fatal("overallocated capacity", winners)
+	if winners != 2 {
+		t.Fatal("independent ready work not admitted exactly once", winners)
 	}
 }
 
@@ -156,7 +155,7 @@ func TestProjectAdmissionScopeCompletionPreservesExcluded(t *testing.T) {
 		t.Fatal(state, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 4, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := r.QueryExecutionScopeProgress(ctx, c.Project)
@@ -195,7 +194,7 @@ func TestProjectAdmissionExactIntegrationAdvancesWithoutSiblingBarrier(t *testin
 	}
 }
 
-func TestProjectAdmissionPriorityAndSharedCapacity(t *testing.T) {
+func TestProjectAdmissionPriorityAndReadyDrain(t *testing.T) {
 	r, b := previewFixture(t)
 	other := otherScopeGoal().Bundle
 	other.Tasks[0].Priority = 10
@@ -216,8 +215,8 @@ func TestProjectAdmissionPriorityAndSharedCapacity(t *testing.T) {
 	}
 	c.CommandID = "full"
 	full, err := r.ClaimProject(ctx, c)
-	if err != nil || full.Request != nil || full.Reason != "capacity_wait" {
-		t.Fatalf("shared capacity: %+v %v", full, err)
+	if err != nil || full.Request != nil || full.Reason != "waiting_dependency" {
+		t.Fatalf("drained frontier: %+v %v", full, err)
 	}
 	c.CommandID = "first"
 	replay, err := r.ClaimProject(ctx, c)

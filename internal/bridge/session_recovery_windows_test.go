@@ -20,7 +20,7 @@ func (f *sessionFixture) startOnly(t *testing.T) {
 	f.bundle.Tasks = f.bundle.Tasks[:1]
 	f.bundle.Edges = nil
 	f.api(t, "/api/flow/publish", flow.PublishCommand{Project: "project", CommandID: "one-publish", Bundle: f.bundle}, nil)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{Concurrency: 2}, Reason: "fixture"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "one-policy", Limits: flow.ExecutionLimits{}, Reason: "fixture"}, nil)
 	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "one-scope"))
 }
 

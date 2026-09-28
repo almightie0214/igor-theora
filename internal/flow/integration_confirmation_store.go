@@ -63,9 +63,9 @@ func settleConfirmationResources(ctx context.Context, tx *sql.Tx, i IntegrationI
 			unknown = true
 		}
 	}
-	query := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+	query := "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	if unknown {
-		query = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+		query = "UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	}
 	_, err = tx.ExecContext(ctx, query, q.Project, q.RunID, q.Epoch, q.ClaimToken)
 	return err

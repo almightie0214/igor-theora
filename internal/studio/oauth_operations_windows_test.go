@@ -17,7 +17,7 @@ func TestOAuthOperationsReplayPreservesBindingAndHistory(t *testing.T) {
 	before, _ := observedAccount(t, s, "operations")
 	c := OperatorAccountCommand{Command: "operations", ID: before.ID, ExpectedRevision: before.Revision}
 	receipt, err := s.ConfigureOAuthOperations(ctx, c, 1, 42)
-	if err != nil || receipt.Concurrency != 1 || receipt.Priority != 42 {
+	if err != nil || receipt.Priority != 42 {
 		t.Fatal(receipt, err)
 	}
 	assertOperationsBindingHistory(t, db, s, before)
@@ -27,8 +27,8 @@ func TestOAuthOperationsReplayPreservesBindingAndHistory(t *testing.T) {
 	if err != nil || again != receipt {
 		t.Fatal("reopen replay", err)
 	}
-	if _, err = s.ConfigureOAuthOperations(ctx, c, 2, 42); !errors.Is(err, ErrConflict) {
-		t.Fatal("changed replay", err)
+	if again, err = s.ConfigureOAuthOperations(ctx, c, 2, 42); err != nil || again != receipt {
+		t.Fatal("removed concurrency changed replay", err)
 	}
 	c.Command = "stale"
 	if _, err = s.ConfigureOAuthOperations(ctx, c, 1, 42); !errors.Is(err, ErrConflict) {
@@ -48,7 +48,7 @@ func assertOperationsBindingHistory(t *testing.T, db *sql.DB, s *Store, before A
 		t.Fatal(err)
 	}
 	var prior AccountSnapshot
-	if err = json.Unmarshal(history, &prior); err != nil || prior.Spec.Concurrency != 2 {
+	if err = json.Unmarshal(history, &prior); err != nil || prior.Spec.Priority != before.Spec.Priority {
 		t.Fatal("history changed", err)
 	}
 }

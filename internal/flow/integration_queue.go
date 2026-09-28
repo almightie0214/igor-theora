@@ -67,7 +67,7 @@ func persistIntegrationReady(ctx context.Context, tx *sql.Tx, s DecisionSnapshot
 	if !hasIntegrationGitTargetKey(s.Bundle) {
 		return nil
 	}
-	d, err := DecideFrontier(s.Bundle.Project, s.Bundle.ID, s, DecisionObservation{Capacity: 1})
+	d, err := DecideFrontier(s.Bundle.Project, s.Bundle.ID, s, DecisionObservation{})
 	if err != nil {
 		return err
 	}

@@ -20,7 +20,7 @@ func settlementFixture(t *testing.T) (Root, ExecutionRequest) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -126,7 +126,7 @@ func TestSettlementUnknownObservationKeepsExactCallQuarantined(t *testing.T) {
 		t.Fatal(err)
 	}
 	var slot string
-	if err := r.store.db.QueryRow(`SELECT state FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != "quarantined" {
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_claims WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != "quarantined" {
 		t.Fatal("unknown execution was not quarantined", slot, err)
 	}
 	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
@@ -144,7 +144,7 @@ func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
 		t.Fatal("observation fault succeeded")
 	}
 	var runState, slotState string
-	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_runs r JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
+	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
 		t.Fatal("failed observation changed occupancy", runState, slotState, err)
 	}
 	if _, err := r.store.db.Exec(`DROP TRIGGER fail_observation`); err != nil {
@@ -190,7 +190,7 @@ func TestSettlementObservationSurvivesRestartBeforeAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	replayed, err := r.ObserveExecution(t.Context(), c)

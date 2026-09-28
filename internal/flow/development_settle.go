@@ -35,13 +35,13 @@ func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assi
 			return nil, err
 		}
 		if node.ReviewTriage != nil {
-			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c, r.store.runtime.policy.Capacity)
+			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c)
 			if err != nil {
 				return nil, err
 			}
 			return application, nil
 		}
-		_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, r.store.runtime.policy.Capacity)
+		_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -54,8 +54,8 @@ func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assi
 	})
 }
 
-func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, capacity int) (*DevelopmentExpansionApplication, error) {
-	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) (*DevelopmentExpansionApplication, error) {
+	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -198,14 +198,14 @@ func triageMaterial(g ExecutionGraph, id NodeID) *ReviewTriageMaterial {
 	return nil
 }
 
-func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int) (*GoalBundle, error) {
-	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
+func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication) (*GoalBundle, error) {
+	s, _, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return nil, err
 	}
 	_, managed := developmentBinding(lineageTask(s.Bundle, q.Task).Graph, q.Node)
 	if !managed {
-		return prepareTriageSettlement(ctx, tx, q, c, a, capacity, s.Bundle)
+		return prepareTriageSettlement(ctx, tx, q, c, a, s.Bundle)
 	}
 	// Ref acceptance belongs to the trusted intent reconciliation command, never
 	// an executor/model's generic success assertion.
@@ -224,7 +224,7 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	if err := validateDevelopmentReview(ctx, tx, s.Bundle, q, c); err != nil {
 		return nil, err
 	}
-	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -243,12 +243,12 @@ func prepareDevelopmentSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRe
 	return &next, err
 }
 
-func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, capacity int, snapshot GoalBundle) (*GoalBundle, error) {
+func prepareTriageSettlement(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand, a *DevelopmentExpansionApplication, snapshot GoalBundle) (*GoalBundle, error) {
 	apply, err := validateTriageSettlement(lineageTask(snapshot, q.Task).Graph, q.Node, c, a)
 	if err != nil || !apply {
 		return nil, err
 	}
-	b, graph, observed, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, graph, observed, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}

@@ -63,10 +63,7 @@ type DecisionSnapshot struct {
 	Nodes  map[NodeID]NodeSnapshot
 }
 type DecisionObservation struct {
-	Now              time.Duration
-	Capacity         int
-	ActiveSlots      int
-	QuarantinedSlots int
+	Now time.Duration
 }
 type DecisionReason struct {
 	Code       string

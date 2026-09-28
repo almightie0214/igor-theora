@@ -71,7 +71,7 @@ const pendingExecutionOperationsQuery = `SELECT o.run_id,o.operation_id,o.effect
  AND (o.state!='settled' OR (r.state='suspended'
  AND EXISTS(SELECT 1 FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision
  WHERE n.project=r.project AND n.graph_id=r.graph_id AND n.id=r.node_id AND n.state='parked')
- AND EXISTS(SELECT 1 FROM flow_slots s WHERE s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='quarantined')
+ AND EXISTS(SELECT 1 FROM flow_claims s WHERE s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='quarantined')
  AND ((o.operation_id='workspace'
  AND NOT EXISTS(SELECT 1 FROM flow_execution_operations x WHERE x.project=o.project AND x.run_id=o.run_id AND x.operation_id!='workspace')
  AND NOT EXISTS(SELECT 1 FROM flow_receipts c WHERE c.project=o.project AND c.command_id='workspace-recovered-'||o.run_id))

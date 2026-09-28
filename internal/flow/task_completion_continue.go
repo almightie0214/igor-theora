@@ -10,7 +10,7 @@ import (
 
 // A verified continuation retires only obsolete investigation control. The
 // source Node, accepted inputs, semantic round and workspace lineage stay intact.
-func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, resume ResumeReceipt, capacity int) (TaskCompletionRecoveryReceipt, error) {
+func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRecoveryCommand, q ExecutionRequest, b GoalBundle, g ExecutionGraph, resume ResumeReceipt) (TaskCompletionRecoveryReceipt, error) {
 	var out TaskCompletionRecoveryReceipt
 	if err := validateRestartNode(ctx, tx, q, g, q.Node); err != nil {
 		return out, err
@@ -29,7 +29,7 @@ func continueTaskCompletion(ctx context.Context, tx *sql.Tx, c TaskCompletionRec
 		return out, err
 	}
 	q.ExecutionGraph = out.Revision
-	return out, resumeProjection(ctx, tx, q, capacity)
+	return out, resumeProjection(ctx, tx, q)
 }
 
 // A pending source is eligible only when its exact owner-issued resume is still

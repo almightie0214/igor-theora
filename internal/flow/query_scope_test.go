@@ -22,7 +22,7 @@ func TestQueryRuntimeProjectIsolationAndCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	policy := RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}
+	policy := RuntimePolicy{LeaseDuration: time.Minute}
 	if err = r.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}

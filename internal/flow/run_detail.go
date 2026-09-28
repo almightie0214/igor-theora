@@ -110,7 +110,7 @@ func (r Root) QueryRunDetail(ctx context.Context, project ProjectKey, goal GoalI
 		var definition, result []byte
 		err := tx.QueryRowContext(ctx, `SELECT r.id,g.task_id,r.node_id,r.graph_id,r.graph_revision,r.ordinal,r.state,COALESCE(s.state,''),g.definition,r.result
  FROM flow_runs r JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- LEFT JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id
+ LEFT JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id
  WHERE r.project=? AND g.goal_id=? AND r.id=?`, project, goal, run).Scan(&out.Run.Run, &out.Run.Task, &out.Run.Node, &out.Run.Graph, &out.Run.Revision, &out.Run.Ordinal, &out.Run.State, &out.Run.SlotState, &definition, &result)
 		if err != nil {
 			return err
@@ -171,7 +171,7 @@ func queryOperationProtections(ctx context.Context, tx *sql.Tx, project ProjectK
 	rows, err := tx.QueryContext(ctx, `SELECT o.run_id,o.operation_id,o.effect_key,o.state,
 	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
  FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
- LEFT JOIN flow_slots s ON s.project=o.project AND s.run_id=o.run_id
+ LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND o.run_id=? AND o.state!='settled' ORDER BY o.operation_id`, project, run)
 	if err != nil {
 		return nil, err
@@ -185,7 +185,7 @@ func queryGoalOperationProtections(ctx context.Context, tx *sql.Tx, project Proj
 	 COALESCE(r.state='running' AND s.state='active' AND s.epoch=(SELECT max(epoch) FROM flow_epochs) AND s.epoch=r.epoch AND s.claim_token=r.claim_token,0)
  FROM flow_execution_operations o JOIN flow_runs r ON r.project=o.project AND r.id=o.run_id
  JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- LEFT JOIN flow_slots s ON s.project=o.project AND s.run_id=o.run_id
+ LEFT JOIN flow_claims s ON s.project=o.project AND s.run_id=o.run_id
  WHERE o.project=? AND g.goal_id=? AND o.state!='settled' ORDER BY o.run_id,o.operation_id`, project, goal)
 	if err != nil {
 		return nil, err

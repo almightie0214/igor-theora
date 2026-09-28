@@ -22,7 +22,7 @@ func TestDispatchLeaseRestartKeepsResumedExecutorLive(t *testing.T) {
 	if err := reopened.Initialize(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
-	batch, err := reopened.DispatchProjectReady(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "resume-wave"}, 1, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
+	batch, err := reopened.DispatchProjectReady(ctx, ProjectClaimCommand{Project: original.Project, CommandID: "resume-wave"}, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
 		if err := ctx.Err(); err != nil {
 			return SettleReceipt{}, err
 		}
@@ -44,7 +44,7 @@ func TestDispatchLeaseFailureCancelsAndDrainsExecutor(t *testing.T) {
 	if _, err := r.store.db.Exec(`CREATE TRIGGER reject_dispatch_lease BEFORE INSERT ON flow_receipts WHEN NEW.command_id LIKE 'dispatch-lease-%' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	batch, err := r.DispatchReady(context.Background(), DispatchCommand{Claim: ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "renew-failure"}, Concurrency: 1}, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
+	batch, err := r.DispatchReady(context.Background(), DispatchCommand{Claim: ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "renew-failure"}}, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			t.Error("executor received live context after failed handoff")
 		}
@@ -78,7 +78,7 @@ func TestDispatchLeaseSurvivesSlowAdmission(t *testing.T) {
 			return r.Claim(ctx, c)
 		}
 		started := time.Now()
-		batch, err := r.dispatchReady(context.Background(), DispatchCommand{Claim: ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "slow-wave"}, Concurrency: 2}, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
+		batch, err := r.dispatchReady(context.Background(), DispatchCommand{Claim: ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "slow-wave"}}, func(ctx context.Context, q ExecutionRequest) (SettleReceipt, error) {
 			if time.Since(started) < 2*time.Minute {
 				t.Error("executed before wave admission completed")
 			}

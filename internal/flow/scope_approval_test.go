@@ -98,7 +98,6 @@ func TestScopeApprovalStaleAndCapacity(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "capacity":
-				r.store.runtime.policy.Capacity = 1
 			}
 			receipt, err := r.ApproveExecutionScope(ctx, c)
 			if kind == "capacity" {

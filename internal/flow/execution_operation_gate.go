@@ -73,11 +73,11 @@ func validateRecoveredGateRepair(source ExecutionOperationSource, receipt [32]by
 // Recovered business evidence follows the same correction planner as a normally
 // delivered Gate result. Only the planner's source observation is projected as
 // running; the stopped Run and its original result remain immutable.
-func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment NodeID, capacity int) (*GoalBundle, *DevelopmentExpansionApplication, error) {
+func planRecoveredGateViolation(ctx context.Context, tx *sql.Tx, q ExecutionRequest, result SettleCommand, assignment NodeID) (*GoalBundle, *DevelopmentExpansionApplication, error) {
 	if result.Outcome != string(DevelopmentGateViolation) {
 		return nil, nil, nil
 	}
-	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return nil, nil, err
 	}

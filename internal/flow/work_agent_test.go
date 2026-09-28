@@ -117,7 +117,7 @@ func TestProjectWorkAgentStalePremisesRollback(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{Concurrency: 2}, ProjectCeiling: ExecutionLimits{Concurrency: 2}}
+				caller := ExecutionPolicyCaller{Project: project, Principal: "operator", Operator: true, AuthorityRevision: "test", CrewCeiling: ExecutionLimits{}, ProjectCeiling: ExecutionLimits{}}
 				if _, err = r.SetExecutionPaused(t.Context(), caller, SetExecutionPausedCommand{Project: project, CommandID: "pause", ExpectedScopeRevision: scope.Revision, Paused: true, Reason: "changed authority"}); err != nil {
 					t.Fatal(err)
 				}
@@ -244,7 +244,7 @@ func startDevelopmentReviewWork(t *testing.T) (Root, WorkRequirement) {
 	if _, err = r.Publish(t.Context(), PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(t.Context(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)

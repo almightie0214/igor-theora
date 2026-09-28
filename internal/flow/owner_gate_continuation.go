@@ -101,7 +101,7 @@ func readOwnerGateSource(ctx context.Context, tx *sql.Tx, project ProjectKey, ru
 	if err = json.Unmarshal(raw, &out.Result); err != nil {
 		return out, err
 	}
-	_, graph, _, err := loadDevelopmentSnapshot(ctx, tx, source.Request, 1)
+	_, graph, _, err := loadDevelopmentSnapshot(ctx, tx, source.Request)
 	if err != nil {
 		return out, err
 	}
@@ -150,7 +150,7 @@ func (r Root) ContinueOwnerGate(ctx context.Context, c ContinueOwnerGateCommand)
 		if err = validateOwnerGateContinuation(ctx, tx, source, c); err != nil {
 			return err
 		}
-		out, err = installOwnerGateContinuation(ctx, tx, source, c, r.store.runtime.policy.Capacity)
+		out, err = installOwnerGateContinuation(ctx, tx, source, c)
 		if err != nil {
 			return err
 		}
@@ -250,10 +250,10 @@ func ownerGateEffectsSettled(ctx context.Context, tx *sql.Tx, q ExecutionRequest
 	return nil
 }
 
-func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerGateSource, c ContinueOwnerGateCommand, capacity int) (OwnerGateContinuationReceipt, error) {
+func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerGateSource, c ContinueOwnerGateCommand) (OwnerGateContinuationReceipt, error) {
 	var out OwnerGateContinuationReceipt
 	q := source.Request
-	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	bundle, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return out, err
 	}
@@ -265,13 +265,13 @@ func installOwnerGateContinuation(ctx context.Context, tx *sql.Tx, source OwnerG
 	if err = releaseOwnerGateReservation(ctx, tx, q, graph); err != nil {
 		return out, err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='quarantined'`, q.Project, q.RunID, q.Epoch, q.ClaimToken); err != nil {
 		return out, err
 	}
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return out, err
 	}
-	if err = settleProjections(ctx, tx, q, capacity); err != nil {
+	if err = settleProjections(ctx, tx, q); err != nil {
 		return out, err
 	}
 	return OwnerGateContinuationReceipt{SourceRun: c.SourceRun, Revision: lineageTask(next, q.Task).Graph.Revision, Prepare: plan.AddNodes[0].ID}, nil

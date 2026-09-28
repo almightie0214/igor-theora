@@ -199,10 +199,10 @@ func observeExecutionOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand)
 		return err
 	}
 	if c.EffectState == "unknown" || unresolved != 0 {
-		_, err := tx.ExecContext(ctx, `UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		_, err := tx.ExecContext(ctx, `UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	_, err := tx.ExecContext(ctx, `DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
 	return err
 }
 

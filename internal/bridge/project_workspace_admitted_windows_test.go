@@ -19,7 +19,7 @@ import (
 func TestProjectWorkspaceAdmittedTakeoverAllowsIndependentWork(t *testing.T) {
 	f, other := ownerPermissionFixture(t)
 	drainAdmittedWorkspaceSession(f)
-	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "admitted-workspace-policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "admitted owner isolation regression"}, nil)
+	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "admitted-workspace-policy", Limits: flow.ExecutionLimits{}, Reason: "admitted owner isolation regression"}, nil)
 	approveOwnerPermissionTasks(t, f, false)
 	installAdmittedWorkspaceFaults(t, f)
 	dispatchAdmittedWorkspaceFault(t, f, "crash before workspace result")

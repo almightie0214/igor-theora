@@ -222,7 +222,7 @@ func executionQueryFixture(t *testing.T) (Root, GoalBundle, ExecutionQuery) {
 	if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b}); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Initialize(ctx, RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err = r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	approveClaimFixture(t, r, b.Project)
@@ -243,7 +243,7 @@ func assertExecutionProjectionSafe(t *testing.T, next ExecutionQuery, claimToken
 
 func assertExecutionReservation(t *testing.T, next ExecutionQuery) {
 	t.Helper()
-	if next.Runtime.Observation.ActiveSlots != 1 || next.Runs[0].SlotState != "active" {
+	if next.Runs[0].SlotState != "active" {
 		t.Fatal("lost reservation", next)
 	}
 }

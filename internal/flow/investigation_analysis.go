@@ -44,7 +44,7 @@ func (r Root) RequestInvestigation(ctx context.Context, c InvestigationRequest) 
 			if r.store.runtime.epoch == 0 {
 				return ErrRuntimeUnavailable
 			}
-			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: 1}, r.store.runtime.policy.Capacity)
+			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: 1})
 			if e != nil {
 				return e
 			}
@@ -89,10 +89,10 @@ func investigationPolicy(ctx context.Context, tx *sql.Tx, n InvestigationSource,
 	return nil
 }
 
-func registerInvestigation(ctx context.Context, tx *sql.Tx, material InvestigationMaterial, capacity int) (out InvestigationReceipt, err error) {
+func registerInvestigation(ctx context.Context, tx *sql.Tx, material InvestigationMaterial) (out InvestigationReceipt, err error) {
 	n := material.Source
 	q := ExecutionRequest{Project: n.Project, Goal: n.Goal, Task: n.Task, Node: n.Node, RunID: n.Run}
-	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return out, err
 	}
@@ -123,7 +123,7 @@ func registerInvestigation(ctx context.Context, tx *sql.Tx, material Investigati
 	if err = persistDevelopmentRevision(ctx, tx, q, next, plan); err != nil {
 		return out, err
 	}
-	if err = settleProjections(ctx, tx, q, capacity); err != nil {
+	if err = settleProjections(ctx, tx, q); err != nil {
 		return out, err
 	}
 	return InvestigationReceipt{Source: n.Run, Node: id, Generation: material.Generation, Revision: lineageTask(next, n.Task).Graph.Revision}, nil

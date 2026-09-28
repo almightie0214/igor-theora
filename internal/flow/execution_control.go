@@ -99,7 +99,7 @@ func (r Root) SetExecutionPaused(ctx context.Context, caller ExecutionPolicyCall
 	return out, nil
 }
 
-// Capacity occupancy and per-Node recovery are waits, not reasons to clear their
+// Per-Node recovery is a wait, not a reason to clear its
 // reservations/parks. Only current approval ceilings are checked here; cumulative
 // usage and unknown invocation effects remain with the existing budget owner.
 func validateExecutionResume(ctx context.Context, tx *sql.Tx, caller ExecutionPolicyCaller, scope ExecutionScopeReceipt) (uint64, error) {

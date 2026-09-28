@@ -67,12 +67,12 @@ CREATE TABLE flow_execution_observations (
  PRIMARY KEY(project,run_id), UNIQUE(project,result_id),
  FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id)
 );
-CREATE TABLE flow_slots (
- slot INTEGER PRIMARY KEY CHECK(slot>0), project TEXT NOT NULL, run_id TEXT NOT NULL,
+CREATE TABLE flow_claims (
+ project TEXT NOT NULL, run_id TEXT NOT NULL,
  epoch INTEGER NOT NULL, claim_token TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('active','quarantined')),
  lease_duration_ns INTEGER NOT NULL CHECK(lease_duration_ns>0), lease_observed_utc TEXT NOT NULL,
- UNIQUE(project,run_id),
+ PRIMARY KEY(project,run_id),
  FOREIGN KEY(project,run_id) REFERENCES flow_runs(project,id),
  FOREIGN KEY(epoch) REFERENCES flow_epochs(epoch)
 );

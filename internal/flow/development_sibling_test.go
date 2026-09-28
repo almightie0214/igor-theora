@@ -18,7 +18,7 @@ func siblingDevelopmentFixture(t *testing.T) (Root, []SettleCommand) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 2, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	integrationReadyBundle(t, r, b)
@@ -111,7 +111,7 @@ func assertSiblingActiveProjection(t *testing.T, r Root, c SettleCommand) {
 	var snapshot DecisionSnapshot
 	err := r.store.write(context.Background(), func(tx *sql.Tx) error {
 		var err error
-		snapshot, _, err = loadClaimSnapshot(context.Background(), tx, ClaimCommand{Project: c.Project, Goal: "goal-id"}, 2)
+		snapshot, _, err = loadClaimSnapshot(context.Background(), tx, ClaimCommand{Project: c.Project, Goal: "goal-id"})
 		return err
 	})
 	if err != nil {

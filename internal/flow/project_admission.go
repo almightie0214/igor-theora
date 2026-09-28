@@ -114,7 +114,7 @@ func prepareProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, resour
 		return empty, reason, err
 	}
 	scope, _, reason, err := scopeClaimAdmission(ctx, tx, c.Project)
-	if err != nil || reason != "" && reason != "capacity_wait" {
+	if err != nil || reason != "" {
 		return empty, reason, err
 	}
 	// A full Project may still transfer ownership of a slot it already holds.
@@ -137,9 +137,6 @@ func prepareFreshProjectClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, r
 	snapshot, err := loadScopePreviewSnapshot(ctx, tx, c.Project, ExecutionScopeSelection{}, &clock)
 	if err != nil {
 		return empty, "", err
-	}
-	if snapshot.Observation.ActiveSlots >= snapshot.Observation.Capacity {
-		return empty, "capacity_wait", nil
 	}
 	p := ExecutionScopePreview{Observation: snapshot.Observation, Control: snapshot.Control}
 	for _, ref := range scope.Members {
@@ -178,11 +175,10 @@ func projectAdmissionWait(p ExecutionScopePreview) string {
 	return "waiting_dependency"
 }
 
-// DispatchProjectReady bounds one Project-wide admission wave. Use a fresh
-// command after an individual completion; callers need not wait for sibling Runs
-// or an entire batch to finish before admitting newly ready descendants.
-func (r Root) DispatchProjectReady(ctx context.Context, c ProjectClaimCommand, concurrency int, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) (*DispatchBatch, error) {
-	command := DispatchCommand{Claim: ClaimCommand{Project: c.Project, CommandID: c.CommandID}, Concurrency: concurrency}
+// DispatchProjectReady drains one Project-wide ready frontier. Use a fresh
+// command after an accepted completion to admit newly ready descendants.
+func (r Root) DispatchProjectReady(ctx context.Context, c ProjectClaimCommand, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) (*DispatchBatch, error) {
+	command := DispatchCommand{Claim: ClaimCommand{Project: c.Project, CommandID: c.CommandID}}
 	expected := cloneExpectedWork(c.ExpectedWork)
 	return r.dispatchReady(ctx, command, execute, func(ctx context.Context, next ClaimCommand) (ClaimReceipt, error) {
 		nextCommand := c

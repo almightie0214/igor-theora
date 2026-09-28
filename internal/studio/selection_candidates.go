@@ -9,13 +9,12 @@ import (
 	"sort"
 )
 
-var ErrAccountUnavailable = errors.New("approved account unavailable: capacity_wait")
+var ErrAccountUnavailable = errors.New("approved account unavailable")
 
 type selectionCandidate struct {
-	account  AccountSnapshot
-	route    SelectionRoute
-	capacity SelectionCapacity
-	catalog  *CatalogRoute
+	account AccountSnapshot
+	route   SelectionRoute
+	catalog *CatalogRoute
 }
 
 func (s *Store) selectionCandidates(ctx context.Context, c SelectionCommand, route admittedRoute) ([]selectionCandidate, error) {
@@ -96,8 +95,7 @@ func (s *Store) selectionCandidate(ctx context.Context, c SelectionCommand, id A
 	if err = s.checkFailureAdmission(ctx, c, r, a.CredentialRevision); err != nil {
 		return out, err
 	}
-	capacity := SelectionCapacity{Available: true, Capacity: uint64(a.Spec.Concurrency)}
-	return selectionCandidate{a, r, capacity, catalog}, nil
+	return selectionCandidate{a, r, catalog}, nil
 }
 
 func (s *Store) prepareCandidateQuotas(ctx context.Context, c SelectionCommand, route admittedRoute, ids []AccountID) error {
@@ -129,12 +127,8 @@ func codexCandidateError(err error) error {
 	}
 	return selectionFailure(err, reason)
 }
-func candidateCapacityAvailable(a AccountSnapshot, capacity SelectionCapacity) bool {
-	return capacity.Capacity == uint64(a.Spec.Concurrency) && capacity.Available && capacity.Capacity > 0 && capacity.Used < capacity.Capacity
-}
-
 func accountEligible(a AccountSnapshot, route admittedRoute) bool {
-	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Concurrency == 0 || a.Spec.Provider != route.Provider {
+	if !a.Spec.Active || a.Spec.Auth != AuthReady || a.CredentialRevision == "" || a.Spec.Provider != route.Provider {
 		return false
 	}
 	return route.Protocol == CodexProtocol && a.PrincipalRef != ""
@@ -154,17 +148,6 @@ func chooseAccount(candidates []selectionCandidate, mode RotationMode, cursor ui
 		}
 	case RotationSequential:
 		return candidates[cursor%uint64(len(candidates))], "sequential", nil
-	case RotationHeadroom:
-		sort.SliceStable(candidates, func(i, j int) bool {
-			a, b := candidates[i], candidates[j]
-			// Flow capacities are uint32; cross products fit uint64 without rounding.
-			left, right := a.capacity.Used*b.capacity.Capacity, b.capacity.Used*a.capacity.Capacity
-			if left != right {
-				return left < right
-			}
-			return a.account.Spec.Priority > b.account.Spec.Priority
-		})
-		return candidates[0], "headroom", nil
 	default:
 		return selectionCandidate{}, "", ErrConflict
 	}

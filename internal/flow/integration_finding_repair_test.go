@@ -48,7 +48,7 @@ func TestIntegrationFindingRepairReleasesAndRequeues(t *testing.T) {
 			if err != nil || replay.Expansion == nil || replay.Expansion.Triage == "" {
 				t.Fatal(replay, err)
 			}
-			if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 			finishFindingFix(t, r, *first.Expansion)

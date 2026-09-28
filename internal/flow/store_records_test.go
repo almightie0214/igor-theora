@@ -17,7 +17,7 @@ INSERT INTO flow_nodes(project,graph_id,graph_revision,id,node_key,task_id,state
 INSERT INTO flow_epochs(epoch,started_utc) VALUES(1,'2026-01-01T00:00:00Z');
 INSERT INTO flow_runs(project,id,graph_id,graph_revision,node_id,task_graph_id,task_graph_revision,ordinal,epoch,claim_token,state,fixed_inputs,fixed_policy,replay_class)
  VALUES('p','r','eg',1,'n','tg',1,1,1,'token','running',x'01',x'02','side_effect_free');
-INSERT INTO flow_slots VALUES(1,'p','r',1,'token','active',30000000000,'2026-01-01T00:00:00Z');
+INSERT INTO flow_claims VALUES('p','r',1,'token','active',30000000000,'2026-01-01T00:00:00Z');
 INSERT INTO flow_artifacts VALUES('p','a','text',zeroblob(32),x'0102','r','out');
 INSERT INTO flow_events(project,entity_id,command_id,run_id,evidence) VALUES('p','n','c','r',x'01');
 INSERT INTO flow_receipts VALUES('p','c',zeroblob(32),x'01');
@@ -47,7 +47,7 @@ func TestStoreRecordsSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	for _, table := range []string{"flow_goals", "flow_tasks", "flow_nodes", "flow_runs", "flow_epochs", "flow_slots", "flow_artifacts", "flow_events", "flow_receipts"} {
+	for _, table := range []string{"flow_goals", "flow_tasks", "flow_nodes", "flow_runs", "flow_epochs", "flow_claims", "flow_artifacts", "flow_events", "flow_receipts"} {
 		var count int
 		if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("%s: %d %v", table, count, err)

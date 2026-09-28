@@ -64,13 +64,13 @@ func TestSelectionReplayAndCurrentPolicy(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, replay) || result.OperationID == "" {
 		t.Fatalf("recovery: %+v %v", replay, err)
 	}
-	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "update", Provider: "openai", ExpectedRevision: 1, Mode: RotationHeadroom}); err != nil {
+	if _, err = s.PublishRotation(ctx, PolicyCaller{"admin", true}, RotationCommand{Command: "update", Provider: "openai", ExpectedRevision: 1, Mode: RotationSequential}); err != nil {
 		t.Fatal(err)
 	}
 	c.Invocation = "invocation-2"
 	c.Dispatch = "dispatch-2"
 	next, _, err := s.SelectCall(ctx, c)
-	if err != nil || next.Cursor != 1 || next.Policy.Revision != 2 || next.Policy.Mode != RotationHeadroom {
+	if err != nil || next.Cursor != 1 || next.Policy.Revision != 2 || next.Policy.Mode != RotationSequential {
 		t.Fatalf("next: %+v %v", next, err)
 	}
 	c.Dispatch = "changed"
@@ -92,14 +92,14 @@ func assertSelectionOperationStorage(t *testing.T, s *Store, selection string) {
 
 func TestSelectionPolicies(t *testing.T) {
 	candidates := []selectionCandidate{
-		{account: AccountSnapshot{ID: "b", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{Available: true, Used: 1, Capacity: 2}},
-		{account: AccountSnapshot{ID: "a", Spec: AccountSpec{Priority: 1}}, capacity: SelectionCapacity{Available: true, Used: 2, Capacity: 4}},
+		{account: AccountSnapshot{ID: "b", Spec: AccountSpec{Priority: 1}}},
+		{account: AccountSnapshot{ID: "a", Spec: AccountSpec{Priority: 1}}},
 	}
 	for _, test := range []struct {
 		mode     RotationMode
 		previous AccountID
 		want     AccountID
-	}{{RotationContinuity, "b", "b"}, {RotationHeadroom, "", "a"}, {RotationSequential, "", "a"}} {
+	}{{RotationContinuity, "b", "b"}, {RotationSequential, "", "a"}} {
 		t.Run(fmt.Sprint(test.mode), func(t *testing.T) {
 			got, _, err := chooseAccount(candidates, test.mode, 0, test.previous)
 			if err != nil || got.account.ID != test.want {
@@ -107,17 +107,12 @@ func TestSelectionPolicies(t *testing.T) {
 			}
 		})
 	}
-	candidates[0].capacity.Used = 0
-	got, _, err := chooseAccount(candidates, RotationHeadroom, 0, "")
-	if err != nil || got.capacity.Used != 0 {
-		t.Fatal("headroom", err)
-	}
 }
 
 func seedSelectionAccount(t *testing.T, s *Store, id AccountID) string {
 	t.Helper()
 	ctx := context.Background()
-	a := AccountSnapshot{ID: id, Revision: 1, AuthGeneration: 1, ConfigurationRevision: 1, Spec: AccountSpec{Provider: "openai", Name: string(id), QuotaGroup: "group", Active: true, Auth: AuthRequired, Concurrency: 2}}
+	a := AccountSnapshot{ID: id, Revision: 1, AuthGeneration: 1, ConfigurationRevision: 1, Spec: AccountSpec{Provider: "openai", Name: string(id), QuotaGroup: "group", Active: true, Auth: AuthRequired}}
 	raw, _ := json.Marshal(a)
 	if _, err := s.db.Exec(`INSERT INTO studio_accounts VALUES(?,?,?,?,?)`, id, 1, string(id), raw, raw); err != nil {
 		t.Fatal(err)

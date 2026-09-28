@@ -44,7 +44,7 @@ func TestFlowCrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Initialize(context.Background(), flow.RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), flow.RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	runCrashStage(t, r, probe, parts[0])

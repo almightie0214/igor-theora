@@ -50,9 +50,9 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 }
 
 func persistFailureOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand, q ExecutionRequest, quarantine bool) error {
-	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+	sqlText := "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	if quarantine {
-		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
+		sqlText = "UPDATE flow_claims SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	} else if err := restoreDevelopmentHandoff(ctx, tx, q); err != nil {
 		return err
 	}

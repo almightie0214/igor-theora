@@ -49,7 +49,7 @@ func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q Executio
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?", c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	result, err := tx.ExecContext(ctx, "DELETE FROM flow_claims WHERE project=? AND run_id=? AND epoch=? AND claim_token=?", c.Project, c.RunID, c.Epoch, c.ClaimToken)
 	if err != nil {
 		return err
 	}
@@ -72,8 +72,8 @@ func executionObserved(ctx context.Context, tx *sql.Tx, project ProjectKey, run 
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_observations WHERE project=? AND run_id=?)`, project, run).Scan(&observed)
 	return observed != 0, err
 }
-func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capacity int) error {
-	s, o, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
+func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
+	s, o, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal})
 	if err != nil {
 		return err
 	}

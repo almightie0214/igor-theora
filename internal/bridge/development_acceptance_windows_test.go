@@ -135,7 +135,7 @@ func reopenDevelopmentFlow(t *testing.T, rt *bridgeRuntime) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = reopened.Initialize(t.Context(), flow.RuntimePolicy{Capacity: 2, LeaseDuration: flowClaimLeaseDuration}); err != nil {
+	if err = reopened.Initialize(t.Context(), flow.RuntimePolicy{LeaseDuration: flowClaimLeaseDuration}); err != nil {
 		t.Fatal(err)
 	}
 	rt.root.flow = reopened

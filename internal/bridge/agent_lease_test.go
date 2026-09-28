@@ -25,7 +25,7 @@ func TestAgentClaimLeaseRenewsBeyondOriginalDeadline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := root.Initialize(ctx, flow.RuntimePolicy{Capacity: 1, LeaseDuration: flowClaimLeaseDuration}); err != nil {
+		if err := root.Initialize(ctx, flow.RuntimePolicy{LeaseDuration: flowClaimLeaseDuration}); err != nil {
 			t.Fatal(err)
 		}
 		defer root.Shutdown()

@@ -27,7 +27,7 @@ func taskDecisionFixture() DecisionSnapshot {
 }
 func TestDecisionTaskDependenciesAndOrder(t *testing.T) {
 	s := taskDecisionFixture()
-	o := DecisionObservation{Capacity: 2}
+	o := DecisionObservation{}
 	d := decideTest(t, s, o)
 	if !reflect.DeepEqual(readyIDs(d), []NodeID{"independent", "a"}) || d.Tasks["b"] != TaskPending {
 		t.Fatal(d)
@@ -58,14 +58,14 @@ func TestDecisionTaskParkPropagation(t *testing.T) {
 	s := taskDecisionFixture()
 	s.Nodes["a"] = NodeSnapshot{State: NodeParked}
 	s.Nodes["independent"] = succeeded()
-	d := decideTest(t, s, DecisionObservation{Capacity: 1})
+	d := decideTest(t, s, DecisionObservation{})
 	if d.Goal != GoalParked || d.Tasks["b"] != TaskPending {
 		t.Fatal(d)
 	}
 	// A dependency failure must not overwrite already started work.
 	s.Nodes["a"] = NodeSnapshot{State: NodeFailed}
 	s.Nodes["b"] = NodeSnapshot{State: NodeRunning, ActiveRun: "run"}
-	d = decideTest(t, s, DecisionObservation{Capacity: 1, ActiveSlots: 1})
+	d = decideTest(t, s, DecisionObservation{})
 	if d.Nodes["b"].State != NodeRunning || d.Tasks["b"] != TaskActive {
 		t.Fatal(d)
 	}

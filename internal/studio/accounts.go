@@ -19,7 +19,6 @@ const (
 
 // AccountSpec is global, never project-scoped. QuotaGroup is the canonical
 // provider evidence-backed resource key; key aliases must use the same group.
-// Concurrency is an operational cap, not a claim about remote RPM/TPM or spend.
 type AccountSpec struct {
 	Provider     string
 	Name         string
@@ -29,7 +28,6 @@ type AccountSpec struct {
 	Models       []string
 	Capabilities []Capability
 	Priority     int
-	Concurrency  uint32
 }
 type AccountSnapshot struct {
 	ID                    AccountID

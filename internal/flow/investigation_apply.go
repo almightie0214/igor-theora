@@ -70,7 +70,7 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 		if json.Unmarshal(item.Proposal.Payload, &p) != nil {
 			return ErrInvestigation
 		}
-		out, e = applyInvestigationPlan(ctx, tx, c, item, p.Action, p.Investigation, r.store.runtime.policy.Capacity)
+		out, e = applyInvestigationPlan(ctx, tx, c, item, p.Action, p.Investigation)
 		if e != nil {
 			return e
 		}
@@ -85,7 +85,7 @@ func (r Root) ApplyInvestigation(ctx context.Context, c InvestigationCommand) (o
 	return
 }
 
-func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan, capacity int) (InvestigationDecision, error) {
+func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan) (InvestigationDecision, error) {
 	out := InvestigationDecision{Action: action, Reason: p.Guidance, Artifact: c.Artifact, Observation: item.Observation}
 	if !supportedInvestigationAction(action) {
 		return out, ErrInvestigation
@@ -93,13 +93,13 @@ func applyInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationComm
 	var err error
 	switch {
 	case p.Conflict != nil:
-		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p, capacity)
+		err = applyInvestigationConflictPlan(ctx, tx, c, item, action, p)
 	case c.Conflict != nil:
 		return out, ErrInvestigation
 	case action != "continue_work":
 		err = validateNonContinuingInvestigationPlan(p)
 	default:
-		err = applyContinuingInvestigationPlan(ctx, tx, c, item, p, capacity)
+		err = applyContinuingInvestigationPlan(ctx, tx, c, item, p)
 	}
 	if err == nil && action == "continue_work" {
 		out.Resumed = true
@@ -116,13 +116,13 @@ func supportedInvestigationAction(action string) bool {
 	}
 }
 
-func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan, capacity int) error {
+func applyInvestigationConflictPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, action string, p InvestigationPlan) error {
 	if p.Conflict != nil {
 		if action != "continue_work" || p.Prerequisite != nil || c.Conflict == nil {
 			return ErrInvestigation
 		}
 	}
-	return applyInvestigationConflict(ctx, tx, c, item, p, capacity)
+	return applyInvestigationConflict(ctx, tx, c, item, p)
 }
 
 func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
@@ -132,7 +132,7 @@ func validateNonContinuingInvestigationPlan(p InvestigationPlan) error {
 	return nil
 }
 
-func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
 	prerequisite, err := hasPrerequisiteSource(ctx, tx, c.Project, c.Source)
 	if err != nil {
 		return err
@@ -141,12 +141,12 @@ func applyContinuingInvestigationPlan(ctx context.Context, tx *sql.Tx, c Investi
 		if p.Prerequisite == nil {
 			return ErrPrerequisite
 		}
-		return applyInvestigationPrerequisite(ctx, tx, c, item, p, capacity)
+		return applyInvestigationPrerequisite(ctx, tx, c, item, p)
 	}
 	if p.Prerequisite != nil {
 		return ErrPrerequisite
 	}
-	return applyInvestigationContinuation(ctx, tx, c, item, p, capacity)
+	return applyInvestigationContinuation(ctx, tx, c, item, p)
 }
 
 func hasPrerequisiteSource(ctx context.Context, tx *sql.Tx, project ProjectKey, source string) (bool, error) {
@@ -157,7 +157,7 @@ func hasPrerequisiteSource(ctx context.Context, tx *sql.Tx, project ProjectKey, 
 	return count == 1, nil
 }
 
-func applyInvestigationPrerequisite(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+func applyInvestigationPrerequisite(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
 	if p.Source != c.Source || p.ResultDigest != item.Source.ResultDigest || blank(p.Guidance) || p.Prerequisite == nil {
 		return ErrInvestigation
 	}
@@ -178,24 +178,24 @@ func applyInvestigationPrerequisite(ctx context.Context, tx *sql.Tx, c Investiga
 		Reason: d.Reason, Work: d.Work, Result: d.Result,
 		Role: d.Role, Input: d.Input, Output: d.Output,
 	}
-	receipt, err := applyPrerequisiteGraph(ctx, tx, c.CommandID, design, domain, capacity)
+	receipt, err := applyPrerequisiteGraph(ctx, tx, c.CommandID, design, domain)
 	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE flow_prerequisites SET applied=? WHERE project=? AND source=?`, canonicalJSON(receipt), c.Project, c.Source); err != nil {
 		return err
 	}
-	return activatePrerequisiteNodes(ctx, tx, domain.Source, receipt, capacity)
+	return activatePrerequisiteNodes(ctx, tx, domain.Source, receipt)
 }
 
-func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan, capacity int) error {
+func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c InvestigationCommand, item InvestigationQuery, p InvestigationPlan) error {
 	n := item.Source
 	q, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.Source})
 	if err != nil {
 		return err
 	}
 	q.Task = n.Task
-	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func applyInvestigationContinuation(ctx context.Context, tx *sql.Tx, c Investiga
 		return err
 	}
 	q.ExecutionGraph = lineageTask(next, n.Task).Graph.Revision
-	if err = resumeProjection(ctx, tx, q, capacity); err != nil {
+	if err = resumeProjection(ctx, tx, q); err != nil {
 		return err
 	}
 	resume := ResumeReceipt{Resumed: true, RunID: c.Source}

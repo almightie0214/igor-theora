@@ -27,7 +27,7 @@ func TestProjectDevelopmentStartsWithMissingRoots(t *testing.T) {
 	runtimeConfig.ExecutionCapacity = 1
 	api := LocalAPIConfig{
 		Project: "fresh-root-project", Principal: "operator", AuthorityRevision: "fresh-roots", Mutations: true, Administrator: true,
-		CrewCeiling: flow.ExecutionLimits{Concurrency: 1}, ProjectCeiling: flow.ExecutionLimits{Concurrency: 1},
+		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: repository, WorktreeRoot: worktrees, ScratchRoot: scratch, IntegrationGitTarget: candidate.IntegrationGitTarget, GoExecutable: goPath},
 	}
 	for attempt := 0; attempt < 2; attempt++ {

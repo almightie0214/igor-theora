@@ -35,7 +35,7 @@ func testProjectCommitRefusalAllowsIndependentWork(t *testing.T, changeHead bool
 	// No owner receipt or successful lifecycle row is seeded or removed.
 	developmentGit(t, repository, "config", "commit.cleanup", "theora-r1-invalid")
 	f.api(t, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: "commit-mismatch-policy",
-		Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "commit mismatch regression"}, nil)
+		Limits: flow.ExecutionLimits{}, Reason: "commit mismatch regression"}, nil)
 	approveOwnerPermissionTasks(t, f, false)
 	source, w, submission := waitProjectCommitMismatchFault(t, f)
 	if developmentGit(t, w.Path, "rev-parse", "HEAD") != submission.SourceHead {

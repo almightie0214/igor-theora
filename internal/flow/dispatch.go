@@ -9,13 +9,12 @@ import (
 	"sync"
 )
 
-// DispatchCommand bounds one ready-frontier admission wave, not provider calls.
-// A new wave needs a new Claim.CommandID, including after capacity/resource wait.
+// DispatchCommand drains the currently ready, nonconflicting frontier.
+// A new pass needs a new Claim.CommandID after a resource wait.
 // The executor must renew its claim and settle trusted effect/result evidence.
 // Flow never infers effect termination from a returned error or cancellation.
 type DispatchCommand struct {
-	Claim       ClaimCommand
-	Concurrency int
+	Claim ClaimCommand
 }
 
 type DispatchResult struct {
@@ -101,7 +100,7 @@ func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispa
 	err = tx.QueryRowContext(ctx, `SELECT g.goal_id,g.task_id,EXISTS(SELECT 1 FROM flow_execution_stopped_dispatches d
   WHERE d.project=r.project AND d.run_id=r.id AND d.epoch=r.epoch AND d.claim_token=r.claim_token) FROM flow_runs r
  JOIN flow_graphs g ON g.project=r.project AND g.id=r.graph_id AND g.revision=r.graph_revision
- JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
+ JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active'
  WHERE r.project=? AND r.id=? AND r.state='running' AND r.epoch=? AND r.claim_token=?`, dispatch.Project, dispatch.RunID, dispatch.Epoch, dispatch.ClaimToken).Scan(&goal, &task, &stopped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStaleRun
@@ -142,9 +141,9 @@ func (b *DispatchBatch) Cancel() {
 // batch returned together with an admission error before closing executor stores.
 func (b *DispatchBatch) Wait() { b.active.Wait() }
 
-// DispatchReady serially claims in Flow's deterministic order, then starts the
-// admitted non-conflicting set concurrently outside transactions. It does not
-// refill slots or schedule retries. Replayed receipts never authorize dispatch.
+// DispatchReady serially claims in Flow's deterministic order until no currently
+// admissible work remains, then starts the set concurrently outside transactions.
+// Replayed receipts never authorize dispatch.
 // Executor errors stay in that Run's result and do not cancel its siblings.
 func (r Root) DispatchReady(ctx context.Context, c DispatchCommand, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) (*DispatchBatch, error) {
 	return r.dispatchReady(ctx, c, execute, r.Claim)
@@ -152,8 +151,8 @@ func (r Root) DispatchReady(ctx context.Context, c DispatchCommand, execute func
 
 func (r Root) dispatchReady(ctx context.Context, c DispatchCommand, execute func(context.Context, ExecutionRequest) (SettleReceipt, error), claimNext func(context.Context, ClaimCommand) (ClaimReceipt, error)) (*DispatchBatch, error) {
 	batch := &DispatchBatch{}
-	if c.Concurrency <= 0 || execute == nil {
-		return batch, invalid(InvalidPolicy, "dispatch", "positive concurrency and executor required")
+	if execute == nil {
+		return batch, invalid(InvalidPolicy, "dispatch", "executor required")
 	}
 	if err := validateCommandIdentity(c.Claim.Project, c.Claim.CommandID); err != nil {
 		return batch, err
@@ -167,7 +166,7 @@ func (r Root) dispatchReady(ctx context.Context, c DispatchCommand, execute func
 		}
 	}()
 	identity := sha256.Sum256([]byte(c.Claim.CommandID))
-	for i := 0; i < c.Concurrency; i++ {
+	for i := 0; ; i++ {
 		if err := ctx.Err(); err != nil {
 			return batch, err
 		}

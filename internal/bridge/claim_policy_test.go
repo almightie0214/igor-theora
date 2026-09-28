@@ -27,11 +27,10 @@ func TestClaimPolicyPreservesStricterBudgetAndLineage(t *testing.T) {
 
 func TestClaimPolicyAccountingIgnoresNonBudgetEdits(t *testing.T) {
 	value := uint64(7)
-	policy := flow.ExecutionPolicyReceipt{Project: "project", Revision: 1, Principal: "first", Reason: "initial", Digest: [32]byte{1}, Limits: flow.ExecutionLimits{Concurrency: 1, Budget: flow.ExecutionBudget{InputTokens: &value, OutputTokens: &value, ReasoningTokens: &value, CostMicros: &value}}}
+	policy := flow.ExecutionPolicyReceipt{Project: "project", Revision: 1, Principal: "first", Reason: "initial", Digest: [32]byte{1}, Limits: flow.ExecutionLimits{Budget: flow.ExecutionBudget{InputTokens: &value, OutputTokens: &value, ReasoningTokens: &value, CostMicros: &value}}}
 	adapter := studio.BudgetSnapshot{Source: "adapter"}
 	before := claimBudget(policy, adapter)
-	policy.Revision, policy.Digest, policy.Principal, policy.Reason = 2, [32]byte{2}, "second", "concurrency change"
-	policy.Limits.Concurrency = 3
+	policy.Revision, policy.Digest, policy.Principal, policy.Reason = 2, [32]byte{2}, "second", "metadata change"
 	if after := claimBudget(policy, adapter); !reflect.DeepEqual(before, after) {
 		t.Fatal("non-budget edit changed accounting provenance", before, after)
 	}
@@ -50,7 +49,7 @@ func TestClaimPolicyCapsStudioBudget(t *testing.T) {
 	}
 	defer rt.Close()
 	harnessPublish(t, rt.root.flow)
-	limits := flow.ExecutionLimits{Concurrency: 2}
+	limits := flow.ExecutionLimits{}
 	ceiling := limits
 	tokens := uint64(7)
 	limits.Budget.InputTokens = &tokens

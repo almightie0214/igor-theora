@@ -34,7 +34,7 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 			if err != nil || receipt.Readiness == nil || receipt.Readiness.Inputs["review"].ProducerRun != c.RunID {
 				t.Fatal("lost response did not retain readiness", receipt, err)
 			}
-			if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+			if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 				t.Fatal(err)
 			}
 			q := readinessRetryClaim(t, r, "reopened-publish", receipt.Readiness.Command.Node)

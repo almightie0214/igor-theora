@@ -58,7 +58,7 @@ func TestIntegrationReadinessRequiresTrustedEvidence(t *testing.T) {
 func TestIntegrationReadinessDoesNotBypassPause(t *testing.T) {
 	r, c := integrationReviewFixture(t)
 	ctx := context.Background()
-	limits := ExecutionLimits{Concurrency: 1024}
+	limits := ExecutionLimits{}
 	caller := ExecutionPolicyCaller{Project: c.Project, Principal: "fixture", Operator: true, AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}
 	pause := SetExecutionPausedCommand{Project: c.Project, CommandID: "pause", ExpectedScopeRevision: 1, Paused: true, Reason: "operator pause"}
 	if _, err := r.SetExecutionPaused(ctx, caller, pause); err != nil {
@@ -138,7 +138,7 @@ func TestIntegrationReadinessReprepareRoundRequiresFreshEvidence(t *testing.T) {
 		t.Fatal(receipt, err)
 	}
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := r.Claim(ctx, ClaimCommand{Project: "p", Goal: "goal-id", CommandID: "round2-publish"})

@@ -101,7 +101,7 @@ func readClaimInputs(ctx context.Context, tx *sql.Tx, q ExecutionRequest, out Cl
 func authenticateMaterialClaim(ctx context.Context, tx *sql.Tx, q ExecutionRequest) error {
 	var state, token string
 	var epoch int64
-	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token FROM flow_runs r JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active' WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token)
+	err := tx.QueryRowContext(ctx, `SELECT r.state,r.epoch,r.claim_token FROM flow_runs r JOIN flow_claims s ON s.project=r.project AND s.run_id=r.id AND s.epoch=r.epoch AND s.claim_token=r.claim_token AND s.state='active' WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&state, &epoch, &token)
 	if err != nil {
 		return errors.Join(ErrStaleRun, err)
 	}

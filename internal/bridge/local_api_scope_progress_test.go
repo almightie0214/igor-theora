@@ -17,7 +17,7 @@ func TestLocalAPIScopeProgressRetainsGoalLifecycleOnReconnect(t *testing.T) {
 	b.Tasks[0].Graph.Edges = nil
 	b.Tasks[0].Graph.CompletionNodes = []flow.NodeID{"produce"}
 	localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", flow.PublishCommand{Project: b.Project, CommandID: "publish", Bundle: b})
-	localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "policy", Limits: flow.ExecutionLimits{Concurrency: 1}, Reason: "operator approval"})
+	localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: b.Project, CommandID: "policy", Limits: flow.ExecutionLimits{}, Reason: "operator approval"})
 	localStartTarget(t, api, token, flow.ExecutionTarget{Kind: flow.TargetTask, Project: b.Project, Goal: b.ID, Task: "A"}, "only-a", flow.StartExact)
 	claim, err := rt.root.flow.ClaimProject(ctx, flow.ProjectClaimCommand{Project: b.Project, CommandID: "claim-a"})
 	if err != nil || claim.Request == nil || claim.Request.Task != "A" {

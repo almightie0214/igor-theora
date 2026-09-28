@@ -53,7 +53,7 @@ func readyIDs(d FrontierDecision) []NodeID {
 func TestDecisionDiamondAND(t *testing.T) {
 	s := decisionFixture("root", "left", "right", "join")
 	setDecisionEdges(&s, []Edge{{From: "root", To: "left", Kind: RequiresSuccess}, {From: "root", To: "right", Kind: RequiresSuccess}, {From: "left", To: "join", Kind: RequiresSuccess}, {From: "right", To: "join", Kind: RequiresSuccess}}, "join")
-	o := DecisionObservation{Capacity: 2}
+	o := DecisionObservation{}
 	s.Nodes["root"] = succeeded()
 	if got := readyIDs(decideTest(t, s, o)); !reflect.DeepEqual(got, []NodeID{"left", "right"}) {
 		t.Fatal(got)
@@ -76,7 +76,7 @@ func TestDecisionOutcomeAndNoORMerge(t *testing.T) {
 	edges := []Edge{{From: "root", To: "left", Kind: OnOutcome, Outcome: "left"}, {From: "root", To: "right", Kind: OnOutcome, Outcome: "right"}}
 	setDecisionEdges(&s, edges, "left", "right")
 	s.Nodes["root"] = succeeded()
-	o := DecisionObservation{Capacity: 1}
+	o := DecisionObservation{}
 	d := decideTest(t, s, o)
 	if d.Nodes["right"].State != NodeSkipped || d.Nodes["right"].Reasons[0].Code != "branch_not_selected" {
 		t.Fatal(d)
@@ -105,7 +105,7 @@ func TestDecisionImpossibleOverridesWaiting(t *testing.T) {
 	setDecisionEdges(&s, []Edge{{From: "c", To: "join", Kind: RequiresSuccess}, {From: "b", To: "join", Kind: RequiresSuccess}, {From: "a", To: "join", Kind: RequiresSuccess}, {From: "join", To: "end", Kind: RequiresSuccess}}, "end")
 	s.Nodes["a"] = NodeSnapshot{State: NodeFailed}
 	s.Nodes["c"] = NodeSnapshot{State: NodeSkipped}
-	d := decideTest(t, s, DecisionObservation{Capacity: 1})
+	d := decideTest(t, s, DecisionObservation{})
 	if d.Nodes["join"].State != NodeSkipped || d.Nodes["end"].State != NodeSkipped {
 		t.Fatal(d)
 	}
@@ -122,17 +122,17 @@ func TestDecisionCleanupCannotLaunderFailure(t *testing.T) {
 		s := decisionFixture("a", "cleanup")
 		setDecisionEdges(&s, []Edge{{From: "a", To: "cleanup", Kind: kind}}, "cleanup")
 		s.Nodes["a"] = NodeSnapshot{State: NodeFailed}
-		d := decideTest(t, s, DecisionObservation{Capacity: 1})
+		d := decideTest(t, s, DecisionObservation{})
 		if !d.Nodes["cleanup"].Ready || len(d.Nodes["cleanup"].Inputs) != 0 {
 			t.Fatal(d)
 		}
 		s.Nodes["cleanup"] = succeeded()
-		if d = decideTest(t, s, DecisionObservation{Capacity: 1}); d.Goal != GoalFailed {
+		if d = decideTest(t, s, DecisionObservation{}); d.Goal != GoalFailed {
 			t.Fatal(d)
 		}
 	}
 }
-func TestDecisionParkRetryCapacity(t *testing.T) {
+func TestDecisionParkRetryAndActiveRun(t *testing.T) {
 	tests := []struct {
 		name   string
 		n      NodeSnapshot
@@ -140,10 +140,9 @@ func TestDecisionParkRetryCapacity(t *testing.T) {
 		goal   GoalState
 		reason string
 	}{
-		{"park", NodeSnapshot{State: NodeParked}, DecisionObservation{Capacity: 1}, GoalParked, "parked"},
-		{"retry", NodeSnapshot{State: NodePending, RetryNotBefore: time.Second}, DecisionObservation{Capacity: 1}, GoalActive, "retry_wait"},
-		{"capacity", NodeSnapshot{State: NodePending}, DecisionObservation{Capacity: 1, ActiveSlots: 1}, GoalActive, "capacity_wait"},
-		{"active run", NodeSnapshot{State: NodePending, ActiveRun: "run"}, DecisionObservation{Capacity: 1}, GoalActive, "active_run"},
+		{"park", NodeSnapshot{State: NodeParked}, DecisionObservation{}, GoalParked, "parked"},
+		{"retry", NodeSnapshot{State: NodePending, RetryNotBefore: time.Second}, DecisionObservation{}, GoalActive, "retry_wait"},
+		{"active run", NodeSnapshot{State: NodePending, ActiveRun: "run"}, DecisionObservation{}, GoalActive, "active_run"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,19 +156,19 @@ func TestDecisionParkRetryCapacity(t *testing.T) {
 	}
 	quarantined := decisionFixture("a")
 	quarantined.Nodes["a"] = NodeSnapshot{State: NodePending}
-	if d := decideTest(t, quarantined, DecisionObservation{Capacity: 1, QuarantinedSlots: 1}); d.Goal != GoalActive || !d.Nodes["a"].Ready {
+	if d := decideTest(t, quarantined, DecisionObservation{}); d.Goal != GoalActive || !d.Nodes["a"].Ready {
 		t.Fatal("quarantined resource consumed executor capacity", d)
 	}
 	s := decisionFixture("a", "b")
 	setDecisionEdges(&s, []Edge{{From: "a", To: "b", Kind: RequiresSuccess}}, "b")
 	s.Nodes["a"] = NodeSnapshot{State: NodeParked}
 	s.Nodes["b"] = NodeSnapshot{State: NodePending, RetryNotBefore: time.Second}
-	if d := decideTest(t, s, DecisionObservation{Capacity: 1}); d.Goal != GoalParked {
+	if d := decideTest(t, s, DecisionObservation{}); d.Goal != GoalParked {
 		t.Fatal(d)
 	}
 	s = decisionFixture("a")
 	s.Nodes["a"] = NodeSnapshot{State: NodePending, RetryNotBefore: time.Second}
-	if d := decideTest(t, s, DecisionObservation{Capacity: 1, Now: time.Second}); !d.Nodes["a"].Ready {
+	if d := decideTest(t, s, DecisionObservation{Now: time.Second}); !d.Nodes["a"].Ready {
 		t.Fatal(d)
 	}
 }
@@ -183,17 +182,17 @@ func TestDecisionScopeAndIntegrity(t *testing.T) {
 	} {
 		s = decisionFixture("a")
 		change(&s)
-		_, err := DecideFrontier(s.Bundle.Project, s.Bundle.ID, s, DecisionObservation{Capacity: 1})
+		_, err := DecideFrontier(s.Bundle.Project, s.Bundle.ID, s, DecisionObservation{})
 		var integrity *IntegrityError
 		if !errors.As(err, &integrity) {
 			t.Fatalf("want integrity, got %v", err)
 		}
 	}
 	s = decisionFixture("a")
-	if _, err := DecideFrontier("other", s.Bundle.ID, s, DecisionObservation{Capacity: 1}); err == nil {
+	if _, err := DecideFrontier("other", s.Bundle.ID, s, DecisionObservation{}); err == nil {
 		t.Fatal("scope")
 	}
-	if _, err := DecideFrontier(s.Bundle.Project, "other", s, DecisionObservation{Capacity: 1}); err == nil {
+	if _, err := DecideFrontier(s.Bundle.Project, "other", s, DecisionObservation{}); err == nil {
 		t.Fatal("goal")
 	}
 }

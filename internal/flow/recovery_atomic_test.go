@@ -63,7 +63,7 @@ func TestRecoveryRollbackAndExhaustion(t *testing.T) {
 			if _, err = r.Publish(ctx, PublishCommand{Project: b.Project, CommandID: "p", Bundle: b}); err != nil {
 				t.Fatal(err)
 			}
-			policy := RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}
+			policy := RuntimePolicy{LeaseDuration: time.Minute}
 			if err = r.Initialize(ctx, policy); err != nil {
 				t.Fatal(err)
 			}

@@ -23,8 +23,7 @@ type ExecutionBudget struct {
 }
 
 type ExecutionLimits struct {
-	Concurrency int
-	Budget      ExecutionBudget
+	Budget ExecutionBudget
 }
 
 // ExecutionPolicyCaller comes from authenticated server composition, never from
@@ -73,9 +72,6 @@ func (a ExecutionPolicyCaller) validate(project ProjectKey) error {
 }
 
 func validateExecutionLimits(limits, ceiling ExecutionLimits) error {
-	if limits.Concurrency <= 0 || ceiling.Concurrency <= 0 || limits.Concurrency > ceiling.Concurrency {
-		return invalid(InvalidPolicy, "execution_policy.concurrency", "positive concurrency within authority ceiling required")
-	}
 	requested, maximum := limits.Budget.values(), ceiling.Budget.values()
 	for i, bound := range maximum {
 		if bound != nil && (requested[i] == nil || *requested[i] > *bound) {

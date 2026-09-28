@@ -50,7 +50,7 @@ type executionStartCandidate struct {
 // prepareExecutionStartRecovery runs inside StartExecution after membership is
 // installed and the target's own hold is cleared. Child and ancestor holds are
 // rechecked per source so one blocked branch cannot stall safe siblings.
-func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, capacity int) ([]ExecutionStartSource, []ExecutionStartSourceBlocker, error) {
+func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef) ([]ExecutionStartSource, []ExecutionStartSourceBlocker, error) {
 	candidates, err := executionStartSources(ctx, tx, command.Target.Project, members)
 	if err != nil {
 		return nil, nil, err
@@ -66,7 +66,7 @@ func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command Star
 			blockers = append(blockers, ExecutionStartSourceBlocker{Run: candidate.Source.Run, Reason: "execution_held"})
 			continue
 		}
-		if err = prepareExecutionStartSource(ctx, tx, command, candidate, capacity); err != nil {
+		if err = prepareExecutionStartSource(ctx, tx, command, candidate); err != nil {
 			if errors.Is(err, ErrResumeDenied) {
 				blockers = append(blockers, ExecutionStartSourceBlocker{Run: candidate.Source.Run, Reason: candidate.Result.Reason})
 				continue
@@ -78,9 +78,9 @@ func prepareExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command Star
 	return sources, blockers, nil
 }
 
-func attachExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, capacity int, receipt *ExecutionStartReceipt) error {
+func attachExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, members []ScopeTaskRef, receipt *ExecutionStartReceipt) error {
 	var err error
-	receipt.Sources, receipt.SourceBlockers, err = prepareExecutionStartRecovery(ctx, tx, command, members, capacity)
+	receipt.Sources, receipt.SourceBlockers, err = prepareExecutionStartRecovery(ctx, tx, command, members)
 	if err != nil || len(receipt.SourceBlockers) == 0 {
 		return err
 	}
@@ -90,7 +90,7 @@ func attachExecutionStartRecovery(ctx context.Context, tx *sql.Tx, command Start
 	return nil
 }
 
-func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate, capacity int) error {
+func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate) error {
 	result := candidate.Result
 	switch result.Reason {
 	case "cancelled":
@@ -101,9 +101,9 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 		if !ready {
 			return ErrResumeDenied
 		}
-		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)
+		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
 	case "crew_configuration_required":
-		return resumeStartCrewSource(ctx, tx, command, candidate, capacity)
+		return resumeStartCrewSource(ctx, tx, command, candidate)
 	default:
 		if !RuntimeContinuationReason(result.Reason) {
 			return nil
@@ -111,11 +111,11 @@ func prepareExecutionStartSource(ctx context.Context, tx *sql.Tx, command StartE
 		if result.Class != "parked" || result.EffectState != "settled" || !command.ContinuationReadyRuns[candidate.Source.Run] {
 			return ErrResumeDenied
 		}
-		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false, capacity)
+		return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, false)
 	}
 }
 
-func resumeStartCrewSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate, capacity int) error {
+func resumeStartCrewSource(ctx context.Context, tx *sql.Tx, command StartExecutionCommand, candidate executionStartCandidate) error {
 	var prior CrewConfigurationStop
 	result := candidate.Result
 	if result.Class != "parked" || result.EffectState != "settled" || json.Unmarshal(result.Checkpoint, &prior) != nil || prior.Revision == 0 {
@@ -124,10 +124,10 @@ func resumeStartCrewSource(ctx context.Context, tx *sql.Tx, command StartExecuti
 	if command.CurrentCrew == nil || command.CurrentCrew.Revision <= prior.Revision || command.CurrentCrew.Digest == prior.Digest {
 		return ErrResumeDenied
 	}
-	return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, true, capacity)
+	return resumeStartPreparationSource(ctx, tx, command.Target.Project, command.CommandID, candidate.Source, true)
 }
 
-func resumeStartPreparationSource(ctx context.Context, tx *sql.Tx, project ProjectKey, startID string, source ExecutionStartSource, requireNoOperations bool, capacity int) error {
+func resumeStartPreparationSource(ctx context.Context, tx *sql.Tx, project ProjectKey, startID string, source ExecutionStartSource, requireNoOperations bool) error {
 	var pending int
 	query := `SELECT count(*) FROM flow_execution_operations o WHERE project=? AND run_id=? AND ` + executionOperationLocalHold
 	if requireNoOperations {
@@ -143,7 +143,7 @@ func resumeStartPreparationSource(ctx context.Context, tx *sql.Tx, project Proje
 	if err != nil {
 		return err
 	}
-	if err = resumeProjection(ctx, tx, q, capacity); err != nil {
+	if err = resumeProjection(ctx, tx, q); err != nil {
 		return err
 	}
 	receipt := ResumeReceipt{Resumed: true, RunID: source.Run}
@@ -265,7 +265,7 @@ func ownerContinuationAdmission(ctx context.Context, tx *sql.Tx, project Project
 	if err != nil {
 		return scope, control, err
 	}
-	if reason != "" && reason != "capacity_wait" || !slices.Contains(scope.Members, ScopeTaskRef{Goal: goal, Task: task}) {
+	if reason != "" || !slices.Contains(scope.Members, ScopeTaskRef{Goal: goal, Task: task}) {
 		return scope, control, ErrExecutionResumeBlocked
 	}
 	control, err = loadExecutionControl(ctx, tx, project)

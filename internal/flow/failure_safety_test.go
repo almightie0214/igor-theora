@@ -24,7 +24,7 @@ func TestUnknownEffectQuarantinesAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state string
-	if err := r.store.db.QueryRow("SELECT state FROM flow_slots WHERE run_id=?", q.RunID).Scan(&state); err != nil || state != "quarantined" {
+	if err := r.store.db.QueryRow("SELECT state FROM flow_claims WHERE run_id=?", q.RunID).Scan(&state); err != nil || state != "quarantined" {
 		t.Fatal(state, err)
 	}
 	var count int

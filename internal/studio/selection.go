@@ -44,11 +44,6 @@ type SelectionReceipt struct {
 	Catalog            *CatalogRoute `json:",omitempty"`
 }
 
-type SelectionCapacity struct {
-	Available                   bool
-	Used, Capacity, Quarantined uint64
-}
-
 func selectionReplay(ctx context.Context, tx *sql.Tx, c SelectionCommand, request []byte) (out SelectionReceipt, found bool, err error) {
 	var old, raw []byte
 	err = tx.QueryRowContext(ctx, `SELECT request,receipt FROM studio_selections WHERE (invocation=? OR dispatch=?) AND attempt=?`, c.Invocation, c.Dispatch, c.Attempt).Scan(&old, &raw)

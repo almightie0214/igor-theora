@@ -79,7 +79,7 @@ func newProjectAnalysisBinding(projectKey crew.ProjectKey, p *ProjectDevelopment
 	// even when no Conductor exists, then fail only the fresh claimed Run.
 	return AgentBinding{ExecutorKey: node.ExecutorKey, AutoCrew: true,
 		Crew:      crew.ResolveRequest{Project: projectKey},
-			Execution: execution, ContextView: "investigation",
+		Execution: execution, ContextView: "investigation",
 		Budget:          studio.BudgetSnapshot{Source: budget, Allocation: &budgetplan.Policy{Reference: budget}},
 		BudgetConductor: &crew.ResolveRequest{Project: projectKey},
 		Progress:        studio.ProgressPolicy{Revision: "project-progress", WindowSteps: 10},

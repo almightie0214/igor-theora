@@ -45,7 +45,7 @@ func TestIntegrationConfirmationCompletesAndClaimsOnce(t *testing.T) {
 			t.Fatal(replay, err)
 		}
 	}
-	if err := r.Initialize(ctx, RuntimePolicy{Capacity: 4, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(ctx, RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "next"})
@@ -77,7 +77,7 @@ func assertConfirmationState(t *testing.T, r Root, c ConfirmIntegrationCommand) 
 func TestIntegrationConfirmationAfterRecoveryPreservesRun(t *testing.T) {
 	r, c := confirmationFixture(t)
 	r = reopenDevelopmentDatabase(t, r)
-	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 4, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.ConfirmIntegration(context.Background(), c); err != nil {

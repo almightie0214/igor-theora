@@ -41,7 +41,7 @@ func validateAnalysisEffects(ctx context.Context, tx *sql.Tx, n IntegrationConfl
 	if count != 0 {
 		return ErrConflictAnalysis
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_slots s JOIN flow_runs r ON r.project=s.project AND r.id=s.run_id WHERE r.project=? AND r.graph_id=?`, n.Project, g.Revision.ID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM flow_claims s JOIN flow_runs r ON r.project=s.project AND r.id=s.run_id WHERE r.project=? AND r.graph_id=?`, n.Project, g.Revision.ID).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {

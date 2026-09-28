@@ -46,7 +46,7 @@ func TestIntegrationReleaseUnknownScopeAndRollback(t *testing.T) {
 				t.Fatal(out, err)
 			}
 			var count int
-			if err := r.store.db.QueryRow("SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&count); err != nil || count != 1 {
+			if err := r.store.db.QueryRow("SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'", c.RunID).Scan(&count); err != nil || count != 1 {
 				t.Fatal(count, err)
 			}
 			integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)
@@ -104,7 +104,7 @@ func TestIntegrationReleaseConflictAllowsIndependentTask(t *testing.T) {
 	if err != nil || len(queue) != 1 || queue[0].Reserved {
 		t.Fatal("conflict reservation release was not durable across reopen", queue, err)
 	}
-	if err := r.Initialize(context.Background(), RuntimePolicy{Capacity: 8, LeaseDuration: time.Minute}); err != nil {
+	if err := r.Initialize(context.Background(), RuntimePolicy{LeaseDuration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	integrationReady(t, r, "sibling", "repo:refs/heads/main", 0)

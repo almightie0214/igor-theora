@@ -39,7 +39,7 @@ func TestResourceParentTraversalAdmissionAndAuthority(t *testing.T) {
 	if receipt, err := r.Claim(ctx, c); err == nil {
 		t.Fatalf("ambiguous claim admitted: %+v", receipt)
 	}
-	for _, table := range []string{"flow_runs", "flow_slots", "flow_execution_resources"} {
+	for _, table := range []string{"flow_runs", "flow_claims", "flow_execution_resources"} {
 		var count int
 		if err := r.store.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial %s: %d %v", table, count, err)

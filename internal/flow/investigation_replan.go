@@ -71,7 +71,7 @@ func (r Root) ReplanInvestigation(ctx context.Context, c ReplanInvestigationComm
 			return ErrInvestigation
 		}
 		if item.RedesignRun == c.ExpectedRun || investigationWaitReady(item, c) {
-			if e = resumeInvestigationAnalysis(ctx, tx, c, item, r.store.runtime.policy.Capacity); e != nil {
+			if e = resumeInvestigationAnalysis(ctx, tx, c, item); e != nil {
 				return e
 			}
 			out = *item.Analysis
@@ -79,7 +79,7 @@ func (r Root) ReplanInvestigation(ctx context.Context, c ReplanInvestigationComm
 			if item.Run != c.ExpectedRun || !investigationDecisionReady(item, c) {
 				return ErrInvestigation
 			}
-			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: item.Analysis.Generation + 1, Correction: item.Decision.Reason}, r.store.runtime.policy.Capacity)
+			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: item.Analysis.Generation + 1, Correction: item.Decision.Reason})
 			if e != nil {
 				return e
 			}
@@ -103,20 +103,20 @@ func investigationDecisionReady(item InvestigationQuery, c ReplanInvestigationCo
 	return item.Decision.Action == "revise_plan" || (item.Decision.Action == "observe" && item.WakeReady && c.ExpectedObservation == item.Observation)
 }
 
-func resumeInvestigationAnalysis(ctx context.Context, tx *sql.Tx, c ReplanInvestigationCommand, item InvestigationQuery, capacity int) error {
+func resumeInvestigationAnalysis(ctx context.Context, tx *sql.Tx, c ReplanInvestigationCommand, item InvestigationQuery) error {
 	q, err := resumeTarget(ctx, tx, ResumeParkedCommand{Project: c.Project, ExpectedRun: c.ExpectedRun})
 	if err != nil {
 		return err
 	}
 	q.Task = item.Source.Task
-	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q, capacity)
+	b, g, _, err := loadDevelopmentSnapshot(ctx, tx, q)
 	if err != nil {
 		return err
 	}
 	if err = investigationPolicy(ctx, tx, item.Source, b, g); err != nil {
 		return err
 	}
-	if err = resumeProjection(ctx, tx, q, capacity); err != nil {
+	if err = resumeProjection(ctx, tx, q); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO flow_events(project,entity_id,run_id,evidence) VALUES(?,?,?,?)`, c.Project, c.ExpectedRun, c.ExpectedRun, canonicalJSON(ResumeReceipt{Resumed: true, RunID: c.ExpectedRun}))

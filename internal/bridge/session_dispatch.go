@@ -55,15 +55,12 @@ type sessionMaterial struct {
 	retryAfter time.Duration
 }
 
-func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.DispatchBatch, time.Duration, error) {
+func (s *developmentSession) dispatch(ctx context.Context, _ int) (*flow.DispatchBatch, time.Duration, error) {
 	if err := s.rt.agents.reconcileExecutionOperations(ctx, s.config.API.Project, s.operationBinding); err != nil {
 		return nil, 0, err
 	}
 	if err := s.rt.agents.reconcilePublications(ctx, s.config.API.Project, s.integrationTarget); err != nil {
 		return nil, 0, err
-	}
-	if capacity <= 0 {
-		return nil, time.Second, nil
 	}
 	material, err := s.material(ctx)
 	if err != nil {
@@ -74,7 +71,7 @@ func (s *developmentSession) dispatch(ctx context.Context, capacity int) (*flow.
 		return nil, 0, err
 	}
 	command := flow.ProjectClaimCommand{Project: s.config.API.Project, CommandID: sessionCommand(), ReplayClass: flow.ReplayUnknown, Resources: material.resources, ExpectedWork: material.expected}
-	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, capacity, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
+	batch, err := s.rt.root.flow.DispatchProjectReady(ctx, command, func(ctx context.Context, q flow.ExecutionRequest) (flow.SettleReceipt, error) {
 		return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
 			node, ok := material.bindings[sessionNodeKey{q.Goal, q.Node}]
 			if !ok {
