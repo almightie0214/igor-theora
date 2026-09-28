@@ -35,12 +35,22 @@ async function setupCleanupFixture() {
     { Call: 'patch', Status: 'succeeded', Output: '[{"path":"web/run-progress.js","status":"updated"},{"path":"web/log-details.js","status":"created"}]' },
     { Call: 'source', Status: 'succeeded', Output: 'run_log_test.go:42: expected agent identity, got tool subject' },
   ];
-  const account = { ID: 'account-review', Name: '개발 계정', Provider: 'openai', Active: true, Auth: 'ready', Usage: { ObservedAt: new Date().toISOString(), Windows: [{ Name: 'primary', Duration: 18e12, UsedPercent: 28, ResetAt: new Date(Date.now() + 18e6).toISOString() }, { Name: 'secondary', Duration: 6048e11, UsedPercent: null, ResetAt: '' }] } };
+  let account = { ID: 'account-review', Name: '개발 계정', Provider: 'openai', Active: true, Auth: 'ready', Usage: { ObservedAt: new Date().toISOString(), Windows: [{ Name: 'primary', Duration: 18e12, UsedPercent: 28, ResetAt: new Date(Date.now() + 18e6).toISOString() }, { Name: 'secondary', Duration: 6048e11, UsedPercent: null, ResetAt: '' }] } };
+  let secondAccount = { ID: 'account-secondary', Name: '보조 계정', Provider: 'openai', Active: true, Auth: 'ready', Usage: { ObservedAt: new Date().toISOString(), Windows: [{ Name: 'primary', Duration: 18e12, UsedPercent: 40, ResetAt: new Date(Date.now() + 18e6).toISOString() }] } };
+  window.observeFailure = '';
   const reply = data => ({ ok: true, json: async () => structuredClone(data) });
   window.fetch = async (route, options) => {
     const q = JSON.parse(options.body || '{}'); uiCalls.push({ route, q });
     if (route === '/api/flow/tasks/query') return reply({ Project: q.Project, Goals: uiGoals });
-    if (route === '/api/studio/accounts/query') return reply({ Project: q.Project, Accounts: [account, { ID: 'revoked-hidden', Active: false, Auth: 'revoked' }] });
+    if (route === '/api/studio/accounts/query') return reply({ Project: q.Project, Accounts: [account, secondAccount, { ID: 'revoked-hidden', Active: false, Auth: 'revoked' }] });
+    if (route === '/api/studio/accounts/observe') {
+      if (q.Account === observeFailure) throw Error('provider unavailable');
+      const current = q.Account === account.ID ? account : secondAccount;
+      const used = current.Usage.Windows[0].UsedPercent + 1;
+      const updated = { ...current, Usage: { ObservedAt: new Date().toISOString(), Windows: [{ Name: 'primary', Duration: 18e12, UsedPercent: used, ResetAt: new Date(Date.now() + 18e6).toISOString() }] } };
+      if (q.Account === account.ID) account = updated; else secondAccount = updated;
+      return reply({ Project: q.Project, Account: q.Account });
+    }
     if (route === '/api/execution/control/query') {
       const targets = [{ Target: { Kind: 'project' }, Action: uiRunning ? 'stop' : 'start', Reason: uiRunning ? 'execution_enabled' : 'scope_required', Intent: { State: uiRunning ? 'started' : 'not_started' }, Local: { State: uiRunning ? 'running' : 'idle' } }];
       for (const goal of uiGoals) {
@@ -96,6 +106,15 @@ export async function testUICleanupBrowser(evaluate, command, scratch) {
   await evaluate('document.querySelector(".account-mini").open=true');
   assert.match(await evaluate('document.querySelector(".account-summary").innerText'), /OpenAI.*개발 계정.*사용 28%.*초기화.*account-review.*마지막 확인/s);
   assert.doesNotMatch(await evaluate('document.querySelector(".account-summary").innerText'), /revoked-hidden|사용 0%/);
+  assert.equal(await evaluate('uiCalls.filter(c=>c.route==="/api/studio/accounts/observe").length'), 0, 'automatic summary refresh reads stored observations');
+  await evaluate('document.querySelector("[data-summary-refresh]").click()');
+  await wait('document.querySelector(".account-summary").innerText.includes("사용 29%") && document.querySelector(".account-summary").innerText.includes("사용 41%")');
+  assert.deepEqual(await evaluate('uiCalls.filter(c=>c.route==="/api/studio/accounts/observe").map(c=>c.q.Account)'), ['account-review', 'account-secondary']);
+  await evaluate('uiCalls=[];observeFailure="account-review";document.querySelector("[data-summary-refresh]").click()');
+  await wait('document.querySelector(".account-summary").innerText.includes("사용 42%")');
+  assert.match(await evaluate('document.querySelector(".account-summary").innerText'), /사용 29%.*사용 42%/s);
+  assert.match(await evaluate('document.querySelector("[data-summary-status]").textContent'), /일부 계정/);
+  await evaluate('uiCalls=[]');
   await evaluate('document.querySelector("[data-open-theme]").click()'); await frame();
   assert.equal(await evaluate('document.querySelector("#theme-popover").matches(":popover-open")'), true);
   await evaluate('document.querySelector("#theme-popover [data-theme-choice=slate]").click()');
