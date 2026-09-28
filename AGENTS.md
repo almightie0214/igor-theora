@@ -8,6 +8,7 @@
 
 - 이 파일에는 모든 저장소 작업에 공통으로 필요한 판단 원칙과 현재 제품 계약을 둔다. 특정 역할·subsystem·작업 방식의 상세 절차는 해당 `agent.md`, Skill과 `docs/` 정본에서 필요할 때 읽으며 같은 설명을 이 파일에 복제하지 않는다.
 - Task 명세는 [공통 Task 명세 골격](docs/bridge-and-goal-authoring.md#공통-task-명세-골격)의 목표·입력과 제약·기대 산출물·완료 조건·검증·범위 밖 항목을 사용한다. 항목을 적용할 수 없으면 억지 내용을 만들지 말고 이유를 적는다.
+- Task의 완료 조건과 검증은 해당 lifecycle owner와 실행·검토 단계가 실제로 접근할 수 있는 근거에 맞춘다. 선행 Task 완료·admission·게시 순서처럼 Flow가 보장하는 사실을 Implementer·Reviewer의 산출물 판정 조건에 중복해서 넣지 않고 Goal/Flow 수용에서 확인한다.
 - 검증, 상태와 결정은 한 정본에 기록하고 다른 표면에는 링크한다. Agent의 계획이나 완료 주장은 owner의 receipt, 실제 source와 실행 evidence를 대신하지 않는다.
 
 ## 저장소 방향
