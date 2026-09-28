@@ -78,7 +78,7 @@ func TestDevelopmentSubmissionSettlementReplayDoesNotRepeatModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopenDevelopmentFlow(t, rt)
-	receipt, err := rt.agents.DispatchNext(t.Context(), flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "recover-sealed-submission", Resources: developmentResources(currentDevelopmentBundle(t, rt), b.Development.WorktreeRoot, repo, target.RepositoryRefKey)}, b)
+	receipt, err := rt.agents.dispatchNextFixture(t.Context(), flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "recover-sealed-submission", Resources: developmentResources(currentDevelopmentBundle(t, rt), b.Development.WorktreeRoot, repo, target.RepositoryRefKey)}, b)
 	if err != nil {
 		t.Fatal("completed seal did not reconcile and replay after takeover", err)
 	}
@@ -117,7 +117,7 @@ func TestDevelopmentFinalizationReceiptReconcilesBeforeTransferredReplay(t *test
 		t.Fatal(err)
 	}
 	reopenDevelopmentFlow(t, rt)
-	receipt, err := rt.agents.DispatchNext(t.Context(), flow.ClaimCommand{Project: finalizer.Project, Goal: finalizer.Goal, CommandID: "recover-finalization", Resources: resources}, b)
+	receipt, err := rt.agents.dispatchNextFixture(t.Context(), flow.ClaimCommand{Project: finalizer.Project, Goal: finalizer.Goal, CommandID: "recover-finalization", Resources: resources}, b)
 	if err != nil || receipt.Artifacts["implementation"].ProducerRun != finalizer.RunID {
 		t.Fatal("completed finalization did not reconcile and replay after takeover", receipt, err)
 	}

@@ -2,25 +2,9 @@ package flow
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"fmt"
-	"sync"
 )
-
-// DispatchCommand drains the currently ready, nonconflicting frontier.
-// A new pass needs a new Claim.CommandID after a resource wait.
-// The executor must renew its claim and settle trusted effect/result evidence.
-// Flow never infers effect termination from a returned error or cancellation.
-type DispatchCommand struct {
-	Claim ClaimCommand
-}
-
-type DispatchResult struct {
-	Receipt SettleReceipt
-	Err     error
-}
 
 // ExecutionDispatch is one exact live executor authority. It is transient
 // delivery identity, not a public control target or a new source of authority.
@@ -119,90 +103,4 @@ func (r Root) ExecutionDispatchHeld(ctx context.Context, dispatch ExecutionDispa
 		return true, nil
 	}
 	return effectiveExecutionHold(ctx, tx, dispatch.Project, goal, task)
-}
-
-// DispatchedRun owns a private cancellation context and a single buffered result.
-// Cancel requests execution stop; Done is delivered only after executor settlement.
-type DispatchedRun struct {
-	Request ExecutionRequest
-	Cancel  context.CancelFunc
-	Done    <-chan DispatchResult
-}
-
-type DispatchBatch struct {
-	Runs   []DispatchedRun
-	Reason string
-	active sync.WaitGroup
-}
-
-func (b *DispatchBatch) Cancel() {
-	for _, run := range b.Runs {
-		run.Cancel()
-	}
-}
-
-// Wait does not consume results. Callers must drain even a partially admitted
-// batch returned together with an admission error before closing executor stores.
-func (b *DispatchBatch) Wait() { b.active.Wait() }
-
-// DispatchReady serially claims in Flow's deterministic order until no currently
-// admissible work remains, then starts the set concurrently outside transactions.
-// Replayed receipts never authorize dispatch.
-// Executor errors stay in that Run's result and do not cancel its siblings.
-func (r Root) DispatchReady(ctx context.Context, c DispatchCommand, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) (*DispatchBatch, error) {
-	return r.dispatchReady(ctx, c, execute, r.Claim)
-}
-
-func (r Root) dispatchReady(ctx context.Context, c DispatchCommand, execute func(context.Context, ExecutionRequest) (SettleReceipt, error), claimNext func(context.Context, ClaimCommand) (ClaimReceipt, error)) (*DispatchBatch, error) {
-	batch := &DispatchBatch{}
-	if execute == nil {
-		return batch, invalid(InvalidPolicy, "dispatch", "executor required")
-	}
-	if err := validateCommandIdentity(c.Claim.Project, c.Claim.CommandID); err != nil {
-		return batch, err
-	}
-	// Capture the full wave before dispatch so fast siblings cannot expose new
-	// dependent Nodes during this admission pass. Partial claims remain owned.
-	var handoffs []func() error
-	defer func() {
-		for i := range batch.Runs {
-			batch.start(ctx, i, dispatchAfterLease(handoffs[i], execute))
-		}
-	}()
-	identity := sha256.Sum256([]byte(c.Claim.CommandID))
-	for i := 0; ; i++ {
-		if err := ctx.Err(); err != nil {
-			return batch, err
-		}
-		claim := c.Claim
-		claim.CommandID = fmt.Sprintf("dispatch-%x-%d", identity, i)
-		receipt, err := claimNext(ctx, claim)
-		if err != nil {
-			return batch, err
-		}
-		if receipt.Replayed {
-			batch.Reason = "replayed"
-			break
-		}
-		if receipt.Request == nil {
-			batch.Reason = receipt.Reason
-			break
-		}
-		handoffs = append(handoffs, r.holdDispatchLease(*receipt.Request))
-		batch.Runs = append(batch.Runs, DispatchedRun{Request: *receipt.Request})
-	}
-	return batch, nil
-}
-
-func (b *DispatchBatch) start(ctx context.Context, i int, execute func(context.Context, ExecutionRequest) (SettleReceipt, error)) {
-	ctx, cancel := context.WithCancel(ctx)
-	result := make(chan DispatchResult, 1)
-	b.Runs[i].Cancel, b.Runs[i].Done = cancel, result
-	q := b.Runs[i].Request
-	b.active.Go(func() {
-		defer cancel()
-		defer close(result)
-		receipt, err := execute(ctx, q)
-		result <- DispatchResult{Receipt: receipt, Err: err}
-	})
 }

@@ -24,7 +24,7 @@ func TestStudioRuntimeStopsAdmission(t *testing.T) {
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = rt.agents.DispatchNext(context.Background(), flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "after-stop"}, AgentBinding{})
+	_, _, err = rt.agents.begin(context.Background())
 	if !errors.Is(err, studio.ErrUnavailable) {
 		t.Fatalf("admission after stop: %v", err)
 	}

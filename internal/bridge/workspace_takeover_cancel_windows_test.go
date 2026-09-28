@@ -34,7 +34,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stopID := "workspace-takeover-cancel-current-claim"
-	stoppedReceipt, err := f.rt.agents.DispatchNext(ctx, f.claim(stopID), workspaceTakeoverCancelBinding(t, f, stopID, cancel))
+	stoppedReceipt, err := f.rt.agents.dispatchNextFixture(ctx, f.claim(stopID), workspaceTakeoverCancelBinding(t, f, stopID, cancel))
 	if !errors.Is(err, context.Canceled) || stoppedReceipt.RunID != origin.Request.RunID || len(f.claims) != 1 {
 		t.Fatalf("same-Run takeover did not reach actual pre-model cancellation: receipt=%+v claims=%d err=%v", stoppedReceipt, len(f.claims), err)
 	}
@@ -60,7 +60,7 @@ func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	start := startRuntimeExecution(t, f.rt, f.session, f.api, command)
 	workspaceTakeoverAssertStart(t, start, stopped)
 	resumeID := "takeover-resume-new-run"
-	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim(resumeID), workspaceTakeoverCancelBinding(t, f, resumeID, nil))
+	completed, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim(resumeID), workspaceTakeoverCancelBinding(t, f, resumeID, nil))
 	if err != nil {
 		t.Fatalf("fresh explicit Task wake could not resume the canceled takeover: %v", err)
 	}
@@ -96,7 +96,7 @@ BEGIN SELECT RAISE(ABORT,'crash before workspace Flow result'); END`,
 			t.Fatal(err)
 		}
 	}
-	_, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), f.processBinding(t, nil))
+	_, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim(id), f.processBinding(t, nil))
 	if err == nil || !strings.Contains(err.Error(), "crash before workspace Flow result") || len(f.claims) != 0 {
 		t.Fatal("lost ACK/result fault did not stop the production path before model admission", err)
 	}
@@ -226,7 +226,7 @@ func workspaceTakeoverAssertStart(t *testing.T, start flow.ExecutionStartReceipt
 func workspaceTakeoverPlainHold(t *testing.T, f *workspaceCancelFixture, id string, stopped flow.ExecutionOperationSource, files map[string][32]byte) {
 	t.Helper()
 	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
-	receipt, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), workspaceTakeoverCancelBinding(t, f, id, nil))
+	receipt, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim(id), workspaceTakeoverCancelBinding(t, f, id, nil))
 	if !errors.Is(err, studio.ErrConflict) || receipt.RunID != "" {
 		t.Fatal("plain wake admitted a canceled takeover using obsolete Task intent", receipt, err)
 	}

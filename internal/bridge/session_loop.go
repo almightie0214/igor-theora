@@ -33,7 +33,7 @@ func (s *sessionSignal) wake() {
 
 type sessionResult struct {
 	Request flow.ExecutionRequest
-	Result  flow.DispatchResult
+	Err     error
 }
 type sessionObservation struct {
 	Active         int
@@ -73,8 +73,8 @@ func (s *developmentSession) record(reason string, result *sessionResult, err er
 	}
 	if result != nil {
 		s.observation.LastRun = result.Request.RunID
-		if result.Result.Err != nil {
-			s.observation.LastError = result.Result.Err.Error()
+		if result.Err != nil {
+			s.observation.LastError = result.Err.Error()
 			s.observation.lastErrorNode = result.Request.Node
 		} else if result.Request.Node == s.observation.lastErrorNode {
 			s.observation.LastError, s.observation.lastErrorNode = "", ""

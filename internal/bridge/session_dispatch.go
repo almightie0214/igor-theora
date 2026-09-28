@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -42,18 +41,6 @@ func configureDevelopmentRuntime(ctx context.Context, rt *bridgeRuntime, c Devel
 	return nil
 }
 
-type sessionNodeKey struct {
-	goal flow.GoalID
-	node flow.NodeID
-}
-
-type sessionMaterial struct {
-	resources  map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources
-	bindings   map[sessionNodeKey]sessionNode
-	expected   map[flow.GoalID]map[flow.NodeID][32]byte
-	retryAfter time.Duration
-}
-
 func (s *developmentSession) executeCommand(ctx context.Context, q flow.ExecutionRequest, node sessionNode) (flow.SettleCommand, error) {
 	return s.rt.agents.withDispatch(ctx, q, func(ctx context.Context) (flow.SettleCommand, error) {
 		if node.binding.ExecutorKey == "" && q.Node != node.task.InputNode {
@@ -77,34 +64,6 @@ func (s *developmentSession) executeCommand(ctx context.Context, q flow.Executio
 		}
 		return s.rt.agents.executeCommand(ctx, q, binding)
 	})
-}
-
-// Prepare only Flow's dependency-ready candidates. The digest is checked in the
-// claim transaction; occupied resources remain an ordinary Flow wait.
-func (s *developmentSession) material(ctx context.Context) (sessionMaterial, error) {
-	out := sessionMaterial{resources: map[flow.GoalID]map[flow.NodeID]flow.ExecutionResources{}, bindings: map[sessionNodeKey]sessionNode{}, expected: map[flow.GoalID]map[flow.NodeID][32]byte{}}
-	work, err := s.rt.root.flow.QueryAdmissionWork(ctx, s.config.API.Project)
-	if err != nil {
-		return out, err
-	}
-	for _, candidate := range work {
-		node, resources, err := s.prepareSessionCandidate(ctx, candidate)
-		if err != nil {
-			return out, err
-		}
-		goal, id := candidate.Request.Goal, candidate.Request.Node
-		if out.resources[goal] == nil {
-			out.resources[goal] = map[flow.NodeID]flow.ExecutionResources{}
-			out.expected[goal] = map[flow.NodeID][32]byte{}
-		}
-		out.resources[goal][id] = resources
-		out.bindings[sessionNodeKey{goal, id}] = node
-		out.expected[goal][id] = candidate.Digest
-		if delay := candidate.Observation.RetryAfter; delay > 0 && (out.retryAfter == 0 || delay < out.retryAfter) {
-			out.retryAfter = delay
-		}
-	}
-	return out, nil
 }
 
 // Reconciliation retains the configured target even when the Task no longer

@@ -34,6 +34,7 @@ var scopedExecutionControlSchemaSQL string
 
 var errInvalidSchema = errors.New("invalid Flow storage schema")
 
+var currentSchemaWithoutWorkAgents = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + prerequisiteSchema + investigationSchema + knowledgeSchema)
 var currentSchema = schemacheck.New(schemaSQL + executionResourceSchemaSQL + integrationSchemaSQL + executionScopeSchemaSQL + executionPolicySchemaSQL + executionControlSchemaSQL + scopedExecutionControlSchemaSQL + tokenAllocationSchema + workAgentSchema + prerequisiteSchema + investigationSchema + knowledgeSchema)
 
 // store borrows Bridge's DB; it never closes it. All Flow access checks out a

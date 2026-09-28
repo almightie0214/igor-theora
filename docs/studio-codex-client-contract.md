@@ -52,8 +52,8 @@ even if metadata failed before POST. No claim TTL cleanup or old-token blind
 retry exists. A newly verified login/reconnect is the recovery path. Late refresh
 cannot resurrect a disabled, disconnected or reconnected account.
 
-`PrepareCodexGrant` checks the current verified grant before observation or Flow
-reservation. Known expiry schedules refresh five minutes early. Unknown lifetime
+`PrepareCodexGrant` checks the current verified grant before observation or a new
+Studio operation. Known expiry schedules refresh five minutes early. Unknown lifetime
 uses an eight-day refresh schedule, following Thrago's local last-refresh policy;
 this is not an eight-day token-validity claim. Legacy payloads lacking a refresh
 timestamp require refresh. Explicit operator refresh is available. Concurrent
@@ -61,7 +61,7 @@ preparations share a single owner or a proven direct winner. After rotation a
 new catalog observation/re-admission is required for current execution; old observations do not
 quietly acquire a new credential binding.
 
-Successful explicit login/reconnect enables the account, but its concurrency
-starts at zero and no model entitlement is synthesized. Configuration, observed
+Successful explicit login/reconnect enables the account, but it synthesizes neither
+a numeric work limit nor model entitlement. Configuration, observed
 catalog, Crew route, Studio operation, context and actual credential admission
 remain separate. See [production subset and operator commands](studio-codex-production.md).

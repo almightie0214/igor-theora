@@ -308,10 +308,9 @@ Node key 순으로 한 후보를 선택한다. Preview의 `observeScopeCandidate
   integration 및 physical resource/effect fence를 모두 적용한다.
 - `claimPrepared`가 두 admission 경로의 receipt/Run/claim lease를 원자적으로 기록한다.
   `project_claim` digest는 Goal claim과 구분하며 replay/reopen은 이전 request만 반환한다.
-- `Root.DispatchProjectReady(ctx, command, execute)`와 Flow runner는 bounded query page를
-  사용하되 숫자형 실행 상한을 받지 않는다. Lease handoff, 개별 Cancel/Done과 partial-error drain을
-  유지하며 한 page 뒤 committed observation/control을 처리하고 다시 ready 후보를 조회한다.
-  `batch.Wait()`나 형제 Run 전체 완료를 후속 admission의 전제 조건으로 삼지 않는다.
+- Flow runner는 bounded query page를 사용하되 숫자형 실행 상한을 받지 않는다. 각 claim의 lease와
+  cancellation identity를 유지하며 한 page 뒤 committed observation/control을 처리하고 다시 ready
+  후보를 조회한다. 형제 Run 전체 완료를 후속 admission의 전제 조건으로 삼지 않는다.
 - `Root.QueryExecutionScopeProgress(ctx, project)`는 단일 read snapshot에서 `ScopeRevision`,
   `Complete`, 미완료 membership `Remaining`, Goal별 전체/제외 잔여 Task 수와 파생 `State`,
   범위 밖까지 포함하는 `ExistingRuns`를 반환한다. Initialize가 필요하며 쓰기는 없다.

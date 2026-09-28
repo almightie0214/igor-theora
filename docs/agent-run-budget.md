@@ -135,14 +135,14 @@ NodeRun의 재시도·Agent 교체가 별도로 필요한 경우에는 Flow가 �
 
 ### 제품 실행 설정
 
-새 프로젝트의 실행 설정 초안은 동시 작업 1개이며 작업 단계의 시간 제한을 기본으로 두지 않는다. 토큰·비용 한도는 미지정이며 스텝 상한 설정은 없다.
+새 프로젝트의 실행 설정에는 숫자형 동시 작업 상한이나 작업 단계의 시간 제한을 두지 않는다. 토큰·비용 한도는 미지정이며 스텝 상한 설정도 없다.
 Bridge의 `/api/settings/query`는 두 trusted Crew/Project ceiling과의 교집합을
 `Defaults`로 반환한다. 자원 상한의 명시적 0도 그대로 반영한다.
 조회는 승인이나 저장을 수행하지 않는다.
 사용자가 기본값을 확인하고 저장하면 기존 Flow policy command가 provenance와
 immutable receipt를 기록한다. 기존 프로젝트의 저장값은 기본값으로 덮어쓰지 않는다.
 
-UI는 동시 작업 수를 설정하며 시간 예산 필드를 제공하거나 전송하지 않는다. Flow 실행 정책, trusted ceiling과 Studio manifest에도 시간 한도가 없다. 과거 저장 자료의 자동 변환·보정·정산은 수행하지 않는다. 누적 경과시간은 관측 evidence이며 admission, 강제 종료, 복구 가능 여부를 결정하지 않는다.
+UI는 동시 작업 수나 시간 예산 필드를 제공하거나 전송하지 않는다. Flow 실행 정책, trusted ceiling과 Studio manifest에도 숫자형 작업 상한이나 시간 한도가 없다. 과거 저장 자료의 자동 변환·보정·정산은 수행하지 않는다. 누적 경과시간은 관측 evidence이며 admission, 강제 종료, 복구 가능 여부를 결정하지 않는다.
 
 Codex OAuth model HTTP에는 전체 요청 시간 제한을 두지 않는다. 연결 10초, TLS handshake 10초, 응답 header 15초, stream의 30초 연속 무응답 감시와 사용자 취소는 유지한다. 승인 만료, lease, quota reset 및 정산 I/O의 개별 timeout은 각 owner의 안전·관측 조건이며 시간 예산이 아니다. Private continuation도 숨은 시간 상한을 추가하는 근거가 아니다. 비용과
 입력·출력·추론 token 한도는 `InvocationBudgetStop`에서 전송을 차단하므로

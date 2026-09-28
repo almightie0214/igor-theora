@@ -13,8 +13,9 @@ func (a *agentRuntime) assignedCrew(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		return crew.CrewSnapshot{}, err
 	}
-	if work.Assignment != nil {
-		request.Agent = crew.AgentID(work.Assignment.Agent)
+	request, err = assignedCrewRequest(work, request)
+	if err != nil {
+		return crew.CrewSnapshot{}, err
 	}
 	snapshot, err := a.root.crew.Resolve(ctx, request)
 	if err != nil {
@@ -71,11 +72,32 @@ func (a *agentRuntime) prepareWorkCrew(ctx context.Context, q flow.ExecutionRequ
 	if err != nil {
 		return b, err
 	}
+	b.Crew, err = assignedCrewRequest(work, b.Crew)
+	if err != nil {
+		return b, err
+	}
 	current, err := a.workCrewRevision(ctx, q.Project, b.Crew)
 	if err != nil {
 		return b, err
 	}
 	return prepareWorkCrewRevision(current, work, b)
+}
+
+func assignedCrewRequest(work flow.WorkRequirement, request crew.ResolveRequest) (crew.ResolveRequest, error) {
+	if work.Assignment == nil {
+		return request, nil
+	}
+	request.Agent = crew.AgentID(work.Assignment.Agent)
+	hasRevision := work.Assignment.CrewRevision != 0
+	hasDigest := work.Assignment.CrewDigest != ([32]byte{})
+	if hasRevision != hasDigest {
+		return request, fmt.Errorf("Flow work assignment has incomplete Crew identity")
+	}
+	if hasRevision {
+		request.Revision = work.Assignment.CrewRevision
+		request.ConfigDigest = crew.Digest(work.Assignment.CrewDigest)
+	}
+	return request, nil
 }
 
 func (a *agentRuntime) workCrewRevision(ctx context.Context, project flow.ProjectKey, request crew.ResolveRequest) (crew.ConfigRevision, error) {

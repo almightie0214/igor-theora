@@ -26,7 +26,7 @@ func InspectStorage(ctx context.Context, tx *sql.Tx) (StorageState, error) {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND lower(name)='flow_goals'`).Scan(&anchor); err != nil {
 		return StorageInvalid, err
 	}
-	if anchor != 1 || currentSchema.Verify(ctx, tx) != nil {
+	if anchor != 1 || currentSchema.Verify(ctx, tx) != nil && currentSchemaWithoutWorkAgents.Verify(ctx, tx) != nil {
 		return StorageInvalid, nil
 	}
 	return StorageCurrent, nil

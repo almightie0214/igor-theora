@@ -100,7 +100,7 @@ func TestRunRejectsRemovedCapacityFlag(t *testing.T) {
 }
 
 func TestRunAcceptsRequiredArguments(t *testing.T) {
-	command := `{"v":1,"type":"shutdown","spawn_id":"` + commandTestSpawnID + `","reason":"maestro_stop"}` + "\n"
+	command := `{"type":"shutdown","spawn_id":"` + commandTestSpawnID + `","reason":"maestro_stop"}` + "\n"
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	exit := run(

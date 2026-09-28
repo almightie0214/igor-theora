@@ -41,11 +41,15 @@ func TestResourceSettingsQueryAuthority(t *testing.T) {
 		t.Fatalf("resources without Goal: %d %s", resources.Code, resources.Body)
 	}
 	var data struct {
-		Project      string
-		Flow, Studio struct{ Status string }
+		Project string
+		Studio  struct{ Status string }
+		Flow    json.RawMessage
 	}
-	if err := json.Unmarshal(resources.Body.Bytes(), &data); err != nil || data.Project != "project" || data.Flow.Status != "ok" || data.Studio.Status != "ok" {
+	if err := json.Unmarshal(resources.Body.Bytes(), &data); err != nil || data.Project != "project" || data.Studio.Status != "ok" {
 		t.Fatalf("resources: %+v %v", data, err)
+	}
+	if data.Flow != nil {
+		t.Fatalf("resources exposed removed Flow projection: %s", data.Flow)
 	}
 	cfg := api.config
 	cfg.Administrator = false

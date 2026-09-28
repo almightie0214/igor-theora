@@ -93,26 +93,18 @@ expose raw workspace identity, tokens or credentials.
 3. Set each account's priority with `configure` **before** `observe`. Collect account IDs,
    `QuotaGroup` from `list`,
    catalog revisions, a model available to both accounts and an explicitly
-   supported effort. Close the operator console before the NodeRun command.
-4. Copy [the exact configuration example](examples/codex-noderun.json) to a private
-   local file. Replace every uppercase placeholder using those observations,
-   and replace `C:\TheoraProbe` with an authorized workspace containing file `x`.
-   Use the same group string for accounts sharing the verified workspace. Catalogs
-   expire after fifteen minutes; repeat observation and publish a **new** Crew
-   command/revision if they expired or account configuration/credentials changed.
-5. Run the normal production binary (without the fixture build tag):
+   supported effort. Catalogs expire after fifteen minutes; repeat observation and
+   publish a **new** Crew command/revision if they expired or account configuration/credentials changed.
+4. Start the normal local UI/development runtime and submit the work through the
+   official Flow execution control path:
 
 ```powershell
-go build -o .\bridge.exe ./cmd/bridge
-.\bridge.exe --data-dir C:\TheoraData --spawn-id 0123456789abcdef0123456789abcdef --node-run-config C:\TheoraProbe\noderun.json
+powershell.exe -NoProfile -File .\scripts\start-theora.ps1
 ```
 
-`RunNodeRun` / `RunNodeRunFile` are the corresponding in-process Bridge APIs.
-The optional `Rotation`, `Crew`, and `Graph` fields invoke their
-owners' normal commands. A supplied Crew publish result fills the binding's
-exact project/revision/digest; `Agent` and requested Tools remain explicit.
-The command consumes one fresh Flow claim and drains before returning. It is a
-foreground bootstrap entry point, not a scheduler, account UI or model Tool.
+Bridge commits Start intent and wakes the Flow runner. Flow selects and records the
+Agent from the current Crew registry, and Studio executes the exact assignment. There
+is no foreground per-NodeRun Bridge command or JSON compatibility executor.
 
 Canonical Crew roles require `text`/`tool_call` (the tool-free budget conductor requires
 `text`). Role.Output is a strict application JSON submission contract; it does not

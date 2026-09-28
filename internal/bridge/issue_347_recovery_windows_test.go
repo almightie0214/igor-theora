@@ -52,7 +52,7 @@ func testProductionProcessReceiptReconciliation(t *testing.T, full bool) {
 			t.Fatal("full session reconciliation", err)
 		}
 	} else {
-		_, _ = rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "reconcile-before-next-claim"}, binding)
+		_, _ = rt.agents.dispatchNextFixture(ctx, flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "reconcile-before-next-claim"}, binding)
 	}
 	if err := rt.database.QueryRow(`SELECT state FROM flow_execution_operations WHERE project=? AND run_id=? AND operation_id=?`, q.Project, q.RunID, operation).Scan(&state); err != nil || state != "settled" {
 		t.Fatal("pre-admission reconciliation did not settle exact receipt", state, err)

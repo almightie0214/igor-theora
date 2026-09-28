@@ -256,6 +256,45 @@ func TestAssignmentWithoutAdmissionResolvesExactCurrentEmployee(t *testing.T) {
 	}
 }
 
+func TestFlowAssignmentKeepsPinnedCrewAfterPublish(t *testing.T) {
+	ctx := context.Background()
+	rt, q, binding, command := workAdmissionFixture(t)
+	pinnedRevision, pinnedDigest := binding.Crew.Revision, binding.Crew.ConfigDigest
+	if _, err := rt.root.flow.AssignWorkAgent(ctx, q, flow.WorkAgent{Agent: "implementer", Role: "implementer"}); err != nil {
+		t.Fatal(err)
+	}
+	profile := sha256.Sum256([]byte("pinned implementer profile"))
+	if _, err := rt.database.Exec(`INSERT INTO flow_run_agents VALUES(?,?,?,?,?,?,?,?,?,?,?)`, q.Project, q.RunID, q.Goal, q.Task, q.ExecutionGraph.ID, q.Node, "implementer", "implementer", pinnedRevision, pinnedDigest[:], profile[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	command.Command, command.ExpectedRevision = "new-tools", pinnedRevision
+	tools := []crew.ToolID{"workspace.write"}
+	command.Registry.Agents[0].Tools = crew.ToolPolicy{ToolCatalog: tools, Authority: crew.ToolAuthority{Agent: tools}, Scopes: crew.ToolScopes{Project: tools, RoomVisibility: tools, Origin: tools, ActiveCapabilities: tools}}
+	latest, err := rt.root.crew.Publish(ctx, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := rt.agents.assignedCrew(ctx, q, crew.ResolveRequest{Project: command.Project, Revision: latest.Revision, ConfigDigest: latest.Digest, Agent: "implementer", Tools: []crew.ToolID{"workspace.read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	material := snapshot.Material()
+	if material.ConfigRevision != pinnedRevision || material.ConfigDigest != pinnedDigest || len(material.Tools) != 1 || material.Tools[0] != "workspace.read" {
+		t.Fatal("admission did not use Flow's pinned Crew material", material)
+	}
+
+	binding.AutoCrew = false
+	binding.Crew = crew.ResolveRequest{Project: command.Project, Tools: []crew.ToolID{"workspace.read"}}
+	prepared, err := rt.agents.prepareWorkCrew(ctx, q, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.Crew.Revision != pinnedRevision || prepared.Crew.ConfigDigest != pinnedDigest || len(prepared.Crew.Tools) != 1 || prepared.Crew.Tools[0] != "workspace.read" {
+		t.Fatal("fresh admission replaced Flow's pinned Crew profile", prepared.Crew)
+	}
+}
+
 func TestRetainedManifestDamageCannotBecomeFreshAdmission(t *testing.T) {
 	for _, damage := range []string{"json", "identity", "crew", "lane", "graph"} {
 		t.Run(damage, func(t *testing.T) {

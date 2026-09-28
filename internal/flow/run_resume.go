@@ -13,11 +13,19 @@ import (
 // Transfer only an expired owner at the existing Project claim boundary. Original
 // policy, inputs, Node identity, resources and budget provenance remain intact.
 func prepareResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState) (ExecutionRequest, bool, error) {
+	return prepareEligibleResumedClaim(ctx, tx, c, scope, rt, func(ExecutionRequest) bool { return true })
+}
+
+func prepareEligibleResumedClaim(ctx context.Context, tx *sql.Tx, c ClaimCommand, scope ExecutionScopeReceipt, rt *runtimeState, eligible func(ExecutionRequest) bool) (ExecutionRequest, bool, error) {
 	requests, err := resumableClaims(ctx, tx, c, scope, rt)
-	if err != nil || len(requests) == 0 {
+	if err != nil {
 		return ExecutionRequest{}, false, err
 	}
-	q := requests[0]
+	i := slices.IndexFunc(requests, eligible)
+	if i < 0 {
+		return ExecutionRequest{}, false, nil
+	}
+	q := requests[i]
 	var entropy [32]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return q, false, err

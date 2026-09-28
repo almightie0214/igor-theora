@@ -31,7 +31,7 @@ func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f := newWorkspaceCancelFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	first, err := f.rt.agents.DispatchNext(ctx, f.claim("cancel-after-workspace"), f.processBinding(t, cancel))
+	first, err := f.rt.agents.dispatchNextFixture(ctx, f.claim("cancel-after-workspace"), f.processBinding(t, cancel))
 	if !errors.Is(err, context.Canceled) || first.RunID == "" || len(f.claims) != 1 {
 		t.Fatalf("real pre-model cancellation not reached: receipt=%+v bound=%d err=%v", first, len(f.claims), err)
 	}
@@ -60,7 +60,7 @@ func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	if len(start.Sources) != 1 || start.Sources[0].Run != first.RunID || start.Sources[0].ResultDigest != original.ResultDigest {
 		t.Fatal("explicit Task start did not bind the actual canceled result", start)
 	}
-	completed, err := f.rt.agents.DispatchNext(t.Context(), f.claim("explicit-resume-dispatch"), f.processBinding(t, nil))
+	completed, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim("explicit-resume-dispatch"), f.processBinding(t, nil))
 	if err != nil {
 		t.Fatal("ordinary explicit resume failed", err)
 	}
@@ -238,7 +238,7 @@ func (f *workspaceCancelFixture) pause(t *testing.T, paused bool, id string) {
 func (f *workspaceCancelFixture) plainWake(t *testing.T, id string, original flow.ExecutionOperationSource, files map[string][32]byte) {
 	t.Helper()
 	localResult[sessionObservation](t, f.api, f.token, "/api/development/wake", localQuery{Project: "project"})
-	receipt, err := f.rt.agents.DispatchNext(t.Context(), f.claim(id), f.processBinding(t, nil))
+	receipt, err := f.rt.agents.dispatchNextFixture(t.Context(), f.claim(id), f.processBinding(t, nil))
 	if !errors.Is(err, studio.ErrConflict) || receipt.RunID != "" {
 		t.Errorf("%s admitted canceled work: receipt=%+v err=%v", id, receipt, err)
 	}
