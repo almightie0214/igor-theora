@@ -26,7 +26,7 @@ func localResult[T any](t *testing.T, api *LocalAPI, token, route string, comman
 }
 
 func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	publish := flow.PublishCommand{Project: "project", CommandID: "initial-input", Bundle: harnessBundle()}
 	first := localResult[flow.PublishReceipt](t, api, token, "/api/flow/publish", publish)
@@ -61,7 +61,7 @@ func TestLocalAPIPublishScopeAndPolicyReceipts(t *testing.T) {
 }
 
 func TestLocalAPIPauseResumeAndReopen(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	c := flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause", Paused: true, Reason: "drain"}
 	first := localResult[flow.ExecutionControlReceipt](t, api, token, "/api/flow/control", c)
 	if !first.Paused || first.Principal != "operator" {
@@ -94,7 +94,7 @@ func TestLocalAPIPauseResumeAndReopen(t *testing.T) {
 }
 
 func TestLocalAPICrewPublishAndQuery(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	command := crewRuntimeFixture(t)
 	command.Routes = nil // This test covers config receipts, not catalog admission.
 	first := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", command)
@@ -110,7 +110,7 @@ func TestLocalAPICrewPublishAndQuery(t *testing.T) {
 }
 
 func TestLocalAPIStudioApprovalAndRotation(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: "project"})
 	p := profiles[0]
 	c := studio.ApprovalCommand{Project: "project", Command: "approve-profile", Approver: "operator", PolicyRevision: "policy-v1", Profile: p.ID, Platform: p.Platform, ScopeDigest: [32]byte{1}, RiskDigest: p.RiskDigest, ApprovedAt: time.Now().Add(-time.Minute)}

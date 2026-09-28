@@ -23,7 +23,7 @@ func startDevelopmentTask(t *testing.T, session *developmentSession, caller flow
 }
 
 func TestSessionWakeIsObservationOnly(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	api.developmentRoutes(&developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}})
 	changed := 0
 	api.changed = func() { changed++ }
@@ -37,7 +37,7 @@ func TestSessionWakeIsObservationOnly(t *testing.T) {
 }
 
 func TestSessionWakeKeepsStageMutationRoutesPrivate(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	api.developmentRoutes(&developmentSession{rt: rt, config: DevelopmentSessionConfig{API: api.config}})
 	for _, suffix := range []string{"workspace/recover", "gate/confirm-stopped", "reconcile", "integration/settle", "integration/reenter", "resume"} {
 		if response := localRequest(t, api, token, "/api/development/"+suffix, localQuery{Project: "project"}); response.Code != http.StatusNotFound {

@@ -109,8 +109,8 @@ Studio는 기존 DB에도 독립 Lane 메시지 table과 trigger를 기동 trans
 기본 제품 문구는 프로젝트·목표·작업·작업 단계·실행, 구현·독립 검토·수정·예외
 조정으로 통일한다. 목록, 대상별 실행 control과 실행 이력은 조회된 목표·작업 이름을 사용한다.
 이름이 없으면 확인 불가를 표시하고 내부 ID를 대신 노출하지 않는다. 정상 상태의
-mutation 허용·command 없음·admission 면책 문구는 표시하지 않는다.
-읽기 전용, 갱신 실패, 저장 충돌과 미확정 결과는 원인과 다음 행동을 본문에 유지한다.
+command 없음·admission 면책 문구는 표시하지 않는다.
+갱신 실패, 저장 충돌과 미확정 결과는 원인과 다음 행동을 본문에 유지한다.
 
 실행·예산 설정 메뉴와 페이지는 제공하지 않는다. 내부 실행 예산·감독 정책은 그대로 유지하며 화면 조회나 연결이 정책을 새로 저장하지 않는다.
 새 목표 등록은 제목·설명·작업 내용·선행 작업 폼과 게시 전 구성 확인을 제공한다. A/B/C → D를 체크박스로 구성하고 서버 오류를 해당 입력에 표시한다. 등록과 실행 승인은 분리한다. 취소는 초안을 보관하고, 응답 미확정 시 같은 등록으로 결과를 확인하며 성공 전까지 다른 등록을 만들지 않는다. 서버 template과 authoring 명령의 계약은 [Goal 작성](bridge-and-goal-authoring.md#기존-task-직접-입력)을 따른다. JSON 가져오기는 프로젝트 연결의 개발 도구에만 남긴다.
@@ -173,7 +173,7 @@ Provider별 연속성 우선과 순차 분산을 설정한다. 연속성 우선�
 
 Bridge가 owner command/query를 사용하며 UI의 배열·local storage가 업무 정본이 되지 않는다. Flow가 Graph와 범위/ready, Crew가 role 설정, Studio가 account/Room/Lane과 공개 observation journal, Maestro가 process/incident를 소유한다. 재접속은 event cursor와 snapshot revision을 재대조하며 보이지 않는 화면에서도 이미 승인된 scope를 임의로 바꾸지 않는다. 공개 journal은 Agent context, Tool authority, retry/resume 또는 Flow acceptance의 입력이 아니다.
 
-최소 UI는 local 운영을 기본으로 하고 명시 설정 없이 외부 interface에 노출하지 않는다. Origin/session 검증과 mutation 권한을 두며 local browser라는 이유로 외부 웹페이지의 명령을 신뢰하지 않는다. 런타임 제어·credential 입력·Git 관련 명령은 server-side 정책과 receipt를 거친다.
+최소 UI는 local 운영을 기본으로 하고 명시 설정 없이 외부 interface에 노출하지 않는다. Origin/session/Project 검증을 두며 local browser라는 이유로 외부 웹페이지의 명령을 신뢰하지 않는다. 런타임 제어·credential 입력·Git 관련 명령은 server-side owner 정책과 receipt를 거친다.
 
 기존 `/api/flow/control`의 pause/resume은 Project admission pause로 별도 표시한다. scoped stop과 섞지 않는다. 상태 직접 편집, 임의 success, blind replay와 unknown 자원 강제 회수는 제공하지 않는다. 상세 오류는 빈 화면 대신 재시도 가능한 조회 오류와 action 불가 이유로 표현한다.
 
@@ -195,7 +195,7 @@ UI fixture와 실제 backend acceptance를 구분한다. Focused browser/model a
 
 ### 저장·재접속 복구
 
-설정은 저장 중, 저장됨, 수정 중, 충돌, 결과 확인 필요를 구분한다. 미확정 요청은 비밀 없는 동일 원본을 전송 전에 탭 저장소에 보관하며 일치하는 owner receipt로만 확정한다. 새로고침/인증 갱신 후 결과 다시 확인을 제공하고 새 identity나 승인 기간을 자동 생성하지 않는다. 설정 충돌은 최신 값과 내 변경을 비교하고 명시적 다시 적용 후 별도 저장한다. 인증 만료는 프로젝트 연결에서 인증 갱신, 네트워크 오류는 연결 확인 후 재확인, 권한 부족은 관리자에게 편집 권한 요청으로 안내한다. 상세한 저장 경계와 검증은 [운영 화면 복구](../web/README.md#초안과-미확정-결과-복구)를 따른다.
+설정은 저장 중, 저장됨, 수정 중, 충돌, 결과 확인 필요를 구분한다. 미확정 요청은 비밀 없는 동일 원본을 전송 전에 탭 저장소에 보관하며 일치하는 owner receipt로만 확정한다. 새로고침/인증 갱신 후 결과 다시 확인을 제공하고 새 identity나 승인 기간을 자동 생성하지 않는다. 설정 충돌은 최신 값과 내 변경을 비교하고 명시적 다시 적용 후 별도 저장한다. 인증 만료는 프로젝트 연결에서 인증 갱신하고 네트워크 오류는 연결 확인 후 재확인한다. 상세한 저장 경계와 검증은 [운영 화면 복구](../web/README.md#초안과-미확정-결과-복구)를 따른다.
 
 상세 패널은 중앙 작업 영역의 최소 공간을 남기면서 최대 1,000px까지 넓힐 수 있다. 저장한 너비도 같은 상한을 사용한다. 일반·전체화면 모두 shell을 viewport 높이에 고정하고 탐색·작업·상세의 내부 영역이 스크롤을 소유한다. 좁은 화면에서는 main 내부 스크롤로 접근성을 유지하며 문서 전체를 늘리지 않는다.
 

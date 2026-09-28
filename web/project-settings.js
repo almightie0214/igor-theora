@@ -8,7 +8,7 @@ export function mountProjectSettings(shell) {
   root.innerHTML = `<div class="settings-editor-body">
     <h3>실행·예산</h3>
     <button type="button" data-settings-refresh disabled>새로고침</button>
-    <p data-settings-freshness role="status"></p><p data-settings-authority role="status"></p>
+    <p data-settings-freshness role="status"></p>
     <p data-policy-current></p><p data-policy-support role="status"></p>
     <form data-policy-form class="task-form">
       <fieldset data-policy-fields disabled><legend>실행 제한</legend>
@@ -36,7 +36,6 @@ export function mountProjectSettings(shell) {
     const loaded = model.freshness === 'current';
     find('[data-settings-refresh]').disabled = model.refreshing || model.busy;
     find('[data-settings-freshness]').textContent = loaded ? '' : model.refreshing ? '실행 설정을 불러오는 중입니다.' : '설정을 불러오지 못했습니다. 연결을 확인하고 새로고침하세요.';
-    find('[data-settings-authority]').textContent = c && !c.Mutations ? '읽기 전용 · 실행 설정을 저장하려면 편집 권한이 필요합니다.' : '';
     find('[data-policy-fields]').disabled = !model.canMutate;
     if (cmd.state === 'accepted' && cmd.route === '/api/flow/policy' && accepted !== cmd.payload.CommandID) { accepted = cmd.payload.CommandID; dirty = false; }
     if (p && c?.Defaults && !model.busy && cmd.state !== 'pending' && (!dirty || draftRevision === null)) reset();

@@ -29,7 +29,7 @@ func admitDetailFixture(t *testing.T, rt *bridgeRuntime, q flow.ExecutionRequest
 }
 
 func TestLocalAPIRunDetailFence(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "detail-claim")
 	manifest := admitDetailFixture(t, rt, run)
@@ -72,7 +72,7 @@ func TestLocalAPIRunDetailFence(t *testing.T) {
 }
 
 func TestLocalAPIRunDetailShowsWorkStop(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "stop-claim")
 	stop := &flow.WorkStop{Reason: "permission required", Completed: []string{"read source"}, Remaining: []string{"write fix"}, Evidence: []string{"crew denial"}, ResumeCondition: "permission is approved", NextAction: "request approval"}

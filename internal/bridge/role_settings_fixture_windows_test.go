@@ -12,7 +12,7 @@ import (
 )
 
 func TestRoleSettingsOverlappingRequirementsCatalog(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	_, observed := fixtureOperatorAccount(t, rt, "one", 1)
 	ctx := context.Background()

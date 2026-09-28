@@ -11,7 +11,7 @@ import (
 
 func permissionFixture(t *testing.T) (*LocalAPI, string, *developmentSession) {
 	t.Helper()
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	p := studio.ProcessProfiles()[0]
 	w, scratch := t.TempDir(), t.TempDir()
 	bundle := harnessBundle()

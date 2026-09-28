@@ -40,7 +40,7 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product", Mutations: true, Administrator: true,
+	api := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "product",
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repo, RoleContractRepository: roleRepository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	for _, set := range configure {
@@ -127,7 +127,7 @@ func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	}
 	data := t.TempDir()
 	config := resolvedTestConfig(t, data)
-	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh", Mutations: true, Administrator: true,
+	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh",
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: repository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
 	server, _, err := StartLocalAPI(t.Context(), config, api)

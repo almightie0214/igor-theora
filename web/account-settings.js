@@ -46,14 +46,14 @@ export function mountAccountSettings(shell) {
     find('[data-account-relogin]').disabled = !mutable || !a || activeLogin();
     find('[data-account-observe]').disabled = !mutable || !ready;
     find('[data-account-disconnect]').disabled = !mutable || !a || a.Auth === 'revoked' || !find('#account-confirm').checked;
-    find('[data-account-freshness]').textContent = model.freshness === 'current' ? (model.mutations ? '계정 상태를 확인했습니다.' : '읽기 전용 · 계정 관리 권한이 필요합니다.') : '계정 상태를 확인하려면 새로고침하세요.';
+    find('[data-account-freshness]').textContent = model.freshness === 'current' ? '계정 상태를 확인했습니다.' : '계정 상태를 확인하려면 새로고침하세요.';
     find('[data-account-current]').textContent = a ? `${accountLabel(a)} · ${ready ? '모든 프로젝트에서 사용 가능' : '다시 로그인 필요'}` : '로그인하여 계정을 연결하세요.';
     find('[data-account-command]').textContent = commandStatus(model, '저장됨 · 로그아웃했습니다. 진행 중이던 호출 결과는 별도로 확인하세요.');
     find('[data-account-retry]').hidden = !model.command.retryable;
     find('[data-account-retry]').disabled = model.busy;
     find('[data-account-login-status]').textContent = loginStates[model.login?.State] || '';
     find('[data-account-status]').disabled = model.busy || !model.login;
-    find('[data-account-cancel]').disabled = model.busy || !activeLogin() || !model.mutations;
+    find('[data-account-cancel]').disabled = model.busy || !activeLogin();
     find('[data-account-error]').textContent = model.error;
     const o = a && model.observation?.Account === a.ID && model.observation.AccountRevision === a?.Revision ? model.observation : null;
     find('[data-account-observation-status]').textContent = o ? '에이전트 설정에서 지원 모델을 선택하세요.' : '로그인 후 모델을 불러옵니다. 조회에 실패했다면 모델·사용량 새로고침을 누르세요.';

@@ -29,10 +29,10 @@ type localAccountObservationRequest struct {
 	Account studio.AccountID
 }
 
-// Global administration is gated separately from Project mutation authority.
-// No caller-supplied group, auth, grant or raw provider identity is accepted.
+// Transport admission establishes the trusted-local operator. No caller-supplied
+// group, auth, grant or raw provider identity is accepted.
 func (h *LocalAPI) accountRoutes(owner *studio.Store) {
-	h.routes["/api/studio/accounts/observe"] = localRoute{admin: true, mutation: true, execute: localCommand(func(ctx context.Context, c localAccountObservationRequest) (any, error) {
+	h.routes["/api/studio/accounts/observe"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localAccountObservationRequest) (any, error) {
 		observed, err := owner.ObserveCodex(ctx, c.Account)
 		return struct {
 			Project flow.ProjectKey
@@ -41,15 +41,14 @@ func (h *LocalAPI) accountRoutes(owner *studio.Store) {
 			Quota   studio.QuotaObservation
 		}{c.Project, c.Account, observed.Catalog, observed.Quota}, err
 	})}
-	h.routes["/api/studio/accounts/query"] = localRoute{admin: true, execute: localCommand(func(ctx context.Context, _ localQuery) (any, error) {
+	h.routes["/api/studio/accounts/query"] = localRoute{execute: localCommand(func(ctx context.Context, _ localQuery) (any, error) {
 		accounts, err := owner.OperatorAccounts(ctx)
 		return struct {
-			Project   flow.ProjectKey
-			Mutations bool
-			Accounts  []studio.OperatorAccount
-		}{h.config.Project, h.config.Mutations, accounts}, err
+			Project  flow.ProjectKey
+			Accounts []studio.OperatorAccount
+		}{h.config.Project, accounts}, err
 	})}
-	h.routes["/api/studio/accounts/command"] = localRoute{admin: true, mutation: true, execute: localCommand(func(ctx context.Context, c localAccountCommand) (any, error) {
+	h.routes["/api/studio/accounts/command"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localAccountCommand) (any, error) {
 		command := studio.OperatorAccountCommand{Command: c.Command, ID: c.Account, ExpectedRevision: c.Revision, Name: c.Name}
 		var account studio.OperatorAccount
 		var err error
@@ -70,7 +69,7 @@ func (h *LocalAPI) accountRoutes(owner *studio.Store) {
 	// Acquisition is intentionally one-shot, unlike durable metadata commands.
 	// A login URL is returned only on begin, never through account/status queries.
 	for _, action := range []string{"begin", "status", "cancel"} {
-		h.routes["/api/studio/accounts/login/"+action] = localRoute{admin: true, mutation: action != "status", execute: localCommand(func(ctx context.Context, c localLoginCommand) (any, error) {
+		h.routes["/api/studio/accounts/login/"+action] = localRoute{mutation: action != "status", execute: localCommand(func(ctx context.Context, c localLoginCommand) (any, error) {
 			return h.accountLogin(ctx, action, c)
 		})}
 	}

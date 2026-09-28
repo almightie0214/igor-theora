@@ -15,7 +15,7 @@ export async function testRotationSettingsBrowser(evaluate, command) {
     window.fetch = async (route, options) => {
       const b = JSON.parse(options.body); rotationCalls.push([route, b]); let value;
       if (route === '/api/flow/tasks/query') value = { Project: 'project', Goals: [] };
-      else if (route === '/api/settings/query') value = { Project: 'project', Mutations: true };
+      else if (route === '/api/settings/query') value = { Project: 'project' };
       else if (route === '/api/studio/rotation/query') value = rotationPolicy;
       else if (route === '/api/studio/rotation') {
         if (rotationStale) return { ok: false, status: 409, json: async () => ({ Error: 'conflict' }) };

@@ -10,7 +10,7 @@ import (
 )
 
 func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	c := crewRuntimeFixture(t)
 	first, err := rt.root.crew.Publish(context.Background(), c) // unobserved trusted seed for negative validation
 	if err != nil {
@@ -40,7 +40,7 @@ func TestLocalAPIRoleSettingsCurrentAndValidation(t *testing.T) {
 }
 
 func TestRoleSettingsRejectAccountBindingFields(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	c := crewRuntimeFixture(t)
 	raw, _ := json.Marshal(c)
 	var payload map[string]any

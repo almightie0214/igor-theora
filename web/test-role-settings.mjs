@@ -5,7 +5,7 @@ let config = { Project: 'p', Revision: 1, Digest: Array(32).fill(1), Registry: {
 let lost = false, invalid = false, calls = [], receipt;
 const api = async (path, body) => {
   calls.push([path, structuredClone(body)]);
-  if (path === '/api/settings/query') return { Project: 'p', Mutations: true };
+  if (path === '/api/settings/query') return { Project: 'p' };
   if (path === '/api/crew/current') return structuredClone(config);
   if (path === '/api/crew/query') return structuredClone(receipt);
   if (path === '/api/studio/role/validate') return { Project: 'p', Revision: body.Revision, Route: body.Route, Valid: !invalid, Issues: invalid ? [{ Code: 'unsupported_model' }] : [] };

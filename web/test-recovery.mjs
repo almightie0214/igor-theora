@@ -17,7 +17,7 @@ const api = async (route, body) => {
     if (lose) throw Error('connection lost after commit');
     return copy(receipt);
   }
-  if (route === '/api/settings/query') return { Project:body.Project, Principal:'operator', AuthorityRevision:'a', Mutations:true, CrewCeiling:{}, ProjectCeiling:{} };
+  if (route === '/api/settings/query') return { Project:body.Project, Principal:'operator', AuthorityRevision:'a', CrewCeiling:{}, ProjectCeiling:{} };
   if (route === '/api/flow/policy/query') return copy(receipt);
   if (route === '/api/studio/profiles/query') return [];
   throw Error(route);
@@ -55,7 +55,7 @@ assert.equal(new LaneMessageController({...laneTarget,Agent:'other'},api).comman
 
 // Only the non-secret attempt identity survives the OAuth handoff.
 const account = new AccountSettingsController('oauth',async()=>({ID:'attempt',URL:'https://auth.openai.com/oauth/authorize?state=OAUTH_SECRET'}),()=>{});
-account.freshness='current'; account.mutations=true;
+account.freshness='current';
 await account.begin(undefined,undefined,()=>{});
 assert.equal(new AccountSettingsController('oauth',api,()=>{}).login.ID,'attempt');
 assert.doesNotMatch([...values.values()].join(''),/OAUTH_SECRET|Authorization|Bearer|URL/);

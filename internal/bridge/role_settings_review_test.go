@@ -21,7 +21,7 @@ func TestRoleRequirementsAreASet(t *testing.T) {
 }
 
 func TestRoleAccountPublishReplayAfterRemoval(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	c := crewRuntimeFixture(t)
 	first, err := rt.root.crew.Publish(context.Background(), c)
 	if err != nil {
@@ -51,7 +51,7 @@ func TestRoleAccountPublishReplayAfterRemoval(t *testing.T) {
 }
 
 func TestRoleAccountPublishNeedsObservedModel(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 
 	if w := localRequest(t, api, token, "/api/crew/publish", crewRuntimeFixture(t)); w.Code != 409 {
 		t.Fatal("unobserved model admitted")
@@ -59,7 +59,7 @@ func TestRoleAccountPublishNeedsObservedModel(t *testing.T) {
 }
 
 func TestRoleAccountPublishRejectsUnobservedRoute(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	ctx := context.Background()
 	c := crewRuntimeFixture(t)
 	first, err := rt.root.crew.Publish(ctx, c) // trusted bootstrap, not HTTP authority

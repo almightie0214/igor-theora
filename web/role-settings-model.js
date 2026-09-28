@@ -18,10 +18,10 @@ export function roleDraft(config, role) {
 }
 export class RoleSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, current: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, looking: false, validation: null, error: '' });
+    Object.assign(this, { project, api, changed, commandID, current: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, refreshing: false, looking: false, validation: null, error: '' });
     recoverCommand(this, 'roles');
   }
-  get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
+  get canMutate() { return this.freshness === 'current' && !this.busy && !this.refreshing && !this.looking && this.command.state !== 'pending'; }
   checkConfig(value) {
     if (value?.Project !== this.project || !revision(value.Revision) || !digest(value.Digest) || !Array.isArray(value.Registry?.Roles)) throw new Error('Crew revision evidence 불일치');
   }
@@ -29,10 +29,9 @@ export class RoleSettingsController {
     if (this.busy || this.refreshing || this.looking) return;
     this.refreshing = true; this.freshness = 'loading'; this.error = ''; this.changed();
     try {
-      const [context, current] = await Promise.all([this.api('/api/settings/query', { Project: this.project }), this.api('/api/crew/current', { Project: this.project })]);
+      const current = await this.api('/api/crew/current', { Project: this.project });
       this.checkConfig(current);
-      if (context?.Project !== this.project || typeof context.Mutations !== 'boolean') throw new Error('Project authority evidence 불일치');
-      Object.assign(this, { context, current, freshness: 'current' });
+      Object.assign(this, { current, freshness: 'current' });
     } catch (error) { this.freshness = 'stale'; this.error = `${error.message} · Crew 설정을 조회하지 못했습니다. 기존 설정은 이전 snapshot입니다.`; }
     finally { this.refreshing = false; this.changed(); }
   }

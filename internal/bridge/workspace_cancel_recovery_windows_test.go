@@ -115,7 +115,7 @@ func newWorkspaceCancelFixture(t *testing.T) *workspaceCancelFixture {
 	limits := flow.ExecutionLimits{}
 	c := DevelopmentTaskConfig{Goal: bundle.ID, Task: bundle.Tasks[0].ID, InputNode: "input", Specification: "retain the original allocation and write after-resume.txt", GoExecutable: goExecutable,
 		Stages: map[flow.DevelopmentStage]AgentBinding{flow.DevelopmentImplement: b}}
-	f.session = &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project, Principal: "fixture", AuthorityRevision: "fixture", Mutations: true, CrewCeiling: limits, ProjectCeiling: limits}, Tasks: []DevelopmentTaskConfig{c}}}
+	f.session = &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project, Principal: "fixture", AuthorityRevision: "fixture", CrewCeiling: limits, ProjectCeiling: limits}, Tasks: []DevelopmentTaskConfig{c}}}
 	f.openAPI(t)
 	t.Cleanup(func() { f.api.Close(); _ = f.rt.Close() })
 	// Execute the real intake producer, rather than inventing accepted inputs.

@@ -59,7 +59,7 @@ export function mountRoleSettings(root) {
     }
     updateCards(model, drafts);
     find('[data-role-refresh]').disabled = model.busy || model.refreshing || model.looking;
-    find('[data-role-current]').textContent = model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : !model.context?.Mutations ? '읽기 전용 · 모델을 변경하려면 편집 권한이 필요합니다.' : model.busy ? '저장·확인 중입니다.' : '';
+    find('[data-role-current]').textContent = model.freshness !== 'current' ? '설정을 불러오지 못했습니다. 새로고침하세요.' : model.busy ? '저장·확인 중입니다.' : '';
     find('[data-role-validation]').textContent = model.validation && !model.validation.Valid ? '선택한 설정을 사용할 수 없습니다. 계정 목록을 새로고침하고 지원되는 옵션을 선택하세요.' : '';
     find('[data-role-command]').textContent = commandStatus(model);
     find('[data-role-retry]').hidden = !cmd.retryable;

@@ -11,12 +11,12 @@ import (
 	"github.com/almightie0214/igor-theora/internal/flow"
 )
 
-func localAPIFixture(t *testing.T, mutate bool) (*LocalAPI, string, *bridgeRuntime) {
+func localAPIFixture(t *testing.T) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
-	return localAPIProjectFixture(t, mutate)
+	return localAPIProjectFixture(t)
 }
 
-func localAPIProjectFixture(t *testing.T, mutate bool, development ...*ProjectDevelopmentConfig) (*LocalAPI, string, *bridgeRuntime) {
+func localAPIProjectFixture(t *testing.T, development ...*ProjectDevelopmentConfig) (*LocalAPI, string, *bridgeRuntime) {
 	t.Helper()
 	config := resolvedTestConfig(t, t.TempDir())
 	rt, err := openRuntime(context.Background(), config)
@@ -24,7 +24,7 @@ func localAPIProjectFixture(t *testing.T, mutate bool, development ...*ProjectDe
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: mutate, Administrator: true,
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1",
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
 	if len(development) > 0 {
 		cfg.Development = development[0]
@@ -53,7 +53,7 @@ func localRequest(t *testing.T, api *LocalAPI, token, route string, body any) *h
 }
 
 func TestLocalAPISecurity(t *testing.T) {
-	api, token, _ := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	for _, tc := range []struct {
 		name, header, value string
 		status              int
@@ -91,10 +91,10 @@ func TestLocalAPISecurity(t *testing.T) {
 	}
 }
 
-func TestLocalAPIReadOnlyAndProjectFence(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+func TestLocalAPITrustedOperatorAndProjectFence(t *testing.T) {
+	api, token, rt := localAPIFixture(t)
 	c := flow.SetExecutionPausedCommand{Project: "project", CommandID: "pause", Paused: true, Reason: "operator pause"}
-	if w := localRequest(t, api, token, "/api/flow/control", c); w.Code != 403 {
+	if w := localRequest(t, api, token, "/api/flow/control", c); w.Code != 200 {
 		t.Fatalf("mutation: %d %s", w.Code, w.Body.String())
 	}
 	if w := localRequest(t, api, token, "/api/flow/control/query", map[string]string{"Project": "project"}); w.Code != 200 {
@@ -103,8 +103,8 @@ func TestLocalAPIReadOnlyAndProjectFence(t *testing.T) {
 	if w := localRequest(t, api, token, "/api/flow/control/query", map[string]string{"Project": "foreign"}); w.Code != 403 {
 		t.Fatalf("foreign query: %d", w.Code)
 	}
-	current, err := rt.root.flow.QueryExecutionScope(context.Background(), "project")
-	if err != nil || current.Revision != 0 {
-		t.Fatalf("query mutated scope: %+v %v", current, err)
+	current, err := rt.root.flow.QueryExecutionControl(context.Background(), api.flowCaller(), "project")
+	if err != nil || current.Control.Revision != 1 || !current.Control.Paused {
+		t.Fatalf("trusted operator mutation missing: %+v %v", current, err)
 	}
 }

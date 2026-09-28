@@ -26,7 +26,7 @@ func (a *lifecycleBeforeBegin) Begin(ctx context.Context, id studio.AccountID, e
 func TestLocalAPIAccountBeginLifecycleRace(t *testing.T) {
 	for _, action := range []string{"disable", "disconnect"} {
 		t.Run(action, func(t *testing.T) {
-			api, token, rt := localAPIFixture(t, true)
+			api, token, rt := localAPIFixture(t)
 			owner := rt.agents.store
 			account, err := owner.CreateOAuthAccount(context.Background(), studio.OperatorAccountCommand{Command: "create-race", Name: "race"})
 			if err != nil {

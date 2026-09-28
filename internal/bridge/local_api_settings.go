@@ -29,7 +29,6 @@ type localSettingsContext struct {
 	Project           flow.ProjectKey
 	Principal         string
 	AuthorityRevision string
-	Mutations         bool
 	CrewCeiling       flow.ExecutionLimits
 	ProjectCeiling    flow.ExecutionLimits
 	Defaults          flow.ExecutionLimits
@@ -38,10 +37,10 @@ type localSettingsContext struct {
 func (h *LocalAPI) studioRoutes(owner *studio.Store) {
 	h.routes["/api/settings/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		c := h.config
-		return localSettingsContext{c.Project, c.Principal, c.AuthorityRevision, c.Mutations, c.CrewCeiling, c.ProjectCeiling, executionDefaults(c.CrewCeiling, c.ProjectCeiling)}, nil
+		return localSettingsContext{c.Project, c.Principal, c.AuthorityRevision, c.CrewCeiling, c.ProjectCeiling, executionDefaults(c.CrewCeiling, c.ProjectCeiling)}, nil
 	})}
 	caller := studio.ProcessCaller{Project: string(h.config.Project), Principal: h.config.Principal, PolicyRevision: h.config.AuthorityRevision, Operator: true}
-	policy := studio.PolicyCaller{Principal: h.config.Principal, Administrator: h.config.Administrator}
+	policy := studio.PolicyCaller{Principal: h.config.Principal, Administrator: true}
 	h.routes["/api/studio/profiles/query"] = localRoute{execute: localCommand(func(_ context.Context, _ localQuery) (any, error) {
 		return studio.ProcessProfiles(), nil
 	})}
@@ -62,10 +61,10 @@ func (h *LocalAPI) studioRoutes(owner *studio.Store) {
 		// Return durable owner evidence, not an optimistic boolean.
 		return owner.ProcessApprovalByCommand(ctx, caller, string(c.Project), c.ApprovalCommand)
 	})}
-	h.routes["/api/studio/rotation"] = localRoute{mutation: true, admin: true, execute: localCommand(func(ctx context.Context, c localRotationCommand) (any, error) {
+	h.routes["/api/studio/rotation"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c localRotationCommand) (any, error) {
 		return owner.PublishRotation(ctx, policy, studio.RotationCommand{Command: c.Command, Provider: c.Provider, ExpectedRevision: c.ExpectedRevision, Mode: c.Mode})
 	})}
-	h.routes["/api/studio/rotation/query"] = localRoute{admin: true, execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
+	h.routes["/api/studio/rotation/query"] = localRoute{execute: localCommand(func(ctx context.Context, c localQuery) (any, error) {
 		return owner.Rotation(ctx, policy, c.Provider, c.Revision)
 	})}
 }

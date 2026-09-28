@@ -16,7 +16,7 @@ export async function testActivityBrowser(evaluate) {
     window.fetch = async (route, options) => {
       activityCalls.push(route); const q = JSON.parse(options.body);
       if (route === '/api/flow/tasks/query') return { ok:true, json:async()=>({ Project:'p', Goals:['g1','g2'].map(ID=>({ State:'pending', Tasks:{}, Bundle:{ Project:'p', ID, Key:ID, Objective:ID, Graph:{ID:'graph-'+ID,Revision:1}, Tasks:[], Edges:[] } })) }) };
-      if (route === '/api/settings/query') return {ok:true,json:async()=>({Project:'p',Mutations:false})};
+      if (route === '/api/settings/query') return {ok:true,json:async()=>({Project:'p'})};
       if (route === '/api/studio/role/accounts') return {ok:true,json:async()=>({Project:'p',Policy:{},Accounts:[]})};
       if (route === '/api/crew/current') return { ok:true, json:async()=>({ Project:'p',Revision:1,Digest:Array(32).fill(1),Registry:{Roles:[{ID:'implementer'}],Agents:[{ID:'<img src=x>',Role:'implementer'}]},Routes:[{Role:'implementer',Provider:'openai',Model:'model'}] }) };
       if (route === '/api/execution/query') return new Promise(resolve => { historyPending = () => resolve({ok:true,json:async()=>({ Cursor:{Project:'p',Goal:q.Goal},Flow:{Status:'ok',Data:{Runs:[{Task:'t',Node:'implement',Run:'run-'+q.Goal,State:'succeeded',Ordinal:1}]}} })}); });
@@ -29,7 +29,7 @@ export async function testActivityBrowser(evaluate) {
   await wait('document.querySelector("#role-implementer-Model").value === "model"');
   assert.equal(await evaluate('document.querySelectorAll(".role-card img").length'), 0);
   assert.equal(await evaluate('document.querySelector("#role-implementer-Provider").value'), 'openai');
-  assert.equal(await evaluate('document.querySelector("#role-implementer-Model").disabled'), true);
+  assert.equal(await evaluate('document.querySelector("#role-implementer-Model").disabled'), false);
   await evaluate('document.querySelector("[data-page=history]").click(); var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g1"; activityPicker.dispatchEvent(new Event("change")); document.querySelector("[data-history-refresh]").click()');
   await wait('historyPending !== null');
   await evaluate('var activityPicker=document.querySelector("[data-history-goal]"); activityPicker.value="g2"; activityPicker.dispatchEvent(new Event("change")); historyPending(); historyPending=null');
@@ -41,5 +41,5 @@ export async function testActivityBrowser(evaluate) {
   await wait('document.querySelectorAll("[data-history-runs] tbody tr").length === 1');
   assert.equal(await evaluate('activityCalls.every(route => ["/api/flow/tasks/query","/api/crew/current","/api/settings/query","/api/studio/role/accounts","/api/execution/query"].includes(route))'), true);
   await evaluate('window.fetch=activityFetch');
-  console.log('PASS: read-only role settings and execution history, owner identity, safe text, late Goal response rejection, no mutation');
+  console.log('PASS: role settings and execution history, owner identity, safe text and late Goal response rejection');
 }

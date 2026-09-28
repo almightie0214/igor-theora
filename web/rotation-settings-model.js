@@ -7,10 +7,10 @@ const validPolicy = p => p?.Provider === 'openai' && revision(p.Revision) && Obj
 // A current snapshot alone cannot prove that our command was the writer.
 export class RotationSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, policy: null, context: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, history: null, historyError: '', historyBusy: false, error: '' });
+    Object.assign(this, { project, api, changed, commandID, policy: null, command: { state: 'idle' }, freshness: 'disconnected', busy: false, history: null, historyError: '', historyBusy: false, error: '' });
     recoverCommand(this, 'rotation');
   }
-  get canMutate() { return this.freshness === 'current' && this.context?.Mutations && !this.busy && this.command.state !== 'pending'; }
+  get canMutate() { return this.freshness === 'current' && !this.busy && this.command.state !== 'pending'; }
   async refresh() {
     if (this.busy) return;
     this.busy = true; this.freshness = 'loading'; this.error = ''; this.changed();
@@ -19,9 +19,9 @@ export class RotationSettingsController {
         this.api('/api/settings/query', { Project: this.project }),
         this.api('/api/studio/rotation/query', { Project: this.project, Provider: 'openai', Revision: 0 }),
       ]);
-      if (context?.Project !== this.project || typeof context.Mutations !== 'boolean' || !validPolicy(policy)) throw new Error('정책 owner evidence 불일치');
-      Object.assign(this, { context, policy, freshness: 'current' });
-    } catch { this.freshness = 'stale'; this.error = '정책 조회 실패 · 관리자 권한/연결을 확인하고 새로고침하세요.'; }
+      if (context?.Project !== this.project || !validPolicy(policy)) throw new Error('정책 owner evidence 불일치');
+      Object.assign(this, { policy, freshness: 'current' });
+    } catch { this.freshness = 'stale'; this.error = '정책 조회 실패 · 연결을 확인하고 새로고침하세요.'; }
     finally { this.busy = false; this.changed(); }
     await this.loadHistory();
   }

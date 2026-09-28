@@ -30,8 +30,10 @@ func TestPrepareCreatesPinnedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(raw, []byte("Concurrency")) || bytes.Contains(raw, []byte("Capacity")) {
-		t.Fatalf("generated configuration contains removed work capacity: %s", raw)
+	for _, removed := range [][]byte{[]byte("Concurrency"), []byte("Capacity"), []byte("Mutations"), []byte("Administrator")} {
+		if bytes.Contains(raw, removed) {
+			t.Fatalf("generated configuration contains removed field %q: %s", removed, raw)
+		}
 	}
 	assertDevelopmentConfig(t, development, theoraRoot, projectRoot)
 	branch := strings.TrimSpace(runGit(t, projectRoot, "symbolic-ref", "HEAD"))
@@ -47,8 +49,8 @@ func TestPrepareCreatesPinnedConfiguration(t *testing.T) {
 
 func assertHostConfig(t *testing.T, config bridge.LocalAPIConfig) {
 	t.Helper()
-	if config.Project != "sample" || config.Principal != "local-operator" || config.AuthorityRevision != "fresh-clone-bootstrap" || !config.Mutations || !config.Administrator {
-		t.Fatalf("unexpected host identity or authority: %+v", config)
+	if config.Project != "sample" || config.Principal != "local-operator" || config.AuthorityRevision != "fresh-clone-bootstrap" {
+		t.Fatalf("unexpected host identity: %+v", config)
 	}
 	if len(config.TemporaryTools) != 0 {
 		t.Fatalf("unexpected host limits: %+v", config)

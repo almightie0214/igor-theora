@@ -9,7 +9,7 @@ import (
 )
 
 func TestRotationSettingsQueryAndCAS(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	q := localQuery{Project: "project", Provider: "openai"}
 	initial := localRequest(t, api, token, "/api/studio/rotation/query", q)
 	if initial.Code != 200 {
@@ -35,7 +35,7 @@ func TestRotationSettingsQueryAndCAS(t *testing.T) {
 }
 
 func TestResourceSettingsQueryAuthority(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, _ := localAPIFixture(t)
 	resources := localRequest(t, api, token, "/api/resources/query", map[string]any{"Project": "project", "After": 0, "Limit": 50})
 	if resources.Code != 200 {
 		t.Fatalf("resources without Goal: %d %s", resources.Code, resources.Body)
@@ -50,15 +50,5 @@ func TestResourceSettingsQueryAuthority(t *testing.T) {
 	}
 	if data.Flow != nil {
 		t.Fatalf("resources exposed removed Flow projection: %s", data.Flow)
-	}
-	cfg := api.config
-	cfg.Administrator = false
-	reader, bearer, err := rt.newLocalAPI(cfg, "http://127.0.0.1:1456")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	if w := localRequest(t, reader, bearer, "/api/resources/query", map[string]any{"Project": "project", "Limit": 50}); w.Code != 403 {
-		t.Fatal("global resources exposed to non-admin", w.Code)
 	}
 }

@@ -26,7 +26,7 @@ func TestLocalUISessionAndShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	config := bridge.Config{DataDir: t.TempDir(), SpawnID: strings.Repeat("a", 32)}
-	api := bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "local", Mutations: true, Administrator: true}
+	api := bridge.LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "local"}
 	var output bytes.Buffer
 	channel := make(privateDelivery, 1)
 	done := make(chan error, 1)
@@ -101,6 +101,8 @@ func TestPrivatePipeRejectsStandardStreamsAndFiles(t *testing.T) {
 func TestAPIConfigRejectsUnknownAndTrailingData(t *testing.T) {
 	for _, content := range []string{
 		`{"Bearer":"forbidden"}`,
+		`{"Project":"p","Mutations":true}`,
+		`{"Project":"p","Administrator":true}`,
 		`{"Project":"p","ExecutionCapacity":1}`,
 		`{"Project":"p","CrewCeiling":{"Concurrency":1}}`,
 		`{"Project":"p"}{}`,

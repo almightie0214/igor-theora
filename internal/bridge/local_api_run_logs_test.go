@@ -16,7 +16,7 @@ import (
 )
 
 func TestLocalAPILogBatchFence(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "logs-claim")
 	manifest := admitDetailFixture(t, rt, run)
@@ -85,7 +85,7 @@ func TestReconcileRunLogCandidatesKeepsEarlierRevisionAndIsolatesMismatch(t *tes
 }
 
 func TestLocalAPILogSnapshotKeepsHistoricalMissingTimeEmpty(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "logs-historical-time")
 	manifest := admitDetailFixture(t, rt, run)
@@ -146,7 +146,7 @@ func assertMalformedRunLogSnapshotRejected(t *testing.T, api *LocalAPI, token st
 }
 
 func TestLocalAPILogSnapshotResumesBoundedLegacyKeysetBeforeCatchUp(t *testing.T) {
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "logs-paged")
 	manifest := admitDetailFixture(t, rt, run)
@@ -254,7 +254,7 @@ func insertBridgeRunLogObservationAt(t *testing.T, rt *bridgeRuntime, run studio
 func TestLocalAPILogBatchSequenceUsesCanonicalDecimalString(t *testing.T) {
 	const sequence = int64(1<<53 + 1)
 	const decimal = "9007199254740993"
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "logs-decimal-sequence")
 	manifest := admitDetailFixture(t, rt, run)
@@ -333,7 +333,7 @@ func TestLocalAPILogSnapshotBindsMissingGraphToExactNodeRun(t *testing.T) {
 }
 
 func TestLocalAPIRunLogStreamResetsForLateMismatchedCandidate(t *testing.T) {
-	api, _, rt := localAPIFixture(t, false)
+	api, _, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	run := harnessClaim(t, rt.root.flow, "late-mismatch")
 	manifest := admitDetailFixture(t, rt, run)
@@ -383,7 +383,7 @@ func mutateRunLogCandidateGraph(t *testing.T, rt *bridgeRuntime, run studio.Agen
 
 func runLogRetryFixture(t *testing.T) (*LocalAPI, string, *bridgeRuntime, flow.ExecutionRequest, studio.RunManifest, studio.RunManifest) {
 	t.Helper()
-	api, token, rt := localAPIFixture(t, false)
+	api, token, rt := localAPIFixture(t)
 	harnessPublish(t, rt.root.flow)
 	first := harnessClaim(t, rt.root.flow, "logs-first")
 	firstManifest := admitDetailFixture(t, rt, first)

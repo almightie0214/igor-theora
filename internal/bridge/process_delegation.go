@@ -79,7 +79,7 @@ func (s *developmentSession) delegatedApproval(ctx context.Context, q flow.Execu
 	if err = s.validateProcessResources(ctx, q, scope.GitRepository, kind, execution); err != nil {
 		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
 	}
-	caller := studio.ProcessCaller{Project: string(q.Project), Principal: s.config.API.Principal, PolicyRevision: s.config.API.AuthorityRevision, Operator: s.config.API.Mutations}
+	caller := studio.ProcessCaller{Project: string(q.Project), Principal: s.config.API.Principal, PolicyRevision: s.config.API.AuthorityRevision, Operator: true}
 	if _, err = s.rt.agents.store.DevelopmentAccess(ctx, caller, scope); err != nil {
 		return studio.ProcessApproval{}, studio.ProcessDelegation{}, err
 	}

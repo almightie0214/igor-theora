@@ -16,7 +16,7 @@ func authoringDraft() GoalDraft {
 }
 
 func TestGoalAuthoringPublishReplayAndNoExecution(t *testing.T) {
-	api, token, rt := localAPIProjectFixture(t, true, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
+	api, token, rt := localAPIProjectFixture(t, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
 	c := authoringDraft()
 	preview := localRequest(t, api, token, "/api/authoring/preview", c)
 	if preview.Code != 200 {
@@ -105,7 +105,7 @@ func TestGoalAuthoringFieldErrors(t *testing.T) {
 }
 
 func TestGoalAuthoringAuthorityAndCatalog(t *testing.T) {
-	api, token, _ := localAPIFixture(t, false)
+	api, token, _ := localAPIFixture(t)
 	c := authoringDraft()
 	if w := localRequest(t, api, token, "/api/authoring/publish", c); w.Code != 403 {
 		t.Fatal(w.Code)
@@ -148,7 +148,7 @@ func TestClaimDescriptionMaterial(t *testing.T) {
 }
 
 func TestGoalAuthoringRequiresGitTargetBeforeRegistration(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	c := authoringDraft()
 	response := localRequest(t, api, token, "/api/authoring/publish", c)
 	var result authoringResult

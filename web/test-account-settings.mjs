@@ -5,7 +5,7 @@ let current = [], saved, lost = true, calls = [], next = 0;
 const api = async (route, body) => {
   calls.push([route, structuredClone(body)]);
   if (route.endsWith('/connections')) return [];
-  if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: current };
+  if (route.endsWith('/query')) return { Project: 'project', Accounts: current };
   if (route.endsWith('/command')) {
     saved ??= { ...body, Account: { ID: 'a', Revision: 1, Name: body.Name, Provider: 'openai', Auth: 'required', Active: false, Priority: 0, Workspace: '', CredentialRevision: '' } };
     current = [saved.Account];
@@ -43,7 +43,7 @@ m.login = { ID: 'old-session-attempt', State: 'waiting' };
 let begins = 0;
 m.api = async (route, body) => {
   if (route.endsWith('/connections')) return [];
-  if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: current };
+  if (route.endsWith('/query')) return { Project: 'project', Accounts: current };
   if (route.endsWith('/status')) return { ID: body.Attempt, State: 'untracked' };
   begins++;
   return { ID: 'new-session-attempt', URL: 'https://auth.openai.com/oauth/authorize?state=new-handoff' };

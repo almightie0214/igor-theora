@@ -14,7 +14,7 @@ theora-ui --data-dir <existing-data-directory> --api-config <trusted-api-config.
 
 이 모드는 bearer, 비공개 pipe, 브라우저별 로그인 없이 동작한다. `POST /api/local-session`이 비밀 없이 Project와 `local-bypass` 상태만 반환하고 UI가 자동으로 프로젝트를 조회하므로 새 브라우저·새 탭·새로고침에서도 다시 인증할 필요가 없다. 연결 버튼은 프로젝트 일반 설정으로 이동한다. 별도 cookie/localStorage/sessionStorage는 사용하지 않는다.
 
-서버는 여전히 IPv4 loopback에만 bind한다. 실제 peer가 loopback인지 확인하고 정확한 Host/Origin, cross-site 거부, Project fence, mutation/admin 권한과 owner CAS 검사를 유지한다. 이 모드는 다른 로컬 프로세스의 접근을 구분하지 않으므로 외부 공개·reverse proxy·SSH 포워딩에 사용하지 않는다. SSH/외부 챗봇의 인증은 별도 후속 설계다. 기본값은 우회 꺼짐이며 JSON 설정이나 HTTP 요청으로 우회를 켤 수 없다.
+서버는 여전히 IPv4 loopback에만 bind한다. 실제 peer가 loopback인지 확인하고 정확한 Host/Origin, cross-site 거부, Project fence와 owner CAS 검사를 유지한다. 명시적으로 켠 이 모드는 bearer 없이 전체 trusted-local 운영자 계약을 사용하며 다른 로컬 프로세스의 접근을 구분하지 않으므로 외부 공개·reverse proxy·SSH 포워딩에 사용하지 않는다. SSH/외부 챗봇의 인증은 별도 후속 설계다. 기본값은 우회 꺼짐이며 JSON 설정이나 HTTP 요청으로 우회를 켤 수 없다.
 
 정식 로컬 진입점은 Windows PowerShell 5.1 호환 tracked launcher다. Git과 Go가 `PATH`에 있어야 하며, fresh Theora clone의 루트에서 다음을 실행한다.
 
@@ -65,7 +65,7 @@ go build -o <private-runtime>/theora-ui.exe ./cmd/theora-ui
   -StateFile <host-state.json>
 ```
 
-PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, Mutations, Administrator, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. 숫자형 작업 수 설정은 받지 않는다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
+PowerShell 7/Windows용 launcher다. `APIConfig`는 `bridge.LocalAPIConfig` JSON이며 Project, Principal, AuthorityRevision, CrewCeiling과 ProjectCeiling을 host가 고정한다. 비밀은 포함하지 않는다. 새 세션의 설정은 기존 실행 승인이나 계정 권한을 자동 확대하지 않으며 현재 운영자가 승인한 설정을 사용한다. 숫자형 작업 수 설정은 받지 않는다. 같은 data directory를 다른 Bridge/UI/개발 process에서 동시에 열 수 없으며 기존 lease가 있으면 시작을 거부한다.
 
 ## 비공개 인증 전달
 
@@ -77,7 +77,7 @@ Launcher가 종료되면 lifetime pipe의 EOF로 서버가 HTTP 요청과 owner 
 
 ## 화면 연결
 
-연결 후 역할별 모델·AI 계정·계정 자동 선택 메뉴를 열면 해당 owner 설정을 조회한다. 저장 버튼은 인증뿐 아니라 조회 성공, revision 일치와 현재 mutation 권한을 충족해야 활성화된다. Draft와 pending 원본은 메뉴 이동·동일 Project 인증 갱신으로 삭제하지 않는다.
+연결 후 역할별 모델·AI 계정·계정 자동 선택 메뉴를 열면 해당 owner 설정을 조회한다. 저장 버튼은 인증뿐 아니라 조회 성공, revision 일치와 pending·domain validation 조건을 충족해야 활성화된다. Draft와 pending 원본은 메뉴 이동·동일 Project 인증 갱신으로 삭제하지 않는다.
 
 에이전트 화면은 `/api/studio/role/accounts`로 프로젝트 허용 계정의 저장된 최신 catalog를 읽는다. 원격 observation을 직접 갱신하지 않으며, 만료·연결 해제 시 설정 → AI 계정의 로그인/모델·사용량 새로고침을 안내한다. 목록의 모델·effort·Fast를 선택하면 시스템이 exact catalog/protocol/policy를 연결하고 저장 시 owner가 다시 검증한다. Rotation 카드 선택은 정책 초안만 바꾸고 `정책 저장`이 기존 CAS command를 제출한다.
 

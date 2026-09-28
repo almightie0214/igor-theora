@@ -12,10 +12,10 @@ import (
 )
 
 func TestLocalAPIOwnerIdentities(t *testing.T) {
-	_, _, rt := localAPIFixture(t, true)
+	_, _, rt := localAPIFixture(t)
 	for _, project := range []flow.ProjectKey{"프로젝트", "my_project"} {
 		t.Run(string(project), func(t *testing.T) {
-			cfg := LocalAPIConfig{Project: project, Principal: "operator@example.com", AuthorityRevision: "policy/v1.2", Mutations: true}
+			cfg := LocalAPIConfig{Project: project, Principal: "operator@example.com", AuthorityRevision: "policy/v1.2"}
 			api, token, err := rt.newLocalAPI(cfg, "http://127.0.0.1:1456")
 			if err != nil {
 				t.Fatal(err)
@@ -44,7 +44,7 @@ func TestLocalAPIOwnerIdentities(t *testing.T) {
 }
 
 func TestLocalAPIRejectsInvalidOwnerIdentities(t *testing.T) {
-	_, _, rt := localAPIFixture(t, true)
+	_, _, rt := localAPIFixture(t)
 	for _, value := range []string{"", " project", "project ", "a\x00b", "a\rb", "a\nb", "\xff", strings.Repeat("a", 257)} {
 		for _, field := range []string{"Project", "Principal", "AuthorityRevision"} {
 			c := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy"}
@@ -66,7 +66,7 @@ func TestLocalAPIRejectsInvalidOwnerIdentities(t *testing.T) {
 }
 
 func TestLocalAPIApprovalQueryRejectsInvalidCommand(t *testing.T) {
-	api, token, _ := localAPIFixture(t, false)
+	api, token, _ := localAPIFixture(t)
 	for _, command := range []string{"", " approval", "approval\n", strings.Repeat("a", 257)} {
 		payload := map[string]string{"Project": "project"}
 		if command != "" {

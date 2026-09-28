@@ -12,12 +12,11 @@ import (
 )
 
 func TestGlobalAccountChoicesAcrossTwoProjects(t *testing.T) {
-	api, token, rt := localAPIFixture(t, true)
+	api, token, rt := localAPIFixture(t)
 	f := newProductionWireFixture(t)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: f})
 	a, _ := fixtureOperatorAccount(t, rt, "one")
 	b, _ := fixtureOperatorAccount(t, rt, "two")
-	api.config.Administrator = false
 	config := api.config
 	config.Project = "second-project"
 	second, otherToken, err := rt.newLocalAPI(config, api.session.origin)

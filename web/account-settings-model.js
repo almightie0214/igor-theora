@@ -14,20 +14,20 @@ export function loginDestination(value) {
 }
 export class AccountSettingsController {
   constructor(project, api, changed, commandID = () => crypto.randomUUID()) {
-    Object.assign(this, { project, api, changed, commandID, accounts: [], freshness: 'disconnected', mutations: false, busy: false, command: { state: 'idle' }, login: null, observation: null, error: '' });
+    Object.assign(this, { project, api, changed, commandID, accounts: [], freshness: 'disconnected', busy: false, command: { state: 'idle' }, login: null, observation: null, error: '' });
     recoverCommand(this, 'accounts');
     this.loginRecovery = recoveryStore('login-attempt', project);
     try { const saved = this.loginRecovery.read(); if (saved?.ID) this.login = { ID:saved.ID, Account:saved.Account, State:'waiting' }; } catch {}
   }
-  get canMutate() { return this.freshness === 'current' && this.mutations && !this.busy && this.command.state !== 'pending'; }
+  get canMutate() { return this.freshness === 'current' && !this.busy && this.command.state !== 'pending'; }
   async refresh() {
     if (this.busy) return;
     this.busy = true; this.freshness = 'loading'; this.error = ''; this.changed();
     try {
       const result = await this.api(`${base}/query`, { Project: this.project });
-      if (result?.Project !== this.project || typeof result.Mutations !== 'boolean' || !Array.isArray(result.Accounts)) throw new Error('evidence');
-      this.accounts = result.Accounts.map(account); this.mutations = result.Mutations; this.freshness = 'current';
-    } catch { this.freshness = 'stale'; this.error = '계정을 불러오지 못했습니다. 연결과 관리 권한을 확인한 뒤 새로고침하세요.'; }
+      if (result?.Project !== this.project || !Array.isArray(result.Accounts)) throw new Error('evidence');
+      this.accounts = result.Accounts.map(account); this.freshness = 'current';
+    } catch { this.freshness = 'stale'; this.error = '계정을 불러오지 못했습니다. 연결을 확인한 뒤 새로고침하세요.'; }
     finally { this.busy = false; this.changed(); }
   }
   checkRevision(id, expected) {
@@ -95,7 +95,7 @@ export class AccountSettingsController {
     finally { this.busy = false; this.changed(); }
   }
   async loginAction(action) {
-    if (this.busy || !this.login?.ID || !['status', 'cancel'].includes(action) || (action === 'cancel' && !this.mutations)) return;
+    if (this.busy || !this.login?.ID || !['status', 'cancel'].includes(action)) return;
     this.busy = true; this.error = ''; this.changed();
     let activated = false;
     try {

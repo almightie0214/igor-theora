@@ -15,7 +15,7 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 	}
 	config := resolvedTestConfig(t, t.TempDir())
 	limits := flow.ExecutionLimits{}
-	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", Mutations: true, CrewCeiling: limits, ProjectCeiling: limits}
+	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "test", CrewCeiling: limits, ProjectCeiling: limits}
 	s, token, err := StartLocalAPI(context.Background(), config, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -30,14 +30,13 @@ func TestUIExecutionDefaultsAcceptance(t *testing.T) {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg.Mutations = false
 	s, token, err = StartLocalAPI(context.Background(), config, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	records = acceptanceBrowser(t, s, token, map[string]any{"phase": "execution-defaults", "readOnly": true})
+	records = acceptanceBrowser(t, s, token, map[string]any{"phase": "execution-defaults-reconnect"})
 	if got := decodeAcceptance[flow.ExecutionPolicyReceipt](t, records["policy"]); !reflect.DeepEqual(saved, got) {
-		t.Fatal("read-only reconnect changed saved limits or approval", got)
+		t.Fatal("reconnect changed saved limits or approval", got)
 	}
 }

@@ -5,7 +5,7 @@ let policy = { Provider: 'openai', Revision: 0, Mode: 'continuity' }, lost = tru
 const calls = [], receipts = new Map();
 const api = async (route, body) => {
   calls.push([route, structuredClone(body)]);
-  if (route === '/api/settings/query') return { Project: 'p', Mutations: true };
+  if (route === '/api/settings/query') return { Project: 'p' };
   if (route.endsWith('/rotation/query')) return structuredClone(policy);
   if (route === '/api/resources/query') return { Project: 'p', Studio: { Status: 'ok', Data: { Entries: [], Next: 0, More: false } } };
   if (route.endsWith('/rotation')) {
