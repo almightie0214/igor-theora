@@ -14,12 +14,12 @@ import (
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func updateClaimBudgetFixture(t *testing.T, rt *bridgeRuntime, revision uint64, concurrency int) flow.ExecutionPolicyReceipt {
+func updateClaimBudgetFixture(t *testing.T, rt *bridgeRuntime, revision uint64) flow.ExecutionPolicyReceipt {
 	t.Helper()
 	limits := flow.ExecutionLimits{}
 	ceiling := flow.ExecutionLimits{}
 	caller := flow.ExecutionPolicyCaller{Project: "project", Principal: "operator", Operator: true, AuthorityRevision: "crew", CrewCeiling: ceiling, ProjectCeiling: ceiling}
-	policy, err := rt.root.flow.UpdateExecutionPolicy(context.Background(), caller, flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: string(rune('a' + revision)), ExpectedRevision: revision, Limits: limits, Reason: "update concurrency"})
+	policy, err := rt.root.flow.UpdateExecutionPolicy(context.Background(), caller, flow.UpdateExecutionPolicyCommand{Project: "project", CommandID: string(rune('a' + revision)), ExpectedRevision: revision, Limits: limits, Reason: "refresh budget policy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func claimBudgetLoopFixture(t *testing.T, rt *bridgeRuntime, run string) (studio
 	return manifest, result
 }
 
-func TestClaimPolicyConcurrencyChangeContinuesFixBudget(t *testing.T) {
+func TestClaimPolicyRefreshContinuesFixBudget(t *testing.T) {
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, resolvedTestConfig(t, t.TempDir()))
 	if err != nil {
@@ -62,7 +62,7 @@ func TestClaimPolicyConcurrencyChangeContinuesFixBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveFlowFixture(t, rt.root.flow, b.Project)
-	updateClaimBudgetFixture(t, rt, 1, 2)
+	updateClaimBudgetFixture(t, rt, 1)
 	settleDispatchContext(t, rt, b)
 	original, err := rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "implement", ReplayClass: flow.ReplaySideEffectFree}, binding)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestClaimPolicyConcurrencyChangeContinuesFixBudget(t *testing.T) {
 	}
 	previous, before := claimBudgetLoopFixture(t, rt, original.RunID)
 	dispatchFixReview(t, rt, previous, original.Artifacts["implementation"])
-	policy := updateClaimBudgetFixture(t, rt, 2, 3)
+	policy := updateClaimBudgetFixture(t, rt, 2)
 	binding.FixPreviousLane, binding.Outcome = &previous.Admission.Lane, "fixed"
 	fixed, err := rt.agents.DispatchNext(ctx, flow.ClaimCommand{Project: b.Project, Goal: b.ID, CommandID: "fix", ReplayClass: flow.ReplaySideEffectFree}, binding)
 	if err != nil {

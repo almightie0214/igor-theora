@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -25,6 +26,13 @@ func TestPrepareCreatesPinnedConfiguration(t *testing.T) {
 	}
 	development := config.Development
 	assertHostConfig(t, config)
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("Concurrency")) || bytes.Contains(raw, []byte("Capacity")) {
+		t.Fatalf("generated configuration contains removed work capacity: %s", raw)
+	}
 	assertDevelopmentConfig(t, development, theoraRoot, projectRoot)
 	branch := strings.TrimSpace(runGit(t, projectRoot, "symbolic-ref", "HEAD"))
 	sourceHead := strings.TrimSpace(runGit(t, projectRoot, "rev-parse", "HEAD"))
@@ -42,7 +50,7 @@ func assertHostConfig(t *testing.T, config bridge.LocalAPIConfig) {
 	if config.Project != "sample" || config.Principal != "local-operator" || config.AuthorityRevision != "fresh-clone-bootstrap" || !config.Mutations || !config.Administrator {
 		t.Fatalf("unexpected host identity or authority: %+v", config)
 	}
-	if len(config.TemporaryTools) != 0 || config.CrewCeiling.Concurrency != localCapacity || config.ProjectCeiling.Concurrency != localCapacity {
+	if len(config.TemporaryTools) != 0 {
 		t.Fatalf("unexpected host limits: %+v", config)
 	}
 }

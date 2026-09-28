@@ -22,13 +22,13 @@ export async function testRotationSettingsBrowser(evaluate, command) {
         value = rotationReceipts[b.Command] ??= { Provider: b.Provider, Revision: b.ExpectedRevision + 1, Mode: b.Mode };
         rotationPolicy = value;
         if (rotationLost) throw new Error('private-diagnostic');
-      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Flow: { Status: 'ok', Data: [{ Kind: 'group', Key: 'shared', Capacity: 3, Held: 2, ProjectHeld: 1, Quarantined: 1 }] }, Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
+      } else if (route === '/api/resources/query') value = { Project: 'project', ObservedAt: '2026-09-09T00:00:00Z', Studio: { Status: 'ok', Data: { Entries: [{ Sequence: b.After + 1, Project: 'other', Invocation: 'invocation-' + (b.After + 1), Route: { Account: '<script>account</script>' }, Reason: 'run_continuity', Effect: 'unknown', Policy: { Revision: 1 }, Usage: null }], Next: b.After + 1, More: b.After === 0 } } };
       else throw new Error('unavailable fixture');
       return { ok: true, json: async () => structuredClone(value) };
     };
     rotationView.connect('project', createAPI('fixture')); shell.navigate('settings'); shell.settings('rotation'); await rotationView.refresh();
   })()`);
-  await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-resource-more]").disabled');
+  await waitFor('!document.querySelector("[data-rotation-fields]").disabled && !document.querySelector("[data-selection-more]").disabled');
   const guidance = await evaluate('document.querySelector("[data-rotation-application]").textContent');
   assert.match(guidance, /다음 새 호출 선택부터 적용/);
   assert.doesNotMatch(guidance, /변경 후 시작하는 작업 단계부터 적용됩니다/);
@@ -36,7 +36,8 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('document.querySelector("[data-settings-panel=roles]").hidden'), false);
   await evaluate('document.querySelector("[data-page=settings]").click(); document.querySelector("[data-settings-tab=rotation]").click()');
   assert.match(await evaluate('document.querySelector("[data-selection-list] summary").textContent'), /이전 계정 유지/);
-  assert.match(await evaluate('document.querySelector("[data-resource-list]").textContent'), /결과 확인 필요 1/);
+  assert.equal(await evaluate('document.querySelector("[data-rotation-mode=headroom], [data-resource-list]")'), null);
+  assert.doesNotMatch(await evaluate('document.querySelector("[data-settings-panel=rotation]").textContent'), /여유 우선|동시 한도|사용 중|작업 사용 현황/);
   await evaluate(`document.querySelector('[data-rotation-mode=sequential]').click()`);
   assert.equal(await evaluate('document.querySelector("[data-rotation-mode=sequential]").getAttribute("aria-pressed")'), 'true');
   await evaluate(`document.querySelector('[data-rotation-form]').requestSubmit(); document.querySelector('[data-rotation-form]').requestSubmit()`);
@@ -48,15 +49,15 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   await evaluate(`rotationLost = false; document.querySelector('[data-rotation-retry]').click()`);
   await waitFor('document.querySelector("[data-rotation-command]").textContent.includes("저장됨") && !document.querySelector("[data-rotation-fields]").disabled');
   assert.equal(await evaluate('JSON.stringify(rotationCalls.filter(([r]) => r === "/api/studio/rotation")[0][1]) === JSON.stringify(rotationCalls.filter(([r]) => r === "/api/studio/rotation")[1][1])'), true);
-  await evaluate(`document.querySelector('#rotation-mode').value = 'headroom'; document.querySelector('#rotation-mode').dispatchEvent(new Event('change')); rotationPolicy = { ...rotationPolicy, Revision: 2 }; document.querySelector('[data-rotation-refresh]').click()`);
+  await evaluate(`document.querySelector('#rotation-mode').value = 'continuity'; document.querySelector('#rotation-mode').dispatchEvent(new Event('change')); rotationPolicy = { ...rotationPolicy, Revision: 2 }; document.querySelector('[data-rotation-refresh]').click()`);
   await waitFor('document.querySelector("[data-rotation-draft]").textContent.includes("충돌")');
-  assert.equal(await evaluate('document.querySelector("#rotation-mode").value'), 'headroom');
+  assert.equal(await evaluate('document.querySelector("#rotation-mode").value'), 'continuity');
   assert.equal(await evaluate('document.querySelector("[data-rotation-fields]").disabled'), true);
   await evaluate(`document.querySelector('[data-rotation-reset]').click(); rotationStale = true; document.querySelector('[data-rotation-form]').requestSubmit()`);
   await waitFor('document.querySelector("[data-rotation-command]").textContent.includes("저장하지 못")');
   await evaluate(`rotationStale = false; document.querySelector('[data-rotation-refresh]').click()`);
-  await waitFor('!document.querySelector("[data-resource-more]").disabled');
-  await evaluate(`document.querySelector('[data-resource-more]').click()`);
+  await waitFor('!document.querySelector("[data-selection-more]").disabled');
+  await evaluate(`document.querySelector('[data-selection-more]').click()`);
   await waitFor('document.querySelectorAll("[data-selection-list] > details").length === 2');
   assert.equal(await evaluate('document.querySelector("[data-selection-list] script") !== null'), false);
   assert.equal(await evaluate('document.body.textContent.includes("private-diagnostic")'), false);
@@ -68,5 +69,5 @@ export async function testRotationSettingsBrowser(evaluate, command) {
   assert.equal(await evaluate('rotationCalls.some(([r]) => /claim|dispatch|settle|release/.test(r))'), false);
   assert.equal(await evaluate('rotationCalls.some(([r])=>r==="/api/crew/publish")'), false, 'saving rotation never silently rewrites pinned roles');
   await evaluate('window.fetch = rotationOriginalFetch');
-  console.log('PASS: rotation browser CAS, duplicate, retry/navigation, stale draft, resources/paging, XSS and 320px');
+  console.log('PASS: rotation browser CAS, duplicate, retry/navigation, stale draft, selection paging, XSS and 320px');
 }

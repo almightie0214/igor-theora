@@ -13,8 +13,8 @@ const result = await withBackendBrowser(input, async ({ evaluate, wait, command 
     await wait('document.querySelector("[data-command]").textContent.includes("accepted") && document.querySelectorAll("[data-task]").length === 5');
     await click('[data-page=settings]'); await click('[data-settings-refresh]');
     await wait('!document.querySelector("[data-policy-fields]").disabled');
-    await evaluate(`document.querySelector('#policy-concurrency').value = '2'; document.querySelector('#policy-reason').value = 'local native session acceptance'; document.querySelector('[data-policy-form]').requestSubmit()`);
-    await wait('document.querySelector("[data-policy-current]").textContent.includes("revision 1")');
+    await evaluate(`document.querySelector('[data-policy-form]').requestSubmit()`);
+    await wait('document.querySelector("[data-policy-current]").textContent.includes("현재 설정")');
     await click('[data-page=work]');
     await wait('!!document.querySelector("[data-scope-control=project] [data-scope-start]") && !document.querySelector("[data-scope-control=project] [data-scope-start]").disabled');
     await click('[data-scope-control=project] [data-scope-start]');

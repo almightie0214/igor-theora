@@ -39,7 +39,7 @@ func TestRoleSaveRevalidatesAndReplaysAcceptedCommand(t *testing.T) {
 
 func assertRoleReplayAfterCatalogChange(t *testing.T, api *LocalAPI, token string, rt *bridgeRuntime, a studio.AccountSnapshot, c crew.PublishCommand, saved crew.ConfigRevision) {
 	t.Helper()
-	if _, err := rt.agents.store.ConfigureOAuthOperations(context.Background(), studio.OperatorAccountCommand{Command: "catalog-stale", ID: a.ID, ExpectedRevision: a.Revision}, 2, 0); err != nil {
+	if _, err := rt.agents.store.ConfigureOAuthOperations(context.Background(), studio.OperatorAccountCommand{Command: "catalog-stale", ID: a.ID, ExpectedRevision: a.Revision}, 0); err != nil {
 		t.Fatal(err)
 	}
 	replay := localResult[crew.ConfigRevision](t, api, token, "/api/crew/publish", c)

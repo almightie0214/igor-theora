@@ -50,7 +50,7 @@ func TestWorkSessionResumesEmployeeAndPreservesBudget(t *testing.T) {
 
 func TestWorkSessionContinuesSettledWaitingRun(t *testing.T) {
 	s, fix, old, _ := fixFixture(t, "original_implementer_resume")
-	if _, err := s.db.Exec(`UPDATE studio_loops SET result=NULL,state='waiting',reason='["capacity_wait"]' WHERE run_id=?`, old.ID); err != nil {
+	if _, err := s.db.Exec(`UPDATE studio_loops SET result=NULL,state='waiting',reason='["quota_unavailable"]' WHERE run_id=?`, old.ID); err != nil {
 		t.Fatal(err)
 	}
 	q := *old.Admission.Origin.NodeRun

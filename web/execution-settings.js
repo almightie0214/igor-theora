@@ -1,10 +1,6 @@
 export const budgetLabels = { InputTokens: '입력 토큰', OutputTokens: '출력 토큰', ReasoningTokens: '추론 토큰', CostMicros: '비용 (USD)' };
-export function allowedConcurrency(context) {
-  return Math.min(context.CrewCeiling.Concurrency, context.ProjectCeiling.Concurrency);
-}
 
 export function validateLimits(limits, context) {
-  if (!Number.isSafeInteger(limits.Concurrency) || limits.Concurrency < 1 || limits.Concurrency > allowedConcurrency(context)) throw Error(`동시 작업 수는 1~${allowedConcurrency(context)}개로 설정하세요.`);
   for (const [key, value] of Object.entries(limits.Budget)) {
     if (value !== null && (!Number.isSafeInteger(value) || value < 0)) throw Error(`${budgetLabels[key]} 값을 확인하세요.`);
     for (const ceiling of [context.CrewCeiling, context.ProjectCeiling]) {
@@ -15,16 +11,12 @@ export function validateLimits(limits, context) {
   return limits;
 }
 
-export function policyDraft(values, context, current) {
-  const limits = structuredClone(current ?? context.Defaults);
-  limits.Concurrency = values.Concurrency === 'default' ? context.Defaults.Concurrency : Number(values.Concurrency);
-  return validateLimits(limits, context);
+export function policyDraft(context, current) {
+  return validateLimits(structuredClone(current ?? context.Defaults), context);
 }
 
 export function defaultLimits(context, current) {
-  const limits = structuredClone(current ?? context.Defaults);
-  limits.Concurrency = context.Defaults.Concurrency;
-  return limits;
+  return structuredClone(current ?? context.Defaults);
 }
 
 export function unsupportedLimits(limits) {
@@ -38,5 +30,5 @@ export function unsupportedSources(current, context) {
 
 export function limitsSummary(limits) {
   if (!limits) return '실행 설정 조회 필요';
-  return `동시 작업 ${limits.Concurrency}개 · 토큰 감독 및 자동 배분`;
+  return '토큰 감독 및 자동 배분';
 }

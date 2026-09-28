@@ -14,7 +14,7 @@ import (
 )
 
 func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
-	api, token, rt := localAPICapacityFixture(t, true, 2)
+	api, token, rt := localAPIProjectFixture(t, true)
 	c := localResult[localSettingsContext](t, api, token, "/api/settings/query", localQuery{Project: "project"})
 	policy := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy", flow.UpdateExecutionPolicyCommand{Project: c.Project, CommandID: "settings", Limits: flow.ExecutionLimits{}, Reason: "new admissions"})
 	profiles := localResult[[]studio.ProcessProfile](t, api, token, "/api/studio/profiles/query", localQuery{Project: c.Project})
@@ -39,7 +39,7 @@ func TestLocalAPIProjectSettingsReceiptsAfterReconnect(t *testing.T) {
 }
 
 func TestLocalAPIProjectSettingsContext(t *testing.T) {
-	api, token, _ := localAPICapacityFixture(t, true, 2)
+	api, token, _ := localAPIProjectFixture(t, true)
 	response := localRequest(t, api, token, "/api/settings/query", localQuery{Project: "project"})
 	if response.Code != http.StatusOK {
 		t.Fatalf("settings context: %d %s", response.Code, response.Body)

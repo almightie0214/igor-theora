@@ -16,7 +16,7 @@ func authoringDraft() GoalDraft {
 }
 
 func TestGoalAuthoringPublishReplayAndNoExecution(t *testing.T) {
-	api, token, rt := localAPICapacityFixture(t, true, 1, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
+	api, token, rt := localAPIProjectFixture(t, true, &ProjectDevelopmentConfig{IntegrationGitTarget: studio.IntegrationGitTarget{RepositoryRefKey: "repo/main"}})
 	c := authoringDraft()
 	preview := localRequest(t, api, token, "/api/authoring/preview", c)
 	if preview.Code != 200 {

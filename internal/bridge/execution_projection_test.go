@@ -295,7 +295,7 @@ func TestAccountBlockersDoNotClaimUncommittedFlowCancellation(t *testing.T) {
 	brief := ExecutionBriefing{Task: "task", Run: "run"}
 	studioQuery := studio.ExecutionQuery{Runs: []studio.ExecutionRun{{
 		ID: "agent", NodeRun: "run", Goal: "goal", Task: "task",
-		SelectionFailures: []studio.RunSelectionObservation{{AccountName: "account", AccountRef: "account-ref", Reason: "capacity_wait"}},
+		SelectionFailures: []studio.RunSelectionObservation{{AccountName: "account", AccountRef: "account-ref", Reason: "rate_limited"}},
 	}}}
 	part := ProjectionPart[studio.ExecutionQuery]{Status: "ok", Data: &studioQuery}
 	addStudioRunBriefing(&brief, part, "goal")
@@ -347,13 +347,13 @@ func TestProjectionPartPreservesOwnerObservationTime(t *testing.T) {
 
 func TestAccountSelectionBlockersKeepEachAccountAndAction(t *testing.T) {
 	got := accountSelectionBlockers([]studio.RunSelectionObservation{
-		{AccountName: "shared", AccountRef: "account-a", Reason: "capacity_wait"},
+		{AccountName: "shared", AccountRef: "account-a", Reason: "rate_limited"},
 		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
 		{AccountName: "shared", AccountRef: "account-b", Reason: "settlement_confirmation_required"},
 		{AccountName: "observed", AccountRef: "account-c", Reason: "quota_observation_required"},
 	})
 	want := []BriefingAccountBlocker{
-		{Name: "shared", Reference: "account-a", Reason: "capacity_wait", NextAction: "review_account_capacity"},
+		{Name: "shared", Reference: "account-a", Reason: "rate_limited", NextAction: "review_account_quota"},
 		{Name: "shared", Reference: "account-b", Reason: "settlement_confirmation_required", NextAction: "confirm_account_settlement"},
 		{Name: "observed", Reference: "account-c", Reason: "quota_observation_required", NextAction: "refresh_account_quota"},
 	}

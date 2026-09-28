@@ -115,7 +115,7 @@ export function taskExecutionShape(owner, freshness) {
 const accountReasonLabels = {
   account_authentication_required: '인증 확인 필요', account_credentials_unavailable: 'credential 확인 필요', credential_refresh_unknown: 'credential 갱신 확인 필요',
   catalog_refresh_required: 'catalog 새로고침 필요', model_capability_options_unavailable: '모델 지원 확인 필요', quota_unavailable: 'quota 소진', quota_observation_required: 'quota 조회 필요', quota_reset_required: 'quota reset 확인 필요',
-  rate_limited: '일시 제한 확인 필요', capacity_wait: 'capacity 점유', settlement_confirmation_required: '정산 확인 필요',
+  rate_limited: '일시 제한 확인 필요', settlement_confirmation_required: '정산 확인 필요',
 };
 
 export function accountBlockerMessages(briefing) {

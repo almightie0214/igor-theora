@@ -132,7 +132,7 @@ func startProcessMaestro(t *testing.T, binary, bridge, dataDir, apiPath string) 
 	t.Helper()
 	f := &processMaestroFixture{output: newSafeBuffer(), result: make(chan error, 1)}
 	f.command = exec.Command(binary, "--bridge-bin", bridge, "--data-dir", dataDir,
-		"--api-config", apiPath, "--capacity", "2", "--port", "0", "--local-no-auth")
+		"--api-config", apiPath, "--port", "0", "--local-no-auth")
 	f.command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	f.command.Stderr = NewStderrSink(f.output)
 	if err := f.command.Start(); err != nil {

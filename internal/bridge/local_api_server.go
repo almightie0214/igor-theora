@@ -37,11 +37,7 @@ type LocalAPIServer struct {
 // remote control plane. Returned bearer is ephemeral and never persisted/logged.
 func StartLocalAPI(ctx context.Context, runtimeConfig Config, apiConfig LocalAPIConfig) (*LocalAPIServer, string, error) {
 	if apiConfig.Development != nil {
-		capacity := runtimeConfig.ExecutionCapacity
-		if capacity == 0 {
-			capacity = 1
-		}
-		return StartDevelopmentSession(ctx, runtimeConfig, DevelopmentSessionConfig{API: apiConfig, Capacity: capacity})
+		return StartDevelopmentSession(ctx, runtimeConfig, DevelopmentSessionConfig{API: apiConfig})
 	}
 	return startLocalAPI(ctx, runtimeConfig, apiConfig, nil)
 }

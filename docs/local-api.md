@@ -6,7 +6,7 @@
 
 `internal/bridge/local_api_server.go`의 `StartLocalAPI(ctx, runtimeConfig, apiConfig)`는 기존 Bridge runtime/data lease를 열고 `127.0.0.1:0`에만 bind한다. 반환값은 `*LocalAPIServer`, session bearer, error다. 실제 origin은 `server.Origin`이다. 외부 interface 설정이나 무인 bootstrap endpoint는 제공하지 않는다.
 
-호스트는 `LocalAPIConfig`에 현재 Project, principal, authority revision, `Mutations`, `Administrator`, Crew/Project budget·concurrency ceiling을 명시한다. 기본 bool 값은 mutation/global administration 거부다. 이 설정은 HTTP에서 수정할 수 없으며 변경하려면 새 session을 연다. 기존 data lease를 가진 별도 Bridge와 동시에 열지 않는다.
+호스트는 `LocalAPIConfig`에 현재 Project, principal, authority revision, `Mutations`, `Administrator`, Crew/Project budget ceiling을 명시한다. 기본 bool 값은 mutation/global administration 거부다. 이 설정은 HTTP에서 수정할 수 없으며 변경하려면 새 session을 연다. 기존 data lease를 가진 별도 Bridge와 동시에 열지 않는다.
 
 Bearer는 trusted host channel로만 운영자에게 전달한다. URL, log, browser storage, 일반 설정 파일에 넣지 않는다. 브라우저 연결은 bearer를 메모리에만 보유해야 한다. UI shell과 그 전달 경로는 후속 composition에서 연결하며, 현재 CLI에 bearer를 stdout으로 출력하는 모드는 추가하지 않았다.
 

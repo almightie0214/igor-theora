@@ -9,7 +9,6 @@ import (
 
 func TestScopedDispatchStopCancelsExactAndLateRegistration(t *testing.T) {
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 2
 	rt, err := openRuntime(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)

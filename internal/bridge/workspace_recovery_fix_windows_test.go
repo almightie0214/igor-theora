@@ -45,7 +45,7 @@ func fixWorkspaceRecoveryFixture(t *testing.T) (*developmentSession, AgentBindin
 		}
 		task.Stages[stage] = next
 	}
-	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project}, Capacity: 1, Tasks: []DevelopmentTaskConfig{task}}, done: make(chan struct{}), gates: map[string]*sessionGate{}, processes: map[string]*sessionProcess{}}
+	s := &developmentSession{rt: rt, config: DevelopmentSessionConfig{API: LocalAPIConfig{Project: bundle.Project}, Tasks: []DevelopmentTaskConfig{task}}, done: make(chan struct{}), gates: map[string]*sessionGate{}, processes: map[string]*sessionProcess{}}
 	planned, err := planSessionTask(bundle.Project, task)
 	if err != nil {
 		t.Fatal(err)

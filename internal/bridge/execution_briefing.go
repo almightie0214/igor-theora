@@ -256,8 +256,6 @@ func accountBlockerAction(reason string) string {
 		return "refresh_account_quota"
 	case "settlement_confirmation_required":
 		return "confirm_account_settlement"
-	case "capacity_wait":
-		return "review_account_capacity"
 	default:
 		return "review_account_state"
 	}

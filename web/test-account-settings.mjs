@@ -7,7 +7,7 @@ const api = async (route, body) => {
   if (route.endsWith('/connections')) return [];
   if (route.endsWith('/query')) return { Project: 'project', Mutations: true, Accounts: current };
   if (route.endsWith('/command')) {
-    saved ??= { ...body, Account: { ID: 'a', Revision: 1, Name: body.Name, Provider: 'openai', Auth: 'required', Active: false, Priority: 0, Concurrency: 0, Workspace: '', CredentialRevision: '' } };
+    saved ??= { ...body, Account: { ID: 'a', Revision: 1, Name: body.Name, Provider: 'openai', Auth: 'required', Active: false, Priority: 0, Workspace: '', CredentialRevision: '' } };
     current = [saved.Account];
     if (lost) throw new Error('secret-response-must-not-appear');
     return saved;

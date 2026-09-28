@@ -140,7 +140,7 @@ func insertSettledWaitingLoop(t *testing.T, rt *bridgeRuntime, manifest studio.R
 	if _, err = rt.database.Exec(`INSERT INTO studio_budget_accounts VALUES(?,?,?)`, identity, manifest.ID, budget); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = rt.database.Exec(`INSERT INTO studio_loops(run_id,request,state,phase,reason) VALUES(?, '{}','waiting','waiting','["capacity_wait"]')`, manifest.ID); err != nil {
+	if _, err = rt.database.Exec(`INSERT INTO studio_loops(run_id,request,state,phase,reason) VALUES(?, '{}','waiting','waiting','["quota_unavailable"]')`, manifest.ID); err != nil {
 		t.Fatal(err)
 	}
 }

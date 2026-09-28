@@ -25,7 +25,6 @@ func TestUIBackendAcceptance(t *testing.T) {
 	}
 	ctx := context.Background()
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 2
 	cfg := LocalAPIConfig{Project: "project", Principal: "operator", AuthorityRevision: "policy-v1", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{}}
 	s, token, err := StartLocalAPI(ctx, config, cfg)

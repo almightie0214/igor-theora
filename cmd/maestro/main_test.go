@@ -18,6 +18,16 @@ func TestRunRejectsUnknownArgumentWithJSONDiagnostic(t *testing.T) {
 	assertLogRecord(t, stderr.Bytes(), "maestro", "maestro_invocation_failed")
 }
 
+func TestRunRejectsRemovedCapacityArgument(t *testing.T) {
+	var stderr bytes.Buffer
+	if exit := run([]string{"--capacity", "1"}, &stderr); exit != 2 {
+		t.Fatalf("run() exit = %d, want 2", exit)
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("flag provided but not defined: -capacity")) {
+		t.Fatalf("removed capacity argument was not rejected: %s", stderr.String())
+	}
+}
+
 func TestRunRejectsInvalidPeerRequestTimeout(t *testing.T) {
 	for _, value := range []string{"0s", "-1s", "invalid"} {
 		var stderr bytes.Buffer

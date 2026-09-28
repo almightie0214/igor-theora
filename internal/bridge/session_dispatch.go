@@ -25,7 +25,6 @@ func StartDevelopmentSession(ctx context.Context, config Config, c DevelopmentSe
 	if err := validateSessionConfig(c); err != nil {
 		return nil, "", err
 	}
-	config.ExecutionCapacity = c.Capacity
 	return startLocalAPI(ctx, config, c.API, &c)
 }
 

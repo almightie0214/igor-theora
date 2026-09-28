@@ -11,19 +11,16 @@ export function mountRotationSettings(shell) {
     <h3>계정 자동 선택</h3>
     <button type="button" data-rotation-refresh disabled>새로고침</button><p data-rotation-freshness role="status"></p>
     <form data-rotation-form class="task-form"><fieldset data-rotation-fields disabled><legend>OpenAI 선택 정책</legend>
-      <div class="policy-choice-grid">${[['continuity','git-branch','연속성 우선','사용 가능한 직전 계정을 우선합니다.'],['sequential','rotate-cw','순차 분산','모델 호출을 사용 가능한 로그인 계정에 순서대로 배정합니다.'],['headroom','activity','여유 우선','예약 점유율이 낮은 계정을 우선합니다.']].map(([mode,glyph,label,description]) => `<button type="button" class="policy-choice" data-rotation-mode="${mode}" aria-pressed="${mode === 'continuity'}">${icon(glyph)}<strong>${label}</strong><span>${description}</span></button>`).join('')}</div>
-      <label class="sr-only" for="rotation-mode">계정 선택 방식</label><select id="rotation-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option><option value="headroom">여유 우선</option></select>
+      <div class="policy-choice-grid">${[['continuity','git-branch','연속성 우선','사용 가능한 직전 계정을 우선합니다.'],['sequential','rotate-cw','순차 분산','모델 호출을 사용 가능한 로그인 계정에 순서대로 배정합니다.']].map(([mode,glyph,label,description]) => `<button type="button" class="policy-choice" data-rotation-mode="${mode}" aria-pressed="${mode === 'continuity'}">${icon(glyph)}<strong>${label}</strong><span>${description}</span></button>`).join('')}</div>
+      <label class="sr-only" for="rotation-mode">계정 선택 방식</label><select id="rotation-mode" class="sr-only" tabindex="-1" aria-hidden="true"><option value="continuity">연속성 우선</option><option value="sequential">순차 분산</option></select>
       <button type="submit">정책 저장</button>
     </fieldset></form>
     <p data-rotation-draft role="status"></p><button type="button" data-rotation-reapply hidden>내 선택을 최신 설정에 다시 적용</button><button type="button" data-rotation-reset disabled>변경 취소</button>
     <p data-rotation-application>저장한 전역 정책은 다음 새 호출 선택부터 적용됩니다. 이미 선택한 호출의 계정과 정책은 유지됩니다.</p>
     <button type="button" data-rotation-roles>역할별 모델 설정</button>
     <p data-rotation-command role="status" aria-live="polite"></p><button type="button" data-rotation-retry hidden>저장 결과 다시 확인</button>
-    <h4>작업 사용 현황</h4>
-    <p>표시된 사용 현황은 Theora 내 작업 기준입니다. 구독 사용량은 AI 계정에서 확인하세요.</p>
-    <p data-resource-status role="status"></p><ul data-resource-list></ul>
     <h4>계정 선택 기록</h4>
-    <div data-selection-list></div><button type="button" data-resource-more disabled>선택 이력 다음 50개</button>
+    <p data-selection-status role="status"></p><div data-selection-list></div><button type="button" data-selection-more disabled>선택 이력 다음 50개</button>
 `;
   arrangeSettingsForm(root);
   const find = s => root.querySelector(s);
@@ -42,7 +39,7 @@ export function mountRotationSettings(shell) {
     for (const choice of root.querySelectorAll('[data-rotation-mode]')) choice.setAttribute('aria-pressed', String(choice.dataset.rotationMode === find('#rotation-mode').value));
     const conflict = base !== model.policy?.Revision;
     find('[data-rotation-fields]').disabled = !model.canMutate || conflict;
-    find('[data-rotation-refresh]').disabled = model.busy || model.resourceBusy;
+    find('[data-rotation-refresh]').disabled = model.busy || model.historyBusy;
     find('[data-rotation-reapply]').hidden = !conflict;
     find('[data-rotation-reapply]').disabled = !model.canMutate;
     try { recovery?.write({ dirty, base, mode:find('#rotation-mode').value }); } catch { model.recoveryError = '초안 복구 저장 실패 · 브라우저 저장 공간을 확인하세요.'; }
@@ -52,23 +49,16 @@ export function mountRotationSettings(shell) {
     find('[data-rotation-command]').textContent = commandStatus(model);
     find('[data-rotation-retry]').hidden = !cmd.retryable;
     find('[data-rotation-retry]').disabled = model.busy;
-    find('[data-resource-status]').textContent = model.resourceError || (model.resourceBusy ? '사용 현황을 불러오는 중입니다.' : '');
-    const list = find('[data-resource-list]'); list.replaceChildren();
-    for (const r of model.resources?.Flow.Data ?? []) {
-      const item = document.createElement('li');
-      item.textContent = `${({account:'계정',provider:'서비스',workspace:'작업 공간',shared_group:'공유 자원'})[r.Kind] || '실행 자원'} · 동시 한도 ${r.Capacity} / 사용 중 ${r.Held} / 현재 프로젝트 ${r.ProjectHeld}${r.Quarantined ? ` / 결과 확인 필요 ${r.Quarantined}` : ''}`;
-      list.append(item);
-    }
-    if (!list.childNodes.length) list.textContent = model.resources ? '등록된 Flow resource 없음 · 무제한을 뜻하지 않습니다.' : '조회 기록 없음';
+    find('[data-selection-status]').textContent = model.historyError || (model.historyBusy ? '선택 이력을 불러오는 중입니다.' : '');
     const selections = find('[data-selection-list]'); selections.replaceChildren();
-    for (const item of model.resources?.Studio.Data.Entries ?? []) {
+    for (const item of model.history?.Entries ?? []) {
       const detail = document.createElement('details'), summary = document.createElement('summary'), usage = document.createElement('p');
-      summary.textContent = `${item.Project === model.project ? '현재 프로젝트' : '다른 프로젝트'} · ${({run_continuity:'이전 계정 유지',continuity:'연속성 우선',sequential:'순차 분산',headroom:'여유 우선'})[item.Reason] || '계정 선택 기록'}`;
+      summary.textContent = `${item.Project === model.project ? '현재 프로젝트' : '다른 프로젝트'} · ${({run_continuity:'이전 계정 유지',continuity:'연속성 우선',sequential:'순차 분산'})[item.Reason] || '계정 선택 기록'}`;
       usage.textContent = item.Usage ? '사용량 보고가 기록되었습니다.' : '사용량을 확인할 수 없습니다.';
       detail.append(summary, usage); selections.append(detail);
     }
     if (!selections.childNodes.length) selections.textContent = '선택 이력 없음 / 미조회';
-    find('[data-resource-more]').disabled = model.resourceBusy || !model.resources?.Studio.Data.More;
+    find('[data-selection-more]').disabled = model.historyBusy || !model.history?.More;
   }
   find('[data-rotation-refresh]').onclick = () => model?.refresh();
   const editPolicy = () => { dirty = true; render(); };
@@ -78,6 +68,6 @@ export function mountRotationSettings(shell) {
   find('[data-rotation-reset]').onclick = () => { reset(); render(); };
   find('[data-rotation-form]').onsubmit = async event => { event.preventDefault(); try { await model?.save(find('#rotation-mode').value, base); } catch (error) { model.error = error.message; render(); } };
   find('[data-rotation-retry]').onclick = () => model?.retry();
-  find('[data-resource-more]').onclick = () => model?.loadResources(true);
+  find('[data-selection-more]').onclick = () => model?.loadHistory(true);
   return { refresh: () => model?.refresh(), connect(project, api) { if (!model) { model = new RotationSettingsController(project, api, render); recovery = recoveryStore('rotation-draft',project); try { const saved = recovery.read(); if (saved?.dirty) { dirty = true; base = saved.base; find('#rotation-mode').value = saved.mode; } } catch { model.recoveryError = '저장한 초안을 읽지 못했습니다.'; } } else { model.api = api; void model.refresh(); } render(); } };
 }

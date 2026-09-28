@@ -16,22 +16,19 @@ func TestOAuthOperationsReplayPreservesBindingAndHistory(t *testing.T) {
 	db, s := openJournal(t, path)
 	before, _ := observedAccount(t, s, "operations")
 	c := OperatorAccountCommand{Command: "operations", ID: before.ID, ExpectedRevision: before.Revision}
-	receipt, err := s.ConfigureOAuthOperations(ctx, c, 1, 42)
+	receipt, err := s.ConfigureOAuthOperations(ctx, c, 42)
 	if err != nil || receipt.Priority != 42 {
 		t.Fatal(receipt, err)
 	}
 	assertOperationsBindingHistory(t, db, s, before)
 	db.Close()
 	_, s = openJournal(t, path)
-	again, err := s.ConfigureOAuthOperations(ctx, c, 1, 42)
+	again, err := s.ConfigureOAuthOperations(ctx, c, 42)
 	if err != nil || again != receipt {
 		t.Fatal("reopen replay", err)
 	}
-	if again, err = s.ConfigureOAuthOperations(ctx, c, 2, 42); err != nil || again != receipt {
-		t.Fatal("removed concurrency changed replay", err)
-	}
 	c.Command = "stale"
-	if _, err = s.ConfigureOAuthOperations(ctx, c, 1, 42); !errors.Is(err, ErrConflict) {
+	if _, err = s.ConfigureOAuthOperations(ctx, c, 42); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale mutation", err)
 	}
 	assertOperationsDisableSafety(t, s, receipt)

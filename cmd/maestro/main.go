@@ -55,7 +55,7 @@ func runWithContext(ctx context.Context, arguments []string, stderr io.Writer) i
 		logFailure(logger, "maestro_configuration_failed", "resolve configuration", "invalid_configuration", err)
 		return 2
 	}
-	config.API, err = maestro.ResolveAPIConfig(api.path, api.capacity, api.port, api.bypass, api.channel)
+	config.API, err = maestro.ResolveAPIConfig(api.path, api.port, api.bypass, api.channel)
 	if err != nil {
 		logFailure(logger, "maestro_configuration_failed", "resolve API configuration", "invalid_configuration", err)
 		return 2

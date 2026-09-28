@@ -45,7 +45,7 @@ func TestLocalAPIAccountsOwnerAndSafety(t *testing.T) {
 
 func assertAccountInputSafety(t *testing.T, api *LocalAPI, token, route string) {
 	t.Helper()
-	for _, field := range []string{"Secret", "Credential", "QuotaGroup", "Active", "Administrator"} {
+	for _, field := range []string{"Secret", "Credential", "QuotaGroup", "Active", "Administrator", "Concurrency", "Capacity"} {
 		bad := map[string]any{"Project": "project", "Command": "bad", "Action": "rename", field: "must-not-echo"}
 		w := localRequest(t, api, token, route, bad)
 		if w.Code != 400 || strings.Contains(w.Body.String(), "must-not-echo") {

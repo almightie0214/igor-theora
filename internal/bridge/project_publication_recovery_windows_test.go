@@ -212,7 +212,7 @@ func TestParallelPublicationReceiptReconcilesBeforeAdmission(t *testing.T) {
 	}
 	defer reopened.Close()
 	q := admission.Intent.Request
-	command := flow.DispatchCommand{Claim: flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "parallel-invalid-pin"}, Concurrency: 1}
+	command := flow.DispatchCommand{Claim: flow.ClaimCommand{Project: q.Project, Goal: q.Goal, CommandID: "parallel-invalid-pin"}}
 	bad := b
 	development := *b.Development
 	bad.Development = &development

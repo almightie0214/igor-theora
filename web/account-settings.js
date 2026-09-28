@@ -33,7 +33,7 @@ export function mountAccountSettings(shell) {
   function render() {
     if (!model) return;
     const choice = find('#account-choice'), prior = choice.value || selectedAccount;
-    const accounts = model.accounts.filter(a => a.Auth !== 'required' || a.Concurrency > 0);
+    const accounts = model.accounts.filter(a => a.Auth !== 'required');
     choice.replaceChildren(new Option('계정을 선택하세요', ''), ...accounts.map(a => new Option(accountLabel(a), a.ID)));
     choice.value = accounts.some(a => a.ID === prior) ? prior : model.login?.Account || accounts[0]?.ID || '';
     if (model.login?.State === 'activated' && selectedLogin !== model.login.ID && accounts.some(a => a.ID === model.login.Account)) { choice.value = model.login.Account; selectedLogin = model.login.ID; }

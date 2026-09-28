@@ -19,7 +19,7 @@ func TestAccountObservationRefreshAfterConfiguration(t *testing.T) {
 	api, token, rt := localAPIFixture(t, true)
 	studio.UseCodexFixtureTransport(rt.agents.store, &http.Client{Transport: newProductionWireFixture(t)})
 	account, old := fixtureOperatorAccount(t, rt, "observation-refresh", 1)
-	updated, err := rt.agents.store.ConfigureOAuthOperations(context.Background(), studio.OperatorAccountCommand{Command: "new-capacity", ID: account.ID, ExpectedRevision: account.Revision}, 3, account.Spec.Priority)
+	updated, err := rt.agents.store.ConfigureOAuthOperations(context.Background(), studio.OperatorAccountCommand{Command: "new-priority", ID: account.ID, ExpectedRevision: account.Revision}, account.Spec.Priority+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestAccountObservationRefreshAfterConfiguration(t *testing.T) {
 		t.Fatal("observation not rebound to current account")
 	}
 	after, err := rt.agents.store.Account(context.Background(), account.ID)
-	if err != nil || after.Revision != current.Revision || after.Spec.Concurrency != 3 {
+	if err != nil || after.Revision != current.Revision || after.Spec.Priority != account.Spec.Priority+1 {
 		t.Fatal("observation changed account operation limits", err)
 	}
 	query.Project = "foreign"

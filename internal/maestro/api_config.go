@@ -11,22 +11,21 @@ import (
 // settings, open owner databases, issue grants, or consume session credentials.
 type APIConfig struct {
 	Path        string
-	Capacity    int
 	Port        int
 	LocalNoAuth bool
 	Session     *os.File
 	PeerSession *os.File
 }
 
-func ResolveAPIConfig(path string, capacity, port int, bypass bool, handle uint64) (*APIConfig, error) {
+func ResolveAPIConfig(path string, port int, bypass bool, handle uint64) (*APIConfig, error) {
 	if path == "" {
-		if capacity != 0 || port != 0 || bypass || handle != 0 {
+		if port != 0 || bypass || handle != 0 {
 			return nil, errors.New("API options require api-config")
 		}
 		return nil, nil
 	}
-	if capacity < 1 || port < 0 || port > 65535 || bypass == (handle != 0) {
-		return nil, errors.New("API requires positive capacity, valid port and either private session pipe or explicit local-no-auth")
+	if port < 0 || port > 65535 || bypass == (handle != 0) {
+		return nil, errors.New("API requires valid port and either private session pipe or explicit local-no-auth")
 	}
 	path, err := absolutePath(path, "API configuration")
 	if err != nil {
@@ -36,7 +35,7 @@ func ResolveAPIConfig(path string, capacity, port int, bypass bool, handle uint6
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("API configuration must be a regular file")
 	}
-	c := &APIConfig{Path: path, Capacity: capacity, Port: port, LocalNoAuth: bypass}
+	c := &APIConfig{Path: path, Port: port, LocalNoAuth: bypass}
 	if !bypass {
 		c.Session, err = privateAPIPipe(handle)
 	}
@@ -67,7 +66,7 @@ func configureAPIChild(command *exec.Cmd, c *APIConfig) error {
 	if !c.LocalNoAuth && c.Session == nil {
 		return errors.New("private API session pipe required")
 	}
-	command.Args = append(command.Args, "--api-config", c.Path, "--capacity", strconv.Itoa(c.Capacity), "--port", strconv.Itoa(c.Port))
+	command.Args = append(command.Args, "--api-config", c.Path, "--port", strconv.Itoa(c.Port))
 	if c.LocalNoAuth {
 		command.Args = append(command.Args, "--local-no-auth")
 	} else {

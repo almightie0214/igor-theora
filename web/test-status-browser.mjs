@@ -22,7 +22,7 @@ export async function testStatusBrowser(evaluate, command, scratch) {
       Tasks:[{ID:'t',Key:'TASK 01',Objective:'중단한 작업 이어서 확인하기',Graph:{Revision:{ID:'exec',Revision:1},Nodes:[{ID:'n',Key:'implement'}]}}],Edges:[]};
     window.statusScenario = 'budget';
 	window.statusProjection = () => {
-      const codes = {budget:'budget_exhausted',context:'context_capacity_exceeded',auth:'effect_unknown',laterauth:'effect_unknown',preauth:'preparation_unavailable',admission:'admission_failed',gate:'gate_repair_required',integration:'publication_confirmation_required',resource:'capacity_wait',pause:'execution_paused',dependency:'waiting_dependency'};
+      const codes = {budget:'budget_exhausted',context:'context_capacity_exceeded',auth:'effect_unknown',laterauth:'effect_unknown',preauth:'preparation_unavailable',admission:'admission_failed',gate:'gate_repair_required',integration:'publication_confirmation_required',resource:'resource_wait',pause:'execution_paused',dependency:'waiting_dependency'};
       const reason = codes[statusScenario], wait = ['resource','pause','dependency'].includes(statusScenario);
       const state = wait ? 'active' : 'parked';
       const result = {Class:statusScenario === 'budget' ? reason : ['auth','laterauth'].includes(statusScenario) ? 'effect_unknown' : 'parked',Reason:reason,EffectState:['auth','laterauth'].includes(statusScenario) ? 'unknown':'settled'};

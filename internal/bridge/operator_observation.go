@@ -11,7 +11,7 @@ func (h *OperatorCommands) observeCommand(ctx context.Context, c operatorCommand
 		return h.store.ObserveCodex(ctx, c.Account)
 	case "configure":
 		command := studio.OperatorAccountCommand{Command: "operator-" + h.namespace + "-" + c.RequestID, ID: c.Account, ExpectedRevision: c.Revision}
-		return h.store.ConfigureOAuthOperations(ctx, command, c.Concurrency, c.Priority)
+		return h.store.ConfigureOAuthOperations(ctx, command, c.Priority)
 	default:
 		a, err := h.store.Account(ctx, c.Account)
 		if err != nil {

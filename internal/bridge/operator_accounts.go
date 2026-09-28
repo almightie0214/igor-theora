@@ -40,14 +40,13 @@ type OperatorCommands struct {
 }
 
 type operatorCommand struct {
-	RequestID   string
-	Action      string
-	Account     studio.AccountID
-	Revision    uint64
-	Name        string
-	Attempt     string
-	Concurrency uint32
-	Priority    int
+	RequestID string
+	Action    string
+	Account   studio.AccountID
+	Revision  uint64
+	Name      string
+	Attempt   string
+	Priority  int
 }
 
 // NewOperatorCommands composes the verified Studio boundary. The caller owns

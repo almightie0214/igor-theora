@@ -13,9 +13,6 @@ import (
 type Config struct {
 	DataDir string
 	SpawnID string
-	// ExecutionCapacity is explicit NodeRun capacity, independent of provider slots.
-	// Zero preserves the serial foreground default.
-	ExecutionCapacity int
 }
 
 // ErrInvalidConfiguration marks trusted launch configuration that cannot

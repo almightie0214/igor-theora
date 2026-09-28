@@ -31,7 +31,6 @@ func newProductPipelineFixture(t *testing.T, process bool, assess []func(budgetp
 	t.Helper()
 	rt, _ := developmentRuntimeWithReview(t, nil, process)
 	config := resolvedTestConfig(t, filepath.Dir(rt.lease.file.Name()))
-	config.ExecutionCapacity = 2
 	repo, _, target := developmentRepository(t)
 	roleRepository, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -128,7 +127,6 @@ func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	}
 	data := t.TempDir()
 	config := resolvedTestConfig(t, data)
-	config.ExecutionCapacity = 1
 	api := LocalAPIConfig{Project: "fresh-project", Principal: "operator", AuthorityRevision: "fresh", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},
 		Development: &ProjectDevelopmentConfig{GitRepository: repository, RoleContractRepository: repository, WorktreeRoot: projectWorktreeRoot(t), ScratchRoot: t.TempDir(), IntegrationGitTarget: target, GoExecutable: goPath}}
@@ -172,7 +170,7 @@ func TestProjectDevelopmentRejectsChangedTargetAndConflictingBindings(t *testing
 		t.Fatal("replacement target was silently re-pinned")
 	}
 	p.IntegrationGitTarget = target
-	c := DevelopmentSessionConfig{Capacity: 1, API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
+	c := DevelopmentSessionConfig{API: LocalAPIConfig{Project: "project", Development: &p}, Tasks: []DevelopmentTaskConfig{{Goal: "g", Task: "t"}}}
 	if err := validateSessionConfig(c); err == nil {
 		t.Fatal("two authoritative binding sources accepted")
 	}

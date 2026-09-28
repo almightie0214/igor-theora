@@ -28,7 +28,7 @@ func TestExecutionDefaultsWithinBothAuthorities(t *testing.T) {
 }
 
 func TestExecutionDefaultsSaveUsesOwnerPolicy(t *testing.T) {
-	api, token, _ := localAPICapacityFixture(t, true, 2)
+	api, token, _ := localAPIProjectFixture(t, true)
 	c := localResult[localSettingsContext](t, api, token, "/api/settings/query", localQuery{Project: "project"})
 	before := localResult[flow.ExecutionPolicyReceipt](t, api, token, "/api/flow/policy/query", localQuery{Project: "project"})
 	if before.Revision != 0 {

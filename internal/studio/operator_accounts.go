@@ -18,7 +18,6 @@ type OperatorAccount struct {
 	QuotaGroup         string `json:",omitempty"`
 	Active             bool
 	Priority           int
-	Concurrency        uint32
 	CredentialRevision string
 }
 

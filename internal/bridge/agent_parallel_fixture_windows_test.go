@@ -44,7 +44,6 @@ func TestParallelStudioDispatchCancellationIsolation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	config := resolvedTestConfig(t, t.TempDir())
-	config.ExecutionCapacity = 2
 	rt, err := openRuntime(ctx, config)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +58,7 @@ func TestParallelStudioDispatchCancellationIsolation(t *testing.T) {
 	publishProductionNodes(t, rt)
 	bindings, resources := parallelWorkspaceBindings(t, binding)
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 8)
-	batch, err := rt.agents.DispatchReady(ctx, flow.DispatchCommand{Claim: flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "parallel", Resources: resources}, Concurrency: 2}, bindings)
+	batch, err := rt.agents.DispatchReady(ctx, flow.DispatchCommand{Claim: flow.ClaimCommand{Project: "project", Goal: "goal", CommandID: "parallel", Resources: resources}}, bindings)
 	if err != nil {
 		t.Fatal(err)
 	}

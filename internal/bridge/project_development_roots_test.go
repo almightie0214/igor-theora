@@ -24,7 +24,6 @@ func TestProjectDevelopmentStartsWithMissingRoots(t *testing.T) {
 	worktrees := filepath.Join(data, "worktrees")
 	scratch := filepath.Join(data, "scratch")
 	runtimeConfig := resolvedTestConfig(t, data)
-	runtimeConfig.ExecutionCapacity = 1
 	api := LocalAPIConfig{
 		Project: "fresh-root-project", Principal: "operator", AuthorityRevision: "fresh-roots", Mutations: true, Administrator: true,
 		CrewCeiling: flow.ExecutionLimits{}, ProjectCeiling: flow.ExecutionLimits{},

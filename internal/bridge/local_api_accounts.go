@@ -8,14 +8,13 @@ import (
 )
 
 type localAccountCommand struct {
-	Project     flow.ProjectKey
-	Command     string
-	Action      string
-	Account     studio.AccountID
-	Revision    uint64
-	Name        string
-	Concurrency uint32
-	Priority    int
+	Project  flow.ProjectKey
+	Command  string
+	Action   string
+	Account  studio.AccountID
+	Revision uint64
+	Name     string
+	Priority int
 }
 
 type localAccountReceipt struct {
@@ -60,7 +59,7 @@ func (h *LocalAPI) accountRoutes(owner *studio.Store) {
 		case "rename":
 			account, err = owner.RenameAccount(ctx, command)
 		case "configure":
-			account, err = owner.ConfigureOAuthOperations(ctx, command, c.Concurrency, c.Priority)
+			account, err = owner.ConfigureOAuthOperations(ctx, command, c.Priority)
 		case "disable", "disconnect":
 			account, err = owner.AccountLifecycle(ctx, studio.AccountLifecycleCommand{Command: c.Command, ID: c.Account, ExpectedRevision: c.Revision, Action: c.Action})
 		default:

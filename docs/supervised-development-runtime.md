@@ -21,7 +21,7 @@ powershell.exe -NoProfile -File .\scripts\start-theora.ps1
 go build -o <runtime>/maestro.exe ./cmd/maestro
 go build -o <runtime>/bridge.exe ./cmd/bridge
 <runtime>/maestro.exe --bridge-bin <runtime>/bridge.exe --data-dir <data> `
-  --api-config <trusted-api.json> --capacity 2 --port 4173 --local-no-auth `
+  --api-config <trusted-api.json> --port 4173 --local-no-auth `
   --peer-request-timeout 30s
 ```
 
@@ -32,7 +32,7 @@ mutation/admin 권한과 owner의 scope·Crew·process 승인은 그대로 검�
 
 `trusted-api.json`은 `bridge.LocalAPIConfig`이며 비밀을 담지 않는다. `Development`에는
 [프로젝트 실행 설정](local-ui-server.md#프로젝트-실행-연결)의 source/root/target pin/toolchain을
-사용한다. Watchdog는 설정 파일의 절대 경로·capacity·전달 방식을 Bridge에 넘기며 domain 설정을
+사용한다. Watchdog는 설정 파일의 절대 경로와 전달 방식을 Bridge에 넘기며 domain 설정을
 해석하거나 Bridge DB를 열지 않는다. API 설정이 없는 기동은 process 제어 관측용이며 Task를 실행하지 않는다.
 
 API 기동의 `cmd/maestro` composition은 별도의 Maestro incident store와 process peer를 함께 연다.

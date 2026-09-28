@@ -14,7 +14,7 @@ $stateFile = Join-Path $testRoot 'state.json'
 param($Launcher,$Binary,$Intended,$Competing,$StateFile)
 [Environment]::CurrentDirectory=$Competing
 Set-Location -LiteralPath $Intended
-& $Launcher -Binary $Binary -DataDirectory './data' -APIConfig './api.json' -Capacity 1 -StateFile $StateFile
+& $Launcher -Binary $Binary -DataDirectory './data' -APIConfig './api.json' -StateFile $StateFile
 '@ | Set-Content -LiteralPath $wrapper -Encoding utf8
 $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
 $start.UseShellExecute=$false; $start.CreateNoWindow=$true
