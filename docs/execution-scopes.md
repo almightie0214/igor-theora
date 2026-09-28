@@ -196,7 +196,7 @@ Flow는 claim transaction에서 current scope revision과 Task membership을 dep
 
 ### Flow claim admission boundary
 
-`Root.Claim`과 이를 호출하는 `DispatchReady`/Bridge dispatch는 모두 `prepareClaim`의 동일한
+`Root.Claim`과 `ClaimProjectWork`를 호출하는 Flow runner는 모두 `prepareClaim`의 동일한
 write transaction을 통과한다. 신규 Run 생성은 `persistClaim` 한 곳에서만 수행한다.
 
 - `executionPauseAdmission` → current Graph/Node snapshot → `scopeClaimAdmission` →

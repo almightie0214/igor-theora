@@ -25,7 +25,7 @@ import (
 )
 
 // Only the provider wire and the existing BindProcess callback are controlled.
-// DispatchNext creates the actual claim, workspace operation, allocation and
+// dispatchNextFixture creates the actual claim, workspace operation, allocation and
 // canceled result. No success, receipt, result or recovery row is seeded.
 func TestWorkspaceCancellationRequiresExplicitTaskWake(t *testing.T) {
 	f := newWorkspaceCancelFixture(t)

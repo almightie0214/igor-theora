@@ -39,7 +39,7 @@ bridge --data-dir <private-data> --spawn-id <32-hex-id> --development-session-co
 예산 안의 repair만 자동 판단·전달한다. nil Repair는 생략하며 기존 repair 없는 Task의 scope digest를
 바꾸지 않는다. 정책 추가·변경은 새 명시 위임을 요구하고 기존 Graph를 자동으로 rewrite하지 않는다.
 
-등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Session host는 owner 변경 또는 개별 실행 결과마다 `Flow.DispatchProjectReady`를 다시 요청한다. 느린 형제 Run의 전체 wave 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
+등록과 scope/policy 승인은 UI의 기존 owner command를 사용한다. Owner 변경 또는 개별 실행 결과는 Flow runner를 깨워 현재 ready 후보를 다시 계산한다. 느린 형제 Run의 종료를 기다리지 않는다. 승인 범위 밖 Task는 시작하지 않는다. 실행 중 scope/설정을 바꾸어도 기존 manifest는 바뀌지 않는다.
 
 초기 개발 단계의 코드 실행 권한은 전체 액세스(trusted-local)를 기본으로 한다. 작업별 허용 확인, 권한 유효 기간과 승인 미리보기 만료는 없다. 실행은 현재 PC 사용자 권한으로 수행하며, Flow의 작업 범위·자원 예약·취소와 토큰 예산, Crew 역할별 도구 계약은 유지한다. Studio가 현재 Task intent와 호스트 설정에 묶인 불변 실행 권한을 자동 기록하고 Run별 exact receipt를 파생한다. 기존 기록과 미정산 효과는 변경하거나 초기화하지 않는다.
 

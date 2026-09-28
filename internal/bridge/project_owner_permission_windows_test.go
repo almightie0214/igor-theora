@@ -65,7 +65,7 @@ BEGIN SELECT RAISE(ABORT,'owner permission fault before Begin'); END`); err != n
 			if !reflect.DeepEqual(before, after) {
 				t.Fatal("permission denial changed original operation, hold, submission, budget, source, index or refs")
 			}
-			t.Logf("%s: actual Begin fault -> owner close/reopen -> ordinary wake/DispatchProjectReady -> independent employee finalization; original run=%s remains unknown with all %d files and source evidence unchanged", mode, source.Request.RunID, len(before.Files))
+			t.Logf("%s: actual Begin fault -> owner close/reopen -> ordinary Flow wake -> independent employee finalization; original run=%s remains unknown with all %d files and source evidence unchanged", mode, source.Request.RunID, len(before.Files))
 		})
 	}
 }
@@ -269,7 +269,7 @@ func snapshotOwnerPermission(t *testing.T, f *sessionFixture, run string) ownerP
 	e.Refs = developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")
 	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
 FROM flow_execution_operations o JOIN flow_execution_resources r USING(project,run_id)
-JOIN flow_slots s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
+JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
 	if err != nil {
 		t.Fatal("original operation lacks retained resources/quarantine", err)
 	}

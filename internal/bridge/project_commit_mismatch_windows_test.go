@@ -208,7 +208,7 @@ func snapshotProjectCommitMismatch(t *testing.T, f *sessionFixture, run string) 
 		Refs:  developmentGit(t, w.GitRepository, "for-each-ref", "--format=%(refname) %(objectname)")}
 	err = f.server.runtime.database.QueryRow(`SELECT o.claim,r.resources,json_array(s.run_id,s.epoch,s.claim_token,s.state)
 FROM flow_execution_operations o JOIN flow_execution_resources r USING(project,run_id)
-JOIN flow_slots s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
+JOIN flow_claims s USING(project,run_id) WHERE o.run_id=? AND o.operation_id='finalize' AND s.state='quarantined'`, run).Scan(&e.Claim, &e.Resources, &e.Slot)
 	if err != nil {
 		t.Fatal("original finalizer lost its protected resources", err)
 	}

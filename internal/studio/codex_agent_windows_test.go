@@ -191,8 +191,12 @@ func TestTerminalCodexPreparationRecoversNoDispatch(t *testing.T) {
 		return nil
 	}})
 	replayed, err := NewAgentExecutor(f.store, f.reserve).ExecuteCodex(ctx, LoopCommand{Lane: f.command.Lane, Run: f.command.Run, Progress: f.command.Progress}, http)
-	if err != nil || !reflect.DeepEqual(replayed, f.result) || settled != 1 {
+	if err != nil || !reflect.DeepEqual(replayed, f.result) || settled != 0 {
 		t.Fatalf("recovery result=%+v settled=%d err=%v", replayed, settled, err)
+	}
+	operation := requireCallOperationEvidence(t, f.store, f.command.Lane, f.command.Run, f.reservation.Binding.Dispatch)
+	if operation.Outcome != "not_dispatched" || operation.Intent || operation.Reference == "" {
+		t.Fatal("terminal preparation was not recovered through Studio evidence", operation)
 	}
 	view, err := f.store.ContextHead(ctx, f.command.Lane, f.command.Run)
 	if err != nil || view.Rejected == nil || !view.Rejected.Preparation || view.Rejected.Operation != f.reservation {

@@ -18,7 +18,7 @@ import (
 
 // The faults are the product workspace-takeover fixture's lost Flow ACK/result
 // boundary. All claims, cancellation, receipts, admission and submission still
-// come from ordinary DispatchNext, the real owners and the provider wire.
+// come from the owner-bound fixture dispatch, the real owners and the provider wire.
 func TestWorkspaceTakeoverCancellationRequiresFreshTaskWake(t *testing.T) {
 	f := newWorkspaceCancelFixture(t)
 	originID := "workspace-takeover-before-ack"
@@ -129,7 +129,7 @@ func workspaceTakeoverOriginalReceipt(t *testing.T, f *workspaceCancelFixture, s
 
 // Unlike the original cancellation fixture, a same-Run takeover has a workspace
 // operation whose Request belongs to an older claim. Read the exact new claim
-// receipt emitted by this ordinary DispatchNext; never reconstruct its token.
+// receipt emitted by this owner-bound fixture dispatch; never reconstruct its token.
 func workspaceTakeoverCancelBinding(t *testing.T, f *workspaceCancelFixture, commandID string, cancel context.CancelFunc) AgentBinding {
 	t.Helper()
 	b := f.binding
@@ -169,11 +169,11 @@ func workspaceTakeoverRecordedClaim(t *testing.T, ctx context.Context, f *worksp
 	t.Helper()
 	var raw []byte
 	if err := f.rt.database.QueryRowContext(ctx, `SELECT evidence FROM flow_events WHERE project='project' AND command_id=? ORDER BY sequence LIMIT 1`, commandID).Scan(&raw); err != nil {
-		t.Fatal("missing actual DispatchNext claim receipt", err)
+		t.Fatal("missing actual fixture claim receipt", err)
 	}
 	var receipt flow.ClaimReceipt
 	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.Request == nil || receipt.Replayed {
-		t.Fatal("invalid actual DispatchNext claim receipt", err)
+		t.Fatal("invalid actual fixture claim receipt", err)
 	}
 	return *receipt.Request
 }

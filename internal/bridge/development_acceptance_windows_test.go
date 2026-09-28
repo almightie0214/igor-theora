@@ -190,7 +190,7 @@ func assertChangedFinalizerProtected(t *testing.T, rt *bridgeRuntime, q flow.Exe
 	var artifacts, protected, active int
 	if err = rt.database.QueryRow(`SELECT
 (SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?),
-(SELECT count(*) FROM flow_slots WHERE run_id=? AND state='quarantined'),
+(SELECT count(*) FROM flow_claims WHERE run_id=? AND state='quarantined'),
 (SELECT count(*) FROM studio_implementation_finalizations WHERE finalization_run=? AND state='active')`, q.RunID, q.RunID, q.RunID).Scan(&artifacts, &protected, &active); err != nil || artifacts != 0 || protected != 1 || active != 1 {
 		t.Fatal("changed workspace lost its original effect protection", artifacts, protected, active, err)
 	}

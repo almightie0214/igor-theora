@@ -4,7 +4,7 @@ Bridge의 개발 executor composition과 정상 owner API 연결을 설명한다
 
 ## 입력과 실행
 
-[`AgentBinding.Development`](../internal/bridge/development_dispatch.go)의 `DevelopmentBinding`은 trusted executor 설정이다. `Stage`는 현재 claim의 immutable development node binding과 같아야 한다. 일반 model output의 outcome 문자열을 개발 성공으로 바꾸지 않는다. `DispatchNext`와 `DispatchReady`는 기존 claim lease renewal 및 runtime stop/drain을 공유한다.
+[`AgentBinding.Development`](../internal/bridge/development_dispatch.go)의 `DevelopmentBinding`은 trusted executor 설정이다. `Stage`는 현재 claim의 immutable development node binding과 같아야 한다. 일반 model output의 outcome 문자열을 개발 성공으로 바꾸지 않는다. Flow runner는 claim lease, exact cancellation과 terminal observation/drain을 소유한다.
 
 운영 세션은 전체 GoalBundle의 모든 stage binding을 미리 조립하지 않는다. Flow의 공통 `WorkRequirement` 후보 하나에서 현재 Node/stage, 원 payload, 배정·continuation과 target key를 읽어 해당 executor 하나의 host 설정·Studio resource 계획을 만든다. Flow가 새 모델 업무의 current Crew revision과 Agent 선택을 claim에 붙이고 같은 `WorkRequirement` digest를 재검증한다. 기존 Studio admission이 있으면 새 선택보다 원 snapshot 복원을 우선한다.
 
@@ -39,7 +39,7 @@ Windows에서 `git worktree add`는 checkout child의 `GIT_DIR`에 입력 경로
 receipt·Flow 예약의 절대 물리 경로, Task/Run identity와 branch는 바꾸지 않는다.
 상대 경로도 한계를 넘으면 intent·branch 생성 전에 명시적으로 거부한다.
 
-정식 `DispatchNext`/session dispatch와 `/api/development/wake`는 Flow의
+정식 Flow runner와 `/api/development/wake`는 Flow의
 `PendingExecutionOperations` 및 `ReadExecutionOperationSource`로 원 `workspace`
 operation과 현재 source를 조회한다. Studio `ObserveWorkspaceOperation`은 admission과
 allocation intent/receipt를 분리해 확인한다. 원 intent에 기록된
