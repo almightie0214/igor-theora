@@ -28,7 +28,7 @@ func TestTaskCompletionMissingSourcePersistsRecoveryAndObservesHold(t *testing.T
 	r, b, q := providerRefusalFixture(t)
 	command := providerStartCommand(t, r, q, "completion-recovery", false)
 	receipt, err := r.StartExecution(t.Context(), ownerWakeCaller(q), command)
-	if err != nil || len(receipt.Paths) != 1 || receipt.Paths[0].Kind != CompletionRecovery || receipt.Paths[0].Owner != "maestro" {
+	if err != nil || len(receipt.Paths) != 1 || receipt.Paths[0].Kind != CompletionRecovery || receipt.Paths[0].Owner != "flow" {
 		t.Fatal("missing source has no recovery owner", receipt, err)
 	}
 	paths, err := r.QueryTaskCompletionPaths(t.Context(), b.Project)

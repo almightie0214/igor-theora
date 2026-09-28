@@ -2,8 +2,6 @@ package bridge
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
@@ -108,10 +106,4 @@ func (s *developmentSession) run(ctx context.Context) {
 			runner.Wake()
 		}
 	}
-}
-
-func sessionCommand() string {
-	var id [16]byte
-	_, _ = rand.Read(id[:])
-	return fmt.Sprintf("session-%x", id)
 }

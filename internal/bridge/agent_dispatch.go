@@ -127,10 +127,16 @@ func (a *agentRuntime) cancelStopped(event flow.ExecutionStopEvent) {
 	}
 }
 
-func (a *agentRuntime) withDispatch(ctx context.Context, q flow.ExecutionRequest, work func(context.Context, *claimSettlement) (flow.SettleReceipt, error)) (flow.SettleReceipt, error) {
+func (a *agentRuntime) dispatchActive(q flow.ExecutionRequest) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.dispatches[flow.DispatchIdentity(q)] != nil
+}
+
+func (a *agentRuntime) withDispatch(ctx context.Context, q flow.ExecutionRequest, work func(context.Context) (flow.SettleCommand, error)) (flow.SettleCommand, error) {
 	execution, done, err := a.registerDispatch(ctx, q)
 	if err != nil {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
 	defer done()
 	return withAgentClaimLease(execution, q, flowClaimLeaseDuration/3, a.root.flow.RenewLease, work)
@@ -199,31 +205,44 @@ func (a *agentRuntime) DispatchNext(ctx context.Context, claim flow.ClaimCommand
 		return flow.SettleReceipt{}, studio.ErrConflict
 	}
 	q := *receipt.Request
-	return a.withDispatch(ctx, q, func(execution context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		return a.executeClaim(execution, q, binding, settlement)
+	command, executeErr := a.withDispatch(ctx, q, func(execution context.Context) (flow.SettleCommand, error) {
+		return a.executeCommand(execution, q, binding)
 	})
+	if command.RunID == "" {
+		return flow.SettleReceipt{}, executeErr
+	}
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if command.Reason == "cancelled" {
+		accepted, _, err := a.root.flow.SettleTaskCancellation(persist, command, "account unavailable")
+		return accepted, errors.Join(executeErr, err)
+	}
+	if _, err = a.root.flow.ObserveExecution(persist, command); err != nil {
+		return flow.SettleReceipt{}, errors.Join(executeErr, err)
+	}
+	accepted, err := a.root.flow.AcceptExecution(persist, command)
+	return accepted, errors.Join(executeErr, err)
 }
 
-func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding, settlement *claimSettlement) (flow.SettleReceipt, error) {
+func (a *agentRuntime) executeCommand(ctx context.Context, q flow.ExecutionRequest, binding AgentBinding) (flow.SettleCommand, error) {
 	if binding.Development != nil {
-		return a.executeDevelopment(ctx, q, binding, settlement)
+		return a.executeDevelopment(ctx, q, binding)
 	}
 	m, err := a.admit(ctx, q, binding)
 	if err != nil {
-		return a.settleAdmissionFailure(ctx, q, err, settlement)
+		return a.admissionFailureCommand(q, err)
 	}
 	if err := validateAnalysisRole(m); err != nil {
-		return a.settleAdmissionFailure(ctx, q, err, settlement)
+		return a.admissionFailureCommand(q, err)
 	}
 	loop, err := a.loopCommand(ctx, q, m, binding.MaxOutputTokens, binding.Progress, nil)
 	if err != nil {
-		return a.settleAdmissionFailure(ctx, q, err, settlement)
+		return a.admissionFailureCommand(q, err)
 	}
 	result, executeErr := a.executeCodex(ctx, q, loop)
 	if errors.Is(executeErr, studio.ErrRunWaiting) {
-		return flow.SettleReceipt{}, executeErr
+		return flow.SettleCommand{}, executeErr
 	}
-	accountUnavailable := result.Outcome == "account_unavailable"
 	command, err := normalizeAgentResult(q, m, result, binding, executeErr)
 	if err == nil {
 		operations, evidenceErr := a.store.CallOperationEvidenceForRun(ctx, m.Admission.Lane, m.ID)
@@ -242,17 +261,8 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 		command = agentResultCommand(q, m)
 		command.Class, command.EffectState = "effect_unknown", "unknown"
 		command.RemainingWork = "reconcile missing or invalid Studio result"
-		accountUnavailable = false
 	}
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if accountUnavailable {
-		return settlement.cancelTask(persist, a.root.flow, command)
-	}
-	if m.Admission.Fix != nil && command.Class == "success" {
-		return settlement.settleFix(persist, a.root.flow, command)
-	}
-	return settlement.settle(persist, a.root.flow, command)
+	return command, executeErr
 }
 
 func (a *agentRuntime) admit(ctx context.Context, q flow.ExecutionRequest, b AgentBinding) (studio.RunManifest, error) {
@@ -337,32 +347,23 @@ func (a *agentRuntime) admitOrigin(ctx context.Context, q flow.ExecutionRequest,
 	return a.store.Admit(ctx, command)
 }
 
-func (a *agentRuntime) settleAdmissionFailure(ctx context.Context, q flow.ExecutionRequest, cause error, settlement *claimSettlement) (flow.SettleReceipt, error) {
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
+func (a *agentRuntime) admissionFailureCommand(q flow.ExecutionRequest, cause error) (flow.SettleCommand, error) {
 	c := agentResultCommand(q)
 	c.Class, c.EffectState = "parked", "settled"
 	c.RemainingWork = "repair admission configuration"
 	c.Reason = "admission_failed"
-	receipt, err := settlement.settle(persist, a.root.flow, c)
-	if err != nil {
-		return receipt, err
-	}
-	return receipt, cause
+	return c, cause
 }
 
-func (a *agentRuntime) settleCrewConfigurationFailure(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, cause error, settlement *claimSettlement) (flow.SettleReceipt, error) {
+func (a *agentRuntime) crewConfigurationFailureCommand(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, cause error) (flow.SettleCommand, error) {
 	c := a.developmentFailureCommand(ctx, q, b.Development.Stage, agentResultCommand(q), cause)
 	if c.EffectState == "settled" && ctx.Err() == nil && b.Crew.Revision != 0 {
 		checkpoint, err := json.Marshal(flow.CrewConfigurationStop{Revision: b.Crew.Revision, Digest: [32]byte(b.Crew.ConfigDigest)})
 		if err != nil {
-			return flow.SettleReceipt{}, err
+			return flow.SettleCommand{}, err
 		}
 		c.Reason, c.Checkpoint = "crew_configuration_required", checkpoint
 		c.RemainingWork = "configure the current Crew Role route: " + cause.Error()
 	}
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	receipt, err := settlement.settle(persist, a.root.flow, c)
-	return receipt, errors.Join(cause, err)
+	return c, cause
 }

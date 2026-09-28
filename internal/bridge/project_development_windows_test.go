@@ -106,6 +106,16 @@ func TestProjectDevelopmentAuthoringPipeline(t *testing.T) {
 	waitProductCompletion(t, f, bundle)
 }
 
+func TestFlowRunnerDevelopmentJourneyHasNoBridgeSettlementCallback(t *testing.T) {
+	f := productPipelineFixture(t)
+	draft := GoalDraft{Project: "project", RegistrationKey: strings.Repeat("bf", 32), Title: "Flow runner journey", Template: "development", Tasks: []GoalDraftTask{{Title: "A", Content: "write and publish one source record"}}}
+	f.api(t, "/api/authoring/publish", draft, nil)
+	startSessionExecution(t, f.server, sessionStartCommand(t, f.server, flow.ExecutionTarget{Project: "project"}, "flow-runner-journey"))
+	var list flow.TaskListProjection
+	f.api(t, "/api/flow/tasks/query", localQuery{Project: "project"}, &list)
+	waitProductCompletion(t, f, list.Goals[0].Bundle)
+}
+
 func TestProjectDevelopmentInitializesFreshCrew(t *testing.T) {
 	_, _, target := developmentRepository(t)
 	repository, err := filepath.Abs(filepath.Join("..", ".."))

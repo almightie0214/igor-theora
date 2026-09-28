@@ -19,6 +19,7 @@ type ExecutionRunnerPorts struct {
 	Reconcile func(context.Context, ProjectKey) error
 	Prepare   func(context.Context, WorkRequirement) (ExecutionResources, error)
 	Results   func(context.Context, ProjectKey) ([]SettleCommand, error)
+	Recovery  func(context.Context, TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error)
 	Execute   func(context.Context, ExecutionRequest) (SettleCommand, error)
 }
 
@@ -121,6 +122,11 @@ func (r *ExecutionRunner) replay() error {
 			return err
 		}
 	}
+	if r.ports.Recovery != nil {
+		if err := r.root.recoverTaskCompletions(r.ctx, r.project, r.ports.Recovery); err != nil {
+			return err
+		}
+	}
 	commands, err := r.root.pendingExecutionAcceptances(r.ctx, r.project)
 	if err != nil {
 		return err
@@ -188,7 +194,7 @@ func (r *ExecutionRunner) preparePage() (executionRunnerPage, error) {
 	if err != nil {
 		return page, err
 	}
-	page.plan, err = r.root.PlanProjectWorkAgents(r.ctx, r.project, registry, nil)
+	page.plan, err = r.root.planProjectWorkAgents(r.ctx, r.project, registry, nil, true)
 	if err != nil {
 		return page, err
 	}
@@ -289,6 +295,10 @@ func (r *ExecutionRunner) consume(result executionRunnerResult) {
 }
 
 func (r *ExecutionRunner) observeAndAccept(command SettleCommand) error {
+	if command.Reason == "cancelled" {
+		_, _, err := r.root.SettleTaskCancellation(context.WithoutCancel(r.ctx), command, "account unavailable")
+		return err
+	}
 	if _, err := r.root.ObserveExecution(context.WithoutCancel(r.ctx), command); err != nil {
 		return err
 	}

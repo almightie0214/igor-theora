@@ -42,26 +42,16 @@ func TestTaskExecutionShapeSeparatesMembershipActivityAndCompletion(t *testing.T
 
 func TestTaskExecutionShapeUsesExactCurrentRecoveryPath(t *testing.T) {
 	path := flow.TaskCompletionObservation{Path: flow.TaskCompletionPath{Ref: flow.ScopeTaskRef{Goal: "goal", Task: "task"}, Reference: "current"}, Kind: flow.CompletionRecovery, Reason: "completion_source_required"}
-	observations := []MaestroObservation{
-		{Kind: "task_completion", Identity: "old", Goal: "goal", Task: "task", State: "waiting", NextOwner: "wrong"},
-		{Kind: "task_completion", Identity: "current", Goal: "goal", Task: "task", State: "waiting", NextOwner: "studio", DecisionReason: "authority_required", WakeCondition: "approved authority changes"},
-	}
-	part := ProjectionPart[[]MaestroObservation]{Status: "ok", Data: &observations}
 	shape := TaskExecutionShape{Selected: true, Reason: "scheduler_admission"}
-	applyCompletionShape(&shape, path, part)
-	if shape.Owner != "studio" || shape.Reason != "authority_required" || shape.WakeCondition != "approved authority changes" {
-		t.Fatal("lost current owner wait", shape)
+	applyCompletionShape(&shape, path)
+	if shape.Owner != "flow" || shape.Reason != "completion_source_required" || shape.WakeCondition == "" || shape.DetailsStatus != "ok" {
+		t.Fatal("lost Flow recovery owner", shape)
 	}
 	for _, reason := range []string{"execution_active", "execution_held", "execution_paused", "completed"} {
 		shape = TaskExecutionShape{Selected: true, Reason: reason}
-		applyCompletionShape(&shape, path, part)
+		applyCompletionShape(&shape, path)
 		if shape.Reason != reason {
 			t.Fatal("old incident overrode current execution", shape)
 		}
-	}
-	shape = TaskExecutionShape{Selected: true, Reason: "scheduler_admission"}
-	applyCompletionShape(&shape, path, ProjectionPart[[]MaestroObservation]{Status: "unavailable"})
-	if shape.Active || shape.Owner != "maestro" || shape.DetailsStatus != "unavailable" {
-		t.Fatal("unavailable recovery fabricated progress", shape)
 	}
 }

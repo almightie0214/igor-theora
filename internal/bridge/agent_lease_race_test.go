@@ -17,25 +17,18 @@ func TestAgentLeaseSettlementRace(t *testing.T) {
 	defer rt.Close()
 	harnessPublish(t, rt.root.flow)
 	q := harnessClaim(t, rt.root.flow, "race-claim")
-	settled := make(chan struct{})
 	renew := func(ctx context.Context, c flow.RenewLeaseCommand) (flow.LeaseReceipt, error) {
 		return rt.root.flow.RenewLease(ctx, c)
 	}
-	receipt, err := withAgentClaimLease(ctx, q, 10*time.Millisecond, renew, func(ctx context.Context, settlement *claimSettlement) (flow.SettleReceipt, error) {
-		r, err := settlement.settle(ctx, rt.root.flow, fakeResult(q))
-		close(settled)
-		if err != nil {
-			return r, err
-		}
-		// Force renewal after the real settlement, before work returns.
+	command, err := withAgentClaimLease(ctx, q, 10*time.Millisecond, renew, func(ctx context.Context) (flow.SettleCommand, error) {
+		// Keep renewal live until Studio returns its terminal command.
 		select {
 		case <-ctx.Done():
 		case <-time.After(100 * time.Millisecond):
 		}
-		return r, nil
+		return fakeResult(q), nil
 	})
-	<-settled
-	if err != nil || receipt.RunID != q.RunID {
-		t.Fatalf("successful settlement became failure: %+v %v", receipt, err)
+	if err != nil || command.RunID != q.RunID {
+		t.Fatalf("terminal command became failure: %+v %v", command, err)
 	}
 }

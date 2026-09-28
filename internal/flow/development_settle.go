@@ -30,28 +30,51 @@ func (r Root) SettleDevelopment(ctx context.Context, c SettleCommand, applicatio
 // consuming another semantic round.
 func (r Root) SettleDevelopmentResult(ctx context.Context, c SettleCommand, assignment NodeID) (SettleReceipt, error) {
 	return r.settle(ctx, c, nil, func(ctx context.Context, tx *sql.Tx, c SettleCommand) (*DevelopmentExpansionApplication, error) {
-		q, node, err := r.store.settlementRun(ctx, tx, c)
-		if err != nil {
-			return nil, err
-		}
-		if node.ReviewTriage != nil {
-			application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c)
-			if err != nil {
-				return nil, err
-			}
-			return application, nil
-		}
-		_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
-		if err != nil {
-			return nil, err
-		}
-		plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
-		if err != nil {
-			return nil, err
-		}
-		application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
-		return &application, err
+		return r.planAcceptedDevelopmentWithAssignment(ctx, tx, c, assignment)
 	})
+}
+
+func (r Root) planAcceptedDevelopment(ctx context.Context, tx *sql.Tx, c SettleCommand) (*DevelopmentExpansionApplication, error) {
+	return r.planAcceptedDevelopmentWithAssignment(ctx, tx, c, "")
+}
+
+func (r Root) planAcceptedDevelopmentWithAssignment(ctx context.Context, tx *sql.Tx, c SettleCommand, assignment NodeID) (*DevelopmentExpansionApplication, error) {
+	q, node, err := r.store.settlementRun(ctx, tx, c)
+	if err != nil {
+		return nil, fmt.Errorf("plan accepted development run: %w", err)
+	}
+	if c.Class != "success" || c.EffectState != "settled" {
+		return nil, nil
+	}
+	if node.ReviewTriage != nil {
+		application, err := planCorrectionAssignmentExpansion(ctx, tx, q, c)
+		if err != nil {
+			return nil, fmt.Errorf("plan accepted correction: %w", err)
+		}
+		return application, nil
+	}
+	_, graph, snapshot, err := loadDevelopmentSnapshot(ctx, tx, q)
+	if err != nil {
+		if err == ErrDevelopmentExpansion {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load accepted development: %w", err)
+	}
+	if _, managed := developmentBinding(graph, q.Node); !managed {
+		return nil, nil
+	}
+	plan, err := PlanDevelopmentExpansion(DevelopmentExpansionRequest{Graph: snapshot, Source: q.Node, Result: c})
+	if err != nil {
+		return nil, fmt.Errorf("plan accepted expansion: %w", err)
+	}
+	if assignment == "" {
+		assignment = developmentArtifactProducer(graph, q.Node, "assignment", map[NodeID]bool{})
+	}
+	application, err := DevelopmentWorkflowApplication(graph, q.Node, plan, assignment)
+	if err != nil {
+		return nil, fmt.Errorf("bind accepted expansion: %w", err)
+	}
+	return &application, nil
 }
 
 func planCorrectionAssignmentExpansion(ctx context.Context, tx *sql.Tx, q ExecutionRequest, c SettleCommand) (*DevelopmentExpansionApplication, error) {

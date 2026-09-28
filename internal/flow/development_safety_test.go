@@ -60,9 +60,7 @@ func TestDevelopmentSettlementUnsafeReplacementRollback(t *testing.T) {
 	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatalf("stale observation: %v", err)
 	}
-	if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
-		t.Fatal("partial expansion")
-	}
+	assertDevelopmentObservationDelta(t, r, c, before)
 }
 
 func TestDevelopmentReplacementChecksArtifactConsumers(t *testing.T) {

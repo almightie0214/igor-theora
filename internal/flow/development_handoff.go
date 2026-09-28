@@ -20,11 +20,11 @@ func persistDevelopmentHandoff(ctx context.Context, tx *sql.Tx, q ExecutionReque
 	if err != nil {
 		return err
 	}
-	var resources []byte
-	if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&resources); err != nil {
+	resources, err := executionObservedResources(ctx, tx, q.Project, q.RunID)
+	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO flow_development_handoffs VALUES(?,?,?,?,?,?,?,?,NULL)`, q.Project, q.RunID, q.Task, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, destination, c.Outputs[0].Digest[:], resources)
+	_, err = tx.ExecContext(ctx, `INSERT INTO flow_development_handoffs VALUES(?,?,?,?,?,?,?,?,NULL)`, q.Project, q.RunID, q.Task, q.ExecutionGraph.ID, q.ExecutionGraph.Revision, destination, c.Outputs[0].Digest[:], canonicalJSON(resources))
 	return err
 }
 

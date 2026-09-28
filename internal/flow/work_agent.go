@@ -69,6 +69,10 @@ BEGIN SELECT RAISE(ABORT,'immutable Run Agent'); END;
 // PlanProjectWorkAgents performs the read/select phase without creating Run
 // authority. ClaimProjectWork later revalidates the exact Crew view and work.
 func (r Root) PlanProjectWorkAgents(ctx context.Context, project ProjectKey, registry WorkAgentRegistry, judge WorkAgentJudge) (WorkAgentPlan, error) {
+	return r.planProjectWorkAgents(ctx, project, registry, judge, false)
+}
+
+func (r Root) planProjectWorkAgents(ctx context.Context, project ProjectKey, registry WorkAgentRegistry, judge WorkAgentJudge, skipUnavailable bool) (WorkAgentPlan, error) {
 	if registry.Project != project || registry.Revision == 0 || registry.Digest == ([32]byte{}) {
 		return WorkAgentPlan{}, ErrInvalidResult
 	}
@@ -90,6 +94,9 @@ func (r Root) PlanProjectWorkAgents(ctx context.Context, project ProjectKey, reg
 		}
 		candidate, err := selectWorkAgent(ctx, item, registry.Candidates, judge)
 		if err != nil {
+			if skipUnavailable && errors.Is(err, ErrInvalidResult) {
+				continue
+			}
 			return WorkAgentPlan{}, err
 		}
 		plan.Selections = append(plan.Selections, WorkAgentSelection{Goal: item.Request.Goal, Node: item.Request.Node, WorkDigest: item.Digest, WorkAgent: candidate.WorkAgent, ProfileDigest: workAgentProfileDigest(candidate)})

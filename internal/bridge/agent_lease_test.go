@@ -40,20 +40,20 @@ func TestAgentClaimLeaseRenewsBeyondOriginalDeadline(t *testing.T) {
 			}
 			return r, err
 		}
-		_, err = withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, renew, func(ctx context.Context, _ *claimSettlement) (flow.SettleReceipt, error) {
+		_, err = withAgentClaimLease(ctx, q, flowClaimLeaseDuration/3, renew, func(ctx context.Context) (flow.SettleCommand, error) {
 			// The immediate renewal plus four ticks crosses the original deadline.
 			for i := 0; i < 5; i++ {
 				select {
 				case <-renewed:
 				case <-ctx.Done():
-					return flow.SettleReceipt{}, ctx.Err()
+					return flow.SettleCommand{}, ctx.Err()
 				}
 			}
 			if elapsed := time.Since(claimedAt); elapsed <= flowClaimLeaseDuration {
 				t.Fatalf("dispatch must cross original lease deadline: elapsed %v", elapsed)
 			}
 			authority := flow.ExecutionClaim{Project: q.Project, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken}
-			return flow.SettleReceipt{}, root.WithExecutionClaim(ctx, authority, func() error { return nil })
+			return flow.SettleCommand{}, root.WithExecutionClaim(ctx, authority, func() error { return nil })
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -72,7 +72,7 @@ func TestAgentClaimLeaseContinuesDuringCancelledSettlement(t *testing.T) {
 		renewed <- c.CommandID
 		return flow.LeaseReceipt{}, nil
 	}
-	_, err := withAgentClaimLease(ctx, flow.ExecutionRequest{RunID: "settling"}, time.Millisecond, renew, func(ctx context.Context, _ *claimSettlement) (flow.SettleReceipt, error) {
+	_, err := withAgentClaimLease(ctx, flow.ExecutionRequest{RunID: "settling"}, time.Millisecond, renew, func(ctx context.Context) (flow.SettleCommand, error) {
 		first := <-renewed
 		cancel()
 		select {
@@ -83,7 +83,7 @@ func TestAgentClaimLeaseContinuesDuringCancelledSettlement(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Error("renewal stopped before settlement")
 		}
-		return flow.SettleReceipt{}, nil
+		return flow.SettleCommand{}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -104,14 +104,14 @@ func TestAgentClaimLeaseFailureCancelsAndDrains(t *testing.T) {
 		return flow.LeaseReceipt{}, nil
 	}
 	settled := false
-	_, err := withAgentClaimLease(context.Background(), q, time.Millisecond, renew, func(ctx context.Context, _ *claimSettlement) (flow.SettleReceipt, error) {
+	_, err := withAgentClaimLease(context.Background(), q, time.Millisecond, renew, func(ctx context.Context) (flow.SettleCommand, error) {
 		<-ctx.Done()
 		persist := context.WithoutCancel(ctx)
 		if persist.Err() != nil {
 			t.Error("settlement cancelled")
 		}
 		settled = true
-		return flow.SettleReceipt{RunID: q.RunID}, nil
+		return flow.SettleCommand{RunID: q.RunID}, nil
 	})
 	if !errors.Is(err, failure) || !settled {
 		t.Fatalf("failure/drain: %v %v", err, settled)

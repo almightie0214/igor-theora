@@ -35,43 +35,10 @@ func TestExecutionRunnerOwnsSelectionObservationAcceptanceAndFairPages(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer runner.Close()
+	t.Cleanup(runner.Close)
 	runner.Wake()
-
-	deadline := time.NewTicker(10 * time.Millisecond)
-	defer deadline.Stop()
-	for {
-		var accepted int
-		err = r.store.db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=? AND result_id LIKE 'runner-result-%'`, project).Scan(&accepted)
-		if err == nil && accepted == 1 {
-			break
-		}
-		select {
-		case err = <-runner.Errors():
-			t.Fatal(err)
-		case <-deadline.C:
-		case <-ctx.Done():
-			var state string
-			var runs, observations int
-			_ = r.store.db.QueryRow(`SELECT count(*) FROM flow_runs WHERE project=?`, project).Scan(&runs)
-			_ = r.store.db.QueryRow(`SELECT count(*) FROM flow_execution_observations WHERE project=?`, project).Scan(&observations)
-			_ = r.store.db.QueryRow(`SELECT coalesce(max(state),'') FROM flow_runs WHERE project=?`, project).Scan(&state)
-			rows, _ := r.store.db.Query(`SELECT id,state,coalesce(result_id,'') FROM flow_runs WHERE project=? ORDER BY ordinal`, project)
-			var details []string
-			if rows != nil {
-				for rows.Next() {
-					var id, gotState, result string
-					_ = rows.Scan(&id, &gotState, &result)
-					details = append(details, id+":"+gotState+":"+result)
-				}
-				rows.Close()
-			}
-			mu.Lock()
-			gotExecutions := len(executions)
-			mu.Unlock()
-			t.Fatal(ctx.Err(), " runs=", runs, " observations=", observations, " state=", state, " executions=", gotExecutions, " details=", details)
-		}
-	}
+	waitRunnerResult(t, ctx, runner, r, project, work.Request.Goal, executions, &mu)
+	runner.Close()
 	mu.Lock()
 	defer mu.Unlock()
 	if len(executions) != 1 {
@@ -83,6 +50,36 @@ func TestExecutionRunnerOwnsSelectionObservationAcceptanceAndFairPages(t *testin
 	}
 	if err = r.store.db.QueryRow(`SELECT count(*) FROM flow_run_agents WHERE project=? AND agent='distinct'`, project).Scan(&assignments); err != nil || assignments != 1 {
 		t.Fatal("runner did not atomically pin the Flow-selected Crew profile", assignments, err)
+	}
+}
+
+func waitRunnerResult(t *testing.T, ctx context.Context, runner *ExecutionRunner, r Root, project ProjectKey, goal GoalID, executions map[string]int, mu *sync.Mutex) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		page, err := r.QueryExecution(ctx, project, goal, 0, 100)
+		mu.Lock()
+		accepted := 0
+		for _, run := range page.Runs {
+			if executions[run.Run] != 0 && run.Result != nil && run.State != "running" && run.State != "observed" {
+				accepted++
+			}
+		}
+		mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if accepted == 1 {
+			return
+		}
+		select {
+		case err = <-runner.Errors():
+			t.Fatal(err)
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err(), " runner result not accepted")
+		}
 	}
 }
 
@@ -156,4 +153,58 @@ func waitRunnerAccepted(t *testing.T, ctx context.Context, runner *ExecutionRunn
 			t.Fatal(ctx.Err())
 		}
 	}
+}
+
+func TestExecutionRunnerRecoversTaskCompletionBeforeFreshAdmission(t *testing.T) {
+	r, command, _ := taskCompletionRestartFixture(t)
+	called := false
+	runner, err := StartExecutionRunner(t.Context(), r, command.Project, ExecutionRunnerPorts{
+		Registry: func(context.Context, ProjectKey) (WorkAgentRegistry, error) {
+			return WorkAgentRegistry{}, ErrRuntimeUnavailable
+		},
+		Prepare: func(context.Context, WorkRequirement) (ExecutionResources, error) {
+			return ExecutionResources{}, nil
+		},
+		Recovery: func(_ context.Context, got TaskCompletionRecoveryCommand) (TaskCompletionOwnerEvidence, error) {
+			called = true
+			if got.Project != command.Project || got.Goal != command.Goal || got.Task != command.Task || got.SourceRun != command.SourceRun || got.ResultDigest != command.ResultDigest {
+				t.Fatalf("runner changed completion identity: %+v", got)
+			}
+			return *command.OwnerEvidence, nil
+		},
+		Execute: func(context.Context, ExecutionRequest) (SettleCommand, error) {
+			t.Fatal("fresh execution ran before recovery assertion")
+			return SettleCommand{}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if called && runnerRecoveredReady(t, r, command) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("stored terminal completion was not recovered by Flow")
+}
+
+func runnerRecoveredReady(t *testing.T, r Root, command TaskCompletionRecoveryCommand) bool {
+	t.Helper()
+	lineage, err := r.QueryTaskCompletionLineage(t.Context(), command.Project, command.Goal, command.Task)
+	if err != nil || lineage.Graph.Revision != command.ExpectedRevision.Revision+1 {
+		return false
+	}
+	ready, err := r.QueryAdmissionWork(t.Context(), command.Project)
+	if err != nil {
+		return false
+	}
+	for _, work := range ready {
+		if work.Request.Node != command.SourceNode && work.Work.Stage == DevelopmentImplement {
+			return true
+		}
+	}
+	return false
 }

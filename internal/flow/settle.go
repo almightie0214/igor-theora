@@ -76,6 +76,7 @@ type ExecutionObservationReceipt struct {
 	RunID        string
 	ResultID     string
 	ResultDigest [32]byte
+	Resources    ExecutionResources
 	Operations   []ExecutionOperation
 	Calls        []ExecutionCallObservation
 }
@@ -149,6 +150,10 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 		if _, _, err = r.store.settlementRun(ctx, tx, c); err != nil {
 			return err
 		}
+		var resources []byte
+		if err = tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resources); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE flow_runs SET state='observed' WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?`, c.Project, c.RunID, c.Epoch, c.ClaimToken); err != nil {
 			return err
 		}
@@ -156,6 +161,9 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 			return err
 		}
 		receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
+		if err = json.Unmarshal(resources, &receipt.Resources); err != nil {
+			return err
+		}
 		if receipt.Operations, err = executionOperationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
 			return err
 		}
@@ -170,6 +178,30 @@ func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionO
 	delete(r.store.runtime.deadlines, c.RunID)
 	r.store.writer.Unlock()
 	return receipt, nil
+}
+
+func executionObservedResources(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (ExecutionResources, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT resources FROM flow_execution_resources WHERE project=? AND run_id=?`, project, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRowContext(ctx, `SELECT receipt FROM flow_execution_observations WHERE project=? AND run_id=?`, project, run).Scan(&raw)
+		if err != nil {
+			return ExecutionResources{}, err
+		}
+		var receipt ExecutionObservationReceipt
+		if json.Unmarshal(raw, &receipt) != nil {
+			return ExecutionResources{}, ErrInvalidResult
+		}
+		return receipt.Resources, nil
+	}
+	if err != nil {
+		return ExecutionResources{}, err
+	}
+	var resources ExecutionResources
+	if json.Unmarshal(raw, &resources) != nil {
+		return ExecutionResources{}, ErrInvalidResult
+	}
+	return resources, nil
 }
 
 func loadExecutionObservation(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *ExecutionObservationReceipt) (bool, error) {
@@ -265,7 +297,7 @@ func monotoneEvidenceState(before, after string) bool {
 }
 
 func (r Root) AcceptExecution(ctx context.Context, c SettleCommand) (SettleReceipt, error) {
-	return r.acceptExecution(ctx, c, nil, nil)
+	return r.acceptExecution(ctx, c, nil, r.planAcceptedDevelopment)
 }
 
 func (r Root) acceptExecution(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication, planner developmentExpansionPlanner) (SettleReceipt, error) {

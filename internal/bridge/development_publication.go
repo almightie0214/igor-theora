@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
@@ -44,18 +43,18 @@ func developmentCandidate(ctx context.Context, d *DevelopmentBinding, m flow.Cla
 	return flow.IntegrationCandidateEvidence{Binding: gate.Binding, IntegrationGitTargetKey: d.IntegrationGitTarget.RepositoryRefKey, IntegrationBranchRef: d.IntegrationGitTarget.BranchRef, ImplementationCommit: implementation.Commit, PrepareRun: candidate.Preparation.RunID}, nil
 }
 
-func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial, settlement *claimSettlement) (flow.SettleReceipt, error) {
+func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionRequest, b AgentBinding, m flow.ClaimMaterial) (flow.SettleCommand, error) {
 	candidate, err := developmentCandidate(ctx, b.Development, m)
 	if err != nil {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
 	wanted := flow.ExecutionResources{OperationKeys: []string{b.Development.GitRepository}, EffectKeys: []string{b.Development.IntegrationGitTarget.RepositoryRefKey}}
 	if err = a.root.flow.ValidateExecutionResources(ctx, q, wanted); err != nil {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
 	admission, err := a.root.flow.AdmitIntegration(ctx, flow.AdmitIntegrationCommand{Request: q, CommandID: "development-publish-" + q.RunID, Candidate: candidate})
 	if err != nil {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
 	acknowledged := false
 	if admission.MutationAllowed {
@@ -66,63 +65,31 @@ func (a *agentRuntime) publishDevelopment(ctx context.Context, q flow.ExecutionR
 			return evidence.EffectState == "not_started" || err == nil && evidence.Outcome == "update_acknowledged", err
 		})
 		if evidence.Outcome == "head_changed" && evidence.EffectState == "not_started" {
-			return a.settleDevelopmentHeadChange(ctx, q, admission.Intent, evidence, settlement)
+			return developmentHeadChangeCommand(q, admission.Intent, evidence)
 		}
 		// Even a lost/unknown update response permits only read-only reconciliation.
 		err = publishErr
 		acknowledged = publishErr == nil && evidence.Outcome == "update_acknowledged"
 	}
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if acknowledged {
-		return a.finishPublishedDevelopment(persist, q, admission.Intent, b.Development.IntegrationGitTarget, settlement)
-	}
-	settlement.mu.Lock()
-	defer settlement.mu.Unlock()
-	confirmed, confirmErr := a.confirmDevelopment(persist, admission.Intent, b.Development.IntegrationGitTarget)
-	if confirmErr != nil {
-		return flow.SettleReceipt{}, errors.Join(err, confirmErr)
-	}
-	settlement.completed = true
-	return flow.SettleReceipt{RunID: q.RunID, Artifacts: confirmed.Artifacts}, nil
-}
-
-// A fresh acknowledged executor has joined its Git processes and performed no
-// model/workspace writes. Settle its known local effects after exact ref read,
-// then confirm semantic publication. Reopen/unknown reconciliation never enters
-// this path and cannot free private resource leases from a ref observation alone.
-func (a *agentRuntime) finishPublishedDevelopment(ctx context.Context, q flow.ExecutionRequest, intent flow.IntegrationIntent, target studio.IntegrationGitTarget, settlement *claimSettlement) (flow.SettleReceipt, error) {
-	evidence, err := ReconcileIntegrationIntent(ctx, intent, target)
-	if err != nil {
-		return flow.SettleReceipt{}, err
-	}
-	command, err := IntegrationConfirmationCommand("development-confirm-"+intent.Identity, intent, evidence)
-	if err != nil {
-		return flow.SettleReceipt{}, err
-	}
 	c := agentResultCommand(q)
-	c.Class, c.EffectState = "parked", "settled"
-	c.RemainingWork = "confirm exact publication from drained Git executor"
-	c.Reason = "publication_confirmation_required"
-	if _, err = settlement.settle(ctx, a.root.flow, c); err != nil {
-		return flow.SettleReceipt{}, err
+	if acknowledged {
+		c.Class, c.EffectState = "parked", "settled"
+		c.Reason = "publication_confirmation_required"
+		c.RemainingWork = "confirm exact publication from drained Git executor"
+		return c, nil
 	}
-	confirmed, err := a.root.flow.ConfirmIntegration(ctx, command)
-	return flow.SettleReceipt{RunID: q.RunID, Artifacts: confirmed.Artifacts}, err
+	c.Class, c.EffectState = "effect_unknown", "unknown"
+	c.Reason = "publication_reconciliation_required"
+	c.RemainingWork = "reconcile exact publication intent without resending Git effects"
+	return c, err
 }
 
-func (a *agentRuntime) settleDevelopmentHeadChange(ctx context.Context, q flow.ExecutionRequest, intent flow.IntegrationIntent, evidence studio.IntegrationPublishEvidence, settlement *claimSettlement) (flow.SettleReceipt, error) {
+func developmentHeadChangeCommand(q flow.ExecutionRequest, intent flow.IntegrationIntent, evidence studio.IntegrationPublishEvidence) (flow.SettleCommand, error) {
 	headChange, err := NormalizeIntegrationHeadChange(intent, evidence)
 	if err != nil {
-		return flow.SettleReceipt{}, err
+		return flow.SettleCommand{}, err
 	}
-	c, err := flow.CompleteDevelopmentHeadChangeResult(agentResultCommand(q), q, headChange)
-	if err != nil {
-		return flow.SettleReceipt{}, err
-	}
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	return settlement.settleDevelopment(persist, a.root.flow, q, c, "")
+	return flow.CompleteDevelopmentHeadChangeResult(agentResultCommand(q), q, headChange)
 }
 
 func (a *agentRuntime) confirmDevelopment(ctx context.Context, intent flow.IntegrationIntent, target studio.IntegrationGitTarget) (flow.IntegrationConfirmationReceipt, error) {

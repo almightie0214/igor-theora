@@ -21,6 +21,23 @@ func developmentCounts(t *testing.T, r Root) []int {
 	return counts
 }
 
+func assertDevelopmentObservationDelta(t *testing.T, r Root, c SettleCommand, before []int) {
+	t.Helper()
+	want := append([]int(nil), before...)
+	want[len(want)-1]-- // Observation releases only execution occupancy.
+	if after := developmentCounts(t, r); !reflect.DeepEqual(want, after) {
+		t.Fatalf("business state changed beyond observation: %v -> %v, want %v", before, after, want)
+	}
+	var state string
+	if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
+		t.Fatalf("source observation: %s %v", state, err)
+	}
+	var artifacts int
+	if err := r.store.db.QueryRow("SELECT count(*) FROM flow_artifacts WHERE producer_run_id=?", c.RunID).Scan(&artifacts); err != nil || artifacts != 0 {
+		t.Fatalf("business artifacts escaped failed acceptance: %d %v", artifacts, err)
+	}
+}
+
 func TestDevelopmentSettlementRollback(t *testing.T) {
 	for _, phase := range []string{"plan", "binding", "artifact", "revision", "projection", "receipt"} {
 		t.Run(phase, func(t *testing.T) {
@@ -49,13 +66,7 @@ func TestDevelopmentSettlementRollback(t *testing.T) {
 			if _, err := r.SettleDevelopment(ctx, c, a); err == nil {
 				t.Fatal("invalid expansion accepted")
 			}
-			if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
-				t.Fatalf("partial write: %v -> %v", before, after)
-			}
-			var state string
-			if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "running" {
-				t.Fatalf("source: %s %v", state, err)
-			}
+			assertDevelopmentObservationDelta(t, r, c, before)
 			next, err := r.Claim(ctx, ClaimCommand{Project: c.Project, Goal: "goal-id", CommandID: "premature"})
 			if err != nil || next.Request != nil {
 				t.Fatalf("premature claim: %+v %v", next, err)
@@ -122,9 +133,7 @@ func TestDevelopmentSettlementRequiresAtomicBoundary(t *testing.T) {
 	if _, err := r.Settle(context.Background(), c); !errors.Is(err, ErrDevelopmentExpansion) {
 		t.Fatalf("plain settlement: %v", err)
 	}
-	if after := developmentCounts(t, r); !reflect.DeepEqual(before, after) {
-		t.Fatal("plain settlement changed database")
-	}
+	assertDevelopmentObservationDelta(t, r, c, before)
 	a := developmentApplication(t, r, c)
 	a.Plan.SnapshotDigest[0] ^= 1
 	if _, err := r.SettleDevelopment(context.Background(), c, a); !errors.Is(err, ErrRevisionConflict) {

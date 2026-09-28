@@ -10,7 +10,6 @@ import (
 )
 
 func (s *LocalAPIServer) investigationRoutes(peer *LocalAPI) {
-	s.taskCompletionRoutes(peer)
 	owner := s.runtime.root.flow
 	peer.routes["/internal/maestro/investigation/replan"] = localRoute{mutation: true, execute: localCommand(func(ctx context.Context, c flow.ReplanInvestigationCommand) (any, error) {
 		return owner.ReplanInvestigation(ctx, c)
