@@ -53,6 +53,198 @@ func TestSettlementAdvancesInput(t *testing.T) {
 	}
 }
 
+func TestSettlementObservationPrecedesBusinessAcceptance(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.Outputs[0].Digest = [32]byte{}
+
+	observed, err := r.ObserveExecution(t.Context(), c)
+	if err != nil || observed.RunID != q.RunID || observed.ResultID != c.ResultID {
+		t.Fatal("terminal result was not observed", observed, err)
+	}
+	if _, err = r.AcceptExecution(t.Context(), c); !errors.Is(err, ErrInvalidResult) {
+		t.Fatal("invalid business output was accepted", err)
+	}
+	var runState, dependentState string
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID).Scan(&runState); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id='n-b'`, q.Project).Scan(&dependentState); err != nil {
+		t.Fatal(err)
+	}
+	if runState != "observed" || dependentState != string(NodePending) {
+		t.Fatal("observation advanced business state", runState, dependentState)
+	}
+
+	replayed, err := r.ObserveExecution(t.Context(), c)
+	if err != nil || !reflect.DeepEqual(observed, replayed) {
+		t.Fatal("identical observation did not replay", replayed, err)
+	}
+	changed := c
+	changed.ResultID = "changed-result"
+	if _, err = r.ObserveExecution(t.Context(), changed); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatal("changed observation identity did not conflict", err)
+	}
+}
+
+func TestSettlementObservationWaitsForExactCallEvidence(t *testing.T) {
+	r, q := settlementFixture(t)
+	reservation := reserveSettlementCall(t, r, q)
+	c := successResult(q)
+	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AcceptExecution(t.Context(), c); !errors.Is(err, ErrCallSettlement) {
+		t.Fatal("acceptance ignored unresolved call", err)
+	}
+	var nodeState string
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_nodes WHERE project=? AND id=?`, q.Project, q.Node).Scan(&nodeState); err != nil || nodeState != string(NodeRunning) {
+		t.Fatal("failed acceptance advanced node", nodeState, err)
+	}
+	_, err := r.SettleCall(t.Context(), SettleCallCommand{CommandID: "call-not-sent", Reservation: reservation, Outcome: CallNotDispatched, EvidenceRef: "studio/call/not-sent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.AcceptExecution(t.Context(), c); err != nil {
+		t.Fatal("exact no-send evidence did not unblock acceptance", err)
+	}
+}
+
+func TestSettlementUnknownObservationKeepsExactCallQuarantined(t *testing.T) {
+	r, q := settlementFixture(t)
+	reservation := reserveSettlementCall(t, r, q)
+	c := successResult(q)
+	c.Class, c.Outcome, c.EffectState, c.Outputs = "effect_unknown", "", "unknown", nil
+	c.RemainingWork = "reconcile exact Studio operation"
+	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	var slot, call CallState
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_slots WHERE project=? AND run_id=?`, q.Project, q.RunID).Scan(&slot); err != nil || slot != CallState(CallQuarantined) {
+		t.Fatal("unknown execution was not quarantined", slot, err)
+	}
+	if err := r.store.db.QueryRow(`SELECT state FROM flow_call_states WHERE reservation_id=?`, reservation.ReservationID).Scan(&call); err != nil || call != CallQuarantined {
+		t.Fatal("exact call obligation was not quarantined", call, err)
+	}
+	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	assertCallHolds(t, r, 4)
+}
+
+func TestSettlementObservationAndAcceptanceFaultsRemainRetryable(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_observation BEFORE INSERT ON flow_execution_observations BEGIN SELECT RAISE(ABORT,'observation fault'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ObserveExecution(t.Context(), c); err == nil {
+		t.Fatal("observation fault succeeded")
+	}
+	var runState, slotState string
+	if err := r.store.db.QueryRow(`SELECT r.state,s.state FROM flow_runs r JOIN flow_slots s ON s.project=r.project AND s.run_id=r.id WHERE r.project=? AND r.id=?`, q.Project, q.RunID).Scan(&runState, &slotState); err != nil || runState != "running" || slotState != "active" {
+		t.Fatal("failed observation changed occupancy", runState, slotState, err)
+	}
+	if _, err := r.store.db.Exec(`DROP TRIGGER fail_observation`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.db.Exec(`CREATE TRIGGER fail_acceptance BEFORE INSERT ON flow_receipts WHEN NEW.command_id='settle' BEGIN SELECT RAISE(ABORT,'acceptance fault'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AcceptExecution(t.Context(), c); err == nil {
+		t.Fatal("acceptance fault succeeded")
+	}
+	var artifacts int
+	if err := r.store.db.QueryRow(`SELECT state,(SELECT count(*) FROM flow_artifacts WHERE project=? AND producer_run_id=?) FROM flow_runs WHERE project=? AND id=?`, q.Project, q.RunID, q.Project, q.RunID).Scan(&runState, &artifacts); err != nil || runState != "observed" || artifacts != 0 {
+		t.Fatal("failed acceptance changed business state", runState, artifacts, err)
+	}
+	if _, err := r.store.db.Exec(`DROP TRIGGER fail_acceptance`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AcceptExecution(t.Context(), c); err != nil {
+		t.Fatal("acceptance retry failed", err)
+	}
+}
+
+func TestSettlementObservationSurvivesRestartBeforeAcceptance(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	observed, err := r.ObserveExecution(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seq int
+	var name, path string
+	if err = r.store.db.QueryRow(`PRAGMA database_list`).Scan(&seq, &name, &path); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.store.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err = Open(t.Context(), fileDatabase(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Initialize(t.Context(), RuntimePolicy{Capacity: 1, LeaseDuration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := r.ObserveExecution(t.Context(), c)
+	if err != nil || !reflect.DeepEqual(replayed, observed) {
+		t.Fatal("restart did not replay observation", replayed, err)
+	}
+	if _, err = r.AcceptExecution(t.Context(), c); err != nil {
+		t.Fatal("restart did not accept stored observation", err)
+	}
+}
+
+func TestSettlementObservationRejectsChangedStudioIdentity(t *testing.T) {
+	r, q := settlementFixture(t)
+	c := successResult(q)
+	c.AgentRun, c.AssignedAgent, c.CrewRevision = "agent-run", "agent", 7
+	c.ManifestDigest, c.CrewDigest = sha256.Sum256([]byte("manifest")), sha256.Sum256([]byte("crew"))
+	if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	changes := []struct {
+		name   string
+		change func(*SettleCommand)
+	}{
+		{"result", func(v *SettleCommand) { v.ResultID = "changed" }},
+		{"manifest", func(v *SettleCommand) { v.ManifestDigest[0]++ }},
+		{"crew", func(v *SettleCommand) { v.CrewDigest[0]++ }},
+		{"epoch", func(v *SettleCommand) { v.Epoch++ }},
+		{"claim", func(v *SettleCommand) { v.ClaimToken += "-changed" }},
+		{"project", func(v *SettleCommand) { v.Project = "foreign" }},
+		{"agent_run", func(v *SettleCommand) { v.AgentRun = "foreign" }},
+	}
+	for _, test := range changes {
+		t.Run(test.name, func(t *testing.T) {
+			changed := c
+			test.change(&changed)
+			if _, err := r.ObserveExecution(t.Context(), changed); !errors.Is(err, ErrIdempotencyConflict) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func reserveSettlementCall(t *testing.T, r Root, q ExecutionRequest) CallReservationReceipt {
+	t.Helper()
+	route := CallRoute{"provider", "group", "account", "model"}
+	if err := r.ConfigureCallRoute(t.Context(), route, CallLimits{1, 1, 1, 1}); err != nil {
+		t.Fatal(err)
+	}
+	c := ReserveCallCommand{Project: q.Project, CommandID: "reserve-observed", RunID: q.RunID, ClaimToken: q.ClaimToken, Epoch: q.Epoch, AgentRun: "agent", Invocation: "invocation", Dispatch: "dispatch", Route: route}
+	receipt, err := r.ReserveCall(t.Context(), c, c.ExecutionClaim())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
 func TestTaskCancellationSettlesAndStopsAtomically(t *testing.T) {
 	r, q := settlementFixture(t)
 	c := successResult(q)

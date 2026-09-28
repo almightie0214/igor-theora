@@ -43,9 +43,9 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	if err != nil {
 		return d, err
 	}
-	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
+	sqlText := "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	if d.Quarantine {
-		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'"
+		sqlText = "UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=?"
 	} else if err := restoreDevelopmentHandoff(ctx, tx, q); err != nil {
 		return d, err
 	}
@@ -55,7 +55,12 @@ func persistResult(ctx context.Context, tx *sql.Tx, c SettleCommand, q Execution
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count != 1 {
-		err = ErrStaleRun
+		observed, observationErr := executionObserved(ctx, tx, c.Project, c.RunID)
+		if observationErr != nil {
+			err = observationErr
+		} else if !observed {
+			err = ErrStaleRun
+		}
 	}
 	if err != nil {
 		return d, err

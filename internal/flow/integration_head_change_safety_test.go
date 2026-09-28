@@ -55,7 +55,7 @@ func TestIntegrationHeadChangeReceiptFailureRollsBackAllWrites(t *testing.T) {
 		t.Fatal(queue, err)
 	}
 	var state string
-	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE project=? AND id=?", c.Project, c.RunID).Scan(&state); err != nil || state != "running" {
+	if err = r.store.db.QueryRow("SELECT state FROM flow_runs WHERE project=? AND id=?", c.Project, c.RunID).Scan(&state); err != nil || state != "observed" {
 		t.Fatal(state, err)
 	}
 	if _, err = r.store.db.Exec("DROP TRIGGER fail_head_receipt"); err != nil {

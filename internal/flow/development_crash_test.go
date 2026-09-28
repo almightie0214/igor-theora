@@ -26,6 +26,9 @@ func TestDevelopmentSettlementProcessCrash(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			r, c := developmentSettlementFixture(t)
 			a := developmentApplication(t, r, c)
+			if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
 			before := developmentCounts(t, r)
 			var sequence int
 			var name, path string
@@ -54,7 +57,7 @@ func TestDevelopmentSettlementProcessCrash(t *testing.T) {
 					t.Fatalf("crash partial write: %v -> %v", before, counts)
 				}
 				var state string
-				if err := reopened.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "running" {
+				if err := reopened.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 					t.Fatalf("crash source: %s %v", state, err)
 				}
 			} else {

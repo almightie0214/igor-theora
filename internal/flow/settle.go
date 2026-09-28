@@ -44,6 +44,11 @@ type SettleCommand struct {
 	Project           ProjectKey
 	CommandID         string
 	RunID             string
+	AgentRun          string   `json:",omitempty"`
+	AssignedAgent     string   `json:",omitempty"`
+	CrewRevision      uint64   `json:",omitempty"`
+	CrewDigest        [32]byte `json:",omitzero"`
+	ManifestDigest    [32]byte `json:",omitzero"`
 	Epoch             int64
 	ClaimToken        string
 	ResultID          string
@@ -63,6 +68,20 @@ type SettleReceipt struct {
 	ResultID  string
 	Artifacts map[string]ArtifactBinding
 	Expansion *DevelopmentExpansionPlan `json:",omitempty"`
+}
+
+type ExecutionObservationReceipt struct {
+	Project      ProjectKey
+	RunID        string
+	ResultID     string
+	ResultDigest [32]byte
+	Operations   []ExecutionOperation
+	Calls        []ExecutionCallObservation
+}
+
+type ExecutionCallObservation struct {
+	ReservationID string
+	State         string
 }
 
 func canonicalResult(c SettleCommand) SettleCommand {
@@ -93,6 +112,168 @@ func (r Root) Settle(ctx context.Context, c SettleCommand) (SettleReceipt, error
 type developmentExpansionPlanner func(context.Context, *sql.Tx, SettleCommand) (*DevelopmentExpansionApplication, error)
 
 func (r Root) settle(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication, planner developmentExpansionPlanner) (SettleReceipt, error) {
+	if _, err := r.ObserveExecution(ctx, c); err != nil {
+		return SettleReceipt{}, err
+	}
+	return r.acceptExecution(ctx, c, expansion, planner)
+}
+
+// ObserveExecution durably ends execution occupancy before Flow evaluates the
+// executor's business output. The immutable result digest fences every replay.
+func (r Root) ObserveExecution(ctx context.Context, c SettleCommand) (ExecutionObservationReceipt, error) {
+	var receipt ExecutionObservationReceipt
+	if r.store == nil {
+		return receipt, ErrRuntimeUnavailable
+	}
+	if err := validateResultUTF8(c); err != nil {
+		return receipt, err
+	}
+	if err := validateCommandIdentity(c.Project, c.CommandID); err != nil {
+		return receipt, err
+	}
+	if err := validateResultIdentity(c); err != nil {
+		return receipt, err
+	}
+	digest := commandDigest("result", canonicalResult(c))
+	r.store.admission.Lock()
+	defer r.store.admission.Unlock()
+	err := r.store.write(ctx, func(tx *sql.Tx) error {
+		found, err := loadExecutionObservation(ctx, tx, c, digest, &receipt)
+		if err != nil || found {
+			return err
+		}
+		if _, _, err = r.store.settlementRun(ctx, tx, c); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE flow_runs SET state='observed' WHERE project=? AND id=? AND state='running' AND epoch=? AND claim_token=?`, c.Project, c.RunID, c.Epoch, c.ClaimToken); err != nil {
+			return err
+		}
+		if err = observeExecutionOccupancy(ctx, tx, c); err != nil {
+			return err
+		}
+		receipt = ExecutionObservationReceipt{Project: c.Project, RunID: c.RunID, ResultID: c.ResultID, ResultDigest: digest}
+		if receipt.Operations, receipt.Calls, err = executionObservationEvidence(ctx, tx, c.Project, c.RunID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO flow_execution_observations VALUES(?,?,?,?,?,?)`, c.Project, c.RunID, c.ResultID, digest[:], canonicalJSON(canonicalResult(c)), canonicalJSON(receipt))
+		return err
+	})
+	if err != nil {
+		return ExecutionObservationReceipt{}, err
+	}
+	r.store.writer.Lock()
+	delete(r.store.runtime.deadlines, c.RunID)
+	r.store.writer.Unlock()
+	return receipt, nil
+}
+
+func loadExecutionObservation(ctx context.Context, tx *sql.Tx, c SettleCommand, digest [32]byte, out *ExecutionObservationReceipt) (bool, error) {
+	var stored, data []byte
+	var resultID string
+	err := tx.QueryRowContext(ctx, `SELECT result_id,result_digest,receipt FROM flow_execution_observations WHERE project=? AND run_id=?`, c.Project, c.RunID).Scan(&resultID, &stored, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		var conflict int
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_observations WHERE run_id=? OR project=? AND result_id=?)`, c.RunID, c.Project, c.ResultID).Scan(&conflict)
+		if err != nil || conflict == 0 {
+			return false, err
+		}
+		return false, ErrIdempotencyConflict
+	}
+	if err != nil {
+		return false, err
+	}
+	if resultID != c.ResultID || !equalDigest(stored, digest) {
+		return false, ErrIdempotencyConflict
+	}
+	return true, json.Unmarshal(data, out)
+}
+
+func observeExecutionOccupancy(ctx context.Context, tx *sql.Tx, c SettleCommand) error {
+	var unresolved int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_operations WHERE project=? AND run_id=? AND state!='settled')`, c.Project, c.RunID).Scan(&unresolved); err != nil {
+		return err
+	}
+	if c.EffectState == "unknown" || unresolved != 0 {
+		if c.EffectState == "unknown" {
+			if err := quarantineRunCalls(ctx, tx, c.Project, c.RunID); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE flow_slots SET state='quarantined' WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'`, c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	return err
+}
+
+func executionObservationEvidence(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) ([]ExecutionOperation, []ExecutionCallObservation, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT operation_id,effect_key,state FROM flow_execution_operations WHERE project=? AND run_id=? ORDER BY operation_id`, project, run)
+	if err != nil {
+		return nil, nil, err
+	}
+	var operations []ExecutionOperation
+	for rows.Next() {
+		var operation ExecutionOperation
+		if err = rows.Scan(&operation.ID, &operation.Key, &operation.State); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		operations = append(operations, operation)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT r.id,COALESCE(s.state,'active') FROM flow_call_reservations r LEFT JOIN flow_call_states s ON s.reservation_id=r.id WHERE r.project=? AND r.run_id=? ORDER BY r.id`, project, run)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var calls []ExecutionCallObservation
+	for rows.Next() {
+		var call ExecutionCallObservation
+		if err = rows.Scan(&call.ReservationID, &call.State); err != nil {
+			return nil, nil, err
+		}
+		calls = append(calls, call)
+	}
+	return operations, calls, rows.Err()
+}
+
+func validateExecutionObservationEvidence(ctx context.Context, tx *sql.Tx, receipt ExecutionObservationReceipt) error {
+	operations, calls, err := executionObservationEvidence(ctx, tx, receipt.Project, receipt.RunID)
+	if err != nil || len(operations) != len(receipt.Operations) || len(calls) != len(receipt.Calls) {
+		if err != nil {
+			return err
+		}
+		return ErrInvalidResult
+	}
+	for i, observed := range receipt.Operations {
+		current := operations[i]
+		if current.ID != observed.ID || current.Key != observed.Key || !monotoneEvidenceState(observed.State, current.State) {
+			return ErrInvalidResult
+		}
+	}
+	for i, observed := range receipt.Calls {
+		current := calls[i]
+		if current.ReservationID != observed.ReservationID || !monotoneEvidenceState(observed.State, current.State) {
+			return ErrInvalidResult
+		}
+	}
+	return nil
+}
+
+func monotoneEvidenceState(before, after string) bool {
+	if before == after || before == "active" && (after == "unknown" || after == "quarantined" || after == "settled" || after == "released") {
+		return true
+	}
+	return (before == "unknown" || before == "quarantined") && (after == "settled" || after == "released")
+}
+
+func (r Root) AcceptExecution(ctx context.Context, c SettleCommand) (SettleReceipt, error) {
+	return r.acceptExecution(ctx, c, nil, nil)
+}
+
+func (r Root) acceptExecution(ctx context.Context, c SettleCommand, expansion *DevelopmentExpansionApplication, planner developmentExpansionPlanner) (SettleReceipt, error) {
 	var receipt SettleReceipt
 	if r.store == nil {
 		return receipt, ErrRuntimeUnavailable
@@ -113,6 +294,17 @@ func (r Root) settle(ctx context.Context, c SettleCommand, expansion *Developmen
 	err := r.store.write(ctx, func(tx *sql.Tx) error {
 		found, err := replaySettlement(ctx, tx, c, digest, &receipt)
 		if err != nil || found {
+			return err
+		}
+		var observation ExecutionObservationReceipt
+		found, err = loadExecutionObservation(ctx, tx, c, digest, &observation)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return ErrStaleRun
+		}
+		if err = validateExecutionObservationEvidence(ctx, tx, observation); err != nil {
 			return err
 		}
 		planned := expansion

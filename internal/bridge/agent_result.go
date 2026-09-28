@@ -6,18 +6,30 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/internal/crew"
 	"github.com/almightie0214/igor-theora/internal/flow"
 	"github.com/almightie0214/igor-theora/internal/studio"
 )
 
-func agentResultCommand(q flow.ExecutionRequest) flow.SettleCommand {
-	return flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+func agentResultCommand(q flow.ExecutionRequest, manifests ...studio.RunManifest) flow.SettleCommand {
+	c := flow.SettleCommand{Project: q.Project, CommandID: "agent-settle-" + q.RunID, ResultID: "agent-result-" + q.RunID, RunID: q.RunID, Epoch: q.Epoch, ClaimToken: q.ClaimToken, ReplayClass: q.ReplayClass}
+	if len(manifests) == 0 {
+		return c
+	}
+	m := manifests[0]
+	var material crew.SnapshotMaterial
+	if json.Unmarshal(m.Admission.Crew, &material) != nil || material.Agent.ID == "" || material.ConfigRevision == 0 || material.ConfigDigest == (crew.Digest{}) {
+		return c
+	}
+	c.AgentRun, c.AssignedAgent = string(m.ID), string(material.Agent.ID)
+	c.ManifestDigest, c.CrewRevision, c.CrewDigest = m.Digest, material.ConfigRevision, [32]byte(material.ConfigDigest)
+	return c
 }
 
 // Missing accounting/settlement evidence is unknown, not a successful empty Run.
 // Only the immutable Flow claim supplies the epoch/token and replay classification.
 func normalizeAgentResult(q flow.ExecutionRequest, m studio.RunManifest, r studio.LoopResult, b AgentBinding, executeErr error) (flow.SettleCommand, error) {
-	c := agentResultCommand(q)
+	c := agentResultCommand(q, m)
 	if r.Run != m.ID || r.ManifestDigest != m.Digest {
 		return c, studio.ErrConflict
 	}

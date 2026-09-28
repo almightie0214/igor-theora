@@ -15,6 +15,9 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			r, c := integrationReviewFixture(t)
 			a := developmentApplication(t, r, c)
+			if _, err := r.ObserveExecution(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
 			before := developmentCounts(t, r)
 			r = crashReviewSettlement(t, r, c, a, phase)
 			if phase == "before" {
@@ -22,7 +25,7 @@ func TestReviewIntegrationProcessCrash(t *testing.T) {
 					t.Fatal("process crash retained partial Review/readiness")
 				}
 				var state string
-				if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "running" {
+				if err := r.store.db.QueryRow("SELECT state FROM flow_runs WHERE id=?", c.RunID).Scan(&state); err != nil || state != "observed" {
 					t.Fatal(state, err)
 				}
 				return

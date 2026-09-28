@@ -228,7 +228,7 @@ func (a *agentRuntime) executeClaim(ctx context.Context, q flow.ExecutionRequest
 	if err != nil {
 		// An incomplete executor receipt cannot prove absence of effects.
 		// Preserve the original claim and quarantine rather than orphan its slot.
-		command = agentResultCommand(q)
+		command = agentResultCommand(q, m)
 		command.Class, command.EffectState = "effect_unknown", "unknown"
 		command.RemainingWork = "reconcile missing or invalid Studio result"
 		accountUnavailable = false

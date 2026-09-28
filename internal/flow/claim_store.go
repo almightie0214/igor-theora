@@ -23,7 +23,7 @@ func loadClaimSnapshot(ctx context.Context, tx *sql.Tx, c ClaimCommand, capacity
 		return s, o, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.state,COALESCE(n.accepted_run_id,''),n.retry_delay_ns,
- COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id AND r.state='running'),''),
+ COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id AND r.state IN ('running','observed')),''),
  EXISTS(SELECT 1 FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id),
  COALESCE((SELECT id FROM flow_runs r WHERE r.project=n.project AND r.graph_id=n.graph_id AND r.graph_revision<=n.graph_revision AND r.node_id=n.id ORDER BY graph_revision DESC,ordinal DESC LIMIT 1),'')
  FROM flow_nodes n JOIN flow_tasks t ON t.project=n.project AND t.id=n.task_id AND t.graph_id=n.graph_id AND t.graph_revision=n.graph_revision WHERE t.project=? AND t.goal_id=?`, c.Project, c.Goal)

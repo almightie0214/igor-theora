@@ -61,6 +61,9 @@ func TestAgentAdmissionAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if command.AgentRun != string(m.ID) || command.ManifestDigest != m.Digest || command.AssignedAgent == "" || command.CrewRevision != revision.Revision || command.CrewDigest != [32]byte(revision.Digest) {
+		t.Fatal("Studio identity missing from Flow observation", command)
+	}
 	stale := command
 	stale.ClaimToken = "wrong"
 	if _, err := rt.root.flow.Settle(ctx, stale); !errors.Is(err, flow.ErrStaleRun) {
@@ -149,6 +152,7 @@ func TestAgentStopDrainsBeforeStoreShutdown(t *testing.T) {
 func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 	q := flow.ExecutionRequest{Project: "project", RunID: "node-run", Epoch: 7, ClaimToken: "token", ReplayClass: flow.ReplayUnknown}
 	m := studio.RunManifest{ID: "agent", Digest: [32]byte{1}}
+	m.Admission.Crew, _ = json.Marshal(crew.SnapshotMaterial{ConfigRevision: 7, ConfigDigest: crew.Digest{1}, Agent: crew.Agent{ID: "agent"}})
 	r := studio.LoopResult{Run: m.ID, ManifestDigest: m.Digest, Outcome: "completed", Output: &studio.LoopOutput{Contract: "implementation_result", Summary: "done", Reference: "artifact:source"}, Budget: &studio.BudgetSummary{Unsettled: []string{"dispatch"}}}
 	c, err := normalizeAgentResult(q, m, r, AgentBinding{}, nil)
 	if err != nil {
@@ -157,7 +161,7 @@ func TestNormalizedStudioResultPreservesFenceAndUnknown(t *testing.T) {
 	if c.Class != "effect_unknown" || c.EffectState != "unknown" || len(c.Outputs) != 0 {
 		t.Fatalf("unknown promoted: %+v", c)
 	}
-	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID {
+	if c.Epoch != q.Epoch || c.ClaimToken != q.ClaimToken || c.RunID != q.RunID || c.AgentRun != string(m.ID) || c.ManifestDigest != m.Digest {
 		t.Fatal("lost claim fence")
 	}
 	r.ManifestDigest = [32]byte{2}

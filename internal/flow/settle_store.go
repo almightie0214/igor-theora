@@ -49,7 +49,7 @@ func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q Executio
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=? AND state='active'", c.Project, c.RunID, c.Epoch, c.ClaimToken)
+	result, err := tx.ExecContext(ctx, "DELETE FROM flow_slots WHERE project=? AND run_id=? AND epoch=? AND claim_token=?", c.Project, c.RunID, c.Epoch, c.ClaimToken)
 	if err != nil {
 		return err
 	}
@@ -57,10 +57,20 @@ func persistSuccess(ctx context.Context, tx *sql.Tx, c SettleCommand, q Executio
 	if err != nil {
 		return err
 	}
-	if count != 1 {
+	observed, observationErr := executionObserved(ctx, tx, c.Project, c.RunID)
+	if observationErr != nil {
+		return observationErr
+	}
+	if count != 1 && !observed {
 		return ErrStaleRun
 	}
 	return nil
+}
+
+func executionObserved(ctx context.Context, tx *sql.Tx, project ProjectKey, run string) (bool, error) {
+	var observed int
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM flow_execution_observations WHERE project=? AND run_id=?)`, project, run).Scan(&observed)
+	return observed != 0, err
 }
 func settleProjections(ctx context.Context, tx *sql.Tx, q ExecutionRequest, capacity int) error {
 	s, o, err := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: q.Project, Goal: q.Goal}, capacity)
