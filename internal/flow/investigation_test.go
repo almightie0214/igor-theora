@@ -105,10 +105,17 @@ func TestInvestigationContinuationStopRetainsIncident(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatal(items, err)
 	}
+	current := 0
 	for _, item := range items {
+		if item.Current {
+			current++
+		}
 		if item.Source.Run == stop.RunID && (item.Source.Incident != source.Incident || item.Source.ParentRun != source.Run) {
 			t.Fatal("causal incident lost", item)
 		}
+	}
+	if current != 1 {
+		t.Fatal("current source not distinguished from history", items)
 	}
 }
 
@@ -195,6 +202,67 @@ func TestInvestigationRejectsUnverifiedPlansAndReplans(t *testing.T) {
 			}
 			assertInvestigationReplanClaim(t, r, c, source, a, d)
 		})
+	}
+}
+
+func TestInvestigationRecordsFreshRecoveryForLostResponseReplay(t *testing.T) {
+	r, c, source := acceptedInvestigationFixture(t, nil)
+	c.OwnerObservation = [32]byte{9}
+	recovery := TaskCompletionRecoveryReceipt{Kind: "task_completion_restart", Reference: "completion:path", SourceRun: source.Run}
+	decision, err := r.RecordInvestigationRecovery(t.Context(), c, "fresh_work", "owner evidence selected fresh Task execution", recovery)
+	if err != nil || decision.Action != "fresh_work" || decision.Recovery != recovery.Reference || decision.Resumed {
+		t.Fatal(decision, err)
+	}
+	if replay, found, err := r.InvestigationReceiptFor(t.Context(), c); err != nil || !found || replay != decision {
+		t.Fatal("fresh recovery receipt was not replayable", replay, found, err)
+	}
+}
+
+func TestInvestigationRecordsOwnerWaitUntilEvidenceChanges(t *testing.T) {
+	r, c, _ := acceptedInvestigationFixture(t, nil)
+	c.OwnerObservation = [32]byte{4}
+	decision, err := r.RecordInvestigationRecovery(t.Context(), c, "observe", "studio_owner_evidence_unavailable", TaskCompletionRecoveryReceipt{})
+	if err != nil || decision.Action != "observe" || decision.OwnerObservation != c.OwnerObservation || decision.Resumed {
+		t.Fatal(decision, err)
+	}
+}
+
+func TestInvestigationOwnerEvidenceChangeAllowsOneReplan(t *testing.T) {
+	r, c, _ := acceptedInvestigationFixture(t, nil)
+	c.OwnerObservation = [32]byte{4}
+	if _, err := r.RecordInvestigationRecovery(t.Context(), c, "observe", "studio_owner_evidence_unavailable", TaskCompletionRecoveryReceipt{}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := r.ReplanInvestigation(t.Context(), ReplanInvestigationCommand{Project: c.Project, Source: c.Source, ExpectedRun: c.AnalysisRun, CommandID: "owner-evidence-replan", OwnerChanged: true})
+	if err != nil || next.Generation != 2 {
+		t.Fatal(next, err)
+	}
+	if replay, err := r.ReplanInvestigation(t.Context(), ReplanInvestigationCommand{Project: c.Project, Source: c.Source, ExpectedRun: c.AnalysisRun, CommandID: "owner-evidence-replan", OwnerChanged: true}); err != nil || replay != next {
+		t.Fatal(replay, err)
+	}
+}
+
+func TestInvestigationDuplicateWaitStartsAnalysisOnlyAfterOwnerChange(t *testing.T) {
+	b := prerequisiteBundle()
+	b.Tasks[0].Graph.Development.ConflictAnalysis.InvestigateStops = true
+	r, stop := prerequisiteBlockedBundle(t, b)
+	stop.Prerequisite, stop.Stop.MissingPrerequisite = nil, nil
+	stop.Reason = "work_blocked"
+	if _, err := r.Settle(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
+	items, err := r.QueryInvestigations(t.Context(), stop.Project)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	c := InvestigationCommand{Project: stop.Project, Source: stop.RunID, CommandID: "duplicate-wait", Disposition: "observe", OwnerObservation: [32]byte{3}, ApplyObservation: [32]byte{4}}
+	decision, err := r.RecordInvestigationRecovery(t.Context(), c, "observe", "equivalent incident waits for owner change", TaskCompletionRecoveryReceipt{})
+	if err != nil || decision.Action != "observe" {
+		t.Fatal(decision, err)
+	}
+	next, err := r.ReplanInvestigation(t.Context(), ReplanInvestigationCommand{Project: c.Project, Source: c.Source, ExpectedRun: c.Source, CommandID: "duplicate-wake", OwnerChanged: true})
+	if err != nil || next.Generation != 1 || next.Source != c.Source {
+		t.Fatal(next, err)
 	}
 }
 

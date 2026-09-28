@@ -39,6 +39,10 @@ func TestExecutionQueryBriefingPreservesLoopBudgetAndWorkspaceEvidence(t *testin
 	if page.ObservedAt.IsZero() {
 		t.Fatal("Studio observation time missing")
 	}
+	owners, err := s.QueryExecutionRunOwners(ctx, "p", []string{command.Origin.NodeRun.RunID})
+	if err != nil || len(owners) != 1 || owners[0].ID != manifest.ID || owners[0].Loop == nil || owners[0].Budget == nil || owners[0].Workspace.Allocation == "" {
+		t.Fatal("focused owner query incomplete", owners, err)
+	}
 }
 
 func assertStudioBriefingRun(t *testing.T, run ExecutionRun) {

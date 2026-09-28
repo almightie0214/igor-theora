@@ -74,6 +74,13 @@ func (r Root) recoverTaskCompletions(ctx context.Context, project ProjectKey, ev
 		if commandErr != nil {
 			continue
 		}
+		waiting, waitErr := r.taskCompletionAwaitsInvestigation(ctx, command)
+		if waitErr != nil {
+			return waitErr
+		}
+		if waiting {
+			continue
+		}
 		owner, ownerErr := evidence(ctx, command)
 		if ownerErr != nil {
 			continue
@@ -84,6 +91,21 @@ func (r Root) recoverTaskCompletions(ctx context.Context, project ProjectKey, ev
 		}
 	}
 	return nil
+}
+
+func (r Root) taskCompletionAwaitsInvestigation(ctx context.Context, command TaskCompletionRecoveryCommand) (waiting bool, err error) {
+	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		item, readErr := readInvestigation(ctx, tx, command.Project, command.SourceRun)
+		if errors.Is(readErr, sql.ErrNoRows) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+		waiting = !item.AnalysisLimitReached
+		return nil
+	})
+	return waiting, err
 }
 
 func (r Root) taskCompletionRecoveryCommand(ctx context.Context, project ProjectKey, scope uint64, observation TaskCompletionObservation) (TaskCompletionRecoveryCommand, error) {
@@ -101,13 +123,63 @@ func (r Root) taskCompletionRecoveryCommand(ctx context.Context, project Project
 	if err != nil {
 		return c, err
 	}
-	c.SourceNode, c.SourceRun, c.ResultDigest = source.Node, source.Run, source.ResultDigest
+	return newTaskCompletionRecoveryCommand(c, source.Node, source.Run, source.ResultDigest)
+}
+
+func newTaskCompletionRecoveryCommand(c TaskCompletionRecoveryCommand, node NodeID, run string, result [32]byte) (TaskCompletionRecoveryCommand, error) {
+	c.SourceNode, c.SourceRun, c.ResultDigest = node, run, result
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return c, err
 	}
 	c.CommandID = fmt.Sprintf("completion-recovery-%x", sha256.Sum256(raw))
 	return c, nil
+}
+
+// PlanTaskCompletionRecovery returns Flow's current immutable recovery command
+// for one Task. It grants no execution authority; Bridge must still compose
+// current Crew and Studio owner evidence before RecoverTaskCompletion.
+func (r Root) PlanTaskCompletionRecovery(ctx context.Context, project ProjectKey, goal GoalID, task TaskID) (TaskCompletionRecoveryCommand, error) {
+	paths, err := r.QueryTaskCompletionPaths(ctx, project)
+	if err != nil {
+		return TaskCompletionRecoveryCommand{}, err
+	}
+	scope, err := r.QueryExecutionScope(ctx, project)
+	if err != nil {
+		return TaskCompletionRecoveryCommand{}, err
+	}
+	for _, observation := range paths {
+		if observation.Path.Ref == (ScopeTaskRef{Goal: goal, Task: task}) && observation.Kind == CompletionRecovery {
+			return r.taskCompletionRecoveryCommand(ctx, project, scope.Revision, observation)
+		}
+	}
+	return TaskCompletionRecoveryCommand{}, ErrNotFound
+}
+
+// PlanInvestigationTaskCompletionRecovery reconstructs the exact recovery
+// command after a lost response, even when its fresh Graph revision is already
+// active. LookupTaskCompletionRecovery remains the only valid use in that case.
+func (r Root) PlanInvestigationTaskCompletionRecovery(ctx context.Context, source InvestigationSource) (out TaskCompletionRecoveryCommand, err error) {
+	_, err = r.queryRuntime(ctx, source.Project, source.Goal, func(tx *sql.Tx, _ RuntimeQuery) error {
+		paths, loadErr := loadTaskCompletionPaths(ctx, tx, source.Project)
+		if loadErr != nil {
+			return loadErr
+		}
+		for _, path := range paths {
+			if path.Ref != (ScopeTaskRef{Goal: source.Goal, Task: source.Task}) {
+				continue
+			}
+			base := TaskCompletionRecoveryCommand{
+				Project: source.Project, Goal: source.Goal, Task: source.Task, PathReference: path.Reference,
+				ExpectedRevision: path.Graph, IntentDigest: path.IntentDigest, ScopeRevision: path.ScopeRevision,
+				HoldGeneration: path.HoldGeneration,
+			}
+			out, loadErr = newTaskCompletionRecoveryCommand(base, source.Node, source.Run, source.ResultDigest)
+			return loadErr
+		}
+		return ErrNotFound
+	})
+	return out, err
 }
 
 func taskCompletionRecoverySource(bundle GoalBundle, task TaskID, lineage TaskCompletionLineage) (TaskCompletionRun, error) {

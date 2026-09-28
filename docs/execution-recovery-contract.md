@@ -97,6 +97,15 @@ briefing은 원본 reference·digest·관측 시점과 필요한 제한된 내�
 하지 않으며 Tool 없는 Conductor/Reviewer에도 승인된 입력으로 필요한 근거를 제공한다.
 원문 접근·redaction·private Lane 격리는 그대로 유지한다. snapshot을 읽었다는 사실은 실행권이 아니다.
 
+일반 Investigation은 원 source Run의 Flow result/checkpoint/remaining work, Crew authority와 Studio
+manifest/workspace/effect/accounting 관측을 owner별 identity·digest·관측 시각으로 전달한다. 필요한
+checkpoint·workspace 내용은 live path가 아니라 `source.read`로 열 수 있는 bounded immutable source다.
+Maestro는 이 근거로 verified continuation, 같은 Task의 safe fresh 또는 owner wait를 봉인한다.
+Flow와 Bridge는 적용 직전에 exact source와 현재 owner 근거를 다시 확인한다. 같은 causal incident,
+같은 의미 관측과 같은 recovery executable에서는 기존 command/receipt를 재사용하며 replacement Run,
+polling이나 동일 binary의 process restart만으로 새 분석을 만들지 않는다. recovery executable이 바뀌면
+같은 owner 근거도 한 번 다시 판정할 수 있지만 내부 계약 revision이나 호환 분기를 만들지는 않는다.
+
 ### 3.2 응답 수신, 처리와 다음 context
 
 수신한 응답과 그 처리 결과를 분리한다. 원 응답 identity/digest에 accepted, rejected 또는 partial

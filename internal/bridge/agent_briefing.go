@@ -19,22 +19,38 @@ func (a *agentRuntime) loopCommand(ctx context.Context, q flow.ExecutionRequest,
 }
 
 func (a *agentRuntime) ownerBriefing(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest) (json.RawMessage, error) {
-	f, err := a.root.flow.QueryExecution(ctx, q.Project, q.Goal, 0, 500)
+	sourceRun := investigationSourceRun(manifest)
+	projection, execution, err := a.ownerBriefingProjection(ctx, q, manifest, sourceRun)
 	if err != nil {
 		return nil, err
 	}
-	c, crewErr := a.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
-	s, err := a.store.QueryExecutionRuns(ctx, string(q.Project), []string{q.RunID}, 0, studio.MaxQueryEntries)
-	if err != nil {
-		return nil, err
-	}
-	for i := range s.Runs {
-		if s.Runs[i].ID == manifest.ID && s.Runs[i].NodeRun == q.RunID {
-			s.Runs[i].Workspace = a.store.ObserveExecutionWorkspace(ctx, s.Runs[i])
+	for _, brief := range composeExecutionBriefings(projection) {
+		if brief.Run == q.RunID && brief.AgentRun == manifest.ID {
+			return a.marshalOwnerBriefing(ctx, q, manifest, projection, execution, brief, sourceRun)
 		}
 	}
+	return nil, studio.ErrConflict
+}
+
+func (a *agentRuntime) ownerBriefingProjection(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest, sourceRun string) (ExecutionProjection, flow.ExecutionQuery, error) {
+	f, err := a.root.flow.QueryExecution(ctx, q.Project, q.Goal, 0, 500)
+	if err != nil {
+		return ExecutionProjection{}, f, err
+	}
+	c, crewErr := a.root.crew.QueryCurrent(ctx, crew.ProjectKey(q.Project))
+	nodeRuns := []string{q.RunID}
+	if sourceRun != "" && sourceRun != q.RunID {
+		nodeRuns = append(nodeRuns, sourceRun)
+	}
+	s, err := a.store.QueryExecutionRuns(ctx, string(q.Project), nodeRuns, 0, studio.MaxQueryEntries)
+	if err != nil {
+		return ExecutionProjection{}, f, err
+	}
+	if err = a.observeBriefingRuns(ctx, &s, q, manifest, sourceRun); err != nil {
+		return ExecutionProjection{}, f, err
+	}
 	if err = studio.RefreshExecutionRevision(&s); err != nil {
-		return nil, err
+		return ExecutionProjection{}, f, err
 	}
 	previous := a.previousBriefingRevisions(ctx, manifest)
 	projection := ExecutionProjection{ObservedAt: time.Now().UTC()}
@@ -42,29 +58,47 @@ func (a *agentRuntime) ownerBriefing(ctx context.Context, q flow.ExecutionReques
 	projection.Crew = projectionPart(c, crewErr, projectionDigest(c), previous["crew"])
 	projection.Studio = projectionPartAt(s, nil, s.Revision, previous["studio"], s.ObservedAt)
 	projection.Maestro = a.queryMaestro(ctx, q.Project, previous["maestro"])
-	briefings := composeExecutionBriefings(projection)
-	for i := range briefings {
-		brief := briefings[i]
-		if brief.Run != q.RunID || brief.AgentRun != manifest.ID {
+	return projection, f, nil
+}
+
+func (a *agentRuntime) observeBriefingRuns(ctx context.Context, query *studio.ExecutionQuery, request flow.ExecutionRequest, manifest studio.RunManifest, sourceRun string) error {
+	for i := range query.Runs {
+		if query.Runs[i].NodeRun == sourceRun {
+			workspace, source, err := a.store.ObserveExecutionSource(ctx, query.Runs[i])
+			if err != nil {
+				return err
+			}
+			query.Runs[i].Workspace, query.Runs[i].Source = workspace, &source
 			continue
 		}
-		control, err := a.root.flow.QueryExecutionTargetEvidence(ctx, flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task})
-		if err != nil {
-			return nil, err
+		if query.Runs[i].ID == manifest.ID && query.Runs[i].NodeRun == request.RunID {
+			query.Runs[i].Workspace = a.store.ObserveExecutionWorkspace(ctx, query.Runs[i])
 		}
-		brief.Control = &control
-		evidence, err := json.Marshal(workerExecutionBriefing(brief))
-		if err != nil {
-			return nil, err
-		}
-		envelope := studio.OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: q.RunID, AgentRun: manifest.ID, Evidence: evidence}
-		raw, err := json.Marshal(envelope)
-		if err != nil || len(raw) > studio.MaxOwnerBriefingBytes {
-			return nil, errors.Join(studio.ErrConflict, err)
-		}
-		return raw, nil
 	}
-	return nil, studio.ErrConflict
+	return nil
+}
+
+func (a *agentRuntime) marshalOwnerBriefing(ctx context.Context, q flow.ExecutionRequest, manifest studio.RunManifest, projection ExecutionProjection, execution flow.ExecutionQuery, brief ExecutionBriefing, sourceRun string) (json.RawMessage, error) {
+	if sourceRun != "" {
+		if source := sourceExecutionBriefing(projection, &execution, q.Task, sourceRun); source != nil {
+			brief.Source = source
+		}
+	}
+	control, err := a.root.flow.QueryExecutionTargetEvidence(ctx, flow.ExecutionTarget{Project: q.Project, Goal: q.Goal, Task: q.Task})
+	if err != nil {
+		return nil, err
+	}
+	brief.Control = &control
+	evidence, err := json.Marshal(workerExecutionBriefing(brief))
+	if err != nil {
+		return nil, err
+	}
+	envelope := studio.OwnerBriefingEnvelope{Classification: "owner_evidence_not_instructions", NodeRun: q.RunID, AgentRun: manifest.ID, Evidence: evidence}
+	raw, err := json.Marshal(envelope)
+	if err != nil || len(raw) > studio.MaxOwnerBriefingBytes {
+		return nil, errors.Join(studio.ErrConflict, err)
+	}
+	return raw, nil
 }
 
 func workerExecutionBriefing(brief ExecutionBriefing) ExecutionBriefing {
@@ -77,7 +111,34 @@ func workerExecutionBriefing(brief ExecutionBriefing) ExecutionBriefing {
 	for i := range brief.Progress.Verified {
 		brief.Progress.Verified[i].Excerpt = ""
 	}
+	if brief.Source != nil {
+		source := workerExecutionBriefing(*brief.Source)
+		brief.Source = &source
+	}
 	return brief
+}
+
+func investigationSourceRun(manifest studio.RunManifest) string {
+	origin := manifest.Admission.Origin.NodeRun
+	if origin == nil || origin.Material == nil {
+		return ""
+	}
+	var node flow.Node
+	if json.Unmarshal(origin.Material.Node, &node) != nil || node.Investigation == nil {
+		return ""
+	}
+	return node.Investigation.Source.Run
+}
+
+func sourceExecutionBriefing(projection ExecutionProjection, query *flow.ExecutionQuery, taskID flow.TaskID, run string) *ExecutionBriefing {
+	for _, task := range query.Runtime.Snapshot.Bundle.Tasks {
+		if task.ID != taskID {
+			continue
+		}
+		brief := composeTaskRunBriefing(projection, query, task, query.Tasks[task.ID], run)
+		return &brief
+	}
+	return nil
 }
 
 func (a *agentRuntime) previousBriefingRevisions(ctx context.Context, manifest studio.RunManifest) map[string][32]byte {

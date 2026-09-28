@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,7 +34,7 @@ func TestInvestigationProductionReceiptTakeover(t *testing.T) {
 }
 
 func TestInvestigationProductionCorrection(t *testing.T) {
-	for _, correction := range []string{"invalid-submission", "tool-failure", "investigation-stop", "observe"} {
+	for _, correction := range []string{"invalid-submission", "tool-failure", "investigation-stop", "observe", "stale-owner"} {
 		t.Run(correction, func(t *testing.T) {
 			testInvestigationProduct(t, "cannot interpret the supplied requirement", "", correction)
 		})
@@ -106,7 +108,7 @@ func investigationWorker(t *testing.T, f *sessionFixture, reason, correction str
 	var mu sync.Mutex
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		var request struct{ Tools []struct{ Name string } }
+		var request investigationWireRequest
 		if json.Unmarshal(raw, &request) != nil {
 			t.Error("invalid wire request")
 			return
@@ -120,19 +122,8 @@ func investigationWorker(t *testing.T, f *sessionFixture, reason, correction str
 			t.Error(err)
 			return
 		}
-		if len(request.Tools) == 0 || (len(request.Tools) == 1 && request.Tools[0].Name == "source_read") {
-			mu.Lock()
-			calls["analysis"]++
-			analysisCall := calls["analysis"]
-			mu.Unlock()
-			if serveInvestigationCorrection(w, analysisCall, correction) {
-				return
-			}
-			action := "continue_work"
-			if correction == "observe" && analysisCall == 2 {
-				action = "observe"
-			}
-			serveInvestigationPlan(t, f, w, items, action)
+		if investigationAnalysisRequest(request) {
+			serveInvestigationAnalysis(t, f, w, items, correction, calls, &mu)
 			return
 		}
 		write := false
@@ -152,6 +143,48 @@ func investigationWorker(t *testing.T, f *sessionFixture, reason, correction str
 		count := calls[phase]
 		mu.Unlock()
 		serveInvestigationWork(t, w, raw, phase, reason, count)
+	}
+}
+
+type investigationWireRequest struct{ Tools []struct{ Name string } }
+
+func investigationAnalysisRequest(request investigationWireRequest) bool {
+	return len(request.Tools) == 0 || len(request.Tools) == 1 && request.Tools[0].Name == "source_read"
+}
+
+func serveInvestigationAnalysis(t *testing.T, f *sessionFixture, w http.ResponseWriter, items []flow.InvestigationQuery, correction string, calls map[string]int, mu *sync.Mutex) {
+	mu.Lock()
+	calls["analysis"]++
+	analysisCall := calls["analysis"]
+	mu.Unlock()
+	if serveInvestigationCorrection(w, analysisCall, correction) {
+		return
+	}
+	action := "continue_work"
+	if correction == "observe" && analysisCall == 2 {
+		action = "observe"
+	}
+	if correction == "stale-owner" && analysisCall == 2 {
+		mutateInvestigationSourceWorkspace(t, f, items)
+	}
+	serveInvestigationPlan(t, f, w, items, action)
+}
+
+func mutateInvestigationSourceWorkspace(t *testing.T, f *sessionFixture, items []flow.InvestigationQuery) {
+	t.Helper()
+	if len(items) != 1 {
+		t.Fatal("missing source investigation", items)
+	}
+	manifest, err := f.server.runtime.agents.store.NodeRunManifest(t.Context(), "project", items[0].Source.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := f.server.runtime.agents.store.WorkSessionWorkspace(t.Context(), manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(workspace.Path, "owner-evidence-changed.txt"), []byte("changed\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
 }
 

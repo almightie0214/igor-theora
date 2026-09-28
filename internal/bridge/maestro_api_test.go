@@ -48,7 +48,7 @@ func TestMaestroPeerHasSeparateAuthorityAndProjection(t *testing.T) {
 	call(peer.Bearer, "/api/flow/tasks/query", `{"Project":"project"}`, 401)
 	call(peer.Bearer, "/internal/maestro/investigation/query", `{"Project":"other"}`, 403)
 	call(peer.Bearer, "/internal/maestro/investigation/query", `{"Project":"project"}`, 200)
-	call(peer.Bearer, "/internal/maestro/observations", `{"Project":"project","Data":[]}`, 200)
+	call(peer.Bearer, "/internal/maestro/observations", `{"Project":"project","Data":[{"Identity":"incident","Evidence":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"Current":true}]}`, 200)
 	if _, err := s.handler.config.MaestroQuery(context.Background(), "project"); err != nil {
 		t.Fatal(err)
 	}

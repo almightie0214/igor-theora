@@ -27,16 +27,27 @@ func ReadPreparationWorkspace(ctx context.Context, root, repo string, p Implemen
 // ReadWorktreeReceipt accepts a path already selected by trusted configuration or
 // a Studio manifest. The on-disk record and live Git ownership are revalidated.
 func ReadWorktreeReceipt(ctx context.Context, path string) (WorktreeReceipt, error) {
+	w, _, err := readWorktreeReceiptObservation(ctx, path)
+	return w, err
+}
+
+func readWorktreeReceiptObservation(ctx context.Context, path string) (WorktreeReceipt, string, error) {
 	var w WorktreeReceipt
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "receipt.json"))
 	if err != nil {
-		return w, err
+		return w, "receipt_missing", err
 	}
 	if err = json.Unmarshal(raw, &w); err != nil {
-		return w, err
+		return w, "receipt_invalid", err
 	}
 	if w.Path != path {
-		return WorktreeReceipt{}, ErrConflict
+		return WorktreeReceipt{}, "ownership_stale", ErrConflict
 	}
-	return w, ValidateWorktreeReceipt(ctx, w)
+	if _, err = os.Stat(path); err != nil {
+		return WorktreeReceipt{}, "workspace_path_missing", err
+	}
+	if err = ValidateWorktreeReceipt(ctx, w); err != nil {
+		return WorktreeReceipt{}, "ownership_stale", err
+	}
+	return w, "", nil
 }

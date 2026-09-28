@@ -112,6 +112,11 @@ Flow는 공통 stop의 원 Run·result digest·Task intent를 보존하고 Maest
 상위 실행 budget과 exact resource/effect fence를 사용하며, `source.read`는 Crew가 허용한 경우에만 조사 Run에 공급된
 고정 입력·Tool 원문을 읽는다. 다른 Agent의 private Lane과 원 workspace 쓰기는 제공하지 않는다.
 
+조사 briefing은 analysis Run의 scratch만 보여주지 않는다. 원 source Run의 bounded Flow 진행 근거와
+Studio가 봉인한 checkpoint·workspace status/diff source를 함께 제공한다. Studio 관측 실패는 receipt
+누락·손상, stale ownership, path 누락, Git read 실패와 bounded content로 구분한다. 서로 다른 owner의
+관측 시각은 그대로 유지하며 하나의 원자 snapshot이라고 표시하지 않는다.
+
 계획은 accepted repair_proposal Artifact로 보존한다. Maestro는 원 source·분석 Run에
 결합한 command를 봉인하고, Flow/Studio/Crew의 현재 source·Graph revision·권한·workspace·
 effect·budget 검증을 거쳐 원 업무에 구체적인 안내를 전달한다. 원 입력은 바꾸지 않는다.
@@ -120,7 +125,7 @@ effect·budget 검증을 거쳐 원 업무에 구체적인 안내를 전달한�
 
 원 workspace를 이어갈 근거가 없거나 investigation이 실패·소진되어도 선택한 Task의
 완료 의도는 유지한다. Maestro는 [완료 의도 계약](execution-recovery-contract.md#task-완료-의도와-단일-start)의
-결정론적 복구 명령을 먼저 저장·전달하고 Flow가 continuation/fresh를 선택하게 한다.
+결정론적 복구 명령을 먼저 저장·전달하고 current owner evidence가 continuation/fresh/wait를 선택하게 한다.
 같은 명령의 미수신 응답은 재기동 뒤에도 회수한다. 재평가 가능한 owner 대기와 obsolete
 명령은 성공 receipt와 구분하며, 한 Task의 차단이 다른 Task의 복구를 막지 않는다.
 ordinary recovery를 위해 사용자에게 retry/continue 선택이나 반복 Start를 요구하지 않는다.
@@ -128,12 +133,14 @@ ordinary recovery를 위해 사용자에게 retry/continue 선택이나 반복 S
 동일 command의 전송 재시도는 원 receipt를 반환한다. 의미적 거절은 원 receipt에 이유를
 남기고 같은 incident의 다음 계획 generation으로 연결한다. 조사 자체의 invalid submission,
 model 대기와 Tool 미확정 효과는 기존 Studio 처리·takeover 계약을 사용한다. 현재 지원하는
-계획은 원 scope 안의 안내를 통한 continuation, 재관측 대기, 구체적 사용자 판단 요청이다.
+계획은 원 scope 안의 안내를 통한 continuation, 같은 Task의 owner-verified fresh 실행,
+재관측 대기와 구체적 사용자 판단 요청이다. 모델이 `fresh_work` 권한을 발급하지 않으며,
+Conductor의 진행 제안 뒤 기존 `RecoverTaskCompletion`과 current owner 검증이 실제 경로를 결정한다.
 임의 Graph DSL, 권한 확대, prerequisite/conflict 절차 전환은 포함하지 않는다.
 
 continuation의 조건은 인용된 고정 입력 port와 exact digest로 제한하며 owner가 원문과 직접
 대조한다. 자유 서술이나 외부 검증 완료 주장은 재개 허가가 아니다. observe와 조사 자체의
-settled stop은 Flow의 Graph·scope·policy·control·effect 관측 fingerprint가 바뀐 뒤에만
+settled stop은 causal incident의 Flow·Crew·Studio 의미 관측 또는 recovery executable이 바뀐 뒤에만
 재분석/재개한다. 재기동과 polling은 관측 변화가 아니다. unknown effect와 예산 거절은 해당
 owner의 확인·승인 경로를 유지한다. 완료된 지휘는 polling에서 제외하고, 미수신 receipt는
 Maestro의 봉인된 pending command에서 회수한다. 이력은 삭제하지 않는다.

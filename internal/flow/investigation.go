@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 var ErrInvestigation = errors.New("investigation_rejected")
@@ -71,6 +72,7 @@ type InvestigationReceipt struct {
 
 type InvestigationQuery struct {
 	AnalysisLimitReached bool
+	Current              bool
 	Observation          [32]byte
 	WakeReady            bool
 	Wait                 *InvestigationWait
@@ -81,12 +83,22 @@ type InvestigationQuery struct {
 	Proposal             *ClaimArtifact
 	Decision             *InvestigationDecision
 	RedesignRun          string
+	OwnerObservation     [32]byte
+	ApplyObservation     [32]byte
+	OwnerEvidence        []InvestigationOwnerEvidence
+}
+
+type InvestigationOwnerEvidence struct {
+	Owner, State, Reference string
+	Digest                  [32]byte
+	ObservedAt              time.Time
 }
 
 type InvestigationDecision struct {
-	Observation              [32]byte
-	Action, Reason, Artifact string
-	Resumed                  bool
+	Observation, OwnerObservation [32]byte
+	Action, Reason, Artifact      string
+	Recovery                      string `json:",omitempty"`
+	Resumed                       bool
 }
 
 const investigationSchema = `CREATE TABLE IF NOT EXISTS flow_investigations (
@@ -171,6 +183,13 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 	if err = json.Unmarshal(raw, &out.Source); err != nil {
 		return out, err
 	}
+	out.OwnerEvidence = []InvestigationOwnerEvidence{investigationFlowOwnerEvidence(out.Source)}
+	out.OwnerObservation = investigationOwnerObservation(out.OwnerEvidence)
+	out.ApplyObservation = sha256.Sum256(canonicalJSON(struct {
+		Run, Incident string
+		Result        [32]byte
+		Owners        [32]byte
+	}{out.Source.Run, out.Source.Incident, out.Source.ResultDigest, out.OwnerObservation}))
 	if len(decision) != 0 {
 		if err = json.Unmarshal(decision, &out.Decision); err != nil {
 			return out, err
@@ -191,6 +210,24 @@ func readInvestigation(ctx context.Context, tx *sql.Tx, project ProjectKey, sour
 		out.AnalysisLimitReached, err = investigationAnalysisLimitReached(ctx, tx, out.Source)
 	}
 	return
+}
+
+func investigationFlowOwnerEvidence(source InvestigationSource) InvestigationOwnerEvidence {
+	digest := sha256.Sum256(canonicalJSON(struct {
+		Incident, Reason, RemainingWork, EffectState string
+		Intent, CheckpointDigest                     [32]byte
+		Stop                                         *WorkStop
+	}{source.Incident, source.Reason, source.RemainingWork, source.EffectState, source.Intent, source.CheckpointDigest, source.Stop}))
+	return InvestigationOwnerEvidence{Owner: "flow", State: "observed", Reference: "flow-incident:" + source.Incident, Digest: digest, ObservedAt: time.Now().UTC()}
+}
+
+func investigationOwnerObservation(evidence []InvestigationOwnerEvidence) [32]byte {
+	stable := make([]InvestigationOwnerEvidence, len(evidence))
+	copy(stable, evidence)
+	for i := range stable {
+		stable[i].ObservedAt = time.Time{}
+	}
+	return sha256.Sum256(canonicalJSON(stable))
 }
 
 func readInvestigationOutcome(ctx context.Context, tx *sql.Tx, out *InvestigationQuery) error {
@@ -232,6 +269,7 @@ func (r Root) queryInvestigations(ctx context.Context, project ProjectKey, notif
 		return nil, ErrRuntimeUnavailable
 	}
 	err = r.store.write(ctx, func(tx *sql.Tx) error {
+		graphs := make(map[string]ExecutionGraph)
 		query := `SELECT source FROM flow_investigations WHERE project=?`
 		if notifications {
 			query += ` AND (decision IS NULL OR json_extract(decision,'$.Action') IN ('observe','revise_plan'))`
@@ -259,6 +297,21 @@ func (r Root) queryInvestigations(ctx context.Context, project ProjectKey, notif
 			if e != nil {
 				return e
 			}
+			key := string(item.Source.Goal) + "\x00" + string(item.Source.Task)
+			graph, ok := graphs[key]
+			if !ok {
+				snapshot, _, loadErr := loadClaimSnapshot(ctx, tx, ClaimCommand{Project: project, Goal: item.Source.Goal})
+				if loadErr != nil {
+					return loadErr
+				}
+				graph = lineageTask(snapshot.Bundle, item.Source.Task).Graph
+				graphs[key] = graph
+			}
+			currentErr := investigationSourceCurrent(ctx, tx, item.Source, graph)
+			if currentErr != nil && !errors.Is(currentErr, ErrInvestigation) && !errors.Is(currentErr, sql.ErrNoRows) {
+				return currentErr
+			}
+			item.Current = currentErr == nil
 			out = append(out, item)
 		}
 		return nil

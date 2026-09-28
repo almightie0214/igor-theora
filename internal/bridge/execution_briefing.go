@@ -22,6 +22,7 @@ type BriefingProgress struct {
 	Remaining        []string
 	Checkpoint       *flow.ExecutionEvidenceReference   `json:",omitempty"`
 	StudioCheckpoint *studio.ExecutionEvidenceReference `json:",omitempty"`
+	Source           *studio.ExecutionEvidenceReference `json:",omitempty"`
 }
 
 type BriefingHistory struct {
@@ -102,6 +103,7 @@ type ExecutionBriefing struct {
 	Control          *flow.ExecutionTargetQuery `json:",omitempty"`
 	Sources          []BriefingSource
 	Revalidation     BriefingRevalidation
+	Source           *ExecutionBriefing `json:",omitempty"`
 }
 
 func composeExecutionBriefings(projection ExecutionProjection) []ExecutionBriefing {
@@ -224,6 +226,7 @@ func addStudioRunBriefing(brief *ExecutionBriefing, part ProjectionPart[studio.E
 		if run.Loop != nil {
 			brief.Progress.StudioCheckpoint = run.Loop.Checkpoint
 		}
+		brief.Progress.Source = run.Source
 		if run.Loop != nil && run.Loop.Wait != nil {
 			brief.Interruptions = append([]BriefingInterruption{studioBriefingInterruption(*run.Loop.Wait, brief.Run, run.ID)}, brief.Interruptions...)
 		}

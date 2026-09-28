@@ -26,9 +26,11 @@ type MaestroObservation struct {
 	Task                   flow.TaskID
 	State                  string
 	AnalysisNode           flow.NodeID
-	DecisionAction         string `json:",omitempty"`
-	DecisionState          string `json:",omitempty"`
-	DecisionReason         string `json:",omitempty"`
+	DecisionAction         string   `json:",omitempty"`
+	DecisionState          string   `json:",omitempty"`
+	DecisionReason         string   `json:",omitempty"`
+	Evidence               [32]byte `json:",omitzero"`
+	Current                bool     `json:",omitempty"`
 }
 
 // ExecutionCursor is a vector, not a cross-owner transaction or command receipt.

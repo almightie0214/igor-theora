@@ -415,3 +415,54 @@ func TestInvestigationProjectionPreservesInterruptionOwner(t *testing.T) {
 		t.Fatal("recovery replaced owner evidence", brief)
 	}
 }
+
+func TestInvestigationBriefingCarriesBoundedSourceRun(t *testing.T) {
+	node := flow.Node{ID: "analysis", Investigation: &flow.InvestigationMaterial{Source: flow.InvestigationSource{Run: "source-run"}}}
+	raw, _ := json.Marshal(node)
+	manifest := studio.RunManifest{Admission: studio.AdmissionSnapshot{Origin: studio.ExecutionOrigin{NodeRun: &studio.NodeRunRequest{Material: &studio.TaskMaterial{Node: raw}}}}}
+	if got := investigationSourceRun(manifest); got != "source-run" {
+		t.Fatal(got)
+	}
+	source := ExecutionBriefing{Run: "source-run", Progress: BriefingProgress{Source: &studio.ExecutionEvidenceReference{Reference: "source-handle", Excerpt: "bounded source evidence", Available: true}}}
+	brief := workerExecutionBriefing(ExecutionBriefing{Run: "analysis-run", Source: &source})
+	if brief.Source == nil || brief.Source.Run != "source-run" || brief.Source.Progress.Source == nil || brief.Source.Progress.Source.Reference != "source-handle" || brief.Source.Progress.Source.Excerpt != "bounded source evidence" {
+		t.Fatal(brief)
+	}
+}
+
+func TestInvestigationOwnerEvidenceDedupesReplacementButFencesApply(t *testing.T) {
+	base := flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "project", Incident: "incident", Run: "first", ResultDigest: [32]byte{1}}, OwnerEvidence: []flow.InvestigationOwnerEvidence{{Owner: "flow", State: "observed", Reference: "flow-incident:incident", Digest: [32]byte{2}}}}
+	first := composeInvestigationOwnerEvidence(base, studio.ExecutionRun{}, crew.ConfigRevision{Project: "project", Digest: crew.Digest{3}}, nil)
+	base.Source.Run = "second"
+	second := composeInvestigationOwnerEvidence(base, studio.ExecutionRun{}, crew.ConfigRevision{Project: "project", Digest: crew.Digest{3}}, nil)
+	if first.OwnerObservation != second.OwnerObservation {
+		t.Fatal("replacement Run changed semantic observation")
+	}
+	if first.ApplyObservation == second.ApplyObservation {
+		t.Fatal("apply observation did not bind exact source")
+	}
+}
+
+func TestInvestigationOwnerEvidenceRejectsChangedWorkspaceSource(t *testing.T) {
+	item := flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "project", Incident: "incident", Run: "source", ResultDigest: [32]byte{1}}, OwnerEvidence: []flow.InvestigationOwnerEvidence{{Owner: "flow", State: "observed", Digest: [32]byte{2}}}}
+	crewRevision := crew.ConfigRevision{Project: "project", Digest: crew.Digest{3}}
+	beforeRun := studio.ExecutionRun{ID: "agent", Source: &studio.ExecutionEvidenceReference{Reference: "source-before", Digest: [32]byte{4}, ProjectionDigest: [32]byte{5}, Available: true}}
+	afterRun := studio.ExecutionRun{ID: "agent", Source: &studio.ExecutionEvidenceReference{Reference: "source-after", Digest: [32]byte{6}, ProjectionDigest: [32]byte{7}, Available: true}}
+	before := composeInvestigationOwnerEvidence(item, beforeRun, crewRevision, nil)
+	after := composeInvestigationOwnerEvidence(item, afterRun, crewRevision, nil)
+	if before.OwnerObservation == after.OwnerObservation || before.ApplyObservation == after.ApplyObservation {
+		t.Fatal("changed workspace evidence did not invalidate decision", before, after)
+	}
+}
+
+func TestInvestigationOwnerEvidenceWakesOnWorkspaceFailureCategory(t *testing.T) {
+	item := flow.InvestigationQuery{Source: flow.InvestigationSource{Project: "project", Incident: "incident", Run: "source"}, OwnerEvidence: []flow.InvestigationOwnerEvidence{{Owner: "flow", State: "observed", Digest: [32]byte{1}}}}
+	crewRevision := crew.ConfigRevision{Project: "project", Digest: crew.Digest{2}}
+	missing := studio.ExecutionRun{ID: "agent", Source: &studio.ExecutionEvidenceReference{Reference: "missing", State: "receipt_missing", Digest: sha256.Sum256([]byte("receipt_missing")), Available: true}}
+	stale := studio.ExecutionRun{ID: "agent", Source: &studio.ExecutionEvidenceReference{Reference: "stale", State: "ownership_stale", Digest: sha256.Sum256([]byte("ownership_stale")), Available: true}}
+	before := composeInvestigationOwnerEvidence(item, missing, crewRevision, nil)
+	after := composeInvestigationOwnerEvidence(item, stale, crewRevision, nil)
+	if before.OwnerObservation == after.OwnerObservation {
+		t.Fatal("workspace failure category did not wake observation")
+	}
+}

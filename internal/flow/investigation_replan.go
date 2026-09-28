@@ -40,9 +40,10 @@ func (r Root) RejectInvestigation(ctx context.Context, c InvestigationCommand, r
 }
 
 type ReplanInvestigationCommand struct {
-	ExpectedObservation            [32]byte
-	Project                        ProjectKey
-	CommandID, Source, ExpectedRun string
+	ExpectedObservation, ExpectedOwnerObservation [32]byte
+	Project                                       ProjectKey
+	CommandID, Source, ExpectedRun                string
+	OwnerChanged                                  bool `json:"-"`
 }
 
 func (r Root) ReplanInvestigation(ctx context.Context, c ReplanInvestigationCommand) (out InvestigationReceipt, err error) {
@@ -67,29 +68,44 @@ func (r Root) ReplanInvestigation(ctx context.Context, c ReplanInvestigationComm
 		if e != nil {
 			return e
 		}
-		if item.Analysis == nil || c.ExpectedRun == "" {
-			return ErrInvestigation
-		}
-		if item.RedesignRun == c.ExpectedRun || investigationWaitReady(item, c) {
-			if e = resumeInvestigationAnalysis(ctx, tx, c, item); e != nil {
-				return e
-			}
-			out = *item.Analysis
-		} else {
-			if item.Run != c.ExpectedRun || !investigationDecisionReady(item, c) {
-				return ErrInvestigation
-			}
-			out, e = registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: item.Analysis.Generation + 1, Correction: item.Decision.Reason})
-			if e != nil {
-				return e
-			}
-			if _, e = tx.ExecContext(ctx, `UPDATE flow_investigations SET analysis=?,decision=NULL WHERE project=? AND source=?`, canonicalJSON(out), c.Project, c.Source); e != nil {
-				return e
-			}
+		out, e = applyInvestigationReplan(ctx, tx, c, item)
+		if e != nil {
+			return e
 		}
 		return persistCommand(ctx, tx, c.Project, c.CommandID, c.Source, c.Source, digest, out)
 	})
 	return
+}
+
+func applyInvestigationReplan(ctx context.Context, tx *sql.Tx, c ReplanInvestigationCommand, item InvestigationQuery) (InvestigationReceipt, error) {
+	if c.ExpectedRun == "" {
+		return InvestigationReceipt{}, ErrInvestigation
+	}
+	if item.Analysis == nil {
+		if item.Decision == nil || item.Decision.Action != "observe" || !c.OwnerChanged || c.ExpectedRun != item.Source.Run {
+			return InvestigationReceipt{}, ErrInvestigation
+		}
+		return replaceInvestigationAnalysis(ctx, tx, c, item, 1)
+	}
+	if item.RedesignRun == c.ExpectedRun || investigationWaitReady(item, c) {
+		if err := resumeInvestigationAnalysis(ctx, tx, c, item); err != nil {
+			return InvestigationReceipt{}, err
+		}
+		return *item.Analysis, nil
+	}
+	if item.Run != c.ExpectedRun || !investigationDecisionReady(item, c) {
+		return InvestigationReceipt{}, ErrInvestigation
+	}
+	return replaceInvestigationAnalysis(ctx, tx, c, item, item.Analysis.Generation+1)
+}
+
+func replaceInvestigationAnalysis(ctx context.Context, tx *sql.Tx, c ReplanInvestigationCommand, item InvestigationQuery, generation uint64) (InvestigationReceipt, error) {
+	receipt, err := registerInvestigation(ctx, tx, InvestigationMaterial{Source: item.Source, Generation: generation, Correction: item.Decision.Reason})
+	if err != nil {
+		return receipt, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE flow_investigations SET analysis=?,decision=NULL WHERE project=? AND source=?`, canonicalJSON(receipt), c.Project, c.Source)
+	return receipt, err
 }
 
 func investigationWaitReady(item InvestigationQuery, c ReplanInvestigationCommand) bool {
@@ -100,7 +116,7 @@ func investigationDecisionReady(item InvestigationQuery, c ReplanInvestigationCo
 	if item.Decision == nil {
 		return false
 	}
-	return item.Decision.Action == "revise_plan" || (item.Decision.Action == "observe" && item.WakeReady && c.ExpectedObservation == item.Observation)
+	return item.Decision.Action == "revise_plan" || (item.Decision.Action == "observe" && ((item.WakeReady && c.ExpectedObservation == item.Observation) || c.OwnerChanged))
 }
 
 func resumeInvestigationAnalysis(ctx context.Context, tx *sql.Tx, c ReplanInvestigationCommand, item InvestigationQuery) error {
