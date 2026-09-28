@@ -14,18 +14,18 @@ export function quotaWindowText(window, now = Date.now()) {
   return `${label} · ${known ? `사용 ${observed}%${expired ? ' (이전 기록)' : ''}` : '사용량 미확인'} · 초기화 ${accountTime(window.ResetAt)}`;
 }
 
-// Read stored observations only. Opening the work page never refreshes a provider,
-// selects an account, changes a role or clears a pending settings command.
+// Automatic refreshes read stored observations only. The explicit button also
+// refreshes provider observations; neither path changes account selection or roles.
 export function mountAccountSummary(shell) {
   const root = shell.slot('account-summary');
-  root.innerHTML = `<header><h2>AI 계정</h2><button type="button" class="iconbutton" data-summary-refresh title="저장된 계정 상태 새로고침" aria-label="계정 상태 새로고침" disabled>${icon('rotate-cw')}</button></header>
+  root.innerHTML = `<header><h2>AI 계정</h2><button type="button" class="iconbutton" data-summary-refresh title="모델·사용량 새로고침" aria-label="모델·사용량 새로고침" disabled>${icon('rotate-cw')}</button></header>
     <p class="muted" data-summary-status role="status">프로젝트 연결 후 확인할 수 있습니다.</p><div data-summary-accounts></div>
     <button type="button" class="account-manage" data-summary-manage>계정 관리${icon('chevron-right')}</button>`;
   const find = selector => root.querySelector(selector);
   let project, api, busy = false, generation = 0, timer, signature = '';
   const opened = new Set();
   find('[data-summary-manage]').onclick = () => { shell.navigate('settings'); shell.settings('accounts'); };
-  find('[data-summary-refresh]').onclick = () => refresh();
+  find('[data-summary-refresh]').onclick = () => refresh(true);
   function render(accounts) {
     const ready = accounts.filter(account => account.Active === true && account.Auth === 'ready');
     find('[data-summary-status]').textContent = ready.length ? `연결 계정 ${ready.length}개` : '사용할 수 있는 연결 계정이 없습니다.';
@@ -50,13 +50,23 @@ export function mountAccountSummary(shell) {
     }));
     if (focusedAccount) [...root.querySelectorAll('[data-account-id]')].find(node => node.dataset.accountId === focusedAccount)?.querySelector('summary')?.focus({ preventScroll: true });
   }
-  async function refresh() {
+  async function refresh(observe = false) {
     if (!api || busy || document.hidden) return;
     const request = ++generation; busy = true; find('[data-summary-refresh]').disabled = true;
     try {
-      const result = await api('/api/studio/accounts/query', { Project: project });
+      let result = await api('/api/studio/accounts/query', { Project: project });
       if (request !== generation) return;
       if (result?.Project !== project || !Array.isArray(result.Accounts)) throw Error('identity');
+      if (observe) {
+        const observations = await Promise.allSettled(result.Accounts.filter(account => account.Active === true && account.Auth === 'ready').map(account => api('/api/studio/accounts/observe', { Project: project, Account: account.ID })));
+        if (request !== generation) return;
+        result = await api('/api/studio/accounts/query', { Project: project });
+        if (request !== generation) return;
+        if (result?.Project !== project || !Array.isArray(result.Accounts)) throw Error('identity');
+        render(result.Accounts);
+        if (observations.some(item => item.status === 'rejected')) find('[data-summary-status]').textContent = '일부 계정의 모델·사용량을 갱신하지 못했습니다.';
+        return;
+      }
       render(result.Accounts);
     } catch (error) {
       if (request !== generation) return;
